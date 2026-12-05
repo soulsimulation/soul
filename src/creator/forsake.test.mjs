@@ -25,8 +25,9 @@ const WORLD = 'forsaken';
 
 // The authority map's paths may hold no symbolic link (a temp folder on macOS is under one), and the gateway's control
 // socket sits beside the world's tokens file, under `worlds/<instance>/`: a short folder keeps it within a socket
-// path's length: on macOS /tmp is /private/tmp, and `/private/tmp/XXXXXX/worlds/<67-byte instance>/ctl.sock` is 103
-// bytes, the most a socket path may hold there, so the folder's name is mkdtemp's six letters alone.
+// path's length: on macOS the temp root's real path is 8 bytes longer, which leaves the socket path (this folder,
+// `worlds/<67-byte instance>/ctl.sock`) at 103 bytes, the most it may hold there, only when the folder's name is
+// mkdtemp's six letters alone.
 const dir = realpathSync(mkdtempSync(existsSync('/tmp') ? '/tmp/' : join(tmpdir(), 'sf-')));
 const lineage = randomBytes(16).toString('hex');
 const instance = `${lineage}-${randomBytes(16).toString('hex')}-0`;
