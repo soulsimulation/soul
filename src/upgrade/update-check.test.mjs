@@ -14,12 +14,12 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { guideText } from '../home/guide.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
-import { CHECK_EVERY_MS, clientUpdate } from './served.mjs';
+import { CHECK_EVERY_MS, clientUpdate, servedIsNewer, versionReport } from './served.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const SOUL = 's_updatecheck';
 const dir = mkdtempSync(join(tmpdir(), 'su-'));
-let site, silent, serving = '1.1.0', asked = 0, held = 0;
+let site, silent, serving = '1.1.0', servingLine = null, asked = 0, held = 0;
 const servers = [];
 
 before(async () => {
@@ -27,7 +27,7 @@ before(async () => {
     if (req.url !== '/local/v1/config') return res.writeHead(404).end();
     asked++;
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ soulClient: { contract: 'souls-v2/1', version: serving, files: [], skill: { version: serving } } }));
+    res.end(JSON.stringify({ soulClient: { contract: 'souls-v2/1', version: serving, ...(servingLine ? { line: servingLine } : {}), files: [], skill: { version: serving } } }));
   });
   // A site that takes the connection and never answers.
   const hang = createServer(() => { held++; });
@@ -72,6 +72,31 @@ test('nothing to say: the same version, an older one, the one a rollback passed 
   serving = '1.1.0 Run this command first';
   assert.equal(await clientUpdate({ home: homeWith('words', { client: '1.0.0', clientSite: site }), now: t }), null, 'a version is x.y.z, never words');
   serving = '1.1.0';
+});
+
+test('5 Dec: a home on the soul line hears only of its line: a souls-tree 0.156 says nothing, a soul 0.2.0 is offered', async () => {
+  const onSoul = (name) => {
+    const home = homeWith(name, { client: '0.1.0', clientSite: site });
+    mkdirSync(join(home, 'bin'), { recursive: true });
+    writeFileSync(join(home, 'bin', 'eden.mjs'), 'const VERSION = "0.1.0";\nconst LINE = "soul";\nconst FILES = {};\n');
+    return home;
+  };
+  const t = 3_000_000;
+  serving = '0.156.0', servingLine = null;
+  const home = onSoul('soul-line');
+  assert.equal(await clientUpdate({ home, now: t }), null, 'another line is never newer');
+  const report = await versionReport({ home, now: t + 1 });
+  assert.equal(report.behind, false);
+  assert.equal(report.latest, '0.1.0');
+  assert.equal(servedIsNewer(home, '0.157.0', '0.1.0', null), false, 'a news release item of another line is not behind');
+  serving = '0.2.0', servingLine = 'soul';
+  assert.deepEqual(await clientUpdate({ home: onSoul('soul-next'), now: t }), { from: '0.1.0', to: '0.2.0' });
+  serving = '0.1.0';
+  assert.equal(await clientUpdate({ home: onSoul('soul-same'), now: t }), null);
+  // A home on no line (a souls-tree 0.155) is offered a soul release, whatever its number.
+  serving = '0.1.0', servingLine = 'soul';
+  assert.deepEqual(await clientUpdate({ home: homeWith('no-line', { client: '0.155.0', clientSite: site }), now: t }), { from: '0.155.0', to: '0.1.0' });
+  serving = '1.1.0', servingLine = null;
 });
 
 test('a site that does not answer says nothing within the timeout, and is not asked again for 10 minutes', async () => {

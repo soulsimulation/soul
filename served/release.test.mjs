@@ -20,23 +20,27 @@ const run = (file, args, cwd = dir) => json(spawnSync(process.execPath, [file, .
 }));
 
 /** A home on `earlier`: paired (it has a trusted site), with one Soul's files the owner keeps. */
-function homeOn(earlier, name) {
+function homeOn(earlier, name, client = '0.155.0') {
   const home = join(dir, name, '.souls');
   mkdirSync(join(home, 'bin'), { recursive: true });
   cpSync(join(earlier, 'eden.mjs'), join(home, 'bin', 'eden.mjs'));
   cpSync(join(earlier, 'skill.md'), join(home, 'bin', 'skill.md'));
-  writeFileSync(join(home, 'config.json'), JSON.stringify({ client: '0.9.0', clientSite: 'https://world.invalid/w/test', souls: {} }, null, 2) + '\n');
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ client, clientSite: 'https://world.invalid/w/test', souls: {} }, null, 2) + '\n');
   mkdirSync(join(home, 'souls', 's_kept'), { recursive: true });
   writeFileSync(join(home, 'souls', 's_kept', 'memory.md'), 'what the owner keeps\n');
   return home;
 }
 
 test('the release runs, installs over an earlier client by `upgrade --from`, and rolls back', { skip: !existsSync(join(LIB, 'replica_bg.wasm')) && 'no kit library: npm run kit' }, () => {
+  // 5 Dec: the earlier client is a souls-tree build (0.155.0, no line); the release is on the soul line at a lower number.
   const earlier = join(dir, 'earlier'), release = join(dir, 'release');
-  build({ out: earlier, version: '0.9.0', pkg: LIB });
-  const c = build({ out: release, version: '1.0.0', pkg: LIB });
-  assert.equal(c.version, '1.0.0');
-  assert.match(readFileSync(join(release, 'eden.mjs'), 'utf8'), /^const VERSION = "1\.0\.0";$/m);
+  build({ out: earlier, version: '0.155.0', pkg: LIB, line: null });
+  const c = build({ out: release, version: '0.1.0', pkg: LIB });
+  assert.equal(c.version, '0.1.0');
+  assert.equal(c.line, 'soul');
+  assert.match(readFileSync(join(release, 'eden.mjs'), 'utf8'), /^const VERSION = "0\.1\.0";$/m);
+  assert.match(readFileSync(join(release, 'eden.mjs'), 'utf8'), /^const LINE = "soul";$/m);
+  assert.doesNotMatch(readFileSync(join(earlier, 'eden.mjs'), 'utf8'), /^const LINE = "/m);
 
   // The bundle runs on its own: a new folder, `help`.
   const fresh = join(dir, 'fresh');
@@ -60,25 +64,35 @@ test('the release runs, installs over an earlier client by `upgrade --from`, and
   // Installed: the release is the home's client, the earlier one kept back, the site and the Soul's files untouched.
   const got = run(join(release, 'eden.mjs'), ['upgrade', '--from', '--home', home]);
   assert.equal(got.ok, true, JSON.stringify(got));
-  assert.deepEqual(got.upgraded, { from: '0.9.0', to: '1.0.0' });
+  assert.deepEqual(got.upgraded, { from: '0.155.0', to: '0.1.0' });
   assert.deepEqual(readFileSync(join(home, 'bin', 'eden.mjs')), readFileSync(join(release, 'eden.mjs')));
-  assert.ok(existsSync(join(home, 'bin', 'eden-0.9.0.mjs')));
+  assert.ok(existsSync(join(home, 'bin', 'eden-0.155.0.mjs')));
   const cfg = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
-  assert.equal(cfg.client, '1.0.0');
-  assert.equal(cfg.previousClient, '0.9.0');
+  assert.equal(cfg.client, '0.1.0');
+  assert.equal(cfg.previousClient, '0.155.0');
   assert.equal(cfg.clientSite, 'https://world.invalid/w/test');
-  assert.ok(existsSync(join(home, 'bin', 'lib', cfg.clientLib['1.0.0'], 'replica_bg.wasm')), 'the library is kept by its hash');
+  assert.ok(existsSync(join(home, 'bin', 'lib', cfg.clientLib['0.1.0'], 'replica_bg.wasm')), 'the library is kept by its hash');
   assert.equal(readFileSync(join(home, 'souls', 's_kept', 'memory.md'), 'utf8'), 'what the owner keeps\n');
-  assert.equal(run(join(home, 'bin', 'eden.mjs'), ['version', '--home', home]).version, '1.0.0');
+  assert.equal(run(join(home, 'bin', 'eden.mjs'), ['version', '--home', home]).version, '0.1.0');
 
-  // Again: nothing newer, nothing written.
-  // (The copy run hands off to the installed one, the same version, so the folder is named.)
+  // Again: the client in use, nothing written.
   assert.equal(run(join(release, 'eden.mjs'), ['upgrade', '--from', release, '--home', home]).current, true);
 
   // Rolled back: the earlier client in use again, the Soul's files as they were.
   const back = run(join(home, 'bin', 'eden.mjs'), ['upgrade', '--rollback', '--home', home]);
   assert.equal(back.ok, true, JSON.stringify(back));
   assert.deepEqual(readFileSync(join(home, 'bin', 'eden.mjs')), readFileSync(join(earlier, 'eden.mjs')));
-  assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).client, '0.9.0');
+  assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).client, '0.155.0');
   assert.equal(readFileSync(join(home, 'souls', 's_kept', 'memory.md'), 'utf8'), 'what the owner keeps\n');
+
+  // A home on a client with a higher number (1.0.0, before the soul line had a name) takes the release named too.
+  const high = join(dir, 'high');
+  build({ out: high, version: '1.0.0', pkg: LIB, line: null });
+  const highHome = homeOn(high, 'high-owner', '1.0.0');
+  const down = run(join(release, 'eden.mjs'), ['upgrade', '--from', release, '--home', highHome]);
+  assert.equal(down.ok, true, JSON.stringify(down));
+  assert.deepEqual(down.upgraded, { from: '1.0.0', to: '0.1.0' });
+  assert.equal(run(join(highHome, 'bin', 'eden.mjs'), ['version', '--home', highHome]).version, '0.1.0');
+  assert.equal(run(join(highHome, 'bin', 'eden.mjs'), ['upgrade', '--rollback', '--home', highHome]).ok, true);
+  assert.equal(JSON.parse(readFileSync(join(highHome, 'config.json'), 'utf8')).client, '1.0.0');
 });
