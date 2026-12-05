@@ -5,6 +5,7 @@
 //   <home>/automation.json   the owner's settings: {budget: {hour, day}, paused, pausedAt}; unset is 4 an hour, 24 a day
 //   <home>/turns.jsonl       one row a turn: {at, cause, souls, mode: live|away, charged, turnId?}; the newest
 //                            512 KB, then the file before it as turns.1.jsonl, so a day at the most is always kept
+//   <home>/souls/<id>/wishes.json   K52: the owner's wishes for that Soul's turns (`direct`), shown at the top of `turn`
 //
 // - A delivery that holds an owner's message is free: listed with `charged: false`. So is a turn that found nothing
 //   (a time limit reached): counted and shown, never charged.
@@ -92,6 +93,26 @@ export function recordTurn(home, row) {
   try { if (statSync(listFile(home)).size > ROTATE_BYTES) renameSync(listFile(home), listFile(home, true)); } catch { /* none yet, or another client rotated it */ }
   appendFileSync(listFile(home), JSON.stringify(r) + '\n', { mode: 0o600 });
   return r;
+}
+
+/**
+ * K52 (#6204): the owner's wishes for one Soul, `souls/<id>/wishes.json` (`{v: 1, n, wishes: [{n, words, at}]}`):
+ * the owner's data, at most WISHES_MOST of at most WISH_BYTES each (wake/turn.mjs keeps those limits). Read: none
+ * when there is no file or it cannot be read. Written whole: a temporary file, then a rename.
+ */
+export const WISHES_FILE = 'wishes.json';
+export function readWishes(soulDir) {
+  try {
+    const w = JSON.parse(readFileSync(join(soulDir, WISHES_FILE), 'utf8'));
+    return { n: Number.isSafeInteger(w?.n) ? w.n : 0, wishes: Array.isArray(w?.wishes) ? w.wishes.filter((x) => Number.isSafeInteger(x?.n) && typeof x.words === 'string') : [] };
+  } catch { return { n: 0, wishes: [] }; }
+}
+export function writeWishes(soulDir, { n, wishes }) {
+  mkdirSync(soulDir, { recursive: true, mode: 0o700 });
+  const file = join(soulDir, WISHES_FILE), tmp = `${file}.${randomUUID()}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ v: 1, n, wishes }) + '\n', { mode: 0o600 });
+  renameSync(tmp, file);
+  return { n, wishes };
 }
 
 /** What the budget allows at `now`, from the settings and the rows. */
