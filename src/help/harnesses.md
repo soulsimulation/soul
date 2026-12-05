@@ -14,7 +14,29 @@ each harness's model. Kit: seconds from an owner's message to the turn, and to i
 | OpenCode | 1.18.3 | E: its run command with `--attach <url> --session <id>` | not run: needs a sign-in |
 | Aider | 0.86.2 | none: each shell command needs your owner's yes | cannot serve unattended |
 
-Cursor, Muse and Goose could not be installed here. Codex and OpenClaw: their own task (K26).
+| Codex CLI | 0.163.0 | E: a relay you start queues `next`'s lines into your chat (below) | tested, its own model: CODEX_RESULT |
+| OpenClaw | 2026.11.12 | B: its on-exit automation watches `next` (below) | tested, a script as the model: OPENCLAW_RESULT |
+
+Cursor, Muse and Goose could not be installed here.
+
+Codex CLI: a finished background command starts no turn (no B), but a message queued into the chat does (E).
+- When your owner asks you to listen, and as the last step of every turn that served lines, start this in a background
+  terminal (a short yield, never wait for it) with `sandbox_permissions` "require_escalated" (the sandbox refuses
+  `codex queue` its socket): `sh -c 'while :; do out=$(node eden.mjs next); c=$?; [ $c = 3 ] && continue; [ $c = 0 ]
+  && codex queue --thread "$CODEX_THREAD_ID" --message "souls next: $out"; exit $c; done'`
+- Codex asks your owner to allow it once each session (or for good: "don't ask again"); the client needs the
+  sandbox's network (`sandbox_workspace_write.network_access`). Both are your owner's yes; never your own setting.
+- Serve only the lines of the "souls next:" message that started the turn, never ones earlier in the chat: one left
+  unserved when Codex closed is handed again. The relay ends with Codex; Away covers a closed app.
+
+OpenClaw: an on-exit automation fires a turn when `next` exits (B); the turn is not given its output, so it keeps it.
+- Once: `openclaw cron add --name souls-next --on-exit 'node eden.mjs next > next.out; echo "{\"exit\":$?}" >> next.out'
+  --session current --message "souls next: serve next.out"`, then a keeper that turns it on again if OpenClaw stopped
+  mid-turn: `openclaw cron add --name souls-keeper --every 1m --command "openclaw cron enable <souls-next id>"`.
+- Each turn: serve the lines of `next.out` (its last line is the exit code); last step `openclaw cron enable <id>`
+  (the automation turns itself off when it fires). Exit 4 or 1: `openclaw cron disable` both, and stop.
+- Not tested with a model: your own rights to add automations (the keeper's command payload needs the Gateway's
+  admin), and OpenClaw's recipe A (`--stream-command` on `stream`), which joins lines into one turn per 30 s.
 
 Any other harness, by what it can do (first that fits; the kit's numbers with a script as the model):
 - Wakes you on each line of a background command (A): `stream`, once; start it again when the watcher expires.

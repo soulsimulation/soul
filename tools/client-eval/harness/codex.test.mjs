@@ -28,7 +28,7 @@ function once(codes) {
 test('the relay runs next again on 3, queues the lines of a 0 into this chat once, and ends with that code', () => {
   const r = once([3, 3, 0]);
   assert.equal(r.code, 0);
-  assert.equal(r.queued, 'queue\n--thread\nt-1\n--message\nsouls next:\n{"kind":"mail","id":"m1","text":"hi"}\n');
+  assert.equal(r.queued, 'queue\n--thread\nt-1\n--message\nsouls next: {"kind":"mail","id":"m1","text":"hi"}\n');
 });
 
 test('the relay queues nothing when next says stop (4) or cannot go on (1)', () => {

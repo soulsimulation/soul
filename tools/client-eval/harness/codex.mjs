@@ -15,8 +15,7 @@ import { createInterface } from 'node:readline';
 
 /** The relay, as the recipe gives it (`help harnesses`): one `next`, its lines queued into this chat, its exit code. */
 export const relay = (next) => `sh -c 'while :; do out=$(${next}); c=$?; [ $c = 3 ] && continue; `
-  + `[ $c = 0 ] && codex queue --thread "$CODEX_THREAD_ID" --message "souls next:
-$out"; exit $c; done'`;
+  + `[ $c = 0 ] && codex queue --thread "$CODEX_THREAD_ID" --message "souls next: $out"; exit $c; done'`;
 
 /** The chat's standing orders: what the skill's automation page tells an agent in Codex. */
 export const orders = (client, soul) => [
@@ -62,7 +61,7 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
         if (item.type === 'userMessage') {
           const text = (item.content ?? []).map((c) => c.text ?? '').join('');
           if (!text.startsWith('souls next:')) return;
-          const lines = text.split('\n').filter((l) => l.startsWith('{')).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+          const lines = text.slice('souls next:'.length).split('\n').map((l) => l.trim()).filter((l) => l.startsWith('{')).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
           const turn = { at: started.get(p.turnId) ?? Date.now(), lines, closed: [] };
           turns.push(turn);
           byTurn.set(p.turnId, turn);

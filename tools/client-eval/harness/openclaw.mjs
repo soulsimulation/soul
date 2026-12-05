@@ -44,7 +44,9 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
       });
       if (!existsSync(join(kit, 'job-id'))) {
         // The recipe's one setup: an automation that watches `next` and, when it exits, runs the turn.
-        const r = cli(['cron', 'add', '--name', 'souls-next', '--on-exit', `${process.execPath} ${seat.cliPath} next --soul ${seat.soul}`, '--on-exit-cwd', seat.folder,
+        // The turn is not handed the command's output, so the command keeps it: next.out, its exit code as the last line.
+        const out = join(kit, 'next.out');
+        const r = cli(['cron', 'add', '--name', 'souls-next', '--on-exit', `${process.execPath} ${seat.cliPath} next --soul ${seat.soul} > ${out}; echo "{\\"exit\\":$?}" >> ${out}`, '--on-exit-cwd', seat.folder,
           '--command-argv', JSON.stringify([process.execPath, TURN, kit, seat.cliPath, seat.soul]), '--command-cwd', seat.folder, '--no-deliver', '--json']);
         const id = JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))).id;
         if (!id) throw new Error(`openclaw cron add: ${r.stdout.slice(0, 200)} ${r.stderr.slice(0, 200)}`);
@@ -55,6 +57,7 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
         const k = cli(['cron', 'add', '--name', 'souls-keeper', '--every', '1m', '--command-argv', JSON.stringify([node, mjs, 'cron', 'enable', id, '--port', port]),
           '--command-cwd', seat.folder, '--no-deliver', '--json']);
         if (k.status !== 0) throw new Error(`openclaw keeper: ${k.stderr.slice(0, 200)}`);
+        writeFileSync(join(kit, 'keeper-id'), JSON.parse(k.stdout.slice(k.stdout.indexOf('{'))).id);
       }
       tail ??= setInterval(() => {
         const all = readFileSync(join(kit, 'turns.jsonl'), 'utf8').split('\n').filter(Boolean);
