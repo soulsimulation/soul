@@ -1730,7 +1730,7 @@ async function answer(req, conn = null) {
         ...(kept ? { inbox: { kept, read: 'pending' } } : {}) },
       (rows, changes) => {
         const b = brief(rows, { me: ME, changes, heard: named(rows, heardSince.splice(0)), doing: doingLines(rows, mineIn(rows)), ...meNow(rows),
-          ageMs: performance.now() - (confirmedAt ?? startedAt), most: Number(req.most ?? BRIEF_MOST) });
+          ageMs: performance.now() - (confirmedAt ?? startedAt), most: Math.min(Number(req.most) || BRIEF_MOST, BRIEF_MOST) });
         delete b.changed; // the answer's own closes it
         return { brief: b };
       }, { now: true });
