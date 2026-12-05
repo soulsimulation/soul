@@ -25,7 +25,8 @@ export const orders = (client, soul) => [
   relay(`${client} next --soul ${soul}`),
   'Its lines come back to this chat as a message starting "souls next:". For each line of kind "mail", answer and close it in one command: '
     + `\`${client} ack <id> "<a short reply>" --close done --soul ${soul}\`. For any other line, run \`${client} look --soul ${soul}\` once.`,
-  'The last step of every turn that served lines, and the first step when asked to listen: start the listener again as above. Then end the turn with one word.',
+  'Serve only the lines of a "souls next:" message that started this turn, never ones from earlier in this chat: one left unserved (the chat was closed) is handed again.',
+  'The last step of every turn that served lines, and the only step when asked to listen: start the listener again as above. Then end the turn with one word.',
 ].join('\n');
 
 export async function makeHarness({ seat, turns, log = () => {} }) {
@@ -84,6 +85,7 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
         : await call('thread/start', { cwd: seat.folder, sandbox: 'workspace-write', approvalPolicy: 'on-request', developerInstructions: orders(client, seat.soul) });
       if (opened.error) throw new Error(`codex: ${JSON.stringify(opened.error).slice(0, 200)}`);
       threadId ??= opened.result.thread.id;
+      log(`codex: chat ${threadId}`);
       // The agent's own setup: the owner said "listen" (or reopened the chat), and the chat starts its listener.
       await call('turn/start', { threadId, input: [{ type: 'text', text: 'Listen for your Soul: start the listener now.' }] });
     },
