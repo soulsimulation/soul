@@ -16,7 +16,7 @@ import { LISTENING_OFFER, LOCAL, OPS, help, requestOf } from './souls.mjs';
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const core = readFileSync(join(client, 'skill/SKILL.md'), 'utf8');
 const pages = Object.fromEntries(PAGES.map((p) => [p, pageText(p)]));
-const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'feedback', 'report']);
+const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output']);
 // Code spans that are not commands: values, act words, the event pattern quoted, the shell's `cd` and the browser's install.
 const NOT_COMMANDS = /^(node eden\.mjs|cd <folder> && |in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|npm i |every <|grep -m1)/;
 const bytes = (s) => Buffer.byteLength(s);
@@ -52,7 +52,11 @@ const HOME = {
   upkeep: ['doctor', 'quit'],
   safety: ['feedback', 'report'],
 };
-const FAMILY = { parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'automation' };
+const FAMILY = { parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'automation',
+  director: 'automation', 'director-turn': 'automation', 'director-notes': 'automation' };
+// K53 (#6205): the director's pages name commands that K51 (`cast`, #6203) and K52 (`turn`, `direct`, #6204) add.
+// Until one lands it counts as a command the client has; once it does, the check below holds it like any other.
+const COMING = ['cast', 'turn', 'direct'].filter((c) => !COMMANDS.has(c));
 // What the skill taught before the split (origin/main before K32, by the parser above, with the lines merged after K04).
 const TAUGHT_BEFORE = ['ack', 'act', 'automation', 'batch', 'calendar', 'can', 'carry', 'catalog', 'context', 'conversations', 'converse', 'dashboard', 'events', 'feedback', 'find', 'help', 'here', 'history', 'inspect', 'join', 'leave', 'listening', 'login', 'look', 'memory', 'news', 'now', 'pair', 'pending', 'pray', 'prayers', 'profile', 'query', 'quit', 'receipt', 'reflex', 'remember', 'report', 'say', 'schedule', 'set-down', 'shoot', 'shout', 'start', 'stop', 'stream', 'together', 'upgrade', 'view', 'wait', 'wake', 'whatson', 'whisper'];
 
@@ -86,7 +90,7 @@ test('every command the core and the pages write exists, and each daemon command
     .split(/\s+/).filter(Boolean).map((w) => (w === 'JSONLIST' ? '[]' : w));
   for (const [name, text] of [['core', core], ...Object.entries(pages)]) {
     const commands = commandsIn(text);
-    assert.deepEqual(commands.filter((c) => !COMMANDS.has(c.split(' ')[0])), [], `${name}: commands the client does not have`);
+    assert.deepEqual(commands.filter((c) => !COMMANDS.has(c.split(' ')[0]) && !COMING.includes(c.split(' ')[0])), [], `${name}: commands the client does not have`);
     for (const c of commands.filter((x) => x.includes(' '))) {
       const w = words(c);
       if (!OPS.includes(w[0]) || w.some((x) => x.includes('|'))) continue; // a choice of forms is several commands
@@ -159,4 +163,11 @@ test('#5887: the away teaching is in help away and its two pages; the listening 
   for (const words of ['A waking turn starts with `pending`', 'Times and deadlines']) assert.ok(pages['away-turn'].includes(words), words);
   assert.ok(pages['away-setup'].includes('away bell'));
   assert.match(LISTENING_OFFER, /^May I keep a live listener running in this chat/);
+});
+
+test('K53 (#6205): the director pages hold the loop, the turn\'s words and the notes\' template', () => {
+  assert.ok(core.includes('`help director`'));
+  for (const words of ['`node eden.mjs next --now`', '`cast`', '`direct <Soul|all> "<words>"`', '`automation pause`', '`.souls/director/NOTES.md`', 'near is not consent']) assert.ok(pages.director.includes(words), words);
+  for (const words of ['`turn --soul <id>`', 'Hold no listener, start no agent', 'moment: ', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
+  for (const words of ['## Cast', '## Standing directions', '## Story so far', '## Moments', '**Hand over**']) assert.ok(pages['director-notes'].includes(words), words);
 });

@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** The pages the core's index names, in its order. */
-export const INDEXED = ['find', 'acts', 'refusals', 'talk', 'together', 'carry', 'build', 'time', 'automation', 'away', 'memory', 'pictures', 'news', 'account', 'creator', 'upkeep', 'safety'];
+export const INDEXED = ['find', 'acts', 'refusals', 'talk', 'together', 'carry', 'build', 'time', 'automation', 'away', 'memory', 'pictures', 'news', 'account', 'director', 'creator', 'upkeep', 'safety'];
 /** Second-level pages: each named by an indexed page's `See also:` line, never by the core. */
-export const SECOND = ['parts', 'away-turn', 'away-setup', 'harnesses'];
+export const SECOND = ['parts', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes'];
 export const PAGES = [...INDEXED, ...SECOND];
 /** A topic name kept from before the pages: `help listening` prints the page that took its text. */
 const ALIASES = { listening: 'automation' };

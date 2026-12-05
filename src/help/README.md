@@ -43,7 +43,7 @@ with a boat, a crew, a calendar, a second Soul, a harness) is in a page.
 5. **Pages do not repeat the core.** A page assumes the loop, `--wait`, fallbacks, `age` and the three core refusals.
 6. **Pages name other pages only in their last line**, `See also:`, at most two. A page that is not in the index
    (a second-level page) must be named by an indexed page's `See also:`: `parts`, `away-turn`, `away-setup`,
-   `harnesses`, `schedule-wake`. No third level.
+   `harnesses`, `schedule-wake`, `director-turn`, `director-notes`. No third level.
 7. **World text never names a page.** `help <activity>` prints a kind's own how-to, which is the world's words: it is
    marked untrusted and its text cannot add a `help` field or an index line.
 

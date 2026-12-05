@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { readSchedule } from '../schedule/schedule.mjs';
 import { clientVersions } from '../upgrade/served.mjs';
+import { openTrace } from '../stats/trace.mjs';
 import { runtimeOf } from './home.mjs';
 
 const JOURNAL_LINES = 30;
@@ -23,6 +24,51 @@ function whereOf(dir) {
   if (!p) return null;
   return { world: text(p.world, 80), place: text(p.place, 200), placeName: text(p.placeName, 200), posture: text(p.posture, 40),
     seenAt: text(p.lastSeen?.real, 40), worldDay: Number.isSafeInteger(p.worldDay) ? p.worldDay : null, time: text(p.time, 20) };
+}
+
+// #6201 (K50): where it stands now, from its client's own copy (`status` with `map`, as the overhead map reads it), or the
+// last map kept on this computer (`runtime/map.json`): the named place its body is in, else the nearest and how far.
+const inside = (outline, x, z) => {
+  let a = false;
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const [xi, zi] = outline[i], [xj, zj] = outline[j];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) a = !a;
+  }
+  return a;
+};
+function placeOnMap(map) {
+  if (!Array.isArray(map?.me?.at)) return null;
+  const [x, z] = map.me.at, places = Array.isArray(map.places) ? map.places : [];
+  const within = places.find((p) => Array.isArray(p.outline) && p.outline.length > 2 && inside(p.outline, x, z));
+  if (within) return { placeName: text(within.name, 200), metres: 0 };
+  const near = places[0];
+  return near ? { placeName: text(near.name, 200), metres: Math.round(Math.hypot(near.at[0] - x, near.at[1] - z)) } : { placeName: null, metres: null };
+}
+function whereNow(dir, status) {
+  let map = status?.map ?? null, seenAt = null;   // live: now (no time, so an unchanged page reads the same)
+  if (!map) { const kept = json(join(dir, 'runtime', 'map.json')); map = kept?.map ?? null; seenAt = text(kept?.readAt, 40); }
+  const on = placeOnMap(map);
+  return on ? { ...on, seenAt, live: !!status?.map } : null;
+}
+
+// #6201 (K50): the acts its client sent, newest first, from the client's own trace (`runtime/trace.jsonl`, `../stats/trace.mjs`):
+// when, which verbs, and how each went. Its first act is there as soon as it is sent; nothing is asked of anyone.
+const ACTS = 12;
+function actsOf(dir) {
+  const sent = new Map(), refusedHere = [];
+  for (const r of openTrace(join(dir, 'runtime')).read()) {
+    if (r?.k === 'send' && !r.bulk) sent.set(String(r.seq), { at: Number.isFinite(r.t) ? new Date(r.t).toISOString() : null, verbs: Array.isArray(r.verbs) ? r.verbs.slice(0, 5).map((v) => text(v, 60)) : null, local: r.cause === 'stopped-locally', answers: [] });
+    else if (r?.k === 'answer') sent.get(String(r.seq))?.answers.push(r);
+    else if (r?.k === 'cmd' && r.op === 'act' && typeof r.code === 'string') refusedHere.push({ at: Number.isFinite(r.t) ? new Date(r.t).toISOString() : null, verbs: null, outcome: 'refused', code: text(r.code, 60), by: 'client' });
+  }
+  const acts = [...sent.values()].map((a) => {
+    const last = a.answers.at(-1), code = text([...a.answers].reverse().find((x) => typeof x.code === 'string')?.code, 60);
+    const outcome = a.local ? 'refused' : !last ? 'waiting' : a.answers.some((x) => x.achieved) ? 'done'
+      : /^refused|^expired/.test(String(last.cause)) ? 'refused' : a.answers.length > 1 ? 'ended' : 'going';
+    return { at: a.at, verbs: a.verbs, outcome, ...(code ? { code } : {}), ...(a.local ? { by: 'client' } : {}) };
+  });
+  const all = [...acts, ...refusedHere].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  return { count: all.length, lastAt: all[0]?.at ?? null, list: all.slice(0, ACTS) };
 }
 
 /** The newest journal lines, newest first, from `memory/journal/<day>.md`: today's client and Souls brought over alike. */
@@ -72,13 +118,15 @@ export async function soulBasics(home, souls, { now = Date.now(), within = 1500 
     const dir = join(home, 'souls', id), state = json(join(dir, 'runtime', 'daemon.json')); // the daemon's saved state
     let status = null;
     // `peek`: the page's read takes nothing the agent's next answer carries (reflexes fired, a missed schedule) (#6110)
-    try { const st = await request(runtimeOf(home, id).socket, { op: 'status', peek: true }, within); if (st?.ok && st.soul === id) status = st; } catch { /* not running */ }
-    const line = status ? status.now : state?.now;
+    try { const st = await request(runtimeOf(home, id).socket, { op: 'status', peek: true, map: true }, within); if (st?.ok && st.soul === id) status = st; } catch { /* not running */ }
+    const line = status ? status.now : state?.now, acts = actsOf(dir);
     return {
       soul: id,
       where: whereOf(dir),
+      now: whereNow(dir, status),
+      acts,
       doing: { status: text(line?.text ?? line, 200), inWorld: status ? status.in_world !== false : null, say: text(status?.say, 300),
-        lastActAt: text(state?.lastActAt, 40), unanswered: Array.isArray(status?.unanswered) ? status.unanswered.length : null, lastCommand: status?.lastCommand ? { op: text(status.lastCommand.op, 40), at: text(status.lastCommand.at, 40) } : null },
+        lastActAt: text(state?.lastActAt, 40) ?? acts.lastAt, unanswered: Array.isArray(status?.unanswered) ? status.unanswered.length : null, lastCommand: status?.lastCommand ? { op: text(status.lastCommand.op, 40), at: text(status.lastCommand.at, 40) } : null },
       client: clientOf(status, versions),
       automation: automationOf(dir, state, now),
       journal: journalOf(dir),

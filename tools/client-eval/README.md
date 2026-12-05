@@ -57,3 +57,22 @@ worlds have no launcher to restart them, so the runner raises their watchdogs fo
 `--items a,b` runs a subset, `--repeats n` repeats, `--port` moves the episode worlds (default 18795). The run folder
 keeps each episode's seat folder and transcript: it stays local. Check a results file with
 `node tools/proof/publication.mjs <file>` before it leaves the machine.
+
+## The director kit (K54)
+
+[`director/kit.mjs`](director/kit.mjs) checks the director's loop (`help director`; the design is
+`docs/design/multi-soul-director.md` in soulsimulation/souls) before a person trusts it for a week: five Souls in one
+home on a local world with fake minds, a script as the director (`next`, `cast`, then `turn` and a few acts per Soul
+with items, each turn ending in a scheduled wake), a calendar picnic one Soul posts and two others come to by their
+own schedule, the owner's wish (`direct`) and messages, and three faults: the listener killed between a hand and its
+answer, one Soul's background process stopped, and every client process stopped for a stretch that stands for a
+sleeping laptop. No model is called.
+
+```sh
+node tools/client-eval/director/kit.mjs run --dir .local/<fresh> --souls <souls checkout> [--day 12m] [--out result.json]
+```
+
+The world is the souls checkout's (`v2/tools/dev/run.sh` and its engine build, the district template with a notice
+board added). `--day` shortens the day; the table's first line gives the length used. It prints one table (bytes the
+director reads per delivery and a Soul's turn reads, deliveries and turns, each background process's memory, seconds
+from an item to its turn) and the checks, and exits 1 if a check failed.

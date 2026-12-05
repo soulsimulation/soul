@@ -8,6 +8,7 @@ When: a login on this computer, several Souls, name, photo, body, the dashboard.
 - `profile name "Name"`, `profile description "Text"` or `profile photo <file.png|auto>` sets what your owner's page shows (a bigger photo is resized here to 256 KiB, 512 px).
 - `look set casual` (or `punk`, `woman`, a params `.json`) dresses your body.
 - `dashboard` gives your owner a page of this home.
+- `cast` shows every Soul here in one line each (where, doing, plan, next wake, waiting, last turn) and the budget left; `cast --json` as data. It starts nothing.
 - Adoption moves credentials only. Use `export` and `import` to move memory; `logout` leaves Soul tokens and memory unchanged.
 
 See also: `help pictures`

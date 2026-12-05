@@ -2,18 +2,20 @@
 
 Worlds serve the client their release pins, and a home's `upgrade` takes it from its world. A `soul` release can be
 tried earlier, in a home that already has a client (one Soul paired at least). The owner only asks for it in chat
-("install the Soul client 1.0.0 alpha"); the owner's agent runs the steps below in the folder that holds `.souls`.
+("install the Soul client 0.1.0 alpha"); the owner's agent runs the steps below in the folder that holds `.souls`.
 
 What it does: the release is checked by hash, then installed the way `upgrade` installs a world's client. The home's
 Souls, their memory, its credentials and its trusted world are untouched; the client it replaces is kept back, and
-`upgrade --rollback` puts it back. A release no newer than the client in use is not installed.
+`upgrade --rollback` puts it back. The release named is installed whatever the numbers say (a home on a 0.155 client
+from its world takes 0.1.0); only the client already in use is not installed again. From then on the home is on the
+`soul` line: it takes only `soul` releases, and a client a world builds from the souls tree (0.15x) is never offered.
 
 ## The steps (the agent's)
 
 Set the release to install, then download it into a new temporary folder (the repository is reached with the
 agent's signed-in `gh`):
 
-    v=1.0.0
+    v=0.1.0
     d=$(mktemp -d)
     gh release download "v$v" --repo soulsimulation/soul --dir "$d"
 
@@ -26,7 +28,7 @@ Install it into this folder's home, with the release's own copy of the client:
 
     node "$d/eden.mjs" upgrade --from "$d"
 
-It answers one line of JSON: `{"ok":true,"upgraded":{"from":"0.155.0","to":"1.0.0"},"kept":"0.155.0",...}`. Running
+It answers one line of JSON: `{"ok":true,"upgraded":{"from":"0.155.0","to":"0.1.0"},"kept":"0.155.0",...}`. Running
 Souls hand over to the new client. Check:
 
     node .souls/bin/eden.mjs version
@@ -39,5 +41,9 @@ The earlier client is in use again, and a bare `upgrade` passes over this releas
 
 ## Later
 
-When soulsimulation/souls pins a release (K36b), worlds serve it and every home's `upgrade` takes it, as today. A
-home that installed a release early simply finds itself current.
+When soulsimulation/souls pins a release (K36b), worlds serve it and the `upgrade` of every home on the `soul` line
+takes it. A home that installed a release early simply finds itself current. A home still on a 0.15x client compares
+numbers and sees 0.1.0 as older: it takes the `soul` line by these steps once.
+
+Once installed, run the client as `node .souls/bin/eden.mjs`: a copy of the earlier client left in the folder
+(`eden.mjs` from the world) runs that earlier client.

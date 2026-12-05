@@ -23,6 +23,14 @@
 //                                             and exits; run again, it goes on from a saved queue. Exit 0 items, 3
 //                                             nothing (--within, --now), 4 stopped, 1 cannot go on, 2 wrong words
 //                                             (v2/docs/automation-contract.md section 2); every Soul with no --soul
+//   souls.mjs output [--chars <n>|off]        K47: the home's character budget for next, look and act --wait: over it,
+//                                             the most important part first and what was left out named; a command's
+//                                             own `--chars <n>` (0: all) wins (an app that shows only 2,000, Hermes)
+//   souls.mjs turn [--soul <id>]              K52: what one Soul's turn starts from, in at most 6,000 bytes: who it
+//                                             is, the owner's wishes, what waits for it (ids), its plan, promises,
+//                                             goals, next scheduled items and the brief; takes what it shows (wake/turn.mjs)
+//   souls.mjs direct <Soul|all> "<words>"     K52: keeps an owner's wish for a Soul's turns; `direct <Soul>` lists
+//                                             them, `--done <n>` and `--clear` end them (at most 5, 300 bytes each)
 //   souls.mjs listening [yes|no]              the owner's answer to live listening, kept in the Soul's folder (D2);
 //                                             `help automation` (or `help listening`): the stop and each harness's way
 //   souls.mjs find <words...> [--limit n] [--kinds]   one search over the copy (--kinds: kind records too)
@@ -166,6 +174,9 @@
 //   souls.mjs dashboard [--json]              a local page of the home (its address printed; --json: the facts as text):
 //                                             each Soul's world and state, its daemon, accounts and unread news; read
 //                                             here, asks no world (#3708, #6084)
+//   souls.mjs cast [--json]                   every Soul of the home, one line each (place, doing, plan, wake, waiting,
+//                                             last turn, copy age) and the budget, listener and pause once; starts no
+//                                             client, sends nothing to a world (K51, ../home/cast.mjs)
 //   souls.mjs news [--all|--new]              platform news from the sites of this home's worlds, asked now: unread (or the
 //                                             last 50), then read; --new: how many and the newest title, none read.
 //                                             Any other command mentions what the last check saw once (#3708, #6072)
@@ -219,9 +230,12 @@ import { holdPresence } from '../away/presence.mjs';
 import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
 import { recordTurn } from '../wake/turns.mjs';
+import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
 import { LOCAL, OPS, requestOf, scheduleAddArgs } from './request.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, listen, newCrew, nextOf, riseFirst } from './act-wait.mjs';
 import { LISTENING_OFFER } from './help-text.mjs';
+import { CHARS_LEAST, fitAnswer, fitLines, takeChars } from './fit.mjs';
+import { outputChars, outputCommand } from '../home/output.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
 export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WAIT_LONGEST_MS, actWaitMs, actEnd, riseFirst, listen, nextOf, newCrew } from './act-wait.mjs';
 export { OPS, LOCAL, argsOf, requestOf, WAKES, wakeOf, LOOK_PRESETS, lookParams, forSeconds, streamRequest, scheduleAddArgs } from './request.mjs';
@@ -258,7 +272,7 @@ export function nextArgs(words) {
  * K25 (#6076): `next`, the one wake command (cli/stream.mjs `next`): its JSON lines on stdout, its exit code returned.
  * With no `--soul` it listens for every Soul of the home. An owner who said no or stop is not listened to (4).
  */
-async function nextCommand(home, words) {
+async function nextCommand(home, words, chars = null) {
   const say = (v) => process.stdout.write(JSON.stringify({ v: 1, ...v }) + '\n');
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
@@ -272,11 +286,35 @@ async function nextCommand(home, words) {
   const asks = souls.filter((s) => !off.includes(s)).map((soul) => ({ soul, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) }));
   const controller = new AbortController(), stop = () => controller.abort();
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
-  const code = await next(asks, (l) => process.stdout.write(JSON.stringify(l) + '\n'), { within: a.within, now: a.now, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal });
+  // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
+  // owner's messages first; the lines are printed together (fit.mjs).
+  const lines = [];
+  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'), { within: a.within, now: a.now, chars, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal });
+  if (lines.length) process.stdout.write(fitLines(lines, chars));
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
   if (code === NEXT_EXIT.nothing) recordTurn(home, { at: Date.now(), cause: a.now ? 'next --now found nothing' : 'next reached its time limit', souls, charged: false, why: 'found nothing' });
   await new Promise((ok) => process.stdout.write('', ok));
   return code;
+}
+
+/** K52 (#6204): `turn [--soul <id>]`: the daemon's `turn` read (it takes what it hands), with the Soul's own folder. */
+async function turnCommand(home, words) {
+  if (!(words.length === 0 || (words.length === 2 && words[0] === '--soul'))) throw Object.assign(new Error('usage: turn [--soul <id>]'), { code: 'turn-usage' });
+  const { soul, resident } = await chooseCommandSoul(home, words[1]);
+  const req = { op: 'turn', most: BRIEF_BYTES };
+  const answer = resident ? await request(runtimeOf(home, soul).socket, req, DAEMON_PATIENCE_MS)
+    : await call(home, soul, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS });
+  if (answer?.ok === false) return { ...answer, soul };
+  return turnOf({ home, soul, name: listSouls(home).find((x) => x.id === soul)?.name ?? null, answer });
+}
+
+/** K52: `direct <Soul|all> "<words>" | direct <Soul> [--done <n> | --clear]`: the owner's wishes, in each Soul's folder. */
+function directCommand(home, words) {
+  const a = directArgs(words);
+  if (a.refused) throw Object.assign(new Error(a.refused), { code: 'direct-usage' });
+  const rows = listSouls(home), ids = a.who === 'all' ? rows.map((s) => s.id) : [chooseSoul(home, a.who)];
+  if (!ids.length) throw Object.assign(new Error('no Soul lives in this home'), { code: 'no-such-soul' });
+  return direct(a, ids.map((id) => ({ id, name: rows.find((r) => r.id === id)?.name ?? null, dir: soulDirOf(home, id) })));
 }
 
 /** `pair` (N13): asks and keeps the request (here.mjs), its link and code printed for the agent and the person. */
@@ -365,7 +403,7 @@ export async function runViews(args, shootOne) {
  * (#6083): and the index of help pages, a line each; `help <topic>` is a page, printed as text (help/pages.mjs).
  */
 export function help(home, named, topic) {
-  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report'])].sort(),
+  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output'])].sort(),
     note: 'Each command is taught in the souls skill (.souls/bin/skill.md) or in the one page its index line names.' };
   const page = pageOf(topic);
   if (page) return { ok: true, topic: page, text: pageText(page) };
@@ -411,20 +449,26 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   const { serveLocal } = await import('../mcp/local.mjs');
   await serveLocal({ script: fileURLToPath(import.meta.url) });
 } else if (isMain(import.meta.url)) {
-  let newsHome = null, updating = null;
-  // #3708: a command's answer mentions news not mentioned before, once; `news` and `dashboard` say it themselves.
+  let newsHome = null, updating = null, fitChars = null;
+  // #3708: a command's answer mentions news not mentioned before, once; `news` and `dashboard` say it themselves,
+  // and `cast` keeps to its size (K51).
   const out = (v) => {
-    if (newsHome && v && typeof v === 'object' && v.ok !== false && !['news', 'dashboard'].includes(process.argv[2])) {
+    if (newsHome && v && typeof v === 'object' && v.ok !== false && !['news', 'dashboard', 'cast'].includes(process.argv[2])) {
       try { const n = mention(newsHome); if (n) v.news = n; } catch { /* no line */ }
     }
     // K32 (#6083): an answer that a help page explains names it, once, in `help` (help/pages.mjs).
     const page = helpFor(v, process.argv.slice(2));
     if (page) v.help = page;
-    process.stdout.write(JSON.stringify(v) + '\n');
+    // K47 (#6181): within a character budget, the answer's most important part first (fit.mjs); none, as it was.
+    process.stdout.write((fitChars ? fitAnswer(v, fitChars - 1) : JSON.stringify(v)) + '\n');
   };
   // 0.133 Q2: `--home <path>` names the home; a command that adds to a home never takes a parent folder's
   let homeNamed = null;
   try { const h = namedHome(process.argv.slice(2)); homeNamed = h.named; process.argv = [...process.argv.slice(0, 2), ...h.argv]; } catch (e) { out({ ok: false, code: e.code, detail: e.message }); process.exit(1); }
+  // K47 (#6181): `--chars <n>` (0 or off: none) is the command's own character budget; `output --chars` sets the home's.
+  const charsAsked = process.argv[2] === 'output' ? { argv: process.argv.slice(2) } : takeChars(process.argv.slice(2));
+  process.argv = [...process.argv.slice(0, 2), ...charsAsked.argv];
+  if (charsAsked.chars === null) { out({ ok: false, code: 'chars-usage', detail: `--chars <characters, at least ${CHARS_LEAST}>, or 0 for all of the answer` }); process.exit(1); }
   const asked = requestOf(process.argv.slice(2)), { req, soul: named, refused, detail } = asked;
   // K32 (#6083): a help page prints as text (`help safety` is the page a world serves at /safety.md, from the same file).
   if (asked.local === 'help' && asked.topic !== undefined && pageOf(asked.topic)) { process.stdout.write(pageText(pageOf(asked.topic))); process.exit(0); }
@@ -432,6 +476,10 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: ADDS.has(process.argv[2]), named: homeNamed });
     newsHome = home;
     keepGoodSettings(home); // #6073: the settings' last good copy, for `doctor --fix`
+    // K47: the home's budget holds for the agent's own reads (`next`, `look`, `act --wait`); a command's --chars for any.
+    const agentRead = process.argv[2] === 'next' || req?.op === 'look' || (req?.op === 'act' && asked.wait === true);
+    fitChars = charsAsked.chars !== undefined ? charsAsked.chars : agentRead ? outputChars(home) : null;
+    if (process.argv[2] === 'output') { const answer = outputCommand(home, process.argv.slice(3)); out(answer); process.exit(answer.ok === false ? 1 : 0); }
     if (asked.local === 'away') {
       const answer = await awayCommand(asked.args, { home, env: process.env, script: fileURLToPath(import.meta.url) });
       out(answer); process.exit(answer.ok === false ? 1 : 0);
@@ -443,7 +491,13 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     }
     // 4 Dec: `version` needs no daemon: the client in use, what the home's site serves and whether it is behind.
     if (process.argv[2] === 'version') { out({ ok: true, ...await versionReport({ home }) }); process.exit(0); }
-    if (process.argv[2] === 'next') process.exit(await nextCommand(home, process.argv.slice(3)));
+    if (process.argv[2] === 'next') process.exit(await nextCommand(home, process.argv.slice(3), fitChars));
+    // K52 (#6204): `turn` and `direct` (wake/turn.mjs), printed whole and alone: no news or help is added to a turn's read.
+    if (process.argv[2] === 'turn' || process.argv[2] === 'direct') {
+      const answer = process.argv[2] === 'turn' ? await turnCommand(home, process.argv.slice(3)) : directCommand(home, process.argv.slice(3));
+      process.stdout.write(JSON.stringify(answer) + '\n');
+      process.exit(answer.ok === false ? 1 : 0);
+    }
     // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 10 min.
     // A failing answer (daemon-not-started) carries it too.
     updating = ['status', 'look'].includes(req?.op) ? clientUpdate({ home }).catch(() => null) : null;

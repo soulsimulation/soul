@@ -13,7 +13,7 @@
 //   eden.mjs.sha256   the client's SHA-256 as `shasum -a 256 -c` (and `sha256sum -c`) check it: `<hex>  eden.mjs`
 //   safety.md         the safety page for agents (v2/client/src/help/safety.md), what `help safety` prints (#3706)
 //   replica.js, replica_bg.wasm   the daemon's library (replica's wasm-bindgen package), fetched apart and by hash
-//   soul-client.json  `soulClient` as `/v1/config` gives it: {contract, version, bytes, sha256, minVersion, skill,
+//   soul-client.json  `soulClient` as `/v1/config` gives it: {contract, version, line, bytes, sha256, minVersion, skill,
 //                     files: [{name, version, bytes, sha256}], commit?, source}, every served file but itself
 //
 //   node v2/client/served/build.mjs --out <dir> --version <x.y.z> [--min <x.y.z>] [--pkg <wasm-bindgen pkg dir>]
@@ -34,6 +34,8 @@ const CLIENT = resolve(here, '..');
 /** What this client speaks: the gateway's intents (I1), not today's edge API. */
 export const CONTRACT = 'souls-v2/1';
 export const ENTRY = 'src/cli/souls.mjs';
+/** 5 Dec: the line this repository's releases are on (upgrade/served.mjs `servedIsNewer`); souls-tree builds name none. */
+export const LINE = 'soul';
 const VERSION = /^\d+\.\d+\.\d+$/;
 /** The public repository the client is built from. */
 export const REPOSITORY = 'https://github.com/soulsimulation/soul';
@@ -126,7 +128,7 @@ export function stampInstructions(text, facts) {
 }
 
 /** Builds the served set into `out`; gives the `soulClient` it wrote. */
-export function build({ out, version, min = '0.0.0', pkg, strict = false, commit }) {
+export function build({ out, version, min = '0.0.0', pkg, strict = false, commit, line = LINE }) {
   if (!VERSION.test(version) || !VERSION.test(min)) throw new Error('--version and --min are x.y.z');
   if (commit !== undefined && !/^[0-9a-f]{40}$/.test(commit)) throw new Error('--commit is the full 40 hex');
   rmSync(out, { recursive: true, force: true });
@@ -136,7 +138,7 @@ export function build({ out, version, min = '0.0.0', pkg, strict = false, commit
   for (const [name, from] of namedImports(payload)) Object.assign(files, vendored(name, from, { strict }));
   const loader = readFileSync(join(here, 'loader.mjs'), 'utf8');
   writeFileSync(join(out, 'eden.mjs'), `#!/usr/bin/env node\n// Souls client ${version} (Engine v2 R17): in a new empty folder, start with \`node eden.mjs pair <world>\`.\n` +
-    `const VERSION = "${version}";\nconst ENTRY = ${JSON.stringify(ENTRY)};\nconst FILES = ${JSON.stringify(files)};\n${loader}`);
+    `const VERSION = "${version}";\nconst LINE = ${line ? `"${line}"` : 'null'};\nconst ENTRY = ${JSON.stringify(ENTRY)};\nconst FILES = ${JSON.stringify(files)};\n${loader}`);
   writeFileSync(join(out, 'skill.md'), stampSkill(readFileSync(join(CLIENT, 'skill/SKILL.md'), 'utf8'), version));
   if (existsSync(join(CLIENT, 'skills/creator.md'))) copyFileSync(join(CLIENT, 'skills/creator.md'), join(out, 'creator.md'));
   const bundle = readFileSync(join(out, 'eden.mjs')), digest = sha256(bundle), source = sourceOf(commit);
@@ -151,7 +153,7 @@ export function build({ out, version, min = '0.0.0', pkg, strict = false, commit
   const listed = readdirSync(out).sort().map(described);
   const of = (n) => { const { name, ...d } = listed.find((f) => f.name === n); return d; };
   const { version: _v, ...client } = of('eden.mjs');
-  const soulClient = { contract: CONTRACT, version, ...client, minVersion: min, skill: of('skill.md'), files: listed, ...(commit ? { commit } : {}), source };
+  const soulClient = { contract: CONTRACT, version, ...(line ? { line } : {}), ...client, minVersion: min, skill: of('skill.md'), files: listed, ...(commit ? { commit } : {}), source };
   writeFileSync(join(out, 'soul-client.json'), JSON.stringify(soulClient, null, 2) + '\n');
   return soulClient;
 }

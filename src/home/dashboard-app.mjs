@@ -9,7 +9,7 @@ const time = (v) => { if (v === null || v === undefined) return 'Time not record
 const key = (soul, id) => `intention-${encodeURIComponent(soul)}-${encodeURIComponent(id)}`;
 async function api(path, body) {
   const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-souls-dashboard': token, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  if (!r.ok) throw new Error('Could not read this local session. Reopen the dashboard command if needed.');
+  if (!r.ok) throw new Error('Could not read this local session. Ask your agent for a new dashboard address.');
   return r.json();
 }
 // #6086: a kept recording, as a blob the page shows (its CSP allows blob: pictures only).
@@ -20,17 +20,37 @@ function outcome(parent, rows) {
 }
 // #6084 (K33): where the Soul is and what it is doing, its client, what runs by itself, and its journal.
 const CURRENT = { current: 'current', behind: 'a newer client is served: ask your agent to upgrade', restart: 'running an older client than the one installed: it changes at its next restart', source: 'run from a source checkout', unknown: 'version not reported' };
+// #6201 (K50): from the first act on, where it is and what it did, from its client's own records; nothing to run.
+function whereLine(b, meta) {
+  const n = b.now, w = b.where;
+  if (n?.placeName) return `${n.metres ? `Near ${n.placeName}, about ${n.metres} m away` : `In ${n.placeName}`}${n.live ? ' · now, as its client sees it' : n.seenAt ? ` · last seen ${time(n.seenAt)}` : ''}`;
+  if (w?.placeName || w?.place) return `At ${w.placeName ?? w.place} in ${w.world ?? meta?.world ?? 'its world'}${w.posture ? ` · ${w.posture}` : ''}${w.seenAt ? ` · seen ${time(w.seenAt)}` : ''}${w.worldDay !== null && w.time ? ` (world day ${w.worldDay}, ${w.time})` : ''}`;
+  if (n) return `In ${w?.world ?? meta?.world ?? 'its world'}, away from any named place${n.live ? ' · now, as its client sees it' : ''}`;
+  return 'Where it is: not known on this computer yet. It shows here by itself once its client has seen it in the world.';
+}
+const verbWords = (verbs) => (verbs?.length ? verbs.map((v) => String(v).split(':').at(-1).replace(/[_-]+/g, ' ')).join(', or else ') : 'an act');
+const OUTCOME = { done: 'done', going: 'accepted, under way', ended: 'ended before it finished', waiting: "sent, waiting for the world's answer" };
+const outcomeWords = (a) => (a.outcome === 'refused' ? `refused ${a.by === 'client' ? 'by its client before it went' : 'by the world'}${a.code ? ` (${a.code})` : ''}` : OUTCOME[a.outcome] ?? a.outcome);
+function actsView(section, acts) {
+  section.append(node('h3', 'What it did'));
+  if (!acts?.list?.length) { section.append(node('p', 'No acts yet. Each act it makes shows here by itself, with how it went.', 'empty')); return; }
+  const list = node('ol', undefined, 'journal');
+  for (const a of acts.list) { const li = node('li', undefined, a.outcome === 'refused' || a.outcome === 'ended' ? 'warning' : ''); li.append(node('span', time(a.at), 'day'), document.createTextNode(` ${verbWords(a.verbs)}: ${outcomeWords(a)}`)); list.append(li); }
+  section.append(list);
+  if (acts.count > acts.list.length) section.append(node('p', `The newest ${acts.list.length} of ${acts.count} kept on this computer.`, 'muted'));
+}
 function basicsOf(section, b, meta, after) {
   if (!b) { section.append(node('p', 'Nothing more is recorded for this Soul on this computer.', 'muted')); after?.(); return; }
   const c = b.client, w = b.where, d = b.doing, a = b.automation;
   mapView(section, b.soul, api, node); // #6110: its overhead map, from its own client's copy
   section.append(node('h3', 'Now'));
   if (!c.running) section.append(node('p', 'Its client is not running on this computer: what follows is what is on disk, as last saved.', 'warning'));
-  section.append(node('p', w ? `At ${w.placeName ?? w.place ?? 'an unnamed place'} in ${w.world ?? meta?.world ?? 'its world'}${w.posture ? ` · ${w.posture}` : ''}${w.seenAt ? ` · seen ${time(w.seenAt)}` : ''}${w.worldDay !== null && w.time ? ` (world day ${w.worldDay}, ${w.time})` : ''}` : 'Where it is: not recorded on this computer yet.'));
+  section.append(node('p', whereLine(b, meta)));
   if (d.status) section.append(node('p', `Its status line: ${d.status}`));
   if (d.inWorld === false && d.say) section.append(node('p', d.say, 'warning'));
-  section.append(node('p', `Last act sent: ${d.lastActAt ? time(d.lastActAt) : 'none recorded'}${d.unanswered ? ` · ${d.unanswered} waiting for the world's answer` : ''}${d.lastCommand ? ` · last asked of its client: ${d.lastCommand.op}, ${time(d.lastCommand.at)}` : ''}`, 'muted'));
+  section.append(node('p', `Last act sent: ${d.lastActAt ? time(d.lastActAt) : 'none yet'}${d.unanswered ? ` · ${d.unanswered} waiting for the world's answer` : ''}${d.lastCommand ? ` · last asked of its client: ${d.lastCommand.op}, ${time(d.lastCommand.at)}` : ''}`, 'muted'));
   if (c.running) section.append(node('p', `Client: ${c.connected ? 'connected to its world' : 'running, not connected to its world'} · ${c.version ? `${c.version}, ` : ''}${CURRENT[c.current] ?? c.current}${c.latest && c.current === 'behind' ? ` (${c.latest})` : ''}.`, c.running && c.connected && c.current === 'current' ? '' : 'warning'));
+  actsView(section, b.acts);
   after?.();   // #6085: its day, between where it is now and what runs by itself
   section.append(node('h3', 'What runs by itself'));
   if (!a.saved) section.append(node('p', 'No saved client state: no wake rules or reflexes recorded.', 'muted'));
@@ -51,10 +71,17 @@ function basicsOf(section, b, meta, after) {
   }
   section.append(node('h3', 'While you were away'));
 }
-async function refresh() {
-  const notice = document.querySelector('#notice');
+// #6201: the page fills in by itself: read again every few seconds while it is in view, redrawn only when what it shows
+// changed and nothing the owner clicked is still in flight; the scroll stays where it was.
+let shown = null;
+const AGAIN_MS = 5000;
+setInterval(() => { if (document.visibilityState === 'visible' && !document.querySelector('#review button:disabled')) void refresh({ quiet: true }); }, AGAIN_MS);
+async function refresh({ quiet = false } = {}) {
+  const notice = document.querySelector('#notice'), y = window.scrollY;
   try {
-    const data = await api('/api/review'), review = data.away;
+    const data = await api('/api/review'), review = data.away, said = JSON.stringify(data);
+    if (quiet && said === shown) return;
+    shown = said;
     const line = awayModeLine(review), mode = document.querySelector('#mode');
     mode.textContent = line.text + tokensLine(review.tokens) + settingsLine(review.settings); mode.title = line.code ?? '';
     const warnings = [];
@@ -78,7 +105,7 @@ async function refresh() {
         if (snapshot.restingReason) state.title = snapshot.restingReason;
         section.append(state);
         // #5864: the owner's own agent, rung when a word is kept while this computer is away.
-        const bell = node('p', snapshot.bell ? `Bell: ${snapshot.bell.url} · ${snapshot.bell.say}` : 'Bell: off. Run away bell <https url> --soul <id> to notify your own agent.', snapshot.bell?.reason ? 'warning' : 'muted');
+        const bell = node('p', snapshot.bell ? `Bell: ${snapshot.bell.url} · ${snapshot.bell.say}` : 'Bell: off. Your own agent can set one up, to be told when a word is kept while this computer is away.', snapshot.bell?.reason ? 'warning' : 'muted');
         if (snapshot.bell?.reason) bell.title = snapshot.bell.reason;
         section.append(bell);
         if (snapshot.pending.length) {
@@ -141,7 +168,8 @@ async function refresh() {
       }
       root.append(section);
     }
+    if (quiet) window.scrollTo(0, y);
   } catch (e) { notice.textContent = e.message; }
 }
-document.querySelector('#refresh').addEventListener('click', refresh);
+document.querySelector('#refresh').addEventListener('click', () => refresh());
 await refresh();
