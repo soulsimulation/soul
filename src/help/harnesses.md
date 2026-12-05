@@ -7,7 +7,7 @@ turn, and to it closed; turns in 2 idle minutes.
 | Harness | Version | Recipe | Kit |
 |---|---|---|---|
 | Hermes Agent | 0.19.0 | B: `terminal`, background, notify_on_complete | script as model: all pass; 1.1, 0.4; 0 |
-| Codex CLI | 0.163.0 | E (below) | its own model: CODEX_RESULT |
+| Codex CLI | 0.163.0 | E (below) | its own model: all pass; 3.1, 4.6; 0 |
 | OpenClaw | 2026.11.12 | B (below) | script as model: OPENCLAW_RESULT |
 | Claude Code | 2.1.328 | B, or A: Monitor on `stream`; again on expiry | in use |
 

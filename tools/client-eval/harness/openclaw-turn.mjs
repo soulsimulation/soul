@@ -32,11 +32,12 @@ const got = { code: /^\d+$/.test(last) ? Number(last) : 1,
 if ([1, 2, 4].includes(got.code)) { cron('disable', 'keeper-id'); record({ at, stopped: got.code }); process.exit(0); }
 if (got.code !== 0) { enable(); process.exit(0); } // 3: nothing waited: listen again
 if (existsSync(join(kit, 'kill-on-hand'))) { rmSync(join(kit, 'kill-on-hand')); record({ at, lines: got.lines, killHand: true }); process.exit(0); }
+record({ at, lines: got.lines }); // the turn has its lines; what it closed follows
 const closed = [];
 for (const l of got.lines) {
   if (l.kind !== 'mail') continue;
   if (run(['ack', l.id, `seen: ${String(l.text).slice(0, 40)}`, '--close', 'done']).lines.at(-1)?.ok !== false) closed.push(l.id);
 }
 if (!closed.length) run(['look']);
-record({ at, lines: got.lines, closed });
+record({ closedIn: at, closed });
 enable();

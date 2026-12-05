@@ -65,7 +65,8 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
           const t = JSON.parse(raw);
           if (t.error) { log(`openclaw: ${t.error}`); continue; }
           if (t.stopped) { h.stopped = { code: t.stopped }; log(`openclaw: next ended ${t.stopped}`); continue; }
-          turns.push({ at: t.at, lines: t.lines, closed: t.closed ?? [] });
+          if (t.closedIn) { const turn = turns.find((x) => x.at === t.closedIn); if (turn) turn.closed.push(...t.closed); continue; }
+          turns.push({ at: t.at, lines: t.lines, closed: [] });
           if (t.killHand) h.kill();
         }
         read = all.length;
