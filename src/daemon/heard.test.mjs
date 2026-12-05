@@ -161,6 +161,8 @@ test('A says a line and is not woken by it; B hears it and is woken; A\'s memory
   assert.deepEqual(heardIn(gotB).map((e) => [e.from, e.words]), [[body(0), said]], JSON.stringify(gotB));
   assert.deepEqual(heardIn(gotA), [], `A is not woken by its own line: ${JSON.stringify(gotA)}`);
   assert.ok(!JSON.stringify(gotA).includes(said), `A is given nothing of its own line as heard: ${JSON.stringify(gotA)}`);
-  const lines = readLog(soulDirOf(home, A)).map((r) => r.value).filter((v) => v.text === said);
+  // A's daemon keeps the line once its own stream brings it back, which can be after the waits answered.
+  const mine = () => { try { return readLog(soulDirOf(home, A)).map((r) => r.value).filter((v) => v.text === said); } catch { return []; } };
+  const lines = await waitFor(() => (mine().length ? mine() : null)).catch(() => mine());
   assert.deepEqual(lines.map((v) => v.type), ['told'], JSON.stringify(lines));
 });
