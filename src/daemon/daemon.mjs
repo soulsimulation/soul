@@ -1349,7 +1349,7 @@ function meNow(rows) {
 /** K51 (#6203): `cast`'s facts for this Soul: the named place its body is in, what it is doing, the copy's age (ms). */
 function castOf() {
   const rows = rowsOf(copy), at = whereOf(rows, ME);
-  const place = at ? (at.seat ? `${at.seat.name}, ${at.room.name}` : at.room.name) : null;
+  const call = (r) => r.name ?? r.id, place = at ? (at.seat ? `${call(at.seat)}, ${call(at.room)}` : call(at.room)) : null;
   return { place, doing: meNow(rows).now ?? null, ageMs: Math.round(performance.now() - (confirmedAt ?? startedAt)) };
 }
 
