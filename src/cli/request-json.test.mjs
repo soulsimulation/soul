@@ -4,12 +4,15 @@ import { test } from 'node:test';
 import { createServer } from 'node:net';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 
 const cli = fileURLToPath(new URL('./souls.mjs', import.meta.url));
-const root = fileURLToPath(new URL('../../../../../.local/exact-act-process/', import.meta.url));
+// Under the system's temporary folder: the souls-depth path this had ('../' five times) left the checkout here, and
+// its sockets must fit a socket path's length (each case's own folder is removed after it).
+const root = join(tmpdir(), 'souls-exact-act-process');
 mkdirSync(root, { recursive: true });
 const request = { op: 'act', verb: 'activity:propose', target: 'ab-2', params: { 1: 'test:crew@hash', 2: [0, -42, 'unchanged'], 9: { nested: true } } };
 
