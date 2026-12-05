@@ -6,8 +6,9 @@
 //   {"t":...,"k":"cmd","op":"act","bytes":96,"code":"act-walk-point-first"}   a refused command's code, too
 //
 //   {"t":<wall ms>,"k":"cmd","op":"look","bytes":812}            a command's answer, and the bytes it printed
-//   {"t":...,"k":"send","seq":7,"ranked":2}                      an intent sent, with how many verbs it ranked
-//   {"t":...,"k":"answer","seq":7,"cause":"accepted-first","achieved":true}
+//   {"t":...,"k":"send","seq":7,"ranked":2,"verbs":["souls:sit","souls:lie"]}   an intent sent: its ranked verbs' names
+//   {"t":...,"k":"answer","seq":7,"cause":"accepted-first","achieved":true}  a refusal adds its "code"
+//   (#6201: the dashboard lists an owner's acts from these two, from the first act on)
 //
 // `t` is this machine's wall clock, to line the trace up with a harness's transcript on the same machine; an answer's
 // age never comes from it (`../daemon/age.mjs`).

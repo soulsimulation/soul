@@ -18,7 +18,7 @@ export function recordingsLine(r, browser) {
 
 export function dayView(section, day, node, { soul = null, api = null, picture = null, browser = false, again = null } = {}) {
   section.append(node('h3', 'Its day'));
-  if (!day || !day.records) { section.append(node('p', 'Nothing in its memory on this computer yet: no day to show.', 'empty')); return; }
+  if (!day || !day.records) { section.append(node('p', 'Nothing in its memory on this computer yet. Its day fills in here by itself as it goes about it.', 'empty')); return; }
   const rec = day.recordings, line = recordingsLine(rec, browser), canFilm = !!(api && rec?.on && browser && !rec.unreadable);
   const status = node('p', line.text, line.warn ? 'warning' : 'muted');
   if (api && line.can) {

@@ -542,7 +542,7 @@ function send(bytes, sequence, ranked, world = sequence) {
   save();
   counts.sent++;
   rankedOf.set(sequence, ranked);
-  trace.write({ k: 'send', seq: sequence, ranked });
+  trace.write({ k: 'send', seq: sequence, ranked, verbs: receipts.get(sequence)?.verbs?.slice(0, 5).map((v) => String(v).slice(0, 60)) }); // #6201: the dashboard's acts
   ws.send(bytes);
 }
 
@@ -590,7 +590,7 @@ function refusedHere(sequence, reason, world) {
   if (state.alias[world] !== undefined) delete state.alias[world];
   const k = state.unanswered.indexOf(sequence);
   if (k >= 0) { state.unanswered.splice(k, 1); counts.answered++; }
-  trace.write({ k: 'answer', seq: sequence, cause: causeOf(2, reason, rankedOf.get(sequence)), achieved: false });
+  trace.write({ k: 'answer', seq: sequence, cause: causeOf(2, reason, rankedOf.get(sequence)), achieved: false, code: String(reason).slice(0, 60) });
   rankedOf.delete(sequence); movesOf.delete(sequence); joinsOf.delete(sequence);
   if (serving.has(sequence)) closeMail(serving.get(sequence), 'failed', reason);
   save();
@@ -1014,7 +1014,7 @@ function connect() {
         const s = Number(a);
         const k = state.unanswered.indexOf(s);
         if (k >= 0) { state.unanswered.splice(k, 1); counts.answered++; }
-        trace.write({ k: 'answer', seq: s, cause: causeOf(Number(c), d, rankedOf.get(s)), achieved: achievedOf(Number(c), d) });
+        trace.write({ k: 'answer', seq: s, cause: causeOf(Number(c), d, rankedOf.get(s)), achieved: achievedOf(Number(c), d), ...(Number(c) === 2 ? { code: String(d).slice(0, 60) } : {}) });
         if (Number(c) !== 3) rankedOf.delete(s); // an accepted move is resolved later
         // Its own intent changed the world at a version its copy is not at: the copy follows. No entry may bring that
         // change (a world whose view tier sends none, or a resume's follow that hashed before the tick was on the
