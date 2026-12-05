@@ -8,8 +8,10 @@ The world side, and the plan this repository follows, live in
 
 ## Trying a release
 
-Releases are on this repository's Releases page, from 1.0.0 (above every client worlds have served). To install one
-in a home before worlds serve it, the owner asks their agent, and the agent follows [INSTALL.md](INSTALL.md).
+Releases are on this repository's Releases page, from 0.1.0; earlier tags are prehistory. Releases are on the `soul`
+line (`line` in `release.json` and in what a world serves): a home on it compares numbers only with that line's
+releases, and never takes or is told of a client built in the souls tree (0.15x). To install one in a home before
+worlds serve it, the owner asks their agent, and the agent follows [INSTALL.md](INSTALL.md).
 
 ## Working on it
 
@@ -30,7 +32,7 @@ that stayed in Souls when the client moved; they are set aside until their fixtu
 
 A tag `v<x.y.z>` on main. The release workflow fetches the pinned kit, runs the check, builds the
 served set stamped with the tag's version and commit, and publishes `soul-client-<x.y.z>.tar` with
-`release.json` (`{version, sha256, bytes, clientSha256, kit, commit, firstTryAcceptance}`). Worlds start serving
+`release.json` (`{version, line, sha256, bytes, clientSha256, kit, commit, firstTryAcceptance}`). Worlds start serving
 it when Souls pins it.
 
 ## Licence

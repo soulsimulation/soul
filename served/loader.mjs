@@ -1,4 +1,4 @@
-// The served client's loader (Engine v2 R17, #2818): the tail of eden.mjs. build.mjs writes VERSION, ENTRY (the thin
+// The served client's loader (Engine v2 R17, #2818): the tail of eden.mjs. build.mjs writes VERSION, LINE, ENTRY (the thin
 // command's path) and FILES (the client's modules by repo-relative path) above it; not run on its own.
 //
 // - The home is `--home <path>`, else SOULS_HOME, else the nearest .souls folder that exists upward from here to the
@@ -68,7 +68,11 @@ const installed = join(home, 'bin', 'eden.mjs');
 const self = fileURLToPath(import.meta.url);
 
 const theirs = real(self) !== real(installed) && versionIn(installed);
-if (theirs && !newer(VERSION, theirs)) {
+// 5 Dec: numbers are compared within a line (LINE, build.mjs): an installed client of another line is the home's
+// choice and this copy hands off to it. `upgrade --from` installs this copy's release whatever the numbers say.
+const lineIn = (file) => { try { return /^const LINE = "([a-z][a-z0-9-]*)";$/m.exec(readFileSync(file, 'utf8'))?.[1] ?? null; } catch { return null; } };
+const explicit = args[0] === 'upgrade' && args.includes('--from');
+if (theirs && !explicit && (lineIn(installed) !== LINE || !newer(VERSION, theirs))) {
   const r = spawnSync(process.execPath, [installed, ...args], { stdio: 'inherit', env: process.env });
   process.exit(r.status ?? 1);
 }

@@ -152,7 +152,8 @@
 // - **Holds a copy of its scope** (R5's `sync::Copy`, in WASM memory). On a fresh stream, when the gateway answers
 //   `stream.cannot-resume`, or when it holds nothing yet, it compares and descends through the gateway (R5b, #3164),
 //   up to SYNC_WINDOW requests in flight (N12), then takes the hashes' version as its cursor and carries on with the stream. It counts as
-//   connected, and sends intents, only once its copy is current.
+//   connected, and sends intents, only once its copy is current. K07: the copy is saved in the runtime folder and
+//   loaded at start (`saved-copy.mjs`), so a restart compares from what it knew and fetches only what changed.
 // - **Each intent is sent at most once**: its sequence is written to disk before it goes out, and nothing resends
 //   it. An intent sent and not answered by the next sign-in stays `unanswered` in `status`.
 //
@@ -176,7 +177,7 @@ import { publicNameHydration } from '../find/public-names.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, setListening, wakeLine } from './stream-lines.mjs';
-import { NextQueue } from './next-queue.mjs';
+import { NextQueue, cutToFit } from './next-queue.mjs';
 import { rankedArgs, receivedParams } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { FOLLOW_AGAIN_MS, ageOf, followsAgain } from './age.mjs';
@@ -196,6 +197,7 @@ import { definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
 import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
 import { actWords, nearestOffers, offerNamed } from '../check/offers.mjs';
+import { answerOf, CODES as WRONG_FORMS } from '../check/wrong-form.mjs';
 import { Table } from '../reflex/reflex.mjs';
 import { Wakes } from '../wake/wake.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
@@ -215,13 +217,14 @@ import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { answerParts, readableDetail } from './refusal.mjs';
 import { reconnectWait } from './reconnect.mjs';
-import { actsOf, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
+import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
 import { converse, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
+import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
 // gatewayd's `REPLACED`: another client of this Soul signed in, and this socket was let go; or, asked only if free, a
@@ -834,8 +837,8 @@ function syncAnswer(sock, n, refused, bytes) {
   // An answer to a request since given up is not this sync's.
   if (!syncing || (syncing.step === 'hashes' ? n !== syncing.n : !syncing.out.has(n))) return;
   if (refused !== '-') throw new Error(`sync refused: ${refused}`);
-  if (syncing.step === 'hashes') { syncing.version = copy.onHashes(bytes); syncing.step = 'records'; }
-  else { copy.onRecords(bytes); takeRecords(copy, bytes, syncing.out.get(n)); syncing.out.delete(n); } // decoded a round at a time
+  if (syncing.step === 'hashes') { syncing.version = copy.onHashes(bytes); syncing.hashes = bytes; syncing.step = 'records'; }
+  else { copy.onRecords(bytes); takeRecords(copy, bytes, syncing.out.get(n)); copySaver.took(syncing.out.get(n), bytes); syncing.out.delete(n); } // decoded a round at a time
   // N12: up to SYNC_WINDOW records requests in flight; what an answer names below is asked for at once.
   while (syncing.out.size < SYNC_WINDOW) {
     const m = ++asked, next = copy.next(BigInt(m));
@@ -845,6 +848,9 @@ function syncAnswer(sock, n, refused, bytes) {
   }
   if (syncing.out.size > 0) { awaitAnswer(sock); return; } // each answer moves the deadline, not only a send
   const done = { kind: syncing.kind, ms: Math.round(performance.now() - syncing.t0), ...JSON.parse(copy.finish()) };
+  // K07: saved off the command path, after a sync that changed the roots (at most once every 30 s)
+  const snapshot = done.kind !== 'refresh' && done.kind !== 'follow';
+  copySaver.synced({ hashes: syncing.hashes, version: syncing.version, cursor: snapshot ? syncing.version : state.cursor, changed: done.changed > 0, held: done.held, heldBytes: done.heldBytes });
   clearTimeout(syncing.timer);
   const t = performance.now();
   if (syncing.version !== copyVersion) changedAt = t;
@@ -1822,7 +1828,7 @@ async function answer(req, conn = null) {
       // knows now (waiting for them, every find past a world's restart answered stale, `public-names-timeout`, in 2 s+).
       if (!age.stale && ws) publicNames.hydrate(ws, performance.now() + SYNC_WITHIN).catch((e) => log(`public names: ${String(e.message ?? e).slice(0, 160)}`));
       // Nearest first among equal matches, each with its metres from this Soul's body: anywhere in the world, no radius.
-      return closing({ ok: true }, (rows) => find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit: Math.min(Number(req.limit ?? 8), 50), kindRows: req.kinds === true, in: req.in, verb: req.verb, state: req.state,
+      return closing({ ok: true }, (rows) => find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit: Math.min(Number(req.limit ?? 8), 50), kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state,
         metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined, kinds: heldKinds() }), { age });
     }
     case 'wait': {
@@ -1967,6 +1973,13 @@ async function answer(req, conn = null) {
           lines = collect();
         }
       } finally { readerClosed(); nextReads.delete(read); }
+      // K47 (#6181): a reader's character budget: what does not fit is unhanded and waits for its next read.
+      let left = null;
+      if (lines.length && Number.isSafeInteger(req.chars) && req.chars > 0) {
+        const fit = cutToFit(lines, req.chars, soul, { queue: nextQueue, wakes });
+        ({ lines, left } = fit);
+        if (fit.wakesBack) wokeHanded += fit.wakesBack;
+      }
       if (lines.length) {
         saveNext();
         if (wokeHanded) saveWakes();
@@ -1977,7 +1990,7 @@ async function answer(req, conn = null) {
       if (gone()) return { ok: false, code: 'reader-gone' };
       if (streamGen !== gen) return { ok: true, stopped: true, lines: [], daemon: process.pid };
       if (superseded()) return { ok: true, superseded: true, lines: [], daemon: process.pid };
-      return { ok: true, lines, daemon: process.pid, queue: nextQueue.view(), ...(lines.length ? {} : { timedOut: true }) };
+      return { ok: true, lines, ...(left ? { left } : {}), daemon: process.pid, queue: nextQueue.view(), ...(lines.length ? {} : { timedOut: true }) };
     }
     case 'stream-stop': {
       // #5921: the owner said stop: every stream of this Soul ends at its next read, and the presence each held goes.
@@ -2231,6 +2244,10 @@ async function answer(req, conn = null) {
       if (why) got.receipt.why = why;
       const instead = r.answers.at(-1)?.answer === 'refused' && !stuck ? suggestionFor(r) : null;
       if (instead) got.receipt.try = instead;
+      // K49: a refusal with a code and no detail (none, or one bare word: `form-unknown` says `eat`): the help the client
+      // gives the same act before it is sent
+      const help = r.answers.at(-1)?.answer === 'refused' && !/\s/.test(String(r.answers.at(-1)?.detail ?? '').trim()) && !stuck ? formHelp(r) : null;
+      if (help) Object.assign(got.receipt, { detail: help.detail }, help.try ? { try: help.try } : {});
       // 0.133: a walk that ended says how far from its target it stood, metres (a fact: 0 is on or in it)
       // By sequence: its end is an entry after the newest seen when it went and before the receipt's version (the
       // version after an entry is its sequence and one). That entry can trail the receipt: it is waited for until the
@@ -2320,7 +2337,8 @@ const server = createServer((c) => {
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
         return requestAuthority.run(req.away ?? null, () => answer(req, c));
       })
-        .catch((e) => ({ ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
+        // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
+        .catch((e) => (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
@@ -2652,6 +2670,7 @@ function stop(c, said, quit = false) {
     clearInterval(beating);
     ws?.close();
     server.close();
+    copySaver?.stop(); // K07: what the copy took since its last save
     releaseLock();
     ended = true;
   }
@@ -2667,7 +2686,10 @@ const daemon = {
   get signedIn() { return signedIn; },
   get ws() { return ws; },
 };
-bindIntents({ ageNow, answer, awayControl, copy, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+// K49: `find` on the copy as the find command answers it, for a wrong act form's `try`.
+const findRows = (words, verb) => { const rows = rowsOf(copy); return find(rowsWithPlaces(namedRows(rows), heldKinds()), words, { verb, kinds: heldKinds(),
+  metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined }).found ?? []; };
+bindIntents({ ageNow, answer, awayControl, copy, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, state, unhex, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
@@ -2689,6 +2711,23 @@ server.on('error', (e) => {
   releaseLock();
   process.exit(5);
 });
+// K07: the copy as it was saved, given to the copy as a sync would be; then the world's hashes are compared as always.
+// One that is not this seat's, not whole or fails a hash is set aside and the copy begins from nothing.
+let copySaver;
+{
+  const identity = identityOf(seat), saved = readSaved(rt, identity);
+  let loaded = null;
+  if (saved.head) {
+    try {
+      const l = loadInto(copy, saved);
+      loaded = saved;
+      copyVersion = l.version;
+      log(`copy: ${l.held} records loaded from disk in ${l.ms} ms`);
+    } catch (e) { log(`copy: the saved copy did not load (${String(e.message ?? e).slice(0, 80)}); set aside`); }
+  } else if (saved.why !== 'none') log(`copy: the saved copy is not this seat's or not whole (${saved.why}); set aside`);
+  if (!loaded && saved.why !== 'none') setAside(rt);
+  copySaver = new CopySaver({ paths: rt, identity, copy, loaded, log, ended: () => ended });
+}
 rmSync(rt.socket, { force: true });
 beat(); // before the first answer, so it lists what was missed while off
 const beating = setInterval(beat, BEAT_MS);
