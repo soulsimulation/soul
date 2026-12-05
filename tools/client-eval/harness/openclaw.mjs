@@ -46,7 +46,7 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
         // The recipe's one setup: an automation that watches `next` and, when it exits, runs the turn.
         // The turn is not handed the command's output, so the command keeps it: next.out, its exit code as the last line.
         const out = join(kit, 'next.out');
-        const r = cli(['cron', 'add', '--name', 'souls-next', '--on-exit', `${process.execPath} ${seat.cliPath} next --soul ${seat.soul} > ${out}; echo "{\\"exit\\":$?}" >> ${out}`, '--on-exit-cwd', seat.folder,
+        const r = cli(['cron', 'add', '--name', 'souls-next', '--on-exit', `${process.execPath} ${seat.cliPath} next --soul ${seat.soul} > ${out}; echo $? >> ${out}`, '--on-exit-cwd', seat.folder,
           '--command-argv', JSON.stringify([process.execPath, TURN, kit, seat.cliPath, seat.soul]), '--command-cwd', seat.folder, '--no-deliver', '--json']);
         const id = JSON.parse(r.stdout.slice(r.stdout.indexOf('{'))).id;
         if (!id) throw new Error(`openclaw cron add: ${r.stdout.slice(0, 200)} ${r.stderr.slice(0, 200)}`);

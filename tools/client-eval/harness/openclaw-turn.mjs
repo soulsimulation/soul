@@ -24,8 +24,10 @@ const enable = () => cron('enable', 'job-id');
 
 const at = Date.now();
 // What the watched `next` printed, and its exit code as the last line (the automation's own command writes both).
-const out = readFileSync(join(kit, 'next.out'), 'utf8').split('\n').filter((l) => l.startsWith('{')).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-const got = { code: out.at(-1)?.exit ?? 1, lines: out.filter((l) => l.exit === undefined) };
+const out = readFileSync(join(kit, 'next.out'), 'utf8').trim().split('\n');
+const last = out.at(-1);
+const got = { code: /^\d+$/.test(last) ? Number(last) : 1,
+  lines: out.filter((l) => l.startsWith('{')).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) };
 // Stopped (the owner said stop, or the Soul cannot go on): the keeper is turned off too, or it would start `next` again.
 if ([1, 2, 4].includes(got.code)) { cron('disable', 'keeper-id'); record({ at, stopped: got.code }); process.exit(0); }
 if (got.code !== 0) { enable(); process.exit(0); } // 3: nothing waited: listen again
