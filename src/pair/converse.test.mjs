@@ -12,6 +12,7 @@ import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createServer as netServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -25,9 +26,9 @@ const bin = (n) => process.env[n.toUpperCase()] ?? join(v2, 'target/debug', n);
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const scratch = resolve(v2, '.local/3556');
-mkdirSync(scratch, { recursive: true });
-const dir = mkdtempSync(join(scratch, 'journey-'));
+// The world's sockets sit in this folder: the system's temporary folder keeps their paths within a socket path's
+// limit, wherever the checkout is (a deep checkout's own .local/ does not).
+const dir = mkdtempSync(join(tmpdir(), 'souls-c30-'));
 const procs = [];
 const outputs = [];
 

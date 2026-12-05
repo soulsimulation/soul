@@ -134,7 +134,8 @@ test('#3703: a Soul announces from the notice board; another reads it in whatson
     assert.equal(r.ok, true, JSON.stringify(r));
     const a = await answered(s, r.sequence);
     assert.ok(a.answer === 1 || a.answer === 3, `${s.label}'s join: ${JSON.stringify(a)}`);
-    s.body = (await waitFor(`${s.label}'s body`, async () => (await s.cli('find', 'body', '--limit', '50')).found?.find((x) => x.kind?.startsWith('souls:body') && x.id !== A.body))).id;
+    // A Soul's own body, from its status: `find` never finds the body that asks (#6190).
+    s.body = await waitFor(`${s.label}'s body`, async () => (await request(s.rt.socket, { op: 'status' })).body);
   }
   stage(`joined: ${A.body}, ${B.body}`);
 
