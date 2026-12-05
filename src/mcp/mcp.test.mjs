@@ -264,11 +264,13 @@ test('A3: no token and no path reaches any log: the service\'s output and every 
   }
 });
 
-test('A5: the card and the page are generated from the tool table, and drift fails here', async () => {
+test('A5: the card and the page are generated from the tool table, and drift fails here', async (t) => {
   const card = await (await fetch(`${base}/.well-known/mcp/server.json`)).json();
   assert.deepEqual(card, mcpServerJson({ origin: base, version: '0.0.0-dev' }));
   assert.deepEqual(card._meta['io.modelcontextprotocol.registry/publisher-provided'].tools, [...TOOL_NAMES]);
   assert.equal(card.remotes[0].url, `${base}/w/{world}/mcp`);
+  // The page is in soulsimulation/souls (v2/docs/site/mcp.md): its drift is checked only where it is beside this checkout.
+  if (!existsSync(PAGE)) return t.skip('the page (v2/docs/site/mcp.md) is in soulsimulation/souls');
   const page = readFileSync(PAGE, 'utf8');
   assert.equal(page, pageOf(), 'v2/docs/site/mcp.md drifted from the table: run node v2/client/src/mcp/tools.mjs --write');
   for (const name of TOOL_NAMES) assert.ok(page.includes(`### \`${name}\``), name);

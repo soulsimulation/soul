@@ -8,7 +8,7 @@
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -288,9 +288,12 @@ async function pageWorld() {
   return null;
 }
 
-test('time stages the hour the page shows; the page source reads it; the world clock and calendar are unchanged; trace lists each command', async () => {
+const SKY = resolve(here, '../../../web/src/sky/record.ts');
+test('time stages the hour the page shows; the page source reads it; the world clock and calendar are unchanged; trace lists each command', {
+  skip: !existsSync(SKY) && 'the page source (web/src/sky/record.ts) is in soulsimulation/souls',
+}, async () => {
   await connected();
-  const { readSky, skyFields } = await import('../../../web/src/sky/record.ts');
+  const { readSky, skyFields } = await import(pathToFileURL(SKY).href);
   const CLOCK = [60, 61, 62, 66, 67, 68]; // the calendar and the clock's mapping (`replica::sky`, `replica::time`)
   const clockOf = (f) => JSON.stringify(CLOCK.map((k) => f.get(k)), (_, v) => (typeof v === 'bigint' ? String(v) : v));
   const settled = async (want) => {

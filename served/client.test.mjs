@@ -145,7 +145,7 @@ test('A1: the one line, in an empty folder, ends with a running client', async (
   assert.deepEqual([started.step, started.approved, started.started], ['started', true, true], JSON.stringify(started));
   soul = started.soul;
   rt = runtimeOf(home, soul);
-  assert.match(commandOf(daemonPid(soul)), /bin\/client\/1\.0\.0-[0-9a-f]{16}\/v2\/client\/src\/daemon\/daemon\.mjs/, 'the daemon runs from the served client');
+  assert.match(commandOf(daemonPid(soul)), /bin\/client\/1\.0\.0-[0-9a-f]{16}\/src\/daemon\/daemon\.mjs/, 'the daemon runs from the served client');
   assert.match(commandOf(daemonPid(soul)), /bin\/lib\/[0-9a-f]{16}/, 'with the library fetched by hash');
   await waitFor(async () => (await request(rt.socket, { op: 'status' })).connected);
   const act = await request(rt.socket, { op: 'act', verb: 'eden:wave' });

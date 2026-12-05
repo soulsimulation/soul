@@ -203,7 +203,8 @@ test('served ground walk: current planner result moves the ordinarily joined bod
   await until(async()=>{const r=await request(c.rt.socket,{op:'read'});readBytes+=Buffer.byteLength(JSON.stringify(r));assert.ok(reports.walkReads.length<256&&readBytes<=1024*1024,'finite complete private read ledger');reports.walkReads.push({ms:Math.round(performance.now()-walkBegan),reply:r});save();walkAnswers.push(...(r.events??[]).filter(e=>e.kind==='answer'&&e.sequence===walked.sequence));return walkAnswers.some(e=>e.answer===1||e.answer===4||e.answer===2);},10_000);
   reports.walkAnswers=walkAnswers;save();
   assert.ok(walkAnswers.some(e=>e.answer===1||e.answer===4),'ordinary walk resolved successfully');assert.ok(!walkAnswers.some(e=>e.answer===2),'ordinary walk was not refused');
-  const looked=await request(c.rt.socket,{op:'look'});reports.walkLook=looked;save();
+  // K08: a plain look answers at once from the copy; `--fresh` waits for the world first, as every look did before.
+  const looked=await request(c.rt.socket,{op:'look',fresh:true});reports.walkLook=looked;save();
   assert.equal(looked.ok,true);assert.ok(!looked.stale&&!looked.gap,'ordinary look refreshed the authorized copy');
   assert.ok(looked.at>=Math.max(...walkAnswers.map(e=>sequenceOf(e.version))),'look includes the actual walk answer version');
   const moved=await c.observer.snapshot();reports.structuralBody=bodyIn(records(moved),c);save();
