@@ -50,6 +50,11 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
         if (!id) throw new Error(`openclaw cron add: ${r.stdout.slice(0, 200)} ${r.stderr.slice(0, 200)}`);
         writeFileSync(join(kit, 'job-id'), id);
         log(`openclaw: automation ${id} watches next`);
+        // The keeper: an on-exit job turns itself off when it fires, and only its turn turns it on again; a Gateway
+        // stopped between the two would leave nothing listening. Enabling a job that watches already changes nothing.
+        const k = cli(['cron', 'add', '--name', 'souls-keeper', '--every', '1m', '--command-argv', JSON.stringify([node, mjs, 'cron', 'enable', id, '--port', port]),
+          '--command-cwd', seat.folder, '--no-deliver', '--json']);
+        if (k.status !== 0) throw new Error(`openclaw keeper: ${k.stderr.slice(0, 200)}`);
       }
       tail ??= setInterval(() => {
         const all = readFileSync(join(kit, 'turns.jsonl'), 'utf8').split('\n').filter(Boolean);
