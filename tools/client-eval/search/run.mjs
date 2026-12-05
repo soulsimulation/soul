@@ -32,7 +32,10 @@ import { isMain } from '../../lib/is-main.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
-const v2 = join(repo, '.');
+/** The world side (the exporter, the templates, the kinds, the engine build tool) is a souls checkout's: SOULS_CHECKOUT.
+ *  The client asked is this tree's (`src/`). */
+const souls = process.env.SOULS_CHECKOUT ? resolve(process.env.SOULS_CHECKOUT) : null, v2 = souls && join(souls, 'v2');
+const needSouls = () => { if (!souls) throw new Error('SOULS_CHECKOUT=<a soulsimulation/souls checkout> names the world side (exporter, templates, kinds, engine build)'); };
 export const SET = JSON.parse(readFileSync(join(here, 'queries.json'), 'utf8'));
 
 // ---- Scoring (pure) ------------------------------------------------------------------------------------------------
@@ -153,7 +156,7 @@ const stopAll = (ps) => Promise.all(ps.map((p) => new Promise((done) => {
  *  engine-build tool's `--env` answer names them. */
 async function engine() {
   if (process.env.V2_BIN && process.env.V2_REPLICA_PKG) return { bin: process.env.V2_BIN, pkg: process.env.V2_REPLICA_PKG };
-  const built = await run(process.execPath, [join(v2, 'tools/dev/engine-build.mjs'), '--env'], null, { cwd: repo, env: { ...process.env } });
+  const built = await run(process.execPath, [join(v2, 'tools/dev/engine-build.mjs'), '--env'], null, { cwd: souls, env: { ...process.env } });
   const env = Object.fromEntries(built.out.split('\n').map((l) => /^(V2_BIN|V2_REPLICA_PKG)=(.+)$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]));
   if (built.code !== 0 || !env.V2_BIN) throw new Error(`the engine build failed: ${built.out.slice(-1000)}`);
   return { bin: env.V2_BIN, pkg: env.V2_REPLICA_PKG };
@@ -176,15 +179,15 @@ function request(socket, req, ms) {
 }
 
 /** Builds, checks, serves and pairs one world; → `{ask(req), rows: Map id → {id, name, kind, root}, stop()}`. */
-async function served(name, world, dir, { bin, pkg }) {
+export async function served(name, world, dir, { bin, pkg }) {
   mkdirSync(dir, { recursive: true });
   const facts = join(dir, 'facts.json');
-  const exported = await run(process.execPath, [join(v2, 'tools/import-eden/export/export.ts'), '--template', world.template, '--map', world.map, '--out', facts], null, { cwd: repo });
+  const exported = await run(process.execPath, [join(v2, 'tools/import-eden/export/export.ts'), '--template', world.template, '--map', world.map, '--out', facts], null, { cwd: souls });
   if (exported.code !== 0) throw new Error(`${name}: the export failed: ${exported.out.slice(-1000)}`);
   const sha = createHash('sha256').update(readFileSync(facts)).digest('hex');
   if (sha !== world.factsSha256) throw new Error(`${name}: not the world the set was written for (facts ${sha.slice(0, 12)}, the set's ${world.factsSha256.slice(0, 12)}): update the set in its own change`);
   const w = join(dir, 'world');
-  const seeded = await run(join(bin, 'worldd'), ['seed', '--facts', facts, '--dir', w, '--souls', '0', '--at', '0,0', '--entries', join(repo, 'kit/share/content/kinds')]);
+  const seeded = await run(join(bin, 'worldd'), ['seed', '--facts', facts, '--dir', w, '--souls', '0', '--at', '0,0', '--entries', join(souls, 'content/kinds')]);
   if (seeded.code !== 0) throw new Error(`${name}: worldd seed failed: ${seeded.out.slice(-1000)}`);
   await run(join(bin, 'worldd'), ['serve', '--dir', w], /listening /);
   const gw = await freePort();
@@ -196,7 +199,7 @@ async function served(name, world, dir, { bin, pkg }) {
   // One test Soul through the real pairing path: the client asks, the test owner approves, the token comes back.
   const folder = join(dir, 'searcher'), home = join(folder, '.souls');
   mkdirSync(folder);
-  const asking = run(process.execPath, [join(v2, 'client/src/pair/pair.mjs'), '--directory', directory, '--world', 'local', '--gateway', `ws://127.0.0.1:${gw}/v2/ws`,
+  const asking = run(process.execPath, [join(repo, 'src/pair/pair.mjs'), '--directory', directory, '--world', 'local', '--gateway', `ws://127.0.0.1:${gw}/v2/ws`,
     '--device', 'search runner', '--label', 'searcher'], null, { cwd: folder, env: { SOULS_HOME: home } });
   const lines = () => asking.text().split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } });
   const asked = await waitFor('the pairing code', () => lines().find((j) => j?.step === 'approve'), 30_000);
@@ -207,7 +210,7 @@ async function served(name, world, dir, { bin, pkg }) {
   if (paired.code !== 0) throw new Error(`${name}: pairing failed: ${paired.out.slice(-1000)}`);
   const soul = JSON.parse(paired.out.trim().split('\n').at(-1)).soul;
   // The Soul's background process, started by the thin command; asked on its socket once its copy has synced.
-  const started = await run(process.execPath, [join(v2, 'client/src/cli/souls.mjs'), 'status', '--soul', soul], null, { cwd: folder, env: { SOULS_HOME: home, SOULS_REPLICA_PKG: pkg } });
+  const started = await run(process.execPath, [join(repo, 'src/cli/souls.mjs'), 'status', '--soul', soul], null, { cwd: folder, env: { SOULS_HOME: home, SOULS_REPLICA_PKG: pkg } });
   if (started.code !== 0) throw new Error(`${name}: the daemon did not start: ${started.out.slice(-1000)}`);
   const socket = join(home, 'souls', soul, 'runtime', 'daemon.sock');
   const ask = (req, ms = 30_000) => request(socket, req, ms);
@@ -246,6 +249,7 @@ async function main(argv) {
   const names = (opt('--world') ?? Object.keys(SET.worlds).join(',')).split(',').filter(Boolean);
   for (const n of names) if (!SET.worlds[n]) throw new Error(`no world ${n} in the set: ${Object.keys(SET.worlds).join(', ')}`);
   // Times are read against how busy the machine was: its load average (1 min) at the start and the end, and its cores.
+  needSouls();
   const load = { start: round(loadavg()[0]), end: null, cores: cpus().length };
   const t0 = performance.now(), eng = await engine();
   for (const [k, f] of [['bin', 'worldd'], ['pkg', 'replica.js']]) if (!existsSync(join(eng[k], f))) throw new Error(`${join(eng[k], f)}: not built`);
@@ -289,7 +293,7 @@ async function main(argv) {
   if (out) {
     const git = (...a) => new Promise((ok) => { const p = spawn('git', ['-C', repo, ...a]); let s = ''; p.stdout.on('data', (d) => { s += d; }); p.on('exit', () => ok(s.trim())); });
     // The client scored, by its tree (the same on any branch or merge that carries that client) and the commit run.
-    const client = { tree: await git('rev-parse', 'HEAD:v2/client'), commit: await git('rev-parse', 'HEAD'), clean: (await git('status', '--porcelain', '--', '.')) === '' };
+    const client = { tree: await git('rev-parse', 'HEAD:src'), commit: await git('rev-parse', 'HEAD'), clean: (await git('status', '--porcelain', '--', 'src')) === '' };
     // The held-out third's per-query answers are not kept: it is read by its measures alone.
     const perQuery = results.filter((r) => r.q.set === 'tune').map((r) => ({ id: r.q.id, top1: r.outcome.top1, top3: r.outcome.top3, first: r.found[0]?.id ?? null, ms: round(r.ms) }));
     writeFileSync(resolve(out), JSON.stringify({ schema: 'souls-search-results/1', testset: SET.schema, frozen: SET.frozen, client, at: new Date().toISOString().slice(0, 10),

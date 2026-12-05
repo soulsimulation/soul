@@ -177,6 +177,9 @@
 //   souls.mjs cast [--json]                   every Soul of the home, one line each (place, doing, plan, wake, waiting,
 //                                             last turn, copy age) and the budget, listener and pause once; starts no
 //                                             client, sends nothing to a world (K51, ../home/cast.mjs)
+//   souls.mjs moments [--day YYYY-MM-DD] [--days n] [--json]   the cast's shot list: every Soul's notable moments in
+//                                             one list, newest first, one row per place and stretch, within 2,000
+//                                             characters (K56, ../shoot/moments.mjs); `recordings film <row id>` films one
 //   souls.mjs news [--all|--new]              platform news from the sites of this home's worlds, asked now: unread (or the
 //                                             last 50), then read; --new: how many and the newest title, none read.
 //                                             Any other command mentions what the last check saw once (#3708, #6072)
@@ -451,9 +454,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
 } else if (isMain(import.meta.url)) {
   let newsHome = null, updating = null, fitChars = null;
   // #3708: a command's answer mentions news not mentioned before, once; `news` and `dashboard` say it themselves,
-  // and `cast` keeps to its size (K51).
+  // and `cast` and `moments` keep to their size (K51, K56).
   const out = (v) => {
-    if (newsHome && v && typeof v === 'object' && v.ok !== false && !['news', 'dashboard', 'cast'].includes(process.argv[2])) {
+    if (newsHome && v && typeof v === 'object' && v.ok !== false && !['news', 'dashboard', 'cast', 'moments'].includes(process.argv[2])) {
       try { const n = mention(newsHome); if (n) v.news = n; } catch { /* no line */ }
     }
     // K32 (#6083): an answer that a help page explains names it, once, in `help` (help/pages.mjs).
