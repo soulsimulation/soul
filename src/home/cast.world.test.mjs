@@ -98,7 +98,7 @@ test('five Souls, one stopped: cast answers in under a second, the stopped one D
   for (const l of out.souls) assert.ok(Buffer.byteLength(l) <= LINE_MOST, l);
   for (const { id, name } of CAST.slice(0, 4)) {
     const line = out.souls.find((l) => l.startsWith(`${name} ${id} local: `));
-    assert.ok(line && !line.includes('DOWN') && /\| copy \d+[sm]$/.test(line), line);
+    assert.ok(line && !line.includes('DOWN') && !line.includes('unknown') && /\| copy \d+[sm]$/.test(line), line);
   }
   assert.match(out.souls.find((l) => l.startsWith(`${STOPPED.name} `)), /: DOWN, last known \d+s ago: \S/);
   assert.match(out.home, /^5 Souls \| budget \d+ of \d+ left this hour, \d+ of \d+ today \| no listener attached \| automation running$/);

@@ -8,7 +8,8 @@
 //   as `daemon-already-running`, naming the Soul and the pid.
 // - **Commands on a Unix socket** (`runtime/daemon.sock`), one JSON line each way. No TCP port.
 //     {"op":"status"}            where it is: connected, cursor, intents sent and answered, memory, and the world's
-//                                clock from its copy (E7b, #3516, `../clock/clock.mjs`): `clock` and `worldUs`, now
+//                                clock from its copy (E7b, #3516, `../clock/clock.mjs`): `clock` and `worldUs`, now;
+//                                with `"cast":true`, `cast: {place, doing, ageMs}` for `cast` (K51), and no arrival sent
 //     {"op":"act","verb":"...","target":"<scope hex>-<counter>"}  builds the next intent (the target optional) and
 //                                sends it once (now, or at the next sign-in)
 //     {"op":"read"}              gives and clears what happened since the last read (it never wakes the model)
@@ -1350,7 +1351,7 @@ function meNow(rows) {
 function castOf() {
   const rows = rowsOf(copy), at = whereOf(rows, ME);
   const call = (r) => r.name ?? r.id, place = at ? (at.seat ? `${call(at.seat)}, ${call(at.room)}` : call(at.room)) : null;
-  return { place, doing: meNow(rows).now ?? null, ageMs: Math.round(performance.now() - (confirmedAt ?? startedAt)) };
+  return { place, doing: meNow(rows).now ?? (at ? 'standing' : null), ageMs: Math.round(performance.now() - (confirmedAt ?? startedAt)) };
 }
 
 /** The other Souls' bodies in the copy with their metres from this Soul (`metres`: meNow's), nearest first. */
