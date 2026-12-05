@@ -123,10 +123,10 @@ test('the answer fits 2,000 characters with the rest counted; --json gives all; 
 test('whether the world serves a moment: a HEAD of its day\'s public index; no history, no answer', async () => {
   const asked = [];
   const fetchFn = async (url, o) => { asked.push([String(url), o.method]); return { ok: false, status: 404 }; };
-  assert.equal(await servedDay('http://127.0.0.1:1/w/dev/', 20_426, { fetchFn }), 'no');
-  assert.deepEqual(asked, [['http://127.0.0.1:1/w/dev/history/everyone/events/00020426', 'HEAD']]);
-  assert.equal(await servedDay('http://x/', 1, { fetchFn: async () => ({ ok: true, status: 200 }) }), 'yes');
-  assert.equal(await servedDay('http://x/', 1, { fetchFn: async () => { throw new Error('refused'); } }), 'unknown');
+  assert.equal(await servedDay('https://soul.example/s/w/dev/history/', 20_426, { fetchFn }), 'no');
+  assert.deepEqual(asked, [['https://soul.example/s/w/dev/history/history/everyone/events/00020426', 'HEAD']]);
+  assert.equal(await servedDay('https://soul.example/h/', 1, { fetchFn: async () => ({ ok: true, status: 200 }) }), 'yes');
+  assert.equal(await servedDay('https://soul.example/h/', 1, { fetchFn: async () => { throw new Error('refused'); } }), 'unknown');
   assert.equal(await servedDay(null, 1), 'unknown');
 });
 

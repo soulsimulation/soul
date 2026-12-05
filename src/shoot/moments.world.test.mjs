@@ -9,13 +9,15 @@
 // Playwright's Chromium: SOULS_PLAYWRIGHT=<folder with node_modules/playwright>. Without a checkout the test is reported
 // skipped (unproved), never passed. Everything is under one temporary folder, removed at the end.
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { command, makeHome, pairInto } from '../../tools/client-eval/director/home.mjs';
 import { recordingsDir } from './recordings.mjs';
+import { servedDay } from './moments.mjs';
+import { DAY } from '../history/history.mjs';
 import { readLog } from '../soul/digest.mjs';
 
 const SOULS = process.env.SOULS_CHECKOUT;
@@ -83,6 +85,8 @@ test('two Souls meet and speak: moments has one row naming both, and filming it 
   assert.equal(new URL(row.link).searchParams.get('place'), row.place.bare);
   assert.ok(row.link.startsWith(run.page), row.link);
   assert.equal(row.served, 'yes', 'the world\'s public history holds the day');
+  const base = JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8')).worlds[row.world].history;
+  assert.equal(await servedDay(base, Math.floor(Date.parse(row.at) * 1000 / DAY) - 400), 'no', 'a day the world never had is not served');
 
   // Filming: refused until the owner's yes for the Soul that films it; then one picture.
   const off = await last(['recordings', 'film', row.id]);
