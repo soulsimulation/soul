@@ -18,6 +18,7 @@ import { doctorCommand } from './doctor.mjs';
 export const HOME_COMMANDS = [
   'accounts',
   'adopt',
+  'cast',
   'daemons',
   'dashboard',
   'default',
@@ -382,6 +383,8 @@ export async function homeCommand(home, command, args = [], options = {}) {
     return openDashboard(home, options);
   }
   if (command === 'news') return newsCommand(home, args);
+  // K51 (#6203): every Soul of the home in one line each; a read that starts no client.
+  if (command === 'cast') return (await import('./cast.mjs')).castCommand(home, args, { souls: listSouls(home) });
   // #6086 (K35): the owner's yes to recordings, and pictures of remembered moments made from the world's history.
   if (command === 'recordings') {
     const at = args.indexOf('--soul'), named = at < 0 ? undefined : args[at + 1];

@@ -1,0 +1,94 @@
+// K51 (#6203): `cast` over a home made here. Running clients are stand-ins that answer `status`; no world.
+import { strict as assert } from 'node:assert';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { ANSWER_MOST, LINE_MOST, castCommand, castLines, castView } from './cast.mjs';
+import { runtimeOf } from './home.mjs';
+import { readSchedule } from '../schedule/schedule.mjs';
+import { planFile, writePlan } from '../schedule/plan.mjs';
+import { recordTurn, setAutomation } from '../wake/turns.mjs';
+
+const NOW = Date.UTC(2026, 11, 5, 12), MIN = 60_000;
+const at = (ms) => new Date(ms).toISOString();
+
+function home(souls) {
+  const h = mkdtempSync(join(tmpdir(), 'k51-cast-'));
+  for (const s of souls) mkdirSync(join(h, 'souls', s, 'memory'), { recursive: true });
+  return h;
+}
+const status = (soul, cast, listener = { streams: 0 }) => ({ ok: true, soul, world: 'local', listener, cast });
+const asks = [];
+const answering = (by) => async (soul, req) => {
+  asks.push({ soul, req });
+  if (!by[soul]) throw Object.assign(new Error('no socket'), { code: 'ENOENT' });
+  return by[soul];
+};
+
+test('a running Soul: its place, doing, plan, next wake, waiting, last turn and turns in 24 h, and the copy age; one peek each', async () => {
+  const h = home(['s_ada']), rows = [{ id: 's_ada', name: 'Ada', world: 'local' }];
+  writeFileSync(join(h, 'souls', 's_ada', 'memory', 'schedule.md'), `- s1 · ${at(NOW + 30 * MIN)} · wake meet Bo at the cafe\n`);
+  writeFileSync(runtimeOf(h, 's_ada').state, JSON.stringify({ wake: { queue: [{ id: 'w1' }, { id: 'w2' }] } }));
+  writePlan(planFile(h, 's_ada'), { v: 1, id: 'p1', setAt: NOW - MIN, endsAt: NOW + 20 * MIN, status: 'running', step: 1, steps: [{ text: 'a' }, { text: 'b' }, { text: 'c' }], current: null, done: [], paused: null });
+  recordTurn(h, { at: NOW - 5 * MIN, cause: 'x', souls: ['s_ada'] });
+  recordTurn(h, { at: NOW - 3 * 86_400_000, cause: 'old', souls: ['s_ada'] });
+  asks.length = 0;
+  const v = await castView({ home: h, souls: rows, askSoul: answering({ s_ada: status('s_ada', { place: 'the square', doing: 'standing', ageMs: 400 }) }), now: NOW });
+  assert.deepEqual(asks, [{ soul: 's_ada', req: { op: 'status', peek: true, cast: true } }]);
+  const s = v.souls[0];
+  assert.deepEqual([s.client, s.place, s.doing, s.plan.step, s.plan.of, s.waiting, s.missed, s.turns24h, s.nextWake], ['running', 'the square', 'standing', 2, 3, 2, 0, 1, at(NOW + 30 * MIN)]);
+  const line = castLines(v, NOW).souls[0];
+  assert.equal(line, 'Ada s_ada local: the square; standing | plan step 2 of 3, ends in 20m | wake in 30m | 2 waiting | last turn 5m ago, 1 in 24h | copy 0s');
+  assert.deepEqual(JSON.parse(readFileSync(join(runtimeOf(h, 's_ada').dir, 'cast.json'), 'utf8')), { place: 'the square', doing: 'standing', at: NOW });
+});
+
+test('a down Soul shows DOWN with its last known line, is not started, and counts what it missed', async () => {
+  const h = home(['s_bo']), rows = [{ id: 's_bo', name: 'Bo', world: 'local' }];
+  const file = join(h, 'souls', 's_bo', 'memory', 'schedule.md');
+  writeFileSync(file, `- s1 · ${at(NOW - 90 * MIN)} · wake early\n- s2 · ${at(NOW - 10 * MIN)} · wake later\n- s3 · ${at(NOW + 60 * MIN)} · wake next\n`);
+  const [m1] = readSchedule(file).entries;
+  writeFileSync(runtimeOf(h, 's_bo').state, JSON.stringify({ schedule: { marks: { [m1.key]: { missed: true, at: NOW - 80 * MIN } } } }));
+  writeFileSync(join(runtimeOf(h, 's_bo').dir, 'cast.json'), JSON.stringify({ place: 'the cafe', doing: 'sitting', at: NOW - 2 * 3_600_000 }));
+  const v = await castView({ home: h, souls: rows, askSoul: answering({}), now: NOW });
+  const s = v.souls[0];
+  assert.deepEqual([s.client, s.place, s.missed, s.nextWake, s.copyAgeMs], ['down', 'the cafe', 2, at(NOW + 60 * MIN), null]);
+  assert.equal(castLines(v, NOW).souls[0], 'Bo s_bo local: DOWN, last known 2h ago: the cafe; sitting | no plan | wake in 1h | 0 waiting | 2 missed | last turn never, 0 in 24h');
+  assert.equal(existsSync(runtimeOf(h, 's_bo').lock), false, 'no client was started');
+});
+
+test('the home once: the budget left this hour and day, whether a listener is attached, and whether automation is paused', async () => {
+  const h = home(['s_ada', 's_bo']), rows = [{ id: 's_ada', name: 'Ada', world: 'local' }, { id: 's_bo', name: 'Bo', world: 'local' }];
+  setAutomation(h, { hour: 4, day: 20 });
+  setAutomation(h, { paused: true });
+  recordTurn(h, { at: NOW - 5 * MIN, cause: 'x', souls: ['s_ada'] });
+  const by = { s_ada: status('s_ada', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 1 }) };
+  const out = castLines(await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW }), NOW);
+  assert.equal(out.home, '2 Souls | budget 3 of 4 left this hour, 19 of 20 today | listener attached (1) | automation paused');
+  const none = castLines(await castView({ home: h, souls: rows, askSoul: answering({}), now: NOW }), NOW);
+  assert.match(none.home, /no listener attached/);
+});
+
+test('each line is at most 200 bytes, eight Souls fit 2,000 characters, and more are counted, not cut silently', async () => {
+  const ids = Array.from({ length: 12 }, (_, k) => `s_k51soul${String(k).padStart(2, '0')}`), h = home(ids);
+  const rows = ids.map((id) => ({ id, name: `Ålesund-Wanderer ${id} the very long named`, world: 'a-world-with-a-long-name' }));
+  const by = Object.fromEntries(ids.map((id) => [id, status(id, { place: 'the long hall of the northern guild house by the harbour', doing: 'walking to the far bench by the window (b-12), at most 40 s left', ageMs: 1200 })]));
+  const all = castLines(await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW }), NOW);
+  for (const l of all.souls) assert.ok(Buffer.byteLength(l) <= LINE_MOST, l);
+  assert.ok(JSON.stringify(all).length <= ANSWER_MOST);
+  assert.equal(all.souls.length + Number(/^(\d+) more/.exec(all.more)[1]), 12, 'every Soul is shown or counted');
+  const eight = castLines(await castView({ home: h, souls: rows.slice(0, 8), askSoul: answering(by), now: NOW }), NOW);
+  assert.equal(eight.souls.length, 8, 'eight Souls fit');
+  assert.ok(JSON.stringify(eight).length <= ANSWER_MOST);
+  assert.equal(eight.more, undefined);
+});
+
+test('cast --json gives the same facts as data; other words are refused', async () => {
+  const h = home(['s_ada']), rows = [{ id: 's_ada', name: 'Ada', world: 'local' }];
+  const askSoul = answering({ s_ada: status('s_ada', { place: 'the square', doing: 'standing', ageMs: 0 }) });
+  const data = await castCommand(h, ['--json'], { souls: rows, askSoul, now: NOW });
+  assert.deepEqual([data.ok, data.paused, data.budget.hourLeft, data.listener.attached, data.souls[0].place, data.souls[0].client], [true, false, data.budget.hour, false, 'the square', 'running']);
+  const text = await castCommand(h, [], { souls: rows, askSoul, now: NOW });
+  assert.match(text.souls[0], /^Ada s_ada local: the square; standing/);
+  assert.equal((await castCommand(h, ['--all'], { souls: rows, askSoul })).code, 'cast-usage');
+});
