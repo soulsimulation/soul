@@ -10,7 +10,7 @@
 //   OPENCLAW_MJS=<openclaw package>/openclaw.mjs OPENCLAW_NODE=<node 24 or newer> \
 //     node tools/client-eval/harness/kit.mjs run --dir .local/<fresh> --harness tools/client-eval/harness/openclaw.mjs
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -54,12 +54,13 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
         log(`openclaw: automation ${id} watches next`);
         // The keeper: an on-exit job turns itself off when it fires, and only its turn turns it on again; a Gateway
         // stopped between the two would leave nothing listening. Enabling a job that watches already changes nothing.
-        const k = cli(['cron', 'add', '--name', 'souls-keeper', '--every', '1m', '--command-argv', JSON.stringify([node, mjs, 'cron', 'enable', id, '--port', port]),
+        const k = cli(['cron', 'add', '--name', 'souls-keeper', '--every', '30s', '--command-argv', JSON.stringify([node, mjs, 'cron', 'enable', id, '--port', port]),
           '--command-cwd', seat.folder, '--no-deliver', '--json']);
         if (k.status !== 0) throw new Error(`openclaw keeper: ${k.stderr.slice(0, 200)}`);
         writeFileSync(join(kit, 'keeper-id'), JSON.parse(k.stdout.slice(k.stdout.indexOf('{'))).id);
       }
-      tail ??= setInterval(() => {
+      // The turns file read as soon as it changes (and every 100 ms), so a close counts before the kit sees it.
+      const pull = () => {
         const all = readFileSync(join(kit, 'turns.jsonl'), 'utf8').split('\n').filter(Boolean);
         for (const raw of all.slice(read)) {
           const t = JSON.parse(raw);
@@ -70,8 +71,8 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
           if (t.killHand) h.kill();
         }
         read = all.length;
-      }, 100);
-      tail.unref();
+      };
+      if (!tail) { tail = setInterval(pull, 100); tail.unref(); watch(join(kit, 'turns.jsonl'), { persistent: false }, pull); }
     },
     /** Ends OpenClaw as its own stop does: SIGTERM to the Gateway, which ends the watched command's process tree. */
     async kill() {

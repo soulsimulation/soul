@@ -22,7 +22,7 @@ the "souls next:" message that began the turn. Your owner's yes: that escalation
 again"), and sandbox network for the client.
 
 OpenClaw: a turn is not given the output. Once: "openclaw cron add --name souls-next --on-exit 'node eden.mjs next
-> next.out; echo $? >> next.out' --session current --message <serve next.out>", and a keeper (--every 1m) running
+> next.out; echo $? >> next.out' --session current --message <serve next.out>", and a keeper (--every 30s) running
 "openclaw cron enable <id>". Each turn: serve next.out (last line: exit code), then enable it; on 4 or 1 disable both.
 
 Others, first that fits (script as model):

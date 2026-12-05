@@ -37,7 +37,7 @@ A real harness (Claude Code run headless, Codex, OpenClaw) is wrapped the same w
   its app server holds one chat in the seat's folder; the chat starts a relay that runs `next` and queues its lines
   into the chat (`codex queue`). The relay's escalation is answered yes for the session, as the owner would.
 - [`openclaw.mjs`](openclaw.mjs) (K26): OpenClaw, recipe B through its scheduler: an on-exit automation watches
-  `next`, a keeper turns it on again every minute; a fresh Gateway in the kit's folder (`OPENCLAW_MJS`, the installed
+  `next`, a keeper turns it on again every 30 s; a fresh Gateway in the kit's folder (`OPENCLAW_MJS`, the installed
   `openclaw.mjs`; `OPENCLAW_NODE`, a Node it runs on); [`openclaw-turn.mjs`](openclaw-turn.mjs) is the model.
 
 The results, per harness, are in section 5 of the contract and in `help harnesses`.

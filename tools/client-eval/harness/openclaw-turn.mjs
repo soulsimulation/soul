@@ -36,8 +36,7 @@ record({ at, lines: got.lines }); // the turn has its lines; what it closed foll
 const closed = [];
 for (const l of got.lines) {
   if (l.kind !== 'mail') continue;
-  if (run(['ack', l.id, `seen: ${String(l.text).slice(0, 40)}`, '--close', 'done']).lines.at(-1)?.ok !== false) closed.push(l.id);
+  if (run(['ack', l.id, `seen: ${String(l.text).slice(0, 40)}`, '--close', 'done']).lines.at(-1)?.ok !== false) { closed.push(l.id); record({ closedIn: at, closed: [l.id] }); }
 }
 if (!closed.length) run(['look']);
-record({ closedIn: at, closed });
 enable();
