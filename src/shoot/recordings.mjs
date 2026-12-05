@@ -75,6 +75,28 @@ export function momentOf(records, id) {
   return { record: id, at: r.at, worldUs: ms * 1000, place: bare, world, name: r.seen?.[place] ?? null };
 }
 
+/** The page's address for a moment: the place in `?place=`, the world time in `#t=` (and nothing else of the page's). */
+export function momentAddress(page, moment) {
+  let u;
+  try { u = new URL(page); } catch { throw fail('page-not-a-url', 'the world page is not an address'); }
+  u.searchParams.set('place', moment.place);
+  u.hash = new URLSearchParams({ t: String(Math.round(moment.worldUs)) }).toString();
+  return u.href;
+}
+
+/** The world page to film in: `--page`, else `SOULS_PAGE`, else the page of the record's world in config.json, else the home's only one. */
+export function pageFor(home, world, { page = null, env = {} } = {}) {
+  if (page) return page;
+  if (env.SOULS_PAGE) return env.SOULS_PAGE;
+  let worlds = {};
+  try { worlds = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds ?? {}; } catch { /* no config */ }
+  const own = world && worlds[world] ? worlds[world].page ?? worlds[world].url : null;
+  if (own) return own;
+  const all = Object.values(worlds).map((w) => w.page ?? w.url).filter(Boolean);
+  if (all.length === 1) return all[0];
+  throw fail('which-page', 'no page for this world in config.json: give it as --page <url>');
+}
+
 /** A moment's picture file: from the record id, so one moment has one file. */
 export const fileOf = (record) => `${createHash('sha256').update(String(record)).digest('hex').slice(0, 16)}.jpg`;
 

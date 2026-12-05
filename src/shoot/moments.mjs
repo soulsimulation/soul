@@ -8,7 +8,7 @@
 // (a meetup of three is one row). It says when (real time, and the world's day and time where memory has it), the named
 // place, which Souls of the home were there, one line of what happened, the link that opens the world's page at that
 // moment and place, whether a still exists, and whether the world still serves that moment. `recordings film <row id>`
-// films a row as K35 films a record (../shoot/recall.mjs), on the filming Soul's own yes (`recordings on`).
+// films a row as K35 films a record (`recall.mjs`, loaded by the home commands alone), on the filming Soul's own yes (`recordings on`).
 //
 // A read of the home's own records: each Soul's memory log and recordings index. The one question asked of a world is
 // whether its public history still holds the moment's day (`history/everyone/events/<day>`, the index any viewer reads),
@@ -18,8 +18,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readLog } from '../soul/digest.mjs';
 import { soulDay } from '../home/soul-day.mjs';
-import { placeOfRecord, readRecordings } from './recordings.mjs';
-import { momentAddress, pageFor } from './recall.mjs';
+import { momentAddress, pageFor, placeOfRecord, readRecordings } from './recordings.mjs';
 import { DAY, keys } from '../history/history.mjs';
 
 export const USAGE = 'moments [--day YYYY-MM-DD] [--days n] [--json]';
@@ -100,8 +99,9 @@ export function momentsOf(home, souls, { day = null, days = DAYS } = {}) {
 
 function shapeRow(home, { first, last, events }, on) {
   const souls = [...new Map(events.map((e) => [e.soul, { id: e.soul, name: e.name }])).values()];
-  // One line: each Soul's sentences in turn while they fit, the rest counted.
-  const lines = [...new Set(events.map((e) => `${e.name}: ${e.text}`))];
+  // One line: each Soul's sentences in turn while they fit, arrivals last, the rest counted.
+  const arrival = (e) => /^(?:Went to|Arrived at) /.test(e.text);
+  const lines = [...new Set([...events.filter((e) => !arrival(e)), ...events.filter(arrival)].map((e) => `${e.name}: ${e.text}`))];
   let text = '';
   for (const [k, l] of lines.entries()) {
     const rest = lines.length - k - 1, next = text ? `${text} ${l}` : l;

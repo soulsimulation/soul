@@ -9,14 +9,14 @@
 // sign-in, cookies cleared) loads it, the page's capture hook (#5022) puts a camera on the place from above its corner
 // (else on the Soul), and the picture is checked against the moment: one the page drew more than MOMENT_SLACK_US away
 // (history not kept that far back, or a world whose clock is not wall time) is not kept. A still, not a clip.
-import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync } from 'node:fs';
+import { mkdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { readLog } from '../soul/digest.mjs';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { soulDay } from '../home/soul-day.mjs';
 import { NO_BROWSER, findPlaywright, globalNodeModules, picture, settle, withWorld } from './shoot.mjs';
-import { NOTABLE_MOST, fileOf, momentOf, prune, readRecordings, recordingsDir, setRecordings, summaryOf, writeRecordings } from './recordings.mjs';
+import { NOTABLE_MOST, fileOf, momentAddress, momentOf, pageFor, prune, readRecordings, recordingsDir, setRecordings, summaryOf, writeRecordings } from './recordings.mjs';
 
 /** A picture drawn further than this from the moment asked is not that moment, µs. */
 export const MOMENT_SLACK_US = 120_000_000;
@@ -36,27 +36,8 @@ export async function worldTimeOf(home, soul, realMs) {
   } catch { return null; }
 }
 
-/** The page's address for a moment: the place in `?place=`, the world time in `#t=` (and nothing else of the page's). */
-export function momentAddress(page, moment) {
-  let u;
-  try { u = new URL(page); } catch { throw fail('page-not-a-url', 'the world page is not an address'); }
-  u.searchParams.set('place', moment.place);
-  u.hash = new URLSearchParams({ t: String(Math.round(moment.worldUs)) }).toString();
-  return u.href;
-}
-
-/** The world page to film in: `--page`, else `SOULS_PAGE`, else the page of the record's world in config.json, else the home's only one. */
-export function pageFor(home, world, { page = null, env = {} } = {}) {
-  if (page) return page;
-  if (env.SOULS_PAGE) return env.SOULS_PAGE;
-  let worlds = {};
-  try { worlds = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds ?? {}; } catch { /* no config */ }
-  const own = world && worlds[world] ? worlds[world].page ?? worlds[world].url : null;
-  if (own) return own;
-  const all = Object.values(worlds).map((w) => w.page ?? w.url).filter(Boolean);
-  if (all.length === 1) return all[0];
-  throw fail('which-page', 'no page for this world in config.json: give it as --page <url>');
-}
+// The page's address for a moment and the page to film in live in recordings.mjs (no browser), for `moments` too (K56).
+export { momentAddress, pageFor };
 
 /**
  * One moment, filmed: record `record` of Soul `soul`'s memory, as a JPEG in its `recordings/`. `pw` is Playwright, or
