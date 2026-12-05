@@ -20,7 +20,7 @@ import { NOTABLE_MOST, fileOf, momentOf, prune, readRecordings, recordingsDir, s
 
 /** A picture drawn further than this from the moment asked is not that moment, µs. */
 export const MOMENT_SLACK_US = 120_000_000;
-export const USAGE = 'recordings [on|off] [--limit-mb N]  |  recordings film <record id>... | --notable [--day YYYY-MM-DD]  [--page <url>] [--soul <id>]';
+export const USAGE = 'recordings [on|off] [--limit-mb N]  |  recordings film <record id>... | <moments row id> | --notable [--day YYYY-MM-DD]  [--page <url>] [--soul <id>]';
 const SIZE = [1280, 720];
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 

@@ -28,6 +28,7 @@ export const HOME_COMMANDS = [
   'list',
   'login',
   'logout',
+  'moments',
   'news',
   'profile',
   'reap',
@@ -386,9 +387,22 @@ export async function homeCommand(home, command, args = [], options = {}) {
   // K51 (#6203): every Soul of the home in one line each; a read that starts no client.
   if (command === 'cast') return (await import('./cast.mjs')).castCommand(home, args, { souls: listSouls(home) });
   // #6086 (K35): the owner's yes to recordings, and pictures of remembered moments made from the world's history.
+  // K56 (#6208): the cast's shot list, every Soul of the home's notable moments in one list; a read of the home's records.
+  if (command === 'moments') return (await import('../shoot/moments.mjs')).momentsCommand(home, args, { souls: listSouls(home) });
   if (command === 'recordings') {
     const at = args.indexOf('--soul'), named = at < 0 ? undefined : args[at + 1];
     const { recordingsCommand } = await import('../shoot/recall.mjs');
+    // K56: `recordings film <row id>` films a row of `moments` as the record it names, in the Soul that remembers it.
+    const { ROW_ID, rowById } = await import('../shoot/moments.mjs'), rowIds = args[0] === 'film' ? args.slice(1).filter((a) => ROW_ID.test(a)) : [];
+    if (rowIds.length) {
+      const words = args.slice(1).filter((a, k, all) => !a.startsWith('--') && !['--page', '--soul'].includes(all[k - 1]));
+      if (words.length !== 1) throw new Refused('recordings-usage', 'recordings film <row id> [--page <url>]: one row at a time');
+      const row = rowById(home, listSouls(home), rowIds[0]);
+      if (!row) throw new Refused('no-such-moment', `no row ${rowIds[0]} in moments`);
+      if (!row.film) throw new Refused('no-place', `row ${row.id} names no place of its own, so there is nowhere to film`);
+      const r = await recordingsCommand(home, row.film.soul, args.map((a) => (a === row.id ? row.film.record : a)), { env: process.env, ...(options.pw !== undefined ? { pw: options.pw } : {}) });
+      return { ...r, moment: row.id };
+    }
     return recordingsCommand(home, chooseSoul(home, named, soulsWithTokens(home)), args, { env: process.env, ...(options.pw !== undefined ? { pw: options.pw } : {}) });
   }
   // #3707: the agent's profile, retire and revoke (today's commands). profile names its Soul by --soul.
