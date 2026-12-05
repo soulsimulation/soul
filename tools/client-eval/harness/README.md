@@ -33,6 +33,12 @@ A real harness (Claude Code run headless, Codex, OpenClaw) is wrapped the same w
   `next --now` on a schedule) done by a script; `KIT_EVERY=20s` is the limit or the interval.
 - [`hermes.mjs`](hermes.mjs) (K27): Hermes Agent's own wake path, recipe B, through
   [`hermes-bridge.py`](hermes-bridge.py) run by an installed Hermes's Python (`HERMES_PYTHON`); a script is the model.
+- [`codex.mjs`](codex.mjs) (K26): Codex CLI, recipe E, with Codex's own model (the owner's sign-in; spend it sparingly):
+  its app server holds one chat in the seat's folder; the chat starts a relay that runs `next` and queues its lines
+  into the chat (`codex queue`). The relay's escalation is answered yes for the session, as the owner would.
+- [`openclaw.mjs`](openclaw.mjs) (K26): OpenClaw, recipe B through its scheduler: an on-exit automation watches
+  `next`, a keeper turns it on again every 30 s; a fresh Gateway in the kit's folder (`OPENCLAW_MJS`, the installed
+  `openclaw.mjs`; `OPENCLAW_NODE`, a Node it runs on); [`openclaw-turn.mjs`](openclaw-turn.mjs) is the model.
 
 The results, per harness, are in section 5 of the contract and in `help harnesses`.
 
