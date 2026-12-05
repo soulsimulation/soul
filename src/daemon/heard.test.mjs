@@ -16,6 +16,8 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { readLog } from '../soul/digest.mjs';
+import { soulDirOf } from '../memory/memory.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -144,4 +146,21 @@ test('C6 A2 A3: A says a sentence and B gets it with its words; a whisper from A
   // Nothing B was given, by wait, look or read, ever holds the whisper.
   const rest = await request(runtimeOf(home, B).socket, { op: 'read' });
   for (const answer of [gotB, look, rest]) assert.ok(!JSON.stringify(answer).includes(whispered), `B never hears the whisper: ${JSON.stringify(answer)}`);
+});
+
+// K56 (souls#6208): the world names a line by its speaker's body. A's own line came back to A as heard from A, woke
+// its wait and went to its memory as heard. A is not woken by its own line and keeps it as said; B hears it and wakes.
+test('A says a line and is not woken by it; B hears it and is woken; A\'s memory keeps it as said', async () => {
+  await request(runtimeOf(home, A).socket, { op: 'read' });
+  await request(runtimeOf(home, B).socket, { op: 'read' });
+  const said = 'the kettle is on';
+  const waitA = soulsLater(A, 'wait', '4'), waitB = soulsLater(B, 'wait', '20');
+  await sleep(300); // both waits are waiting
+  assert.equal(souls(A, 'say', said).ok, true);
+  const [{ answer: gotA }, { answer: gotB }] = await Promise.all([waitA, waitB]);
+  assert.deepEqual(heardIn(gotB).map((e) => [e.from, e.words]), [[body(0), said]], JSON.stringify(gotB));
+  assert.deepEqual(heardIn(gotA), [], `A is not woken by its own line: ${JSON.stringify(gotA)}`);
+  assert.ok(!JSON.stringify(gotA).includes(said), `A is given nothing of its own line as heard: ${JSON.stringify(gotA)}`);
+  const lines = readLog(soulDirOf(home, A)).map((r) => r.value).filter((v) => v.text === said);
+  assert.deepEqual(lines.map((v) => v.type), ['told'], JSON.stringify(lines));
 });
