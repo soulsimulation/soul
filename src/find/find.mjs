@@ -35,11 +35,11 @@ export const stem = (w) => (w.length < 4 || w[w.length - 1] !== 's' ? w : w.leng
 export const hit = (q, words) => words.some((w) => w === q || stem(w) === stem(q) || (q.length >= 4 && w.startsWith(q)));
 
 /** The fields a word may hit, in the order it is tried, with what each scores. */
-const SCORES = [['name', 5], ['id', 4], ['alias', 4], ['kind', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1]];
+const SCORES = [['name', 5], ['id', 4], ['alias', 4], ['kind', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1], ['card', 1]];
 const SCORE = new Map(SCORES);
 /** The first field word `w` hits, or null. */
 const fieldOf = (w, fields) => SCORES.find(([f]) => hit(w, fields[f] ?? []))?.[0] ?? null;
-const OWN = new Set(['name', 'id', 'alias', 'kind', 'state', 'verb', 'what']);
+const OWN = new Set(['name', 'id', 'alias', 'kind', 'state', 'verb', 'what', 'card']);
 
 /** catalog.mjs `score`: every word must hit a field; the name exactly adds 6. */
 export function score(q, fields) {
@@ -128,7 +128,7 @@ const wordsOf = (row) => {
   let w = WORDS.get(row);
   if (!w) {
     const upNames = upOf(row).flatMap((u) => [u.name, ...(u.aliases ?? [])].map(tokensOf)).filter((t) => t.length);
-    WORDS.set(row, (w = { name: tokensOf(row.name), id: [...tokensOf(row.id), ...tokensOf(row.soul)], alias: (row.aliases ?? []).flatMap(tokensOf), kind: kindTokens(row.kind), what: tokensOf(row.what), up: upNames.flat(), upNames, verb: [], state: [], states: [], names: [tokensOf(row.name), ...(row.aliases ?? []).map(tokensOf)], heads: headsOf([row.name, ...(row.aliases ?? [])]) }));
+    WORDS.set(row, (w = { name: tokensOf(row.name), id: [...tokensOf(row.id), ...tokensOf(row.soul)], alias: (row.aliases ?? []).flatMap(tokensOf), kind: kindTokens(row.kind), what: tokensOf(row.what), up: upNames.flat(), upNames, verb: [], cardWords: [], state: [], states: [], names: [tokensOf(row.name), ...(row.aliases ?? []).map(tokensOf)], heads: headsOf([row.name, ...(row.aliases ?? [])]) }));
   }
   return w;
 };
@@ -146,9 +146,9 @@ function withKind(row, kinds, cache, rows = null) {
   if (!kinds) return own;
   const k = row.entry ?? row.kind;
   let c = cache.get(k);
-  if (!c) { const verbs = verbsOf(kinds[k]); cache.set(k, (c = { what: kindWordsOf(kinds[k]), verbs, verb: verbs.flatMap(tokensOf), defs: stateDefsOf(kinds[k]) })); }
+  if (!c) { const verbs = verbsOf(kinds[k]); cache.set(k, (c = { what: kindWordsOf(kinds[k]), card: cardWordsOf(kinds[k]), verbs, verb: verbs.flatMap(tokensOf), defs: stateDefsOf(kinds[k]) })); }
   const states = stateWordsOf(stateOf(row, c.defs, rows));
-  return { ...own, what: c.what.length ? [...own.what, ...c.what] : own.what, verb: c.verb, verbs: c.verbs, state: states.flatMap((s) => tokensOf(s.word)), states };
+  return { ...own, what: c.what.length ? [...own.what, ...c.what] : own.what, verb: c.verb, cardWords: c.card, verbs: c.verbs, state: states.flatMap((s) => tokensOf(s.word)), states };
 }
 
 /** A kind entry's own words for what its things are and do (souls-entry/1): its card's category and synonyms, and its
@@ -158,6 +158,13 @@ export function kindWordsOf(e) {
   if (!e || typeof e !== 'object') return [];
   const said = (key) => (typeof e.text?.[key] === 'string' ? e.text[key] : key);
   return [e.card?.category, ...(e.card?.synonyms ?? []).map(said), ...Object.keys(e.forms ?? {})].flatMap(tokensOf);
+}
+/** K48 (#6192): the everyday words a kind's own card says of its things, what they are for and how they are used
+ *  ("post a letter in its slot", "climb on one and go round"): its card sentence and its how-tos. */
+export function cardWordsOf(e) {
+  if (!e || typeof e !== 'object' || !e.text) return [];
+  const t = e.text, lines = [typeof e.card?.text === 'string' ? t[e.card.text] : null, ...Object.entries(t).filter(([k]) => k.startsWith('howto')).map(([, v]) => v)];
+  return [...new Set(lines.filter((s) => typeof s === 'string').flatMap(tokensOf).filter((w) => !/^\d+$/.test(w)))];
 }
 
 /** Where a row is, by the names above it: the nearest three that are names, not a kind and number the copy gave a
@@ -185,7 +192,7 @@ function indexOf(rows, kinds) {
   let x = INDEXES.get(slot);
   if (x?.rows === rows) return x;
   if (!x) {
-    INDEXES.set(slot, (x = { rows: null, byStem: new Map(), words: new Map(), names: new Map(), of: new Map(), kindWords: new Map() }));
+    INDEXES.set(slot, (x = { rows: null, byStem: new Map(), words: new Map(), names: new Map(), cardStem: new Map(), cardWords: new Map(), of: new Map(), kindWords: new Map() }));
     const list = [...rows.values()];
     let i = 0;
     const slice = () => {
@@ -217,6 +224,7 @@ function add(x, row, kinds, rows) {
   x.of.set(row, { w });
   for (const f of FIELDS) for (const word of w[f]) { put(x.byStem, stem(word), row); put(x.words, word, row); }
   for (const f of NAMES) for (const word of w[f]) put(x.names, word, row);
+  for (const word of w.cardWords) { put(x.cardStem, stem(word), row); put(x.cardWords, word, row); }
 }
 function drop(x, row) {
   const at = x.of.get(row);
@@ -224,15 +232,20 @@ function drop(x, row) {
   x.of.delete(row);
   for (const f of FIELDS) for (const word of at.w[f]) { take(x.byStem, stem(word), row); take(x.words, word, row); }
   for (const f of NAMES) for (const word of at.w[f]) take(x.names, word, row);
+  for (const word of at.w.cardWords) { take(x.cardStem, stem(word), row); take(x.cardWords, word, row); }
 }
 // A word most rows hold once is kept as that row alone, and as a set once a second row holds it.
 const put = (m, k, row) => { const s = m.get(k); if (s === undefined) m.set(k, row); else if (s instanceof Set) s.add(row); else if (s !== row) m.set(k, new Set([s, row])); };
 const take = (m, k, row) => { const s = m.get(k); if (s === row) m.delete(k); else if (s instanceof Set && s.delete(row) && !s.size) m.delete(k); };
 const each = (s) => (s === undefined ? [] : s instanceof Set ? s : [s]);
 /** The rows a word can hit (`hit`): those holding a word of its stem, or, for a word of four letters or more, a word it begins. */
-function rowsHit(x, q, into) {
+function rowsHit(x, q, into, card = false) {
   for (const row of each(x.byStem.get(stem(q)))) into.add(row);
   if (q.length >= 4) for (const [word, rs] of x.words) if (word.startsWith(q)) for (const row of each(rs)) into.add(row);
+  if (card) {
+    for (const row of each(x.cardStem.get(stem(q)))) into.add(row);
+    if (q.length >= 4) for (const [word, rs] of x.cardWords) if (word.startsWith(q)) for (const row of each(rs)) into.add(row);
+  }
   return into;
 }
 
@@ -254,8 +267,7 @@ export function find(rows, words, { limit = 8, within, metres, kinds, kindRows =
   const is = String(state ?? '').trim().toLowerCase().replace(/\s+/g, '_');
   if (is) filters.push((row, w) => (w.states ?? []).some((s) => s.word === is));
   if (!q.length && !filters.length) return { found: [], note: 'Say what to find.' };
-  const map = rows instanceof Map ? rows : null, x = map ? indexOf(map, kinds) : null;
-  // K16: the places holding rows by their outlines
+  const map = rows instanceof Map ? rows : null, x = map ? indexOf(map, kinds) : null;  // K16: the places holding rows by their outlines
   const ins = map ? insideOf(map) : null;
   const list = map || Array.isArray(rows) ? rows : [...rows];
   const each = () => (list instanceof Map ? list.values() : list);
@@ -275,24 +287,25 @@ export function find(rows, words, { limit = 8, within, metres, kinds, kindRows =
   // K10: the word that says what is wanted: the last before "in", "at", "on", "of" ("the fridge in the kitchen")
   const head = tokensOf(String(words ?? '').toLowerCase().split(/\b(?:in|inside|at|on|of|near|by|with)\b/)[0]).at(-1) ?? q.at(-1);
   /** The rows a word hits, by the index, kept for this find. */
-  const hitBy = new Map(), hitsOf = (w) => {
-    let s = hitBy.get(w);
+  const hitBy = new Map(), hitsOf = (w, card = false) => {
+    const key = card ? `card ${w}` : w;
+    let s = hitBy.get(key);
     if (!s) {
-      hitBy.set(w, (s = rowsHit(x, w, new Set())));
+      hitBy.set(key, (s = rowsHit(x, w, new Set(), card)));
       for (const g of namedBy(w)) for (const id of ins.holds(g.id)) s.add(map.get(id));
     }
     return s;
   };
   /** The rows the words `q` find, scored; `h` is the word that says what is wanted. `every` (K10's other readings):
    *  only the rows holding a word each word hits, so a reading costs no more than its rarest word's rows. */
-  const rank = (q, h = head, every = false) => {
+  const rank = (q, h = head, every = false, card = false) => {
     const out = [];
     hidden = 0;
     // A row any word scores holds a word each of them hits, and a whole name standing in the words holds one of them:
     // the rows no word hits score nothing, and are passed by without reading them.
     let hits = null;
     if (x && q.length && every) {
-      const sets = q.map(hitsOf).sort((a, b) => a.size - b.size);
+      const sets = q.map((w) => hitsOf(w, card)).sort((a, b) => a.size - b.size);
       hits = [...sets[0]].filter((row) => sets.every((s) => s.has(row)));
     } else if (x && q.length) {
       hits = new Set();
@@ -309,7 +322,7 @@ export function find(rows, words, { limit = 8, within, metres, kinds, kindRows =
     }
     for (const row of hits ?? each()) {
       if (!row || (within && !within.has(row.id)) || mine(row)) continue;
-      const { w, up } = infoOf(row);
+      const { w: own, up } = infoOf(row), w = card ? { ...own, card: own.cardWords } : own;
       if (filters.length && !filters.every((f) => f(row, w, up))) continue;
       let s = 1;
       if (q.length) {
@@ -340,21 +353,36 @@ export function find(rows, words, { limit = 8, within, metres, kinds, kindRows =
   // K10: no row holds every word: forgive (a word misspelt or said another way, a state, a stray word), and say how.
   // Not while a Map's index is first built: each other reading would read every row (a cold Eden find took 0.4 s).
   if (!out.length && q.length && (x || !(rows instanceof Map))) {
-    for (const t of forgiving(q, held, nameWords, head)) {
+    const bestOf = (t, card) => {
       let best = null;
       for (const alt of t.alts) {
-        const o = rank(alt.q, alt.head, true);
+        const o = rank(alt.q, alt.head, true, card);
         if (o.length) for (const r of o) r.s -= alt.cost;
         if (o.length && (!best || o[0].s > best.out[0].s)) best = { out: o, alt };
       }
-      if (!best) continue;
-      if (t.near) { near = { out: best.out, unmatched: t.unmatched }; break; }
+      return best;
+    };
+    const take = (best, t) => {
       out = best.out.sort((a, b) => b.s - a.s || bigness(b.row) - bigness(a.row) || a.m - b.m || byName(String(a.row.name), String(b.row.name)));
       ({ q: used } = best.alt);
       unmatched = t.unmatched;
       read = best.alt.read;
-      break;
+    };
+    // K48 (#6192): when no reading finds a row by its names and kind, the same readings again with what each kind's
+    // card says its things are for ("post a letter", "wash your hands"), before the nearest names
+    const tried = [], byCard = () => {
+      for (const t of tried) { const best = bestOf(t, true); if (best) { take(best, t); return true; } }
+      return false;
+    };
+    let done = false;
+    for (const t of forgiving(q, held, nameWords, head)) {
+      if (t.near && byCard()) { done = true; break; }
+      const best = bestOf(t, false);
+      if (t.near) { if (best) near = { out: best.out, unmatched: t.unmatched }; done = true; break; }
+      if (best) { take(best, t); done = true; break; }
+      tried.push(t);
     }
+    if (!done) byCard();
   }
   const shown = (r) => {
     const { row, w, up, m } = r, at = inOf(row, up), why = whyOf(used, w, up, inside, does, is);
@@ -411,7 +439,8 @@ function otherwise(q, h, w) {
   const at = q.indexOf(h);
   if (at < 1 || fieldOf(h, w) !== 'what') return false;
   const before = q[at - 1];
-  return w.names.some((n) => n.some((t, i) => i + 1 < n.length && hit(before, [t]) && !hit(h, [n[i + 1]])));
+  // K48: the name's next word is a word, not a number ("post a letter" is no "postbox 1" said otherwise)
+  return w.names.some((n) => n.some((t, i) => i + 1 < n.length && !/^\d+$/.test(n[i + 1]) && hit(before, [t]) && !hit(h, [n[i + 1]])));
 }
 
 /** Every word the rows hold in `fields`, once. */
@@ -551,7 +580,7 @@ function whyOf(q, w, up, inside, does, is) {
   if (is) out.push(`state: ${(w.states ?? []).find((s) => s.word === is)?.said ?? is} (--state)`);
   return out;
 }
-const WHY = { name: 'name', id: 'id', alias: 'alias', kind: 'kind', up: 'in', state: 'state', verb: 'does', what: 'is' };
+const WHY = { name: 'name', id: 'id', alias: 'alias', kind: 'kind', up: 'in', state: 'state', verb: 'does', what: 'is', card: 'card' };
 
 /** #5926: a row that is a kind's record (`souls:kind`, any revision), not a place or a thing. */
 export const isKindRow = (r) => /(^|:)kind$/.test(String(r?.kind ?? '').replace(/@.*$/, ''));
