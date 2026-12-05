@@ -168,7 +168,7 @@ import { bellOf, bellView } from '../away/bell.mjs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
-import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn } from '../brief/brief.mjs';
+import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
 import { changedBetween, decode, forgetTaken, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find } from '../find/find.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
@@ -1346,6 +1346,13 @@ function meNow(rows) {
   return { now, holding: holdingOf(rows).holding ?? [], metres: metresFrom(rows, body.id, { placed: true }) ?? undefined };
 }
 
+/** K51 (#6203): `cast`'s facts for this Soul: the named place its body is in, what it is doing, the copy's age (ms). */
+function castOf() {
+  const rows = rowsOf(copy), at = whereOf(rows, ME);
+  const place = at ? (at.seat ? `${at.seat.name}, ${at.room.name}` : at.room.name) : null;
+  return { place, doing: meNow(rows).now ?? null, ageMs: Math.round(performance.now() - (confirmedAt ?? startedAt)) };
+}
+
 /** The other Souls' bodies in the copy with their metres from this Soul (`metres`: meNow's), nearest first. */
 function soulsAround(rows, metres) {
   const me = [...rows.values()].find((r) => r.id === ME || r.soul === ME);
@@ -1753,11 +1760,12 @@ async function answer(req, conn = null) {
         hearing: ws?.hearing ?? null, viewGrants, viewKinds: [...viewKinds],
         // The Soul's own body in the copy, once born (a joined body is minted, not the Soul's id): `act wave:<body>`.
         body: [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id ?? null,
-        ...((arrive(), arrival()) ?? { in_world: seat.grant.actor !== 'creator' }),
+        ...((req.cast === true || arrive(), arrival()) ?? { in_world: seat.grant.actor !== 'creator' }), // `cast` sends nothing
         listener: listenerOf(), // #5921: a live `stream` holding the owner's presence, and their answer to it
         rssBytes: rss, heapBytes: heapUsed, upMs: Date.now() - since, now: state.now ?? null, daemonClient: CLIENT, lastCommand: lastAsked,
         beatLateMs: Math.max(beatLate.worst, beatLate.last),
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
+        ...(req.cast === true ? { cast: castOf() } : {}), // K51 (#6203): `cast`'s one line
       };
     }
     case 'look': if (req.this !== undefined) { // E303: `look <assembly id>`, every place of it
