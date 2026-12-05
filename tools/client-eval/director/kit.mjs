@@ -32,6 +32,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
 import { runtimeOf } from '../../../src/home/home.mjs';
+import { readTurns as readTurnRows } from '../../../src/wake/turns.mjs';
 import { CLI, command, makeHome, pairInto } from './home.mjs';
 
 export const TEMPLATE = 'worlds/templates/eden-district.json';
@@ -79,6 +80,13 @@ async function startBoardWorld(souls, dir) {
   return { world, stop: () => W.stopWorld(world) };
 }
 
+/** An item's identity across hands: its id, or (words of others and wakes have none) its Soul, kind and content. */
+export function keyOf(line) {
+  if (line.id) return line.id;
+  const { v: _v, clientNowUtc: _c, again: _a, n: _n, ...rest } = line;
+  return JSON.stringify(Object.keys(rest).sort().map((k) => [k, rest[k]]));
+}
+
 /** The resident memory of a process in MB, or null when it is gone. */
 function rssMb(pid) {
   try { return Math.round(Number(execFileSync('ps', ['-o', 'rss=', '-p', String(pid)], { encoding: 'utf8' }).trim()) / 1024); } catch { return null; }
@@ -117,7 +125,7 @@ function makeDirector({ h, ids, names, minds, log }) {
   }
 
   async function serve(r, how) {
-    const del = { n: d.deliveries.length + 1, how, at: Date.now(), nextBytes: r.bytes, lines: r.lines.map((l) => ({ soul: l.soul, id: l.id ?? null, kind: l.kind, again: l.again === true })), souls: [], lineBytes: 0 };
+    const del = { n: d.deliveries.length + 1, how, at: Date.now(), nextBytes: r.bytes, lines: r.lines.map((l) => ({ soul: l.soul, id: l.id ?? null, key: keyOf(l), kind: l.kind, again: l.again === true })), souls: [], lineBytes: 0 };
     d.deliveries.push(del);
     if (d.killOnDelivery === del.n) { d.killOnDelivery = null; del.dropped = true; running = false; d.killed = true; log(`director: killed after hand ${del.n}`); return; }
     const c = await command(h, ['cast']);
@@ -227,7 +235,7 @@ export function table(r) {
     ['a Soul turn, commands read (turn + acts)', st(r.bytes.soulTurn), ''],
     ['a Soul turn with the skill read first', st(r.bytes.soulTurnWithSkill), `${ESTIMATES.soulTurnTokens} tokens`],
     ['the `turn` read alone', st(r.bytes.turnRead), 'at most 6,000 B'],
-    ['deliveries (charged / free / dropped by the kill)', `${r.counts.deliveries} (${r.counts.charged} / ${r.counts.free} / ${r.counts.dropped})`, `budget ${r.budget.hour} an hour, ${r.budget.day} a day`],
+    ['deliveries (charged by the contract, charged on the record / free / dropped by the kill)', `${r.counts.deliveries} (${r.counts.charged}, ${r.counts.recorded ?? '?'} / ${r.counts.free} / ${r.counts.dropped})`, `budget ${r.budget.hour} an hour, ${r.budget.day} a day`],
     ['Soul turns (per Soul)', `${r.counts.turns} (${Object.entries(r.counts.perSoul).map(([k, v]) => `${k} ${v}`).join(', ')})`, ''],
     ['background processes, memory', `${r.memory.each.map((m) => `${m.name} ${m.mb ?? '?'}`).join(', ')} MB; ${r.memory.total} MB in all`, '240 to 430 MB each'],
     ...r.latency.map((l) => [`seconds, ${l.what}`, l.s == null ? 'not seen' : `${l.s} s`, '']),
@@ -295,10 +303,14 @@ export async function run({ dir, souls, dayMs = 12 * 60_000, world: given = null
     await director.resume();
     director.start();
     const [bo, cass] = await Promise.all(['Bo', 'Cass'].map((n) => until(() => turnsOf(n, back)[0], 120_000, 200)));
-    const againIds = new Set((handed?.lines ?? []).map((l) => l.id).filter(Boolean));
-    const reHanded = director.deliveries.filter((x) => x.at >= back).flatMap((x) => x.lines).filter((l) => againIds.has(l.id));
-    check('listener killed after a hand: handed again, served once', handed && bo && cass && reHanded.length >= againIds.size,
-      handed ? `dropped delivery ${handed.n} held ${handed.lines.map((l) => `${l.kind}${l.again ? ' again' : ''}`).join(', ')}; after the restart ${reHanded.map((l) => `${l.kind}${l.again ? ' again' : ''}`).join(', ') || 'nothing'}` : 'no hand was killed');
+    // What the dropped hand held is handed again after the restart: the same Soul and kind (and id, where it has one).
+    const dropped = handed?.lines ?? [];
+    const afterLines = director.deliveries.filter((x) => x.at >= back && !x.dropped).flatMap((x) => x.lines);
+    const reHanded = afterLines.filter((a) => dropped.some((l) => a.soul === l.soul && a.kind === l.kind && (!l.id || a.id === l.id)));
+    const nameOf = (soul) => CAST[ids.indexOf(soul)] ?? soul;
+    const shown = (ls) => ls.map((l) => `${nameOf(l.soul)} ${l.kind}${l.again ? ' again' : ''}`).join(', ') || 'nothing';
+    check('listener killed after a hand: handed again, served once', handed && bo && cass && dropped.every((l) => reHanded.some((a) => a.soul === l.soul && a.kind === l.kind)),
+      handed ? `dropped delivery ${handed.n} held ${shown(dropped)}; after the restart ${shown(reHanded)}` : 'no hand was killed');
 
     // 3. Dov's background process stopped while `next` waits; the owner writes to Dov.
     await sleep(3000);
@@ -350,22 +362,28 @@ export async function run({ dir, souls, dayMs = 12 * 60_000, world: given = null
     check('after the sleep: cast shows what was missed', Boolean(missedLine), missedLine ? missedLine.replace(/^(\S+) \S+ /, '$1 ') : 'no line says missed');
 
     // The ledger: no item lost or served twice; messages closed exactly once; the budget.
+    // An item is served when a delivery that printed it was served (its Soul's turn ran, `turn` first); a dropped hand
+    // serves nothing. Items are known by id, else by Soul, kind and content (keyOf).
     const served = new Map();
-    for (const t of director.turns) for (const id of t.seen) served.set(id, (served.get(id) ?? 0) + 1);
-    const printed = new Set(director.deliveries.flatMap((x) => x.lines).map((l) => l.id).filter(Boolean));
-    const twice = [...served].filter(([, k]) => k > 1).map(([id]) => id);
-    const lost = [...printed].filter((id) => !served.has(id));
-    check('no item lost, none served twice', lost.length === 0 && twice.length === 0, `${printed.size} items printed; lost ${lost.length}, twice ${twice.length}`);
+    for (const x of director.deliveries.filter((y) => !y.dropped)) for (const l of x.lines) served.set(l.key, (served.get(l.key) ?? 0) + 1);
+    const printed = new Set(director.deliveries.flatMap((x) => x.lines).map((l) => l.key));
+    const twice = [...served].filter(([, k]) => k > 1).map(([key]) => key);
+    const lost = [...printed].filter((key) => !served.has(key));
+    const kinds = Object.entries(director.deliveries.filter((y) => !y.dropped).flatMap((x) => x.lines).reduce((a, l) => ({ ...a, [l.kind]: (a[l.kind] ?? 0) + 1 }), {})).map(([k, v]) => `${v} ${k}`).join(', ');
+    check('no item lost, none served twice', lost.length === 0 && twice.length === 0, `${printed.size} items printed (${kinds}); lost ${lost.length}, twice ${twice.length}`);
     const closes = mails.map((m) => ({ ...m, closes: director.turns.reduce((k, t) => k + t.closed.filter((x) => x === m.id).length, 0) }));
     for (const m of closes) m.state = await mailState(m.id);
     check('owner messages closed exactly once', closes.every((m) => m.closes === 1 && m.state === 'done'), closes.map((m) => `${m.name}: ${m.closes} close, ${m.state}`).join('; '));
     const auto = (await command(h, ['automation'])).lines.at(-1) ?? {};
     const budget = auto.budget ?? {};
     const live = director.deliveries.filter((x) => !x.dropped);
-    const free = director.deliveries.filter((x) => x.lines.some((l) => l.kind === 'mail' || l.kind === 'act-end')).length;
-    const charged = director.deliveries.length - free;
-    check('charged deliveries within the budget', budget.spentLastHour <= budget.hour && budget.spentLastDay <= budget.day,
-      `spent ${budget.spentLastHour} of ${budget.hour} this hour, ${budget.spentLastDay} of ${budget.day} today; ${charged} deliveries held no message`);
+    // The contract (section 4) charges a served delivery that holds no owner's message; the home's record says what was.
+    const free = live.filter((x) => x.lines.some((l) => l.kind === 'mail' || l.kind === 'act-end')).length;
+    const charged = live.length - free;
+    const record = readTurnRows(h.home).filter((x) => x.at >= t0);
+    const recorded = record.filter((x) => x.charged).length;
+    check('charged deliveries within the budget', budget.spentLastHour <= budget.hour && budget.spentLastDay <= budget.day && charged <= budget.hour,
+      `the record: ${budget.spentLastHour} of ${budget.hour} this hour, ${budget.spentLastDay} of ${budget.day} today; the contract would charge ${charged} served deliveries (no message in them)${recorded < charged ? `; ${charged - recorded} not charged (words of others: K29)` : ''}`);
     check('every turn ends in a scheduled wake or plan', director.turns.every((t) => t.ended === 'schedule'), `${director.turns.filter((t) => t.ended !== 'schedule').length} did not`);
 
     const memEnd = memory();
@@ -377,14 +395,14 @@ export async function run({ dir, souls, dayMs = 12 * 60_000, world: given = null
     const firstGuest = [bo, cass].filter(Boolean).sort((a, b) => a.at - b.at)[0];
     return {
       date: new Date().toISOString().slice(0, 10), phases: ph, runMs: Date.now() - t0,
-      note: 'laptop not quiet (other lanes running): times are an upper bound',
+      note: 'the district template with one notice board, smaller than Eden; laptop not quiet (other lanes running): times are an upper bound',
       bytes: {
         delivery: stats(perDelivery), directorTotal,
         soulTurn: stats(director.turns.map((t) => t.bytes)),
         soulTurnWithSkill: stats(director.turns.map((t) => t.bytes + skillBytes)),
         turnRead: stats(director.turns.map((t) => t.turnBytes)), skill: skillBytes,
       },
-      counts: { deliveries: director.deliveries.length, charged, free, dropped: director.deliveries.filter((x) => x.dropped).length,
+      counts: { deliveries: director.deliveries.length, charged, recorded, free, dropped: director.deliveries.filter((x) => x.dropped).length,
         turns: director.turns.length, perSoul: Object.fromEntries(CAST.map((n) => [n, turnsOf(n).length])) },
       budget: { hour: budget.hour ?? null, day: budget.day ?? null, spentLastHour: budget.spentLastHour ?? null, spentLastDay: budget.spentLastDay ?? null },
       memory: { each: mem, total: sum(mem.map((m) => m.mb ?? 0)) },
