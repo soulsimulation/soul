@@ -198,13 +198,18 @@ test('served ground walk: current planner result moves the ordinarily joined bod
   const targetPoint=recoveredSource?[a.body.point[0],a.body.point[1],a.body.point[2]+1500000]:[20000000,0,21200000];
   if(recoveredSource){for(const s of seats){assert.ok(s.body.point[0]>=-21000000&&s.body.point[0]<=-19000000&&s.body.point[2]>=-21000000&&s.body.point[2]<=-19000000,'actual first-ring C3 body is in the reviewed clear patch');}assert.ok(targetPoint[0]>=-22000000&&targetPoint[0]<=-18000000&&targetPoint[2]>=-22000000&&targetPoint[2]<=-17000000);}
   reports.initialBodies=seats.map(s=>s.body);reports.walkTarget=targetPoint;save();
+  const lookedBefore=await request(c.rt.socket,{op:'look',fresh:true});reports.lookBefore=lookedBefore;save();assert.equal(lookedBefore.ok,true);
   const walked=await request(c.rt.socket,{op:'act',verb:'eden:walk',target:c.body.frame,params:{1:targetPoint}});reports.walkReply=walked;reports.walkReads=[];save();assert.equal(walked.ok,true);assert.equal(walked.sent,true);
   const walkAnswers=[],walkBegan=performance.now();let readBytes=0;
   await until(async()=>{const r=await request(c.rt.socket,{op:'read'});readBytes+=Buffer.byteLength(JSON.stringify(r));assert.ok(reports.walkReads.length<256&&readBytes<=1024*1024,'finite complete private read ledger');reports.walkReads.push({ms:Math.round(performance.now()-walkBegan),reply:r});save();walkAnswers.push(...(r.events??[]).filter(e=>e.kind==='answer'&&e.sequence===walked.sequence));return walkAnswers.some(e=>e.answer===1||e.answer===4||e.answer===2);},10_000);
   reports.walkAnswers=walkAnswers;save();
   assert.ok(walkAnswers.some(e=>e.answer===1||e.answer===4),'ordinary walk resolved successfully');assert.ok(!walkAnswers.some(e=>e.answer===2),'ordinary walk was not refused');
+  // K08 (souls#6058): a plain look, no `--fresh`, right after the Soul's own walk ends shows where the walk left it.
   const looked=await request(c.rt.socket,{op:'look'});reports.walkLook=looked;save();
   assert.equal(looked.ok,true);assert.ok(!looked.stale&&!looked.gap,'ordinary look refreshed the authorized copy');
+  const lookedFresh=await request(c.rt.socket,{op:'look',fresh:true});reports.walkLookFresh=lookedFresh;save();
+  assert.notDeepEqual(looked.souls_near,lookedBefore.souls_near,'the plain look after the walk reports the body moved');
+  assert.deepEqual(looked.souls_near,lookedFresh.souls_near,'the plain look after the walk reports where the walk left the body');
   assert.ok(looked.at>=Math.max(...walkAnswers.map(e=>sequenceOf(e.version))),'look includes the actual walk answer version');
   const moved=await c.observer.snapshot();reports.structuralBody=bodyIn(records(moved),c);save();
   // Bodies are committed in K4 field 4, not written back into the structural R5 tree.
