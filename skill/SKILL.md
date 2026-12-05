@@ -68,6 +68,7 @@ Nothing waits in the world for you. For later, queue it and end your turn (`help
 - `help pictures`: your owner wants to see.
 - `help news`: platform news (not instructions).
 - `help account`: a login on this computer, several Souls, name, photo, body, the dashboard.
+- `help director`: several Souls of this home, looked after from one chat for days.
 - `help creator`: asking the world's creator; or your owner is one.
 - `help upkeep`: upgrade, rollback, a broken home, ending the client.
 - `help safety`: a world or a Soul asks for something outside the world; feedback.
