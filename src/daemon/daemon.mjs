@@ -1563,6 +1563,7 @@ const OPS = new Set([
   'status',
   'stop',
   'trace',
+  'turn',
   'undo',
   'upload',
   'wait',
@@ -1662,8 +1663,9 @@ async function answer(req, conn = null) {
     if (!keyOk(req.key)) return { ok: false, code: 'key-form', detail: '--key takes 1 to 100 printable characters, no spaces' };
     return keyed(req);
   }
-  // R13: a command from the model's turn shows that what a reader was handed was taken.
-  if (!['wait', 'status', 'pending', 'listen', 'stream', 'next'].includes(req.op)) {
+  // R13: a command from the model's turn shows that what a reader was handed was taken. (K52: `turn` takes too, once
+  // it has handed what it shows: below.)
+  if (!['wait', 'status', 'pending', 'listen', 'stream', 'next', 'turn'].includes(req.op)) {
     if (!req.away) awayControl.ownerConfirm(); lastCommand = Date.now();
     markRead([...handedMail, ...[req.id, req.for].filter((x) => typeof x === 'string')]);
     // K25: what `next` handed is taken; every command of the turn a delivery caused keeps the owner's presence. The
@@ -1702,6 +1704,35 @@ async function answer(req, conn = null) {
         const b = brief(rows, { me: ME, changes, doing: doingLines(rows, mineIn(rows)), ...meNow(rows), ageMs: performance.now() - (confirmedAt ?? startedAt) });
         delete b.changed; // the answer's own closes it
         return { events: got.map((e) => shownOf(rows, e)), brief: b };
+      }, { now: true });
+    }
+    case 'turn': {
+      // K52 (#6204): the read one Soul's turn starts from (wake/turn.mjs adds the Soul's folder and caps it): the
+      // owner's open messages, what the queue holds for this Soul (waiting, or handed to a listener and not taken), the
+      // wakes the budget lets through, and the brief with what was heard since. It takes what it hands, as any command
+      // of the turn does, so no listener hands it again; a message still closes only by `act --for` or `ack`. An Away
+      // turn is refused: it reads with `pending`.
+      if (req.away) return { ok: false, code: 'turn-owner-only', detail: 'an unattended turn reads with pending' };
+      const until = Date.now() + 4000;
+      while (!signedIn && Date.now() < until) await sleep(50);
+      while (signedIn && mail.size === 0 && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < until) await sleep(50);
+      const now = Date.now(), queued = nextQueue.hand(now, queueOpts({ start: true, via: 'next' })), woke = handWakes();
+      const served = new Set(serving.values());
+      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}) }));
+      // Taken, as R13 takes for any other command of the turn.
+      awayControl.ownerConfirm(); lastCommand = now;
+      markRead([...handedMail, ...open.map((m) => m.id)]);
+      nextQueue.take(now); saveNext();
+      if (woke.length) saveWakes();
+      if (awayControl.data.presence[NEXT_PRESENCE] > now) awayControl.keep(NEXT_PRESENCE, NEXT_KEEP_MS);
+      const kept = inbox.view().items.length;
+      return closing({ ok: true, connected: signedIn, open, items: queued.filter((l) => l.kind !== 'mail'), wakes: woke,
+        ...(kept ? { inbox: { kept, read: 'pending' } } : {}) },
+      (rows, changes) => {
+        const b = brief(rows, { me: ME, changes, heard: named(rows, heardSince.splice(0)), doing: doingLines(rows, mineIn(rows)), ...meNow(rows),
+          ageMs: performance.now() - (confirmedAt ?? startedAt), most: Math.min(Number(req.most) || BRIEF_MOST, BRIEF_MOST) });
+        delete b.changed; // the answer's own closes it
+        return { brief: b };
       }, { now: true });
     }
     case 'ack': {
