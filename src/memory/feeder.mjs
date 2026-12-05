@@ -18,7 +18,8 @@
 //                                               5: conversation id}
 //
 // Only what concerns this Soul is written: its own acts and arrivals, a Soul that came near it, a line someone else
-// said where it could hear. Everything a world said stays marked UNTRUSTED, as the record format requires.
+// said where it could hear, and its own lines, kept as said. Everything a world said stays marked UNTRUSTED, as the
+// record format requires. The world names this Soul by its body's id as often as by its Soul's (`mine(id)`).
 
 import { openSoulMemory, readAliases, soulDirOf } from './memory.mjs';
 import { textOf as bytesText } from '../daemon/stuck.mjs';
@@ -30,20 +31,24 @@ const str = (v) => (typeof v === 'string' && v ? v : null);
 
 /**
  * A feeder for Soul `soul` in the home `home`, in the world the home calls `world`. `realOf(entry)` gives the real
- * time an entry was seen (ms), `textOf(ref)` a reference's words. Returns `feed(entries)`, the number of entries it
- * read; a record already in the log is not written again.
+ * time an entry was seen (ms), `textOf(ref)` a reference's words, `mine(id)` whether an id is this Soul's own body's,
+ * `placeOf(id)` a place's or thing's name in the world's copy (null when the copy has none). Returns
+ * `feed(entries)`, the number of entries it read; a record already in the log is not written again.
  */
-export function feederFor(home, soul, { world, name = null, textOf = () => null, realOf = () => Date.now(), now } = {}) {
+export function feederFor(home, soul, { world, name = null, textOf = () => null, realOf = () => Date.now(), mine = () => false, placeOf = () => null, now } = {}) {
   const aliases = readAliases(home);
   // A new id with an alias is written as its old one: whoever and wherever this Soul knew before keeps one file.
   const old = (id) => (str(id) ? aliases.toOld.get(id) ?? id : null);
   const memory = openSoulMemory(soulDirOf(home, soul), { world, soul, name, ...(now ? { now } : {}) });
   let going = null;   // the place this Soul's walk is headed for, until it ends
   const words = (ref) => { const t = str(ref) ? textOf(ref) : null; return typeof t === 'string' && t.trim() ? t : null; };
+  const self = (id) => str(id) !== null && (id === soul || mine(id) === true);
+  // A place's name: the event's own words, else the copy's name for it (a thing a Soul stood under has no name in the event).
+  const named = (id, ref) => { if (words(ref)) return words(ref); const n = str(id) ? placeOf(id) : null; return typeof n === 'string' && n.trim() ? n : null; };
 
   /** The shipping line's wire event for one named event, or null when it isn't this Soul's to remember. */
   function wireOf(entry, ev, i) {
-    const f = ev.fields ?? {}, me = entry.actor === soul, base = { at: realOf(entry), tick: entry.sequence };
+    const f = ev.fields ?? {}, me = self(entry.actor), base = { at: realOf(entry), tick: entry.sequence };
     switch (ev.name) {
       case MOVE_STARTED:
         if (me && str(f[6])) going = f[6];
@@ -59,28 +64,30 @@ export function feederFor(home, soul, { world, name = null, textOf = () => null,
           if (!how) return null;
           const phase = how === 'done' ? 'completed' : /^replaced/.test(how) ? 'replaced' : 'failed', at = (phase === 'completed' && to) || str(f[4]);
           return { ...base, kind: 'receipt', receipt: { id: `v2-${entry.sequence}-${i}`, capability: ev.name === MOVE_ENDED ? 'walk' : 'act', phase, outcome: { summary: phase === 'failed' ? how : null },
-            ...(at ? { endedAt: { place: old(at), placePath: [null] } } : {}) } };
+            ...(at ? { endedAt: { place: old(at), placePath: [named(at)] } } : {}) } };
         }
         if (ev.name !== ENDED || !me || !str(f[1]) || !PHASES.has(f[3])) return null;
         return {
           ...base, kind: 'receipt',
           receipt: {
             id: f[1], capability: str(f[2]) ?? 'act', phase: f[3], outcome: { summary: words(f[4]) },
-            ...(str(f[5]) ? { endedAt: { place: old(f[5]), placePath: [words(f[6])] } } : {}),
+            ...(str(f[5]) ? { endedAt: { place: old(f[5]), placePath: [named(f[5], f[6])] } } : {}),
           },
         };
       case ARRIVED:
-        return me && str(f[1]) ? { ...base, kind: 'arrive', where: { placeId: old(f[1]), place: words(f[2]) } } : null;
+        return me && str(f[1]) ? { ...base, kind: 'arrive', where: { placeId: old(f[1]), place: named(f[1], f[2]) } } : null;
       case APPROACHED:
-        if (f[1] !== soul || me || !str(entry.actor)) return null;
-        return { ...base, kind: 'approach', from: { soulId: old(entry.actor), name: words(f[2]) }, where: { placeId: old(f[3]), place: words(f[4]) } };
+        if (!self(f[1]) || me || !str(entry.actor)) return null;
+        return { ...base, kind: 'approach', from: { soulId: old(entry.actor), name: words(f[2]) }, where: { placeId: old(f[3]), place: named(f[3], f[4]) } };
       case SAID: {
         const text = words(f[1]);
-        if (me || !str(entry.actor) || !text) return null;
+        if (!str(entry.actor) || !text) return null;
         const conversation = str(f[5]);
+        // Its own line is one it said, never one it heard from someone with its own name.
+        if (me) return { kind: 'said', text, ...(conversation ? { conversationId: conversation } : {}), id: `v2-${entry.sequence}-${i}` };
         return {
           ...base, kind: conversation ? 'conversation.turn' : 'speech', id: `v2-${entry.sequence}-${i}`, text,
-          from: { soulId: old(entry.actor), name: words(f[2]) }, where: { placeId: old(f[3]), place: words(f[4]) },
+          from: { soulId: old(entry.actor), name: words(f[2]) }, where: { placeId: old(f[3]), place: named(f[3], f[4]) },
           ...(conversation ? { conversation } : {}),
         };
       }
@@ -90,8 +97,15 @@ export function feederFor(home, soul, { world, name = null, textOf = () => null,
 
   return {
     feed(entries) {
-      const wire = entries.flatMap((entry) => (entry.events ?? []).map((ev, i) => wireOf(entry, ev, i)).filter(Boolean));
-      if (wire.length) memory.sawEvents(wire);
+      // In the entries' order: the world's events in runs, each of this Soul's own lines as it said it.
+      let run = [];
+      const flush = () => { if (run.length) memory.sawEvents(run); run = []; };
+      for (const w of entries.flatMap((entry) => (entry.events ?? []).map((ev, i) => wireOf(entry, ev, i)).filter(Boolean))) {
+        if (w.kind !== 'said') { run.push(w); continue; }
+        flush();
+        memory.sawSaid(w.text, { conversationId: w.conversationId, id: w.id });
+      }
+      flush();
       return entries.length;
     },
     memory,

@@ -103,7 +103,7 @@ const HOUR = [
   { sequence: 104, at: at(20), actor: SOUL, events: [{ name: 'souls:act-ended', fields: { 1: 'rc-104', 2: 'sit:window', 3: 'completed', 4: 'w:sat', 5: CAFE, 6: 'w:cafe' } }] },
   { sequence: 105, at: at(40), actor: SOUL, events: [{ name: 'souls:arrived', fields: { 1: 'n-pier', 2: 'w:pier' } }] },
   { sequence: 106, at: at(41), actor: CY, events: [{ name: 'souls:approached', fields: { 1: SOUL, 2: 'w:cy', 3: 'n-pier', 4: 'w:pier' } }] },
-  // Not this Soul's to remember: another Soul's arrival, a line this Soul said, an event with no reading.
+  // Not this Soul's to remember: another Soul's arrival, an event with no reading. A line this Soul said is kept as said.
   { sequence: 107, at: at(45), actor: CY, events: [{ name: 'souls:arrived', fields: { 1: CAFE, 2: 'w:cafe' } }] },
   { sequence: 108, at: at(50), actor: SOUL, events: [{ name: 'souls:said', fields: { 1: 'w:hello', 2: 'w:maya' } }] },
   { sequence: 109, at: at(55), actor: null, events: [{ name: 'door-opened', fields: { 1: 'x' } }] },
@@ -119,8 +119,8 @@ test('A2: an hour in a new-engine world appends valid records once each, and the
   feeder.feed(HOUR.slice(3));
   const added = newRecords();
   const types = added.map((r) => r.value.type);
-  // An arrival, a finished act, a first meeting and a heard line; Maya, met before, is not met again.
-  assert.deepEqual(types, ['arrival', 'speech', 'outcome', 'arrival', 'meet']);
+  // An arrival, a finished act, a first meeting, a heard line and its own said one; Maya, met before, is not met again.
+  assert.deepEqual(types, ['arrival', 'speech', 'outcome', 'arrival', 'meet', 'told']);
   assert.equal(new Set(added.map((r) => r.value.id)).size, added.length);
   for (const r of added) {
     assert.deepEqual(Object.keys(r.value.when).sort(), ['real', 'tick', 'time', 'worldDay']);
