@@ -9,7 +9,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -34,7 +34,7 @@ const A = 's_c6a', B = 's_c6b', C = 's_c6c';
 const LAG_MS = 2500;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const dir = mkdtempSync(join(tmpdir(), 'souls-c6-'));
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'souls-c6-')));   // memory refuses a path through a link (macOS's /var)
 const home = join(dir, '.souls');
 const procs = [];
 const seats = [A, B, C].map((soul, k) => ({ soul, grant: `soul-${body(k)}`, token: `soul-${body(k)}.${randomBytes(32).toString('hex')}` }));
@@ -164,5 +164,6 @@ test('A says a line and is not woken by it; B hears it and is woken; A\'s memory
   // A's daemon keeps the line once its own stream brings it back, which can be after the waits answered.
   const mine = () => { try { return readLog(soulDirOf(home, A)).map((r) => r.value).filter((v) => v.text === said); } catch { return []; } };
   const lines = await waitFor(() => (mine().length ? mine() : null)).catch(() => mine());
-  assert.deepEqual(lines.map((v) => v.type), ['told'], JSON.stringify(lines));
+  const all = () => { try { return readLog(soulDirOf(home, A)).map((r) => [r.value.type, r.value.text ?? r.value.act ?? null]); } catch (e) { return String(e.message); } };
+  assert.deepEqual(lines.map((v) => v.type), ['told'], JSON.stringify({ lines, all: all(), heardA: heardIn(gotA) }));
 });
