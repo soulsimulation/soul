@@ -11,6 +11,7 @@ import { openMemoryFolder, PROJECTION_BUDGETS } from '../soul/memory-folder.mjs'
 import { readLog } from '../soul/digest.mjs';
 import { feederFor } from './feeder.mjs';
 import { soulDirOf } from './memory.mjs';
+import { momentsOf } from '../shoot/moments.mjs';
 
 const SOUL = 's_k35', hex = (s) => Buffer.from([0x40 + s.length, ...Buffer.from(s)]).toString('hex');   // CBOR bytes, as the daemon's entry JSON gives them
 
@@ -54,4 +55,20 @@ test('a walk\'s end at a thing is kept with the copy\'s name for it', () => {
   const [out] = readLog(soulDirOf(home, SOUL)).map((r) => r.value).filter((v) => v.type === 'outcome');
   assert.equal(out.placeId, 'dev:cd-71');
   assert.equal(out.seen['dev:cd-71'], 'Commons pavilion');
+});
+
+// K56's row, from memory fed as the stream names things: Mira walks to the pavilion, says a line, hears Bo's.
+test('moments: Mira\'s row names the pavilion and has her speaking, never hearing herself', () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'k56-row-')));
+  const t0 = Date.parse('2026-12-05T15:00:00Z'), words = { w1: 'Hello Bo, lovely to meet you here.', n1: 'Mira', w2: 'Hello Mira, likewise!', n2: 'Bo' };
+  const feeder = feederFor(home, SOUL, { world: 'dev', name: 'Mira', textOf: (r) => words[r] ?? null, realOf: (e) => t0 + e.sequence * 1000, now: () => new Date(t0 + 9000).toISOString(),
+    mine: (id) => id === 'ab-9', placeOf: (id) => (id === 'cd-71' ? 'commons-pavilion' : null) });
+  const entry = (sequence, actor, name, fields) => ({ sequence, at: sequence, actor, events: [{ name, fields }] });
+  feeder.feed([
+    entry(5, 'ab-9', 'souls:move-started', { 1: 'ab-9', 6: 'cd-71' }), entry(7, 'ab-9', 'souls:move-ended', { 1: 'ab-9', 2: hex('done'), 4: 'cd-1' }),
+    entry(9, 'ab-9', 'souls:said', { 1: 'w1', 2: 'n1' }), entry(10, 'ab-12', 'souls:said', { 1: 'w2', 2: 'n2' }),
+  ]);
+  const rows = momentsOf(home, [{ id: SOUL, name: 'Mira', world: 'dev' }]), text = JSON.stringify(rows.map((r) => [r.place?.name, r.events.map((e) => e.text)]));
+  assert.ok(!/Heard Mira/.test(text), text);
+  assert.ok(rows.some((r) => r.place?.name === 'commons-pavilion' && r.events.some((e) => /^(Spoke|Talked with Bo)/.test(e.text))), text);
 });
