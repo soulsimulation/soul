@@ -1,7 +1,7 @@
 // #6084 (K33): `dashboard` opens the page with one command; the page shows each Soul's basics from this home only.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -61,10 +61,46 @@ test('a running client: connected, and current only when it runs the installed c
   const seen = await daemon(t, home, A, () => ({ ok: true, soul: A, connected: true, now: { text: 'Walking to the pond' }, unanswered: [{}], lastCommand: { op: 'act', at: '2026-12-04T10:01:00.000Z' }, daemonClient: { version, digest: '0'.repeat(16) } }));
   let [a] = await soulBasics(home, [{ id: A }]);
   assert.deepEqual([a.client.running, a.client.connected, a.client.current, a.doing.status, a.doing.unanswered, a.doing.inWorld], [true, true, 'current', 'Walking to the pond', 1, true]);
-  assert.deepEqual(seen, [{ op: 'status', peek: true }], 'only the status a page reads, as a peek');
+  assert.deepEqual(seen, [{ op: 'status', peek: true, map: true }], 'only the status a page reads, as a peek');
   version = '2.39.0'; [a] = await soulBasics(home, [{ id: A }]); assert.equal(a.client.current, 'restart');
   version = '2.40.0'; put(join(home, '.client-check.json'), { site: 'https://site.invalid', at: Date.now(), served: '2.41.0' });
   [a] = await soulBasics(home, [{ id: A }]); assert.deepEqual([a.client.current, a.client.latest], ['behind', '2.41.0']);
+});
+
+// #6201 (K50): a new Soul's first acts, how each went and where it stands, from its own client's records; no command.
+test('first day: its acts and how each went, and where it stands now, from its client\'s own records', async (t) => {
+  const home = fixture(t), b = join(home, 'souls', B), at = (s) => Date.parse(`2026-12-05T10:00:${s}.000Z`);
+  put(join(b, 'runtime', 'trace.jsonl'), [
+    { t: at(10), k: 'send', seq: 1, ranked: 1 },   // an older client's record: no verbs
+    { t: at(11), k: 'answer', seq: 1, cause: 'accepted-first', achieved: true },
+    { t: at(20), k: 'send', seq: 2, ranked: 1, verbs: ['life:join'] }, { t: at(21), k: 'answer', seq: 2, cause: 'accepted-first', achieved: true },
+    { t: at(30), k: 'send', seq: 3, ranked: 2, verbs: ['souls:sit', 'souls:lie_down'] }, { t: at(30), k: 'answer', seq: 3, cause: 'refused-never', achieved: false, code: 'place.none-of-kind' },
+    { t: at(40), k: 'send', seq: 4, ranked: 1, verbs: ['souls:walk'] }, { t: at(41), k: 'answer', seq: 4, cause: 'accepted-first', achieved: false },
+    { t: at(50), k: 'cmd', op: 'act', bytes: 90, code: 'act-walk-point-first' }, { t: at(51), k: 'cmd', op: 'look', bytes: 800 },
+    { t: at(55), k: 'send', seq: 5, ranked: 1, verbs: ['souls:wave'] },
+  ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  let [, nb] = await soulBasics(home, [{ id: A }, { id: B }], { within: 300 });
+  assert.deepEqual(nb.acts.list.map((a) => [a.at.slice(17, 19), a.verbs, a.outcome, a.code ?? null, a.by ?? null]), [
+    ['55', ['souls:wave'], 'waiting', null, null], ['50', null, 'refused', 'act-walk-point-first', 'client'], ['40', ['souls:walk'], 'going', null, null],
+    ['30', ['souls:sit', 'souls:lie_down'], 'refused', 'place.none-of-kind', null], ['20', ['life:join'], 'done', null, null], ['10', null, 'done', null, null]]);
+  assert.deepEqual([nb.acts.count, nb.doing.lastActAt, nb.now], [6, '2026-12-05T10:00:55.000Z', null], 'its last act is its newest record; where it stands is not known yet');
+  // Its running client's copy: in a named place, then near one.
+  const square = { id: 'p1', name: 'the square', at: [0, 0], outline: [[-5, -5], [5, -5], [5, 5], [-5, 5]] }, yard = { id: 'p2', name: 'the yard', at: [40, 0], outline: [[35, -5], [45, -5], [45, 5], [35, 5]] };
+  let me = [1, 2];
+  const seen = await daemon(t, home, B, () => ({ ok: true, soul: B, connected: true, map: { me: { id: 'b1', at: me }, places: me[0] > 10 ? [yard, square] : [square, yard] } }));
+  [, nb] = await soulBasics(home, [{ id: A }, { id: B }]);
+  assert.deepEqual(nb.now, { placeName: 'the square', metres: 0, seenAt: null, live: true });
+  me = [20, 0]; [, nb] = await soulBasics(home, [{ id: A }, { id: B }]);
+  assert.deepEqual(nb.now, { placeName: 'the yard', metres: 20, seenAt: null, live: true });
+  assert.deepEqual(seen.at(-1), { op: 'status', peek: true, map: true }, 'a peek: the page takes nothing meant for its agent');
+});
+
+test('the first-day page asks the owner to run nothing', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  for (const f of ['dashboard-app.mjs', 'soul-day-app.mjs', 'map-app.mjs']) {
+    const page = readFileSync(join(here, f), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+    assert.doesNotMatch(page, /['`"][^'`"\n]*\b(?:Run|run) (?:away|node|eden|souls|dashboard)\b|dashboard command|terminal/, `${f}: no command for the owner`);
+  }
 });
 
 test('`dashboard` starts the page in the background and prints its address; --json keeps the facts as text; the page asks no world', async (t) => {
