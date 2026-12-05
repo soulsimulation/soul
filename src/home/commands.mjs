@@ -388,7 +388,7 @@ export async function homeCommand(home, command, args = [], options = {}) {
   if (command === 'cast') return (await import('./cast.mjs')).castCommand(home, args, { souls: listSouls(home) });
   // #6086 (K35): the owner's yes to recordings, and pictures of remembered moments made from the world's history.
   // K56 (#6208): the cast's shot list, every Soul of the home's notable moments in one list; a read of the home's records.
-  if (command === 'moments') return (await import('../shoot/moments.mjs')).momentsCommand(home, args, { souls: listSouls(home) });
+  if (command === 'moments') return (await import('../shoot/moments.mjs')).momentsCommand(home, args, { souls: listSouls(home), env: process.env });
   if (command === 'recordings') {
     const at = args.indexOf('--soul'), named = at < 0 ? undefined : args[at + 1];
     const { recordingsCommand } = await import('../shoot/recall.mjs');
@@ -400,7 +400,8 @@ export async function homeCommand(home, command, args = [], options = {}) {
       const row = rowById(home, listSouls(home), rowIds[0]);
       if (!row) throw new Refused('no-such-moment', `no row ${rowIds[0]} in moments`);
       if (!row.film) throw new Refused('no-place', `row ${row.id} names no place of its own, so there is nowhere to film`);
-      const r = await recordingsCommand(home, row.film.soul, args.map((a) => (a === row.id ? row.film.record : a)), { env: process.env, ...(options.pw !== undefined ? { pw: options.pw } : {}) });
+      const r = await recordingsCommand(home, row.film.soul, args.map((a) => (a === row.id ? row.film.record : a)),
+        { env: process.env, ...(row.film.moment ? { moments: { [row.film.record]: row.film.moment } } : {}), ...(options.pw !== undefined ? { pw: options.pw } : {}) });
       return { ...r, moment: row.id };
     }
     return recordingsCommand(home, chooseSoul(home, named, soulsWithTokens(home)), args, { env: process.env, ...(options.pw !== undefined ? { pw: options.pw } : {}) });

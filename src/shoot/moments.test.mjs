@@ -149,3 +149,21 @@ test('recordings film <row id> films the row as its record, only after the owner
   assert.match((await momentsCommand(home, [], { souls: souls(home), served })).moments.find((l) => l.startsWith(row.id)), /still yes/);
   await assert.rejects(homeCommand(home, 'recordings', ['film', 'm0000000000'], { pw }), { code: 'no-such-moment' });
 });
+
+test('a row whose lines name no place of their own is filmed where its Soul last stood, at the line\'s own time', async () => {
+  // As a local world writes it: a finished walk names the place; the lines heard there do not.
+  const walked = (id, time) => ev(id, time, { type: 'outcome', receiptId: id, act: 'walk', phase: 'completed', summary: 'walk completed.', untrusted: true, learned: [], produced: [], met: [], placeId: 'garden:p-38', seen: { 'garden:p-38': 'p-38' } });
+  const line = (id, time, from, name, text) => ev(id, time, { type: 'speech', personId: from, text, channel: 'public-speech', placeId: null, untrusted: true, seen: { [from]: name } });
+  const home = homeWith({
+    [MIRA]: [walked('terminal:m1', '19:03:30'), line('speech:m:1', '19:03:39', 'b-2', 'Bo', 'Hello Mira!')],
+    [BO]: [walked('terminal:b1', '19:03:38'), line('speech:b:1', '19:03:39', 'b-0', 'Mira', 'Hello Bo!')],
+  });
+  const [row] = momentsOf(home, souls(home));
+  assert.deepEqual([row.souls.length, row.place.bare, row.film.record, row.film.moment.place], [2, 'p-38', 'speech:b:1', 'p-38']);
+  const pw = fakePw();
+  await recordingsCommand(home, BO, ['on'], { pw });
+  const made = await homeCommand(home, 'recordings', ['film', row.id], { pw });
+  assert.equal(made.ok, true, JSON.stringify(made));
+  assert.equal(new URLSearchParams(new URL(pw.seen.urls[0]).hash.slice(1)).get('t'), String(Date.parse(at('19:03:39')) * 1000));
+  assert.deepEqual(momentsOf(home, souls(home))[0].still, { soul: BO, record: 'speech:b:1' });
+});

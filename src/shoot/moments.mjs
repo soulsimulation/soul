@@ -68,7 +68,7 @@ const placeOf = (p) => {
  * The moments of the home: `souls` are listSouls's rows ({id, name, world}). Rows newest first, each with every event
  * in it. `day` keeps one calendar day; `days` the newest n days that have any.
  */
-export function momentsOf(home, souls, { day = null, days = DAYS } = {}) {
+export function momentsOf(home, souls, { day = null, days = DAYS, env = {} } = {}) {
   const events = [];
   const on = new Map();
   for (const s of souls) {
@@ -92,12 +92,12 @@ export function momentsOf(home, souls, { day = null, days = DAYS } = {}) {
     const fresh = { first: e, last: e.at, events: [e] };
     rows.push(fresh); if (key) open.set(key, fresh);
   }
-  const shaped = rows.map((r) => shapeRow(home, r, on));
+  const shaped = rows.map((r) => shapeRow(home, r, on, env));
   const kept = [...new Set(shaped.map((r) => r.day))].sort((a, b) => b.localeCompare(a)).slice(0, day ? 1 : days);
   return shaped.filter((r) => kept.includes(r.day)).sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 
-function shapeRow(home, { first, last, events }, on) {
+function shapeRow(home, { first, last, events }, on, env) {
   const souls = [...new Map(events.map((e) => [e.soul, { id: e.soul, name: e.name }])).values()];
   // One line: each Soul's sentences in turn while they fit, arrivals last, the rest counted.
   const arrival = (e) => /^(?:Went to|Arrived at) /.test(e.text);
@@ -110,16 +110,21 @@ function shapeRow(home, { first, last, events }, on) {
     break;
   }
   const still = events.find((e) => e.recording);
-  // The record to film: one with a place of its own, of a Soul whose owner said yes if any did.
-  const filmable = events.filter((e) => e.film), film = filmable.find((e) => on.get(e.soul)) ?? filmable[0] ?? null;
+  // The record to film: one with a place of its own, of a Soul whose owner said yes if any did; else a record placed
+  // where its Soul last arrived, filmed at that place and its own time (`moment`).
+  const pick = (list) => list.find((e) => on.get(e.soul)) ?? list[0] ?? null;
+  const own = pick(events.filter((e) => e.film)), placed = own ? null : pick(events.filter((e) => e.place && e.refs.length));
+  const film = own ? { soul: own.soul, record: own.film }
+    : placed ? { soul: placed.soul, record: placed.refs[0], moment: { at: placed.at, worldUs: Date.parse(placed.at) * 1000, place: placed.place.bare, world: placed.world, name: placed.place.name } } : null;
   const worldUs = Date.parse(first.at) * 1000;
   let link = null;
-  if (first.place) try { link = momentAddress(pageFor(home, first.world), { place: first.place.bare, worldUs }); } catch { /* no page for this world */ }
+  // The page as `recordings film` finds it: SOULS_PAGE, else the world's in config.json.
+  if (first.place) try { link = momentAddress(pageFor(home, first.world, { env }), { place: first.place.bare, worldUs }); } catch { /* no page for this world */ }
   return {
     id: `m${createHash('sha256').update(`${first.soul}|${first.refs[0] ?? first.at}`).digest('hex').slice(0, 10)}`,
     day: first.day, at: first.at, last, world: first.world, worldTime: events.find((e) => e.when)?.when ?? null, worldUs,
     place: first.place, souls, text,
-    link, still: still ? { soul: still.soul, record: still.recording } : null, film: film ? { soul: film.soul, record: film.film } : null,
+    link, still: still ? { soul: still.soul, record: still.recording } : null, film,
     events: events.map(({ soul, at, text: t, said, refs }) => ({ soul, at, text: t, ...(said ? { said } : {}), refs })),
   };
 }
@@ -173,7 +178,7 @@ export function fitRows(rows) {
 }
 
 /** `moments …` for the home's Souls (`souls`, listSouls's rows). `served(world, day)` is for tests. */
-export async function momentsCommand(home, args, { souls, served = null } = {}) {
+export async function momentsCommand(home, args, { souls, served = null, env = {} } = {}) {
   const at = (flag) => { const k = args.indexOf(flag); if (k < 0) return undefined; const v = args[k + 1]; if (v === undefined || v.startsWith('--')) throw fail('moments-usage', USAGE); return v; };
   const day = at('--day') ?? null, daysWord = at('--days');
   const known = new Set(['--day', '--days', '--json']);
@@ -181,7 +186,7 @@ export async function momentsCommand(home, args, { souls, served = null } = {}) 
   if (day !== null && !/^\d{4}-\d\d-\d\d$/.test(day)) throw fail('moments-usage', '--day is YYYY-MM-DD');
   const days = daysWord === undefined ? DAYS : Number(daysWord);
   if (!Number.isSafeInteger(days) || days < 1 || days > DAYS_MOST) throw fail('moments-usage', `--days is 1 to ${DAYS_MOST}`);
-  const rows = await markServed(home, momentsOf(home, souls, { day, days }), { served });
+  const rows = await markServed(home, momentsOf(home, souls, { day, days, env }), { served });
   if (args.includes('--json')) return { ok: true, moments: rows.map(({ worldUs: _w, ...r }) => r) };
   return fitRows(rows);
 }

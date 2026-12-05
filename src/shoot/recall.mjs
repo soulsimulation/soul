@@ -43,10 +43,11 @@ export { momentAddress, pageFor };
  * One moment, filmed: record `record` of Soul `soul`'s memory, as a JPEG in its `recordings/`. `pw` is Playwright, or
  * null when this machine has none: then nothing is made and the answer says why. Answers the row kept, or a refusal.
  */
-export async function filmMoment({ home, soul, record, page = null, env = {}, pw, now = () => new Date().toISOString(), worldOf = (ms) => worldTimeOf(home, soul, ms) }) {
+export async function filmMoment({ home, soul, record, moment: given = null, page = null, env = {}, pw, now = () => new Date().toISOString(), worldOf = (ms) => worldTimeOf(home, soul, ms) }) {
   const soulDir = join(home, 'souls', soul), index = readRecordings(soulDir);
   if (!index.on) return { ok: false, code: 'recordings-off', detail: 'recordings are off for this Soul: the owner turns them on (`recordings on`, or the dashboard)' };
-  const moment = momentOf(readLog(soulDir), record);
+  // K56: a row of `moments` whose records name no place of their own gives the place and time (`given`).
+  const moment = given ? { ...given, record } : momentOf(readLog(soulDir), record);
   // The world's own clock when the Soul's client answers; else wall time, which the picture is checked against.
   const exact = await worldOf(Date.parse(moment.at));
   if (exact !== null) Object.assign(moment, { worldUs: exact.worldUs, clock: 'world', body: exact.body });
@@ -104,7 +105,7 @@ export function notableMoments(soulDir, { day = null } = {}) {
 export const playwrightFor = (home, env = {}, cwd = process.cwd()) => findPlaywright([env.SOULS_PLAYWRIGHT, cwd, home, globalNodeModules()]);
 
 /** `recordings …` for Soul `soul` of `home`. */
-export async function recordingsCommand(home, soul, args, { env = {}, cwd = process.cwd(), pw, now } = {}) {
+export async function recordingsCommand(home, soul, args, { env = {}, cwd = process.cwd(), pw, now, moments = {} } = {}) {
   const soulDir = join(home, 'souls', soul);
   const at = (flag) => { const k = args.indexOf(flag); if (k < 0) return undefined; const v = args[k + 1]; if (v === undefined || v.startsWith('--')) throw fail('usage', `${flag} needs a value. ${USAGE}`); return v; };
   const page = at('--page') ?? null, day = at('--day') ?? null, limitMb = at('--limit-mb');
@@ -118,7 +119,7 @@ export async function recordingsCommand(home, soul, args, { env = {}, cwd = proc
   if (!records.length) return { ok: true, soul, made: [], note: args.includes('--notable') ? 'no notable moment with a place is waiting for a picture' : USAGE };
   const browser = pw === undefined ? playwrightFor(home, env, cwd) : pw, made = [];
   for (const record of records) {
-    try { made.push({ record, ...await filmMoment({ home, soul, record, page, env, pw: browser, ...(now ? { now } : {}) }) }); }
+    try { made.push({ record, ...await filmMoment({ home, soul, record, moment: moments[record] ?? null, page, env, pw: browser, ...(now ? { now } : {}) }) }); }
     catch (e) { made.push({ record, ok: false, code: e.code ?? 'film-failed', detail: String(e.message).split('\n')[0].slice(0, 200) }); }
     if (made.at(-1).code === 'no-browser' || made.at(-1).code === 'recordings-off') break;
   }
