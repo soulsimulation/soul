@@ -1499,10 +1499,12 @@ async function ageAfter({ now = false } = {}) {
  * from the copy as the last finished sync left it (a sync under way replaces the copy's roots only when it ends), and
  * starts a compare behind the answer when none is running; the beat confirms a still copy every 3 to 5 s besides, so a
  * connected read stays inside FRESH_MS. `--fresh` waits for the copy to be brought current first, at most
- * REFRESH_WITHIN, as every read did before.
+ * REFRESH_WITHIN, as every read did before. A read whose copy does not yet hold a version this Soul's own act answered
+ * or ended at (`ownOwed`) waits the same way, so an agent's look after its own act shows that act's effect; other
+ * Souls' changes still come at the copy's age.
  */
 async function readAge(req) {
-  if (req?.fresh === true) return ageAfter();
+  if (req?.fresh === true || sequenceOf(copyVersion) < ownOwed) return ageAfter();
   if (!syncing && ws && signedIn) refresh();
   return ageNow();
 }
