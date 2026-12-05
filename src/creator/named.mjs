@@ -31,7 +31,9 @@
 //   place          {name, kind, in | on, at?: [x,y,z], yaw?, slot?, title?, aliases?: [..], fields?: {"<n>": value}}
 //                  a new thing (S01, #6218). `name` is the file's own name for it, kept as the first line of its
 //                  aliases (field 101), so a later run finds it by that name: one already there is `already` and
-//                  sends nothing. `in` names its parent: a template name, `<building>/<thing>`, `ground` (the open
+//                  sends nothing. One a Soul holds or carries (in a body, which the copy's export leaves out) is
+//                  found by its name among the world's rows (`space`) and counts as there: `already`, never placed
+//                  again (souls#6234). `in` names its parent: a template name, `<building>/<thing>`, `ground` (the open
 //                  ground) or the `name` of a place earlier in the file; `at` is metres in that parent's frame, `yaw`
 //                  radians about +y. `on` is `in` with the parent's first free slot for a thing, as `place --on` does;
 //                  `slot` names one. `title` is the name Souls see it by (field 4); `fields` are set as kept
@@ -295,6 +297,9 @@ function placePlan(ix, op, lift) {
   const have = resolveName(ix, name);
   if (have.node) return out(sameKind(have.node.kind, op.kind) ? { status: 'already', id: have.node.id, ops: [] } : { status: 'kind-differs', id: have.node.id, detail: `${name} is ${have.node.kind}, not ${op.kind}`, ops: [] });
   if (have.status === 'ambiguous') return out({ ...have, ops: [] });
+  // Held or carried by a Soul: out of the copy's export (a body and what is in it), but there all the same
+  const held = ix.held?.get(name);
+  if (held) return out(sameKind(held.kind, op.kind) ? { status: 'already', id: held.id, detail: 'a Soul holds it', ops: [] } : { status: 'kind-differs', id: held.id, detail: `${name} is ${held.kind}, not ${op.kind}`, ops: [] });
   // Its parent: a place earlier in the file, the open ground, or a name on the copy
   let parent, parentNode = null, parentKind;
   const earlier = ix.placing.get(where.trim());
@@ -398,9 +403,10 @@ function onGround(ix, n, atUm, q, name) {
 }
 
 /** The file's ops planned on the copy, in order: `[{ i, op, node, status, id?, ops, with?, detail? }]`; an op whose
- *  thing an earlier op places again goes `with` that op. */
-export function planOf(batch, world, lift, kinds = {}) {
-  const ix = { ...indexOf(world), words: world.words ?? {}, replaced: new Map(), placing: new Map(), kinds, current: 0 };
+ *  thing an earlier op places again goes `with` that op. `held`: names of things the copy's export leaves out (a
+ *  Soul holds them), each `{ id, kind }` (`heldOf`). */
+export function planOf(batch, world, lift, kinds = {}, held = new Map()) {
+  const ix = { ...indexOf(world), words: world.words ?? {}, replaced: new Map(), placing: new Map(), kinds, held, current: 0 };
   return batch.ops.map((op, i) => { ix.current = i; return { i, op: op.op, node: op.node ?? op.name, ...planOp(ix, op, lift) }; });
 }
 
@@ -501,6 +507,17 @@ const lineOf = (e) => ({ i: e.i, op: e.op, node: e.node, ...(e.id ? { id: e.id }
  * `apply-batch <file> [--dry-run] [--terrain <file>]`: the file resolved on the copy (`ask` export), each op's line given to `print`,
  * then sent unless dry. The summary: counts by outcome and the edits sent.
  */
+/** Of `names`, those a row of the world (`space`'s nodes: id, kind, aliases) carries as an alias and the copy's export
+ *  (`ix`) lacks, as a Soul's body and what it holds are left out of it: name → `{ id, kind }`. */
+export function heldOf(rows, names, ix) {
+  const want = new Set(names), out = new Map();
+  for (const r of rows) {
+    if (ix.byId.has(r.id) || !Array.isArray(r.aliases)) continue;
+    for (const a of r.aliases) if (want.has(a.trim()) && !out.has(a.trim())) out.set(a.trim(), { id: r.id, kind: r.kind });
+  }
+  return out;
+}
+
 export async function runNamed({ file, dry, terrain: terrainFile = null }, ask, print) {
   let batch;
   try { batch = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { return { ok: false, code: 'named.file', detail: `${file}: ${e.code ?? e.message}` }; }
@@ -522,7 +539,16 @@ export async function runNamed({ file, dry, terrain: terrainFile = null }, ask, 
     if (d.ok === false) return d;
     kinds = d.kinds ?? {};
   }
-  const plan = planOf(batch, world, lift, kinds);
+  // A place whose name the copy's export lacks may be held by a Soul: the world's rows (`space`) hold what bodies do
+  let held = new Map();
+  const ix = indexOf(world);
+  const missing = batch.ops.filter((o) => o?.op === 'place' && typeof o.name === 'string' && resolveName(ix, o.name.trim()).status === 'unresolved').map((o) => o.name.trim());
+  if (missing.length) {
+    const s = await ask({ op: 'space' });
+    if (s.ok === false) return s;
+    held = heldOf(s.nodes ?? [], missing, ix);
+  }
+  const plan = planOf(batch, world, lift, kinds, held);
   // A dry run sends nothing: each edit is checked on the copy, as the world would check it
   const edits = await sendPlan(plan, ask, dry ? 'check' : 'edit');
   for (const e of plan) print(lineOf(e));
