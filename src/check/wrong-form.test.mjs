@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { answerOf, CODES, isActWord, missingColon, needsAnId, notOffered } from './wrong-form.mjs';
 
-const kind = (path) => JSON.parse(readFileSync(new URL(`../../../../content/kinds/${path}.json`, import.meta.url), 'utf8'));
+const kind = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
 const kinds = { 'eden:humanoid': kind('body/humanoid'), 'eden:practice_mat': kind('camp/practice_mat'), 'eden:guitar_stool': kind('music/guitar_stool'), 'eden:kettle': kind('kitchen/kettle') };
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const me = { id: id(1), name: 'Oriel', kind: 'eden:humanoid', soul: id(100) };
