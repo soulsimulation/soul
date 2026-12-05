@@ -153,14 +153,17 @@ test('A1, A2, A3: from an empty folder the owner approves once, the daemon acts,
   assert.ok(db.includes(hash), 'the store holds its hash');
 });
 
-test('a world placed by place-world.sh pairs by its 67-byte instance name, and its say reaches the world', async () => {
+const PLACE_WORLD = join(v2, 'tools/ops/place-world.sh');
+test('a world placed by place-world.sh pairs by its 67-byte instance name, and its say reaches the world', {
+  skip: !existsSync(PLACE_WORLD) && 'tools/ops/place-world.sh is in soulsimulation/souls',
+}, async () => {
   // Placed as on a machine (PLACE_ROOT stands in for /): the key the owner pairs with is the world's instance name.
   const seeded = join(dir, 'seeded'), root = join(dir, 'placed');
   mkdirSync(seeded);
   mkdirSync(root);
   writeFileSync(join(seeded, 'world.json'), JSON.stringify({ format: 'souls/world/1', name: `${'cd'.repeat(16)}-${'ef'.repeat(16)}-0`, souls: [] }));
   const gwPort = await freePort();
-  const placed = await run('bash', [join(v2, 'tools/ops/place-world.sh'), seeded, '--port', String(gwPort)], null, { env: { PATH: process.env.PATH, PLACE_ROOT: root } });
+  const placed = await run('bash', [PLACE_WORLD, seeded, '--port', String(gwPort)], null, { env: { PATH: process.env.PATH, PLACE_ROOT: root } });
   assert.equal(placed.code, 0, placed.out);
   const key = /^placed (\S+):/.exec(placed.out)[1];
   assert.equal(key.length, 67);

@@ -205,11 +205,13 @@ test('served ground walk: current planner result moves the ordinarily joined bod
   reports.walkAnswers=walkAnswers;save();
   assert.ok(walkAnswers.some(e=>e.answer===1||e.answer===4),'ordinary walk resolved successfully');assert.ok(!walkAnswers.some(e=>e.answer===2),'ordinary walk was not refused');
   // K08 (souls#6058): a plain look, no `--fresh`, right after the Soul's own walk ends shows where the walk left it.
-  const looked=await request(c.rt.socket,{op:'look'});reports.walkLook=looked;save();
+  const plain=await request(c.rt.socket,{op:'look'});reports.walkLookPlain=plain;save();
+  // K08: a plain look answers at once from the copy; `--fresh` waits for the world first, as every look did before.
+  const looked=await request(c.rt.socket,{op:'look',fresh:true});reports.walkLook=looked;save();
   assert.equal(looked.ok,true);assert.ok(!looked.stale&&!looked.gap,'ordinary look refreshed the authorized copy');
-  const lookedFresh=await request(c.rt.socket,{op:'look',fresh:true});reports.walkLookFresh=lookedFresh;save();
-  assert.notDeepEqual(looked.souls_near,lookedBefore.souls_near,'the plain look after the walk reports the body moved');
-  assert.deepEqual(looked.souls_near,lookedFresh.souls_near,'the plain look after the walk reports where the walk left the body');
+  assert.equal(plain.ok,true);assert.ok(plain.at>=Math.max(...walkAnswers.map(e=>sequenceOf(e.version))),'the plain look includes the walk answer version');
+  assert.notDeepEqual(plain.souls_near,lookedBefore.souls_near,'the plain look after the walk reports the body moved');
+  assert.deepEqual(plain.souls_near,looked.souls_near,'the plain look after the walk reports where the walk left the body');
   assert.ok(looked.at>=Math.max(...walkAnswers.map(e=>sequenceOf(e.version))),'look includes the actual walk answer version');
   const moved=await c.observer.snapshot();reports.structuralBody=bodyIn(records(moved),c);save();
   // Bodies are committed in K4 field 4, not written back into the structural R5 tree.

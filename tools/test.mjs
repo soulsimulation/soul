@@ -22,6 +22,8 @@ const WORLD = /\b(WORLDD|GATEWAYD|DIRECTORYD|TESTWORLD|ASSETS[-_]CHECK)\b|\bbin\
 export const AWAY = {
   'src/carry/carry.test.mjs': 'imports tools/playtest/arena/new-engine/strangers-policy.mjs (souls)',
   'src/cli/converse.test.mjs': 'calls the library\'s test-only encode_diagnostic (replica feature `vectors`); the kit carries the release library',
+  'src/daemon/join-sync.test.mjs': 'calls the library\'s test-only encode_diagnostic (replica feature `vectors`); the kit carries the release library',
+  'served/climb.test.mjs': 'reads v2/crates/sim/src/structure/fixtures/test_deck_bay.json (souls)',
   'src/hatch/hatch.test.mjs': 'reads the cases the world\'s own test writes (cargo test -p sim --test hatch, souls)',
   'src/together/assembly.test.mjs': 'two of its four tests fail on souls main at 1e93336b1 too, before the move',
   'src/check/check.test.mjs': 'reads v2/crates/replica/cases/kinds/lamp.json (souls)',

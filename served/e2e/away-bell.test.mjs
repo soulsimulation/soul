@@ -100,12 +100,13 @@ test('away bell: an offline owner\'s registered agent is notified and reads the 
   }
   const answered = (x, sequence) => waitFor(`${x.label}'s answer to ${sequence}`, async () =>
     (await request(x.rt.socket, { op: 'read' })).events.find((e) => e.kind === 'answer' && e.sequence === sequence && e.answer !== 3), 30_000);
-  const bodies = async (x) => ((await x.cli('find', 'body', '--limit', '50')).found ?? []).filter((r) => r.kind?.endsWith('humanoid') || r.kind?.startsWith('souls:body'));
+  // A Soul's own body, from its status: `find` never finds the body that asks (#6190).
+  const bodyOf = async (x) => (await request(x.rt.socket, { op: 'status' })).body;
   const A = await pairOne('alder'), B = await pairOne('birch');
   const joinA = await A.cli('act', 'life:join'); assert.equal(joinA.ok, true, JSON.stringify(joinA)); await answered(A, joinA.sequence);
-  const meA = (await waitFor("A's body", async () => (await bodies(A)).at(0))).id;
+  const meA = await waitFor("A's body", () => bodyOf(A));
   const joinB = await B.cli('act', 'life:join'); assert.equal(joinB.ok, true, JSON.stringify(joinB)); await answered(B, joinB.sequence);
-  await waitFor("B's body", async () => (await bodies(B)).find((r) => r.id !== meA));
+  await waitFor("B's body", async () => { const b = await bodyOf(B); return b && b !== meA; });
   stage(`paired and joined: A ${A.soul}, B ${B.soul}`);
 
   // A's owner's agent: a loopback endpoint standing for an always-on machine. It checks each notice's signature, then
