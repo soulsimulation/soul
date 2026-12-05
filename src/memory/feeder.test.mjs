@@ -31,3 +31,27 @@ test('the engine\'s own run ends are remembered where they ended; another Soul\'
   assert.equal(out[0].at, '2026-12-05T15:00:07.000Z');
   openMemoryFolder(soulDirOf(home, SOUL), { logs: join('memory', 'log'), personFiles: false, budgets: PROJECTION_BUDGETS }).known();
 });
+
+// K56 (souls#6208): the world names a Soul's own line by its body's id, not its Soul's. Kept as heard, the day read
+// "Mira: Heard Mira speak."; it is the Soul's own, said.
+test('a Soul\'s own line, named by its body\'s id, is kept as said; another\'s as heard', () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'k56-said-')));
+  const words = { w1: 'Hello, Bo.', n1: 'Mira', w2: 'Hi Mira.', n2: 'Bo' };
+  const feeder = feederFor(home, SOUL, { world: 'dev', textOf: (r) => words[r] ?? null, mine: (id) => id === 'ab-9' });
+  const said = (sequence, actor, w, n) => ({ sequence, at: sequence, actor, events: [{ name: 'souls:said', fields: { 1: w, 2: n } }] });
+  feeder.feed([said(3, 'ab-9', 'w1', 'n1'), said(4, 'ab-12', 'w2', 'n2')]);
+  feeder.feed([said(3, 'ab-9', 'w1', 'n1')]);   // again: written once
+  const lines = readLog(soulDirOf(home, SOUL)).map((r) => r.value).filter((v) => v.type === 'told' || v.type === 'speech');
+  assert.deepEqual(lines.map((v) => [v.type, v.personId ?? null, v.text]), [['told', null, 'Hello, Bo.'], ['speech', 'ab-12', 'Hi Mira.']]);
+});
+
+// K56: a thing a Soul walked to (a pavilion) has no name in the walk's end; the copy's name for it is kept with it.
+test('a walk\'s end at a thing is kept with the copy\'s name for it', () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'k56-place-')));
+  const feeder = feederFor(home, SOUL, { world: 'dev', mine: (id) => id === 'ab-9', placeOf: (id) => (id === 'cd-71' ? 'Commons pavilion' : null) });
+  const entry = (sequence, name, fields) => ({ sequence, at: sequence, actor: 'ab-9', events: [{ name, fields }] });
+  feeder.feed([entry(5, 'souls:move-started', { 1: 'ab-9', 6: 'cd-71' }), entry(7, 'souls:move-ended', { 1: 'ab-9', 2: hex('done'), 4: 'cd-1' })]);
+  const [out] = readLog(soulDirOf(home, SOUL)).map((r) => r.value).filter((v) => v.type === 'outcome');
+  assert.equal(out.placeId, 'dev:cd-71');
+  assert.equal(out.seen['dev:cd-71'], 'Commons pavilion');
+});

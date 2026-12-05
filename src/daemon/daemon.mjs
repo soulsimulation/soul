@@ -1142,20 +1142,23 @@ function onItem(bytes) {
   const line = wire.wireHeard(bytes);
   if (!line) return;
   const [, sequence, at, from, audience, words] = line.split(' ');
-  if (from === ME) return;
   const e = { kind: 'heard', from, words: words === '-' ? null : Buffer.from(words, 'hex').toString('utf8'), whisper: audience !== '-', sequence: Number(sequence), at: Number(at) };
+  // Its own line comes by its grant's id or its body's: not heard, but kept in memory as said.
+  if (mineIn(rowsOf(copy)).includes(from)) { rememberLine(e); return; }
   heardSince.push(e);
   if (heardSince.length > HEARD_KEPT) heardSince.shift();
   note(e);
   const said = { name: SAID, fields: { 1: e.words }, actor: from, toMe: e.whisper, sequence: e.sequence };
   scheduleEvent(said); // R15: a schedule entry waiting on it
   fire(said);
-  if (e.words) {
-    // Memory keeps a line with its speaker's name: as the last answer's copy named it, else the speaker's id.
-    heardWords.set('words', e.words).set('name', shown.get(from)?.name || from);
-    remember([{ sequence: e.sequence, at: e.at, actor: from, events: [{ name: SAID, fields: { 1: 'words', 2: 'name' } }] }]);
-    heardWords.clear();
-  }
+  rememberLine(e);
+}
+/** A line to memory with its speaker's name: as the last answer's copy named it, else the speaker's id. */
+function rememberLine(e) {
+  if (!e.words) return;
+  heardWords.set('words', e.words).set('name', shown.get(e.from)?.name || e.from);
+  remember([{ sequence: e.sequence, at: e.at, actor: e.from, events: [{ name: SAID, fields: { 1: 'words', 2: 'name' } }] }]);
+  heardWords.clear();
 }
 
 // --- What happens near this Soul (R9b, #3201) ----------------------------------------------------------------------
@@ -1188,7 +1191,11 @@ const heardWords = new Map(); // a heard utterance's words, by the reference the
 function remember(entries) {
   if (ended) return;
   try {
-    feeder ??= feederFor(home, soul, { world: seat.world, textOf: (ref) => heardWords.get(ref) ?? null });
+    // The world names this Soul by its body's id (status's `body`) as often as by its grant's; a thing's name is the copy's.
+    feeder ??= feederFor(home, soul, {
+      world: seat.world, textOf: (ref) => heardWords.get(ref) ?? null, mine: (id) => mineIn(rowsOf(copy)).includes(id),
+      placeOf: (id) => { const r = namedRows(rowsOf(copy)).get(id); return r ? r.page ?? r.name ?? null : null; },
+    });
     feeder.feed(entries);
   } catch (e) {
     log(`memory not written: ${String(e.message ?? e).slice(0, 200)}`);
