@@ -167,6 +167,28 @@ export function cardWordsOf(e) {
   return [...new Set(lines.filter((s) => typeof s === 'string').flatMap(tokensOf).filter((w) => !/^\d+$/.test(w)))];
 }
 
+/** K48: each kind entry's name and the words of what it offers (its acts, its card, its own words), once per kinds. */
+const USES = new WeakMap();
+/** At most this many kinds name what a use is offered by. */
+const OFFERING = 6;
+/** K48 (#6192): the names of the kinds whose entries offer every word of `q` (their acts, card or own words), as words:
+ *  "wash hands" → sink, washbasin. Kinds whose name is a word of `q` are left out (that is the reading itself). */
+export function offering(kinds, q) {
+  if (!kinds || !q.length) return [];
+  let uses = USES.get(kinds);
+  if (!uses) USES.set(kinds, (uses = Object.entries(kinds).map(([k, e]) => ({ name: kindTokens(k), use: [...new Set([...verbsOf(e).flatMap(tokensOf), ...cardWordsOf(e), ...kindWordsOf(e)])] }))
+    .filter((u) => u.name.length && !/\d/.test(u.name.join(' ')))));
+  const out = [], seen = new Set();
+  for (const u of uses) {
+    if (out.length >= OFFERING) break;
+    const said = u.name.join(' ');
+    if (seen.has(said) || u.name.some((w) => q.includes(w)) || !q.every((w) => hit(w, u.use))) continue;
+    seen.add(said);
+    out.push(u.name);
+  }
+  return out;
+}
+
 /** Where a row is, by the names above it: the nearest three that are names, not a kind and number the copy gave a
  *  nameless node (`floor 844`, `ground 1`), so a bookcase is `Living, eden-house-1`; nothing but those, the nearest two. */
 export function placeName(path) {
@@ -357,7 +379,9 @@ export function find(rows, words, { limit = 8, within, metres, kinds, kindRows =
       let best = null;
       for (const alt of t.alts) {
         const o = rank(alt.q, alt.head, true, card);
-        if (o.length) for (const r of o) r.s -= alt.cost;
+        // a kind's name read for what it offers: its things before rooms whose name says it ("kitchen: sinks")
+        if (o.length) for (const r of o) r.s -= alt.cost - (alt.kind && alt.q.every((w) => hit(w, r.w.kind)) ? 1 : 0);
+        if (alt.kind) o.sort((a, b) => b.s - a.s);
         if (o.length && (!best || o[0].s > best.out[0].s)) best = { out: o, alt };
       }
       return best;
@@ -372,6 +396,13 @@ export function find(rows, words, { limit = 8, within, metres, kinds, kindRows =
     // card says its things are for ("post a letter", "wash your hands"), before the nearest names
     const tried = [], byCard = () => {
       for (const t of tried) { const best = bestOf(t, true); if (best) { take(best, t); return true; } }
+      // then the things named as the kinds that offer it are named ("wash my hands": a sink, a washbasin), for things
+      // whose own kind says nothing of it (a creator's mesh called a sink)
+      for (const t of tried) {
+        const alts = t.alts.flatMap((alt) => offering(kinds, alt.q).map((name) => ({ q: name, head: name.at(-1), cost: alt.cost + 1, kind: true, read: [...alt.read, `${alt.q.join(' ')} as ${name.join(' ')}`] })));
+        const best = alts.length ? bestOf({ alts }, false) : null;
+        if (best) { take(best, t); return true; }
+      }
       return false;
     };
     let done = false;
