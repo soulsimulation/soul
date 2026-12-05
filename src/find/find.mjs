@@ -21,6 +21,13 @@
 // been announced"); the answer names what it left out (`unmatched`) and how it read a word (`read`). A word no row holds is
 // never left out of `found`: nothing is found, the note says so, and `near` holds the nearest names. Rows that fit
 // equally say what tells them apart (`apart`, `tied`). No model and no network.
+//
+// K48 (#6192): everyday words from the kinds' own entries. When no reading finds a row by its names and kind, the same
+// readings again with what each kind's card and how-tos say its things are for (`cardWordsOf`: "post a letter in its
+// slot"), then with the use read as the names of the kinds that offer it (`offering`: "wash my hands" as a sink, for a
+// creator's mesh called a sink), before the nearest names. A word said with -ing or -ed is read as the word it is made
+// from (`rootsOf`). A thing named as its building or place and more ("lab-pond-hall-door-1") comes after that
+// building when nothing but the building's name and what the thing does is asked (`partNamed`).
 
 import { insideOf } from '../brief/inside.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
@@ -530,6 +537,16 @@ const CLAUSE = new Set(['that', 'which', 'who', 'being', 'been', 'where', 'when'
 /** Alternatives tried for one query, at most. */
 const MOST = 24;
 
+/** K48: the words an -ing or -ed word is made from, likeliest first: "cooking" cook, "swimming" swim, "riding" ride. */
+export function rootsOf(w) {
+  const m = /^([a-z]{2,}?)(?:ing|ed)$/.exec(w);
+  if (!m) return [];
+  const r = m[1], out = [r];
+  if (r.length > 2 && r.at(-1) === r.at(-2) && !/[aeiou]/.test(r.at(-1))) out.unshift(r.slice(0, -1));
+  out.push(r + 'e');
+  return out;
+}
+
 /** The optimal string alignment distance of `a` and `b`, or more than `most` (stops early). */
 export function distance(a, b, most = 2) {
   if (Math.abs(a.length - b.length) > most) return most + 1;
@@ -579,6 +596,8 @@ export function* forgiving(q, held, vocab, head = q.at(-1)) {
       if (two) { slots.push([[[words[i], words[i + 1]], null], ...two.map((t) => [t, `${pair} as ${t.join(' ')}`])]); i++; continue; }
       const w = words[i], ways = [[[w], null]];
       if (!exact) for (const t of SAME.get(stem(w)) ?? []) ways.push([t, `${w} as ${t.join(' ')}`]);
+      // K48: a use said with -ing or -ed ("somewhere for cooking", "a seating area"), as the word it is made from
+      if (!exact && !held(w)) for (const t of rootsOf(w)) if (held(t)) ways.push([[t], `${w} as ${t}`]);
       if (!exact && !held(w)) for (const t of spelt(w, vocab(), words.length > 1)) ways.push([[t], `${w} as ${t}`]);
       slots.push(ways);
     }

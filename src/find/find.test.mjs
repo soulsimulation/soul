@@ -1,7 +1,7 @@
 // The ported scoring (Engine v2 R7, #2701): catalog.mjs's cases, on the copy's rows.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { INDEX_SLICE, find, kindWordsOf, nameIn, placeName, score, tokensOf, verbsOf } from './find.mjs';
+import { INDEX_SLICE, find, kindWordsOf, nameIn, placeName, rootsOf, score, tokensOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
 const rows = [
@@ -282,4 +282,62 @@ test('K10: a query that matches nothing says so and offers the nearest names; no
   const kinds = { 'eden:pond': { card: { category: 'water', synonyms: ['pool'] } } };
   assert.deepEqual(find(pond, 'swimming pool', { kinds }).found, [], 'its name says pond');
   assert.equal(find(pond, 'pool', { kinds }).found[0]?.id, 'pd', 'a pool, by its kind\'s words, when nothing says otherwise');
+});
+
+// K48 (#6192): everyday words for what a thing is for, from the kinds' own entries. Each case on a list and a Map.
+const k48kinds = {
+  'eden:postbox': { forms: { post: {}, collect: {} }, card: { text: 'card', category: 'post', synonyms: ['letter_box'] },
+    text: { card: 'A red pillar postbox: post a letter in its slot.', letter_box: 'letter box', howto_collect: 'Unlock the door and collect each letter.' } },
+  'eden:sink': { forms: { wash_hands: {} }, card: { text: 'card', category: 'water', synonyms: ['basin'] }, text: { card: 'Turn on the tap.' } },
+  'eden:door': { forms: { open: {}, close: {} }, card: { category: 'door' } },
+  'eden:bell_tower': { card: { text: 'card', category: 'tower' }, text: { card: 'A bell tower over the town square.' } },
+};
+const k48 = [
+  { id: 'pb', name: 'eden-postbox-1', kind: 'eden:postbox', scale: 'thing' },
+  { id: 'lt', name: 'letter', kind: 'eden:letter', scale: 'thing' },
+  { id: 'sk', name: 'sink-counter-lip', kind: 'eden:mars_sink_counter_lip', scale: 'thing' },
+  { id: 'rr', name: 'lab-reading-room', kind: 'eden:lab_closeable_hall', scale: 'building' },
+  { id: 'ph', name: 'lab-pond-hall', kind: 'eden:hall', scale: 'building' },
+  { id: 'pd', name: 'lab-pond-hall-door-1', kind: 'eden:door', scale: 'thing' },
+  { id: 'bt', name: 'old-town-bell-tower', kind: 'eden:bell_tower', scale: 'building' },
+  { id: 'pz', name: 'old-town-plaza', kind: 'eden:place', scale: 'place' },
+  { id: 'ck', name: 'cook-stove', kind: 'eden:stove', scale: 'thing' },
+];
+const both48 = () => [k48, new Map(k48.map((r) => [r.id, r]))];
+
+test('K48: what a kind\'s card says its things are for finds them when no name does, and says so', () => {
+  for (const rows of both48()) {
+    const post = find(rows, 'where can I post a letter', { kinds: k48kinds });
+    assert.equal(post.found[0]?.id, 'pb', 'a postbox, whose name begins "post", is not a name that says otherwise');
+    assert.ok(post.found[0].why.some((w) => w.startsWith('card:') || w.startsWith('is:')), JSON.stringify(post.found[0].why));
+    // a card's words never outrank a reading by names: "town square" is the plaza (square as plaza), not the bell
+    // tower whose card mentions a square
+    assert.equal(find(rows, 'town square', { kinds: k48kinds }).found[0]?.id, 'pz');
+    assert.deepEqual(find(rows, 'swimming pool', { kinds: k48kinds }).found, [], 'no card holds both: nothing');
+  }
+});
+
+test('K48: a use no row\'s own kind offers is read as the kinds that offer it, by their names', () => {
+  for (const rows of both48()) {
+    const wash = find(rows, 'somewhere to wash my hands', { kinds: k48kinds });
+    assert.equal(wash.found[0]?.id, 'sk', 'a mesh called a sink, as the sink kind offers wash_hands');
+    assert.ok(wash.read.some((r) => r.endsWith('as sink')), JSON.stringify(wash.read));
+  }
+});
+
+test('K48: a thing named as its building and more comes after the building when only the building is asked', () => {
+  const rows = new Map(k48.map((r) => [r.id, r]));
+  assert.deepEqual(find(rows, 'the hall you can close', { kinds: k48kinds }).found.map((r) => r.id).slice(0, 2), ['rr', 'pd'], 'the closeable hall, then the door');
+  assert.equal(find(rows, 'the pond hall door', { kinds: k48kinds }).found[0]?.id, 'pd', 'a door asked for is the door');
+  assert.equal(find(rows, 'pond hall', { kinds: k48kinds }).found[0]?.id, 'ph');
+});
+
+test('K48: a use said with -ing or -ed is read as the word it is made from', () => {
+  assert.deepEqual(rootsOf('swimming'), ['swim', 'swimm', 'swimme']);
+  assert.deepEqual(rootsOf('riding'), ['rid', 'ride']);
+  assert.deepEqual(rootsOf('bed'), []);
+  for (const rows of both48()) {
+    const r = find(rows, 'somewhere for cooking', { kinds: k48kinds });
+    assert.deepEqual([r.found[0]?.id, r.read], ['ck', ['cooking as cook']]);
+  }
 });

@@ -152,8 +152,12 @@ leaves them out of the measures above. Once K19 lands they count like any other.
 ## Running it
 
 ```
-node tools/client-eval/search/run.mjs [--world eden|mars|hamlet[,...]] [--write <results.json>] [--show-held] [--keep]
+SOULS_CHECKOUT=<a soulsimulation/souls checkout> node tools/client-eval/search/run.mjs [--world eden|mars|hamlet[,...]] [--write <results.json>] [--show-held] [--keep]
 ```
+
+The client asked is this repository's (`src/`, with `npm ci` and `npm run kit` done). The world side (the exporter, the
+templates, `content/kinds` and the engine build tool) is the souls checkout `SOULS_CHECKOUT` names, with its
+`pnpm install` done; use one at the commit the set's facts hashes were taken from.
 
 For each world (all three unless `--world` names some) the runner builds it as "The worlds" says, refuses it if the
 facts hash or an accepted id's name differs, serves it with a gateway and a directory, pairs one test Soul, and asks
@@ -165,7 +169,7 @@ file: the measures, the client's tree and commit, and the tuning set's answers q
 
 Time is the round trip of the request to the background process, which holds `find` and the copy's freshness check
 against the local world: at most that much above the time inside it. The engine's programs are the ones `V2_BIN` and
-`V2_REPLICA_PKG` name, else the ones `node v2/tools/dev/engine-build.mjs --env` names. A run takes about 45 s on a quiet laptop with the engine
+`V2_REPLICA_PKG` name, else the ones `node v2/tools/dev/engine-build.mjs --env` names in that checkout. A run takes about 45 s on a quiet laptop with the engine
 built; the worlds live under the OS temp folder and are removed at the end.
 
 [`baseline.json`](baseline.json) is today's `find` (main's client on 5 December 2026), the score later tasks compare
