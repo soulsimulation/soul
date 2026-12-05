@@ -214,7 +214,7 @@ function indexOf(rows, kinds) {
   let x = INDEXES.get(slot);
   if (x?.rows === rows) return x;
   if (!x) {
-    INDEXES.set(slot, (x = { rows: null, byStem: new Map(), words: new Map(), names: new Map(), cardStem: new Map(), cardWords: new Map(), of: new Map(), kindWords: new Map() }));
+    INDEXES.set(slot, (x = { rows: null, byStem: new Map(), words: new Map(), names: new Map(), cardStem: new Map(), cardWords: new Map(), owners: new Map(), of: new Map(), kindWords: new Map() }));
     const list = [...rows.values()];
     let i = 0;
     const slice = () => {
@@ -247,6 +247,7 @@ function add(x, row, kinds, rows) {
   for (const f of FIELDS) for (const word of w[f]) { put(x.byStem, stem(word), row); put(x.words, word, row); }
   for (const f of NAMES) for (const word of w[f]) put(x.names, word, row);
   for (const word of w.cardWords) { put(x.cardStem, stem(word), row); put(x.cardWords, word, row); }
+  if (row.scale === 'building' || row.scale === 'place') { const k = w.name.join(' '); if (k && !x.owners.has(k)) x.owners.set(k, row); }
 }
 function drop(x, row) {
   const at = x.of.get(row);
@@ -255,6 +256,7 @@ function drop(x, row) {
   for (const f of FIELDS) for (const word of at.w[f]) { take(x.byStem, stem(word), row); take(x.words, word, row); }
   for (const f of NAMES) for (const word of at.w[f]) take(x.names, word, row);
   for (const word of at.w.cardWords) { take(x.cardStem, stem(word), row); take(x.cardWords, word, row); }
+  if (x.owners.get(at.w.name.join(' ')) === row) x.owners.delete(at.w.name.join(' '));
 }
 // A word most rows hold once is kept as that row alone, and as a set once a second row holds it.
 const put = (m, k, row) => { const s = m.get(k); if (s === undefined) m.set(k, row); else if (s instanceof Set) s.add(row); else if (s !== row) m.set(k, new Set([s, row])); };
@@ -358,6 +360,9 @@ export function find(rows, words, { limit = 8, within, metres, kinds, kindRows =
         if (s && s < 1000 && h && w.heads.some((n) => n === h || stem(n) === stem(h))) s += HEAD;
         // K10: a name that says otherwise: "swimming pool" is not the pond called "swimming pond" whose kind says "pool"
         else if (s && s < 100 && otherwise(q, h, w)) s = 0;
+        // K48: a thing named as a building or place and more ("lab-pond-hall-door-1"), none of the more asked for,
+        // comes after that building: "the hall you can close" is a hall, not a hall's door
+        else if (s && s < 1000 && x && partNamed(x.owners, row, w, q)) s = Math.max(0.5, s - PART);
       }
       // #5926: a creator's kind record (`souls:kind`) is no place or thing; it shows only when asked for.
       if (s && !kindRows && isKindRow(row)) hidden++;
@@ -463,6 +468,24 @@ const BIG = { region: 5, building: 4, place: 3, soul: 2, thing: 1, part: 0 };
 const bigness = (row) => BIG[row.scale] ?? 1;
 /** The head words of a row's names: each name's last word that is not a number, before any words in brackets. */
 const headsOf = (names) => names.map((n) => tokensOf(String(n ?? '').replace(/\(.*$/, '')).filter((t) => !/^\d+$/.test(t)).at(-1)).filter(Boolean);
+
+/** K48: whether a row's name is a building's or place's whole name and more ("lab-pond-hall-door-1"), and the words
+ *  `q` ask for nothing of it but that name and what it does (`owners`: the index's buildings and places by name). */
+function partNamed(owners, row, w, q) {
+  const n = w.name;
+  for (let k = n.length - 1; k >= 1; k--) {
+    const owner = owners.get(n.slice(0, k).join(' '));
+    if (!owner || owner === row) continue;
+    const of = n.slice(0, k);
+    return q.every((x) => hit(x, of) || DOES.has(fieldOf(x, w)));
+  }
+  return false;
+}
+/** K48: what a row named as its building or place and more scores less, when nothing but that name is asked of it:
+ *  below its building's kind (2 a word), above a thing that is only in it. */
+const PART = 2;
+/** The fields that say what a row does or how it is, not what it is. */
+const DOES = new Set(['verb', 'card', 'state', null]);
 
 /** K10: whether a row's name says the wanted word otherwise: the word before it in the words stands in the name before
  *  another word ("swimming pool" and a "swimming pond"), and only the row's description or kind's words hold it. */
