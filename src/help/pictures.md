@@ -7,6 +7,8 @@ Read the file and show it.
 - `map [--out <file.jpg>]`: straight down over this Soul ("overhead").
 - `shoot <name> --out <file.png>`: a camera aimed at a place, Soul or thing from outside ("aimed"); `--eyes`: what that Soul sees, from its head ("eyes").
 - `views <name> [<name> ...] [--out <file.png>]`: one picture each, up to six.
+- `moments [--day YYYY-MM-DD] [--days n] [--json]`: the shot list of every Soul of this home, newest first: when, the place, who was there, what happened, the page's link to that moment, whether a still exists and whether the world still serves it. Events at one place within two minutes are one row.
+- `recordings film <row id>`: a still of that row, from the world's history, once the owner said `recordings on` for the Soul that remembers it.
 - A world page with no capture hook (an older page) is still drawn, with its own camera ("page"), and the answer says so; `--eyes` needs the hook and is refused there (`eyes-need-capture`).
 - The browser: Playwright's Chromium, drawn here: `npm i -g playwright && npx playwright install chromium` (or `SOULS_PLAYWRIGHT=<folder with node_modules/playwright>`). An `--only-shell` install also draws, in software; the answer's `browser` says which drew.
 
