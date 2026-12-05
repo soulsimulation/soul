@@ -3,7 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { editsOf, planOf, quatOfYaw, resolveName, indexOf, sendPlan } from './named.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { editsOf, heldOf, planOf, quatOfYaw, resolveName, indexOf, runNamed, sendPlan } from './named.mjs';
 
 const S = 'ab'.repeat(16), id = (n) => `${S}-${n}`;
 const hex = (t) => ({ hex: Buffer.from(t).toString('hex') });
@@ -310,4 +313,36 @@ test('S01: a file larger than one edit is sent in edits of at most 256 operation
   // the cups placed in the shelf in the second edit name it by the id the first edit's answer gave it
   assert.deepEqual([...new Set(asked[1].slice(-20).map((o) => o.in))], [id(500)]);
   assert.deepEqual([...new Set(plan.map((e) => e.status))], ['applied']);
+});
+
+test('souls#6234: a placed thing a Soul holds is there: a second run never places it again', async () => {
+  const w = landed(world(), planOf(PLACES, world(), flat, KINDS));
+  // a Soul took the mug: it is in its body now, which the copy's export leaves out; the world's rows still hold it
+  const mug = w.nodes.find((n) => n.id === id(101));
+  w.nodes = w.nodes.filter((n) => n !== mug);
+  const rows = [{ id: id(300), kind: 'souls:body', aliases: [] }, { id: id(101), kind: 'eden:mug', parent: id(300), aliases: ['showcase-mug'] }, { id: id(100), kind: 'eden:jukebox', aliases: ['showcase-jukebox'] }];
+  const held = heldOf(rows, ['showcase-mug', 'showcase-jukebox'], indexOf(w));
+  assert.deepEqual([...held], [['showcase-mug', { id: id(101), kind: 'eden:mug' }]]); // the jukebox is in the copy: not held
+  const again = planOf(PLACES, w, flat, KINDS, held);
+  assert.deepEqual(again.map((e) => [e.status, e.ops.length]), [['already', 0], ['already', 0], ['already', 0], ['already', 0]]);
+  assert.equal(again[1].id, id(101));
+  // the same name on a thing of another kind is not guessed to be it
+  assert.equal(planOf(PLACES, w, flat, KINDS, new Map([['showcase-mug', { id: id(101), kind: 'eden:lamp' }]]))[1].status, 'kind-differs');
+  // through apply-batch: the export lacks the mug, `space` is asked once, and nothing is sent
+  delete w.nodes.find((n) => n.id === id(1)).fields[25]; // no tiles: the places here stand in rooms or on flat ground
+  const dir = mkdtempSync(join(tmpdir(), 'named-held-')), file = join(dir, 'batch.json');
+  writeFileSync(file, JSON.stringify(PLACES));
+  const asked = [];
+  const ask = async (req) => {
+    asked.push(req.op);
+    if (req.op === 'export') { writeFileSync(req.file, JSON.stringify(w)); return { ok: true }; }
+    if (req.op === 'describe') return { ok: true, kinds: KINDS };
+    if (req.op === 'space') return { ok: true, nodes: rows };
+    return { ok: true };
+  };
+  try {
+    const said = await runNamed({ file, dry: false }, ask, () => {});
+    assert.deepEqual([said.ok, said.counts], [true, { already: 4 }]);
+    assert.deepEqual(asked, ['export', 'describe', 'space']);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
