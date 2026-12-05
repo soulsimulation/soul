@@ -1,0 +1,122 @@
+// K51 (#6203; docs/design/multi-soul-director.md sections 2 to 4): `cast`, every Soul of the home at a glance, for
+// a director looking after several without filling its context.
+//
+//   cast            one line per Soul (name, id, world, place, what its body is doing, plan, next wake, items
+//                   waiting, missed, last turn and turns in 24 h, the copy's age), and once the home's budget left,
+//                   whether a listener is attached and whether automation is paused
+//   cast --json     the same facts as data
+//
+// A read: each running client is asked `status` once (peek, cast), all at once, with a short timeout; it takes
+// nothing and sends nothing to a world, and a Soul whose client is down is never started: its last known place and
+// doing come from runtime/cast.json, kept here each time cast saw it running.
+
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { request } from '../daemon/client.mjs';
+import { runtimeOf } from './home.mjs';
+import { listed, readSchedule } from '../schedule/schedule.mjs';
+import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
+import { budgetOf, readAutomation, readTurns } from '../wake/turns.mjs';
+
+export const LINE_MOST = 200, ANSWER_MOST = 2000, ASK_MS = 700;
+const DAY_MS = 86_400_000;
+const ask = (home) => (soul, req) => request(runtimeOf(home, soul).socket, req, ASK_MS);
+const readJson = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')) ?? {}; } catch { return {}; } };
+const iso = (t) => (Number.isFinite(t) ? new Date(t).toISOString() : null);
+
+/** A span as a person says it: 40s, 12m, 3h, 2d. */
+export function span(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : s < 172_800 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86_400)}d`;
+}
+
+/** `text` cut to at most `most` UTF-8 bytes, at a character, marked with `~` when cut. */
+export function clip(text, most) {
+  const t = String(text);
+  if (Buffer.byteLength(t) <= most) return t;
+  let out = '';
+  for (const ch of t) { if (Buffer.byteLength(out + ch) > most - 1) break; out += ch; }
+  return `${out}~`;
+}
+
+function remember(home, soul, seen) {
+  const file = join(runtimeOf(home, soul).dir, 'cast.json');
+  try {
+    writeFileSync(`${file}.tmp`, JSON.stringify(seen) + '\n', { mode: 0o600 });
+    renameSync(`${file}.tmp`, file);
+  } catch { /* a read: a cache that cannot be kept is not kept */ }
+}
+
+/** One Soul's facts. `row` is listSouls's {id, name, world}. */
+async function soulFacts(home, row, { askSoul, now, turns }) {
+  const soul = row.id, rt = runtimeOf(home, soul);
+  let status = null;
+  try { status = await askSoul(soul, { op: 'status', peek: true, cast: true }); } catch { /* not running */ }
+  const running = status?.ok === true && status.soul === soul;
+  const saved = readJson(rt.state);
+  if (running && status.cast) remember(home, soul, { place: status.cast.place ?? null, doing: status.cast.doing ?? null, at: now });
+  const known = running ? null : readJson(join(rt.dir, 'cast.json'));
+  const entries = listed(readSchedule(join(home, 'souls', soul, 'memory', 'schedule.md')), saved.schedule?.marks ?? {}, now).entries;
+  const waitingEntries = entries.filter((e) => e.status === 'waiting');
+  const due = (e) => e.at !== undefined && Date.parse(e.at) <= now;
+  // Missed: marked so by the client, and, with no client running, those whose time came with nothing to send them.
+  const missed = entries.filter((e) => e.status === 'missed').length + (running ? 0 : waitingEntries.filter(due).length);
+  const next = waitingEntries.filter((e) => e.at !== undefined && !due(e)).map((e) => Date.parse(e.at)).sort((a, b) => a - b)[0];
+  const plan = stateOf(readPlan(planFile(home, soul)));
+  const mine = turns.filter((t) => Array.isArray(t.souls) && t.souls.includes(soul) && t.at <= now);
+  const listener = running && ((status.listener?.streams ?? 0) > 0 || !!status.listener?.next);
+  return {
+    id: soul, name: row.name ?? null, world: row.world ?? status?.world ?? null, client: running ? 'running' : 'down',
+    place: running ? status.cast?.place ?? null : known.place ?? null, doing: running ? status.cast?.doing ?? null : known.doing ?? null,
+    ...(running ? {} : { lastKnownAt: iso(known.at) }),
+    plan: plan && (plan.status === 'running' || plan.status === 'paused')
+      ? { id: plan.id, status: plan.status, ...(plan.step ? { step: plan.step } : {}), of: plan.of, ends: plan.ends } : null,
+    nextWake: iso(next), waiting: (saved.wake?.queue ?? []).length, missed,
+    lastTurn: iso(mine.at(-1)?.at), turns24h: mine.filter((t) => now - t.at < DAY_MS).length,
+    copyAgeMs: running ? status.cast?.ageMs ?? null : null, listener,
+  };
+}
+
+/** One Soul's line, at most LINE_MOST bytes. */
+export function lineOf(s, now) {
+  const where = `${clip(s.place ?? 'place unknown', 48)}; ${clip(s.doing ?? 'doing unknown', 48)}`;
+  const state = s.client === 'running' ? where : `DOWN, last known ${s.lastKnownAt ? `${span(now - Date.parse(s.lastKnownAt))} ago: ${where}` : 'never'}`;
+  const plan = s.plan ? `plan ${s.plan.status === 'paused' ? 'paused ' : ''}${s.plan.step ? `step ${s.plan.step} of ${s.plan.of}` : `of ${s.plan.of}`}${s.plan.ends ? `, ends in ${span(Date.parse(s.plan.ends) - now)}` : ''}` : 'no plan';
+  const wake = s.nextWake ? `wake in ${span(Date.parse(s.nextWake) - now)}` : 'no wake';
+  const last = `last turn ${s.lastTurn ? `${span(now - Date.parse(s.lastTurn))} ago` : 'never'}, ${s.turns24h} in 24h`;
+  const parts = [`${clip(s.name ?? s.id, 32)} ${s.id} ${clip(s.world ?? 'no world', 24)}: ${state}`, plan, wake, `${s.waiting} waiting`,
+    ...(s.missed ? [`${s.missed} missed`] : []), last, ...(s.copyAgeMs !== null ? [`copy ${span(s.copyAgeMs)}`] : [])];
+  return clip(parts.join(' | '), LINE_MOST);
+}
+
+/** The whole view. `souls` are listSouls's rows; `askSoul` and `now` are for tests. */
+export async function castView({ home, souls, askSoul = ask(home), now = Date.now() }) {
+  const settings = readAutomation(home), turns = readTurns(home), b = budgetOf(settings, turns, now);
+  const each = await Promise.all(souls.map((row) => soulFacts(home, row, { askSoul, now, turns })));
+  const listening = each.filter((s) => s.listener).map((s) => s.id);
+  return { ok: true, paused: settings.paused, budget: { hour: b.hour, day: b.day, hourLeft: b.hourLeft, dayLeft: b.dayLeft, nextAt: iso(b.nextAt) },
+    listener: { attached: listening.length > 0, souls: listening }, souls: each };
+}
+
+/** The lines: the home's once, then one per Soul while the answer fits ANSWER_MOST characters; the rest are counted. */
+export function castLines(view, now) {
+  const { budget: b } = view;
+  const home = `${view.souls.length} Soul${view.souls.length === 1 ? '' : 's'} | budget ${b.hourLeft} of ${b.hour} left this hour, ${b.dayLeft} of ${b.day} today` +
+    ` | ${view.listener.attached ? `listener attached (${view.listener.souls.length})` : 'no listener attached'} | automation ${view.paused ? 'paused' : 'running'}`;
+  const answer = { ok: true, home, souls: [] };
+  const fits = (a) => JSON.stringify(a).length <= ANSWER_MOST;
+  for (const [k, s] of view.souls.entries()) {
+    const more = view.souls.length - k - 1;
+    const next = { ...answer, souls: [...answer.souls, lineOf(s, now)], ...(more ? { more: `${more} more Souls: cast --json` } : {}) };
+    if (!fits(next)) { answer.more = `${view.souls.length - k} more Souls: cast --json`; break; }
+    answer.souls = next.souls;
+  }
+  return answer;
+}
+
+/** `cast [--json]`. `souls` are the home's Souls (commands.mjs listSouls). */
+export async function castCommand(home, args, { souls, ...rest }) {
+  if (args.length > 1 || (args.length === 1 && args[0] !== '--json')) return { ok: false, code: 'cast-usage', detail: 'cast [--json]' };
+  const now = rest.now ?? Date.now(), view = await castView({ home, souls, ...rest, now });
+  return args[0] === '--json' ? view : castLines(view, now);
+}
