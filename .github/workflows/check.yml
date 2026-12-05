@@ -1,0 +1,32 @@
+# The one required check (soulsimulation/souls, docs/design/soul-repository.md, section 4): the pinned world kit, and
+# the client's own tests that start no world program, the release smoke test (served/release.test.mjs) among them.
+# No Rust is built. The tests that start the kit's world programs and the walk come back as their fixtures move here
+# (`node tools/test.mjs --list` says which are set aside and why).
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency: { group: "check-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: The pinned world kit, by hash
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: Tests that start no world program, and the release smoke test
+        run: node tools/test.mjs --no-world

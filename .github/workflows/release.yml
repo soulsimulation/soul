@@ -1,0 +1,53 @@
+# A release is a tag v<x.y.z> on main (soulsimulation/souls, docs/design/soul-repository.md, section 4): the pinned
+# kit, the check's tests (the walk joins when its fixtures move here), then the served set stamped with the tag's version and commit, published as a GitHub
+# release with its hash. No Rust, no page build, no GPU. Aim: under 10 minutes from tag to published release.
+name: release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: read
+concurrency: { group: release, cancel-in-progress: false }
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write   # the release for this tag
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - name: The tag is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          [ "$status" = identical ] || [ "$status" = behind ] || { echo "::error::$GITHUB_REF_NAME is not on main ($status)"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: The pinned world kit, by hash
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: Tests that start no world program, and the release smoke test
+        run: node tools/test.mjs --no-world
+      - name: Build the served set
+        run: |
+          node tools/release.mjs build --version "${GITHUB_REF_NAME#v}" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/release"
+          echo "Built in $(( $(date +%s) - STARTED )) s from the job's start" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${GITHUB_REF_NAME#v}"; d="$RUNNER_TEMP/release"
+          hash=$(node -p "require('$d/release.json').sha256")
+          printf 'Soul client %s, built from %s.\n\nsoul-client-%s.tar sha256 `%s`\n\nTo install it before a world serves it, see INSTALL.md at this tag.\n' "$v" "$GITHUB_SHA" "$v" "$hash" > "$d/notes.md"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Soul client $v" --notes-file "$d/notes.md" \
+            "$d/soul-client-$v.tar" "$d/release.json"
+          echo "Published $GITHUB_REF_NAME in $(( $(date +%s) - STARTED )) s from the job's start: sha256 $hash" >> "$GITHUB_STEP_SUMMARY"

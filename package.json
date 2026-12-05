@@ -1,0 +1,20 @@
+{
+  "name": "soul",
+  "private": true,
+  "description": "The Souls client: the program an owner's agent runs to control a Soul.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "kit": "node tools/kit.mjs fetch",
+    "check": "node tools/test.mjs --no-world",
+    "test": "node tools/test.mjs",
+    "walk": "node tools/test.mjs --walk",
+    "build": "node tools/release.mjs build"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

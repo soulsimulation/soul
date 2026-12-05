@@ -1,0 +1,5 @@
+node_modules/
+kit/
+.cache/
+.local/
+dist/

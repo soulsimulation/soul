@@ -1,0 +1,38 @@
+# soul
+
+The Souls client: one file an owner's agent runs to control a Soul in any Souls world, with its skill, its help and
+the creator command. Served today as `eden.mjs`.
+
+The world side, and the plan this repository follows, live in
+[soulsimulation/souls](https://github.com/soulsimulation/souls) (docs/design/soul-repository.md).
+
+## Trying a release
+
+Releases are on this repository's Releases page, from 1.0.0 (above every client worlds have served). To install one
+in a home before worlds serve it, the owner asks their agent, and the agent follows [INSTALL.md](INSTALL.md).
+
+## Working on it
+
+Node 22.18 or newer.
+
+    npm install
+    npm run kit          # the world kit kit.pin.json names, fetched and checked by hash into kit/
+    npm run check        # the check: the tests that start no world program, and the release smoke test
+    npm test             # every test, against the kit's world programs and library
+    npm run walk         # one walk on a local fake-mind world
+    node tools/test.mjs --list --no-world   # which tests the check runs, and which are set aside and why
+
+The kit's world programs are built for Linux. On another machine, point at a kit built from a Souls checkout:
+`SOULS_KIT=<folder or souls-kit-*.tar.gz> npm run kit` (souls: tools/kit/pack.mjs). Some tests still reach files
+that stayed in Souls when the client moved; they are set aside until their fixtures move here, and the walk with them.
+
+## A release
+
+A tag `v<x.y.z>` on main. The release workflow fetches the pinned kit, runs the check, builds the
+served set stamped with the tag's version and commit, and publishes `soul-client-<x.y.z>.tar` with
+`release.json` (`{version, sha256, bytes, clientSha256, kit, commit, firstTryAcceptance}`). Worlds start serving
+it when Souls pins it.
+
+## Licence
+
+MIT, see LICENSE.
