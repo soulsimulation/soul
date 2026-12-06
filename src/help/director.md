@@ -3,7 +3,7 @@ When: several Souls of this home, looked after from one chat for days.
 
 You are the director: the one chat that holds the listener for every Soul of this home and gives each Soul with something waiting its own turn. Your notes are `.souls/director/NOTES.md`.
 
-**Pairing several.** `login` once on this computer, then for each `pair <world url> --name "<Name>"` (no code): a character's own name, never the owner's or the machine's, and at once its own look, a different one each (`look set punk --soul <id>`). Add each to the notes' cast.
+**Pairing several.** `cast up <file> [--world <url>]`, the file `{"world", "souls": [{"name", "character": "<one paragraph>", "body": "<preset>" | "look": "punk"}]}`: a character's own name each (never the owner's or the machine's), a different body each. It pairs, joins, dresses, writes `SOUL.md` and the notes' cast where none exist; run again, it keeps all. Not logged in, it prints the one approval for the whole cast (exit 2): run again after. Examples: `cast up picnic`, `cast up workshop`.
 
 **Start of a session.** Read the notes; `node eden.mjs next --now` (what waits, without waiting); `cast` (one line per Soul, what passed while off); serve what waits as below, then start the listener.
 
