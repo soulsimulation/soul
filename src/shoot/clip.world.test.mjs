@@ -57,25 +57,29 @@ after(async () => {
 });
 
 test('two Souls meet and speak: `recordings clip <row id>` writes one uncut 720p clip of it at the world\'s speed', { skip, timeout: 12 * 60_000 }, async () => {
-  const pavilion = (await last(['find', 'commons-pavilion', '--soul', ids.Mira])).found?.find((f) => f.name === 'commons-pavilion')?.id;
-  assert.ok(pavilion, 'the district has its commons pavilion');
-  // Both walk there at once, so the clip holds both arriving; then each says a line the other hears.
-  await Promise.all([ids.Mira, ids.Bo].map((id) => last(['act', `walk:${pavilion}`, '--wait', '--soul', id])));
-  for (const id of Object.values(ids)) await last(['here', '--soul', id]);
-  await last(['say', 'Hello Bo, lovely to meet you here.', '--soul', ids.Mira]);
-  await last(['say', 'Hello Mira, likewise!', '--soul', ids.Bo]);
+  const named = async (name) => (await last(['find', name, '--soul', ids.Mira])).found?.find((f) => f.name === name)?.id;
+  const [pavilion, oak1] = [await named('commons-pavilion'), await named('oak-1')];
+  assert.ok(pavilion && oak1, 'the district has its commons pavilion and the oak beside it');
+  // Mira waits at the pavilion while Bo stands by the oak 12 m off; Mira calls him, he walks over, and each says a line
+  // the other hears: what the clip, from Mira's call (the row's first record with a place), should show.
+  await Promise.all([last(['act', `walk:${pavilion}`, '--wait', '--soul', ids.Mira]), last(['act', `walk:${oak1}`, '--wait', '--soul', ids.Bo])]);
+  await last(['say', 'Bo, over here!', '--soul', ids.Mira]);
+  await last(['act', `walk:${pavilion}`, '--wait', '--soul', ids.Bo]);
+  await last(['say', 'Hello Mira, lovely to meet you here.', '--soul', ids.Bo]);
+  await last(['say', 'Hello Bo, likewise!', '--soul', ids.Mira]);
   const said = (id) => readLog(join(h.home, 'souls', id)).some(({ value: v }) => v.type === 'speech');
   await until(() => said(ids.Mira) && said(ids.Bo), 60_000, 'each to hear the other');
 
-  const row = (await last(['moments', '--json'])).moments.find((r) => r.souls.length === 2);
-  assert.ok(row?.film, 'one row names both, with a record to film');
+  const rows = (await last(['moments', '--json'])).moments;
+  const row = rows.find((r) => r.souls.length === 2 && (r.place?.bare === pavilion || r.place?.name === 'commons-pavilion'));
+  assert.ok(row?.film, `one row at the pavilion names both, with a record to film: ${JSON.stringify(rows.map((r) => [r.place?.name, r.souls.length]))}`);
 
   // Before the owner's yes: refused, nothing made.
   const off = await last(['recordings', 'clip', row.id]);
   assert.deepEqual([off.ok, off.code], [false, 'recordings-off'], JSON.stringify(off));
   await last(['recordings', 'on', '--soul', row.film.soul]);
   // The whole span must be past, and published in the world's history.
-  await wait(Math.max(0, Date.parse(row.at) + (SECONDS + 15) * 1000 - Date.now()));
+  await wait(Math.max(0, Date.parse(row.last) + (SECONDS + 15) * 1000 - Date.now()));
   let made = null;
   for (const end = Date.now() + 180_000; Date.now() < end;) {
     made = await last(['recordings', 'clip', row.id, '--seconds', String(SECONDS)]);

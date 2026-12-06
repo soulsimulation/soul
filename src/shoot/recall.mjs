@@ -8,7 +8,8 @@
 // public history any visitor reads. `shoot`'s anonymous headless browser (`./shoot.mjs` `withWorld`: no token, no
 // sign-in, cookies cleared) loads it, the page's capture hook (#5022) puts a camera on the place from above its corner
 // (else on the Soul), and the picture is checked against the moment: one the page drew more than MOMENT_SLACK_US away
-// (history not kept that far back, or a world whose clock is not wall time) is not kept. A still, not a clip.
+// (history not kept that far back, or a world whose clock is not wall time) is not kept. A still, not a clip: a clip is
+// `recordings clip` (K57, `./clip.mjs`), loaded from here alone.
 import { mkdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { readLog } from '../soul/digest.mjs';

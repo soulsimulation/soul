@@ -11,7 +11,8 @@
 // browser, never a file on the world's site), copies each drawn frame of the world's canvas, and keeps the recorder's
 // WebM as it comes (no ffmpeg needed). The tools' camera planner (@souls/camera's pathfinder, the world's solids from
 // its stream and its people from its history) is TypeScript across the engine's viewer and is not carried: the camera
-// is K35's, fixed on the place from above its corner (else on the Soul), held through the take by the page's shot pin.
+// is K35's, fixed on the Soul as it was at the moment (else on the place from above its corner), held through the take
+// by the page's shot pin.
 //
 // The clip is kept in the Soul's `recordings/` (`clips` in its index, `recordings.mjs`), only after the owner's yes,
 // within the same limit as the stills; over it, the oldest made go first, and a clip that alone is larger is not kept.
@@ -141,8 +142,9 @@ export async function clipMoment({ home, soul, record, moment: given = null, sec
       if (!replays) return { refused: ['page-cannot-replay', 'this world\'s page cannot replay a span of its history (`?track=`), so no clip can be made of it'] };
       if (!(await p.evaluate(() => globalThis.__soulsShot.cue()))) return { refused: ['moment-not-kept', 'the world\'s history does not hold that span (it may not reach back that far): nothing was kept'] };
       await p.waitForTimeout(2500);   // the range's first frame, its people drawn
-      // The place from above its corner, else the Soul as it was then: K35's camera, pinned through the take.
-      const aimed = await p.evaluate((names) => names.reduce((hit, n) => hit ?? (n ? globalThis.v2.capture.aim(n) : null), null), [moment.place, moment.body ?? null]);
+      // K35's camera, pinned through the take: the Soul as it was then (in front of a roof that would hide it), else the
+      // place from above its corner. Measured on the district: the place's camera saw a meeting under a roof as legs.
+      const aimed = await p.evaluate((names) => names.reduce((hit, n) => hit ?? (n ? globalThis.v2.capture.aim(n) : null), null), [moment.body ?? null, moment.place]);
       if (!aimed) return { refused: ['nothing-to-aim-at', `the page at that moment has neither the place ${moment.place} nor this Soul`] };
       await settle(p);
       const drawnUs = await p.evaluate(() => globalThis.v2?.director?.t ?? null);
@@ -171,5 +173,5 @@ export async function clipMoment({ home, soul, record, moment: given = null, sec
   delete fresh.lastRefusal;
   let removed;
   try { removed = prune(soulDir, fresh, file); writeRecordings(soulDir, fresh); } catch (e) { try { unlinkSync(join(dir, file)); } catch { /* gone */ } throw e; }
-  return { ok: true, clip: summaryOf({ ...fresh, items: [], clips: [row] }).clips[0], path: join(dir, file), camera: 'fixed on the place (K35\'s), the planner not carried', ...facts, removed, clock: moment.clock ?? 'wall', link, cost };
+  return { ok: true, clip: summaryOf({ ...fresh, items: [], clips: [row] }).clips[0], path: join(dir, file), camera: `fixed on the ${take.spot?.role ?? 'place'} (K35's), the planner not carried`, ...facts, removed, clock: moment.clock ?? 'wall', link, cost };
 }
