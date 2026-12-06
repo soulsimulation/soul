@@ -177,6 +177,11 @@
 //   souls.mjs cast [--json]                   every Soul of the home, one line each (place, doing, plan, wake, waiting,
 //                                             last turn, copy age) and the budget, listener and pause once; starts no
 //                                             client, sends nothing to a world (K51, ../home/cast.mjs)
+//   souls.mjs cast up <cast.json | picnic | workshop> [--world <url>] [--owner <test person>]   K60: a whole cast from
+//                                             one file: each Soul paired (the login, or a local world's own pairing),
+//                                             joined, dressed, its SOUL.md and the director's notes written where none
+//                                             exist; a second run keeps all (../home/cast-up.mjs). Exit 0 ready, 1 not
+//                                             all ready, 2 waiting for the owner's one login approval
 //   souls.mjs moments [--day YYYY-MM-DD] [--days n] [--json]   the cast's shot list: every Soul's notable moments in
 //                                             one list, newest first, one row per place and stretch, within 2,000
 //                                             characters (K56, ../shoot/moments.mjs); `recordings film <row id>` films one
@@ -476,7 +481,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   // K32 (#6083): a help page prints as text (`help safety` is the page a world serves at /safety.md, from the same file).
   if (asked.local === 'help' && asked.topic !== undefined && pageOf(asked.topic)) { process.stdout.write(pageText(pageOf(asked.topic))); process.exit(0); }
   try {
-    const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: ADDS.has(process.argv[2]), named: homeNamed });
+    const castUp = process.argv[2] === 'cast' && process.argv[3] === 'up';
+    const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: ADDS.has(process.argv[2]) || castUp, named: homeNamed });
     newsHome = home;
     keepGoodSettings(home); // #6073: the settings' last good copy, for `doctor --fix`
     // K47: the home's budget holds for the agent's own reads (`next`, `look`, `act --wait`); a command's --chars for any.
@@ -500,6 +506,18 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       const answer = process.argv[2] === 'turn' ? await turnCommand(home, process.argv.slice(3)) : directCommand(home, process.argv.slice(3));
       process.stdout.write(JSON.stringify(answer) + '\n');
       process.exit(answer.ok === false ? 1 : 0);
+    }
+    // K60 (#6212): `cast up`, a whole cast from one file; the Souls' clients start here, as any first command starts one.
+    if (castUp) {
+      const { castIo, castUp: up, castUpArgs, machineNamesHere, readCast } = await import('../home/cast-up.mjs');
+      const a = castUpArgs(process.argv.slice(4));
+      const cast = readCast(existsSync(a.file) ? readFileSync(a.file, 'utf8') : a.file, { world: a.world });
+      const ask = (soul) => (r, within = DAEMON_PATIENCE_MS) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within });
+      const io = castIo(home, { label: agentLabel(), ask: (soul, r) => ask(soul)(r),
+        dress: async (soul, r) => actEnd(ask(soul), await ask(soul)(r), { ms: actWaitMs(r), mail: false }) });
+      const { exit, ...answer } = await up({ home, cast, owner: a.owner, names: machineNamesHere(home), io });
+      if (answer.step === 'approve-login') process.stderr.write(`Approve one login for this computer, for the whole cast: open this link signed in, and check it shows the code ${answer.code}:\n${answer.link}\n`);
+      out(answer); process.exit(exit);
     }
     // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 10 min.
     // A failing answer (daemon-not-started) carries it too.
