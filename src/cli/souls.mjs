@@ -179,7 +179,8 @@
 //                                             client, sends nothing to a world (K51, ../home/cast.mjs)
 //   souls.mjs moments [--day YYYY-MM-DD] [--days n] [--json]   the cast's shot list: every Soul's notable moments in
 //                                             one list, newest first, one row per place and stretch, within 2,000
-//                                             characters (K56, ../shoot/moments.mjs); `recordings film <row id>` films one
+//                                             characters (K56, ../shoot/moments.mjs); `recordings film <row id>` films one,
+//                                             `recordings clip <row id> [--seconds 10..30]` records it (K57, ../shoot/clip.mjs)
 //   souls.mjs news [--all|--new]              platform news from the sites of this home's worlds, asked now: unread (or the
 //                                             last 50), then read; --new: how many and the newest title, none read.
 //                                             Any other command mentions what the last check saw once (#3708, #6072)

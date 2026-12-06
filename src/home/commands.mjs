@@ -393,10 +393,11 @@ export async function homeCommand(home, command, args = [], options = {}) {
     const at = args.indexOf('--soul'), named = at < 0 ? undefined : args[at + 1];
     const { recordingsCommand } = await import('../shoot/recall.mjs');
     // K56: `recordings film <row id>` films a row of `moments` as the record it names, in the Soul that remembers it.
-    const { ROW_ID, rowById } = await import('../shoot/moments.mjs'), rowIds = args[0] === 'film' ? args.slice(1).filter((a) => ROW_ID.test(a)) : [];
+    // K57: and `recordings clip <row id>`.
+    const { ROW_ID, rowById } = await import('../shoot/moments.mjs'), rowIds = ['film', 'clip'].includes(args[0]) ? args.slice(1).filter((a) => ROW_ID.test(a)) : [];
     if (rowIds.length) {
-      const words = args.slice(1).filter((a, k, all) => !a.startsWith('--') && !['--page', '--soul'].includes(all[k - 1]));
-      if (words.length !== 1) throw new Refused('recordings-usage', 'recordings film <row id> [--page <url>]: one row at a time');
+      const words = args.slice(1).filter((a, k, all) => !a.startsWith('--') && !['--page', '--soul', '--seconds'].includes(all[k - 1]));
+      if (words.length !== 1) throw new Refused('recordings-usage', `recordings ${args[0]} <row id> [--page <url>]: one row at a time`);
       const row = rowById(home, listSouls(home), rowIds[0]);
       if (!row) throw new Refused('no-such-moment', `no row ${rowIds[0]} in moments`);
       if (!row.film) throw new Refused('no-place', `row ${row.id} names no place of its own, so there is nowhere to film`);
