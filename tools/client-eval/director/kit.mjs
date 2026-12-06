@@ -33,7 +33,7 @@ import { pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
 import { runtimeOf } from '../../../src/home/home.mjs';
 import { readTurns as readTurnRows } from '../../../src/wake/turns.mjs';
-import { CLI, command, makeHome, pairInto } from './home.mjs';
+import { CLI, command, makeHome } from './home.mjs';
 
 export const TEMPLATE = 'worlds/templates/eden-district.json';
 export const CAST = ['Mira', 'Bo', 'Cass', 'Dov', 'Eli'];
@@ -257,8 +257,13 @@ export async function run({ dir, souls, dayMs = 12 * 60_000, world: given = null
   const ids = [];
   let director = null;
   try {
-    for (const name of CAST) ids.push(await pairInto(h, world, { label: name.toLowerCase(), name, owner: OWNER }));
-    for (const id of ids) await command(h, ['act', 'life:join', '--wait', '--soul', id]);
+    // K60: the cast comes up as an owner's would, from one command: the picnic example (these five), the local
+    // world's own pairing approved by the kit's test person, each Soul joined in its own body.
+    const up = await command(h, ['cast', 'up', 'picnic', '--world', world.page, '--owner', OWNER], { timeoutMs: 600_000 });
+    const cast = up.lines.at(-1);
+    if (!cast?.souls?.every((s, k) => s.name === CAST[k] && s.joined)) throw new Error(`cast up: ${up.out.slice(-400)} ${up.err.slice(-300)}`);
+    ids.push(...cast.souls.map((s) => s.id));
+    log(`cast up: ${cast.souls.length} Souls in ${Math.round(up.ms / 1000)} s (${cast.souls.map((s) => `${s.name} ${s.paired}${s.dressed === true ? `, ${s.body}` : ''}`).join('; ')})`);
     const idOf = Object.fromEntries(CAST.map((n, k) => [n, ids[k]]));
     log(`world up; ${CAST.length} Souls in one home: ${CAST.join(', ')}`);
 
