@@ -158,7 +158,7 @@ export function budgetOf(settings, rows, now) {
 export function homeSouls(home, also = []) {
   let dirs = [];
   try { dirs = readdirSync(join(home, 'souls'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { /* none yet */ }
-  return [...new Set([...dirs, ...also])].filter((id) => SOUL_ID.test(id)).sort();
+  return [...new Set([...dirs.filter((id) => SOUL_ID.test(id)), ...also])].sort();
 }
 
 /** K59: each Soul's share of the day, `Map<id, {n, set}>`: the owner's, else an even split of what those leave. */

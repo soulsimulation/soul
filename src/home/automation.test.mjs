@@ -81,7 +81,28 @@ test('pause and resume stop and start it all at once; budget; an unattended turn
   await assert.rejects(automationCommand(['budget', 'lively'], away), { code: 'automation-owner-only' });
   assert.equal((await automationCommand([], away)).ok, true, 'reading is allowed');
   assert.equal((await automationCommand(['loud'], opts)).code, 'automation-usage');
-  assert.deepEqual(readAutomation(h), { budget: { hour: 12, day: 48 }, paused: false, pausedAt: null });
+  assert.deepEqual(readAutomation(h), { budget: { hour: 12, day: 48 }, paused: false, pausedAt: null, shares: {} });
+});
+
+test('K59: each Soul\'s turns today against its share; the owner sets a share by name or id, or the even split again', async () => {
+  const h = home(), opts = { home: h, souls: [SOUL], askSoul: running, now: NOW, env: {} };
+  mkdirSync(join(h, 'souls', 's_other'), { recursive: true });
+  const v = await automationView(opts);
+  assert.deepEqual(v.souls[0].turnsToday, { charged: 2, share: 12, set: false }, 'a live and an Away turn; 24 split over two');
+  assert.match(v.lines[4], /; turns today 2 of its share of 12 \(an even split\)\.$/);
+  assert.match(v.lines[1], /Each Soul has a share of the day/);
+  const set = await automationCommand(['share', SOUL, '20'], opts);
+  assert.deepEqual(set.souls[0].turnsToday, { charged: 2, share: 20, set: true });
+  assert.match(set.lines[4], /turns today 2 of its share of 20\.$/);
+  assert.deepEqual(readAutomation(h).shares, { [SOUL]: 20 });
+  await assert.rejects(automationCommand(['share', SOUL, '25'], opts), { code: 'share-over-day' }, 'a share never adds to the day');
+  await assert.rejects(automationCommand(['share', 's_nobody', '2'], opts), { code: 'no-such-soul' });
+  await assert.rejects(automationCommand(['share', SOUL, '2'], { ...opts, env: { SOULS_AWAY_TURN_ID: 't1' } }), { code: 'automation-owner-only' });
+  assert.equal((await automationCommand(['share', SOUL], opts)).code, 'automation-usage');
+  const even = await automationCommand(['share', SOUL, 'even'], opts);
+  assert.deepEqual(even.souls[0].turnsToday, { charged: 2, share: 12, set: false });
+  assert.deepEqual(readAutomation(h).shares, {});
+  assert.deepEqual(readAutomation(h).budget, { hour: 4, day: 24, default: true }, 'the budget is as it was');
 });
 
 test('the dashboard\'s Automation page shows the same view, behind the session\'s capability', async () => {

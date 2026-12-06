@@ -2,7 +2,8 @@
 // a director looking after several without filling its context.
 //
 //   cast            one line per Soul (name, id, world, place, what its body is doing, plan, next wake, items
-//                   waiting, missed, last turn and turns in 24 h, the copy's age), and once the home's budget left,
+//                   waiting, missed, last turn and turns in 24 h, K59: its charged turns against its share of the
+//                   day, the copy's age), and once the home's budget left,
 //                   whether a listener is attached and whether automation is paused
 //   cast --json     the same facts as data
 //
@@ -16,7 +17,7 @@ import { request } from '../daemon/client.mjs';
 import { runtimeOf } from './home.mjs';
 import { listed, readSchedule } from '../schedule/schedule.mjs';
 import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
-import { budgetOf, readAutomation, readTurns } from '../wake/turns.mjs';
+import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, sharesOf } from '../wake/turns.mjs';
 
 export const LINE_MOST = 200, ANSWER_MOST = 2000, ASK_MS = 700;
 const DAY_MS = 86_400_000;
@@ -48,7 +49,7 @@ function remember(home, soul, seen) {
 }
 
 /** One Soul's facts. `row` is listSouls's {id, name, world}. */
-async function soulFacts(home, row, { askSoul, now, turns }) {
+async function soulFacts(home, row, { askSoul, now, turns, share }) {
   const soul = row.id, rt = runtimeOf(home, soul);
   let status = null;
   try { status = await askSoul(soul, { op: 'status', peek: true, cast: true }); } catch { /* not running */ }
@@ -72,7 +73,7 @@ async function soulFacts(home, row, { askSoul, now, turns }) {
     plan: plan && (plan.status === 'running' || plan.status === 'paused')
       ? { id: plan.id, status: plan.status, ...(plan.step ? { step: plan.step } : {}), of: plan.of, ends: plan.ends } : null,
     nextWake: iso(next), waiting: (saved.wake?.queue ?? []).length, missed,
-    lastTurn: iso(mine.at(-1)?.at), turns24h: mine.filter((t) => now - t.at < DAY_MS).length,
+    lastTurn: iso(mine.at(-1)?.at), turns24h: mine.filter((t) => now - t.at < DAY_MS).length, share,
     copyAgeMs: running ? status.cast?.ageMs ?? null : null, listener,
   };
 }
@@ -83,7 +84,7 @@ export function lineOf(s, now) {
   const state = s.client === 'running' ? where : `DOWN, last known ${s.lastKnownAt ? `${span(now - Date.parse(s.lastKnownAt))} ago: ${where}` : 'never'}`;
   const plan = s.plan ? `plan ${s.plan.status === 'paused' ? 'paused ' : ''}${s.plan.step ? `step ${s.plan.step} of ${s.plan.of}` : `of ${s.plan.of}`}${s.plan.ends ? `, ends in ${span(Date.parse(s.plan.ends) - now)}` : ''}` : 'no plan';
   const wake = s.nextWake ? `wake in ${span(Date.parse(s.nextWake) - now)}` : 'no wake';
-  const last = `last turn ${s.lastTurn ? `${span(now - Date.parse(s.lastTurn))} ago` : 'never'}, ${s.turns24h} in 24h`;
+  const last = `last turn ${s.lastTurn ? `${span(now - Date.parse(s.lastTurn))} ago` : 'never'}, ${s.turns24h} in 24h, ${s.share.charged} charged of its share ${s.share.n}`;
   const parts = [`${clip(s.name ?? s.id, 32)} ${s.id} ${clip(s.world ?? 'no world', 24)}: ${state}`, plan, wake, `${s.waiting} waiting`,
     ...(s.missed ? [`${s.missed} missed`] : []), last, ...(s.copyAgeMs !== null ? [`copy ${span(s.copyAgeMs)}`] : [])];
   return clip(parts.join(' | '), LINE_MOST);
@@ -92,7 +93,10 @@ export function lineOf(s, now) {
 /** The whole view. `souls` are listSouls's rows; `askSoul` and `now` are for tests. */
 export async function castView({ home, souls, askSoul = ask(home), now = Date.now() }) {
   const settings = readAutomation(home), turns = readTurns(home), b = budgetOf(settings, turns, now);
-  const each = await Promise.all(souls.map((row) => soulFacts(home, row, { askSoul, now, turns })));
+  // K59: each Soul's charged turns in the last day against its share of the day.
+  const used = chargedToday(turns, now), shares = sharesOf(settings, homeSouls(home, [...souls.map((r) => r.id), ...used.keys()]));
+  const share = (id) => ({ charged: used.get(id) ?? 0, n: shares.get(id).n, set: shares.get(id).set });
+  const each = await Promise.all(souls.map((row) => soulFacts(home, row, { askSoul, now, turns, share: share(row.id) })));
   const listening = each.filter((s) => s.listener).map((s) => s.id);
   return { ok: true, paused: settings.paused, budget: { hour: b.hour, day: b.day, hourLeft: b.hourLeft, dayLeft: b.dayLeft, nextAt: iso(b.nextAt) },
     listener: { attached: listening.length > 0, souls: listening }, souls: each };
