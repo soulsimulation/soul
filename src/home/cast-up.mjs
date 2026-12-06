@@ -203,9 +203,9 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
     // Joins: its client starts and its first join births the body (born named: the name went with the pairing).
     let body = null;
     for (const until = now() + joinMs; ;) {
-      const st = await io.ask(id, { op: 'status' }).catch((e) => ({ ok: false, code: e.code ?? 'daemon-not-started' }));
+      const st = await io.ask(id, { op: 'status' }).catch((e) => ({ ok: false, code: e.code ?? 'daemon-not-started', detail: String(e.message ?? e).slice(0, 160) }));
       if (st?.body) { body = st.body; break; }
-      if (now() > until) { row.joined = false; row.code = st?.code ?? 'not-born'; break; }
+      if (now() > until) { row.joined = false; row.code = st?.code ?? 'not-born'; if (st?.detail) row.detail = st.detail; break; }
       await sleep(every);
     }
     if (body) row.joined = true;
