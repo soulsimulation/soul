@@ -102,11 +102,13 @@ async function sample(h, ids, n, ms, log) {
 /** The samples as one Markdown table: per count, the average over repeats of the per-process averages, and the sum. */
 export function table(r) {
   const rows = r.counts.map((n) => {
-    const ss = r.samples.filter((s) => s.n === n), each = (f) => avg(ss.map(f)), per = (part, f) => each((s) => avg(s[part].map(f)));
-    const mb = per('busy', (x) => x.mb ?? 0), total = each((s) => s.busy.reduce((a, x) => a + (x.mb ?? 0), 0));
+    // A process that failed to start (no pid) is left out of the averages; the total counts it at the average.
+    const ss = r.samples.filter((s) => s.n === n).map((s) => ({ ...s, idle: s.idle.filter((x) => x.pid), busy: s.busy.filter((x) => x.mb != null) }));
+    const each = (f) => avg(ss.map(f)), per = (part, f) => each((s) => avg(s[part].map(f)));
+    const mb = per('busy', (x) => x.mb), total = mb * n;
     const kb = (b) => (b == null ? '?' : `${Math.round(b / 102.4) / 10} KB`);
     const cpu = (part) => Math.round(avg(ss.map((s) => s[part].reduce((a, x) => a + (x.cpuS ?? 0), 0) / s[part].length * 100)) ) / 100;
-    return `| ${n} | ${mb} MB | ${total} MB | ${kb(per('idle', (x) => x.inB + x.outB))} | ${kb(per('busy', (x) => x.inB + x.outB))} | ${cpu('idle')} / ${cpu('busy')} s | ${per('busy', (x) => x.conns)} | ${each((s) => s.startMs.avg)} ms (max ${each((s) => s.startMs.max)}; all ${each((s) => s.startAllMs)}) | ${ss.every((s) => s.sameRoots) ? 'yes' : 'no'} |`;
+    return `| ${n} | ${mb} MB | ${total} MB | ${kb(per('idle', (x) => x.inB + x.outB))} | ${kb(per('busy', (x) => x.inB + x.outB))} | ${cpu('idle')} / ${cpu('busy')} s | ${per('busy', (x) => x.conns)} | ${each((s) => s.startMs.avg)} ms (max ${each((s) => s.startMs.max)}; all ${each((s) => s.startAllMs)}; ${ss.reduce((a, s) => a + s.startFailed, 0)} of ${n * ss.length} not started) | ${ss.filter((s) => s.sameRoots).length} of ${ss.length} |`;
   });
   return [`copies · ${r.date} · ${r.template} · ${r.repeats} repeats · a minute is ${r.minuteMs / 1000} s · ${r.note}`, '',
     '| Souls | memory each | memory in all | sync each, idle minute | sync each, busy minute | CPU each a minute, idle / busy | TCP each | start each | copies alike |',
@@ -139,6 +141,7 @@ export async function run({ dir, souls, template = 'worlds/templates/eden-distri
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
   const souls = opt('souls') ?? process.env.SOULS_CHECKOUT;
+  if (argv[0] === 'table' && argv[1]) { console.log(table(JSON.parse(readFileSync(argv[1], 'utf8')))); process.exit(0); }
   if (argv[0] !== 'run' || !opt('dir') || !souls) {
     console.error('usage: node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout> [--template <json>] [--counts 1,5,10] [--repeats 2] [--minute 60] [--out <result.json>]');
     process.exit(2);
