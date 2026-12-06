@@ -18,6 +18,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
+import { request } from '../../../src/daemon/client.mjs';
 import { runtimeOf } from '../../../src/home/home.mjs';
 import { command, makeHome, pairInto } from './home.mjs';
 
@@ -34,13 +35,19 @@ export function psOf(pid) {
   return { mb: Math.round(Number(rss) / 1024), cpuS: Number(d) * 86400 + Number(h) * 3600 + Number(min) * 60 + Number(s) };
 }
 
-/** Bytes in and out so far over one process's TCP sockets, from one `nettop` sample (macOS): `name.pid,in,out,`. */
+/** Bytes in and out so far over each of one process's TCP connections, from one `nettop` sample (macOS):
+ *  Map(connection → {in, out}). */
 export function netOf(pid) {
-  const line = sh('nettop', ['-P', '-L', '1', '-x', '-n', '-t', 'external', '-t', 'loopback', '-J', 'bytes_in,bytes_out', '-p', String(pid)])
-    .split('\n').find((l) => l.includes(`.${pid},`));
-  if (!line) return { in: 0, out: 0 };
-  const [, i, o] = line.split(',');
-  return { in: Number(i) || 0, out: Number(o) || 0 };
+  const rows = sh('nettop', ['-L', '1', '-x', '-n', '-t', 'external', '-t', 'loopback', '-J', 'bytes_in,bytes_out', '-p', String(pid)]).split('\n');
+  return new Map(rows.filter((l) => /^tcp/.test(l)).map((l) => { const [c, i, o] = l.split(','); return [c, { in: Number(i) || 0, out: Number(o) || 0 }]; }));
+}
+
+/** Bytes moved between two samples: each connection open at the end, less what it had at the start (a connection that
+ *  opened and closed between them is not seen: a sync's own fetch, if any; the gateway's socket stays open). */
+export function netDelta(a, b) {
+  let i = 0, o = 0;
+  for (const [c, x] of b) { i += x.in - (a.get(c)?.in ?? 0); o += x.out - (a.get(c)?.out ?? 0); }
+  return { in: i, out: o };
 }
 
 /** The TCP connections one process holds open (`lsof`). */
@@ -55,18 +62,18 @@ async function minute(pids, ms, during = null) {
   const end = Date.now() + ms;
   await Promise.all([sleep(ms), during?.(() => Date.now() < end)]);
   return before.map((b) => {
-    const ps = psOf(b.pid), net = netOf(b.pid), perMin = (x) => Math.round((x * 60_000) / ms);
+    const ps = psOf(b.pid), net = netDelta(b.net, netOf(b.pid)), perMin = (x) => Math.round((x * 60_000) / ms);
     return { pid: b.pid, mb: ps?.mb ?? null, cpuS: ps && b.ps ? Math.round((ps.cpuS - b.ps.cpuS) * 100) / 100 : null,
-      conns: connsOf(b.pid), inB: perMin(net.in - b.net.in), outB: perMin(net.out - b.net.out) };
+      conns: connsOf(b.pid), inB: perMin(net.in), outB: perMin(net.out) };
   });
 }
 
 /** One busy Soul: walks between two points two metres apart and speaks, while `going()`. */
 async function busy(h, id, k, going) {
-  const at = (await command(h, ['status', '--soul', id])).lines.at(-1);
-  const me = at?.map?.me ?? null;
+  const st = await request(runtimeOf(h.home, id).socket, { op: 'status', peek: true, map: true }).catch(() => null);
+  const [mx, mz] = st?.map?.me?.at ?? [k * 2, 0];
   for (let i = 0; going(); i++) {
-    const [x, z] = me ? [me.x + (i % 2 ? 2 : -2), me.z] : [k * 2 + (i % 2 ? 2 : -2), 0];
+    const [x, z] = [mx + (i % 2 ? 2 : -2), mz];
     await command(h, ['walk', `${Math.round(x * 10) / 10},${Math.round(z * 10) / 10}`, '--soul', id]);
     await command(h, ['say', `line ${i} from soul ${k}`, '--soul', id]);
     await sleep(2000);
@@ -77,12 +84,15 @@ async function busy(h, id, k, going) {
 async function sample(h, ids, n, ms, log) {
   for (const id of ids) await command(h, ['quit', '--soul', id]);
   const some = ids.slice(0, n), t0 = Date.now();
-  const starts = await Promise.all(some.map((id) => command(h, ['look', '--soul', id]).then((r) => ({ ms: r.ms, ok: r.code === 0 }))));
+  const starts = await Promise.all(some.map((id) => command(h, ['look', '--soul', id]).then((r) => ({ ms: r.ms, ok: r.code === 0, why: r.code === 0 ? null : `${r.code} ${r.out.slice(-200)} ${r.err.slice(-200)}` }))));
+  for (const x of starts) if (!x.ok) log(`start failed: ${x.why}`);
   const allMs = Date.now() - t0;
   const pids = some.map((id) => pidOf(h, id));
+  // Whether the n copies are of one and the same scope: the roots their copies hold (one shared copy could serve all).
+  const roots = await Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => JSON.stringify(st?.roots ?? null), () => null)));
   const idle = await minute(pids, ms);
   const busyRows = await minute(pids, ms, (going) => Promise.all(some.map((id, k) => busy(h, id, k, going))));
-  const s = { n, startMs: spread(starts.map((x) => x.ms)), startAllMs: allMs, startFailed: starts.filter((x) => !x.ok).length, idle, busy: busyRows };
+  const s = { n, startMs: spread(starts.map((x) => x.ms)), startAllMs: allMs, startFailed: starts.filter((x) => !x.ok).length, sameRoots: new Set(roots).size === 1 && roots[0] !== 'null', idle, busy: busyRows };
   log(`n=${n}: start ${s.startMs.avg} ms (all ${allMs}); idle ${avg(idle.map((r) => r.inB + r.outB))} B/min each; busy ${avg(busyRows.map((r) => r.inB + r.outB))} B/min each; ${avg(busyRows.map((r) => r.mb))} MB each`);
   return s;
 }
@@ -94,11 +104,11 @@ export function table(r) {
     const mb = per('busy', (x) => x.mb ?? 0), total = each((s) => s.busy.reduce((a, x) => a + (x.mb ?? 0), 0));
     const kb = (b) => (b == null ? '?' : `${Math.round(b / 102.4) / 10} KB`);
     const cpu = (part) => Math.round(avg(ss.map((s) => s[part].reduce((a, x) => a + (x.cpuS ?? 0), 0) / s[part].length * 100)) ) / 100;
-    return `| ${n} | ${mb} MB | ${total} MB | ${kb(per('idle', (x) => x.inB + x.outB))} | ${kb(per('busy', (x) => x.inB + x.outB))} | ${cpu('idle')} / ${cpu('busy')} s | ${per('busy', (x) => x.conns)} | ${each((s) => s.startMs.avg)} ms (max ${each((s) => s.startMs.max)}; all ${each((s) => s.startAllMs)}) |`;
+    return `| ${n} | ${mb} MB | ${total} MB | ${kb(per('idle', (x) => x.inB + x.outB))} | ${kb(per('busy', (x) => x.inB + x.outB))} | ${cpu('idle')} / ${cpu('busy')} s | ${per('busy', (x) => x.conns)} | ${each((s) => s.startMs.avg)} ms (max ${each((s) => s.startMs.max)}; all ${each((s) => s.startAllMs)}) | ${ss.every((s) => s.sameRoots) ? 'yes' : 'no'} |`;
   });
   return [`copies · ${r.date} · ${r.template} · ${r.repeats} repeats · a minute is ${r.minuteMs / 1000} s · ${r.note}`, '',
-    '| Souls | memory each | memory in all | sync each, idle minute | sync each, busy minute | CPU each a minute, idle / busy | TCP each | start each |',
-    '|---|---|---|---|---|---|---|---|', ...rows].join('\n');
+    '| Souls | memory each | memory in all | sync each, idle minute | sync each, busy minute | CPU each a minute, idle / busy | TCP each | start each | copies alike |',
+    '|---|---|---|---|---|---|---|---|---|', ...rows].join('\n');
 }
 
 export async function run({ dir, souls, template = 'worlds/templates/eden-district.json', counts = [1, 5, 10], repeats = 2, minuteMs = 60_000, log = console.log }) {
