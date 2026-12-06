@@ -2,8 +2,8 @@
 
 Engine v2 R12 (#2706). The skill is `v2/client/skill/SKILL.md`: one page a harness loads (Claude Code from
 `.claude/skills/souls/`, Codex from `.agents/skills/souls/`). With it and one line from the owner, a fresh agent pairs
-a Soul and acts in any Souls world through the thin command, `souls.mjs` (R7). `eden.mjs` is the same client under an
-old name. Serving and packaging it is R17's.
+a Soul and acts in any Souls world through the thin command, `souls.mjs` (R7), served as `soul.mjs`. `eden.mjs` is the same
+client under its earlier name. Serving and packaging it is R17's.
 
 ## What it promises
 

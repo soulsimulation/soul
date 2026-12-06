@@ -1,4 +1,4 @@
-// The served client's loader (Engine v2 R17, #2818): the tail of eden.mjs. build.mjs writes VERSION, LINE, ENTRY (the thin
+// The served client's loader (Engine v2 R17, #2818): the tail of soul.mjs. build.mjs writes VERSION, LINE, ENTRY (the thin
 // command's path) and FILES (the client's modules by repo-relative path) above it; not run on its own.
 //
 // - The home is `--home <path>`, else SOULS_HOME, else the nearest .souls folder that exists upward from here to the
@@ -7,6 +7,8 @@
 // - A copy that is not the home's `.souls/bin/eden.mjs` hands off to that one, its arguments unchanged, unless this
 //   copy is newer (docs/architecture/api.md, "Soul client upgrade", frozen). An installed client of the earlier line
 //   (2.36.x, no `const FILES = ` line) is older whatever its number: nothing is handed to it, and `upgrade` replaces it.
+//   So every name of the folder's copy (soul.mjs, and eden.mjs or souls.mjs before K37) runs the one client in use.
+// - A folder that has its client only under an earlier name gets `soul.mjs`, the name every message gives (K37).
 // - The modules are unpacked once into `.souls/bin/client/<version>-<digest>/` and the thin command runs from there,
 //   so its daemon and its pairing start from files, as they do in the repository.
 // - `pair <world url>` (the url anywhere after `pair`) in a home with no client first installs it (`../src/upgrade/served.mjs`): the world's address
@@ -26,7 +28,7 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const say = (v) => process.stdout.write(JSON.stringify(v) + '\n');
@@ -75,6 +77,16 @@ const explicit = args[0] === 'upgrade' && args.includes('--from');
 if (theirs && !explicit && (lineIn(installed) !== LINE || !newer(VERSION, theirs))) {
   const r = spawnSync(process.execPath, [installed, ...args], { stdio: 'inherit', env: process.env });
   process.exit(r.status ?? 1);
+}
+
+// K37 (#6088): the client's name is soul.mjs, and what it says to run names that file. A folder that holds its home's
+// client only under an earlier name (eden.mjs, souls.mjs), as every released client left it, gets soul.mjs beside it
+// once: this copy, written whole. The earlier file is left as it is; it hands off to the home's client as before.
+const isClient = (file) => { try { return /^const VERSION = "\d+\.\d+\.\d+";$/m.test(readFileSync(file, 'utf8')); } catch { return false; } };
+const folder = home.endsWith(`${sep}.souls`) ? dirname(home) : null;
+if (folder && !existsSync(join(folder, 'soul.mjs')) && ['eden.mjs', 'souls.mjs'].some((n) => isClient(join(folder, n)))) {
+  const tmp = join(folder, `.soul.mjs.${process.pid}.tmp`);
+  try { writeFileSync(tmp, readFileSync(self), { mode: 0o755 }); renameSync(tmp, join(folder, 'soul.mjs')); } catch { rmSync(tmp, { force: true }); }
 }
 
 // Unpacked once per version; a half-written folder is never used.

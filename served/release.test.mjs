@@ -3,6 +3,7 @@
 // home's trusted site is an address that never answers. Needs the kit's library (npm run kit).
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -41,6 +42,11 @@ test('the release runs, installs over an earlier client by `upgrade --from`, and
   assert.match(readFileSync(join(release, 'eden.mjs'), 'utf8'), /^const VERSION = "0\.1\.0";$/m);
   assert.match(readFileSync(join(release, 'eden.mjs'), 'utf8'), /^const LINE = "soul";$/m);
   assert.doesNotMatch(readFileSync(join(earlier, 'eden.mjs'), 'utf8'), /^const LINE = "/m);
+  // K37 (#6088): the client is soul.mjs, and eden.mjs, its first name, is the same bytes; each has its own check line.
+  const bytes = readFileSync(join(release, 'soul.mjs')), hex = createHash('sha256').update(bytes).digest('hex');
+  assert.deepEqual(readFileSync(join(release, 'eden.mjs')), bytes);
+  assert.equal(c.sha256, hex);
+  for (const n of ['soul.mjs', 'eden.mjs']) assert.equal(readFileSync(join(release, `${n}.sha256`), 'utf8'), `${hex}  ${n}\n`);
 
   // The bundle runs on its own: a new folder, `help`.
   const fresh = join(dir, 'fresh');

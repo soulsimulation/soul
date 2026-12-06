@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { CREDENTIALS, Refused, findHome } from '../home/home.mjs';
 import { localId } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
-import { SKILL_COPIES } from './writes.mjs';
+import { FOLDER_COPIES, SKILL_COPIES } from './writes.mjs';
 
 export const RECORD = 'upgrade.json';
 const RECORD_VERSION = 'souls-upgrade/1';
@@ -263,11 +263,11 @@ export function rollbackHome(home, { running } = {}) {
   delete restored.previousSkill;
   putJson(configFile, restored, 0o600);
   rmSync(join(home, BEFORE), { force: true });
-  // The bundle, and the folder's copy (or the one running) while it holds the client left.
+  // The bundle, and the folder's copies under each name (or the one running) while they hold the client left.
   const bytes = readFileSync(kept), folder = dirname(home);
   const holdsLeft = (f) => { try { return VERSION_LINE.exec(readFileSync(f, 'utf8'))?.[1] === left; } catch { return false; } };
   put(join(home, 'bin', 'eden.mjs'), bytes, 0o755);
-  for (const f of new Set([join(folder, 'eden.mjs'), running].filter(Boolean))) if (holdsLeft(f)) put(f, bytes, 0o755);
+  for (const f of new Set([...FOLDER_COPIES.map((n) => join(folder, n)), running].filter(Boolean))) if (holdsLeft(f)) put(f, bytes, 0o755);
   // The skill the upgrade replaced, where a copy holds a newer one.
   const skill = config.previousSkill ? join(home, 'bin', `skill-${config.previousSkill}.md`) : null;
   if (skill && existsSync(skill)) {

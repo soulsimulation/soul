@@ -11,7 +11,7 @@ token, and you never need it.
 
 ## Start
 
-With the client a world serves (`<world url>/eden.mjs`), the command is `node eden.mjs god <verb> ...`: read
+With the client a world serves (`<world url>/soul.mjs`), the command is `node soul.mjs god <verb> ...`: read
 `node souls-god.mjs` in this skill as that.
 
 1. `node souls-god.mjs status`: `connected: true` means the daemon holds a current copy. If it is false, run it

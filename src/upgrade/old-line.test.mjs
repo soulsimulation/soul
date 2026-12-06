@@ -77,9 +77,12 @@ function kept(home) {
   return out;
 }
 /** `node eden.mjs <args>` in the folder, as an agent runs it after downloading the new client; its last line. */
-function eden(folder, home, ...args) {
+const eden = (folder, home, ...args) => run('eden.mjs', folder, home, ...args);
+/** The same through the client's own name (K37 #6088). */
+const soul = (folder, home, ...args) => run('soul.mjs', folder, home, ...args);
+function run(file, folder, home, ...args) {
   return new Promise((ok) => {
-    const p = spawn(process.execPath, ['eden.mjs', ...args], { cwd: folder, env: { PATH: process.env.PATH, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [file, ...args], { cwd: folder, env: { PATH: process.env.PATH, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code) => { try { ok(JSON.parse(out.trim().split('\n').at(-1))); } catch { ok({ unparsed: out + err, code }); } });
@@ -101,11 +104,17 @@ test('A1: the install step brings a 2.36.1 home onto the served line and writes 
 
 test('A1-A3: a downloaded new eden.mjs never hands off to 2.36.1; version says behind; upgrade installs, reports the refused Soul, rolls back', async () => {
   const { folder, home } = oldHome('loader');
-  writeFileSync(join(folder, 'eden.mjs'), readFileSync(join(served, 'eden.mjs')));
+  // K37: the address every released client knows, `<world>/eden.mjs`, answers with the bytes of the client's soul.mjs.
+  const fetched = Buffer.from(await (await fetch(`${site}/eden.mjs`)).arrayBuffer()), named = readFileSync(join(served, 'soul.mjs'));
+  assert.deepEqual(fetched, named, '/eden.mjs is soul.mjs, byte for byte');
+  writeFileSync(join(folder, 'eden.mjs'), fetched);
   const before = kept(home);
 
   const v = await eden(folder, home, 'version');
   assert.deepEqual(v, { ok: true, version: NEW, local: '2.36.1', served: NEW, skill: null, copies: [], latest: NEW, behind: true }, 'answered by the new copy, not handed to 2.36.1');
+  // K37: the first command of the new client puts soul.mjs beside the folder's eden.mjs; the old file is left as it was.
+  assert.deepEqual(readFileSync(join(folder, 'soul.mjs')), named, 'the folder gets the client under its name');
+  assert.deepEqual(readFileSync(join(folder, 'eden.mjs')), fetched);
 
   requests = 0;
   const up = await eden(folder, home, 'upgrade');
@@ -127,11 +136,18 @@ test('A1-A3: a downloaded new eden.mjs never hands off to 2.36.1; version says b
   assert.equal(requests, 1, 'not asked again within a day');
   const now = await eden(folder, home, 'version');
   assert.deepEqual([now.local, now.behind], [NEW, false]);
+  // K37: the upgrade lands on the new name, and the old one still runs the same client.
+  const named2 = await soul(folder, home, 'version');
+  assert.deepEqual([named2.ok, named2.version, named2.local, named2.behind], [true, NEW, NEW, false], JSON.stringify(named2));
+  const said = (await soul(folder, home, 'doctor')).problems?.map((p) => `${p.say} ${p.fix}`).join(' ') ?? '';
+  for (const m of said.matchAll(/node ([a-z]+\.mjs)/g)) assert.ok(existsSync(join(folder, m[1])), `doctor names ${m[1]}, which is in the folder`);
 
   // A1: `upgrade --rollback` puts 2.36.1 back, byte for byte.
   const back = await eden(folder, home, 'upgrade', '--rollback');
   assert.deepEqual([back.ok, back.from, back.to], [true, NEW, '2.36.1'], JSON.stringify(back));
   assert.deepEqual(readFileSync(join(home, 'bin', 'eden.mjs')), OLD);
+  // The folder's copies that held the client left go back too, under either name (K37).
+  for (const n of ['eden.mjs', 'soul.mjs']) assert.deepEqual(readFileSync(join(folder, n)), OLD, n);
   assert.equal(readConfig(home).client, '2.36.1');
   // rollbackHome writes credentials.json again (same content, its own layout); the Souls' files byte for byte.
   const { 'credentials.json': _c, ...files } = before, { 'credentials.json': _d, ...now2 } = kept(home);

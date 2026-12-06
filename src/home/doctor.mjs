@@ -6,7 +6,7 @@
 //                      `--fix --drop <world>` only, once the owner says yes
 //   no-route           a Soul holds a login for a world the settings cannot reach; --fix puts the world back from the
 //                      last good copy when it is there, else names the step (`upgrade`, or pairing again)
-//   client-missing,    the folder's `eden.mjs` (the file the guide names) or the home's `bin/eden.mjs` is missing, or
+//   client-missing,    the folder's `soul.mjs` (the file the guide names) or the home's `bin/eden.mjs` is missing, or
 //   client-old         one is an older copy than the other; --fix copies the newer over
 //   dead-lock          a Soul's `runtime/daemon.lock` whose process ended (or whose process id now belongs to another
 //                      program); --fix removes it
@@ -25,7 +25,9 @@ const KEPT = 'doctor';
 const SOUL_ID = /^[sc]_[A-Za-z0-9_-]+$/;
 // A token of this client: `soul-<scope>-<n>.<secret>` or a creator's. Only its shape is read, never printed.
 const V2_TOKEN = /^(soul|creator)-[0-9a-f]{32}-\d+\.[0-9a-f]{64}$/;
-const CLI = 'node eden.mjs';
+const CLI = 'node soul.mjs';
+/** The folder's client file, the one the guide names (K37 #6088); the home's own stays `bin/eden.mjs` (frozen). */
+const NAME = 'soul.mjs';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -221,23 +223,23 @@ export async function diagnose(home, { get = fetch, within = 1500 } = {}) {
   return { problems, worlds: checked };
 }
 
-/** The folder's `eden.mjs` (what the guide runs) and the home's `bin/eden.mjs` (what upgrades install): each there, and neither older. */
+/** The folder's `soul.mjs` (what the guide runs) and the home's `bin/eden.mjs` (what upgrades install): each there, and neither older. */
 function clientProblems(home) {
-  const folder = join(folderOf(home), 'eden.mjs'), bin = join(home, 'bin', 'eden.mjs');
+  const folder = join(folderOf(home), NAME), bin = join(home, 'bin', 'eden.mjs');
   const f = clientIn(folder), b = clientIn(bin), out = [];
   if (!f && !b) return out; // a home run from a checkout: nothing to compare
   const fresh = (c) => c?.served && c.version;
   if (!f && fresh(b)) {
-    out.push({ case: 'client-missing', subject: 'eden.mjs', repair: 'fix',
-      say: `The folder's guide runs \`${CLI}\`, but there is no eden.mjs beside .souls/.`,
+    out.push({ case: 'client-missing', subject: NAME, repair: 'fix',
+      say: `The folder's guide runs \`${CLI}\`, but there is no ${NAME} beside .souls/.`,
       fix: `\`node .souls/bin/eden.mjs doctor --fix\` copies the home's client ${b.version} there.` });
   } else if (!b && fresh(f)) {
     out.push({ case: 'client-missing', subject: 'bin/eden.mjs', repair: 'fix',
       say: 'The home has no copy of its client in .souls/bin/, where upgrades and the away job look for it.',
-      fix: `\`${CLI} doctor --fix\` copies this folder's eden.mjs ${f.version} there.` });
+      fix: `\`${CLI} doctor --fix\` copies this folder's ${NAME} ${f.version} there.` });
   } else if (f && fresh(b) && (!f.served || !f.version || older(f.version, b.version))) {
-    out.push({ case: 'client-old', subject: 'eden.mjs', repair: 'fix',
-      say: `This folder's eden.mjs is ${f.served && f.version ? `an older copy (${f.version})` : 'a client of the earlier line'}, while the home's is ${b.version}.`,
+    out.push({ case: 'client-old', subject: NAME, repair: 'fix',
+      say: `This folder's ${NAME} is ${f.served && f.version ? `an older copy (${f.version})` : 'a client of the earlier line'}, while the home's is ${b.version}.`,
       fix: `\`${CLI} doctor --fix\` copies the home's client over it and keeps the old one in .souls/${KEPT}/.` });
   } else if (b && !b.served) {
     out.push({ case: 'client-old', subject: 'bin/eden.mjs', repair: 'owner',
@@ -284,14 +286,14 @@ export function repair(home, problems, { drop = [] } = {}) {
     fixed.push({ case: 'dead-lock', soul: p.subject, did: 'removed the lock its ended process left' });
   }
   for (const p of problems.filter((x) => x.case.startsWith('client-') && x.repair === 'fix')) {
-    const folder = join(folderOf(home), 'eden.mjs'), bin = join(home, 'bin', 'eden.mjs');
+    const folder = join(folderOf(home), NAME), bin = join(home, 'bin', 'eden.mjs');
     const [from, to] = p.subject === 'bin/eden.mjs' ? [folder, bin] : [bin, folder];
-    if (existsSync(to)) keep(home, when, to, 'eden.mjs');
+    if (existsSync(to)) keep(home, when, to, p.subject === 'bin/eden.mjs' ? 'eden.mjs' : NAME);
     mkdirSync(join(to, '..'), { recursive: true, mode: 0o700 });
     copyFileSync(from, `${to}.${process.pid}.tmp`);
     chmodSync(`${to}.${process.pid}.tmp`, 0o755);
     renameSync(`${to}.${process.pid}.tmp`, to);
-    fixed.push({ case: p.case, did: `copied ${p.subject === 'bin/eden.mjs' ? 'this folder\'s eden.mjs into .souls/bin/' : 'the home\'s client to this folder\'s eden.mjs'}` });
+    fixed.push({ case: p.case, did: `copied ${p.subject === 'bin/eden.mjs' ? `this folder's ${NAME} into .souls/bin/` : `the home's client to this folder's ${NAME}`}` });
   }
   const routes = problems.filter((p) => p.case === 'no-route' && p.repair === 'fix');
   const stale = new Set(problems.filter((p) => p.case === 'stale-world').map((p) => p.subject));

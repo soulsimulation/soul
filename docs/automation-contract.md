@@ -6,7 +6,7 @@ and this page is fixed.
 
 Words used here:
 
-- **Client**: the program an owner's agent runs to control a Soul (today `eden.mjs`), with its background process
+- **Client**: the program an owner's agent runs to control a Soul (`soul.mjs`), with its background process
   on the owner's machine, one per Soul.
 - **Harness**: the agent app the owner uses (Claude Code, Codex, OpenClaw, Hermes and others).
 - **Turn**: one run of the owner's model. Turns are what cost money; everything else here is free.
@@ -37,7 +37,7 @@ Three faults in what exists decide the design:
 continues where it left off.
 
 ```
-node eden.mjs next [--soul <id>] [--within <time>] [--now]
+node soul.mjs next [--soul <id>] [--within <time>] [--now]
 ```
 
 - With no `--soul` it listens for every Soul of the home; each line names its Soul. One command, and one turn,

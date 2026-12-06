@@ -60,12 +60,12 @@ test('pair asks and returns at once, nothing running; start waits for the answer
   assert.match(r.err, /^Approve this Soul: open this link while signed in/);
   // What comes next is told before it runs: start waits, then the client in the background, what it does, how to stop.
   assert.match(asked.say, /^Waiting for your user's approval on the page; nothing is running\./);
-  assert.match(asked.say, /`node eden.mjs start` waits for their answer; once they approve, it starts Fern's client in the background on this computer.*carries your `node eden.mjs` commands.*writes only in this folder's `\.souls`.*`node eden.mjs quit`.*Disconnect on Fern's card/);
+  assert.match(asked.say, /`node soul.mjs start` waits for their answer; once they approve, it starts Fern's client in the background on this computer.*carries your `node soul.mjs` commands.*writes only in this folder's `\.souls`.*`node soul.mjs quit`.*Disconnect on Fern's card/);
   assert.equal(d.state.polls.length, 0, 'pair does not wait');
   assert.equal(statSync(join(home, 'pairing.json')).mode & 0o777, 0o600);
   assert.deepEqual(running(home), [], 'nothing of this home runs after pair');
   // Not approved yet, look says where the pairing stands.
-  assert.match((await cli(home, ['look'])).lines[0].say, /waiting for your owner to approve.*BCDF-GHJ1.*`node eden.mjs start`/);
+  assert.match((await cli(home, ['look'])).lines[0].say, /waiting for your owner to approve.*BCDF-GHJ1.*`node soul.mjs start`/);
 
   // start waits here for the answer; a pair or a second start meanwhile is refused by name.
   const waiting = cli(home, ['start', '--within', '30']);
@@ -79,8 +79,8 @@ test('pair asks and returns at once, nothing running; start waits for the answer
   // daemon's library is not built (SOULS_REPLICA_PKG unset, no v2/target), it says plainly that the client did not start.
   const started = w.lines.at(-1);
   assert.deepEqual([started.approved, started.soul, started.name], [true, `s_${'ab'.repeat(16)}-0`, 'Fern'], w.err);
-  if (started.step === 'started') assert.match(started.say, /^Approved: Fern is your user's\. Started: Fern's client runs in the background on this computer\..*`node eden.mjs quit`/);
-  else assert.deepEqual([started.step, w.status, /`node eden.mjs start` tries again/.test(started.say)], ['not-started', 1, true], JSON.stringify(started));
+  if (started.step === 'started') assert.match(started.say, /^Approved: Fern is your user's\. Started: Fern's client runs in the background on this computer\..*`node soul.mjs quit`/);
+  else assert.deepEqual([started.step, w.status, /`node soul.mjs start` tries again/.test(started.say)], ['not-started', 1, true], JSON.stringify(started));
   assert.equal(statSync(join(home, 'credentials.json')).mode & 0o777, 0o600);
   assert.ok(!existsSync(join(home, 'pairing.json')), 'nothing is left waiting');
   assert.equal(new Set(d.state.polls).size, 1, 'every poll is the one request\'s');
@@ -95,7 +95,7 @@ test('past its bound start says to run it again, and waits for the same request;
   const r = await cli(home, ['start', '--within', '2']);
   assert.equal(r.status, 2, r.err);
   assert.deepEqual([r.lines[0].step, r.lines[0].code], ['waiting', 'BCDF-GHJ1']);
-  assert.match(r.lines[0].say, /No answer yet after 2 s; nothing is running\..*run `node eden.mjs start` again/);
+  assert.match(r.lines[0].say, /No answer yet after 2 s; nothing is running\..*run `node soul.mjs start` again/);
   assert.ok(d.state.polls.length >= 1, 'it polled while waiting');
   assert.deepEqual(running(home), []);
   // The same world again within ten minutes: the same request, its code, no second card.

@@ -53,7 +53,7 @@ test('god pair asks once and returns, nothing running; god start waits for the a
   const d = await directory(), home = join(root, 'approved', '.souls');
   const asked = await god(home, 'pair', d.url, '--creator', GRANT);
   assert.deepEqual([asked.status, asked.step, asked.code], [0, 'approve', 'BCDF-GHJ1'], JSON.stringify(asked));
-  assert.equal(asked.say, 'Waiting for the world owner\'s approval on the page; nothing is running. Give them the link and the code. When they say they have answered, run `node eden.mjs god start`.');
+  assert.equal(asked.say, 'Waiting for the world owner\'s approval on the page; nothing is running. Give them the link and the code. When they say they have answered, run `node soul.mjs god start`.');
   assert.deepEqual([d.state.requests[0].scope, d.state.requests[0].soul, d.state.polls], ['creator', GRANT, 0], 'it asked as the creator and did not wait');
   assert.equal(statSync(join(home, 'pairing-god-w1.json')).mode & 0o777, 0o600, 'kept per world (#6304 G4)');
   assert.deepEqual(running(home), [], 'nothing of this home runs after god pair');
@@ -63,11 +63,11 @@ test('god pair asks once and returns, nothing running; god start waits for the a
   // Any other verb while it waits says to run god start.
   const early = await god(home, 'visitors');
   assert.deepEqual([early.status, early.code], [1, 'pairing-waiting']);
-  assert.match(early.fix, /node eden\.mjs god start/);
+  assert.match(early.fix, /node soul\.mjs god start/);
   d.state.answer = 'approved';
   const started = await god(home, 'start', '--within', '30');
   assert.deepEqual([started.status, started.step, started.ok], [0, 'approved', true], JSON.stringify(started));
-  assert.equal(started.say, 'Approved: this computer\'s agent is this world\'s creator. `node eden.mjs god status` next.');
+  assert.equal(started.say, 'Approved: this computer\'s agent is this world\'s creator. `node soul.mjs god status` next.');
   assert.ok(!existsSync(join(home, 'pairing-god-w1.json')), 'nothing is left waiting');
   assert.match(readFileSync(join(home, 'credentials.json'), 'utf8'), /"c_/);
   const said = await god(home, 'visitors');
@@ -79,7 +79,7 @@ test('god start: declined or refused ends with exit 1; no answer within its boun
   assert.equal((await god(home, 'pair', d.url, '--creator', GRANT)).status, 0);
   const late = await god(home, 'start', '--within', '2');
   assert.deepEqual([late.status, late.step, late.code], [2, 'waiting', 'BCDF-GHJ1']);
-  assert.match(late.say, /No answer yet after 2 s; nothing is running\. Run `node eden\.mjs god start` again: it waits for this same request\./);
+  assert.match(late.say, /No answer yet after 2 s; nothing is running\. Run `node soul\.mjs god start` again: it waits for this same request\./);
   assert.deepEqual(running(home), []);
   d.state.answer = 'declined';
   const declined = await god(home, 'start', '--within', '30');
@@ -92,7 +92,7 @@ test('god start: declined or refused ends with exit 1; no answer within its boun
   d.state.answer = 'not-the-creator';
   const refused = await god(home, 'start');
   assert.deepEqual([refused.status, refused.step, refused.code], [1, 'refused', 'not-the-creator']);
-  assert.match(refused.say, /`node eden\.mjs god pair <world> --creator <grant>` asks again/);
+  assert.match(refused.say, /`node soul\.mjs god pair <world> --creator <grant>` asks again/);
 });
 
 test('#6304 G2: a creator grant held on another device moves here in one round: god pair, one approval, god start', async () => {
@@ -114,7 +114,7 @@ test('#6304 G5: a folder whose client is older than the world serves says so in 
   d.state.serves = '0.2.0';
   const behind = await god(home, 'pair', d.url, '--creator', GRANT);
   assert.deepEqual([behind.status, behind.code, d.state.requests.length], [1, 'client-behind', 0], JSON.stringify(behind));
-  assert.match(behind.detail, /serves soul client 0\.2\.0 and this folder has 0\.1\.0: run `node eden\.mjs upgrade`, then this god pair again/);
+  assert.match(behind.detail, /serves soul client 0\.2\.0 and this folder has 0\.1\.0: run `node soul\.mjs upgrade`, then this god pair again/);
   d.state.serves = '0.1.0';
   assert.equal((await god(home, 'pair', d.url, '--creator', GRANT)).code, 'BCDF-GHJ1', 'the same client: asked');
 });

@@ -55,7 +55,7 @@ test('A1: pairing writes the guide as a marked block; the text around it is kept
   const start = text.indexOf(START), end = text.indexOf(END) + END.length;
   assert.equal(text.slice(0, start), before, 'before the block: byte for byte');
   assert.equal(text.slice(end), after, 'after the block: byte for byte');
-  assert.match(text.slice(start, end), new RegExp(`- s_${'ab'.repeat(16)}-0 in Eden 2026: \`node eden.mjs look\``), 'the world by its own name');
+  assert.match(text.slice(start, end), new RegExp(`- s_${'ab'.repeat(16)}-0 in Eden 2026: \`node soul.mjs look\``), 'the world by its own name');
   assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds.eden.name, 'Eden 2026', 'pairing keeps the name');
   assert.equal(readSeat(home, `s_${'ab'.repeat(16)}-0`).worldName, 'Eden 2026', '`status` gives it as worldName beside the key');
   assert.equal(readFileSync(join(folder, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n');
@@ -84,10 +84,10 @@ test('A2: for one Soul the guide is under 1,300 characters and names only comman
   assert.ok(one.length < 1300, `${one.length} characters`);
   // `upgrade` is a command of the thin command itself (served/loader.mjs), not a daemon op.
   const has = new Set([...OPS, ...LOCAL, 'upgrade']);
-  const named = [...one.matchAll(/node eden\.mjs (\w+)/g)].map((m) => m[1]);
+  const named = [...one.matchAll(/node soul\.mjs (\w+)/g)].map((m) => m[1]);
   for (const cmd of ['status', 'listen', 'act', 'memory', 'remember']) assert.ok(named.includes(cmd), `names ${cmd}`);
   for (const cmd of named) assert.ok(has.has(cmd), `${cmd} is a command of the client`);
-  // D4: the served client is eden.mjs (instructions.md), so the guide names it, never souls.mjs, nor a command it lacks.
+  // D4: the served client is soul.mjs (instructions.md, K37), so the guide names it, never souls.mjs, nor a command it lacks.
   assert.doesNotMatch(one, /souls\.mjs|\bserve\b/, 'no other name for the client, and no serve');
   if (process.env.R19_REPORT === '1') console.log(`guide for one Soul: ${one.length} characters\n${one}`);
 });

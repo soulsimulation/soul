@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { importsAgents, mergeSoulGuide } from '../soul/home.mjs';
 import { folderOf, soulsWithTokens, worldsOf } from './home.mjs';
 
-const CLI = 'node eden.mjs'; // the served client's name in the folder (instructions.md); D4
+const CLI = 'node soul.mjs'; // the served client's name in the folder (instructions.md); D4
 
 function readConfig(root) {
   try { return JSON.parse(readFileSync(join(root, 'config.json'), 'utf8')); } catch { return {}; }

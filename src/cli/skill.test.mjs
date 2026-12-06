@@ -18,7 +18,7 @@ const core = readFileSync(join(client, 'skill/SKILL.md'), 'utf8');
 const pages = Object.fromEntries(PAGES.map((p) => [p, pageText(p)]));
 const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output']);
 // Code spans that are not commands: values, act words, the event pattern quoted, the shell's `cd` and the browser's install.
-const NOT_COMMANDS = /^(node eden\.mjs|cd <folder> && |in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|npm i |every <|grep -m1)/;
+const NOT_COMMANDS = /^(node soul\.mjs|cd <folder> && |in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|npm i |every <|grep -m1)/;
 const bytes = (s) => Buffer.byteLength(s);
 
 /** Each code span that reads as a command line: a lowercase word, then arguments. */
@@ -100,7 +100,7 @@ test('every command the core and the pages write exists, and each daemon command
   }
   assert.equal(requestOf(['act', 'sit:ab-1', '--for', 'm1', '--wait']).wait, true, 'act --for --wait');
   assert.deepEqual(requestOf(['here']).req, { op: 'look' });
-  assert.match(core, /node eden\.mjs <command>/, 'the served file is eden.mjs');
+  assert.match(core, /node soul\.mjs <command>/, 'the served file is soul.mjs');
   for (const text of [core, ...Object.values(pages)]) assert.doesNotMatch(text, /souls\.mjs/, 'no other name for the client');
 });
 
@@ -167,7 +167,7 @@ test('#5887: the away teaching is in help away and its two pages; the listening 
 
 test('K53 (#6205): the director pages hold the loop, the turn\'s words and the notes\' template', () => {
   assert.ok(core.includes('`help director`'));
-  for (const words of ['`node eden.mjs next --now`', '`cast`', '`direct <Soul|all> "<words>"`', '`automation pause`', '`.souls/director/NOTES.md`', 'near is not consent']) assert.ok(pages.director.includes(words), words);
+  for (const words of ['`node soul.mjs next --now`', '`cast`', '`direct <Soul|all> "<words>"`', '`automation pause`', '`.souls/director/NOTES.md`', 'near is not consent']) assert.ok(pages.director.includes(words), words);
   for (const words of ['`turn --soul <id>`', 'Hold no listener, start no agent', 'moment: ', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
   for (const words of ['## Cast', '## Standing directions', '## Story so far', '## Moments', '**Hand over**']) assert.ok(pages['director-notes'].includes(words), words);
 });

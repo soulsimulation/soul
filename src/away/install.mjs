@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { area } from './state.mjs';
+import { FOLDER_COPIES } from '../upgrade/writes.mjs';
 const execFileAsync = promisify(execFile);
 const xml = (s) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const unit = (s) => '"' + String(s).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%').replaceAll('\n', '\\n') + '"';
@@ -54,8 +55,8 @@ const cmd = (s) => String(s).replaceAll('%', '%%');
  * The job runs a stable launcher in the home, never a versioned node or client path directly: after a node or client
  * upgrade the path saved at `away on` may be gone. The launcher takes that node if it is still there, else `node` on
  * the owner's PATH; `launch.mjs` then takes the client saved at `away on` if it is still there, else the home folder's
- * `eden.mjs` (the served client, replaced in place by its upgrades). When neither is found it writes the reason to
- * `away/launch-error.json`, which `away status` shows as the resting reason; a launch that resolves both clears it.
+ * `soul.mjs` (or its earlier name, `eden.mjs` or `souls.mjs`: the served client, which hands off to the home's own).
+ * When neither is found it writes the reason to `away/launch-error.json`, which `away status` shows as the resting reason; a launch that resolves both clears it.
  */
 export function writeLauncher({ home, platform = process.platform, node = process.execPath, script, path = process.env.PATH ?? '' }) {
   mkdirSync(area(home), { recursive: true, mode: 0o700 });
@@ -63,7 +64,7 @@ export function writeLauncher({ home, platform = process.platform, node = proces
   // #5893: a served client's own unpacked file is its version's; after an upgrade the previous one is still kept, so
   // the job takes the home's installed client (`bin/eden.mjs`), which runs whichever version is current.
   const unpacked = script && clientOf(script).version !== null;
-  const clients = [...new Set([unpacked ? join(home, 'bin', 'eden.mjs') : script, join(folderOf(home), 'eden.mjs')].filter(Boolean))];
+  const clients = [...new Set([unpacked ? join(home, 'bin', 'eden.mjs') : script, ...FOLDER_COPIES.map((n) => join(folderOf(home), n))].filter(Boolean))];
   writeFileSync(entry, `// Written by away on. Finds the current client, then runs one away dispatch.
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';

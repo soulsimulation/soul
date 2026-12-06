@@ -143,12 +143,12 @@ test('a Soul of the earlier client has no route here: doctor names upgrade and d
 });
 
 test('the client file: missing, or an old copy, is refreshed from the other and the old one kept', async (t) => {
-  const { dir, home } = fixture(t), folder = join(dir, 'eden.mjs'), bin = join(home, 'bin', 'eden.mjs');
+  const { dir, home } = fixture(t), folder = join(dir, 'soul.mjs'), bin = join(home, 'bin', 'eden.mjs');
   const client = (v) => `#!/usr/bin/env node\nconst VERSION = "${v}";\nconst FILES = {};\n`;
   put(bin, client('0.155.0'), 0o755);
   const missing = await doctorCommand(home, [], { get: none });
-  assert.deepEqual(missing.problems.map((p) => [p.case, p.subject]), [['client-missing', 'eden.mjs']]);
-  assert.match(missing.problems[0].say, /guide runs `node eden\.mjs`, but there is no eden\.mjs/);
+  assert.deepEqual(missing.problems.map((p) => [p.case, p.subject]), [['client-missing', 'soul.mjs']]);
+  assert.match(missing.problems[0].say, /guide runs `node soul\.mjs`, but there is no soul\.mjs/);
   await doctorCommand(home, ['--fix'], { get: none });
   assert.equal(readFileSync(folder, 'utf8'), client('0.155.0'));
 
@@ -156,7 +156,7 @@ test('the client file: missing, or an old copy, is refreshed from the other and 
   const old = await doctorCommand(home, ['--fix'], { get: none });
   assert.deepEqual(old.fixed.map((f) => f.case), ['client-old']);
   assert.equal(readFileSync(folder, 'utf8'), client('0.155.0'));
-  assert.equal(readFileSync(join(dir, old.kept, 'eden.mjs'), 'utf8'), client('0.150.0'), 'the old copy is kept');
+  assert.equal(readFileSync(join(dir, old.kept, 'soul.mjs'), 'utf8'), client('0.150.0'), 'the old copy is kept');
 
   put(folder, '#!/usr/bin/env node\n// the earlier line: no FILES\nconst VERSION = "2.36.1";\n', 0o755);
   assert.match((await doctorCommand(home, [], { get: none })).problems[0].say, /a client of the earlier line/);
