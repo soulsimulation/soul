@@ -8,7 +8,8 @@
 // public history any visitor reads. `shoot`'s anonymous headless browser (`./shoot.mjs` `withWorld`: no token, no
 // sign-in, cookies cleared) loads it, the page's capture hook (#5022) puts a camera on the place from above its corner
 // (else on the Soul), and the picture is checked against the moment: one the page drew more than MOMENT_SLACK_US away
-// (history not kept that far back, or a world whose clock is not wall time) is not kept. A still, not a clip.
+// (history not kept that far back, or a world whose clock is not wall time) is not kept. A still, not a clip: a clip is
+// `recordings clip` (K57, `./clip.mjs`), loaded from here alone.
 import { mkdirSync, renameSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { readLog } from '../soul/digest.mjs';
@@ -20,7 +21,7 @@ import { NOTABLE_MOST, fileOf, momentAddress, momentOf, pageFor, prune, readReco
 
 /** A picture drawn further than this from the moment asked is not that moment, µs. */
 export const MOMENT_SLACK_US = 120_000_000;
-export const USAGE = 'recordings [on|off] [--limit-mb N]  |  recordings film <record id>... | <moments row id> | --notable [--day YYYY-MM-DD]  [--page <url>] [--soul <id>]';
+export const USAGE = 'recordings [on|off] [--limit-mb N]  |  recordings film <record id>... | <moments row id> | --notable [--day YYYY-MM-DD]  |  recordings clip <record id> | <moments row id> [--seconds 10..30]  [--page <url>] [--soul <id>]';
 const SIZE = [1280, 720];
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 
@@ -109,10 +110,17 @@ export async function recordingsCommand(home, soul, args, { env = {}, cwd = proc
   const soulDir = join(home, 'souls', soul);
   const at = (flag) => { const k = args.indexOf(flag); if (k < 0) return undefined; const v = args[k + 1]; if (v === undefined || v.startsWith('--')) throw fail('usage', `${flag} needs a value. ${USAGE}`); return v; };
   const page = at('--page') ?? null, day = at('--day') ?? null, limitMb = at('--limit-mb');
-  const words = args.filter((a, k) => !a.startsWith('--') && !['--page', '--day', '--limit-mb', '--soul'].includes(args[k - 1]));
+  const words = args.filter((a, k) => !a.startsWith('--') && !['--page', '--day', '--limit-mb', '--soul', '--seconds'].includes(args[k - 1]));
   const [verb, ...rest] = words;
   if (verb === undefined) return { ok: true, soul, ...(limitMb !== undefined ? setRecordings(soulDir, { limitMb }) : summaryOf(readRecordings(soulDir), soulDir)) };
   if (verb === 'on' || verb === 'off') return { ok: true, soul, ...setRecordings(soulDir, { on: verb === 'on', limitMb }), note: verb === 'on' ? 'Nothing is filmed as it happens. A picture is made only when a moment is asked for, from the world\'s public history.' : 'Pictures already made are kept; none are made now.' };
+  // K57: a clip of one moment, played from the world's history (clip.mjs).
+  if (verb === 'clip') {
+    const { clipMoment, clipSeconds } = await import('./clip.mjs'), seconds = clipSeconds(at('--seconds'));
+    if (rest.length !== 1) throw fail('usage', `one moment at a time. ${USAGE}`);
+    const browser = pw === undefined ? playwrightFor(home, env, cwd) : pw;
+    return { soul, record: rest[0], ...await clipMoment({ home, soul, record: rest[0], moment: moments[rest[0]] ?? null, seconds, page, env, pw: browser, slackUs: MOMENT_SLACK_US, worldOf: (ms) => worldTimeOf(home, soul, ms), ...(now ? { now } : {}) }) };
+  }
   if (verb !== 'film') throw fail('usage', USAGE);
   if (day !== null && !/^\d{4}-\d\d-\d\d$/.test(day)) throw fail('usage', '--day is YYYY-MM-DD');
   const records = args.includes('--notable') ? notableMoments(soulDir, { day }) : rest;

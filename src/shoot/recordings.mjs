@@ -5,7 +5,8 @@
 // A Soul's recordings live in its folder, `souls/<id>/recordings/`: `index.json` (`souls-recordings/1`: whether the
 // owner said yes, the size limit, one row per picture) and one JPEG per moment. Off until the owner says yes; over the
 // limit, the oldest made go first. The pictures are the client's, made again on request; the index's `on` and `limitBytes`
-// are the owner's.
+// are the owner's. K57 (souls#6209): `clips`, one WebM per moment (`clip.mjs`), kept beside the stills under the same
+// yes and the same limit; a still and a clip of one moment are two files.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,11 +16,12 @@ export const RECORDINGS = 'recordings', INDEX = 'index.json', VERSION = 'souls-r
 export const LIMIT_BYTES = 20 * 1024 * 1024, LIMIT_LEAST = 1024 * 1024, LIMIT_MOST = 500 * 1024 * 1024;
 /** At most this many moments are filmed for one request of the digest's notable moments. */
 export const NOTABLE_MOST = 3;
-const FILE = /^[0-9a-f]{16}\.jpg$/;
+const FILE = /^[0-9a-f]{16}\.jpg$/, CLIP_FILE = /^[0-9a-f]{16}\.webm$/;
 
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 export const recordingsDir = (soulDir) => join(soulDir, RECORDINGS);
-const empty = () => ({ version: VERSION, on: false, limitBytes: LIMIT_BYTES, items: [] });
+const empty = () => ({ version: VERSION, on: false, limitBytes: LIMIT_BYTES, items: [], clips: [] });
+const rowsOk = (rows, file) => (Array.isArray(rows) ? rows : []).filter((r) => typeof r?.record === 'string' && file.test(r.file ?? '') && Number.isSafeInteger(r.bytes));
 
 /** The Soul's recordings index. None is off with no pictures; one that is not an index reads as `unreadable` and is never written over. */
 export function readRecordings(soulDir) {
@@ -29,7 +31,7 @@ export function readRecordings(soulDir) {
     const i = JSON.parse(readFileSync(file, 'utf8'));
     if (i?.version !== VERSION || typeof i.on !== 'boolean' || !Array.isArray(i.items)) throw new Error('not an index');
     const limitBytes = Number.isSafeInteger(i.limitBytes) && i.limitBytes >= LIMIT_LEAST && i.limitBytes <= LIMIT_MOST ? i.limitBytes : LIMIT_BYTES;
-    return { ...i, limitBytes, items: i.items.filter((r) => typeof r?.record === 'string' && FILE.test(r.file ?? '') && Number.isSafeInteger(r.bytes)) };
+    return { ...i, limitBytes, items: rowsOk(i.items, FILE), clips: rowsOk(i.clips, CLIP_FILE) };
   } catch { return { ...empty(), unreadable: true }; }
 }
 
@@ -38,7 +40,7 @@ export function writeRecordings(soulDir, index) {
   if (index.unreadable) throw fail('recordings-unreadable', `${RECORDINGS}/${INDEX} could not be read, so it is left as it is`);
   const dir = recordingsDir(soulDir), file = join(dir, INDEX);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(`${file}.tmp`, `${JSON.stringify({ version: VERSION, on: index.on, limitBytes: index.limitBytes, items: index.items, ...(index.lastRefusal ? { lastRefusal: index.lastRefusal } : {}) }, null, 2)}\n`);
+  writeFileSync(`${file}.tmp`, `${JSON.stringify({ version: VERSION, on: index.on, limitBytes: index.limitBytes, items: index.items, ...(index.clips?.length ? { clips: index.clips } : {}), ...(index.lastRefusal ? { lastRefusal: index.lastRefusal } : {}) }, null, 2)}\n`);
   renameSync(`${file}.tmp`, file);
 }
 
@@ -99,29 +101,35 @@ export function pageFor(home, world, { page = null, env = {} } = {}) {
 
 /** A moment's picture file: from the record id, so one moment has one file. */
 export const fileOf = (record) => `${createHash('sha256').update(String(record)).digest('hex').slice(0, 16)}.jpg`;
+/** A moment's clip file (K57): from the record id, so one moment has one clip, never the still's name. */
+export const clipFileOf = (record) => `${createHash('sha256').update(`clip ${record}`).digest('hex').slice(0, 16)}.webm`;
 
 /**
- * Removes the oldest made pictures until the rest fit the limit; `keep` (the one just made) is never removed. Deletes
- * only this index's own files in the Soul's `recordings/` folder. Answers how many went.
+ * Removes the oldest made pictures and clips until the rest fit the limit; `keep` (the record or the file just made) is
+ * never removed. Deletes only this index's own files in the Soul's `recordings/` folder. Answers how many went.
  */
 export function prune(soulDir, index, keep = null) {
-  let used = index.items.reduce((n, r) => n + r.bytes, 0), removed = 0;
-  for (const r of [...index.items].sort((a, b) => String(a.made).localeCompare(String(b.made)))) {
+  index.clips ??= [];
+  let used = [...index.items, ...index.clips].reduce((n, r) => n + r.bytes, 0), removed = 0;
+  for (const r of [...index.items, ...index.clips].sort((a, b) => String(a.made).localeCompare(String(b.made)))) {
     if (used <= index.limitBytes) break;
-    if (r.record === keep) continue;
+    if (r.record === keep || r.file === keep) continue;
     try { unlinkSync(join(recordingsDir(soulDir), r.file)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     index.items = index.items.filter((x) => x !== r);
+    index.clips = index.clips.filter((x) => x !== r);
     used -= r.bytes; removed++;
   }
   return removed;
 }
 
-/** What the page and `recordings` show: on or off, the limit, what is kept. A picture whose file is gone is not listed. */
+/** What the page and `recordings` show: on or off, the limit, what is kept. A picture or clip whose file is gone is not listed. */
 export function summaryOf(index, soulDir = null) {
-  const items = soulDir ? index.items.filter((r) => existsSync(join(recordingsDir(soulDir), r.file))) : index.items;
+  const there = (rows) => (soulDir ? rows.filter((r) => existsSync(join(recordingsDir(soulDir), r.file))) : rows);
+  const items = there(index.items), clips = there(index.clips ?? []);
   return {
-    on: index.on, limitBytes: index.limitBytes, usedBytes: items.reduce((n, r) => n + r.bytes, 0),
+    on: index.on, limitBytes: index.limitBytes, usedBytes: [...items, ...clips].reduce((n, r) => n + r.bytes, 0),
     items: items.map(({ record, at, place, name, made, bytes, drawnUs }) => ({ record, at, place, name: name ?? null, made, bytes, drawnUs: drawnUs ?? null })),
+    ...(clips.length ? { clips: clips.map(({ record, at, place, name, made, bytes, drawnUs, seconds, fps, size, file }) => ({ record, at, place, name: name ?? null, made, bytes, drawnUs: drawnUs ?? null, seconds, fps, size, file })) } : {}),
     ...(index.lastRefusal ? { lastRefusal: index.lastRefusal } : {}), ...(index.unreadable ? { unreadable: true } : {}),
   };
 }

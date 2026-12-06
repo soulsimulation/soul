@@ -9,6 +9,7 @@ Read the file and show it.
 - `views <name> [<name> ...] [--out <file.png>]`: one picture each, up to six.
 - `moments [--day YYYY-MM-DD] [--days n] [--json]`: the shot list of every Soul of this home, newest first: when, the place, who was there, what happened, the page's link to that moment, whether a still exists and whether the world still serves it. Events at one place within two minutes are one row.
 - `recordings film <row id>`: a still of that row, from the world's history, once the owner said `recordings on` for the Soul that remembers it.
+- `recordings clip <row id> [--seconds 10..30]` (or a record id): a clip of that moment, played from the world's history at its own speed, uncut, 1280x720 WebM, kept in the Soul's recordings within their size limit; the answer gives its file, frame rate (`fps`) and length. The camera is fixed where the still's is (on the Soul as it was, else the place). Same yes as the stills. A machine that cannot draw it (no browser, no WebGL, no GPU) answers what is missing and the moment's link.
 - A world page with no capture hook (an older page) is still drawn, with its own camera ("page"), and the answer says so; `--eyes` needs the hook and is refused there (`eyes-need-capture`).
 - The browser: Playwright's Chromium, drawn here: `npm i -g playwright && npx playwright install chromium` (or `SOULS_PLAYWRIGHT=<folder with node_modules/playwright>`). An `--only-shell` install also draws, in software; the answer's `browser` says which drew.
 
