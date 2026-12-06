@@ -5,7 +5,7 @@
 
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -76,7 +76,7 @@ test('A1: a folder with no AGENTS.md gets the block alone; a SOULS_HOME that is 
   await pairOne(home, '12'.repeat(16));
   const text = readFileSync(join(home, 'AGENTS.md'), 'utf8');
   assert.ok(text.startsWith(`${START}\n# This folder is the home of my Souls`) && text.endsWith(`${END}\n`));
-  assert.equal(readFileSync(join(home, 'CLAUDE.md'), 'utf8'), text);
+  assert.ok(!existsSync(join(home, 'CLAUDE.md')), '#6304: no CLAUDE.md is created; instruction files are AGENTS.md');
 });
 
 test('A2: for one Soul the guide is under 1,300 characters and names only commands this client has', () => {
@@ -87,7 +87,7 @@ test('A2: for one Soul the guide is under 1,300 characters and names only comman
   const named = [...one.matchAll(/node soul\.mjs (\w+)/g)].map((m) => m[1]);
   for (const cmd of ['status', 'listen', 'act', 'memory', 'remember']) assert.ok(named.includes(cmd), `names ${cmd}`);
   for (const cmd of named) assert.ok(has.has(cmd), `${cmd} is a command of the client`);
-  // D4: the served client is eden.mjs (instructions.md), so the guide names it, never souls.mjs, nor a command it lacks.
+  // D4: the served client is soul.mjs (instructions.md, K37), so the guide names it, never souls.mjs, nor a command it lacks.
   assert.doesNotMatch(one, /souls\.mjs|\bserve\b/, 'no other name for the client, and no serve');
   if (process.env.R19_REPORT === '1') console.log(`guide for one Soul: ${one.length} characters\n${one}`);
 });
