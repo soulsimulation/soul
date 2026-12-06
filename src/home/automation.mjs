@@ -6,6 +6,7 @@
 //                                                  with what was spent in the last hour and day, and on what
 //   automation pause | resume                      stop or start all of it at once; the owner's messages still pass
 //   automation budget quiet|normal|lively|<n> [--day <n>]   the one budget: turns an hour (and a day)
+//   automation share <Soul> <n a day>|even         K59 (#6211): a Soul's share of the day; with none, an even split
 //
 // A read asks running clients only and never starts one: a stopped client's rules are read from its saved state.
 // Only the owner changes the budget or pauses: an unattended (Away) turn is refused.
@@ -20,7 +21,8 @@ import { readLog, turnTokens } from '../away/log.mjs';
 import { listed, readSchedule } from '../schedule/schedule.mjs';
 import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
-import { budgetOf, readAutomation, readTurns, setAutomation } from '../wake/turns.mjs';
+import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, setAutomation, sharesOf } from '../wake/turns.mjs';
+import { chooseSoul } from './commands.mjs';
 
 const HOUR_MS = 3_600_000, DAY_MS = 86_400_000, ROWS_SHOWN = 50;
 const iso = (t) => (Number.isFinite(t) ? new Date(t).toISOString() : null);
@@ -45,7 +47,7 @@ export function spending(rows, now, awayLog = []) {
 }
 
 /** One Soul's automation, from its running client when it answers, else from what it saved. */
-async function soulView(home, soul, { askSoul, now, away }) {
+async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
   let status = null, snap = null;
   try { status = await askSoul(soul, { op: 'status' }); } catch { /* not running */ }
   if (status?.ok) try { snap = await askSoul(soul, { op: 'away', do: 'snapshot' }); } catch { /* answered once, not twice */ }
@@ -68,7 +70,7 @@ async function soulView(home, soul, { askSoul, now, away }) {
     wakeRules: rules, waiting: running ? (snap?.pending ?? []).filter((p) => p.kind !== 'message').length : (saved.wake?.queue ?? []).length,
     schedule: schedule.entries.filter((e) => e.status === 'waiting'), plan: stateOf(readPlan(planFile(home, soul))),
     reflexes, away: { ownerPresent: snap?.ownerPresent ?? null, skipped: (away.skip ?? []).includes(soul) },
-    openMessages: open,
+    openMessages: open, turnsToday,
   };
 }
 
@@ -82,8 +84,13 @@ export async function automationView({ home, souls = soulsWithTokens(home), askS
   const away = { enabled: awayState.enabled === true, skip: awayState.skip ?? [], fallback: 'the fallback for a closed agent app',
     cap: { hour: cap.hour, day: cap.day, spentLastHour: cap.deliveredLastHour, spentLastDay: cap.deliveredLast24h, tokensDay: cost.tokensDay, tokensLastDay: cost.spentLastDay },
     quiet: awayState.quiet ?? null, resting: awayState.restingReason ?? cost.restingReason ?? cap.restingReason ?? null };
+  // K59: each Soul's charged turns in the last day against its share.
+  const used = chargedToday(rows, now), shares = sharesOf(settings, homeSouls(home, [...souls, ...used.keys()]));
   const each = [];
-  for (const soul of souls) each.push(await soulView(home, soul, { askSoul, now, away: awayState }));
+  for (const soul of souls) {
+    const turnsToday = { charged: used.get(soul) ?? 0, share: shares.get(soul).n, set: shares.get(soul).set };
+    each.push(await soulView(home, soul, { askSoul, now, away: awayState, turnsToday }));
+  }
   const spent = spending(rows, now, awayLog);
   const budget = { hour: b.hour, day: b.day, ...(settings.budget.default ? { default: true } : {}), hourLeft: b.hourLeft, dayLeft: b.dayLeft,
     nextAt: iso(b.nextAt), spentLastHour: b.spentLastHour, spentLastDay: b.spentLastDay };
@@ -96,14 +103,16 @@ export function linesOf({ paused, budget, spent, away, souls }) {
   const on = (s) => s.turns.filter((t) => t.charged).slice(0, 3).map((t) => `${t.mode}: ${t.cause}`).join('; ');
   const lines = [
     paused ? 'Automation is paused: nothing runs by itself; your messages still reach your Souls. automation resume starts it again.' : 'Automation is running. automation pause stops all of it at once.',
-    `Budget: ${budget.hour} turns an hour, ${budget.day} a day, for every Soul and Away together; your own messages are outside it. Spent ${budget.spentLastHour} in the last hour, ${budget.spentLastDay} in the last day${budget.nextAt ? `; the next is free at ${budget.nextAt}` : ''}.`,
+    `Budget: ${budget.hour} turns an hour, ${budget.day} a day, for every Soul and Away together; your own messages are outside it. Spent ${budget.spentLastHour} in the last hour, ${budget.spentLastDay} in the last day${budget.nextAt ? `; the next is free at ${budget.nextAt}` : ''}. ` +
+      'Each Soul has a share of the day (below; automation share sets it); past it, a Soul takes only turns the others\' shares leave, and when turns are short the Soul with fewer goes first.',
     `Last day: ${spent.lastDay.live} live, ${spent.lastDay.away} Away, ${spent.lastDay.free} free (with your message, or found nothing)${on(spent) ? `; latest: ${on(spent)}` : ''}.`,
     `Away (${away.fallback}): ${away.enabled ? `on, its own cap ${away.cap.hour} an hour and ${away.cap.day} a day inside the budget (spent ${away.cap.spentLastHour} and ${away.cap.spentLastDay})${away.cap.tokensDay !== null ? `, ${away.cap.tokensDay} tokens a day (spent ${away.cap.tokensLastDay})` : ''}${away.resting ? `, paused: ${away.resting}` : ''}` : 'off'}.`,
   ];
   for (const s of souls) {
     lines.push(`${s.soul}: client ${s.client}; listening ${s.listening.attached ? s.listening.how : s.listening.how ?? 'none'}${s.listening.warning ? ` (${s.listening.warning})` : ''}; ` +
       `${s.wakeRules.length} wake rule${s.wakeRules.length === 1 ? '' : 's'}, ${s.waiting} waiting; ${s.schedule.length} scheduled; plan ${s.plan ? `${s.plan.id} ${s.plan.status}${s.plan.step ? ` at step ${s.plan.step} of ${s.plan.of}` : ''}` : 'none'}; ${s.reflexes.length} reflex${s.reflexes.length === 1 ? '' : 'es'}${s.reflexes.some((x) => x.lastFired) ? ` (last fired ${s.reflexes.map((x) => x.lastFired).filter(Boolean).sort().at(-1)})` : ''}` +
-      `${s.openMessages.length ? `; ${s.openMessages.length} open message${s.openMessages.length === 1 ? '' : 's'} from you, the oldest since ${s.openMessages[0].since}` : ''}.`);
+      `${s.openMessages.length ? `; ${s.openMessages.length} open message${s.openMessages.length === 1 ? '' : 's'} from you, the oldest since ${s.openMessages[0].since}` : ''}` +
+      `; turns today ${s.turnsToday.charged} of its share of ${s.turnsToday.share}${s.turnsToday.set ? '' : ' (an even split)'}.`);
   }
   return lines;
 }
@@ -114,7 +123,7 @@ export const AUTOMATION_HTML = `<!doctype html>
 <body><header><p class="eyebrow">SOULS / YOUR HOME</p><h1>Automation</h1><p class="intro">Everything that runs by itself, and the one budget it runs within.</p><div class="toolbar"><span id="state">Reading…</span><button id="refresh" type="button">Refresh</button></div><p class="local">On this machine only. In chat: automation, automation pause, automation resume.</p></header><main><p id="notice" role="status" aria-live="polite"></p><section id="budget"></section><section id="away"></section><div id="souls"></div><section id="turns"></section></main></body></html>
 `;
 
-const USAGE = 'automation | automation pause | automation resume | automation budget quiet|normal|lively|<n an hour> [--day <n>]';
+const USAGE = 'automation | automation pause | automation resume | automation budget quiet|normal|lively|<n an hour> [--day <n>] | automation share <Soul> <n a day>|even';
 
 /** `automation [pause|resume|budget ...]`. `env` tells an unattended turn, which may only read. */
 export async function automationCommand(args, { home, env = process.env, ...rest }) {
@@ -137,6 +146,14 @@ export async function automationCommand(args, { home, env = process.env, ...rest
     if (!('hour' in req) && !('day' in req)) return { ok: false, code: 'automation-usage', detail: USAGE };
     setAutomation(home, req, { unattended });
     return { ...await automationView({ home, ...rest }), say: 'Saved: the one budget for every Soul here and for Away. Away keeps its own cap inside it (away budget).' };
+  }
+  if (sub === 'share' && more.length === 2 && (more[1] === 'even' || /^\d+$/.test(more[1]))) {
+    // K59: by name or id; `even` gives the Soul the even split again. A share divides the day; it never adds to it.
+    const soul = chooseSoul(home, more[0]), n = more[1] === 'even' ? null : Number(more[1]);
+    setAutomation(home, { share: { soul, n } }, { unattended });
+    return { ...await automationView({ home, ...rest }), say: n === null
+      ? `Saved: ${more[0]} has an even split of the day again.`
+      : `Saved: ${more[0]} is sure of ${n} turns a day out of the one budget; the others split what is left evenly unless you set theirs.` };
   }
   return { ok: false, code: 'automation-usage', detail: USAGE };
 }

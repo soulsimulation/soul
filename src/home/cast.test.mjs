@@ -39,7 +39,7 @@ test('a running Soul: its place, doing, plan, next wake, waiting, last turn and 
   const s = v.souls[0];
   assert.deepEqual([s.client, s.place, s.doing, s.plan.step, s.plan.of, s.waiting, s.missed, s.turns24h, s.nextWake], ['running', 'the square', 'standing', 2, 3, 2, 0, 1, at(NOW + 30 * MIN)]);
   const line = castLines(v, NOW).souls[0];
-  assert.equal(line, 'Ada s_ada local: the square; standing | plan step 2 of 3, ends in 20m | wake in 30m | 2 waiting | last turn 5m ago, 1 in 24h | copy 0s');
+  assert.equal(line, 'Ada s_ada local: the square; standing | plan step 2 of 3, ends in 20m | wake in 30m | 2 waiting | last turn 5m ago, 1 in 24h, 1 charged of its share 24 | copy 0s');
   assert.deepEqual(JSON.parse(readFileSync(join(runtimeOf(h, 's_ada').dir, 'cast.json'), 'utf8')), { place: 'the square', doing: 'standing', at: NOW });
 });
 
@@ -53,7 +53,7 @@ test('a down Soul shows DOWN with its last known line, is not started, and count
   const v = await castView({ home: h, souls: rows, askSoul: answering({}), now: NOW });
   const s = v.souls[0];
   assert.deepEqual([s.client, s.place, s.missed, s.nextWake, s.copyAgeMs], ['down', 'the cafe', 2, at(NOW + 60 * MIN), null]);
-  assert.equal(castLines(v, NOW).souls[0], 'Bo s_bo local: DOWN, last known 2h ago: the cafe; sitting | no plan | wake in 1h | 0 waiting | 2 missed | last turn never, 0 in 24h');
+  assert.equal(castLines(v, NOW).souls[0], 'Bo s_bo local: DOWN, last known 2h ago: the cafe; sitting | no plan | wake in 1h | 0 waiting | 2 missed | last turn never, 0 in 24h, 0 charged of its share 24');
   assert.equal(existsSync(runtimeOf(h, 's_bo').lock), false, 'no client was started');
 });
 
@@ -65,6 +65,12 @@ test('the home once: the budget left this hour and day, whether a listener is at
   const by = { s_ada: status('s_ada', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 1 }) };
   const out = castLines(await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW }), NOW);
   assert.equal(out.home, '2 Souls | budget 3 of 4 left this hour, 19 of 20 today | listener attached (1) | automation paused');
+  // K59: each Soul's charged turns today against its share: 20 a day split over two, then the owner's 15 for Ada.
+  assert.match(out.souls[0], /, 1 in 24h, 1 charged of its share 10 \|/);
+  assert.match(out.souls[1], /, 0 in 24h, 0 charged of its share 10$/);
+  setAutomation(h, { share: { soul: 's_ada', n: 15 } });
+  const set = await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW });
+  assert.deepEqual(set.souls.map((s) => s.share), [{ charged: 1, n: 15, set: true }, { charged: 0, n: 5, set: false }]);
   const none = castLines(await castView({ home: h, souls: rows, askSoul: answering({}), now: NOW }), NOW);
   assert.match(none.home, /no listener attached/);
 });

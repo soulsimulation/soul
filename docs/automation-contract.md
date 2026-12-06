@@ -215,6 +215,10 @@ listener, or one Away turn started, whichever Souls and however many items it ca
 - **Away's share.** Away's turns are charged to the same list and also have their own cap inside it (4 an hour and
   24 a day unless the owner changes it, and a daily cap on recorded cost where the harness reports cost). Raising
   the budget for a lively live chat does not raise what runs unattended. Reaching Away's cap pauses Away and says so.
+- **A Soul's share** (K59). Each Soul has a share of the day: the owner's (`automation share <Soul> <n a day>`), else
+  an even split of what set shares leave. A share divides the day and never adds to it. Past its share a Soul's
+  charged delivery waits while the turns left today are no more than the other Souls' unspent shares; when turns
+  are short, a Soul waiting with fewer charged turns today (by its share) goes first. Owner messages pass.
 - **The record.** Each charged turn is one row: when, what caused it (the rule, the plan, who invited or called),
   which Souls, live or Away, and the tokens when the harness reports them. Turns that found nothing (a time limit,
   an empty scheduled check) are counted and shown, never charged: they are the harness's cost, and the number tells
