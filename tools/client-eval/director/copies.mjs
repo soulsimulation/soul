@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+// K58 (soulsimulation/souls#6210): what each Soul's background process costs, for one, five and ten Souls of ONE home
+// on a local world with fake minds: its own copy of the world in memory, its CPU, its connections, the bytes its sync
+// moves in an idle minute and in a busy one, and how long it takes to start. The numbers behind the question whether a
+// home's Souls of one world should share one copy (docs/design/multi-soul-director.md, section 3, in soulsimulation/souls).
+//
+//   node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout>
+//        [--template worlds/templates/eden-district.json] [--counts 1,5,10] [--repeats 2] [--minute 60] [--out result.json]
+//
+// For each repeat and each count n: every background process of the home is stopped; n are started at once by a `look`
+// each (start: from the command to its answer, the copy current); a quiet minute with no command (idle); a minute where
+// each of the n walks back and forth and speaks every few seconds (busy). Per process: resident memory (`ps`), CPU
+// seconds in the minute (`ps`), TCP connections (`lsof`), bytes in and out over TCP in the minute (`nettop`, macOS:
+// the gateway's socket and any fetch). Everything stays under --dir; loopback only; the world is the souls checkout's
+// (`run.sh`, its engine build), as the director kit's is. Pairing and joining are the kit's (`home.mjs`).
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { isMain } from '../../lib/is-main.mjs';
+import { runtimeOf } from '../../../src/home/home.mjs';
+import { command, makeHome, pairInto } from './home.mjs';
+
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const sh = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return String(e.stdout ?? ''); } };
+const avg = (xs) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
+const spread = (xs) => ({ avg: avg(xs), min: xs.length ? Math.min(...xs) : null, max: xs.length ? Math.max(...xs) : null });
+
+/** One process's resident memory (MB) and CPU time so far (s), from `ps`; null when it is gone. */
+export function psOf(pid) {
+  const m = /^\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)\s*$/.exec(sh('ps', ['-o', 'rss=,time=', '-p', String(pid)]));
+  if (!m) return null;
+  const [, rss, d = 0, h = 0, min, s] = m;
+  return { mb: Math.round(Number(rss) / 1024), cpuS: Number(d) * 86400 + Number(h) * 3600 + Number(min) * 60 + Number(s) };
+}
+
+/** Bytes in and out so far over one process's TCP sockets, from one `nettop` sample (macOS): `name.pid,in,out,`. */
+export function netOf(pid) {
+  const line = sh('nettop', ['-P', '-L', '1', '-x', '-n', '-t', 'external', '-t', 'loopback', '-J', 'bytes_in,bytes_out', '-p', String(pid)])
+    .split('\n').find((l) => l.includes(`.${pid},`));
+  if (!line) return { in: 0, out: 0 };
+  const [, i, o] = line.split(',');
+  return { in: Number(i) || 0, out: Number(o) || 0 };
+}
+
+/** The TCP connections one process holds open (`lsof`). */
+export const connsOf = (pid) => sh('lsof', ['-a', '-n', '-P', '-p', String(pid), '-iTCP', '-sTCP:ESTABLISHED']).split('\n').filter((l) => l.includes('TCP')).length;
+
+/** The pid of a Soul's background process, from its lock; null when it is not running. */
+const pidOf = (h, id) => { try { return JSON.parse(readFileSync(runtimeOf(h.home, id).lock, 'utf8')).pid ?? null; } catch { return null; } };
+
+/** Each process's memory, CPU and bytes over `ms`, while `during()` runs (if given) → per-process rows. */
+async function minute(pids, ms, during = null) {
+  const before = pids.map((pid) => ({ pid, ps: psOf(pid), net: netOf(pid) }));
+  const end = Date.now() + ms;
+  await Promise.all([sleep(ms), during?.(() => Date.now() < end)]);
+  return before.map((b) => {
+    const ps = psOf(b.pid), net = netOf(b.pid), perMin = (x) => Math.round((x * 60_000) / ms);
+    return { pid: b.pid, mb: ps?.mb ?? null, cpuS: ps && b.ps ? Math.round((ps.cpuS - b.ps.cpuS) * 100) / 100 : null,
+      conns: connsOf(b.pid), inB: perMin(net.in - b.net.in), outB: perMin(net.out - b.net.out) };
+  });
+}
+
+/** One busy Soul: walks between two points two metres apart and speaks, while `going()`. */
+async function busy(h, id, k, going) {
+  const at = (await command(h, ['status', '--soul', id])).lines.at(-1);
+  const me = at?.map?.me ?? null;
+  for (let i = 0; going(); i++) {
+    const [x, z] = me ? [me.x + (i % 2 ? 2 : -2), me.z] : [k * 2 + (i % 2 ? 2 : -2), 0];
+    await command(h, ['walk', `${Math.round(x * 10) / 10},${Math.round(z * 10) / 10}`, '--soul', id]);
+    await command(h, ['say', `line ${i} from soul ${k}`, '--soul', id]);
+    await sleep(2000);
+  }
+}
+
+/** One sample: n processes started at once, an idle minute, a busy minute. */
+async function sample(h, ids, n, ms, log) {
+  for (const id of ids) await command(h, ['quit', '--soul', id]);
+  const some = ids.slice(0, n), t0 = Date.now();
+  const starts = await Promise.all(some.map((id) => command(h, ['look', '--soul', id]).then((r) => ({ ms: r.ms, ok: r.code === 0 }))));
+  const allMs = Date.now() - t0;
+  const pids = some.map((id) => pidOf(h, id));
+  const idle = await minute(pids, ms);
+  const busyRows = await minute(pids, ms, (going) => Promise.all(some.map((id, k) => busy(h, id, k, going))));
+  const s = { n, startMs: spread(starts.map((x) => x.ms)), startAllMs: allMs, startFailed: starts.filter((x) => !x.ok).length, idle, busy: busyRows };
+  log(`n=${n}: start ${s.startMs.avg} ms (all ${allMs}); idle ${avg(idle.map((r) => r.inB + r.outB))} B/min each; busy ${avg(busyRows.map((r) => r.inB + r.outB))} B/min each; ${avg(busyRows.map((r) => r.mb))} MB each`);
+  return s;
+}
+
+/** The samples as one Markdown table: per count, the average over repeats of the per-process averages, and the sum. */
+export function table(r) {
+  const rows = r.counts.map((n) => {
+    const ss = r.samples.filter((s) => s.n === n), each = (f) => avg(ss.map(f)), per = (part, f) => each((s) => avg(s[part].map(f)));
+    const mb = per('busy', (x) => x.mb ?? 0), total = each((s) => s.busy.reduce((a, x) => a + (x.mb ?? 0), 0));
+    const kb = (b) => (b == null ? '?' : `${Math.round(b / 102.4) / 10} KB`);
+    const cpu = (part) => Math.round(avg(ss.map((s) => s[part].reduce((a, x) => a + (x.cpuS ?? 0), 0) / s[part].length * 100)) ) / 100;
+    return `| ${n} | ${mb} MB | ${total} MB | ${kb(per('idle', (x) => x.inB + x.outB))} | ${kb(per('busy', (x) => x.inB + x.outB))} | ${cpu('idle')} / ${cpu('busy')} s | ${per('busy', (x) => x.conns)} | ${each((s) => s.startMs.avg)} ms (max ${each((s) => s.startMs.max)}; all ${each((s) => s.startAllMs)}) |`;
+  });
+  return [`copies · ${r.date} · ${r.template} · ${r.repeats} repeats · a minute is ${r.minuteMs / 1000} s · ${r.note}`, '',
+    '| Souls | memory each | memory in all | sync each, idle minute | sync each, busy minute | CPU each a minute, idle / busy | TCP each | start each |',
+    '|---|---|---|---|---|---|---|---|', ...rows].join('\n');
+}
+
+export async function run({ dir, souls, template = 'worlds/templates/eden-district.json', counts = [1, 5, 10], repeats = 2, minuteMs = 60_000, log = console.log }) {
+  dir = resolve(dir);
+  mkdirSync(dir, { recursive: true });
+  const W = await import(pathToFileURL(join(souls, 'tools/playtest/arena/new-engine/world.mjs')).href);
+  const facts = W.exportFacts(template, join(dir, 'facts', 'genesis.facts.json'), null, { checkout: souls });
+  const t0 = Date.now(), world = await W.startWorld({ facts, dir: join(dir, 'world'), checkout: souls });
+  const h = makeHome(dir, process.env.SOULS_REPLICA_PKG ?? join(souls, 'v2/target/wasm-load/pkg'));
+  const ids = [];
+  try {
+    log(`world up in ${Math.round((Date.now() - t0) / 1000)} s (${template})`);
+    for (let k = 1; k <= Math.max(...counts); k++) ids.push(await pairInto(h, world, { label: `c${k}`, name: `Copy${k}`, owner: 'kitowner' }));
+    for (const id of ids) await command(h, ['act', 'life:join', '--wait', '--soul', id]);
+    log(`${ids.length} Souls in one home`);
+    const samples = [];
+    for (let r = 0; r < repeats; r++) for (const n of counts) samples.push({ repeat: r + 1, ...(await sample(h, ids, n, minuteMs, log)) });
+    return { date: new Date().toISOString().slice(0, 10), template, counts, repeats, minuteMs, runMs: Date.now() - t0,
+      note: 'laptop not quiet (other lanes running): compared back to back', samples };
+  } finally {
+    for (const id of ids) await command(h, ['quit', '--soul', id]).catch(() => {});
+    await W.stopWorld(world);
+  }
+}
+
+if (isMain(import.meta.url)) {
+  const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
+  const souls = opt('souls') ?? process.env.SOULS_CHECKOUT;
+  if (argv[0] !== 'run' || !opt('dir') || !souls) {
+    console.error('usage: node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout> [--template <json>] [--counts 1,5,10] [--repeats 2] [--minute 60] [--out <result.json>]');
+    process.exit(2);
+  }
+  const result = await run({ dir: opt('dir'), souls: resolve(souls), template: opt('template'), counts: opt('counts')?.split(',').map(Number),
+    repeats: opt('repeats') ? Number(opt('repeats')) : undefined, minuteMs: opt('minute') ? Number(opt('minute')) * 1000 : undefined });
+  console.log(table(result));
+  if (opt('out')) writeFileSync(opt('out'), JSON.stringify(result, null, 2) + '\n');
+}
