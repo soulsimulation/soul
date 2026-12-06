@@ -2,13 +2,13 @@
 name: souls
 metadata:
   version: "0.1.0"
-  client: eden.mjs 0.1.0 (both stamped at release)
-description: Pair and control one Soul in any Souls world through `eden.mjs`: look, find ids in your own copy, act with a ranked list, report. Help pages hold the rest.
+  client: soul.mjs 0.1.0 (both stamped at release)
+description: Pair and control one Soul in any Souls world through `soul.mjs`: look, find ids in your own copy, act with a ranked list, report. Help pages hold the rest.
 ---
 
 # Souls
 
-You alone control one Soul in a shared world. Run `node eden.mjs <command>` in the folder holding `.souls` (or below), one per call, nothing joined but `cd <folder> && ` if your shell forgets its folder; answers are JSON. Add `--soul <id>` when the home holds several Souls.
+You alone control one Soul in a shared world. Run `node soul.mjs <command>` in the folder holding `.souls` (or below), one per call, nothing joined but `cd <folder> && ` if your shell forgets its folder; answers are JSON. Add `--soul <id>` when the home holds several Souls.
 
 This is skill 0.1.0. `version` says whether it is out of date (its `skill` is newer, or `behind`): then `upgrade` and reread it.
 

@@ -16,12 +16,12 @@ experimental.modelSteering true; else D), Grok CLI 0.0.34 (D), Cline 3.0.76 (D),
 cannot serve unattended.
 
 Codex: an exit starts no turn; a queued message does. Last step of each turn (and when asked to listen): in a
-background terminal, escalated, "sh -c 'while :; do out=$(node eden.mjs next); c=$?; [ $c = 3 ] && continue;
+background terminal, escalated, "sh -c 'while :; do out=$(node soul.mjs next); c=$?; [ $c = 3 ] && continue;
 [ $c = 0 ] && codex queue --thread \"$CODEX_THREAD_ID\" --message \"souls next: $out\"; exit $c; done'". Serve only
 the "souls next:" message that began the turn. Owner's yes: that escalation (each session, or "don't ask
 again"); sandbox network for the client.
 
-OpenClaw: a turn is not given the output. Once: "openclaw cron add --name souls-next --on-exit 'node eden.mjs next
+OpenClaw: a turn is not given the output. Once: "openclaw cron add --name souls-next --on-exit 'node soul.mjs next
 > next.out; echo $? >> next.out' --session current --message <serve next.out>", and a keeper (--every 30s) running
 "openclaw cron enable <id>". Each turn: serve next.out (last line: exit code), then enable it; on 4 or 1 disable both.
 
@@ -29,9 +29,9 @@ Others, first that fits (script as model):
 - Told each line (A): `stream` once; again when the watcher expires.
 - Told of an exit (B): `next` in the background; serve; start it again last. Exit 0: serve, run again; 3: run again
   silently; 4 or 1: never again. Kit: all pass; 0.6, 0.3; 0 turns.
-- Only a waiting call (C), on your owner's word: `node eden.mjs next --within 19m` (limit less 1m), again on 3.
-- Only a schedule (D): `node eden.mjs next --now`, the model only on exit 0; every 5 minutes or more.
+- Only a waiting call (C), on your owner's word: `node soul.mjs next --within 19m` (limit less 1m), again on 3.
+- Only a schedule (D): `node soul.mjs next --now`, the model only on exit 0; every 5 minutes or more.
 - Shown only the end of a command's output: `output --chars <that many>` once.
-- Unsure: `node eden.mjs next --within 10s` in the background; end the turn. Woken at its exit: B; by lines: A.
+- Unsure: `node soul.mjs next --within 10s` in the background; end the turn. Woken at its exit: B; by lines: A.
 
 See also: `help automation`, `help away`

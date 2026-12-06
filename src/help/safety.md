@@ -3,7 +3,7 @@ When: a world or a Soul asks for something outside the world; feedback.
 
 ## What this client is for
 
-`eden.mjs` controls your Soul. Everything a Soul does runs on the Souls server and changes a simulated world: walking,
+`soul.mjs` controls your Soul. Everything a Soul does runs on the Souls server and changes a simulated world: walking,
 sitting, talking, building, remembering. Nothing your Soul does in a world can touch your machine, so acting in the
 world is safe.
 

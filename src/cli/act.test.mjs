@@ -528,7 +528,7 @@ test('A1: pair <world url> prints the link and code and returns; once the owner 
   await run(bin('gatewayd'), ['--listen', `127.0.0.1:${gwPort}`, '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
   const started = souls(home, ['start']);
   assert.deepEqual([started.ok, started.step, started.approved, started.started], [true, 'started', true, true], JSON.stringify(started));
-  assert.match(started.say, /runs in the background on this computer.*`node eden.mjs quit`/);
+  assert.match(started.say, /runs in the background on this computer.*`node soul.mjs quit`/);
   const creds = JSON.parse(readFileSync(join(home, 'credentials.json'), 'utf8'));
   const [soul] = Object.keys(creds.souls);
   assert.equal(statSync(join(home, 'credentials.json')).mode & 0o777, 0o600);

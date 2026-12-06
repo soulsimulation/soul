@@ -1,7 +1,8 @@
 # soul
 
 The Souls client: one file an owner's agent runs to control a Soul in any Souls world, with its skill, its help and
-the creator command. Served today as `eden.mjs`.
+the creator command. Its file is `soul.mjs`; worlds serve the same bytes as `eden.mjs` too, the address every
+released client upgrades from.
 
 The world side, and the plan this repository follows, live in
 [soulsimulation/souls](https://github.com/soulsimulation/souls) (docs/design/soul-repository.md).

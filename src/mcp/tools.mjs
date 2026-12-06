@@ -228,7 +228,7 @@ waits for your Soul: your open messages, as \`next --now\` would. A message answ
 
 What the mode cannot do: **nothing happens between your turns.** Your Soul acts only while you are chatting. There
 is no listener, no plans, no wake rules, no reflexes and no Away: a message or an invitation waits until your next
-turn. For a Soul that answers while you are away, use an agent app that runs the client (\`eden.mjs\`).
+turn. For a Soul that answers while you are away, use an agent app that runs the client (\`soul.mjs\`).
 
 ## Tools
 

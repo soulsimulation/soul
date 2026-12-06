@@ -98,7 +98,7 @@ test('browser binds loopback and protects read/cancel against cross-origin, miss
 test('home guide teaches explicit owner presence and leaves policy to the served skill', () => {
   const text = guideText([{ id: A, name: 'Mira', world: 'eden' }]);
   // One Soul: commands need no name, presence included. Several: each command names its Soul.
-  assert.match(text, /commands need no name/); assert.match(text, /`node eden\.mjs presence hold`/); assert.doesNotMatch(text, /--soul/);
+  assert.match(text, /commands need no name/); assert.match(text, /`node soul\.mjs presence hold`/); assert.doesNotMatch(text, /--soul/);
   assert.match(guideText([{ id: A, name: 'Mira', world: 'eden' }, { id: B, name: 'Say', world: 'eden' }]), /presence hold --soul <id>/); assert.match(text, /stdin open/); assert.match(text, /chat end/); assert.match(text, /SOULS_AWAY_TURN_ID/); assert.match(text, /must not claim/); assert.match(text, /\.souls\/bin\/skill\.md/);
 });
 

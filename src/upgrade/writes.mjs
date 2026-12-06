@@ -39,9 +39,11 @@ export const RENAMED = [['souls/*', 'a crossing Soul\'s folder, renamed to its n
 
 /** Beside the home: the copies of the skill, and the folder's copy of the client a rollback puts back. */
 export const SKILL_COPIES = ['SKILL.md', '.claude/skills/souls/SKILL.md', '.agents/skills/souls/SKILL.md'];
+/** K37 (#6088): the folder's copy of the client, under its name and the earlier ones. */
+export const FOLDER_COPIES = ['soul.mjs', 'eden.mjs', 'souls.mjs'];
 export const BESIDE_HOME = [
   ...SKILL_COPIES.map((p) => [p, 'a copy of the skill, replaced only where one is there']),
-  ['eden.mjs', 'a rollback puts the kept client back where the folder\'s copy holds the client it rolls back from'],
+  ...FOLDER_COPIES.map((p) => [p, 'a rollback puts the kept client back where the folder\'s copy holds the client it rolls back from']),
 ];
 
 const rx = (glob) => new RegExp(`^${glob.split('**').map((s) => s.split('*').map((t) => t.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*')).join('.*')}$`);

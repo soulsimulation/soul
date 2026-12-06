@@ -97,7 +97,7 @@ test('#5893: from a served client the job runs the home\'s installed client, nev
   const script = join(home, 'bin', 'client', `0.154.0-${'0'.repeat(16)}`, 'v2', 'client', 'src', 'cli', 'souls.mjs');
   const job = await installJob({ home, platform: 'linux', exec: async () => ({ code: 0 }), script, env: { PATH: '' } });
   const launch = readFileSync(join(home, 'away', 'launch.mjs'), 'utf8');
-  assert.ok(launch.includes(JSON.stringify([join(home, 'bin', 'eden.mjs'), join(folder, 'eden.mjs')])), launch);
+  assert.ok(launch.includes(JSON.stringify([join(home, 'bin', 'eden.mjs'), join(folder, 'soul.mjs'), join(folder, 'eden.mjs'), join(folder, 'souls.mjs')])), launch);
   assert.equal(launch.includes('0.154.0'), false);
   await removeJob({ home, platform: 'linux', job, exec: async () => ({ code: 0 }) });
 });

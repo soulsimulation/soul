@@ -33,7 +33,7 @@ const isHome = (root) => existsSync(join(root, "config.json")) || existsSync(joi
 /** Every principal in the home and how to address each, so a fresh chat knows who lives here. eden.mjs writes the whole guide;
  *  a god seat refreshes only this head, through `refreshGuide`. It is read in every chat in the folder, so it holds only what
  *  every chat needs; the skill and `help` hold the rest. */
-export function guideHomeHead(principals, gods = [], CLI = "node eden.mjs") {
+export function guideHomeHead(principals, gods = [], CLI = "node soul.mjs") {
   const live = principals.filter((p) => p.state === "active");
   const rows = [...live.map((p) => `- ${plainName(p.name)} in ${p.world}: \`${CLI}${live.length > 1 ? ` ${p.address}` : ""} here\``),
     ...gods.map((g) => `- God of ${g.world}: \`node eden-god.mjs${gods.length > 1 ? ` ${g.world}` : ""} status\``)].join("\n");
@@ -268,7 +268,7 @@ export function chooseContext(cfg, { cmd, selector, url, seatState = () => ({}) 
   if (live.length === 1) return { soul: live[0][0] };
   if (live.length > 1) {
     if (cfg.default && cfg.souls[cfg.default]?.state === "active") return { soul: cfg.default };
-    throw new Error(`soul.ambiguous: several Souls live here: ${live.map(([, e]) => `${norm(e.name)}@${e.world}`).join(", ")}. Name one first, like: node eden.mjs ${norm(live[0][1].name)} ${cmd ?? "here"} (or set one: default <name>)`);
+    throw new Error(`soul.ambiguous: several Souls live here: ${live.map(([, e]) => `${norm(e.name)}@${e.world}`).join(", ")}. Name one first, like: node soul.mjs ${norm(live[0][1].name)} ${cmd ?? "here"} (or set one: default <name>)`);
   }
   const unpaired = Object.entries(cfg.souls).filter(([, e]) => e.state === "unpaired");
   if (LOCAL_READS.has(cmd) && unpaired.length === 1) return { soul: unpaired[0][0] };
