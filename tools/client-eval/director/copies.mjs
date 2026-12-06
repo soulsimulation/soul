@@ -92,6 +92,8 @@ async function sample(h, ids, n, ms, log) {
   const roots = await Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => JSON.stringify(st?.roots ?? null), () => null)));
   const idle = await minute(pids, ms);
   const busyRows = await minute(pids, ms, (going) => Promise.all(some.map((id, k) => busy(h, id, k, going))));
+  // The JS heap's share of each process's memory (the rest: Node itself, the copy's WASM memory, buffers).
+  await Promise.all(some.map((id, k) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => { busyRows[k].heapMb = st?.heapBytes ? Math.round(st.heapBytes / 1048576) : null; }, () => {})));
   const s = { n, startMs: spread(starts.map((x) => x.ms)), startAllMs: allMs, startFailed: starts.filter((x) => !x.ok).length, sameRoots: new Set(roots).size === 1 && roots[0] !== 'null', idle, busy: busyRows };
   log(`n=${n}: start ${s.startMs.avg} ms (all ${allMs}); idle ${avg(idle.map((r) => r.inB + r.outB))} B/min each; busy ${avg(busyRows.map((r) => r.inB + r.outB))} B/min each; ${avg(busyRows.map((r) => r.mb))} MB each`);
   return s;
