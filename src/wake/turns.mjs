@@ -15,8 +15,16 @@
 // - Only the owner changes it: an unattended turn is refused.
 //
 // Several Souls' clients append to the one list; a line is one write in append mode, so rows never interleave.
+//
+// K59 (#6211): a Soul's share of the day. `automation.json` `shares: {<soul id>: n}` are the owner's; a Soul with none
+// gets an even split of what the set shares leave of the day. A share divides the day budget and never adds to it.
+// Only charged deliveries give way, never one that holds an owner's message:
+// - a Soul at or over its share takes a charged turn only while more are left today than the other Souls' unspent
+//   shares (so one busy Soul cannot spend the turns of four quiet ones);
+// - while turns are short, a Soul gives way to a Soul still waiting with fewer charged turns today (by its share).
+//   A Soul whose delivery waits says so in `souls/<id>/runtime/wanting.json` (`{at, until}`), which its next look renews.
 
-import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Refused } from '../match/match.mjs';
@@ -25,6 +33,10 @@ import { Refused } from '../match/match.mjs';
 export const LEVELS = { quiet: 4, normal: 12, lively: 60 };
 export const HOUR_DEFAULT = 4, DAY_DEFAULT = 24, HOUR_MOST = 60, DAY_MOST = 1440;
 const HOUR_MS = 3_600_000, DAY_MS = 86_400_000, ROTATE_BYTES = 512 * 1024, CACHE_MS = 500;
+/** K59: a Soul giving way looks again this soon (to another Soul waiting; to the others' shares); a waiting Soul's
+ *  mark lasts this long past the time it said it would look again. */
+export const GIVE_WAY_MS = 5_000, SHARE_LOOK_MS = 60_000, WANT_GRACE_MS = 60_000;
+const SOUL_ID = /^[sc]_[A-Za-z0-9_-]+$/;
 
 const settingsFile = (home) => join(home, 'automation.json');
 const listFile = (home, older = false) => join(home, older ? 'turns.1.jsonl' : 'turns.jsonl');
@@ -35,13 +47,16 @@ export function readAutomation(home) {
   try { s = JSON.parse(readFileSync(settingsFile(home), 'utf8')) ?? {}; } catch { /* none yet: the defaults */ }
   const n = (v, most, d) => (Number.isSafeInteger(v) && v >= 0 && v <= most ? v : d);
   const hour = n(s.budget?.hour, HOUR_MOST, HOUR_DEFAULT), day = n(s.budget?.day, DAY_MOST, DAY_DEFAULT);
-  return { budget: { hour, day, ...(s.budget ? {} : { default: true }) }, paused: s.paused === true, pausedAt: s.paused === true ? s.pausedAt ?? null : null };
+  const shares = Object.fromEntries(Object.entries(s.shares && typeof s.shares === 'object' ? s.shares : {})
+    .filter(([id, v]) => SOUL_ID.test(id) && n(v, DAY_MOST, null) !== null));
+  return { budget: { hour, day, ...(s.budget ? {} : { default: true }) }, paused: s.paused === true, pausedAt: s.paused === true ? s.pausedAt ?? null : null, shares };
 }
 
 function writeAutomation(home, change) {
-  const s = readAutomation(home), next = { budget: { hour: s.budget.hour, day: s.budget.day }, paused: s.paused, pausedAt: s.pausedAt };
+  const s = readAutomation(home), next = { budget: { hour: s.budget.hour, day: s.budget.day }, paused: s.paused, pausedAt: s.pausedAt, shares: { ...s.shares } };
   if (s.budget.default) delete next.budget;
   change(next);
+  if (!Object.keys(next.shares).length) delete next.shares;
   mkdirSync(home, { recursive: true, mode: 0o700 });
   const tmp = `${settingsFile(home)}.${randomUUID()}.tmp`;
   writeFileSync(tmp, JSON.stringify(next) + '\n', { mode: 0o600 });
@@ -61,12 +76,24 @@ export function parseTurnBudget({ hour, day }, current = { hour: HOUR_DEFAULT, d
   return { hour: h, day: d };
 }
 
-/** The owner's change: `{hour, day}`, `{paused: true|false}`. `unattended`: asked from an Away turn, which is refused. */
-export function setAutomation(home, { hour, day, paused }, { unattended = false, now = Date.now() } = {}) {
-  if (unattended) throw new Refused('automation-owner-only', 'the budget and pause are the owner\'s; an unattended turn cannot change them');
+/**
+ * The owner's change: `{hour, day}`, `{paused: true|false}`, `{share: {soul, n}}` (K59: `n` turns a day, or null for
+ * the even split). `unattended`: asked from an Away turn, which is refused.
+ */
+export function setAutomation(home, { hour, day, paused, share }, { unattended = false, now = Date.now() } = {}) {
+  if (unattended) throw new Refused('automation-owner-only', 'the budget, shares and pause are the owner\'s; an unattended turn cannot change them');
+  if (share !== undefined) {
+    if (!SOUL_ID.test(share?.soul ?? '')) throw new Refused('not-a-soul-id', String(share?.soul).slice(0, 40));
+    if (share.n !== null && !(Number.isSafeInteger(share.n) && share.n >= 0)) throw new Refused('share-not-a-count', 'a share is a whole number of turns a day, or even');
+    const s = readAutomation(home), others = Object.entries(s.shares).filter(([id]) => id !== share.soul).reduce((n, [, v]) => n + v, 0);
+    if (share.n !== null && others + share.n > s.budget.day) {
+      throw new Refused('share-over-day', `the shares set would come to ${others + share.n} turns a day, more than the day's ${s.budget.day}: a share divides the budget, it never adds to it`);
+    }
+  }
   return writeAutomation(home, (s) => {
     if (hour !== undefined || day !== undefined) s.budget = parseTurnBudget({ hour, day }, readAutomation(home).budget);
     if (paused !== undefined) { s.paused = paused === true; s.pausedAt = paused ? now : null; }
+    if (share !== undefined) { if (share.n === null) delete s.shares[share.soul]; else s.shares[share.soul] = share.n; }
   });
 }
 
@@ -127,15 +154,85 @@ export function budgetOf(settings, rows, now) {
     hourLeft: Math.max(0, perHour - hour.length), dayLeft: Math.max(0, perDay - day.length), over: overHour || overDay, nextAt };
 }
 
+/** K59: the home's Souls as its folders say (`souls/<id>`), with any named in `also`. */
+export function homeSouls(home, also = []) {
+  let dirs = [];
+  try { dirs = readdirSync(join(home, 'souls'), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch { /* none yet */ }
+  return [...new Set([...dirs, ...also])].filter((id) => SOUL_ID.test(id)).sort();
+}
+
+/** K59: each Soul's share of the day, `Map<id, {n, set}>`: the owner's, else an even split of what those leave. */
+export function sharesOf(settings, souls) {
+  const set = settings.shares ?? {}, list = [...new Set(souls)], unset = list.filter((s) => !(s in set));
+  const left = Math.max(0, settings.budget.day - list.filter((s) => s in set).reduce((n, s) => n + set[s], 0));
+  const even = unset.length ? Math.floor(left / unset.length) : 0;
+  return new Map(list.map((s) => [s, s in set ? { n: set[s], set: true } : { n: even, set: false }]));
+}
+
+/** K59: charged turns in the last day for each Soul a row names, `Map<id, n>`. */
+export function chargedToday(rows, now) {
+  const out = new Map();
+  for (const r of rows) {
+    if (!r.charged || now - r.at >= DAY_MS || r.at > now) continue;
+    for (const s of new Set(r.souls ?? [])) out.set(s, (out.get(s) ?? 0) + 1);
+  }
+  return out;
+}
+
+/**
+ * K59: whether `soul`'s charged delivery gives way at `now`, from the settings, the rows, the home's Souls and the
+ * Souls whose deliveries wait (`wanting`): null, or `{why: 'share'}` (at its share, and the turns left today are the
+ * others' unspent shares) or `{why: 'fewer', to}` (turns are short, and those Souls wait with fewer charged today).
+ * The budget itself holding the delivery is budgetOf's, not this.
+ */
+export function givesWay(soul, { settings, rows, souls, wanting = [] }, now) {
+  const b = budgetOf(settings, rows, now);
+  if (b.over) return null;
+  const all = [...new Set([...souls, ...wanting, soul])], shares = sharesOf(settings, all), used = chargedToday(rows, now);
+  const u = (s) => used.get(s) ?? 0, n = (s) => shares.get(s).n;
+  const atShare = (s) => u(s) >= n(s) && b.dayLeft <= all.filter((o) => o !== s).reduce((k, o) => k + Math.max(0, n(o) - u(o)), 0);
+  if (atShare(soul)) return { why: 'share' };
+  // Fewer by share: turns today over the share (a share of 0 comes last), then the plain count.
+  const key = (s) => (n(s) > 0 ? u(s) / n(s) : Infinity);
+  const fewer = (s) => key(s) < key(soul) || (key(s) === key(soul) && u(s) < u(soul));
+  const to = wanting.filter((s) => s !== soul && fewer(s) && !atShare(s));
+  return to.length && Math.min(b.hourLeft, b.dayLeft) <= to.length ? { why: 'fewer', to } : null;
+}
+
+/** K59: the Souls whose charged delivery waits at `now`, from their marks. */
+export function wantingOf(home, souls, now) {
+  return souls.filter((s) => {
+    try { const w = JSON.parse(readFileSync(join(home, 'souls', s, 'runtime', 'wanting.json'), 'utf8')); return Number.isFinite(w?.until) && w.until > now; }
+    catch { return false; }
+  });
+}
+
 /** A Soul's client's view of the home's budget, read from the files at most every half second. */
 export class HomeTurns {
-  constructor(home, soul) { this.home = home; this.soul = soul; this.read = null; }
+  constructor(home, soul) { this.home = home; this.soul = soul; this.read = null; this.wantUntil = 0; }
   now(now) {
-    if (!this.read || now - this.read.at > CACHE_MS || now < this.read.at) this.read = { at: now, settings: readAutomation(this.home), rows: readTurns(this.home) };
+    if (!this.read || now - this.read.at > CACHE_MS || now < this.read.at) {
+      const rows = readTurns(this.home), souls = homeSouls(this.home, [this.soul, ...chargedToday(rows, now).keys()]);
+      this.read = { at: now, settings: readAutomation(this.home), rows, souls, wanting: wantingOf(this.home, souls.filter((s) => s !== this.soul), now) };
+    }
     return this.read;
   }
   paused(now = Date.now()) { return this.now(now).settings.paused; }
   budget(now) { const { settings, rows } = this.now(now); return budgetOf(settings, rows, now); }
+  /** K59: whether this Soul's charged delivery gives way to another's share now (null: it does not). */
+  givesWay(now) { return givesWay(this.soul, this.now(now), now); }
+  /** K59: this Soul's mark that its delivery waits, until `until` (0: it waits no more). Written only when it changes. */
+  want(until) {
+    if (until === this.wantUntil) return;
+    this.wantUntil = until;
+    try {
+      const dir = join(this.home, 'souls', this.soul, 'runtime');
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const file = join(dir, 'wanting.json'), tmp = `${file}.${randomUUID()}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ until }) + '\n', { mode: 0o600 });
+      renameSync(tmp, file);
+    } catch { /* a mark that cannot be kept: this Soul is simply not preferred */ }
+  }
   charge(now, { cause, charged = true, why }) {
     const r = recordTurn(this.home, { at: now, cause, souls: [this.soul], mode: 'live', charged, why });
     if (this.read) this.read.rows.push(r);

@@ -19,9 +19,10 @@ test('one budget for the home: two Souls\' deliveries count on one list, 4 an ho
   fire(b, 'b1', T0 + 11); assert.equal(b.deliver(T0 + 11).length, 0, 'the fifth waits, whichever Soul');
   fire(a, 'a3', T0 + 12); assert.equal(a.deliver(T0 + 12).length, 0);
   assert.equal(b.nextFree(T0 + 11), T0 + HOUR, 'free again an hour after the first');
-  assert.equal(a.deliver(T0 + HOUR).length, 1, 'then it is handed');
+  assert.equal(a.deliver(T0 + HOUR).length, 0, 'K59: then the Soul with more charged today gives way');
+  assert.equal(b.deliver(T0 + HOUR).length, 2, 'to the one that waited with fewer (its unconfirmed wake comes again with it)');
   const rows = readTurns(home);
-  assert.deepEqual(rows.map((r) => [r.souls[0], r.mode, r.charged]), [['s_a', 'live', true], ['s_a', 'live', true], ['s_a', 'live', true], ['s_b', 'live', true], ['s_a', 'live', true]]);
+  assert.deepEqual(rows.map((r) => [r.souls[0], r.mode, r.charged]), [['s_a', 'live', true], ['s_a', 'live', true], ['s_a', 'live', true], ['s_b', 'live', true], ['s_b', 'live', true]]);
   assert.equal(rows[3].cause, 'b0', 'each row says what caused it');
   const v = b.view(T0 + HOUR).budget;
   assert.deepEqual([v.hour, v.day, v.home, v.deliveredLast24h], [4, 24, true, 5]);

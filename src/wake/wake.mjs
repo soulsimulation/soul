@@ -24,7 +24,7 @@
 // `now` is the caller's clock in ms; this module reads none.
 
 import { Refused, matches, parseWhen } from '../match/match.mjs';
-import { HomeTurns, LEVELS, setAutomation } from './turns.mjs';
+import { GIVE_WAY_MS, HomeTurns, LEVELS, SHARE_LOOK_MS, WANT_GRACE_MS, setAutomation } from './turns.mjs';
 import { parseFilter } from '../schedule/filter.mjs';
 
 /** Deliveries an hour per budget name. Until the owner chooses, `quiet` with a 24-a-day cap. K29: no unlimited. */
@@ -153,10 +153,11 @@ export class Wakes {
     this.merge(since);
   }
 
-  /** Whether a charged delivery must wait: over the budget, or (the home's) automation paused. */
+  /** Whether a charged delivery must wait: over the budget, (the home's) automation paused, or (K59) giving way to
+   *  another Soul's share. */
   over(now) {
     this.delivered = this.delivered.filter((t) => now - t < DAY_MS);
-    if (this.turns) return this.turns.paused(now) || this.turns.budget(now).over;
+    if (this.turns) return this.turns.paused(now) || this.turns.budget(now).over || this.turns.givesWay(now) !== null;
     const hour = this.perHour(), day = this.budget.day;
     return (hour !== null && this.delivered.filter((t) => now - t < HOUR_MS).length >= hour)
       || (day !== null && this.delivered.length >= day);
@@ -173,6 +174,7 @@ export class Wakes {
     const wakes = this.queue.sort((a, b) => (priority[a.priority] ?? 2) - (priority[b.priority] ?? 2));
     this.queue = [];
     this.held.push({ at: now, wakes });
+    this.turns?.want(0); // K59: handed, so it waits no more
     if (charge) this.delivered.push(now);
     this.turns?.charge(now, { cause: wakes.map((w) => `${w.why}${w.count > 1 ? ` (${w.count}x)` : ''}`).join('; '), charged: charge,
       ...(charge ? {} : { why: 'with an owner message' }) });
@@ -183,7 +185,14 @@ export class Wakes {
   nextFree(now) {
     if (!this.queue.length || !this.over(now)) return null;
     // Paused: looked at again each second, so a resume hands what waits at once.
-    if (this.turns) return this.turns.paused(now) ? now + 1000 : this.turns.budget(now).nextAt;
+    if (this.turns?.paused(now)) return now + 1000;
+    if (this.turns) {
+      // K59: giving way, it looks again soon; and it marks that it waits, so a Soul with more turns today gives way to it.
+      const b = this.turns.budget(now), way = b.over ? null : this.turns.givesWay(now);
+      const at = b.over ? b.nextAt : now + (way?.why === 'share' ? SHARE_LOOK_MS : GIVE_WAY_MS);
+      this.turns.want(at + WANT_GRACE_MS);
+      return at;
+    }
     const inHour = this.delivered.filter((t) => now - t < HOUR_MS);
     const day = this.budget.day;
     const byHour = this.perHour() !== null && inHour.length >= this.perHour() ? inHour[inHour.length - this.perHour()] + HOUR_MS : now;
