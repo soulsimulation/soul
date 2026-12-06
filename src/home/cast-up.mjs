@@ -81,7 +81,7 @@ export function machineNames({ host, user, env = {}, config = {} } = {}) {
   if (host) {
     const h = lower(host), first = h.split('.')[0], part = first.split(/[-_\s]/)[0];
     for (const v of [h, first, part]) add(v);
-    if (/^\p{L}{3,}s$/u.test(part)) add(part.slice(0, -1)); // "genes-laptop": gene
+    if (/^\p{L}{3,}s$/u.test(part)) add(part.slice(0, -1)); // "robins-laptop": robin
   }
   if (config.device?.name && lower(config.device.name) !== 'this computer') add(config.device.name);
   for (const alias of Object.keys(config.accounts ?? {})) if (alias !== 'main') add(alias);
