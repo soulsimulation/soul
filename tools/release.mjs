@@ -26,6 +26,8 @@ const t = spawnSync('tar', ['-cf', tar, '-C', client, ...names], { stdio: 'inher
 if (t.status !== 0) { console.error(`tar exited ${t.status}`); process.exit(1); }
 const bytes = readFileSync(tar);
 const walked = opts.walk && existsSync(opts.walk) ? JSON.parse(readFileSync(opts.walk, 'utf8')) : null;
+// souls#6400: a release names its first-try acceptance, from the walk; a walk named that gives none stops it.
+if (opts.walk && typeof walked?.firstTryAcceptance !== 'number') { console.error(`release: ${opts.walk} gives no firstTryAcceptance: the walk must pass first (SOULS_WALK_OUT=<file> npm run walk)`); process.exit(1); }
 const release = {
   version: opts.version, line, sha256: sha256(bytes), bytes: bytes.length,
   clientSha256: sha256(readFileSync(join(client, 'eden.mjs'))),

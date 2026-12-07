@@ -26,7 +26,7 @@ import { isMain } from '../lib/is-main.mjs';
 export const TEMPLATE = 'worlds/templates/eden-district.json';
 /** The house the errands happen in and around (short walks keep the battery under ten minutes). */
 const HOUSE = 'eden-house-3';
-const ACCEPTED = new Set(['accepted-first', 'accepted-rank-unstated']);
+export const ACCEPTED = new Set(['accepted-first', 'accepted-rank-unstated']);
 /** The client's closed list of first-send causes (v2/client/src/stats/stats.mjs `CAUSES`; read as data, never
  *  imported: nothing outside v2/ imports from it). acts.test.mjs checks the two agree. */
 export const CAUSES = ['accepted-first', 'accepted-rank-unstated', 'stopped-locally', 'refused-stale', 'refused-never', 'refused-load', 'expired'];
@@ -142,6 +142,25 @@ export function scorecard(records, windows, { stats = null, commands = [] } = {}
     },
     list: errands,
   };
+}
+
+/**
+ * souls#6400: first-try acceptance of the acts a run names (each `{ records, seqs }`: a Soul's trace and the sequences
+ * of its ordinary acts), as `scorecard` counts an errand: the first answer's cause of its send. The walk records it
+ * for the release (`firstTryAcceptance`).
+ */
+export function firstTry(souls) {
+  const byCause = {};
+  let acts = 0, first = 0;
+  for (const { records, seqs } of souls) {
+    const cause = new Map();
+    for (const r of records) if ((r.k === 'send' && r.cause) || r.k === 'answer') if (!cause.has(r.seq)) cause.set(r.seq, r.cause);
+    for (const q of seqs) {
+      const c = cause.get(q) ?? 'unanswered';
+      acts++; byCause[c] = (byCause[c] ?? 0) + 1; if (ACCEPTED.has(c)) first++;
+    }
+  }
+  return { acts, acceptedFirstTry: first, firstTryAcceptance: acts ? Math.round((first / acts) * 1000) / 10 : null, byCause };
 }
 
 /** A line per errand and the summary, for a terminal. */

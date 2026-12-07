@@ -141,7 +141,7 @@ test('A2: with the daemon stopped, pending --check starts it and sends no intent
   await waitFor(async () => (await mailbox('read', { id })).state !== 'open');
 });
 
-test('A5: with the daemon up, its median time is under 100 ms', async () => {
+test('A5: with the daemon up, its median time is under 100 ms (asserted with V2_SPEED_BARS=1)', async () => {
   await waitFor(() => souls('pending', '--check').code === 1);
   const ms = [];
   for (let k = 0; k < 21; k++) {
@@ -152,7 +152,10 @@ test('A5: with the daemon up, its median time is under 100 ms', async () => {
   ms.sort((a, b) => a - b);
   report.medianMs = Math.round(ms[10]);
   report.rangeMs = [Math.round(ms[0]), Math.round(ms[20])];
-  assert.ok(ms[10] < 100, `median ${ms[10]} ms`);
+  // A speed bar (real time), as the other three (souls.test, daemon.test, reflex.test): asserted only where speed is
+  // measured, V2_SPEED_BARS=1 on a quiet machine. A shared CI runner prints a miss and passes (souls#6400, #6336).
+  if (process.env.V2_SPEED_BARS) assert.ok(ms[10] < 100, `median ${ms[10]} ms`);
+  else if (ms[10] >= 100) console.log(`speed bar missed (warning only here): pending --check median ${Math.round(ms[10])} ms, bar 100 ms`);
 });
 
 test('help schedule-wake is gone: it answers help-topics like any unknown word (souls#6425)', () => {

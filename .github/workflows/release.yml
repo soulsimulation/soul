@@ -1,6 +1,7 @@
 # A release is a tag v<x.y.z> on main (soulsimulation/souls, docs/design/soul-repository.md, section 4): the pinned
-# kit, the check's tests (the walk joins when its fixtures move here), then the served set stamped with the tag's version and commit, published as a GitHub
-# release with its hash. No Rust, no page build, no GPU. Aim: under 10 minutes from tag to published release.
+# kit (and no newer one of its protocol unless kit.pin.json holds it), the check's tests, the walk on a world started
+# from the kit, then the served set stamped with the tag's version and commit and the walk's first-try acceptance,
+# published as a GitHub release with its hash. No Rust, no page build, no GPU. Aim: under 10 minutes from tag to published release.
 name: release
 on:
   push:
@@ -35,11 +36,19 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
+      - name: No newer kit of the pinned protocol, unless the pin holds it (souls#6400)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/kit.mjs newer
       - name: Tests that start no world program, and the release smoke test
         run: node tools/test.mjs --no-world
+      - name: The walk, on a world started from the kit; its first-try acceptance (souls#6400)
+        timeout-minutes: 8
+        run: SOULS_WALK_OUT="$RUNNER_TEMP/walk.json" node tools/test.mjs --walk
       - name: Build the served set
         run: |
-          node tools/release.mjs build --version "${GITHUB_REF_NAME#v}" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/release"
+          node tools/release.mjs build --version "${GITHUB_REF_NAME#v}" --commit "$GITHUB_SHA" --out "$RUNNER_TEMP/release" --walk "$RUNNER_TEMP/walk.json"
+          echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/release/release.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
           echo "Built in $(( $(date +%s) - STARTED )) s from the job's start" >> "$GITHUB_STEP_SUMMARY"
       - name: Publish
         env:

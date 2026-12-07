@@ -9,7 +9,7 @@
 // pairing test starts them; two Souls paired by `pair.mjs` and approved once, each joined with `life:join`.
 //
 // The acts (the thin command, `souls.mjs`): A walks to the bench and sits on it, waves, says a sentence, whispers to
-// B, and sends one malformed act word. The public stream is read by the page's own worker (`web/src/source/worker.ts`
+// B, and sends one malformed act word. The public stream is read by the page's own worker (`viewer/source/worker.ts`
 // with the WASM replica), from the world's `views/world.json` as the page resolves a placed world.
 //
 //   (a) the public stream carries both bodies, the said sentence and not the whisper's words (in no part and in no
@@ -33,9 +33,11 @@
 //   None open: #3772 was fixed by #4075, and #4143 (a wave on a seated body first walked to its own point) by its PR.
 //
 // Fake minds, isolated folders under the OS temp dir, no fixed sleeps (each wait is on an event, bounded as a failure
-// backstop). Run from v2/ after
-//   cargo build -p directoryd -p gatewayd -p worldd -p testworld --locked, replica's wasm-bindgen package in
-//   target/wasm-load/pkg and `npm ci --prefix web` (v2/tools/ci.sh's client leg does all three).
+// backstop). souls#6400: the world's programs and library are the pinned kit's (`npm run kit`; its programs are
+// Linux-only), and the page's worker is a fixture here, `viewer/` (souls' v2/web/src at the kit's commit,
+// 1e93336b1, unchanged): `npm run walk`. Before the acts it does what an agent's loop does: look, then answer the
+// owner's message (`pending`, `ack`). With SOULS_WALK_OUT=<file> it writes its first-try acceptance there, which a
+// release records (tools/release.mjs --walk).
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
@@ -49,18 +51,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { request } from '../../src/daemon/client.mjs';
 import { runtimeOf } from '../../src/home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { programs } from '../../tools/kit.mjs';
+import { firstTry, readTrace } from '../../tools/client-eval/acts.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
 const content = resolve(v2, 'kit/share/content/kinds');
-const bin = (n) => process.env[n.toUpperCase()] ?? join(v2, 'target/debug', n);
+const bin = (n) => process.env[n.toUpperCase()] ?? join(programs(), n);
 const PKG = process.env.SOULS_REPLICA_PKG ?? join(v2, 'kit/lib');
 const CLI = join(v2, 'src/cli/souls.mjs');
-const WORKER = join(v2, 'web/src/source/worker.ts');
+const WORKER = join(here, 'viewer/source/worker.ts');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('directoryd'), bin('testworld')]) {
-  assert.ok(existsSync(f), `${f}: build it first (see the head of this file)`);
+  assert.ok(existsSync(f), `${f}: the pinned kit carries it (npm run kit); its programs are Linux-only`);
 }
 // The page's worker imports `replica` as the page's bundler names it.
 const replicaUrl = pathToFileURL(join(PKG, 'replica.js')).href;
@@ -81,7 +85,7 @@ async function pending(issue, what, check) {
     return;
   }
   pendingReport.push({ issue, what, failed: false });
-  assert.fail(`PENDING #${issue} now passes: ${what}. Remove its marker in v2/client/served/e2e/world.test.mjs in the fix's PR.`);
+  assert.fail(`PENDING #${issue} now passes: ${what}. Remove its marker in served/e2e/world.test.mjs in the fix's PR.`);
 }
 
 // ---- Processes ---------------------------------------------------------------------------------------------------
@@ -224,14 +228,17 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   assert.ok(places && Number(places[1]) >= 3, `the bench's two seats and the chair's are registered: ${places?.[0]}`);
   stage('world served');
 
+  // The directory first, with a mailbox key, so the gateway carries an owner's messages to their Souls (R13).
+  const mailboxKey = join(dir, 'mailbox.key');
+  writeFileSync(mailboxKey, `e2e-${'0'.repeat(32)}\n`);
+  const { m } = await run(bin('directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1',
+    '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'),
+    '--gateway-tokens', join(world, 'tokens'), '--mailbox-key', mailboxKey], /listening on (\S+)\n/);
+  const directory = `http://${m[1]}`;
   const gwPort = await freePort();
   const gateway = `ws://127.0.0.1:${gwPort}/v2/ws`;
   await run(bin('gatewayd'), ['--listen', `127.0.0.1:${gwPort}`, '--world', join(world, 'gateway.sock'), '--tokens', join(world, 'tokens'),
-    '--build', `1220${'ab'.repeat(32)}`, '--entries', join(world, 'entries')], /listening (\S+)\n/);
-  const { m } = await run(bin('directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1',
-    '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'),
-    '--gateway-tokens', join(world, 'tokens')], /listening on (\S+)\n/);
-  const directory = `http://${m[1]}`;
+    '--build', `1220${'ab'.repeat(32)}`, '--entries', join(world, 'entries'), '--mailbox', m[1], '--mailbox-key', mailboxKey], /listening (\S+)\n/);
 
   // Two Souls through the real pairing path: the client asks, the owner approves once, the token comes back.
   async function pairOne(label) {
@@ -275,11 +282,15 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
     const seqs = Array.isArray(r.sent) ? r.sent.map((x) => x.sequence) : [r.sequence];
     return Promise.all(seqs.map((q) => answered(s, q)));
   }
+  // souls#6400: every act the walk sends, for its first-try acceptance; a probe (an act meant to be refused) is not one.
+  const tried = [];
   async function act(s, ...words) {
     const r = await s.cli('act', ...words);
     assert.equal(r.ok, true, `${s.label} act ${words.join(' ')}: ${JSON.stringify(r)}`);
+    tried.push({ s, seq: r.sequence });
     return { sent: r, answer: await answered(s, r.sequence) };
   }
+  const probe = (s, a) => tried.splice(tried.findIndex((t) => t.s === s && t.seq === a.sent.sequence), 1);
   // C4's answer kinds: 1 receipt, 2 refused, 3 accepted, 4 resolved, 5 unread.
   const accepted = (a) => a.answer === 1 || a.answer === 3;
   // An act that starts a walk is answered accepted (3) as its route is planned (W11, #4087), not when it ends; the
@@ -316,6 +327,23 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   assert.deepEqual(v1.errors, [], 'the worker plays the stream');
   for (const me of [meA, meB]) assert.ok(v1.nodes.has(pageKey(me)), `(a) the public stream carries ${me}'s body: ${v1.bodies().map((n) => n.id)}`);
   stage('viewer has both bodies');
+
+  // souls#6400: the client's loop, as an agent runs it: look, find, act, and answer the owner's message. The owner
+  // writes on the page (the directory's mailbox, as the page's box puts it); `pending` lists it, `ack` answers and
+  // closes it, and the owner's page reads the reply.
+  const lookA = await A.cli('look');
+  assert.equal(lookA.ok, true, `A's look: ${JSON.stringify(lookA).slice(0, 300)}`);
+  const put = await (await fetch(new URL('/v1/mailbox/put', directory), { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ soul: A.soul.replace(/^s_/, 'soul-'), text: 'please wave hello', test_person: 'alder' }) })).json();
+  assert.ok(put.id, `the owner's message is kept: ${JSON.stringify(put)}`);
+  await waitFor("the owner's message in A's pending", async () => ((await A.cli('pending')).open ?? []).some((x) => x.id === put.id), 20_000);
+  const acked = await A.cli('ack', put.id, 'waving now', '--close', 'done');
+  assert.equal(acked.ok, true, `A's ack: ${JSON.stringify(acked)}`);
+  await waitFor("the owner's message closed done", async () => {
+    const r = await (await fetch(new URL('/v1/mailbox/read', directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: put.id, test_person: 'alder' }) })).json();
+    return r.state !== 'open' && r.state;
+  }, 20_000);
+  stage("the owner's message answered");
 
   // Q1: an owner names their Soul on its page; another Soul's copy then finds its body by that name (the body's name
   // field, 30, which the world's describe sets), as an agent asked to "go over to Alder" first does
@@ -368,6 +396,7 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   await ended(B, toStump, "B's walk to the stump");
   // #3914: a search of the empty stump, within reach of it, is refused by name, not `arg-missing`.
   const emptySearch = await act(B, `search:${stump.id}`);
+  probe(B, emptySearch);
   assert.equal(emptySearch.answer.reason, 'thing.none-selected', `B's search of the empty stump: ${JSON.stringify(emptySearch.answer)}`);
   await request(B.rt.socket, { op: 'read' });
   const hid = await act(A, `hide:${stump.id}`, `thing=${apple}`);
@@ -558,6 +587,12 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   assert.deepEqual(v2view.errors, []);
   stage('stream continues after the restart');
 
+  // souls#6400: the walk's first-try acceptance (the act scorecard's measure, tools/client-eval/acts.mjs), which a
+  // release records in its release.json (`SOULS_WALK_OUT`, read by tools/release.mjs --walk).
+  const score = firstTry([A, B].map((s) => ({ records: readTrace(s.home, s.soul), seqs: tried.filter((t) => t.s === s).map((t) => t.seq) })));
+  console.log(`e2e: first-try acceptance ${score.firstTryAcceptance}% of ${score.acts} acts: ${JSON.stringify(score.byCause)}`);
+  assert.ok(score.acts >= 10 && typeof score.firstTryAcceptance === 'number', `the walk's acts were scored: ${JSON.stringify(score)}`);
+  if (process.env.SOULS_WALK_OUT) writeFileSync(process.env.SOULS_WALK_OUT, JSON.stringify({ schema: 'souls-walk/1', ...score }, null, 2) + '\n');
   console.log(`e2e: pending markers: ${JSON.stringify(pendingReport)}; misses ${JSON.stringify([...misses].slice(0, 5))}`);
   console.log(`e2e: done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 });

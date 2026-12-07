@@ -29,8 +29,6 @@ export const AWAY = {
   'src/check/check.test.mjs': 'reads v2/crates/replica/cases/kinds/lamp.json (souls)',
   'src/check/offers.test.mjs': 'reads v2/crates/replica/cases/kinds/cup.json (souls)',
   'src/home/layout.test.mjs': 'reads v2/docs/home-layout.md (souls)',
-  'src/upgrade/upgrade.test.mjs': 'imports v2/client/test/compat/frozen-world.mjs (souls)',
-  'src/upgrade/writes.test.mjs': 'imports v2/client/test/compat/frozen-world.mjs (souls)',
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
   'src/home/cast-up.world.test.mjs': 'kit 2.1 predates the medium size class its bodies use (soulsimulation/souls#6612)',
   'src/creator/forsake.test.mjs': 'starts register-world, which the kit does not carry (soulsimulation/souls#6612)',

@@ -3,6 +3,8 @@
 //
 //   node tools/kit.mjs fetch     unpacks the pinned kit into kit/, or with SOULS_KIT=<folder or .tar.gz> a local one
 //   node tools/kit.mjs where     prints the kit's version and the folder its programs are in, for this machine
+//   node tools/kit.mjs newer     exits 1 when soulsimulation/souls publishes a newer kit of the pinned protocol and
+//                                kit.pin.json carries no `hold` (souls#6400: a release stops on it)
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -71,6 +73,16 @@ export async function fetchKit() {
   return current();
 }
 
+/**
+ * souls#6400: the kits newer than the pin of its protocol, from the souls repository's release tags (`kit-<protocol>.<n>`),
+ * newest first. A kit of another protocol is not newer: it needs this client changed first.
+ */
+export function newerKits(version, tags) {
+  const [protocol, n] = String(version).split('.').map(Number);
+  return tags.map((t) => /^kit-(\d+)\.(\d+)$/.exec(t)).filter((m) => m && Number(m[1]) === protocol && Number(m[2]) > n)
+    .map((m) => `${m[1]}.${m[2]}`).sort((a, b) => Number(b.split('.')[1]) - Number(a.split('.')[1]));
+}
+
 /** The folder with the kit's world programs for this machine. */
 export const programs = () => join(KIT, 'bin', `${process.platform}-${process.arch}`);
 
@@ -83,6 +95,14 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     } else if (cmd === 'where') {
       const k = current();
       console.log(k ? `kit ${k.version}: ${programs()}` : 'no kit: npm run kit');
-    } else { console.error('usage: kit.mjs fetch | where'); process.exitCode = 2; }
+    } else if (cmd === 'newer') {
+      const p = pin(), headers = { accept: 'application/vnd.github+json', ...(process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {}) };
+      const r = await fetch('https://api.github.com/repos/soulsimulation/souls/releases?per_page=100', { headers });
+      if (!r.ok) throw new Error(`kit newer: the souls releases did not read (${r.status})`);
+      const newer = newerKits(p.version, (await r.json()).filter((x) => !x.draft).map((x) => x.tag_name));
+      if (!newer.length) console.log(`kit ${p.version} is the newest of its protocol`);
+      else if (p.hold) console.log(`kit ${newer[0]} is published; the pin holds ${p.version}: ${p.hold}`);
+      else { console.error(`kit ${newer[0]} is published and the pin names ${p.version}: pin it (kit.pin.json), or say why not in its "hold"`); process.exitCode = 1; }
+    } else { console.error('usage: kit.mjs fetch | where | newer'); process.exitCode = 2; }
   } catch (e) { console.error(e.message); process.exitCode = 1; }
 }
