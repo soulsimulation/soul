@@ -9,12 +9,12 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { atSocket, findHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PKG = resolve(here, '../../kit/lib');
@@ -40,6 +40,11 @@ export function request(socket, req, ms = 5000) {
 /** How long a daemon just started may take to listen: its library loaded and its state read, on a machine under load. */
 export const READY_WITHIN = 60_000;
 
+// SOULS_REPLACED_RETRY_MS: a test's shorter wait between a replaced daemon's asks whether the Soul is free;
+// SOULS_CLIENT_CHECK_MS: a test's shorter wait between a running client's checks for a newer one (#6436).
+const daemonEnv = (more = {}) => ({ PATH: process.env.PATH ?? '', ...more,
+  ...Object.fromEntries(['SOULS_REPLACED_RETRY_MS', 'SOULS_CLIENT_CHECK_MS'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
+
 function launch(home, soul, pkg, ready) {
   const rt = runtimeOf(home, soul);
   const out = openSync(rt.log, 'a', 0o600);
@@ -47,8 +52,7 @@ function launch(home, soul, pkg, ready) {
     detached: true,
     cwd: rt.dir,
     stdio: ['ignore', out, out, ...(ready ? ['pipe'] : [])],
-    // SOULS_REPLACED_RETRY_MS: a test's shorter wait between a replaced daemon's asks whether the Soul is free.
-    env: { PATH: process.env.PATH ?? '', ...(process.env.SOULS_REPLACED_RETRY_MS ? { SOULS_REPLACED_RETRY_MS: process.env.SOULS_REPLACED_RETRY_MS } : {}) },
+    env: daemonEnv(),
   });
   child.unref();
   return child;
@@ -78,6 +82,24 @@ export function startReady(home, soul, pkg = DEFAULT_PKG, within = READY_WITHIN)
   });
 }
 
+/**
+ * #6436: a command that started before its home's client was replaced (a waiting `next`, a long session) runs the
+ * client it started with. A Soul's process it finds stopped (a hand-over) is started by the home's client, never by
+ * this older one, so the Soul does not go back to the client its home left.
+ */
+function outdatedHere(home) {
+  try { return outdated(clientOf(here + sep), JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).client); } catch { return false; }
+}
+function startHomes(home, soul, within) {
+  return new Promise((ok) => {
+    const child = spawn(process.execPath, [join(home, 'bin', 'eden.mjs'), 'status', '--soul', soul],
+      { stdio: 'ignore', env: daemonEnv({ SOULS_HOME: home }) });
+    const timer = setTimeout(() => { child.kill(); ok({}); }, within);
+    child.on('exit', () => { clearTimeout(timer); ok({}); });
+    child.on('error', () => { clearTimeout(timer); ok({}); });
+  });
+}
+
 /** The last line of the daemon's log, from its last 4 KB: why it ended (it never holds the token). */
 export function lastLine(log) {
   let fd;
@@ -100,7 +122,7 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
   } catch (e) {
     if (!['ENOENT', 'ECONNREFUSED'].includes(e.code)) throw e;
   }
-  const t0 = Date.now(), launched = await startReady(home, soul, pkg, within);
+  const t0 = Date.now(), launched = await (outdatedHere(home) ? startHomes(home, soul, within) : startReady(home, soul, pkg, within));
   // 3: another daemon of this Soul runs, or is starting; 5: one listens on the socket already. Either is asked.
   if (launched.exited !== undefined && launched.exited !== 3 && launched.exited !== 5) {
     throw Object.assign(new Error(`the daemon ended as it started (${launched.exited}): ${lastLine(rt.log)}`), { code: 'daemon-not-started' });

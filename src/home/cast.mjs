@@ -87,6 +87,7 @@ async function soulFacts(home, row, { askSoul, now, turns, share }) {
     nextWake: iso(next), waiting, missed,
     lastTurn: iso(mine.at(-1)?.at), turns24h: mine.filter((t) => now - t.at < DAY_MS).length, share,
     copyAgeMs: running ? status.cast?.ageMs ?? null : null, listener,
+    clientVersion: running ? status.daemonClient?.version ?? null : null, // #6436: the client this Soul's process runs
   };
 }
 
@@ -111,7 +112,7 @@ function listenerWords(s, now) {
 }
 
 /** One Soul's line, at most LINE_MOST bytes. */
-export function lineOf(s, now) {
+export function lineOf(s, now, homeClient = null) {
   const where = `${clip(s.place ?? 'place unknown', 48)}; ${clip(s.doing ?? 'doing unknown', 48)}`;
   const state = s.client === 'running' ? where : `DOWN, last known ${s.lastKnownAt ? `${span(now - Date.parse(s.lastKnownAt))} ago: ${where}` : 'never'}`;
   const plan = s.plan ? `plan ${s.plan.status === 'paused' ? 'paused ' : ''}${s.plan.step ? `step ${s.plan.step} of ${s.plan.of}` : `of ${s.plan.of}`}${s.plan.ends ? `, ends in ${span(Date.parse(s.plan.ends) - now)}` : ''}` : 'no plan';
@@ -120,7 +121,9 @@ export function lineOf(s, now) {
   const heard = listenerWords(s, now);
   const parts = [`${clip(s.name ?? s.id, 32)} ${s.id} ${clip(s.world ?? 'no world', 24)}: ${state}`, plan, wake, `${s.waiting.items + s.waiting.wakes} waiting`,
     ...(s.missed ? [`${s.missed} missed`] : []), last, ...(heard ? [heard] : []),
-    ...(s.copyAgeMs !== null ? [`copy ${span(s.copyAgeMs)}`] : [])];
+    ...(s.copyAgeMs !== null ? [`copy ${span(s.copyAgeMs)}`] : []),
+    // #6436: named only when the process runs another client than the home's installed one
+    ...(s.clientVersion && homeClient && s.clientVersion !== homeClient ? [`client ${s.clientVersion}`] : [])];
   return clip(parts.join(' | '), LINE_MOST);
 }
 
@@ -137,7 +140,7 @@ export async function castView({ home, souls, askSoul = ask(home), now = Date.no
 }
 
 /** The lines: the home's once, then one per Soul while the answer fits ANSWER_MOST characters; the rest are counted. */
-export function castLines(view, now) {
+export function castLines(view, now, homeClient = null) {
   const { budget: b, unattended: u } = view;
   const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const alone = u.souls ? `UNATTENDED: ${plural(u.souls, 'Soul')}, ${plural(u.items, 'item')} waiting, ${u.since ? `no listener since ${span(now - Date.parse(u.since))} ago` : 'never listened to'} | ` : '';
@@ -147,7 +150,7 @@ export function castLines(view, now) {
   const fits = (a) => JSON.stringify(a).length <= ANSWER_MOST;
   for (const [k, s] of view.souls.entries()) {
     const more = view.souls.length - k - 1;
-    const next = { ...answer, souls: [...answer.souls, lineOf(s, now)], ...(more ? { more: `${more} more Souls: cast --json` } : {}) };
+    const next = { ...answer, souls: [...answer.souls, lineOf(s, now, homeClient)], ...(more ? { more: `${more} more Souls: cast --json` } : {}) };
     if (!fits(next)) { answer.more = `${view.souls.length - k} more Souls: cast --json`; break; }
     answer.souls = next.souls;
   }
@@ -158,5 +161,5 @@ export function castLines(view, now) {
 export async function castCommand(home, args, { souls, ...rest }) {
   if (args.length > 1 || (args.length === 1 && args[0] !== '--json')) return { ok: false, code: 'cast-usage', detail: 'cast [--json]' };
   const now = rest.now ?? Date.now(), view = await castView({ home, souls, ...rest, now });
-  return args[0] === '--json' ? view : castLines(view, now);
+  return args[0] === '--json' ? view : castLines(view, now, readJson(join(home, 'config.json')).client ?? null);
 }
