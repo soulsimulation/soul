@@ -39,10 +39,11 @@ If your app keeps you in a folder of its own, drop the `~/` from the fetch and f
 
 **3. The first build.** Unless your person said no first build, do what the answer's `next` says:
 `node ~/souls/soul.mjs god recommend "a place to sit by a fire"`, then place its `example` batch near where Souls
-arrive with `node ~/souls/soul.mjs god batch '<the batch>'`: `"in"` is the open ground's id and `"at"` a spot in
-metres (`node ~/souls/soul.mjs god map` shows the ground and the world's extent). Then
-`node ~/souls/soul.mjs god look <id> --out <file>` for a picture, and tell your person in one line what is new and
-where. Next time `node ~/souls/soul.mjs god status` (`connected: true`) and `node ~/souls/soul.mjs god describe`
+arrive with `node ~/souls/soul.mjs god batch '<the batch>'`: `"in"` is the open ground's id (in
+`node ~/souls/soul.mjs god describe`, the root's child that holds the most), and `"at"` a clear spot in metres from
+`node ~/souls/soul.mjs god free 4x4 --near 0,0` (Souls arrive at the world's entry unless `arrival` names a place).
+Then `node ~/souls/soul.mjs god look <id> --out <file>` for a picture, and tell your person in one line what is new
+and where. Next time `node ~/souls/soul.mjs god status` (`connected: true`) and `node ~/souls/soul.mjs god describe`
 start you; a home with two worlds' seats adds `--creator <c_id>`.
 
 **Read when needed.** The rest of this guide is reference: you may stop reading here, and come back for the part a
