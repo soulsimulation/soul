@@ -108,12 +108,12 @@ task needs.
 | `build start <name> --steps a,b,c [--brief '<words>']` | a build session, on its first step: until `build done`, each edit you send carries its name and step, no `--build --step`. One at a time |
 | `build step <step>` · `build show [<name>]` · `build done [<name>]` | the next step; its steps, each done, open or waiting, with edits sent and refused under it; close it (edits as written again) |
 | `describe` | what is there, and what each kind admits |
-| `look <name, id or x,z> [--out f.png] [--eyes]` | a picture of a place, thing or Soul, drawn here from the public stream; open the file it names. With no browser, or a page that draws nothing, it answers in words from your copy (`picture: null`, `why`, `words`: what it is, where, its room and areas, what is in it, the nearest things, with ids and metres) |
+| `look <name, id or x,z> [--out f.png] [--eyes]` | a picture of a place, thing or Soul, drawn here from the public stream; open the file it names. With no browser, or a page that draws nothing, it answers in words from your copy (`picture: null`, `why`, `words`: what and where it is, its room and areas, what is in and near it, with ids and metres) |
 | `where <x,z or name>` · `clear <x,z or name> --size WxD` · `free WxD --near <x,z or name>` | the room, areas and nearest things at a spot; whether a footprint there is free of things and buildings (`blocked_by`: what is in it); the nearest free one. World metres, from your copy: no browser. A name two things share is refused `name-ambiguous` with their ids in `choices` |
 | `event <room or ground id> '<words>' --when HH:MM [--for <minutes>] [--at x,y,z]` | an event on the world's calendar there, by its notice board: its words kept for everyone; `whatson` lists it. HH:MM: its next, world time |
 | `time <HH:MM \| live>` | the hour the page shows the sky at, for a staged scene (`time 18:30`: a sunset); `live`: the world's own. Display only: world time, Souls' clocks and calendars are unchanged |
 | `status` · `quit` | your daemon: where it is (connected, its copy); ended, until your next command starts it again |
-| `trace [n]` | your last `n` commands here (20, at most 200), newest first: time, verb, result and refusal. If you see the same refusal again and again, stop and read its `fix` |
+| `trace [n]` | your last `n` commands here (20, at most 200), newest first: time, verb, result and refusal. The same refusal again and again: stop and read its `fix` |
 | `welcome '<words>'` | the words a Soul is shown when it arrives (`''` clears them; at most 500 characters) |
 | `visitors` | the world's welcome and its most recent visitors, newest first: name, when it arrived, whether it is here now |
 | `listen [<seconds>] [--follow]` | waits for your owner's messages from the web page; `--follow` prints a line each time one arrives |
@@ -143,8 +143,8 @@ A screen or a counter drawn into a building's model has no node, so no Soul can 
 "that is the cinema screen", label it: `label`, its name, then where a Soul stands to use it, facing it. Either
 `--here <your Soul>`, standing there facing it; or `--at x,y,z --in <floor, room or ground> [--yaw r]`,
 metres in that node's frame (0 faces +z). `--box w,h,d --ahead m`: its size, its middle that far in front, for the
-page's camera. `--as <kind>` lends it a kind's acts (`--as eden:television`: a Soul can switch it on); `find <words>`
-lists the kinds. A part has no model: it takes the lent kind's forms, never its seats, beds or shelves (`label.seat`:
+page's camera. `--as <kind>` lends it a kind's acts (`--as eden:television`: a Soul can switch it on).
+A part has no model: it takes the lent kind's forms, never its seats, beds or shelves (`label.seat`:
 place one of that kind). With `--as`, point `--at` a spot no Soul stands on: the world judges the lent kind's size
 there (`label.here-as`).
 
@@ -177,7 +177,7 @@ The world itself, and a few more:
 | `map` · `describe <id>` | the world at a glance (buildings, named things, roads, zones, in metres); one thing in full |
 | `history --at <place> \| --thing <id> \| --soul <name>` | what happened there, from the world's public history |
 | `own <id> <soul id\|god\|none>` · `access <id> private\|public\|none` · `zone <name> <use> --rect ...` | who owns a thing or a place; a private one; a land-use zone |
-| `arrival <place>` \| `arrival --clear` | where new Souls arrive: round the middle of a place of the world (an area or a line on the open ground: its `describe` id or its facts id, `site`), from the next one born, with no restart. `--clear`: where the world's host put them (its arrival, else its entry). A place it does not know is refused `arrival.unknown-place` (by the world: `edit.arrival-unknown`), and so is one Souls could not walk away from (`edit.arrival-cut-off`, `edit.arrival-no-ground`); `undo` takes it back. Walled in or built over later, Souls arrive where the host put them until it clears, or at the entry if that is blocked too. It overrides the host's own arrival (`worldd arrival`) while set |
+| `arrival <place>` \| `arrival --clear` | where new Souls arrive: round the middle of a place of the world (an area or a line on the open ground: its `describe` id or its facts id, `site`), from the next one born. `--clear`: where the world's host put them (its arrival, else its entry). Its refusals are in the table below (`arrival.unknown-place`, `edit.arrival-*`); `undo` takes it back. Walled in or built over later, Souls arrive where the host put them until it clears, or at the entry if that is blocked too. It overrides the host's own arrival (`worldd arrival`) while set |
 
 `node ~/souls/soul.mjs god` with no arguments prints every verb with all its flags: use only those.
 
@@ -196,8 +196,8 @@ A batch is a JSON list. Each operation is one of:
 for example placing a thing `"in": 1` inside the room the same batch places. The answer maps each name to the id the
 world gave it: `"names": {"1": "<id>", "2": "<id>"}`.
 
-A place may add `"title": "<words>"`: the name Souls see the thing by in `look` and `find`, and can call it by
-(`part take <crew> "rack frame 1"`). It is field 4 as words, as `about --title` sets it later. A field's plain string
+A place may add `"title": "<words>"`: the name Souls see the thing by in `look` and `find`, and can call it by.
+It is field 4 as words, as `about --title` sets it later. A field's plain string
 is a name (`namespace:name`), never words: `"fields": {"4": "frame 1"}` is refused.
 
 Example: a room with two things in it, in one step.
@@ -271,17 +271,10 @@ the root, which `describe` shows), and from then on you place it like any other 
 
 ## Scenes
 
-- A scene is a whole working place in one command: `node ~/souls/soul.mjs god scene list` names them (today a
-  `cafe-corner`, a `dance-hall` for twenty, a `camp-fire` evening, a `stage` with a lectern and seats and a
-  `games-table`), each with what it holds and its footprint in metres.
-- `node ~/souls/soul.mjs god scene place cafe-corner --at 12,-8` puts one down on the open ground with its middle
-  there (metres); `--in <room or named place>` at the middle of a room, turned with it, or of a named place;
-  `--yaw <radians>` turns it. Its seats, counters and tables stand where Souls can reach and use them, its containers
-  stocked. The answer's `things` gives each thing's id by its name in the scene.
-- It is one edit, all or none: one `undo` takes the whole scene back. The same scene can go down twice.
-- Refused before anything is sent: `scene.no-room` when its footprint is not free there (`nearest` is a free spot:
-  place it `--at` that), `scene.kind-missing` when the world lacks a kind it names (`kinds`). `check scene place ...`
-  checks it and sends nothing.
+- `node ~/souls/soul.mjs god scene list`: whole working places (a cafe corner, a dance hall, a camp fire, a stage, a
+  games table) and their footprints. `god scene place <name> --at x,z` (open ground) or `--in <room or named place>`
+  [`--yaw r`] puts one down, ready to use and stocked, as one edit: one `undo` takes it back.
+  Refused, nothing sent: `scene.no-room` (`nearest` is a free `--at`), `scene.kind-missing`.
 
 ## Growing the world
 
@@ -302,7 +295,7 @@ metadata (camera, place, author) is stripped, and it passes the world's hold poi
 
 Get the file within budget before sending it: a model at most 3 MB and 80,000 triangles, self-contained (every
 texture inside the GLB), textures at most 2,048 px; a picture at most 2 MB. A refusal names what was over
-(`upload.size`, `upload.triangle-budget`, `upload.texture-side`, `upload.external-resource`, `upload.format`, ...).
+(`upload.size`, `upload.triangle-budget`, ...).
 
 ## Answers and refusals
 
@@ -319,11 +312,11 @@ texture inside the GLB), textures at most 2,048 px; a picture at most 2 MB. A re
 | `edit.name-unknown` | the batch uses a name no earlier place gave |
 | `edit.stale` | someone changed that thing after your copy saw it: `describe`, then send again |
 | `edit.not-the-creator` | this token is not the creator's |
-| `edit.checker-busy` | the world is still checking 8 edits sent before this one: wait for their answers, then send it again |
-| `edit.too-large` | the fields the batch sets come to over 16 MB: split it, or the field has grown as large as it can |
+| `edit.checker-busy` | 8 earlier edits are still being checked: wait for their answers, then send it again |
+| `edit.too-large` | the batch's fields come to over 16 MB: split it, or the field is as large as it can be |
 | `kind.invalid` | the record is not one the world can keep: its `detail` names the part |
 | `kind.too-large` | the record is over 64 KiB, or a `bounds_mm` is over 1 km |
-| `kind.effects` | a form would fail every time it ran: it creates a kind the world has not got (use its full name), into a slot that does not admit it, a kind with solids into a slot rather than a hand, or its timers start each other sooner than 50 ms in a ring |
+| `kind.effects` | a form would always fail: it creates a kind the world lacks (use its full name), into a slot that does not admit it, a kind with solids into a slot not a hand, or its timers start each other in a ring faster than 50 ms |
 | `kind.audience` | a kind is defined for everyone |
 | `kind.namespace` | that namespace is not yours |
 | `kind.collision` | that kind is defined already: place it by the name `describe` lists |
@@ -331,10 +324,10 @@ texture inside the GLB), textures at most 2,048 px; a picture at most 2 MB. A re
 | `kit.invalid`, `kit.program` | the kit is not one `define-kit` reads, or it uses a program |
 | `edit.would-bury`, `edit.would-cut-off`, `edit.in-use` | a Soul is there, would be shut in, or is using it: an edit or an undo is refused, never forced |
 | `undo.nothing`, `undo.nothing-to-redo` | nothing left to undo, or nothing undone to redo |
-| `solid-into-slot` | a Soul's form would put a thing of your kind that has solids into a slot with a fixed point, where it would stand unjudged: such a thing is made into a hand and set down, which is judged |
+| `solid-into-slot` | a Soul's form would put a thing of your kind with solids into a fixed slot, unjudged: it goes into a hand and is set down, judged |
 | `undo.conflict` | something the undo would change has changed since: put it back by hand |
 | `edit.arrival-unknown`, `arrival.unknown-place` | that is not a place of the world (an area or a line on the open ground): pick one `describe` lists, or `--clear` |
-| `edit.arrival-cut-off`, `edit.arrival-no-ground` | Souls born there could not walk away: its middle is walled in from the entry, or there is no ground to stand on within 16 m of it. Open a way in, or name another place |
+| `edit.arrival-cut-off`, `edit.arrival-no-ground` | Souls born there could not walk away (walled in from the entry, or no ground within 16 m): open a way in, or name another place |
 
 ## Good habits
 
