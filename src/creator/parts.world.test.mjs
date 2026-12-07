@@ -4,7 +4,8 @@
 // labels parts of the mesh: at coordinates on the open ground, acting as a television; where the Soul stands; and as a
 // shelf, which keeps no slot of the shelf's. The Soul's daemon, connected all along, finds a part by its name and an
 // alias, inspects it, walks to it and takes its borrowed act. Then the creator moves and removes a part, a seat is
-// refused, and a Soul's token is refused.
+// refused, and a Soul's token is refused. #6450: parts of things (a long table, a counter, a bookcase and a cup) are
+// labelled --on them, found in them, moved and removed with them, refused while held, and passed over once taken.
 // Run from v2/ after `cargo build -p gatewayd -p worldd -p testworld --locked`, with replica's wasm-bindgen package in
 // target/wasm-load/pkg (or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a build). Fake minds; its own
 // folder under the OS temp dir.
@@ -74,7 +75,8 @@ before(async () => {
   assert.equal(made.code, 0, made.out);
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
-  for (const [to, from] of [['body-humanoid.json', 'body/humanoid.json'], ['places-part.json', 'places/part.json'], ['music-television.json', 'music/television.json'], ['seating-chair.json', 'seating/chair.json'], ['containers-swap_shelf.json', 'containers/swap_shelf.json']]) {
+  for (const [to, from] of [['body-humanoid.json', 'body/humanoid.json'], ['places-part.json', 'places/part.json'], ['music-television.json', 'music/television.json'], ['seating-chair.json', 'seating/chair.json'], ['containers-swap_shelf.json', 'containers/swap_shelf.json'],
+    ['furniture-long_table.json', 'furniture/long_table.json'], ['furniture-counter.json', 'furniture/counter.json'], ['storage-bookcase.json', 'storage/bookcase.json'], ['kitchen-cup.json', 'kitchen/cup.json']]) {
     writeFileSync(join(entries, to), readFileSync(resolve(v2, 'kit/share/content/kinds', from)));
   }
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '1', '--at', '5,5', '--entries', entries, '--creator', creator]);
@@ -175,4 +177,62 @@ test('a creator labels a part of the mesh; a connected Soul finds it, walks to i
   assert.equal(moved.ok, true, JSON.stringify(moved));
   assert.equal(cli(GOD, godHome, ['remove', screen.part.id]).ok, true);
   await waitFor(() => !(cli(SOULS, soulHome, ['find', 'cinema screen']).found ?? []).some((r) => r.id === screen.part.id), 20_000);
+});
+
+test('#6450: a part of a thing is found in it, walked to, moved and removed with it, and passed over once it is taken', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const placed = (kind, at, title) => { const r = cli(GOD, godHome, ['place', kind, '--in', ground.id, '--at', at, '--title', title]); assert.equal(r.ok, true, JSON.stringify(r)); return Object.values(r.names)[0]; };
+  const table = placed('eden:long_table', '20,0,12', 'long table'), counter = placed('eden:counter', '27,0,12', 'bar counter');
+  const bookcase = placed('eden:bookcase', '20,0,20', 'tall bookcase'), cup = placed('eden:cup', '14,0,15', 'blue cup');
+  const spot = (id) => cli(GOD, godHome, ['describe', id]).at;
+
+  // A1: its entry's stand point, 0.85 m in front of the table, on the ground the table stands on; field 107 its table.
+  const end = cli(GOD, godHome, ['label', 'window end', '--on', table, '--use', 'sit with a view']);
+  assert.equal(end.ok, true, JSON.stringify(end));
+  assert.equal(end.part.on, table);
+  assert.deepEqual(end.part.at, [20, 0, 12.85]);
+  console.log(JSON.stringify(cli(GOD, godHome, ['describe', end.part.id]).fields));
+  const hit = await found('window end', (r) => r.id === end.part.id);
+  assert.match(hit.in, /^long table/, `in names the table: ${hit.in}`);
+  const walked = cli(SOULS, soulHome, ['act', end.part.id, '--wait']);
+  assert.equal(walked.phase ?? walked.final ?? walked.result, 'done', JSON.stringify(walked));
+  const body = cli(SOULS, soulHome, ['status']).body, bodyId = typeof body === 'string' ? body : body.id;
+  const stood = await waitFor(() => { const p = spot(bodyId); return Math.hypot(p[0] - 20, p[2] - 12.85) <= 1 ? p : null; }, 10_000);
+  console.log(`the Soul stands at ${stood} m, by the window end`);
+  // A counter's own stand point; a bookcase's left shelf, --at in the bookcase's frame.
+  const bar = cli(GOD, godHome, ['label', 'bar', '--on', counter, '--alias', 'the bar']);
+  assert.deepEqual([bar.ok, bar.part.at], [true, [27, 0, 12.72]], JSON.stringify(bar));
+  const shelf = cli(GOD, godHome, ['label', 'left shelf', '--on', bookcase, '--at', '-0.4,0,0.75', '--box', '0.5,0.4,0.3', '--ahead', '0.6']);
+  assert.deepEqual([shelf.ok, shelf.part.at], [true, [19.6, 0, 20.75]], JSON.stringify(shelf));
+  assert.match((await found('left shelf', (r) => r.id === shelf.part.id)).in, /^tall bookcase/);
+
+  // A2: the table over by 2 m: its part the same; the table removed: its part with it.
+  cli(SOULS, soulHome, ['act', 'walk:16,8', '--wait']);
+  const moved = cli(GOD, godHome, ['move', table, '--by', '2,0']);
+  assert.equal(moved.ok, true, JSON.stringify(moved));
+  assert.deepEqual([spot(table), spot(end.part.id)].map((p) => p.map((v) => Math.round(v * 100) / 100)), [[22, 0, 12], [22, 0, 12.85]]);
+  assert.equal(cli(GOD, godHome, ['remove', table]).ok, true);
+  assert.equal(cli(GOD, godHome, ['describe', end.part.id]).ok, false, 'the part went with its table');
+  await waitFor(() => !(cli(SOULS, soulHome, ['find', 'window end']).found ?? []).some((r) => r.id === end.part.id), 20_000);
+
+  // A3 and A4: a part of a cup is found while the cup stands; once the Soul takes the cup the part stays behind and is
+  // passed over, and labelling the cup in a hand is refused.
+  const rim = cli(GOD, godHome, ['label', 'cup rim', '--on', cup]);
+  assert.equal(rim.ok, true, JSON.stringify(rim));
+  assert.match((await found('cup rim', (r) => r.id === rim.part.id)).in, /^blue cup/);
+  cli(SOULS, soulHome, ['act', cup, '--wait']);
+  const taken = cli(SOULS, soulHome, ['act', `take:${cup}`, '--wait']);
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  const held = await waitFor(() => { const r = cli(GOD, godHome, ['label', 'handle', '--on', cup]); return r.code === 'label.held' ? r : null; }, 10_000);
+  console.log(`labelling the held cup: ${held.code}: ${held.detail}`);
+  await waitFor(() => !(cli(SOULS, soulHome, ['find', 'cup rim']).found ?? []).some((r) => r.id === rim.part.id), 20_000);
+  // Carried 10 m off and set down there: in no hand now, and still passed over (its cup is more than 5 m from it).
+  cli(SOULS, soulHome, ['act', 'walk:14,26', '--wait']);
+  const down = cli(SOULS, soulHome, ['set-down', cup, '--wait']);
+  assert.equal(down.ok, true, JSON.stringify(down));
+  const there = await waitFor(() => { const d = cli(GOD, godHome, ['describe', cup]); return d.in?.[0]?.kind === 'eden:ground' ? d.at : null; }, 10_000);
+  console.log(`the cup set down at ${there}, ${Math.hypot(there[0] - 14, there[2] - 15.4).toFixed(1)} m from its rim's part`);
+  assert.ok(Math.hypot(there[0] - 14, there[2] - 15.4) > 5);
+  assert.equal((cli(SOULS, soulHome, ['find', 'cup rim']).found ?? []).some((r) => r.id === rim.part.id), false);
+  assert.equal(cli(GOD, godHome, ['check', 'label', 'handle', '--on', cup]).ok, true, 'set down, it may be labelled again');
 });
