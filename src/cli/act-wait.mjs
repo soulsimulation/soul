@@ -107,7 +107,9 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           ...((phase === 'refused' || r?.receipt?.in_place === false) && r?.receipt?.try ? { try: r.receipt.try } : {}),
           // A walk that could not get there: what it waited for, as the world's ladder named it (daemon stuck.mjs);
           // #5946: or why a raised place has no way up on foot.
-          ...((phase === 'refused' || r?.receipt?.in_place === false) && r?.receipt?.why ? { why: r.receipt.why } : {}) };
+          ...((phase === 'refused' || r?.receipt?.in_place === false) && r?.receipt?.why ? { why: r.receipt.why } : {}),
+          // souls#6442: refused, and nothing this Soul can do changes it (`why` says who can)
+          ...(phase === 'refused' && r?.receipt?.stop === true ? { stop: true } : {}) };
       }
       if (message) {
         return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, message: { id: message.id, text: String(message.text), at: message.at },

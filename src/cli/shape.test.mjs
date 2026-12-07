@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { guideText } from '../home/guide.mjs';
 import { leadingSoul, requestOf } from './souls.mjs';
+import { creatorStart } from '../../served/build.mjs';
 
 export const SHAPE = 'node ~/souls/soul.mjs';
 // The package tools by a pattern, so a search of the source for an install line (souls#6569 A3) finds none here either.
@@ -47,6 +48,8 @@ const texts = () => [
   ...PAGES.map((p) => [`help ${p}`, pageText(p)]),
   ['the folder\'s note, one Soul', guideText([SOUL(1, 'Juniper')], SHAPE)],
   ['the folder\'s note, three Souls', guideText([SOUL(1, 'Juniper'), SOUL(2, 'Oriel'), SOUL(3, null)], SHAPE)],
+  // souls#6421: the creator's start, which an agent may read alone (its size is held in tools/client-eval/budget.json)
+  ['skills/creator.md, its start', creatorStart(readFileSync(join(client, 'skills/creator.md'), 'utf8'))],
 ];
 
 test('A1: the skill, every help page and the folder\'s note write commands in the one shape', () => {
@@ -111,7 +114,7 @@ test('A2: through the program, in a home with two Souls, the name first answers 
   // souls#6438: which Soul teaches the shape: the command as given, once with each Soul's name first.
   const which = run('look', '--fresh');
   assert.equal(which.code, 'which-soul');
-  assert.match(which.detail, /name the Soul first: `<soul> <command>`/);
+  assert.match(which.detail, /^which-soul: this computer has several Souls: add `--soul <name>` for the one this chat runs: (Mira, Juniper|Juniper, Mira)$/);
   assert.deepEqual(which.try.sort(), ['Juniper look --fresh', 'Mira look --fresh']);
   // `next` is handled before the other commands' words are read: the leading Soul reaches it as --soul <id>.
   assert.deepEqual(leadingSoul(['juniper', 'next', '--within', '9m'], [{ id: MIRA, name: 'Mira' }, { id: JUNIPER, name: 'Juniper' }]), ['next', '--within', '9m', '--soul', JUNIPER]);

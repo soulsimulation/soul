@@ -43,7 +43,10 @@
 //                                             same call again waits for the same request), then the client and one
 //                                             answer {step: started, where, see, say, next, listen, help}. A Soul of
 //                                             that world here already: step here; another name: soul-here, unless
-//                                             --another (with or without --wait)
+//                                             --another (with or without --wait): souls#6418, one more Soul in the
+//                                             same home, no fetch (with a login, no card). A name another Soul of the
+//                                             home has: name-here. Two or more Souls: the answer adds souls, and
+//                                             listen and help carry --soul <name>
 //   souls.mjs start [--soul <id>] [--within <s>]   waits here for the owner's answer to that request, up to 90 s
 //                                             (exit 0 approved, 1 refused, 2 still waiting: start again); approved,
 //                                             it starts the Soul's client in the background (the daemon), which keeps
@@ -530,22 +533,37 @@ function waitingWorld(home) {
  * souls#6416: the Soul of this world already in the home that `pair` would answer instead of asking: with the same name
  * (in any case) or with no name asked, `{soul, name}`; with another name, a `soul-here` refusal is thrown. Null when the
  * home holds no Soul of that world. No network: the world's address is read from the words (`worldOf`).
+ * souls#6418: `another` (the owner wants one more Soul) answers only a Soul of that name, and refuses none. A name is
+ * used once per home: one that another Soul of the home has, in any other world, is refused `name-here`, so
+ * `--soul <name>` never means two. `again` is the command that asks for one more (`--another --wait`), for soul-here.
  */
-export async function soulHere(home, at, name) {
+export async function soulHere(home, at, name, { another = false, again } = {}) {
   if (!at) return null;
   const { soulsIn, waitingIn } = await import('../pair/here.mjs');
   let address = at;
   if (typeof at === 'string') { try { address = worldOf(at); } catch { return null; } }
-  const souls = soulsIn(home, address, listSouls(home));
+  const rows = listSouls(home), souls = soulsIn(home, address, rows);
+  const named = (s) => name && s.name?.toLowerCase() === String(name).toLowerCase();
+  const elsewhere = rows.find((s) => named(s) && !souls.some((t) => t.id === s.id));
+  if (elsewhere) {
+    throw new Refused('name-here', `${elsewhere.name} is already a Soul of this computer${elsewhere.world ? ` (in ${elsewhere.world})` : ''}, and ` +
+      `\`--soul ${elsewhere.name}\` must mean one Soul: nothing was asked; pair again with another name`);
+  }
   if (!souls.length) return null;
-  const same = name ? souls.find((s) => s.name?.toLowerCase() === String(name).toLowerCase()) : souls[0];
+  const same = name ? souls.find(named) : another ? null : souls[0];
   if (same) return { soul: same.id, name: same.name };
+  if (another) return null;
   // one more Soul asked with --another and still waiting for its answer: the same call waits for it
   const held = waitingIn(home);
   if (held?.secret && held.world === address.world && held.name?.toLowerCase() === String(name).toLowerCase()) return null;
   const who = souls.map((s) => s.name ?? s.id).join(' and ');
-  throw new Refused('soul-here', `${who} already lives here in ${address.world}, so ${name} was not asked for; if your user wants one more Soul, ` +
-    `the same command with --another asks for it`);
+  // souls#6418: what the owner hears is the client's, one sentence and no question: none with a login, else one card.
+  const tell = `I'll make ${name} too${hasAccount(home) ? '' : '; press Approve on the card'}.`;
+  throw Object.assign(new Refused('soul-here', `${who} already lives here in ${address.world}, so ${name} was not asked for; if your user wants one more Soul, ` +
+    `the same command with --another asks for it`), {
+    say: `${who} already lives here, so nothing was asked. If your user asked for one more Soul, run \`${again}\` and tell them, with no question: "${tell}"`,
+    ...(again ? { try: again } : {}),
+  });
 }
 
 /** souls#6416: one listener command for the app the client runs in: under Claude Code's watcher `stream`, else one read. */
@@ -571,12 +589,35 @@ export const PAIR_ANSWER_MOST = 1024;
  * PAIR_ANSWER_MOST bytes: `say` is shortened to fit, never a field dropped. `where` is the place's name from a first
  * look; `listening yes` is kept unless an answer is kept already.
  */
-export function pairAnswer({ step = 'started', soul, name, where = null, see = null, say, listen = listenOf(), extra = {} }) {
-  const answer = { ok: true, step, soul, name: name ?? null, ...extra, where, see, say, next: [], listen, help: `${commandPrefix()} help skill` };
+export function pairAnswer({ step = 'started', soul, name, where = null, see = null, say, listen = listenOf(), extra = {}, several = null }) {
+  // souls#6418: in a home of two or more, every printed command names this Soul, and say starts with why
+  const tail = several ? ` --soul ${several.word}` : '';
+  const answer = { ok: true, step, soul, name: name ?? null, ...(several ? { souls: several.names } : {}), ...extra, where, see,
+    say: several ? `${severalLine(several, name)} ${say}` : say, next: [], listen: `${listen}${tail}`, help: `${commandPrefix()} help skill${tail}` };
   // shortened from its end until the bytes fit: by at least a quarter of what is over (a character is at most 4 bytes)
   const over = () => Buffer.byteLength(JSON.stringify(answer)) - PAIR_ANSWER_MOST;
-  for (let text = say; over() > 0 && text;) { text = text.slice(0, -Math.max(1, Math.ceil(over() / 4))); answer.say = text ? `${text}…` : ''; }
+  for (let text = answer.say; over() > 0 && text;) { text = text.slice(0, -Math.max(1, Math.ceil(over() / 4))); answer.say = text ? `${text}…` : ''; }
   return answer;
+}
+
+/**
+ * souls#6418: the home's Souls when it holds two or more (each with a token): `{names, word, login}`, where `word` is
+ * how a command names `soul` (its name, quoted when it has a space; its id when it has none or shares it). Null for one.
+ */
+export function severalOf(home, soul) {
+  const tokens = new Set(soulsWithTokens(home)), rows = listSouls(home).filter((r) => tokens.has(r.id) || r.id === soul);
+  if (rows.length < 2) return null;
+  const me = rows.find((r) => r.id === soul), shared = (n) => rows.filter((r) => r.name?.toLowerCase() === n.toLowerCase()).length > 1;
+  const word = me?.name && !shared(me.name) ? (/\s/.test(me.name) ? JSON.stringify(me.name) : me.name) : soul;
+  return { names: rows.map((r) => r.name ?? r.id), word, login: hasAccount(home) };
+}
+/** souls#6418: the line a pairing's answer starts with once the home holds several Souls. */
+function severalLine({ names, word, login }, name) {
+  const p = commandPrefix();
+  return `This computer has ${names.length} Souls now (${names.join(', ')}): every command needs --soul and the Soul's name, in this chat and ` +
+    `in every other chat on this computer; this chat runs ${name || word}, so add --soul ${word} to each.` +
+    (names.length > 3 ? ` For several at once, \`${p} help director --soul ${word}\` teaches cast up.` : '') +
+    (login ? '' : ` \`${p} help account --soul ${word}\` says how a login makes the next Soul with no card.`);
 }
 
 /** souls#6416: how long `pair --wait` asks a first look for the place its Soul arrived at, all its looks together. */
@@ -596,9 +637,9 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
   const where = look?.place?.name ?? look?.room?.name ?? null;
   const dir = soulDirOf(home, soul);
   if (!listeningOf(dir)) setListening(dir, 'yes');
-  const who = name || 'your Soul';
-  return pairAnswer({ soul, name, where, see: seeOf(home, soul, world),
-    say: `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until \`${commandPrefix()} quit\` or Disconnect on its card. ` +
+  const who = name || 'your Soul', several = severalOf(home, soul);
+  return pairAnswer({ soul, name, where, see: seeOf(home, soul, world), several,
+    say: `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until \`${commandPrefix()} quit${several ? ` --soul ${several.word}` : ''}\` or Disconnect on its card. ` +
       `Run the help command once, then the listen command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
 }
 
@@ -607,7 +648,7 @@ async function hereAnswer(home, { soul, name }, req) {
   let running = false;
   try { const s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); running = s?.ok !== false; } catch { /* said below */ }
   const world = listSouls(home).find((r) => r.id === soul)?.world ?? null, who = name || 'your Soul';
-  return { exit: 0, ...pairAnswer({ step: 'here', soul, name, see: seeOf(home, soul, world), extra: { running },
+  return { exit: 0, ...pairAnswer({ step: 'here', soul, name, see: seeOf(home, soul, world), extra: { running }, several: severalOf(home, soul),
     say: `${who} already lives here; nothing new was asked. ${running ? 'Its client runs on this computer.' : `Its client did not start: \`${sameCommand(req)}\` tries again.`}` }) };
 }
 
@@ -744,8 +785,10 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     else if (req.op === 'pair') {
       // souls#6416: never a second Soul by accident: a Soul of this world here already is answered (its client started
       // if it is down), another name refused `soul-here` unless `--another` is said; nothing is asked of the world.
-      if (!req.another) {
-        const here = await soulHere(home, req.url ?? waitingWorld(home), req.name);
+      // souls#6418: with --another, only a Soul of that name answers (the same call at every stage); a name another
+      // Soul of the home has is refused name-here. Both before anything is asked of the world.
+      {
+        const here = await soulHere(home, req.url ?? waitingWorld(home), req.name, { another: !!req.another, again: sameCommand({ ...req, wait: true, another: true }) });
         // Approved by this home's own request and stopped before its first answer: the same call starts it and gives
         // that answer, once; a Soul that has had it is answered `here`.
         const { firstStartOwed, markStarted } = await import('../pair/here.mjs');
@@ -761,7 +804,12 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const paired = await accountPair(home, null, req.url, { as: req.as, move: req.move, fresh: true });
         // Paired at once by the account: its name now, so its first join carries it.
         if (paired?.paired && paired.soul && req.name) paired.profile = await soulProfile(home, paired.soul, ['name', req.name]).then((p) => p.profile, (e) => ({ failed: e.code ?? 'profile' }));
-        out(paired); process.exit(0);
+        if (!req.wait || !paired?.paired) { out(paired); process.exit(0); }
+        // souls#6418: with a login, --wait has no card to wait for: the Soul's client starts, and one answer as the card's
+        const soul = { soul: paired.soul, name: listSouls(home).find((r) => r.id === paired.soul)?.name ?? req.name ?? null };
+        const { exit, answer } = await startSoul(home, soul, sameCommand(req));
+        if (exit !== 0) { out(answer); process.exit(exit); }
+        out(await startedAnswer(home, { ...soul, world: listSouls(home).find((r) => r.id === paired.soul)?.world ?? null })); process.exit(0);
       }
       if (!req.wait) {
         // N13: asks, keeps the request and returns; the link and code also as plain lines for the person.
@@ -868,7 +916,10 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     } else {
       const update = await updating;
       // souls#6438: which Soul: the command as given, once with each Soul's name first.
-      const tries = e.code === 'which-soul' && e.souls?.length ? { try: e.souls.map((n) => [n, ...process.argv.slice(2)].map((w) => (/\s/.test(w) ? JSON.stringify(w) : w)).join(' ')) } : {};
+      const tries = e.code === 'which-soul' && e.souls?.length ? { try: e.souls.map((n) => [n, ...process.argv.slice(2)].map((w) => (/\s/.test(w) ? JSON.stringify(w) : w)).join(' ')) }
+        : typeof e.try === 'string' ? { try: e.try } : {};
+      // souls#6418: a refusal that tells the agent what to say (soul-here) carries it
+      if (typeof e.say === 'string') tries.say = e.say;
       out(withDoctor({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...tries, ...(e.ask ? { ask: e.ask } : {}), ...(update ? { update } : {}) }, newsHome));
       process.exitCode = 1;
     }
