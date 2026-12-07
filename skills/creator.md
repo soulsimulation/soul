@@ -135,7 +135,8 @@ building. As with a place, its words are your owner's for every Soul to read, ne
 part kind (`eden:part`) from the release that carries it; before that, `label` is refused `edit.kind-unknown`.
 
 `find`, `recommend`, `catalog` and `taxonomy` read the world's kinds kept in your home: they ask the world nothing
-and cost nothing. They print JSON; add `--lines` for one line per kind.
+and cost nothing. They print JSON; add `--lines` for one line per kind. Kinds with no shape yet are left
+out (`left_out`); `--undrawn` adds them.
 
 A kind may be written as its bare name (`room`) when only one kind has that name, or as `namespace:name`.
 
