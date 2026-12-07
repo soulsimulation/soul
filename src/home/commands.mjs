@@ -427,7 +427,11 @@ export async function homeCommand(home, command, args = [], options = {}) {
   if (command === 'doctor') return doctorCommand(home, args);
   if (command === 'daemons') return daemons({ home });
   if (command === 'reap') return reap({ home });
-  if (command === 'import') return importSoul(home, args[0]);
+  if (command === 'import') {
+    // souls#6570: a folder that holds a home moves all its Souls into the person's home (`--yes`), whatever home this command uses.
+    const folder = args.find((a) => !a.startsWith('--')), { homeIn, importHome, ownHome } = await import('./elsewhere.mjs'), older = homeIn(folder);
+    return older ? importHome(ownHome(), older, { yes: args.includes('--yes') }) : importSoul(home, folder);
+  }
   if (command === 'export') {
     const k = args.indexOf('--out');
     return exportSoul(home, args[0], k < 0 ? undefined : args[k + 1]);
