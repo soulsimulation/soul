@@ -179,6 +179,8 @@ export function requestOf(argv, env = process.env) {
   // always waits: the next step needs its end (0.135 C, A).
   const waits = (args[0] === 'act' && args.includes('--wait')) || (['carry', 'part'].includes(args[0]) && args[1] !== 'list')
     || (['together', 'give'].includes(args[0]) && args[1] !== 'kinds');
+  // souls#6416: `pair ... --wait` is pair then start in one process.
+  const pairWait = args[0] === 'pair' && args.includes('--wait');
   if (args.includes('--wait')) args.splice(args.indexOf('--wait'), 1);
   // K08 (souls#6058): a read answers at once from the copy, with its age; `--fresh` waits for the world to confirm it
   // first, at most 2 s (the daemon's REFRESH_WITHIN), as every read did before.
@@ -269,7 +271,15 @@ export function requestOf(argv, env = process.env) {
   if (op === 'pair') {
     const n = rest.indexOf('--name');
     if (n >= 0) { req.name = rest[n + 1]; rest.splice(n, 2); }
-    req.url = rest[0]; if (opts.as !== undefined) req.as = opts.as; if (rest.includes('--move')) req.move = true;
+    // souls#6416: `--wait` waits here for the answer (`--within`, as start takes it) and starts the Soul; `--another`
+    // asks for one more Soul in a world where this home has one already.
+    const w = rest.indexOf('--within');
+    if (w >= 0 && (!pairWait || !/^\d+$/.test(String(rest[w + 1])))) return { refused: 'pair-usage', detail: 'pair <world url> --name "<Name>" --wait [--within <seconds, 0 to 600>]' };
+    if (w >= 0) { req.within = Number(rest[w + 1]); rest.splice(w, 2); }
+    for (const flag of ['--another', '--move']) if (rest.includes(flag)) { req[flag.slice(2)] = true; rest.splice(rest.indexOf(flag), 1); }
+    if (pairWait) req.wait = true;
+    if (rest[0] !== undefined) req.url = rest[0];
+    if (opts.as !== undefined) req.as = opts.as;
   }
   if (op === 'start') {
     // How long start waits for the answer (default 90 s): for a harness whose commands are stopped sooner, and tests.
