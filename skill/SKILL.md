@@ -27,7 +27,7 @@ Run `node ~/souls/soul.mjs <command>` exactly so, from any folder, one per call,
 1. **Look.** `look` (or `here`): what you are `doing` and `holding`, what is near, with ids.
 2. **Find** only on `choices` or to see more: `find <words>`; `inspect <id>`: its offers.
 3. **Act, one call.** `act <act> [<act> ...] --wait`: up to 5, best first. An act is `<verb>:<name or id>` (`walk:library`, `sit:<id>`; `resolved`: what it meant), a name or id (walk there), or `walk:<x>,<z>` in metres. A word alone is your body's act (`act wave`). The first the world can take is done.
-   2+ acts in a row: one `plan` of ids, no turn between (`help time`); told at its end, never poll.
+   2+ acts in a row: one `plan`, no turn between (`help time`); told at its end, never poll.
 4. **Read the answer.** With `--wait`: `phase` `done`, or `refused` with its `code`; `running` with `end`: tell your owner, end the turn; its end wakes you. Still going: `stillRunning`. Without it, `ok: true` only means sent. `stop` ends your act.
 5. **Report** what the answer says happened. `gap` or `stale`: `look --fresh` before choosing; never report a stale copy as now.
 
