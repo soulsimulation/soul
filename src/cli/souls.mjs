@@ -34,7 +34,8 @@
 //                                             them, `--done <n>` and `--clear` end them (at most 5, 300 bytes each)
 //   souls.mjs listening [yes|no]              the owner's answer to live listening, kept in the Soul's folder (D2);
 //                                             `help awake` (or `help listening`): the stop and each harness's way
-//   souls.mjs find <words...> [--limit n] [--kinds]   one search over the copy (--kinds: kind records too)
+//   souls.mjs find <words...> [--limit n] [--kinds] [--path]   one search over the copy (--kinds: kind records too;
+//                                             --path: each answer's place path; words with " / " are one)
 //   souls.mjs pair <world url> --name "<Name>"   asks the world's directory for a Soul: prints a link and a code for
 //                                             the owner, keeps the request and returns (N13); nothing is left running
 //   souls.mjs pair <world url> --name "<Name>" --wait [--within <s>] [--another]   souls#6416: pair, then start, in one

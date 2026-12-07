@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { metresFrom } from '../daemon/reads.mjs';
-import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, placeName, rootsOf, score, tokensOf, verbsOf } from './find.mjs';
+import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, pathHeld, pathParts, placeName, rootsOf, score, tokensOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
 const rows = [
@@ -559,4 +559,69 @@ test('#6456: a Soul who sits down is seen sitting at the next find', () => {
   ended.delete('talk');
   assert.deepEqual(ask(ended, 'someone alone').found.map((f) => f.id), ['ada']);
   assert.equal(ask(ended, 'Bo').found[0].doing, 'sitting on north bench');
+});
+
+// souls#6452: a place path, "Eden / Commons / Cafe / counter": the last part ranked, the parts before it in the chain.
+const at = (...names) => names.map(([id, name, aliases]) => ({ id, name, ...(aliases ? { aliases } : {}) }));
+const paths = [
+  { id: 'eden', name: 'Eden', kind: 'eden:world', scale: 'region' },
+  { id: 'co', name: 'Commons', kind: 'eden:zone', scale: 'region', up: at(['eden', 'Eden']) },
+  { id: 'cafe', name: 'Cafe', kind: 'eden:room', scale: 'place', aliases: ['the coffee shop'], up: at(['co', 'Commons'], ['eden', 'Eden']) },
+  { id: 'c1', name: 'counter', kind: 'eden:counter', scale: 'thing', up: at(['cafe', 'Cafe', ['the coffee shop']], ['co', 'Commons'], ['eden', 'Eden']), m: 90 },
+  // the same names in another order: loose words fit it as well, a path does not
+  { id: 'c2', name: 'counter', kind: 'eden:counter', scale: 'thing', up: at(['cc', 'Commons'], ['cf', 'Cafe'], ['eden', 'Eden']), m: 5 },
+  { id: 'c3', name: 'counter', kind: 'eden:counter', scale: 'thing', up: at(['bk', 'Bakery'], ['co', 'Commons'], ['eden', 'Eden']), m: 1 },
+  { id: 'av', name: 'a/v room', kind: 'eden:room', scale: 'place', up: at(['co', 'Commons'], ['eden', 'Eden']) },
+];
+const metresOf = (r) => r.m ?? 50;
+
+test('#6452: only " / " or " > " with spaces make a path; a name may hold "/"', () => {
+  assert.deepEqual(pathParts('Eden / Commons / Cafe / counter'), ['Eden', 'Commons', 'Cafe', 'counter']);
+  assert.deepEqual(pathParts('Eden > Cafe > counter'), ['Eden', 'Cafe', 'counter']);
+  assert.equal(pathParts('a/v room'), null);
+  assert.equal(pathParts('library/chair-3'), null);
+  assert.equal(pathParts('counter'), null);
+  assert.equal(pathParts('Eden / '), null, 'an empty part is no path');
+  assert.equal(pathHeld(['Eden', 'Cafe'], paths[3].up), 2, 'a level left out');
+  assert.equal(pathHeld(['Cafe', 'Commons'], paths[3].up), 1, 'in order, outermost first');
+  assert.equal(pathHeld(['the coffee shop'], paths[3].up), 1, 'a whole alias');
+  assert.equal(pathHeld(['Cafes'], paths[3].up), 0, 'a whole name, not a word of it');
+});
+
+test('#6452 A1: a path of names gives the one under that chain first, where loose words give the nearest', () => {
+  for (const rows of [paths, new Map(paths.map((r) => [r.id, r]))]) {
+    assert.equal(find(rows, 'Eden Commons Cafe counter', { metres: metresOf }).found[0].id, 'c2', 'loose words: the nearer of two that hold them');
+    const f = find(rows, 'Eden / Commons / Cafe / counter', { metres: metresOf });
+    assert.deepEqual(f.found.map((r) => r.id), ['c1']);
+    assert.equal(f.found[0].path, 'Eden / Commons / Cafe / counter');
+    assert.equal(f.found[0].in, 'Cafe, Commons, Eden', '`in` as it was');
+    assert.deepEqual(find(rows, 'Eden / counter', { metres: metresOf }).found.map((r) => r.id), ['c3', 'c2', 'c1'], 'levels left out: today\'s ranking among those that fit');
+    assert.deepEqual(find(rows, 'Eden > the coffee shop > counter').found.map((r) => r.id), ['c1'], 'by an alias, with ">"');
+    assert.deepEqual(find(rows, 'Commons / Cafe / countr').found.map((r) => r.id), ['c1'], 'the last part forgiven as any words are');
+    assert.equal(find(rows, 'a/v room').found[0].id, 'av', 'a name holding "/" is no path');
+    assert.equal(find(rows, 'counter').found[0].path, undefined, 'no path unless asked');
+    assert.equal(find(rows, 'counter', { path: true, metres: metresOf }).found[0].path, 'Eden / Commons / Bakery / counter', '--path');
+  }
+});
+
+test('#6452 A4: a path no chain fits finds nothing and names the part that failed', () => {
+  for (const rows of [paths, new Map(paths.map((r) => [r.id, r]))]) {
+    const f = find(rows, 'Eden / Nowhere / counter', { metres: metresOf });
+    assert.deepEqual(f.found, []);
+    assert.deepEqual(f.unmatched, ['Nowhere']);
+    assert.match(f.note, /"Nowhere"/);
+    assert.ok(f.near.every((r) => r.path), 'the nearest, each with its path');
+    assert.deepEqual(find(rows, 'Atlantis / counter').unmatched, ['Atlantis']);
+    assert.deepEqual(find(rows, 'Eden / Cafe / piano').unmatched, ['piano'], 'a last part nothing holds is said as any word is');
+  }
+});
+
+test('#6452 A3: the path an answer prints, given back, finds that row first', () => {
+  for (const rows of [paths, new Map(paths.map((r) => [r.id, r]))]) {
+    for (const r of paths) {
+      const p = find(rows, r.id, { path: true }).found[0].path;
+      const f = find(rows, p, { metres: metresOf });
+      assert.equal(f.found[0]?.id, r.id, `${p}: ${JSON.stringify(f.found.map((x) => x.id))}`);
+    }
+  }
 });
