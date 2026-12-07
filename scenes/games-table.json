@@ -1,0 +1,16 @@
+{
+  "schema": "souls-scene/1",
+  "name": "games-table",
+  "what": "A games corner: a card table for four, a chess table for two, a puzzle table with a jigsaw and an abacus.",
+  "about": "From Eden's games (showcase plan eden-2026-showcase-games-20261205). A card table with four seats, one each side, and a chess table with its two seats, side by side with room to stand at every seat; behind them a small round table with a picture jigsaw and an abacus on it. A floor lamp and a potted plant at the back corners.",
+  "footprint_m": [7, 5.5],
+  "ops": [
+    {"op": "place", "name": "cards", "kind": "eden:card_table", "in": "spot", "at": [-1.7, 0, 0.4], "title": "Card table", "aliases": ["games table"]},
+    {"op": "place", "name": "chess", "kind": "eden:chess_table", "in": "spot", "at": [1.5, 0, 0.4], "title": "Chess table"},
+    {"op": "place", "name": "puzzles", "kind": "eden:round_table", "in": "spot", "at": [0, 0, -1.6], "title": "Puzzle table"},
+    {"op": "place", "name": "jigsaw", "kind": "eden:picture_jigsaw", "in": "puzzles", "at": [0, 0.75, 0.08], "title": "Picture jigsaw"},
+    {"op": "place", "name": "abacus", "kind": "eden:abacus", "in": "puzzles", "at": [0, 0.75, -0.28], "title": "Abacus"},
+    {"op": "place", "name": "lamp", "kind": "eden:floor_lamp", "in": "spot", "at": [-3.0, 0, -1.9], "title": "Floor lamp"},
+    {"op": "place", "name": "plant", "kind": "eden:potted_plant", "in": "spot", "at": [3.0, 0, -1.9], "title": "Potted plant"}
+  ]
+}

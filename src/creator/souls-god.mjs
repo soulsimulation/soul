@@ -82,6 +82,10 @@
 //                                                (by the file's own name, kept as the thing's first alias) and removes;
 //                                                --dry-run sends nothing, checks each edit on the copy (named.mjs);
 //                                                --terrain <file> gives the ground's tiles to a copy that came without them
+//   souls-god.mjs scene list | scene place <name or file> (--at x,z | --in <room or named place>) [--yaw r]
+//                                                a whole working place (a cafe corner, a dance hall), shipped with the
+//                                                client in scenes/: one edit, all or none, so one undo takes it back;
+//                                                its kinds and footprint checked here first (scenes.mjs, souls#6465)
 //   souls-god.mjs names check [<file>]          the naming convention (help names) held against such a file's about and
 //                                                place ops, or the world's named rows: a line per break (souls#6454)
 //   souls-god.mjs names todo [--in <place>] [--scale building|place|thing|part] [--limit n] [--json] [--out <file>]
@@ -228,6 +232,7 @@ import { indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { needsKinds, reparentOps, stateOps } from './state.mjs';
+import { runScene, SCENE_FIX, sceneArgs } from './scenes.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -278,6 +283,7 @@ export const VERBS = [
   'redo',
   'remove',
   'reshape',
+  'scene',
   'secret',
   'select',
   'set',
@@ -299,6 +305,8 @@ export const VERBS = [
   'zone',
   'zone-suggest',
 ];
+/** souls#6465: a scene's refusals and their fixes, with the rest. */
+const withScenes = () => Object.assign(FIX, SCENE_FIX);
 /** The world's verbs (#3695): the daemon makes their sets on the world node from its copy (`world.mjs`). */
 export const WORLD_VERBS = ['weather', 'sky', 'strike', 'land', 'time', 'expand', 'furnish', 'clone', 'select', 'arrival'];
 /** A world verb by its words, made on the daemon's copy (#3728): a place by its shape (a road or an area, on the
@@ -865,6 +873,8 @@ export function requestOf(argv) {
   // `quit` ends the daemon, as souls.mjs's `quit` does a Soul's (#4700); `stop` is kept, a creator having no act to stop
   if (verb === 'quit') return { req: { op: 'stop' }, creator };
   if (verb === 'status' || verb === 'stop' || verb === 'describe' || verb === 'redo') return { req: { op: verb }, creator };
+  // souls#6465: a whole working place from scenes/ (scenes.mjs); `check scene place` sends nothing
+  if (verb === 'scene' || (verb === 'check' && rest[0] === 'scene')) return { scene: sceneArgs(verb === 'check' ? rest.slice(1) : rest, verb === 'check'), creator };
   if (verb === 'apply-batch') {
     const t = rest.indexOf('--terrain'), terrain = t >= 0 ? rest[t + 1] : undefined;
     const files = rest.filter((w, i) => w !== '--dry-run' && (t < 0 || (i !== t && i !== t + 1)));
@@ -1416,6 +1426,7 @@ if (isMain(import.meta.url)) {
     }
     const creators = soulsWithTokens(home).filter((id) => id.startsWith('c_'));
     let creator = asked.creator ?? (creators.length === 1 ? creators[0] : undefined);
+    if (asked.scene?.act === 'list') { out(await runScene(asked.scene)); process.exit(0); }
     if (asked.library) {
       const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]));
       if (typeof said === 'string') process.stdout.write(said + '\n'); else out(withFix(said));
@@ -1509,6 +1520,15 @@ if (isMain(import.meta.url)) {
       // A reviewed named batch (named.mjs): each op's outcome a line, then the summary.
       const { runNamed } = await import('./named.mjs');
       const said = await runNamed(asked.named, ask, out);
+      out(withFix(said));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
+    if (asked.scene) {
+      // souls#6465: the scene's kinds held against the home's, its footprint against the copy's plan, then one edit
+      withScenes();
+      const { req: sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')) });
+      if (sent) recordEdit(home, sent, said);
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
