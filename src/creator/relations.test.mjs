@@ -144,3 +144,38 @@ test('A4: no free spot is place.no-room, with the nearest free spot; nothing is 
   assert.throws(() => requestOf(['place', 'lamp', '--near', 't-2', '--against', 't-2']), /one relation/);
   assert.throws(() => requestOf(['place', 'lamp', '--between', 't-2']), /--between <id> <id>/);
 });
+
+// souls#6804: a building of two storeys, its upper floor's one long room over both rooms of the ground floor (a crate
+// stands up there, over the first). Rooms and things of one floor never block a spot on another.
+const STOREYS = [
+  { id: 'w-0', kind: 'eden:world@1', parent: null },
+  { id: 'g-1', kind: 'eden:ground@1', parent: 'w-0', pos: [0, 0, 0] },
+  { id: 'h-20', name: 'hall', kind: 'eden:building@1', parent: 'g-1', pos: [60e6, 0, 60e6], solids: [[0, -3100, 6600, 100, 0], [0, 3100, 6600, 100, 0], [0, 0, 100, 3000, 0]] },
+  { id: 'f-21', kind: 'eden:floor@1', parent: 'h-20', pos: [0, 0, 0] },
+  { id: 'r-22', name: 'west room', kind: 'eden:room@1', parent: 'f-21', pos: [-3.3e6, 0, 0], outline: room },
+  { id: 'r-23', name: 'east room', kind: 'eden:room@1', parent: 'f-21', pos: [3.3e6, 0, 0], outline: room },
+  { id: 'f-24', kind: 'eden:floor@1', parent: 'h-20', pos: [0, 3e6, 0] },
+  { id: 'r-25', name: 'loft', kind: 'eden:room@1', parent: 'f-24', pos: [0, 0, 0], outline: [[-6500, -3000], [6500, -3000], [6500, 3000], [-6500, 3000]] },
+  { id: 'c-26', name: 'loft crate', kind: 'eden:crate@1', parent: 'r-25', pos: [-3.3e6, 0, 0], solids: [[0, 0, 2900, 2900, 0]] },
+  { id: 't-27', name: 'table', kind: 'eden:table@1', parent: 'r-22', pos: [0, 0, 0], solids: [[0, 0, 585, 385, 0]] },
+];
+const STOREYED = { ...WORLD, nodes: STOREYS.map((n) => ({ id: n.id, kind: n.kind, parent: n.parent, ...(n.pos ? { at: n.pos.map((c) => Math.round(c / 1000)) } : {}) })), space: STOREYS };
+const upstairs = (...words) => { const r = requestOf(words); return resolve(r.req, r.relation, STOREYED); };
+
+test('souls#6804: --inside a room of a building of two storeys: in that room, the floor above aside', () => {
+  const p = upstairs('place', 'eden:lamp_post', '--inside', 'r-23');
+  assert.deepEqual([p.ops.length, p.ops[0].op, p.ops[0].in], [1, 'place', 'r-23']);
+  // The west room, under the loft's crate: still free on its own floor (the table at its middle stays clear)
+  const w = upstairs('place', 'eden:table', '--inside', 'r-22');
+  assert.equal(w.ops[0].in, 'r-22');
+  const at = copySpace(STOREYS);
+  assert.ok(inside(at.planOf('r-22').outline, [60 - 3.3 + w.ops[0].at[0] / 1000, 60 + w.ops[0].at[2] / 1000]));
+  // move --inside its own room: a spot there, same parent; --inside another: that room, a new parent
+  const stay = upstairs('move', 't-27', '--inside', 'r-22');
+  assert.deepEqual([stay.ops[0].op, stay.ops[0].in], ['move', undefined]);
+  const go = upstairs('move', 't-27', '--inside', 'r-23');
+  assert.deepEqual([go.ops[0].op, go.ops[0].node, go.ops[0].in, go.ops[0].at[1]], ['move', 't-27', 'r-23', 0]);
+  assert.equal(go.chose.in, 'r-23');
+  // a name that is no room or place: refused, nothing placed
+  assert.throws(() => upstairs('place', 'eden:lamp_post', '--inside', 't-27'), (e) => e.code === 'relation-unknown');
+});

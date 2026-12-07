@@ -456,23 +456,29 @@ export function relationSpots(rel, what, { space, kinds = {}, entries = {}, grou
   }
   if (rel.inside !== undefined) {
     const o = known(rel.inside), input = around(o.centre), under = space.within(o.id);
-    const holders = o.outline ? [o.outline] : input.rooms.filter((r) => under.has(String(r.id))).map((r) => r.outline);
+    // souls#6804: a building's storeys stand over each other in plan, so a room, and what is in it, is judged only
+    // against its own floor's rooms and things: the floor each is on (null for none, as the open ground's).
+    const floorOf = (id) => { for (let p = space.planOf(id), k = 0; p && k < 64; p = space.planOf(p.parent), k++) if (p.kind === 'eden:floor') return p.id; return null; };
+    const holders = o.outline ? [{ poly: o.outline, floor: o.kind === 'eden:room' ? floorOf(o.id) : null }]
+      : input.rooms.filter((r) => under.has(String(r.id))).map((r) => ({ poly: r.outline, floor: floorOf(r.id) }));
     if (!holders.length) throw fail('relation-unknown', `${o.id} has no outline: --inside names a building, a room or a named place`);
     const spots = [];
-    for (const poly of holders) {
-      const xs = poly.map((c) => c[0]), zs = poly.map((c) => c[1]);
-      for (let x = Math.min(...xs); x <= Math.max(...xs); x += SEARCH_M) for (let z = Math.min(...zs); z <= Math.max(...zs); z += SEARCH_M) if (inside(poly, [x, z])) spots.push([x, z]);
+    for (const h of holders) {
+      const xs = h.poly.map((c) => c[0]), zs = h.poly.map((c) => c[1]);
+      for (let x = Math.min(...xs); x <= Math.max(...xs); x += SEARCH_M) for (let z = Math.min(...zs); z <= Math.max(...zs); z += SEARCH_M) if (inside(h.poly, [x, z])) spots.push({ p: [x, z], h });
     }
-    spots.sort((p, q) => Math.hypot(p[0] - o.centre[0], p[1] - o.centre[1]) - Math.hypot(q[0] - o.centre[0], q[1] - o.centre[1]));
-    const things = { ...input, rooms: [] };
-    for (const p of spots) {
-      const yaw = yawAt(input, p), rect = rectOf(p, sizeOf(half, turn(yaw)));
-      if (!holders.some((poly) => rect.every((c) => inside(poly, c))) || blocking(things, p, sizeOf(half, turn(yaw))).length) continue;
+    spots.sort((a, b) => Math.hypot(a.p[0] - o.centre[0], a.p[1] - o.centre[1]) - Math.hypot(b.p[0] - o.centre[0], b.p[1] - o.centre[1]));
+    const floors = new Map(), onFloor = (id) => { if (!floors.has(id)) floors.set(id, floorOf(id)); return floors.get(id); };
+    const level = (floor) => (floor === null ? input : { ...input, rooms: input.rooms.filter((r) => onFloor(r.id) === floor), fills: input.fills.filter((f) => [null, floor].includes(onFloor(f.id))) });
+    for (const { p, h } of spots) {
+      const here = level(h.floor), yaw = yawAt(here, p), rect = rectOf(p, sizeOf(half, turn(yaw)));
+      if (!rect.every((c) => inside(h.poly, c)) || blocking({ ...here, rooms: [] }, p, sizeOf(half, turn(yaw))).length) continue;
       // A spot across a room's wall is never chosen; one wholly in a room is in that room.
-      const rooms = input.rooms.filter((r) => overlap(rect, r.outline)), host = rooms.find((r) => rect.every((c) => inside(r.outline, c)));
+      const rooms = here.rooms.filter((r) => overlap(rect, r.outline)), host = rooms.find((r) => rect.every((c) => inside(r.outline, c)));
       if (rooms.length && (!host || rooms.length > 1)) continue;
       const into = host ? String(host.id) : o.outline ? ground ?? o.parent : null;
-      if (!into || (self && into !== self.parent)) continue;
+      if (!into) continue;
+      // A thing moved into another room goes there: a new parent (souls#6464's move --in)
       return [{ in: into, at: p, yaw }];
     }
     throw fail('place.no-room', `no free spot inside ${o.id} for ${full()}`, { nearest: nearest(input, o.centre) });
