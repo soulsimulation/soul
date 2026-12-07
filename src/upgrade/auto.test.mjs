@@ -12,9 +12,9 @@ import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { request } from '../daemon/client.mjs';
-import { runtimeOf } from '../home/home.mjs';
+import { atSocket, runtimeOf } from '../home/home.mjs';
 import { lineOf } from '../home/cast.mjs';
 import { build } from '../../served/build.mjs';
 import { AUTO_LOCK, AUTO_RECORD, afterCheck, autoInstall, behindHome, causeOf, claimNotice, installOnce, readRecord, trustedSite } from './auto.mjs';
@@ -80,7 +80,7 @@ before(async () => {
   b[b.length - 2] ^= 1;
   writeFileSync(join(served.bad, 'eden.mjs'), b);
   serving = served.v1;
-  const { answer } = await import(SERVE);
+  const { answer } = await import(pathToFileURL(SERVE).href);
   server = createServer((req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     const config = path.endsWith('/v1/config');
@@ -240,7 +240,7 @@ test('a failed hand-over puts back only the served install: a crossing from toda
   const rt = runtimeOf(crossed, ID);
   writeFileSync(rt.lock, JSON.stringify({ pid: process.pid, soul: ID }) + '\n');
   const standIn = netServer((c) => c.on('data', () => { rmSync(rt.lock, { force: true }); c.end(JSON.stringify({ ok: true }) + '\n'); standIn.close(); }));
-  await new Promise((ok) => standIn.listen(rt.socket, ok));
+  await new Promise((ok) => atSocket(rt.socket, (at) => standIn.listen(at, ok))); // a named pipe on Windows, as the client listens
   serving = served.v2;
   const r = await installOnce(crossed, { to: '1.1.0', version: '1.0.0', ask: async () => { throw new Error('not answering'); } });
   assert.equal(r.ok, false, JSON.stringify(r));
