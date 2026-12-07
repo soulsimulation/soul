@@ -290,6 +290,17 @@ Get the file within budget before sending it: a model at most 3 MB and 80,000 tr
 texture inside the GLB), textures at most 2,048 px; a picture at most 2 MB. A refusal names what was over
 (`upload.size`, `upload.triangle-budget`, `upload.texture-side`, `upload.external-resource`, `upload.format`, ...).
 
+**A model Souls walk on: upload, then `define --tops`.** A model's answer also carries its walkable tops (`tops`),
+measured at the model's own size, and it is kept in your home by its hash. Write a record whose `looks.model` is
+`"upload:<hash>"`, whose `bounds_mm` is the model's own size, and whose `geometry.solids_mm` lists its walk boxes
+(`[[cx, cz, hx, hz, yaw_mdeg, y0, y1]]`, mm: the posts and walls a body cannot walk through), then
+`node ~/souls/soul.mjs god define deck.json --tops`. The tops become the record's `geometry.floors`, so a Soul walks
+onto a deck or a stage inside the model instead of around its box; the answer says how many (`floors_written`). A top
+more than 0.44 m up is reached only by a stair, a ramp or a ladder: unless the record declares one
+(`geometry.stairs`, `geometry.ladders`), it is not written and is listed in `not_written` as `walk.top-too-high` with
+its height. Refused before anything is sent: `define.no-solids` (add `solids_mm`) and `define.no-tops` (no answer kept
+here for that hash: upload it again from this home). Without `--tops`, `define` sends the record as written.
+
 ## Answers and refusals
 
 - Success: `{"ok": true, "names": {...}, "at": <version>, "changed": ...}`.

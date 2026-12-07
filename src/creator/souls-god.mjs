@@ -66,12 +66,19 @@
 //                                                a model you uploaded: `"looks": {"model": "upload:<hash>"}`, the hash
 //                                                `upload` answered; a hash that is not an allowed upload is refused
 //                                                (kind.model-unknown) and nothing is sent
+//   souls-god.mjs define <record.json> --tops    the same, with its model's walkable tops (the answer upload kept in
+//                                                this home) written as geometry.floors (souls#6468); a top more than
+//                                                0.44 m up only with a stair or ladder declared, else listed back
+//                                                (walk.top-too-high); refused define.no-solids (no solids_mm) or
+//                                                define.no-tops (no kept answer: upload it again from here)
 //   souls-god.mjs define-kit <kit.json> [--ns <namespace>]   today's kit (a name and shapes in metres) as a record
 //                                                with geometry.parts (kit.mjs), then defined; namespace `kit` unless given
 //   souls-god.mjs upload <file.glb|png|jpg>     a model or a picture, through the world's check and hold point:
 //                                                {hash, state: allowed|held}; an allowed one is served at `url`; a
 //                                                model's walkable tops at its own size (#5916) as `tops: {version,
-//                                                floors, higher}` geometry.floors rows, or `tops: {refused, detail}`
+//                                                floors, higher}` geometry.floors rows, or `tops: {refused, detail}`;
+//                                                a model's answer is kept in the home (uploads/<hash>.json) for
+//                                                define --tops: upload, then define --tops
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
 //   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json
 //   souls-god.mjs import <file>                  such a file's nodes into this world, as edits, parents first
@@ -330,6 +337,8 @@ export const FIX = {
   'upload.external-resource': 'export the GLB self-contained: every texture inside it',
   'upload.triangle-budget': 'at most 80,000 triangles: decimate it',
   'upload.off': 'this world takes no uploads',
+  'define.no-solids': 'add geometry.solids_mm to the record, its own walk boxes [[cx, cz, hx, hz, yaw_mdeg, y0, y1]] in mm (a deck\'s posts, a wall): floors are stood on only with them',
+  'define.no-tops': 'upload the model again from here (souls-god upload <file.glb>), name its hash as looks.model "upload:<hash>", then define <record.json> --tops',
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
   'kit.program': 'write each shape out: repeat, radial, mirror and $params are not carried',
   'edit.child-not-admitted': 'put it in something whose kind admits it: describe shows each kind\'s admits',
@@ -603,6 +612,60 @@ export function definitionOf(verb, words) {
   if (verb === 'define') return { entry: text };
   const { entry, not_carried } = kitEntry(json, ns ? { ns } : {});
   return { entry: JSON.stringify(entry), ...(not_carried.length ? { not_carried } : {}) };
+}
+
+// ---------------------------------------------------------------- souls#6468: an uploaded model's tops as floors
+/** The highest top a body steps onto from the ground, mm: two steps of 220 (the world's `assets::tops::STEP_UP_MM`). */
+export const STEP_UP_MM = 440;
+const UPLOADED = /^upload:(1220[0-9a-f]{64})$/;
+const refused = (code, detail) => Object.assign(new Error(detail), { code });
+/** Where `upload` keeps a model's answer in the god's home, by its hash. */
+export const keptUpload = (home, hash) => join(home, 'uploads', `${hash}.json`);
+/** Keeps an upload's answer in the home when it carries a model's tops; what to say about it, or null. */
+export function keepUpload(home, answer) {
+  if (answer?.ok === false || !UPLOADED.test(`upload:${answer?.hash}`) || answer.tops === undefined) return null;
+  mkdirSync(join(home, 'uploads'), { recursive: true });
+  const { ok: _, url: __, ...kept } = answer;
+  writeFileSync(keptUpload(home, answer.hash), JSON.stringify(kept) + '\n');
+  return { kept: `uploads/${answer.hash}.json`, then: `define <record.json> --tops writes these floors into a record whose looks.model is "upload:${answer.hash}"` };
+}
+
+/**
+ * `record` with its model's measured tops (`answer`: upload's answer, or its `tops`) as `geometry.floors` rows, pure:
+ * `{ record, written, too_high }`. Tops within two steps of the base (`floors`) are written; higher ones only when the
+ * record declares a way up (`geometry.stairs` or `geometry.ladders`; a ramp is a stair row), else each is listed back
+ * as `walk.top-too-high` with its height and spot (metres in the model's frame). Rows the record has are kept and not
+ * written twice. Refused, by name: `define.no-solids` (a floor is stood on only with the record's own walk boxes),
+ * `define.no-tops` (no kept answer, or a record whose look is not an upload), and the measuring's own refusal.
+ */
+export function withTops(record, answer) {
+  const g = record?.geometry ?? {};
+  if (!Array.isArray(g.solids_mm) || g.solids_mm.length === 0) throw refused('define.no-solids', 'the record has no geometry.solids_mm: a model\'s floors are stood on only with its own walk boxes, so add them');
+  if (!UPLOADED.test(String(record?.looks?.model ?? ''))) throw refused('define.no-tops', 'define --tops reads the tops of the record\'s own uploaded model: its looks.model is "upload:<hash>"');
+  const tops = answer?.tops ?? answer;
+  if (!tops) throw refused('define.no-tops', `no upload of ${record.looks.model.slice(7, 19)}… is kept in this home: upload it again from here`);
+  if (tops.refused) throw refused(tops.refused, `the model's tops were not measured: ${tops.detail ?? tops.refused}`);
+  const up = [g.stairs, g.ladders].some((r) => Array.isArray(r) && r.length > 0);
+  const own = Array.isArray(g.floors) ? g.floors : [];
+  const key = (r) => JSON.stringify([r.top_mm, r.size_mm, r.at_mm ?? [0, 0]]);
+  const had = new Set(own.map(key));
+  const add = [...(tops.floors ?? []), ...(up ? tops.higher ?? [] : [])].filter((r) => !had.has(key(r)));
+  const m = (v) => v / 1000;
+  return {
+    record: add.length ? { ...record, geometry: { ...g, floors: [...own, ...add] } } : record,
+    written: add.length,
+    too_high: up ? [] : (tops.higher ?? []).map((r) => ({ code: 'walk.top-too-high', top: m(r.top_mm), at: (r.at_mm ?? [0, 0]).map(m), size: r.size_mm.map(m) })),
+  };
+}
+
+/** A define op's record with its model's tops written in from the answer kept in `home` (withTops); what to say. */
+export function withKeptTops(op, home) {
+  const record = JSON.parse(op.entry), hash = UPLOADED.exec(String(record?.looks?.model ?? ''))?.[1];
+  let answer = null;
+  if (hash) try { answer = JSON.parse(readFileSync(keptUpload(home, hash), 'utf8')); } catch { /* none kept here */ }
+  const t = withTops(record, answer);
+  const say = { floors_written: t.written, ...(t.too_high.length ? { not_written: t.too_high, fix: `a top more than ${STEP_UP_MM / 1000} m up is reached only by a stair, a ramp or a ladder: declare one in geometry.stairs or geometry.ladders to have it written` } : {}) };
+  return { op: { ...op, entry: JSON.stringify(t.record) }, say };
 }
 
 /** A calendar entry's kind and its fields (start, end in world µs; words): `content/kinds/calendar/entry.json`. */
@@ -898,6 +961,9 @@ export function requestOf(argv) {
     return { req: { op: 'edit', ops: opsOf(verb, rest), ...under }, creator, ...(not_carried ? { say: { not_carried } } : {}) };
   }
   // souls#6463: `--along <path> --step m` spaces a line of things; a build's `--step <name>` is the one that is not a number
+  // souls#6468: `define <record.json> --tops` writes its model's kept tops in, once the home is known (withKeptTops)
+  const tops = (verb === 'define' || (verb === 'check' && rest[0] === 'define')) && rest.includes('--tops');
+  if (tops) rest.splice(rest.indexOf('--tops'), 1);
   const spaced = alongOf(rest) !== undefined ? rest.findIndex((w, k) => w === '--step' && /^\d+(\.\d+)?$/.test(String(rest[k + 1]))) : -1;
   const spacing = spaced >= 0 ? rest.splice(spaced, 2)[1] : undefined;
   const build = takeOpt(rest, '--build'), step = takeOpt(rest, '--step');
@@ -912,7 +978,7 @@ export function requestOf(argv) {
   if (v === 'place' && other !== undefined && !plain.includes('--in')) plain = [...plain, '--in', other];
   const ops = opsOf(v, plain, { related: !!relation });
   const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under };
-  return { req, creator, ...(relation ? { relation } : {}) };
+  return { req, creator, ...(relation ? { relation } : {}), ...(tops ? { tops: true } : {}) };
 }
 
 const RELATIONS = ['--beside', '--dir', '--dist', '--facing', '--on', '--near', '--inside', '--against', '--count'];
@@ -1463,6 +1529,12 @@ if (isMain(import.meta.url)) {
       req = sent;
       if (chose) asked.say = { ...asked.say, chose };
     }
+    // souls#6468: define --tops: the model's kept tops as the record's floors; a refusal here sends nothing
+    if (asked.tops && req?.ops) {
+      const said = [];
+      req = { ...req, ops: req.ops.map((o) => { if (o?.op !== 'define') return o; const t = withKeptTops(o, home); said.push(t.say); return t.op; }) };
+      asked.say = { ...asked.say, ...said[0] };
+    }
     // souls#6464: a move into another parent as one batch of remove and place, and state names and stock as fields,
     // made on the copy with the home's kinds; a refusal here sends nothing.
     let moved = null;
@@ -1550,6 +1622,8 @@ if (isMain(import.meta.url)) {
     req = inSession(home, req);
     const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req);
     recordEdit(home, req, answer);
+    // souls#6468: a model's answer is kept in the home by its hash, for define --tops
+    if (req?.op === 'upload') asked.say = { ...asked.say, ...keepUpload(home, answer) };
     // souls#6464: a move into another parent gives the thing a new id, said plainly
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
