@@ -87,11 +87,11 @@ export const ERRANDS = [
   { id: 'name-place', does: 'walk', run: (s) => s.act(`walk:${HOUSE}`) },
   { id: 'name-thing', does: 'walk', run: (s) => s.act('walk:plaza fountain') },
   { id: 'name-soul', does: 'walk', run: (s) => s.act('walk:Otto') },
-  // souls#6431: an errand of two acts (walk to the kitchen, sit on a chair in it) is one `plan`, as `help time` writes
+  // souls#6431: an errand of two acts (walk to the living room, sit in its armchair) is one `plan`, as `help time` writes
   // it: one seat command, no turn between; its ids come from finds made before it (not counted), and its end is read
-  // from `plan` as the listener would hand it (not counted)
+  // from `plan` as the listener would hand it (not counted). Not the kitchen chairs: the probes below need them free.
   { id: 'plan-walk-sit', does: 'sit', run: async (s) => {
-    const room = await s.id('kitchen', { quiet: true }), chair = await s.id('kitchen chair 2', { quiet: true });
+    const room = await s.id('living room', { quiet: true }), chair = await s.id('armchair', { quiet: true });
     const set = await s.cli('plan', `act walk:${room}`, `act sit:${chair}`);
     return set.ok === false ? set : s.planEnd();
   } },
