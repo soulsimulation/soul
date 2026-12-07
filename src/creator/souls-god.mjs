@@ -142,6 +142,10 @@
 //   souls-god.mjs event <room or ground id> '<words>' --when HH:MM|<world µs>us [--for <minutes>] [--at x,y,z]
 //                                                a calendar entry there (eden:calendar_entry), its words kept by the
 //                                                world for everyone; HH:MM is its next one on the world's calendar
+//   souls-god.mjs place|batch ... --announce '<words>' [--for <minutes>]   and a notice at the (first) placed thing, in
+//                                                its parent at its spot, from now for an hour (or --for): the same
+//                                                edit, so one undo takes both; `whatson` lists it (souls#6475)
+//   souls-god.mjs announce <id> '<words>' [--for <minutes>]   the same notice at a thing already there
 //   souls-god.mjs about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']
 //                         | --set '{"title":..,"aliases":[..],"uses":[..],"what":..}' | --clear
 //                                                a place's or a thing's title, aliases, uses (field 109: what one goes
@@ -240,6 +244,7 @@ export const VERBS = [
   'about',
   'access',
   'ack',
+  'announce',
   'answer',
   'apply-batch',
   'arrival',
@@ -346,6 +351,7 @@ export const FIX = {
   'joint-undeclared': 'joins are named only for a part whose kind declares a joint (its entry\'s links): place a part of such a kind, or leave --joins out',
   'connectors-do-not-mate': 'join a part only to parts its connectors mate with: a beam to frames, a joist to beams, a sheet to joists',
   'support.none': 'place what it stands on or rests on first, in the order a crew builds (frames, beams, joists, sheets), or name its joins',
+  'announce.no-spot': 'announce a thing that stands somewhere (describe <id> gives its parent and spot), or use event <room or ground id> \'<words>\' --when HH:MM --at x,y,z',
   'edit.name-twice': 'give each place in a batch its own "name" number',
   'edit.root': 'the world\'s root is never moved or removed',
   'edit.stale': 'something you changed was changed by someone else first: describe, then send again',
@@ -629,11 +635,55 @@ export function eventOf(words) {
   const when = takeOpt(args, '--when'), long = takeOpt(args, '--for'), at = takeOpt(args, '--at');
   const how = "event <room or ground id> '<words>' --when HH:MM|<world µs>us [--for <minutes>] [--at x,y,z]";
   if (args.length !== 2 || !args[1].trim() || !when) throw usage(how);
-  const minutes = long === undefined ? 60 : Number(long);
-  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 7 * 24 * 60) throw usage('--for is whole minutes, 1 to a week');
+  const minutes = minutesOf(long);
   const us = /^(\d+)us$/.exec(when), hm = /^([01]\d|2[0-3]):[0-5]\d$/.test(when);
   if (!us && !hm) throw usage(how);
   return { into: args[0], words: args[1].trim(), ...(us ? { start: Number(us[1]) } : { when }), minutes, ...(at ? { at: xyz(at) } : {}) };
+}
+
+/** `--for <minutes>`: whole minutes, 1 to a week; 60 when not given. */
+const minutesOf = (long) => {
+  const minutes = long === undefined ? 60 : Number(long);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 7 * 24 * 60) throw usage('--for is whole minutes, 1 to a week');
+  return minutes;
+};
+
+/** souls#6475: `place ... --announce '<words>' [--for <minutes>]` (and batch's): the words and how long, taken out of `args`. */
+export function announceOf(args) {
+  const words = takeOpt(args, '--announce'), long = takeOpt(args, '--for');
+  if (words === undefined) { if (long !== undefined) throw usage('--for <minutes> goes with --announce \'<words>\''); return null; }
+  if (!String(words).trim() || String(words).startsWith('--')) throw usage("--announce '<words>': quote the words as one argument");
+  return { words: String(words).trim(), minutes: minutesOf(long) };
+}
+
+/** souls#6475: `announce <id> '<words>' [--for <minutes>]`: a notice at a thing already there. */
+export function announceVerbOf(words) {
+  const args = [...words], long = takeOpt(args, '--for');
+  if (args.length !== 2 || !args[1].trim()) throw usage("announce <id> '<words>' [--for <minutes>]");
+  return { node: args[0], words: args[1].trim(), minutes: minutesOf(long) };
+}
+
+/**
+ * souls#6475: the batch with a notice at its first placed thing appended: a calendar entry in that thing's parent at its
+ * spot (always `at`: a notice is at the thing, not beside a notice board), from `start` (world µs) for `minutes`, under
+ * the next free name. The place must have a spot (`--at`, or a relation that chose one).
+ */
+export function withAnnounce(ops, { words, minutes, start }) {
+  const thing = Array.isArray(ops) ? ops.find((o) => o?.op === 'place') : undefined;
+  if (!thing) throw usage('--announce goes with a place: it puts the notice at the placed thing');
+  if (!Array.isArray(thing.at)) throw usage('--announce puts the notice at the thing\'s spot: give it --at x,y,z (or --beside, --near, ...)');
+  const name = Math.max(0, ...ops.map((o) => (Number.isInteger(o?.name) ? o.name : 0))) + 1;
+  return [...ops, ...eventOps({ into: thing.in, words, start, minutes, at: thing.at }).map((o) => ({ ...o, name }))];
+}
+
+/** souls#6475: the notice at a thing in `nodes` (describe's, mm): in its parent at its spot, or at its nearest holder's with one. */
+export function announceAt(id, nodes) {
+  const by = new Map(nodes.map((n) => [String(n.id), n]));
+  let n = by.get(String(id));
+  if (!n) throw Object.assign(new Error(`${id} is not a thing in the copy; describe lists them`), { code: 'edit.node-missing' });
+  while (n && !Array.isArray(n.at)) n = by.get(String(n.parent));
+  if (!n?.parent) throw Object.assign(new Error(`${id} has no spot in a parent to put a notice at`), { code: 'announce.no-spot' });
+  return { into: n.parent, at: n.at };
 }
 
 /**
@@ -841,6 +891,7 @@ export function requestOf(argv) {
   }
   if (verb === 'where' || verb === 'clear' || verb === 'free') { parseSpace(verb, rest); return { space: verb, args: rest, creator }; }
   if (verb === 'event') return { event: eventOf(rest), creator };
+  if (verb === 'announce') return { announce: announceVerbOf(rest), creator };
   if (verb === 'welcome') {
     if (rest.length > 1) throw usage("welcome '<words>': quote the words as one argument");
     return { directory: '/v1/worlds/welcome', body: { welcome: rest[0] ?? '' }, creator };
@@ -914,6 +965,8 @@ export function requestOf(argv) {
   if ((build === undefined) !== (step === undefined)) throw usage('a build\'s step names both: --build <name> --step <name>');
   const named = build !== undefined ? { build, step } : {};
   const [v, words] = verb === 'check' ? [rest[0], rest.slice(1)] : [verb, rest];
+  // souls#6475: a notice at the placed thing, made in the same edit once the world's time is read
+  const announce = v === 'place' || v === 'batch' ? announceOf(words) : null;
   const relation = v === 'place' || v === 'move' ? relationOf(words, spacing) : null;
   let plain = relation ? withoutRelation(words) : words;
   // Beside another, in the same parent (or near, against, along or between it, or inside it): the parent is filled
@@ -922,7 +975,7 @@ export function requestOf(argv) {
   if (v === 'place' && other !== undefined && !plain.includes('--in')) plain = [...plain, '--in', other];
   const ops = opsOf(v, plain, { related: !!relation });
   const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under };
-  return { req, creator, ...(relation ? { relation } : {}) };
+  return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}) };
 }
 
 const RELATIONS = ['--beside', '--dir', '--dist', '--facing', '--on', '--near', '--inside', '--against', '--count'];
@@ -995,9 +1048,11 @@ export function resolve(req, relation, world) {
     const spots = relationSpots(relation, op.op === 'move' ? { node: self.id } : { kind: op.kind }, { space, kinds: world.kinds ?? {}, entries: world.entries ?? {}, ground });
     const idOf = (id) => (/^\d+$/.test(String(id)) ? Number(id) : id);
     const placed = spots.map((s, i) => {
-      const parent = op.op === 'move' ? String(self.parent) : String(s.in), of = s.of !== undefined && s.of !== null ? nodes.get(String(s.of)) : null;
-      const [x, z] = space.toLocal(parent, s.at), y = op.op === 'move' ? self.at?.[1] ?? 0 : of && String(of.parent) === parent && of.at ? of.at[1] : 0;
-      const o = { ...op, ...(op.op === 'place' ? { in: idOf(parent) } : {}), at: [x, y, z], ...(spots.length > 1 ? { name: i + 1 } : {}) };
+      // souls#6804: a thing moved --inside another room goes into it, a new parent (main makes it souls#6464's move --in)
+      const into = op.op === 'move' && relation.inside !== undefined && s.in != null && String(s.in) !== String(self.parent);
+      const parent = op.op === 'move' && !into ? String(self.parent) : String(s.in), of = s.of !== undefined && s.of !== null ? nodes.get(String(s.of)) : null;
+      const [x, z] = space.toLocal(parent, s.at), y = op.op === 'move' && !into ? self.at?.[1] ?? 0 : of && String(of.parent) === parent && of.at ? of.at[1] : 0;
+      const o = { ...op, ...(op.op === 'place' || into ? { in: idOf(parent) } : {}), at: [x, y, z], ...(spots.length > 1 ? { name: i + 1 } : {}) };
       if (s.yaw !== null) o.yaw = ((Math.round(((s.yaw - (space.planOf(parent)?.yaw ?? 0)) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
       return o;
     });
@@ -1202,12 +1257,15 @@ export const withFix = (out) => (out?.ok === false && FIX[out.code] ? { ...out, 
  * a home of its own beside this one (`helpers/<claim>/`, as `.souls` is): its config, the world's kinds, the token and
  * the claim it builds under. The token is printed nowhere.
  */
-async function mintHelper(home, creator, minutes, claim) {
+export async function mintHelper(home, creator, minutes, claim) {
   const seat = readSeat(home, creator);
   const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   const world = config.worlds?.[seat.world];
   if (typeof world?.gateway !== 'string') throw Object.assign(new Error(`no gateway kept for ${seat.world}; pair again`), { code: 'no-gateway' });
-  const url = new URL('/v2/creator-helper', world.gateway.replace(/^ws/, 'http'));
+  // soulsimulation/souls#6342: built as the edit address is (daemon.mjs `sendBulk`), the world's `/w/<slug>` kept
+  const url = new URL(world.gateway.replace(/^ws/, 'http'));
+  url.pathname = url.pathname.replace(/\/v2\/ws$/, '') + '/v2/creator-helper';
+  url.search = ''; url.hash = '';
   if (minutes !== undefined) url.searchParams.set('minutes', String(minutes));
   const r = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
   const got = await r.json().catch(() => ({}));
@@ -1461,6 +1519,15 @@ if (isMain(import.meta.url)) {
       asked.req = when.ok ? { op: 'edit', ops: eventOps({ ...e, start: when.worldUs }) } : null;
       if (!asked.req) { out(withFix(when)); process.exit(1); }
     }
+    // souls#6475: the world's time now, as the daemon's copy maps it (status), else the machine's, as a world without a
+    // mapping runs on it (the daemon's worldNowOrReal)
+    const nowOf = async () => { const st = await call(home, creator, { op: 'status', peek: true }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 }); return Number.isSafeInteger(st?.worldUs) ? st.worldUs : Date.now() * 1000; };
+    if (asked.announce?.node !== undefined) {
+      // a notice at a thing already there: its parent and spot from the copy, the one operation sent
+      const a = asked.announce, d = await call(home, creator, { op: 'describe' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
+      if (d.ok === false) { out(withFix(d)); process.exit(1); }
+      try { asked.req = { op: 'edit', ops: eventOps({ ...announceAt(a.node, d.nodes ?? []), words: a.words, start: await nowOf(), minutes: a.minutes }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'failed', detail: e.message })); process.exit(1); }
+    }
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const ask = (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms });
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
@@ -1486,7 +1553,7 @@ if (isMain(import.meta.url)) {
           let world;
           try { sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000)); world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')); } finally { rmSync(tmp, { recursive: true, force: true }); }
           const d = sure(await ask({ op: 'describe' }, 15_000)), self = d.nodes.find((n) => n.id === String(mv.node));
-          let into = mv.in, at = mv.at, yaw = self?.yaw;
+          let into = mv.in, at = mv.at, yaw = mv.yaw ?? self?.yaw;
           if (!at && self) {
             // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
             const s = sure(await ask({ op: 'space' }, 15_000));
@@ -1508,6 +1575,10 @@ if (isMain(import.meta.url)) {
         out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
         process.exit(1);
       }
+    }
+    // souls#6475: place's or batch's --announce: the notice at the placed thing, in the same edit (one undo takes both)
+    if (req?.ops && asked.announce && asked.announce.node === undefined) {
+      try { req = { ...req, ops: withAnnounce(req.ops, { ...asked.announce, start: await nowOf() }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
     }
     // A place's named joins as its joints, of the type its kind declares (racks, lane C).
     if (req?.ops) {
