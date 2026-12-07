@@ -107,7 +107,7 @@ const DECK_X = -1.5;
 function recordFile(name, hash) {
   const f = join(dir, `${name}.json`);
   writeFileSync(f, JSON.stringify({ format: 'souls-entry/1', kind: `tops:${name}`, owner: 'thing',
-    geometry: { bounds_mm: [6000, 900, 3000], solids_mm: [[2250, 0, 750, 750, 0, 0, 900]] }, looks: { model: `upload:${hash}` }, text: { card: 'A low deck with a block beside it.' } }));
+    geometry: { bounds_mm: [6000, 900, 3000], solids_mm: [[2250, 0, 750, 750, 0, 0, 900]] }, children: { floor: { kind: 'eden:floor', most: 2 } }, looks: { model: `upload:${hash}` }, text: { card: 'A low deck with a block beside it.' } }));
   return f;
 }
 const placed = (answer) => { assert.equal(answer.ok, true, JSON.stringify(answer)); return Object.values(answer.names)[0]; };
