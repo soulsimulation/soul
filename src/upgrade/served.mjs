@@ -343,7 +343,9 @@ export async function handOver(home, { within = 10_000 } = {}) {
  * `/v1/config` is asked within `within`: the agent runs `upgrade` at every session's start, so a network that drops
  * what it is sent costs a few seconds and `upgrade.unreachable`, not the 30 s a file is given.
  */
-export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN_MS }) {
+export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN_MS, auto = false }) {
+  // #6436: an `upgrade` asked for (not the running client's own, auto.mjs) tries again a version that failed by itself.
+  if (!auto) { try { if (JSON.parse(readFileSync(join(home, AUTO_RECORD), 'utf8')).ok === false) rmSync(join(home, AUTO_RECORD), { force: true }); } catch { /* none */ } }
   const cfg = readConfig(home), site = siteOfHome(cfg), have = cfg.client ?? version;
   if (!site) return { current: true, version: have, note: 'no site yet: pair a Soul first' };
   const c = await servedBy(site, within);
@@ -360,7 +362,10 @@ export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN
 // An agent starting a session runs `upgrade` itself (4 Dec, the skill's first rule; until then it asked its owner
 // first). `status` and `look` say `update` too: they ask the home's site what it serves (souls.mjs), not the platform
 // feed, which is read every 6 h.
-export const CHECK_EVERY_MS = 10 * 60_000, CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
+// #6436: a running client checks as often (auto.mjs); SOULS_CLIENT_CHECK_MS is a test's shorter interval, nothing else.
+export const CHECK_EVERY_MS = Number(process.env.SOULS_CLIENT_CHECK_MS) || 10 * 60_000, CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
+/** #6436: what the running client's own install did last (auto.mjs). */
+export const AUTO_RECORD = join('upgrade', 'auto.json');
 const CHECKED = '.client-check.json', X_Y_Z = /^\d+\.\d+\.\d+$/;
 
 /**

@@ -227,6 +227,8 @@ import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
 import { converse, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
+import { CHECK_EVERY_MS, clientUpdate } from '../upgrade/served.mjs';
+import { autoInstall, claimNotice } from '../upgrade/auto.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
 // gatewayd's `REPLACED`: another client of this Soul signed in, and this socket was let go; or, asked only if free, a
@@ -702,7 +704,7 @@ async function sendBulk(bytes, sequence) {
 
 /** Signed in and current: intents go now, and (once a socket) the subscription to what this Soul hears (C6). */
 function current() {
-  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); } // a new sign-in knows nothing yet
+  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(); } // a new sign-in knows nothing yet
   signedIn = true;
   sayListening();
   tellRead();
@@ -1610,6 +1612,20 @@ const CONFIRM_EVERY_MS = 4000, CONFIRM_SPREAD_MS = 2000;
 const confirmWait = () => CONFIRM_EVERY_MS - CONFIRM_SPREAD_MS / 2 + Math.random() * CONFIRM_SPREAD_MS;
 let confirmAfter = confirmWait();
 
+/**
+ * #6436: a running client keeps itself current. At each sign-in and every CHECK_EVERY_MS, the home's site is asked what
+ * it serves (the answer kept for the whole home, served.mjs `clientUpdate`); a newer client is installed by one
+ * detached process per home (auto.mjs), never inside this one. A check that fails says nothing. A client run from
+ * source (no version) never installs one.
+ */
+function updateCheck() {
+  if (!CLIENT.version || stopping) return;
+  clientUpdate({ home, version: CLIENT.version }).then((u) => { if (u && !stopping) autoInstall(home, u.to); }, () => {});
+}
+setInterval(updateCheck, CHECK_EVERY_MS).unref();
+/** #6436: what the client's own install did, told once per home on the first delivery after it: never a delivery alone. */
+function told(lines) { try { const l = claimNotice(home); if (l) lines.push(l); } catch { /* told by the next */ } }
+
 const OPS = new Set([
   'away', 'presence', 'bell',
   'moment',
@@ -1886,6 +1902,7 @@ async function answer(req, conn = null) {
         ...((req.cast === true || arrive(), arrival()) ?? { in_world: seat.grant.actor !== 'creator' }), // `cast` sends nothing
         listener: listenerOf(), // #5921: a live `stream` holding the owner's presence, and their answer to it
         rssBytes: rss, heapBytes: heapUsed, upMs: Date.now() - since, now: state.now ?? null, daemonClient: CLIENT, lastCommand: lastAsked,
+        going: going.length, // #6436: this Soul's acts still going; the client installs itself only while every Soul has none
         beatLateMs: Math.max(beatLate.worst, beatLate.last),
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
         ...(req.cast === true ? { cast: castOf() } : {}), // K51 (#6203): `cast`'s one line
@@ -2005,6 +2022,7 @@ async function answer(req, conn = null) {
       for (const l of lines) if (l.kind === 'mail') handedMail.add(l.id);
       if (handed.length) saveWakes(); else listDelivery(lines);
       lines.push(...handed.map((w) => wakeLine(w, { replay })));
+      if (lines.length && kinds.has('update')) told(lines);
       return { ok: true, cursor: eventN, daemon: process.pid, lines, ...(stopped() ? { stopped: true } : {}) };
     }
     case 'next': {
@@ -2081,6 +2099,7 @@ async function answer(req, conn = null) {
       if (gone()) return { ok: false, code: 'reader-gone' };
       if (streamGen !== gen) return { ok: true, stopped: true, lines: [], daemon: process.pid };
       if (superseded()) return { ok: true, superseded: true, lines: [], daemon: process.pid };
+      if (lines.length) told(lines);
       return { ok: true, lines, ...(left ? { left } : {}), daemon: process.pid, queue: nextQueue.view(), ...(lines.length ? {} : { timedOut: true }) };
     }
     case 'stream-stop': {

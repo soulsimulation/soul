@@ -1,0 +1,201 @@
+// soulsimulation/souls#6436: a running client keeps itself current, with no session start and no turn. A home of five
+// Souls on a served client 1.0.0, each Soul's background process running and one `next` listener attached; the home's
+// site starts serving 1.1.0 and nobody runs a command. No world program: each process is disconnected (the check and
+// the install never need the world), and the items are wakes fired by an event. Needs the kit's library (npm run kit).
+
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { request } from '../daemon/client.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { lineOf } from '../home/cast.mjs';
+import { build } from '../../served/build.mjs';
+import { AUTO_LOCK, AUTO_RECORD, installOnce, readRecord } from './auto.mjs';
+import { firstInstall, readConfig, upgradeBundle } from './served.mjs';
+
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const LIB = process.env.SOULS_REPLICA_PKG ?? join(REPO, 'kit', 'lib');
+const SERVE = join(REPO, 'kit', 'share', 'v2', 'client', 'served', 'serve.mjs');
+const skip = !existsSync(join(LIB, 'replica_bg.wasm')) || !existsSync(SERVE) ? 'no kit: npm run kit' : false;
+const CHECK_MS = 1000;
+const dir = mkdtempSync(join(tmpdir(), 'soul-auto-'));
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const SOULS = [1, 2, 3, 4, 5].map((n) => `s_auto${n}`);
+const folder = join(dir, 'owner'), home = join(folder, '.souls');
+const env = { PATH: process.env.PATH, HOME: dir, SOULS_HOME: home, SOULS_CLIENT_CHECK_MS: String(CHECK_MS) };
+const served = {};
+let serving, server, site, listener;
+
+async function waitFor(f, ms = 60_000, what = 'the condition') {
+  for (const until = Date.now() + ms; ;) {
+    const v = await Promise.resolve().then(f).catch(() => null);
+    if (v) return v;
+    if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
+    await sleep(100);
+  }
+}
+/** A command of the home's client, as an agent runs it, without blocking this process (which serves the site). */
+function soul(args, { wait = true } = {}) {
+  const p = spawn(process.execPath, [join(folder, 'soul.mjs'), ...args], { cwd: folder, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const out = { p, stdout: '', stderr: '', code: null };
+  p.stdout.on('data', (d) => { out.stdout += d; });
+  p.stderr.on('data', (d) => { out.stderr += d; });
+  out.done = new Promise((ok) => p.on('close', (code) => { out.code = code; ok(out); }));
+  return wait ? out.done : out;
+}
+const lines = (out) => out.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+const ask = (s, req) => request(runtimeOf(home, s).socket, req, 3000);
+const statusOf = (s) => ask(s, { op: 'status' }).catch(() => null);
+/** Every file under each Soul's folder but its runtime: what an install must not change. */
+function soulFiles() {
+  const out = {};
+  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) { if (e.name !== 'runtime') walk(p); } else out[p.slice(home.length)] = sha(readFileSync(p)); } };
+  walk(join(home, 'souls'));
+  return out;
+}
+/** The client the home runs: its files and record. */
+function clientFiles() {
+  const out = { config: sha(readFileSync(join(home, 'config.json'))) };
+  for (const f of readdirSync(join(home, 'bin'))) if (!['client', 'lib'].includes(f)) out[f] = sha(readFileSync(join(home, 'bin', f)));
+  return out;
+}
+
+before(async () => {
+  if (skip) return;
+  for (const [k, v] of [['v1', '1.0.0'], ['v2', '1.1.0'], ['bad', '1.2.0']]) build({ out: served[k] = join(dir, `served-${v}`), version: v, pkg: LIB });
+  // The changed bundle: 1.2.0's description, with one byte of its client changed.
+  const b = readFileSync(join(served.bad, 'eden.mjs'));
+  b[b.length - 2] ^= 1;
+  writeFileSync(join(served.bad, 'eden.mjs'), b);
+  serving = served.v1;
+  const { answer } = await import(SERVE);
+  server = createServer((req, res) => {
+    const a = answer(serving, new URL(req.url, 'http://x').pathname);
+    if (!a) return res.writeHead(404).end();
+    res.writeHead(a.status, { 'content-type': a.type }).end(a.body);
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  site = `http://127.0.0.1:${server.address().port}/local`;
+
+  // A home on 1.0.0 with five Souls of one world (a gateway nobody listens on), each Soul's process started by a command.
+  mkdirSync(folder, { recursive: true });
+  await firstInstall({ home, url: site });
+  writeFileSync(join(folder, 'soul.mjs'), readFileSync(join(served.v1, 'soul.mjs')));
+  const cfg = readConfig(home);
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ ...cfg, worlds: { test: { gateway: 'ws://127.0.0.1:1/v2/ws' } } }, null, 2) + '\n');
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries(SOULS.map((s, k) => [s, { test: {
+    token: `soul-${String(k + 1).padStart(2, '0').repeat(16)}-2.${randomBytes(32).toString('hex')}` } }])) }), { mode: 0o600 });
+  for (const s of SOULS) {
+    const r = await soul(['status', '--soul', s]);
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+  }
+  for (const s of SOULS) {
+    assert.equal((await statusOf(s))?.daemonClient?.version, '1.0.0');
+    await ask(s, { op: 'wake', do: 'add', rule: { when: { event: 'test:ring' }, why: 'The bell rang' } });
+  }
+});
+
+after(async () => {
+  listener?.p.kill();
+  for (const s of SOULS) await ask(s, { op: 'stop' }).catch(() => {});
+  server?.closeAllConnections?.();
+  server?.close();
+  await sleep(200);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('A1, A2, A4: the site serves 1.1.0; with no command, all five processes move to it; the listener stays and loses nothing', { skip, timeout: 120_000 }, async () => {
+  const s0 = await statusOf(SOULS[0]);
+  assert.equal(s0.going, 0, 'A4: status gives the acts still going');
+  // An item waiting for Soul 2 across the move, and one `next` attached to Soul 1.
+  assert.equal((await ask(SOULS[1], { op: 'event', event: { name: 'test:ring' } })).fired > 0, true);
+  listener = soul(['next', '--soul', SOULS[0]], { wait: false });
+  await waitFor(async () => (await statusOf(SOULS[0]))?.listener?.next?.waiting, 10_000, 'the listener');
+  const before = soulFiles(), pids = await Promise.all(SOULS.map(async (s) => (await statusOf(s)).pid));
+
+  const t0 = Date.now();
+  serving = served.v2;
+  await waitFor(async () => (await Promise.all(SOULS.map(statusOf))).every((s) => s?.daemonClient?.version === '1.1.0'), 90_000, 'five processes on 1.1.0');
+  const took = Date.now() - t0;
+  console.log(`A1: five processes on 1.1.0 ${took} ms after the site served it (checks every ${CHECK_MS} ms)`);
+  const after = await Promise.all(SOULS.map(statusOf));
+  assert.ok(after.every((s, k) => s.pid !== pids[k]), 'each Soul has a new process');
+  assert.equal(readConfig(home).client, '1.1.0');
+  await waitFor(async () => readRecord(home)?.ok === true && !existsSync(join(home, AUTO_LOCK)), 10_000, 'the record');
+  assert.deepEqual((({ from, to, ok }) => ({ from, to, ok }))(readRecord(home)), { from: '1.0.0', to: '1.1.0', ok: true });
+
+  // A2: the listener waited through the hand-over and is attached to the new process.
+  assert.equal(listener.code, null, `the listener is still running: ${listener.stdout}${listener.stderr}`);
+  await waitFor(async () => (await statusOf(SOULS[0]))?.listener?.next?.waiting, 60_000, 'the listener on the new process');
+  assert.deepEqual(soulFiles(), before, 'every file of each Soul but its runtime is as it was');
+
+  // The next item reaches the listener once, with the one `update` line riding on it.
+  await ask(SOULS[0], { op: 'event', event: { name: 'test:ring' } });
+  await listener.done;
+  const got = lines(listener);
+  assert.equal(listener.code, 0, listener.stdout + listener.stderr);
+  assert.deepEqual(got.map((l) => l.kind), ['wake', 'update'], JSON.stringify(got));
+  assert.deepEqual([got[1].from, got[1].to], ['1.0.0', '1.1.0']);
+  // The item queued for Soul 2 before the move is handed once, and the update is not told twice.
+  const two = lines(await soul(['next', '--now', '--soul', SOULS[1]]));
+  assert.deepEqual(two.map((l) => [l.kind, l.again ?? false]), [['wake', false]], JSON.stringify(two));
+
+  // A4: cast names the client each Soul's process runs; a line says it only when it is not the home's.
+  const cast = JSON.parse((await soul(['cast', '--json'])).stdout.trim().split('\n').at(-1));
+  assert.deepEqual(cast.souls.map((s) => s.clientVersion), SOULS.map(() => '1.1.0'), JSON.stringify(cast));
+  const row = { ...cast.souls[0], share: { charged: 0, n: 1 } };
+  assert.doesNotMatch(lineOf(row, Date.now(), '1.1.0'), /client 1\.1\.0/);
+  assert.match(lineOf({ ...row, clientVersion: '1.0.0' }, Date.now(), '1.1.0'), /client 1\.0\.0/);
+});
+
+test('A3: a served client with a wrong hash leaves the home as it was, is told once with the next delivery, and is not tried again', { skip, timeout: 60_000 }, async () => {
+  const before = { client: clientFiles(), souls: soulFiles() };
+  serving = served.bad;
+  await waitFor(async () => readRecord(home)?.to === '1.2.0' && !existsSync(join(home, AUTO_LOCK)), 30_000, 'the failed record');
+  const record = readRecord(home);
+  assert.equal(record.ok, false);
+  assert.match(record.reason, /upgrade\.mismatch: eden\.mjs: its hash is not/);
+  assert.deepEqual({ client: clientFiles(), souls: soulFiles() }, before, 'the home is as it was');
+  assert.ok((await Promise.all(SOULS.map(statusOf))).every((s) => s?.daemonClient?.version === '1.1.0'));
+  // Several more checks: no second install.
+  await sleep(4 * CHECK_MS);
+  assert.equal(readRecord(home).at, record.at, 'no second install');
+  // The next delivery carries the one line saying why.
+  await ask(SOULS[2], { op: 'event', event: { name: 'test:ring' } });
+  const got = lines(await soul(['next', '--now', '--soul', SOULS[2]]));
+  assert.deepEqual(got.map((l) => l.kind), ['wake', 'update'], JSON.stringify(got));
+  assert.equal(got[1].ok, false);
+  assert.match(got[1].say, /1\.2\.0.*not installed.*upgrade\.mismatch/);
+  await ask(SOULS[3], { op: 'event', event: { name: 'test:ring' } });
+  assert.deepEqual(lines(await soul(['next', '--now', '--soul', SOULS[3]])).map((l) => l.kind), ['wake'], 'told once per home');
+  // Someone's own `upgrade` clears the record, so the version is tried again; the site serves 1.1.0 again first.
+  serving = served.v2;
+  await upgradeBundle({ home, version: '1.1.0' });
+  assert.equal(existsSync(join(home, AUTO_RECORD)), false);
+});
+
+test('A5: with an act of a Soul still going no install starts; it starts at the first check after the act ends', { skip, timeout: 60_000 }, async () => {
+  // A second home on 1.0.0 whose processes are stand-ins answering `status`.
+  const other = join(dir, 'other', '.souls');
+  mkdirSync(dirname(other), { recursive: true });
+  serving = served.v1;
+  await firstInstall({ home: other, url: site });
+  writeFileSync(join(other, 'credentials.json'), JSON.stringify({ souls: { s_busy: { test: { token: 'x' } } } }), { mode: 0o600 });
+  serving = served.v2;
+  let going = 1;
+  const standIn = async () => ({ ok: true, going, daemonClient: { version: '1.1.0' } });
+  assert.deepEqual(await installOnce(other, { version: '1.0.0', ask: standIn }), { still: false, busy: ['s_busy'] });
+  assert.equal(readConfig(other).client, '1.0.0', 'nothing installed');
+  assert.equal(readRecord(other), null, 'nothing recorded');
+  going = 0;
+  const done = await installOnce(other, { version: '1.0.0', ask: standIn });
+  assert.deepEqual([done.ok, done.from, done.to], [true, '1.0.0', '1.1.0'], JSON.stringify(done));
+  assert.equal(readConfig(other).client, '1.1.0');
+});
