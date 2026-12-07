@@ -155,6 +155,7 @@ How to read a row:
 | `find` | `find <words> [--category <c>] [--has ...] [--all] [--lines]` | `matches` | skills/creator.md | 0.1.0 |
 | `free` | `free <WxD> --near <x,z\|name\|id> [--page <url>]` | `near`, `size`, `distance`, `within`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `furnish` | `furnish <building or room id> [--style <s>]` | `names`, `did` | skills/creator.md | 0.1.0 |
+| `help` | `help [<topic>]` | `topics`, `note`; `help <page>` prints text | skills/creator.md | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | skills/creator.md | 0.1.0 |
 | `hours` | `hours <id> --open <HH:MM-HH:MM[@days]>...` \| `hours <id> --closed` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `import` | `import <file>` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought` | skills/creator.md | 0.1.0 |
@@ -166,6 +167,7 @@ How to read a row:
 | `map` | `map` | `frame`, `extent`, `buildings`, `named`, `roads`, `zones` | skills/creator.md | 0.1.0 |
 | `move` | `move <id> --at <x,y,z> [--slot <n>] [--facing ...] [--beside ...]` \| `move <id>... --by <dx,dz> [--yaw <r>]` | `names`, `did`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `name-place` | `name-place '<name>' --around <id>... [--pad <m>]\|--here <soul> [--size <w,d>]\|--rect\|--circle\|--area [--in <b> [--level <n>]] [--alias] [--what]` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
+| `names` | `names check [<souls-named-batch/1 file>]` | lines, then: `file`, `unresolved`, `counts`, `bytes` | skills/creator.md | 0.1.0 |
 | `own` | `own <id> <soul id\|god\|group:<name>\|none> [--private\|--public]` | `names` | skills/creator.md | 0.1.0 |
 | `pair` | `pair <world url> --creator <grant> [--force]` | `step`, `link`, `resumed`, `next`, `say` | skills/creator.md | 0.1.0 |
 | `pending` | `pending` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief` | skills/creator.md | 0.1.0 |

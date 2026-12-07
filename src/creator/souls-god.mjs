@@ -73,6 +73,9 @@
 //                                                (by the file's own name, kept as the thing's first alias) and removes;
 //                                                --dry-run sends nothing, checks each edit on the copy (named.mjs);
 //                                                --terrain <file> gives the ground's tiles to a copy that came without them
+//   souls-god.mjs names check [<file>]          the naming convention (help names) held against such a file's about and
+//                                                place ops, or the world's named rows: a line per break (souls#6454)
+//   souls-god.mjs help [<topic>]                 the Soul command's help pages, as text
 //   place <kind> --in <id> --beside <id> [--dir n|ne|e|se|s|sw|w|nw] [--dist m]   beside another (default e, 1 m)
 //   place <kind> --on <id>                       in or on another: its first free slot for a thing, if it has one
 //   place|move ... --facing <id|n|e|s|w>         turned to face another, or a compass point
@@ -197,7 +200,9 @@ import { inSession, recordEdit, sessionAct } from './session.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
-import { commandPrefix } from '../cli/help-text.mjs';
+import { commandPrefix, inShape } from '../cli/help-text.mjs';
+import { indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
+import { namesCheck } from './names.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -223,6 +228,7 @@ export const VERBS = [
   'find',
   'free',
   'furnish',
+  'help',
   'history',
   'hours',
   'import',
@@ -234,6 +240,7 @@ export const VERBS = [
   'map',
   'move',
   'name-place',
+  'names',
   'own',
   'pair',
   'pending',
@@ -307,7 +314,7 @@ export const FIX = {
   'edit.checker-busy': 'the world is still checking 8 edits sent before this one: wait for their answers, then send it again',
   'edit.too-many-operations': 'split the batch: at most 256 operations',
   'edit.too-many-nodes': 'remove less at once',
-  'edit.batch': 'see the usage: souls-god.mjs with no arguments; a field\'s plain string is a name (namespace:name): give a placed thing the name Souls see it by as "title": "rack frame 1"',
+  'edit.batch': 'the creator guide (creator.md, which the world serves) lists each operation\'s fields; a field\'s plain string is a name (namespace:name): give a placed thing the name Souls see it by as "title": "rack frame 1"',
   'edit.unanswered': 'the world did not answer in time (10 s, a land edit 120 s): describe to see whether it was done',
   'undo.nothing': 'there is no edit left to undo',
   'undo.nothing-to-redo': 'redo follows an undo; a new edit clears what could be redone',
@@ -339,7 +346,7 @@ export const FIX = {
   'edit.terrain-under-soul': 'a Soul stands where the ground would change: shape the land elsewhere, or when it has moved',
   'edit.terrain-under-building': 'a building stands where the ground would change: shape the land clear of it',
   'edit.terrain-unsettled': 'a thing resting there was not moved with the ground: describe again and send the land verb again',
-  'land.flag': 'see the usage: souls-god.mjs with no arguments',
+  'land.flag': 'the creator guide (creator.md, which the world serves) lists land\'s shapes and their flags',
   'land.too-many-things': 'shape a smaller area, or one with fewer things on it',
   'land.no-water': 'name a pond, lake or river\'s id from describe',
   'land.nothing': 'shape the land on the world\'s ground',
@@ -411,7 +418,7 @@ export const FIX = {
   'soul-connected': `this world's directory is older and moves a seat from another device only when asked to: ${commandPrefix()} god pair <world url> --creator <grant> --force, and the other device is disconnected once the owner approves`,
   'hours.malformed': 'hours <id> --open HH:MM-HH:MM[@sat,sun|@mon-fri] (repeat --open), or --closed',
   'nothing-by-that-name': 'give x,z in metres, or a name or id describe lists',
-  'no-browser': 'install a headless browser: npm i -g playwright && npx playwright install chromium',
+  'no-browser': 'install a headless browser, one command at a time: `npm i -g playwright`, then `npx playwright install chromium`',
   'name-ambiguous': 'give one of the ids in choices',
   'named.file': 'apply-batch <file>: a souls-named-batch/1 file readable here',
   'named.format': 'a souls-named-batch/1 file: {"schema": "souls-named-batch/1", "ops": [...]}, as worlds/patches/*/batch.json',
@@ -724,6 +731,13 @@ export function requestOf(argv) {
   const under = claim === undefined ? {} : { claim: claimId(claim) };
   const [verb = 'status', ...rest] = args;
   if (!VERBS.includes(verb)) throw Object.assign(new Error(`one of ${VERBS.join(', ')}`), { code: 'unknown-command' });
+  // souls#6454: the help pages the Soul command prints (help/pages.mjs), as text; with no topic, their index
+  if (verb === 'help') { if (rest.length > 1) throw usage('help [<topic>]'); return { help: rest[0] ?? null }; }
+  // souls#6454: the naming convention (`help names`) held against a souls-named-batch/1 file, or the whole world
+  if (verb === 'names') {
+    if (rest[0] !== 'check' || rest.length > 2) throw usage('names check [<souls-named-batch/1 file>]');
+    return { names: { file: rest[1] === undefined ? null : absolute(rest[1]) }, creator };
+  }
   if (verb === 'pair') {
     // #5915: --force takes over a creator grant another device holds (W2's force), once the owner approves.
     const force = rest.includes('--force'), words = rest.filter((w) => w !== '--force');
@@ -1188,6 +1202,13 @@ if (isMain(import.meta.url)) {
   const out = (v) => process.stdout.write(JSON.stringify(v) + '\n');
   try {
     const asked = requestOf(process.argv.slice(2));
+    if (asked.help !== undefined) {
+      const page = asked.help === null ? null : pageOf(asked.help);
+      if (asked.help === null) out({ ok: true, topics: indexLines(), note: 'help <topic> prints that page; help creator and help names are a creator\'s' });
+      else if (!page) throw Object.assign(new Error(`no page ${JSON.stringify(asked.help)}: help lists the pages`), { code: 'help-topics' });
+      else process.stdout.write(inShape(page === 'skill' ? skillText(null) : pageText(page)));
+      process.exit(0);
+    }
     // 0.133 Q2: a creator's pairing adds to a home, so it never takes a parent folder's
     const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
     if (asked.pair !== undefined) { out(await godPair(home, asked.pair, asked.creator, asked.force)); process.exit(0); }
@@ -1275,6 +1296,12 @@ if (isMain(import.meta.url)) {
       // A reviewed named batch (named.mjs): each op's outcome a line, then the summary.
       const { runNamed } = await import('./named.mjs');
       const said = await runNamed(asked.named, ask, out);
+      out(withFix(said));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
+    if (asked.names) {
+      const said = await namesCheck(asked.names, ask, out);
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
       process.exit();

@@ -410,3 +410,77 @@ test('#6350 A3: words past 400 characters are cut and said; the echo is short', 
     assert.equal(find(rows, 'chair').cut, undefined, 'nothing cut, nothing said');
   }
 });
+
+// #6448: what the world says a thing is used for (field 109, `row.uses`), a class of words of its own: 3, above what
+// its kind is (2), below any name (4, 5); never a name, so never a misspelt word's reading, a whole name or a head word.
+const benchKinds = { 'eden:bench': { forms: { sit: {} }, card: { text: 'card', category: 'seating', synonyms: ['rest'] }, text: { card: 'A wooden bench.' } } };
+const k6448 = [
+  { id: 'b1', name: 'bench-1', kind: 'eden:bench', scale: 'thing', uses: ['wait for the train'] },
+  { id: 'b2', name: 'bench-2', kind: 'eden:bench', scale: 'thing' },
+  { id: 'tr', name: 'railway-track-1', kind: 'eden:rail_track', scale: 'thing' },
+  { id: 'wa', name: 'Wash', kind: 'eden:place', scale: 'place' },
+  { id: 'sk', name: 'sink-1', kind: 'eden:mars_sink_counter_lip', scale: 'thing', uses: ['wash hands'] },
+  { id: 'tb', name: 'wait-table', kind: 'eden:bench', scale: 'thing' },
+  { id: 'wr', name: 'room-7', kind: 'eden:waiting_room', scale: 'thing' },
+];
+const both6448 = (list = k6448) => [list, new Map(list.map((r) => [r.id, r]))];
+
+test('#6448 A1: a bench whose use is "wait for the train" is first for "somewhere to wait for the train", and says why', () => {
+  for (const rows of both6448()) {
+    const r = find(rows, 'somewhere to wait for the train', { kinds: benchKinds });
+    assert.equal(r.found[0]?.id, 'b1', JSON.stringify(r.found));
+    assert.ok(r.found[0].why.includes('use: wait train'), JSON.stringify(r.found[0].why));
+    // a use scores between a name and a kind: the bench by its use before another bench by its kind
+    assert.deepEqual(find(rows, 'wait', { kinds: benchKinds }).found.map((f) => f.id), ['tb', 'b1', 'wr'], 'a name, then a use, then a kind');
+    // --verb filters as before
+    assert.deepEqual(find(rows, 'wait', { kinds: benchKinds, verb: 'sit' }).found.map((f) => f.id), ['tb', 'b1']);
+  }
+});
+
+test('#6448 A4: a place named "Wash" comes before a sink whose use is "wash hands"', () => {
+  for (const rows of both6448()) {
+    const r = find(rows, 'wash', {}).found;
+    assert.deepEqual(r.map((f) => f.id), ['wa', 'sk'], JSON.stringify(r));
+    assert.ok(r[1].why.includes('use: wash'), JSON.stringify(r[1].why));
+    assert.equal(find(rows, 'wash hands', {}).found[0]?.id, 'sk', 'every word of the use: the sink, no whole-name bonus to the place');
+  }
+});
+
+test('#6448 A5: a misspelt word is never read as a use word', () => {
+  // "wsah" is no word of a name here but "wash" (the place); the sink is never found, nor named, through its use
+  for (const rows of both6448()) {
+    const r = find(rows, 'wsah', {});
+    assert.ok(!r.found.some((f) => f.id === 'sk'), JSON.stringify(r));
+    assert.ok(!(r.near ?? []).some((f) => f.id === 'sk'), JSON.stringify(r.near));
+  }
+  // nor a misspelt word whose only reading is a use word: nothing is found
+  const sinkOnly = k6448.filter((x) => x.id === 'sk');
+  for (const rows of both6448(sinkOnly)) {
+    const r = find(rows, 'wsah hnads', {});
+    assert.deepEqual(r.found, [], JSON.stringify(r));
+    assert.ok(!(r.read ?? []).length, JSON.stringify(r.read));
+  }
+});
+
+test('#6448 A6: a row whose uses change is found by its new words and not by its old', async () => {
+  const many = (bench) => new Map([...k6448.filter((x) => x.id !== 'b1'), bench, ...Array.from({ length: 2 * INDEX_SLICE }, (_, i) => row(`t${i}`, `tree ${i}`, 'eden:tree'))].map((r) => [r.id, r]));
+  const before = many(k6448[0]);
+  find(before, 'train'); // the index is built a slice a turn
+  await built(before.size);
+  assert.equal(find(before, 'wait for the train').found[0]?.id, 'b1');
+  const after = many({ ...k6448[0], uses: ['watch the boats'] }); // the sync's new row object for the changed node
+  assert.equal(find(after, 'watch the boats').found[0]?.id, 'b1', 'by its new use');
+  assert.ok(!find(after, 'wait for the train').found.some((f) => f.id === 'b1'), 'not by its old');
+  assert.ok(!find(after, 'train').found.some((f) => f.id === 'b1'));
+  const none = many({ ...k6448[0], uses: undefined });
+  assert.ok(!find(none, 'boats').found.some((f) => f.id === 'b1'), 'nor once its uses are gone');
+});
+
+test('#6448: a word read as the kinds that offer it names what a row is, never what it is used for', () => {
+  const kinds = { 'eden:bike': { forms: { ride: {} }, card: { category: 'vehicle', synonyms: ['bicycle'] } }, 'eden:worktop': { card: { category: 'table' } } };
+  const list = [{ id: 'wt', name: 'og-worktop', kind: 'eden:worktop', scale: 'thing', uses: ['fix bikes'] }];
+  for (const rows of [list, new Map(list.map((r) => [r.id, r]))]) {
+    assert.deepEqual(find(rows, 'a bicycle', { kinds }).found, [], 'no bicycle here: the worktop where bikes are fixed is none');
+    assert.equal(find(rows, 'fix my bike', { kinds }).found[0]?.id, 'wt', 'by its own use, as asked');
+  }
+});

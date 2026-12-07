@@ -1,7 +1,8 @@
 // K51 (#6203), on a real local world with no mind: five Souls of one home join the toggles world (`worldd gateway-link`
 // behind the real gateway, `gatewayd`), one is stopped, and `cast` answers in under a second with a line for each:
 // the four running with their place, doing and copy age, the stopped one DOWN with its last known line. `cast` starts
-// no client: the stopped Soul is still stopped after it. souls#6439: a `next` for three Souls is killed and the owner
+// no client: the stopped Soul is still stopped after it. souls#6437: ten Souls of a second home start at once, three
+// are killed, and the next `next --now` for that home brings back ten. souls#6439: a `next` for three Souls is killed and the owner
 // sends one of them a message: `cast` says that Soul is unattended, and still says so across a restart of its client.
 // WORLDD, GATEWAYD, DIRECTORYD and SOULS_REPLICA_PKG name a build (the kit's, or a souls checkout's engine build).
 
@@ -33,8 +34,10 @@ const CAST = [['Ada', 2], ['Bo', 4], ['Cy', 6], ['Di', 8], ['Eve', 10]].map(([na
   name, id: `s_k51${name.toLowerCase()}`, token: `soul-${SCOPE}-${n}.${randomBytes(32).toString('hex')}`,
 }));
 const STOPPED = CAST[4];
+// souls#6437: a second home in the same world, a person with ten Souls: bodies 12 to 30.
+const TEN = Array.from({ length: 10 }, (_, k) => ({ name: `Ten${k}`, id: `s_ten${k}`, token: `soul-${SCOPE}-${12 + 2 * k}.${randomBytes(32).toString('hex')}` }));
 const dir = mkdtempSync(join(tmpdir(), 'souls-k51-'));
-const home = join(dir, 'home', '.souls');
+const home = join(dir, 'home', '.souls'), home10 = join(dir, 'ten', '.souls');
 const procs = [], chats = [];
 const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
 let directory;
@@ -58,9 +61,9 @@ const down = (id) => waitFor(async () => { try { await ask(id, { op: 'status' },
 
 before(async () => {
   const world = join(dir, 'w.sock'), tokens = join(dir, 'tokens.txt'), key = join(dir, 'mailbox.key');
-  writeFileSync(tokens, CAST.map(({ token }) => `${token.split('.')[0]} ${createHash('sha256').update(token).digest('hex')}\n`).join(''));
+  writeFileSync(tokens, [...CAST, ...TEN].map(({ token }) => `${token.split('.')[0]} ${createHash('sha256').update(token).digest('hex')}\n`).join(''));
   writeFileSync(key, randomBytes(32).toString('hex'), { mode: 0o600 });
-  procs.push(spawn(WORLDD, ['gateway-link', '--socket', world, '--lineage', randomBytes(16).toString('hex'), '--epoch', '1', '--rooms', '1', '--bodies', '5', '--no-measures'], { stdio: 'ignore' }));
+  procs.push(spawn(WORLDD, ['gateway-link', '--socket', world, '--lineage', randomBytes(16).toString('hex'), '--epoch', '1', '--rooms', '1', '--bodies', '15', '--no-measures'], { stdio: 'ignore' }));
   await waitFor(() => { try { return statSync(world).isSocket(); } catch { return false; } }, 10_000, 'the world socket');
   // souls#6439: the directory's mailbox, so the owner can send a message, as next-many.world.test.mjs runs it.
   const d = spawn(DIRECTORYD, ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1', '--store', join(dir, 'accounts.db'), '--test-sign-in', '--mailbox-key', key], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -84,11 +87,18 @@ before(async () => {
   }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries(CAST.map(({ id, token }) => [id, { local: { token } }])) }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
+  runtimeOf(home10, TEN[0].id);
+  writeFileSync(join(home10, 'config.json'), JSON.stringify({
+    worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${addr}/v2/ws` } },
+    souls: Object.fromEntries(TEN.map(({ id, name }) => [id, { name, world: 'local' }])),
+  }));
+  writeFileSync(join(home10, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries(TEN.map(({ id, token }) => [id, { local: { token } }])) }), { mode: 0o600 });
 });
 
 after(async () => {
   for (const c of chats) if (c.exitCode === null) c.kill('SIGKILL');
   for (const { id } of CAST) await ask(id, { op: 'stop' }, 2000).catch(() => {});
+  for (const { id } of TEN) await request(runtimeOf(home10, id).socket, { op: 'stop' }, 2000).catch(() => {});
   await stopThenRemove(procs, dir);
 });
 
@@ -116,7 +126,7 @@ test('five Souls, one stopped: cast answers in under a second, the stopped one D
     assert.ok(line && !line.includes('DOWN') && !line.includes('unknown') && /\| copy \d+[sm]$/.test(line), line);
   }
   assert.match(out.souls.find((l) => l.startsWith(`${STOPPED.name} `)), /: DOWN, last known \d+s ago: \S/);
-  assert.match(out.home, /^5 Souls \| budget \d+ of \d+ left this hour, \d+ of \d+ today \| no listener attached \| automation running$/);
+  assert.match(out.home, /^5 Souls \| budget \d+ of \d+ left this hour, \d+ of \d+ today \| no listener attached \| automation running \| memory \d+ MB in 4 processes$/);
 
   const data = await souls('cast', '--json');
   assert.deepEqual(Object.fromEntries(data.souls.map((s) => [s.id, s.client])), Object.fromEntries(CAST.map(({ id }) => [id, id === STOPPED.id ? 'down' : 'running'])));
@@ -164,4 +174,28 @@ test('souls#6439: a `next` for three Souls is killed and one is sent a message: 
   await souls('status', '--soul', ada.id);
   const again = await current(ada.id);
   assert.equal(again.listener.last, a.listener.last, 'the last listener survives a restart');
+});
+
+test('souls#6437: ten Souls of one home start at once and all answer; three killed, the next `next --now` brings back ten', { timeout: 300_000 }, async () => {
+  const env10 = { ...env, SOULS_HOME: home10 };
+  const run = (...args) => new Promise((ok) => execFile(process.execPath, [SOULS, ...args], { env: env10 }, (e, stdout) => ok({ code: e?.code ?? 0, out: stdout })));
+  const ask10 = (id) => request(runtimeOf(home10, id).socket, { op: 'status' }, 3000).catch(() => null);
+  const pidOf = (id) => { try { return JSON.parse(readFileSync(runtimeOf(home10, id).lock, 'utf8')).pid; } catch { return null; } };
+  const t0 = performance.now();
+  const started = await Promise.all(TEN.map(({ id }) => run('status', '--soul', id).then((r) => JSON.parse(r.out.trim().split('\n').at(-1)))));
+  console.log(`ten Souls of one home started at once: all answered in ${Math.round(performance.now() - t0)} ms`);
+  for (const [k, said] of started.entries()) assert.equal(said.ok, true, `${TEN[k].name}: ${JSON.stringify(said)}`);
+
+  const killed = TEN.slice(2, 5), was = killed.map(({ id }) => pidOf(id));
+  for (const pid of was) process.kill(pid, 'SIGKILL');
+  await waitFor(async () => (await Promise.all(killed.map(({ id }) => ask10(id)))).every((s) => s === null), 10_000, 'three killed');
+  const next = await run('next', '--now');
+  assert.ok([0, 3].includes(next.code), `next --now: ${next.code} ${next.out.slice(-300)}`);
+  const back = await Promise.all(TEN.map(({ id }) => ask10(id)));
+  assert.deepEqual(back.map((s) => s?.ok === true), TEN.map(() => true), 'all ten answer');
+  for (const [k, { id }] of killed.entries()) assert.notEqual(pidOf(id), was[k], `${id} runs a new process`);
+  const cast = await run('cast');
+  const home = JSON.parse(cast.out.trim().split('\n').at(-1)).home;
+  console.log(`  ${home}`);
+  assert.match(home, /\| memory \d+ MB in 10 processes$/);
 });

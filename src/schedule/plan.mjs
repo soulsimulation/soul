@@ -8,7 +8,9 @@
 //   plan stop                                        end it
 //
 // A step, one line each:
-//   act <act> [<act> ...]                 a ranked list, as `act` takes it: the first is the act, the rest its fallbacks
+//   act <act> [<act> ...]                 a ranked list, as `act` takes it: the first is the act, the rest its fallbacks;
+//                                         an act of several words in quotes (`act 'walk:living room'`), a name as `act`
+//                                         reads one when the step runs (souls#6651)
 //   wait <n>s|m|h                         a length of time (stored as the real time it ends at)
 //   wait until <ISO time>                 a real time
 //   wait until world HH:MM                a world time, on the published calendar
@@ -50,12 +52,28 @@ const json = (text, code) => {
   try { return JSON.parse(text); } catch { throw new Refused(code, `${text.slice(0, 60)}: JSON on one line`); }
 };
 
+/** souls#6651: a step's words, split on spaces as a shell splits them: what is in single or double quotes keeps its
+ *  spaces (`'walk:living room'`, `walk:"living room"`). Null when a quote is not closed. */
+export function wordsOf(text) {
+  const out = [];
+  let w = null, q = null;
+  for (const ch of String(text)) {
+    if (q) { if (ch === q) q = null; else w += ch; continue; }
+    if (ch === "'" || ch === '"') { q = ch; w ??= ''; } else if (/\s/.test(ch)) { if (w !== null) out.push(w); w = null; } else w = (w ?? '') + ch;
+  }
+  if (q) return null;
+  if (w !== null) out.push(w);
+  return out;
+}
+
 /** One step as written. Refuses by name. */
 export function parseStep(text) {
   const t = String(text ?? '').trim();
   if (!t || t.includes('\n')) throw new Refused('plan-step-empty', 'a step is one line');
-  const [verb, ...rest] = t.split(/\s+/);
+  const [verb] = t.split(/\s+/);
   if (verb === 'act') {
+    const rest = wordsOf(t.slice(3));
+    if (!rest || rest.some((w) => !w.trim())) throw new Refused('plan-step-act', 'a quote is not closed or holds nothing: act \'walk:<words>\' [...]');
     if (rest.length < 1 || rest.length > ACTS_MOST) throw new Refused('plan-step-act', `act <act> [...] (1 to ${ACTS_MOST})`);
     return { kind: 'act', acts: rest, text: t };
   }
@@ -123,8 +141,10 @@ export function stateOf(p) {
     ...(p.current?.limitAt !== undefined ? { limit: iso(p.current.limitAt) } : {}),
     ...(p.paused?.note ? { note: p.paused.note } : {}), ...(p.paused?.reason ? { reason: p.paused.reason } : {}),
     ...(p.paused?.detail ? { detail: p.paused.detail } : {}), ...(p.paused?.try ? { try: p.paused.try } : {}),
+    ...(p.paused?.choices ? { choices: p.paused.choices } : {}),
     ...(p.paused?.lateMs ? { lateMs: p.paused.lateMs } : {}),
-    done: p.done.map((d) => ({ step: d.n + 1, ...(d.skipped ? { skipped: true } : {}), ...(d.lateMs ? { lateMs: d.lateMs } : {}), ...(d.found ? { found: d.found } : {}) })),
+    done: p.done.map((d) => ({ step: d.n + 1, ...(d.skipped ? { skipped: true } : {}), ...(d.lateMs ? { lateMs: d.lateMs } : {}), ...(d.found ? { found: d.found } : {}),
+      ...(d.resolved ? { resolved: d.resolved } : {}) })),
     left: p.steps.slice(p.step + (p.status === 'done' ? 0 : 1)).map((x) => x.text),
     ends: iso(p.endsAt),
   };

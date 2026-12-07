@@ -171,7 +171,7 @@ A step is one of three things:
 
 | Step | What it is | Ends when |
 |---|---|---|
-| `act` | a ranked list, as `act` takes it: the first is the act, the rest its fallbacks | the world's receipt for it is final |
+| `act` | a ranked list, as `act` takes it: the first is the act, the rest its fallbacks; a name is read as `act` reads it when the step runs (exactly one match, else the step is handed back with the choices), and an act of several words is quoted inside the step (`"act 'walk:living room'"`) | the world's receipt for it is final |
 | `wait` | a real time, a world time, a length of time, an event (a wake rule's pattern), or a condition on what the Soul perceives; an event or a condition carries a limit, one hour unless given | the time comes, the event happens, the condition holds, or the limit passes |
 | `wake` | a wake point: a note the agent writes to its own future turn | the turn answers |
 

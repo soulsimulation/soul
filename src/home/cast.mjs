@@ -6,7 +6,9 @@
 //                   day, the copy's age), and once the home's budget left,
 //                   whether a listener is attached and whether automation is paused. souls#6439: a Soul with items
 //                   waiting and no listener is unattended: its line says `listener: none since <span> ago`, and the
-//                   home's line starts `UNATTENDED: <k> Souls, <n> items waiting, no listener since <span> ago`
+//                   home's line starts `UNATTENDED: <k> Souls, <n> items waiting, no listener since <span> ago`.
+//                   souls#6437: a running Soul's line says `up <span>` (its process's time since start), and the
+//                   home's line ends `memory <n> MB in <k> processes` (what the running processes hold in all)
 //   cast --json     the same facts as data
 //
 // A read: each running client is asked `status` once (peek, cast), all at once, with a short timeout; it takes
@@ -88,6 +90,8 @@ async function soulFacts(home, row, { askSoul, now, turns, share }) {
     lastTurn: iso(mine.at(-1)?.at), turns24h: mine.filter((t) => now - t.at < DAY_MS).length, share,
     copyAgeMs: running ? status.cast?.ageMs ?? null : null, listener,
     clientVersion: running ? status.daemonClient?.version ?? null : null, // #6436: the client this Soul's process runs
+    // souls#6437: its process's resident memory and time since it started, from the same `status`
+    rssBytes: running && Number.isFinite(status.rssBytes) ? status.rssBytes : null, upMs: running && Number.isFinite(status.upMs) ? status.upMs : null,
   };
 }
 
@@ -119,7 +123,7 @@ export function lineOf(s, now, homeClient = null) {
   const wake = s.nextWake ? `wake in ${span(Date.parse(s.nextWake) - now)}` : 'no wake';
   const last = `last turn ${s.lastTurn ? `${span(now - Date.parse(s.lastTurn))} ago` : 'never'}, ${s.turns24h} in 24h, ${s.share.charged} charged of its share ${s.share.n}`;
   const heard = listenerWords(s, now);
-  const parts = [`${clip(s.name ?? s.id, 32)} ${s.id} ${clip(s.world ?? 'no world', 24)}: ${state}`, plan, wake, `${s.waiting.items + s.waiting.wakes} waiting`,
+  const parts = [`${clip(s.name ?? s.id, 32)} ${s.id} ${clip(s.world ?? 'no world', 24)}: ${state}`, ...(s.upMs !== null ? [`up ${span(s.upMs)}`] : []), plan, wake, `${s.waiting.items + s.waiting.wakes} waiting`,
     ...(s.missed ? [`${s.missed} missed`] : []), last, ...(heard ? [heard] : []),
     ...(s.copyAgeMs !== null ? [`copy ${span(s.copyAgeMs)}`] : []),
     // #6436: named only when the process runs another client than the home's installed one
@@ -135,7 +139,9 @@ export async function castView({ home, souls, askSoul = ask(home), now = Date.no
   const share = (id) => ({ charged: used.get(id) ?? 0, n: shares.get(id).n, set: shares.get(id).set });
   const each = await Promise.all(souls.map((row) => soulFacts(home, row, { askSoul, now, turns, share: share(row.id) })));
   const listening = each.filter((s) => s.listener.attached).map((s) => s.id);
-  return { ok: true, paused: settings.paused, budget: { hour: b.hour, day: b.day, hourLeft: b.hourLeft, dayLeft: b.dayLeft, nextAt: iso(b.nextAt) },
+  // souls#6437: the memory the home's processes hold in all, of those that answered with it.
+  const held = each.filter((s) => s.rssBytes !== null), memory = { bytes: held.reduce((n, s) => n + s.rssBytes, 0), processes: held.length };
+  return { ok: true, memory, paused: settings.paused, budget: { hour: b.hour, day: b.day, hourLeft: b.hourLeft, dayLeft: b.dayLeft, nextAt: iso(b.nextAt) },
     listener: { attached: listening.length > 0, souls: listening }, unattended: unattendedOf(each), souls: each };
 }
 
@@ -145,7 +151,8 @@ export function castLines(view, now, homeClient = null) {
   const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const alone = u.souls ? `UNATTENDED: ${plural(u.souls, 'Soul')}, ${plural(u.items, 'item')} waiting, ${u.since ? `no listener since ${span(now - Date.parse(u.since))} ago` : 'never listened to'} | ` : '';
   const home = `${alone}${view.souls.length} Soul${view.souls.length === 1 ? '' : 's'} | budget ${b.hourLeft} of ${b.hour} left this hour, ${b.dayLeft} of ${b.day} today` +
-    ` | ${view.listener.attached ? `listener attached (${view.listener.souls.length})` : 'no listener attached'} | automation ${view.paused ? 'paused' : 'running'}`;
+    ` | ${view.listener.attached ? `listener attached (${view.listener.souls.length})` : 'no listener attached'} | automation ${view.paused ? 'paused' : 'running'}` +
+    ` | memory ${Math.round(view.memory.bytes / 1048576)} MB in ${view.memory.processes} process${view.memory.processes === 1 ? '' : 'es'}`;
   const answer = { ok: true, home, souls: [] };
   const fits = (a) => JSON.stringify(a).length <= ANSWER_MOST;
   for (const [k, s] of view.souls.entries()) {

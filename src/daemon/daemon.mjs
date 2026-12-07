@@ -228,7 +228,7 @@ import { converse, give, joinActivity, bind as bindTogether } from './ops-togeth
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { CHECK_EVERY_MS, clientUpdate } from '../upgrade/served.mjs';
-import { autoInstall, claimNotice } from '../upgrade/auto.mjs';
+import { afterCheck, claimNotice } from '../upgrade/auto.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
 // gatewayd's `REPLACED`: another client of this Soul signed in, and this socket was let go; or, asked only if free, a
@@ -1632,7 +1632,9 @@ let confirmAfter = confirmWait();
  */
 function updateCheck() {
   if (!CLIENT.version || stopping) return;
-  clientUpdate({ home, version: CLIENT.version }).then((u) => { if (u && !stopping) autoInstall(home, u.to); }, () => {});
+  // #6644: an install (or its revert) that left this process on another client, while an act of its Soul was going,
+  // has it handed over once none is.
+  clientUpdate({ home, version: CLIENT.version }).then((u) => { if (!stopping) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length }); }, () => {});
 }
 // At half the interval the check kept is asked again: a world's new client is seen within CHECK_EVERY_MS * 1.5.
 setInterval(updateCheck, CHECK_EVERY_MS / 2).unref();
@@ -1672,6 +1674,7 @@ const OPS = new Set([
   'listen',
   'look',
   'look-set',
+  'names',
   'next',
   'now',
   'object',
@@ -2160,13 +2163,7 @@ async function answer(req, conn = null) {
       if (req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
       // souls#6429: an act that names its thing (`walk:library`) is looked up on the copy brought current first; a copy
       // still stale is not searched, and the refusal stands
-      let named = null, acts;
-      try { acts = Array.isArray(req.acts) ? actsOf(req.acts) : null; } catch (e) {
-        if (!e.resolvable) throw e;
-        named = await ageAfter();
-        if (!isCurrent(named, CURRENT_MS)) throw Object.assign(e, { message: `the copy is not current, so the name was not looked up (look --fresh): ${e.message}` });
-        acts = actsOf(req.acts, { resolve: true });
-      }
+      const { candidates: acts, named } = Array.isArray(req.acts) ? await namedActs(req.acts) : { candidates: null, named: null };
       const candidates = standsFromSeat(acts ?? (Array.isArray(req.verbs) ? req.verbs : [req.verb]).map(candidateOf));
       const resolved = candidates.filter((c) => c.resolved).map((c) => c.resolved);
       if (candidates.length === 0 || candidates.length > ACT_MOST || candidates.some((c) => !c.verb || /\s/.test(c.verb))) {
@@ -2302,7 +2299,7 @@ async function answer(req, conn = null) {
       return answer({ op: 'act', acts: actWords(offer, req.args ?? []), ...(req.for !== undefined ? { for: req.for } : {}) });
     }
     case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'check': case 'fields':
-    case 'edit': case 'redo': case 'undo': return creatorOp(req);
+    case 'edit': case 'redo': case 'undo': case 'names': return creatorOp(req);
     case 'pray': case 'answer': case 'now': case 'prayers': return prayerOp(req);
     case 'converse': return converse(req);
     case 'give': return give(req);
@@ -2566,10 +2563,22 @@ function scheduleNow() {
 }
 
 /** An entry's acts sifted by R8's check on the copy as it is; `current` says whether that copy may refuse. */
-function checkOf(e, current) {
-  const candidates = actsOf(e.acts);
+function checkOf(e, current, candidates = actsOf(e.acts)) {
   if (!candidates.some((c) => c.form)) return { keep: candidates, dropped: [] };
   return sift(candidates, current ? verdicts(candidates) : [], current);
+}
+
+/**
+ * souls#6429, souls#6651: `acts` as the act op reads them: an act that names its thing (`walk:library`) is looked up on
+ * the copy brought current first (`named`: its age); a copy still stale is not searched, and the refusal stands.
+ */
+async function namedActs(acts) {
+  try { return { candidates: actsOf(acts), named: null }; } catch (e) {
+    if (!e.resolvable) throw e;
+    const named = await ageAfter();
+    if (!isCurrent(named, CURRENT_MS)) throw Object.assign(e, { message: `the copy is not current, so the name was not looked up (look --fresh): ${e.message}` });
+    return { candidates: actsOf(acts, { resolve: true }), named };
+  }
 }
 
 /**
@@ -2790,9 +2799,11 @@ function filterWakes(now) {
 const plans = planRunner(planFile(home, soul), soul, {
   now: () => Date.now(),
   paused: () => { try { awayControl.authorize(null, true); return false; } catch { return true; } },
+  // souls#6651: a step's acts as `act` reads them, names too; `resolved`: what each name meant
   check: async (acts) => {
-    const candidates = actsOf(acts), current = candidates.some((c) => c.form) && isCurrent(await ageAfter(), CURRENT_MS);
-    return checkOf({ acts }, current);
+    const { candidates, named } = await namedActs(acts);
+    const current = candidates.some((c) => c.form) && isCurrent(named ?? await ageAfter(), CURRENT_MS);
+    return { ...checkOf({ acts }, current, candidates), resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
   },
   send: (keep) => {
     const { args, params } = wireArgs(keep[0].args, heldKinds(), rowsOf(copy));
