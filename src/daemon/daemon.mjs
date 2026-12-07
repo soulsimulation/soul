@@ -228,7 +228,7 @@ import { converse, give, joinActivity, bind as bindTogether } from './ops-togeth
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { CHECK_EVERY_MS, clientUpdate } from '../upgrade/served.mjs';
-import { autoInstall, claimNotice } from '../upgrade/auto.mjs';
+import { autoInstall, behindHome, claimNotice } from '../upgrade/auto.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
 // gatewayd's `REPLACED`: another client of this Soul signed in, and this socket was let go; or, asked only if free, a
@@ -1632,7 +1632,12 @@ let confirmAfter = confirmWait();
  */
 function updateCheck() {
   if (!CLIENT.version || stopping) return;
-  clientUpdate({ home, version: CLIENT.version }).then((u) => { if (u && !stopping) autoInstall(home, u.to); }, () => {});
+  clientUpdate({ home, version: CLIENT.version }).then((u) => {
+    if (stopping) return;
+    if (u) autoInstall(home, u.to);
+    // #6644: an install left this process behind while an act of its Soul was going; once none is, it is handed over.
+    else if (!going.length) { const ahead = behindHome(home, CLIENT.version); if (ahead) autoInstall(home, ahead); }
+  }, () => {});
 }
 // At half the interval the check kept is asked again: a world's new client is seen within CHECK_EVERY_MS * 1.5.
 setInterval(updateCheck, CHECK_EVERY_MS / 2).unref();

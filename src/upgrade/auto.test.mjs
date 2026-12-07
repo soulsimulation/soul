@@ -17,8 +17,9 @@ import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { lineOf } from '../home/cast.mjs';
 import { build } from '../../served/build.mjs';
-import { AUTO_LOCK, AUTO_RECORD, autoInstall, claimNotice, installOnce, readRecord, trustedSite } from './auto.mjs';
-import { firstInstall, readConfig, takeInstallLock, upgradeBundle } from './served.mjs';
+import { AUTO_LOCK, AUTO_RECORD, autoInstall, behindHome, causeOf, claimNotice, installOnce, readRecord, trustedSite } from './auto.mjs';
+import { dropInstallLock, firstInstall, readConfig, revertServed, takeInstallLock, upgradeBundle } from './served.mjs';
+import { Refused } from '../home/home.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LIB = process.env.SOULS_REPLICA_PKG ?? join(REPO, 'kit', 'lib');
@@ -33,6 +34,9 @@ const folder = join(dir, 'owner'), home = join(folder, '.souls');
 const env = { PATH: process.env.PATH, HOME: dir, SOULS_HOME: home, SOULS_CLIENT_CHECK_MS: String(CHECK_MS) };
 const served = {};
 let serving, server, site, listener, filesMissing = false;
+/** #6644: how the site misbehaves (`old-engine`, `not-json`, `cut`), and a hook on each file it gives. */
+let mode = null, onFile = null;
+const standIns = [];
 
 async function waitFor(f, ms = 60_000, what = 'the condition') {
   for (const until = Date.now() + ms; ;) {
@@ -79,9 +83,13 @@ before(async () => {
   const { answer } = await import(SERVE);
   server = createServer((req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
-    const a = filesMissing && !path.endsWith('/v1/config') ? null : answer(serving, path);
+    const config = path.endsWith('/v1/config');
+    const a = filesMissing && !config ? null : answer(serving, path);
     if (!a) return res.writeHead(404).end();
-    res.writeHead(a.status, { 'content-type': a.type }).end(a.body);
+    if (!config) onFile?.(path);
+    if (config && mode === 'not-json') return res.writeHead(200, { 'content-type': 'application/json' }).end('not json');
+    const body = mode === 'cut' && path.endsWith('/eden.mjs') ? Buffer.from(a.body).subarray(0, -10) : a.body;
+    res.writeHead(a.status, { 'content-type': a.type, ...(config && mode === 'old-engine' ? { 'x-souls-engine': 'old' } : {}) }).end(body);
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   site = `http://127.0.0.1:${server.address().port}/local`;
@@ -106,6 +114,7 @@ before(async () => {
 
 after(async () => {
   listener?.p.kill();
+  for (const p of standIns) p.close();
   for (const s of SOULS) await ask(s, { op: 'stop' }).catch(() => {});
   server?.closeAllConnections?.();
   server?.close();
@@ -205,7 +214,7 @@ test('A5: with an act of a Soul still going no install starts; it starts at the 
   filesMissing = true;
   const network = await installOnce(other, { to: '1.1.0', version: '1.0.0', ask: standIn });
   filesMissing = false;
-  assert.deepEqual([network.waiting, network.why, network.ok], [true, 'network', undefined], JSON.stringify(network));
+  assert.deepEqual([network.waiting, network.why, network.ok], [true, 'not-served', undefined], JSON.stringify(network));
   assert.match(network.reason, /upgrade\.not-served/);
   const done = await installOnce(other, { version: '1.0.0', ask: standIn });
   assert.deepEqual([done.ok, done.from, done.to], [true, '1.0.0', '1.1.0'], JSON.stringify(done));
@@ -266,4 +275,132 @@ test('one install at a time: `upgrade` waits for the lock; a lock older than 30 
   assert.equal(autoInstall(h, '1.1.0').why, 'not-https');
   assert.equal(existsSync(lock), false, 'no installer started');
   assert.match(readRecord(h).reason, /not https/);
+});
+
+/** #6644: a home on 1.0.0 with one Soul `s_still`, from the site serving 1.0.0. */
+async function homeOn1(name) {
+  const h = join(dir, name, '.souls');
+  mkdirSync(dirname(h), { recursive: true });
+  serving = served.v1;
+  await firstInstall({ home: h, url: site });
+  writeFileSync(join(h, 'credentials.json'), JSON.stringify({ souls: { s_still: { test: { token: 'x' } } } }), { mode: 0o600 });
+  return h;
+}
+/** A stand-in for a Soul's running process: its lock, and a socket that answers `stop` (noted) and goes. */
+async function standIn(h, soul) {
+  const rt = runtimeOf(h, soul), stops = [];
+  writeFileSync(rt.lock, JSON.stringify({ pid: process.pid, soul }) + '\n');
+  const srv = netServer((c) => c.on('data', () => { stops.push(Date.now()); rmSync(rt.lock, { force: true }); c.end(JSON.stringify({ ok: true }) + '\n'); srv.close(); }));
+  await new Promise((ok) => srv.listen(rt.socket, ok));
+  const p = { stops, close: () => { srv.close(); rmSync(rt.lock, { force: true }); } };
+  standIns.push(p);
+  return p;
+}
+
+test('#6644: the told reason names the real cause of each error that is not final', { skip, timeout: 60_000 }, async () => {
+  const of = (e) => { const c = causeOf(e); return [c.final ?? false, c.why ?? null]; };
+  assert.deepEqual(of(new Refused('upgrade.unreachable', '/v1/config: ECONNREFUSED')), [false, 'network']);
+  assert.deepEqual(of(new Refused('upgrade.redirect', '/eden.mjs answered 302')), [false, 'redirect']);
+  assert.deepEqual(of(new Refused('upgrade.not-served', '/eden.mjs answered 404')), [false, 'not-served']);
+  assert.deepEqual(of(new Refused('upgrade.mismatch', 'eden.mjs: 10 bytes, not 20; nothing was written')), [false, 'short']);
+  assert.deepEqual(of(new Refused('world.previous-engine', 'rolled back')), [false, 'previous-engine']);
+  assert.deepEqual(of(new Refused('upgrade.not-a-world', '/v1/config is not JSON')), [false, 'not-a-world']);
+  assert.deepEqual(of(new Refused('home-unreadable', 'config.json cannot be read')), [false, 'refused']);
+  assert.deepEqual(of(new TypeError('x is not a function')), [false, 'error']);
+  assert.match(causeOf(new TypeError('x is not a function')).reason, /unexpected error.*x is not a function/);
+  assert.deepEqual(of(new Refused('upgrade.mismatch', 'eden.mjs: its hash is not 00; nothing was written')), [true, null]);
+  assert.deepEqual(of(new Refused('upgrade.failed', 'EACCES; the home is as it was')), [true, null]);
+  // Through the installer: a world on its previous engine, a site that is not a world; each told with its own words.
+  const h = await homeOn1('reasons'), still = async () => ({ ok: true, going: 0 });
+  serving = served.v2;
+  for (const [m, why, words] of [['old-engine', 'previous-engine', /rolled back to its previous engine/], ['not-json', 'not-a-world', /does not describe a client/]]) {
+    mode = m;
+    const r = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still });
+    mode = null;
+    assert.deepEqual([r.waiting, r.why], [true, why], JSON.stringify(r));
+    assert.match(claimNotice(h).say, words);
+    assert.doesNotMatch(r.reason, /network|did not answer/);
+  }
+  assert.equal(readConfig(h).client, '1.0.0');
+});
+
+test('#6644: a file of the wrong length again and again backs off, doubling, and is told once', { skip, timeout: 60_000 }, async () => {
+  const h = await homeOn1('backoff'), still = async () => ({ ok: true, going: 0 });
+  serving = served.v2;
+  mode = 'cut';
+  const t1 = Date.now(), one = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still });
+  assert.deepEqual([one.waiting, one.why, one.tries], [true, 'short', 1], JSON.stringify(one));
+  const wait1 = Date.parse(one.retryAt) - t1;
+  assert.ok(wait1 > 0, one.retryAt);
+  assert.match(claimNotice(h).say, /wrong length.*waits twice as long/);
+  // Within the wait, the running client starts no installer.
+  assert.equal(autoInstall(h, '1.1.0').why, 'backing-off');
+  const t2 = Date.now(), two = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still });
+  mode = null;
+  assert.equal(two.tries, 2);
+  assert.ok(Date.parse(two.retryAt) - t2 >= 2 * wait1 - 1000, `${two.retryAt}: the wait doubled`);
+  assert.equal(claimNotice(h), null, 'said once');
+  // After the wait, the next check goes on to the lock (held here, so no installer starts).
+  assert.equal(takeInstallLock(h), true);
+  assert.equal(autoInstall(h, '1.1.0', { now: Date.parse(two.retryAt) + 1 }).why, 'locked');
+  dropInstallLock(h);
+  // A whole file ends it: the install goes through.
+  const done = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still });
+  assert.deepEqual([done.ok, done.to], [true, '1.1.0'], JSON.stringify(done));
+});
+
+test('#6644: a revert keeps a config change made after the install began', { skip, timeout: 60_000 }, async () => {
+  const h = await homeOn1('revert');
+  serving = served.v2;
+  const out = await upgradeBundle({ home: h, version: '1.0.0', auto: true });
+  assert.equal(out.upgraded?.to, '1.1.0');
+  // A pair (and a field of some other command) lands while the new processes are asked.
+  const cfg = readConfig(h);
+  writeFileSync(join(h, 'config.json'), JSON.stringify({ ...cfg, worlds: { ...cfg.worlds, paired: { gateway: 'ws://127.0.0.1:1/v2/ws' } }, profileName: 'Ada' }, null, 2) + '\n');
+  await revertServed(h, { from: '1.0.0', to: '1.1.0' });
+  const back = readConfig(h);
+  assert.equal(back.client, '1.0.0');
+  assert.deepEqual(back.worlds.paired, { gateway: 'ws://127.0.0.1:1/v2/ws' }, 'the pair made since is kept');
+  assert.equal(back.profileName, 'Ada');
+  assert.equal(back.skippedClient, undefined);
+  assert.deepEqual(readFileSync(join(h, 'bin', 'eden.mjs')), readFileSync(join(served.v1, 'eden.mjs')));
+});
+
+test('#6644: an act started during the install delays that Soul\'s hand-over; one still going at the deadline is left on its process and handed over later', { skip, timeout: 60_000 }, async () => {
+  const h = await homeOn1('still');
+  let going = 0, stillAt = null, p = await standIn(h, 's_still');
+  // The Soul's process as `status` gives it: on 1.1.0 once it was stopped and started again.
+  const ask = async () => ({ ok: true, going, daemonClient: { version: p.stops.length ? '1.1.0' : '1.0.0' } });
+  // The home is still when the installer starts; an act starts while the client downloads, and ends 1.5 s later.
+  onFile = () => { if (!going && !stillAt) { going = 1; setTimeout(() => { stillAt = Date.now(); going = 0; }, 1500); } };
+  serving = served.v2;
+  const r = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask });
+  onFile = null;
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(p.stops.length, 1);
+  assert.ok(stillAt && p.stops[0] >= stillAt, 'the process was stopped only after its act ended');
+  assert.equal(r.behind, undefined);
+  p.close();
+
+  // An act that outlasts the hand-over's deadline: the Soul stays on its process, the install holds, and it is said.
+  const h2 = await homeOn1('behind');
+  p = await standIn(h2, 's_still');
+  onFile = () => { going = 1; };
+  serving = served.v2;
+  const late = await installOnce(h2, { to: '1.1.0', version: '1.0.0', ask, stillWithin: 500 });
+  onFile = null;
+  assert.equal(late.ok, true, JSON.stringify(late));
+  assert.deepEqual(late.behind, ['s_still']);
+  assert.equal(p.stops.length, 0, 'its act was not cut');
+  assert.equal(readConfig(h2).client, '1.1.0');
+  assert.match(claimNotice(h2).say, /s_still kept an act going.*stays on 1\.0\.0 until it ends/);
+  // Once the act ends, the process left behind asks, and the installer hands it over.
+  going = 0;
+  assert.equal(behindHome(h2, '1.0.0'), '1.1.0');
+  assert.equal(behindHome(h2, '1.1.0'), null);
+  const caught = await installOnce(h2, { to: '1.1.0', version: '1.0.0', ask });
+  assert.equal(caught.current, true);
+  assert.deepEqual(caught.handedOver.map((x) => x.soul), ['s_still']);
+  assert.equal(p.stops.length, 1);
+  p.close();
 });

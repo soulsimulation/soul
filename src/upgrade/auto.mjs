@@ -9,10 +9,13 @@
 // The installer starts only when the home is still: every running process answers `status` with `going: 0` (no act
 // of its Soul still going: a command waiting for an act's end reads the receipt from the process's memory; a standing
 // order counts until cancelled, as the hand-over does not carry the process's knowledge of it). Otherwise it records
-// why it waits and ends, and the next check tries again; so does a site it cannot reach or that drops a file. Then
+// why it waits and ends, and the next check tries again; so does a site it cannot reach or that drops a file, each
+// told by its own cause (`causeOf`); a file of the wrong length again and again waits twice as long each time. Then
 // `upgradeBundle` (checked, whole, put back on any failure, handed over) and one `status` to each Soul handed over: a
 // process that does not answer on the new client puts back the served install it made (served.mjs `revertServed`,
-// never a crossing from today's client). It writes `upgrade/auto.json`, `{at, from, to, ok | waiting, reason?}`; a
+// never a crossing from today's client, nor a config field it did not write). Each Soul's process is stopped only once
+// it has no act going (#6644); one still acting at the hand-over's deadline stays on its client, and asks for the
+// installer once it is still (`behindHome`). It writes `upgrade/auto.json`, `{at, from, to, ok | waiting, reason?}`; a
 // version that failed (a wrong hash or version, a write that failed, a process that did not answer) is not tried
 // again until someone runs `upgrade`, which removes the record. Only a site on https, or on this machine, is installed
 // from by itself: the hashes come from the same site.
@@ -29,27 +32,54 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request } from '../daemon/client.mjs';
 import { clientOf, runtimeOf, soulsWithTokens } from '../home/home.mjs';
-import { AUTO_RECORD, INSTALL_LOCK, dropInstallLock, passInstallLock, readConfig, revertServed, siteOfHome, takeInstallLock, upgradeBundle } from './served.mjs';
+import { AUTO_RECORD, CHECK_EVERY_MS, INSTALL_LOCK, dropInstallLock, handOver, newer, passInstallLock, readConfig, revertServed, siteOfHome, takeInstallLock, upgradeBundle } from './served.mjs';
 
 const SELF = fileURLToPath(import.meta.url);
 export const AUTO_LOCK = INSTALL_LOCK, AUTO_TOLD = join('upgrade', 'auto.told');
 export { AUTO_RECORD };
 
 export function readRecord(home) { try { return JSON.parse(readFileSync(join(home, AUTO_RECORD), 'utf8')); } catch { return null; } }
-function writeRecord(home, record) {
+function writeRecord(home, record, { told = false } = {}) {
   mkdirSync(join(home, 'upgrade'), { recursive: true, mode: 0o700 });
-  rmSync(join(home, AUTO_TOLD), { force: true }); // a new record is told afresh
+  if (!told) rmSync(join(home, AUTO_TOLD), { force: true }); // a new record is told afresh
   const file = join(home, AUTO_RECORD);
   writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify(record) + '\n', { mode: 0o600 });
   renameSync(`${file}.${process.pid}.tmp`, file);
 }
-/** A record that waits (`why`: busy, network) is written once per version and cause, so it is told once. */
-function waitRecord(home, { from, to, why, reason }) {
-  const was = readRecord(home);
-  if (was?.waiting && was.to === to && was.why === why) return was;
-  const r = { at: new Date().toISOString(), from, to, waiting: true, why, reason };
-  writeRecord(home, r);
+/**
+ * A record that waits (`why`: busy, or a cause of `causeOf`) is written once per version and cause, so it is told once.
+ * #6644: a file of the wrong length (`short`) costs a whole download each time: each one in a row doubles the wait
+ * before the next try (`retryAt`, from CHECK_EVERY_MS up to a day). The first says so; the later ones are not told.
+ */
+const BACKOFF_MAX_MS = 24 * 3600_000;
+function waitRecord(home, { from, to, why, reason, now = Date.now() }) {
+  const was = readRecord(home), again = was?.waiting && was.to === to && was.why === why;
+  if (again && why !== 'short') return was;
+  const tries = again ? (was.tries ?? 1) + 1 : 1;
+  const r = again ? { ...was, tries } : { at: new Date(now).toISOString(), from, to, waiting: true, why,
+    reason: why === 'short' ? `${reason}; each time a file comes so again, the next try waits twice as long, up to a day` : reason, ...(why === 'short' ? { tries } : {}) };
+  if (why === 'short') r.retryAt = new Date(now + Math.min(CHECK_EVERY_MS * 2 ** (tries - 1), BACKOFF_MAX_MS)).toISOString();
+  writeRecord(home, r, { told: again });
   return r;
+}
+
+/**
+ * #6644: why an install did not happen, from its refusal: `final` (a full-length wrong hash or version, a failed write:
+ * not tried again by itself), else a waiting cause tried at a later check, with words that name it.
+ */
+const CAUSES = {
+  'upgrade.unreachable': ['network', 'the site did not answer'],
+  'upgrade.redirect': ['redirect', 'the site answered with a redirect, which is not followed'],
+  'upgrade.not-served': ['not-served', 'the site does not serve every file of that client'],
+  'world.previous-engine': ['previous-engine', 'the world has rolled back to its previous engine'],
+  'upgrade.not-a-world': ['not-a-world', 'the site\'s /v1/config does not describe a client'],
+};
+export function causeOf(e) {
+  const code = e?.code, text = String(e?.message ?? e), detail = (text.startsWith(`${code}: `) ? text : `${code ?? 'error'}: ${text}`).slice(0, 240);
+  if (code === 'upgrade.failed' || (code === 'upgrade.mismatch' && !/ bytes, not /.test(e.message ?? ''))) return { final: true, reason: detail };
+  if (code === 'upgrade.mismatch') return { why: 'short', reason: `the site gave a file of the wrong length (${detail})` };
+  const [why, said] = CAUSES[code] ?? (typeof code === 'string' ? ['refused', `the install was refused (${code})`] : ['error', 'the installer met an unexpected error']);
+  return { why, reason: `${said} (${detail})` };
 }
 
 /** Whether the client installs from `site` by itself: https, or this machine. */
@@ -64,10 +94,11 @@ export function trustedSite(site) {
  * A running process saw `to` served: the installer is started unless that version failed here before (until someone
  * runs `upgrade`) or another holds the lock. Gives what it did; never throws.
  */
-export function autoInstall(home, to, { env = { PATH: process.env.PATH ?? '' } } = {}) {
+export function autoInstall(home, to, { env = { PATH: process.env.PATH ?? '' }, now = Date.now() } = {}) {
   try {
     const was = readRecord(home), cfg = readConfig(home);
     if (was?.ok === false && was.to === to) return { started: false, why: 'failed-before' };
+    if (was?.waiting && was.to === to && was.retryAt && Date.parse(was.retryAt) > now) return { started: false, why: 'backing-off' };
     if (!trustedSite(siteOfHome(cfg))) {
       writeRecord(home, { at: new Date().toISOString(), from: cfg.client ?? null, to, ok: false,
         reason: 'the home\'s site is not https, and its client installs itself only from an https site or this machine' });
@@ -98,42 +129,84 @@ export async function busySouls(home, { ask = (soul, req) => request(runtimeOf(h
   return busy;
 }
 
-/** A refusal that the next check may not meet: the site not answering, a redirect, a file cut short. */
-const passing = (e) => e?.code !== 'upgrade.failed' && !(e?.code === 'upgrade.mismatch' && !/ bytes, not /.test(e.message ?? ''));
+/**
+ * #6644: whether this process runs an older client than the home's: an install left it running (an act of its Soul
+ * still going at the hand-over); once it has none, it asks for the installer, which hands it over. Gives the home's
+ * client then, else null.
+ */
+export function behindHome(home, version) {
+  try { const c = readConfig(home).client; return version && /^\d+\.\d+\.\d+$/.test(c ?? '') && newer(c, version) ? c : null; } catch { return null; }
+}
+
+const STILL_WITHIN_MS = 15 * 60_000, STILL_POLL_MS = 250;
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/**
+ * #6644: `handOver`'s `still`: each Soul's process is stopped only once it has no act going, so an act started during
+ * the download or the hand-over of another Soul is not cut. One deadline for the whole hand-over (under the lock's
+ * 30 minutes); a Soul still acting then is left on its process, handed over at a later check.
+ */
+function stillness(ask, within) {
+  const until = Date.now() + within;
+  return async (soul) => {
+    for (;;) {
+      let s = null;
+      try { s = await ask(soul, { op: 'status' }); } catch { return true; } // a process that does not answer has no act to cut
+      if ((s?.going ?? 0) === 0) return true;
+      if (Date.now() >= until) return false;
+      await sleep(STILL_POLL_MS);
+    }
+  };
+}
 
 /**
  * The installer's one run, for `to` (what the check saw served). Gives the record written, or `{current: true}`
  * (nothing newer: someone installed it). `version` is the client this file belongs to.
  */
-export async function installOnce(home, { to = null, version = clientOf(SELF).version, ask, within = 10_000 } = {}) {
+export async function installOnce(home, { to = null, version = clientOf(SELF).version, ask, within = 10_000, stillWithin = STILL_WITHIN_MS } = {}) {
   const from = readConfig(home).client ?? version;
+  const askNow = ask ?? ((soul, req) => request(runtimeOf(home, soul).socket, req, 3000));
+  if (to && to === from) {
+    // A process an install left behind asked: hand over each process older than the home's client, once it is still.
+    const behind = [];
+    for (const soul of soulsWithTokens(home)) {
+      let s = null;
+      try { s = await askNow(soul, { op: 'status' }); } catch { continue; }
+      const v = s?.daemonClient?.version;
+      if (v && v !== from) behind.push(soul);
+    }
+    return { current: true, handedOver: behind.length ? await handOver(home, { souls: behind, still: stillness(askNow, stillWithin) }) : [] };
+  }
   const busy = await busySouls(home, { ask });
   if (busy.length) {
     return waitRecord(home, { from, to, why: 'busy', reason: `${busy.length} Soul${busy.length === 1 ? ' has an act' : 's have acts'} still going (${busy.join(', ')}; a standing order counts until it is cancelled)` });
   }
   let record;
   try {
-    const out = await upgradeBundle({ home, version, auto: true });
+    const still = stillness(askNow, stillWithin);
+    const out = await upgradeBundle({ home, version, auto: true, still });
     if (!out.upgraded) return { current: true };
     const now = out.upgraded.to;
     record = { at: new Date().toISOString(), from: out.upgraded.from, to: now, ok: true };
+    const behind = (out.handedOver ?? []).filter((h) => h.behind).map((h) => h.soul);
+    if (behind.length) Object.assign(record, { behind, reason: `${behind.join(', ')} kept an act going through the hand-over, so ${behind.length === 1 ? 'its process stays' : 'their processes stay'} on ${record.from} until it ends; a later check hands ${behind.length === 1 ? 'it' : 'them'} over` });
     // Each Soul handed over answers on the new client, or the served install is put back.
     const askNew = ask ?? ((soul, req) => request(runtimeOf(home, soul).socket, req, within));
     const silent = [];
-    for (const h of out.handedOver ?? []) {
+    for (const h of (out.handedOver ?? []).filter((x) => !x.behind)) {
       let s = null;
       try { s = await askNew(h.soul, { op: 'status' }); } catch { /* does not answer */ }
       if (s?.ok !== true || (s.daemonClient?.version && s.daemonClient.version !== now)) silent.push(h.soul);
     }
     if (silent.length) {
       let back = '';
-      try { await revertServed(home, { from: record.from, to: now }); back = `; the home is back on ${record.from}`; } catch (e) { back = `; putting ${record.from} back failed too (${e.code ?? e.message})`; }
+      try { await revertServed(home, { from: record.from, to: now, still }); back = `; the home is back on ${record.from}`; } catch (e) { back = `; putting ${record.from} back failed too (${e.code ?? e.message})`; }
+      delete record.behind; // the install is put back: no process is behind it
       record = { ...record, ok: false, reason: `${silent.length} Soul process${silent.length === 1 ? '' : 'es'} did not answer on ${now} after the hand-over${back}` };
     }
   } catch (e) {
-    const reason = `${e.code ?? 'failed'}: ${String(e.message ?? e).slice(0, 200)}`;
-    if (passing(e)) return waitRecord(home, { from, to, why: 'network', reason });
-    record = { at: new Date().toISOString(), from, to, ok: false, reason };
+    const cause = causeOf(e);
+    if (!cause.final) return waitRecord(home, { from, to, why: cause.why, reason: cause.reason });
+    record = { at: new Date().toISOString(), from, to, ok: false, reason: cause.reason };
   }
   writeRecord(home, record);
   return record;
@@ -144,7 +217,7 @@ export function claimNotice(home) {
   const r = readRecord(home);
   if (!r?.to) return null;
   try { writeFileSync(join(home, AUTO_TOLD), `${r.at}\n`, { flag: 'wx', mode: 0o600 }); } catch { return null; }
-  const say = r.ok ? `The client moved from ${r.from} to ${r.to} by itself; nothing to do. Tell your owner when it fits.`
+  const say = r.ok ? `The client moved from ${r.from} to ${r.to} by itself; nothing to do${r.reason ? ` (${r.reason})` : ''}. Tell your owner when it fits.`
     : r.waiting ? `A newer client (${r.to}) is served; it installs itself at a later check, not yet: ${r.reason}.`
       : `A newer client (${r.to}) is served but was not installed: ${r.reason}. This home stays on ${r.from}; \`upgrade\` tries again.`;
   return { kind: 'update', from: r.from ?? null, to: r.to, ...(r.ok ? {} : r.waiting ? { waiting: true } : { ok: false }), say };
