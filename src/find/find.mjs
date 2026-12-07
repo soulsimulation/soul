@@ -51,6 +51,11 @@
 // join", "what can I join") keeps the activities with a free place and a join command; "what is on" (`ON`) every
 // activity; with a person word, an activity is answered when the words name what it is ("who is dancing").
 //
+// souls#6800: where people are and what they do, as people say it. "by", "beside" and "around" say near as "near" does
+// ("someone by the pond"). "going on" and "happening" ask for activities wherever they stand. On a body or an activity
+// a word said with -ing or -ed hits by the word it is made from, or that word said another way ("holding hands",
+// "talking"), and an activity's word is a head word, as a name's last word is ("a dance with Ned" is the dance first).
+//
 // souls#6451: named parts. Asked with `parts` (the find command), the words that name a part of a thing ("the left
 // seat of the bench", "the break end of the pool table") give that part: each part a kind's card names (`card.parts`)
 // and each slot its entry declares (`partsOf`, a slot no card names by its posture and key: "left seat", "seat 3"), of
@@ -64,7 +69,11 @@ import { activityWord } from '../together/members.mjs';
 import { aroundOf, doingOf, slotStateOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
 
 const byName = new Intl.Collator('en', { numeric: true }).compare;
+/** souls#6800: the words that say near: taken out as "near" is ("someone by the pond" is someone at the pond). */
+const NEAR_SAID = ['by', 'beside', 'near', 'around'];
 const STOP = new Set(['the', 'a', 'an', 'to', 'into', 'onto', 'of', 'in', 'at', 'on', 'for', 'and', 'some', 'somewhere', 'place', 'go', 'walk', 'find', 'near', 'nearest', 'closest', 'me',
+  // souls#6800: the other words that say near: "by", "beside" ("someone by the pond" is near the pond, as "near" is)
+  ...NEAR_SAID,
   // K09a: the words of a question asked by what a thing does ("something to cook on", "where can I sit")
   'something', 'where', 'can', 'i', 'do', 'my']);
 /** #6456: the words that ask for people: taken out of the words, they keep only Souls' bodies ("the one carrying a basket"). */
@@ -75,8 +84,9 @@ const PEOPLE_JOIN = new Set(['is', 'are', 'there', 'here']);
  *  free place ("something to join", "what can I join near the pond"). */
 const JOIN = new Set(['join', 'joinable']);
 /** #6457: "what is on", "anything going on at the pond", "what's happening": every activity. Not "what is on the
- *  table": "on" ends the question or comes before where ("at", "near", "in", "by", "here", "now"). */
-const ON = /\b(?:what|anything|something)(?:'s|\s+is|\s+are)?\s+(?:(?:going|happening)\s+)?on\b(?=\s*(?:$|[?.!]|at\b|near\b|in\b|by\b|around\b|here\b|there\b|now\b|today\b|tonight\b))|\bwhat(?:'s|\s+is|\s+are)?\s+happening\b/i;
+ *  table": "on" ends the question or comes before where ("at", "near", "in", "by", "here", "now"). souls#6800: "going
+ *  on" and "happening" ask for activities wherever they stand ("is there a dance going on", "is anything happening"). */
+const ON = /\b(?:what|anything|something)(?:'s|\s+is|\s+are)?\s+on\b(?=\s*(?:$|[?.!]|at\b|near\b|in\b|by\b|around\b|here\b|there\b|now\b|today\b|tonight\b))|\bgoing\s+on\b|\bhappening\b/i;
 /** #6457: in a question for activities, the words that only join it: taken out with the join word. */
 const ON_JOIN = new Set(['what', 'is', 'are', 'there', 'here', 'anything', 'going', 'happening', 's']);
 /** #6350: the one folding of the words and of everything searched: NFKD, a mark after a Latin letter dropped ("José" is
@@ -100,8 +110,17 @@ export const hit = (q, words) => { const b = begins(q); return words.some((w) =>
 /** The fields a word may hit, in the order it is tried, with what each scores. */
 const SCORES = [['name', 5], ['id', 4], ['alias', 4], ['use', 3], ['kind', 2], ['holding', 2], ['on', 2], ['doing', 2], ['member', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1], ['card', 1]];
 const SCORE = new Map(SCORES);
-/** The first field word `w` hits, or null. */
-const fieldOf = (w, fields) => SCORES.find(([f]) => hit(w, fields[f] ?? []))?.[0] ?? null;
+/** The first field word `w` hits, or null. souls#6800: what Souls do is said as a verb, so on a Soul's body or an
+ *  activity (`soul`, `act`) a word said with -ing or -ed that hits none hits by the word it is made from, or that word
+ *  said another way (`rootsOf`, `SAME`): "holding hands" is the hold-hands, "dancing" the dance, "talking" a
+ *  conversation. */
+const fieldOf = (w, fields) => SCORES.find(([f]) => hit(w, fields[f] ?? []))?.[0] ?? (fields.act || fields.soul ? rootField(w, fields) : null);
+const rootField = (w, fields) => {
+  const roots = rootsOf(w);
+  if (!roots.length) return null;
+  const said = [...roots, ...roots.flatMap((r) => (SAME.get(stem(r)) ?? []).filter((t) => t.length === 1).flat())];
+  return SCORES.find(([f]) => said.some((r) => hit(r, fields[f] ?? [])))?.[0] ?? null;
+};
 const OWN = new Set(['name', 'id', 'alias', 'use', 'kind', 'state', 'holding', 'on', 'doing', 'member', 'verb', 'what', 'card']);
 /** #6457: the fields that say what an activity is: with a person word, an activity is answered only by these. */
 const ACT = new Set(['name', 'id', 'kind', 'doing', 'what', 'card']);
@@ -235,12 +254,15 @@ function withKind(row, kinds, cache, rows = null, around = null) {
 }
 
 /** #6457: an activity row's words: its kind's entry's (the activity's kind without `_activity`: its name, card and own
- *  words), its activity word (`doing`) and its members' names (`member`, `nameOf(member)`), read at each find. */
+ *  words), its activity word (`doing`, and souls#6800 its heads) and its members' names (`member`, `nameOf(member)`),
+ *  read at each find. */
 function withActivity(own, row, kinds, nameOf) {
   const k = String(row.kind ?? '').replace(/@.*$/, '').replace(/_activity$/, ''), e = kinds?.[k], word = activityWord(row.kind);
   const members = row.members.map(nameOf).filter(Boolean);
+  // souls#6800: an activity's word says what it is, as a name's last word does: "a dance with Ned" is the dance before Ned
+  const doing = word ? tokensOf(word) : [];
   return { ...own, kind: [...own.kind, ...kindTokens(k)], what: [...own.what, ...kindWordsOf(e)], cardWords: [...own.cardWords, ...cardWordsOf(e)],
-    doing: word ? tokensOf(word) : [], member: members.flatMap(tokensOf), act: { word, members } };
+    doing, heads: [...own.heads, ...doing], member: members.flatMap(tokensOf), act: { word, members } };
 }
 
 /** A kind entry's own words for what its things are and do (souls-entry/1): its card's category and synonyms, and its
@@ -792,6 +814,8 @@ const SAME = new Map(Object.entries({
   // what a thing is for: the things that do it
   cook: ['kitchen', 'stove', 'oven'], pray: ['church', 'chapel'], wash: ['sink', 'basin', 'shower'],
   swim: ['pool', 'beach'], sleep: ['bed'], eat: ['dining', 'kitchen', 'cafe'], read: ['library', 'book'],
+  // what Souls do together: the activity that is it (souls#6800)
+  talk: ['conversation'], chat: ['conversation'], converse: ['conversation'],
 }).map(([k, v]) => [k, v.map((s) => s.split(' '))]));
 /** Phrases said another way, as above. */
 const SAME2 = new Map(Object.entries({ 'gas station': ['petrol station'], 'filling station': ['petrol station'] })
