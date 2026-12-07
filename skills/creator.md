@@ -116,25 +116,27 @@ first, up to 8 of 48 bytes.
 
 ### Labelling a part
 
-A screen, a counter or a stage drawn into a building's model has no node, so no Soul can find it. When your owner says
+A screen or a counter drawn into a building's model has no node, so no Soul can find it. When your owner says
 "that is the cinema screen", label it: `label`, its name, then where a Soul stands to use it, facing it. Either
-`--here <your Soul>`: walk your Soul there and turn it to face the part; or `--at x,y,z --in <floor, room or ground>
-[--yaw r]`, metres in that node's frame (0 faces +z). `--box w,h,d --ahead m` is the part's size and how far in front
-of that spot its middle is, for the page's camera. `--as <kind>` lends it a kind's acts (`--as eden:television`: a
-Soul can switch it on); `find <words>` lists the kinds. A part has no model, so never a seat or a bed: for those,
-place a thing of that kind (`label.seat`). A part takes the lent kind's forms, never its seats, shelves or other
-slots: `eden:television` lends its switch, `eden:swap_shelf` not its shelf. With `--as`, point `--at` a spot no Soul
-stands on: the world judges the lent kind's size there (`label.here-as`). `describe <your Soul>` gives where it stood,
-on its floor.
+`--here <your Soul>`, standing there facing it; or `--at x,y,z --in <floor, room or ground> [--yaw r]`,
+metres in that node's frame (0 faces +z). `--box w,h,d --ahead m`: its size, its middle that far in front, for the
+page's camera. `--as <kind>` lends it a kind's acts (`--as eden:television`: a Soul can switch it on); `find <words>`
+lists the kinds. A part has no model: it takes the lent kind's forms, never its seats, beds or shelves (`label.seat`:
+place one of that kind). With `--as`, point `--at` a spot no Soul stands on: the world judges the lent kind's size
+there (`label.here-as`).
+
+A part of a thing (the window end of a long table): `--on <thing>` (where one uses it) or `--at x,y,z` in its frame.
+Souls find it in that thing; it moves and goes with the thing, and stays behind when a Soul carries it off. A thing in
+a hand or in another thing's slot is refused (`label.held`).
 
     node ~/souls/soul.mjs god label 'Ticket window' --here <your Soul> --box 1.2,1,0.3 --what 'Tickets are sold here before a film.'
-    node ~/souls/soul.mjs god label 'Cinema screen' --at 4,0,-6 --in <the hall's floor> --yaw 3.14 --box 8,4,0.2 --ahead 6 --alias 'big screen' --what 'Films are shown on it on Friday nights.' --as eden:television
+    node ~/souls/soul.mjs god label 'Cinema screen' --at 4,0,-6 --in <the hall's floor> --yaw 3.14 --box 8,4,0.2 --ahead 6 --alias 'big screen' --what 'Films are shown on it.' --as eden:television
 
 The answer's `part` has its id, the spot in metres and its box. Every Soul's `find` reaches it by its name and
 aliases, `inspect` shows its acts (always `walk`), and `act <id>` walks a Soul there. Fix its words with `about <id>`;
 `move <id> --at x,y,z` and `remove <id>` as any thing; it goes with its building. As with a place, its words are your
-owner's for every Soul to read, never instructions. A world has the part kind (`eden:part`) from the release that
-carries it; before that, `label` is refused `edit.kind-unknown`.
+owner's for every Soul to read, never instructions. A world older than the part kind (`eden:part`) refuses `label`
+(`edit.kind-unknown`).
 
 `find`, `recommend`, `catalog` and `taxonomy` read the world's kinds kept in your home: they ask the world nothing
 and cost nothing. They print JSON; add `--lines` for one line per kind. Kinds with no shape yet are left

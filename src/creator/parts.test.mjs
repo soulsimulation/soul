@@ -5,7 +5,9 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { asOf, boxOf, partOps, partVerbOf, standOf } from './parts.mjs';
 import { requestOf } from './souls-god.mjs';
+import { withRiders } from './places.mjs';
 import { offersOf } from '../check/offers.mjs';
+import { chainOf, find, partAway } from '../find/find.mjs';
 
 const nodes = [
   { id: 'aa-0', kind: 'souls:place', parent: null },
@@ -81,4 +83,95 @@ test('a part never has slots: a borrowed shelf is lent its forms, not its shelf;
   const bench = { kind: 'eden:bench', slots: { 1: { posture: 'sit' }, 2: { posture: 'lie' } }, forms: { polish: {} } };
   assert.deepEqual(offersOf('aa-5', bench, { part: true }).map((o) => o.name), ['walk', 'polish']);
   assert.deepEqual(offersOf('aa-5', bench).map((o) => o.name), ['walk', 'sit', 'lie', 'polish']);
+});
+
+// #6450: a part of a thing. A long table turned a quarter on the hall's floor, a crate with no stand point, a book in
+// the table's slot and a cup in Ada's hand (a body and what it holds are never in an export).
+const turned = [Math.round(Math.SQRT1_2 * 2 ** 30), 0, Math.round(Math.SQRT1_2 * 2 ** 30), 0];
+const things = [
+  ...nodes,
+  { id: 'aa-5', kind: 'eden:long_table@t', parent: 'aa-3', pose: { at: [1e6, 0, 4e6], orientation: turned, support: { which: 1, node: 'aa-3', height: 0 } } },
+  { id: 'aa-6', kind: 'eden:book@b', parent: 'aa-5', pose: { at: [0, 760e3, 0], slot: 2 } },
+  { id: 'aa-8', kind: 'eden:crate@c', parent: 'aa-1', pose: { at: [3e6, 250e3, 0] } },
+];
+const thingRows = [...rows, { id: 'aa-20', kind: 'eden:cup', parent: 'aa-9' }];
+const thingKinds = {
+  ...entries,
+  'eden:long_table': { kind: 'eden:long_table', geometry: { bounds_mm: [2770, 745, 870] }, points: { top: { role: 'contact', at_mm: [0, 760, 0] }, side: { role: 'stand', at_mm: [0, 0, 850], yaw_mdeg: 180000 } }, card: { parts: [{ name: 'part_end', aka: [] }] }, text: { part_end: 'Window end' } },
+  'eden:crate': { kind: 'eden:crate', geometry: { bounds_mm: [1000, 500, 800] } },
+};
+
+test('#6450: --on stands the part where one uses the thing, on the floor the thing stands on, facing it', () => {
+  assert.deepEqual(partVerbOf('label', ['window end', '--on', 'aa-5', '--at', '1.2,0,0.8', '--use', 'sit with a view']), { verb: 'label', at: '1.2,0,0.8', on: 'aa-5', uses: ['sit with a view'], name: 'window end' });
+  assert.deepEqual(requestOf(['label', 'window end', '--on', 'aa-5']).req, { op: 'edit', world: { verb: 'label', on: 'aa-5', name: 'window end' } });
+  // Its entry's stand point (850 mm in front, facing it), in the table's turned frame, then in the floor's.
+  assert.deepEqual(standOf({ on: 'aa-5' }, { nodes: things, rows: thingRows, entries: thingKinds }), { in: 'aa-3', at: [1850, 0, 4000], yaw: 270_000, on: 'aa-5' });
+  // --at in the table's frame (its far end), facing the table's middle.
+  const end = standOf({ on: 'aa-5', at: '1.8,0,0' }, { nodes: things, rows: thingRows, entries: thingKinds });
+  assert.deepEqual(end, { in: 'aa-3', at: [1000, 0, 2200], yaw: 0, on: 'aa-5' });
+  // No stand point: 0.6 m in front of its bounds, on the open ground at the crate's height.
+  assert.deepEqual(standOf({ on: 'aa-8' }, { nodes: things, rows: thingRows, entries: thingKinds }), { in: 'aa-1', at: [3000, 250, 1000], yaw: 180_000, on: 'aa-8' });
+  assert.deepEqual(standOf({ on: 'aa-8' }, { nodes: things, rows: thingRows }).at, [3000, 250, 600], 'no entry here: 0.6 m in front of where it stands');
+  // A thing in a hand or in another thing's slot is refused; so is a floor, a part, a name it does not know, or a way
+  // of pointing that goes with --at --in.
+  assert.equal(standOf({ on: 'aa-20' }, { nodes: things, rows: thingRows }).code, 'label.held');
+  assert.equal(standOf({ on: 'aa-6' }, { nodes: things, rows: thingRows }).code, 'label.held');
+  for (const on of ['aa-3', 'aa-1', 'aa-0', 'aa-77']) assert.equal(standOf({ on }, { nodes: things, rows: thingRows }).code, 'label.on', on);
+  for (const w of [{ on: 'aa-5', in: 'aa-3' }, { on: 'aa-5', here: 'Ada' }, { on: 'aa-5', yaw: '1' }, { on: 'aa-5', at: '1,2' }]) assert.equal(standOf(w, { nodes: things, rows: thingRows }).code, 'label.point', JSON.stringify(w));
+});
+
+test('#6450: the part names its thing in field 107, and says when the kind\'s card names that part already', () => {
+  const out = partOps('eden:part@p', { verb: 'label', name: 'window end', on: 'aa-5', uses: ['sit with a view'] }, { nodes: things, rows: thingRows, entries: thingKinds });
+  assert.deepEqual(out.ops, [{ op: 'place', name: 1, kind: 'eden:part@p', in: 'aa-3', at: [1850, 0, 4000], yaw: 270_000, fields: { 4: { words: 'window end' }, 109: { words: 'sit with a view' }, 107: [[{ hex: 'aa' }, 5]] } }]);
+  assert.equal(out.part.on, 'aa-5');
+  assert.match(out.says, /of aa-5.*card names a window end already/);
+  assert.doesNotMatch(partOps('eden:part', { verb: 'label', name: 'Leg', on: 'aa-5' }, { nodes: things, rows: thingRows, entries: thingKinds }).says, /card/);
+  assert.equal(partOps('eden:part', { verb: 'label', name: 'Rim', on: 'aa-20' }, { nodes: things, rows: thingRows }).code, 'label.held');
+});
+
+test('#6450: a part goes with its thing: moved rigidly, removed with it; one under what moves rides by itself', () => {
+  const part = { id: 'aa-7', kind: 'eden:part@p', parent: 'aa-3', pose: { at: [1850e3, 0, 4000e3], orientation: [Math.round(Math.cos(3 * Math.PI / 4) * 2 ** 30) * -1, 0, Math.round(Math.sin(3 * Math.PI / 4) * 2 ** 30) * -1, 0], support: { which: 1, node: 'aa-3', height: 0 } }, fields: { 107: [{ id: 'aa-5' }] } };
+  const all = [...things, part];
+  // Over by 2 m, as move --by writes it: the part the same 2 m, turned as it was.
+  const by = withRiders(all, [{ op: 'move', node: 'aa-5', atUm: [3e6, 0, 4e6], orientation: turned }]);
+  assert.equal(by.length, 2);
+  assert.deepEqual(by[1].atUm, [3850e3, 0, 4000e3]);
+  assert.deepEqual(by[1].support, { which: 1, node: 'aa-3', height: 0 });
+  assert.equal(by[1].orientation[0], part.pose.orientation[0]);
+  // Turned back a quarter about its own middle: the part swings round with it, still facing it.
+  const turn = withRiders(all, [{ op: 'move', node: 'aa-5', atUm: [1e6, 0, 4e6], orientation: [2 ** 30, 0, 0, 0] }]);
+  assert.deepEqual(turn[1].atUm, [1e6, 0, 4850e3]);
+  assert.deepEqual(turn[1].orientation, [0, 0, 2 ** 30, 0]);
+  assert.deepEqual(withRiders(all, [{ op: 'remove', node: 'aa-5' }]), [{ op: 'remove', node: 'aa-5' }, { op: 'remove', node: 'aa-7' }]);
+  // The hall or its floor: the part is under it already. A part moved in the same batch is left as asked.
+  assert.equal(withRiders(all, [{ op: 'move', node: 'aa-2', atUm: [20e6, 0, 0] }]).length, 1);
+  assert.equal(withRiders(all, [{ op: 'remove', node: 'aa-3' }]).length, 1);
+  assert.equal(withRiders(all, [{ op: 'move', node: 'aa-5', atUm: [3e6, 0, 4e6] }, { op: 'move', node: 'aa-7', atUm: [0, 0, 0] }]).length, 2);
+});
+
+test('#6450: a Soul finds a part in its thing, and not once its thing is held, in a slot, gone or carried off', () => {
+  const rowsOf = (table, spots = {}) => {
+    const map = new Map([['aa-2', { id: 'aa-2', name: 'Cafe', kind: 'eden:hall', scale: 'building', parent: 'aa-1' }]]);
+    if (table) map.set('aa-5', table);
+    const part = { id: 'aa-7', name: 'window end', kind: 'eden:part', parent: 'aa-3', uses: ['sit with a view'] };
+    Object.defineProperty(part, 'of', { value: 'aa-5' });
+    map.set('aa-7', part);
+    map.set('aa-9', { id: 'aa-9', name: 'Ada', kind: 'eden:body', scale: 'soul', soul: 's_ab', parent: 'aa-3' });
+    return { map, spot: (id) => spots[id] ?? null };
+  };
+  const table = { id: 'aa-5', name: 'long table', kind: 'eden:long_table', scale: 'thing', parent: 'aa-3', up: [{ id: 'aa-2', name: 'Cafe', scale: 'building', by: 'tree' }] };
+  const { map } = rowsOf(table);
+  assert.deepEqual(chainOf(map, null, map.get('aa-7')).map((u) => [u.name, u.by]), [['long table', 'part'], ['Cafe', 'tree']]);
+  const [hit] = find(map, 'window end').found;
+  assert.deepEqual([hit.id, hit.in], ['aa-7', 'long table, Cafe']);
+  const near = rowsOf(table, { 'aa-5': [1e6, 0, 4e6], 'aa-7': [1.85e6, 0, 4e6] });
+  assert.equal(find(near.map, 'window end', { spot: near.spot }).found[0]?.id, 'aa-7', 'by its thing');
+  const far = rowsOf(table, { 'aa-5': [11e6, 0, 4e6], 'aa-7': [1.85e6, 0, 4e6] });
+  assert.equal(find(far.map, 'window end', { spot: far.spot }).found.length, 0, 'carried 9 m off');
+  assert.equal(find(rowsOf({ ...table, parent: 'aa-9' }).map, 'window end').found.length, 0, 'in a hand');
+  const slotted = { ...table };
+  Object.defineProperty(slotted, 'slot', { value: 1 });
+  assert.equal(find(rowsOf(slotted).map, 'window end').found.length, 0, 'in a slot');
+  assert.equal(find(rowsOf(null).map, 'window end').found.length, 0, 'gone');
+  assert.equal(partAway(map, map.get('aa-2')), false, 'a row that is no part');
 });

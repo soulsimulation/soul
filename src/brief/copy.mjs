@@ -456,6 +456,9 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false) {
   if (Array.isArray(within) && Array.isArray(within[0]) && within[0][0] instanceof Uint8Array) {
     Object.defineProperty(row, 'within', { value: { in: idText(within[0]), ...(within.length > 1 ? { level: Number(within[1]) } : {}) } });
   }
+  // #6450: the thing a labelled part is a part of (field 107 on an `eden:part`), for `find/find.mjs` `chainOf` (not enumerable: never printed)
+  const of107 = /:part$/.test(kind) ? fields.get(F_PLACE_BUILDING) ?? fields.get(BigInt(F_PLACE_BUILDING)) : null;
+  if (Array.isArray(of107) && Array.isArray(of107[0]) && of107[0][0] instanceof Uint8Array) Object.defineProperty(row, 'of', { value: idText(of107[0]) });
   // #4837: the public words its text fields hold, by field number (a book's title and first page), for `wordsOf`
   // (not enumerable: printed only where an answer names them)
   const said = saidAt(copy, fields);

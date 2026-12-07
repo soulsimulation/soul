@@ -119,14 +119,17 @@ export const inOf = (row, up = row.up) => (up?.length ? up.slice(0, 3).map((u) =
  * K16: what a row is in, nearest first: its tree's (`upOf`) joined with the named places that hold it by their outlines
  * (`ins`, `../brief/inside.mjs` `insideOf`). A place in a building sits just inside that building; a place with none
  * sits outside every building (after the last building, else before the first region, else last). A named place in a
- * building (K14) stands under the open ground, so it is in its building and what that is in. `null` when the row's own
- * `up` stands as it is.
+ * building (K14) stands under the open ground, so it is in its building and what that is in. A labelled part of a thing
+ * (#6450, its `of`) stands beside its thing, so it is in its thing and what that is in ("the window end of the long
+ * table"). `null` when the row's own `up` stands as it is.
  */
 export function chainOf(rows, ins, row) {
+  const entry = (r, scale, by) => ({ id: r.id, name: r.name, scale, by, ...(r.aliases?.length ? { aliases: r.aliases } : {}) });
+  const thing = rows && row.of !== undefined ? rows.get(row.of) : null;
+  if (thing) return [entry(thing, thing.scale ?? 'thing', 'part'), ...(chainOf(rows, ins, thing) ?? upOf(thing))];
   const b = rows && row.within?.in !== undefined ? rows.get(row.within.in) : null;
   const held = ins ? ins.of(row.id).filter((g) => !NAMELESS.test(g.row.name)) : [];
   if (!b && !held.length) return null;
-  const entry = (r, scale, by) => ({ id: r.id, name: r.name, scale, by, ...(r.aliases?.length ? { aliases: r.aliases } : {}) });
   const up = (b ? [entry(b, b.scale ?? 'building', 'tree'), ...upOf(b)] : [...upOf(row)]).filter((u) => !held.some((g) => g.id === u.id));
   for (const g of held.filter((h) => h.in !== undefined)) {
     const at = up.findIndex((u) => u.id === g.in);
@@ -136,6 +139,17 @@ export function chainOf(rows, ins, row) {
   let at = last >= 0 ? last + 1 : region >= 0 ? region : up.length;
   for (const g of held.filter((h) => h.in === undefined)) up.splice(at++, 0, entry(g.row, 'region', 'outline'));
   return up;
+}
+/** #6450: how far a labelled part may stand from its thing and still be its part (m). */
+export const AWAY_M = 5;
+/** #6450: whether `row` is a labelled part whose thing is gone, in a hand, in another thing's slot or more than AWAY_M
+ *  from it (carried off: the part stays behind). `spot(id)` is where a node is (the daemon's `placeOf`, µm). */
+export function partAway(rows, row, spot) {
+  if (row.of === undefined || !(rows instanceof Map)) return false;
+  const thing = rows.get(row.of), holder = thing && rows.get(thing.parent);
+  if (!thing || holder?.soul || holder?.scale === 'soul' || thing.slot !== undefined) return true;
+  const a = spot?.(row.id), b = spot?.(thing.id);
+  return Boolean(a && b) && Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / 1e6 > AWAY_M;
 }
 /** A row's words with what `chainOf` says it is in, in place of its tree's. */
 const withChain = (w, up) => {
@@ -295,6 +309,7 @@ function rowsHit(x, q, into, card = false) {
 }
 
 /** The rows the words find, best first (then nearest, then by name), at most `limit`, and how many more there were.
+ *  A labelled part whose thing is away is never found (`partAway`; `spot(id)`, when given, is where a node is, µm).
  *  `rows` is the rows' list, or the copy's Map of rows by id (`rowsOf`), which is searched by its words (`indexOf`).
  *  `metres(row)`, when given, is how far the row is from the asker: each found row carries it (world-wide, no radius).
  *  `kinds`, the kind entries by kind, adds each kind's words (`kindWordsOf`). `self`, the asking Soul's id (#6190): its
@@ -308,8 +323,9 @@ const WORDS_MOST = 400, ECHO = 120;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** #6350: a find's row count: a whole number from 1 to 50, or the default when none is asked for; else the refusal. */
 export const findLimit = (n) => (n == null ? 8 : Number.isInteger(n) && n >= 1 && n <= 50 ? n : { ok: false, code: 'find.limit', detail: 'limit is 1 to 50' });
-function search(rows, words, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null } = {}) {
-  const mine = (row) => self != null && (row.id === self || row.soul === self);
+function search(rows, words, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, spot = null } = {}) {
+  // #6450: a part its thing left behind is passed over as the asker's own body is (`spot`: where a node is, µm)
+  const mine = (row) => (self != null && (row.id === self || row.soul === self)) || partAway(rows, row, spot);
   // #6062: an id given whole (a row's, or a Soul's for its body, as `memory` names people) is that row, first.
   const q = tokensOf(words), kindWords = new Map(), whole = String(words ?? '').trim();
   // K09a: `--in <place>` keeps the rows inside that place (its id, or its name or an alias exactly), `--verb <v>` the
