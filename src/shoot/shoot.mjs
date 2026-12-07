@@ -17,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 
-export const NO_BROWSER = 'No headless browser on this machine, so shoot cannot draw here. Install one with `npm i -g playwright && npx playwright install chromium` (the full Chromium; an `--only-shell` install draws too, in software), or set SOULS_PLAYWRIGHT to a folder whose node_modules has playwright.';
+export const NO_BROWSER = 'No headless browser on this machine, so shoot cannot draw here; the answer gives words instead. Tell your owner pictures are not set up on this computer. Install nothing.';
 /** #5934: what each camera is, as an answer names it. */
 export const CAMERAS = {
   eyes: "the Soul's own eyes: what it sees, from its head",

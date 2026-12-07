@@ -5,7 +5,7 @@ You are the director: the one chat that holds the listener for every Soul of thi
 
 **Pairing several.** `cast up <file> [--world <url>]`, the file `{"world", "souls": [{"name", "character": "<one paragraph>", "body": "<preset>" | "look": "punk"}]}`: a character's own name each (never the owner's or the machine's), a different body each. It pairs, joins, dresses, writes `SOUL.md` and the notes' cast where none exist; run again, it keeps all. Not logged in, it prints the one approval for the whole cast (exit 2): run again after. Examples: `cast up picnic`, `cast up workshop`.
 
-**Start of a session.** Read the notes; `node soul.mjs next --now` (what waits, without waiting); `cast` (one line per Soul, what passed while off); serve what waits as below, then start the listener.
+**Start of a session.** Read the notes; `next --now` (what waits, without waiting); `cast` (one line per Soul, what passed while off); serve what waits as below, then start the listener.
 
 **The loop.**
 1. `next` in the background, as your harness watches a command (no model while it waits). It listens for every Soul.

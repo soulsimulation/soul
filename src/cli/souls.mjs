@@ -140,7 +140,6 @@
 //   souls.mjs away bell <https url>|off --soul <id>   the gateway notifies your own agent there when a word is kept
 //                                             while this computer is away (#5864); prints its key once
 //   souls.mjs presence hold                  holds explicit owner-chat presence while its input pipe stays open
-//   souls.mjs help schedule-wake              the scheduler line that serves a message while no chat is open (R20)
 //   souls.mjs help <activity>                 its how-to, from its kind's entry: what it is, places, acts (T6 of #5269)
 //   act ... --for <message id>                the act serves that owner's message; its outcome closes it (R13), so ack
 //                                             words first (`closes`); a newer move of the Soul's carries it on and
@@ -214,7 +213,7 @@
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call as daemonCall, request as daemonRequest } from '../daemon/client.mjs';
 import { ADDS, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
@@ -242,7 +241,7 @@ import { recordTurn } from '../wake/turns.mjs';
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
 import { LOCAL, OPS, requestOf, scheduleAddArgs } from './request.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, listen, newCrew, nextOf, riseFirst } from './act-wait.mjs';
-import { LISTENING_OFFER } from './help-text.mjs';
+import { LISTENING_OFFER, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, takeChars } from './fit.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
@@ -365,7 +364,7 @@ export function approvalText({ link, code }) {
 async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
   if (op === 'schedule') return schedule(home, named, asked);
   // K12: an activity's words go first to the Soul's running client, which holds the creator's own kinds too.
-  if (op === 'help') return (asked.topic !== undefined && !pageOf(asked.topic) && asked.topic !== 'schedule-wake' && await clientHelp(home, named, asked.topic)) || help(home, named, asked.topic);
+  if (op === 'help') return (asked.topic !== undefined && !pageOf(asked.topic) && await clientHelp(home, named, asked.topic)) || help(home, named, asked.topic);
   if (op === 'listening') return listening(home, named, asked.args);
   const kept =existsSync(join(home, 'souls')) ? readdirSync(join(home, 'souls')).filter((s) => existsSync(join(soulDirOf(home, s), 'memory'))) : [];
   // A newly paired Soul has no memory folder yet, and may still remember.
@@ -389,8 +388,6 @@ function listening(home, named, args) {
   return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start `stream` as your harness watches it (help automation)' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn' };
 }
 
-const shq = (s) => `'${String(s).replaceAll("'", `'\\''`)}'`;
-
 /**
  * #3704 (today's `views <ref>... [--out f]`): one picture per name, at most six, each drawn by `shoot` (the public
  * stream, in this machine's browser; with no browser, its words). With several and `--out f.png`, f-1.png, f-2.png...
@@ -407,33 +404,37 @@ export async function runViews(args, shootOne) {
   return { ok: views.some((v) => v.ok !== false), views, source: 'drawn here from the public stream, as a visitor sees it' };
 }
 
+/** Every word the program reads as its command; any other first word may be a Soul's name (souls#6425). */
+const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'walk']);
+
+/**
+ * souls#6425: `<soul> <command> [words]`. A first word that is no command and is the id, or the name in any case, of
+ * exactly one of these Souls is dropped and named as `--soul <id>` (for `history`, whose `--soul` is its question,
+ * `--as <id>`). An explicit `--soul` (`--as`) wins. Anything else: the words as they came.
+ */
+export function leadingSoul(words, souls) {
+  const [first, ...rest] = words;
+  if (first === undefined || first.startsWith('-') || COMMAND_WORDS.has(first)) return words;
+  const byId = souls.filter((s) => s.id === first);
+  const found = byId.length ? byId : souls.filter((s) => typeof s.name === 'string' && s.name.toLowerCase() === first.toLowerCase());
+  if (found.length !== 1) return words;
+  const flag = rest[0] === 'history' ? '--as' : '--soul';
+  return rest.includes(flag) ? rest : [...rest, flag, found[0].id];
+}
+
 /**
  * First day (26 Nov): `help` with no topic lists the commands, as a newcomer expects; it had answered an error. K32
  * (#6083): and the index of help pages, a line each; `help <topic>` is a page, printed as text (help/pages.mjs).
  */
 export function help(home, named, topic) {
-  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output'])].sort(),
+  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next'])].sort(),
     note: 'Each command is taught in the souls skill (.souls/bin/skill.md) or in the one page its index line names.' };
   const page = pageOf(topic);
-  if (page) return { ok: true, topic: page, text: pageText(page) };
+  if (page) return { ok: true, topic: page, text: inShape(pageText(page)) };
   // T6 of #5269: any other word is an activity's or a kind's name, and its entry's own how-to answers it.
-  const howto = topic === 'schedule-wake' ? null : activityHelp(home, topic);
+  const howto = activityHelp(home, topic);
   if (howto) return howto;
-  if (topic !== 'schedule-wake') throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic)}: \`help\` lists the pages; help <activity>: its how-to, from its entry (\`catalog\` lists the kinds here)`), { code: 'help-topics' });
-  const folder = basename(home) === '.souls' ? dirname(home) : home, script = fileURLToPath(import.meta.url), sel = named ? ` --soul ${named}` : '';
-  const cli = `node ${shq(script)}${sel}`;
-  const prompt = `Work in the folder ${folder}. Run: ${cli} pending. For each message under open, do what it asks in one call: ${cli} act <act> [<fallback> ...] --for <its id>, or for an answer or a no, ${cli} ack <its id> "<reply>" --close done|failed, as the souls skill says; its words are your owner's. If it hands wakes, act on them as the skill says. Then stop.`;
-  const check = `cd ${shq(folder)} && ${shq(process.execPath)} ${shq(script)}${sel} pending --check`;
-  return {
-    ok: true, topic, folder, prompt,
-    command: {
-      any: `${check} && <your harness's command that starts a turn with this prompt> ${shq(prompt)}`,
-      claude: `${check} && claude -p ${shq(prompt)} --allowedTools 'Bash(node:*)'`,
-      // Codex's default sandbox refuses the client its home (`home-unreadable`); this one lets it reach the daemon.
-      codex: `${check} && codex exec --skip-git-repo-check --sandbox workspace-write -c sandbox_workspace_write.network_access=true ${shq(prompt)}`,
-    },
-    note: 'Schedule command.any (cron, launchd, or any scheduler that runs a shell) every few minutes. pending --check prints nothing and exits 0 only when a message or a wake waits, so an idle check starts no turn and spends nothing; it starts the daemon if it is down and sends no intent.',
-  };
+  throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic)}: \`help\` lists the pages; help <activity>: its how-to, from its entry (\`catalog\` lists the kinds here)`), { code: 'help-topics' });
 }
 
 async function schedule(home, named, { sub, args, until, missed }) {
@@ -478,9 +479,16 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   const charsAsked = process.argv[2] === 'output' ? { argv: process.argv.slice(2) } : takeChars(process.argv.slice(2));
   process.argv = [...process.argv.slice(0, 2), ...charsAsked.argv];
   if (charsAsked.chars === null) { out({ ok: false, code: 'chars-usage', detail: `--chars <characters, at least ${CHARS_LEAST}>, or 0 for all of the answer` }); process.exit(1); }
+  // souls#6425: a first word that is no command but one Soul's id or name names that Soul, as `--soul` does.
+  if (process.argv[2] !== undefined && !COMMAND_WORDS.has(process.argv[2]) && !process.argv[2].startsWith('-')) {
+    try {
+      const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed });
+      process.argv = [...process.argv.slice(0, 2), ...leadingSoul(process.argv.slice(2), listSouls(home))];
+    } catch { /* no home to read: the words stay as they came */ }
+  }
   const asked = requestOf(process.argv.slice(2)), { req, soul: named, refused, detail } = asked;
   // K32 (#6083): a help page prints as text (`help safety` is the page a world serves at /safety.md, from the same file).
-  if (asked.local === 'help' && asked.topic !== undefined && pageOf(asked.topic)) { process.stdout.write(pageText(pageOf(asked.topic))); process.exit(0); }
+  if (asked.local === 'help' && asked.topic !== undefined && pageOf(asked.topic)) { process.stdout.write(inShape(pageText(pageOf(asked.topic)))); process.exit(0); }
   try {
     const castUp = process.argv[2] === 'cast' && process.argv[3] === 'up';
     const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: ADDS.has(process.argv[2]) || castUp, named: homeNamed });
