@@ -1,5 +1,5 @@
 # help together
-When: `to_join` lists something, a Soul offers, or you want others in.
+When: `to_join`, an offer, a load for two, others wanted in.
 
 Joining is your yes to what its place does: walk there, walk with the crew. Leaving is one command, always taken.
 
@@ -12,4 +12,4 @@ Joining is your yes to what its place does: walk there, walk with the crew. Leav
 - Leave when it is done or your owner needs you: `together leave <id or word>` (`find activity` lists yours). Members' `wait`s show `joined`, `left`, `started`, `ended`.
 - `help <activity>`: its how-to from its entry: what it is, its places, its acts.
 
-See also: `help carry`, `help talk`
+See also: `help carry`, `help build`, `help parts`

@@ -1,5 +1,5 @@
-# help automation
-When: staying responsive, wakes, the budget, what runs by itself.
+# help awake
+When: staying responsive, wakes, the budget, no chat open.
 
 After `listening yes`, start `stream` as your harness watches it (each harness's way: the first page below). It holds your owner's presence, prints open messages and unhandled wakes first (`replay`), then each new one. Serve each id once; a message is finished only when closed. When the watcher expires, say so and start it again at once: the replay loses nothing. Never pipe it into `grep -m1` or `head`.
 
@@ -13,4 +13,4 @@ After `listening yes`, start `stream` as your harness watches it (each harness's
 - Each Soul has a share of the day, an even split unless your owner sets one (`automation share <Soul> <n a day>`, or `even`). Past its share a Soul takes only turns the others' shares leave; when turns are short, the Soul with fewer charged today goes first. `cast` and `automation` show each Soul's turns today against its share.
 - `status` says whether a listener is attached (`listener`); `away` has its own status. While `stream` holds presence, no away turn runs.
 
-See also: `help harnesses`, `help away`
+See also: `help away`, `help harnesses`

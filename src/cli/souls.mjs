@@ -32,7 +32,7 @@
 //   souls.mjs direct <Soul|all> "<words>"     K52: keeps an owner's wish for a Soul's turns; `direct <Soul>` lists
 //                                             them, `--done <n>` and `--clear` end them (at most 5, 300 bytes each)
 //   souls.mjs listening [yes|no]              the owner's answer to live listening, kept in the Soul's folder (D2);
-//                                             `help automation` (or `help listening`): the stop and each harness's way
+//                                             `help awake` (or `help listening`): the stop and each harness's way
 //   souls.mjs find <words...> [--limit n] [--kinds]   one search over the copy (--kinds: kind records too)
 //   souls.mjs pair <world url> --name "<Name>"   asks the world's directory for a Soul: prints a link and a code for
 //                                             the owner, keeps the request and returns (N13); nothing is left running
@@ -231,7 +231,7 @@ import { clientUpdate, clientVersions, versionReport } from '../upgrade/served.m
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
-import { helpFor, indexLines, pageOf, pageText } from '../help/pages.mjs';
+import { helpFor, indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
 import { awayCommand, awayServesOthers } from '../away/away.mjs';
 import { taggedRequest } from '../away/runner.mjs';
 import { holdPresence } from '../away/presence.mjs';
@@ -385,7 +385,7 @@ function listening(home, named, args) {
   if (args.length === 0) return { ok: true, soul, answer: listeningOf(dir)?.answer ?? null, at: listeningOf(dir)?.at ?? null, offer: LISTENING_OFFER };
   if (args.length !== 1 || !['yes', 'no'].includes(args[0])) throw Object.assign(new Error('listening | listening yes | listening no: what your owner answered'), { code: 'listening-usage' });
   const kept = setListening(dir, args[0]);
-  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start `stream` as your harness watches it (help automation)' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn' };
+  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start `stream` as your harness watches it (help awake)' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn' };
 }
 
 /**
@@ -428,9 +428,9 @@ export function leadingSoul(words, souls) {
  */
 export function help(home, named, topic) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next'])].sort(),
-    note: 'Each command is taught in the souls skill (.souls/bin/skill.md) or in the one page its index line names.' };
+    note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names.' };
   const page = pageOf(topic);
-  if (page) return { ok: true, topic: page, text: inShape(pageText(page)) };
+  if (page) return { ok: true, topic: page, text: inShape(page === 'skill' ? skillText(home) : pageText(page)) };
   // T6 of #5269: any other word is an activity's or a kind's name, and its entry's own how-to answers it.
   const howto = activityHelp(home, topic);
   if (howto) return howto;
@@ -487,8 +487,16 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     } catch { /* no home to read: the words stay as they came */ }
   }
   const asked = requestOf(process.argv.slice(2)), { req, soul: named, refused, detail } = asked;
-  // K32 (#6083): a help page prints as text (`help safety` is the page a world serves at /safety.md, from the same file).
-  if (asked.local === 'help' && asked.topic !== undefined && pageOf(asked.topic)) { process.stdout.write(inShape(pageText(pageOf(asked.topic)))); process.exit(0); }
+  // K32 (#6083): a help page prints as text (`help safety` is the page a world serves at /safety.md, from the same file);
+  // souls#6426: `help skill` prints this home's core.
+  if (asked.local === 'help' && asked.topic !== undefined && pageOf(asked.topic)) {
+    const page = pageOf(asked.topic);
+    try {
+      const home = page === 'skill' ? findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed }) : null;
+      process.stdout.write(inShape(page === 'skill' ? skillText(home) : pageText(page)));
+    } catch (e) { out({ ok: false, code: e.code, detail: e.message }); process.exit(1); }
+    process.exit(0);
+  }
   try {
     const castUp = process.argv[2] === 'cast' && process.argv[3] === 'up';
     const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: ADDS.has(process.argv[2]) || castUp, named: homeNamed });

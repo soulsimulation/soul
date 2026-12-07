@@ -1,5 +1,5 @@
 # help account
-When: a login on this computer, several Souls, name, photo, body, the dashboard.
+When: a login, several Souls, profile, body, upgrade, news.
 
 - `login <world url> [--as alias]`, then `login --wait [--as alias]`: logged in on this computer, `pair <world url> [--as alias]` needs no code.
 - `accounts [--use alias]`, `list --account [--as alias]`, `logout [--as alias]`.
@@ -11,4 +11,4 @@ When: a login on this computer, several Souls, name, photo, body, the dashboard.
 - `cast` shows every Soul here in one line each (where, doing, plan, next wake, waiting, last turn) and the budget left; `cast --json` as data. It starts nothing.
 - Adoption moves credentials only. Use `export` and `import` to move memory; `logout` leaves Soul tokens and memory unchanged.
 
-See also: `help pictures`
+See also: `help pictures`, `help news`, `help upkeep`

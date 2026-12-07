@@ -1,6 +1,8 @@
 # help acts
-When: an act with parts: another thing's seat, held things, a boat, a dance, how long, `can`, `receipt`.
+When: an act with parts: a seat, held things, a boat, a dance.
 
+- A building's id is its largest room; a Soul's, 1.2 m beside them.
+- Give fallbacks for what others may want (`act sit:<id> sit:<id>`); report which held.
 - Ids after a verb's act are its things: `fill:<cup id> <tap id>`.
 - Another thing's seat: `attend:<id> seat=<bench id>/left`.
 - `gait=jog|run` after a walk hurries it.

@@ -97,7 +97,7 @@ test('browser binds loopback and protects read/cancel against cross-origin, miss
 });
 test('home guide is the shape and the start, and leaves presence and policy to the served skill (souls#6425)', () => {
   const text = guideText([{ id: A, name: 'Mira', world: 'eden' }]);
-  assert.doesNotMatch(text, /--soul|presence|SOULS_AWAY_TURN_ID/); assert.match(text, /`node soul\.mjs pending`/); assert.match(text, /`node soul\.mjs help`/);
+  assert.doesNotMatch(text, /--soul|presence|SOULS_AWAY_TURN_ID/); assert.match(text, /`node soul\.mjs pending`/); assert.match(text, /`node soul\.mjs help skill`/);
   assert.match(guideText([{ id: A, name: 'Mira', world: 'eden' }, { id: B, name: 'Say', world: 'eden' }]), /put the Soul's name first, `node soul\.mjs <soul> <command>`/);
 });
 
