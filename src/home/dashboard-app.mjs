@@ -90,6 +90,12 @@ async function refresh({ quiet = false } = {}) {
     if (review.unreadable) warnings.push('The log could not be read.');
     if (review.mode === 'unknown') warnings.push('Away mode could not be read; its state is unknown.');
     notice.textContent = warnings.join(' ');
+    // souls#6439: one banner at the top when Souls have items waiting and no listener (not those whose owner said no).
+    const u = data.unattended, plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+    let banner = document.querySelector('#unattended');
+    if (!banner) { banner = node('p', undefined, 'warning'); banner.id = 'unattended'; banner.setAttribute('role', 'status'); document.querySelector('main').prepend(banner); }
+    banner.hidden = !(u?.souls > 0);
+    banner.textContent = u?.souls > 0 ? `Unattended: ${plural(u.souls, 'Soul')}, ${plural(u.items, 'item')} waiting, ${u.since ? `no listener since ${time(u.since)}` : 'never listened to'}.` : '';
     const root = document.querySelector('#review'), nav = document.querySelector('#souls-nav'); root.replaceChildren(); nav.replaceChildren();
     const ids = [...new Set([...data.souls.map((s) => s.id), ...review.events.map((e) => e.soul)])];
     if (!ids.length) root.append(node('p', 'No Souls live in this home yet.', 'empty'));
