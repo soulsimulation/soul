@@ -30,7 +30,7 @@ before(async () => {
 
 after(async () => {
   if (socket) await stopClient(runtimeOf(home, soul));
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); // Windows lets go of an ended process's folder a moment later
 });
 
 // Two processes' clocks agree to the millisecond off Windows. On Windows each V8 counts from the system time it read

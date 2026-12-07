@@ -66,7 +66,10 @@ test('stop answers only after its last write: the home is removed at once, every
     }
     assert.deepEqual(snapshot(home), at, `round ${n}: the home changed after stop answered`);
     assert.equal(at['souls/s_stoptest/runtime/daemon.lock'], undefined, 'the lock is released before the answer');
-    rmSync(join(dir, `h${n}`), { recursive: true }); // as `souls retire` or a test's teardown: no force, no retry
+    // As `souls retire` or a test's teardown: no force. Windows lets go of an ended process's runtime folder a moment
+    // after the process reads as ended (its handles close as it is torn down, and a scanner may open its new log), so
+    // there the removal is tried again, as Node's own `maxRetries` does; elsewhere it must succeed the first time.
+    rmSync(join(dir, `h${n}`), { recursive: true, ...(process.platform === 'win32' ? { maxRetries: 5 } : {}) });
   }
 });
 

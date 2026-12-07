@@ -347,9 +347,11 @@ export const DASHBOARD_IDLE_MS = 60 * 60_000;
  * address given, for the agent to hand its owner. The page reads this home and its Souls' own clients, nothing else.
  */
 async function openDashboard(home, { within = 15_000 } = {}) {
-  const { spawn } = await import('node:child_process');
+  const { spawn } = await import('node:child_process'), { tmpdir } = await import('node:os');
   const cli = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
-  const child = spawn(process.execPath, [cli, 'dashboard', '--serve'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', SOULS_HOME: home } });
+  // It works in the system's temporary folder, so for its hour it holds no folder of the owner's open (Windows could
+  // then neither move nor remove that folder).
+  const child = spawn(process.execPath, [cli, 'dashboard', '--serve'], { detached: true, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', SOULS_HOME: home } });
   const said = await new Promise((ok) => {
     let buf = '';
     const done = (v) => { clearTimeout(timer); child.stdout.destroy(); child.unref(); ok(v); };

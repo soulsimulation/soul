@@ -45,7 +45,7 @@ const A = `s_${'ab'.repeat(16)}-1`, B = `s_${'ab'.repeat(16)}-2`;
 const token = (id) => `soul-${id.slice(2)}.${'cd'.repeat(32)}`;
 const json = (file, value, mode = 0o600) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(value), { mode }); chmodSync(file, mode); };
 const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
-const folder = (t) => { const p = mkdtempSync(join(tmpdir(), 'r17b-')); t.after(() => rmSync(p, { recursive: true, force: true })); return p; };
+const folder = (t) => { const p = mkdtempSync(join(tmpdir(), 'r17b-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 5 })); return p; };
 function fixture(t, ids = [A, B]) {
   const dir = folder(t), home = join(dir, '.souls');
   json(join(home, 'config.json'), { worlds: { eden: { url: 'https://directory.example/eden', gateway: 'wss://gateway.example/v2/ws', history: 'https://history.example/eden/' } }, souls: Object.fromEntries(ids.map((id, i) => [id, { name: i ? 'Say' : 'Mira', world: 'eden' }])) });

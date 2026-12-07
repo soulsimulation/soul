@@ -25,7 +25,7 @@ const bytes = (file) => readFileSync(file);
 
 function fixture(t, { worlds = { eden: EDEN }, souls = { [A]: { name: 'Mira', world: 'eden' } }, creds = { [A]: { eden: { token: token(A) } } } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'k22-')), home = join(dir, '.souls');
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 })); // a client it started may have only just ended
   json(join(home, 'config.json'), { worlds, souls });
   json(join(home, 'credentials.json'), { souls: creds });
   for (const id of Object.keys(creds)) {

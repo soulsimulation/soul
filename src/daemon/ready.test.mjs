@@ -21,7 +21,7 @@ const homes = [];
 
 after(async () => {
   for (const home of homes) await stopClient(runtimeOf(home, SOUL));
-  rmSync(dir, { recursive: true, force: true });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); // Windows lets go of an ended process's folder a moment later
 });
 
 function makeHome(name, token = `soul-${'5e'.repeat(16)}-2.${randomBytes(32).toString('hex')}`) {
