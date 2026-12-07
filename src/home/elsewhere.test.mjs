@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { test } from 'node:test';
 import { readSeat, runtimeOf, worldsOf } from './home.mjs';
 import { chooseSoul, exportSoul, importSoul, listSouls } from './commands.mjs';
@@ -18,6 +18,8 @@ const token = (soul) => `soul-${soul.slice(2)}.${SECRET}`;
 const EDEN = { url: 'http://127.0.0.1:9/w/eden', gateway: 'ws://127.0.0.1:9/w/eden/v2/ws' };
 const json = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(value), { mode: 0o600 }); chmodSync(file, 0o600); };
 const none = async () => { throw new Error('no network in this test'); };
+/** A folder as the answers write it: with `/` on every platform. */
+const slash = (f) => f.split(sep).join('/');
 const noSecret = (v) => assert.ok(!JSON.stringify(v).includes(SECRET), 'no token in the answer');
 
 /** A machine: the person's folder `souls/` (its home `.souls`, maybe not made yet) and an older home in `project/`. */
@@ -50,10 +52,10 @@ function durable(dir) {
 }
 
 test('ownHome: the .souls beside the file the words ran, from SOULS_COMMAND; none from a repository run', () => {
-  assert.equal(ownHome({ env: { SOULS_COMMAND: 'node ~/souls/soul.mjs' }, cwd: '/anywhere', home: '/h' }), join('/h', 'souls', '.souls'));
-  assert.equal(ownHome({ env: { SOULS_COMMAND: 'node souls/soul.mjs' }, cwd: '/chat', home: '/h' }), join('/chat', 'souls', '.souls'));
-  assert.equal(ownHome({ env: { SOULS_COMMAND: "node '/a b/it'\\''s/soul.mjs'" }, cwd: '/x', home: '/h' }), join("/a b/it's", '.souls'));
-  assert.equal(ownHome({ env: { SOULS_COMMAND: 'node /p/.souls/bin/eden.mjs' }, cwd: '/x', home: '/h' }), join('/p', '.souls'));
+  assert.equal(ownHome({ env: { SOULS_COMMAND: 'node ~/souls/soul.mjs' }, cwd: '/anywhere', home: '/h' }), join(resolve('/h'), 'souls', '.souls'));
+  assert.equal(ownHome({ env: { SOULS_COMMAND: 'node souls/soul.mjs' }, cwd: '/chat', home: '/h' }), join(resolve('/chat'), 'souls', '.souls'));
+  assert.equal(ownHome({ env: { SOULS_COMMAND: "node '/a b/it'\\''s/soul.mjs'" }, cwd: '/x', home: '/h' }), join(resolve("/a b/it's"), '.souls'));
+  assert.equal(ownHome({ env: { SOULS_COMMAND: 'node /p/.souls/bin/eden.mjs' }, cwd: '/x', home: '/h' }), join(resolve('/p'), '.souls'));
   assert.equal(ownHome({ env: {}, cwd: '/x', home: '/h' }), null);
 });
 
@@ -67,7 +69,7 @@ test('A1: in a folder with an older home, doctor reports home-elsewhere with the
   assert.deepEqual(withIt.problems, without.problems, 'never among the problems');
   assert.equal(withIt.also.length, 1);
   const [row] = withIt.also;
-  assert.deepEqual([row.case, row.folder, row.souls, row.found, row.try], ['home-elsewhere', dirname(older), ['Mira', 'Say'], 'in-use', `import ${dirname(older)}`]);
+  assert.deepEqual([row.case, row.folder, row.souls, row.found, row.try], ['home-elsewhere', dirname(older), ['Mira', 'Say'], 'in-use', `import ${slash(dirname(older))}`]);
   assert.match(withIt.say, /older home in .*project.*Mira, Say/);
   // --fix does not act on it, and says it after what it did.
   const fixed = await doctorCommand(older, ['--fix'], { get: none, own, list: () => [] });
@@ -87,7 +89,7 @@ test('A2: from any other folder, doctor names an older home with a Soul\'s proce
   home(own, { 9: 'Fern' });
   noteHome(ran, own); noteHome(empty, own); noteHome(own, own);
   const file = join(own, OTHER_HOMES), kept = readFileSync(file, 'utf8');
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600); // Windows reports no such mode (souls#6347)
   assert.deepEqual(JSON.parse(kept).folders, [join(root, 'ran'), join(root, 'empty')], 'folder names only, the person\'s own never');
   noteHome(ran, own);
   assert.equal(readFileSync(file, 'utf8'), kept, 'each folder written once');
@@ -106,7 +108,7 @@ test('A3: import <folder> on a home without --yes moves nothing and says what wo
   assert.equal(dry.moved, false);
   assert.deepEqual(dry.souls.map((s) => [s.name, s.world, s.will]), [['Mira', 'eden', 'move'], ['Say', 'eden', 'move']]);
   assert.match(dry.say, /Nothing has moved/); assert.match(dry.say, /Not moved: the older home keeps its settings and records \(the turn budget/); assert.match(dry.stays, /older home keeps/);
-  assert.equal(dry.then, `import ${dirname(older)} --yes`);
+  assert.equal(dry.then, `import ${slash(dirname(older))} --yes`);
   assert.deepEqual(durable(join(older, 'souls', id(1))), before);
   assert.equal(existsSync(own), false, 'the person\'s home is not even made');
   assert.equal(listSouls(older).length, 2);
@@ -155,7 +157,7 @@ test('A5: stopped between a Soul\'s export and its import, the Soul is whole in 
   assert.equal(listSouls(own).some((s) => s.id === id(2)), false);
   const doctor = await doctorCommand(own, [], { get: none, own, list: () => [] });
   const named = doctor.also.find((a) => a.found === 'moving');
-  assert.deepEqual([named.souls, named.try], [['Say'], `import ${dirname(older)} --yes`]);
+  assert.deepEqual([named.souls, named.try], [['Say'], `import ${slash(dirname(older))} --yes`]);
   const again = await importHome(own, older, { yes: true });
   assert.deepEqual(again.moved.map((m) => [m.soul, m.finished]), [[id(2), true]]);
   assert.deepEqual(durable(join(own, 'souls', id(2))), before);

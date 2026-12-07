@@ -6,7 +6,7 @@ import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { DEFAULT_PKG } from '../src/daemon/client.mjs';
 import { build } from './build.mjs';
@@ -52,7 +52,7 @@ test('A1, A2, A4, A7: doctor names the older home from its folder and from elsew
   assert.deepEqual((await run(home, client, elsewhere, 'list')).last.souls, [], 'the person\'s home, ~/souls/.souls, made and empty');
   const inFolder = await run(home, client, project, 'doctor');
   const [row] = ours(inFolder.last.also, home);
-  assert.deepEqual([row?.case, row?.found, row?.folder, row?.souls, row?.try], ['home-elsewhere', 'in-use', project, ['Mira', 'Say', 'Oriel'], `import ${project}`], inFolder.text);
+  assert.deepEqual([row?.case, row?.found, row?.folder, row?.souls, row?.try], ['home-elsewhere', 'in-use', project, ['Mira', 'Say', 'Oriel'], `import ${project.split(sep).join('/')}`], inFolder.text);
   assert.match(inFolder.last.say, /`node ~\/souls\/soul\.mjs import /);
   const fromElsewhere = await run(home, client, elsewhere, 'doctor');
   assert.deepEqual(ours(fromElsewhere.last.also, home).map((a) => [a.found, a.folder]), [['ran-here', project]], fromElsewhere.text);

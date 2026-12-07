@@ -39,7 +39,8 @@ function putJson(file, value) {
 }
 /** A folder as a shell reads it: in single quotes when it holds anything a shell would read. */
 const shellWord = (p) => (/^[\w./:@%+=,~-]+$/.test(p) ? p : `'${p.replaceAll("'", "'\\''")}'`);
-const words = (folder) => `import ${shellWord(folder)}`;
+// Written with `/` on every platform, as the loader writes the client's path (Git Bash reads `\` as an escape).
+const words = (folder) => `import ${shellWord(folder.split(sep).join('/'))}`;
 const named = (s) => s.name ?? s.id;
 
 /**
