@@ -193,6 +193,12 @@
 //   souls-god.mjs listen [<seconds>] [--follow]  waits for the owner's messages from the web page (the mailbox serves
 //                                                a creator's grant as a Soul's): one `wait`, 30 s by default; --follow
 //                                                keeps waiting and prints a line each time something arrives
+//   place, move, remove, batch ... --when-clear [--within <minutes>]   souls#6470: while a Soul stands where the edit
+//                                                goes (or uses what it changes), held here and sent once it has moved
+//                                                (10 min, at most 60); answers at once: `held` n and the Souls in the way
+//   souls-god.mjs held | held cancel <n> | held --done   what is held; one dropped, nothing sent; what was sent or
+//                                                dropped, each with its answer. `listen --follow` prints a line when one
+//                                                goes; a held edit is dropped when the client stops (`status` says so)
 //   souls-god.mjs pending                        the owner's messages still open, and what arrived since the last read
 //   souls-god.mjs ack <message id> "<reply>" [--close done|failed]   answers one: the reply shows on the owner's
 //                                                page; --close closes it (failed: a no), else it stays open
@@ -263,6 +269,7 @@ export const VERBS = [
   'find',
   'free',
   'furnish',
+  'held',
   'help',
   'history',
   'hours',
@@ -369,9 +376,13 @@ export const FIX = {
   'edit.arrival-no-ground': 'there is no ground to stand on within 16 m of that place\'s middle: name another place',
   'undo.no-inverse': 'that edit cannot be undone (it added a field or moved a thing in motion): change it back by hand',
   'undo.not-the-build': 'undo --build undoes only while the newest edit is one of that build\'s steps: undo the others first',
-  'edit.would-bury': 'a Soul stands there now: wait until it has moved, or choose another place',
-  'edit.would-cut-off': 'that would shut a Soul in: leave it a way out, or wait until it has moved',
-  'edit.in-use': 'a Soul is using that thing: wait until it is done',
+  'edit.would-bury': 'a Soul stands there now: send it again with --when-clear to have it sent once the Soul has moved, or choose another place',
+  'edit.would-cut-off': 'that would shut a Soul in: leave it a way out, or send it again with --when-clear to wait until it has moved',
+  'edit.in-use': 'a Soul is using that thing: send it again with --when-clear to wait until it is done',
+  'held.unknown': 'held lists the edits held now; held --done those sent or dropped',
+  'held.sending': 'it is being sent: held --done gives its answer',
+  'held.within': '--within is whole minutes, 1 to 60 (10 if left out)',
+  'held.no-edit': 'only an edit is held: select with --remove or --by',
   'state.unknown': 'name a state field its kind gives (the detail lists them; describe <id> shows them by name), or give its number',
   'place.no-stock': 'stock only a kind whose entry has a stock section: a postbox, a bookshelf, a crate, a wardrobe',
   'move.has-contents': 'move or remove what is in it first (the detail names each), then move it',
@@ -849,6 +860,9 @@ export function requestOf(argv) {
   const under = claim === undefined ? {} : { claim: claimId(claim) };
   const [verb = 'status', ...rest] = args;
   if (!VERBS.includes(verb)) throw Object.assign(new Error(`one of ${VERBS.join(', ')}`), { code: 'unknown-command' });
+  // souls#6470: an edit held until the Souls in the way have moved, and the held edits
+  const clear = whenClearOf(verb, rest);
+  if (verb === 'held') return { req: heldOf(rest), creator };
   // souls#6454: the help pages the Soul command prints (help/pages.mjs), as text; with no topic, their index
   if (verb === 'help') { if (rest.length > 1) throw usage('help [<topic>]'); return { help: rest[0] ?? null }; }
   // souls#6454: the naming convention (`help names`) held against a souls-named-batch/1 file, or the whole world
@@ -953,7 +967,7 @@ export function requestOf(argv) {
   if (verb === 'recolor') return { recolor: recolorOf(rest), creator };
   if (verb === 'undo') { const build = takeOpt(rest, '--build'); return { req: { op: 'undo', ...(build !== undefined ? { build } : {}) }, creator }; }
   if (verb === 'check' && isWorld(rest[0], rest.slice(1))) return { req: { op: 'check', world: worldVerbOf(rest[0], rest.slice(1)), ...under }, creator };
-  if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under }, creator };
+  if (isWorld(verb, rest)) return { req: { op: 'edit', world: worldVerbOf(verb, rest), ...under, ...clear }, creator };
   if (verb === 'define-kit') {
     const { not_carried } = definitionOf(verb, rest);
     return { req: { op: 'edit', ops: opsOf(verb, rest), ...under }, creator, ...(not_carried ? { say: { not_carried } } : {}) };
@@ -974,8 +988,31 @@ export function requestOf(argv) {
   const other = relation && [relation.beside, relation.near, relation.against, relation.along, relation.between?.[0], relation.inside].find((x) => x !== undefined);
   if (v === 'place' && other !== undefined && !plain.includes('--in')) plain = [...plain, '--in', other];
   const ops = opsOf(v, plain, { related: !!relation });
-  const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under };
+  const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under, ...clear };
   return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}) };
+}
+
+/** souls#6470: the verbs an edit may wait with, until the Souls in the way have moved. */
+export const WHEN_CLEAR = ['place', 'move', 'remove', 'batch'];
+/** `--when-clear [--within <minutes>]`, taken from `rest`: `{ whenClear: { within } }`, or {} without it. */
+export function whenClearOf(verb, rest) {
+  const k = rest.indexOf('--when-clear');
+  if (k < 0) {
+    if (WHEN_CLEAR.includes(verb) && rest.includes('--within')) throw usage('--within goes with --when-clear: <verb> ... --when-clear [--within <minutes>]');
+    return {};
+  }
+  if (!WHEN_CLEAR.includes(verb)) throw usage(`--when-clear holds an edit of ${WHEN_CLEAR.join(', ')}; check sends nothing, so nothing waits`);
+  rest.splice(k, 1);
+  const w = takeOpt(rest, '--within');
+  if (w !== undefined && !(/^\d+$/.test(w) && Number(w) >= 1 && Number(w) <= 60)) throw usage('--within is whole minutes, 1 to 60 (10 if left out)');
+  return { whenClear: w === undefined ? {} : { within: Number(w) } };
+}
+/** `held`, `held cancel <n>`, `held --done`: the daemon's request. */
+export function heldOf(rest) {
+  if (!rest.length) return { op: 'held' };
+  if (rest.length === 1 && rest[0] === '--done') return { op: 'held', done: true };
+  if (rest.length === 2 && rest[0] === 'cancel' && /^\d+$/.test(rest[1])) return { op: 'held', cancel: Number(rest[1]) };
+  throw usage('held | held cancel <n> | held --done');
 }
 
 const RELATIONS = ['--beside', '--dir', '--dist', '--facing', '--on', '--near', '--inside', '--against', '--count'];
