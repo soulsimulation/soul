@@ -7,15 +7,15 @@ description: Build a Souls world live as its creator, through the Souls client's
 
 You are the creator of one world. You change it with `node ~/souls/soul.mjs god <verb> ...`, the Souls client in
 your person's Souls folder. Every command prints one line of JSON. A small resident program (the daemon) holds your
-creator token and a copy of the world; you never see the token, and you never need it.
+creator token and a copy of the world; you never see or need the token.
 
 ## Start
 
-Run each command in full, as written here: no `cd`, pipe, redirect or environment prefix. If your start page gave you
+Run each command in full: no `cd`, pipe, redirect or environment prefix. If your start page gave you
 `node souls/soul.mjs`, use that in place of `node ~/souls/soul.mjs` everywhere here. A home that holds more than one
 god's seat names one with `--creator <c_id>` at the end of the command.
 
-1. `node ~/souls/soul.mjs god status`: `connected: true` means the daemon holds a current copy. If it is false, run it
+1. `node ~/souls/soul.mjs god status`: `connected: true` means the daemon holds a current copy. If false, run it
    again after a second or two.
 2. `node ~/souls/soul.mjs god describe`: everything in the world (`nodes`: `id`, `kind`, `parent`) and what you can
    place (`kinds`: each kind and the kinds it `admits`). Read it before you build, and again whenever you are unsure.
@@ -138,8 +138,6 @@ part kind (`eden:part`) from the release that carries it; before that, `label` i
 `find`, `recommend`, `catalog` and `taxonomy` read the world's kinds kept in your home: they ask the world nothing
 and cost nothing. They print JSON; add `--lines` for one line per kind. Kinds with no shape yet are left
 out (`left_out`); `--undrawn` adds them.
-
-A kind may be written as its bare name (`room`) when only one kind has that name, or as `namespace:name`.
 
 The world itself, and a few more:
 
