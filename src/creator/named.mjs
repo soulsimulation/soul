@@ -24,10 +24,14 @@
 //                  is placed again on the open ground, lowered with it (a later move of such a thing in the file
 //                  places it there instead). A thing whose def keeps no params (an older revision, as live Eden's
 //                  `core-deck@1`) has only its floors moved: they are what a walk stands on
-//   about          {node, title?, aliases?: [..], uses?: [..], what?}   the creator's words for it, as `about` sets them
-//                  (fields 4, 101, 109, 106): a field holding no creator's words yet is set, one holding other words of a creator is
-//                  kept (`changed-since`). A thing goes by its import name also when an alias holds it, so a batch's
-//                  about keeps that name among the aliases (import-eden `export/about.ts` writes it so)
+//   about          {node | id, kind, at: [x,y,z], title?, aliases?: [..], uses?: [..], what?, merge?}   the creator's
+//                  words for it, as `about` sets them (fields 4, 101, 109, 106): a field holding no creator's words yet
+//                  is set, one holding other words of a creator is kept (`changed-since`). A thing goes by its import
+//                  name also when an alias holds it, so a batch's about keeps that name among the aliases (import-eden
+//                  `export/about.ts` writes it so). Its node (souls#6453): the node of `id` if it is of `kind`, else the
+//                  one node of `kind` within 5 cm of `at` (the world's frame: a pass written on one Eden applies on
+//                  another born from its template), else `node`. `"merge": true` adds its aliases and uses to the
+//                  creator's own (those first, no word twice; over 64 aliases, 8 uses or 2,000 bytes it is `bad-op`)
 //   place          {name, kind, in | on, at?: [x,y,z], yaw?, slot?, title?, aliases?: [..], uses?: [..],
 //                  fields?: {"<n>": value}}
 //                  a new thing (S01, #6218). `name` is the file's own name for it, kept as the first line of its
@@ -55,7 +59,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { batchValue, depthOf, OPS_MOST, PLACE_DEPTH } from './genesis.mjs';
-import { usesRefusal, usesWords } from './places.mjs';
+import { ALIASES_MOST, USES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 
 export const SCHEMA = 'souls-named-batch/1';
 /** import-eden's field numbers: origin, def, name, walked surfaces, params, tile size, tiles, a place's source. */
@@ -150,6 +154,35 @@ export function resolveName(ix, name, def, { rooms = false } = {}) {
   return { node: found[0] };
 }
 
+/** How near a node of an `about`'s kind must stand to its `at` to be the one it names: 5 cm. */
+export const SPOT_UM = 50_000;
+/**
+ * souls#6453: the one node an `about` names: the node of its `id` when that node is of its `kind` (an id alone, when
+ * it gives none); else the one node of `kind` within SPOT_UM of `at` (metres, the world's frame), so a pass written on
+ * one world applies on another born from the same template, whose ids differ; else its `node`, a template name
+ * (`resolveName`). None or several: `unresolved` or `ambiguous`, never guessed.
+ */
+export function aboutNode(ix, op) {
+  if (op.id !== undefined) {
+    const n = ix.byId.get(String(op.id));
+    if (n && (op.kind === undefined || sameKind(n.kind, op.kind))) return { node: n };
+  }
+  if (op.kind !== undefined && op.at !== undefined) {
+    if (!(Array.isArray(op.at) && op.at.length === 3 && op.at.every((v) => Number.isFinite(Number(v))))) return { status: 'bad-op', detail: 'at is [x, y, z] m in the world' };
+    if (!ix.ofKind) {
+      ix.ofKind = new Map();
+      for (const n of ix.byId.values()) { const k = plainKind(n.kind).split(':').pop(); if (!ix.ofKind.has(k)) ix.ofKind.set(k, []); ix.ofKind.get(k).push(n); }
+    }
+    const want = um(op.at);
+    const found = (ix.ofKind.get(plainKind(op.kind).split(':').pop()) ?? []).filter((n) => sameKind(n.kind, op.kind) && Math.hypot(...worldPose(ix, n.id).at.map((v, k) => v - want[k])) <= SPOT_UM);
+    if (found.length === 1) return { node: found[0] };
+    if (found.length > 1) return { status: 'ambiguous', detail: `${found.length} of ${op.kind} stand within 5 cm of ${op.at.join(', ')}`, choices: found.map((n) => n.id) };
+  }
+  if (op.node !== undefined) return resolveName(ix, op.node, op.def);
+  const said = [op.id !== undefined ? `no ${op.id}${op.kind !== undefined ? ` of ${op.kind}` : ''}` : null, op.at !== undefined ? `no ${op.kind ?? 'node'} within 5 cm of ${op.at}` : null].filter(Boolean);
+  return { status: 'unresolved', detail: said.length ? `${said.join('; ')} here` : 'an about names its node by id, by kind and at, or by node' };
+}
+
 const spotOf = (n) => ({ ...(n.pose.slot !== undefined ? { slot: n.pose.slot } : {}), support: { which: n.pose.support.which, ...(n.pose.support.node ? { node: n.pose.support.node } : {}), ...(n.pose.support.height !== undefined ? { height: num(n.pose.support.height) } : {}) } });
 const moveTo = (n, atUm, q) => ({ op: 'move', node: n.id, atUm: atUm.map(Math.round), orientation: signed(q.map(Math.round)), ...spotOf(n) });
 /** Where it stands and faces now against where it was and where it goes: already, ready or moved-since. */
@@ -167,7 +200,7 @@ const metresOf = (a) => a.map((v) => Math.round(v / 1000) / 1000);
  */
 export function planOp(ix, op, lift) {
   if (op.op === 'place') return placePlan(ix, op, lift);
-  const r = resolveName(ix, op.node, op.def);
+  const r = op.op === 'about' ? aboutNode(ix, op) : resolveName(ix, op.node, op.def);
   if (op.op === 'remove') return removePlan(ix, op, r);
   // Moved off its roof by an earlier run, it stands on the open ground under its own name, where the op put it.
   if (!r.node && op.op === 'move-to-ground' && String(op.node).includes('/') && ix.ground && Array.isArray(op.at_ground)) {
@@ -373,11 +406,14 @@ function removePlan(ix, op, r) {
 /** K17 (#6068): `about`'s fields, as `souls-god.mjs` `about` sets them: title 4, aliases 101, description 106, and
  *  uses 109 (#6447). */
 export const ABOUT_FIELDS = { title: 4, aliases: 101, what: 106, uses: 109 };
+/** The most lines a merged field holds (`places.mjs`: the world's limits); each field at most WHAT_MOST bytes. */
+const MERGED_MOST = { aliases: ALIASES_MOST, uses: USES_MOST };
 
 /**
  * An `about` op: the creator's words for `n` (its title, aliases and description, each optional), as `about` sets
  * them. A field that holds no creator's words (an import's name, or nothing) is set; one that holds these words
- * already sends nothing; one whose creator's words differ was changed since and is kept (`changed-since`).
+ * already sends nothing; one whose creator's words differ was changed since and is kept (`changed-since`). With
+ * `merge: true` (souls#6453) its aliases and uses are added to those it has (an import name among them stays).
  */
 function aboutPlan(ix, n, op) {
   const want = {};
@@ -390,13 +426,25 @@ function aboutPlan(ix, n, op) {
   if (op.uses !== undefined) want.uses = usesWords(op.uses);
   const bad = Object.keys(want).filter((k) => want[k] === null || ((k === 'aliases' || k === 'uses') && !want[k]));
   if (!Object.keys(want).length || bad.length) return { status: 'bad-op', id: n.id, detail: `about gives title, aliases, uses or what as words${bad.length ? `, not ${bad.join(', ')}` : ''}`, ops: [] };
+  if (op.merge !== undefined && op.merge !== true) return { status: 'bad-op', id: n.id, detail: 'merge is true or left out', ops: [] };
   const ops = [], kept = [];
   for (const [k, words] of Object.entries(want)) {
     const f = n.fields?.[ABOUT_FIELDS[k]];
     const now = Array.isArray(f?.map) && f.map.length === 1 ? ix.words?.[f.map[0][1]?.id] : undefined;
-    if (typeof now === 'string' && now.trim() === words) continue;
-    if (typeof now === 'string') { kept.push(k); continue; }
-    ops.push({ op: 'set', node: n.id, field: ABOUT_FIELDS[k], value: { words } });
+    let put = words;
+    // souls#6453: merged, aliases and uses are added to the creator's own, those first and no word twice
+    if (op.merge && (k === 'aliases' || k === 'uses') && typeof now === 'string') {
+      const lines = now.split('\n').map((l) => l.trim()).filter(Boolean), seen = new Set(lines.map((l) => l.toLowerCase()));
+      const all = [...lines, ...words.split('\n').filter((w) => !seen.has(w.toLowerCase()) && seen.add(w.toLowerCase()))];
+      const most = MERGED_MOST[k];
+      if (all.length > most || Buffer.byteLength(all.join('\n')) > WHAT_MOST) return { status: 'bad-op', id: n.id, detail: `merged, its ${k} would be ${all.length} lines of ${Buffer.byteLength(all.join('\n'))} bytes: at most ${most} lines of ${WHAT_MOST} bytes`, ops: [] };
+      put = all.join('\n');
+      if (put === lines.join('\n')) continue;
+    } else {
+      if (typeof now === 'string' && now.trim() === words) continue;
+      if (typeof now === 'string') { kept.push(k); continue; }
+    }
+    ops.push({ op: 'set', node: n.id, field: ABOUT_FIELDS[k], value: { words: put } });
   }
   const detail = kept.length ? `kept the creator's own ${kept.join(', ')}` : undefined;
   return { status: ops.length ? 'ready' : kept.length ? 'changed-since' : 'already', id: n.id, ops, ...(detail ? { detail } : {}) };

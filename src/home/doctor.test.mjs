@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { runtimeOf } from './home.mjs';
 import { request } from '../daemon/client.mjs';
 import { LAST_GOOD, damageOf, deadLocks, doctorCommand, withDoctor } from './doctor.mjs';
+import { stopClient } from '../../tools/lib/stop-client.mjs';
+import { KEEPS_MODES } from '../../tools/lib/mode.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 const A = `s_${'ab'.repeat(16)}-1`, B = `s_${'ab'.repeat(16)}-2`;
@@ -23,7 +25,7 @@ const bytes = (file) => readFileSync(file);
 
 function fixture(t, { worlds = { eden: EDEN }, souls = { [A]: { name: 'Mira', world: 'eden' } }, creds = { [A]: { eden: { token: token(A) } } } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'k22-')), home = join(dir, '.souls');
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 })); // a client it started may have only just ended
   json(join(home, 'config.json'), { worlds, souls });
   json(join(home, 'credentials.json'), { souls: creds });
   for (const id of Object.keys(creds)) {
@@ -183,7 +185,7 @@ test('a dead lock: reported, removed by --fix with a copy kept; a live holder is
   assert.ok(existsSync(rtA.lock), 'doctor alone removes nothing');
 
   const fixed = (await cli(home, ['doctor', '--fix'])).value;
-  t.after(() => request(rtA.socket, { op: 'stop' }).catch(() => {}));
+  t.after(() => stopClient(rtA));
   assert.deepEqual(fixed.fixed.map((f) => [f.case, f.soul]), [['dead-lock', A]]);
   // souls#6348: the repaired Soul's client is started to prove the repair, and now holds a lock of its own.
   assert.equal(fixed.healthy, true, JSON.stringify(fixed.problems));
@@ -192,7 +194,7 @@ test('a dead lock: reported, removed by --fix with a copy kept; a live holder is
   assert.equal(read(join(dirname(home), fixed.kept, `${A}.daemon.lock`)).pid, 2 ** 30);
   assert.deepEqual(deadLocks(home), []);
   assert.equal(withDoctor(failed, home).doctor, undefined, 'with no dead lock, a daemon failure is its own');
-  assert.equal((await request(rtA.socket, { op: 'stop' })).ok, true);
+  assert.equal((await stopClient(rtA)).ok, true);
 });
 
 test('souls#6348: a damaged daemon.json is its own case; --fix keeps and removes it, starts the client, and is healthy only when it starts', async (t) => {
@@ -223,13 +225,13 @@ test('souls#6348: a damaged daemon.json is its own case; --fix keeps and removes
   json(rt.lock, { pid: 2 ** 30, soul: A });
   put(rt.state, '');
   const fixed = await doctorCommand(home, ['--fix'], { get: none });
-  t.after(() => request(rt.socket, { op: 'stop' }).catch(() => {}));
+  t.after(() => stopClient(rt));
   assert.equal(fixed.healthy, true, JSON.stringify(fixed.problems));
   assert.deepEqual(fixed.fixed.map((f) => f.case).sort(), ['dead-lock', 'state-damaged']);
   const status = await request(rt.socket, { op: 'status' });
   assert.equal(status.soul, A);
   assert.equal(status.recovered, undefined, 'doctor took the file away first: the client had nothing to set aside');
-  assert.equal((await request(rt.socket, { op: 'stop' })).ok, true);
+  assert.equal((await stopClient(rt)).ok, true);
 
   // A Soul doctor did not repair is not started.
   const quiet = await doctorCommand(home, ['--fix'], { get: none, start: async () => assert.fail('started a Soul it did not repair') });
@@ -262,5 +264,6 @@ test('souls#6346: a world in use with no history is named; --fix writes what the
   const { home: bare } = fixture(t);
   const quiet = await doctorCommand(bare, [], { get: none });
   assert.equal(quiet.healthy, true);
-  assert.deepEqual(quiet.notes.map((n) => [n.case, n.world]), [['no-history', 'eden']]);
+  // On Windows doctor also notes it cannot check that credentials.json is private (souls#6347).
+  assert.deepEqual(quiet.notes.map((n) => [n.case, n.world]), [...(KEEPS_MODES ? [] : [['credentials-unchecked', undefined]]), ['no-history', 'eden']]);
 });

@@ -1,0 +1,79 @@
+// #6449: a world's own words for a library kind (field 110 on its root): the creator's `kind-words`, the copy's
+// reading of the field and `find`'s reading of it as the kind's own card synonyms.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { KIND_WORDS_BYTES, KIND_WORDS_MOST, kindWordsOf, kindWordsText, requestOf, runKindWords } from './souls-god.mjs';
+import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
+import { find, keptWorldWords, withWorldWords } from '../find/find.mjs';
+
+test('kind-words: the request its words make, and a ninth word on a kind refused with the limit (A4)', () => {
+  assert.deepEqual(requestOf(['kind-words', 'eden:bench', '--alias', 'pew', '--alias', ' settle ']).kindWords, { kind: 'eden:bench', words: ['pew', 'settle'] });
+  assert.deepEqual(requestOf(['kind-words', 'eden:bench', '--clear']).kindWords, { kind: 'eden:bench', words: [] });
+  for (const bad of [['eden:bench'], ['bench', '--alias', 'pew'], ['eden:bench', '--clear', '--alias', 'pew'], ['eden:bench', '--alias', 'pew, settle']]) {
+    assert.throws(() => kindWordsOf(bad), (e) => e.code === 'usage', bad.join(' '));
+  }
+  const nine = Array.from({ length: KIND_WORDS_MOST + 1 }, (_, i) => ['--alias', `word ${i}`]).flat();
+  assert.throws(() => kindWordsOf(['eden:bench', ...nine]), (e) => e.code === 'kind-words.too-many' && e.message.includes(`at most ${KIND_WORDS_MOST}`));
+  assert.equal(kindWordsOf(['eden:bench', ...nine.slice(2)]).words.length, KIND_WORDS_MOST);
+});
+
+test('kind-words: one kind\'s line changed, the others kept, and the field read back as a map', () => {
+  const text = kindWordsText('eden:chair = seat\neden:bench = old word', 'eden:bench', ['pew', 'settle']);
+  assert.equal(text, 'eden:chair = seat\neden:bench = pew, settle');
+  assert.deepEqual([...kindWordsIn(text)], [['eden:chair', ['seat']], ['eden:bench', ['pew', 'settle']]]);
+  assert.equal(kindWordsText(text, 'eden:chair', []), 'eden:bench = pew, settle');
+  assert.equal(kindWordsText('eden:bench = pew', 'eden:bench', []), '');
+  assert.deepEqual([...kindWordsIn('no equals\n= pew\neden:bench =\n')], []);
+});
+
+test('kind-words: reads the root, sends one set of field 110 with the whole text, false when the last line goes', async () => {
+  const sent = [];
+  const ask = (words) => async (req) => (req.op === 'fields' ? { ok: true, id: 'r-1', fields: {}, ...(words ? { words: { [F_KIND_WORDS]: words } } : {}) } : (sent.push(req), { ok: true, version: 'v' }));
+  const out = await runKindWords({ kind: 'eden:bench', words: ['pew'] }, ask('eden:chair = seat'), { 'eden:bench': {}, 'eden:chair': {} });
+  assert.equal(out.ok, true);
+  assert.deepEqual(sent.pop(), { op: 'edit', ops: [{ op: 'set', node: 'r-1', field: F_KIND_WORDS, value: { words: 'eden:chair = seat\neden:bench = pew' } }] });
+  await runKindWords({ kind: 'eden:bench', words: [] }, ask('eden:bench = pew'), null);
+  assert.deepEqual(sent.pop().ops[0].value, false, 'the last line gone clears the field');
+  const unknown = await runKindWords({ kind: 'eden:pew', words: ['bench'] }, ask(null), { 'eden:bench': {} });
+  assert.equal(unknown.code, 'kind-words.kind-unknown');
+});
+
+test('kind-words: a map that would pass 2,000 bytes is refused with the limit, and nothing is sent (A4)', async () => {
+  const lines = Array.from({ length: 54 }, (_, i) => `eden:kind_${i} = a long other name ${i}`).join('\n');
+  assert.ok(Buffer.byteLength(lines) < KIND_WORDS_BYTES);
+  let sent = 0;
+  const ask = async (req) => (req.op === 'fields' ? { ok: true, id: 'r-1', fields: {}, words: { [F_KIND_WORDS]: lines } } : (sent++, { ok: true }));
+  const out = await runKindWords({ kind: 'eden:bench', words: ['pew', 'settle', 'church bench', 'long seat', 'form', 'pew seat', 'bench seat', 'settle seat'] }, ask, null);
+  assert.equal(out.ok, false);
+  assert.equal(out.code, 'kind-words.too-long');
+  assert.match(out.detail, new RegExp(`the most is ${KIND_WORDS_BYTES}`));
+  assert.equal(sent, 0);
+});
+
+const kinds = { 'eden:bench': { forms: { sit: {} }, card: { text: 'card', category: 'seating', synonyms: ['rest'] }, text: { card: 'A wooden bench.', rest: 'rest' } },
+  'eden:chair': { forms: { sit: {} }, card: { text: 'card', category: 'seating' }, text: { card: 'A chair.' } } };
+const rows = new Map([['b1', { id: 'b1', name: 'bench-1', kind: 'eden:bench', scale: 'thing' }], ['c1', { id: 'c1', name: 'chair-1', kind: 'eden:chair', scale: 'thing' }]]);
+
+test('find reads a world\'s words for a kind as the kind\'s own other names: `find pew` gives a bench, is: pew (A3)', () => {
+  assert.equal(find(rows, 'pew', { kinds }).found.length, 0, 'no world words: no pew');
+  const r = find(rows, 'pew', { kinds: withWorldWords(kinds, kindWordsIn('eden:bench = pew, settle')) });
+  assert.equal(r.found[0]?.id, 'b1');
+  assert.ok(r.found[0].why.includes('is: pew'), JSON.stringify(r.found[0].why));
+  assert.equal(r.found.length, 1, 'only the bench');
+  // a line naming the kind without its namespace reads the same
+  assert.equal(find(rows, 'settle', { kinds: withWorldWords(kinds, kindWordsIn('bench = settle')) }).found[0]?.id, 'b1');
+  assert.equal(kinds['eden:bench'].card.synonyms.length, 1, 'the entry itself is not changed');
+});
+
+test('after kind-words changes, the old word no longer finds the bench; the same words give the same kinds object (A5)', () => {
+  const kept = keptWorldWords();
+  const a = kept(kinds, kindWordsIn('eden:bench = pew'));
+  assert.equal(kept(kinds, kindWordsIn('eden:bench = pew')), a, 'field 110 unchanged: the same object, so find\'s index is kept');
+  assert.equal(find(rows, 'pew', { kinds: a }).found[0]?.id, 'b1');
+  const b = kept(kinds, kindWordsIn('eden:bench = settle'));
+  assert.notEqual(b, a, 'field 110 changed: a new object');
+  assert.equal(find(rows, 'pew', { kinds: b }).found.length, 0, 'the old word finds nothing');
+  assert.equal(find(rows, 'settle', { kinds: b }).found[0]?.id, 'b1');
+  assert.equal(kept(kinds, null), kinds, 'no words: the kinds themselves');
+  assert.equal(kept(kinds, null), kinds);
+});

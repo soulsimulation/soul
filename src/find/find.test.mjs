@@ -1,6 +1,7 @@
 // The ported scoring (Engine v2 R7, #2701): catalog.mjs's cases, on the copy's rows.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { metresFrom } from '../daemon/reads.mjs';
 import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, placeName, rootsOf, score, tokensOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
@@ -483,4 +484,79 @@ test('#6448: a word read as the kinds that offer it names what a row is, never w
     assert.deepEqual(find(rows, 'a bicycle', { kinds }).found, [], 'no bicycle here: the worktop where bikes are fixed is none');
     assert.equal(find(rows, 'fix my bike', { kinds }).found[0]?.id, 'wt', 'by its own use, as asked');
   }
+});
+
+// #6456: people. Three other Souls and the asker on a meadow: Ada by the pond holding a basket, by herself; Bo sitting
+// on the north bench, in a conversation with Cy, who stands beside it.
+const people = () => {
+  const r = (id, name, kind, scale, rest = {}) => ({ id, name, kind, ...(scale ? { scale } : {}), parent: 'ground', path: ['meadow'], ...rest });
+  const body = (id, name, rest) => r(id, name, 'souls:body', 'soul', { soul: `s-${id}`, ...rest });
+  return new Map([
+    r('ground', 'meadow', 'eden:ground', 'region', { parent: null, path: [] }),
+    r('pond', 'pond', 'eden:place', 'place'),
+    r('bench', 'north bench', 'eden:bench', 'thing', { pos: [20e6, 0, 0] }),
+    r('gate', 'field gate', 'eden:gate', 'thing', { pos: [50e6, 0, 0] }),
+    body('me', 'Oriel', { pos: [1e6, 0, 0] }),
+    body('ada', 'Ada', { pos: [30e6, 0, 0], up: [{ id: 'pond', name: 'pond', scale: 'place' }], what: 'walk to the gate' }),
+    r('basket', 'basket', 'eden:basket', 'thing', { parent: 'ada', path: ['meadow', 'Ada'] }),
+    body('bo', 'Bo', { parent: 'bench', path: ['meadow', 'north bench'], pos: [0, 0, 0] }),
+    body('cy', 'Cy', { pos: [22e6, 0, 0] }),
+    r('talk', 'conversation 1', 'souls:conversation', null, { members: [{ role: 'a', body: 'bo', soul: 's-bo' }, { role: 'b', body: 'cy', soul: 's-cy' }], started: true }),
+  ].map((x) => [x.id, x]));
+};
+const seatKinds = { 'eden:bench': { slots: { left: { admits: 'body', posture: 'sit', most: 1 }, right: { admits: 'body', posture: 'sit', most: 1 } } } };
+const ask = (rows, words, opts = {}) => find(rows, words, { self: 's-me', kinds: seatKinds, metres: metresFrom(rows instanceof Map ? rows : new Map(rows.map((r) => [r.id, r])), 'me', { placed: true }), ...opts });
+
+test('#6456 A1: "who is near me" lists every other Soul, nearest first, each with its metres and where it is', () => {
+  const rows = people(), r = ask(rows, 'who is near me');
+  assert.deepEqual(r.found.map((f) => [f.name, f.metres, f.in]), [['Bo', 19, 'north bench, meadow'], ['Cy', 21, 'meadow'], ['Ada', 29, 'pond']]);
+  assert.ok(!r.found.some((f) => f.id === 'me'), 'never the asker');
+  for (const w of ['someone', 'anybody', 'people', 'who is there']) assert.deepEqual(ask(rows, w).found.map((f) => f.id), ['bo', 'cy', 'ada'], w);
+  // the same on the rows' list, with no index
+  assert.deepEqual(ask([...rows.values()], 'who is near me').found.map((f) => f.id), ['bo', 'cy', 'ada']);
+});
+
+test('#6456 A2: someone by where they are, and by what they hold, with what they are doing', () => {
+  const rows = people();
+  assert.deepEqual(ask(rows, 'someone at the pond').found.map((f) => [f.id, f.why]), [['ada', ['in: pond']]]);
+  for (const words of ['the one carrying a basket', 'who is holding a basket']) {
+    const r = ask(rows, words);
+    assert.deepEqual(r.found.map((f) => f.id), ['ada'], words);
+    assert.equal(r.found[0].doing, 'holding basket');
+    assert.ok(r.found[0].why.includes('holding: basket'), r.found[0].why.join(' | '));
+  }
+  assert.equal(ask(rows, 'basket').found[0].id, 'basket', 'without a person word the basket itself is first');
+  const bo = ask(rows, 'someone on the bench').found;
+  assert.deepEqual(bo.map((f) => [f.id, f.why]), [['bo', ['on: north bench']]]);
+  assert.equal(bo[0].doing, 'sitting on north bench; in a conversation with Cy');
+  assert.deepEqual(ask(rows, 'someone sitting').found.map((f) => f.id), ['bo']);
+  assert.deepEqual(ask(rows, 'who is in a conversation').found.map((f) => [f.id, f.why]), [['bo', ['doing: conversation']], ['cy', ['doing: conversation']]]);
+  assert.equal(ask(rows, 'cy').found[0].doing, 'in a conversation with Bo');
+  assert.equal(ask(rows, 'Oriel', { self: 's-bo' }).found[0].doing, undefined, 'no fact, no doing');
+});
+
+test('#6456 A3: "someone alone" leaves out the two in a conversation; the asker counts as company', () => {
+  const rows = people();
+  assert.deepEqual(ask(rows, 'someone alone').found.map((f) => [f.id, f.why]), [['ada', ['state: alone (no one within 5 m, in no activity)']]]);
+  assert.deepEqual(ask(rows, '', { state: 'alone' }).found.map((f) => f.id), ['ada']);
+  const near = new Map(rows).set('me', { ...rows.get('me'), pos: [33e6, 0, 0] });
+  assert.deepEqual(ask(near, 'someone alone').found, [], 'Ada is not alone with the asker 3 m away');
+});
+
+test('#6456 A4: a Soul\'s own line is searched, never shown', () => {
+  const r = ask(people(), 'someone gate');
+  assert.deepEqual(r.found.map((f) => [f.id, f.why]), [['ada', ['line: gate']]]);
+  assert.ok(!JSON.stringify(r).includes('walk to the gate'));
+});
+
+test('#6456: a Soul who sits down is seen sitting at the next find', () => {
+  const rows = people();
+  assert.deepEqual(ask(rows, 'someone sitting').found.map((f) => f.id), ['bo']);
+  const after = new Map(rows).set('cy', { ...rows.get('cy'), parent: 'bench', path: ['meadow', 'north bench'], pos: [0, 0, 0] });
+  assert.deepEqual(ask(after, 'someone sitting').found.map((f) => [f.id, f.doing]), [['bo', 'sitting on north bench; in a conversation with Cy'], ['cy', 'sitting on north bench; in a conversation with Bo']]);
+  // a conversation ends: its row goes, the bodies' rows stay as they were
+  const ended = new Map(after);
+  ended.delete('talk');
+  assert.deepEqual(ask(ended, 'someone alone').found.map((f) => f.id), ['ada']);
+  assert.equal(ask(ended, 'Bo').found[0].doing, 'sitting on north bench');
 });

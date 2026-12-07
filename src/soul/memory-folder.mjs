@@ -1,6 +1,6 @@
 /** W5 local memory preparation. No HTTP, identity, model, CLI or queue runner. */
 import {appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync} from 'node:fs';
-import {resolve, join} from 'node:path';
+import {basename, resolve, join} from 'node:path';
 import {createHash} from 'node:crypto';
 
 const VERSION = 'eden-memory-folder/1';
@@ -298,7 +298,7 @@ export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = 
     }
     if (personFiles) ids.forEach(v => paths.push(join(memory, 'people', personFile(v))));
     days.forEach(v => paths.push(join(memory, 'journal', `${v}.md`)));
-    paths.forEach(p => {safe(p); safe(`${p}.tmp`);if(!p.endsWith('/schedule.md')&&writtenHashes.has(p)){const actual=existsSync(p)?hashText(readFileSync(p,'utf8')):null;if(actual!==writtenHashes.get(p))fail('projection changed outside remember; preserve and review');}});
+    paths.forEach(p => {safe(p); safe(`${p}.tmp`);if(basename(p)!=='schedule.md'&&writtenHashes.has(p)){const actual=existsSync(p)?hashText(readFileSync(p,'utf8')):null;if(actual!==writtenHashes.get(p))fail('projection changed outside remember; preserve and review');}});
   };
   const append = record => {
     fresh();

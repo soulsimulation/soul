@@ -143,7 +143,7 @@ test('with no browser: the brief and why', async () => {
   const home = mkdtempSync(join(tmpdir(), 'view-'));
   const r = await runView(['--page', 'https://soul.example/v2/'], { home, pw: null, who: { soul: 'oriel', grant: 'soul-ab-7' }, ask: async () => ({ room: { name: 'room 1' } }) });
   assert.equal(r.picture, null);
-  assert.match(r.why, /No headless browser/);
+  assert.match(r.why, /Pictures are not set up on this computer/);
   assert.deepEqual(r.words.brief, { room: { name: 'room 1' } });
 });
 

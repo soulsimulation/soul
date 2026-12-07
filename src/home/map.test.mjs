@@ -13,6 +13,7 @@ import { mapOf } from './map.mjs';
 import { soulMap } from './map-read.mjs';
 import { startDashboard } from './dashboard.mjs';
 import { sourceLine } from './map-app.mjs';
+import { stopClient } from '../../tools/lib/stop-client.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const M = 1e6; // µm a metre
@@ -113,7 +114,7 @@ test('a real client answers `status` with its map, and a peek writes no trace li
   writeFileSync(join(h, 'config.json'), JSON.stringify({ worlds: { test: { gateway: 'ws://127.0.0.1:1/v2/ws' } } }));
   writeFileSync(join(h, 'credentials.json'), JSON.stringify({ souls: { [soul]: { test: { token: `soul-${'6d'.repeat(16)}-2.${randomBytes(32).toString('hex')}` } } } }), { mode: 0o600 });
   const rt = runtimeOf(h, soul);
-  t.after(async () => { await request(rt.socket, { op: 'stop' }).catch(() => {}); rmSync(dir, { recursive: true, force: true }); });
+  t.after(async () => { await stopClient(rt); rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
   assert.equal((await call(h, soul, { op: 'status' }, { pkg })).ok, true);
   const trace = join(rt.dir, 'trace.jsonl'), lines = () => (existsSync(trace) ? readFileSync(trace, 'utf8').split('\n').filter(Boolean).length : 0);
   const before = lines();

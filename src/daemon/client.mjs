@@ -55,6 +55,8 @@ function launch(home, soul, pkg, ready) {
     stdio: ['ignore', out, out, ...(ready ? ['pipe'] : [])],
     env: daemonEnv(),
   });
+  // The child has its own copy of the log; this one, kept open, would hold the runtime folder (EBUSY on Windows).
+  closeSync(out);
   child.unref();
   return child;
 }

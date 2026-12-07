@@ -5,7 +5,7 @@
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { worldsOf } from '../home/home.mjs';
 import { pair } from './pair.mjs';
 import { startWait } from './here.mjs';
+import { assertMode } from '../../tools/lib/mode.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(here, '../cli/souls.mjs');
@@ -28,7 +29,7 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
  * name, the kinds and the profile get: 'hang' (no answer), or a status.
  */
 async function standIn({ later = 'hang', request } = {}) {
-  const state = { answer: 'pending', polls: 0, delivered: null, later };
+  const state = { answer: 'pending', polls: 0, delivered: null, later, asked: [] };
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
@@ -46,6 +47,7 @@ async function standIn({ later = 'hang', request } = {}) {
         state.delivered = Date.now();
         return res.end(JSON.stringify({ token: `${grant}.${'cd'.repeat(32)}`, grant }));
       }
+      if (state.delivered) state.asked.push(req.url); // what the client asks once the token is handed over
       if (state.later === 'hang') return; // the history address, the world's name, the kinds, the profile
       res.writeHead(state.later, { 'content-type': 'text/html' }).end('<html>Bad gateway</html>');
     });
@@ -65,19 +67,22 @@ function cli(home, args) {
   return { p, done };
 }
 
-test('A1, A2: a start stopped 200 ms after the poll that handed the token over leaves the Soul paired, and the next start starts it', async () => {
+test('A1, A2: a start stopped once the poll handed the token over and the next fetch went out leaves the Soul paired, and the next start starts it', async () => {
   const d = await standIn(), home = join(dir, 'stopped', '.souls');
   assert.equal((await cli(home, ['pair', d.url, '--name', 'Fern']).done).status, 0);
   d.state.answer = 'approved';
   const waiting = cli(home, ['start', '--within', '30']);
-  for (const until = Date.now() + 20_000; !d.state.delivered && Date.now() < until;) await sleep(10);
+  // Stopped at the first fetch after the poll (the history address, the name, the kinds or the profile): the client
+  // keeps the token before any of them, so by then it is on disk. (A fixed 200 ms after the poll was, on a busy runner,
+  // sometimes before the client had read the poll's answer at all.)
+  for (const until = Date.now() + 20_000; d.state.asked.length === 0 && Date.now() < until;) await sleep(10);
   assert.ok(d.state.delivered, 'the token was handed over');
-  await sleep(200);
+  assert.ok(d.state.asked.length > 0, 'a fetch after the poll went out');
   waiting.p.kill('SIGKILL'); // the history address, the name, the kinds and the profile have not answered
   assert.equal((await waiting.done).signal, 'SIGKILL');
 
   assert.deepEqual(worldsOf(home, id), ['w'], 'the token is kept for the world');
-  assert.equal(statSync(join(home, 'credentials.json')).mode & 0o777, 0o600);
+  assertMode(join(home, 'credentials.json'), 0o600);
   const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   assert.deepEqual([config.worlds.w.url, config.worlds.w.gateway, config.souls[id].name], [d.directory, d.gateway, 'Fern']);
   assert.ok(!existsSync(join(home, 'pairing.json')), 'the request is done with');

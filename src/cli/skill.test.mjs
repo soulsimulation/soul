@@ -49,9 +49,9 @@ const HOME = {
   memory: ['events', 'history', 'memory', 'remember'],
   pictures: ['map', 'shoot', 'view', 'views'],
   news: ['news'],
-  account: ['accounts', 'adopt', 'dashboard', 'export', 'import', 'list', 'login', 'logout', 'profile', 'retire', 'revoke'],
+  account: ['accounts', 'adopt', 'dashboard', 'export', 'list', 'login', 'logout', 'profile', 'retire', 'revoke'],
   creator: ['pray', 'prayers'],
-  upkeep: ['doctor', 'quit', 'version'],
+  upkeep: ['doctor', 'import', 'quit', 'version'], // souls#6570: import's home form, from doctor's home-elsewhere
   safety: ['feedback', 'report'],
 };
 const FAMILY = { parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake', wakes: 'awake',

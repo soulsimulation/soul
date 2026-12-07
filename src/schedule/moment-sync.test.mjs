@@ -126,9 +126,11 @@ test('a world moment is sent at its moment while a sync is held across a beat', 
     assert.equal(target.realMs, moment / 1000);
     const at = target.realMs;
     // Hold a sync answer from before the moment until 0.5 s after it: at least one beat falls inside. A copy confirmed
-    // within 1 s answers a look without asking (#4716), so the hold starts once the copy is older than that: the look
-    // then asks, and its sync is the one held (from 2.8 s before the moment, by 1.8 s before it at the latest).
-    await waitFor(async () => Date.now() >= at - 2_800 && (await ask({ op: 'status' })).age > 1_000, 30_000);
+    // within 1 s answers a look without asking (#4716), so the hold starts as soon as the copy is older than that: the
+    // look then asks, and its sync is the one held. (It waited for 2.8 s before the moment first, and on a busy runner
+    // the sync was held only 962 ms before it, under a beat: souls#6676. The moment is 8 s after the entry, so the hold,
+    // from the daemon's first second on, stays under the 10 s a silent socket is kept.)
+    await waitFor(async () => (await ask({ op: 'status' })).age > 1_000, 30_000);
     proxy.hold = true;
     const looked = ask({ op: 'look' }).catch(() => null); // brings the copy current: a sync whose answer is held
     await waitFor(() => proxy.heldAt !== null, 5_000);

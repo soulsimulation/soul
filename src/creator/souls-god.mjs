@@ -75,6 +75,9 @@
 //                                                --terrain <file> gives the ground's tiles to a copy that came without them
 //   souls-god.mjs names check [<file>]          the naming convention (help names) held against such a file's about and
 //                                                place ops, or the world's named rows: a line per break (souls#6454)
+//   souls-god.mjs names todo [--in <place>] [--scale building|place|thing|part] [--limit n] [--json] [--out <file>]
+//                                                what lacks names, most useful first, a line each (200, at most 1,000);
+//                                                --json: a souls-named-batch/1 file of about ops to fill in (souls#6453)
 //   souls-god.mjs help [<topic>]                 the Soul command's help pages, as text
 //   place <kind> --in <id> --beside <id> [--dir n|ne|e|se|s|sw|w|nw] [--dist m]   beside another (default e, 1 m)
 //   place <kind> --on <id>                       in or on another: its first free slot for a thing, if it has one
@@ -204,7 +207,8 @@ import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
-import { namesCheck } from './names.mjs';
+import { namesCheck, namesTodo } from './names.mjs';
+import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -234,6 +238,7 @@ export const VERBS = [
   'history',
   'hours',
   'import',
+  'kind-words',
   'label',
   'land',
   'layers',
@@ -285,6 +290,9 @@ export const LIBRARY = new Set(['catalog', 'find', 'recommend', 'taxonomy']);
 
 /** What to do about each refusal, by its name: the world's (G1, G2) and the command's own. */
 export const FIX = {
+  'kind-words.too-many': 'give a kind at most 8 words: its best other names',
+  'kind-words.too-long': 'fewer or shorter words, or clear a kind you no longer need: kind-words <kind> --clear',
+  'kind-words.kind-unknown': 'name a kind as find or catalog lists it, namespace and all (eden:bench)',
   'edit.not-the-creator': 'this token is not the world\'s creator\'s: pair with --creator <its creator grant>',
   'edit.kind-unknown': 'use a kind describe lists under kinds (your own kinds too, once defined); label needs eden:part, which a world made before it lacks',
   'kind.invalid': 'a souls-entry/1 record as content/kinds holds them: whole numbers, sections it can hold (no roles), its kind loads',
@@ -422,7 +430,7 @@ export const FIX = {
   'soul-connected': `this world's directory is older and moves a seat from another device only when asked to: ${commandPrefix()} god pair <world url> --creator <grant> --force, and the other device is disconnected once the owner approves`,
   'hours.malformed': 'hours <id> --open HH:MM-HH:MM[@sat,sun|@mon-fri] (repeat --open), or --closed',
   'nothing-by-that-name': 'give x,z in metres, or a name or id describe lists',
-  'no-browser': 'install a headless browser, one command at a time: `npm i -g playwright`, then `npx playwright install chromium`',
+  'no-browser': `pictures are not set up on this computer: \`${commandPrefix()} recordings setup\` says what is missing`,
   'name-ambiguous': 'give one of the ids in choices',
   'named.file': 'apply-batch <file>: a souls-named-batch/1 file readable here',
   'named.format': 'a souls-named-batch/1 file: {"schema": "souls-named-batch/1", "ops": [...]}, as worlds/patches/*/batch.json',
@@ -738,8 +746,20 @@ export function requestOf(argv) {
   // souls#6454: the help pages the Soul command prints (help/pages.mjs), as text; with no topic, their index
   if (verb === 'help') { if (rest.length > 1) throw usage('help [<topic>]'); return { help: rest[0] ?? null }; }
   // souls#6454: the naming convention (`help names`) held against a souls-named-batch/1 file, or the whole world
+  // souls#6453: `names todo`, what lacks names, most useful first: a line each, or `about` ops to fill in (--json)
   if (verb === 'names') {
-    if (rest[0] !== 'check' || rest.length > 2) throw usage('names check [<souls-named-batch/1 file>]');
+    const how = 'names check [<souls-named-batch/1 file>] | names todo [--in <place>] [--scale building|place|thing|part] [--limit n] [--json] [--out <file>]';
+    if (rest[0] === 'todo') {
+      const w = rest.slice(1), json = w.includes('--json'), o = w.filter((x) => x !== '--json');
+      if (o.some((x, k) => x.startsWith('--') && (o[k + 1] === undefined || o[k + 1].startsWith('--')))) throw usage(how);
+      const inside = takeOpt(o, '--in'), scale = takeOpt(o, '--scale'), limit = takeOpt(o, '--limit'), out = takeOpt(o, '--out');
+      if (o.length) throw usage(how);
+      const n = limit === undefined ? undefined : Number(limit);
+      if (n !== undefined && !(Number.isInteger(n) && n >= 1 && n <= 1000)) throw usage('--limit is 1 to 1000');
+      if (scale !== undefined && !['building', 'place', 'thing', 'part'].includes(scale)) throw usage('--scale is building, place, thing or part');
+      return { names: { todo: true, ...(inside !== undefined ? { in: inside } : {}), ...(scale ? { scale } : {}), ...(n ? { limit: n } : {}), ...(json ? { json } : {}), ...(out ? { out: absolute(out) } : {}) }, creator };
+    }
+    if (rest[0] !== 'check' || rest.length > 2) throw usage(how);
     return { names: { file: rest[1] === undefined ? null : absolute(rest[1]) }, creator };
   }
   if (verb === 'pair') {
@@ -816,6 +836,7 @@ export function requestOf(argv) {
     return { req: { op: 'trace', n }, creator };
   }
   if (verb === 'build') return { build: buildOf(rest), creator };
+  if (verb === 'kind-words') return { kindWords: kindWordsOf(rest), creator };
   if (LAYER_VERBS.includes(verb)) return { layer: layerOf(verb, rest), creator };
   if (verb === 'recolor') return { recolor: recolorOf(rest), creator };
   if (verb === 'undo') { const build = takeOpt(rest, '--build'); return { req: { op: 'undo', ...(build !== undefined ? { build } : {}) }, creator }; }
@@ -1176,6 +1197,39 @@ export function layerOf(verb, words) {
   return { act: verb };
 }
 
+// #6449: a world's own words for a library kind, on its root (field 110), one line a kind (`eden:bench = pew, settle`):
+// `find` reads them as the kind's own other names. The world keeps at most 2,000 bytes of words in one field.
+export const KIND_WORDS_MOST = 8, KIND_WORDS_BYTES = 2000;
+const KIND_NAME = /^[a-z][a-z0-9_-]*:[a-z0-9_]+$/;
+/** The request `kind-words <kind> --alias '<a>' ... | --clear` makes: `{ kind, words }`, an empty list to clear. */
+export function kindWordsOf(words) {
+  const args = [...words], how = "kind-words <kind> --alias '<a>' ... | --clear";
+  const clear = args.indexOf('--clear');
+  if (clear >= 0) args.splice(clear, 1);
+  const alias = takeAll(args, '--alias').map((a) => String(a).trim());
+  if (args.length !== 1 || !KIND_NAME.test(args[0]) || (clear >= 0) === (alias.length > 0)) throw usage(how);
+  if (alias.some((a) => !a || /[,=\r\n]/.test(a))) throw usage('a kind\'s word is words on one line, with no comma or =');
+  const list = [...new Set(alias)];
+  if (list.length > KIND_WORDS_MOST) throw Object.assign(new Error(`at most ${KIND_WORDS_MOST} words a kind, not ${list.length}`), { code: 'kind-words.too-many' });
+  return { kind: args[0], words: list };
+}
+/** Field 110's words with one kind's line set (or gone, for no words): the text, or '' when no line is left. */
+export function kindWordsText(text, kind, words) {
+  const map = kindWordsIn(text);
+  if (words.length) map.set(kind, words); else map.delete(kind);
+  return [...map].map(([k, w]) => `${k} = ${w.join(', ')}`).join('\n');
+}
+/** Sets one kind's line of the root's field 110 in one edit, the whole field at once; refused past the field's limit. */
+export async function runKindWords(k, ask, known) {
+  if (known && Object.keys(known).length && !(k.kind in known)) return { ok: false, code: 'kind-words.kind-unknown', detail: `${k.kind} is not a kind of this world's library` };
+  const root = await ask({ op: 'fields' });
+  if (root.ok === false) return root;
+  const text = kindWordsText(root.words?.[F_KIND_WORDS] ?? '', k.kind, k.words), bytes = Buffer.byteLength(text);
+  if (bytes > KIND_WORDS_BYTES) return { ok: false, code: 'kind-words.too-long', detail: `the world's words for its kinds would be ${bytes} bytes; the most is ${KIND_WORDS_BYTES}` };
+  const out = await ask({ op: 'edit', ops: [{ op: 'set', node: root.id, field: F_KIND_WORDS, value: text ? { words: text } : false }] });
+  return out.ok === false ? out : { ...out, kind: k.kind, words: k.words };
+}
+
 /** The zones a root field holds, as a creator reads them. */
 export const zonesIn = (v) => (Array.isArray(v) ? v : []).map(([n, u, pts]) => ({ name: bare(n), use: bare(u), outline: (pts ?? []).reduce((o, x, i) => (i % 2 ? (o.at(-1).push(x), o) : [...o, [x]]), []) }));
 
@@ -1304,6 +1358,12 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
+    if (asked.names?.todo) {
+      const said = await namesTodo(asked.names, ask, (t) => process.stdout.write(t));
+      if (said.ok === false || asked.names.out) out(withFix(said)); else process.stderr.write(`${JSON.stringify(said)}\n`);
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
     if (asked.names) {
       const said = await namesCheck(asked.names, ask, out);
       out(withFix(said));
@@ -1333,7 +1393,7 @@ if (isMain(import.meta.url)) {
     }
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
     req = inSession(home, req);
-    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req);
+    const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req);
     recordEdit(home, req, answer);
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => (Array.isArray(n.at) ? { ...n, at: n.at.map(metres) } : n));

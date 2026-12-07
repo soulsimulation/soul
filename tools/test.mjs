@@ -33,34 +33,16 @@ export const AWAY = {
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
   'src/home/cast-up.world.test.mjs': 'kit 2.1 predates the medium size class its bodies use (soulsimulation/souls#6612)',
   'src/creator/forsake.test.mjs': 'starts register-world, which the kit does not carry (soulsimulation/souls#6612)',
+  'src/creator/kind-words.world.test.mjs': 'kit 2.1 predates the cards\' named parts and the world\'s field 110; it runs with SOULS_KINDS and a souls build (soulsimulation/souls#6449)',
 };
 
 /**
- * Tests that still fail or hang on Windows (soulsimulation/souls#6671), set aside there only; they run everywhere else.
- * Each comes back when it, or the client code it catches, is fixed.
+ * Tests that cannot pass on Windows, set aside there only, each with the platform difference that stops it; they run
+ * everywhere else (soulsimulation/souls#6671).
  */
-const MODE = 'asserts a POSIX file mode, which Windows does not keep (souls#6671)';
-const BUSY = 'removes a home a started client still holds open: EBUSY on Windows (souls#6671)';
 export const WINDOWS = {
-  'src/creator/pairing-wait.test.mjs': MODE,
-  'src/daemon/stream-lines.test.mjs': MODE,
-  'src/feedback/report.test.mjs': MODE,
-  'src/home/account.test.mjs': MODE,
-  'src/pair/here.test.mjs': MODE,
-  'src/pair/kept.test.mjs': MODE,
-  'tools/creator-eval/eval.test.mjs': MODE,
-  'src/daemon/client-now.test.mjs': BUSY,
-  'src/daemon/ready.test.mjs': BUSY,
-  'src/daemon/stop.test.mjs': BUSY,
-  'src/home/dashboard-data.test.mjs': BUSY,
-  'src/home/map.test.mjs': BUSY,
-  'src/home/doctor.test.mjs': BUSY,
-  'src/help/activity.test.mjs': 'listens on a Unix socket path; Windows needs a named pipe (souls#6671)',
-  'src/home/daemons.test.mjs': 'its stand-in listens on a Unix socket path; Windows needs a named pipe (souls#6671)',
-  'src/upgrade/writes.test.mjs': 'compares paths written with \\ against lists written with / (souls#6671)',
-  'src/soul/memory-folder.test.mjs': 'a fold reads the projection as changed outside remember on Windows (souls#6671)',
-  'src/home/commands.test.mjs': 'hangs on Windows, and asserts file modes and symlinks (souls#6671)',
-  'src/home/away-review.test.mjs': 'hangs on Windows: a served client it starts keeps its home open (souls#6671)',
+  'src/daemon/stop.test.mjs': 'asserts a stopped client\'s home is removed the moment its process ends; on Windows its '
+    + 'files can stay held for seconds after that process is gone, by no process of the client\'s (souls#6671)',
 };
 const aside = (f) => AWAY[f] ?? (process.platform === 'win32' ? WINDOWS[f] : undefined);
 

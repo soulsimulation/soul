@@ -4,12 +4,13 @@
 
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, existsSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { assertMode } from '../../tools/lib/mode.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-n13-'));
@@ -62,7 +63,7 @@ test('pair asks and returns at once, nothing running; start waits for the answer
   assert.match(asked.say, /^Waiting for your user's approval on the page; nothing is running\./);
   assert.match(asked.say, /`node soul.mjs start` waits for their answer; once they approve, it starts Fern's client in the background on this computer.*carries your `node soul.mjs` commands.*writes only in its Souls home, `\.souls`.*`node soul.mjs quit`.*Disconnect on Fern's card/);
   assert.equal(d.state.polls.length, 0, 'pair does not wait');
-  assert.equal(statSync(join(home, 'pairing.json')).mode & 0o777, 0o600);
+  assertMode(join(home, 'pairing.json'), 0o600);
   assert.deepEqual(running(home), [], 'nothing of this home runs after pair');
   // Not approved yet, look says where the pairing stands.
   assert.match((await cli(home, ['look'])).lines[0].say, /waiting for your owner to approve.*BCDF-GHJ1.*`node soul.mjs start`/);
@@ -81,7 +82,7 @@ test('pair asks and returns at once, nothing running; start waits for the answer
   assert.deepEqual([started.approved, started.soul, started.name], [true, `s_${'ab'.repeat(16)}-0`, 'Fern'], w.err);
   if (started.step === 'started') assert.match(started.say, /^Approved: Fern is your user's\. Started: Fern's client runs in the background on this computer\..*`node soul.mjs quit`/);
   else assert.deepEqual([started.step, w.status, /`node soul.mjs start` tries again/.test(started.say)], ['not-started', 1, true], JSON.stringify(started));
-  assert.equal(statSync(join(home, 'credentials.json')).mode & 0o777, 0o600);
+  assertMode(join(home, 'credentials.json'), 0o600);
   assert.ok(!existsSync(join(home, 'pairing.json')), 'nothing is left waiting');
   assert.equal(new Set(d.state.polls).size, 1, 'every poll is the one request\'s');
   const secret = d.state.polls[0];

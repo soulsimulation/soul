@@ -119,7 +119,7 @@ test('the length: 10 s by default, 10 to 30 asked; one moment at a time', async 
 });
 
 test('where the machine cannot draw it: one sentence of what is missing, and the moment\'s link', async () => {
-  for (const [pw, missing] of [[null, /no headless browser/], [fakePw({ webgl: false }), /no browser that draws WebGL/], [fakePw({ fps: FPS_LEAST - 5 }), /no GPU for its browser \(it drew 10 frames a second/]]) {
+  for (const [pw, missing] of [[null, /no browser the client can drive \(pictures are not set up on this computer: `recordings setup` says what is missing\)/], [fakePw({ webgl: false }), /no browser that draws WebGL/], [fakePw({ fps: FPS_LEAST - 5 }), /no GPU for its browser \(it drew 10 frames a second/]]) {
     const home = homeWith();
     on(home);
     const r = await clip(home, [RECORD], pw);
