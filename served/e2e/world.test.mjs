@@ -225,14 +225,17 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   assert.ok(places && Number(places[1]) >= 3, `the bench's two seats and the chair's are registered: ${places?.[0]}`);
   stage('world served');
 
+  // The directory first, with a mailbox key, so the gateway carries an owner's messages to their Souls (R13).
+  const mailboxKey = join(dir, 'mailbox.key');
+  writeFileSync(mailboxKey, `e2e-${'0'.repeat(32)}\n`);
+  const { m } = await run(bin('directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1',
+    '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'),
+    '--gateway-tokens', join(world, 'tokens'), '--mailbox-key', mailboxKey], /listening on (\S+)\n/);
+  const directory = `http://${m[1]}`;
   const gwPort = await freePort();
   const gateway = `ws://127.0.0.1:${gwPort}/v2/ws`;
   await run(bin('gatewayd'), ['--listen', `127.0.0.1:${gwPort}`, '--world', join(world, 'gateway.sock'), '--tokens', join(world, 'tokens'),
-    '--build', `1220${'ab'.repeat(32)}`, '--entries', join(world, 'entries')], /listening (\S+)\n/);
-  const { m } = await run(bin('directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1',
-    '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'),
-    '--gateway-tokens', join(world, 'tokens')], /listening on (\S+)\n/);
-  const directory = `http://${m[1]}`;
+    '--build', `1220${'ab'.repeat(32)}`, '--entries', join(world, 'entries'), '--mailbox', m[1], '--mailbox-key', mailboxKey], /listening (\S+)\n/);
 
   // Two Souls through the real pairing path: the client asks, the owner approves once, the token comes back.
   async function pairOne(label) {
@@ -317,6 +320,23 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   assert.deepEqual(v1.errors, [], 'the worker plays the stream');
   for (const me of [meA, meB]) assert.ok(v1.nodes.has(pageKey(me)), `(a) the public stream carries ${me}'s body: ${v1.bodies().map((n) => n.id)}`);
   stage('viewer has both bodies');
+
+  // souls#6400: the client's loop, as an agent runs it: look, find, act, and answer the owner's message. The owner
+  // writes on the page (the directory's mailbox, as the page's box puts it); `pending` lists it, `ack` answers and
+  // closes it, and the owner's page reads the reply.
+  const lookA = await A.cli('look');
+  assert.equal(lookA.ok, true, `A's look: ${JSON.stringify(lookA).slice(0, 300)}`);
+  const put = await (await fetch(new URL('/v1/mailbox/put', directory), { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ soul: A.soul.replace(/^s_/, 'soul-'), text: 'please wave hello', test_person: 'alder' }) })).json();
+  assert.ok(put.id, `the owner's message is kept: ${JSON.stringify(put)}`);
+  await waitFor("the owner's message in A's pending", async () => ((await A.cli('pending')).open ?? []).some((x) => x.id === put.id), 20_000);
+  const acked = await A.cli('ack', put.id, 'waving now', '--close', 'done');
+  assert.equal(acked.ok, true, `A's ack: ${JSON.stringify(acked)}`);
+  await waitFor("the owner's message closed done", async () => {
+    const r = await (await fetch(new URL('/v1/mailbox/read', directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: put.id, test_person: 'alder' }) })).json();
+    return r.state !== 'open' && r.state;
+  }, 20_000);
+  stage("the owner's message answered");
 
   // Q1: an owner names their Soul on its page; another Soul's copy then finds its body by that name (the body's name
   // field, 30, which the world's describe sets), as an agent asked to "go over to Alder" first does
