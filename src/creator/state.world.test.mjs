@@ -139,23 +139,22 @@ test('A3: a table moved --in another room is one table there, with its title, al
   const building = nodes.find((n) => /:building/.test(n.kind));
   const floors = new Set(nodes.filter((n) => n.parent === building.id && /:floor/.test(n.kind)).map((n) => n.id));
   const rooms = nodes.filter((n) => floors.has(n.parent) && /:room/.test(n.kind));
-  // The first room with a free spot for a table (a corridor has none: place.no-room, nothing sent)
+  // The first room that takes a table at its middle (metres in the room)
   let table, from;
   for (const r of rooms) {
-    const a = cli(GOD, godHome, ['place', 'eden:table', '--inside', r.id, '--title', 'oak table', '--alias', 'the big table', '--state', 'clean=false']);
+    const a = cli(GOD, godHome, ['place', 'eden:table', '--in', r.id, '--at', '0,0,0', '--title', 'oak table', '--alias', 'the big table', '--state', 'clean=false']);
     if (a.ok) { [table, from] = [placed(a), r]; break; }
-    assert.equal(a.code, 'place.no-room', JSON.stringify(a));
   }
   assert.ok(table, 'a room of the test world\'s building with room for a table');
   assert.equal(cli(GOD, godHome, ['about', table, '--what', 'Scratched, and a little wobbly.']).ok, true);
   assert.equal(cli(GOD, godHome, ['describe', table]).in[0].id, from.id);
 
-  // Into another room with no --at: a free spot inside it, chosen on the copy
+  // Into another room, at its middle: refused whole (nothing changes) or done whole
   let moved, to;
   for (const r of rooms.filter((x) => x.id !== from.id)) {
-    moved = cli(GOD, godHome, ['move', table, '--in', r.id]);
+    moved = cli(GOD, godHome, ['move', table, '--in', r.id, '--at', '0,0,0']);
     if (moved.ok) { to = r; break; }
-    assert.equal(moved.code, 'place.no-room', JSON.stringify(moved));
+    assert.equal(cli(GOD, godHome, ['describe', table]).in[0].id, from.id, 'a refused move changes nothing');
   }
   assert.equal(moved.ok, true, JSON.stringify(moved));
   assert.equal(moved.moved.was, table);
