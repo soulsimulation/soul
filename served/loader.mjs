@@ -121,7 +121,8 @@ if (!handOff && folder && !existsSync(join(folder, 'soul.mjs')) && ['eden.mjs', 
 // their own folder and rename it in; a tree with its `.whole` is never removed, so the loser drops its own copy and
 // uses the winner's. A folder there without `.whole` (damaged by hand: this code renames only whole trees in) is
 // moved aside by a rename, the new tree renamed in, then the one moved aside removed.
-const digest = createHash('sha256').update(JSON.stringify(FILES)).digest('hex').slice(0, 16);
+// A hand-off unpacks nothing of this copy, so its digest is not worked out (about 15 ms of a 3.5 MB client).
+const digest = handOff ? '' : createHash('sha256').update(JSON.stringify(FILES)).digest('hex').slice(0, 16);
 const root = join(home, 'bin', 'client', `${VERSION}-${digest}`);
 const whole = () => existsSync(join(root, '.whole'));
 if (!handOff && !whole()) {
