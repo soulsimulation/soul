@@ -18,7 +18,9 @@ function fixture(t, more = {}) {
   const root = resolve('.local/dashboard-home'); mkdirSync(root, { recursive: true });
   const home = mkdtempSync(join(root, 'test-')); pages.set(t, []);
   // A page the test started ends before its home is removed: Windows removes no folder a running process works in.
-  t.after(async () => { for (const pid of pages.get(t)) await ended(pid); rmSync(home, { recursive: true, force: true }); });
+  t.after(async () => { for (const pid of pages.get(t)) await ended(pid);
+    // A process Windows has ended lets go of its folder a moment later: Node's own retry for EBUSY covers that moment.
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 }); });
   put(join(home, 'config.json'), { souls: { [A]: { name: 'Mira' }, [B]: { name: 'Say' } }, ...more });
   put(join(home, 'credentials.json'), '{}');
   for (const soul of [A, B]) mkdirSync(join(home, 'souls', soul), { recursive: true });

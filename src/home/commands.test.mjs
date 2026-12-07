@@ -33,7 +33,7 @@ import { createServer as socketServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, runtimeOf } from './home.mjs';
 import { chooseSoul, exportSoul, importSoul, listSouls } from './commands.mjs';
 import { build } from '../../served/build.mjs';
@@ -214,7 +214,7 @@ fs.writeFileSync = (file, ...args) => {
 syncBuiltinESMExports();\n`);
   const launch = (role, out) => {
     const stage = join(dir, `${role}.stage`), release = join(dir, `${role}.release`);
-    const child = spawn(process.execPath, ['--import', preload, CLI, 'export', A, '--out', out], { env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, MOVE_ROLE: role, MOVE_OUT: out, MOVE_STAGE: stage, MOVE_RELEASE: release } });
+    const child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, CLI, 'export', A, '--out', out], { env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, MOVE_ROLE: role, MOVE_OUT: out, MOVE_STAGE: stage, MOVE_RELEASE: release } });
     let stdout = '', stderr = '';
     child.stdout.on('data', (d) => { stdout += d; }); child.stderr.on('data', (d) => { stderr += d; });
     const job = { stage, release, child, ended: false };
