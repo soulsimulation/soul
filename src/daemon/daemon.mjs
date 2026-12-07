@@ -1523,7 +1523,7 @@ function openOf(rows, { served, kinds, mine, from, entryOf, at, poses, within = 
 /** #6457: `find`'s activity rows: `(row) => {free, join}` for an open activity at any distance, its free places and the
  *  command `look`'s `to_join` line ends in (`toJoinLines`), or null; while this Soul is in an activity, `to_join` lists
  *  nothing to join and neither does this. Read once a find. */
-function joinsOf(rows, metres) {
+function findJoins(rows, metres) {
   let open = null;
   return (row) => {
     if (!open) {
@@ -1978,7 +1978,7 @@ async function answer(req, conn = null) {
         const metres = metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined;
         // #6457: an activity's free places and its join command, as `look`'s `to_join` gives them
         return find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state, path: req.path === true,
-          metres, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos, joins: joinsOf(rows, metres) });
+          metres, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres) });
       }, { age });
     }
     case 'wait': {

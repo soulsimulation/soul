@@ -624,6 +624,8 @@ test('#6457: "what is on" lists every activity and names `whatson`; an activity 
   assert.match(on.help, /whatson/);
   assert.deepEqual(askOn(rows, 'what is on at the pond').found.map((f) => f.id), ['d1']);
   assert.deepEqual(askOn(rows, "what's happening").found.map((f) => f.id), ['talk', 'd1', 'd2']);
+  const table = askOn(rows, 'what is on the bench');
+  assert.ok(table.help === undefined && !table.found.some((f) => f.members), '"on the bench" is where a thing is: no activity question');
   assert.deepEqual(askOn(rows, 'group dance').found.slice(0, 2).map((f) => f.id), ['d1', 'd2'], 'its entry\'s synonym');
   assert.deepEqual(askOn(rows, 'dance with Hal').found.map((f) => [f.id, f.why]), [['hal', ['doing: dance-together', 'name: hal']], ['d2', ['name: dance', 'with: Hal']]], 'Hal, then the dance Hal is in');
   assert.deepEqual(askOn(rows, 'someone at the pond').found.map((f) => f.id), ['ada', 'fin'], 'where it is alone does not answer for people');

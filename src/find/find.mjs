@@ -66,8 +66,9 @@ const PEOPLE_JOIN = new Set(['is', 'are', 'there', 'here']);
 /** #6457: the words that ask for what one could join: taken out of the words, they keep only the open activities with a
  *  free place ("something to join", "what can I join near the pond"). */
 const JOIN = new Set(['join', 'joinable']);
-/** #6457: "what is on", "anything going on", "what's happening": every activity. */
-const ON = /\b(?:what|anything|something)(?:'s|\s+is|\s+are)?\s+(?:(?:going|happening)\s+)?on\b|\bhappening\b/i;
+/** #6457: "what is on", "anything going on at the pond", "what's happening": every activity. Not "what is on the
+ *  table": "on" ends the question or comes before where ("at", "near", "in", "by", "here", "now"). */
+const ON = /\b(?:what|anything|something)(?:'s|\s+is|\s+are)?\s+(?:(?:going|happening)\s+)?on\b(?=\s*(?:$|[?.!]|at\b|near\b|in\b|by\b|around\b|here\b|there\b|now\b|today\b|tonight\b))|\bwhat(?:'s|\s+is|\s+are)?\s+happening\b/i;
 /** #6457: in a question for activities, the words that only join it: taken out with the join word. */
 const ON_JOIN = new Set(['what', 'is', 'are', 'there', 'here', 'anything', 'going', 'happening', 's']);
 /** #6350: the one folding of the words and of everything searched: NFKD, a mark after a Latin letter dropped ("José" is
