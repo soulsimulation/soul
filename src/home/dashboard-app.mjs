@@ -92,7 +92,7 @@ function momentsView(root, m) {
   if (m.off.length) {
     const line = node('p', `Recordings are off for ${names(m.off.map((s) => s.name))}. When on, a clip of a moment is made only when you ask for it, afterwards, from the world's public history as any visitor would see it, and kept on this computer, oldest removed first. `, 'muted');
     const b = node('button', 'Turn recordings on'); b.type = 'button';
-    b.addEventListener('click', async () => { b.disabled = true; try { for (const s of m.off) await api('/api/recordings', { soul: s.soul, on: true }); await refresh(); } catch (e) { line.textContent = e.message; } });
+    b.addEventListener('click', async () => { b.disabled = true; try { for (const s of m.off) await api('/api/recordings', { soul: s.soul, on: true }); await refresh(); } catch (e) { line.textContent = e.message; b.disabled = false; } });
     line.append(b); section.append(line);
   }
   if (!m.browser && m.rows.some((r) => r.cannot)) section.append(node('p', 'This computer has no browser set up for making clips. Your agent can set one up with `recordings setup`; each moment still opens on the world\'s page.', 'warning'));
