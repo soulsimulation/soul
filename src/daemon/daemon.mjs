@@ -484,6 +484,12 @@ function streamClaims(lines, start) {
   if (lines.some((l) => l.kind === 'mail')) saveNext();
   return out;
 }
+// souls#6439: the last moment a `next` or `stream` read was served, kept with the state (at most once a minute), so
+// `cast` can say how long nobody has listened, across a restart and while this process is down.
+function listened(now = Date.now()) {
+  if (!(now - (state.listenerLast ?? 0) > 60_000)) return;
+  state.listenerLast = now; save();
+}
 /** #5921: `status`'s `listener`: the streams that read within the last 90 s, the owner's presence, their answer. */
 function listenerOf() {
   const now = Date.now(), live = [...streams.values()].filter((s) => now - s.seen < STREAM_SEEN_MS && s.gen === streamGen);
@@ -491,6 +497,7 @@ function listenerOf() {
   const nextOn = awayControl.data.presence[NEXT_PRESENCE] > now;
   return { streams: live.length, presence: awayControl.present() ? 'held' : 'none',
     since: live.length ? new Date(Math.min(...live.map((s) => s.at))).toISOString() : null, answer: listeningOf(soulDirOf(home, soul))?.answer ?? null,
+    last: Number.isFinite(state.listenerLast) ? new Date(state.listenerLast).toISOString() : null,
     ...(nextOn ? { next: { since: new Date(nextSince).toISOString(), waiting: [...nextReads].some((c) => !c?.destroyed) } } : {}) };
 }
 const note = (e) => {
@@ -1419,6 +1426,11 @@ function meNow(rows) {
 }
 
 /** K51 (#6203): `cast`'s facts for this Soul: the named place its body is in, what it is doing, the copy's age (ms). */
+/** souls#6439: what waits for a listener: the `next` queue's items not yet taken, and the wakes queued or held. */
+function waitingOf() {
+  const q = nextQueue.view();
+  return { items: q.waiting + q.handed, wakes: wakes.queue.length + wakes.held.reduce((n, g) => n + g.wakes.length, 0) };
+}
 function castOf() {
   const rows = rowsOf(copy), at = whereOf(rows, ME);
   const call = (r) => r.name ?? r.id, place = at ? (at.seat ? `${call(at.seat)}, ${call(at.room)}` : call(at.room)) : null;
@@ -1888,7 +1900,7 @@ async function answer(req, conn = null) {
         rssBytes: rss, heapBytes: heapUsed, upMs: Date.now() - since, now: state.now ?? null, daemonClient: CLIENT, lastCommand: lastAsked,
         beatLateMs: Math.max(beatLate.worst, beatLate.last),
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
-        ...(req.cast === true ? { cast: castOf() } : {}), // K51 (#6203): `cast`'s one line
+        ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
       };
     }
     case 'look': if (req.this !== undefined) { // E303: `look <assembly id>`, every place of it
@@ -1983,6 +1995,7 @@ async function answer(req, conn = null) {
       const ms = Math.min(Math.max(Number(req.seconds ?? 30), 0), WAIT_MOST_S) * 1000, until = Date.now() + ms;
       const replay = req.since === undefined || Number(req.since) > eventN;
       const since = replay ? eventN : Math.max(Number(req.since) || 0, 0);
+      listened();
       let lines = [];
       if (replay && req.replay !== false) {
         const served = new Set(serving.values());
@@ -2001,7 +2014,7 @@ async function answer(req, conn = null) {
           lines = streamClaims(streamLines(since, kinds), false);
           handed = gone() || !kinds.has('wake') ? [] : handWakes();
         }
-      } finally { readerClosed(); }
+      } finally { readerClosed(); listened(); }
       for (const l of lines) if (l.kind === 'mail') handedMail.add(l.id);
       if (handed.length) saveWakes(); else listDelivery(lines);
       lines.push(...handed.map((w) => wakeLine(w, { replay })));
@@ -2034,7 +2047,10 @@ async function answer(req, conn = null) {
         const first = Date.now() + 4000;
         while (!signedIn && Date.now() < first) await sleep(50);
         while (signedIn && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < first) await sleep(50);
-      } else try { awayControl.presence({ do: 'claim', sessionId: NEXT_PRESENCE, leaseMs: NEXT_LEASE_MS }); } catch { /* presence is a courtesy here */ }
+      } else {
+        try { awayControl.presence({ do: 'claim', sessionId: NEXT_PRESENCE, leaseMs: NEXT_LEASE_MS }); } catch { /* presence is a courtesy here */ }
+        listened();
+      }
       let held = [];
       if (req.start === true && awayControl.ownerCanRead()) { wakes.expire(Date.now()); held = wakes.held.flatMap((g) => g.wakes).map((w) => ({ ...wakeLine(w), again: true })); }
       let wokeHanded = 0, charged = false; // charged: the wake budget wrote this delivery's row
@@ -2062,7 +2078,7 @@ async function answer(req, conn = null) {
           conn?.off?.('close', w);
           lines = collect();
         }
-      } finally { readerClosed(); nextReads.delete(read); }
+      } finally { readerClosed(); nextReads.delete(read); if (!req.now) listened(); }
       // K47 (#6181): a reader's character budget: what does not fit is unhanded and waits for its next read.
       let left = null;
       if (lines.length && Number.isSafeInteger(req.chars) && req.chars > 0) {

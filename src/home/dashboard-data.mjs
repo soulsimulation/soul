@@ -7,6 +7,7 @@ import { readSchedule } from '../schedule/schedule.mjs';
 import { clientVersions } from '../upgrade/served.mjs';
 import { openTrace } from '../stats/trace.mjs';
 import { runtimeOf } from './home.mjs';
+import { castView } from './cast.mjs';
 
 const JOURNAL_LINES = 30;
 const text = (v, most = 400) => (typeof v === 'string' ? v.slice(0, most) : null);
@@ -132,4 +133,10 @@ export async function soulBasics(home, souls, { now = Date.now(), within = 1500 
       journal: journalOf(dir),
     };
   }));
+}
+
+/** souls#6439: the home's unattended Souls, the items waiting for them and since when no listener held them, as
+ *  `cast` counts them (cast.mjs `unattendedOf`): the first screen's banner. A read: nothing is sent, no turn starts. */
+export async function unattendedNow(home, souls, opts = {}) {
+  return (await castView({ home, souls: souls.map(({ id, name, world }) => ({ id, name, world })), ...opts })).unattended;
 }
