@@ -33,6 +33,7 @@ export const AWAY = {
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
   'src/home/cast-up.world.test.mjs': 'kit 2.1 predates the medium size class its bodies use (soulsimulation/souls#6612)',
   'src/creator/forsake.test.mjs': 'starts register-world, which the kit does not carry (soulsimulation/souls#6612)',
+  'src/creator/kind-words.world.test.mjs': 'kit 2.1 predates the cards\' named parts and the world\'s field 110; it runs with SOULS_KINDS and a souls build (soulsimulation/souls#6449)',
 };
 
 /**

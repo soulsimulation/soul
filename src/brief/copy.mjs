@@ -232,6 +232,18 @@ export const F_ALIASES = 101;
 export const F_WHAT = 106;
 /** #6447: a node's uses, what a Soul goes to it to do (verb first), a creator's words (`{21: id}`), one a line. */
 export const F_USES = 109;
+/** #6449: a world's own words for its library's kinds, on its root node, a creator's words (`{21: id}`): one line a
+ *  kind, `eden:bench = pew, settle`. `find` reads them as the kind's own card synonyms (`daemon.mjs` `heldKinds`). */
+export const F_KIND_WORDS = 110;
+/** Field 110's words as a Map of kind to its words, in the order written; a line with no `=` or no words is left out. */
+export function kindWordsIn(text) {
+  const out = new Map();
+  for (const line of String(text ?? '').split('\n')) {
+    const at = line.indexOf('='), kind = line.slice(0, at).trim(), words = line.slice(at + 1).split(',').map((w) => w.trim()).filter(Boolean);
+    if (at > 0 && kind && words.length) out.set(kind, words);
+  }
+  return out;
+}
 /** A Soul's body's own public line (worldd `words::DESCRIPTION`, field 31): its owner's words, set by a describe. */
 export const F_BODY_LINE = 31;
 /** The most of a description a row carries, in bytes (the catalog design, section 2). */
@@ -460,6 +472,8 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false) {
   // (not enumerable: printed only where an answer names them)
   const said = saidAt(copy, fields);
   if (said) Object.defineProperty(row, 'words', { value: said });
+  // #6449: the root's words for the library's kinds (field 110), parsed (not enumerable: never printed)
+  if (!m.has(3) && said?.[F_KIND_WORDS]) Object.defineProperty(row, 'kindWords', { value: kindWordsIn(said[F_KIND_WORDS]) });
   // #5006 row 17: the name is the thing's own (a title, a name given it), not its kind and counter (not enumerable)
   if (given != null) Object.defineProperty(row, 'titled', { value: true });
   // A part's ways (`../view/ways.mjs`): a floor's level (5) and surfaces (14, mm in its thing's frame), a node's slot
