@@ -230,6 +230,8 @@ export const F_ALIASES = 101;
 /** K17 (#6068): a description of any node, one paragraph, a creator's words (`{21: id}`); a row carries at most
  *  [`WHAT_MOST`] bytes of it. */
 export const F_WHAT = 106;
+/** #6447: a node's uses, what a Soul goes to it to do (verb first), a creator's words (`{21: id}`), one a line. */
+export const F_USES = 109;
 /** A Soul's body's own public line (worldd `words::DESCRIPTION`, field 31): its owner's words, set by a describe. */
 export const F_BODY_LINE = 31;
 /** The most of a description a row carries, in bytes (the catalog design, section 2). */
@@ -408,6 +410,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false) {
   const aliases = wordsAt(copy, fields, F_ALIASES)?.split('\n').map((a) => a.trim()).filter(Boolean) ?? [];
   // K17 (#6068): its description, a creator's words on any node (field 106), else a body's own line (field 31)
   const what = whatOf(wordsAt(copy, fields, F_WHAT) ?? (body ? wordsAt(copy, fields, F_BODY_LINE) : null));
+  const uses = wordsAt(copy, fields, F_USES)?.split('\n').map((u) => u.trim()).filter(Boolean) ?? [];
   const children = (m.get(10) ?? []).map(hex);
   // #3603: a thing on a course (replica's F_COURSE, field 80) moves by itself; a rider in it may steer it.
   const moving = fields.has(F_COURSE) || fields.has(BigInt(F_COURSE));
@@ -434,6 +437,7 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false) {
   if (hours) row.hours = hours;
   if (aliases.length) row.aliases = aliases;
   if (what) row.what = what;
+  if (uses.length) row.uses = uses;
   if (members.members) { row.members = members.members; row.started = members.started; }
   row.own = d.own;
   // First-day round 4: its course as the record holds it, for `check/aboard.mjs` (not enumerable: never printed)

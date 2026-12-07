@@ -115,16 +115,18 @@
 //   souls-god.mjs event <room or ground id> '<words>' --when HH:MM|<world µs>us [--for <minutes>] [--at x,y,z]
 //                                                a calendar entry there (eden:calendar_entry), its words kept by the
 //                                                world for everyone; HH:MM is its next one on the world's calendar
-//   souls-god.mjs about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>'] | --set '{"title":..,"aliases":[..],"what":..}' | --clear
-//                                                a place's or a thing's title, aliases and description (field 106, up
-//                                                to 2,000 bytes; any node), kept as words for everyone; Souls' find
-//                                                matches each, a description's words below a name's
+//   souls-god.mjs about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']
+//                         | --set '{"title":..,"aliases":[..],"uses":[..],"what":..}' | --clear
+//                                                a place's or a thing's title, aliases, uses (field 109: what one goes
+//                                                there to do, verb first, up to 8 of up to 48 bytes) and description
+//                                                (field 106, up to 2,000 bytes; any node), kept as words for everyone;
+//                                                Souls' find matches names, aliases and descriptions
 //   souls-god.mjs name-place '<name>' (--around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d
 //                         | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]) [--alias '<a>' ...]
-//                         [--what '<words>']      a named place every Soul finds (K14, places.mjs), also a room inside
+//                         [--use '<use>' ...] [--what '<words>']      a named place every Soul finds (K14, places.mjs), also a room inside
 //                                                a building; reshape <place id> <the same where> redraws it
 //   souls-god.mjs label '<name>' (--here <soul> | --at x,y,z --in <floor, room or ground> [--yaw r]) [--box w,h,d
-//                         [--ahead m]] [--alias '<a>' ...] [--what '<words>'] [--as <kind>]   a part of a mesh as a
+//                         [--ahead m]] [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>'] [--as <kind>]   a part of a mesh as a
 //                                                thing every Soul finds and walks to (K15, parts.mjs, kind eden:part);
 //                                                --as borrows that kind's acts (no seat or bed); moves and goes as any thing
 //   souls-god.mjs status | quit                  the daemon: where it is; ended (`stop` too, today's word)
@@ -191,7 +193,7 @@ import { mapOf } from './map.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { inSession, recordEdit, sessionAct } from './session.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
-import { PLACE_VERBS, placeVerbOf } from './places.mjs';
+import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
@@ -360,7 +362,7 @@ export const FIX = {
   'place.level': 'give --in <building> and one of the levels the detail lists',
   'place.not-a-building': '--in names a building: a thing with floors',
   'place.no-ground': 'a named place stands on the open ground: this world has none',
-  'place.words': 'a name is one line, up to 120 characters; aliases one line each, up to 64; --what up to 2,000 bytes',
+  'place.words': 'a name is one line, up to 120 characters; aliases one line each, up to 64; uses one line each, up to 8 of up to 48 bytes; --what up to 2,000 bytes',
   'label.point': "point one way: --here <your Soul, standing where one would use it, facing it>, or --at x,y,z --in <floor, room or ground> [--yaw r]",
   'label.where': '--in names a floor, a room or the open ground describe lists',
   'label.no-soul': 'walk a Soul there first, and name it by its id or name',
@@ -369,7 +371,7 @@ export const FIX = {
   'label.as': 'name a kind of this world as namespace:name: find <words> lists them',
   'label.seat': 'a part offers no seat or bed: place a thing of that kind instead',
   'label.here-as': 'label it --at x,y,z --in <floor> where no Soul stands (describe <your Soul> gives its spot on its floor), or --here without --as',
-  'label.words': 'a name is one line, up to 120 characters; aliases one line each, up to 64; --what up to 2,000 bytes',
+  'label.words': 'a name is one line, up to 120 characters; aliases one line each, up to 64; uses one line each, up to 8 of up to 48 bytes; --what up to 2,000 bytes',
   'move.by': 'move <id> --by dx,dz in metres [--yaw r in radians]',
   'move.where': 'use ids describe lists',
   'move.off-the-ground': 'move it less far: the world\'s ground ends there',
@@ -483,10 +485,11 @@ export function opsOf(verb, words, { related = false } = {}) {
     const on = takeOpt(args, '--on');
     const into = takeOpt(args, '--in') ?? on, at = takeOpt(args, '--at'), slot = takeOpt(args, '--slot');
     const row = takeOpt(args, '--row'), grid = takeOpt(args, '--grid'), gap = takeOpt(args, '--gap'), along = takeOpt(args, '--along');
-    const title = takeOpt(args, '--title'), joins = takeOpt(args, '--joins');
+    const title = takeOpt(args, '--title'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
     const fields = Object.fromEntries(takeAll(args, '--field').map((f) => { const [n, v] = f.split('='); return [n, valueOf(v)]; }));
-    if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z] [--slot n] [--title \'<name>\'] [--field n=v]');
-    const one = titled({ op: 'place', kind: args[0], in: node(into), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(title !== undefined ? { title } : {}) });
+    if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--field n=v]');
+    const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) };
+    const one = titled({ op: 'place', kind: args[0], in: node(into), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...words });
     const joined = joins === undefined ? {} : { joins: joins.split(',').filter(Boolean).map(node) };
     if (row === undefined && grid === undefined && gap === undefined && along === undefined) return [{ ...one, ...joined, name: 1, ...(at ? { at: xyz(at) } : {}) }];
     if (joins !== undefined) throw usage('--joins names one part\'s joints: place it alone, not in a row or a grid');
@@ -581,34 +584,48 @@ export function withJoins(ops, entries) {
   return [...out, ...links];
 }
 
-/** A node's title, aliases and description (`brief/copy.mjs` F_TITLE, F_ALIASES, F_WHAT): the words, or false to clear. */
-export const ABOUT = { title: 4, aliases: 101, what: 106 };
+/** A node's title, aliases, description and uses (`brief/copy.mjs` F_TITLE, F_ALIASES, F_WHAT, F_USES): the words, or
+ *  false to clear. */
+export const ABOUT = { title: 4, aliases: 101, what: 106, uses: 109 };
 const ALIASES_MOST = 64, WHAT_MOST = 2000;
 
-/** A place op's `title`, the name Souls see the thing by ("rack frame 1": one line of words, spaces and all), as its
- *  field 4 in words, as `about --title` sets it after. A field's plain string is a name (`namespace:name`), not words. */
+/** A place op's `title`, the name Souls see the thing by ("rack frame 1": one line of words, spaces and all), its
+ *  `aliases` and its `uses`, as its fields 4, 101 and 109 in words, as `about` sets them after. A field's plain string
+ *  is a name (`namespace:name`), not words. */
 export function titled(op) {
-  if (!op || typeof op !== 'object' || op.op !== 'place' || op.title === undefined) return op;
-  const { title, ...rest } = op;
-  if (typeof title !== 'string' || !title.trim() || /[\r\n]/.test(title)) throw usage('a title is one line of words');
-  return { ...rest, fields: { ...(rest.fields ?? {}), [ABOUT.title]: { words: title.trim() } } };
+  if (!op || typeof op !== 'object' || op.op !== 'place' || (op.title === undefined && op.aliases === undefined && op.uses === undefined)) return op;
+  const { title, aliases, uses, ...rest } = op;
+  const line = (t) => typeof t === 'string' && !!t.trim() && !/[\r\n]/.test(t);
+  if (title !== undefined && !line(title)) throw usage('a title is one line of words');
+  if (aliases !== undefined && !(Array.isArray(aliases) && aliases.length <= ALIASES_MOST && aliases.every(line))) throw usage(`aliases are 1 to ${ALIASES_MOST} lines of words`);
+  const badUses = uses === undefined ? null : usesRefusal(uses);
+  if (badUses) throw usage(badUses);
+  return {
+    ...rest,
+    fields: {
+      ...(rest.fields ?? {}),
+      ...(title !== undefined ? { [ABOUT.title]: { words: title.trim() } } : {}),
+      ...(aliases?.length ? { [ABOUT.aliases]: { words: [...new Set(aliases.map((a) => a.trim()))].join('\n') } } : {}),
+      ...(uses?.length ? { [ABOUT.uses]: { words: usesWords(uses) } } : {}),
+    },
+  };
 }
 
-/** `about`'s batch: today's `about <ref> --set JSON | --clear`, or its `--title`, `--alias` and `--what` parts. */
+/** `about`'s batch: today's `about <ref> --set JSON | --clear`, or its `--title`, `--alias`, `--use` and `--what` parts. */
 export function aboutOps(words) {
   const args = [...words];
-  const how = 'about <id> [--title \'<t>\'] [--alias \'<a>\' ...] [--what \'<w>\'] | --set \'{"title":"..","aliases":[".."],"what":".."}\' | --clear';
+  const how = 'about <id> [--title \'<t>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--what \'<w>\'] | --set \'{"title":"..","aliases":[".."],"uses":[".."],"what":".."}\' | --clear';
   const clear = args.indexOf('--clear');
   if (clear >= 0) args.splice(clear, 1);
-  const set = takeOpt(args, '--set'), title = takeOpt(args, '--title'), alias = takeAll(args, '--alias'), what = takeOpt(args, '--what');
-  if (args.length !== 1 || [clear >= 0, set !== undefined, title !== undefined || alias.length > 0 || what !== undefined].filter(Boolean).length !== 1) throw usage(how);
+  const set = takeOpt(args, '--set'), title = takeOpt(args, '--title'), alias = takeAll(args, '--alias'), use = takeAll(args, '--use'), what = takeOpt(args, '--what');
+  if (args.length !== 1 || [clear >= 0, set !== undefined, title !== undefined || alias.length > 0 || use.length > 0 || what !== undefined].filter(Boolean).length !== 1) throw usage(how);
   const id = node(args[0]);
   const setTo = (field, value) => ({ op: 'set', node: id, field, value });
-  if (clear >= 0) return [setTo(ABOUT.title, false), setTo(ABOUT.aliases, false), setTo(ABOUT.what, false)];
-  let about = { title, aliases: alias.length ? alias : undefined, what };
+  if (clear >= 0) return [setTo(ABOUT.title, false), setTo(ABOUT.aliases, false), setTo(ABOUT.what, false), setTo(ABOUT.uses, false)];
+  let about = { title, aliases: alias.length ? alias : undefined, uses: use.length ? use : undefined, what };
   if (set !== undefined) {
     try { about = JSON.parse(set); } catch { throw usage('--set takes a JSON object'); }
-    if (!about || typeof about !== 'object' || Array.isArray(about) || Object.keys(about).some((k) => !(k in ABOUT))) throw usage('--set takes {"title": "..", "aliases": [".."], "what": ".."}');
+    if (!about || typeof about !== 'object' || Array.isArray(about) || Object.keys(about).some((k) => !(k in ABOUT))) throw usage('--set takes {"title": "..", "aliases": [".."], "uses": [".."], "what": ".."}');
   }
   const line = (t) => (typeof t === 'string' && t.trim() && !/[\r\n]/.test(t) ? t.trim() : null);
   const ops = [];
@@ -626,6 +643,12 @@ export function aboutOps(words) {
     const w = typeof about.what === 'string' ? about.what.trim() : about.what === null ? '' : null;
     if (w === null || Buffer.byteLength(w) > WHAT_MOST) throw usage(`a description is words, up to ${WHAT_MOST} bytes`);
     ops.push(setTo(ABOUT.what, w ? { words: w } : false));
+  }
+  if (about.uses !== undefined) {
+    // What one goes to it to do, one a line, verb first; an empty list (or null in --set) clears them
+    const list = about.uses === null ? [] : about.uses, bad = usesRefusal(list);
+    if (bad) throw usage(bad);
+    ops.push(setTo(ABOUT.uses, list.length ? { words: usesWords(list) } : false));
   }
   if (!ops.length) throw usage(how);
   return ops;
