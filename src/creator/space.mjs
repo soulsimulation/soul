@@ -15,7 +15,7 @@
 // (`lookInWords`): what the name is, where it stands, what is in it and what is around it, with ids and metres.
 
 import { join, resolve } from 'node:path';
-import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, shoot, withWorld } from '../shoot/shoot.mjs';
+import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
 
 export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id>  [--page <url>]';
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
@@ -308,7 +308,7 @@ export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd()
     return { ok: true, ...answerOf(verb, o, input), from: 'copy', version: at };
   }
   const page = pageOf(o, home, env);
-  const roots = [env.SOULS_PLAYWRIGHT, cwd, home];
+  const roots = playwrightRoots(home, env, cwd);
   return withWorld({ address: page, profile: join(home, 'cache', 'shoot-browser'), size: [640, 360], pw: pw !== undefined ? pw : findPlaywright([...roots, globalNodeModules()]) }, async (p) => {
     const input = await p.evaluate(gatherSpace, [o.at, reachOf(verb)]);
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the page; give x,z or an id describe lists`);
@@ -345,7 +345,7 @@ export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask =
   const o = parseShoot(args);
   try {
     const page = pageOf(o, home, env);
-    return await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: [env.SOULS_PLAYWRIGHT, cwd, home], ...(pw !== undefined ? { pw } : {}) });
+    return await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
   } catch (e) {
     if (!WORDS_FOR.has(e.code)) throw e;
     if (!ask) { if (e.code !== 'no-browser') throw e; return inWords(o, e.message, null); }

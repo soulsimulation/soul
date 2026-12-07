@@ -422,7 +422,7 @@ export const FIX = {
   'soul-connected': `this world's directory is older and moves a seat from another device only when asked to: ${commandPrefix()} god pair <world url> --creator <grant> --force, and the other device is disconnected once the owner approves`,
   'hours.malformed': 'hours <id> --open HH:MM-HH:MM[@sat,sun|@mon-fri] (repeat --open), or --closed',
   'nothing-by-that-name': 'give x,z in metres, or a name or id describe lists',
-  'no-browser': 'install a headless browser, one command at a time: `npm i -g playwright`, then `npx playwright install chromium`',
+  'no-browser': `pictures are not set up on this computer: \`${commandPrefix()} recordings setup\` says what is missing`,
   'name-ambiguous': 'give one of the ids in choices',
   'named.file': 'apply-batch <file>: a souls-named-batch/1 file readable here',
   'named.format': 'a souls-named-batch/1 file: {"schema": "souls-named-batch/1", "ops": [...]}, as worlds/patches/*/batch.json',

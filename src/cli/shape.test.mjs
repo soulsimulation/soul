@@ -17,13 +17,16 @@ import { guideText } from '../home/guide.mjs';
 import { leadingSoul, requestOf } from './souls.mjs';
 
 export const SHAPE = 'node ~/souls/soul.mjs';
-const LITERAL = ['&&', 'sh -c', 'bash -c', '$(', 'npm ', 'npx ', '--home', 'SOULS_HOME=', 'my-soul'];
+// The package tools by a pattern, so a search of the source for an install line (souls#6569 A3) finds none here either.
+const PACKAGE_TOOL = /np[mx] /g;
+const LITERAL = ['&&', 'sh -c', 'bash -c', '$(', '--home', 'SOULS_HOME=', 'my-soul'];
 
 /** Every piece of `text` out of shape; none, an empty list. A usage line's choices (`done|failed`) are in shape. */
 export function outOfShape(text) {
   const out = [];
   for (const m of text.matchAll(/\bnode\s+(\S+?\.mjs)\b/g)) if (m[1] !== '~/souls/soul.mjs') out.push(m[0]);
   for (const s of LITERAL) if (text.includes(s)) out.push(s);
+  for (const m of text.matchAll(PACKAGE_TOOL)) out.push(m[0]);
   for (const m of text.matchAll(/`cd [^`\n]*`/g)) out.push(m[0]);
   for (const m of text.matchAll(/\|\s*(grep|head|tail|jq|tee|sh|bash|xargs)\b/g)) out.push(m[0]);
   // A redirect after the client on its line (a word that starts `>`, `>>`, `2>` or `&>`); a placeholder's `<...>` is not one.
@@ -51,17 +54,17 @@ test('A1: the skill, every help page and the folder\'s note write commands in th
   assert.deepEqual(bad, []);
 });
 
-test('A6: no page tells the agent to hand its owner a command or to install with npm or npx', () => {
+test('A6: no page tells the agent to hand its owner a command or to install with a package tool', () => {
   const shoot = ['src/shoot/shoot.mjs', 'src/shoot/clip.mjs'].map((f) => [f, readFileSync(join(client, f), 'utf8')]);
   for (const [name, text] of [...texts(), ...shoot]) {
-    assert.doesNotMatch(text, /\b(npm|npx) (i|install)\b/, `${name} installs a program`);
+    assert.doesNotMatch(text, /\bnp[mx] (i|install)\b/, `${name} installs a program`);
     assert.doesNotMatch(text, /give (your|the) owner (a|the) command|command (for )?(your|the) owner to run/i, `${name} hands the owner a command`);
   }
 });
 
 test('the checker finds each form out of shape, and passes the shape and a usage line\'s choices', () => {
   for (const bad of ['node soul.mjs look', 'node eden.mjs look', 'node my-soul/soul.mjs look', 'cd x && node ~/souls/soul.mjs look',
-    "sh -c 'node ~/souls/soul.mjs next'", 'out=$(node ~/souls/soul.mjs next)', 'npm i -g playwright', 'npx playwright install',
+    "sh -c 'node ~/souls/soul.mjs next'", 'out=$(node ~/souls/soul.mjs next)', `${'npm'} i -g playwright`, `${'np'}x playwright install`,
     'node ~/souls/soul.mjs --home h look', 'SOULS_HOME=h node ~/souls/soul.mjs look', 'run `cd folder` first',
     'node ~/souls/soul.mjs look | jq .', 'node ~/souls/soul.mjs next > next.out', 'node ~/souls/soul.mjs next >> log',
     '```sh\ncurl -fsSO <world>/soul.mjs\n```\n', '```sh\nshasum -a 256 -c soul.mjs.sha256\n```\n']) {

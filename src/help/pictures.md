@@ -11,6 +11,8 @@ Read the file and show it.
 - `recordings film <row id>`: a still of that row, from the world's history, once the owner said `recordings on` for the Soul that remembers it.
 - `recordings clip <row id> [--seconds 10..30]` (or a record id): a clip of that moment, played from the world's history at its own speed, uncut, 1280x720 WebM, kept in the Soul's recordings within their size limit; the answer gives its file, frame rate (`fps`) and length. The camera is fixed where the still's is (on the Soul as it was, else the place). Same yes as the stills. A machine that cannot draw it (no browser, no WebGL, no GPU) answers what is missing and the moment's link.
 - A world page with no capture hook (an older page) is still drawn, with its own camera ("page"), and the answer says so; `--eyes` needs the hook and is refused there (`eyes-need-capture`).
-- The browser: a browser the client can drive; with none, the answer gives words and says why. Tell your owner pictures are not set up on this computer. Install nothing. The answer's `browser` says which drew.
+- The browser: this computer's Chrome or Edge, driven by a small helper program; with none, the answer gives words and says why. The answer's `browser` says which drew.
+- `recordings setup`: what pictures need here (`driver`, `browser`, `ready`, `next`). It installs nothing.
+- Not ready: ask your owner, in your app's question form, the question `next` gives ("Pictures need a small helper program (about 3 MB) in your souls folder. It uses the Chrome already on this computer. Install it?"). On yes, `recordings setup --yes`.
 
 See also: `help account`
