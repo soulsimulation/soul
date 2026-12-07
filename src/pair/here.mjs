@@ -280,7 +280,15 @@ function logLines(home) {
  *  been given for it since: the same call starts it and gives that answer. */
 export function firstStartOwed(home, soul) {
   const lines = logLines(home);
-  return lines.some((l) => l.ok && l.soul === soul && l.step === undefined) && !lines.some((l) => l.step === 'started' && l.soul === soul);
+  if (lines.some((l) => l.step === 'started' && l.soul === soul)) return false;
+  if (lines.some((l) => l.ok && l.soul === soul && l.step === undefined)) return true;
+  // souls#6726: stopped after the token was kept and before its approval reached the log (onKept): the request still
+  // waits here and the token kept since it is this Soul's. What onKept would have done is done now, and the start owed.
+  const held = waitingIn(home);
+  if (!held?.secret || held.creator || keptSince(home, held) !== soul) return false;
+  rmSync(join(home, FILE), { force: true });
+  log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) });
+  return true;
 }
 /** souls#6416: the first answer was given for `soul`. */
 export function markStarted(home, soul) {
