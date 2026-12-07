@@ -95,6 +95,29 @@ test('a recorded pid now held by a newer process is already gone: off and reap k
     assert.equal(existsSync(join(area(h), 'child.json')), false, platform);
   }
 });
+test('a record from before start times is stopped by its pid as before, and given its leader\'s start time first (souls#6704)', async (t) => {
+  const { stopOwnedChild, childAlive, childRecord } = await import('./process.mjs'); const h = home(t);
+  mkdirSync(area(h), { recursive: true });
+  const leaderStarted = Date.parse('2026-12-07T10:00:00Z'), d = new Date(leaderStarted);
+  const lstart = `${d.toDateString().slice(0, 8)}${String(d.getDate()).padStart(2, ' ')} ${d.toTimeString().slice(0, 8)} ${d.getFullYear()}`;
+  const runs = {
+    win32: { live: new Set([400, 401]), exec(file, args) {
+      if (file === 'powershell.exe') return JSON.stringify([{ ProcessId: 400, ParentProcessId: 4, Started: leaderStarted }, { ProcessId: 401, ParentProcessId: 400, Started: leaderStarted + 5 }]);
+      assert.equal(file, 'taskkill.exe'); this.live.delete(Number(args[1])); return '';
+    } },
+    linux: { live: new Set([400, -400]), exec(file) { assert.equal(file, 'ps'); return `${lstart}\n`; } },
+  };
+  for (const [platform, run] of Object.entries(runs)) {
+    writeFileSync(join(area(h), 'child.json'), JSON.stringify({ pid: 400, turnId: 'legacy' }));
+    const exec = run.exec.bind(run);
+    const kill = (pid, signal) => { if (!run.live.has(pid)) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); if (signal) { run.live.delete(pid); run.live.delete(-pid); } };
+    assert.equal(childAlive(h, { platform, exec, kill }), true, platform);
+    assert.equal(childRecord(h).started, leaderStarted, `${platform}: the leader's own start time is kept for the next stop`);
+    assert.equal(await stopOwnedChild(h, { platform, exec, kill, waitMs: 0 }), true, platform);
+    assert.equal(run.live.size, 0, `${platform}: the legacy turn was stopped`);
+    assert.equal(existsSync(join(area(h), 'child.json')), false, platform);
+  }
+});
 test('off cannot report success while a process group remains after cleanup', async (t) => {
   const h = home(t); mkdirSync(area(h), { recursive: true });
   writeFileSync(join(area(h), 'child.json'), JSON.stringify({ pid: 400001, started: Date.now(), turnId: 'stubborn' }));
