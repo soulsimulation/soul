@@ -1672,6 +1672,7 @@ const OPS = new Set([
   'listen',
   'look',
   'look-set',
+  'names',
   'next',
   'now',
   'object',
@@ -2296,7 +2297,7 @@ async function answer(req, conn = null) {
       return answer({ op: 'act', acts: actWords(offer, req.args ?? []), ...(req.for !== undefined ? { for: req.for } : {}) });
     }
     case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'check': case 'fields':
-    case 'edit': case 'redo': case 'undo': return creatorOp(req);
+    case 'edit': case 'redo': case 'undo': case 'names': return creatorOp(req);
     case 'pray': case 'answer': case 'now': case 'prayers': return prayerOp(req);
     case 'converse': return converse(req);
     case 'give': return give(req);
