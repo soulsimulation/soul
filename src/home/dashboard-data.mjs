@@ -140,3 +140,40 @@ export async function soulBasics(home, souls, { now = Date.now(), within = 1500 
 export async function unattendedNow(home, souls, opts = {}) {
   return (await castView({ home, souls: souls.map(({ id, name, world }) => ({ id, name, world })), ...opts })).unattended;
 }
+
+/** A link the page may open: an https: address, or the page of a world on this machine itself (a local world). */
+const SERVED_MS = 10 * 60_000, asked = new Map();
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
+const openable = (link) => { try { const u = new URL(link); return u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK.has(u.hostname)); } catch { return false; } };
+
+/**
+ * souls#6440: the first screen's Moments, the home's rows of `moments` (../shoot/moments.mjs) for seven days, newest
+ * first, each with what the page may offer: the moment's link on the world's page (none when the world no longer serves
+ * its day), its kept still and clip, and a clip to make (recordings on for the Soul that would film it, and a browser
+ * that can draw); with recordings on and no browser, the client's own sentence (`cannotDraw`) instead. `browser` is
+ * whether this machine has one; `served(world, day)` is for tests. A read: one HEAD per world and day, nothing sent.
+ */
+export async function homeMoments(home, souls, { browser = false, env = {}, served = null } = {}) {
+  const [{ momentsOf, markServed, servedDay }, { readRecordings, summaryOf }, { cannotDraw, MISSING }] = await Promise.all([import('../shoot/moments.mjs'), import('../shoot/recordings.mjs'), import('../shoot/clip.mjs')]);
+  // The page reads every few seconds: each world and day is asked once in SERVED_MS, not on every read.
+  const worlds = json(join(home, 'config.json'))?.worlds ?? {};
+  served ??= (world, day) => {
+    const base = typeof worlds[world]?.history === 'string' ? worlds[world].history : null, key = `${base} ${day}`, had = asked.get(key);
+    if (had && Date.now() - had.at < SERVED_MS) return had.answer;
+    const answer = servedDay(base, day); asked.set(key, { at: Date.now(), answer }); return answer;
+  };
+  const rows = await markServed(home, momentsOf(home, souls, { days: 7, env }), { served });
+  const kept = new Map(souls.map(({ id }) => { const dir = join(home, 'souls', id), r = readRecordings(dir); return [id, { on: r.on && !r.unreadable, ...summaryOf(r, dir) }]; }));
+  // The sentence is the agent's (`recordings clip`); its note to the agent is left out for the owner's page.
+  const cannot = (link) => cannotDraw(MISSING.browser.replace(/ \(.*\)$/, ''), link);
+  const shaped = rows.map((r) => {
+    const gone = r.served === 'no', link = !gone && r.link && openable(r.link) ? r.link : null, by = r.film?.soul ?? null, rec = by ? kept.get(by) : null;
+    const clip = by && rec?.clips?.some((c) => c.record === r.film.record) ? { soul: by, record: r.film.record } : null;
+    const still = r.still ?? (by && rec?.items.some((i) => i.record === r.film.record) ? { soul: by, record: r.film.record } : null);
+    const canClip = !!(link && rec?.on && !clip);
+    return { id: r.id, at: r.at, worldTime: r.worldTime, place: r.place?.name ?? null, souls: r.souls, text: r.text, served: r.served, gone, link,
+      film: by, still, clip, make: canClip && browser, cannot: canClip && !browser ? cannot(link) : null };
+  });
+  const off = souls.filter(({ id }) => { const r = kept.get(id); return r && !r.on && !r.unreadable; }).map(({ id, name }) => ({ soul: id, name: name ?? id }));
+  return { days: 7, rows: shaped, browser: !!browser, off };
+}

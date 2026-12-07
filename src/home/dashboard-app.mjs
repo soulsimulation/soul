@@ -71,11 +71,69 @@ function basicsOf(section, b, meta, after) {
   }
   section.append(node('h3', 'While you were away'));
 }
+// souls#6440: the home's moments on the first screen, newest first: when, where, who of the home was there, what
+// happened. Each opens on the world's page; with recordings on and a browser that can draw, a 10-second clip is made on a
+// click and played in place. Words from a world are set as text; a link is opened only as the server gave it (https:,
+// or a world on this machine), never built here.
+const media = new Map();   // kept stills and clips, as blobs, so a redraw does not fetch them again
+const blobOf = (path) => { if (!media.has(path)) media.set(path, picture(path).then((u) => { if (!u) media.delete(path); return u; })); return media.get(path); };
+const names = (list) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
+function clipPlayer(row, path, play = false) {
+  const v = node('video', undefined, 'recording'); v.controls = true; v.muted = true; v.playsInline = true;
+  v.setAttribute('aria-label', `A clip of this moment, made afterwards from the world's history`);
+  void blobOf(path).then((u) => { if (!u) { v.remove(); return; } v.src = u; if (play) void v.play().catch(() => {}); });
+  return v;
+}
+function momentsView(root, m) {
+  const section = node('section'); section.id = 'moments';
+  section.append(node('h2', 'Moments'), node('p', `What your Souls did in the last ${m?.days ?? 7} days that was worth seeing, newest first. It fills in by itself.`, 'muted'));
+  root.append(section);
+  if (!m) { section.append(node('p', 'Moments could not be read on this computer.', 'empty')); return; }
+  if (m.off.length) {
+    const line = node('p', `Recordings are off for ${names(m.off.map((s) => s.name))}. When on, a clip of a moment is made only when you ask for it, afterwards, from the world's public history as any visitor would see it, and kept on this computer, oldest removed first. `, 'muted');
+    const b = node('button', 'Turn recordings on'); b.type = 'button';
+    b.addEventListener('click', async () => { b.disabled = true; try { for (const s of m.off) await api('/api/recordings', { soul: s.soul, on: true }); await refresh(); } catch (e) { line.textContent = e.message; } });
+    line.append(b); section.append(line);
+  }
+  if (!m.browser && m.rows.some((r) => r.cannot)) section.append(node('p', 'This computer has no browser set up for making clips. Your agent can set one up with `recordings setup`; each moment still opens on the world\'s page.', 'warning'));
+  if (!m.rows.length) { section.append(node('p', 'No notable moment in these days yet. Each shows here by itself as your Souls go about their days.', 'empty')); return; }
+  const list = node('ol', undefined, 'timeline');
+  for (const r of m.rows) {
+    const li = node('li', undefined, 'moment');
+    li.append(node('span', `${time(r.at)}${r.worldTime ? ` · world day ${r.worldTime.worldDay}${r.worldTime.time ? `, ${r.worldTime.time}` : ''}` : ''} · ${r.place ?? 'place not recorded'}`, 'at'),
+      node('strong', names(r.souls.map((s) => s.name))), node('p', r.text));
+    if (r.clip) li.append(clipPlayer(r, `/api/clip?soul=${encodeURIComponent(r.clip.soul)}&row=${encodeURIComponent(r.id)}`));
+    else if (r.still) { const img = node('img', undefined, 'recording'); img.alt = `A picture of this moment, made afterwards from the world's history`; void blobOf(`/api/recording?soul=${encodeURIComponent(r.still.soul)}&record=${encodeURIComponent(r.still.record)}`).then((u) => { if (u) img.src = u; else img.remove(); }); li.append(img); }
+    // A chosen camera (souls#6306) goes in this row, beside the link and the clip.
+    const acts = node('p', undefined, 'acts');
+    if (r.gone) acts.append(node('span', 'The world no longer keeps this day of its history, so this moment cannot be watched or clipped.', 'muted'));
+    else if (!r.link) acts.append(node('span', 'No place is on record for this moment, so there is nothing to watch.', 'muted'));
+    else {
+      const a = node('a', 'Watch on the world\'s page'); a.href = r.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; acts.append(a);
+      if (r.make) {
+        const b = node('button', 'Make a clip'), note = node('span', '', 'muted'); b.type = 'button';
+        b.addEventListener('click', async () => {
+          b.disabled = true; note.textContent = ' Making a 10-second clip from the world\'s history. This takes a minute or two…';
+          try {
+            const made = await api('/api/clip', { soul: r.film, row: r.id });
+            if (made.ok) { note.textContent = ''; b.remove(); li.insertBefore(clipPlayer(r, `/api/clip?soul=${encodeURIComponent(r.film)}&row=${encodeURIComponent(r.id)}`, true), acts); }
+            else { note.textContent = made.code === 'busy' ? ' Another clip is being made for this home; ask again when it is done.' : ` ${made.detail ?? made.code}`; b.disabled = false; }
+          } catch (e) { note.textContent = ` ${e.message}`; b.disabled = false; }
+        });
+        acts.append(document.createTextNode(' '), b, note);
+      } else if (r.cannot) acts.append(node('span', ` ${r.cannot}`, 'muted'));
+    }
+    li.append(acts); list.append(li);
+  }
+  section.append(list);
+}
 // #6201: the page fills in by itself: read again every few seconds while it is in view, redrawn only when what it shows
 // changed and nothing the owner clicked is still in flight; the scroll stays where it was.
 let shown = null;
 const AGAIN_MS = 5000;
-setInterval(() => { if (document.visibilityState === 'visible' && !document.querySelector('#review button:disabled')) void refresh({ quiet: true }); }, AGAIN_MS);
+// souls#6440: nor while a clip plays.
+const playing = () => [...document.querySelectorAll('#review video')].some((v) => !v.paused);
+setInterval(() => { if (document.visibilityState === 'visible' && !document.querySelector('#review button:disabled') && !playing()) void refresh({ quiet: true }); }, AGAIN_MS);
 async function refresh({ quiet = false } = {}) {
   const notice = document.querySelector('#notice'), y = window.scrollY;
   try {
@@ -98,6 +156,7 @@ async function refresh({ quiet = false } = {}) {
     banner.textContent = u?.souls > 0 ? `Unattended: ${plural(u.souls, 'Soul')}, ${plural(u.items, 'item')} waiting, ${u.since ? `no listener since ${time(u.since)}` : 'never listened to'}.` : '';
     const root = document.querySelector('#review'), nav = document.querySelector('#souls-nav'); root.replaceChildren(); nav.replaceChildren();
     const ids = [...new Set([...data.souls.map((s) => s.id), ...review.events.map((e) => e.soul)])];
+    momentsView(root, data.moments);
     if (!ids.length) root.append(node('p', 'No Souls live in this home yet.', 'empty'));
     for (const id of ids) {
       const meta = data.souls.find((s) => s.id === id), snapshot = review.souls.find((s) => s.soul === id), events = review.events.filter((e) => e.soul === id);
