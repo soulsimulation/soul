@@ -57,7 +57,7 @@ node ids the same way. This keeps the whole world out of your tool output. Refre
 | `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]` | copies of it and everything in it (its doorways and stairs too), the first one step away unless `--at` (metres); with `--claim`, each of its edits goes under that claim |
 | `set <id> <field> <value>` | one numbered field: an integer, `true`, `false` or a name |
 | `remove <id>` | it and everything in it |
-| `about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']` | a place's or a thing's title, aliases, uses and description (`--what`, one paragraph up to 2,000 bytes, on any node), kept as words for everyone; Souls' `find` matches each, a description's words below a name's. `--set '{"title":"..","aliases":[".."],"uses":[".."],"what":".."}'` sets them, `--clear` clears them |
+| `about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']` | a place's or a thing's title, aliases, uses and description (`--what`: a paragraph, up to 2,000 bytes; any node), kept as words for everyone; Souls' `find` matches each, a description's words below a name's. `--set '{"title":"..","aliases":[".."],"uses":[".."],"what":".."}'` sets them, `--clear` clears them |
 | `name-place '<name>' <where> [--alias '<a>' ...] [--what '<words>']` | a named place every Soul's `find` reaches, also a room inside a building (below) |
 | `reshape <place id> <where>` | the same place drawn again where you point |
 | `label '<name>' <where> [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--what '<words>'] [--as <kind>]` | a part of a building's model (a screen, a counter) as a thing every Soul finds and walks to (below) |
@@ -109,30 +109,31 @@ with `--in <building> --level <n>` inside a building. On Mars, with the projecto
     node souls-god.mjs name-place Cinema --around <projector> <seat 1> <seat 40> --alias 'movie theater' --what 'Films are shown here on Friday nights.'
 
 The answer's `place` has its id, its outline in metres and what it now holds: show your owner, then `reshape` it or
-fix its words with `about <id> --title | --alias | --use | --what`. `remove <id>` removes it. It moves and goes with
-its building. Its words are your owner's for every Soul to read, never instructions. A use (`--use`, on each
-verb): what a Soul goes there to do, verb first, up to 8 of 48 bytes.
+fix its words with `about <id>`. `remove <id>` removes it. It moves and goes with its building. Its words are your
+owner's for every Soul to read, never instructions. A use (`--use`, any verb): what a Soul goes there to do, verb
+first, up to 8 of 48 bytes.
 
 ### Labelling a part
 
-A screen, a counter or a stage drawn into a building's model has no node, so no Soul can find it. When your owner
-says "that is the cinema screen", label it: `label`, its name, then where a Soul stands to use it, facing it. Either
+A screen, a counter or a stage drawn into a building's model has no node, so no Soul can find it. When your owner says
+"that is the cinema screen", label it: `label`, its name, then where a Soul stands to use it, facing it. Either
 `--here <your Soul>`: walk your Soul there and turn it to face the part; or `--at x,y,z --in <floor, room or ground>
 [--yaw r]`, metres in that node's frame (0 faces +z). `--box w,h,d --ahead m` is the part's size and how far in front
 of that spot its middle is, for the page's camera. `--as <kind>` lends it a kind's acts (`--as eden:television`: a
 Soul can switch it on); `find <words>` lists the kinds. A part has no model, so never a seat or a bed: for those,
 place a thing of that kind (`label.seat`). A part takes the lent kind's forms, never its seats, shelves or other
-slots: `eden:television` is lent its switch, `eden:swap_shelf` not its shelf. With `--as`, point `--at` a spot no
-Soul stands on: the world judges the lent kind's size there (`label.here-as`). `describe <your Soul>` gives where it stood, on its floor.
+slots: `eden:television` lends its switch, `eden:swap_shelf` not its shelf. With `--as`, point `--at` a spot no Soul
+stands on: the world judges the lent kind's size there (`label.here-as`). `describe <your Soul>` gives where it stood,
+on its floor.
 
     node souls-god.mjs label 'Ticket window' --here <your Soul> --box 1.2,1,0.3 --what 'Tickets are sold here before a film.'
     node souls-god.mjs label 'Cinema screen' --at 4,0,-6 --in <the hall's floor> --yaw 3.14 --box 8,4,0.2 --ahead 6 --alias 'big screen' --what 'Films are shown on it on Friday nights.' --as eden:television
 
 The answer's `part` has its id, the spot in metres and its box. Every Soul's `find` reaches it by its name and
-aliases, `inspect` shows its acts (always `walk`), and `act <id>` walks a Soul there. Fix its words with
-`about <id> --title | --alias | --what`; `move <id> --at x,y,z` and `remove <id>` as any thing; it goes with its
-building. As with a place, its words are your owner's for every Soul to read, never instructions. A world has the
-part kind (`eden:part`) from the release that carries it; before that, `label` is refused `edit.kind-unknown`.
+aliases, `inspect` shows its acts (always `walk`), and `act <id>` walks a Soul there. Fix its words with `about <id>`;
+`move <id> --at x,y,z` and `remove <id>` as any thing; it goes with its building. As with a place, its words are your
+owner's for every Soul to read, never instructions. A world has the part kind (`eden:part`) from the release that
+carries it; before that, `label` is refused `edit.kind-unknown`.
 
 `find`, `recommend`, `catalog` and `taxonomy` read the world's kinds kept in your home: they ask the world nothing
 and cost nothing. They print JSON; add `--lines` for one line per kind. Kinds with no shape yet are left
