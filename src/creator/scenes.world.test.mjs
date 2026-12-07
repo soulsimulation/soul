@@ -4,7 +4,8 @@
 // does. Each of the five shipped scenes goes down with one command and one undo takes one back whole; the same scene
 // twice is two whole copies; a scene that does not fit is refused `scene.no-room` with a free spot, one whose kind the
 // world lacks `scene.kind-missing`, and nothing is placed either way; the seeded Souls use each scene (they join the
-// dance, take a cup, sit at the games table, take the lectern, sit by the fire). Run as places.world.test.mjs is run
+// dance, take a cup, sit at the games table, take the lectern, sit by the fire); souls#6580: the games table saved as
+// the god's own scene and placed elsewhere is the same things in the same relative poses. Run as places.world.test.mjs is run
 // (the kit's world programs, or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a build). Fake minds; its own
 // folder under the OS temp dir.
 
@@ -167,6 +168,34 @@ test('A4: the same scene placed twice in one world is two whole copies', async (
   assert.equal(Object.keys(second.things).length, Object.keys(first.things).length);
   const fires = [...t.values()].filter((n) => /marshmallow_fire/.test(n.kind));
   assert.equal(fires.length, 2, 'two fires');
+});
+
+test('souls#6580 A1: the games table saved as a scene and placed elsewhere is the same things in the same relative poses', async () => {
+  const g = placed['games-table'].things;
+  const saved = cli(GOD, godHome, ['scene', 'save', 'my-games', '--around', g.cards, g.chess, g.puzzles, g.lamp, g.plant, '--what', 'My games corner.']);
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  assert.equal(saved.saved, 7, 'the five named and the two on the puzzle table');
+  assert.ok(cli(GOD, godHome, ['scene', 'list']).scenes.some((s) => s.name === 'my-games' && s.from === 'saved'), 'listed, marked saved');
+  const again = cli(GOD, godHome, ['scene', 'place', 'my-games', '--at', '56,20']);
+  assert.equal(again.ok, true, JSON.stringify(again));
+  const god = daemons.at(-1).socket;
+  const s = await waitFor(async () => { const x = await request(god, { op: 'space' }); const ids = new Set(x.nodes.map((n) => n.id)); return Object.values(again.things).every((id) => ids.has(id)) ? x : null; });
+  const byId = new Map(s.nodes.map((n) => [n.id, n])), kids = (id) => s.nodes.filter((n) => n.parent === id).length;
+  const yaw = (n) => { const q = n.rot ?? [1, 0, 0, 0]; return 2 * Math.atan2(q[2], q[0]); };
+  const turn = (r) => Math.abs(Math.atan2(Math.sin(r), Math.cos(r)));
+  // Each kind is one thing in either: the shipped placing's and the saved one's, paired by kind
+  const shipped = expandScene(loadScene('games-table')), mine = JSON.parse(readFileSync(saved.file, 'utf8'));
+  const pairs = shipped.map((o) => [o, byId.get(g[o.name]), byId.get(again.things[mine.ops.find((m) => m.kind === o.kind).name])]);
+  assert.equal(mine.ops.length, pairs.length);
+  const [, card, card2] = pairs[0], off = [card2.pos[0] - card.pos[0], card2.pos[2] - card.pos[2]];
+  for (const [o, was, now] of pairs) {
+    assert.ok(was && now, `${o.kind} on both`);
+    const d = o.in === 'spot' ? [now.pos[0] - was.pos[0] - off[0], now.pos[1] - was.pos[1], now.pos[2] - was.pos[2] - off[1]] : now.pos.map((v, k) => v - was.pos[k]);
+    assert.ok(d.every((v) => Math.abs(v) <= 2000), `${o.kind}: ${d} um from where it should be`);
+    assert.ok(turn(yaw(now) - yaw(was)) < 1e-3, `${o.kind}: turned as it was`);
+    if (o.in !== 'spot') assert.equal(byId.get(now.parent).kind, byId.get(was.parent).kind, `${o.kind}: in the same kind of thing`);
+    assert.equal(kids(now.id), kids(was.id), `${o.kind}: as many parts, nothing twice`);
+  }
 });
 
 /** One act of a seeded Soul, waited for: done. */

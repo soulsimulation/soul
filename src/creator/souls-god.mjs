@@ -93,6 +93,9 @@
 //                                                a whole working place (a cafe corner, a dance hall), shipped with the
 //                                                client in scenes/: one edit, all or none, so one undo takes it back;
 //                                                its kinds and footprint checked here first (scenes.mjs, souls#6465)
+//   souls-god.mjs scene save <name> --around <id> [<id> ...] --what '<words>'
+//                                                those things and what is in or on them, as a scene of this home
+//                                                (<home>/scenes), placed and listed before the shipped (souls#6580)
 //   souls-god.mjs names check [<file>]          the naming convention (help names) held against such a file's about and
 //                                                place ops, or the world's named rows: a line per break (souls#6454)
 //   souls-god.mjs names todo [--in <place>] [--scale building|place|thing|part] [--limit n] [--json] [--out <file>]
@@ -174,7 +177,8 @@
 //   souls-god.mjs find <words> [--category c] [--has ...] [--all] [--undrawn]   kinds that match, best first, with
 //                                                why; kinds the page draws as a plain box (no looks) are left out and
 //                                                counted (left_out) unless --undrawn (also catalog, recommend)
-//   souls-god.mjs recommend <what you want to make> [--per n]        kinds per need, and an example batch
+//   souls-god.mjs recommend <what you want to make> [--per n]        a scene that fits (souls#6580), kinds per need,
+//                                                and an example batch
 //   souls-god.mjs taxonomy                       categories with counts, and what kinds offer (the --has names)
 //                                                these four read the world's kinds in the home; no daemon, no server;
 //                                                --lines prints them as lines instead of JSON
@@ -249,7 +253,7 @@ import { indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { needsKinds, reparentOps, stateOps } from './state.mjs';
-import { runScene, SCENE_FIX, sceneArgs } from './scenes.mjs';
+import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -1587,9 +1591,9 @@ if (isMain(import.meta.url)) {
     }
     const creators = soulsWithTokens(home).filter((id) => id.startsWith('c_'));
     let creator = asked.creator ?? (creators.length === 1 ? creators[0] : undefined);
-    if (asked.scene?.act === 'list') { out(await runScene(asked.scene)); process.exit(0); }
+    if (asked.scene?.act === 'list') { out(await runScene(asked.scene, null, { mine: homeScenes(home) })); process.exit(0); }
     if (asked.library) {
-      const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]));
+      const said = libraryAnswer(asked.library, asked.args, libraryOf(home, creator && worldsOf(home, creator)[0]), { scenes: scenesHere(homeScenes(home)) });
       if (typeof said === 'string') process.stdout.write(said + '\n'); else out(withFix(said));
       if (said?.ok === false) process.exitCode = 1;
       process.exit();
@@ -1705,9 +1709,10 @@ if (isMain(import.meta.url)) {
       process.exit();
     }
     if (asked.scene) {
-      // souls#6465: the scene's kinds held against the home's, its footprint against the copy's plan, then one edit
+      // souls#6465: the scene's kinds held against the home's, its footprint against the copy's plan, then one edit;
+      // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
-      const { req: sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')) });
+      const { req: sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')), mine: homeScenes(home) });
       if (sent) recordEdit(home, sent, said);
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
