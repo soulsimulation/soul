@@ -220,7 +220,7 @@ import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
-import { creatorOp, EDIT_WITHIN, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
+import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
@@ -711,7 +711,7 @@ async function sendBulk(bytes, sequence) {
 
 /** Signed in and current: intents go now, and (once a socket) the subscription to what this Soul hears (C6). */
 function current() {
-  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(); } // a new sign-in knows nothing yet
+  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(signedInAt); } // a new sign-in knows nothing yet
   signedIn = true;
   sayListening();
   tellRead();
@@ -1652,18 +1652,19 @@ let confirmAfter = confirmWait();
 
 /**
  * #6436: a running client keeps itself current. At each sign-in and every CHECK_EVERY_MS / 2, the home's site is asked what
- * it serves (the answer kept for the whole home, served.mjs `clientUpdate`); a newer client is installed by one
+ * it serves (the answer kept for the whole home, served.mjs `clientUpdate`; at a sign-in, an answer kept from before it
+ * is asked again, souls#6840: a world restarted on a newer client is heard of at once); a newer client is installed by one
  * detached process per home (auto.mjs), never inside this one. A check that fails says nothing. A client run from
  * source (no version) never installs one.
  */
-function updateCheck() {
+function updateCheck(since = null) {
   if (!CLIENT.version || stopping) return;
   // #6644: an install (or its revert) that left this process on another client, while an act of its Soul was going,
   // has it handed over once none is.
-  clientUpdate({ home, version: CLIENT.version }).then((u) => { if (!stopping) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length }); }, () => {});
+  clientUpdate({ home, version: CLIENT.version, since }).then((u) => { if (!stopping) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length }); }, () => {});
 }
 // At half the interval the check kept is asked again: a world's new client is seen within CHECK_EVERY_MS * 1.5.
-setInterval(updateCheck, CHECK_EVERY_MS / 2).unref();
+setInterval(() => updateCheck(), CHECK_EVERY_MS / 2).unref();
 /** #6436: what the client's own install did, told once per home on the first delivery after it: never a delivery alone. */
 function told(lines) { try { const l = claimNotice(home); if (l) lines.push(l); } catch { /* told by the next */ } }
 
@@ -1948,6 +1949,7 @@ async function answer(req, conn = null) {
         beatLateMs: Math.max(beatLate.worst, beatLate.last),
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
         ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
+        ...heldStatus(), // souls#6470: a creator's held edits, and once, those its last stop dropped
       };
     }
     case 'look': if (req.this !== undefined) { // E303: `look <assembly id>`, every place of it
@@ -2330,6 +2332,7 @@ async function answer(req, conn = null) {
     }
     case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'check': case 'fields':
     case 'edit': case 'redo': case 'undo': case 'names': return creatorOp(req);
+    case 'held': return creatorOp(req); // souls#6470
     case 'pray': case 'answer': case 'now': case 'prayers': return prayerOp(req);
     case 'converse': return converse(req);
     case 'give': return give(req);
@@ -2898,7 +2901,7 @@ const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
 bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, state, unhex, wire, daemon });
-bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, queued, save, scope,
+bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
 bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,

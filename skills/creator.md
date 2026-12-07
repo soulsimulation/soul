@@ -117,6 +117,8 @@ task needs.
 | `trace [n]` | your last `n` commands here (20, at most 200), newest first: time, verb, result and refusal. The same refusal again and again: stop and read its `fix` |
 | `welcome '<words>'` | the words a Soul is shown when it arrives (`''` clears them; at most 500 characters) |
 | `visitors` | the world's welcome and its most recent visitors, newest first: name, when it arrived, whether it is here now |
+| `place`, `move`, `remove`, `batch` ... `--when-clear [--within <min>]` | a Soul in the way: your client holds the edit, sends it once the Soul moves (10 min, at most 60); answers `held` and who |
+| `held` · `held cancel <n>` · `held --done` | what is held; drop one; what went or was dropped, with its answer. `listen --follow` says when one goes |
 | `listen [<seconds>] [--follow]` | waits for your owner's messages from the web page; `--follow` prints a line as each arrives |
 | `pending` | your owner's messages still open, and what arrived since the last read |
 | `ack <message id> "<reply>" [--close done\|failed]` | answers a message: the reply shows on the owner's page; `--close` closes it (`failed` is a no), else it stays open |
@@ -323,7 +325,7 @@ texture inside the GLB), textures at most 2,048 px; a picture at most 2 MB. A re
 | `kind.collision` | that kind is defined already: place it by the name `describe` lists |
 | `kind.in-use` | things of that kind are still placed, or another kind's form still creates it |
 | `kit.invalid`, `kit.program` | the kit is not one `define-kit` reads, or it uses a program |
-| `edit.would-bury`, `edit.would-cut-off`, `edit.in-use` | a Soul is there, would be shut in, or is using it: an edit or an undo is refused, never forced |
+| `edit.would-bury`, `edit.would-cut-off`, `edit.in-use` | a Soul is there, would be shut in, or is using it: an edit or an undo is refused, never forced: `--when-clear` waits |
 | `undo.nothing`, `undo.nothing-to-redo` | nothing left to undo, or nothing undone to redo |
 | `solid-into-slot` | a Soul's form would put a thing of your kind with solids into a fixed slot, unjudged: it goes into a hand and is set down, judged |
 | `undo.conflict` | something the undo would change has changed since: put it back by hand |

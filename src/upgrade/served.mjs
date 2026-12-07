@@ -461,14 +461,16 @@ const CHECKED = '.client-check.json', X_Y_Z = /^\d+\.\d+\.\d+$/;
 /**
  * `{from, to}` when the home's site serves a newer client than the one in use, the one `upgrade` would install; else
  * null. The site's answer, or that it gave none, is kept in `.client-check.json` for 10 minutes, so a session costs one
- * small request; a check that fails, or takes longer than `within`, says nothing. `fresh` asks the site whatever is kept.
+ * small request; a check that fails, or takes longer than `within`, says nothing. `fresh` asks the site whatever is kept;
+ * `since` asks it when the answer kept is older than that time (souls#6840: a sign-in, so a process started under a world
+ * that serves a newer client since the last check hears of it at once, not up to 15 minutes later).
  */
-export async function clientUpdate({ home, version, now = Date.now(), within = CHECK_WITHIN_MS, fresh = false }) {
+export async function clientUpdate({ home, version, now = Date.now(), within = CHECK_WITHIN_MS, fresh = false, since = null }) {
   const cfg = readConfig(home), site = siteOfHome(cfg), have = cfg.client ?? version;
   if (!site || !X_Y_Z.test(have ?? '')) return null;
   let kept = null;
   try { kept = JSON.parse(readFileSync(join(home, CHECKED), 'utf8')); } catch { /* not checked yet */ }
-  const useKept = !fresh && kept?.site === site && now >= kept.at && now - kept.at < CHECK_EVERY_MS;
+  const useKept = !fresh && kept?.site === site && now >= kept.at && now - kept.at < CHECK_EVERY_MS && !(since !== null && kept.at < since);
   let served = useKept ? kept.served : undefined, line = useKept ? kept.line ?? null : null;
   if (served === undefined) {
     const c = await servedBy(site, within).then((x) => (Array.isArray(x.files) && x.skill && X_Y_Z.test(x.version) ? x : null), () => null);

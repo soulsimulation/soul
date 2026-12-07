@@ -1,0 +1,239 @@
+// An edit that waits (soulsimulation/souls#6470): `place`, `move`, `remove` or `batch` with `--when-clear` is held by
+// the creator's client while a Soul stands in the edit's box, and sent through the ordinary edit path once the copy
+// shows the Souls in the way have left it. Nothing about the world's rule changes: the world's BUILDSAFE check still
+// judges the edit when it is sent, and its answer (or refusal) is the held edit's answer. A held edit lives in the
+// client's process only: when that stops, it is dropped, and the next `status` says so.
+//
+// The box is the edit's spots and footprints on the copy (world µm, x and z): each placed thing at its spot, a moved
+// thing where it is and where it goes, a removed or changed thing where it is, each as wide as its kind's bounds (or a
+// metre without them), and a body's width more. A Soul is in the way when its body stands in a box, or is in a thing
+// the edit touches (a seat it sits on, a bed it lies in).
+
+import { placeOf } from '../daemon/reads.mjs';
+
+/** Minutes an edit is held by default, and at most. */
+export const WITHIN_MIN = 10, WITHIN_MOST = 60;
+/** A body's half-width and a margin, and a thing's half-width with no bounds known, mm. */
+export const PAD_MM = 500, HALF_MM = 500;
+/** The world's refusals that mean a Soul is still in the way (BUILDSAFE): a held edit refused so stays held. */
+export const IN_THE_WAY = new Set(['edit.would-bury', 'edit.in-use', 'edit.would-cut-off', 'edit.terrain-under-soul']);
+/** How many finished held edits `held --done` keeps; how often the held edits are looked at, ms. */
+export const DONE_KEPT = 50, TICK_MS = 500;
+
+/** `--within <minutes>`: whole minutes, 1 to 60; undefined gives the default. */
+export function withinOf(v) {
+  if (v === undefined) return WITHIN_MIN;
+  const n = Number(v);
+  return /^\d+$/.test(String(v)) && n >= 1 && n <= WITHIN_MOST ? n : null;
+}
+
+/** A kind's half-width in mm on the ground, turned any way: half its bounds' diagonal; HALF_MM without bounds. */
+function halfOf(entries, kind) {
+  const b = entries?.[String(kind ?? '').split('@')[0]]?.geometry?.bounds_mm;
+  return Array.isArray(b) && b.length === 3 ? Math.hypot(Number(b[0]), Number(b[2])) / 2 : HALF_MM;
+}
+
+/** Where a point `um` in node `parent`'s frame is in the zone's frame (µm), or null when the copy lacks the parent. */
+function inZone(rows, parent, um) {
+  if (!rows.get(parent)) return null;
+  const probe = { id: '\0probe', parent, pos: um };
+  return placeOf({ get: (k) => (k === probe.id ? probe : rows.get(k)) }, probe.id, new Map())?.pos ?? null;
+}
+
+/** An op's spot in its parent, µm: `atUm`, or `at` in mm. */
+const umOf = (o) => (Array.isArray(o.atUm) ? o.atUm.map(Number) : Array.isArray(o.at) ? o.at.map((v) => Number(v) * 1000) : null);
+
+/**
+ * The edit's box on the copy: `{ boxes: [[x0, z0, x1, z1] µm, ...], touched: [ids], used: [ids] }`, from its
+ * operations (as the client sends them: `at` in mm, kinds by name) and the kinds' entries by plain name. `touched`: the
+ * things moved or removed, with all in them; `used`: the things set or filled, whose seats and beds a Soul may be in.
+ */
+export function boxesOf(rows, ops, entries = {}) {
+  const boxes = [], touched = new Set(), used = new Set(), named = new Map();
+  const add = (p, halfMm) => { if (p) { const h = (halfMm + PAD_MM) * 1000; boxes.push([p[0] - h, p[2] - h, p[0] + h, p[2] + h]); } };
+  const at = (id) => placeOf(rows, String(id))?.pos ?? null;
+  const rowHalf = (id) => { const r = rows.get(String(id)); return r ? halfOf(entries, r.entry ?? r.kind) : HALF_MM; };
+  for (const o of Array.isArray(ops) ? ops : []) {
+    if (!o || typeof o !== 'object') continue;
+    if (o.op === 'place') {
+      const um = umOf(o), parent = o.in, from = typeof parent === 'number' ? named.get(parent) : null;
+      let p = null;
+      if (from) p = um ? from.map((v, k) => v + um[k]) : from;
+      else if (parent !== undefined) p = um ? inZone(rows, String(parent), um) : at(parent);
+      // into a slot: the seat, bed or bay it goes in is used
+      if (o.slot !== undefined && parent !== undefined && typeof parent !== 'number') used.add(String(parent));
+      if (p && Number.isInteger(o.name)) named.set(o.name, p);
+      add(p, halfOf(entries, o.kind));
+    } else if (o.node !== undefined && typeof o.node !== 'number') {
+      const id = String(o.node), half = rowHalf(id);
+      (o.op === 'move' || o.op === 'remove' ? touched : used).add(id);
+      add(at(id), half);
+      if (o.op === 'move') {
+        const um = umOf(o), parent = o.in ?? rows.get(id)?.parent;
+        add(um && parent !== undefined ? inZone(rows, String(parent), um) : o.in !== undefined ? at(o.in) : null, half);
+      }
+    }
+  }
+  return { boxes, touched: [...touched], used: [...used] };
+}
+
+/** Whether row `id` is a Soul's body. */
+const isBody = (r) => Boolean(r?.soul) || r?.scale === 'soul';
+
+/** The Souls in the way of a box (`boxesOf`): `[{ soul, name, body, at: [x, z] metres }]`: each whose body stands in a
+ *  box, is in a thing moved or removed, or sits or lies in a thing set or filled. */
+export function inTheWay(rows, { boxes, touched = [], used = [] }) {
+  const out = [], memo = new Map(), touch = new Set(touched), use = new Set(used);
+  const under = (r) => { for (let p = r.parent; p; p = rows.get(p)?.parent) if (touch.has(p)) return true; return false; };
+  for (const r of rows.values()) {
+    if (!isBody(r)) continue;
+    const p = placeOf(rows, r.id, memo)?.pos;
+    const inBox = p && boxes.some(([x0, z0, x1, z1]) => p[0] >= x0 && p[0] <= x1 && p[2] >= z0 && p[2] <= z1);
+    if (!inBox && !use.has(r.parent) && !under(r)) continue;
+    out.push({ soul: r.soul ?? r.id, name: r.name, body: r.id, ...(p ? { at: [p[0], p[2]].map((v) => Math.round(v / 10_000) / 100) } : {}) });
+  }
+  return out;
+}
+
+/** Where every Soul's body is, to the decimetre: a held edit refused by the world is sent again only once this moves. */
+export function bodiesNow(rows) {
+  const memo = new Map(), out = [];
+  for (const r of rows.values()) if (isBody(r)) out.push(`${r.id}@${r.parent}:${(placeOf(rows, r.id, memo)?.pos ?? []).map((v) => Math.round(v / 100_000)).join(',')}`);
+  return out.sort().join(' ');
+}
+
+/** What a held edit does, in a few words: its world verb, or its operations. */
+export function whatOf(req) {
+  if (req.world?.verb) return `${req.world.verb}${req.world.refs ? ` ${req.world.refs.join(' ')}` : ''}${req.world.by !== undefined ? ` --by ${req.world.by}` : ''}`;
+  const ops = Array.isArray(req.ops) ? req.ops : [];
+  const one = (o) => `${o.op} ${o.kind ?? o.node ?? ''}`.trim();
+  return ops.length <= 3 ? ops.map(one).join(', ') : `${ops.slice(0, 2).map(one).join(', ')} and ${ops.length - 2} more`;
+}
+
+/**
+ * The client's held edits. Its powers are given: `rows()` the copy's rows now, `version()` the copy's version,
+ * `ready()` whether the client is signed in with a copy, `check(req)` the client's own check on the copy (as `check`
+ * runs it), `send(req)` the ordinary edit path (its answer), `note(event)` a line for `wait` and `listen --follow`,
+ * `keep({ held, done })` the record kept in the client's state, `now()` the clock (ms).
+ */
+export class Held {
+  constructor({ rows, version, ready, check, send, note, keep, entries = () => ({}), now = Date.now, kept = null }) {
+    Object.assign(this, { rows, version, ready, check, send, note, keep, entries, now });
+    this.held = [];
+    this.done = Array.isArray(kept?.done) ? kept.done.slice(-DONE_KEPT) : [];
+    this.next = Math.max(0, Number(kept?.next) || 0);
+    // Held when the client last stopped: dropped then, said once by the next `status`, listed by `held --done`.
+    this.stopped = (Array.isArray(kept?.held) ? kept.held : []).map((h) => ({ ...h, outcome: 'dropped', why: 'the client stopped', at: new Date(this.now()).toISOString() }));
+    if (this.stopped.length) { this.done.push(...this.stopped); this.done = this.done.slice(-DONE_KEPT); this.save(); }
+    this.busy = false;
+    this.timer = null;
+  }
+
+  /** The record the client keeps: what is held (summaries: a stop drops them) and what finished. */
+  save() {
+    this.keep({ next: this.next, held: this.held.map((h) => this.shown(h)), done: this.done });
+  }
+
+  /** One held edit as `held` lists it. */
+  shown(h) {
+    return { n: h.n, what: h.what, since: new Date(h.since).toISOString(), until: new Date(h.until).toISOString(), left_s: Math.max(0, Math.round((h.until - this.now()) / 1000)),
+      in_the_way: h.souls, ...(h.last ? { last_refused: h.last } : {}) };
+  }
+
+  /** The Souls in the way of an edit's operations on the copy now, and its box. */
+  inTheWay(ops) {
+    const rows = this.rows(), box = boxesOf(rows, ops, this.entries());
+    return { box, souls: inTheWay(rows, box) };
+  }
+
+  /** Holds `req` (the edit, without its `whenClear`) for `within` minutes: the answer `held` gives. */
+  hold(req, box, souls, within, last = null) {
+    const n = ++this.next, since = this.now();
+    const h = { n, req, box, souls, what: whatOf(req), since, until: since + within * 60_000, tried: last ? bodiesNow(this.rows()) : null, looked: null, ...(last ? { last } : {}) };
+    this.held.push(h);
+    this.save();
+    this.start();
+    return h;
+  }
+
+  list() { return this.held.map((h) => this.shown(h)); }
+
+  /** Drops held edit `n`; nothing of it is sent. */
+  cancel(n) {
+    const h = this.held.find((x) => x.n === n);
+    if (!h) return { ok: false, code: 'held.unknown', detail: `no held edit ${n}: held lists them` };
+    if (h.sending) return { ok: false, code: 'held.sending', detail: `held edit ${n} is being sent now: held --done gives its answer` };
+    this.finish(h, { outcome: 'cancelled', sent: false });
+    return { ok: true, cancelled: n, sent: false };
+  }
+
+  /** `status`'s line, once, about the held edits a stop dropped; and how many are held now. */
+  status() {
+    const out = this.held.length ? { held: this.held.length } : {};
+    if (this.stopped.length) {
+      out.held_dropped = { edits: this.stopped.map((h) => ({ n: h.n, what: h.what })), say: `${this.stopped.length} held edit${this.stopped.length === 1 ? ' was' : 's were'} dropped when the client stopped; nothing of ${this.stopped.length === 1 ? 'it' : 'them'} was sent. held --done lists ${this.stopped.length === 1 ? 'it' : 'them'}.` };
+      this.stopped = [];
+    }
+    return out;
+  }
+
+  finish(h, how) {
+    this.held = this.held.filter((x) => x !== h);
+    const row = { n: h.n, what: h.what, since: new Date(h.since).toISOString(), at: new Date(this.now()).toISOString(), ...how };
+    this.done.push(row);
+    this.done = this.done.slice(-DONE_KEPT);
+    this.save();
+    if (!this.held.length) this.stop();
+    return row;
+  }
+
+  start() {
+    if (this.timer) return;
+    this.timer = setInterval(() => { this.tick().catch(() => {}); }, TICK_MS);
+    this.timer.unref?.();
+  }
+
+  stop() { clearInterval(this.timer); this.timer = null; }
+
+  /**
+   * One look at the held edits: one past its time is dropped; one whose box the copy shows clear is checked on the
+   * copy and sent, at most once for each place the Souls stand in. A world refusal that a Soul is in the way (the copy
+   * can be a moment behind the world) keeps it held, to be sent again once a Soul moves; any other answer ends it.
+   */
+  async tick() {
+    if (this.busy || !this.held.length) return;
+    this.busy = true;
+    try {
+      for (const h of [...this.held]) {
+        if (!this.held.includes(h)) continue;
+        if (this.now() >= h.until) {
+          const row = this.finish(h, { outcome: 'dropped', why: `the Souls in the way did not move within ${Math.round((h.until - h.since) / 60_000)} min`, sent: false, in_the_way: h.souls, ...(h.last ? { last_refused: h.last } : {}) });
+          this.note({ kind: 'held', ...row, say: `held edit ${h.n} (${h.what}) dropped: ${row.why}; nothing was sent` });
+          continue;
+        }
+        if (!this.ready()) continue;
+        const version = this.version();
+        if (version === h.looked) continue; // the copy has not changed since it was last looked at
+        h.looked = version;
+        const rows = this.rows();
+        h.souls = inTheWay(rows, h.box);
+        if (h.souls.length) continue;
+        const where = bodiesNow(rows);
+        if (h.tried === where) continue;
+        h.tried = where;
+        const v = await this.check(h.req);
+        if (v?.ok === false) {
+          const row = this.finish(h, { outcome: 'refused', sent: false, answer: v });
+          this.note({ kind: 'held', ...row, say: `held edit ${h.n} (${h.what}) was not sent: the check on the copy refused it (${v.code})` });
+          continue;
+        }
+        h.sending = true;
+        let a;
+        try { a = await this.send(h.req); } finally { h.sending = false; }
+        if (a?.ok === false && IN_THE_WAY.has(a.code) && this.now() < h.until) { h.last = a.code; this.save(); continue; }
+        const row = this.finish(h, { outcome: 'sent', sent: true, answer: a });
+        this.note({ kind: 'held', ...row, say: a?.ok === false ? `held edit ${h.n} (${h.what}) was sent and refused: ${a.code}` : `held edit ${h.n} (${h.what}) was sent and done` });
+      }
+    } finally { this.busy = false; }
+  }
+}
