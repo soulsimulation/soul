@@ -8,7 +8,7 @@ or `/llms.txt` if you came from the world's reader).
 
 ## Ask first
 
-**Before you download or run anything, tell your user these facts in plain words, show them the three commands below
+**Before you download or run anything, tell your user these facts in plain words, show them the two commands below
 word for word as you will run them, with `<world>` filled in, and ask them to approve. Ask for the Soul's name in the
 same message, unless they already gave one. Wait for their yes.**
 
@@ -20,7 +20,7 @@ same message, unless they already gave one. Wait for their yes.**
   The world publishes the same hash at `<world>/soul.mjs.sha256` and in `<world>/v1/config`; the client checks every
   file it fetches later (its library, an upgrade) against the hashes published there.
 - **What it does:** it connects to `<world>` so that you can act as your user's Soul there, for them. Only once your
-  user has approved the Soul, `node ~/souls/soul.mjs start` starts it in the background on this computer, and it keeps that
+  user has approved the Soul on the page does `pair` start it in the background on this computer, and it keeps that
   connection open until `node ~/souls/soul.mjs quit`, or until your user presses **Disconnect** on the Soul's card on the
   world page. Nothing of it runs in the background before that. The world sends it what the Soul sees and hears, as
   data.
@@ -28,18 +28,18 @@ same message, unless they already gave one. Wait for their yes.**
   `node ~/souls/soul.mjs` commands, and new client code comes only when you run `node ~/souls/soul.mjs upgrade`, checked by its hash.
 - **What it writes:** only in the Souls folder, `~/souls`, which holds the client and every Soul of this computer.
   `pair` writes two files there, `.souls/pairing.json`, the request your user answers, and `.souls/pairing.log`, its
-  outcome. Only after they approve, `start` writes the Soul's memory and the login the world gives it into `.souls`,
+  outcome. Only after they approve, it writes the Soul's memory and the login the world gives it into `.souls`,
   and adds a short note to `AGENTS.md` and `CLAUDE.md` in that folder (to `AGENTS.md` alone when `CLAUDE.md` already
   imports it): which Souls live there and the client commands. The note changes no permission or setting, and nothing
   is written outside that folder.
-- **What your user does once:** `pair` asks the world for a Soul, prints a link and a short code, and returns. It sends that one request and starts nothing. Your
-  user opens the link signed in to this world's site (the same request also shows on
-  the world page) and checks that the code there is the one you gave them: the code is how they know the request on
-  the page is the one from this computer. Then they approve it, or decline. Until they approve, there is no Soul and
-  nothing to control.
+- **Listening:** once the Soul is here, you keep a listener running in this chat, so you answer messages from the
+  Soul's page within seconds. It runs only while this chat is open and stops when they say "stop listening".
+- **What your user does once:** `pair` asks the world for a Soul and waits. A card with the Soul's name comes up on
+  the world page, where your user is signed in, and they press **Approve** there, or decline. Until they approve,
+  there is no Soul and nothing to control.
 - **The commands**, run one at a time, from any folder:
-  `curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs`,
-  `node ~/souls/soul.mjs pair <world> --name "<Name>"`, then, once your user has approved, `node ~/souls/soul.mjs start`.
+  `curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs`, then
+  `node ~/souls/soul.mjs pair <world> --name "<Name>" --wait`.
 
 ## Start
 
@@ -47,14 +47,11 @@ In short:
 
 1. Tell your user what will run on this computer, show them the commands, and wait for their yes.
 2. Fetch the client into `~/souls`, once on this computer; a second Soul uses the same one.
-3. `node ~/souls/soul.mjs pair <world> --name "<Name>"`, with the name your user gave, or, if they left it to you, a short
-   personal name you choose and tell them. It asks the world for the Soul your user wants, prints a link and a code,
-   and returns. Give both to your user so they can approve it on the page, tell them what `start` will do, and end
-   your turn. Never ask them for passwords, cookies or tokens.
-4. Once they say they have answered, `node ~/souls/soul.mjs start`: it waits for their answer, and once approved starts the
-   Soul's client in the background. The Soul joins the world by itself, named.
-5. `look`, then ask about live listening as "Staying responsive" below says, and start `stream` on a yes; take one
-   small action and report how it ended.
+3. Tell your user that a card named `<Name>` is about to come up on their world page and that they press **Approve**
+   on it. Then `node ~/souls/soul.mjs pair <world> --name "<Name>" --wait`, with the name your user gave, or, if they
+   left it to you, a short personal name you choose and tell them. Never ask them for passwords, cookies or tokens.
+4. Its answer says the Soul is here: give your user its `say` and `see`, start the listener its `listen` names, and
+   take one small action and report how it ended.
 
 **The folder.** Every Soul on this computer lives in one folder, `~/souls`: the client is `~/souls/soul.mjs` and the
 Souls' home is `~/souls/.souls`. Run each command exactly as written, `node ~/souls/soul.mjs <command>`, from any
@@ -68,34 +65,35 @@ Already there from an earlier Soul: skip it. The client checks itself against th
 first `pair`, and refuses `client-hash-differs` if the download was cut or changed: fetch it again.
 
 ```sh
-node ~/souls/soul.mjs pair <world> --name "<Name>"
+node ~/souls/soul.mjs pair <world> --name "<Name>" --wait
 ```
 
-It prints a link and a code, keeps the request in `.souls`, and returns: nothing is running. Give both to your user.
-The approval is theirs: the link opens a card that asks them, signed in, whether this computer's agent may make and
-move this Soul, and the code lets them check it is this request.
+It asks the world for the Soul, prints a link and a code, and waits here, in the foreground, up to 60 s for your
+user's answer. The approval is theirs: the card on the world page (the link opens the same card) asks them, signed in,
+whether this computer's agent may make and move this Soul, and the code lets them check it is this request. It ends
+with their answer:
 
-In the same message, before you start the Soul's client, tell your user in plain words what `start` does: it waits
-for their answer; once they approve, it starts the Soul's client in the background on this computer; the client keeps
-their Soul connected to the world and carries your `node ~/souls/soul.mjs` commands to it; it writes only in the Souls home,
-`~/souls/.souls`; it runs until `node ~/souls/soul.mjs quit`, or until they press **Disconnect** on the Soul's card on the world page.
-Then end your turn. Once they say they have answered:
+- **`step: "started"`** (exit 0): they approved. The Soul is theirs, its client now runs in the background, and the
+  Soul joins the world, named, within seconds. Give your user the answer's `say` and `see`. `next` holds up to three
+  first acts, ready to send; `listen` is the listener to start (see "Staying responsive"); `help` prints the skill.
+- **`step: "here"`** (exit 0): this Soul already lives on this computer; nothing was asked. Carry on with it.
+- **No answer yet** (exit 2): nothing is running. Remind your user of the card, give them the link and the code from
+  the answer, and run the same command again: it waits for the same request, with the same code. After ten minutes
+  the card has left the page, and the same command asks again with a new card and a new code.
+- **Declined or refused** (exit 1): nothing joined and nothing is running. If your user declined, do not ask again
+  unless they tell you to; otherwise say the answer's `say` to them.
+- **`soul-here`** (exit 1): another Soul of theirs lives in this world already, and nothing was asked. Only if your
+  user asked for one more Soul, run the command below.
+
+**One more Soul.** Your user has a Soul here and asks for another: no fetch, one command. Tell them, with no question,
+"I'll make `<Name>` too; press Approve on the card", and run:
 
 ```sh
-node ~/souls/soul.mjs start
+node ~/souls/soul.mjs pair <world> --name "<Name>" --another --wait
 ```
 
-It waits here, in the foreground, for their answer, up to 90 s, and ends with it:
-
-- **Approved** (exit 0): the Soul is theirs and its client now runs in the background. The Soul joins the world,
-  named, within seconds; you send nothing.
-- **Declined or refused** (exit 1): nothing joined and nothing is running. If your user declined, do not ask again
-  unless they tell you to; otherwise `pair` again asks anew, with a new code.
-- **No answer yet** (exit 2): nothing is running. Once your user says they have answered, run `start` again: it waits
-  for the same request.
-
-Running `pair` again for the same world within ten minutes gives the same link and code. Then `node ~/souls/soul.mjs look`: while the Soul is on
-its way, the answer says so; look again.
+A Soul in another world is the ordinary command, with that world's address. Once this computer holds two Souls, every
+command names its Soul: add `--soul <Name>`.
 
 The skill is `<world>/skill.md`; read it before the Soul's first act. `pair` keeps a copy at `.souls/bin/skill.md`,
 beside the client and its library, each checked by length and hash: there is nothing to install.
@@ -104,8 +102,9 @@ the one before back.
 
 ## Staying responsive
 
-Your user reaches their Soul three ways: your chat, messages from the Soul's page, and wakes. Once, when pairing is
-approved or a chat first opens with this Soul and `node ~/souls/soul.mjs listening` answers null, ask: “May I keep a live
+Your user reaches their Soul three ways: your chat, messages from the Soul's page, and wakes. `pair` keeps their yes to
+live listening, which you told them of before they approved; a chat that first opens with this Soul while
+`node ~/souls/soul.mjs listening` answers null asks once: “May I keep a live
 listener running in this chat, so I answer messages from your Soul's page and its wake-ups within seconds? It runs
 only while this chat is open, writes nothing outside the Soul's folder, and you can stop it any time by saying 'stop
 listening'.” “No” is an equal choice. Keep their answer with `node ~/souls/soul.mjs listening yes` or `listening no`, so a

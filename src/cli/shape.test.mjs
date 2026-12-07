@@ -136,6 +136,9 @@ test('souls#6415 A5: the start page writes every command in the one shape, the o
   assert.deepEqual(outOfShape(page), []);
   assert.ok(page.includes(`\`\`\`sh\n${FETCH}\n\`\`\``), 'the page fetches the client once, into ~/souls');
   assert.doesNotMatch(page, /shasum|sha256sum|mkdir/, 'no separate check, no folder to make');
+  // souls#6778: a Soul is one call that waits for the click, and one more Soul is one call too; no second command
+  for (const more of ['', ' --another']) assert.ok(page.includes(`\`\`\`sh\n${SHAPE} pair <world> --name "<Name>"${more} --wait\n\`\`\``), `the page's pair${more} call`);
+  assert.doesNotMatch(page, /soul\.mjs start\b/, 'no start after pair');
 });
 
 test('souls#6415 A5: every line the client builds with its prefix is in the shape, and names the prefix it was given', () => {
