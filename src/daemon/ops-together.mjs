@@ -6,7 +6,7 @@ import { converseIntents, KIND_PLAIN, offerPlace } from '../converse/converse.mj
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
-import { fillsLast, joinPlan, requiredRoles, servedOf } from '../together/join.mjs';
+import { fieldIs, fillsLast, joinPlan, requiredRoles, servedOf } from '../together/join.mjs';
 import { activitiesServed } from '../pair/pair.mjs';
 import { stateOf } from '../check/state.mjs';
 import { ID, sendIntent, soulNamed } from './intents.mjs';
@@ -137,7 +137,7 @@ export async function joinActivity(req) {
   // souls#6477: whether a role's part holds now: the thing's field, as the copy holds it, is the value its role names
   if (req.step === 'part') {
     const now = row ? stateOf(copy, kinds, ME).nodes[req.activity]?.fields?.[req.field] : undefined;
-    return closing({ ok: true, holds: now === req.is, ...(now !== undefined ? { now } : {}) }, null, { age });
+    return closing({ ok: true, holds: fieldIs(now, req.is), ...(now !== undefined ? { now } : {}) }, null, { age });
   }
   if (!row?.members) return refused('activity-missing', `no activity ${req.activity} in the copy: \`look\` lists the open ones near (to_join)`);
   const roles = servedOf(served, row.kind)?.roles?.map((r) => r.role) ?? [];

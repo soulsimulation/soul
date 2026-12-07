@@ -14,7 +14,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
-import { HOLD_WAIT, busyIn, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { HOLD_WAIT, busyIn, fieldIs, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -725,6 +725,8 @@ test('souls#6477 A6: a role\'s part is sent once after the join when its while h
   const none = await run(true, undefined, { ...plan, part: undefined });
   assert.equal(none.a.part, undefined);
   assert.equal(none.asked.length, 2, 'the plan and the join only');
+  // the copy holds a bool field as 1 or 0 (a local Eden's dance hall: `playing` 1 once its DJ plays)
+  assert.deepEqual([fieldIs(1, true), fieldIs(0, false), fieldIs(true, true), fieldIs(0, true), fieldIs(undefined, true), fieldIs('on', 'on')], [true, true, true, false, false, true]);
   // a part with no while is sent; a refused act is said, the join stands
   const always = await run(false, { ok: false, code: 'resource-held' }, { ...plan, part: { act: 'dance' } });
   assert.deepEqual([always.a.ok, always.a.part], [true, { act: 'dance', sent: false, code: 'resource-held' }]);

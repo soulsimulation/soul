@@ -545,6 +545,9 @@ async function partSteps(ask, end, plan) {
     : { part: { act, sent: false, code: a?.code ?? 'refused' }, next: `you are the ${plan.role}: \`act ${act}\` was refused (${a?.code ?? 'no answer'}); send it again, or hold \`wait\` as long as you stay` };
 }
 
+/** Whether a thing's field, as the copy holds it, is the value a role's `while` names: a bool field is held as 1 or 0. */
+export const fieldIs = (now, is) => now === is || (typeof is === 'boolean' && now === (is ? 1 : 0));
+
 /** The kind's roles that must be filled before it starts (an entry's `need: required`), by the world's names. */
 export function requiredRoles(entry, ns) {
   return Object.entries(entry?.roles ?? {}).filter(([n, v]) => n !== 'now' && v?.need === 'required').map(([n]) => (n.includes(':') ? n : `${ns}:${n}`));
