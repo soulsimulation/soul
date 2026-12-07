@@ -29,14 +29,24 @@
 // creator's mesh called a sink), before the nearest names. A word said with -ing or -ed is read as the word it is made
 // from (`rootsOf`). A thing named as its building or place and more ("lab-pond-hall-door-1") comes after that
 // building when nothing but the building's name and what the thing does is asked (`partNamed`).
+//
+// #6456: people. A person word ("who", "someone", `PEOPLE`) is taken out of the words and keeps only Souls' bodies;
+// alone, it lists every other Soul, nearest first. A Soul's body is also searched by what it holds and what it sits or
+// lies on (their names and kinds, 2: `holding: basket`, `on: north bench`) and the word of each activity it is in (2,
+// `doing: conversation`), read from the copy as it is at each find (`state.mjs` `soulOf`), and it shows what it is
+// doing (`doing`). Its own line is searched (1) and never shown: `why` names the word that hit it (`line: gate`).
 
 import { insideOf } from '../brief/inside.mjs';
-import { stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
+import { aroundOf, doingOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
 
 const byName = new Intl.Collator('en', { numeric: true }).compare;
 const STOP = new Set(['the', 'a', 'an', 'to', 'into', 'onto', 'of', 'in', 'at', 'on', 'for', 'and', 'some', 'somewhere', 'place', 'go', 'walk', 'find', 'near', 'nearest', 'closest', 'me',
   // K09a: the words of a question asked by what a thing does ("something to cook on", "where can I sit")
   'something', 'where', 'can', 'i', 'do', 'my']);
+/** #6456: the words that ask for people: taken out of the words, they keep only Souls' bodies ("the one carrying a basket"). */
+const PEOPLE = new Set(['who', 'someone', 'somebody', 'anyone', 'anybody', 'people', 'person', 'everyone', 'soul', 'souls', 'one']);
+/** In a question for people, the words that only join it ("who is near me", "is anyone there"): taken out with the person word. */
+const PEOPLE_JOIN = new Set(['is', 'are', 'there', 'here']);
 /** #6350: the one folding of the words and of everything searched: NFKD, a mark after a Latin letter dropped ("José" is
  *  "jose"), lower case. Marks in other scripts stay: dropping them would change the word. */
 export const fold = (s) => String(s ?? '').normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').toLowerCase();
@@ -56,11 +66,11 @@ const NOT_LATIN = /(?!\p{Script=Latin})\p{L}/u;
 export const hit = (q, words) => { const b = begins(q); return words.some((w) => w === q || stem(w) === stem(q) || (b && w.startsWith(q))); };
 
 /** The fields a word may hit, in the order it is tried, with what each scores. */
-const SCORES = [['name', 5], ['id', 4], ['alias', 4], ['use', 3], ['kind', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1], ['card', 1]];
+const SCORES = [['name', 5], ['id', 4], ['alias', 4], ['use', 3], ['kind', 2], ['holding', 2], ['on', 2], ['doing', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1], ['card', 1]];
 const SCORE = new Map(SCORES);
 /** The first field word `w` hits, or null. */
 const fieldOf = (w, fields) => SCORES.find(([f]) => hit(w, fields[f] ?? []))?.[0] ?? null;
-const OWN = new Set(['name', 'id', 'alias', 'use', 'kind', 'state', 'verb', 'what', 'card']);
+const OWN = new Set(['name', 'id', 'alias', 'use', 'kind', 'state', 'holding', 'on', 'doing', 'verb', 'what', 'card']);
 
 /** catalog.mjs `score`: every word must hit a field; the name exactly adds 6. */
 export function score(q, fields) {
@@ -120,14 +130,17 @@ export const inOf = (row, up = row.up) => (up?.length ? up.slice(0, 3).map((u) =
  * K16: what a row is in, nearest first: its tree's (`upOf`) joined with the named places that hold it by their outlines
  * (`ins`, `../brief/inside.mjs` `insideOf`). A place in a building sits just inside that building; a place with none
  * sits outside every building (after the last building, else before the first region, else last). A named place in a
- * building (K14) stands under the open ground, so it is in its building and what that is in. `null` when the row's own
- * `up` stands as it is.
+ * building (K14) stands under the open ground, so it is in its building and what that is in. A labelled part of a thing
+ * (#6450, its `of`) stands beside its thing, so it is in its thing and what that is in ("the window end of the long
+ * table"). `null` when the row's own `up` stands as it is.
  */
 export function chainOf(rows, ins, row) {
+  const entry = (r, scale, by) => ({ id: r.id, name: r.name, scale, by, ...(r.aliases?.length ? { aliases: r.aliases } : {}) });
+  const thing = rows && row.of !== undefined ? rows.get(row.of) : null;
+  if (thing) return [entry(thing, thing.scale ?? 'thing', 'part'), ...(chainOf(rows, ins, thing) ?? upOf(thing))];
   const b = rows && row.within?.in !== undefined ? rows.get(row.within.in) : null;
   const held = ins ? ins.of(row.id).filter((g) => !NAMELESS.test(g.row.name)) : [];
   if (!b && !held.length) return null;
-  const entry = (r, scale, by) => ({ id: r.id, name: r.name, scale, by, ...(r.aliases?.length ? { aliases: r.aliases } : {}) });
   const up = (b ? [entry(b, b.scale ?? 'building', 'tree'), ...upOf(b)] : [...upOf(row)]).filter((u) => !held.some((g) => g.id === u.id));
   for (const g of held.filter((h) => h.in !== undefined)) {
     const at = up.findIndex((u) => u.id === g.in);
@@ -137,6 +150,17 @@ export function chainOf(rows, ins, row) {
   let at = last >= 0 ? last + 1 : region >= 0 ? region : up.length;
   for (const g of held.filter((h) => h.in === undefined)) up.splice(at++, 0, entry(g.row, 'region', 'outline'));
   return up;
+}
+/** #6450: how far a labelled part may stand from its thing and still be its part (m). */
+export const AWAY_M = 5;
+/** #6450: whether `row` is a labelled part whose thing is gone, in a hand, in another thing's slot or more than AWAY_M
+ *  from it (carried off: the part stays behind). `spot(id)` is where a node is (the daemon's `placeOf`, µm). */
+export function partAway(rows, row, spot) {
+  if (row.of === undefined || !(rows instanceof Map)) return false;
+  const thing = rows.get(row.of), holder = thing && rows.get(thing.parent);
+  if (!thing || holder?.soul || holder?.scale === 'soul' || thing.slot !== undefined) return true;
+  const a = spot?.(row.id), b = spot?.(thing.id);
+  return Boolean(a && b) && Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / 1e6 > AWAY_M;
 }
 /** A row's words with what `chainOf` says it is in, in place of its tree's. */
 const withChain = (w, up) => {
@@ -149,7 +173,7 @@ const wordsOf = (row) => {
   let w = WORDS.get(row);
   if (!w) {
     const upNames = upOf(row).flatMap((u) => [u.name, ...(u.aliases ?? [])].map(tokensOf)).filter((t) => t.length);
-    WORDS.set(row, (w = { name: tokensOf(row.name), id: [...tokensOf(row.id), ...tokensOf(row.soul)], alias: (row.aliases ?? []).flatMap(tokensOf), use: (row.uses ?? []).flatMap(tokensOf), kind: kindTokens(row.kind), what: tokensOf(row.what), up: upNames.flat(), upNames, verb: [], cardWords: [], state: [], states: [], names: [tokensOf(row.name), ...(row.aliases ?? []).map(tokensOf)], heads: headsOf([row.name, ...(row.aliases ?? [])]) }));
+    WORDS.set(row, (w = { name: tokensOf(row.name), id: [...tokensOf(row.id), ...tokensOf(row.soul)], alias: (row.aliases ?? []).flatMap(tokensOf), use: (row.uses ?? []).flatMap(tokensOf), kind: kindTokens(row.kind), what: tokensOf(row.what), up: upNames.flat(), upNames, verb: [], cardWords: [], state: [], states: [], holding: [], on: [], doing: [], names: [tokensOf(row.name), ...(row.aliases ?? []).map(tokensOf)], heads: headsOf([row.name, ...(row.aliases ?? [])]) }));
   }
   return w;
 };
@@ -161,15 +185,19 @@ export function verbsOf(e) {
   return ['walk', ...['sit', 'lie'].filter((p) => !forms.includes(p) && slots.some((s) => s?.posture === p)), ...forms];
 }
 /** A row's words with its kind's: its words for what it is (`kindWordsOf`) and its verbs, kept per kind in `cache`;
- *  and K09b, its state's (`state.mjs`), read from the row and its kind's fields, `rows` naming who holds it. */
-function withKind(row, kinds, cache, rows = null) {
-  const own = wordsOf(row);
-  if (!kinds) return own;
-  const k = row.entry ?? row.kind;
+ *  and K09b, its state's (`state.mjs`), read from the row and its kind's fields, `rows` naming who holds it. #6456: a
+ *  Soul's body given `around` (`aroundOf`) has what it holds, sits on and takes part in (`holding`, `on`, `doing`). */
+function withKind(row, kinds, cache, rows = null, around = null) {
+  const own = wordsOf(row), soul = around && row.scale === 'soul';
+  if (!kinds && !soul) return own;
+  const k = row.entry ?? row.kind, e = kinds?.[k];
   let c = cache.get(k);
-  if (!c) { const verbs = verbsOf(kinds[k]); cache.set(k, (c = { what: kindWordsOf(kinds[k]), card: cardWordsOf(kinds[k]), verbs, verb: verbs.flatMap(tokensOf), defs: stateDefsOf(kinds[k]) })); }
-  const states = stateWordsOf(stateOf(row, c.defs, rows));
-  return { ...own, what: c.what.length ? [...own.what, ...c.what] : own.what, verb: c.verb, cardWords: c.card, verbs: c.verbs, state: states.flatMap((s) => tokensOf(s.word)), states };
+  if (!c) { const verbs = verbsOf(e); cache.set(k, (c = { what: kindWordsOf(e), card: cardWordsOf(e), verbs, verb: verbs.flatMap(tokensOf), defs: stateDefsOf(e) })); }
+  const s = stateOf(row, c.defs, rows, soul ? around : null), states = stateWordsOf(s);
+  const out = { ...own, what: c.what.length ? [...own.what, ...c.what] : own.what, verb: c.verb, cardWords: c.card, verbs: c.verbs, state: states.flatMap((t) => tokensOf(t.word)), states };
+  if (!soul) return out;
+  const named = (r) => [...tokensOf(r.name), ...kindTokens(r.kind)];
+  return { ...out, holding: (s.holding ?? []).flatMap(named), on: s.on ? named(s.on) : [], doing: (s.activity ?? []).flatMap((a) => tokensOf(a.word)), soul: s, doingSaid: doingOf(s) };
 }
 
 /** A kind entry's own words for what its things are and do (souls-entry/1): its card's category and synonyms, and its
@@ -241,7 +269,7 @@ function indexOf(rows, kinds) {
   let x = INDEXES.get(slot);
   if (x?.rows === rows) return x;
   if (!x) {
-    INDEXES.set(slot, (x = { rows: null, byStem: new Map(), words: new Map(), names: new Map(), cardStem: new Map(), cardWords: new Map(), owners: new Map(), of: new Map(), kindWords: new Map() }));
+    INDEXES.set(slot, (x = { rows: null, byStem: new Map(), words: new Map(), names: new Map(), cardStem: new Map(), cardWords: new Map(), owners: new Map(), of: new Map(), kindWords: new Map(), souls: new Set(), acts: new Set(), kids: new Map() }));
     const list = [...rows.values()];
     let i = 0;
     const slice = () => {
@@ -265,31 +293,38 @@ function indexOf(rows, kinds) {
   x.rows = rows;
   return x;
 }
-const FIELDS = ['name', 'id', 'alias', 'use', 'kind', 'up', 'state', 'verb', 'what'];
+const FIELDS = ['name', 'id', 'alias', 'use', 'kind', 'up', 'state', 'holding', 'on', 'doing', 'verb', 'what'];
 /** K10: the fields holding names: the words a misspelt word is read as (never a kind's, a description's or a use's
  *  words, #6448). */
 const NAMES = ['name', 'alias', 'up'];
 function add(x, row, kinds, rows) {
   const w = withKind(row, kinds, x.kindWords, rows);
   x.of.set(row, { w });
-  for (const f of FIELDS) for (const word of w[f]) { put(x.byStem, stem(word), row); put(x.words, word, row); }
+  for (const f of FIELDS) for (const word of w[f] ?? []) { put(x.byStem, stem(word), row); put(x.words, word, row); }
   for (const f of NAMES) for (const word of w[f]) put(x.names, word, row);
   for (const word of w.cardWords) { put(x.cardStem, stem(word), row); put(x.cardWords, word, row); }
   if (row.scale === 'building' || row.scale === 'place') { const k = w.name.join(' '); if (k && !x.owners.has(k)) x.owners.set(k, row); }
+  // #6456: what a Soul's facts are read from at each find (`aroundOf`): the bodies, the activities, each row's children
+  if (row.scale === 'soul') x.souls.add(row);
+  if (row.members) x.acts.add(row);
+  if (row.parent != null) put(x.kids, row.parent, row);
 }
 function drop(x, row) {
   const at = x.of.get(row);
   if (!at) return;
   x.of.delete(row);
-  for (const f of FIELDS) for (const word of at.w[f]) { take(x.byStem, stem(word), row); take(x.words, word, row); }
+  for (const f of FIELDS) for (const word of at.w[f] ?? []) { take(x.byStem, stem(word), row); take(x.words, word, row); }
   for (const f of NAMES) for (const word of at.w[f]) take(x.names, word, row);
   for (const word of at.w.cardWords) { take(x.cardStem, stem(word), row); take(x.cardWords, word, row); }
   if (x.owners.get(at.w.name.join(' ')) === row) x.owners.delete(at.w.name.join(' '));
+  x.souls.delete(row);
+  x.acts.delete(row);
+  if (row.parent != null) take(x.kids, row.parent, row);
 }
 // A word most rows hold once is kept as that row alone, and as a set once a second row holds it.
 const put = (m, k, row) => { const s = m.get(k); if (s === undefined) m.set(k, row); else if (s instanceof Set) s.add(row); else if (s !== row) m.set(k, new Set([s, row])); };
 const take = (m, k, row) => { const s = m.get(k); if (s === row) m.delete(k); else if (s instanceof Set && s.delete(row) && !s.size) m.delete(k); };
-const each = (s) => (s === undefined ? [] : s instanceof Set ? s : [s]);
+const each = (s) => (s === undefined ? [] : s instanceof Set ? s : [s]), eachOf = each;
 /** The rows a word can hit (`hit`): those holding a word of its stem, or, for a word that may (`begins`), a word it begins. */
 function rowsHit(x, q, into, card = false) {
   for (const row of each(x.byStem.get(stem(q)))) into.add(row);
@@ -303,6 +338,7 @@ function rowsHit(x, q, into, card = false) {
 }
 
 /** The rows the words find, best first (then nearest, then by name), at most `limit`, and how many more there were.
+ *  A labelled part whose thing is away is never found (`partAway`; `spot(id)`, when given, is where a node is, µm).
  *  `rows` is the rows' list, or the copy's Map of rows by id (`rowsOf`), which is searched by its words (`indexOf`).
  *  `metres(row)`, when given, is how far the row is from the asker: each found row carries it (world-wide, no radius).
  *  `kinds`, the kind entries by kind, adds each kind's words (`kindWordsOf`). `self`, the asking Soul's id (#6190): its
@@ -316,10 +352,14 @@ const WORDS_MOST = 400, ECHO = 120;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** #6350: a find's row count: a whole number from 1 to 50, or the default when none is asked for; else the refusal. */
 export const findLimit = (n) => (n == null ? 8 : Number.isInteger(n) && n >= 1 && n <= 50 ? n : { ok: false, code: 'find.limit', detail: 'limit is 1 to 50' });
-function search(rows, words, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null } = {}) {
-  const mine = (row) => self != null && (row.id === self || row.soul === self);
+function search(rows, words, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, spot = null } = {}) {
+  // #6450: a part its thing left behind is passed over as the asker's own body is (`spot`: where a node is, µm)
+  const mine = (row) => (self != null && (row.id === self || row.soul === self)) || partAway(rows, row, spot);
   // #6062: an id given whole (a row's, or a Soul's for its body, as `memory` names people) is that row, first.
-  const q = tokensOf(words), kindWords = new Map(), whole = String(words ?? '').trim();
+  const said0 = tokensOf(words), kindWords = new Map(), whole = String(words ?? '').trim();
+  // #6456: a person word asks for people: it and the words that only join the question are taken out, and only
+  // Souls' bodies are answered
+  const people = said0.some((w) => PEOPLE.has(w)), q = people ? said0.filter((w) => !PEOPLE.has(w) && !PEOPLE_JOIN.has(w)) : said0;
   // K09a: `--in <place>` keeps the rows inside that place (its id, or its name or an alias exactly), `--verb <v>` the
   // rows whose kind offers that act word exactly; either alone lists them.
   const inside = String(place ?? '').trim(), does = String(verb ?? '').trim().toLowerCase(), filters = [];
@@ -328,16 +368,25 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
   // K09b: `--state <word>` the rows whose state reads that word exactly ("free", "lit", "quiet_piano")
   const is = String(state ?? '').trim().toLowerCase().replace(/\s+/g, '_');
   if (is) filters.push((row, w) => (w.states ?? []).some((s) => s.word === is));
+  if (people) filters.push((row) => row.scale === 'soul');
   if (!q.length && !filters.length) return { found: [], note: 'Say what to find.' };
   const map = rows instanceof Map ? rows : null, x = map ? indexOf(map, kinds) : null;  // K16: the places holding rows by their outlines
   const ins = map ? insideOf(map) : null;
   const list = map || Array.isArray(rows) ? rows : [...rows];
   const each = () => (list instanceof Map ? list.values() : list);
+  // #6456: what a Soul's body's facts are read from (the bodies, the activities, each row's children), once a find
+  let around = null, rowsBy = map;
+  const aroundNow = () => {
+    if (around) return around;
+    rowsBy ??= new Map([...each()].map((r) => [r.id, r]));
+    return (around = aroundOf(rowsBy, x ? { kinds, self, souls: [...x.souls], acts: [...x.acts], kids: (id) => [...eachOf(x.kids.get(id))] } : { kinds, self }));
+  };
+  const soulRows = () => aroundNow().souls;
   /** A row's words and what it is in (K16: its tree's joined with the places holding it), kept for this find. */
   const info = new Map(), infoOf = (row) => {
     let r = info.get(row);
     if (!r) {
-      const chain = chainOf(map, ins, row), own = x?.of.get(row)?.w ?? withKind(row, kinds, kindWords, map);
+      const chain = chainOf(map, ins, row), own = row.scale === 'soul' ? withKind(row, kinds, kindWords, (aroundNow(), rowsBy), around) : x?.of.get(row)?.w ?? withKind(row, kinds, kindWords, map);
       info.set(row, (r = { up: chain ?? upOf(row), w: chain ? withChain(own, chain) : own }));
     }
     return r;
@@ -371,6 +420,8 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
     if (x && q.length && every) {
       const sets = q.map((w) => hitsOf(w, card)).sort((a, b) => a.size - b.size);
       hits = [...sets[0]].filter((row) => sets.every((s) => s.has(row)));
+      // #6456: a Soul's facts are read at each find, not from the index: every body is scored
+      hits.push(...soulRows().filter((row) => !hits.includes(row)));
     } else if (x && q.length) {
       hits = new Set();
       for (const w of q) rowsHit(x, w, hits);
@@ -383,7 +434,10 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
         if (!n) break;
       }
       for (const g of fewest.named) for (const id of ins.holds(g.id)) hits.add(map.get(id));
+      for (const row of soulRows()) hits.add(row);
     }
+    // #6456: people are asked for: only the bodies are read
+    if (people && x) hits = hits ? [...hits].filter((row) => row?.scale === 'soul') : soulRows();
     for (const row of hits ?? each()) {
       if (!row || (within && !within.has(row.id)) || mine(row)) continue;
       const { w: own, up } = infoOf(row), w = card ? { ...own, card: own.cardWords } : named ? { ...own, use: [] } : own;
@@ -416,7 +470,7 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
   const vocab = () => (known ??= x ? [...x.words.keys()] : [...vocabOf(each(), wordsOfRow, FIELDS)]);
   const nameWords = () => (names ??= x ? [...x.names.keys()] : [...vocabOf(each(), wordsOfRow, NAMES)]);
   /** Whether a row holds a word `w` hits (`hit`). */
-  const held = (w) => (x ? x.byStem.has(stem(w)) || (begins(w) && vocab().some((k) => k.startsWith(w))) : vocab().some((k) => hit(w, [k])));
+  const held = (w) => (x ? x.byStem.has(stem(w)) || (begins(w) && vocab().some((k) => k.startsWith(w))) || soulRows().some((r) => hit(w, FIELDS.flatMap((f) => wordsOfRow(r)[f] ?? []))) : vocab().some((k) => hit(w, [k])));
   // K10: no row holds every word: forgive (a word misspelt or said another way, a state, a stray word), and say how.
   // Not while a Map's index is first built: each other reading would read every row (a cold Eden find took 0.4 s).
   if (!out.length && q.length && (x || !(rows instanceof Map))) {
@@ -462,7 +516,7 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
   }
   const shown = (r) => {
     const { row, w, up, m } = r, at = inOf(row, up), why = whyOf(used, w, up, inside, does, is);
-    return { id: row.id, name: row.name, ...(row.page ? { page: row.page } : {}), kind: row.kind, ...(row.soul ? { soul: row.soul, parent: row.parent } : {}), ...(at ? { in: at } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m) } : {}), ...(why.length ? { why } : {}) };
+    return { id: row.id, name: row.name, ...(row.page ? { page: row.page } : {}), kind: row.kind, ...(row.soul ? { soul: row.soul, parent: row.parent } : {}), ...(at ? { in: at } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m) } : {}), ...(w.doingSaid ? { doing: w.doingSaid } : {}), ...(why.length ? { why } : {}) };
   };
   const found = out.slice(0, limit).map(shown);
   const said = {
@@ -677,8 +731,13 @@ function whyOf(q, w, up, inside, does, is) {
     if (!f) continue;
     const said = f === 'up' ? up.find((u) => [u.name, ...(u.aliases ?? [])].some((n) => hit(word, tokensOf(n))))?.name ?? word
       : f === 'verb' ? (w.verbs ?? []).find((v) => hit(word, tokensOf(v))) ?? word
-      : f === 'state' ? (w.states ?? []).find((s) => hit(word, tokensOf(s.word)))?.said ?? word : word;
-    const key = WHY[f];
+      : f === 'state' ? (w.states ?? []).find((s) => hit(word, tokensOf(s.word)))?.said ?? word
+      // #6456: what a Soul holds or sits on by its name, an activity by its word
+      : f === 'holding' ? (w.soul?.holding ?? []).find((h) => hit(word, [...tokensOf(h.name), ...kindTokens(h.kind)]))?.name ?? word
+      : f === 'on' ? w.soul?.on?.name ?? word
+      : f === 'doing' ? (w.soul?.activity ?? []).find((a) => hit(word, tokensOf(a.word)))?.word ?? word : word;
+    // #6456: a word in a Soul's own line is named as the line's, never as what it is
+    const key = f === 'what' && w.soul ? 'line' : WHY[f];
     if (!by.has(key)) by.set(key, []);
     if (!by.get(key).includes(said)) by.get(key).push(said);
   }
@@ -688,7 +747,7 @@ function whyOf(q, w, up, inside, does, is) {
   if (is) out.push(`state: ${(w.states ?? []).find((s) => s.word === is)?.said ?? is} (--state)`);
   return out;
 }
-const WHY = { name: 'name', id: 'id', alias: 'alias', use: 'use', kind: 'kind', up: 'in', state: 'state', verb: 'does', what: 'is', card: 'card' };
+const WHY = { name: 'name', id: 'id', alias: 'alias', use: 'use', kind: 'kind', up: 'in', state: 'state', holding: 'holding', on: 'on', doing: 'doing', verb: 'does', what: 'is', card: 'card' };
 
 /** #5926: a row that is a kind's record (`souls:kind`, any revision), not a place or a thing. */
 export const isKindRow = (r) => /(^|:)kind$/.test(String(r?.kind ?? '').replace(/@.*$/, ''));
