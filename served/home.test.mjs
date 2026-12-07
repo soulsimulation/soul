@@ -6,7 +6,7 @@
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -201,6 +201,21 @@ test('two first pairs at once in one home: one asks the world, the other is refu
   assert.equal(asked.length - asks, 1, 'the world is asked once');
   assert.equal(JSON.parse(readFileSync(join(souls, 'pairing.json'), 'utf8')).code, given[0].last.code, 'the request kept is the one given');
   assert.equal(existsSync(join(souls, 'pairing.json.asking')), false, 'no lock left behind');
+});
+
+test('a lock left by a pair that died during its ask is taken over once it is old, whatever process holds its pid now', async () => {
+  const home = machine('left'), client = fetchClient(join(home, 'souls', 'soul.mjs')), souls = join(home, 'souls', '.souls'), any = folder(dir, 'left-anywhere');
+  mkdirSync(souls, { recursive: true });
+  // The pid is a live process (this test's), as a reused pid would be.
+  const lock = join(souls, 'pairing.json.asking');
+  writeFileSync(lock, String(process.pid));
+  const young = await run(home, client, any, 'pair', world(), '--name', 'Fern');
+  assert.equal(young.last.code, 'pairing-busy', young.text);
+  const hourAgo = new Date(Date.now() - 3_600_000);
+  utimesSync(lock, hourAgo, hourAgo);
+  const paired = await run(home, client, any, 'pair', world(), '--name', 'Fern');
+  assert.equal(paired.last.step, 'approve', paired.text);
+  assert.deepEqual(readdirSync(souls).filter((f) => f.includes('.asking')), [], 'the old lock is gone, and this pair released its own');
 });
 
 test('A4: a copy with one byte changed is refused client-hash-differs on its first pair, before anything is installed', async () => {

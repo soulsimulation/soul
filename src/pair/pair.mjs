@@ -34,7 +34,7 @@ import { CREDENTIALS, Refused, findHome, makeHome } from '../home/home.mjs';
 const SLOW_DOWN = 5;
 const NO_HISTORY_NOTE = 'this world publishes no history: history, moments and recordings of the past will answer no-history';
 /** How long one call to the directory may take (#6345). */
-const POST_WITHIN_MS = 15_000;
+export const POST_WITHIN_MS = 15_000;
 
 function readJson(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) {

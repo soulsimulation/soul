@@ -25,7 +25,7 @@ import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFile
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { pairAddress } from './address.mjs';
-import { pair } from './pair.mjs';
+import { POST_WITHIN_MS, pair } from './pair.mjs';
 import { CREDENTIALS, Refused, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { request } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
@@ -35,8 +35,9 @@ export const PAIR_WITHIN_S = 90;
 /** A waiting request this young is waited for again by a new `pair` for the same world (the page lists ten minutes). */
 const RESUME_WITHIN_MS = 10 * 60_000;
 const FILE = 'pairing.json', LOG = 'pairing.log';
-/** souls#6415: a `<file>.asking` lock with no pid in it is left by a pair that ended before writing it, once this old. */
-const ASKING_STALE_MS = 60_000;
+/** souls#6415: the ask under a `<file>.asking` lock is one directory POST, bounded by POST_WITHIN_MS; a lock older than
+ *  this was left by a pair that ended during its ask, whatever its pid says now (a pid is reused). */
+const ASKING_STALE_MS = 4 * POST_WITHIN_MS;
 
 /** What `start` does, in plain words: what the agent tells its person before running it, and what start says after. */
 export function startNote(name) {
@@ -122,22 +123,31 @@ export async function pairAsk({ home, url, name, label, creator, force = false, 
 
 /**
  * souls#6415: one `pair` at a time asks for a home's request file: `<file>.asking` is made exclusively and holds its
- * pid; another `pair` meanwhile is refused `pairing-busy`. One left by a pair that ended is taken over.
+ * pid; another `pair` meanwhile is refused `pairing-busy`. One left by a pair that ended (its pid gone, or older than
+ * ASKING_STALE_MS whatever its pid) is moved aside by a rename, so two pairs that find it together take it over once.
  */
 function asking(home, file) {
   mkdirSync(home, { recursive: true, mode: 0o700 });
-  const lock = join(home, `${file}.asking`);
+  const lock = join(home, `${file}.asking`), mine = String(process.pid);
   for (let tries = 0; ; tries++) {
     try {
-      writeFileSync(lock, String(process.pid), { flag: 'wx', mode: 0o600 });
-      return () => rmSync(lock, { force: true });
+      writeFileSync(lock, mine, { flag: 'wx', mode: 0o600 });
+      // released only while it is still this pair's: one taken over as stale is another's by then
+      return () => { try { if (readFileSync(lock, 'utf8') === mine) rmSync(lock, { force: true }); } catch { /* gone */ } };
     } catch (e) {
-      if (e.code !== 'EEXIST' || tries > 0) throw e;
-      let pid = 0, age = 0;
-      try { pid = Number(readFileSync(lock, 'utf8')); age = Date.now() - statSync(lock).mtimeMs; } catch { /* gone meanwhile */ }
-      // a lock just made may not hold its pid yet: only one older than a pair's longest ask is taken over without one
-      if (alive(pid) || (!pid && age < ASKING_STALE_MS)) throw new Refused('pairing-busy', `another pair in this home is asking the world right now${pid ? ` (pid ${pid})` : ''}; run this pair again once it has answered`);
-      rmSync(lock, { force: true });
+      if (e.code !== 'EEXIST' || tries > 2) throw e;
+      let held = '', at = 0;
+      try { held = readFileSync(lock, 'utf8'); at = statSync(lock).mtimeMs; } catch { continue; /* gone meanwhile */ }
+      const pid = Number(held), busy = () => new Refused('pairing-busy', `another pair in this home is asking the world right now${pid ? ` (pid ${pid})` : ''}; run this pair again once it has answered`);
+      // young: a live pid is asking, and a lock with no pid yet is being written
+      if (Date.now() - at < ASKING_STALE_MS && (!pid || alive(pid))) throw busy();
+      const aside = `${lock}.${mine}.stale`;
+      try { renameSync(lock, aside); } catch { continue; /* another pair moved it first: ask again */ }
+      // what was moved is the stale lock read above, or another pair's new one taken in between: that goes back
+      let moved = '', movedAt = 0;
+      try { moved = readFileSync(aside, 'utf8'); movedAt = statSync(aside).mtimeMs; } catch { /* gone */ }
+      if (moved !== held || movedAt !== at) { try { renameSync(aside, lock); } catch { /* gone */ } throw busy(); }
+      rmSync(aside, { force: true });
     }
   }
 }
