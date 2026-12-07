@@ -69,7 +69,8 @@ export async function firstWalk({ ask, soul = null, several = false, prefix = co
   }
   const map = (await read({ op: 'status', map: true }))?.map ?? null;
   const me = Array.isArray(map?.me?.at) ? map.me.at : null, self = map?.me?.id ?? null;
-  const can = async (act) => (await read({ op: 'can', acts: [act] }))?.can ?? 'unknown';
+  // the copy's own check of an act: {can: yes|no|unknown, why}
+  const can = async (act) => { const a = await read({ op: 'can', acts: [act] }); return { can: a?.can ?? 'unknown', why: a?.why ?? null }; };
   const picks = [], kinds = new Set(), names = new Set();
 
   // One place to see: of the named places the map holds, nearest first; never one whose outline holds the Soul.
@@ -79,7 +80,7 @@ export async function firstWalk({ ask, soul = null, several = false, prefix = co
     .map((p) => ({ ...p, m: me && Array.isArray(p.at) ? Math.hypot(p.at[0] - me[0], p.at[1] - me[1]) : null }))
     .filter((p) => p.m !== null && p.m <= FIRST_FAR_M).sort((a, b) => a.m - b.m);
   for (const p of places.slice(0, 4)) {
-    if (await can(p.id) === 'no') continue;
+    if ((await can(p.id)).can === 'no') continue;
     picks.push({ act: line(`act ${p.id} --wait`), why: `see ${short(p.name)}, ${round(p.m)} m`, rule: FIRST_RULES.place });
     kinds.add(p.kind); names.add(p.name);
     break;
@@ -119,7 +120,7 @@ export async function firstWalk({ ask, soul = null, several = false, prefix = co
   if (!picks.length && me) {
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const to = `walk:${round(me[0] + dx * FIRST_WALK_M)},${round(me[1] + dz * FIRST_WALK_M)}`;
-      if (await can(to) === 'no') continue;
+      if ((await can(to)).can === 'no') continue;
       picks.push({ act: line(`act ${to} --wait`), why: `the world is empty here: a ${FIRST_WALK_M} m walk`, rule: FIRST_RULES.walk });
       break;
     }
@@ -141,8 +142,9 @@ async function useOf(t, { read, can }) {
     const slot = Object.values(o.params ?? {}).find((p) => p.type === 'slot');
     if (slot && on >= (Array.isArray(slot.of) ? slot.of.length : 1)) continue;
     const c = await can(o.act);
-    // a place on it is judged above (the copy cannot judge a move's hold); anything else only when the copy says yes
-    if (c === 'no' || (!slot && c !== 'yes')) continue;
+    // Only when the copy says yes; or, for a place on it (judged free above), unknown because the copy cannot judge a
+    // move's hold (`holds-not-in-copy`). Any other unknown (a rack's park needs a pushed bike) is left out.
+    if (c.can !== 'yes' && !(slot && c.can === 'unknown' && c.why === 'holds-not-in-copy')) continue;
     return { act: o.act, verb: o.name, kind: r.kind ?? null, name: r.name ?? t.name ?? t.id, m: t.m };
   }
   return null;

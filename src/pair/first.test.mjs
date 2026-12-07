@@ -3,12 +3,13 @@
 // table and an armchair placed. Each case below is one rule of the list, made from those answers by changing what the
 // rule is about (no Soul, every seat taken, a place it cannot reach...). No world, no daemon.
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { FIRST_FAR_M, FIRST_MARK, FIRST_NEXT_BYTES, FIRST_RULES, firstCommand, firstGiven, firstNext, firstWalk } from './first.mjs';
-import { PAIR_ANSWER_MOST, pairAnswer, requestOf } from '../cli/souls.mjs';
+import { PAIR_ANSWER_MOST, pairAnswer, requestOf, startedAnswer } from '../cli/souls.mjs';
+import { soulDirOf } from '../memory/memory.mjs';
 import { outOfShape } from '../cli/shape.test.mjs';
 
 const READS = JSON.parse(readFileSync(new URL('./first.reads.json', import.meta.url), 'utf8'));
@@ -135,6 +136,23 @@ test('a body the seat does not take (inspect\'s can) is never sent to it', async
   assert.ok(!acts.some((a) => /act sit:/.test(a.act)), JSON.stringify(acts));
 });
 
+test('a place on a thing the copy cannot judge for another reason than a seat\'s hold is left out (a rack\'s park)', async () => {
+  const rack = 'rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr-1';
+  const acts = await walk('empty3', (req, a) => {
+    if (req.op === 'look') a.here = [`bike rack (${rack}, 2 m)`, ...a.here];
+    if (req.op === 'inspect' && req.this === rack) return { ok: true, id: rack, name: 'bike rack', kind: 'eden:bike_rack', offers: [{ name: 'park', act: `park:${rack}`, form: 'park', who: 'anyone', params: { slot: { type: 'slot', of: ['a', 'b'], default: 'a' } } }] };
+    if (req.op === 'can' && req.acts[0] === `park:${rack}`) return { ok: true, can: 'unknown', why: 'needs-not-in-copy' };
+  });
+  assert.ok(!acts.some((a) => a.act.includes(rack)), JSON.stringify(acts));
+  // the same offer with the seat's own unknown (its hold) is taken: the rack is nearest
+  const held = await walk('empty3', (req, a) => {
+    if (req.op === 'look') a.here = [`bike rack (${rack}, 2 m)`, ...a.here];
+    if (req.op === 'inspect' && req.this === rack) return { ok: true, id: rack, name: 'bike rack', kind: 'eden:bike_rack', offers: [{ name: 'park', act: `park:${rack}`, form: 'park', who: 'anyone', params: { slot: { type: 'slot', of: ['a', 'b'], default: 'a' } } }] };
+    if (req.op === 'can' && req.acts[0] === `park:${rack}`) return { ok: true, can: 'unknown', why: 'holds-not-in-copy' };
+  });
+  assert.ok(held.some((a) => a.act.includes(`park:${rack}`)), JSON.stringify(held));
+});
+
 test('an open activity near is joined when no Soul is near; a Soul near comes first', async () => {
   const line = 'Juniper\'s dance (dddddddddddddddddddddddddddddddd-9, 8.5 m, started) has free places: 2 of 7: `join dddddddddddddddddddddddddddddddd-9`';
   const acts = await walk('eden', (req, a) => {
@@ -208,4 +226,21 @@ test('the command\'s words: first [--why] [--again], anything else refused', () 
   assert.deepEqual(requestOf(['first']), { local: 'first', soul: undefined, why: false, again: false });
   assert.deepEqual(requestOf(['first', '--again', '--why', '--soul', 'Wren']), { local: 'first', soul: 'Wren', why: true, again: true });
   assert.equal(requestOf(['first', 'now']).refused, 'first-usage');
+});
+
+test('the pairing answer: the walk and the opt-out come first in say; a failing walk still answers, with no walk', async () => {
+  const soul = 's_abababababababababababababababab-0', recorded = world('empty3').ask;
+  const ask = (req, ms) => (req.op === 'look' && req.fresh ? recorded({ op: 'look' }, ms) : recorded(req, ms));
+  const home = join(dir, 'paired', '.souls');
+  mkdirSync(home, { recursive: true });
+  const a = await startedAnswer(home, { soul, name: 'Wren', world: 'w', within: 1000, ask });
+  assert.equal(a.next.length, 3);
+  assert.match(a.say, /^Wren is in the world at ground 1\. Tell your user Wren has arrived; unless your user said no walk, send the acts in next one at a time/);
+  assert.ok(Buffer.byteLength(JSON.stringify(a)) <= PAIR_ANSWER_MOST);
+  // the mark cannot be written (a folder where its file goes): the answer is given, with no walk
+  const other = join(dir, 'unwritable', '.souls');
+  mkdirSync(join(soulDirOf(other, soul), FIRST_MARK), { recursive: true });
+  const b = await startedAnswer(other, { soul, name: 'Wren', world: 'w', within: 1000, ask });
+  assert.deepEqual([b.ok, b.step, b.next], [true, 'started', []]);
+  assert.match(b.say, /ask what it should do\.$/);
 });

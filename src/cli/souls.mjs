@@ -595,6 +595,8 @@ export function pairAnswer({ step = 'started', soul, name, where = null, see = n
 
 /** souls#6416: how long `pair --wait` asks a first look for the place its Soul arrived at, all its looks together. */
 export const WHERE_WITHIN_MS = 6000;
+/** souls#6417: how long the first walk waits for the copy to answer without a gap, after that look has waited. */
+const FIRST_LOOK_MS = 2000;
 /**
  * souls#6416: `pair --wait`'s answer once the Soul's client runs. `ask(req, ms)` asks the Soul's client; each look is
  * given only the time left of `within`, so a client that does not answer costs at most that, never its full patience.
@@ -614,13 +616,20 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
   const { firstGiven, firstWalk, markFirst, firstNext } = await import('../pair/first.mjs');
   const lines = lineName(home, soul);
   // a client whose copy gave no place above (or never answered) is not asked again
-  const next = firstGiven(dir) || !where ? [] : firstNext(await firstWalk({ ask: (r, ms) => ask(r, Math.min(ms, DAEMON_PATIENCE_MS)), soul: lines.name, several: lines.several }));
-  if (next.length) markFirst(dir, next);
+  // The look above has waited already, so the walk's own wait for the copy is short. A failure here never costs the
+  // pairing answer: it is given with no walk, as if none were offered.
+  let next = [];
+  try {
+    if (!firstGiven(dir) && where) next = firstNext(await firstWalk({ ask: (r, ms) => ask(r, Math.min(ms, DAEMON_PATIENCE_MS)), soul: lines.name, several: lines.several, within: FIRST_LOOK_MS }));
+    if (next.length) markFirst(dir, next);
+  } catch { next = []; }
   const who = name || 'your Soul';
+  // With a walk, what to do comes first: the end of say is what is cut when the answer is over its bytes.
   return pairAnswer({ soul, name, where, see: seeOf(home, soul, world), next,
-    say: `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until \`${commandPrefix()} quit\` or Disconnect on its card. ` +
-      (next.length ? `Run the listen command, so your user's page reaches you; tell your user ${who} has arrived, send the acts in next one at a time, a plain line to your user after each, then run the help command and ask what they would like next.`
-        : `Run the help command once, then the listen command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.`) });
+    say: next.length ? `${who} is in the world${where ? ` at ${where}` : ''}. Tell your user ${who} has arrived; unless your user said no walk, send the acts in next one at a time, a plain line to your user after each. ` +
+        `Run the listen command, so your user's page reaches you, then the help command, and ask what they would like next. Its client runs on this computer until \`${commandPrefix()} quit\` or Disconnect on its card.`
+      : `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until \`${commandPrefix()} quit\` or Disconnect on its card. ` +
+        `Run the help command once, then the listen command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
 }
 
 /** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */
