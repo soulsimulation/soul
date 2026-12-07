@@ -220,6 +220,54 @@ test('K17: about sets a thing\'s title, aliases and description as words; titled
   assert.equal(planOf({ ops: [{ op: 'about', node: 'tower-a', aliases: [] }] }, world(), flat)[0].status, 'bad-op');
 });
 
+test('souls#6453: an about names its node by id if of its kind, else by kind and spot within 5 cm, else by node; never guessed', () => {
+  const title = { title: 'Entrance Lamp' };
+  const of = (op, w = world()) => { const [e] = planOf({ ops: [{ op: 'about', ...op, ...title }] }, w, flat); return [e.status, e.id ?? null]; };
+  // the lamps stand at (80.58, 9.91, -152.02) in tower a's entrance and (-2.02, 0, 47.98) in tower b's
+  assert.deepEqual(of({ id: id(5), kind: 'eden:floor_lamp' }), ['ready', id(5)]);
+  assert.deepEqual(of({ id: id(5) }), ['ready', id(5)]);
+  // another world born from the template: other ids, the same spots
+  assert.deepEqual(of({ id: 'cd-5', kind: 'eden:floor_lamp', at: [-2.02, 0, 47.98] }), ['ready', id(9)]);
+  assert.deepEqual(of({ id: 'cd-5', kind: 'eden:floor_lamp@1220ff', at: [80.58, 9.91, -152.02] }), ['ready', id(5)]);
+  assert.deepEqual(of({ id: id(5), kind: 'eden:door', at: [82.6, 9.81, -147.61] }), ['ready', id(10)], 'an id of another kind is not it');
+  assert.deepEqual(of({ kind: 'eden:floor_lamp', at: [-2.02, 0.04, 47.98] }), ['ready', id(9)], '4 cm off');
+  assert.deepEqual(of({ kind: 'eden:floor_lamp', at: [-2.02, 0.06, 47.98] }), ['unresolved', null], '6 cm off');
+  assert.deepEqual(of({ kind: 'eden:floor_lamp', at: [-2.02, 0.06, 47.98], node: 'tower-a/entrance-lamp' }), ['ready', id(5)], 'then by node');
+  assert.deepEqual(of({ kind: 'eden:floor_lamp', at: [1, 2] }), ['bad-op', null]);
+  // two of the kind within 5 cm: ambiguous, both named
+  const w = world();
+  w.nodes.push(node(18, 8, 'eden:floor_lamp@x', thing('second-lamp', 'core-floor-lamp@2'), on(8, [-2000000, 0, -2020000])));
+  const [two] = planOf({ ops: [{ op: 'about', kind: 'eden:floor_lamp', at: [-2.01, 0, 47.98], ...title }] }, w, flat);
+  assert.deepEqual([two.status, two.choices], ['ambiguous', [id(9), id(18)]]);
+});
+
+test('souls#6453: merge adds aliases and uses to the creator\'s own, those first, no word twice, the import name kept; a second run sends nothing', () => {
+  const w = world(), words = (k) => ({ map: [[21, { id: k }]] });
+  w.words = { t: 'Entrance Lamp', a: 'door lamp\nentrance-lamp', u: 'read by' };
+  w.nodes[5].fields = { ...w.nodes[5].fields, 4: words('t'), 101: words('a'), 109: words('u') };
+  const op = { op: 'about', node: 'tower-a/entrance-lamp', merge: true, title: 'Hall Lamp', aliases: ['reading lamp', 'Door Lamp', 'tall lamp'], uses: ['read a book'] };
+  // without merge, the creator's own aliases and uses are kept, as today
+  assert.equal(planOf({ ops: [{ ...op, merge: undefined, title: undefined }] }, w, flat)[0].status, 'changed-since');
+  const [e] = planOf({ ops: [op] }, w, flat);
+  assert.equal(e.status, 'ready');
+  assert.deepEqual(e.ops, [
+    { op: 'set', node: id(5), field: 101, value: { words: 'door lamp\nentrance-lamp\nreading lamp\ntall lamp' } },
+    { op: 'set', node: id(5), field: 109, value: { words: 'read by\nread a book' } },
+  ]);
+  assert.equal(e.detail, 'kept the creator\'s own title', 'a title that differs is still kept');
+  w.words.a = e.ops[0].value.words;
+  w.words.u = e.ops[1].value.words;
+  const [again] = planOf({ ops: [op] }, w, flat);
+  assert.deepEqual([again.status, again.ops], ['changed-since', []]);
+  assert.deepEqual(planOf({ ops: [{ ...op, title: undefined }] }, w, flat)[0].status, 'already');
+  // a field with no creator's words yet is set; over the world's limits the op is bad
+  assert.deepEqual(planOf({ ops: [{ op: 'about', node: 'tower-b/entrance-lamp', merge: true, aliases: ['b'] }] }, world(), flat)[0].ops[0].value, { words: 'b' });
+  const many = Array.from({ length: 62 }, (_, k) => `lamp ${k}`);
+  assert.equal(planOf({ ops: [{ ...op, title: undefined, uses: undefined, aliases: many }] }, w, flat)[0].status, 'bad-op');
+  assert.equal(planOf({ ops: [{ ...op, title: undefined, uses: Array.from({ length: 7 }, (_, k) => `use ${k}`) }] }, w, flat)[0].status, 'bad-op');
+  assert.equal(planOf({ ops: [{ ...op, merge: 'yes' }] }, w, flat)[0].status, 'bad-op');
+});
+
 // S01 (#6218): place and remove
 const PLACES = { schema: 'souls-named-batch/1', ops: [
   { op: 'place', name: 'showcase-jukebox', kind: 'eden:jukebox', in: 'tower-a/Entrance', at: [1, 0, 2], yaw: Math.PI / 2, title: 'Jukebox', fields: { 106: { words: 'Plays a tune.' } } },

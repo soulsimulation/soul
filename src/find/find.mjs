@@ -217,6 +217,12 @@ export function placeName(path) {
   return (named.length ? named.slice(-3) : path.slice(-2)).reverse().join(', ');
 }
 
+/** souls#6453: a row's path as one line: the names above it (`up`, nearest first, as `chainOf` or `upOf` give them),
+ *  outermost first, nameless levels (a kind and number) left out, then its own name, joined by " / ". */
+export function pathOf(up, row) {
+  return [...(up ?? [])].reverse().map((u) => u.name).filter((n) => n && !NAMELESS.test(n)).concat(row.name).join(' / ');
+}
+
 /**
  * The copy's rows by their words, for `find` on a Map of rows (`rowsOf`): each word's stem names the rows holding it
  * in any field, so a find scores only the rows its words can hit, not every row (Eden's 9,588 scored at each find held

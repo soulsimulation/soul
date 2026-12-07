@@ -14,7 +14,7 @@ import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { cloneFile, moveByOps, removeOps, selectOf } from '../creator/things.mjs';
 import { TRACE_MOST } from '../creator/trace.mjs';
-import { checkRows } from '../creator/names.mjs';
+import { checkRows, todoRows } from '../creator/names.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -332,8 +332,8 @@ export async function creatorOp(req) {
       };
     });
     // souls#6454: the naming convention held against the copy's rows, a file's rows over them (`names check`); read
-    // only, so nothing goes to the world
-    case 'names': return checkRows(rowsOf(copy), kindsIn(join(home, 'kinds')), Array.isArray(req.rows) ? req.rows : null);
+    // only, so nothing goes to the world; souls#6453: `names todo`, what lacks names
+    case 'names': return req.todo ? todoRows(rowsOf(copy), kindsIn(join(home, 'kinds')), req.todo) : checkRows(rowsOf(copy), kindsIn(join(home, 'kinds')), Array.isArray(req.rows) ? req.rows : null);
     case 'space': return closing({ ok: true }, (rows) => {
       // #5006 finding 5: the plan facts a creator's where, clear, free and words-look read, with no browser.
       const shapes = shapesOf(copy);
