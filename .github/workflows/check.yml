@@ -73,6 +73,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - name: The seat's privacy on Windows (souls#6347)
+        timeout-minutes: 3
         run: node tools/test.mjs src/home/seat-private.test.mjs
       - name: Tests that start no world program
+        timeout-minutes: 12
         run: npm run check

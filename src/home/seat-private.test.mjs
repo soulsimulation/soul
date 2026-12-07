@@ -58,7 +58,8 @@ async function directory(t) {
 /** A home paired by the client's own writer, `pair`, to a world whose gateway refuses. */
 async function pairedHome(t) {
   const dir = mkdtempSync(join(tmpdir(), 'seat-private-')), home = join(dir, '.souls');
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Windows holds a folder a process has open: removal retries while a stopped background process lets go.
+  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
   const gateway = `ws://127.0.0.1:${await refusingPort()}/v2/ws`;
   const got = await pair({ home, directory: await directory(t), world: 'w', gateway, device: 'test', label: 'test', name: 'Fern', unit: 1, sleep: async () => {} });
   assert.equal(got.soul, ID);
@@ -125,12 +126,21 @@ test('doctor: on Windows one note and no fault for the mode; off Windows --fix r
 
 test('the real background process starts for a paired Soul: status answers, not connected, and its log holds no "not started"', async (t) => {
   const { home } = await pairedHome(t);
-  t.after(() => call(home, ID, { op: 'stop' }).catch(() => {}));
-  const status = await call(home, ID, { op: 'status' });
-  assert.equal(status.ok, true, JSON.stringify(status));
-  assert.equal(status.soul, ID);
-  assert.equal(status.world, 'w');
-  assert.equal(status.connected, false);
-  const log = runtimeOf(home, ID).log;
-  assert.ok(!existsSync(log) || !readFileSync(log, 'utf8').includes('not started'));
+  const rt = runtimeOf(home, ID);
+  try {
+    const status = await call(home, ID, { op: 'status' });
+    assert.equal(status.ok, true, JSON.stringify(status));
+    assert.equal(status.soul, ID);
+    assert.equal(status.world, 'w');
+    assert.equal(status.connected, false);
+    assert.ok(!existsSync(rt.log) || !readFileSync(rt.log, 'utf8').includes('not started'));
+  } finally {
+    // Stopped, and ended, before the home is removed: `t.after` hooks run in the order added, the removal first.
+    let pid = null;
+    try { pid = JSON.parse(readFileSync(rt.lock, 'utf8')).pid; } catch { /* no lock: not running */ }
+    await call(home, ID, { op: 'stop' }).catch(() => {});
+    for (const until = Date.now() + 15_000; pid && Date.now() < until; await new Promise((ok) => setTimeout(ok, 100))) {
+      try { process.kill(pid, 0); } catch { break; }
+    }
+  }
 });
