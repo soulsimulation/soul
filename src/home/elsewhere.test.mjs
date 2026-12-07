@@ -2,7 +2,7 @@
 // home. Two temporary homes, fabricated tokens and a stand-in process list; no world, no daemon, no model.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
@@ -280,4 +280,40 @@ test('review: an older home that keeps account logins is not renamed, and the an
   assert.deepEqual([done.moved.map((m) => m.soul), done.renamed], [[id(1)], null]);
   assert.match(done.say, /keeps 1 account login, and stays as it is/);
   noSecret(done);
+});
+
+test('review: an export cut short while copying (some files, no login in transit) is a spare: the next run removes it and moves the Soul whole', async (t) => {
+  const { own, older } = machine(t);
+  home(own, { 9: 'Fern' }); home(older, { 1: 'Mira' });
+  const before = durable(join(older, 'souls', id(1)));
+  const transit = join(dirname(own), MOVING, id(1));
+  mkdirSync(join(transit, 'souls', id(1)), { recursive: true });
+  writeFileSync(join(transit, 'souls', id(1), 'MEMORY.md'), readFileSync(join(older, 'souls', id(1), 'MEMORY.md')));
+  json(join(dirname(own), MOVING, `${id(1)}.json`), { from: older });
+  writeFileSync(join(older, '.move.lock'), JSON.stringify({ pid: ended() }));
+  const doctor = await doctorCommand(own, [], { get: none, own, list: () => [] });
+  assert.match(doctor.also.find((a) => a.found === 'moving').say, /^Mira still lives in /, 'named by its name from the home it came from');
+  const done = await importHome(own, older, { yes: true });
+  assert.deepEqual([done.moved.map((m) => m.soul), done.left], [[id(1)], []]);
+  assert.deepEqual(durable(join(own, 'souls', id(1))), before);
+  assert.deepEqual(inTransit(own), []);
+  assert.ok(done.renamed);
+});
+
+test('review: an import cut short after the person\'s home took the login leaves a spare copy; the next run removes it', async (t) => {
+  const { own, older } = machine(t);
+  home(own, { 9: 'Fern' }); home(older, { 1: 'Mira' });
+  const before = durable(join(older, 'souls', id(1)));
+  // The import's every step but removing its transit folder.
+  const first = await importHome(own, older, { yes: true, steps: { importSoul: (h, f) => {
+    const keep = join(dirname(f), 'keep'); cpSync(f, keep, { recursive: true });
+    importSoul(h, f); renameSync(keep, f); throw stop('killed');
+  } } });
+  assert.deepEqual(first.left.map((l) => l.code), ['killed']);
+  assert.deepEqual(worldsOf(own, id(1)), ['eden']);
+  const again = await importHome(own, older, { yes: true });
+  assert.deepEqual([again.moved.map((m) => [m.soul, m.finished]), again.left], [[[id(1), true]], []]);
+  assert.deepEqual(inTransit(own), [], 'no second copy of the login is left');
+  assert.deepEqual(durable(join(own, 'souls', id(1))), before);
+  assert.ok(again.renamed);
 });

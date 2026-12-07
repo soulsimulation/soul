@@ -89,7 +89,10 @@ export function inTransit(own) {
   try { entries = readdirSync(root, { withFileTypes: true }); } catch { return []; }
   return entries.filter((e) => e.isDirectory() && ID.test(e.name)).map((e) => {
     const folder = join(root, e.name), meta = readJson(join(folder, 'soul.json')), note = readJson(join(root, `${e.name}.json`));
-    return { id: e.name, name: typeof meta.name === 'string' ? meta.name : null, folder, from: typeof note.from === 'string' ? note.from : null };
+    const from = typeof note.from === 'string' ? note.from : null;
+    // A copy cut short has no soul.json: its name is the one the home it came from gives it.
+    const name = [meta.name, from && readJson(join(from, 'config.json')).souls?.[e.name]?.name].find((n) => typeof n === 'string' && n) ?? null;
+    return { id: e.name, name, folder, from };
   });
 }
 
@@ -128,19 +131,34 @@ function takeRunLock(root) {
   }
   throw new Refused('move-busy', 'another import is moving Souls into your souls folder: try again when it ends');
 }
+/** A Soul folder's files but `runtime/`, as `[path, bytes]`, in order: what two copies of one Soul must share. */
+function lasting(dir, prefix = '') {
+  let entries = [];
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return entries.sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) => {
+    const rel = prefix ? `${prefix}/${e.name}` : e.name;
+    if (rel === 'runtime') return [];
+    return e.isDirectory() ? lasting(join(dir, e.name), rel) : e.isFile() ? [[rel, readFileSync(join(dir, e.name)).toString('base64')]] : [[rel, null]];
+  });
+}
+const sameLogin = (a, b) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+
 /**
- * Where a Soul in transit is whole, decided only while no move holds its folders: `source` (the home it left still holds
- * the same login and its folder: the transit copy is a spare), `transit` (the home holds no login for it: the transit
- * copy is the one whole copy), `conflict` (the home holds another login for it, as after the Soul was paired again:
- * both are kept), `busy` or `unknown` (no note of where it came from).
+ * Where a Soul in transit is whole, decided only while no move holds its folders:
+ * - `source`: the home it left still holds a login for it and its folder, and the transit copy holds no login or the
+ *   same one: the copy is a spare (`exportSoul` writes and checks the copy's login before it takes anything from the source);
+ * - `arrived`: the person's home holds the copy's login and the same files: an import cut short after it took the login;
+ * - `transit`: no home holds it: the transit copy is the one whole copy, and is imported;
+ * - `conflict`: the home it left holds another login for it, as after the Soul was paired again: both are kept;
+ * - `busy`, or `unknown` (no note of where it came from).
  */
-function settle(t) {
+function settle(t, own) {
   if (!t.from) return 'unknown';
-  if ([join(t.from, MOVE_LOCK), join(t.folder, MOVE_LOCK)].some((f) => lockState(f) === 'held')) return 'busy';
-  const source = existsSync(t.from) ? loginOf(t.from, t.id) : null;
-  if (!source) return 'transit';
-  const copy = readJson(join(t.folder, CREDENTIALS)).souls?.[t.id];
-  return JSON.stringify(source) === JSON.stringify(copy) && existsSync(join(t.from, 'souls', t.id)) ? 'source' : 'conflict';
+  if ([join(t.from, MOVE_LOCK), join(t.folder, MOVE_LOCK), join(own, MOVE_LOCK)].some((f) => lockState(f) === 'held')) return 'busy';
+  const source = existsSync(t.from) ? loginOf(t.from, t.id) : null, copy = loginOf(t.folder, t.id);
+  if (source) return (!copy || sameLogin(source, copy)) && existsSync(join(t.from, 'souls', t.id)) ? 'source' : 'conflict';
+  if (copy && sameLogin(loginOf(own, t.id), copy) && JSON.stringify(lasting(join(own, 'souls', t.id))) === JSON.stringify(lasting(join(t.folder, 'souls', t.id)))) return 'arrived';
+  return 'transit';
 }
 
 /**
@@ -220,7 +238,7 @@ export async function importHome(own, older, { yes = false, steps = {}, now = ne
   const moving = inTransit(own), going = plan.filter((p) => !p.skip);
   const twins = going.filter((p) => p.name && here.some((h) => h.name?.toLowerCase() === p.name.toLowerCase())).map((p) => p.name);
   const twinLine = twins.length ? ` ${twins.join(', ')} ${twins.length === 1 ? 'has' : 'have'} the name of a Soul already in your souls folder: both are kept, and each is then named by its id.` : '';
-  const SKIPS = { 'home-busy': `a lock is held; \`${CLI} doctor --fix\` in ${from} removes one whose process ended`, 'no-token': 'has no login to move', 'already-here': 'already lives in your souls folder', 'world-conflict': 'is of a world your souls folder knows at another address' };
+  const SKIPS = { 'home-busy': `its client or another move holds its lock; if that process has ended, \`${CLI} doctor --fix\` run in ${from} removes the client's dead lock (runtime/daemon.lock), and a move's (.move.lock) is cleared by the next import`, 'no-token': 'has no login to move', 'already-here': 'already lives in your souls folder', 'world-conflict': 'is of a world your souls folder knows at another address' };
   const skipLine = (list) => (list.length ? ` Skipped: ${list.map((p) => `${named(p)} (${p.code ?? p.skip}: ${SKIPS[p.code ?? p.skip] ?? 'refused'})`).join(', ')}.` : '');
 
   if (!yes) {
@@ -243,8 +261,9 @@ export async function importHome(own, older, { yes = false, steps = {}, now = ne
     for (const f of [own, older]) if (lockState(join(f, MOVE_LOCK)) === 'held') throw new Refused('home-busy', `another move holds ${folderOf(f)}: try again when it ends`);
     // First, each Soul left part-way by an earlier run, settled by where it is whole.
     for (const t of inTransit(own)) {
-      const at = settle(t);
+      const at = settle(t, own);
       if (at === 'source') { drop(t); continue; } // the export did not finish: the source is whole; the Soul moves below
+      if (at === 'arrived') { drop(t); moved.push({ soul: t.id, name: t.name, finished: true }); continue; } // its import took it
       if (at !== 'transit') { left.push({ soul: t.id, name: t.name, code: `moving-${at}`, folder: t.folder }); continue; }
       try { imp(own, t.folder); rmSync(note(t.id), { force: true }); moved.push({ soul: t.id, name: t.name, finished: true }); }
       catch (e) { left.push({ soul: t.id, name: t.name, code: e.code ?? 'import-failed', folder: t.folder }); }
@@ -258,7 +277,7 @@ export async function importHome(own, older, { yes = false, steps = {}, now = ne
       putJson(note(s.id), { from: older });
       try { await exp(older, s.id, transit); }
       catch (e) {
-        const t = { id: s.id, from: older, folder: transit }, at = existsSync(transit) ? settle(t) : 'none';
+        const t = { id: s.id, from: older, folder: transit }, at = existsSync(transit) ? settle(t, own) : 'none';
         if (at === 'none' || at === 'source') { drop(t); skipped.push({ soul: s.id, name: s.name, code: e.code ?? 'export-failed' }); }
         else left.push({ soul: s.id, name: s.name, code: e.code ?? 'export-failed', folder: transit }); // part-way: the source gave it up
         continue;
