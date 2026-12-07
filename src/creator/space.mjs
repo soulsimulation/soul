@@ -24,7 +24,7 @@ export const GATHER_M = 80, FREE_M = 60, STEP_M = 1, THING_M = 0.5;
 export const HOLDS_MOST = 24;
 const NEAREST = 6;
 
-const fail = (code, detail) => Object.assign(new Error(detail), { code });
+const fail = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
 const size = (t) => {
   const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(t ?? ''));
   if (!m || +m[1] <= 0 || +m[2] <= 0 || +m[1] > 500 || +m[2] > 500) throw fail('usage', `a size is WxD in metres, up to 500, not ${t}. ${USAGE}`);
@@ -163,6 +163,49 @@ export function copySpace(nodes) {
     return part[0] ?? null;
   };
   return {
+    find,
+    /**
+     * A node's plan (souls#6463): its kind and parent, its frame's turn about +y (radians; +z points to [sin, cos]),
+     * the centre and half sizes of its solids along its own x and z (m; a thing with none is THING_M square), and its
+     * line and outline in the world. Null for no such node.
+     */
+    planOf(id) {
+      const n = byId.get(String(id));
+      if (!n) return null;
+      const f = frame(String(n.id)), mm = 1e-3 * ((n.scale ?? 1_000_000) / 1_000_000);
+      let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+      for (const [cx, cz, hx, hz, y] of n.solids ?? []) {
+        const a = ((Number(y) || 0) / 1000) * (Math.PI / 180), co = Math.cos(a), si = Math.sin(a);
+        for (const [u, k] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          const x = cx * mm + u * hx * mm * co + k * hz * mm * si, z = cz * mm - u * hx * mm * si + k * hz * mm * co;
+          lo = [Math.min(lo[0], x), Math.min(lo[1], z)], hi = [Math.max(hi[0], x), Math.max(hi[1], z)];
+        }
+      }
+      const solid = Number.isFinite(lo[0]);
+      const mid = solid ? [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2] : [0, 0];
+      const outline = outlineOf(n), line = n.line?.length >= 2 ? n.line.map(([x, z]) => inWorld(String(n.id), [x / 1000, 0, z / 1000])) : null;
+      return {
+        id: String(n.id), kind: plainKind(n.kind), parent: n.parent == null ? null : String(n.parent), yaw: 2 * Math.atan2(f.q[2], f.q[0]),
+        centre: outline && !solid ? centre(n) : inWorld(String(n.id), [mid[0], 0, mid[1]]),
+        half: solid ? [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2] : [THING_M / 2, THING_M / 2], solid, outline, line, soul: soulOf(n),
+      };
+    },
+    /** A point of the world's plan ([x, z] m) in `id`'s own frame, mm: [x, z]. */
+    toLocal(id, [x, z]) {
+      const f = frame(String(id)), [w, a, b, c] = f.q, v = qrot([w, -a, -b, -c], [x - f.p[0], 0, z - f.p[2]]);
+      return [Math.round(v[0] * 1000), Math.round(v[2] * 1000)];
+    },
+    /** The plan of a node of `kind` (a plain name) that has solids: what a thing of that kind covers. */
+    sampleOf(kind) {
+      const want = plainKind(kind), n = nodes.find((m) => m.solids?.length && [plainKind(m.kind), plainKind(m.kind).split(':')[1]].includes(want));
+      return n ? this.planOf(n.id) : null;
+    },
+    /** The ids under `id`, at any depth. */
+    within(id) {
+      const out = new Set();
+      for (const todo = [String(id)]; todo.length;) for (const c of under.get(todo.pop()) ?? []) { out.add(String(c.id)); todo.push(String(c.id)); }
+      return out;
+    },
     /** The point `asked` names and what fills or holds ground within `reach` m of it: `gatherSpace`'s answer. */
     gather(asked, reach) {
       let point = null, named = null;
@@ -283,6 +326,185 @@ export function freeOf(input, sz, most = FREE_M) {
     }
   }
   return best ? { near: input.point.map(r1), size: sz, at: best.p.map(r1), distance: r1(best.d) } : { near: input.point.map(r1), size: sz, at: null, within: most };
+}
+
+// --- Place by relation (souls#6463), pure ---------------------------------------------------------------------------
+// `place` and `move` with --near, --inside, --against, --along or --between: the spot is chosen here, on the creator's
+// copy (`copySpace` of the daemon's `space` answer), and goes as an ordinary edit, which the world still accepts or
+// refuses with its own reason (BUILDSAFE, support). Metres in the world's plan here; an op's `at` is mm in its parent.
+
+/** `--near`'s reach by default, m; the gap a thing keeps from what it stands by, m; the search's step, m; how far a
+ *  seat looks for a thing with a top to face, m. */
+export const NEAR_M = 1.5, TOUCH_M = 0.05, SEARCH_M = 0.25, TOP_M = 1.5;
+/** The relations chosen here. */
+export const SOLVED = ['near', 'inside', 'against', 'along', 'between'];
+
+/** A kind's describe row and its entry, by the name a creator writes (full, `ns:name` or bare). */
+export function kindFacts(name, kinds = {}, entries = {}) {
+  const want = plainKind(name), same = (k) => [plainKind(k), plainKind(k).split(':')[1]].includes(want);
+  return { row: Object.entries(kinds).find(([k]) => same(k))?.[1] ?? null, entry: Object.values(entries).find((e) => same(e?.kind)) ?? null };
+}
+const slotsOf = (k) => [...Object.values(k.row?.slots ?? {}), ...Object.values(k.entry?.slots ?? {})];
+/** A kind with a seat: a slot a body takes, or one with a posture. */
+export const hasSeat = (k) => slotsOf(k).some((s) => s?.admits === 'body' || !!s?.posture);
+/** A kind with a top: a slot a thing takes, or a point named top. */
+export const hasTop = (k) => slotsOf(k).some((s) => s && s.admits !== 'body' && !s.posture) || !!k.entry?.points?.top;
+
+const axesOf = (yaw) => ({ x: [Math.cos(yaw), -Math.sin(yaw)], z: [Math.sin(yaw), Math.cos(yaw)] });
+/** How far a box of `half` (m along its own x and z) turned by `yaw` reaches along the unit direction `u`. */
+const reachAlong = (half, yaw, u) => { const a = axesOf(yaw); return half[0] * Math.abs(u[0] * a.x[0] + u[1] * a.x[1]) + half[1] * Math.abs(u[0] * a.z[0] + u[1] * a.z[1]); };
+/** The plan size, m, of a box of `half` turned by `yaw` (what `blocking` tests). */
+const sizeOf = (half, yaw) => [2 * reachAlong(half, yaw, [1, 0]), 2 * reachAlong(half, yaw, [0, 1])];
+const toward = (d) => Math.atan2(d[0], d[1]);
+const step = (p, u, k) => [p[0] + u[0] * k, p[1] + u[1] * k];
+const neg = (u) => [-u[0], -u[1]];
+/** The point `s` m along a line of points, and the unit normal to its left there. */
+function alongLine(line, s) {
+  for (let i = 1, left = s; i < line.length; i++) {
+    const a = line[i - 1], b = line[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (left <= L + 1e-9 || i === line.length - 1) { const u = L ? [(b[0] - a[0]) / L, (b[1] - a[1]) / L] : [1, 0]; return { p: step(a, u, Math.min(left, L)), n: [-u[1], u[0]] }; }
+    left -= L;
+  }
+  return { p: line[0], n: [0, 1] };
+}
+const lengthOf = (line) => line.slice(1).reduce((s, b, i) => s + Math.hypot(b[0] - line[i][0], b[1] - line[i][1]), 0);
+
+/**
+ * The spots a relation (`rel`: `{ near, dist, inside, against, along, count, step, between: [a, b], facing }`) picks
+ * for a thing placed (`what`: `{ kind }`) or moved (`{ node }`) on `space` (a `copySpace`), with describe's `kinds`, the
+ * home's kind `entries` and the open ground's id: `[{ in, of, at: [x, z] m in the plan, yaw }]`, one, or `count` for
+ * `--along`. `yaw` is radians, or null for none chosen (a `--facing` turns it later; a thing moved keeps its own). No
+ * free spot is `place.no-room`, with the nearest free spot (plan metres) the finder saw.
+ *
+ * Facing, unless `--facing` is given: `--against` faces the other when the kind has a seat, else turns its back to it;
+ * `--between` faces across the gap; otherwise a kind with a seat faces the nearest thing with a top within TOP_M, and
+ * anything else keeps yaw 0.
+ */
+export function relationSpots(rel, what, { space, kinds = {}, entries = {}, ground = null }) {
+  const known = (id) => { const n = space.find(String(id)); if (!n) throw fail('relation-unknown', `no ${id} here`); return space.planOf(n.id); };
+  const self = what.node !== undefined ? known(what.node) : null;
+  const facts = kindFacts(self ? self.kind : what.kind, kinds, entries), bounds = facts.entry?.geometry?.bounds_mm;
+  const half = self ? self.half : Array.isArray(bounds) ? [bounds[0] / 2000, bounds[2] / 2000] : space.sampleOf(what.kind)?.half ?? [THING_M / 2, THING_M / 2];
+  const seat = hasSeat(facts), given = rel.facing !== undefined;
+  const moving = self ? new Set([self.id, ...space.within(self.id)]) : new Set();
+  const around = (p) => { const g = space.gather(`${p[0]},${p[1]}`, GATHER_M); return { ...g, named: null, fills: g.fills.filter((f) => !moving.has(String(f.id))) }; };
+  const turn = (yaw) => yaw ?? self?.yaw ?? 0;
+  const free = (input, p, yaw) => !blocking(input, p, sizeOf(half, turn(yaw))).length;
+  const nearest = (input, p) => { const r = freeOf({ ...input, point: p }, sizeOf(half, turn(null))); return r.at ? { at: r.at, distance: r.distance } : null; };
+  const full = () => `a ${sizeOf(half, turn(null)).map(r1).join(' by ')} m thing`;
+  /** The default yaw at `p`: a seat faces the nearest thing with a top within TOP_M; else 0 (a thing moved keeps its own). */
+  const yawAt = (input, p) => {
+    if (given) return null;
+    if (seat) {
+      let best = null;
+      for (const t of input.things) {
+        if (t.soul || moving.has(String(t.id))) continue;
+        const o = space.planOf(t.id);
+        if (!o || !hasTop(kindFacts(o.kind, kinds, entries))) continue;
+        const v = [o.centre[0] - p[0], o.centre[1] - p[1]], L = Math.hypot(...v);
+        const gap = L ? L - reachAlong(o.half, o.yaw, [v[0] / L, v[1] / L]) : 0;
+        if (gap <= TOP_M && (!best || gap < best.gap)) best = { gap, v };
+      }
+      if (best) return toward(best.v);
+    }
+    return self ? null : 0;
+  };
+
+  if (rel.near !== undefined) {
+    const o = known(rel.near), dist = rel.dist === undefined ? NEAR_M : Number(rel.dist), input = around(o.centre);
+    if (!(dist > 0 && dist <= FREE_M)) throw fail('usage', `--dist is metres, more than 0 and at most ${FREE_M}`);
+    for (let g = TOUCH_M; g <= dist + 1e-9; g += SEARCH_M) {
+      for (let i = 0; i < 16; i++) {
+        const u = [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]; // east first, then round by south
+        const yaw = yawAt(input, step(o.centre, u, reachAlong(o.half, o.yaw, u) + reachAlong(half, turn(null), u) + g));
+        const p = step(o.centre, u, reachAlong(o.half, o.yaw, u) + reachAlong(half, turn(yaw), u) + g);
+        if (free(input, p, yaw)) return [{ in: o.parent, of: o.id, at: p, yaw }];
+      }
+    }
+    throw fail('place.no-room', `no free spot for ${full()} within ${dist} m of ${o.id}`, { nearest: nearest(input, o.centre) });
+  }
+  if (rel.against !== undefined) {
+    const o = known(rel.against), input = around(o.centre), a = axesOf(o.yaw);
+    // Its four sides: [outward normal, along the side, the side's half length, how far it is from the centre]
+    let sides = [[a.z, a.x, o.half[0], o.half[1]], [neg(a.z), a.x, o.half[0], o.half[1]], [a.x, a.z, o.half[1], o.half[0]], [neg(a.x), a.z, o.half[1], o.half[0]]];
+    // The side nearest the thing moved; for a new thing, a long side first.
+    sides = self ? sides.sort((s, t) => Math.hypot(...step(step(o.centre, s[0], s[3]), self.centre, -1)) - Math.hypot(...step(step(o.centre, t[0], t[3]), self.centre, -1)))
+      : sides.sort((s, t) => t[2] - s[2]);
+    for (const [n, along, len, depth] of sides) {
+      const yaw = given ? null : seat ? toward(neg(n)) : toward(n);
+      const out = depth + reachAlong(half, turn(yaw), n) + TOUCH_M;
+      for (let s = 0; s <= len + 1e-9; s += SEARCH_M) {
+        for (const sign of s ? [1, -1] : [1]) {
+          const p = step(step(o.centre, n, out), along, sign * s);
+          if (free(input, p, yaw)) return [{ in: o.parent, of: o.id, at: p, yaw }];
+        }
+      }
+    }
+    throw fail('place.no-room', `no free side of ${o.id} for ${full()}`, { nearest: nearest(input, o.centre) });
+  }
+  if (rel.between !== undefined) {
+    const [a, b] = rel.between.map(known), v = [b.centre[0] - a.centre[0], b.centre[1] - a.centre[1]], L = Math.hypot(...v);
+    if (!L) throw fail('relation-unknown', `${a.id} and ${b.id} stand on one spot: there is no gap between them`);
+    const u = [v[0] / L, v[1] / L], ea = reachAlong(a.half, a.yaw, u), eb = reachAlong(b.half, b.yaw, u), p = step(a.centre, u, (ea + L - eb) / 2);
+    let across = [-u[1], u[0]];
+    if (across[1] < 0 || (across[1] === 0 && across[0] < 0)) across = neg(across);
+    const yaw = given ? null : toward(across), input = around(p), gap = L - ea - eb;
+    if (gap < 2 * (reachAlong(half, turn(yaw), u) + TOUCH_M) || !free(input, p, yaw)) {
+      throw fail('place.no-room', `the gap between ${a.id} and ${b.id} is ${r1(Math.max(gap, 0))} m${gap > 0 ? ', not free for ' + full() : ''}`, { nearest: nearest(input, p) });
+    }
+    return [{ in: a.parent, of: a.id, at: p, yaw }];
+  }
+  if (rel.inside !== undefined) {
+    const o = known(rel.inside), input = around(o.centre), under = space.within(o.id);
+    const holders = o.outline ? [o.outline] : input.rooms.filter((r) => under.has(String(r.id))).map((r) => r.outline);
+    if (!holders.length) throw fail('relation-unknown', `${o.id} has no outline: --inside names a building, a room or a named place`);
+    const spots = [];
+    for (const poly of holders) {
+      const xs = poly.map((c) => c[0]), zs = poly.map((c) => c[1]);
+      for (let x = Math.min(...xs); x <= Math.max(...xs); x += SEARCH_M) for (let z = Math.min(...zs); z <= Math.max(...zs); z += SEARCH_M) if (inside(poly, [x, z])) spots.push([x, z]);
+    }
+    spots.sort((p, q) => Math.hypot(p[0] - o.centre[0], p[1] - o.centre[1]) - Math.hypot(q[0] - o.centre[0], q[1] - o.centre[1]));
+    const things = { ...input, rooms: [] };
+    for (const p of spots) {
+      const yaw = yawAt(input, p), rect = rectOf(p, sizeOf(half, turn(yaw)));
+      if (!holders.some((poly) => rect.every((c) => inside(poly, c))) || blocking(things, p, sizeOf(half, turn(yaw))).length) continue;
+      // A spot across a room's wall is never chosen; one wholly in a room is in that room.
+      const rooms = input.rooms.filter((r) => overlap(rect, r.outline)), host = rooms.find((r) => rect.every((c) => inside(r.outline, c)));
+      if (rooms.length && (!host || rooms.length > 1)) continue;
+      const into = host ? String(host.id) : o.outline ? ground ?? o.parent : null;
+      if (!into || (self && into !== self.parent)) continue;
+      return [{ in: into, at: p, yaw }];
+    }
+    throw fail('place.no-room', `no free spot inside ${o.id} for ${full()}`, { nearest: nearest(input, o.centre) });
+  }
+  if (rel.along !== undefined) {
+    if (self) throw fail('usage', '--along places --count things: it goes with place');
+    const o = known(rel.along), n = Number(rel.count), a = axesOf(o.yaw);
+    if (!Number.isInteger(n) || n < 1) throw fail('usage', '--along <path or id> --count <n> [--step m]');
+    // A path's own line, its half width to either side; a thing's long side, through its middle.
+    const long = o.half[0] >= o.half[1], t = long ? a.x : a.z, len = long ? o.half[0] : o.half[1];
+    const line = o.line ?? [step(o.centre, t, -len), step(o.centre, t, len)];
+    const width = o.line ? (o.outline ? Math.hypot(o.outline[0][0] - o.line[0][0], o.outline[0][1] - o.line[0][1]) : 0) : long ? o.half[1] : o.half[0];
+    const total = lengthOf(line), gap = rel.step === undefined ? total / n : Number(rel.step);
+    if (!(gap > 0)) throw fail('usage', '--step is metres, more than 0');
+    if ((n - 1) * gap > total + 1e-9) throw fail('place.no-room', `${n} things ${r1(gap)} m apart need ${r1((n - 1) * gap)} m; ${o.id} is ${r1(total)} m long`);
+    const input = around(alongLine(line, total / 2).p), first = (total - (n - 1) * gap) / 2;
+    let blocked = null;
+    for (const side of [1, -1]) { // to the line's left first, then its right
+      const spots = [];
+      for (let i = 0; i < n; i++) {
+        const { p, n: left } = alongLine(line, first + i * gap);
+        const yaw0 = yawAt(input, p), q = step(p, left, side * (width + reachAlong(half, turn(yaw0), left) + TOUCH_M)), yaw = yawAt(input, q);
+        if (!free(input, q, yaw)) { blocked ??= q; break; }
+        const prev = spots.at(-1);
+        if (prev && overlap(rectOf(prev.at, sizeOf(half, turn(prev.yaw))), rectOf(q, sizeOf(half, turn(yaw))))) throw fail('place.no-room', `${r1(gap)} m apart, ${full()} each would overlap the next: give a larger --step`);
+        spots.push({ in: o.parent, of: o.line ? null : o.id, at: q, yaw });
+      }
+      if (spots.length === n) return spots;
+    }
+    throw fail('place.no-room', `not every spot along ${o.id} is free for ${full()}`, { nearest: nearest(input, blocked) });
+  }
+  throw fail('usage', `a relation is one of --${SOLVED.join(', --')}`);
 }
 
 /** The answer of `verb` on `input` (a gather's). */

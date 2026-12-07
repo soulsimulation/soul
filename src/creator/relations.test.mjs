@@ -1,0 +1,146 @@
+// Place by relation (soulsimulation/souls#6463): --near, --inside, --against, --along and --between choose a spot on the
+// creator's copy and send it as one ordinary edit. A small fixture: describe's answer (each node's parent and `at`, mm
+// in it) and the daemon's `space` answer (pose µm, solids, outlines and lines, mm in each node's own frame).
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { requestOf, resolve } from './souls-god.mjs';
+import { blocking, copySpace, inside } from './space.mjs';
+
+const Q = 2 ** 30;
+// The open ground; a 1.17 by 0.77 m table at 5,5 (no slots, a top in its entry); a chair kind with a seat; two posts
+// 3 m apart at 0,-10 and 3,-10; a 30 m footpath along z = 20 (2 m wide); a building turned a quarter round at 30,30
+// with one floor and a 6 m square room; a named place on the ground 10 m square round -20,0; a crate boxed in
+// by four walls that touch it; a store room filled wall to wall.
+const room = [[-3000, -3000], [3000, -3000], [3000, 3000], [-3000, 3000]];
+const SPACE = [
+  { id: 'w-0', kind: 'eden:world@1', parent: null },
+  { id: 'g-1', kind: 'eden:ground@1', parent: 'w-0', pos: [0, 0, 0] },
+  { id: 't-2', name: 'table', kind: 'eden:table@1', parent: 'g-1', pos: [5e6, 0, 5e6], solids: [[0, 0, 585, 385, 0]] },
+  { id: 'a-3', name: 'post a', kind: 'eden:post@1', parent: 'g-1', pos: [0, 0, -10e6], solids: [[0, 0, 100, 100, 0]] },
+  { id: 'b-4', name: 'post b', kind: 'eden:post@1', parent: 'g-1', pos: [3e6, 0, -10e6], solids: [[0, 0, 100, 100, 0]] },
+  { id: 'p-5', name: 'footpath', kind: 'eden:footpath@1', parent: 'g-1', pos: [0, 0, 0], line: [[-15000, 20000], [15000, 20000]], outline: [[-15000, 21000], [15000, 21000], [15000, 19000], [-15000, 19000]] },
+  { id: 'h-6', name: 'house', kind: 'eden:building@1', parent: 'g-1', pos: [30e6, 0, 30e6], rot: [Math.round(Math.cos(Math.PI / 4) * Q), 0, Math.round(Math.sin(Math.PI / 4) * Q), 0] },
+  { id: 'f-7', kind: 'eden:floor@1', parent: 'h-6', pos: [0, 0, 0] },
+  { id: 'r-8', name: 'parlour', kind: 'eden:room@1', parent: 'f-7', pos: [0, 0, 0], outline: room },
+  { id: 'n-9', name: 'Rose garden', kind: 'eden:place@1', parent: 'g-1', outline: [[-25000, -5000], [-15000, -5000], [-15000, 5000], [-25000, 5000]] },
+  { id: 'c-10', name: 'crate', kind: 'eden:crate@1', parent: 'g-1', pos: [-40e6, 0, -40e6], solids: [[0, 0, 500, 500, 0]] },
+  { id: 'c-11', name: 'wall w', kind: 'eden:wall@1', parent: 'g-1', pos: [-41e6, 0, -40e6], solids: [[0, 0, 500, 3000, 0]] },
+  { id: 'c-12', name: 'wall e', kind: 'eden:wall@1', parent: 'g-1', pos: [-39e6, 0, -40e6], solids: [[0, 0, 500, 3000, 0]] },
+  { id: 'c-15', name: 'wall n', kind: 'eden:wall@1', parent: 'g-1', pos: [-40e6, 0, -41e6], solids: [[0, 0, 3000, 500, 0]] },
+  { id: 'c-16', name: 'wall s', kind: 'eden:wall@1', parent: 'g-1', pos: [-40e6, 0, -39e6], solids: [[0, 0, 3000, 500, 0]] },
+  { id: 's-13', name: 'store', kind: 'eden:room@1', parent: 'g-1', pos: [40e6, 0, -40e6], outline: [[-1000, -1000], [1000, -1000], [1000, 1000], [-1000, 1000]] },
+  { id: 's-14', name: 'boxes', kind: 'eden:crate@1', parent: 's-13', pos: [0, 0, 0], solids: [[0, 0, 990, 990, 0]] },
+];
+const WORLD = {
+  nodes: SPACE.map((n) => ({ id: n.id, kind: n.kind, parent: n.parent, ...(n.pos ? { at: n.pos.map((c) => Math.round(c / 1000)) } : {}) })),
+  kinds: { 'eden:chair@1': { admits: [], slots: { 0: { admits: 'body', posture: 'sit' } } }, 'eden:table@1': { admits: [] } },
+  entries: {
+    'eden:table': { kind: 'eden:table', points: { top: { role: 'contact', at_mm: [0, 750, 0] } }, geometry: { bounds_mm: [1170, 735, 770] } },
+    'eden:chair': { kind: 'eden:chair', slots: { seat: { admits: 'body', posture: 'sit' } }, geometry: { bounds_mm: [440, 915, 418] } },
+    'eden:lamp_post': { kind: 'eden:lamp_post', geometry: { bounds_mm: [300, 3000, 300] } },
+  },
+  space: SPACE,
+};
+const space = copySpace(SPACE);
+const of = (...words) => { const r = requestOf(words); return resolve(r.req, r.relation, WORLD); };
+/** The plan point (m) of an op placed on the open ground (its frame is the world's). */
+const plan = (o) => { assert.equal(o.in ?? 'g-1', 'g-1'); return [o.at[0] / 1000, o.at[2] / 1000]; };
+const freeAt = (p, size) => !blocking({ ...space.gather(`${p[0]},${p[1]}`, 80), named: null }, p, size).length;
+const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
+
+test('A1: the five relations were unknown flags; each is now one ordinary place, its spot free', () => {
+  // --near: the nearest free spot, 1.5 m at most from the table, in the table's parent
+  const n = of('place', 'eden:lamp_post', '--near', 't-2');
+  assert.equal(n.ops.length, 1);
+  assert.equal(n.ops[0].op, 'place');
+  assert.equal(n.ops[0].in, 'g-1');
+  const p = plan(n.ops[0]);
+  assert.ok(freeAt(p, [0.3, 0.3]), `free at ${p}`);
+  assert.ok(Math.hypot(p[0] - 5, p[1] - 5) <= 0.585 + 0.15 + 1.5 + 0.01, `within reach of the table: ${p}`);
+  assert.deepEqual(n.chose, { in: 'g-1', at: n.ops[0].at.map((v) => v / 1000), yaw: 0 });
+
+  // --against: touching the table's long side, a chair facing it
+  const c = of('place', 'eden:chair', '--against', 't-2');
+  assert.equal(c.ops.length, 1);
+  const q = plan(c.ops[0]);
+  assert.ok(near(q[0], 5, 1e-3), `on the long side, at its middle: ${q}`);
+  assert.ok(near(q[1], 5 + 0.385 + 0.209 + 0.05, 1e-3), `touching it, with a 5 cm gap: ${q}`);
+  assert.equal(c.ops[0].yaw, 180_000, 'its front (+z) toward the table (north of it)');
+  assert.ok(freeAt(q, [0.44, 0.418]));
+  // a thing with no seat stands with its back to it
+  assert.equal(of('place', 'eden:lamp_post', '--against', 't-2').ops[0].yaw, 0);
+
+  // --between: the middle of the gap, facing across it
+  const b = of('place', 'eden:lamp_post', '--between', 'a-3', 'b-4');
+  assert.deepEqual(b.ops[0].at, [1500, 0, -10000]);
+  assert.equal(b.ops[0].yaw, 0, 'across the east-west gap: facing south');
+
+  // --inside a room of a turned building: in that room, its own frame, wholly inside the outline
+  const r = of('place', 'eden:lamp_post', '--inside', 'r-8');
+  assert.equal(r.ops[0].in, 'r-8');
+  assert.ok(Math.abs(r.ops[0].at[0]) + 150 <= 3000 && Math.abs(r.ops[0].at[2]) + 150 <= 3000, `inside the room: ${r.ops[0].at}`);
+  // --inside the building: one of its rooms; --inside a named place: the ground under it
+  assert.equal(of('place', 'eden:lamp_post', '--inside', 'h-6').ops[0].in, 'r-8');
+  const g = of('place', 'eden:lamp_post', '--inside', 'Rose garden');
+  assert.equal(g.ops[0].in, 'g-1');
+  assert.ok(inside([[-25, -5], [-15, -5], [-15, 5], [-25, 5]], plan(g.ops[0])));
+
+  // --along a thing's long side: n things beside it
+  const s = of('place', 'eden:lamp_post', '--along', 't-2', '--count', '2');
+  assert.equal(s.ops.length, 2);
+  assert.deepEqual(s.ops.map((o) => o.name), [1, 2]);
+});
+
+test('A1: a seat placed near a thing with a top faces it; move takes the relations too', () => {
+  const c = of('place', 'eden:chair', '--near', 't-2');
+  const p = plan(c.ops[0]), want = ((Math.round((Math.atan2(5 - p[0], 5 - p[1]) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
+  assert.equal(c.ops[0].yaw, want, 'faces the table');
+  assert.equal(c.chose.yaw, want / 1000);
+  // --facing still wins
+  assert.equal(of('place', 'eden:chair', '--against', 't-2', '--facing', 'e').ops[0].yaw, 90_000);
+  // A move: the thing itself is no obstacle, keeps its parent and its turn when it has no seat
+  const m = of('move', 'a-3', '--between', 't-2', 'b-4');
+  assert.equal(m.ops.length, 1);
+  assert.deepEqual(Object.keys(m.ops[0]).sort(), ['at', 'node', 'op', 'yaw']);
+  assert.equal(m.ops[0].node, 'a-3');
+  const k = of('move', 'a-3', '--near', 'b-4');
+  assert.equal(k.ops[0].yaw, undefined, 'a thing moved keeps its own turn');
+  assert.ok(Math.hypot(k.ops[0].at[0] - 3000, k.ops[0].at[2] + 10000) <= 100 + 100 + 50 + 1, `beside post b, 5 cm off: ${k.ops[0].at}`);
+});
+
+test('A3: --along a path --count 10 is one edit of ten places, spaced along it, beside it', () => {
+  const r = requestOf(['place', 'eden:lamp_post', '--along', 'p-5', '--count', '10', '--build', 'lamps', '--step', 'posts']);
+  assert.deepEqual([r.req.build, r.req.step, r.relation.step], ['lamps', 'posts', undefined], 'a build\'s step is a name');
+  const e = resolve(r.req, r.relation, WORLD);
+  assert.equal(e.op, 'edit');
+  assert.equal(e.ops.length, 10);
+  assert.deepEqual(e.ops.map((o) => o.name), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.ok(e.ops.every((o) => o.op === 'place' && o.in === 'g-1' && o.kind === 'eden:lamp_post'));
+  const xs = e.ops.map((o) => o.at[0]);
+  assert.deepEqual(xs, [-13500, -10500, -7500, -4500, -1500, 1500, 4500, 7500, 10500, 13500], '30 m in ten, 3 m apart');
+  assert.ok(e.ops.every((o) => o.at[2] === 20000 + 1000 + 150 + 50), 'beside the path, not on it');
+  assert.equal(e.chose.at.length, 10);
+  // with --step: centred, that far apart
+  const t = of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '3', '--step', '2');
+  assert.deepEqual(t.ops.map((o) => o.at[0]), [-2000, 0, 2000]);
+  assert.throws(() => of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '65'), /1 to 64/);
+  assert.throws(() => of('place', 'eden:lamp_post', '--along', 'p-5', '--count', '11', '--step', '3.5'), (e) => e.code === 'place.no-room');
+  // a row's --along x|z is still the row's
+  assert.equal(requestOf(['place', 'lamp', '--in', 'g-1', '--at', '0,0,0', '--row', '3', '--gap', '1', '--along', 'z']).relation, undefined);
+});
+
+test('A4: no free spot is place.no-room, with the nearest free spot; nothing is resolved to send', () => {
+  const no = (words, re) => assert.throws(() => of(...words), (e) => {
+    assert.equal(e.code, 'place.no-room', e.message);
+    assert.match(e.message, re);
+    assert.ok(Array.isArray(e.nearest?.at) && e.nearest.at.length === 2, `a nearest free spot: ${JSON.stringify(e.nearest)}`);
+    assert.ok(freeAt(e.nearest.at, [0.3, 0.3]), 'and it is free');
+    return true;
+  });
+  no(['place', 'eden:lamp_post', '--between', 'c-10', 'c-11'], /gap between/);
+  no(['place', 'eden:lamp_post', '--inside', 's-13'], /inside s-13/);
+  no(['place', 'eden:chair', '--near', 'c-10', '--dist', '0.1'], /within 0.1 m/);
+  assert.throws(() => of('place', 'eden:lamp_post', '--near', 'x-99'), (e) => e.code === 'relation-unknown');
+  assert.throws(() => requestOf(['place', 'lamp', '--near', 't-2', '--against', 't-2']), /one relation/);
+  assert.throws(() => requestOf(['place', 'lamp', '--between', 't-2']), /--between <id> <id>/);
+});
