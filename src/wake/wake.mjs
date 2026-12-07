@@ -3,7 +3,10 @@
 // data, the budgets, one queue entry per rule, a handed wake held and queued again after 10 minutes. Changed: a rule
 // matches R9's events with R9's matcher (../match/match.mjs) and its one action is a wake. Times are R15's.
 //
-//   wake add '{"when": <pattern>, "why": "<text>", "expires": <seconds>}'   a rule (expires optional: none is kept)
+//   wake add '{"when": <pattern>, "why": "<text>", "expires": <seconds>, "every": "30m"}'   a rule (expires optional:
+//                                none is kept; every, its cooldown, 10 minutes when not given)
+//   wake try '<rule json>'       souls#6433: how often the rule would have fired over the last day of the events kept
+//                                here, and the turns that is under the budget and its cooldown. Adds nothing.
 //   "called": true in a rule (`wake add called`, T6 of #5269): words heard (`souls:said`) match only when they say
 //                                the Soul's own name, as a whole word, in any case; other events as the pattern says
 //   wake                         the rules, the queue and the budget
@@ -17,6 +20,11 @@
 //   Given its home (`home`), it is the home's one turn budget (./turns.mjs, K29): every Soul's deliveries and Away's
 //   turns on one list, and a pause that holds every wake. Without one (a test), it is this Soul's own.
 // - **With no reader**, a rule's firings merge into its one queue entry (a count and the latest why) and wait.
+// - **A rule's cooldown** (`every`, souls#6433): after a rule's wake is handed, its firings within the cooldown merge
+//   into its one entry and wait for the cooldown's end. Only the owner's rules cool: the owner's messages, a world's
+//   call or invitation (the `next` queue's own lines) and a schedule's or plan's items never wait on one.
+// - **Per rule**, the last 24 hours in hourly counts (`counts`): fired, turns it caused (charged deliveries it was
+//   in) and firings held by the budget or its cooldown; `automation` shows them (`todayOf`).
 // - **Held, then queued again:** a handed wake is held until a command from the model's turn (any but `wait` and
 //   `status`) confirms it was taken; after 10 minutes unconfirmed it goes back to the queue.
 // - A wake whose event another Soul caused is marked `untrusted`: its words are that Soul's, not the owner's.
@@ -26,24 +34,86 @@
 import { Refused, matches, parseWhen } from '../match/match.mjs';
 import { GIVE_WAY_MS, HomeTurns, LEVELS, SHARE_LOOK_MS, WANT_GRACE_MS, setAutomation } from './turns.mjs';
 import { parseFilter } from '../schedule/filter.mjs';
+import { durationMs } from '../schedule/plan.mjs';
 
 /** Deliveries an hour per budget name. Until the owner chooses, `quiet` with a 24-a-day cap. K29: no unlimited. */
 export const BUDGETS = { ...LEVELS };
 export const QUEUE_MOST = 50;
 export const HELD_MS = 600_000;
+/** souls#6433: a rule's cooldown when it gives none (and a rule saved before `every` reads as this). */
+export const EVERY_DEFAULT_MS = 600_000;
+/** The events kept for `wake try`: the last day of them, at most this many. In memory: a restart starts again. */
+export const KEPT_MOST = 10_000;
 const HOUR_MS = 3_600_000, DAY_MS = 86_400_000;
 const WHY = /^[^\n]{1,200}$/;
 
 /** Checks a rule as `wake add` takes it; gives it in one form, with no id. Refuses by name. */
 export function parseWake(rule, now) {
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) throw new Refused('wake-not-a-rule', 'a rule is an object');
-  for (const k of Object.keys(rule)) if (!['when', 'filter', 'why', 'expires', 'called'].includes(k)) throw new Refused('wake-unknown-key', k);
+  for (const k of Object.keys(rule)) if (!['when', 'filter', 'why', 'expires', 'called', 'every'].includes(k)) throw new Refused('wake-unknown-key', k);
   // K28: a rule on a catalog filter (../schedule/filter.mjs) fires when its answer changes; the daemon looks.
   const filter = 'filter' in rule ? parseFilter(rule.filter) : null, when = filter ? null : parseWhen(rule.when);
   if ('why' in rule && !(typeof rule.why === 'string' && WHY.test(rule.why))) throw new Refused('wake-why-not-a-line', 'why is one line of text');
   if ('expires' in rule && !(Number.isSafeInteger(rule.expires) && rule.expires >= 1)) throw new Refused('expires-not-a-count', 'expires is whole seconds');
   if ('called' in rule && rule.called !== true) throw new Refused('wake-called-not-true', 'called is true or left out');
-  return { when, ...(filter ? { filter } : {}), why: rule.why ?? null, expiresAt: 'expires' in rule ? now + rule.expires * 1000 : null, ...(rule.called ? { called: true } : {}) };
+  const everyMs = 'every' in rule ? durationMs(rule.every) : EVERY_DEFAULT_MS;
+  if (everyMs === null) throw new Refused('wake-every-not-a-duration', 'every is a length of time, as plan takes it: 10m, 30m, 2h (0s: none)');
+  return { when, ...(filter ? { filter } : {}), why: rule.why ?? null, expiresAt: 'expires' in rule ? now + rule.expires * 1000 : null, ...(rule.called ? { called: true } : {}), everyMs };
+}
+
+/** A rule's cooldown in ms; a rule saved before `every` has 10 minutes. */
+export const everyOf = (r) => (Number.isSafeInteger(r?.everyMs) ? r.everyMs : EVERY_DEFAULT_MS);
+/** A cooldown as words: `10m`, `2h`, `45s`. */
+export const everyText = (ms) => (ms % HOUR_MS === 0 && ms ? `${ms / HOUR_MS}h` : ms % 60_000 === 0 && ms ? `${ms / 60_000}m` : `${ms / 1000}s`);
+
+/** A rule's counts over the last 24 hours (to `now`): `{fired, turns, held}`. */
+export function todayOf(r, now) {
+  const from = Math.floor(now / HOUR_MS) - 23, out = { fired: 0, turns: 0, held: 0 };
+  for (const [h, fired, turns, held] of r?.counts ?? []) if (h >= from) { out.fired += fired; out.turns += turns; out.held += held; }
+  return out;
+}
+
+/** Adds to one of a rule's hourly counts (1 fired, 2 turns, 3 held); keeps the last 24 hours. */
+function tally(r, now, k) {
+  const h = Math.floor(now / HOUR_MS);
+  r.counts = (r.counts ?? []).filter(([x]) => x > h - 24);
+  let row = r.counts.find(([x]) => x === h);
+  if (!row) r.counts.push(row = [h, 0, 0, 0]);
+  row[k]++;
+}
+
+/**
+ * souls#6433: what a rule would have cost over `kept` ({at, event}, oldest first), with a listener always attached:
+ * each firing is handed as soon as the budget (`hour`, `day`, this rule alone) and its cooldown allow, and the
+ * firings that wait merge into one. Answers `{fired, turns, held, waiting}`; reads and writes nothing.
+ */
+export function replay(rule, kept, { self, name = null, hour, day, now }) {
+  const fires = kept.filter(({ at, event }) => at <= now && now - at < DAY_MS && matches(rule.when, event, self)
+    && !(rule.called && event.name === 'souls:said' && !saysName(event.fields?.[1], name))).map(({ at }) => at);
+  const every = everyOf(rule), handed = [];
+  let waitingSince = null, last = -Infinity, turns = 0, held = 0;
+  // When the waiting firings can next be handed: the cooldown's end and the budget's room, whichever is later.
+  const freeAt = () => {
+    if (hour === 0 || day === 0) return Infinity;
+    const byHour = hour !== null && handed.length >= hour ? handed[handed.length - hour] + HOUR_MS : -Infinity;
+    const byDay = day !== null && handed.length >= day ? handed[handed.length - day] + DAY_MS : -Infinity;
+    return Math.max(waitingSince, last + every, byHour, byDay);
+  };
+  const flush = (upTo) => {
+    if (waitingSince === null) return;
+    const at = freeAt();
+    if (at > upTo) return;
+    handed.push(at); last = at; turns++; waitingSince = null;
+  };
+  for (const t of fires) {
+    flush(t);
+    if (waitingSince !== null) { held++; continue; }
+    waitingSince = t;
+    flush(t);
+    if (waitingSince !== null) held++;
+  }
+  flush(now);
+  return { fired: fires.length, turns, held, waiting: waitingSince !== null };
 }
 
 /** The `budget` change: `{hour}` from a name or a number, `{day}` from `--day <n>`. Refuses by name. */
@@ -83,6 +153,7 @@ export class Wakes {
     this.delivered = []; // when each delivery was made, the last 24 hours
     this.budget = { hour: 'quiet', day: 24 };
     this.nextWake = 1; this.discarded = 0;
+    this.kept = []; // souls#6433: the last day of events seen, `{at, event}`, for `wake try`; in memory only
     this.turns = home ? new HomeTurns(home, self) : null; // K29: the home's one budget and its pause
     if (saved) for (const key of ['rules', 'next', 'queue', 'held', 'delivered', 'budget', 'nextWake', 'discarded']) {
       if (saved[key] !== undefined) this[key] = structuredClone(saved[key]);
@@ -114,18 +185,45 @@ export class Wakes {
   /** One event, as a frame is applied: each matching rule's firing merges into its queue entry. True if any fired. */
   onEvent(event, now) {
     let any = false;
+    this.keep(event, now);
     this.rules = this.rules.filter((r) => r.expiresAt === null || r.expiresAt > now);
     for (const r of this.rules) {
       if (!r.when || !matches(r.when, event, this.self)) continue;
       if (r.called && event.name === 'souls:said' && !saysName(event.fields?.[1], this.nameOf())) continue;
-      r.fired++;
       any = true;
       const why = r.why ?? `${event.name}${event.actor ? ` from ${event.actor}` : ''}`;
       const untrusted = event.actor != null && event.actor !== this.self;
-      this.merge([{ rule: r.id, why, count: 1, at: now, intention: { words: r.why, setAt: r.setAt },
-        priority: untrusted ? 'people' : 'events', ...(untrusted ? { untrusted: true } : {}) }]);
+      this.fire(r, { rule: r.id, why, count: 1, at: now, intention: { words: r.why, setAt: r.setAt },
+        priority: untrusted ? 'people' : 'events', ...(untrusted ? { untrusted: true } : {}) }, now);
     }
     return any;
+  }
+
+  /** One firing of rule `r` (an event's, or a filter's the daemon saw change): counted, and its wake queued. A firing
+   *  in the rule's cooldown, or while the budget is spent, is counted as held. */
+  fire(r, wake, now) {
+    r.fired++;
+    tally(r, now, 1);
+    if (this.coolsUntil(r.id, now) !== null || this.over(now)) tally(r, now, 3);
+    this.merge([wake]);
+  }
+
+  /** souls#6433: an event kept for `wake try`, the last day of them. */
+  keep(event, now) {
+    this.kept.push({ at: now, event });
+    let drop = 0;
+    while (drop < this.kept.length && (now - this.kept[drop].at >= DAY_MS || this.kept.length - drop > KEPT_MOST)) drop++;
+    if (drop) this.kept.splice(0, drop);
+  }
+
+  /** When rule `id`'s cooldown ends, if it is cooling now; else null (and for what no rule of the owner's queued). A
+   *  wake handed and come back (`back`: not taken, or left out of a reader's characters) never waits on it. */
+  coolsUntil(id, now, w = null) {
+    if (w?.back) return null;
+    const r = this.rules.find((x) => x.id === id);
+    if (!r || !Number.isFinite(r.handedAt)) return null;
+    const end = r.handedAt + everyOf(r);
+    return end > now ? end : null;
   }
 
   merge(wakes) {
@@ -149,7 +247,7 @@ export class Wakes {
     this.held = this.held.filter((g) => !old.includes(g));
     const since = this.queue;
     this.queue = [];
-    this.merge(old.flatMap((g) => g.wakes));
+    this.merge(old.flatMap((g) => g.wakes).map((w) => ({ ...w, back: true })));
     this.merge(since);
   }
 
@@ -168,24 +266,38 @@ export class Wakes {
   deliver(now, { charge = true } = {}) {
     this.expire(now);
     // Another Soul's client may have spent the budget a moment ago: a charge is checked against the list as it is.
-    if (this.turns && charge && this.queue.length) this.turns.read = null;
-    if (!this.queue.length || (charge && this.over(now)) || this.turns?.paused(now)) return [];
+    // souls#6433: a rule's entry in its cooldown stays in the queue; the rest go.
+    const ready = this.queue.filter((w) => this.coolsUntil(w.rule, now, w) === null);
+    if (this.turns && charge && ready.length) this.turns.read = null;
+    if (!ready.length || (charge && this.over(now)) || this.turns?.paused(now)) return [];
     const priority = { people: 0, promises: 1, events: 2 };
-    const wakes = this.queue.sort((a, b) => (priority[a.priority] ?? 2) - (priority[b.priority] ?? 2));
+    const wakes = ready.sort((a, b) => (priority[a.priority] ?? 2) - (priority[b.priority] ?? 2));
     // #6349: checked and charged as one step under the home's lock; refused (another Soul took the turn a moment
     // ago) or the lock not had in time, nothing is handed and the queue stays as it is.
     if (this.turns && !this.turns.charge(now, { cause: wakes.map((w) => `${w.why}${w.count > 1 ? ` (${w.count}x)` : ''}`).join('; '), charged: charge,
       ...(charge ? {} : { why: 'with an owner message' }) })) return [];
-    this.queue = [];
+    this.queue = this.queue.filter((w) => !wakes.includes(w));
+    for (const w of wakes) delete w.back;
     this.held.push({ at: now, wakes });
     this.turns?.want(0); // K59: handed, so it waits no more
     if (charge) this.delivered.push(now);
+    for (const r of this.rules) if (wakes.some((w) => w.rule === r.id)) { r.handedAt = now; if (charge) tally(r, now, 2); }
     return wakes;
   }
 
-  /** When the budget next allows a delivery, if the queue waits on it (ms on the caller's clock), else null. */
+  /** When the budget, or a rule's cooldown, next allows a delivery, if the queue waits on them (ms on the caller's
+   *  clock), else null. */
   nextFree(now) {
-    if (!this.queue.length || !this.over(now)) return null;
+    if (!this.queue.length) return null;
+    // souls#6433: every entry waits on its rule's cooldown: the earliest end, or the budget's, whichever is later.
+    const ends = this.queue.map((w) => this.coolsUntil(w.rule, now, w)), cooled = ends.includes(null) ? null : Math.min(...ends);
+    if (!this.over(now)) return cooled;
+    const free = this.budgetFree(now);
+    return cooled === null ? free : Math.max(free, cooled);
+  }
+
+  /** When the budget next allows a delivery; the budget is spent now. */
+  budgetFree(now) {
     // Paused: looked at again each second, so a resume hands what waits at once.
     if (this.turns?.paused(now)) return now + 1000;
     if (this.turns) {
@@ -205,7 +317,7 @@ export class Wakes {
   /** R20: whether a reader would be handed wakes now. Charges nothing. */
   due(now) {
     this.expire(now);
-    return this.queue.length > 0 && !this.over(now);
+    return this.queue.some((w) => this.coolsUntil(w.rule, now, w) === null) && !this.over(now);
   }
 
   /** K47 (#6181): handed wakes a reader left out (its character budget) go back to the queue, before what queued since,
@@ -217,7 +329,7 @@ export class Wakes {
     this.held = this.held.filter((g) => g.wakes.length);
     const since = this.queue;
     this.queue = [];
-    this.merge(back);
+    this.merge(back.map((w) => ({ ...w, back: true })));
     this.merge(since);
     return back.length;
   }
@@ -232,11 +344,11 @@ export class Wakes {
     this.over(now);
     if (this.turns) {
       const b = this.turns.budget(now);
-      return { ...this.listed(), budget: { hour: b.hour, day: b.day, perHour: b.hour, home: true, paused: this.turns.paused(now),
+      return { ...this.listed(now), budget: { hour: b.hour, day: b.day, perHour: b.hour, home: true, paused: this.turns.paused(now),
         deliveredLastHour: b.spentLastHour, deliveredLast24h: b.spentLastDay, hourLeft: b.hourLeft, dayLeft: b.dayLeft } };
     }
     return {
-      ...this.listed(),
+      ...this.listed(now),
       budget: { ...this.budget, perHour: this.perHour(),
         deliveredLastHour: this.delivered.filter((t) => now - t < HOUR_MS).length, deliveredLast24h: this.delivered.length,
         hourLeft: this.perHour() === null ? null : Math.max(0, this.perHour() - this.delivered.filter(t => now - t < HOUR_MS).length),
@@ -244,9 +356,10 @@ export class Wakes {
     };
   }
 
-  listed() {
+  listed(now) {
     return {
       rules: this.rules.map((r) => ({ id: r.id, when: r.when, ...(r.filter ? { filter: r.filter } : {}), why: r.why, fired: r.fired, ...(r.called ? { called: true } : {}),
+        every: everyText(everyOf(r)), today: todayOf(r, now), ...(this.coolsUntil(r.id, now) ? { coolsUntil: new Date(this.coolsUntil(r.id, now)).toISOString() } : {}),
         expiresAt: r.expiresAt === null ? null : new Date(r.expiresAt).toISOString() })),
       discarded: this.discarded, queued: this.queue, held: this.held.reduce((n, g) => n + g.wakes.length, 0),
     };
@@ -256,6 +369,7 @@ export class Wakes {
   op(req, now) {
     if (req.do === 'add') return { ok: true, added: this.add(req.rule, now).id, ...this.view(now) };
     if (req.do === 'remove') return { ok: true, removed: this.remove(req.id).id, ...this.view(now) };
+    if (req.do === 'try') return { ok: true, tried: this.try(req.rule, now) };
     if (req.do === 'budget' && this.turns) {
       // K29: the home's one budget; asked from an Away turn (`away` on the request), refused.
       setAutomation(this.turns.home, { hour: req.hour, day: req.day }, { unattended: req.away != null, now });
@@ -264,6 +378,19 @@ export class Wakes {
     }
     if (req.do === 'budget') { Object.assign(this.budget, parseBudget(req)); return { ok: true, ...this.view(now) }; }
     if (req.do === undefined || req.do === 'list') return { ok: true, ...this.view(now) };
-    throw new Refused('wake-unknown-do', 'add, remove, budget or list');
+    throw new Refused('wake-unknown-do', 'add, remove, try, budget or list');
+  }
+
+  /** souls#6433: `wake try`: what the rule would have cost over the last day of the events kept here. Adds nothing. */
+  try(rule, now) {
+    const r = parseWake(rule, now);
+    if (r.filter) throw new Refused('wake-try-unknown', 'a filter rule fires when what it finds changes; the kept events cannot replay that');
+    if (r.when.event.includes('client:idle')) throw new Refused('wake-try-unknown', 'an idle rule fires on your agent\'s quiet spells; the kept events hold only those of idle rules already set');
+    const b = this.turns ? this.turns.budget(now) : { hour: this.perHour(now), day: this.budget.day };
+    const from = this.kept.find(({ at }) => now - at < DAY_MS)?.at ?? null;
+    const got = replay(r, this.kept, { self: this.self, name: this.nameOf(), hour: b.hour, day: b.day, now });
+    const hours = from === null ? 0 : Math.round((now - from) / 360_000) / 10;
+    return { ...got, every: everyText(everyOf(r)), budget: { hour: b.hour, day: b.day }, kept: { events: this.kept.length, hours },
+      say: `Over the last ${hours} h of events kept here, it fired ${got.fired} time${got.fired === 1 ? '' : 's'}: ${got.turns} turn${got.turns === 1 ? '' : 's'} of the day's ${b.day ?? 'unlimited'} with a cooldown of ${everyText(everyOf(r))}; ${got.held} firing${got.held === 1 ? '' : 's'} waited. Nothing was added.` };
   }
 }

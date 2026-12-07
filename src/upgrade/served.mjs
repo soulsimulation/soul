@@ -19,7 +19,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { Refused, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
@@ -343,7 +343,20 @@ export async function handOver(home, { within = 10_000 } = {}) {
  * `/v1/config` is asked within `within`: the agent runs `upgrade` at every session's start, so a network that drops
  * what it is sent costs a few seconds and `upgrade.unreachable`, not the 30 s a file is given.
  */
-export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN_MS }) {
+export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN_MS, auto = false, lockWait = INSTALL_LOCK_WAIT_MS }) {
+  if (auto) return bundleStep({ home, version, within });
+  // #6436: an `upgrade` asked for (not the running client's own, auto.mjs) takes the home's one install lock, waiting
+  // for an install under way, and tries again a version that failed by itself.
+  for (const until = Date.now() + lockWait; !takeInstallLock(home);) {
+    if (Date.now() >= until) throw new Refused('upgrade.busy', 'the client is installing itself in this home now; run `upgrade` again in a minute');
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  try {
+    try { if (JSON.parse(readFileSync(join(home, AUTO_RECORD), 'utf8')).ok === false) rmSync(join(home, AUTO_RECORD), { force: true }); } catch { /* none */ }
+    return await bundleStep({ home, version, within });
+  } finally { dropInstallLock(home); }
+}
+async function bundleStep({ home, version, within }) {
   const cfg = readConfig(home), site = siteOfHome(cfg), have = cfg.client ?? version;
   if (!site) return { current: true, version: have, note: 'no site yet: pair a Soul first' };
   const c = await servedBy(site, within);
@@ -360,7 +373,70 @@ export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN
 // An agent starting a session runs `upgrade` itself (4 Dec, the skill's first rule; until then it asked its owner
 // first). `status` and `look` say `update` too: they ask the home's site what it serves (souls.mjs), not the platform
 // feed, which is read every 6 h.
-export const CHECK_EVERY_MS = 10 * 60_000, CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
+// #6436: SOULS_CLIENT_CHECK_MS is a test's shorter interval (at least 1 s), nothing else.
+export const CHECK_EVERY_MS = Math.max(Number(process.env.SOULS_CLIENT_CHECK_MS) || 10 * 60_000, 1000), CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
+/** #6436: what the running client's own install did last (auto.mjs). */
+export const AUTO_RECORD = join('upgrade', 'auto.json');
+
+/**
+ * #6436: one install per home at a time, the running client's own (auto.mjs) or one asked for (`upgrade`):
+ * `upgrade/auto.lock`, made with `wx`, holding the installer's process id. A lock whose process ended, or older than
+ * LOCK_STALE_MS (an installer takes minutes; a process id can be reused), is stale. Only the holder of the takeover
+ * marker (`auto.lock.take`, made with `wx`) removes a stale lock, so two takers never both win.
+ */
+export const INSTALL_LOCK = join('upgrade', 'auto.lock');
+const LOCK_STALE_MS = 30 * 60_000, LOCK_FRESH_MS = 60_000, INSTALL_LOCK_WAIT_MS = 60_000;
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+function stale(file, now = Date.now()) {
+  let pid = NaN, at = 0;
+  try { pid = Number(readFileSync(file, 'utf8')); at = statSync(file).mtimeMs; } catch { return false; }
+  if (now - at > LOCK_STALE_MS) return true;
+  return Number.isSafeInteger(pid) && pid > 0 ? !alive(pid) : now - at > LOCK_FRESH_MS;
+}
+/** The home's install lock, for process `pid`; false when another holds it. */
+export function takeInstallLock(home, pid = process.pid) {
+  const lock = join(home, INSTALL_LOCK), take = `${lock}.take`;
+  mkdirSync(join(home, 'upgrade'), { recursive: true, mode: 0o700 });
+  const make = () => { try { writeFileSync(lock, `${pid}\n`, { flag: 'wx', mode: 0o600 }); return true; } catch { return false; } };
+  if (make()) return true;
+  if (!stale(lock)) return false;
+  // A marker left by a taker that ended mid-takeover is itself stale after a minute.
+  try { if (Date.now() - statSync(take).mtimeMs > LOCK_FRESH_MS) rmSync(take, { force: true }); } catch { /* none */ }
+  try { writeFileSync(take, `${pid}\n`, { flag: 'wx', mode: 0o600 }); } catch { return false; }
+  try {
+    if (!stale(lock)) return false; // taken over by another between the look and the marker
+    rmSync(lock, { force: true });
+    return make();
+  } finally { rmSync(take, { force: true }); }
+}
+/** Names `pid` as the lock's holder (the installer a running client started). */
+export const passInstallLock = (home, pid) => writeFileSync(join(home, INSTALL_LOCK), `${pid}\n`, { mode: 0o600 });
+export function dropInstallLock(home, pid = process.pid) {
+  try { if (Number(readFileSync(join(home, INSTALL_LOCK), 'utf8')) === pid) rmSync(join(home, INSTALL_LOCK), { force: true }); } catch { /* gone */ }
+}
+
+/**
+ * #6436: the running client's own install put back, when a Soul's new process did not answer: the client kept back
+ * (`bin/eden-<from>.mjs`), its skill and config.json as the install found it (`upgrade/config-last.json`), then the
+ * hand-over. Only what `install` changed: never a crossing from today's client (upgrade.json, a Soul's folder,
+ * credentials.json), and no `skippedClient`: the version is tried again when `upgrade` is run.
+ */
+export async function revertServed(home, { from, to }) {
+  const bin = join(home, 'bin'), kept = join(bin, `eden-${from}.mjs`), cfg = readConfig(home);
+  if (cfg.client !== to || !existsSync(kept) || !existsSync(join(home, KEPT_CONFIG))) throw new Refused('upgrade.not-kept', `the client ${from} was not kept back`);
+  const was = JSON.parse(readFileSync(join(home, KEPT_CONFIG), 'utf8'));
+  renameSync(kept, join(bin, 'eden.mjs'));
+  const skill = cfg.previousSkill ? join(bin, `skill-${cfg.previousSkill}.md`) : null;
+  if (skill && existsSync(skill)) {
+    const bytes = readFileSync(skill);
+    for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f)) writeFileSync(f, bytes); }
+    renameSync(skill, join(bin, 'skill.md'));
+  }
+  // The client the install found kept back is gone (one version is kept): the record names none then.
+  if (was.previousClient && !existsSync(join(bin, `eden-${was.previousClient}.mjs`))) { was.previousClient = null; delete was.previousSkill; }
+  updateConfig(home, (x) => { for (const k of Object.keys(x)) delete x[k]; Object.assign(x, was, { clientLib: { ...was.clientLib, ...cfg.clientLib } }); });
+  return { revertedTo: from, handedOver: await handOver(home) };
+}
 const CHECKED = '.client-check.json', X_Y_Z = /^\d+\.\d+\.\d+$/;
 
 /**

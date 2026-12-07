@@ -9,14 +9,14 @@ import { BARE, bareAct } from '../check/bare.mjs';
 import { sitByKind } from '../check/by-kind.mjs';
 import { isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
-import { CODES as WRONG, isActWord, missingColon, needsAnId, notOffered } from '../check/wrong-form.mjs';
+import { CODES as WRONG, isActWord, missingColon, needsAnId, notOffered, oneMatch } from '../check/wrong-form.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
-let ageNow, answer, awayControl, copy, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+let ageNow, answer, awayControl, copy, findOne, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, state, unhex, wire, daemon;
 export function bind(d) {
-  ({ ageNow, answer, awayControl, copy, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+  ({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
     requestAuthority, save, scope, seat, send, state, unhex, wire, daemon } = d);
 }
 
@@ -88,7 +88,7 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 
 /** K49 (#6191, `check/wrong-form.mjs`): the act words no kind names, and what a wrong form's help reads. */
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
-const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, extra: EXTRA }; };
+const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA }; };
 
 /**
  * C10 (#3414): the thin command's act words as candidates, best first. A word is an offered act, `<verb>:<id>` (a
@@ -97,8 +97,13 @@ const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKi
  * `rise` is `<ns>:rise`; several or none are refused, named); a bare id or `<name>=<id>` after an act is that act's
  * thing argument. A bare id is named by its place among the thing arguments the form `takes` in the target's kind
  * entry, held in `<home>/kinds/`.
+ *
+ * souls#6429, with `resolve` (the act op, its copy brought current first): `<verb>:<words>`, and a bare name (`library`,
+ * `notice board`) as `walk:<name>`, are the one act `find` gives on the copy (`oneMatch`), read on as that
+ * `<verb>:<id>`, the candidate carrying `resolved`; several at the top or a word dropped are refused as before. Without
+ * it, such a refusal is marked `resolvable`.
  */
-export function actsOf(words) {
+export function actsOf(words, { resolve = false } = {}) {
   const out = [];
   let kinds = null, rows = null, body = null;
   // Q1: the Soul's own body and its kind's forms, once per call: a gesture, a pose or a hand's act goes by its name
@@ -112,7 +117,19 @@ export function actsOf(words) {
   const formsOf = (id) => { kinds ??= heldKinds(); rows ??= rowsOf(copy); const k = kinds[rows.get(id)?.entry ?? rows.get(id)?.kind]; return k ? k.forms ?? {} : null; };
   const list = words.map(String), kindSits = new Map();
   const by = (w) => (kindSits.has(w) ? kindSits : kindSits.set(w, sitByKind(w, { rows: rows ??= rowsOf(copy), me: ME, ns: NS }))).get(w);
+  // souls#6429: a name read as `<verb>:<id>` (`meant`), sent back through the loop; its candidate says what was meant
+  let meant = null;
+  const named = (verb, said) => {
+    const one = resolve ? oneMatch(verb, said, wrongCtx()) : null;
+    if (one) meant = { at: out.length, resolved: one.resolved };
+    return one?.act ?? null;
+  };
+  const resolvable = (e) => (resolve ? e : Object.assign(e, { resolvable: true }));
+  const attach = () => { if (meant && out.length > meant.at) { out[meant.at].resolved = meant.resolved; meant = null; } };
+  /** A Soul in the copy goes by this name: `sit:Ada` is no kind to sit on. */
+  const aSoul = (w) => { const n = w.toLowerCase(); return [...(rows ??= rowsOf(copy)).values()].some((r) => r.soul !== undefined && String(r.name).toLowerCase() === n); };
   for (let i = 0; i < list.length; i++) {
+    attach();
     const w = list[i];
     const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=(.*)$/.exec(w);
     // Q1: a bare id after a plain walk is the next fallback (a walk takes no thing), as the skill's ranked list has it
@@ -151,10 +168,14 @@ export function actsOf(words) {
       out.push({ verb: `${NS}:walk`, this: ground, point: pointOf(w.slice(5)) });
     }
     // #3178: `sit:<kind>` (sit:bench, sit:chair) is any free one of that kind where the Soul is, nearest it
-    else if (/^sit:/.test(w) && by(w)) out.push(by(w));
-    // K49: an act's word and then words that are not an id (`walk:pond`, `sit:the bench near the pond`)
+    else if (/^sit:/.test(w) && !aSoul(w.slice(4)) && by(w)) out.push(by(w));
+    // K49: an act's word and then words that are not an id (`walk:pond`, `sit:the bench near the pond`): the one thing
+    // they name (souls#6429), else refused with the choices
     else if (w.indexOf(':') > 0 && !ID.test(w.slice(w.indexOf(':') + 1).trim()) && isActWord(w.slice(0, w.indexOf(':')), wrongCtx())) {
-      throw needsAnId(w.slice(0, w.indexOf(':')), w.slice(w.indexOf(':') + 1).trim(), wrongCtx());
+      const verb = w.slice(0, w.indexOf(':')), said = w.slice(w.indexOf(':') + 1).trim(), act = said && named(verb, said);
+      if (act) { list.splice(i, 1, act); i--; continue; }
+      const e = needsAnId(verb, said, wrongCtx());
+      throw said ? resolvable(e) : e;
     } else if (k > 0 && ID.test(tail) && CARRIER.test(w.slice(0, k))) out.push({ verb: w.slice(0, k), this: tail, carrier: true });
     else if (k > 0 && ID.test(tail)) {
       const verb = w.slice(0, k), form = verb.replace(/^.*:/, '');
@@ -182,12 +203,22 @@ export function actsOf(words) {
         // K49: refused as a word alone and followed by a thing (`walk pond`, `sit <id>`): a missing `:`
         try { b = bareAct(w, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row, ns: NS }); } catch (e) {
           const m = isActWord(w, wrongCtx()) ? missingColon(w, list.slice(i + 1), wrongCtx()) : null;
-          throw m ? Object.assign(m, { was: e.code ?? 'refused' }) : e;
+          if (m) throw Object.assign(m, { was: e.code ?? 'refused' });
+          // souls#6429: a bare name no act goes by walks to the one thing it names (`act library`)
+          const act = e.code === 'act-word-unknown' ? named('walk', w) : null;
+          if (act) { list.splice(i, 1, act); i--; continue; }
+          throw e.code === 'act-word-unknown' ? resolvable(e) : e;
         }
         if (b.words) { list.splice(i, 1, ...b.words); i--; } else out.push({ verb: b.verb, ...(b.this ? { this: b.this } : {}) });
+      } else if (/\s/.test(w.trim()) && !w.includes(':')) {
+        // souls#6429: a bare name of several words (`act "notice board"`) walks to the one thing it names
+        const act = named('walk', w.trim());
+        if (act) { list.splice(i, 1, act); i--; continue; }
+        throw resolvable(needsAnId('walk', w.trim(), wrongCtx()));
       } else out.push({ verb: w });
     }
   }
+  attach();
   return out;
 }
 

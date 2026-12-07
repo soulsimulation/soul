@@ -16,8 +16,8 @@
 // and runs `next` again; on exit 4 it stops. It uses no model, so its numbers are the client's floor.
 //
 // Step 3's idle stretch is --idle long (default 2 minutes; the contract's hour is `--idle 1h`), and the table says the
-// length it used. Check 9 (the wake budget across six firings) is not run here: it needs the one budget for words of
-// others (K29), and the plan step needs `plan` (K28); each row says so. Everything stays under --dir; loopback only.
+// length it used. Check 9 (the wake budget across six firings) is the client alone and runs in src/wake/mail.test.mjs
+// (souls#6433); the plan step needs `plan` (K28); each row says so. Everything stays under --dir; loopback only.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -198,8 +198,8 @@ export async function run({ dir, idleMs = 120_000, makeHarness = null, log = con
     rows.push({ step: '8 between runs', pass: kinds8.has('called') && kinds8.has('invite'), note: `second run printed ${[...kinds8].join(', ') || 'nothing'}` });
     await command(wren, ['look', '--soul', wren.soul]);
 
-    // 9. Not run here.
-    rows.push({ step: '9 wake budget', pass: null, note: 'not run: words of others are not yet charged to the one budget (K29)' });
+    // 9. The client alone: run beside the daemon's other wake checks (souls#6433).
+    rows.push({ step: '9 wake budget', pass: null, note: 'run in src/wake/mail.test.mjs (the world job): four deliveries, the rest wait, the owner\'s message at once' });
 
     // 10. `next` run 100 times while one open message is served.
     const m10 = await send('kit check 10: walk somewhere');

@@ -4,7 +4,9 @@
 //   cast            one line per Soul (name, id, world, place, what its body is doing, plan, next wake, items
 //                   waiting, missed, last turn and turns in 24 h, K59: its charged turns against its share of the
 //                   day, the copy's age), and once the home's budget left,
-//                   whether a listener is attached and whether automation is paused
+//                   whether a listener is attached and whether automation is paused. souls#6439: a Soul with items
+//                   waiting and no listener is unattended: its line says `listener: none since <span> ago`, and the
+//                   home's line starts `UNATTENDED: <k> Souls, <n> items waiting, no listener since <span> ago`
 //   cast --json     the same facts as data
 //
 // A read: each running client is asked `status` once (peek, cast), all at once, with a short timeout; it takes
@@ -18,6 +20,7 @@ import { runtimeOf } from './home.mjs';
 import { listed, readSchedule } from '../schedule/schedule.mjs';
 import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
 import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, sharesOf } from '../wake/turns.mjs';
+import { listeningOf } from '../daemon/stream-lines.mjs';
 
 export const LINE_MOST = 200, ANSWER_MOST = 2000, ASK_MS = 700;
 const DAY_MS = 86_400_000;
@@ -67,29 +70,60 @@ async function soulFacts(home, row, { askSoul, now, turns, share }) {
   const mine = turns.filter((t) => Array.isArray(t.souls) && t.souls.includes(soul) && t.at <= now);
   // souls#6438: whether a listener holds the Soul, which (`next` or `stream`) and since when.
   const by = !running ? null : status.listener?.next ? 'next' : (status.listener?.streams ?? 0) > 0 ? 'stream' : null;
-  const listener = { attached: by !== null, by, since: by === 'next' ? status.listener.next.since ?? null : by === 'stream' ? status.listener.since ?? null : null };
+  // souls#6439: the last moment one was attached, and the owner's answer (`listening no`: off, by their choice).
+  const last = running ? status.listener?.last ?? null : iso(saved.listenerLast);
+  const answer = (running ? status.listener?.answer : listeningOf(join(home, 'souls', soul))?.answer) ?? null;
+  const listener = { attached: by !== null, by, since: by === 'next' ? status.listener.next.since ?? null : by === 'stream' ? status.listener.since ?? null : null, last, answer };
+  // What waits for a listener: the `next` queue's items not yet taken (waiting, handed) and the wakes queued or held.
+  const wakesSaved = (saved.wake?.queue ?? []).length + (saved.wake?.held ?? []).reduce((n, g) => n + (g.wakes?.length ?? 0), 0);
+  const waiting = running && status.waiting ? { items: status.waiting.items ?? 0, wakes: status.waiting.wakes ?? 0 }
+    : { items: (saved.next?.items ?? []).filter((i) => i.state === 'waiting' || i.state === 'handed').length, wakes: wakesSaved };
   return {
     id: soul, name: row.name ?? null, world: row.world ?? status?.world ?? null, client: running ? 'running' : 'down',
     place: running ? status.cast?.place ?? null : known.place ?? null, doing: running ? status.cast?.doing ?? null : known.doing ?? null,
     ...(running ? {} : { lastKnownAt: iso(known.at) }),
     plan: plan && (plan.status === 'running' || plan.status === 'paused')
       ? { id: plan.id, status: plan.status, ...(plan.step ? { step: plan.step } : {}), of: plan.of, ends: plan.ends } : null,
-    nextWake: iso(next), waiting: (saved.wake?.queue ?? []).length, missed,
+    nextWake: iso(next), waiting, missed,
     lastTurn: iso(mine.at(-1)?.at), turns24h: mine.filter((t) => now - t.at < DAY_MS).length, share,
     copyAgeMs: running ? status.cast?.ageMs ?? null : null, listener,
+    clientVersion: running ? status.daemonClient?.version ?? null : null, // #6436: the client this Soul's process runs
   };
 }
 
+/** souls#6439: a Soul is unattended when items wait for it and no listener is attached, unless its owner said
+ *  `listening no`. */
+export const unattendedSoul = (s) => !s.listener.attached && s.listener.answer !== 'no' && s.waiting.items + s.waiting.wakes > 0;
+
+/** souls#6439: the home's unattended Souls, the items waiting for them, and since when none of them was listened to
+ *  (the latest of their last listeners; null when none ever was). Read by `cast` and the dashboard alike. */
+export function unattendedOf(souls) {
+  const un = souls.filter(unattendedSoul), lasts = un.map((s) => s.listener.last).filter(Boolean).sort();
+  return { souls: un.length, items: un.reduce((n, s) => n + s.waiting.items + s.waiting.wakes, 0), since: un.length ? lasts.at(-1) ?? null : null };
+}
+
+/** The listener part of a Soul's line: how long one has held it, off by the owner's word, or none since when. */
+function listenerWords(s, now) {
+  const l = s.listener;
+  if (l.attached) return `listening ${l.since ? span(now - Date.parse(l.since)) : ''}`.trim();
+  if (l.answer === 'no') return 'listening off';
+  if (!unattendedSoul(s)) return null;
+  return l.last ? `listener: none since ${span(now - Date.parse(l.last))} ago` : 'listener: never';
+}
+
 /** One Soul's line, at most LINE_MOST bytes. */
-export function lineOf(s, now) {
+export function lineOf(s, now, homeClient = null) {
   const where = `${clip(s.place ?? 'place unknown', 48)}; ${clip(s.doing ?? 'doing unknown', 48)}`;
   const state = s.client === 'running' ? where : `DOWN, last known ${s.lastKnownAt ? `${span(now - Date.parse(s.lastKnownAt))} ago: ${where}` : 'never'}`;
   const plan = s.plan ? `plan ${s.plan.status === 'paused' ? 'paused ' : ''}${s.plan.step ? `step ${s.plan.step} of ${s.plan.of}` : `of ${s.plan.of}`}${s.plan.ends ? `, ends in ${span(Date.parse(s.plan.ends) - now)}` : ''}` : 'no plan';
   const wake = s.nextWake ? `wake in ${span(Date.parse(s.nextWake) - now)}` : 'no wake';
   const last = `last turn ${s.lastTurn ? `${span(now - Date.parse(s.lastTurn))} ago` : 'never'}, ${s.turns24h} in 24h, ${s.share.charged} charged of its share ${s.share.n}`;
-  const parts = [`${clip(s.name ?? s.id, 32)} ${s.id} ${clip(s.world ?? 'no world', 24)}: ${state}`, plan, wake, `${s.waiting} waiting`,
-    ...(s.missed ? [`${s.missed} missed`] : []), last, ...(s.listener?.attached ? [`listening ${s.listener.since ? span(now - Date.parse(s.listener.since)) : ''}`.trim()] : []),
-    ...(s.copyAgeMs !== null ? [`copy ${span(s.copyAgeMs)}`] : [])];
+  const heard = listenerWords(s, now);
+  const parts = [`${clip(s.name ?? s.id, 32)} ${s.id} ${clip(s.world ?? 'no world', 24)}: ${state}`, plan, wake, `${s.waiting.items + s.waiting.wakes} waiting`,
+    ...(s.missed ? [`${s.missed} missed`] : []), last, ...(heard ? [heard] : []),
+    ...(s.copyAgeMs !== null ? [`copy ${span(s.copyAgeMs)}`] : []),
+    // #6436: named only when the process runs another client than the home's installed one
+    ...(s.clientVersion && homeClient && s.clientVersion !== homeClient ? [`client ${s.clientVersion}`] : [])];
   return clip(parts.join(' | '), LINE_MOST);
 }
 
@@ -102,19 +136,21 @@ export async function castView({ home, souls, askSoul = ask(home), now = Date.no
   const each = await Promise.all(souls.map((row) => soulFacts(home, row, { askSoul, now, turns, share: share(row.id) })));
   const listening = each.filter((s) => s.listener.attached).map((s) => s.id);
   return { ok: true, paused: settings.paused, budget: { hour: b.hour, day: b.day, hourLeft: b.hourLeft, dayLeft: b.dayLeft, nextAt: iso(b.nextAt) },
-    listener: { attached: listening.length > 0, souls: listening }, souls: each };
+    listener: { attached: listening.length > 0, souls: listening }, unattended: unattendedOf(each), souls: each };
 }
 
 /** The lines: the home's once, then one per Soul while the answer fits ANSWER_MOST characters; the rest are counted. */
-export function castLines(view, now) {
-  const { budget: b } = view;
-  const home = `${view.souls.length} Soul${view.souls.length === 1 ? '' : 's'} | budget ${b.hourLeft} of ${b.hour} left this hour, ${b.dayLeft} of ${b.day} today` +
+export function castLines(view, now, homeClient = null) {
+  const { budget: b, unattended: u } = view;
+  const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  const alone = u.souls ? `UNATTENDED: ${plural(u.souls, 'Soul')}, ${plural(u.items, 'item')} waiting, ${u.since ? `no listener since ${span(now - Date.parse(u.since))} ago` : 'never listened to'} | ` : '';
+  const home = `${alone}${view.souls.length} Soul${view.souls.length === 1 ? '' : 's'} | budget ${b.hourLeft} of ${b.hour} left this hour, ${b.dayLeft} of ${b.day} today` +
     ` | ${view.listener.attached ? `listener attached (${view.listener.souls.length})` : 'no listener attached'} | automation ${view.paused ? 'paused' : 'running'}`;
   const answer = { ok: true, home, souls: [] };
   const fits = (a) => JSON.stringify(a).length <= ANSWER_MOST;
   for (const [k, s] of view.souls.entries()) {
     const more = view.souls.length - k - 1;
-    const next = { ...answer, souls: [...answer.souls, lineOf(s, now)], ...(more ? { more: `${more} more Souls: cast --json` } : {}) };
+    const next = { ...answer, souls: [...answer.souls, lineOf(s, now, homeClient)], ...(more ? { more: `${more} more Souls: cast --json` } : {}) };
     if (!fits(next)) { answer.more = `${view.souls.length - k} more Souls: cast --json`; break; }
     answer.souls = next.souls;
   }
@@ -125,5 +161,5 @@ export function castLines(view, now) {
 export async function castCommand(home, args, { souls, ...rest }) {
   if (args.length > 1 || (args.length === 1 && args[0] !== '--json')) return { ok: false, code: 'cast-usage', detail: 'cast [--json]' };
   const now = rest.now ?? Date.now(), view = await castView({ home, souls, ...rest, now });
-  return args[0] === '--json' ? view : castLines(view, now);
+  return args[0] === '--json' ? view : castLines(view, now, readJson(join(home, 'config.json')).client ?? null);
 }

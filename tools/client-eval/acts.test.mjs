@@ -52,7 +52,9 @@ test('refusals by cause count every intent sent; per achieved act both the seat\
 });
 
 test('the battery: about 40 errands of every family asked, a probe for each reachable cause', () => {
-  assert.ok(ERRANDS.length >= 36 && ERRANDS.length <= 44, `${ERRANDS.length} errands`);
+  assert.ok(ERRANDS.length >= 36 && ERRANDS.length <= 48, `${ERRANDS.length} errands`);
+  // souls#6429: four name their target in the act: a place, a thing, the other Soul, and a name two things share
+  assert.deepEqual(ERRANDS.filter((e) => e.id.startsWith('name-') || e.id === 'probe-name-shared').length, 4);
   assert.equal(new Set(ERRANDS.map((e) => e.id)).size, ERRANDS.length);
   for (const family of ['walk', 'sit', 'take', 'read', 'eat', 'speak', 'join']) assert.ok(ERRANDS.some((e) => e.does === family && !e.probe), family);
   const aimed = new Set(ERRANDS.filter((e) => e.probe).map((e) => e.probe));

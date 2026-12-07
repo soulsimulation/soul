@@ -3,9 +3,10 @@
 // throws these; nothing is sent. The forms: a name or words where an id goes (`walk:pond`, `sit:the bench near the
 // pond`), a missing `:` (`walk pond`, `sit <id>`), and an act the thing does not offer (`eat:<chair>`).
 //
-// `ctx` is `{ rows, kinds, me, find, extra }`: the copy's rows by id, the kind entries held here, this Soul's body row
-// (or null), `find(words, verb)` → found rows as the `find` command gives them (nearest first), and `extra`, the act
-// words no kind names (the world's moves, the hands' words).
+// `ctx` is `{ rows, kinds, me, find, findOne, extra }`: the copy's rows by id, the kind entries held here, this Soul's
+// body row (or null), `find(words, verb)` → found rows as the `find` command gives them (nearest first), `findOne` the
+// same search's whole answer (`found`, `tied`, `unmatched`, `read`), and `extra`, the act words no kind names (the
+// world's moves, the hands' words).
 
 import { offersOf } from './offers.mjs';
 
@@ -39,12 +40,29 @@ export function answerOf(e) {
 }
 
 /** The acts `<verb>:<id>` on the things `words` find: those offering the verb first (`only`: those alone), never this
- *  Soul's own body. A walk takes any thing. */
+ *  Soul's own body. A walk takes any thing; a Soul found where none offers the verb is walked to (souls#6429). */
 function actsOnFound(verb, words, { find, me }, only = false) {
   const form = String(verb).replace(/-/g, '_');
   const pick = (v) => (find?.(words, v) ?? []).filter((r) => ID.test(String(r.id)) && r.id !== me?.id);
-  const found = form === 'walk' ? pick(null) : pick(form).length || only ? pick(form) : pick(null);
-  return found.slice(0, CHOICES_MOST).map((r) => ({ act: `${verb}:${r.id}`, name: r.name }));
+  const offering = form === 'walk' ? null : pick(form);
+  const found = !offering ? pick(null) : offering.length || only ? offering : pick(null);
+  const by = (r) => (offering && !offering.length && r.soul !== undefined ? 'walk' : verb);
+  return found.slice(0, CHOICES_MOST).map((r) => ({ act: `${by(r)}:${r.id}`, name: r.name }));
+}
+
+/**
+ * souls#6429: `<verb>:<words>` as the one act `find` on the copy gives for them, `{act, resolved}`; null when it finds
+ * none, ties several at the top (`tied`) or had to drop a word (`unmatched`): never a guess. A walk takes any placed
+ * row (one with a distance), any other verb a row whose kind offers it. `resolved` says what was meant, and how a
+ * forgiven word was read (`read`).
+ */
+export function oneMatch(verb, words, { findOne, me }) {
+  const form = String(verb).replace(/-/g, '_');
+  const a = String(words ?? '').trim() ? findOne?.(words, form === 'walk' ? null : form) : null, row = a?.found?.[0];
+  if (!row || a.tied || a.unmatched?.length || !ID.test(String(row.id)) || row.id === me?.id) return null;
+  if (form === 'walk' && row.metres === undefined) return null;
+  return { act: `${verb}:${row.id}`, resolved: { words, id: row.id, name: row.name, ...(row.metres !== undefined ? { metres: row.metres } : {}),
+    ...(row.in ? { in: row.in } : {}), ...(a.read?.length ? { read: a.read } : {}) } };
 }
 
 const said = (acts) => (acts.length ? `: try ${acts[0].act} (${acts[0].name})` : ': nothing in the copy goes by those words; look, or find it by other words');

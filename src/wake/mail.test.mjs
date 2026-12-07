@@ -6,7 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -88,7 +88,8 @@ after(async () => {
 test('A1 (the daemon\'s half): a rule fires and the open reader returns its wake within 5 s', async () => {
   await ask({ op: 'wait', seconds: 0 }); // what happened at sign-in, taken
   await ask({ op: 'wake', do: 'budget', hour: 6 }); // this latency fixture deliberately exercises five deliveries
-  const added = await ask({ op: 'wake', do: 'add', rule: { when: { event: 'eden:say', toMe: true }, why: 'someone spoke to you' } });
+  // No cooldown (souls#6433): these deliveries come back to back, held only by the budget.
+  const added = await ask({ op: 'wake', do: 'add', rule: { when: { event: 'eden:say', toMe: true }, why: 'someone spoke to you', every: '0s' } });
   assert.equal(added.added, 'w1');
   const ms = [];
   for (let k = 0; k < 5; k++) {
@@ -244,4 +245,33 @@ test('#3782: pending carries the brief look gives, after the messages and arriva
   report.pendingBytes = { brief: bytes(p.brief), rest: bytes(rest), whole: bytes(p) };
   assert.ok(bytes(rest) <= BRIEF_MOST + 600, JSON.stringify(report.pendingBytes));
   await ask({ op: 'ack', id: m.id, reply: 'here', close: 'done' });
+});
+
+test('check 9 (the automation contract, section 6; souls#6433): a rule fires six times in an hour under the default budget, then the owner writes', async () => {
+  // A fresh hour: the default budget (4 an hour, 24 a day) and an empty list of turns.
+  await ask({ op: 'wake', do: 'budget', hour: 4, day: 24 });
+  rmSync(join(home, 'turns.jsonl'), { force: true });
+  await sleep(600); // the budget's read of the list is kept 500 ms
+  // No cooldown, so the budget alone holds the firings (`every` is the rule's own, here none).
+  const { added } = await ask({ op: 'wake', do: 'add', rule: { when: { event: 'test:check-nine' }, why: 'check 9', every: '0s' } });
+  let deliveries = 0;
+  for (let k = 0; k < 6; k++) {
+    assert.equal((await ask({ op: 'event', event: { name: 'test:check-nine', actor: 's_ada' } })).fired, true);
+    const got = await ask({ op: 'wait', seconds: 1 }, 6000);
+    if (got.wakes?.some((w) => w.rule === added)) { deliveries++; await ask({ op: 'look' }); } // the turn takes it
+  }
+  const rule = (await ask({ op: 'wake' })).rules.find((r) => r.id === added), waiting = (await ask({ op: 'wake' })).queued.find((q) => q.rule === added);
+  assert.equal(deliveries, 4, 'four deliveries');
+  assert.equal(waiting?.count, 2, 'the rest wait, merged into one');
+  assert.deepEqual(rule.today, { fired: 6, turns: 4, held: 2 });
+  // The owner writes: handed at once, whatever the budget.
+  const reader = ask({ op: 'wait', seconds: 30 }, 35_000);
+  await sleep(200);
+  const t0 = performance.now();
+  const { id } = await mailbox('put', { soul: GRANT, text: 'check 9: still there?' });
+  const got = await reader;
+  report.check9 = { deliveries, waiting: waiting.count, mailMs: Math.round(performance.now() - t0) };
+  assert.ok(got.events.some((e) => e.kind === 'mail' && e.id === id), JSON.stringify(got).slice(0, 300));
+  assert.ok(report.check9.mailMs < 5000, `${report.check9.mailMs} ms`);
+  await ask({ op: 'ack', id, reply: 'here', close: 'done' });
 });

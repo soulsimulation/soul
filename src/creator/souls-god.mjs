@@ -131,7 +131,9 @@
 //                                                --as borrows that kind's acts (no seat or bed); moves and goes as any thing
 //   souls-god.mjs status | quit                  the daemon: where it is; ended (`stop` too, today's word)
 //   souls-god.mjs catalog [--category c] [--has slot:sit|form:<f>|point:<role>|state:<field>]   every kind, one each
-//   souls-god.mjs find <words> [--category c] [--has ...] [--all]    kinds that match, best first, with why
+//   souls-god.mjs find <words> [--category c] [--has ...] [--all] [--undrawn]   kinds that match, best first, with
+//                                                why; kinds the page draws as a plain box (no looks) are left out and
+//                                                counted (left_out) unless --undrawn (also catalog, recommend)
 //   souls-god.mjs recommend <what you want to make> [--per n]        kinds per need, and an example batch
 //   souls-god.mjs taxonomy                       categories with counts, and what kinds offer (the --has names)
 //                                                these four read the world's kinds in the home; no daemon, no server;
@@ -180,7 +182,7 @@ import { homedir } from 'node:os';
 import { join, resolve as absolute } from 'node:path';
 import { DEFAULT_PKG, call } from '../daemon/client.mjs';
 import { findHome, makeHome, readSeat, soulsWithTokens, worldsOf } from '../home/home.mjs';
-import { answer as libraryAnswer, libraryOf } from './catalog.mjs';
+import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
 import { kitEntry } from './kit.mjs';
@@ -1303,7 +1305,7 @@ if (isMain(import.meta.url)) {
     recordEdit(home, req, answer);
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => (Array.isArray(n.at) ? { ...n, at: n.at.map(metres) } : n));
-    out(withFix({ ...answer, ...(asked.say ?? {}), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
+    out(withFix({ ...answer, ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}) }));

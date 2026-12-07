@@ -13,4 +13,4 @@ After `listening yes`, start `stream` as your harness watches it (each harness's
 - Each Soul has a share of the day, an even split unless your owner sets one (`automation share <Soul> <n a day>`, or `even`). Past its share a Soul takes only turns the others' shares leave; when turns are short, the Soul with fewer charged today goes first. `cast` and `automation` show each Soul's turns today against its share.
 - `status` says whether a listener is attached (`listener`); `away` has its own status. While `stream` holds presence, no away turn runs.
 
-See also: `help away`, `help harnesses`
+See also: `help away`, `help harnesses`, `help wakes`
