@@ -117,15 +117,15 @@ test('#5934 A1: no flag at all: a page that stays drawn counts, a blank one is r
   await assert.rejects(drawnOf(await page(60_000), { fallback: false }), { code: 'page-not-drawing' }, 'callers that need the hook still wait for it');
 });
 
-test('#5934 A3: the answer names the browser that drew it, and the words name the install', async () => {
+test('#5934 A3: the answer names the browser that drew it; with none, the words install nothing (souls#6425)', async () => {
   const home = mkdtempSync(join(tmpdir(), 'g10-')), out = join(home, 'x.png');
   const full = await shoot(parseShoot(['lamp']), { page: 'https://soul.example/v2/', out, profile: join(home, 'p'), pw: fakePw({ how: 'capture' }) });
   assert.equal(full.browser, 'chromium');
   const shell = await shoot(parseShoot(['lamp']), { page: 'https://soul.example/v2/', out, profile: join(home, 'p'), pw: fakePw({ how: 'capture', noFull: true }) });
   assert.equal(shell.browser, 'default', 'only the headless shell: Playwright\'s default drew it');
-  assert.match(NO_BROWSER, /npx playwright install chromium/);
-  assert.match(NO_BROWSER, /--only-shell/);
+  assert.match(NO_BROWSER, /Tell your owner pictures are not set up on this computer\. Install nothing\./);
+  assert.doesNotMatch(NO_BROWSER, /\bnpm\b|\bnpx\b/);
   const pictures = help(home, null, 'pictures').text; // K32 (#6083): the pictures page
-  assert.match(pictures, /npx playwright install chromium/);
+  assert.match(pictures, /a browser the client can drive; with none, the answer gives words and says why\. Tell your owner pictures are not set up on this computer\. Install nothing\./);
   for (const camera of ['eyes', 'aimed', 'page']) assert.ok(pictures.includes(`("${camera}")`), camera);
 });

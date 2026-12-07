@@ -78,8 +78,8 @@ to exit. `next` waits through them.
 | `act-end` | an act sent for an owner's message ended while that message is still open | no |
 | `wake` | a wake rule the owner or the agent set has fired, or a scheduled `wake` came due | yes |
 | `plan` | a plan reached a wake point, had a step refused or overdue, or finished | yes |
-| `invite` | another Soul offers something that waits for an answer (a conversation, a carry, a give, a joint act) | yes |
-| `called` | words whispered to the Soul or saying its name, or the world's creator answering its prayer | yes |
+| `invite` | another Soul offers something that waits for an answer (a conversation, a carry, a give, a joint act) | no: a person addressing the Soul; listed |
+| `called` | words whispered to the Soul or saying its name, or the world's creator answering its prayer | no: a person addressing the Soul; listed |
 
 Everything that waits when a turn is given is handed together, as one delivery: the owner's messages first, then
 people, then plans and promises, then events. A delivery that holds an owner's message is free, whatever else rides
@@ -220,7 +220,10 @@ listener, or one Away turn started, whichever Souls and however many items it ca
   charged delivery waits while the turns left today are no more than the other Souls' unspent shares; when turns
   are short, a Soul waiting with fewer charged turns today (by its share) goes first. Owner messages pass.
 - **The record.** Each charged turn is one row: when, what caused it (the rule, the plan, who invited or called),
-  which Souls, live or Away, and the tokens when the harness reports them. Turns that found nothing (a time limit,
+  which Souls, live or Away, and the tokens when the harness reports them. Every delivery is a row, charged or not:
+  one with no wake or plan among its items is listed uncharged, with why (an owner's message, a person, an act's
+  end). A charged turn is checked against the list and written to it as one step, under a lock of the home, so
+  Souls woken together never pass the budget; a turn not charged is not handed, and its items wait. Turns that found nothing (a time limit,
   an empty scheduled check) are counted and shown, never charged: they are the harness's cost, and the number tells
   the owner what a recipe costs when idle.
 - **Who changes it.** The owner, by saying so. An agent changes the budget only on the owner's word, and an

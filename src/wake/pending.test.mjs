@@ -155,14 +155,10 @@ test('A5: with the daemon up, its median time is under 100 ms', async () => {
   assert.ok(ms[10] < 100, `median ${ms[10]} ms`);
 });
 
-test('help schedule-wake gives the gated line for any harness, Claude Code and Codex', () => {
+test('help schedule-wake is gone: it answers help-topics like any unknown word (souls#6425)', () => {
   const h = JSON.parse(souls('help', 'schedule-wake').out);
-  assert.equal(h.ok, true);
-  for (const k of ['any', 'claude', 'codex']) assert.match(h.command[k], /pending --check && /);
-  assert.match(h.command.claude, /claude -p '.*' --allowedTools 'Bash\(node:\*\)'$/);
-  assert.match(h.prompt, / pending\. For each message under open/);
-  assert.match(h.prompt, /ack <its id>/);
-  assert.match(h.prompt, /--for <its id>/);
+  assert.equal(h.ok, false);
+  assert.equal(h.code, 'help-topics');
 });
 
 test('away claims survive restart, readers cannot steal them, and owner return revokes authority', async () => {

@@ -95,11 +95,10 @@ test('browser binds loopback and protects read/cancel against cross-origin, miss
   const script = await (await fetch(new URL('/app.mjs', url))).text();
   assert.doesNotMatch(script, /innerHTML|insertAdjacentHTML|eval\(/);
 });
-test('home guide teaches explicit owner presence and leaves policy to the served skill', () => {
+test('home guide is the shape and the start, and leaves presence and policy to the served skill (souls#6425)', () => {
   const text = guideText([{ id: A, name: 'Mira', world: 'eden' }]);
-  // One Soul: commands need no name, presence included. Several: each command names its Soul.
-  assert.match(text, /commands need no name/); assert.match(text, /`node soul\.mjs presence hold`/); assert.doesNotMatch(text, /--soul/);
-  assert.match(guideText([{ id: A, name: 'Mira', world: 'eden' }, { id: B, name: 'Say', world: 'eden' }]), /presence hold --soul <id>/); assert.match(text, /stdin open/); assert.match(text, /chat end/); assert.match(text, /SOULS_AWAY_TURN_ID/); assert.match(text, /must not claim/); assert.match(text, /\.souls\/bin\/skill\.md/);
+  assert.doesNotMatch(text, /--soul|presence|SOULS_AWAY_TURN_ID/); assert.match(text, /`node soul\.mjs pending`/); assert.match(text, /`node soul\.mjs help skill`/);
+  assert.match(guideText([{ id: A, name: 'Mira', world: 'eden' }, { id: B, name: 'Say', world: 'eden' }]), /put the Soul's name first, `node soul\.mjs <soul> <command>`/);
 });
 
 test('served client retains browser assets and HOME_COMMANDS forwards --serve without a CLI edit', async (t) => {

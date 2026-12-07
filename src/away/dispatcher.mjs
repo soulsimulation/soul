@@ -11,7 +11,7 @@ import { settingsView } from './settings.mjs';
 import { droppedLogRows, logWake, plainRow, readLog, tokenSummary, turnTokens } from './log.mjs';
 /** K30: Away's cost cap from its own log: the turns of the last day and what each harness reported. */
 export const costOf = (state, log, now) => costCap(state, [...turnTokens(log, now - 86_400_000).values()], now);
-import { readAutomation, recordTurn } from '../wake/turns.mjs';
+import { chargeTurn, readAutomation } from '../wake/turns.mjs';
 /** Only Souls holding a token can be served. Off and status ask running daemons alone, and never start one. The owner's
  * `quit` leaves a marker in the Soul's runtime folder (its next start removes it): dispatch restarts, once per dispatch,
  * only a daemon that is not running and has no marker, one that crashed or was ended by a signal. A quit Soul stays down. */
@@ -194,9 +194,11 @@ export async function dispatch(options) {
     // The owner budget is charged only once the last presence and off checks pass, just before launch.
     // K29: the turn is one row on the home's list, charged to the one budget unless an owner's message rides with it.
     const withMessage = claims.some((c) => c.pending.some((w) => w.kind === 'message'));
-    recordTurn(o.home, { at: o.now(), mode: 'away', turnId, souls: claims.map((c) => c.soul), charged: !withMessage,
+    // #6349: checked and charged as one step under the home's lock; refused (live turns spent it meanwhile), no turn.
+    const row = chargeTurn(o.home, { at: o.now(), mode: 'away', turnId, souls: claims.map((c) => c.soul), charged: !withMessage,
       ...(withMessage ? { why: 'with an owner message' } : {}),
       cause: claims.flatMap((c) => c.pending.map((w) => w.kind === 'message' ? 'owner message' : w.reason ?? w.why ?? 'a wake')).join('; ') });
+    if (!row) { await release(false); return { ok: true, reason: 'wake-budget-exhausted' }; }
     if (claims.some((c) => c.pending.some((w) => w.kind !== 'message'))) {
       await withControl(o.home, () => {
         const current = readState(o.home);

@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { guideText } from '../home/guide.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 import { CHECK_EVERY_MS, clientUpdate, servedIsNewer, versionReport } from './served.mjs';
 
@@ -184,9 +183,8 @@ test('#6190: `version` says what the site serves now, not the kept check of a fe
   serving = '1.1.0';
 });
 
-test('the skill and the home\'s guide say: at a session\'s start, run `upgrade` and tell the owner what changed', () => {
-  const skill = readFileSync(join(dirname(CLI), '../../skill/SKILL.md'), 'utf8');
-  // K32 (#6083): the core's first step of a session, the same rule.
-  assert.match(skill, /## Start of a session\n\n1\. `upgrade`, without asking first: [^\n]*your data is kept[^\n]*A new version: reread this skill, tell your owner\. Refused \(`ok: false`\): carry on, no retry\./);
-  assert.match(guideText([{ id: SOUL, name: 'Oriel', world: 'eden' }]), /Start of every chat here:\*\* `node soul\.mjs upgrade` \(new version: tell me; refused: carry on\), `node soul\.mjs status`/);
+test('the skill says: at a session\'s start, run `upgrade` and tell the owner what changed', () => {
+  const skill = readFileSync(join(dirname(CLI), '../help/start.md'), 'utf8');
+  // K32 (#6083), souls#6426: the first step of `help start`, the same rule.
+  assert.match(skill, /\n1\. `upgrade`, without asking first: [^\n]*your data is kept[^\n]*A new version: `help skill` again, tell your owner\. Refused \(`ok: false`\): carry on, no retry\./);
 });

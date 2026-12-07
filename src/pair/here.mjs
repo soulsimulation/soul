@@ -19,12 +19,12 @@
 //   for all of them. A Soul's `pair` for another world while this folder's Soul request is younger than ten minutes is
 //   refused `pairing-other-world`, never a silent overwrite.
 
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { pairAddress } from './address.mjs';
 import { pair } from './pair.mjs';
-import { Refused, runtimeOf } from '../home/home.mjs';
+import { CREDENTIALS, Refused, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { request } from '../daemon/client.mjs';
 
 /** How long `start` waits for the answer by default: under the two minutes a harness gives a command by default. */
@@ -163,10 +163,19 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
       name: held.name || undefined, ...(held.creator ? { creator: held.creator } : {}), force: !!held.force, unit, sleep, now, until: now() + bound * 1000,
       resume: { secret: held.secret, link: held.link, code: held.code, interval: held.interval, polled: held.polled },
       onPoll: ({ interval, polled }) => mark({ interval, polled }),
+      // #6345: the token is kept: the request is done with, so a start stopped from here on never polls it again
+      onKept: () => rmSync(join(home, file), { force: true }),
     });
   } catch (e) {
     if (!(e instanceof Refused || e.code)) throw e;
     rmSync(join(home, file), { force: true });
+    // #6345: a start stopped between keeping the token and removing the request polls it again, and the directory,
+    // which hands a token over once, answers `delivered`: the token this home kept for that world since is the answer.
+    const soul = e.code === 'delivered' ? keptSince(home, held) : null;
+    if (soul) {
+      log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) });
+      return { ok: true, step: 'approved', soul, ...(held.name ? { name: held.name } : {}), ...(words.approved ? { say: words.approved } : {}), exit: 0 };
+    }
     log(home, { ok: false, code: e.code ?? 'failed' });
     // First day (28 Nov): the person's Decline on either card ends the wait at once, and the agent does not ask again.
     if (e.code === 'declined') return { ok: false, code: 'declined', step: 'declined', exit: 1, say: words.declined };
@@ -184,6 +193,16 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
   log(home, { ok: true, soul, ...(name ? { name } : {}) });
   return { ok: true, step: 'approved', soul, ...(name ? { name, named } : {}), history, entries, ...(kinds ? { kinds } : {}), guide, ...(welcome ? { welcome } : {}),
     ...(words.approved ? { say: words.approved } : {}), exit: 0 };
+}
+
+/** The Soul (or creator) of this home holding a token for the request's world, kept after the request was asked: a
+ *  pairing that ended after its token was written. Null when there is none. */
+function keptSince(home, held) {
+  let at;
+  try { at = statSync(join(home, CREDENTIALS)).mtimeMs; } catch { return null; }
+  if (!(at >= held.asked)) return null;
+  const mine = (id) => id.startsWith(held.creator ? 'c_' : 's_') && worldsOf(home, id).includes(held.world);
+  return soulsWithTokens(home).filter(mine).at(-1) ?? null;
 }
 
 /** #6304 G2: a daemon still running in this home for `soul`, on a token the world refused (its seat moved to another

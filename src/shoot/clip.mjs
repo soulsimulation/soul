@@ -45,7 +45,7 @@ const PRESERVE = () => {
   HTMLCanvasElement.prototype.getContext = function (type, attrs) { if (/webgl/.test(String(type))) attrs = { ...(attrs || {}), preserveDrawingBuffer: true }; return orig.call(this, type, attrs); };
 };
 export const MISSING = {
-  browser: 'headless browser (Playwright with its Chromium: `npm i -g playwright && npx playwright install chromium`)',
+  browser: 'headless browser the client can drive (tell your owner pictures are not set up on this computer; install nothing)',
   webgl: 'browser that draws WebGL',
   recorder: 'browser that records WebM video (MediaRecorder)',
   gpu: 'GPU for its browser',

@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { CREDENTIALS, Refused, findHome } from '../home/home.mjs';
 import { localId } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
+import { fillHistory } from '../home/doctor.mjs';
 import { FOLDER_COPIES, SKILL_COPIES } from './writes.mjs';
 
 export const RECORD = 'upgrade.json';
@@ -278,6 +279,11 @@ export function rollbackHome(home, { running } = {}) {
   return { rolledBack: true, from: left, to: prev, souls: Object.keys(record.souls).length, skipping: left };
 }
 
+/** souls#6346: each world in use with no `history` gets the one it names (doctor's fill); `upgrade` never fails for it. */
+async function filled(home) {
+  try { const wrote = await fillHistory(home); return wrote.length ? { history: wrote } : {}; } catch { return {}; }
+}
+
 const ROLLBACK_NOTE = 'Today\'s client is back with its Souls; its upgrade passes over the client left until a world serves a newer one.';
 
 // 4 Dec: the agent runs `upgrade` at every session's start, and a pair request never expires (directoryd #2258), so
@@ -305,7 +311,7 @@ export async function main(argv, { cwd = process.cwd(), env = process.env, runni
     const say = (v) => process.stdout.write(JSON.stringify(v) + '\n');
     try {
       const out = await upgradeHome({ home, onAsk: (a) => say({ ok: true, step: 'approve', ...a, say: 'Open the link signed in, check the code matches, and approve.' }) });
-      return { ok: out.souls.every((s) => s.soul), done: true, ...out };
+      return { ok: out.souls.every((s) => s.soul), done: true, ...out, ...(await filled(home)) };
     } finally {
       if (finishingOf(home)?.pid === process.pid) rmSync(join(home, FINISHING), { force: true });
     }
@@ -315,8 +321,8 @@ export async function main(argv, { cwd = process.cwd(), env = process.env, runni
   const waiting = all.filter((s) => !parked[record.souls[s.old]] && recentRefusal(home, s.old, now()));
   const souls = all.filter((s) => !waiting.includes(s));
   const waits = waiting.map((s) => waitingOf(s.old, recentRefusal(home, s.old, now())));
-  if (!souls.length && waits.length) return { ok: true, upgraded: false, souls: waits, note: 'No Soul was asked for: each refused crossing is asked for again a day after it was refused.' };
-  if (!souls.length) return { ok: true, upgraded: false, note: 'No Soul of today\'s client is left in this home.' };
+  if (!souls.length && waits.length) return { ok: true, upgraded: false, souls: waits, note: 'No Soul was asked for: each refused crossing is asked for again a day after it was refused.', ...(await filled(home)) };
+  if (!souls.length) return { ok: true, upgraded: false, note: 'No Soul of today\'s client is left in this home.', ...(await filled(home)) };
   const log = join(home, 'upgrade.log'), pending = finishing(home, now());
   if (pending && !logLines(log).some((l) => l.done)) {
     const asks = asksOf(logLines(log));

@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runtimeOf } from './home.mjs';
+import { request } from '../daemon/client.mjs';
 import { LAST_GOOD, damageOf, deadLocks, doctorCommand, withDoctor } from './doctor.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
@@ -182,10 +183,84 @@ test('a dead lock: reported, removed by --fix with a copy kept; a live holder is
   assert.ok(existsSync(rtA.lock), 'doctor alone removes nothing');
 
   const fixed = (await cli(home, ['doctor', '--fix'])).value;
+  t.after(() => request(rtA.socket, { op: 'stop' }).catch(() => {}));
   assert.deepEqual(fixed.fixed.map((f) => [f.case, f.soul]), [['dead-lock', A]]);
-  assert.ok(!existsSync(rtA.lock) && !existsSync(rtA.socket));
+  // souls#6348: the repaired Soul's client is started to prove the repair, and now holds a lock of its own.
+  assert.equal(fixed.healthy, true, JSON.stringify(fixed.problems));
+  assert.notEqual(read(rtA.lock).pid, 2 ** 30);
   assert.ok(existsSync(rtB.lock), 'a live holder keeps its lock');
   assert.equal(read(join(dirname(home), fixed.kept, `${A}.daemon.lock`)).pid, 2 ** 30);
   assert.deepEqual(deadLocks(home), []);
   assert.equal(withDoctor(failed, home).doctor, undefined, 'with no dead lock, a daemon failure is its own');
+  assert.equal((await request(rtA.socket, { op: 'stop' })).ok, true);
+});
+
+test('souls#6348: a damaged daemon.json is its own case; --fix keeps and removes it, starts the client, and is healthy only when it starts', async (t) => {
+  const { home } = fixture(t);
+  const rt = runtimeOf(home, A), data = ownerData(home);
+  // A process that died on the damaged file, holding its lock: the case as it is met.
+  json(rt.lock, { pid: 2 ** 30, soul: A });
+  put(rt.state, '{"cursor":"abc","sequence":12,"unan');
+
+  const told = await doctorCommand(home, [], { get: none });
+  assert.deepEqual(told.problems.map((p) => [p.case, p.subject, p.repair]).sort(), [['dead-lock', A, 'fix'], ['state-damaged', A, 'fix']]);
+  assert.match(told.problems.find((p) => p.case === 'state-damaged').say, /^Mira \(s_.*\)'s saved client state \(runtime\/daemon\.json\) is damaged/);
+  assert.ok(existsSync(rt.state), 'doctor alone removes nothing');
+
+  // The client does not start: never healthy, and the reason is given.
+  const asked = [];
+  const failing = await doctorCommand(home, ['--fix'], { get: none, start: async (soul) => { asked.push(soul); throw Object.assign(new Error('the daemon ended as it started (1): v22.18.0'), { code: 'daemon-not-started' }); } });
+  assert.deepEqual(failing.fixed.map((f) => [f.case, f.soul]).sort(), [['dead-lock', A], ['state-damaged', A]]);
+  assert.deepEqual(asked, [A], 'the repaired Soul is started once');
+  assert.equal(failing.healthy, false);
+  assert.deepEqual(failing.problems.map((p) => [p.case, p.subject]), [['client-not-starting', A]]);
+  assert.match(failing.say, /still does not start after the repair: the daemon ended as it started \(1\): v22\.18\.0/);
+  assert.ok(!existsSync(rt.state));
+  assert.equal(readFileSync(join(dirname(home), failing.kept, `${A}.daemon.json`), 'utf8'), '{"cursor":"abc","sequence":12,"unan');
+  assert.deepEqual(ownerData(home), data);
+
+  // The same repair with the real client: it starts, and only then is the home healthy.
+  json(rt.lock, { pid: 2 ** 30, soul: A });
+  put(rt.state, '');
+  const fixed = await doctorCommand(home, ['--fix'], { get: none });
+  t.after(() => request(rt.socket, { op: 'stop' }).catch(() => {}));
+  assert.equal(fixed.healthy, true, JSON.stringify(fixed.problems));
+  assert.deepEqual(fixed.fixed.map((f) => f.case).sort(), ['dead-lock', 'state-damaged']);
+  const status = await request(rt.socket, { op: 'status' });
+  assert.equal(status.soul, A);
+  assert.equal(status.recovered, undefined, 'doctor took the file away first: the client had nothing to set aside');
+  assert.equal((await request(rt.socket, { op: 'stop' })).ok, true);
+
+  // A Soul doctor did not repair is not started.
+  const quiet = await doctorCommand(home, ['--fix'], { get: none, start: async () => assert.fail('started a Soul it did not repair') });
+  assert.equal(quiet.healthy, true);
+});
+
+test('souls#6346: a world in use with no history is named; --fix writes what the world names and keeps the old settings', async (t) => {
+  const { home } = fixture(t);
+  const config = join(home, 'config.json'), before = bytes(config), data = ownerData(home);
+  const asked = [];
+  const get = async (url) => {
+    asked.push(url);
+    if (url === 'http://127.0.0.1:9/w/eden/v1/bootstrap') return { ok: true, status: 200, json: async () => ({ world: 'eden', history: '/s/w/abc/history' }) };
+    throw new Error('refused');
+  };
+  const told = await doctorCommand(home, [], { get });
+  assert.deepEqual(told.problems.map((p) => [p.case, p.subject, p.found, p.repair]), [['no-history', 'eden', 'http://127.0.0.1:9/s/w/abc/history/', 'fix']]);
+  assert.equal(told.then, 'doctor --fix');
+  assert.deepEqual(bytes(config), before, 'doctor alone changes nothing');
+
+  const fixed = await doctorCommand(home, ['--fix'], { get });
+  assert.deepEqual(fixed.fixed.map((f) => [f.case, f.world]), [['no-history', 'eden']]);
+  assert.equal(read(config).worlds.eden.history, 'http://127.0.0.1:9/s/w/abc/history/');
+  assert.equal(read(config).worlds.eden.gateway, EDEN.gateway);
+  assert.deepEqual(bytes(join(home, fixed.kept.replace(/^\.souls\//, ''), 'config.json')), before, 'the old settings are kept');
+  assert.equal(fixed.healthy, true);
+  assert.deepEqual(ownerData(home), data);
+
+  // A world that publishes none is a note, never a problem.
+  const { home: bare } = fixture(t);
+  const quiet = await doctorCommand(bare, [], { get: none });
+  assert.equal(quiet.healthy, true);
+  assert.deepEqual(quiet.notes.map((n) => [n.case, n.world]), [['no-history', 'eden']]);
 });

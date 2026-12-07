@@ -89,19 +89,32 @@ if (folder && !existsSync(join(folder, 'soul.mjs')) && ['eden.mjs', 'souls.mjs']
   try { writeFileSync(tmp, readFileSync(self), { mode: 0o755 }); renameSync(tmp, join(folder, 'soul.mjs')); } catch { rmSync(tmp, { force: true }); }
 }
 
-// Unpacked once per version; a half-written folder is never used.
+// Unpacked once per version; a half-written folder is never used. #6344: commands started together each unpack into
+// their own folder and rename it in; a tree with its `.whole` is never removed, so the loser drops its own copy and
+// uses the winner's. A folder there without `.whole` (damaged by hand: this code renames only whole trees in) is
+// moved aside by a rename, the new tree renamed in, then the one moved aside removed.
 const digest = createHash('sha256').update(JSON.stringify(FILES)).digest('hex').slice(0, 16);
 const root = join(home, 'bin', 'client', `${VERSION}-${digest}`);
-if (!existsSync(join(root, '.whole'))) {
-  const tmp = `${root}.${process.pid}.tmp`;
+const whole = () => existsSync(join(root, '.whole'));
+if (!whole()) {
+  const tmp = `${root}.${process.pid}.tmp`, bad = `${root}.${process.pid}.bad`;
   rmSync(tmp, { recursive: true, force: true });
   for (const [f, text] of Object.entries(FILES)) {
     mkdirSync(dirname(join(tmp, f)), { recursive: true, mode: 0o700 });
     writeFileSync(join(tmp, f), text);
   }
   writeFileSync(join(tmp, '.whole'), '');
-  rmSync(root, { recursive: true, force: true });
-  try { renameSync(tmp, root); } catch (e) { rmSync(tmp, { recursive: true, force: true }); if (!existsSync(join(root, '.whole'))) throw e; }
+  try { renameSync(tmp, root); } catch {
+    if (!whole()) {
+      try {
+        renameSync(root, bad);
+        // Another command put its whole tree in between the look and the move: it goes back, untouched.
+        renameSync(existsSync(join(bad, '.whole')) ? bad : tmp, root);
+      } catch (again) { if (!whole()) { rmSync(tmp, { recursive: true, force: true }); throw again; } }
+    }
+    rmSync(tmp, { recursive: true, force: true });
+    rmSync(bad, { recursive: true, force: true });
+  }
 }
 
 const served = () => import(pathToFileURL(join(root, 'src/upgrade/served.mjs')).href);

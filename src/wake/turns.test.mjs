@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Wakes } from './wake.mjs';
-import { budgetOf, readAutomation, readTurns, recordTurn, setAutomation } from './turns.mjs';
+import { budgetOf, chargeTurn, readAutomation, readTurns, recordTurn, setAutomation, unchargedWhy } from './turns.mjs';
 import { Away } from '../daemon/away.mjs';
 
 const MIN = 60_000, HOUR = 3_600_000, T0 = Date.UTC(2026, 11, 5, 12);
@@ -81,4 +81,77 @@ test('an Away turn is charged to the same list, so live turns and Away together 
   assert.equal(a.ownerWakes().length, 0, 'a live delivery waits once Away spent the hour');
   const claimed = a.op({ do: 'claim', generation: 'g1', turnId: 't9', wakeIds: [wakes.queue[0].wakeId] });
   assert.deepEqual(claimed.pending, [], 'and so does another Away turn');
+});
+
+// #6349: the check and the charge are one step under the home's lock. Five Souls' background processes, each handed a
+// wake at the same moment with one turn left in the hour: one is delivered, four stay queued, in every round.
+test('five Souls woken together with one turn left: one is charged, the four others stay queued', async () => {
+  const { spawn } = await import('node:child_process');
+  const wakeUrl = new URL('./wake.mjs', import.meta.url).href;
+  // Each child: on a line {home, at, go}, waits for the shared start time, fires one wake and asks for a delivery.
+  const child = `
+    import { Wakes } from ${JSON.stringify(wakeUrl)};
+    import { createInterface } from 'node:readline';
+    const soul = process.argv[1];
+    for await (const line of createInterface({ input: process.stdin })) {
+      const { home, at, go } = JSON.parse(line);
+      const w = new Wakes(soul, { home });
+      w.merge([{ rule: 'r', why: 'an event where five stand', count: 1, at }]);
+      while (Date.now() < go) { /* all five start together */ }
+      const handed = w.deliver(at).length;
+      process.stdout.write(JSON.stringify({ handed, queued: w.queue.length }) + '\\n');
+    }`;
+  const souls = ['s_a', 's_b', 's_c', 's_d', 's_e'];
+  const kids = souls.map((s) => {
+    const p = spawn(process.execPath, ['--input-type=module', '-e', child, s], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const lines = []; let buf = '', want = null;
+    p.stdout.on('data', (d) => { buf += d; let k; while ((k = buf.indexOf('\n')) >= 0) { lines.push(JSON.parse(buf.slice(0, k))); buf = buf.slice(k + 1); want?.(); } });
+    const next = () => new Promise((ok) => { const take = () => { if (lines.length) { want = null; ok(lines.shift()); } }; want = take; take(); });
+    return { p, next };
+  });
+  try {
+    const charged = [];
+    for (let round = 0; round < 20; round++) {
+      const home = homeDir(), at = Date.now();
+      for (let k = 1; k <= 3; k++) recordTurn(home, { at: at - k * MIN, cause: 'earlier', souls: ['s_z'], charged: true });
+      const go = Date.now() + (round ? 100 : 500); // the first round waits for the five to load
+      for (const k of kids) k.p.stdin.write(JSON.stringify({ home, at, go }) + '\n');
+      const got = await Promise.all(kids.map((k) => k.next()));
+      const n = readTurns(home).filter((r) => r.charged).length;
+      charged.push(n);
+      assert.ok(n <= 4, `round ${round}: ${n} charged turns where the budget is 4`);
+      assert.equal(got.filter((g) => g.handed === 1).length, n - 3, `round ${round}: a wake delivered is a wake charged`);
+      assert.equal(got.filter((g) => g.queued === 1).length, 5 - (n - 3), `round ${round}: the others' wakes stay queued`);
+    }
+    assert.ok(charged.some((n) => n === 4), `the one turn left is used: ${charged.join(' ')}`);
+  } finally { for (const k of kids) k.p.kill(); }
+});
+
+test('#6349 A4: a delivery of only a person\'s words is handed with the budget spent, and listed once, uncharged', () => {
+  const home = homeDir();
+  for (let k = 0; k < 4; k++) recordTurn(home, { at: T0 - k * MIN, cause: 'wake', souls: ['s_a'], charged: true });
+  assert.equal(chargeTurn(home, { at: T0, cause: 'a wake', souls: ['s_a'] }, { soul: 's_a' }), null, 'a charged turn is refused');
+  const called = { kind: 'called', from: 'Otto', words: 'Wren, come here' };
+  assert.equal(unchargedWhy([called]), 'a person');
+  assert.equal(unchargedWhy([{ kind: 'invite', from: 'Otto' }]), 'a person');
+  assert.equal(unchargedWhy([{ kind: 'act-end' }]), 'an act\'s end');
+  assert.equal(unchargedWhy([called, { kind: 'mail', id: 'm1' }]), 'with an owner message');
+  assert.equal(unchargedWhy([{ kind: 'daemon' }, { ...called, again: true }]), null, 'nothing new for a turn');
+  assert.ok(chargeTurn(home, { at: T0, cause: 'called from Otto', souls: ['s_a'], charged: false, why: unchargedWhy([called]) }, { soul: 's_a' }));
+  const rows = readTurns(home).filter((r) => !r.charged);
+  assert.deepEqual(rows.map((r) => [r.charged, r.why]), [[false, 'a person']]);
+});
+
+test('#6349: the lock of the home is taken over from a holder that ended, and not had while one lives', async () => {
+  const { takeHomeLock, withHomeLock } = await import('../home/lock.mjs');
+  const { writeFileSync } = await import('node:fs');
+  const home = homeDir(), release = takeHomeLock(home, 'turns');
+  assert.ok(release);
+  assert.equal(takeHomeLock(home, 'turns'), null, 'held');
+  assert.equal(withHomeLock(home, 'turns', () => 'ran', { waitMs: 20 }), null, 'not had in time: not run');
+  release();
+  assert.equal(withHomeLock(home, 'turns', () => 'ran'), 'ran');
+  takeHomeLock(home, 'turns');
+  writeFileSync(join(home, 'locks', 'turns.lock', 'holder.json'), JSON.stringify({ pid: 2 ** 31 - 2, token: 'gone' }));
+  assert.ok(takeHomeLock(home, 'turns'), 'a holder that ended');
 });
