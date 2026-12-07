@@ -4,7 +4,7 @@
 // a building it names the building and the storey (field 107), so nothing in the building's tree changes. Made on the
 // daemon's copy and sent as any edit is: checked, committed or refused whole, logged and undoable.
 //
-//   name-place '<name>' <where> [--alias '<a>' ...] [--what '<words>']    a new named place
+//   name-place '<name>' <where> [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']    a new named place
 //   reshape <place id> <where>                                            its outline (and building) again
 //
 // where is one of:
@@ -12,7 +12,7 @@
 //   --here <soul> [--size w,d]               a box (6 by 6 m) round where that Soul stands, on its floor
 //   --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]   metres, the world's frame
 //
-// Its words change with `about <id> --title | --alias | --what`, and `remove <id>` removes it. A place does not ride
+// Its words change with `about <id> --title | --alias | --use | --what`, and `remove <id>` removes it. A place does not ride
 // with its building, since it is not under it: `withRiders` adds the same move or removal for every place whose
 // field 107 names a node a batch moves or removes.
 
@@ -20,14 +20,29 @@ import { shapeOf, shapeOps } from './shapes.mjs';
 import { framesOf, put, spotsOf } from './things.mjs';
 
 export const PLACE_VERBS = ['name-place', 'reshape'];
-/** A named place's fields (the design's section 3): name, aliases and description as words, the outline in mm in the
- *  world's frame, and the building and storey it is in. */
-export const F = { NAME: 4, ALIASES: 101, WHAT: 106, OUTLINE: 11, IN: 107, LEVEL: 5 };
+/** A named place's fields (the design's section 3): name, aliases, description and uses as words, the outline in mm in
+ *  the world's frame, and the building and storey it is in. */
+export const F = { NAME: 4, ALIASES: 101, WHAT: 106, USES: 109, OUTLINE: 11, IN: 107, LEVEL: 5 };
 /** The padding round things (m), a box round a Soul (m), and the most words a field takes (`replica` WORDS_MOST). */
 export const PAD_M = 1.5, SIZE_M = [6, 6], NAME_MOST = 120, ALIASES_MOST = 64, WHAT_MOST = 2000;
+/** A node's uses (field 109, #6447): what a Soul goes to it to do, verb first ("wash hands"), one a line; at most
+ *  this many, each at most this many bytes. Their case is kept as written. */
+export const USES_MOST = 8, USE_BYTES = 48;
+
+/** Why `list` is not a node's uses, the limits named; null when it is. */
+export function usesRefusal(list) {
+  const how = `uses are at most ${USES_MOST} lines, each one line of at most ${USE_BYTES} bytes`;
+  if (!Array.isArray(list)) return `${how}: give a list`;
+  if (list.length > USES_MOST) return `${how}: ${list.length} given`;
+  const wrong = list.find((u) => typeof u !== 'string' || !u.trim() || /[\r\n]/.test(u) || Buffer.byteLength(u.trim()) > USE_BYTES);
+  return wrong === undefined ? null : `${how}: not ${JSON.stringify(wrong)}`;
+}
+
+/** A node's uses as field 109 holds them: one a line, each once. */
+export const usesWords = (list) => [...new Set(list.map((u) => u.trim()))].join('\n');
 /** The most things an answer lists as held. */
 export const HOLDS_MOST = 24;
-const HOW = "name-place '<name>' (--around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]) [--alias '<a>' ...] [--what '<words>']";
+const HOW = "name-place '<name>' (--around <id> ... [--pad m] | --here <soul> [--size w,d] | --rect cx,cz,w,d | --circle cx,cz,r | --area '[[x,z],...]' [--in <building> [--level n]]) [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>']";
 const RESHAPE = 'reshape <place id> (--around <id> ... | --here <soul> [--size w,d] | --rect | --circle | --area [--in <building> [--level n]])';
 
 const no = (code, detail) => ({ ok: false, code, detail });
@@ -52,9 +67,12 @@ export function placeVerbOf(verb, words) {
   const aliases = [];
   for (let a; (a = take('--alias')) !== undefined;) aliases.push(a);
   if (aliases.length) out.aliases = aliases;
+  const uses = [];
+  for (let u; (u = take('--use')) !== undefined;) uses.push(u);
+  if (uses.length) out.uses = uses;
   if (args.length !== 1 || String(args[0]).startsWith('--')) throw usage(verb === 'reshape' ? RESHAPE : HOW);
   if (verb === 'reshape') {
-    if (aliases.length || out.what !== undefined) throw usage(`${RESHAPE}: its words change with about <id> --title | --alias | --what`);
+    if (aliases.length || uses.length || out.what !== undefined) throw usage(`${RESHAPE}: its words change with about <id> --title | --alias | --use | --what`);
     out.ref = args[0];
   } else out.name = args[0];
   return out;
@@ -189,6 +207,8 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
   if (aliases.some((a) => !a) || aliases.length > ALIASES_MOST) return no('place.words', `aliases are 1 to ${ALIASES_MOST} lines of words`);
   const what = w.what === undefined ? undefined : String(w.what).trim();
   if (what !== undefined && (!what || Buffer.byteLength(what) > WHAT_MOST)) return no('place.words', `--what is 1 to ${WHAT_MOST} bytes of words`);
+  const uses = w.uses ?? [], badUses = usesRefusal(uses);
+  if (badUses) return no('place.words', badUses);
   // The open ground: the node holding the tiles, else the one of kind `*:ground` (a flat ground holds none).
   const under = ground ?? nodes.find((n) => /:ground$/.test(plain(n.kind)))?.id;
   if (!under) return no('place.no-ground', 'this world has no open ground: a named place stands on it');
@@ -196,6 +216,7 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
     [F.NAME]: { words: name },
     ...(aliases.length ? { [F.ALIASES]: { words: [...new Set(aliases)].join('\n') } } : {}),
     ...(what ? { [F.WHAT]: { words: what } } : {}),
+    ...(uses.length ? { [F.USES]: { words: usesWords(uses) } } : {}),
     ...(at.in ? { [F.IN]: inValue(at) } : {}),
   };
   const s = shapeOps(kind, { area: JSON.stringify(at.area), fields }, under);
