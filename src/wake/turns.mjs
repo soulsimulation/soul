@@ -14,7 +14,9 @@
 // - Away keeps its own cap inside this budget (../away/budget.mjs): raising this one never raises what runs unattended.
 // - Only the owner changes it: an unattended turn is refused.
 //
-// Several Souls' clients append to the one list; a line is one write in append mode, so rows never interleave.
+// Several Souls' clients append to the one list; a line is one write in append mode, so rows never interleave. A
+// charged turn is checked and appended as one step under the home's lock `turns` (#6349, chargeTurn), so Souls woken
+// together never pass the budget; a lock not had in time is a turn not charged, and its items wait.
 //
 // K59 (#6211): a Soul's share of the day. `automation.json` `shares: {<soul id>: n}` are the owner's; a Soul with none
 // gets an even split of what the set shares leave of the day. A share divides the day budget and never adds to it.
@@ -28,6 +30,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, statS
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Refused } from '../match/match.mjs';
+import { withHomeLock } from '../home/lock.mjs';
 
 /** Named levels, turns an hour. */
 export const LEVELS = { quiet: 4, normal: 12, lively: 60 };
@@ -111,15 +114,47 @@ export function readTurns(home) {
   return rows.sort((a, b) => a.at - b.at);
 }
 
-/** One row to the list: `{at, cause, souls, mode, charged, turnId?}`. */
-export function recordTurn(home, row) {
+function appendTurn(home, row, rotate = true) {
   const r = { at: row.at, cause: String(row.cause ?? 'not recorded').slice(0, 200), souls: [...(row.souls ?? [])].slice(0, 32),
     mode: row.mode === 'away' ? 'away' : 'live', charged: row.charged !== false, ...(row.why ? { why: String(row.why).slice(0, 80) } : {}),
     ...(row.turnId ? { turnId: String(row.turnId).slice(0, 80) } : {}) };
   mkdirSync(home, { recursive: true, mode: 0o700 });
-  try { if (statSync(listFile(home)).size > ROTATE_BYTES) renameSync(listFile(home), listFile(home, true)); } catch { /* none yet, or another client rotated it */ }
+  if (rotate) try { if (statSync(listFile(home)).size > ROTATE_BYTES) renameSync(listFile(home), listFile(home, true)); } catch { /* none yet */ }
   appendFileSync(listFile(home), JSON.stringify(r) + '\n', { mode: 0o600 });
   return r;
+}
+
+/** One row to the list, with no check: `{at, cause, souls, mode, charged, turnId?}`. For rows never charged (a turn
+ *  that found nothing); a charged turn goes through chargeTurn. Appended under the lock; not had, appended unrotated. */
+export function recordTurn(home, row) {
+  return withHomeLock(home, 'turns', () => appendTurn(home, row)) ?? appendTurn(home, row, false);
+}
+
+/**
+ * #6349: the one function that charges a turn. Under the home's lock `turns`: a charged row (`charged` not false) is
+ * checked against the settings and the rows as they are (paused, over the budget, or, for a live delivery of `soul`,
+ * giving way to another's share) and appended only if it passes; an uncharged row is appended with no check. Returns
+ * the row, or null: refused, or the lock not had in time. Null is never a lifted limit: the caller's items wait.
+ */
+export function chargeTurn(home, row, { soul } = {}) {
+  return withHomeLock(home, 'turns', () => {
+    if (row.charged !== false) {
+      const now = row.at, settings = readAutomation(home), rows = readTurns(home);
+      if (settings.paused || budgetOf(settings, rows, now).over) return null;
+      if (soul && row.mode !== 'away') {
+        const souls = homeSouls(home, [soul, ...chargedToday(rows, now).keys()]);
+        if (givesWay(soul, { settings, rows, souls, wanting: wantingOf(home, souls.filter((s) => s !== soul), now) }, now)) return null;
+      }
+    }
+    return appendTurn(home, row);
+  });
+}
+
+/** #6349: the why of a delivery's uncharged row, from the lines it handed with no wake among them: an owner's message
+ *  first, then a person (`called`, `invite`), then an act's end; null when it handed none of these. */
+export function unchargedWhy(lines) {
+  const kinds = new Set(lines.filter((l) => !l.again).map((l) => l.kind));
+  return kinds.has('mail') ? 'with an owner message' : kinds.has('called') || kinds.has('invite') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : null;
 }
 
 /**
@@ -233,9 +268,10 @@ export class HomeTurns {
       renameSync(tmp, file);
     } catch { /* a mark that cannot be kept: this Soul is simply not preferred */ }
   }
+  /** #6349: checked and charged as one step (chargeTurn): the row, or null when refused (the delivery waits). */
   charge(now, { cause, charged = true, why }) {
-    const r = recordTurn(this.home, { at: now, cause, souls: [this.soul], mode: 'live', charged, why });
-    if (this.read) this.read.rows.push(r);
+    const r = chargeTurn(this.home, { at: now, cause, souls: [this.soul], mode: 'live', charged, why }, { soul: this.soul });
+    if (r && this.read) this.read.rows.push(r); else if (!r) this.read = null;
     return r;
   }
 }

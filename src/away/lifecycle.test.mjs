@@ -12,6 +12,7 @@ import { runAgent, taggedRequest } from './runner.mjs';
 import { holdPresence } from './presence.mjs';
 import { logWake, readLog, droppedLogRows } from './log.mjs';
 import { readState, writeState } from './state.mjs';
+import { readTurns, recordTurn } from '../wake/turns.mjs';
 const root = fileURLToPath(new URL('../../.local/5749/', import.meta.url)); mkdirSync(root, { recursive: true });
 function home(t) { const h = mkdtempSync(join(root, 'lifecycle-')); t.after(() => rmSync(h, { recursive: true, force: true })); return h; }
 function fixture(t) {
@@ -237,4 +238,18 @@ test('a Claude turn may run only this client, never node -e', async () => {
   const allowed = (command) => rules.some((r) => command.startsWith(r.slice(5, -3)));
   assert.equal(allowed(`${soulsCommand(script)} look --soul s_a`), true);
   for (const command of ['node -e "process.exit(0)"', 'node /tmp/other.mjs', 'node --eval 1']) assert.equal(allowed(command), false, command);
+});
+test('#6349: an Away turn is checked and charged as one step: live turns that spent the hour meanwhile refuse it', async (t) => {
+  const f = fixture(t); const time = 10_000; await setMode(f, true);
+  const released = [];
+  // Between Away's look at the budget and its charge, four live deliveries spend the home's hour.
+  const ask = async (s, req) => {
+    if (req.do === 'claim') for (let k = 0; k < 4; k++) recordTurn(f.home, { at: time, cause: 'live', souls: ['s_b'], charged: true });
+    if (req.do === 'release') released.push(req.turnId);
+    return f.ask(s, req);
+  };
+  const r = await dispatch({ ...f, ask, now: () => time, run: () => assert.fail('a fifth turn in the hour') });
+  assert.equal(r.reason, 'wake-budget-exhausted');
+  assert.ok(released.length >= 1, 'its claims are released');
+  assert.deepEqual(readTurns(f.home).filter((x) => x.mode === 'away'), [], 'no Away row: not charged');
 });

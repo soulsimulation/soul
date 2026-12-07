@@ -134,3 +134,17 @@ test('T6 of #5269: `wake add called` is the owner\'s own rule, off until added; 
   assert.equal(nameless.onEvent(opened(ADA, 2), T0), true);
   assert.throws(() => nameless.add({ when: { event: 'souls:said' }, called: 'yes' }, T0), { code: 'wake-called-not-true' });
 });
+
+test('#6349 A3: a listener that dies with a wake in hand: the next is given it at once, and it is charged once', async () => {
+  const { mkdtempSync } = await import('node:fs'), { tmpdir } = await import('node:os'), { join } = await import('node:path');
+  const { readTurns } = await import('./turns.mjs');
+  const home = mkdtempSync(join(tmpdir(), 'k6349-')), w = new Wakes(ME, { home });
+  w.add(spokeToMe, T0);
+  w.onEvent(said(ADA, 1), T0);
+  assert.equal(w.deliver(T0).length, 1, 'handed to the first listener, which dies before its turn confirms it');
+  // The next listener's start (`next --start`) is given what was handed and not taken, from `held`, at once.
+  const again = w.held.flatMap((g) => g.wakes);
+  assert.deepEqual(again.map((x) => x.wakeId), ['wake-1']);
+  assert.deepEqual(w.deliver(T0 + MIN), [], 'not handed a second time as a new delivery');
+  assert.equal(readTurns(home).filter((r) => r.charged).length, 1, 'charged once');
+});

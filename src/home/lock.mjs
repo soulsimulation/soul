@@ -1,0 +1,47 @@
+// #6349: a lock of the home, shared by every Soul's background process and Away's dispatcher. A lock is a folder,
+// `<home>/locks/<name>.lock`, made by an exclusive mkdir, with its holder's process id inside. A holder that ended, or
+// a folder older than `staleMs`, is taken over. Synchronous: what it guards is a read and a write of a few files.
+
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const holderOf = (dir) => { try { return JSON.parse(readFileSync(join(dir, 'holder.json'), 'utf8')); } catch { return null; } };
+
+/** Takes `<home>/locks/<name>.lock` once: a release function, or null when another process holds it. */
+export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
+  const dir = join(home, 'locks', `${name}.lock`);
+  mkdirSync(join(home, 'locks'), { recursive: true, mode: 0o700 });
+  for (let tries = 0; tries < 2; tries++) {
+    try { mkdirSync(dir, { mode: 0o700 }); } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      // A folder just made has no holder written yet: only its age makes it stale then.
+      const held = holderOf(dir);
+      let age = 0;
+      try { age = Date.now() - statSync(dir).mtimeMs; } catch { continue; } // released meanwhile: try again
+      const ended = Number.isSafeInteger(held?.pid) && held.pid !== process.pid && !alive(held.pid);
+      if (!ended && age <= staleMs) return null;
+      // Taken over: moved aside first, so two takers cannot both remove it and both make it.
+      const aside = `${dir}.${randomUUID()}.stale`;
+      try { renameSync(dir, aside); } catch { continue; }
+      rmSync(aside, { recursive: true, force: true });
+      continue;
+    }
+    const token = randomUUID();
+    writeFileSync(join(dir, 'holder.json'), JSON.stringify({ pid: process.pid, token }) + '\n', { mode: 0o600 });
+    return () => { if (holderOf(dir)?.token === token) rmSync(dir, { recursive: true, force: true }); };
+  }
+  return null;
+}
+
+/** Runs `fn` holding the lock, trying every 5 ms for up to `waitMs`: `fn`'s value, or null when the lock was not had. */
+export function withHomeLock(home, name, fn, { waitMs = 2000, staleMs } = {}) {
+  const until = Date.now() + waitMs, pause = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    const release = takeHomeLock(home, name, { staleMs });
+    if (release) { try { return fn(); } finally { release(); } }
+    if (Date.now() >= until) return null;
+    Atomics.wait(pause, 0, 0, 5);
+  }
+}
