@@ -11,6 +11,9 @@
 //                                        The join that fills the last required place starts the activity.
 //   carry open <load> --to <bay> <slot>  walks to the load's front, opens a crew there (proposed, nobody asked: anyone
 //                                        near joins it), joins it at the front and names its goal, the bay's slot
+//   leave [<id>]                         (souls#6477) leaves what this Soul joined, by that row's own leave: a role's
+//                                        exit form, a crew's, a conversation's or any other activity's leave; none:
+//                                        the one thing it is in
 //
 // After joining, a member who does not lead (only the first member, its opener, leads) holds `wait` until it is done;
 // the opener's every answer and event says its one next command.
@@ -417,9 +420,10 @@ export function roleLine(t, { nameOf }) {
 
 /**
  * `join <thing> [<role> | any]` or (`req.leave`) `leave <thing>` at a thing with roles: the form to send and its seat
- * argument, or a refusal by name with its next step. `any` (or none) takes the first free role the entry marks
- * `optional`, never a required or replaceable one: it never makes this Soul the one the thing depends on unasked (the
- * speaker), nor its one moderator (#6090); those are asked for by name.
+ * argument, or a refusal by name with its next step. `any` (or none) takes an open role (`plainTakes`: one the entry
+ * says is `open`, else an `optional` one), the free one with the fewest holders, then the entry's order; never a
+ * closed role: it never makes this Soul the one the thing depends on unasked (the speaker), nor its one moderator
+ * (#6090); those are asked for by name. The plan carries the role's `part`, for `roleSteps`.
  */
 export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k) => nameIn(rows, k, mine), skip = [] }) {
   const id = req.activity, row = rows.get(id), word = local(plainKind(row.kind)).replace(/_/g, ' ');
