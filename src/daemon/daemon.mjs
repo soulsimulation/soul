@@ -2128,7 +2128,7 @@ async function answer(req, conn = null) {
       try { acts = Array.isArray(req.acts) ? actsOf(req.acts) : null; } catch (e) {
         if (!e.resolvable) throw e;
         named = await ageAfter();
-        if (!isCurrent(named, CURRENT_MS)) throw Object.assign(e, { message: `${e.message} (the copy is not current, so the name was not looked up: look --fresh)` });
+        if (!isCurrent(named, CURRENT_MS)) throw Object.assign(e, { message: `the copy is not current, so the name was not looked up (look --fresh): ${e.message}` });
         acts = actsOf(req.acts, { resolve: true });
       }
       const candidates = standsFromSeat(acts ?? (Array.isArray(req.verbs) ? req.verbs : [req.verb]).map(candidateOf));
