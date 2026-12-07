@@ -1,0 +1,206 @@
+// souls#6417: the first walk, on recorded answers of the reads it asks (`first.reads.json`): `eden`, a Soul just
+// arrived on a local Eden with another Soul a metre away; `empty3`, a Soul on the empty template with a bench, a long
+// table and an armchair placed. Each case below is one rule of the list, made from those answers by changing what the
+// rule is about (no Soul, every seat taken, a place it cannot reach...). No world, no daemon.
+import { strict as assert } from 'node:assert';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { FIRST_FAR_M, FIRST_MARK, FIRST_NEXT_BYTES, FIRST_RULES, firstCommand, firstGiven, firstNext, firstWalk } from './first.mjs';
+import { PAIR_ANSWER_MOST, pairAnswer, requestOf } from '../cli/souls.mjs';
+import { outOfShape } from '../cli/shape.test.mjs';
+
+const READS = JSON.parse(readFileSync(new URL('./first.reads.json', import.meta.url), 'utf8'));
+const PREFIX = 'node ~/souls/soul.mjs';
+const copy = (v) => structuredClone(v);
+const opOf = (req) => (req.op === 'status' ? 'map' : req.op);
+
+/** A recorded world: its answers by request, each changeable by `edit(req, answer)`; an unasked read fails. */
+function world(name, edit = (_req, a) => a) {
+  const by = new Map(READS[name].map(([req, a]) => [JSON.stringify(req), a]));
+  const asked = [];
+  const ask = async (req) => {
+    asked.push(req);
+    const a = by.get(JSON.stringify(req));
+    // a read the recording did not make: what the copy would say of it (a can it cannot judge, a thing it lacks)
+    const got = a ? copy(a) : req.op === 'can' ? { ok: true, can: 'unknown' } : { ok: false, code: 'not-recorded' };
+    return edit(req, got) ?? got;
+  };
+  return { ask, asked };
+}
+const walk = (name, edit, opts = {}) => firstWalk({ ask: world(name, edit).ask, prefix: PREFIX, within: 0, ...opts });
+const target = (act) => /act (\S+) --wait/.exec(act)?.[1]?.replace(/^[a-z_]+:/, '') ?? null;
+const inspected = (name) => new Map(READS[name].filter(([r]) => r.op === 'inspect').map(([r, a]) => [r.this, a]));
+const ME_EDEN = READS.eden.find(([r]) => r.op === 'status')[1].map.me.id;
+
+test('A1 shape: on Eden, a place to see, a thing to use and the Soul near to greet, each a whole line in shape', async () => {
+  const acts = await walk('eden');
+  assert.equal(acts.length, 3);
+  assert.deepEqual(acts.map((a) => a.rule), [FIRST_RULES.place, FIRST_RULES.thing, FIRST_RULES.soul]);
+  for (const a of acts) {
+    assert.match(a.act, /^node ~\/souls\/soul\.mjs act \S+ --wait$/);
+    assert.ok(a.why && Buffer.byteLength(a.why) <= 48, a.why);
+    assert.deepEqual(outOfShape(a.act), [], a.act);
+  }
+  assert.match(acts[2].why, /^greet Juniper, 1 m$/);
+});
+
+test('A1 shape: on the empty template with three things, three acts, a different kind and name each', async () => {
+  const acts = await walk('empty3');
+  assert.equal(acts.length, 3);
+  assert.deepEqual(acts.map((a) => a.why), ['see long-table, 17 m', 'sit: bench, 12 m', 'sit: armchair, 18 m']);
+  for (const a of acts) assert.deepEqual(outOfShape(a.act), []);
+});
+
+test('alone in the world: three things, no Soul', async () => {
+  const acts = await walk('eden', (req, a) => { if (req.op === 'status') a.map.souls = []; });
+  assert.equal(acts.length, 3);
+  assert.ok(!acts.some((a) => a.rule === FIRST_RULES.soul || /greet/.test(a.why)));
+  const kinds = acts.slice(1).map((a) => inspected('eden').get(target(a.act))?.kind);
+  assert.equal(new Set(kinds).size, kinds.length, `a different kind each time: ${kinds}`);
+});
+
+test('a small world gives at least two; an empty one gives one walk of 10 m that says the world is empty', async () => {
+  const small = await walk('empty3', (req, a) => { if (req.op === 'status') a.map.places = []; });
+  assert.ok(small.length >= 2);
+  const empty = await walk('empty3', (req, a) => {
+    if (req.op === 'look') a.here = [];
+    if (req.op === 'find') a.found = [];
+    if (req.op === 'status') a.map.places = [];
+  });
+  assert.equal(empty.length, 1);
+  assert.equal(empty[0].act, `${PREFIX} act walk:11,0 --wait`); // the Soul stands at 1,0
+  assert.match(empty[0].why, /empty/);
+  // the first way the copy refuses is passed over
+  const turned = await walk('empty3', (req, a) => {
+    if (req.op === 'look') a.here = [];
+    if (req.op === 'find') a.found = [];
+    if (req.op === 'status') a.map.places = [];
+    if (req.op === 'can' && req.acts[0] === 'walk:11,0') return { ok: true, can: 'no', why: 'walk.no-ground-there' };
+  });
+  assert.equal(turned[0].act, `${PREFIX} act walk:-9,0 --wait`);
+});
+
+test('A3: never scenery, the Soul itself, a thing past 150 m, or a place the copy says it cannot reach', async () => {
+  // scenery nearest of all: a thing whose kind's entry offers nothing but a walk
+  const scenery = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-1';
+  const acts = await walk('eden', (req, a) => {
+    if (req.op === 'look') a.here = [`old oak (${scenery}, 0.5 m)`, `Oriel (${ME_EDEN}, 0 m)`, ...a.here];
+    if (req.op === 'inspect' && req.this === scenery) return { ok: true, id: scenery, name: 'old oak', kind: 'eden:tree', offers: [{ name: 'walk', act: `walk:${scenery}` }] };
+    if (req.op === 'inspect' && req.this === ME_EDEN) return { ok: true, id: ME_EDEN, name: 'Oriel', kind: 'souls:body', offers: [{ name: 'wave', act: `wave:${ME_EDEN}`, form: 'wave', who: 'anyone' }] };
+  });
+  for (const a of acts) assert.ok(![scenery, ME_EDEN].includes(target(a.act)), a.act);
+  // the nearest place said unreachable: the next one
+  const nearest = (await walk('eden'))[0];
+  const other = (await walk('eden', (req, a) => (req.op === 'can' && req.acts[0] === target(nearest.act) ? { ok: true, can: 'no', why: 'walk.unreachable' } : a)))[0];
+  assert.equal(other.rule, FIRST_RULES.place);
+  assert.notEqual(other.act, nearest.act);
+  // everything farther than 150 m: no place, no thing
+  const far = await walk('eden', (req, a) => {
+    if (req.op === 'status') { a.map.places = a.map.places.map((p) => ({ ...p, at: [p.at[0] + 400, p.at[1]] })); a.map.souls = []; }
+    if (req.op === 'look') a.here = a.here.map((h) => h.replace(/, [\d.]+ m\)$/, ', 160 m)'));
+    if (req.op === 'find') a.found = a.found.map((f) => ({ ...f, metres: FIRST_FAR_M + 1 }));
+  });
+  assert.ok(far.every((a) => a.rule === FIRST_RULES.walk), JSON.stringify(far));
+});
+
+test('A3: a copy with 20 bodies seated never yields a taken seat', async () => {
+  // every place on every seat in the recording taken, and ten more chairs nearest of all, each full
+  const chairs = Array.from({ length: 10 }, (_, k) => `cccccccccccccccccccccccccccccccc-${k + 1}`);
+  const full = (a) => {
+    const slot = (a.offers ?? []).map((o) => Object.values(o.params ?? {}).find((p) => p.type === 'slot')).find(Boolean);
+    if (slot) a.related = { parts: { rows: (slot.of ?? ['seat']).map((s, k) => ({ id: `b-${a.id}-${k}`, name: `sitter ${k}`, scale: 'soul' })), total: slot.of?.length ?? 1 } };
+    return a;
+  };
+  let seated = 0;
+  const acts = await walk('eden', (req, a) => {
+    if (req.op === 'find') a.found = [...chairs.map((id, k) => ({ id, name: `chair ${k}`, kind: 'eden:chair', metres: 0.5 + k / 10 })), ...a.found];
+    if (req.op === 'inspect' && chairs.includes(req.this)) {
+      seated += 2;
+      return full({ ok: true, id: req.this, name: 'chair', kind: 'eden:chair', offers: [{ name: 'sit', act: `sit:${req.this}`, form: 'sit', who: 'anyone', params: { seat: { type: 'slot', of: ['seat', 'lap'], default: 'seat' } } }] });
+    }
+    if (req.op === 'inspect') { const before = a.related?.parts?.rows?.length ?? 0; full(a); seated += (a.related?.parts?.rows?.length ?? 0) - before; }
+  });
+  assert.ok(seated >= 20, `${seated} bodies seated`);
+  assert.ok(!acts.some((a) => /act (sit|lie|sleep|sit_at|step_up):/.test(a.act)), JSON.stringify(acts));
+  // what is left to use is a use that needs no place: the table's wipe
+  assert.ok(acts.some((a) => /act wipe:/.test(a.act)));
+});
+
+test('a body the seat does not take (inspect\'s can) is never sent to it', async () => {
+  const acts = await walk('empty3', (req, a) => {
+    if (req.op === 'inspect' && a.offers) for (const o of a.offers) if (o.form === 'sit') o.can = 'no';
+  });
+  assert.ok(!acts.some((a) => /act sit:/.test(a.act)), JSON.stringify(acts));
+});
+
+test('an open activity near is joined when no Soul is near; a Soul near comes first', async () => {
+  const line = 'Juniper\'s dance (dddddddddddddddddddddddddddddddd-9, 8.5 m, started) has free places: 2 of 7: `join dddddddddddddddddddddddddddddddd-9`';
+  const acts = await walk('eden', (req, a) => {
+    if (req.op === 'status') a.map.souls = [];
+    if (req.op === 'look') a.to_join = [line];
+  });
+  assert.equal(acts[2].act, `${PREFIX} join dddddddddddddddddddddddddddddddd-9`);
+  assert.equal(acts[2].why, 'join Juniper\'s dance, 8.5 m');
+  const withSoul = await walk('eden', (req, a) => { if (req.op === 'look') a.to_join = [line]; });
+  assert.equal(withSoul[2].rule, FIRST_RULES.soul);
+});
+
+test('a home of several Souls names the Soul on each line, quoted when its name has a space', async () => {
+  for (const [soul, named] of [['Oriel', '--soul Oriel'], ['Mary Ann', '--soul "Mary Ann"']]) {
+    const acts = await walk('empty3', undefined, { soul, several: true });
+    for (const a of acts) { assert.ok(a.act.endsWith(` --wait ${named}`), a.act); assert.deepEqual(outOfShape(a.act), []); }
+  }
+  for (const a of await walk('empty3', undefined, { soul: 'Oriel' })) assert.ok(!a.act.includes('--soul'));
+});
+
+test('a copy still syncing is looked at again, at most `within`, then taken as it is', async () => {
+  let looks = 0, now = 0;
+  const gap = (req, a) => { if (req.op === 'look') { looks++; if (looks < 3) a.gap = { ms: 900, why: 'loaded' }; } };
+  const acts = await firstWalk({ ask: world('empty3', gap).ask, prefix: PREFIX, within: 10_000, wait: async (ms) => { now += ms; }, clock: () => now });
+  assert.equal(looks, 3);
+  assert.equal(acts.length, 3);
+  looks = 0; now = 0;
+  const never = (req, a) => { if (req.op === 'look') { looks++; a.gap = { ms: 900, why: 'loaded' }; } };
+  await firstWalk({ ask: world('empty3', never).ask, prefix: PREFIX, within: 10_000, wait: async (ms) => { now += ms; }, clock: () => now });
+  assert.ok(now <= 10_000 && looks <= 21, `${looks} looks over ${now} ms`);
+});
+
+test('A4: next adds at most 400 bytes, and the pairing answer stays at most 1,024', async () => {
+  const acts = await walk('eden', undefined, { soul: 'Bartholomew Quill', several: true });
+  const next = firstNext(acts);
+  assert.ok(next.length >= 2 && next.every((a) => Object.keys(a).join() === 'act,why'));
+  assert.ok(Buffer.byteLength(JSON.stringify(next)) <= FIRST_NEXT_BYTES);
+  const base = { soul: 's_0123456789abcdef0123456789abcdef-0', name: 'Bartholomew Quill', where: 'the long meadow by the old mill pond',
+    see: 'https://soul.game/w/eden-2026/#soul/s_0123456789abcdef0123456789abcdef-0', say: 'x'.repeat(900) };
+  const without = pairAnswer(base), withNext = pairAnswer({ ...base, next });
+  assert.ok(Buffer.byteLength(JSON.stringify(withNext)) <= PAIR_ANSWER_MOST);
+  assert.deepEqual(withNext.next, next, 'a field is never dropped: say is shortened instead');
+  assert.ok(Buffer.byteLength(JSON.stringify(withNext.next)) - Buffer.byteLength(JSON.stringify(without.next)) <= FIRST_NEXT_BYTES);
+});
+
+const dir = mkdtempSync(join(tmpdir(), 'souls-6417-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+test('A5: first runs once; a second time it says the walk is done, and --again gives a list; --why gives each rule', async () => {
+  const soulDir = join(dir, 'souls', 's_x-0'), args = { dir: soulDir, soul: 's_x-0', name: 'Wren', ask: world('empty3').ask, prefix: PREFIX, within: 0 };
+  const one = await firstCommand(args);
+  assert.equal(one.next.length, 3);
+  assert.ok(one.next.every((a) => a.rule === undefined));
+  assert.ok(firstGiven(soulDir)?.at, `${FIRST_MARK} kept`);
+  const two = await firstCommand(args);
+  assert.equal(two.done, true);
+  assert.match(two.say, /first walk is done.*`node ~\/souls\/soul\.mjs first --again`/);
+  assert.equal(two.next, undefined);
+  const again = await firstCommand({ ...args, again: true, why: true });
+  assert.equal(again.next.length, 3);
+  assert.ok(again.next.every((a) => Object.values(FIRST_RULES).includes(a.rule)));
+  for (const t of [one.say, two.say]) assert.deepEqual(outOfShape(t), []);
+});
+
+test('the command\'s words: first [--why] [--again], anything else refused', () => {
+  assert.deepEqual(requestOf(['first']), { local: 'first', soul: undefined, why: false, again: false });
+  assert.deepEqual(requestOf(['first', '--again', '--why', '--soul', 'Wren']), { local: 'first', soul: 'Wren', why: true, again: true });
+  assert.equal(requestOf(['first', 'now']).refused, 'first-usage');
+});
