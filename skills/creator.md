@@ -67,16 +67,16 @@ task needs.
 
 | Verb | What it does |
 | --- | --- |
-| `place <kind> --in <id> [--at x,y,z] [--slot n] [--title '<name>'] [--alias '<a>' ...] [--use '<use>' ...] [--field n=v]` | a new thing in `<id>`; the answer's `names["1"]` is its id. `--title` is the name Souls see it by and can call it (`rack frame 1`) |
+| `place <kind> --in <id> [--at x,y,z] [--slot n] [--title '<name>'] [--alias '<a>' ...] [--use '<use>' ...] [--field n=v]` | a new thing in `<id>`; the answer's `names["1"]` is its id. `--title`: the name Souls call it (`rack frame 1`) |
 | `place <kind> --path '[[x,z],...]' [--width m]` | a road, footpath, hedge or wall along a line (metres), on the open ground unless `--in` |
 | `place <kind> --area '[[x,z],...]' \| --rect cx,cz,w,d \| --circle cx,cz,r` | a lawn, pitch, bed or named area (`eden:place`, with `--field 15=<its kind>`) over an area |
-| `move <id> --at x,y,z [--slot n]` | to another spot in the same parent |
-| `move <id> [<id> ...] --by dx,dz [--yaw r]` | each that far over (metres), what is in it riding along; on the open ground it keeps its height over the ground |
-| `select [--kind k] [--name words] [--in id] [--area x0,z0,x1,z1] [--near x,z --radius m]` | what matches (id, kind, name, spot in metres); add `--remove` or `--by dx,dz [--yaw r]` to remove or move all of it in one edit |
-| `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]` | copies of it and everything in it, the first one step away unless `--at` (metres); with `--claim`, each of its edits goes under that claim |
+| `move <id> --at x,y,z [--slot n]` | elsewhere in its parent |
+| `move <id> [<id> ...] --by dx,dz [--yaw r]` | each that far over (m), with what is in it; on open ground, at the same height above it |
+| `select [--kind k] [--name words] [--in id] [--area x0,z0,x1,z1] [--near x,z --radius m]` | what matches (id, kind, name, spot in m); `--remove` or `--by dx,dz [--yaw r]` removes or moves all of it in one edit |
+| `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]` | copies of it and all in it, the first a step away unless `--at` (metres); with `--claim`, each of its edits goes under that claim |
 | `set <id> <field> <value>` | one numbered field: an integer, `true`, `false` or a name |
 | `remove <id>` | it and everything in it |
-| `about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']` | a place's or a thing's title, aliases, uses and description (`--what`: a paragraph, up to 2,000 bytes; any node), kept as words for everyone; Souls' `find` matches each, a description's words below a name's. `--set '<json>'` sets them all, `--clear` clears them |
+| `about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']` | a place's or a thing's title, aliases, uses and description (`--what`: a paragraph, up to 2,000 bytes; any node), Souls' `find` matches each, a description's words below a name's. `--set '<json>'` sets them all, `--clear` clears them |
 | `kind-words <kind> --alias '<a>' ... \| --clear` | this world's other names for a library kind (`eden:bench`: pew), at most 8; Souls' `find` reads them as the kind's own |
 | `name-place '<name>' <where> [--alias '<a>' ...] [--what '<words>']` | a named place every Soul's `find` reaches, also a room inside a building (below) |
 | `reshape <place id> <where>` | the same place drawn again where you point |
@@ -89,11 +89,13 @@ task needs.
 | `find <words> [--category c] [--has slot:sit]` | kinds that match, best first, each with why |
 | `recommend <what you want to make>` | kinds for each need it names, the words no kind answers, and an example batch |
 | `catalog [--category c] [--has ...]` / `taxonomy` | every kind, one each / categories and what kinds offer (`--has` names) |
-| `place <kind> --beside <id> [--dir n\|ne\|e\|...] [--dist m]` | beside another, in the same parent (default east, 1 m; north is -z) |
-| `place <kind> --on <id>` | in or on another, in its first free slot a thing may take |
-| `place ... --facing <id\|n\|e\|s\|w>`, `move <id> --facing ...` | turned to face another thing or a compass point |
-| `place <kind> --in <id> --at x,y,z --row <n> --gap <m> [--along x\|z]` | a row of `n`, `--gap` metres apart, centred on `--at` (along x unless `--along z`): one batch, all or none; `names` are `1..n` west to east |
-| `place <kind> --in <id> --at x,y,z --grid <C>x<R> --gap <m>[,<m>]` | a grid, `C` along x and `R` along z, centred on `--at`; at most 64 things. With `--facing n\|e\|s\|w` they all face it. If any spot is refused, nothing is placed (`check` first) |
+| `place <kind> --beside <id> [--dir n\|ne\|e\|...] [--dist m]` | `--dist` (1 m) toward `--dir` (east; north is -z) |
+| `place <kind> --on <id>` | in its first free slot for a thing |
+| `--facing <id\|n\|e\|s\|w>` (`place`, `move`) | turned to face it |
+| `place <kind> --near <id> [--dist m]` \| `--inside <building\|room\|place>` \| `--against <id>` \| `--between <id> <id>` (`move` too) | a free spot for you (against: a seat faces it). Answer: `chose` |
+| `place <kind> --along <path\|id> --count <n> [--step m]` | n beside a path or a thing: one batch |
+| `place <kind> --in <id> --at x,y,z --row <n> --gap <m> [--along x\|z]` | a row of `n` `--gap` m apart, centred on `--at`, along x (or z): one batch, all or none; `names` `1..n` west to east |
+| `place <kind> --in <id> --at x,y,z --grid <C>x<R> --gap <m>[,<m>]` | `C` along x, `R` along z, round `--at`; at most 64. `--facing n\|e\|s\|w` turns all. One refusal places none (`check` first) |
 | How parts rest | a part that stands only seated or held (a rack frame: its entry names a `foot` and it is tallest) placed loose, not into a slot, lies flat as a crew sets it down: front face up, its top along the parent's +x (a `--facing` or a yaw turns it as it lies). A beam, a 2x4 and a sheet lie as drawn. To stand a frame, place it into a stand's or a bay's slot. Rows and 2x2 grids that clear them: 2.4 m frames `--along z --gap 1.6` or `--grid 2x2 --gap 2.8,1.6` (2.44 by 1.22 m), 12 ft frames `--along z --gap 1.6` or `--gap 4,1.6` (3.66 by 1.22 m), beams `--gap 0.5` or `--gap 0.5,3.1` (0.05 by 2.74 m), 2x4s `--along z --gap 0.3` or `--gap 2.2,0.3` (1.83 by 0.04 m), sheets `--along z --gap 1.5` or `--gap 2.2,1.5` (1.83 by 1.22 m); side by side, never stacked |
 | `undo` | the newest edit taken back; the answer's `changed` says what changed |
 | `redo` | the newest undo done again, with the same ids; a new edit clears it |

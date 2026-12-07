@@ -85,6 +85,14 @@
 //   place <kind> --in <id> --beside <id> [--dir n|ne|e|se|s|sw|w|nw] [--dist m]   beside another (default e, 1 m)
 //   place <kind> --on <id>                       in or on another: its first free slot for a thing, if it has one
 //   place|move ... --facing <id|n|e|s|w>         turned to face another, or a compass point
+//   place|move ... --near <id> [--dist m]        the nearest free spot within dist (1.5 m) of it, in its parent
+//   place|move ... --inside <building|room|place>  a free spot inside its outline (a room's, or the ground's)
+//   place|move ... --against <id>                touching its nearest free side: a seat faces it, else its back to it
+//   place|move ... --between <id> <id>           the middle of the gap between them, facing across it
+//   place <kind> --along <path|id> --count n [--step m]   n beside a path, or along a thing's long side: one batch
+//                                                each is chosen on the copy and sent as one edit; check and the answer
+//                                                print `chose`; no free spot is place.no-room with the nearest one
+//                                                (souls#6463). Unturned, a seat faces the nearest thing with a top
 //   place <kind> --in <id> --at x,y,z --row <n> --gap <m> [--along x|z]   a row of n, centred on --at (R8a)
 //   place <kind> --in <id> --at x,y,z --grid <C>x<R> --gap <m>[,<m>]      a grid: C along x, R along z; one batch,
 //                                                all or none (at most 64); with --facing n|e|s|w they all face it
@@ -200,7 +208,7 @@ import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '..
 import { kitEntry } from './kit.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
-import { parseSpace, runLook, runSpace } from './space.mjs';
+import { copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED } from './space.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
 import { mapOf } from './map.mjs';
@@ -343,6 +351,7 @@ export const FIX = {
   'edit.would-cut-off': 'that would shut a Soul in: leave it a way out, or wait until it has moved',
   'edit.in-use': 'a Soul is using that thing: wait until it is done',
   'relation-unknown': 'describe, and name an id it lists with an `at`',
+  'place.no-room': 'no free spot there on your copy, so nothing was sent: `nearest` is the nearest free spot the finder saw (x, z metres in the world); place there with --at, or name another thing or a larger --dist',
   'edit.no-copy': 'the daemon has no copy yet: run status until connected is true',
   'edit.weather-level': 'levels are 0 to 1',
   'edit.weather-ended': 'give --minutes from 5 to 360',
@@ -853,27 +862,55 @@ export function requestOf(argv) {
     const { not_carried } = definitionOf(verb, rest);
     return { req: { op: 'edit', ops: opsOf(verb, rest), ...under }, creator, ...(not_carried ? { say: { not_carried } } : {}) };
   }
+  // souls#6463: `--along <path> --step m` spaces a line of things; a build's `--step <name>` is the one that is not a number
+  const spaced = alongOf(rest) !== undefined ? rest.findIndex((w, k) => w === '--step' && /^\d+(\.\d+)?$/.test(String(rest[k + 1]))) : -1;
+  const spacing = spaced >= 0 ? rest.splice(spaced, 2)[1] : undefined;
   const build = takeOpt(rest, '--build'), step = takeOpt(rest, '--step');
   if ((build === undefined) !== (step === undefined)) throw usage('a build\'s step names both: --build <name> --step <name>');
   const named = build !== undefined ? { build, step } : {};
   const [v, words] = verb === 'check' ? [rest[0], rest.slice(1)] : [verb, rest];
-  const relation = v === 'place' || v === 'move' ? relationOf(words) : null;
+  const relation = v === 'place' || v === 'move' ? relationOf(words, spacing) : null;
   let plain = relation ? withoutRelation(words) : words;
-  // Beside another, in the same parent: the parent is filled in from describe.
-  if (v === 'place' && relation?.beside !== undefined && !plain.includes('--in')) plain = [...plain, '--in', relation.beside];
+  // Beside another, in the same parent (or near, against, along or between it, or inside it): the parent is filled
+  // in from describe.
+  const other = relation && [relation.beside, relation.near, relation.against, relation.along, relation.between?.[0], relation.inside].find((x) => x !== undefined);
+  if (v === 'place' && other !== undefined && !plain.includes('--in')) plain = [...plain, '--in', other];
   const ops = opsOf(v, plain, { related: !!relation });
   const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under };
   return { req, creator, ...(relation ? { relation } : {}) };
 }
 
-const RELATIONS = ['--beside', '--dir', '--dist', '--facing', '--on'];
-/** A place's or a move's relation to another (#3694): `{ beside, dir, dist, facing, on }`, or null. */
-export function relationOf(words) {
+const RELATIONS = ['--beside', '--dir', '--dist', '--facing', '--on', '--near', '--inside', '--against', '--count'];
+/** `--along <path or id>` (souls#6463), not a row's `--along x|z`: where it stands in `args`, or undefined. */
+const alongOf = (args) => { const k = args.findIndex((w, i) => w === '--along' && !['x', 'z'].includes(args[i + 1])); return k < 0 ? undefined : k; };
+/**
+ * A place's or a move's relation to another (#3694): `{ beside, dir, dist, facing, on }`, and souls#6463's
+ * `{ near, inside, against, along, count, step, between: [a, b] }` (`step` is `--along`'s spacing, taken before), or null.
+ */
+export function relationOf(words, spacing) {
   const args = [...words], r = {};
   for (const k of RELATIONS) { const v = takeOpt(args, k); if (v !== undefined) r[k.slice(2)] = v; }
-  return r.beside !== undefined || r.facing !== undefined || r.on !== undefined ? r : null;
+  const a = alongOf(args);
+  if (a !== undefined) r.along = args.splice(a, 2)[1];
+  const b = args.indexOf('--between');
+  if (b >= 0) r.between = args.splice(b, 3).slice(1);
+  if (spacing !== undefined) r.step = spacing;
+  if (r.between && (r.between.length !== 2 || r.between.some((x) => x === undefined || String(x).startsWith('--')))) throw usage('--between <id> <id>');
+  if ((r.along === undefined) !== (r.count === undefined)) throw usage('--along <path or id> --count <n> [--step m]');
+  if (r.count !== undefined && !(/^\d+$/.test(r.count) && Number(r.count) >= 1 && Number(r.count) <= SPOTS_MOST)) throw usage(`--count is 1 to ${SPOTS_MOST}, not ${r.count}`);
+  const solved = SOLVED.filter((k) => r[k] !== undefined);
+  if (solved.length > 1 || (solved.length && (r.beside !== undefined || r.on !== undefined))) throw usage('one relation at a time: --beside, --on, --near, --inside, --against, --along or --between');
+  return [r.beside, r.facing, r.on, ...solved].some((x) => x !== undefined) ? r : null;
 }
-const withoutRelation = (words) => { const args = [...words]; for (const k of ['--beside', '--dir', '--dist', '--facing']) takeOpt(args, k); return args; };
+const withoutRelation = (words) => {
+  const args = [...words];
+  for (const k of ['--beside', '--dir', '--dist', '--facing', '--near', '--inside', '--against', '--count']) takeOpt(args, k);
+  const a = alongOf(args);
+  if (a !== undefined) args.splice(a, 2);
+  const b = args.indexOf('--between');
+  if (b >= 0) args.splice(b, 3);
+  return args;
+};
 
 const COMPASS = { n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0], nw: [-1, -1] };
 /**
@@ -905,23 +942,46 @@ export function resolve(req, relation, world) {
     if (free && op.slot === undefined) op.slot = Number(free[0]);
     op.at ??= [0, 0, 0];
   }
+  const solved = SOLVED.some((k) => relation[k] !== undefined);
+  let turned = [op];
+  if (solved) {
+    // souls#6463: the spot is chosen on the copy's plan (`space`), then written in the parent's frame, mm.
+    const space = copySpace(world.space ?? []), ground = world.nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id ?? null;
+    const spots = relationSpots(relation, op.op === 'move' ? { node: self.id } : { kind: op.kind }, { space, kinds: world.kinds ?? {}, entries: world.entries ?? {}, ground });
+    const idOf = (id) => (/^\d+$/.test(String(id)) ? Number(id) : id);
+    const placed = spots.map((s, i) => {
+      const parent = op.op === 'move' ? String(self.parent) : String(s.in), of = s.of !== undefined && s.of !== null ? nodes.get(String(s.of)) : null;
+      const [x, z] = space.toLocal(parent, s.at), y = op.op === 'move' ? self.at?.[1] ?? 0 : of && String(of.parent) === parent && of.at ? of.at[1] : 0;
+      const o = { ...op, ...(op.op === 'place' ? { in: idOf(parent) } : {}), at: [x, y, z], ...(spots.length > 1 ? { name: i + 1 } : {}) };
+      if (s.yaw !== null) o.yaw = ((Math.round(((s.yaw - (space.planOf(parent)?.yaw ?? 0)) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
+      return o;
+    });
+    ops.splice(0, ops.length, ...placed);
+    turned = ops;
+  }
   if (relation.facing !== undefined) {
-    const here = op.at ?? self?.at;
     const point = COMPASS[relation.facing];
-    let d;
-    if (point) d = point;
-    else {
-      const other = known(relation.facing);
-      if (!other.at || !here) throw Object.assign(new Error(`cannot face ${relation.facing} from here`), { code: 'relation-unknown' });
-      d = [other.at[0] - here[0], other.at[2] - here[2]];
+    for (const o of turned) {
+      const here = o.at ?? self?.at;
+      let d;
+      if (point) d = point;
+      else {
+        const other = known(relation.facing);
+        if (!other.at || !here) throw Object.assign(new Error(`cannot face ${relation.facing} from here`), { code: 'relation-unknown' });
+        d = [other.at[0] - here[0], other.at[2] - here[2]];
+      }
+      o.yaw = ((Math.round((Math.atan2(d[0], d[1]) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
     }
-    op.yaw = ((Math.round((Math.atan2(d[0], d[1]) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
     // R8a: a row or grid all face the compass point
-    if (point) for (const o of ops) if (o.op === 'place') o.yaw = op.yaw;
+    if (point) for (const o of ops) if (o.op === 'place') o.yaw = ops[0].yaw;
     if (op.op === 'move') op.at ??= self.at;
   }
-  if (op.op === 'move' && !op.at) throw usage('move <id> needs --at, --beside or --facing');
-  return { ...req, ops };
+  if (ops[0].op === 'move' && !ops[0].at) throw usage('move <id> needs --at, --beside, --near, --inside, --against, --between or --facing');
+  if (!solved) return { ...req, ops };
+  // What was chosen, in metres in the parent and degrees: `check` and the edit's answer both print it.
+  const one = (o) => ({ in: o.in ?? self.parent, at: o.at.map(metres), yaw: (o.yaw ?? 0) / 1000 });
+  const chose = ops.length === 1 ? one(ops[0]) : { in: ops[0].in, at: ops.map((o) => o.at.map(metres)), yaw: ops.map((o) => (o.yaw ?? 0) / 1000) };
+  return { ...req, ops, chose };
 }
 
 // ---------------------------------------------------------------- #3701: district plans and build claims
@@ -1358,7 +1418,16 @@ if (isMain(import.meta.url)) {
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const ask = (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms });
     // A relation is resolved on the daemon's copy: describe first, then the batch with its places filled in.
-    let req = asked.relation ? resolve(asked.req, asked.relation, await ask({ op: 'describe' }, 15_000)) : asked.req;
+    let req = asked.req;
+    if (asked.relation) {
+      // souls#6463: near, inside, against, along and between choose a spot on the copy's plan (`space`) too
+      const d = await ask({ op: 'describe' }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) ? await ask({ op: 'space' }, 15_000) : null;
+      const no = [d, s].find((a) => a?.ok === false);
+      if (no) { out(withFix(no)); process.exit(1); }
+      const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [], entries: kindsIn(join(home, 'kinds')) } : {}) });
+      req = sent;
+      if (chose) asked.say = { ...asked.say, chose };
+    }
     // A place's named joins as its joints, of the type its kind declares (racks, lane C).
     if (req?.ops) {
       try { req = { ...req, ops: withJoins(req.ops, kindsIn(join(home, 'kinds'))) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
@@ -1416,7 +1485,7 @@ if (isMain(import.meta.url)) {
     out(withFix({ ...answer, ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
-    out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}) }));
+    out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
     process.exitCode = 1;
   }
 }
