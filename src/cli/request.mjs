@@ -231,6 +231,8 @@ export function requestOf(argv, env = process.env) {
   }
   // #5926: `--kinds` shows a creator's kind records too, which context and find leave out by default.
   if ((op === 'context' || op === 'find') && rest.includes('--kinds')) { req.kinds = true; rest.splice(rest.indexOf('--kinds'), 1); }
+  // souls#6452: `--path` gives each answer its place path ("Eden / Commons / Cafe / counter")
+  if (op === 'find' && rest.includes('--path')) { req.path = true; rest.splice(rest.indexOf('--path'), 1); }
   if (op === 'context') { req.words = rest.join(' '); if (opts.cursor !== undefined) req.cursor = Number(opts.cursor); }
   if (op === 'find') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); if (opts.in) req.in = opts.in; if (opts.verb) req.verb = opts.verb; if (opts.state) req.state = opts.state; }
   if (op === 'act' || op === 'can') req.acts = rest.map(forSeconds);
