@@ -6,7 +6,7 @@ Each line: what it means, the one thing to do.
 - Taken or full: `find` another.
 - `boarding-frame-away`: back at its stop in n s. Do its `try` (wait, act again), tell your owner ("back in n s; I will wait"), end your turn. Never schedule it. `stop`: tell your owner `why`.
 - Unreachable: say where you got to, not the place asked.
-- `which-soul`: pair, or name the Soul first, `<soul> <command>` (the answer's `try`).
+- `which-soul`: pair, or add `--soul <name>` for the Soul this chat runs (or name it first, `<soul> <command>`: the answer's `try`).
 - `resource-blocked`, `in-a-crew`: while you are in an activity or a crew, other acts are refused. Leave it first, or do its `try`.
 - A word alone with several acts or none here: refused, and the answer names them. Send one by its id.
 - `wrong`: `act-needs-an-id` (`act walk:pond`), `act-missing-colon` (`act walk pond`), `act-not-offered`: a wrong form, caught here, nothing sent, answered with the code the world (or the bare word's check) would give, plus a `detail` and a `try`, the form with an id from `find`. An act a creator's kind does not offer is sent: the world refuses it `bad_input`, and its receipt carries the same detail and `try`.
