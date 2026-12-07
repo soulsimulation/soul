@@ -2,9 +2,10 @@
 # - check: the pinned world kit, and the client's own tests that start no world program, the release smoke test
 #   (served/release.test.mjs) among them.
 # - world: every test (`npm test`), the ones that start the kit's world programs (worldd, gatewayd, directoryd) with
-#   fake minds among them, then the walk (served/e2e/world.test.mjs): from empty folders two Souls pair, look, find,
-#   act and answer their owner's message on a world started from the kit. The kit's programs are Linux-only. The tests
-#   still set aside run elsewhere (`node tools/test.mjs --list` says which and why).
+#   fake minds among them. The kit's programs are Linux-only. The tests still set aside run elsewhere
+#   (`node tools/test.mjs --list` says which and why).
+# - walk (souls#6400): served/e2e/world.test.mjs, from empty folders two Souls pair, look, find, act and answer their
+#   owner's message on a world started from the kit; its own job, so a red test elsewhere never hides it.
 # - windows: the seat's privacy test (souls#6347) on a real Windows runner, then the no-world tests, which report
 #   there without failing the job until they pass (soulsimulation/souls#6616). The kit's library is wasm, so it runs
 #   there; its programs do not, and no test here starts one.
@@ -56,9 +57,27 @@ jobs:
       - run: node tools/kit.mjs fetch
       - name: Every test, those that start the kit's world programs among them
         run: npm test
+
+  walk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: The pinned world kit, by hash
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
       - name: The walk, on a world started from the kit (souls#6400)
         timeout-minutes: 8
-        run: npm run walk
+        run: SOULS_WALK_OUT="$RUNNER_TEMP/walk.json" npm run walk && echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/walk.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
     runs-on: windows-2025
