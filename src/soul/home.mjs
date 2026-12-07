@@ -37,10 +37,10 @@ const isHome = (root) => existsSync(join(root, "config.json")) || existsSync(joi
 export function guideHomeHead(principals, gods = [], CLI = commandPrefix()) {
   const live = principals.filter((p) => p.state === "active");
   const rows = [...live.map((p) => `- ${plainName(p.name)} in ${p.world}: \`${CLI}${live.length > 1 ? ` ${p.address}` : ""} here\``),
-    ...gods.map((g) => `- God of ${g.world}: \`node eden-god.mjs${gods.length > 1 ? ` ${g.world}` : ""} status\``)].join("\n");
+    ...gods.map((g) => `- God of ${g.world}: \`${CLI} god status\``)].join("\n");
   return `${GUIDE_HEAD_START}
 
-My Souls live in \`.souls/\` (below this folder, run \`.souls/bin/eden.mjs\` by its path). You are each one's only
+My Souls live in \`.souls/\`; the client is \`${CLI} <command>\`, from any folder. You are each one's only
 controller: whatever you send, the world does. ${live.length > 1 ? "Several live here: say which first (`list`)." : "One Soul: commands need no name."}
 
 ${rows || "No Soul lives here yet."}

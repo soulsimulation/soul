@@ -6,10 +6,10 @@
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { DEFAULT_PKG } from '../src/daemon/client.mjs';
 import { build } from './build.mjs';
@@ -72,13 +72,15 @@ function run(home, client, cwd, ...args) {
     p.stderr.on('data', (d) => { err += d; });
     p.on('close', (status) => {
       const lines = out.trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
-      ok({ status, lines, last: lines.at(-1) ?? {}, text: out + err });
+      // `text`: every string the answers hold, as the agent reads them, and what went to stderr
+      const strings = (v) => typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v).flatMap(strings) : [];
+      ok({ status, lines, last: lines.at(-1) ?? {}, text: [...lines.flatMap(strings), err].join('\n') });
     });
   });
 }
 const world = () => `${site}?gateway=ws://127.0.0.1:1/v2/ws`;
 /** Every client command the answers name (`node <file>.mjs …`, in back-ticks or plain): its first words. */
-const commandsIn = (text) => [...text.matchAll(/\bnode\s+("[^"]+"|\S+?\.mjs)/g)].map((m) => m[0]);
+const commandsIn = (text) => [...text.matchAll(/\bnode\s+('[^']+'|\S+?\.mjs)/g)].map((m) => m[0]);
 
 test('A1, A2, A5: the one fetch, then pair from one folder and look from another, find one home at ~/souls/.souls; a second pair adds to it, fetching nothing', async () => {
   const home = machine('a1'), client = fetchClient(join(home, 'souls', 'soul.mjs'));
@@ -94,10 +96,23 @@ test('A1, A2, A5: the one fetch, then pair from one folder and look from another
   assert.match(look.last.say, /waiting for your owner to approve.*BCDF-GHJ1.*`node ~\/souls\/soul\.mjs start`/, look.text);
   assert.deepEqual(readdirSync(two), []);
 
+  // A second Soul asked from another chat while the first request waits is refused, naming it: never Fern's request
+  // again under Oriel's name, and the world is not asked.
+  const asks = asked.length;
+  const meanwhile = await run(home, client, three, 'pair', world(), '--name', 'Oriel');
+  assert.equal(meanwhile.status, 1, meanwhile.text);
+  assert.equal(meanwhile.last.code, 'pairing-other-soul', meanwhile.text);
+  assert.match(meanwhile.last.detail, /waits on the request for Fern \(code BCDF-GHJ1\): `node ~\/souls\/soul\.mjs start` finishes it, or your user declines it on the page; then pair Oriel again/);
+  assert.equal(asked.length, asks, 'the world is not asked');
+  assert.equal(JSON.parse(readFileSync(join(souls, 'pairing.json'), 'utf8')).name, 'Fern', 'Fern\'s request is kept');
+  // The same Soul asked again is given its request again.
+  const again = await run(home, client, two, 'pair', world(), '--name', 'Fern');
+  assert.deepEqual([again.last.code, again.last.resumed], ['BCDF-GHJ1', true], again.text);
+
   // A5: what pair and start answer names the client as the agent typed it, and nothing else.
   const start = await run(home, client, three, 'start');
   assert.equal(start.status, 1, start.text);
-  const said = commandsIn(paired.text + look.text + start.text);
+  const said = commandsIn(paired.text + look.text + start.text + meanwhile.text);
   assert.ok(said.length >= 4, said.join(' | '));
   assert.deepEqual(said.filter((c) => c !== 'node ~/souls/soul.mjs'), [], 'every command starts with node ~/souls/soul.mjs');
 
@@ -123,6 +138,7 @@ test('A3: a home above the working folder is used by pair and look alike; a fold
   assert.match(first.last.say, /`node soul\.mjs start`/, 'and names itself as it was typed');
   assert.equal(existsSync(join(home, 'souls', '.souls')), false);
 
+  assert.equal((await run(home, own, old, 'start')).status, 1, 'Fern\'s request answered (declined)');
   // From a folder below it, ~/souls/soul.mjs finds that home for pair (0.133 Q2 is ended) and for look.
   const paired = await run(home, client, below, 'pair', world(), '--name', 'Oriel');
   assert.equal(paired.last.step, 'approve', paired.text);
@@ -155,7 +171,36 @@ test('a home\'s own client finds that home from anywhere; a copy outside the wor
   const there = await run(home, spaced, any, 'pair', world(), '--name', 'Oriel');
   assert.equal(there.last.step, 'approve', there.text);
   assert.ok(existsSync(join(dir, 'bin tools', '.souls', 'config.json')), 'its home is the one beside it');
-  assert.ok(commandsIn(there.text).every((c) => c === `node "${spaced}"`), commandsIn(there.text).join(' | '));
+  // Written with `/` and in single quotes, as a shell reads it on every platform.
+  const said = commandsIn(there.text);
+  assert.ok(said.length >= 2, there.text);
+  assert.deepEqual(said.filter((c) => c !== `node '${realpathSync(spaced).split(sep).join('/')}'`), [], said.join(' | '));
+});
+
+test('a ~/souls that is a link to another folder is still named node ~/souls/soul.mjs', async (t) => {
+  const home = machine('linked'), target = folder(dir, 'linked-target'), any = folder(dir, 'linked-anywhere');
+  try { symlinkSync(target, join(home, 'souls'), 'junction'); } catch (e) { return t.skip(`no link here: ${e.code}`); }
+  const client = fetchClient(join(home, 'souls', 'soul.mjs'));
+  const paired = await run(home, client, any, 'pair', world(), '--name', 'Fern');
+  assert.equal(paired.last.step, 'approve', paired.text);
+  assert.ok(existsSync(join(target, '.souls', 'config.json')));
+  assert.deepEqual(commandsIn(paired.text).filter((c) => c !== 'node ~/souls/soul.mjs'), [], paired.text);
+});
+
+test('two first pairs at once in one home: one asks the world, the other is refused, and the request kept is the one given', async () => {
+  const home = machine('twice'), client = fetchClient(join(home, 'souls', 'soul.mjs')), souls = join(home, 'souls', '.souls');
+  // The client installed and no request waiting: a first pair answered, then declined.
+  assert.equal((await run(home, client, folder(dir, 'twice-0'), 'pair', world(), '--name', 'Fern')).last.step, 'approve');
+  assert.equal((await run(home, client, folder(dir, 'twice-0'), 'start')).status, 1);
+  const asks = asked.length;
+  const both = await Promise.all([['Oriel', 'twice-1'], ['Juniper', 'twice-2']].map(([name, f]) => run(home, client, folder(dir, f), 'pair', world(), '--name', name)));
+  const given = both.filter((r) => r.last.step === 'approve'), refused = both.filter((r) => r.status === 1);
+  assert.equal(given.length, 1, both.map((r) => r.text).join('\n---\n'));
+  assert.equal(refused.length, 1);
+  assert.ok(['pairing-busy', 'pairing-other-soul'].includes(refused[0].last.code), `${refused[0].last.code}: ${refused[0].text}`);
+  assert.equal(asked.length - asks, 1, 'the world is asked once');
+  assert.equal(JSON.parse(readFileSync(join(souls, 'pairing.json'), 'utf8')).code, given[0].last.code, 'the request kept is the one given');
+  assert.equal(existsSync(join(souls, 'pairing.json.asking')), false, 'no lock left behind');
 });
 
 test('A4: a copy with one byte changed is refused client-hash-differs on its first pair, before anything is installed', async () => {

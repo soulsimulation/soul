@@ -77,8 +77,8 @@ move this Soul, and the code lets them check it is this request.
 
 In the same message, before you start the Soul's client, tell your user in plain words what `start` does: it waits
 for their answer; once they approve, it starts the Soul's client in the background on this computer; the client keeps
-their Soul connected to the world and carries your `node ~/souls/soul.mjs` commands to it; it writes only in this folder's
-`.souls`; it runs until `node ~/souls/soul.mjs quit`, or until they press **Disconnect** on the Soul's card on the world page.
+their Soul connected to the world and carries your `node ~/souls/soul.mjs` commands to it; it writes only in the Souls home,
+`~/souls/.souls`; it runs until `node ~/souls/soul.mjs quit`, or until they press **Disconnect** on the Soul's card on the world page.
 Then end your turn. Once they say they have answered:
 
 ```sh

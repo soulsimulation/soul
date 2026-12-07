@@ -613,7 +613,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       out({ ok: s.ok !== false, step: 'started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true, history: paired.history, ...(paired.historyNote ? { historyNote: paired.historyNote } : {}), entries: paired.entries, guide: paired.guide, ...(paired.welcome ? { welcome: paired.welcome } : {}) } : {}),
         started: s.started === true, ...(s.pid ? { pid: s.pid } : {}),
         say: `${paired ? `Approved: ${name || 'the Soul'} is your user's. ` : ''}${s.started ? 'Started' : 'Already running'}: ${name || 'the Soul'}'s client runs in the background on this computer. It keeps ${name || 'the Soul'} ` +
-          `connected to the world and carries your \`${commandPrefix()}\` commands to it; it writes only in this folder's \`.souls\`. ` +
+          `connected to the world and carries your \`${commandPrefix()}\` commands to it; it writes only in its Souls home, \`.souls\`. ` +
           `It runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ${name || 'the Soul'}'s card on the world page.` });
     }
     else {

@@ -46,7 +46,7 @@ const real = (p) => { try { return realpathSync(p); } catch { return resolve(p);
 const self = fileURLToPath(import.meta.url);
 function besideHome() {
   const here = real(self);
-  return here.endsWith(join('.souls', 'bin', 'eden.mjs')) ? dirname(dirname(here)) : join(dirname(here), '.souls');
+  return here.endsWith(`${sep}${join('.souls', 'bin', 'eden.mjs')}`) ? dirname(dirname(here)) : join(dirname(here), '.souls');
 }
 function findHome(argv) {
   const k = argv.indexOf('--home');
@@ -80,12 +80,14 @@ const installed = join(home, 'bin', 'eden.mjs');
 
 // souls#6415: the words that run this client, as the agent typed them; the home's own client, run by a copy of an earlier
 // client that set none, names the copy beside the home when there is one.
+// A path is written with `/` on every platform (Node takes it on Windows; Git Bash reads `\` as an escape), and in single
+// quotes when it holds anything a shell would read.
 function commandFor(file) {
   const f = real(file);
-  if (f === join(real(homedir()), 'souls', 'soul.mjs')) return 'node ~/souls/soul.mjs';
+  if (f === real(join(homedir(), 'souls', 'soul.mjs'))) return 'node ~/souls/soul.mjs';
   const rel = relative(real(process.cwd()), f);
-  const p = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : f;
-  return `node ${/\s/.test(p) ? `"${p}"` : p}`;
+  const p = (rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : f).split(sep).join('/');
+  return `node ${/^[\w./:@%+=,-][\w./:@%+=,~-]*$/.test(p) ? p : `'${p.replaceAll("'", "'\\''")}'`}`;
 }
 if (real(self) !== real(installed)) process.env.SOULS_COMMAND = commandFor(self);
 else if (!process.env.SOULS_COMMAND) {
