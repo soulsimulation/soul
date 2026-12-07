@@ -418,7 +418,7 @@ export async function runViews(args, shootOne) {
 }
 
 /** Every word the program reads as its command; any other first word may be a Soul's name (souls#6425). */
-const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'walk']);
+export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'walk']);
 
 /**
  * souls#6425: `<soul> <command> [words]`. A first word that is no command and is the id, or the name in any case, of
@@ -439,9 +439,11 @@ export function leadingSoul(words, souls) {
  * First day (26 Nov): `help` with no topic lists the commands, as a newcomer expects; it had answered an error. K32
  * (#6083): and the index of help pages, a line each; `help <topic>` is a page, printed as text (help/pages.mjs).
  */
+/** souls#6599: the command table, named once by `help`'s index. */
+export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
 export function help(home, named, topic) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next'])].sort(),
-    note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names.' };
+    note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageOf(topic);
   if (page) return { ok: true, topic: page, text: inShape(page === 'skill' ? skillText(home) : pageText(page)) };
   // T6 of #5269: any other word is an activity's or a kind's name, and its entry's own how-to answers it.
