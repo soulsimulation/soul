@@ -37,6 +37,7 @@ const token = `soul-${scope}-2.${secret}`; // the world's first body
 const procs = [];
 const outputs = []; // every answer and message a command printed
 let relay, arrivals, roots, rt;
+let otherLog = null; // the #4978 test's second client's log, while it runs
 
 /**
  * A TCP relay to the gateway: `cut()` closes every connection; `deaf` drops what the gateway sends meanwhile;
@@ -60,7 +61,11 @@ function makeRelay(port) {
     if (r.stalled) { down.pause(); up.pause(); }
     down.on('data', (d) => { up.write(d); if ((d[0] & 0x0f) === 2) { const f = r.onUp; r.onUp = null; f?.(down); } }); // 2: binary
     up.on('data', (d) => { if (!r.deaf && !down.hushed) down.write(d); });
-    for (const s of [down, up]) { s.on('error', () => {}); s.on('close', () => { down.destroy(); up.destroy(); }); }
+    // One side closed: the other is ended once what it was given is written, not destroyed with it still queued. The
+    // gateway's close of a replaced socket (4001) is its last frame: destroyed unsent, on a busy machine, the client
+    // saw a dropped socket, signed in again at once and took the Soul back (souls#6676, the #4978 test). `cut()` still
+    // destroys both.
+    for (const [s, other] of [[down, up], [up, down]]) { s.on('error', () => {}); s.on('close', () => other.end()); }
   });
   r.server = server;
   return new Promise((ok) => server.listen(0, '127.0.0.1', () => { r.port = server.address().port; ok(r); }));
@@ -85,7 +90,10 @@ function tails(n = 40) {
   const last = (text) => text.split('\n').slice(-n).join('\n');
   let daemon = '';
   try { daemon = readFileSync(rt.log, 'utf8'); } catch { /* not started yet */ }
-  return [`daemon.log:\n${last(daemon)}`, ...Object.entries(printed).map(([k, v]) => `${k}:\n${last(v)}`)].join('\n');
+  let other = null;
+  try { if (otherLog) other = readFileSync(otherLog, 'utf8'); } catch { /* not started yet */ }
+  return [`daemon.log:\n${last(daemon)}`, ...(other === null ? [] : [`the other client's daemon.log:\n${last(other)}`]),
+    ...Object.entries(printed).map(([k, v]) => `${k}:\n${last(v)}`)].join('\n');
 }
 
 async function waitFor(f, ms = 30_000) {
@@ -480,6 +488,7 @@ test('#4978: two clients of the Soul acting in turn share its one numbering: eve
   const otherRt = runtimeOf(other, SOUL);
   start(other, SOUL, PKG);
   try {
+    otherLog = otherRt.log; // a timeout's message shows both clients' sign-ins
     await waitFor(async () => (await request(otherRt.socket, { op: 'status' }).catch(() => null))?.connected, 60_000);
     const before = taken().length, acts = [];
     const finals = (r) => (r?.receipt?.answers ?? []).filter((x) => x.answer !== 'accepted');
@@ -507,6 +516,7 @@ test('#4978: two clients of the Soul acting in turn share its one numbering: eve
     assert.equal(new Set(now).size, acts.length);
   } finally {
     await request(otherRt.socket, { op: 'stop' }).catch(() => {});
+    otherLog = null;
   }
   // Replaced by the other's last act, this one signs in again by itself once the other has gone.
   await waitFor(async () => (await status()).connected, 15_000);
