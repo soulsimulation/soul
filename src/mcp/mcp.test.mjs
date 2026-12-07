@@ -258,7 +258,9 @@ test('A3: no token and no path reaches any log: the service\'s output and every 
   const said = output.join('');
   assert.match(said, /session opened/);
   assert.match(said, /refused: a token the world refused/, 'the unknown token reached the world and was refused there');
-  for (const [name, text] of [['service output', said], ...files.map((f) => [f, readFileSync(f, 'utf8')])]) {
+  // A session's daemon may end between the walk and the read and take its lock with it: a file gone holds nothing.
+  const kept = files.flatMap((f) => { try { return [[f, readFileSync(f, 'utf8')]]; } catch (e) { if (e.code === 'ENOENT') return []; throw e; } });
+  for (const [name, text] of [['service output', said], ...kept]) {
     for (const s of secrets) assert.ok(!text.includes(s), `${name} holds a token`);
     assert.ok(!/\/w\/|\/mcp/.test(text), `${name} holds a path`);
   }

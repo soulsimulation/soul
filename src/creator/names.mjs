@@ -7,7 +7,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { cardWordsOf, fold, kindWordsOf, stem, tokensOf, verbsOf } from '../find/find.mjs';
+import { AWAY_M, cardWordsOf, fold, kindWordsOf, partAway, stem, tokensOf, verbsOf } from '../find/find.mjs';
 
 /** The page's numbers: a label's words and bytes, other names, uses and a use's words, a description, a node's words. */
 export const LABEL_WORDS = 4, LABEL_BYTES = 120, ALIASES_MOST = 6, USES_MOST = 4, USE_WORDS = 4, WHAT_BYTES = 240;
@@ -101,7 +101,7 @@ function kindSays(entry, kind) {
  * those nodes, every rule the page checks; with none, against every named row, rules 1, 2 and 7.
  * → `{ ok, breaks: [{ id, name, rule, error | advice, ids?, bytes? }], counts, bytes }`.
  */
-export function checkRows(rows, kinds = {}, ops = null) {
+export function checkRows(rows, kinds = {}, ops = null, { spot = null } = {}) {
   const base = rows instanceof Map ? rows : new Map([...rows].map((r) => [r.id, r]));
   const { view, mine } = ops ? overlay(base, ops) : { view: base, mine: null };
   const checked = mine ?? [...view.values()].filter(named).map((row) => ({ op: null, row }));
@@ -176,6 +176,9 @@ export function checkRows(rows, kinds = {}, ops = null) {
     const most = op.long ? LONG_BYTES : NODE_BYTES;
     if (n > most) error(r, 'bytes', `${n} bytes of words on one node; at most ${most}`, { bytes: n });
   }
+  // souls#6450: with no file, a labelled part its thing left behind (held, in a slot, gone or carried more than AWAY_M
+  // off; `spot(id)` is where a node is, µm), which no Soul's find offers now
+  if (!ops) for (const r of view.values()) if (partAway(view, r, spot)) advice(r, 'part', `its thing ${r.of} is held, in a slot, gone or more than ${AWAY_M} m away: move the part to it, or remove it`);
   const errors = breaks.filter((b) => b.error).length;
   const counts = { nodes: checked.length, errors, advice: breaks.length - errors, byRule: {} };
   for (const b of breaks) counts.byRule[b.rule] = (counts.byRule[b.rule] ?? 0) + 1;
