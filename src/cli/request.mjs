@@ -71,6 +71,7 @@ export const LOCAL = [
   'away',
   'consolidate',
   'digest',
+  'first',
   'help',
   'listening',
   'memory',
@@ -194,6 +195,11 @@ export function requestOf(argv, env = process.env) {
   }
   if (op === 'help') return { local: op, soul: opts.soul, topic: rest.length ? rest.join(' ') : undefined };
   if (op === 'memory' || op === 'remember' || op === 'listening') return { local: op, soul: opts.soul, args: rest };
+  // souls#6417: the first walk, made here from the Soul's own copy.
+  if (op === 'first') {
+    if (rest.some((w) => !['--why', '--again'].includes(w))) return { refused: 'first-usage', detail: 'first [--why] [--again]' };
+    return { local: op, soul: opts.soul, why: rest.includes('--why'), again: rest.includes('--again') };
+  }
   if (LOCAL.includes(op)) return { local: op, soul: opts.soul, since: opts.since ?? null, refs: rest.includes('--refs'), force: rest.includes('--force') };
   if (!OPS.includes(op)) return { refused: 'unknown-command', detail: `one of ${OPS.join(', ')}` };
   const req = { op: RENAMED[op] ?? op };
