@@ -138,6 +138,7 @@ How to read a row:
 | `about` | `about <id> [--title '<t>'] [--alias '<a>'...] [--what '<w>']` \| `--set '<json>'` \| `--clear` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `access` | `access <id> private\|public\|none` | `names` | skills/creator.md | 0.1.0 |
 | `ack` | `ack <message id> "<reply>" [--close done\|failed]` | `acked`, `reply`, `closed`, `open`, `next`, `after` | skills/creator.md | 0.1.0 |
+| `announce` | `announce <id> '<words>' [--for <minutes>]`; `place ... --announce '<words>' [--for <minutes>]` (and `batch`'s) | `names` | skills/creator.md | 0.4.3 |
 | `answer` | `answer <prayer id> "<words>"` | `prayer` | skills/creator.md | 0.1.0 |
 | `apply-batch` | `apply-batch <souls-named-batch/1 file> [--dry-run] [--terrain <file>]` | lines, then: `dryRun`, `schema`, `world`, `ops`, `counts`, `edits`, `checks` | skills/creator.md | 0.1.0 |
 | `arrival` | `arrival <place id>` \| `arrival --clear` | `names`, `did` | skills/creator.md | 0.1.0 |
@@ -182,6 +183,7 @@ How to read a row:
 | `redo` | `redo` | `redone` | skills/creator.md | 0.1.0 |
 | `remove` | `remove <id>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `reshape` | `reshape <place id> <where, as name-place>` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
+| `scene` | `scene list`, `scene place <name or file> (--at <x,z>\|--in <room or named place>) [--yaw <r>]` | `scenes`, `note`, `scene`, `at`, `yaw`, `in`, `footprint_m`, `suffix`, `placed`, `things`, `undo`, `names`, `sequence`, `nearest`, `kinds`, `blocked_by` | skills/creator.md | 0.4.3 |
 | `secret` | `secret` | `secrets`; refused today, as secret.off | none | 0.1.0 |
 | `select` | `select [--kind <k>] [--name <w>] [--in <id>] [--area <x0,z0,x1,z1>] [--near <x,z> [--radius <m>]] [--remove\|--by <dx,dz> [--yaw <r>]]` | `selected`, `things`, `names`, `did` | skills/creator.md | 0.1.0 |
 | `set` | `set <id> <field name or number> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |

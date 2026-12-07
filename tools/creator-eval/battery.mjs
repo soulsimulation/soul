@@ -29,6 +29,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agent, built, client, COMMAND, externalAgent, god, measure, PKG, setUp, task, tearDown } from './eval.mjs';
 import { seatGlb } from './glb.mjs';
+import { expandScene, loadScene } from '../../src/creator/scenes.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = join(here, '../../src/cli/souls.mjs');
@@ -64,6 +65,9 @@ export function fill(text, kept) {
 export function opsOf(command) {
   const words = command.replace(/^.*?soul\.mjs god /, '');
   if (/^batch '/.test(words)) { try { return JSON.parse(words.slice(7, words.lastIndexOf("'"))).length; } catch { return 1; } }
+  // souls#6465: a scene is one edit of all its things
+  const scene = /^scene place (\S+)/.exec(words);
+  if (scene) { try { return expandScene(loadScene(scene[1])).length; } catch { return 1; } }
   const row = /--row (\d+)/.exec(words), grid = /--grid (\d+)x(\d+)/.exec(words);
   return row ? Number(row[1]) : grid ? Number(grid[1]) * Number(grid[2]) : 1;
 }
@@ -235,7 +239,7 @@ async function runOne(brief, repeat, { out, facts, soulMjs, driver, model, maxTu
 function transcriptEdits(transcript) {
   return transcript.split('\n').map(lastJson).filter((l) => l?.type === 'assistant')
     .flatMap((l) => l.message?.content ?? []).filter((c) => c.type === 'tool_use')
-    .map((c) => c.input?.command ?? '').filter((c) => /soul\.mjs god (place|move|set|remove|batch|clone|about|label|name-place|reshape|recolor|furnish)\b/.test(c))
+    .map((c) => c.input?.command ?? '').filter((c) => /soul\.mjs god (place|move|set|remove|batch|clone|about|label|name-place|reshape|recolor|furnish|scene place)\b/.test(c))
     .map(opsOf);
 }
 
