@@ -76,6 +76,19 @@ test('souls-god answers the four verbs from the home with no daemon, and only th
   assert.equal(libraryOf(join(dir, '.souls'), undefined).length, 5);
   const none = await run('find', 'zzz', '--lines');
   assert.match(none.stdout, /nothing matches "zzz"/);
+  // souls#6580 A2: recommend answers the scene that fits first, with the command that places it; a home's saved scene
+  // by a shipped one's name is the one it answers
+  const dance = JSON.parse((await run('recommend', 'a place to dance')).stdout);
+  assert.deepEqual(Object.keys(dance).slice(0, 3), ['ok', 'intent', 'scene'], 'the scene before the kinds');
+  assert.deepEqual([dance.scene.name, dance.scene.from, dance.scene.footprint_m], ['dance-hall', 'shipped', [10, 10]]);
+  assert.match(dance.scene.what, /dance hall/);
+  assert.equal(dance.scene.place, 'node soul.mjs god scene place dance-hall --at <x,z>');
+  assert.match((await run('recommend', 'a place to dance', '--lines')).stdout, /^for "a place to dance":\nscene: dance-hall \(10x10 m\) - .* god scene place dance-hall --at <x,z>\n/);
+  assert.equal(JSON.parse((await run('recommend', 'a', 'campfire')).stdout).scene, undefined, 'no scene fits: none');
+  mkdirSync(join(dir, '.souls', 'scenes'));
+  writeFileSync(join(dir, '.souls', 'scenes', 'dance-hall.json'), JSON.stringify({ schema: 'souls-scene/1', name: 'dance-hall', what: 'My own little dance floor.', about: 'x', footprint_m: [3, 3], ops: [{ op: 'place', name: 'bench', kind: 'eden:bench', in: 'spot', at: [0, 0, 0] }] }));
+  const mine = JSON.parse((await run('recommend', 'somewhere to dance')).stdout).scene;
+  assert.deepEqual([mine.name, mine.from, mine.what], ['dance-hall', 'saved', 'My own little dance floor.']);
 });
 
 // #6474: two kinds that match the same words, one with no looks (the page draws it as a plain box).

@@ -221,8 +221,7 @@ the root, which `describe` shows), and from then on you place it like any other 
   `node ~/souls/soul.mjs god place garden:birdbath --in <room id> --at 1,0,1`. Shapes: `box`, `wedge`, `rbox`, `cyl`, `cone`, `capsule`,
   `sphere`, `ring`, `torus`, `arch`, `lathe`, `extrude`, `loft`, `sweep`; each needs `at`. Angles (`yaw`, `pitch`,
   `roll`, `arc`) are radians. Write each shape out: `repeat`, `radial`, `mirror` and `$params` are refused
-  (`kit.program`). A kit's `actions`, `components` or `state` are not carried, and the answer lists them in
-  `not_carried`.
+  (`kit.program`). A kit's `actions`, `components` or `state` are not carried (`not_carried` lists them).
 - **A record** says what a thing is and does: the `souls-entry/1` format of the world's own kinds (`kind`, `owner`,
   `state`, `points`, `slots`, `geometry` with `bounds_mm` and `parts`, `forms`, `text`). Whole numbers only: mm,
   millidegrees and permille. Its `forms` must pass the same checks the world's own kinds pass, and a `create` names
@@ -240,10 +239,10 @@ the root, which `describe` shows), and from then on you place it like any other 
   default: kinds, places, fields and poses, the world's public names, and the words of its titles and calendar entries.
 - `node ~/souls/soul.mjs god import <file>` brings such a file into the world you are paired with, as edits, parents first.
   What the world already holds (the same id and kind, the world itself and its open ground) keeps its id and only its
-  changed fields are set; everything else is placed, and then each doorway and stair it lacks is linked again (the
-  `link` operation), so Souls walk in through the doors and up the stairs. The answer counts the edits, what was
-  placed, set and linked, and anything not brought over. A refusal stops it and says how far it got. When the file's
-  ground is larger than the world's, its tiles are set first, so the world grows before anything is placed on it.
+  changed fields are set; the rest is placed, then each doorway and stair it lacks is linked (`link`), so Souls
+  walk in and up. The answer counts the edits, what was placed, set and linked, and anything not brought over. A
+  refusal stops it and says how far it got. A file's larger ground is set first, so the world grows before anything is
+  placed.
 - `node ~/souls/soul.mjs god apply-batch <file> [--dry-run]` applies a reviewed `souls-named-batch/1` file naming
   things by template name (`<thing>` or `<building>/<thing>`). A name matching nothing or several, or a thing moved
   since, is skipped, never guessed; the rest go as checked edits, a line per op, then the counts. `--dry-run` first;
@@ -257,16 +256,16 @@ the root, which `describe` shows), and from then on you place it like any other 
 
 ## Furnishing
 
-- A building kind you place (`cottage`, `house`, `townhouse`, `shop`, `hall`, `tower` and the other buildings) comes
-  with its floors, rooms, doors and stairs, in the same edit, as a template's buildings have them, so Souls can walk in,
-  go up and come back out. The answer's `names` lists its parts too, after your own. One `undo` takes it all back.
+- A building kind you place (`cottage`, `house`, `shop`, `tower` and the others) comes with its floors, rooms, doors
+  and stairs in the same edit, so Souls can walk in, go up and come back out. The answer's `names` lists its parts
+  too, after your own. One `undo` takes it all back.
   Place it on open ground, at the ground's height there: a Soul standing where a wall or floor would go refuses it.
 - `node ~/souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes a building's rooms (or one room) with
-  today's recipes: the building's own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in
+  recipes: the building's own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in
   the room's free space, out of doorways and off the stairs; a piece that does not fit, or whose kind the world does
-  not pin, is dropped and named in the answer. A double bed that leaves no room to reach it gives way to a single
-  bed (`eden:bunk`), and the answer says so; where no bed fits, the answer says `no bed fits` and why. A piece
-  already there (by its recipe name) is left as it is.
+  not pin, is dropped and named in the answer. A double bed with no room to reach it gives way to a single bed
+  (`eden:bunk`), and the answer says so; where no bed fits, it says `no bed fits` and why. A piece already there (by
+  its recipe name) is left as it is.
 - `check furnish <id>` shows what it would place, and sends nothing.
 
 ## Scenes
@@ -275,6 +274,8 @@ the root, which `describe` shows), and from then on you place it like any other 
   `god scene place <name> --at x,z` or `--in <room or named place>` [`--yaw r`] puts one down, stocked,
   as one edit: one `undo` takes it back. Refused, nothing sent: `scene.no-room` (`nearest` is a free `--at`),
   `scene.kind-missing`.
+- `god scene save <name> --around <id> [<id> ...] --what '<one line>'` saves those things, with what is on them, as
+  your scene; `scene place` and `scene list` read yours first. `recommend` names a scene that fits.
 
 ## Growing the world
 
