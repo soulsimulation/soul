@@ -1157,12 +1157,15 @@ export const withFix = (out) => (out?.ok === false && FIX[out.code] ? { ...out, 
  * a home of its own beside this one (`helpers/<claim>/`, as `.souls` is): its config, the world's kinds, the token and
  * the claim it builds under. The token is printed nowhere.
  */
-async function mintHelper(home, creator, minutes, claim) {
+export async function mintHelper(home, creator, minutes, claim) {
   const seat = readSeat(home, creator);
   const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   const world = config.worlds?.[seat.world];
   if (typeof world?.gateway !== 'string') throw Object.assign(new Error(`no gateway kept for ${seat.world}; pair again`), { code: 'no-gateway' });
-  const url = new URL('/v2/creator-helper', world.gateway.replace(/^ws/, 'http'));
+  // soulsimulation/souls#6342: built as the edit address is (daemon.mjs `sendBulk`), the world's `/w/<slug>` kept
+  const url = new URL(world.gateway.replace(/^ws/, 'http'));
+  url.pathname = url.pathname.replace(/\/v2\/ws$/, '') + '/v2/creator-helper';
+  url.search = ''; url.hash = '';
   if (minutes !== undefined) url.searchParams.set('minutes', String(minutes));
   const r = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
   const got = await r.json().catch(() => ({}));
