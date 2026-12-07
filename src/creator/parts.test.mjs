@@ -8,6 +8,7 @@ import { requestOf } from './souls-god.mjs';
 import { withRiders } from './places.mjs';
 import { offersOf } from '../check/offers.mjs';
 import { chainOf, find, partAway } from '../find/find.mjs';
+import { checkRows } from './names.mjs';
 
 const nodes = [
   { id: 'aa-0', kind: 'souls:place', parent: null },
@@ -174,4 +175,9 @@ test('#6450: a Soul finds a part in its thing, and not once its thing is held, i
   assert.equal(find(rowsOf(slotted).map, 'window end').found.length, 0, 'in a slot');
   assert.equal(find(rowsOf(null).map, 'window end').found.length, 0, 'gone');
   assert.equal(partAway(map, map.get('aa-2')), false, 'a row that is no part');
+  // names check with no file lists a part left behind as advice, never an error; with a file it is not the pass's
+  const left = checkRows(far.map, {}, null, { spot: far.spot });
+  assert.deepEqual(left.breaks.filter((b) => b.rule === 'part').map((b) => [b.id, Boolean(b.advice), Boolean(b.error)]), [['aa-7', true, false]]);
+  assert.equal(left.ok, true);
+  assert.equal(checkRows(near.map, {}, null, { spot: near.spot }).breaks.some((b) => b.rule === 'part'), false);
 });
