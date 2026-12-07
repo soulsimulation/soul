@@ -6,8 +6,9 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -16,8 +17,8 @@ import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { lineOf } from '../home/cast.mjs';
 import { build } from '../../served/build.mjs';
-import { AUTO_LOCK, AUTO_RECORD, installOnce, readRecord } from './auto.mjs';
-import { firstInstall, readConfig, upgradeBundle } from './served.mjs';
+import { AUTO_LOCK, AUTO_RECORD, autoInstall, claimNotice, installOnce, readRecord, trustedSite } from './auto.mjs';
+import { firstInstall, readConfig, takeInstallLock, upgradeBundle } from './served.mjs';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LIB = process.env.SOULS_REPLICA_PKG ?? join(REPO, 'kit', 'lib');
@@ -31,7 +32,7 @@ const SOULS = [1, 2, 3, 4, 5].map((n) => `s_auto${n}`);
 const folder = join(dir, 'owner'), home = join(folder, '.souls');
 const env = { PATH: process.env.PATH, HOME: dir, SOULS_HOME: home, SOULS_CLIENT_CHECK_MS: String(CHECK_MS) };
 const served = {};
-let serving, server, site, listener;
+let serving, server, site, listener, filesMissing = false;
 
 async function waitFor(f, ms = 60_000, what = 'the condition') {
   for (const until = Date.now() + ms; ;) {
@@ -77,7 +78,8 @@ before(async () => {
   serving = served.v1;
   const { answer } = await import(SERVE);
   server = createServer((req, res) => {
-    const a = answer(serving, new URL(req.url, 'http://x').pathname);
+    const path = new URL(req.url, 'http://x').pathname;
+    const a = filesMissing && !path.endsWith('/v1/config') ? null : answer(serving, path);
     if (!a) return res.writeHead(404).end();
     res.writeHead(a.status, { 'content-type': a.type }).end(a.body);
   });
@@ -191,11 +193,77 @@ test('A5: with an act of a Soul still going no install starts; it starts at the 
   serving = served.v2;
   let going = 1;
   const standIn = async () => ({ ok: true, going, daemonClient: { version: '1.1.0' } });
-  assert.deepEqual(await installOnce(other, { version: '1.0.0', ask: standIn }), { still: false, busy: ['s_busy'] });
+  const waiting = await installOnce(other, { to: '1.1.0', version: '1.0.0', ask: standIn });
+  assert.deepEqual([waiting.waiting, waiting.why, waiting.to], [true, 'busy', '1.1.0'], JSON.stringify(waiting));
   assert.equal(readConfig(other).client, '1.0.0', 'nothing installed');
-  assert.equal(readRecord(other), null, 'nothing recorded');
+  // The waiting is told once, with why; a second busy check writes no new record, so it is not told again.
+  assert.match(claimNotice(other).say, /installs itself at a later check, not yet: 1 Soul has an act still going \(s_busy/);
+  assert.equal((await installOnce(other, { to: '1.1.0', version: '1.0.0', ask: standIn })).at, waiting.at);
+  assert.equal(claimNotice(other), null);
+  // A site that does not give a file is a wait too, tried again at the next check, never a failure kept.
   going = 0;
+  filesMissing = true;
+  const network = await installOnce(other, { to: '1.1.0', version: '1.0.0', ask: standIn });
+  filesMissing = false;
+  assert.deepEqual([network.waiting, network.why, network.ok], [true, 'network', undefined], JSON.stringify(network));
+  assert.match(network.reason, /upgrade\.not-served/);
   const done = await installOnce(other, { version: '1.0.0', ask: standIn });
   assert.deepEqual([done.ok, done.from, done.to], [true, '1.0.0', '1.1.0'], JSON.stringify(done));
   assert.equal(readConfig(other).client, '1.1.0');
+});
+
+test('a failed hand-over puts back only the served install: a crossing from today\'s client is untouched, and `upgrade` tries again', { skip, timeout: 60_000 }, async () => {
+  // A home that crossed from today's client: s_old became s_new (upgrade.json, config-before.json, credentials' formerly).
+  const crossed = join(dir, 'crossed', '.souls'), ID = 's_new';
+  mkdirSync(dirname(crossed), { recursive: true });
+  serving = served.v1;
+  await firstInstall({ home: crossed, url: site });
+  writeFileSync(join(crossed, 'upgrade.json'), JSON.stringify({ version: 'souls-upgrade/1', souls: { s_old: ID } }));
+  mkdirSync(join(crossed, 'upgrade'), { recursive: true });
+  writeFileSync(join(crossed, 'upgrade', 'config-before.json'), JSON.stringify({ client: '2.36.0', worlds: { w: { url: 'https://world.invalid/w/old' } } }));
+  writeFileSync(join(crossed, 'credentials.json'), JSON.stringify({ souls: { [ID]: { w: { token: 'new' } } }, formerly: { souls: { s_old: { w: { token: 'old' } } } } }), { mode: 0o600 });
+  mkdirSync(join(crossed, 'souls', ID, 'memory'), { recursive: true });
+  writeFileSync(join(crossed, 'souls', ID, 'memory', 'notes.md'), 'what the owner keeps\n');
+  const keep = () => ({ creds: readFileSync(join(crossed, 'credentials.json'), 'utf8'), record: readFileSync(join(crossed, 'upgrade.json'), 'utf8'),
+    folders: readdirSync(join(crossed, 'souls')), notes: readFileSync(join(crossed, 'souls', ID, 'memory', 'notes.md'), 'utf8') });
+  const before = keep(), cfgBefore = readConfig(crossed);
+  // A stand-in for the Soul's running process: it answers `stop` and goes; the new one cannot start (no world named).
+  const rt = runtimeOf(crossed, ID);
+  writeFileSync(rt.lock, JSON.stringify({ pid: process.pid, soul: ID }) + '\n');
+  const standIn = netServer((c) => c.on('data', () => { rmSync(rt.lock, { force: true }); c.end(JSON.stringify({ ok: true }) + '\n'); standIn.close(); }));
+  await new Promise((ok) => standIn.listen(rt.socket, ok));
+  serving = served.v2;
+  const r = await installOnce(crossed, { to: '1.1.0', version: '1.0.0', ask: async () => { throw new Error('not answering'); } });
+  assert.equal(r.ok, false, JSON.stringify(r));
+  assert.match(r.reason, /did not answer on 1\.1\.0 after the hand-over; the home is back on 1\.0\.0/);
+  assert.deepEqual(keep(), before, 'the crossing, the tokens and the Soul\'s files are as they were');
+  const cfg = readConfig(crossed);
+  assert.equal(cfg.client, '1.0.0');
+  assert.equal(cfg.skippedClient, undefined, 'nothing is skipped: `upgrade` tries again');
+  assert.equal(cfg.clientSite, cfgBefore.clientSite);
+  assert.deepEqual(readFileSync(join(crossed, 'bin', 'eden.mjs')), readFileSync(join(served.v1, 'eden.mjs')));
+  assert.deepEqual(readFileSync(join(crossed, 'bin', 'skill.md')), readFileSync(join(served.v1, 'skill.md')));
+  assert.equal(autoInstall(crossed, '1.1.0').why, 'failed-before', 'not tried again by itself');
+  assert.match(claimNotice(crossed).say, /`upgrade` tries again/);
+});
+
+test('one install at a time: `upgrade` waits for the lock; a lock older than 30 minutes or of an ended process is stale; only https or this machine installs by itself', { skip }, async () => {
+  const h = join(dir, 'locks', '.souls');
+  mkdirSync(join(h, 'upgrade'), { recursive: true });
+  const lock = join(h, AUTO_LOCK);
+  writeFileSync(lock, `${process.ppid}\n`);
+  assert.equal(takeInstallLock(h), false, 'a living holder keeps it');
+  await assert.rejects(upgradeBundle({ home: h, version: '1.0.0', lockWait: 300 }), { code: 'upgrade.busy' });
+  const old = (Date.now() - 31 * 60_000) / 1000;
+  utimesSync(lock, old, old);
+  assert.equal(takeInstallLock(h), true, 'a lock older than 30 minutes is stale');
+  assert.equal(readFileSync(lock, 'utf8').trim(), String(process.pid));
+  writeFileSync(lock, '999999999\n');
+  assert.equal(takeInstallLock(h), true, 'a lock of an ended process is stale');
+  rmSync(lock);
+  for (const [url, ok] of [['https://soul.example/w/eden', true], ['http://127.0.0.1:9/local', true], ['http://localhost:9', true], ['http://soul.example/w/eden', false], ['http://10.0.0.1/w', false]]) assert.equal(trustedSite(url), ok, url);
+  writeFileSync(join(h, 'config.json'), JSON.stringify({ client: '1.0.0', clientSite: 'http://soul.example/w/eden' }));
+  assert.equal(autoInstall(h, '1.1.0').why, 'not-https');
+  assert.equal(existsSync(lock), false, 'no installer started');
+  assert.match(readRecord(h).reason, /not https/);
 });

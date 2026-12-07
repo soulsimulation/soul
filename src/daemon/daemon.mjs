@@ -1613,7 +1613,7 @@ const confirmWait = () => CONFIRM_EVERY_MS - CONFIRM_SPREAD_MS / 2 + Math.random
 let confirmAfter = confirmWait();
 
 /**
- * #6436: a running client keeps itself current. At each sign-in and every CHECK_EVERY_MS, the home's site is asked what
+ * #6436: a running client keeps itself current. At each sign-in and every CHECK_EVERY_MS / 2, the home's site is asked what
  * it serves (the answer kept for the whole home, served.mjs `clientUpdate`); a newer client is installed by one
  * detached process per home (auto.mjs), never inside this one. A check that fails says nothing. A client run from
  * source (no version) never installs one.
@@ -1622,7 +1622,8 @@ function updateCheck() {
   if (!CLIENT.version || stopping) return;
   clientUpdate({ home, version: CLIENT.version }).then((u) => { if (u && !stopping) autoInstall(home, u.to); }, () => {});
 }
-setInterval(updateCheck, CHECK_EVERY_MS).unref();
+// At half the interval the check kept is asked again: a world's new client is seen within CHECK_EVERY_MS * 1.5.
+setInterval(updateCheck, CHECK_EVERY_MS / 2).unref();
 /** #6436: what the client's own install did, told once per home on the first delivery after it: never a delivery alone. */
 function told(lines) { try { const l = claimNotice(home); if (l) lines.push(l); } catch { /* told by the next */ } }
 
