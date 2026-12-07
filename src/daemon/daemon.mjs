@@ -190,7 +190,7 @@ import { mapOf } from '../home/map.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, candidateOf, canOf, isCurrent, judge, sift } from '../check/check.mjs';
-import { aboardOf, aboardWords } from '../check/aboard.mjs';
+import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
 import { afarFor, afarOf, satInOf } from './afar.mjs';
@@ -2442,7 +2442,16 @@ async function answer(req, conn = null) {
         const placed = r.verbs.some((v) => /:walk$/.test(v)) && one.length === 1 && !why && !got.receipt.why ? placeCheck(rows, heldKinds(), ME, one[0]) : null;
         // Holding something, another offer of the body (a wave) is no answer; away from its stop, nor is a rise: the
         // `why` is what to do next.
-        const more = { ...(h ? { held: h } : {}), ...(aboard && done ? { aboard } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}) };
+        // souls#6442: getting on or off a thing away from its stop, the act again once it is back (a plan that waits that
+        // long), when the copy (else the world's own words, `in n s`) says when; else `stop` and who can change it.
+        const last = r.answers.at(-1), verb = String(r.verbs[0] ?? '').replace(/^.*:/, '');
+        const away = refused && last?.reason === 'boarding-frame-away' ? (() => {
+          const a = on && !on.atStop ? on : nextReturn(on ? rows.get(on.id) : courseRowOf(rows, one[0]), { courseAt: wire.courseAt, now: worldNowOrReal() });
+          const n = a?.backInS ?? (Number(/\bin (\d+) s\b/.exec(String(last.detail ?? ''))?.[1]) || null);
+          return awayNext(n == null ? a : { ...a, backInS: n }, one.length ? `${verb}:${one[0]}` : String(r.verbs[0]));
+        })() : null;
+        const more = { ...(h ? { held: h } : {}), ...(aboard && done ? { aboard } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
+          ...(away ? { try: away.try, ...(away.stop ? { stop: true, why: away.why } : {}) } : {}) };
         return { ...(Object.keys(more).length ? { receipt: { ...got.receipt, ...more } } : {}), ...hand };
       } : null, { now: !done });
     }
