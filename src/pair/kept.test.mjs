@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { worldsOf } from '../home/home.mjs';
 import { pair } from './pair.mjs';
 import { startWait } from './here.mjs';
@@ -152,7 +152,7 @@ test('A4: two processes writing the kinds of one world at once both end without 
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   const home = join(dir, 'two-writers'), gateway = `ws://127.0.0.1:${server.address().port}/v2/ws`;
   mkdirSync(home);
-  const script = `import { refreshEntries } from ${JSON.stringify(resolve(here, 'pair.mjs'))};
+  const script = `import { refreshEntries } from ${JSON.stringify(pathToFileURL(resolve(here, 'pair.mjs')).href)};
     await refreshEntries({ home: ${JSON.stringify(home)}, world: 'eden', gateway: ${JSON.stringify(gateway)}, token: 't' });`;
   const writer = () => new Promise((ok) => {
     const p = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'pipe'] });

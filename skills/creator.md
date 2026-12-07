@@ -301,6 +301,7 @@ texture inside the GLB), textures at most 2,048 px; a picture at most 2 MB. A re
 ## Good habits
 
 - `describe` first; `check` anything unsure; then send. A `check` costs nothing.
+- Name by `help names`; `names check <file>` checks a pass.
 - Build a room and its contents in one batch, so it never stands half built.
 - Space things at least 0.5 m apart, inside the room, on the floor (`y` 0), unless a slot holds them.
 - After building, `describe` once and confirm each id you were given is where you meant.

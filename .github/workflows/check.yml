@@ -6,9 +6,9 @@
 #   (`node tools/test.mjs --list` says which and why).
 # - walk (souls#6400): served/e2e/world.test.mjs, from empty folders two Souls pair, look, find, act and answer their
 #   owner's message on a world started from the kit; its own job, so a red test elsewhere never hides it.
-# - windows: the seat's privacy test (souls#6347) on a real Windows runner, then the no-world tests, which report
-#   there without failing the job until they pass (soulsimulation/souls#6616). The kit's library is wasm, so it runs
-#   there; its programs do not, and no test here starts one.
+# - windows: the seat's privacy test (souls#6347) on a real Windows runner, then the no-world tests, required there
+#   too (souls#6645) but for the files `WINDOWS` in tools/test.mjs sets aside, each with why (souls#6671). The kit's
+#   library is wasm, so it runs there; its programs do not, and no test here starts one.
 name: check
 on:
   pull_request:
@@ -101,8 +101,6 @@ jobs:
       - name: The seat's privacy on Windows (souls#6347)
         timeout-minutes: 3
         run: node tools/test.mjs src/home/seat-private.test.mjs
-      # Not yet green on Windows (soulsimulation/souls#6616): it runs and reports, and does not fail the job, until then.
-      - name: Tests that start no world program (not yet required on Windows)
+      - name: Tests that start no world program
         timeout-minutes: 8
-        continue-on-error: true
         run: npm run check

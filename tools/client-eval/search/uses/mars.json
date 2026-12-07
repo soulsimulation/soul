@@ -1,0 +1,106 @@
+{
+ "schema": "souls-named-batch/1",
+ "world": "mars",
+ "from": "worlds/templates/mars-two.json",
+ "note": "souls#6448: what each of these things here is used for, as a creator's about (field 109): verb first, 1 to 4 words, only what this thing adds to its kind. Written before the search set's use queries and not edited to fit them. The search runner applies it with the creator's apply-batch before the test Soul is paired.",
+ "ops": [
+  {
+   "op": "about",
+   "node": "water-urn",
+   "uses": [
+    "fill a thermos"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "dj-table",
+   "uses": [
+    "spin records"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "tool-bench-vise",
+   "uses": [
+    "clamp wood for sawing"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "griddle-cart",
+   "uses": [
+    "fry pancakes"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "freeside-mattress",
+   "uses": [
+    "nap after lunch"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "projector-table",
+   "uses": [
+    "show slides"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "chest-freezer-19",
+   "uses": [
+    "keep ice"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "tea-room-mat",
+   "uses": [
+    "stretch in the morning"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "forklift",
+   "uses": [
+    "move heavy pallets"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "freeside-hydro-cart-chrome",
+   "uses": [
+    "grow herbs"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "colab-floor-lamp",
+   "uses": [
+    "read at night"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "field-chair",
+   "uses": [
+    "watch the stars"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "presenter-timber-box",
+   "uses": [
+    "stand on to speak"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "og-worktop",
+   "uses": [
+    "fix bikes"
+   ]
+  }
+ ]
+}

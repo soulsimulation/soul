@@ -2,6 +2,7 @@
 // The served proof (full Eden exported and imported through `node eden.mjs god`) is in the pull request.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { resolve } from 'node:path';
 import { FORMAT, OPS_MOST, batchValue, depthOf, importOf } from './genesis.mjs';
 import { requestOf } from './souls-god.mjs';
 
@@ -94,8 +95,8 @@ test('values: bytes, ids, depth', () => {
 });
 
 test('the command: export and import take a file, made absolute', () => {
-  assert.match(requestOf(['export']).req.file, /\/world\.souls\.json$/);
-  assert.equal(requestOf(['import', '/w/a.json']).req.file, '/w/a.json');
+  assert.match(requestOf(['export']).req.file, /[\\/]world\.souls\.json$/);
+  assert.equal(requestOf(['import', '/w/a.json']).req.file, resolve('/w/a.json'));
   assert.throws(() => requestOf(['import']), { code: 'usage' });
 });
 
