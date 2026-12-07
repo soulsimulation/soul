@@ -28,7 +28,11 @@ after(async () => {
   for (const c of chats) if (c.exitCode === null) c.kill('SIGKILL');
   for (const id of Object.keys(SOULS)) await request(runtimeOf(home, id).socket, { op: 'stop' }, 3000).catch(() => {});
   for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL');
-  rmSync(dir, { recursive: true, force: true });
+  // souls#6700: on Windows a process ends a moment after it is told to, and until then its working folder (its
+  // runtime folder) cannot be removed (EBUSY). Wait for each to end; the files it closed last go a moment later.
+  const running = () => pids.some(alive) || chats.some((c) => c.exitCode === null && c.signalCode === null);
+  for (const until = Date.now() + 10_000; running() && Date.now() < until;) await sleep(20);
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 });
 
 const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
