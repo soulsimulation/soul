@@ -161,3 +161,94 @@ test('the verb: scene list, scene place, check scene place', () => {
     assert.throws(() => sceneArgs(w), (e) => e.code === 'usage', w.join(' '));
   }
 });
+
+// souls#6580: a god's own scene. A copy with a table (a mug on it), a chair beside it turned, a lamp in the table's
+// slot, and a Soul sitting on the chair, on open ground away from the middle.
+const Q = 2 ** 30, rotOf = (yaw) => [Math.round(Math.cos(yaw / 2) * Q), 0, Math.round(Math.sin(yaw / 2) * Q), 0];
+const mine = () => [
+  ...copied(),
+  { id: 't-1', name: 'Oak table', kind: 'eden:table@x', parent: 's-0', pos: um(30, 0.02, -20), rot: rotOf(0.3), solids: [[0, 0, 800, 500, 0, 0, 750]], slots: [[1, 300, 750, 0, 90_000]] },
+  { id: 't-2', name: 'mug 2', kind: 'eden:coffee_mug@x', parent: 't-1', pos: um(0.1, 0.75, 0.05), rot: rotOf(1) },
+  { id: 't-3', name: 'desk lamp 3', kind: 'eden:desk_lamp@x', parent: 't-1', slot: 1, pos: um(0.1, 0, 0) },
+  { id: 't-4', name: 'chair 4', kind: 'eden:chair@x', parent: 's-0', pos: um(31.5, 0.02, -19), rot: rotOf(-1.2), solids: [[0, 0, 250, 250, 0, 0, 900]], aliases: ['scene-old-ab12-3', 'the red chair'] },
+  { id: 'b-1', name: 'Ada', kind: 'souls:body@x', parent: 't-4', soul: 's_ada', pos: um(0, 0.45, 0) },
+  { id: 'b-2', name: 'cup 9', kind: 'eden:coffee_mug@x', parent: 'b-1', pos: um(0.2, 1, 0) },
+];
+const WORDS_OF = { 't-1': { 4: 'Oak table', 106: 'Old and round.', 109: 'eat at it\nplay cards' }, 't-4': { 101: 'scene-old-ab12-3\nthe red chair' } };
+/** The daemon's answers on that copy: space, fields, and an edit that names each placed thing. */
+const askOf = (nodes, sent = []) => async (r) => {
+  sent.push(r);
+  if (r.op === 'space') return { ok: true, nodes };
+  if (r.op === 'fields') return { ok: true, id: r.node, fields: {}, ...(WORDS_OF[r.node] ? { words: WORDS_OF[r.node] } : {}) };
+  return { ok: true, names: Object.fromEntries(r.ops.map((o) => [o.name, `id-${o.name}`])) };
+};
+/** Each thing's pose in the world's plan from a copy's node (ground at the origin): [x, y, z] m and yaw. */
+const worldOf = (nodes, id) => {
+  const space = copySpace(nodes), p = space.planOf(id), n = nodes.find((m) => m.id === id);
+  return { xz: space.toLocal('s-0', p.centre).map((v) => v / 1000), yaw: p.yaw, y: n.pos[1] / 1e6 };
+};
+
+test('A1 scene save, then scene place elsewhere: the same things in the same relative poses; no Soul, nothing a Soul holds', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'scenes-home-')), dir = join(home, 'scenes'), entries = library(), sent = [];
+  const saved = await runScene({ act: 'save', name: 'tea-corner', around: ['t-1', 'chair 4'], what: 'A table for tea, a chair by it.' }, askOf(mine(), sent), { mine: dir });
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  assert.deepEqual(sent.map((r) => r.op), ['space', 'fields', 'fields', 'fields', 'fields'], 'read only: nothing sent');
+  assert.deepEqual([saved.saved, saved.kinds, saved.file], [4, ['eden:chair', 'eden:coffee_mug', 'eden:desk_lamp', 'eden:table'], join(dir, 'tea-corner.json')]);
+  assert.match(saved.place, /god scene place tea-corner --at <x,z>$/);
+  const scene = loadScene('tea-corner', [dir, SCENES_DIR]);
+  assert.deepEqual(scene.ops.map((o) => [o.name, o.kind, o.in]), [['table-1', 'eden:table', 'spot'], ['coffee_mug-1', 'eden:coffee_mug', 'table-1'], ['desk_lamp-1', 'eden:desk_lamp', 'table-1'], ['chair-1', 'eden:chair', 'spot']]);
+  const [table, mug, lamp, chair] = scene.ops;
+  assert.deepEqual([table.title, table.what, table.uses], ['Oak table', 'Old and round.', ['eat at it', 'play cards']], 'its words');
+  assert.deepEqual(chair.aliases, ['the red chair'], 'a placing\'s own name is not kept');
+  assert.ok(scene.ops.every((o) => o.state === undefined && o.fields === undefined), 'no state');
+  assert.ok(Math.hypot(table.at[0], table.at[2]) < 3 && Math.hypot(chair.at[0], chair.at[2]) < 3, 'relative to the middle, not the world');
+  assert.deepEqual([mug.at, mug.yaw], [[0.1, 0.75, 0.05], 1], 'in the table: its pose in the table');
+  assert.ok(near(lamp.at, [0.3, 0.75, -0.1], 1e-3) && Math.abs(lamp.yaw - Math.PI / 2) < 1e-6, 'in a slot: the slot\'s point and turn, then its own');
+  assert.ok(scene.footprint_m.every((v) => v > 1 && v < 4), `footprint ${scene.footprint_m}`);
+
+  // Placed elsewhere: each pair keeps its distance and turn
+  const placedSent = [];
+  const a = await runScene({ act: 'place', scene: 'tea-corner', at: [-20, 12] }, askOf(copied(), placedSent), { entries, mine: dir, suffix: 'cd34' });
+  assert.equal(a.ok, true, JSON.stringify(a));
+  const edit = placedSent.at(-1).ops;
+  assert.equal(edit.length, 4);
+  const was = { table: worldOf(mine(), 't-1'), chair: worldOf(mine(), 't-4') };
+  const at = (o) => [o.at[0] / 1000, o.at[2] / 1000], yawOf = (o) => (o.yaw / 180_000) * Math.PI;
+  const d0 = [was.chair.xz[0] - was.table.xz[0], was.chair.xz[1] - was.table.xz[1]];
+  const [tOp, , , cOp] = edit;
+  // The table's and the chair's origins (their solids are centred), and their turns
+  const d1 = [at(cOp)[0] - at(tOp)[0], at(cOp)[1] - at(tOp)[1]];
+  assert.ok(near(d1, d0, 2e-3), `the chair from the table: ${d1} against ${d0}`);
+  const turn = (r) => ((r % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+  assert.ok(Math.abs(turn(yawOf(cOp) - yawOf(tOp)) - turn(was.chair.yaw - was.table.yaw)) < 1e-3, 'the same turn between them');
+  assert.deepEqual([tOp.at[1], cOp.at[1]], [0, 0], 'on the floor where they stood');
+  assert.deepEqual([edit[1].in, edit[1].at], [1, [100, 750, 50]], 'the mug in the table, where it was');
+  assert.equal(edit[3].fields[101].words, 'scene-tea-corner-cd34-4\nthe red chair');
+});
+
+test('A3 scene list: the saved and the shipped, marked; a saved one by a shipped one\'s name wins', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'scenes-home-')), dir = join(home, 'scenes');
+  const ask = askOf(mine());
+  assert.equal((await runScene({ act: 'save', name: 'stage', around: ['t-4'], what: 'Just a chair.' }, ask, { mine: dir })).over_shipped, true);
+  assert.equal((await runScene({ act: 'save', name: 'nook', around: ['t-1'], what: 'A table.' }, ask, { mine: dir })).replaced, undefined);
+  assert.equal((await runScene({ act: 'save', name: 'nook', around: ['t-1'], what: 'A table again.' }, ask, { mine: dir })).replaced, true);
+  const list = await runScene({ act: 'list' }, null, { mine: dir });
+  assert.deepEqual(list.scenes.map((s) => [s.name, s.from, s.over_shipped ?? s.hidden_by ?? null]),
+    [['nook', 'saved', null], ['stage', 'saved', true], ...SHIPPED.map((n) => [n, 'shipped', n === 'stage' ? 'saved' : null])]);
+  assert.deepEqual(loadScene('stage', [dir, SCENES_DIR]).ops.map((o) => o.kind), ['eden:chair'], 'the saved one wins');
+  // Refused, nothing written: a Soul, nothing by that name, things on two floors
+  const no = async (around, re) => { const r = await runScene({ act: 'save', name: 'x', around, what: 'x' }, ask, { mine: dir }); assert.equal(r.code, 'scene.around', JSON.stringify(r)); assert.match(r.detail, re); };
+  await no(['b-1'], /a Soul/);
+  await no(['hall room'], /eden:room/);
+  await no(['nothing-here'], /nothing here/);
+  await no(['t-4', 't-2', 'bench 3', 's-1'], /eden:place/);
+  assert.deepEqual(readdirSync(dir).sort(), ['nook.json', 'stage.json']);
+  const both = await runScene({ act: 'save', name: 'two', around: ['t-1', 't-2', 'bench 3'], what: 'x' }, ask, { mine: dir });
+  assert.equal(both.saved, 4, 'a named thing in another named thing comes with it');
+  assert.deepEqual([sceneArgs(['save', 'nook', '--around', 't-1', '7', '--what', 'A nook.']), sceneArgs(['save', 'nook', '--what', 'A.', '--around', 't-1'])],
+    [{ act: 'save', name: 'nook', around: ['t-1', '7'], what: 'A nook.' }, { act: 'save', name: 'nook', around: ['t-1'], what: 'A.' }]);
+  for (const w of [['save', 'nook', '--around', 't-1'], ['save', 'nook', '--what', 'x'], ['save', 'Nook', '--around', 't-1', '--what', 'x'], ['save', '--around', 't-1', '--what', 'x']]) {
+    assert.throws(() => sceneArgs(w), (e) => e.code === 'usage', w.join(' '));
+  }
+  assert.throws(() => sceneArgs(['save', 'nook', '--around', 't-1', '--what', 'x'], true), (e) => e.code === 'usage', 'check scene save');
+});

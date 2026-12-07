@@ -30,6 +30,7 @@ import { join } from 'node:path';
 import { writeGuide } from '../home/guide.mjs';
 import { historyOf, worldNameOf } from './address.mjs';
 import { CREDENTIALS, Refused, findHome, makeHome } from '../home/home.mjs';
+import { metSite } from '../home/news.mjs';
 
 const SLOW_DOWN = 5;
 const NO_HISTORY_NOTE = 'this world publishes no history: history, moments and recordings of the past will answer no-history';
@@ -256,6 +257,8 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     const keepConfig = (learned) => {
       const config = readJson(configFile);
       config.worlds = { ...config.worlds, [world]: { ...config.worlds?.[world], url: directory, gateway, ...learned } };
+      // souls#6838: what the world's site posts from now on is news a command names once.
+      metSite(config, directory);
       // The Soul's name, which its daemon's first join carries (it is born named) and `list` shows.
       if (name) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world, name } };
       // #6074: written whole and renamed over the old one, so a crash never leaves the home's config half written.

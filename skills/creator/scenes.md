@@ -1,10 +1,12 @@
 # god help scenes
-When: working places in one verb, staged hours, events.
+When: working places in one verb, saving your own, staged hours, events.
 
 - `node ~/souls/soul.mjs god scene list`: working places (a cafe, a dance hall, a stage) with footprints.
 - `node ~/souls/soul.mjs god scene place <name> --at x,z` or `--in <room or named place>` [`--yaw r`] puts one down,
   stocked, as one edit: one `undo` takes it back. Refused, nothing sent: `scene.no-room` (`nearest` is a free `--at`),
   `scene.kind-missing`.
+- `node ~/souls/soul.mjs god scene save <name> --around <id> [<id> ...] --what '<one line>'` saves those things, with
+  what is on them, as your scene; `scene place` and `scene list` read yours first. `recommend` names a scene that fits.
 - `node ~/souls/soul.mjs god time <HH:MM>` or `time live`: the hour the page shows the sky at, for a staged scene
   (`time 18:30`: a sunset); `live`: the world's own. Display only: world time, Souls' clocks and calendars are unchanged.
 - `node ~/souls/soul.mjs god event <room or ground id> '<words>' --when HH:MM [--for <minutes>] [--at x,y,z]`: an

@@ -5,7 +5,7 @@ When: buildings, furnishing, and placing beside, on, along, in rows.
   floors, rooms, doors and stairs in the same edit, so Souls walk in, go up and come out; `names` lists its parts after
   your own, one `undo` takes it all back. Place it on open ground, at the ground's height: a Soul standing where a
   wall or floor would go refuses it.
-- `node ~/souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with today's recipes: the
+- `node ~/souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with recipes: the
   building's own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in free space, out of
   doorways and off the stairs; one that does not fit, or whose kind the world does not pin, is dropped and named. A
   double bed with no room to reach it gives way to `eden:bunk`, and the answer says so; where none fits,

@@ -95,7 +95,7 @@ of the index below: you may stop reading here, and come back for the part a task
 
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
 - `kinds`: kinds of your own (a kit, a record); finding the library's.
-- `scenes`: working places in one verb, staged hours, events.
+- `scenes`: working places in one verb, saving your own, staged hours, events.
 - `assets`: your own models and pictures, tints.
 - `export`: a world to a file and back; a reviewed batch; a naming pass.
 - `furnish`: buildings, furnishing, and placing beside, on, along, in rows.

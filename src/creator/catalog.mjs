@@ -11,6 +11,10 @@
 // synonym 45, a tag 16, a name substring 14, a category 10, a card word 4, a tag prefix 6, a card substring 1.
 // Every word must match something, unless no kind matches them all. Ties: the shorter name first.
 //
+// souls#6580: `recommend` answers a scene first (`scene`: the shipped and the home's saved ones, a saved one over a
+// shipped one of its name) when its name or its one line fits the words, by the same word matching: per word (and its
+// singular), a name token 40, a name substring 14, a word of its line 8, a substring of it 2; it fits at 12 or more.
+//
 // A kind whose entry has no `looks` is not drawn: the page shows a placed one as a plain box (#6474). `catalog`,
 // `find` and `recommend` leave such kinds out and say how many (`left_out`); `--undrawn` keeps them, each marked
 // `drawn: false`.
@@ -134,11 +138,32 @@ function ranked(entries, q, { category, has }) {
     .map(({ row, score, why }) => ({ row, score: Math.round(score * 10) / 10, why }));
 }
 
+/** The scene that best fits `intent` among `scenes` (`scenesHere` rows), as `recommend` gives it, or null. */
+export function sceneFor(scenes, intent) {
+  const qw = words(intent).filter((w) => !STOP.has(w) && w.length >= 3 && !/^\d+$/.test(w));
+  const scored = scenes.filter((s) => !s.hidden_by).map((s) => {
+    const name = s.name, toks = name.split('-'), line = String(s.what ?? '').toLowerCase(), lwords = new Set(words(line).map(singular));
+    let score = 0;
+    for (const w of qw) {
+      let best = 0;
+      for (const [v, wgt] of [[w, 1], [singular(w), 0.95]]) {
+        const c = toks.includes(v) ? 40 : v.length >= 3 && name.includes(v) ? 14 : lwords.has(v) ? 8 : v.length >= 4 && line.includes(v) ? 2 : 0;
+        best = Math.max(best, c * wgt);
+      }
+      score += best;
+    }
+    return { s, score };
+  }).filter((h) => h.score >= 12).sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name));
+  const s = scored[0]?.s;
+  return s ? { name: s.name, what: s.what, footprint_m: s.footprint_m, ...(s.from ? { from: s.from } : {}), place: `${commandPrefix()} god scene place ${s.name} --at <x,z>` } : null;
+}
+
 /**
  * What to place for a purpose, per need (two-word phrases first, then single words), with the first pick of each as
- * an example batch for `souls-god batch`, every place in `root`; and the words no kind answers.
+ * an example batch for `souls-god batch`, every place in `root`; and the words no kind answers. Before them, the scene
+ * of `scenes` that fits, with the command that places it.
  */
-export function recommend(entries, intent, { per = 3, root = '<id of the room or place>', undrawn = false } = {}) {
+export function recommend(entries, intent, { per = 3, root = '<id of the room or place>', undrawn = false, scenes = [] } = {}) {
   const qw = words(intent);
   const needs = [], used = new Set(), left = new Set();
   const pick = (h) => ({ kind: h.row.kind, category: h.row.category, ...(h.row.drawn === false ? { drawn: false } : {}), score: h.score, why: h.why });
@@ -165,7 +190,8 @@ export function recommend(entries, intent, { per = 3, root = '<id of the room or
   const firsts = needs.map((n) => n.picks[0].kind).filter((k) => !seen.has(k) && seen.add(k));
   const ops = firsts.map((kind, i) => ({ op: 'place', name: i + 1, kind, in: root }));
   const unmatched = qw.filter((w, i) => !used.has(i) && !STOP.has(w) && w.length >= 3 && !/^\d+$/.test(w) && !needs.some((n) => n.for === w));
-  return { intent, needs, example: ops, unmatched, left_out: left.size };
+  const scene = sceneFor(scenes, intent);
+  return { intent, ...(scene ? { scene } : {}), needs, example: ops, unmatched, left_out: left.size };
 }
 
 /** What a place of a kind the page does not draw carries: a note. A kind with no entry in `kindsOf()` has none. */
@@ -203,7 +229,7 @@ const metres = (mm) => mm.map((v) => (v / 1000).toFixed(2).replace(/\.?0+$/, '')
 const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.drawn === false ? ' (not drawn: a plain box)' : ''}`;
 
 /** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines today's eden-god prints. */
-export function answer(verb, args, entries) {
+export function answer(verb, args, entries, { scenes = [] } = {}) {
   const a = [...args];
   const opt = (n) => { const k = a.indexOf(n); if (k < 0) return undefined; const v = a[k + 1]; a.splice(k, 2); return v; };
   const flag = (n) => { const k = a.indexOf(n); if (k < 0) return false; a.splice(k, 1); return true; };
@@ -225,10 +251,11 @@ export function answer(verb, args, entries) {
   }
   if (verb === 'recommend') {
     if (!q) return { ok: false, code: 'usage', detail: 'recommend <what you want to make>, e.g. recommend a camp with a fire and chairs' };
-    const d = recommend(entries, q, { per: Math.min(8, Math.max(1, Number(per ?? 3) || 3)), undrawn });
+    const d = recommend(entries, q, { per: Math.min(8, Math.max(1, Number(per ?? 3) || 3)), undrawn, scenes });
     if (json) return { ok: true, ...d };
     return [
       `for "${q}"${leftOut(d.left_out)}:`,
+      ...(d.scene ? [`scene: ${d.scene.name} (${d.scene.footprint_m.join('x')} m) - ${d.scene.what} The whole place, one edit: ${d.scene.place}`] : []),
       ...d.needs.map((n) => `- ${n.for}: ${n.picks.map((p) => `${p.kind} [${p.category ?? '-'}]`).join(', ')}`),
       ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy)`] : []),
       `example batch (the first pick of each need; put the room or place id in "in" and add "at"): ${commandPrefix()} god batch '${JSON.stringify(d.example)}'`,

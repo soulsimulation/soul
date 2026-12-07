@@ -9,5 +9,7 @@ When: your own models and pictures, tints.
 - Get the file within budget before sending it: a model at most 3 MB and 80,000 triangles, self-contained (every
   texture inside the GLB), textures at most 2,048 px; a picture at most 2 MB. A refusal names what was over
   (`upload.size`, `upload.triangle-budget`, ...).
+- Then `node ~/souls/soul.mjs god define <record.json> --tops` makes its tops floors Souls walk on (needs `solids_mm`;
+  over 0.44 m: `walk.top-too-high`).
 - `node ~/souls/soul.mjs god recolor <id> '#rrggbb' [--part <part>]`: a tint on a thing, or on one named part; `undo`
   takes it back.
