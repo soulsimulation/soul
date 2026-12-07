@@ -20,6 +20,9 @@
 //   refused `pairing-other-world`, never a silent overwrite.
 // - souls#6415: one home serves every chat on a machine. A young request is never given again under another `--name`:
 //   that `pair` is refused `pairing-other-soul`, naming the Soul waiting. Two pairs at once ask in turn (`asking`).
+// - souls#6416: `pair <world> --name "<Name>" --wait` is both steps in one process (WAIT_WORDS): the same call at every
+//   stage. A home that already holds a Soul of that world answers it (`soulsIn`), and another name there is refused
+//   `soul-here` unless `--another` is said; nothing is asked of the world for either.
 
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -32,6 +35,9 @@ import { commandPrefix } from '../cli/help-text.mjs';
 
 /** How long `start` waits for the answer by default: under the two minutes a harness gives a command by default. */
 export const PAIR_WITHIN_S = 90;
+/** souls#6416: how long `pair --wait` waits: the first install, the wait and the client's start (up to 30 s) all fit in
+ *  the two minutes an app gives one command. */
+export const PAIR_WAIT_S = 60;
 /** A waiting request this young is waited for again by a new `pair` for the same world (the page lists ten minutes). */
 const RESUME_WITHIN_MS = 10 * 60_000;
 const FILE = 'pairing.json', LOG = 'pairing.log';
@@ -98,6 +104,14 @@ export const SOUL_WORDS = {
   refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`${commandPrefix()} pair <world> --name "<Name>"\` asks again with a new code.`,
   waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Once your user says they have answered, run \`${commandPrefix()} start\` again: it waits for this same request.`,
 };
+/** souls#6416: what `pair --wait` says: it waits itself, so the agent is never told to end its turn; `again` is the
+ *  same command, which waits for the same request. */
+export const waitWords = (again) => ({
+  ...SOUL_WORDS,
+  asked: (name) => `Waiting here for your user's approval on the page; nothing runs until they approve. They open the link signed in, ` +
+    `check ${name || 'the Soul'}'s name and the code, and approve or decline; approved, this command starts ${name || 'the Soul'}'s client.`,
+  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Run the same command again: \`${again}\` waits for this same request, with the same code.`,
+});
 export const CREATOR_WORDS = {
   asked: () => `Waiting for the world owner's approval on the page; nothing is running. Give them the link and the code. When they say they have answered, run \`${commandPrefix()} god start\`.`,
   none: `no request is waiting in this home: \`${commandPrefix()} god pair <world> --creator <grant>\` asks for one`,
@@ -160,8 +174,8 @@ async function asked1({ home, address, file, name, label, creator, force, words,
   // #6304 A3: a Soul's request waits alone in its folder: a young one for another world is never silently replaced;
   // this `pair` is refused, naming it.
   if (young && !same) {
-    throw new Refused('pairing-other-world', `this home is already waiting on a Soul's request for the world ${held.world} (code ${held.code}): ` +
-      'answer it on that world\'s page and run start, then pair this world');
+    throw new Refused('pairing-other-world', `a request for ${held.name ?? 'a Soul'} in ${held.world} is waiting for your approval (code ${held.code}): ` +
+      'answer it on the page first');
   }
   // souls#6415: a young request for another Soul is never given again under this name, nor replaced: one home serves
   // every chat, and the request waiting may be another chat's.
@@ -243,6 +257,19 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
   log(home, { ok: true, soul, ...(name ? { name } : {}) });
   return { ok: true, step: 'approved', soul, ...(name ? { name, named } : {}), history, entries, ...(kinds ? { kinds } : {}), guide, ...(welcome ? { welcome } : {}),
     ...(words.approved ? { say: words.approved } : {}), exit: 0 };
+}
+
+/**
+ * souls#6416: this home's Souls in the world at `address` (`{world, directory}`, as `worldOf` gives it, no network), by
+ * the world's key and the address config.json keeps for it: `[{id, name}]`. A world creator is not a Soul.
+ */
+export function soulsIn(home, { world, directory }, rows) {
+  let config = {};
+  try { config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')); } catch { return []; }
+  let kept = null;
+  try { kept = new URL(config.worlds?.[world]?.url).origin; } catch { return []; }
+  if (kept !== new URL(directory).origin) return [];
+  return rows.filter((r) => r.id.startsWith('s_') && worldsOf(home, r.id).includes(world)).map((r) => ({ id: r.id, name: r.name ?? null }));
 }
 
 /** The Soul (or creator) of this home holding a token for the request's world, kept after the request was asked: a
