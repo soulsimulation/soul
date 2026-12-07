@@ -36,10 +36,13 @@ export const AWAY = {
 };
 
 /**
- * Tests that still fail or hang on Windows (soulsimulation/souls#6671), set aside there only; they run everywhere else.
- * Each comes back when it, or the client code it catches, is fixed.
+ * Tests that cannot pass on Windows, set aside there only, each with the platform difference that stops it; they run
+ * everywhere else (soulsimulation/souls#6671).
  */
-export const WINDOWS = {};
+export const WINDOWS = {
+  'src/daemon/stop.test.mjs': 'asserts a stopped client\'s home is removed the moment its process ends; on Windows its '
+    + 'files can stay held for seconds after that process is gone, by no process of the client\'s (souls#6671)',
+};
 const aside = (f) => AWAY[f] ?? (process.platform === 'win32' ? WINDOWS[f] : undefined);
 
 function tests(dir = ROOT) {
