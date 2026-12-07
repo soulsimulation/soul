@@ -1,6 +1,6 @@
 // The home's guide (Engine v2 R19, #3327). Pairing writes it as one marked block in the folder's AGENTS.md; the
 // owner's text before and after it is kept byte for byte, and a second write changes nothing (A1). For one Soul it is
-// under 1,300 characters and names only commands this client has (A2). The directory is a stub on this machine; the
+// at most 500 bytes and names only commands this client has, in this chat's shape (A2, souls#6425). The directory is a stub on this machine; the
 // home is under the repository's ignored .local/.
 
 import { strict as assert } from 'node:assert';
@@ -55,7 +55,7 @@ test('A1: pairing writes the guide as a marked block; the text around it is kept
   const start = text.indexOf(START), end = text.indexOf(END) + END.length;
   assert.equal(text.slice(0, start), before, 'before the block: byte for byte');
   assert.equal(text.slice(end), after, 'after the block: byte for byte');
-  assert.match(text.slice(start, end), new RegExp(`- s_${'ab'.repeat(16)}-0 in Eden 2026: \`node soul.mjs look\``), 'the world by its own name');
+  assert.match(text.slice(start, end), new RegExp(`- s_${'ab'.repeat(16)}-0 in Eden 2026\n`), 'the world by its own name');
   assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds.eden.name, 'Eden 2026', 'pairing keeps the name');
   assert.equal(readSeat(home, `s_${'ab'.repeat(16)}-0`).worldName, 'Eden 2026', '`status` gives it as worldName beside the key');
   assert.equal(readFileSync(join(folder, 'CLAUDE.md'), 'utf8'), '@AGENTS.md\n');
@@ -67,8 +67,8 @@ test('A1: pairing writes the guide as a marked block; the text around it is kept
   await pairOne(home, 'ef'.repeat(16), 3);
   const two = readFileSync(join(folder, 'AGENTS.md'), 'utf8');
   assert.ok(two.startsWith(before) && two.endsWith(after));
-  assert.match(two, /look --soul s_e/);
-  assert.match(two, /Several live here/);
+  assert.match(two, /- s_e/);
+  assert.match(two, /Several live here: put the Soul's name first, `node soul\.mjs <soul> <command>`/);
 });
 
 test('A1: a folder with no AGENTS.md gets the block alone; a SOULS_HOME that is not .souls writes into itself', async () => {
@@ -79,17 +79,20 @@ test('A1: a folder with no AGENTS.md gets the block alone; a SOULS_HOME that is 
   assert.ok(!existsSync(join(home, 'CLAUDE.md')), '#6304: no CLAUDE.md is created; instruction files are AGENTS.md');
 });
 
-test('A2: for one Soul the guide is under 1,300 characters and names only commands this client has', () => {
-  const one = guideText([{ id: `s_${'ab'.repeat(16)}-0`, name: 'Oriel', world: 'eden' }]);
-  assert.ok(one.length < 1300, `${one.length} characters`);
-  // `upgrade` is a command of the thin command itself (served/loader.mjs), not a daemon op.
-  const has = new Set([...OPS, ...LOCAL, 'upgrade']);
-  const named = [...one.matchAll(/node soul\.mjs (\w+)/g)].map((m) => m[1]);
-  for (const cmd of ['status', 'listen', 'act', 'memory', 'remember']) assert.ok(named.includes(cmd), `names ${cmd}`);
-  for (const cmd of named) assert.ok(has.has(cmd), `${cmd} is a command of the client`);
-  // D4: the served client is soul.mjs (instructions.md, K37), so the guide names it, never souls.mjs, nor a command it lacks.
-  assert.doesNotMatch(one, /souls\.mjs|\bserve\b/, 'no other name for the client, and no serve');
-  if (process.env.R19_REPORT === '1') console.log(`guide for one Soul: ${one.length} characters\n${one}`);
+test('A2: for one Soul the guide is at most 500 bytes and names only commands this client has, in this chat\'s shape', () => {
+  const one = guideText([{ id: `s_${'ab'.repeat(16)}-0`, name: 'Oriel', world: 'eden' }], 'node ~/souls/soul.mjs');
+  assert.ok(Buffer.byteLength(one) <= 500, `${Buffer.byteLength(one)} bytes`);
+  const has = new Set([...OPS, ...LOCAL]);
+  const named = [...one.matchAll(/node ~\/souls\/soul\.mjs (\w+)/g)].map((m) => m[1]);
+  assert.deepEqual(named.filter((c) => c !== 'command'), ['pending', 'help']);
+  for (const cmd of named.filter((c) => c !== 'command')) assert.ok(has.has(cmd), `${cmd} is a command of the client`);
+  // souls#6425 A3: the automation contract retired these; `upgrade` and `status` are the skill's.
+  assert.doesNotMatch(one, /listen|presence|upgrade|status/);
+  // An older home's chat has no SOULS_COMMAND: the note gives the words it typed.
+  const before = process.env.SOULS_COMMAND;
+  delete process.env.SOULS_COMMAND;
+  try { assert.match(guideText([{ id: 's_x', name: 'Oriel', world: 'eden' }]), /`node soul\.mjs pending`/); } finally { if (before !== undefined) process.env.SOULS_COMMAND = before; }
+  if (process.env.R19_REPORT === '1') console.log(`guide for one Soul: ${Buffer.byteLength(one)} bytes\n${one}`);
 });
 
 test('first day 27 Nov: a world is named by its own name, else by its address, never by its bare key', () => {

@@ -102,7 +102,7 @@ export async function fitPhoto(file, home, { tools = resizers() } = {}) {
     }
   } finally { rmSync(out, { force: true }); }
   const side = sizeOf(original);
-  throw new Refused('profile-photo-too-big', `the photo is ${Math.ceil(original.length / 1024)} KiB${side ? `, ${side[0]}×${side[1]} px` : ''}; the page takes ${LIMITS}, and nothing on this machine could shrink it (tried ${[...new Set(tried)].join(', ') || 'nothing'}). Make it smaller and try again, or install Playwright: npm i -g playwright && npx playwright install chromium`);
+  throw new Refused('profile-photo-too-big', `the photo is ${Math.ceil(original.length / 1024)} KiB${side ? `, ${side[0]}×${side[1]} px` : ''}; the page takes ${LIMITS}, and nothing on this machine could shrink it (tried ${[...new Set(tried)].join(', ') || 'nothing'}). Make it smaller and try again.`);
 }
 
 /** What a directory refusal of a profile change means, in plain words. */
