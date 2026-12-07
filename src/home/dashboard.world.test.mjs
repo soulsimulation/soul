@@ -52,7 +52,7 @@ after(async () => {
   served?.kill();
   if (h) for (const id of Object.values(ids)) await command(h, ['quit', '--soul', id]);
   if (run) await run.stop();
-  if (!skip) rmSync(dir, { recursive: true, force: true });   // the test's own temporary folder
+  rmSync(dir, { recursive: true, force: true });   // the test's own temporary folder, made even when skipped
 });
 
 test('the dashboard lists the meeting naming both; one click turns recordings on, one makes a clip that plays in place', { skip, timeout: 12 * 60_000 }, async () => {
