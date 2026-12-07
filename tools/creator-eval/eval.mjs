@@ -14,7 +14,7 @@
 // paired home `souls/.souls`; it starts in `souls/` and types `node ~/souls/soul.mjs god <verb>`. `battery.mjs` runs
 // the five standard builds on the same pieces (`world`, `pair`, `folder`, `agent`, exported here).
 //
-//   SEAT_CONFIG_DIR=<signed-in Claude config dir> node v2/tools/creator-eval/eval.mjs --facts <eden facts.json>
+//   SEAT_CONFIG_DIR=<signed-in Claude config dir> node tools/creator-eval/eval.mjs --facts <eden facts.json>
 //     --out <dir> [--runs 2] [--model sonnet] [--max-turns 40] [--pair-only | --external-driver]
 //   Run after `cargo build -p gatewayd -p worldd -p directoryd --locked` and replica's wasm-bindgen package in
 //   v2/target/wasm-load/pkg. The facts file is `node v2/tools/import-eden/export/export.ts`'s. `--pair-only` stops
