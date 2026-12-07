@@ -113,6 +113,19 @@ test('the set as committed: every query scorable, and a renamed row refuses the 
   assert.deepEqual(mismatched([one], new Map([['w-1', { name: 'bench' }], ['w-2', { name: 'sofa' }]])), ['x1: w-2 is sofa, the set says bench 2']);
 });
 
+test('souls#6451: a kind\'s own part is accepted by its thing\'s id and name with the slot or point; the part class holds 30 or more', () => {
+  const seat = { id: 'x2', accept: [{ id: 'w-1/left', name: 'bench/left' }] };
+  assert.deepEqual(mismatched([seat], new Map([['w-1', { name: 'bench' }]])), []);
+  assert.deepEqual(mismatched([seat], new Map([['w-1', { name: 'sofa' }]])), ['x2: w-1/left is sofa/left, the set says bench/left']);
+  assert.deepEqual(mismatched([seat], new Map()), ['x2: w-1/left is not in the copy, the set says bench/left']);
+  const parts = SET.queries.filter((q) => q.class === 'part');
+  assert.ok(parts.length >= 30 && parts.every((q) => q.scale === 'part'), `${parts.length} part queries`);
+  for (const w of ['eden', 'mars', 'hamlet']) {
+    const mine = parts.filter((q) => q.world === w);
+    assert.equal(mine.filter((q) => q.set === 'held').length, Math.round(mine.length / 3), `${w}: a third held`);
+  }
+});
+
 test('#6452 A3: the sample is named rows only, the same each run; a path given back is right first or tied with its twin', () => {
   const many = new Map([...Array.from({ length: 300 }, (_, i) => [`r${i}`, { id: `r${i}`, name: `bench ${i}b`, kind: 'eden:bench' }]),
     ['f', { id: 'f', name: 'floor 844', kind: 'eden:floor' }], ['k', { id: 'k', name: 'oven', kind: 'souls:kind' }]]);

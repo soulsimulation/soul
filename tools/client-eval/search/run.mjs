@@ -302,10 +302,26 @@ async function pathsBack(name, w) {
   return { n: sample.length - misses.length, of: sample.length, misses };
 }
 
+/** souls#6451: what an accepted id names in the copy: a row's name, or for a kind's own part (`<thing id>/<slot or
+ *  point>`, no row) its thing's name and the slot or point, `<thing name>/<slot or point>`. */
+export function nameOfAccepted(id, rows) {
+  const part = /^(.+)\/([A-Za-z0-9_]+)$/.exec(id);
+  if (part && !rows.has(id)) return rows.get(part[1]) ? `${rows.get(part[1]).name}/${part[2]}` : undefined;
+  return rows.get(id)?.name;
+}
 /** The accepted ids that do not name the row the set says, in this world's copy. */
 export function mismatched(queries, rows) {
   const bad = [];
-  for (const q of queries) for (const a of q.accept) if (a.id && rows.get(a.id)?.name !== a.name) bad.push(`${q.id}: ${a.id} is ${rows.get(a.id)?.name ?? 'not in the copy'}, the set says ${a.name}`);
+  for (const q of queries) for (const a of q.accept) if (a.id && nameOfAccepted(a.id, rows) !== a.name) bad.push(`${q.id}: ${a.id} is ${nameOfAccepted(a.id, rows) ?? 'not in the copy'}, the set says ${a.name}`);
+  return bad;
+}
+/** souls#6451 A4: the parts answered first whose thing's `inspect` does not list them by the same id and name. */
+async function partsInspected(results, ask) {
+  const bad = [];
+  for (const f of results.map((r) => r.found[0]).filter((f) => f?.of)) {
+    const listed = (await ask({ op: 'inspect', this: f.of })).parts ?? [];
+    if (!listed.some((p) => p.id === f.id && p.name === f.name)) bad.push(`${f.id} "${f.name}": inspect ${f.of} lists ${listed.map((p) => p.name).join(', ') || 'no parts'}`);
+  }
   return bad;
 }
 
@@ -342,6 +358,10 @@ async function main(argv) {
           const found = answer.found.map((f) => ({ ...f, scale: scaleOf(w.rows.get(f.id) ?? f, world) }));
           results.push({ q, found, ms: median(times), waiting: waits(q, world), outcome: judge(q, found.map((f) => f.id), world, (id) => w.rows.get(id)) });
         }
+        // souls#6451 A4: each part answered first is listed by its thing's inspect with the same id and name
+        const mine = results.filter((r) => r.q.world === name), unlisted = await partsInspected(mine, w.ask);
+        if (unlisted.length) throw new Error(`${name}: inspect does not list the part find gave:\n  ${unlisted.slice(0, 10).join('\n  ')}`);
+        console.log(`${name}: inspect lists each of the ${mine.filter((r) => r.found[0]?.of).length} parts find gave first by its name`);
         const back = await pathsBack(name, w);
         console.log(`${name}: a printed path given back found its row ${back.n} of ${back.of}${back.misses.length ? `:\n  ${back.misses.slice(0, 10).join('\n  ')}` : ''}`);
         worlds[name] = { rows: w.rows.size, factsSha256: world.factsSha256, readyS: round(ready / 1000), pathsBack: { n: back.n, of: back.of } };

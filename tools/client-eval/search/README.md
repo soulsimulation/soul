@@ -1,7 +1,7 @@
 # The search test set
 
 What an owner's agent asks `find` for, with the right answers, so search accuracy is a number (Soul client tranche,
-K02). The set is [`queries.json`](queries.json): 314 queries over three worlds. This page says what each field means
+K02). The set is [`queries.json`](queries.json): 353 queries over three worlds. This page says what each field means
 and how a run is scored. [`run.mjs`](run.mjs) runs it, and [`baseline.json`](baseline.json) is main's score with every
 query the runner can count: the score every later change is held to (see "Running it").
 
@@ -14,9 +14,9 @@ exporter writes, how many rows a Soul's copy held, and the id scope.
 
 | World | Template | Rows | Queries |
 | --- | --- | --- | --- |
-| `eden` | `worlds/templates/eden-2026.json` | 10,126 | 132 |
-| `mars` | `worlds/templates/mars-two.json` (the Mars campus: Chiba, Mimos, the kitchen, the camps) | 210 | 124 |
-| `hamlet` | `worlds/templates/hello-hamlet.json` (the small world: a cottage, three halls, a pond) | 66 | 58 |
+| `eden` | `worlds/templates/eden-2026.json` | 10,126 | 159 |
+| `mars` | `worlds/templates/mars-two.json` (the Mars campus: Chiba, Mimos, the kitchen, the camps) | 210 | 130 |
+| `hamlet` | `worlds/templates/hello-hamlet.json` (the small world: a cottage, three halls, a pond) | 66 | 64 |
 
 To build one, from the repository root (the programs are the engine's own, `v2/tools/dev/engine-build.mjs`):
 
@@ -49,7 +49,9 @@ names its world; a query's `world` tells them apart.)
 
 - `q`: the words, as an owner talks to their agent. Not as the data is named.
 - `accept`: the right answers, at most ten. Each is a row's id with its name, or a label that does not exist yet
-  (`{"label": …}`, see "Queries that wait for a creator's label").
+  (`{"label": …}`, see "Queries that wait for a creator's label"). A kind's own part (souls#6451: a slot or a point its
+  entry names, which is no row) is its thing's id and its slot or point, `<thing id>/<slot>`, with its thing's name
+  and the same, `<thing name>/<slot>`.
 - `expect`: `one` (any accepted answer is right), `several` (ambiguous on purpose: a list is the right answer, and
   `want` says how many accepted answers the first three must hold), or `none` (nothing matches; the right answer is
   none, and `accept` is empty).
@@ -75,13 +77,14 @@ names its world; a query's `world` tells them apart.)
 | `none` | nothing matches | "swimming pool" in Eden, which has a pool table | 29 |
 | `use` | by what the world says this one thing here is used for (its uses, field 109) | "somewhere to skip stones" | 30 |
 | `path` | a place path, names outermost first, as `find` prints it (souls#6452); one fits no chain | "lab-pond-hall / Hall" | 20 |
+| `part` | a named part of a thing: a kind's own (its card's parts, its slots) on Eden and the hamlet, a creator's label on Mars (souls#6451) | "the break end of the pool table" | 39 |
 
-By scale: 161 things, 77 places, 59 buildings, 9 regions, 8 parts. Regions and parts are thin because the worlds
-name few of them today; lane G's labels add both.
+By scale: 161 things, 77 places, 59 buildings, 9 regions, 47 parts. Regions are thin because the worlds name few of
+them today; lane G's labels add them.
 
 ## The held-out third
 
-`set` is `tune` (209 queries) or `held` (105). Search is tuned on `tune` only. `held` is run to report, never to
+`set` is `tune` (235 queries) or `held` (118). Search is tuned on `tune` only. `held` is run to report, never to
 decide a change, and nobody reads its failures query by query while tuning.
 
 The third was chosen on 5 December 2026 by a rule, not by eye: within each world and class, the queries are ordered
@@ -90,7 +93,8 @@ moves between sets, and a held query is never reworded, re-answered or removed b
 answer is plainly wrong in the data is fixed in a change that says so and shows the row. A query added later is held
 when that same number is divisible by 3. A class added whole is split as the first third was: the `use` class (#6448,
 7 December 2026), ten queries a world, holds the lowest three of each world; the `path` class (souls#6452, 7 December 2026),
-20 queries, the lowest third of each world (Eden 3 of 8, Mars 2 of 6, the hamlet 2 of 6).
+20 queries, the lowest third of each world (Eden 3 of 8, Mars 2 of 6, the hamlet 2 of 6); the `part` class (souls#6451,
+7 December 2026), 39 queries, the lowest third of each world (Eden 9 of 27, Mars 2 of 6, the hamlet 2 of 6).
 
 ## A world's uses
 
@@ -147,6 +151,9 @@ The test Soul is scored with no body. Then it is named, so it joins the world, a
 Each world also gives paths back (souls#6452): 200 of its named rows, chosen by the first 32 bits of SHA-256 of
 `<world>\n<id>`, are found by id with `--path`, and the path printed is asked as words. It is right when that row is
 first, or tied first with rows of its own name and path. The run prints the count per world and keeps it (`pathsBack`).
+
+Each part answered first (souls#6451, an answer with `of`) is looked for in its thing's `inspect`: a part `inspect` does
+not list by the same id and name fails the run.
 
 ## Queries that wait for a creator's label
 

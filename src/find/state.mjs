@@ -135,3 +135,10 @@ export function stateWordsOf(s) {
   }
   return out;
 }
+
+/** souls#6451: a slot's state as `find` and `inspect` give a part: `free` while it holds fewer than its `most` (else
+ *  one), `taken` when full, and `by`, the names (`nameOf`) of who or what is in it (`held`, its rows). */
+export function slotStateOf(def, held, nameOf = (r) => r.name) {
+  const most = Number.isInteger(def?.most) && def.most > 0 ? def.most : 1;
+  return { state: held.length < most ? 'free' : 'taken', ...(held.length ? { by: held.map(nameOf).join(', ') } : {}) };
+}
