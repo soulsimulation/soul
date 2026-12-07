@@ -118,7 +118,7 @@ test('A5: the trace is a local file, and with the network refused it is written 
   `;
   const w = spawnSync(process.execPath, ['--import', pathToFileURL(refuse).href, '--input-type=module', '-e', child], { encoding: 'utf8' });
   assert.equal(w.status, 0, w.stderr);
-  const s = spawnSync(process.execPath, ['--import', refuse, join(here, 'stats.mjs'), '--home', home, '--soul', 's_r10'], { encoding: 'utf8' });
+  const s = spawnSync(process.execPath, ['--import', pathToFileURL(refuse).href, join(here, 'stats.mjs'), '--home', home, '--soul', 's_r10'], { encoding: 'utf8' });
   assert.equal(s.status, 0, s.stderr);
   assert.equal(s.stderr, '', 'nothing tried the network');
   assert.equal(JSON.parse(s.stdout).achieved, 2);
