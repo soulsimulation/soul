@@ -83,7 +83,8 @@ export async function scripted(manifest, steps) {
       continue;
     }
     const command = `${manifest.command} ${fill(step.run, kept)}`;
-    const r = spawnSync('/bin/sh', ['-c', command], { cwd: manifest.folder, env: manifest.environment, encoding: 'utf8', maxBuffer: 256 << 20 });
+    // through a shell, as the agent's Bash tool runs it (`~` is its home folder); Windows's own where there is no sh
+    const r = spawnSync(command, { shell: process.platform === 'win32' ? true : '/bin/sh', cwd: manifest.folder, env: manifest.environment, encoding: 'utf8', maxBuffer: 256 << 20 });
     say({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } });
     say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: r.stdout || r.stderr }] } });
     const answer = lastJson(r.stdout);

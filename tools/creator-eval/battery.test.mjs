@@ -75,7 +75,7 @@ test('the scripted driver runs its steps as the agent would and leaves the agent
     // a stand-in for the client: answers each verb with one JSON line, as the god command does
     writeFileSync(join(dir, 'god.mjs'), "const [verb, ...rest] = process.argv.slice(2);\n"
       + "console.log(JSON.stringify(verb === 'place' ? { ok: true, names: { 1: `id-${rest.join('-')}` } } : { ok: true, at: [4, 5] }));\n");
-    const manifest = { folder, command: `node ${JSON.stringify(join(dir, 'god.mjs'))}`, environment: { PATH: process.env.PATH },
+    const manifest = { folder, command: `node ${JSON.stringify(join(dir, 'god.mjs'))}`, environment: process.env,
       transcript: join(dir, 'transcript.jsonl'), complete: join(dir, 'complete') };
     await scripted(manifest, [{ read: 'creator.md' }, { run: 'free 2x2 --near 0,0', keep: { x: 'at.0', z: 'at.1' } }, { run: 'place eden:chair --at {x},0,{z+1}', keep: { chair: 'names.1' } }, { run: 'move {chair} --at 1,0,1' }]);
     assert.equal(readFileSync(manifest.complete, 'utf8'), 'done\n');
