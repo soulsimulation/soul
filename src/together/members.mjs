@@ -42,8 +42,8 @@ export function activityWord(kind) {
 
 /** The event kind an activity's word goes by: its own command's (`converse`, `give`, `carry`), else `together`. */
 const kindOfWord = (word) => (['conversation', 'give', 'carry'].includes(word) ? word : 'together');
-/** The command that leaves an activity of that word. */
-export const leaveOf = (word, id) => `${word === 'conversation' ? 'converse' : word === 'carry' ? 'carry' : 'together'} leave ${id}`;
+/** The command that leaves an activity of any word (souls#6477: one `leave` for every activity). */
+export const leaveOf = (word, id) => `leave ${id}`;
 
 /**
  * The member events of an entry (`wireEntry`'s JSON) as raw notes for `wait`, ids unnamed: `{kind: "activity", what,
@@ -109,7 +109,7 @@ export function shownEvent(rows, e, { mine = [], kinds = new Map() } = {}) {
 /** Whether the copy shows this Soul still in activity `id` (an event may be read long after it came). */
 const inIt = (rows, id, mine) => Boolean(rows.get(id)?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)));
 /** Only a `together` activity's roles claim the body; a conversation's or a give's claim a voice, a crew's its hands. */
-const holds = (word) => (kindOfWord(word) === 'together' ? ', and it holds you (other acts are refused) until you leave' : '; leave');
+const holds = (word) => (kindOfWord(word) === 'together' ? ', and it holds you (other acts are refused) until you leave' : '');
 const othersIn = (rows, id, not) => (rows.get(id)?.members ?? []).filter((m) => !not.includes(m.body) && !not.includes(m.soul)).map((m) => nameIn(rows, m.body));
 
 /** What happened and what this Soul can do next, in plain words, for a lapse of an offer it was asked and for another
@@ -141,7 +141,7 @@ export function activitiesOf(rows, mine) {
   return out;
 }
 
-/** `look`'s lines for them: "you are in dance with Bo (started); leave: together leave <id>". Alone in one, the line
+/** `look`'s lines for them: "you are in dance with Bo (started); to go: leave <id>". Alone in one, the line
  *  says plainly why and what to do: an offer of this Soul's no one has taken yet, or one the others have left. */
 export function doingLines(rows, mine) {
   return activitiesOf(rows, mine).map((a) => {
@@ -151,7 +151,7 @@ export function doingLines(rows, mine) {
         ? `you are alone in ${a.word}: the others left${holds(a.word)}: ${leave}`
         : `you offered ${a.word} and no one has accepted yet: wait for an answer, or take it back: ${leave}`;
     }
-    return `you are in ${a.word} with ${a.with.map((m) => m.name).join(', ')} (${a.started ? 'started' : 'not started yet'}); leave: ${leave}`;
+    return `you are in ${a.word} with ${a.with.map((m) => m.name).join(', ')} (${a.started ? 'started' : 'not started yet'}); to go: ${leave}`;
   });
 }
 
