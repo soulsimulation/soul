@@ -21,6 +21,7 @@
 // - `pair <world url>` (the url anywhere after `pair`) in a home with no client first installs it (`../src/upgrade/served.mjs`): the world's address
 //   becomes the home's one trusted site, and the client, the skill and the daemon's library are fetched from it, each
 //   checked by length and hash before anything is written. A command whose version has no library yet fetches it.
+//   `cast up` installs the same way from its world (`--world`, else the cast file's), souls#6841.
 // - `upgrade`: a newer client from that site (served.mjs), then R18's `main` (`../src/upgrade/upgrade.mjs`), which
 //   brings the home's Souls of today's client across; `upgrade --rollback`: R18's `main`, then the daemons hand over.
 //   `ok` is the client step's: a Soul that could not cross is reported on its own, under `home.souls`.
@@ -146,6 +147,16 @@ if (!handOff && !whole()) {
   }
 }
 
+/** `cast up`'s world (souls#6841): `--world <url>`, else the cast file's `world` (a file that is not there or not a cast
+ *  names none; the command itself says what is wrong with it). */
+function castWorld(words) {
+  const url = (w) => (typeof w === 'string' && /^https?:\/\//.test(w) ? w : undefined);
+  const k = words.indexOf('--world');
+  if (k >= 0) return url(words[k + 1]);
+  const file = words.find((w, i) => !w.startsWith('--') && !(i > 0 && words[i - 1].startsWith('--')));
+  try { return url(JSON.parse(readFileSync(resolve(file), 'utf8')).world); } catch { return undefined; }
+}
+
 const served = () => import(pathToFileURL(join(root, 'src/upgrade/served.mjs')).href);
 const crossing = () => import(pathToFileURL(join(root, 'src/upgrade/upgrade.mjs')).href);
 // #6073: a failure that `doctor` can explain names it.
@@ -180,7 +191,8 @@ else if (args[0] === 'upgrade') {
   const god = args[0] === 'god', rest = god ? args.slice(1) : args;
   let ready = true;
   // The world's address is the word after `pair` that is a url: `pair --wait` (N13) names none and installs nothing.
-  const site = rest[0] === 'pair' ? rest.slice(1).find((w) => /^https?:\/\//.test(w)) : undefined;
+  // souls#6841: `cast up` names its world too, so it installs as `pair` does (else its Souls' clients had no library).
+  const site = rest[0] === 'pair' ? rest.slice(1).find((w) => /^https?:\/\//.test(w)) : rest[0] === 'cast' && rest[1] === 'up' ? castWorld(rest.slice(2)) : undefined;
   if (site) {
     let got = null;
     // souls#6415: this copy is checked against what the world serves before anything is installed.
