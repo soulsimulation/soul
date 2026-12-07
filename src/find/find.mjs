@@ -353,8 +353,10 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
     return s;
   };
   /** The rows the words `q` find, scored; `h` is the word that says what is wanted. `every` (K10's other readings):
-   *  only the rows holding a word each word hits, so a reading costs no more than its rarest word's rows. */
-  const rank = (q, h = head, every = false, card = false) => {
+   *  only the rows holding a word each word hits, so a reading costs no more than its rarest word's rows. `named`
+   *  (K48's reading of a use as the kinds that offer it): the words name what a row is, so a row's uses are not read
+   *  (#6448: "a bicycle" read as a bike is no worktop whose use is "fix bikes"). */
+  const rank = (q, h = head, every = false, card = false, named = false) => {
     const out = [];
     hidden = 0;
     // A row any word scores holds a word each of them hits, and a whole name standing in the words holds one of them:
@@ -378,7 +380,7 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
     }
     for (const row of hits ?? each()) {
       if (!row || (within && !within.has(row.id)) || mine(row)) continue;
-      const { w: own, up } = infoOf(row), w = card ? { ...own, card: own.cardWords } : own;
+      const { w: own, up } = infoOf(row), w = card ? { ...own, card: own.cardWords } : named ? { ...own, use: [] } : own;
       if (filters.length && !filters.every((f) => f(row, w, up))) continue;
       let s = 1;
       if (q.length) {
@@ -415,7 +417,7 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
     const bestOf = (t, card) => {
       let best = null;
       for (const alt of t.alts) {
-        const o = rank(alt.q, alt.head, true, card);
+        const o = rank(alt.q, alt.head, true, card, Boolean(alt.kind));
         // a kind's name read for what it offers: its things before rooms whose name says it ("kitchen: sinks")
         if (o.length) for (const r of o) r.s -= alt.cost - (alt.kind && alt.q.every((w) => hit(w, r.w.kind)) ? 1 : 0);
         if (alt.kind) o.sort((a, b) => b.s - a.s);

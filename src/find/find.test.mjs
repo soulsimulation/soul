@@ -475,3 +475,12 @@ test('#6448 A6: a row whose uses change is found by its new words and not by its
   const none = many({ ...k6448[0], uses: undefined });
   assert.ok(!find(none, 'boats').found.some((f) => f.id === 'b1'), 'nor once its uses are gone');
 });
+
+test('#6448: a word read as the kinds that offer it names what a row is, never what it is used for', () => {
+  const kinds = { 'eden:bike': { forms: { ride: {} }, card: { category: 'vehicle', synonyms: ['bicycle'] } }, 'eden:worktop': { card: { category: 'table' } } };
+  const list = [{ id: 'wt', name: 'og-worktop', kind: 'eden:worktop', scale: 'thing', uses: ['fix bikes'] }];
+  for (const rows of [list, new Map(list.map((r) => [r.id, r]))]) {
+    assert.deepEqual(find(rows, 'a bicycle', { kinds }).found, [], 'no bicycle here: the worktop where bikes are fixed is none');
+    assert.equal(find(rows, 'fix my bike', { kinds }).found[0]?.id, 'wt', 'by its own use, as asked');
+  }
+});
