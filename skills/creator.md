@@ -62,9 +62,8 @@ task needs.
 - Positions and lengths are metres, everywhere the command takes or prints them (`--at x,y,z`, `--gap`, `--dist`,
   zones, claims, a batch's `at`, `describe`): `x` east, `y` up, `z` south, in the parent's frame. A room's floor is `y` 0.
 - Ids look like `<32 hex>-<number>`. Copy them exactly from `describe` or from an answer.
-- To find a thing or a place: `node ~/souls/soul.mjs god search <words>`, as a Soul's `find` finds it, with ids.
-- To see who is where before an edit: `node ~/souls/soul.mjs god who [--near <id>]`.
-- To see what lacks names: `node ~/souls/soul.mjs god names todo [--in <building>]`.
+- Find a thing: `node ~/souls/soul.mjs god search <words>`. Who is where: `node ~/souls/soul.mjs god who`.
+  What lacks names: `node ~/souls/soul.mjs god names todo`.
 
 ## Verbs
 
@@ -173,12 +172,12 @@ The world itself, and a few more:
 | `land <hill\|knoll\|mountain\|raise\|lower\|flatten\|plateau\|terrace\|valley\|ditch\|cliff\|pond\|lake> ...` | the ground and its water, one edit (`land hill --at x,z --height 5..60 --radius 20..300`, `land pond --circle cx,cz,r`); what stands on it moves with it, and a Soul standing there refuses it |
 | `hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun]` \| `--closed` | a place's opening hours, the whole schedule at once |
 | `recolor <id> '#rrggbb' [--part <part>]` | a tint on a thing, or on one named part; `undo` takes it back |
-| `map` · `describe <id>` | the world at a glance (buildings, named things, roads, zones, in metres); one thing in full, with its `path` |
-| `search <words> [--in <id or name>] [--verb <v>] [--state <word>] [--near <id>] [--limit n]` | what a Soul's `find` finds in your copy, ranked as it ranks: things, places, parts and Souls, each with its id and `path` (`Eden / Commons / Cafe / counter`; a path is also words to search), and in `kinds` at most 3 library kinds the words match. 8 rows and 2,000 bytes unless `--limit`; `metres` from `--near` |
-| `who [--near <id>] [--within <m>]` | the Souls in the world: where each is, what it is `on` (a seat, a bed) and `holding`, from your copy. An edit to what a Soul uses is refused (`edit.in-use`): look first |
+| `map` · `describe <id>` | the world at a glance (buildings, named things, roads, zones, in metres); one thing in full |
+| `search <words> [--in <id>] [--state <w>] [--near <id>] [--limit n]` | as a Soul's `find` finds it, each with its `path` (also words to search); up to 3 library `kinds` |
+| `who [--near <id>] [--within <m>]` | the Souls: where, `on` and `holding`; an edit to what one uses is refused (`edit.in-use`) |
 | `history --at <place> \| --thing <id> \| --soul <name>` | what happened there, from the world's public history |
 | `own <id> <soul id\|god\|none>` · `access <id> private\|public\|none` · `zone <name> <use> --rect ...` | who owns a thing or a place; a private one; a land-use zone |
-| `arrival <place>` \| `arrival --clear` | where new Souls arrive: round the middle of a place of the world (an area or a line on the open ground, by its id from `describe` or the id its facts give it, `site`), from the next one born, with no restart. `--clear`: where the world's host put them (its arrival, else its entry). A place it does not know is refused `arrival.unknown-place` (by the world: `edit.arrival-unknown`), and so is one Souls could not walk away from (`edit.arrival-cut-off`, `edit.arrival-no-ground`); `undo` takes it back. Should the place be walled in or built over later, Souls arrive where the host put them until it is clear again, and at the world's entry when that is walled off or built over too. It overrides the host's own arrival (`worldd arrival`) while set |
+| `arrival <place>` \| `arrival --clear` | where new Souls arrive: round the middle of a place of the world (an area or a line on the open ground, by id), from the next one born. `--clear`: where the world's host put them. A place Souls could not walk away from is refused (below); `undo` takes it back |
 
 `node ~/souls/soul.mjs god` with no arguments prints every verb with all its flags: use only those.
 
