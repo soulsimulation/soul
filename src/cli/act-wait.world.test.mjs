@@ -145,6 +145,6 @@ test('souls#6441: a long walk answers at once with a listener and its end comes 
   assert.equal(receipt.receipt.answers.at(-1).answer, 'receipt', JSON.stringify(receipt));
   assert.ok(got.at - endedAt < 2000, `the line came ${got.at - endedAt} ms after the walk's end`);
   const walked_s = (endedAt - Date.parse(receipt.receipt.sentAt)) / 1000;
-  console.log(`a walk of ${walked_s.toFixed(1)} s (the world's deadline ${a.left_s} s): the chat held ${early.held_s.toFixed(1)} s with a listener; ` +
+  console.log(`a walk of ${walked_s.toFixed(1)} s (told ${a.left_s} s left: the expected end, or the deadline from a world that gives none): the chat held ${early.held_s.toFixed(1)} s with a listener; ` +
     `${alone.held_s.toFixed(1)} s with none, as every walk was held before; the end line came ${got.at - endedAt} ms after the world's answer`);
 });
