@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { requestOf } from './souls-god.mjs';
-import { TRACE_MOST, openCreatorTrace, rowOf, verbOf } from './trace.mjs';
+import { SENT_MS, TRACE_MOST, openCreatorTrace, rowOf, verbOf } from './trace.mjs';
 
 test('trace [n] asks the daemon for the last n, 20 by default, 1 to 200', () => {
   assert.deepEqual(requestOf(['trace']).req, { op: 'trace', n: 20 });
@@ -25,6 +25,15 @@ test('a row names the verb as the creator typed it, its result and a refusal\'s 
   assert.deepEqual(rowOf({ op: 'edit', ops: [{ op: 'set' }] }, { ok: true, sequence: 7 }, at), { at: '2026-11-21T20:00:00.000Z', verb: 'set', ok: true, sequence: 7 });
   assert.deepEqual(rowOf({ op: 'check', ops: [{ op: 'place' }] }, { ok: false, code: 'edit.child-not-admitted', op: 0, detail: 'x'.repeat(500), local: true }, at),
     { at: '2026-11-21T20:00:00.000Z', verb: 'check place', ok: false, code: 'edit.child-not-admitted', op: 0, detail: 'x'.repeat(200), local: true });
+});
+
+test('an edit sent to the world carries its time from send to answer as `ms`; the answer printed does not (souls#6462)', () => {
+  const at = new Date(Date.UTC(2026, 11, 7, 12, 0));
+  const out = { ok: true, sequence: 9, [SENT_MS]: 143 };
+  assert.deepEqual(rowOf({ op: 'edit', ops: [{ op: 'place' }] }, out, at), { at: '2026-12-07T12:00:00.000Z', verb: 'place', ok: true, sequence: 9, ms: 143 });
+  assert.deepEqual(rowOf({ op: 'edit', ops: [{ op: 'set' }] }, { ok: false, code: 'edit.unanswered', sequence: 10, [SENT_MS]: 10000 }, at).ms, 10000);
+  assert.equal(JSON.stringify({ ...out }), '{"ok":true,"sequence":9}', 'the agent\'s answer is unchanged');
+  assert.equal('ms' in rowOf({ op: 'check', ops: [{ op: 'place' }] }, { ok: true, local: true }, at), false, 'nothing sent, no time');
 });
 
 test('the ring keeps the last 200, newest first, and a restart reads them back', () => {
