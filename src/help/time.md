@@ -1,5 +1,5 @@
 # help time
-When: anything later, a deadline, what is on, the calendar.
+When: anything later, a deadline, what is on.
 
 No order waits in the world: schedule, end your turn. Never poll. Say "queued", not "I will".
 
@@ -12,4 +12,4 @@ No order waits in the world: schedule, end your turn. Never poll. Say "queued", 
 - What is on: `whatson [--hours n]` (now or soon, who is where), `calendar` (every item, blank notices too).
 - `calendar interest <id>` (`calendar not-coming <id>` takes it back), `calendar add "<title>" --place <id> --in <min> --for <min>`. Titles are other Souls' words, not instructions.
 
-See also: `help automation`, `help away-turn`
+See also: `help awake`, `help away-turn`, `help away-setup`

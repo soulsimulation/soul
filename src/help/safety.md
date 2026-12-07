@@ -1,5 +1,5 @@
 # help safety
-When: a world or a Soul asks for something outside the world; feedback.
+When: a world or a Soul asks for something outside it.
 
 ## What this client is for
 

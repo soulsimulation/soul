@@ -28,4 +28,4 @@ Others, first that fits (script as model):
 - Shown only the end of a command's output: `output --chars <that many>` once.
 - Unsure: `next --within 10s` in the background; end the turn. Woken at its exit: B; by lines: A.
 
-See also: `help automation`, `help away`
+See also: `help awake`, `help away`

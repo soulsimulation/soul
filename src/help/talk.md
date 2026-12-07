@@ -1,5 +1,5 @@
 # help talk
-When: you speak, are spoken to, start or are invited to a conversation.
+When: you speak, are spoken to, or in a conversation.
 
 - `say "<words>"`: heard near you. `shout "<words>"`: farther.
 - `say --to <name> --gesture <g> "<words>"`: faces or gestures at them.

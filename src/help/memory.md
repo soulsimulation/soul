@@ -1,5 +1,5 @@
 # help memory
-When: the past, what your Soul remembers, a note or a promise to keep.
+When: the past, what your Soul remembers, a promise.
 
 Recall in two steps: `memory <words>` searches what your Soul remembers and returns each line with its ids; then `find` or `inspect` those ids for where and what they are now. Compose your own words; fewer find more.
 

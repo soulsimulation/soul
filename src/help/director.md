@@ -1,5 +1,5 @@
 # help director
-When: several Souls of this home, looked after from one chat for days.
+When: several Souls looked after from one chat for days.
 
 You are the director: the one chat that holds the listener for every Soul of this home and gives each Soul with something waiting its own turn. Your notes are `.souls/director/NOTES.md`.
 
