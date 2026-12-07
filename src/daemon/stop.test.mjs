@@ -4,6 +4,7 @@
 // Run from v2/ with replica's wasm-bindgen package in target/wasm-load/pkg.
 
 import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +18,7 @@ const SOUL = 's_stoptest';
 const ROUNDS = Number(process.env.STOP_ROUNDS ?? 12);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-stop-'));
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const pids = [];
 
 after(() => {
@@ -69,7 +70,12 @@ test('stop answers only after its last write: the home is removed at once, every
     // As `souls retire` or a test's teardown: no force. Windows lets go of an ended process's runtime folder a moment
     // after the process reads as ended (its handles close as it is torn down, and a scanner may open its new log), so
     // there the removal is tried again, as Node's own `maxRetries` does; elsewhere it must succeed the first time.
-    rmSync(join(dir, `h${n}`), { recursive: true, ...(process.platform === 'win32' ? { maxRetries: 5 } : {}) });
+    try { rmSync(join(dir, `h${n}`), { recursive: true, ...(process.platform === 'win32' ? { maxRetries: 5 } : {}) }); } catch (e) {
+      // TEMPORARY (souls#6671): what still holds the folder on Windows.
+      const left = existsSync(rt.dir) ? readdirSync(rt.dir) : [];
+      let proc = ''; try { proc = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" | Select-Object Name,CreationDate | ConvertTo-Json -Compress`], { encoding: 'utf8' }); } catch (x) { proc = x.message; }
+      throw new Error(`${e.code} round ${n}; left in runtime: ${JSON.stringify(left)}; alive ${alive(pid)}; at its pid: ${proc.trim() || 'none'}`);
+    }
   }
 });
 

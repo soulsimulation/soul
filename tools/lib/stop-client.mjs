@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { request } from '../../src/daemon/client.mjs';
 
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 /** Stops the client at `rt` (a `runtimeOf`) and waits up to `within` ms for its process to end; its answer, or null. */
 export async function stopClient(rt, within = 5000) {
