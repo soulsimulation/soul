@@ -2122,7 +2122,17 @@ async function answer(req, conn = null) {
       let unlinked = null;
       if (req.for !== undefined && !mail.has(req.for) && closedMail.has(req.for)) { unlinked = { for: req.for, closed: closedMail.get(req.for), note: `message ${req.for} was already closed (${closedMail.get(req.for)}) by an earlier act's end: this act is not linked to it; put --for on an errand's last act only` }; delete req.for; }
       if (req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
-      const candidates = standsFromSeat(Array.isArray(req.acts) ? actsOf(req.acts) : (Array.isArray(req.verbs) ? req.verbs : [req.verb]).map(candidateOf));
+      // souls#6429: an act that names its thing (`walk:library`) is looked up on the copy brought current first; a copy
+      // still stale is not searched, and the refusal stands
+      let named = null, acts;
+      try { acts = Array.isArray(req.acts) ? actsOf(req.acts) : null; } catch (e) {
+        if (!e.resolvable) throw e;
+        named = await ageAfter();
+        if (!isCurrent(named, CURRENT_MS)) throw Object.assign(e, { message: `${e.message} (the copy is not current, so the name was not looked up: look --fresh)` });
+        acts = actsOf(req.acts, { resolve: true });
+      }
+      const candidates = standsFromSeat(acts ?? (Array.isArray(req.verbs) ? req.verbs : [req.verb]).map(candidateOf));
+      const resolved = candidates.filter((c) => c.resolved).map((c) => c.resolved);
       if (candidates.length === 0 || candidates.length > ACT_MOST || candidates.some((c) => !c.verb || /\s/.test(c.verb))) {
         return { ok: false, code: 'act-ranked-list', detail: `one to ${ACT_MOST} verbs, best first` };
       }
@@ -2138,7 +2148,7 @@ async function answer(req, conn = null) {
       let age = null, keep = candidates, dropped = [];
       if (candidates.some((c) => c.form)) {
         const t0 = performance.now();
-        age = await ageAfter();
+        age = named ?? await ageAfter();
         const t1 = performance.now(), current = isCurrent(age, CURRENT_MS);
         ({ keep, dropped } = sift(candidates, current ? verdicts(candidates) : [], current));
         // G-late (0.132): where a form act's own check spends its time before the act goes, for the release check.
@@ -2187,8 +2197,9 @@ async function answer(req, conn = null) {
       const { sequence, sent } = sendIntent(keep.map((c) => c.verb), { target, words, args, params, basis, expiry: req.expiry });
       noteReplaced(serving, replacedBy, sequence, keep[0].verb); // #5670: before this act itself serves
       if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
-      const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for) };
-      return closing(out, null, age ? { age } : { now: true });
+      const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for),
+        ...(resolved.length ? { resolved: resolved.length === 1 ? resolved[0] : resolved } : {}) };
+      return closing(out, null, age ?? named ? { age: age ?? named } : { now: true });
     }
     case 'set-down': {
       // #3604: put the held thing down by E4's legal placement; checked off the world's clock, one receipt.
@@ -2794,10 +2805,13 @@ const daemon = {
   get signedIn() { return signedIn; },
   get ws() { return ws; },
 };
-// K49: `find` on the copy as the find command answers it, for a wrong act form's `try`.
-const findRows = (words, verb) => { const rows = rowsOf(copy); return find(rowsWithPlaces(namedRows(rows), heldKinds()), words, { verb, kinds: heldKinds(),
-  metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined }).found ?? []; };
-bindIntents({ ageNow, answer, awayControl, copy, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+// K49: `find` on the copy as the find command answers it, for a wrong act form's `try`; souls#6429: its whole answer
+// (`tied`, `unmatched`, `read`), never this Soul's own body, for an act that names its thing.
+const findIn = (words, verb, self) => { const rows = rowsOf(copy); return find(rowsWithPlaces(namedRows(rows), heldKinds()), words, { verb, kinds: heldKinds(), self,
+  metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined }); };
+const findRows = (words, verb) => findIn(words, verb).found ?? [];
+const findOne = (words, verb) => findIn(words, verb, ME);
+bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, state, unhex, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
