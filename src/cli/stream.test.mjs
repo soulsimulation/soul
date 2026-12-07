@@ -161,12 +161,15 @@ test('next: with several Souls the first to answer wins and the other reads are 
 });
 
 test('next\'s words: Souls by --soul each or one bare word, --within, --now; anything else, or --now with --within, refused', () => {
-  assert.deepEqual(nextArgs([]), { souls: [], within: null, now: false });
-  assert.deepEqual(nextArgs(['--soul', 's_a', '--within', '9m']), { souls: ['s_a'], within: 540_000, now: false });
-  assert.deepEqual(nextArgs(['--now']), { souls: [], within: null, now: true });
+  assert.deepEqual(nextArgs([]), { souls: [], within: null, now: false, relay: null });
+  assert.deepEqual(nextArgs(['--soul', 's_a', '--within', '9m']), { souls: ['s_a'], within: 540_000, now: false, relay: null });
+  assert.deepEqual(nextArgs(['--now']), { souls: [], within: null, now: true, relay: null });
+  // souls#6567: --relay takes a name of the relay table, never with --now.
+  assert.deepEqual(nextArgs(['--relay', 'codex', '--within', '9m']), { souls: [], within: 540_000, now: false, relay: 'codex' });
+  for (const bad of [['--relay', 'sh'], ['--relay'], ['--relay', 'codex', '--now'], ['--relay', 'codex', '--relay', 'codex']]) assert.ok(nextArgs(bad).refused, bad.join(' '));
   // souls#6438: several Souls, by name or by id; one bare word is a Soul too.
   assert.deepEqual(nextArgs(['--soul', 'Juniper', '--soul', 's_b']).souls, ['Juniper', 's_b']);
-  assert.deepEqual(nextArgs(['Juniper', '--soul', 'Mira', '--now']), { souls: ['Juniper', 'Mira'], within: null, now: true });
+  assert.deepEqual(nextArgs(['Juniper', '--soul', 'Mira', '--now']), { souls: ['Juniper', 'Mira'], within: null, now: true, relay: null });
   for (const bad of [['--within', '5s'], ['--now', '--within', '9m'], ['--soul'], ['now', 'then'], ['--now', '--now'], ['--soon']]) assert.ok(nextArgs(bad).refused, bad.join(' '));
 });
 
