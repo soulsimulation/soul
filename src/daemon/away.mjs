@@ -113,8 +113,10 @@ export class Away {
   ownerCanRead() { return !this.mode()?.enabled || this.present(); }
   // K29: one budget. A live delivery is charged whether or not Away is on; one while an owner's message is open is free.
   ownerWakes() { this.refresh(); return this.ownerCanRead() ? this.wakes.deliver(this.now(), { charge: this.mail().length === 0 }) : []; }
+  // Every command of the owner's turn confirms; with nothing held it changes nothing, so it writes nothing. A write is
+  // flushed to disk on the daemon's one loop, and a read waiting on it is not answered at once (K08, souls#6642).
   ownerConfirm() {
-    if (!this.ownerCanRead()) return;
+    if (!this.ownerCanRead() || this.wakes.held.length === 0) return;
     const held = this.wakes.held.flatMap(g => g.wakes);
     this.inbox?.handled(held.flatMap(w => w.inboxIds ?? []), false);
     this.wakes.confirm(); this.commit();

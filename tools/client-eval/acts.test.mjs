@@ -72,3 +72,25 @@ test('the causes and the trace are the client\'s own: its closed list, its files
     assert.deepEqual(readTrace(home, 's_ab-0').map((r) => r.k), ['cmd', 'send', 'answer']);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+test('souls#6431: an errand of two acts sent as one plan: one seat command, both acts achieved', () => {
+  assert.ok(ERRANDS.some((e) => e.id === 'plan-walk-sit' && !e.probe));
+  const plan = [
+    { t: T, k: 'cmd', op: 'plan', bytes: 300 },
+    { t: T + 1, k: 'send', seq: 7, ranked: 1 }, { t: T + 2, k: 'answer', seq: 7, cause: 'accepted-first', achieved: true },
+    { t: T + 3, k: 'send', seq: 8, ranked: 1 }, { t: T + 4, k: 'answer', seq: 8, cause: 'accepted-first', achieved: true },
+  ];
+  const card = scorecard(plan, [{ id: 'plan-walk-sit', does: 'sit', from: 0, to: 5 }], { commands: [{ errand: 'plan-walk-sit', bytes: 300 }] });
+  assert.deepEqual(card.list.map((e) => [e.sends, e.commands, e.actsAchieved, e.cause]), [[2, 1, 2, 'accepted-first']]);
+});
+
+test('souls#6651: the probes aim where a correct client lands: eat on a chair is refused here, the ranked pair set up first', () => {
+  const probe = (id) => ERRANDS.find((e) => e.id === id);
+  assert.equal(probe('probe-wrong-verb').probe, 'not-sent', 'the client refuses eat:<chair> itself (act-not-offered)');
+  assert.equal(probe('probe-no-ground').probe, 'refused-never');
+  assert.equal(typeof probe('probe-ranked').before, 'function', 'Wren stands in the kitchen before the ranked pair, wherever she sat');
+  // a cause two probes aim at is reached only when both reach it
+  const two = [{ t: T, k: 'send', seq: 'local-1', ranked: 1, cause: 'stopped-locally' }];
+  const card = scorecard(two, [{ id: 'a', does: 'sit', probe: 'not-sent', from: 0, to: 0 }, { id: 'b', does: 'sit', probe: 'not-sent', from: 0, to: 1 }]);
+  assert.deepEqual([card.list.map((e) => e.cause), card.probes.reached], [['not-sent', 'stopped-locally'], { 'not-sent': false }]);
+});

@@ -8,6 +8,7 @@ import { accessSync, appendFileSync, chmodSync, closeSync, constants as fsConsta
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { hostname } from "node:os";
 import { randomBytes } from "node:crypto";
+import { commandPrefix } from "../cli/help-text.mjs";
 
 export const HOME_NAME = ".souls", LEGACY_STATE = ".eden-agent.json", STATE_FILE = "state.json", CREDENTIALS = "credentials.json";
 export const RUNTIME_LOCKS = [".listen.lock", ".eden-serve.lock"];
@@ -33,13 +34,13 @@ const isHome = (root) => existsSync(join(root, "config.json")) || existsSync(joi
 /** Every principal in the home and how to address each, so a fresh chat knows who lives here. eden.mjs writes the whole guide;
  *  a god seat refreshes only this head, through `refreshGuide`. It is read in every chat in the folder, so it holds only what
  *  every chat needs; the skill and `help` hold the rest. */
-export function guideHomeHead(principals, gods = [], CLI = "node soul.mjs") {
+export function guideHomeHead(principals, gods = [], CLI = commandPrefix()) {
   const live = principals.filter((p) => p.state === "active");
   const rows = [...live.map((p) => `- ${plainName(p.name)} in ${p.world}: \`${CLI}${live.length > 1 ? ` ${p.address}` : ""} here\``),
-    ...gods.map((g) => `- God of ${g.world}: \`node eden-god.mjs${gods.length > 1 ? ` ${g.world}` : ""} status\``)].join("\n");
+    ...gods.map((g) => `- God of ${g.world}: \`${CLI} god status\``)].join("\n");
   return `${GUIDE_HEAD_START}
 
-My Souls live in \`.souls/\` (below this folder, run \`.souls/bin/eden.mjs\` by its path). You are each one's only
+My Souls live in \`.souls/\`; the client is \`${CLI} <command>\`, from any folder. You are each one's only
 controller: whatever you send, the world does. ${live.length > 1 ? "Several live here: say which first (`list`)." : "One Soul: commands need no name."}
 
 ${rows || "No Soul lives here yet."}
@@ -268,7 +269,7 @@ export function chooseContext(cfg, { cmd, selector, url, seatState = () => ({}) 
   if (live.length === 1) return { soul: live[0][0] };
   if (live.length > 1) {
     if (cfg.default && cfg.souls[cfg.default]?.state === "active") return { soul: cfg.default };
-    throw new Error(`soul.ambiguous: several Souls live here: ${live.map(([, e]) => `${norm(e.name)}@${e.world}`).join(", ")}. Name one first, like: node soul.mjs ${norm(live[0][1].name)} ${cmd ?? "here"} (or set one: default <name>)`);
+    throw new Error(`soul.ambiguous: several Souls live here: ${live.map(([, e]) => `${norm(e.name)}@${e.world}`).join(", ")}. Name one first, like: ${commandPrefix()} ${norm(live[0][1].name)} ${cmd ?? "here"} (or set one: default <name>)`);
   }
   const unpaired = Object.entries(cfg.souls).filter(([, e]) => e.state === "unpaired");
   if (LOCAL_READS.has(cmd) && unpaired.length === 1) return { soul: unpaired[0][0] };

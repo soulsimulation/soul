@@ -24,11 +24,12 @@
 //                  is placed again on the open ground, lowered with it (a later move of such a thing in the file
 //                  places it there instead). A thing whose def keeps no params (an older revision, as live Eden's
 //                  `core-deck@1`) has only its floors moved: they are what a walk stands on
-//   about          {node, title?, aliases?: [..], what?}     the creator's words for it, as `about` sets them (fields 4,
-//                  101, 106): a field holding no creator's words yet is set, one holding other words of a creator is
+//   about          {node, title?, aliases?: [..], uses?: [..], what?}   the creator's words for it, as `about` sets them
+//                  (fields 4, 101, 109, 106): a field holding no creator's words yet is set, one holding other words of a creator is
 //                  kept (`changed-since`). A thing goes by its import name also when an alias holds it, so a batch's
 //                  about keeps that name among the aliases (import-eden `export/about.ts` writes it so)
-//   place          {name, kind, in | on, at?: [x,y,z], yaw?, slot?, title?, aliases?: [..], fields?: {"<n>": value}}
+//   place          {name, kind, in | on, at?: [x,y,z], yaw?, slot?, title?, aliases?: [..], uses?: [..],
+//                  fields?: {"<n>": value}}
 //                  a new thing (S01, #6218). `name` is the file's own name for it, kept as the first line of its
 //                  aliases (field 101), so a later run finds it by that name: one already there is `already` and
 //                  sends nothing. One a Soul holds or carries (in a body, which the copy's export leaves out) is
@@ -36,7 +37,8 @@
 //                  again (souls#6234). `in` names its parent: a template name, `<building>/<thing>`, `ground` (the open
 //                  ground) or the `name` of a place earlier in the file; `at` is metres in that parent's frame, `yaw`
 //                  radians about +y. `on` is `in` with the parent's first free slot for a thing, as `place --on` does;
-//                  `slot` names one. `title` is the name Souls see it by (field 4); `fields` are set as kept
+//                  `slot` names one. `title` is the name Souls see it by (field 4), `uses` what one goes to it to do
+//                  (field 109); `fields` are set as kept
 //   remove         {node, def?}   the thing and what is in it; one whose name names nothing here is gone (`already`).
 //                  One a Soul owns (an owner mark, field 143, on it or in it) is refused here (`edit.owned`); one a
 //                  Soul stands, sits or lies on, holds or uses is refused by the world (`edit.in-use`, BUILDSAFE)
@@ -53,6 +55,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { batchValue, depthOf, OPS_MOST, PLACE_DEPTH } from './genesis.mjs';
+import { usesRefusal, usesWords } from './places.mjs';
 
 export const SCHEMA = 'souls-named-batch/1';
 /** import-eden's field numbers: origin, def, name, walked surfaces, params, tile size, tiles, a place's source. */
@@ -293,6 +296,8 @@ function placePlan(ix, op, lift) {
   if (op.fields !== undefined && (!op.fields || typeof op.fields !== 'object' || Array.isArray(op.fields))) return bad('fields is {"<field number>": value}');
   if (op.title !== undefined && !lineOk(op.title)) return bad('a title is one line of words');
   if (op.aliases !== undefined && !(Array.isArray(op.aliases) && op.aliases.every(lineOk))) return bad('aliases are lines of words');
+  const badUses = op.uses === undefined ? null : usesRefusal(op.uses);
+  if (badUses) return bad(badUses);
   // Placed by an earlier run: it goes by its name. Never guessed: several of that name are reported.
   const have = resolveName(ix, name);
   if (have.node) return out(sameKind(have.node.kind, op.kind) ? { status: 'already', id: have.node.id, ops: [] } : { status: 'kind-differs', id: have.node.id, detail: `${name} is ${have.node.kind}, not ${op.kind}`, ops: [] });
@@ -328,7 +333,10 @@ function placePlan(ix, op, lift) {
     slot = Number(free[0]);
   }
   const aliases = [name, ...(op.aliases ?? []).map((t) => t.trim()).filter((t) => t !== name)];
-  const fields = { ...(op.fields ?? {}), [F.ALIASES]: { words: aliases.join('\n') }, ...(op.title !== undefined ? { [F.NAME]: { words: op.title.trim() } } : {}) };
+  const fields = {
+    ...(op.fields ?? {}), [F.ALIASES]: { words: aliases.join('\n') }, ...(op.title !== undefined ? { [F.NAME]: { words: op.title.trim() } } : {}),
+    ...(op.uses?.length ? { [ABOUT_FIELDS.uses]: { words: usesWords(op.uses) } } : {}),
+  };
   // On the open ground, `at`'s y is the height over the ground there, and it rests on the ground (as `onGround`)
   let atUm = op.at === undefined ? undefined : um(op.at), support;
   if (where === 'ground' && parent === ix.ground.id && atUm) {
@@ -362,8 +370,9 @@ function removePlan(ix, op, r) {
   return { status: 'ready', id, ops: [{ op: 'remove', node: id }] };
 }
 
-/** K17 (#6068): `about`'s fields, as `souls-god.mjs` `about` sets them: title 4, aliases 101, description 106. */
-export const ABOUT_FIELDS = { title: 4, aliases: 101, what: 106 };
+/** K17 (#6068): `about`'s fields, as `souls-god.mjs` `about` sets them: title 4, aliases 101, description 106, and
+ *  uses 109 (#6447). */
+export const ABOUT_FIELDS = { title: 4, aliases: 101, what: 106, uses: 109 };
 
 /**
  * An `about` op: the creator's words for `n` (its title, aliases and description, each optional), as `about` sets
@@ -376,8 +385,11 @@ function aboutPlan(ix, n, op) {
   if (op.title !== undefined) want.title = line(op.title);
   if (op.aliases !== undefined) want.aliases = Array.isArray(op.aliases) && op.aliases.every(line) ? [...new Set(op.aliases.map(line))].join('\n') : null;
   if (op.what !== undefined) want.what = typeof op.what === 'string' && op.what.trim() ? op.what.trim() : null;
-  const bad = Object.keys(want).filter((k) => want[k] === null || (k === 'aliases' && !want[k]));
-  if (!Object.keys(want).length || bad.length) return { status: 'bad-op', id: n.id, detail: `about gives title, aliases or what as words${bad.length ? `, not ${bad.join(', ')}` : ''}`, ops: [] };
+  const badUses = op.uses === undefined ? null : usesRefusal(op.uses);
+  if (badUses) return { status: 'bad-op', id: n.id, detail: badUses, ops: [] };
+  if (op.uses !== undefined) want.uses = usesWords(op.uses);
+  const bad = Object.keys(want).filter((k) => want[k] === null || ((k === 'aliases' || k === 'uses') && !want[k]));
+  if (!Object.keys(want).length || bad.length) return { status: 'bad-op', id: n.id, detail: `about gives title, aliases, uses or what as words${bad.length ? `, not ${bad.join(', ')}` : ''}`, ops: [] };
   const ops = [], kept = [];
   for (const [k, words] of Object.entries(want)) {
     const f = n.fields?.[ABOUT_FIELDS[k]];

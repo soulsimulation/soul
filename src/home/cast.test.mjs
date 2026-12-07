@@ -64,7 +64,7 @@ test('the home once: the budget left this hour and day, whether a listener is at
   recordTurn(h, { at: NOW - 5 * MIN, cause: 'x', souls: ['s_ada'] });
   const by = { s_ada: status('s_ada', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 1 }) };
   const out = castLines(await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW }), NOW);
-  assert.equal(out.home, '2 Souls | budget 3 of 4 left this hour, 19 of 20 today | listener attached (1) | automation paused');
+  assert.equal(out.home, '2 Souls | budget 3 of 4 left this hour, 19 of 20 today | listener attached (1) | automation paused | memory 0 MB in 0 processes');
   // K59: each Soul's charged turns today against its share: 20 a day split over two, then the owner's 15 for Ada.
   assert.match(out.souls[0], /, 1 in 24h, 1 charged of its share 10 \|/);
   assert.match(out.souls[1], /, 0 in 24h, 0 charged of its share 10$/);
@@ -173,4 +173,22 @@ test('souls#6439: a Soul whose process is down: its waiting items and its last l
   const data = await castCommand(h, ['--json'], { souls: rows, askSoul: answering({}), now: NOW });
   assert.deepEqual([data.unattended, data.souls[0].listener], [{ souls: 1, items: 4, since: at(NOW - 2 * 3_600_000) },
     { attached: false, by: null, since: null, last: at(NOW - 2 * 3_600_000), answer: null }]);
+});
+
+test('souls#6437: the memory the home\'s processes hold in all, and each one\'s time since start; --json carries both', async () => {
+  const h = home(['s_ada', 's_bo', 's_cy']), rows = [{ id: 's_ada', name: 'Ada', world: 'local' }, { id: 's_bo', name: 'Bo', world: 'local' }, { id: 's_cy', name: 'Cy', world: 'local' }];
+  const by = {
+    s_ada: { ...status('s_ada', { place: 'p', doing: 'd', ageMs: 0 }), rssBytes: 280 * 1048576, upMs: 12 * MIN },
+    s_bo: { ...status('s_bo', { place: 'q', doing: 'e', ageMs: 0 }), rssBytes: 300 * 1048576, upMs: 45_000 },
+  };
+  const v = await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW });
+  assert.deepEqual(v.memory, { bytes: 580 * 1048576, processes: 2 });
+  assert.deepEqual(v.souls.map((s) => [s.rssBytes, s.upMs]), [[280 * 1048576, 12 * MIN], [300 * 1048576, 45_000], [null, null]]);
+  const out = castLines(v, NOW);
+  assert.match(out.home, / \| memory 580 MB in 2 processes$/);
+  assert.match(out.souls[0], /^Ada s_ada local: p; d \| up 12m \| no plan/);
+  assert.match(out.souls[1], /^Bo s_bo local: q; e \| up 45s \| no plan/);
+  assert.doesNotMatch(out.souls[2], / up /);
+  const json = await castCommand(h, ['--json'], { souls: rows, askSoul: answering(by), now: NOW });
+  assert.deepEqual([json.memory, json.souls[0].upMs, json.souls[0].rssBytes], [{ bytes: 580 * 1048576, processes: 2 }, 12 * MIN, 280 * 1048576]);
 });

@@ -60,7 +60,7 @@ test('pair asks and returns at once, nothing running; start waits for the answer
   assert.match(r.err, /^Approve this Soul: open this link while signed in/);
   // What comes next is told before it runs: start waits, then the client in the background, what it does, how to stop.
   assert.match(asked.say, /^Waiting for your user's approval on the page; nothing is running\./);
-  assert.match(asked.say, /`node soul.mjs start` waits for their answer; once they approve, it starts Fern's client in the background on this computer.*carries your `node soul.mjs` commands.*writes only in this folder's `\.souls`.*`node soul.mjs quit`.*Disconnect on Fern's card/);
+  assert.match(asked.say, /`node soul.mjs start` waits for their answer; once they approve, it starts Fern's client in the background on this computer.*carries your `node soul.mjs` commands.*writes only in its Souls home, `\.souls`.*`node soul.mjs quit`.*Disconnect on Fern's card/);
   assert.equal(d.state.polls.length, 0, 'pair does not wait');
   assert.equal(statSync(join(home, 'pairing.json')).mode & 0o777, 0o600);
   assert.deepEqual(running(home), [], 'nothing of this home runs after pair');

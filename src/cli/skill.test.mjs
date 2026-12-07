@@ -43,7 +43,7 @@ const HOME = {
   talk: ['converse', 'conversations', 'now', 'say', 'shout', 'whisper'],
   together: ['join', 'leave', 'together'],
   carry: ['carry', 'part'],
-  time: ['calendar', 'schedule', 'wait', 'whatson'],
+  time: ['calendar', 'plan', 'schedule', 'wait', 'whatson'],
   awake: ['automation', 'reflex', 'status', 'stream', 'wake'],
   away: ['away'],
   memory: ['events', 'history', 'memory', 'remember'],
@@ -89,9 +89,13 @@ test('the frontmatter follows the practice of skills: name souls, a description 
   assert.match(core, /skill \d+\.\d+\.\d+/);
 });
 
-test('the core alone teaches look, find, act, pending and ack', () => {
+test('the core alone teaches look, find, act, pending and ack, and names plan for an errand of several acts (souls#6431)', () => {
   const taught = new Set(commandsIn(core).map((s) => s.split(' ')[0]));
-  for (const c of ['look', 'find', 'act', 'pending', 'ack']) assert.ok(taught.has(c), c);
+  for (const c of ['look', 'find', 'act', 'pending', 'ack', 'plan']) assert.ok(taught.has(c), c);
+  for (const words of ["`plan 'act walk:library' 'act sit:<chair id>'`", '`plan`:', '`plan stop`', 'a new one replaces it']) assert.ok(pages.time.includes(words), words);
+  // souls#6651: a plan step takes a name as act does; one of several words is quoted inside the step
+  assert.ok(pages.time.includes("`\"act 'walk:living room'\"`") && !/ids, not names/.test(pages.time));
+  assert.doesNotMatch(core, /plan` of ids/);
 });
 
 test('help skill prints the installed core byte for byte; from the repository, skill/SKILL.md', () => {

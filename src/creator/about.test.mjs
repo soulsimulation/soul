@@ -17,7 +17,7 @@ test('about makes set operations: title and aliases as words, --set as today, --
     { op: 'set', node: 'aa-3', field: 4, value: { words: 'Mill' } },
     { op: 'set', node: 'aa-3', field: 101, value: false },
   ]);
-  assert.deepEqual(aboutOps(['aa-3', '--clear']).map((o) => [o.field, o.value]), [[4, false], [101, false], [106, false]]);
+  assert.deepEqual(aboutOps(['aa-3', '--clear']).map((o) => [o.field, o.value]), [[4, false], [101, false], [106, false], [109, false]]);
   assert.deepEqual(requestOf(['about', 'aa-3', '--alias', 'mill']).req, { op: 'edit', ops: [{ op: 'set', node: 'aa-3', field: 101, value: { words: 'mill' } }] });
   assert.equal(requestOf(['check', 'about', 'aa-3', '--title', 'Mill']).req.op, 'check');
   // K17 (#6068): a description on any node, field 106, alone or with the rest; empty clears it

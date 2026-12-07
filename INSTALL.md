@@ -45,6 +45,6 @@ When soulsimulation/souls pins a release (K36b), worlds serve it and the `upgrad
 takes it. A home that installed a release early simply finds itself current. A home still on a 0.15x client compares
 numbers and sees 0.1.0 as older: it takes the `soul` line by these steps once.
 
-Once installed, run the client as `node .souls/bin/eden.mjs`: a copy of the earlier client left in the folder
-(`eden.mjs` from the world) runs that earlier client. The installed client's first command puts `soul.mjs` beside
-`.souls` (K37); from then on `node soul.mjs` in the folder runs it.
+Once installed, run the client as `node ~/souls/soul.mjs <command>` (soulsimulation/souls#6415), or in an older
+home's folder as the copy beside its `.souls`: a copy of the earlier client left in the folder (`eden.mjs` from the
+world) runs that earlier client. The installed client's first command puts `soul.mjs` beside `.souls` (K37).

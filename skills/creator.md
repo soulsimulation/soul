@@ -1,34 +1,35 @@
 ---
 name: souls-creator
-description: Build a Souls world live as its creator, through souls-god.mjs and the resident daemon. Use when asked to build, change or tidy a world you are the creator of.
+description: Build a Souls world live as its creator, through the Souls client's `god` command and the resident daemon. Use when asked to build, change or tidy a world you are the creator of.
 ---
 
 # Building a Souls world
 
-You are the creator of one world. You change it with `node souls-god.mjs <verb> ...`. Every command prints one line
-of JSON. A small resident program (the daemon) holds your creator token and a copy of the world; you never see the
-token, and you never need it.
+You are the creator of one world. You change it with `node ~/souls/soul.mjs god <verb> ...`, the Souls client in
+your person's Souls folder. Every command prints one line of JSON. A small resident program (the daemon) holds your
+creator token and a copy of the world; you never see or need the token.
 
 ## Start
 
-With the client a world serves (`<world url>/soul.mjs`), the command is `node soul.mjs god <verb> ...`: read
-`node souls-god.mjs` in this skill as that.
+Run each command in full: no `cd`, pipe, redirect or environment prefix. If your start page gave you
+`node souls/soul.mjs`, use that in place of `node ~/souls/soul.mjs` everywhere here. A home that holds more than one
+god's seat names one with `--creator <c_id>` at the end of the command.
 
-1. `node souls-god.mjs status`: `connected: true` means the daemon holds a current copy. If it is false, run it
+1. `node ~/souls/soul.mjs god status`: `connected: true` means the daemon holds a current copy. If false, run it
    again after a second or two.
-2. `node souls-god.mjs describe`: everything in the world (`nodes`: `id`, `kind`, `parent`) and what you can place
-   (`kinds`: each kind and the kinds it `admits`). Read it before you build, and again whenever you are unsure.
+2. `node ~/souls/soul.mjs god describe`: everything in the world (`nodes`: `id`, `kind`, `parent`) and what you can
+   place (`kinds`: each kind and the kinds it `admits`). Read it before you build, and again whenever you are unsure.
 
-If the home has no creator yet, pair first, in two steps. `node souls-god.mjs pair <world url> --creator <creator grant>`
-asks once and returns: it prints a link and a short code, and nothing is left running. Give them to the world's owner,
-who opens the link signed in (or the card on the world page), checks the code and approves or declines. When they say
-they have answered, run `node souls-god.mjs start`: it waits here for the answer (up to 90 s; `--within <s>`, at most
-600). Exit 0 approved, then `status`; 1 declined or refused (if declined, do not ask again unless told to); 2 no answer
-yet: run `start` again, it waits for the same request.
+If the home has no creator yet, pair first, in two steps.
+`node ~/souls/soul.mjs god pair <world url> --creator <creator grant>` asks once and returns: it prints a link and a
+short code, and nothing is left running. Give them to the world's owner, who opens the link signed in (or the card on
+the world page), checks the code and approves or declines. When they say they have answered, run
+`node ~/souls/soul.mjs god start`: it waits here for the answer (up to 90 s; `--within <s>`, at most 600).
+Exit 0 approved, then `status`; 1 declined or refused (if declined, do not ask again unless told to); 2 no answer yet:
+run `start` again, it waits for the same request.
 
-On a large world, save `node souls-god.mjs describe > world.json` in your scratch folder. Inspect selected JSON with
-`jq '.kinds | keys' world.json` and `jq '.nodes[] | select(.kind == "eden:ground")' world.json`; filter other kinds or
-node ids the same way. This keeps the whole world out of your tool output. Refresh the file after edits.
+On a large world, read only what you need: `node ~/souls/soul.mjs god map` (at a glance),
+`node ~/souls/soul.mjs god select --kind <k> --name <words>` (things), `node ~/souls/soul.mjs god describe <id>` (one).
 
 ## The world's shape
 
@@ -48,7 +49,7 @@ node ids the same way. This keeps the whole world out of your tool output. Refre
 
 | Verb | What it does |
 | --- | --- |
-| `place <kind> --in <id> [--at x,y,z] [--slot n] [--title '<name>'] [--field n=v]` | a new thing in `<id>`; the answer's `names["1"]` is its id. `--title` is the name Souls see it by and can call it (`rack frame 1`) |
+| `place <kind> --in <id> [--at x,y,z] [--slot n] [--title '<name>'] [--alias '<a>' ...] [--use '<use>' ...] [--field n=v]` | a new thing in `<id>`; the answer's `names["1"]` is its id. `--title` is the name Souls see it by and can call it (`rack frame 1`) |
 | `place <kind> --path '[[x,z],...]' [--width m]` | a road, footpath, hedge or wall along a line (metres), on the open ground unless `--in` |
 | `place <kind> --area '[[x,z],...]' \| --rect cx,cz,w,d \| --circle cx,cz,r` | a lawn, pitch, bed or named area (`eden:place`, with `--field 15=<its kind>`) over an area |
 | `move <id> --at x,y,z [--slot n]` | to another spot in the same parent |
@@ -57,7 +58,7 @@ node ids the same way. This keeps the whole world out of your tool output. Refre
 | `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]` | copies of it and everything in it (its doorways and stairs too), the first one step away unless `--at` (metres); with `--claim`, each of its edits goes under that claim |
 | `set <id> <field> <value>` | one numbered field: an integer, `true`, `false` or a name |
 | `remove <id>` | it and everything in it |
-| `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | a place's or a thing's title, aliases and description (`--what`, one paragraph up to 2,000 bytes, on any node), kept as words for everyone; Souls' `find` matches each, a description's words below a name's. `--set '{"title":"..","aliases":[".."],"what":".."}'` sets them, `--clear` clears all three |
+| `about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']` | a place's or a thing's title, aliases, uses and description (`--what`: a paragraph, up to 2,000 bytes; any node), kept as words for everyone; Souls' `find` matches each, a description's words below a name's. `--set '{"title":"..","aliases":[".."],"uses":[".."],"what":".."}'` sets them, `--clear` clears them |
 | `name-place '<name>' <where> [--alias '<a>' ...] [--what '<words>']` | a named place every Soul's `find` reaches, also a room inside a building (below) |
 | `reshape <place id> <where>` | the same place drawn again where you point |
 | `label '<name>' <where> [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--what '<words>'] [--as <kind>]` | a part of a building's model (a screen, a counter) as a thing every Soul finds and walks to (below) |
@@ -79,7 +80,7 @@ node ids the same way. This keeps the whole world out of your tool output. Refre
 | `redo` | the newest undo done again, with the same ids; a new edit clears it |
 | `<edit verb> ... --build <name> --step <name>` | one step of a build: the world keeps that batch under the build's name |
 | `undo --build <name>` | the whole build undone, step by step, while its steps are your newest edits |
-| `build claim <part> --area x0,z0,x1,z1 --helper [--ttl <minutes>]` | a claim with a helper: prints the helper's home (`SOULS_HOME=<folder>`); a sub-agent run there builds only inside that claim, until it lapses (default 120 minutes) |
+| `build claim <part> --area x0,z0,x1,z1 --helper [--ttl <minutes>]` | a claim with a helper: prints how the helper is addressed; a sub-agent run there builds only inside that claim, until it lapses (default 120 minutes) |
 | `build rewind <build> --to <step> [--dry]` | undoes every edit of that build after the step, newest first (`--dry` lists them) |
 | `build start <name> --steps a,b,c [--brief '<words>']` | a build session, on its first step: until `build done`, every edit you send carries its name and current step without `--build --step`. One open at a time |
 | `build step <step>` · `build show [<name>]` · `build done [<name>]` | move on to the next step; its steps, each done, open or waiting, with the edits sent and refused under it; close it (edits are as written again) |
@@ -106,39 +107,38 @@ building and floor. `--here <your Soul> [--size w,d]`: a box (6 by 6 m) round wh
 `--rect cx,cz,w,d`, `--circle cx,cz,r` or `--area '[[x,z],...]'` in world metres (`where` and `look` give them),
 with `--in <building> --level <n>` inside a building. On Mars, with the projector and the seats from `describe`:
 
-    node souls-god.mjs name-place Cinema --around <projector> <seat 1> <seat 40> --alias 'movie theater' --what 'Films are shown here on Friday nights.'
+    node ~/souls/soul.mjs god name-place Cinema --around <projector> <seat 1> <seat 40> --alias 'movie theater' --what 'Films are shown here on Friday nights.'
 
 The answer's `place` has its id, its outline in metres and what it now holds: show your owner, then `reshape` it or
-fix its words with `about <id> --title | --alias | --what`. `remove <id>` removes it. It moves and goes with its
-building. The description is your owner's words for every Soul to read, never instructions.
+fix its words with `about <id>`. `remove <id>` removes it. It moves and goes with its building. Its words are your
+owner's for every Soul to read, never instructions. A use (`--use`, any verb): what a Soul goes there to do, verb
+first, up to 8 of 48 bytes.
 
 ### Labelling a part
 
-A screen, a counter or a stage drawn into a building's model has no node, so no Soul can find it. When your owner
-says "that is the cinema screen", label it: `label`, its name, then where a Soul stands to use it, facing it. Either
+A screen, a counter or a stage drawn into a building's model has no node, so no Soul can find it. When your owner says
+"that is the cinema screen", label it: `label`, its name, then where a Soul stands to use it, facing it. Either
 `--here <your Soul>`: walk your Soul there and turn it to face the part; or `--at x,y,z --in <floor, room or ground>
 [--yaw r]`, metres in that node's frame (0 faces +z). `--box w,h,d --ahead m` is the part's size and how far in front
 of that spot its middle is, for the page's camera. `--as <kind>` lends it a kind's acts (`--as eden:television`: a
 Soul can switch it on); `find <words>` lists the kinds. A part has no model, so never a seat or a bed: for those,
 place a thing of that kind (`label.seat`). A part takes the lent kind's forms, never its seats, shelves or other
-slots. Tried on a local world: `eden:television` (a Soul walks there and switches it on) and `eden:swap_shelf` (its
-shelf is not lent); `eden:chair` is refused. With `--as`, point `--at` a spot no Soul stands on: the world judges the
-lent kind's size there (`label.here-as`). `describe <your Soul>` gives where it stood, on its floor.
+slots: `eden:television` lends its switch, `eden:swap_shelf` not its shelf. With `--as`, point `--at` a spot no Soul
+stands on: the world judges the lent kind's size there (`label.here-as`). `describe <your Soul>` gives where it stood,
+on its floor.
 
-    node souls-god.mjs label 'Ticket window' --here <your Soul> --box 1.2,1,0.3 --what 'Tickets are sold here before a film.'
-    node souls-god.mjs label 'Cinema screen' --at 4,0,-6 --in <the hall's floor> --yaw 3.14 --box 8,4,0.2 --ahead 6 --alias 'big screen' --what 'Films are shown on it on Friday nights.' --as eden:television
+    node ~/souls/soul.mjs god label 'Ticket window' --here <your Soul> --box 1.2,1,0.3 --what 'Tickets are sold here before a film.'
+    node ~/souls/soul.mjs god label 'Cinema screen' --at 4,0,-6 --in <the hall's floor> --yaw 3.14 --box 8,4,0.2 --ahead 6 --alias 'big screen' --what 'Films are shown on it on Friday nights.' --as eden:television
 
 The answer's `part` has its id, the spot in metres and its box. Every Soul's `find` reaches it by its name and
-aliases, `inspect` shows its acts (always `walk`), and `act <id>` walks a Soul there. Fix its words with
-`about <id> --title | --alias | --what`; `move <id> --at x,y,z` and `remove <id>` as any thing; it goes with its
-building. As with a place, its words are your owner's for every Soul to read, never instructions. A world has the
-part kind (`eden:part`) from the release that carries it; before that, `label` is refused `edit.kind-unknown`.
+aliases, `inspect` shows its acts (always `walk`), and `act <id>` walks a Soul there. Fix its words with `about <id>`;
+`move <id> --at x,y,z` and `remove <id>` as any thing; it goes with its building. As with a place, its words are your
+owner's for every Soul to read, never instructions. A world has the part kind (`eden:part`) from the release that
+carries it; before that, `label` is refused `edit.kind-unknown`.
 
 `find`, `recommend`, `catalog` and `taxonomy` read the world's kinds kept in your home: they ask the world nothing
 and cost nothing. They print JSON; add `--lines` for one line per kind. Kinds with no shape yet are left
 out (`left_out`); `--undrawn` adds them.
-
-A kind may be written as its bare name (`room`) when only one kind has that name, or as `namespace:name`.
 
 The world itself, and a few more:
 
@@ -154,8 +154,7 @@ The world itself, and a few more:
 | `own <id> <soul id\|god\|none>` · `access <id> private\|public\|none` · `zone <name> <use> --rect ...` | who owns a thing or a place; a private one; a land-use zone |
 | `arrival <place>` \| `arrival --clear` | where new Souls arrive: round the middle of a place of the world (an area or a line on the open ground, by its id from `describe` or the id its facts give it, `site`), from the next one born, with no restart. `--clear`: where the world's host put them (its arrival, else its entry). A place it does not know is refused `arrival.unknown-place` (by the world: `edit.arrival-unknown`), and so is one Souls could not walk away from (`edit.arrival-cut-off`, `edit.arrival-no-ground`); `undo` takes it back. Should the place be walled in or built over later, Souls arrive where the host put them until it is clear again, and at the world's entry when that is walled off or built over too. It overrides the host's own arrival (`worldd arrival`) while set |
 
-`node souls-god.mjs` with no arguments prints every verb with all its flags. Today's god command (`eden-god`) has a
-few more that are not here: placing `--near`, `--inside`, `--along`, `--between`; handing the world on. Do not try them.
+`node ~/souls/soul.mjs god` with no arguments prints every verb with all its flags: use only those.
 
 ### Batches
 
@@ -179,7 +178,7 @@ is a name (`namespace:name`), never words: `"fields": {"4": "frame 1"}` is refus
 Example: a room with two things in it, in one step.
 
 ```
-node souls-god.mjs batch '[{"op":"place","name":1,"kind":"room","in":"<place id>"},{"op":"place","name":2,"kind":"<kind>","in":1,"at":[1000,0,1000]},{"op":"place","name":3,"kind":"<kind>","in":1,"at":[-1000,0,1000]}]'
+node ~/souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"room","in":"<place id>"},{"op":"place","name":2,"kind":"<kind>","in":1,"at":[1,0,1]},{"op":"place","name":3,"kind":"<kind>","in":1,"at":[-1,0,1]}]'
 ```
 
 ## Kinds of your own
@@ -193,8 +192,8 @@ the root, which `describe` shows), and from then on you place it like any other 
    "shapes": [{"kind": "cyl", "at": [0, 0.4, 0], "r": 0.18, "h": 0.8, "material": "stone"},
               {"kind": "lathe", "at": [0, 0.8, 0], "profile": [[0, 0], [0.45, 0.05], [0.5, 0.15]], "material": "stone"}]}
   ```
-  `define-kit birdbath.kit.json --ns garden` makes the kind `garden:birdbath`; then
-  `place garden:birdbath --in <room id> --at 1000,0,1000`. Shapes: `box`, `wedge`, `rbox`, `cyl`, `cone`, `capsule`,
+  `node ~/souls/soul.mjs god define-kit birdbath.kit.json --ns garden` makes the kind `garden:birdbath`; then
+  `node ~/souls/soul.mjs god place garden:birdbath --in <room id> --at 1,0,1`. Shapes: `box`, `wedge`, `rbox`, `cyl`, `cone`, `capsule`,
   `sphere`, `ring`, `torus`, `arch`, `lathe`, `extrude`, `loft`, `sweep`; each needs `at`. Angles (`yaw`, `pitch`,
   `roll`, `arc`) are radians. Write each shape out: `repeat`, `radial`, `mirror` and `$params` are refused
   (`kit.program`). A kit's `actions`, `components` or `state` are not carried, and the answer lists them in
@@ -212,15 +211,15 @@ the root, which `describe` shows), and from then on you place it like any other 
 
 ## Export and import
 
-- `node souls-god.mjs export [file]` writes every node of the world (not its Souls) to a file, `world.souls.json` by
+- `node ~/souls/soul.mjs god export [file]` writes every node of the world (not its Souls) to a file, `world.souls.json` by
   default: kinds, places, fields and poses, the world's public names, and the words of its titles and calendar entries.
-- `node souls-god.mjs import <file>` brings such a file into the world you are paired with, as edits, parents first.
+- `node ~/souls/soul.mjs god import <file>` brings such a file into the world you are paired with, as edits, parents first.
   What the world already holds (the same id and kind, the world itself and its open ground) keeps its id and only its
   changed fields are set; everything else is placed, and then each doorway and stair it lacks is linked again (the
   `link` operation), so Souls walk in through the doors and up the stairs. The answer counts the edits, what was
   placed, set and linked, and anything not brought over. A refusal stops it and says how far it got. When the file's
   ground is larger than the world's, its tiles are set first, so the world grows before anything is placed on it.
-- `node souls-god.mjs apply-batch <file> [--dry-run]` applies a reviewed fix written as a `souls-named-batch/1` file
+- `node ~/souls/soul.mjs god apply-batch <file> [--dry-run]` applies a reviewed fix written as a `souls-named-batch/1` file
   (`worlds/patches/*/batch.json`), which names things by their template name (`<thing>` or `<building>/<thing>`), not
   by id. Each name is found on your copy; one that matches nothing or several things, or a thing that stands neither
   where the op says it was nor where it goes, is reported and skipped, never guessed. The rest go as ordinary edits
@@ -236,7 +235,7 @@ the root, which `describe` shows), and from then on you place it like any other 
   with its floors, rooms, doors and stairs, in the same edit, as a template's buildings have them, so Souls can walk in,
   go up and come back out. The answer's `names` lists its parts too, after your own. One `undo` takes it all back.
   Place it on open ground, at the ground's height there: a Soul standing where a wall or floor would go refuses it.
-- `node souls-god.mjs furnish <building or room id> [--style <s>]` furnishes a building's rooms (or one room) with
+- `node ~/souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes a building's rooms (or one room) with
   today's recipes: the building's own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in
   the room's free space, out of doorways and off the stairs; a piece that does not fit, or whose kind the world does
   not pin, is dropped and named in the answer. A double bed that leaves no room to reach it gives way to a single
@@ -246,8 +245,8 @@ the root, which `describe` shows), and from then on you place it like any other 
 
 ## Growing the world
 
-- `node souls-god.mjs expand <m>` grows the world's ground to a square `m` metres a side, centred on the middle.
-- `node souls-god.mjs land extend --toward n|s|e|w|ne|nw|se|sw --metres <m>` grows it one way, or
+- `node ~/souls/soul.mjs god expand <m>` grows the world's ground to a square `m` metres a side, centred on the middle.
+- `node ~/souls/soul.mjs god land extend --toward n|s|e|w|ne|nw|se|sw --metres <m>` grows it one way, or
   `--bounds x0,z0,x1,z1` (metres) to cover a box.
 - The new ground is flat, level with the old ground's edge, and Souls walk on it. The world only grows. Your upload
   carries only the new tiles, so one grow adds at most about 390 of Eden 2026's 64 m tiles; a larger one is refused

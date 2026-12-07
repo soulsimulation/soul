@@ -136,3 +136,21 @@ test('souls#6429: a name in an act is sent when the copy holds exactly one match
     assert.match(stale.detail, /not current/);
   } finally { gateway.kill('SIGCONT'); }
 });
+
+test('souls#6651: a plan step names its thing as act does: each step read alone, a quoted name keeps its spaces, a tie handed back', { timeout: 240_000 }, async () => {
+  const planEnd = () => waitFor(() => { const p = wren.cli('plan').plan; return p && p.status !== 'running' ? p : null; }, 60_000);
+  const stand = wren.cli('find', 'frame stand').found[0];
+  const quoted = wren.cli('plan', "act 'walk:frame stand'", "act 'walk:rack frame 2'");
+  assert.equal(quoted.ok, true, JSON.stringify(quoted));
+  const done = await planEnd();
+  assert.equal(done.status, 'done', JSON.stringify(done));
+  assert.deepEqual(done.done.map((d) => [d.resolved?.id, d.resolved?.name]), [[stand.id, stand.name], [done.done[1].resolved.id, 'rack frame 2']], JSON.stringify(done.done));
+
+  // a name several things share: the step is handed back with the choices, nothing sent; the step before it ran
+  const tied = wren.cli('plan', "act 'walk:frame stand'", "act 'walk:rack beam'");
+  assert.equal(tied.ok, true, JSON.stringify(tied));
+  const back = await planEnd();
+  assert.deepEqual([back.status, back.what, back.step, back.reason], ['paused', 'refused', 2, 'act-needs-an-id'], JSON.stringify(back));
+  assert.ok(back.choices.length >= 2 && back.choices.every((c) => /^rack beam \d$/.test(c.name)), JSON.stringify(back.choices));
+  wren.cli('plan', 'stop');
+});

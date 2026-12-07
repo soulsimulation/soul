@@ -142,6 +142,13 @@ test('a creator names a place inside a building and one on the open ground; a co
   // Rename, redescribe, reshape: the Soul's find follows.
   assert.equal(cli(GOD, godHome, ['about', cinema.place.id, '--title', 'Picture house', '--what', 'Closed on Mondays.']).ok, true);
   assert.equal((await found('picture house', (r) => r.id === cinema.place.id)).row.name, 'Picture house');
+  // souls#6447: its uses, written by the god, reach the connected Soul's inspect within 5 s
+  const t0 = Date.now();
+  assert.equal(cli(GOD, godHome, ['about', cinema.place.id, '--use', 'watch a film', '--use', 'buy popcorn']).ok, true);
+  const inspected = await waitFor(() => { const r = cli(SOULS, soulHome, ['inspect', cinema.place.id]); return r.uses?.length === 2 ? r : null; }, 20_000);
+  console.log(`a connected Soul's inspect showed the uses in ${Date.now() - t0} ms`);
+  assert.deepEqual(inspected.uses, ['watch a film', 'buy popcorn']);
+  assert.ok(Date.now() - t0 < 5_000);
   const reshaped = cli(GOD, godHome, ['reshape', cinema.place.id, '--around', rooms[0].id]);
   assert.equal(reshaped.ok, true, JSON.stringify(reshaped));
   assert.equal(reshaped.place.in, building.id);

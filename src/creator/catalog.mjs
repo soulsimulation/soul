@@ -18,6 +18,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { kindsIn } from '../check/state.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 
 /** Words that name nothing on their own (today's recommend's stop list). */
 const STOP = new Set('a an the and or with of to in on at by for from near next some few many lots little big small large tiny huge my our its this that it is are be place put build make add want need there here very cosy cozy nice old new two three four five six seven eight nine ten one both each other into onto beside outside inside around along across under over'.split(' '));
@@ -210,7 +211,7 @@ export function answer(verb, args, entries) {
   const category = opt('--category'), per = opt('--per');
   const has = []; for (let h; (h = opt('--has')) !== undefined;) has.push(h);
   const q = a.join(' ').trim();
-  if (!entries.length) return { ok: false, code: 'no-library', detail: 'no kind entries in this home', fix: 'pair with the world first (souls-god.mjs pair): the pairing keeps its kinds' };
+  if (!entries.length) return { ok: false, code: 'no-library', detail: 'no kind entries in this home', fix: `pair with the world first (${commandPrefix()} god pair <world url> --creator <grant>): the pairing keeps its kinds` };
   if (verb === 'catalog') {
     const d = catalog(entries, { category, has, undrawn });
     return json ? { ok: true, ...d } : `${d.count} kinds${category ? ` in ${category}` : ''}${leftOut(d.left_out)}. Line: kind [category] size {slots} (forms) aka synonyms - card. Place one by its kind.\n${d.rows.map(line).join('\n')}`;
@@ -230,7 +231,7 @@ export function answer(verb, args, entries) {
       `for "${q}"${leftOut(d.left_out)}:`,
       ...d.needs.map((n) => `- ${n.for}: ${n.picks.map((p) => `${p.kind} [${p.category ?? '-'}]`).join(', ')}`),
       ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy)`] : []),
-      `example batch (the first pick of each need; put the room or place id in "in" and add "at"): souls-god.mjs batch '${JSON.stringify(d.example)}'`,
+      `example batch (the first pick of each need; put the room or place id in "in" and add "at"): ${commandPrefix()} god batch '${JSON.stringify(d.example)}'`,
     ].join('\n');
   }
   if (verb === 'taxonomy') {
