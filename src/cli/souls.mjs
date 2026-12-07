@@ -240,7 +240,7 @@ import { addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/
 import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
-import { checkFeeds, FEED_ASK_WITHIN_MS, mention, metSites } from '../home/news.mjs';
+import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
 import { clientUpdate, clientVersions, versionReport } from '../upgrade/served.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
@@ -707,10 +707,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
 } else if (isMain(import.meta.url)) {
   let newsHome = null, updating = null, feeding = null, fitChars = null;
   // #3708: a command's answer mentions news not mentioned before, once; `news` and `dashboard` say it themselves,
-  // and `cast` and `moments` keep to their size (K51, K56), and `pair` (souls#6416). souls#6838: any command notes when
-  // the home met a new site, so what the site posts after that is news.
+  // and `cast` and `moments` keep to their size (K51, K56), and `pair` (souls#6416).
   const out = (v) => {
-    if (newsHome) try { metSites(newsHome); } catch { /* noted next time */ }
     if (newsHome && v && typeof v === 'object' && v.ok !== false && !['news', 'dashboard', 'cast', 'moments', 'pair'].includes(process.argv[2])) {
       try { const n = mention(newsHome); if (n) v.news = n; } catch { /* no line */ }
     }

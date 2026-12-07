@@ -7,8 +7,8 @@
 // it announces; `news` says whether this client is behind it, as `version` does.
 // souls#6838: a session's commands that already ask the site for a newer client (`look`, `status`, `pending`) ask its
 // feed beside the daemon too, under the same short cache per site, so an agent that never runs `news` still hears of
-// an item: the next answer names its title once. News is what came after the home met the site (`since`, noted by
-// the first command that names it); older items wait for `news --all`.
+// an item: the next answer names its title once. News is what came after the home met the site (`since`, noted at
+// pairing); older items wait for `news --all`.
 import { readFileSync, renameSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { clientVersions, servedIsNewer } from '../upgrade/served.mjs';
@@ -98,11 +98,10 @@ export async function newsCommand(home, args = [], io = {}) {
   return { ok: true, items: withBehind(home, readConfig(home), items), ...off, from: 'platform', note: NOTE };
 }
 
-/** Notes when the home met each of its sites (souls#6838): what a site posts after that is news to mention. */
-export function metSites(home, now = Date.now()) {
-  const c = readConfig(home);
-  if (feedSites(c).every((s) => c.feeds?.[s])) return;
-  update(home, (x) => { for (const s of feedSites(x)) (x.feeds ??= {})[s] ??= { since: now }; });
+/** Notes in a home's config when it met a world's site (souls#6838, at pairing): what the site posts after is news. */
+export function metSite(config, url, now = Date.now()) {
+  const s = siteOf(url);
+  if (s) (config.feeds ??= {})[s] ??= { since: now };
 }
 
 /** The line a command adds once for news it has not mentioned: `{unread, newest, then}` (the newest title), or null. */

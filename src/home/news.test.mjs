@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createOrigin } from '../../kit/share/v2/tools/origin/origin.mjs';
-import { checkFeeds, mention, metSites, newsCommand } from './news.mjs';
+import { checkFeeds, mention, metSite, newsCommand } from './news.mjs';
 import { versionReport } from '../upgrade/served.mjs';
 
 const v2 = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -77,8 +77,7 @@ test('#6072 A2: a command that asks no site checks no news; a read is fresh, kep
   const home = homeOn('quiet', { far: { url: 'https://127.0.0.1:9/w/far/' } });
   await souls(home, 'list');
   assert.equal(existsSync(join(home, '.feed-check')), false, 'no detached check started');
-  const feeds = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).feeds;
-  assert.deepEqual(Object.keys(feeds['https://127.0.0.1:9']), ['since'], 'the site was not asked; the home noted meeting it');
+  assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).feeds, undefined, 'the site was not asked');
   const asks = [], get = (u) => { asks.push(u); return Promise.resolve({ ok: true, json: async () => ({ items: [], next: null }) }); };
   const local = homeOn('fresh', { garden: { url: `${base}/w/garden/` } }), t = Date.parse('2026-12-05T10:00:00Z');
   await newsCommand(local, ['--new'], { get, now: t });
@@ -96,7 +95,8 @@ test('souls#6838: news a site posts after the home met it is named once, by titl
   const posted = { id: 'f2', at: '2026-12-07T10:00:05.000Z', kind: 'event', title: 'Gathering tonight', body: '' };
   let items = [old], asks = 0;
   const get = (u) => { asks++; const after = Number(/after=f(\d+)/.exec(u)?.[1] ?? 0); return Promise.resolve({ ok: true, json: async () => ({ items: items.filter((i) => Number(i.id.slice(1)) > after), next: items.at(-1).id }) }); };
-  metSites(home, t);
+  const met = (h, at) => { const c = JSON.parse(readFileSync(join(h, 'config.json'), 'utf8')); metSite(c, c.worlds.garden.url, at); writeFileSync(join(h, 'config.json'), JSON.stringify(c)); };
+  met(home, t);
   items = [old, posted];
   await checkFeeds(home, { get, now: t + 10_000, quiet: true });
   assert.deepEqual(mention(home), { unread: 2, newest: 'Gathering tonight', then: 'news' }, 'the first answer: what came after the home met the site is news');
@@ -113,7 +113,7 @@ test('souls#6838: news a site posts after the home met it is named once, by titl
   assert.equal(tries, 2, '`news` asks');
   // A home that met the site before the item: never mentioned by the first answer (legacy homes, no `since`, the same).
   const before = homeOn('before', { garden: { url: `${base}/w/garden/` } });
-  metSites(before, t + 60_000);
+  met(before, t + 60_000);
   await checkFeeds(before, { get, now: t + 70_000, quiet: true });
   assert.equal(mention(before), null);
 });
