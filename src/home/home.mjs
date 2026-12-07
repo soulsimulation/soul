@@ -158,15 +158,26 @@ export function outdated(client, current) {
 export const folderOf = (root) => (basename(root) === HOME_NAME ? dirname(root) : root);
 
 /**
+ * souls#6347: whether credentials.json is its owner's alone, `{ok, mode, checked}`. Off Windows its mode must be 600.
+ * On Windows the mode bits say nothing (Node reports 666 for any writable file, whatever it was written with): the
+ * answer is `ok` and `checked: false`, and the file is kept by the owner's own profile folder, which Windows keeps
+ * from other users by default. The one copy of this test in the client.
+ */
+export function seatIsPrivate(file, platform = process.platform) {
+  const mode = statSync(file).mode & 0o777;
+  return platform === 'win32' ? { ok: true, mode, checked: false } : { ok: mode === 0o600, mode, checked: true };
+}
+
+/**
  * What the daemon connects with: the world's gateway, the Soul's grant (its actor, the token's part before the
  * secret: `soul-<scope hex>-<counter>`, or a world creator's, `creator-<scope hex>-<counter>`, G7 #2796) and the
- * token. credentials.json must be mode 0600.
+ * token. credentials.json must be private (`seatIsPrivate`).
  */
 export function readSeat(root, soul) {
   const file = join(root, CREDENTIALS);
   if (!existsSync(file)) throw new Refused('no-credentials', `no ${CREDENTIALS} in this home`);
-  const mode = statSync(file).mode & 0o777;
-  if (mode !== 0o600) throw new Refused('credentials-too-open', `${CREDENTIALS} is ${mode.toString(8)}, not 600`);
+  const seen = seatIsPrivate(file);
+  if (!seen.ok) throw new Refused('credentials-too-open', `${CREDENTIALS} is ${seen.mode.toString(8)}, not 600`);
   const worlds = readJson(file).souls?.[soul] ?? {};
   const key = Object.keys(worlds).find((k) => typeof worlds[k]?.token === 'string');
   if (!key) throw new Refused('no-token', `no token for ${soul}`);

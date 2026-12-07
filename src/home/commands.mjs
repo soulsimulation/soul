@@ -2,10 +2,10 @@
 // its memory and daemon cursor/sequence bytes, and removes the source only after the destination verifies.
 // Through the served eden.mjs: list; default <id|name>; export <id|name> --out <new folder>; import <folder>;
 // adopt <id|grant> [world URL] [--force]; doctor. Adoption prints W2's owner approval link before waiting.
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CREDENTIALS, Refused, runtimeOf, soulsWithTokens } from './home.mjs';
+import { CREDENTIALS, Refused, runtimeOf, seatIsPrivate, soulsWithTokens } from './home.mjs';
 import { request } from '../daemon/client.mjs';
 import { localId, pair } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
@@ -175,7 +175,7 @@ function verifyFiles(files, dir) {
   if (files.size !== got.size || [...files].some(([name, bytes]) => !got.get(name)?.equals(bytes))) throw new Refused('copy-not-verified', 'the source is kept; the copied bytes differ');
 }
 function verifyCredentials(dir, expected) {
-  if ((statSync(join(dir, CREDENTIALS)).mode & 0o777) !== 0o600 || !equal(credsOf(dir), expected)) throw new Refused('copy-not-verified', 'the source is kept; private credentials did not verify');
+  if (!seatIsPrivate(join(dir, CREDENTIALS)).ok || !equal(credsOf(dir), expected)) throw new Refused('copy-not-verified', 'the source is kept; private credentials did not verify');
 }
 const contains = (parent, child) => { const rel = relative(parent, child); return !rel || (!rel.startsWith('..') && !rel.startsWith('/')); };
 function separate(home, other) {
@@ -195,7 +195,7 @@ export async function exportSoul(home, named, out) {
       const creds = credsOf(home), entry = creds.souls[soul], config = configOf(home);
       const row = listSouls(home).find((s) => s.id === soul), world = row.world;
       if (!entry || !Object.values(entry).some((e) => typeof e?.token === 'string')) throw new Refused('no-token', 'this Soul has no token to move');
-      if ((statSync(join(home, CREDENTIALS)).mode & 0o777) !== 0o600) throw new Refused('credentials-too-open', 'run doctor before moving this Soul');
+      if (!seatIsPrivate(join(home, CREDENTIALS)).ok) throw new Refused('credentials-too-open', 'run doctor before moving this Soul');
       const { url, gateway, history } = config.worlds?.[world] ?? {};
       if (typeof url !== 'string' || typeof gateway !== 'string') throw new Refused('no-gateway', 'the Soul has no configured world');
       const files = filesIn(soulDir(home, soul));
