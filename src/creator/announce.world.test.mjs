@@ -119,9 +119,11 @@ test('A1: place --announce is one edit of two places; the seeded Soul\'s whatson
   assert.equal(row.forMinutes, 60);
   assert.equal(row.placeId, g.id);
   assert.equal(row.untrusted, true, 'the god\'s words reach the Soul as data');
-  const near = await waitFor(() => (cli(SOULS, soulHome, ['find', 'dance floor']).found ?? []).find((r) => r.id === names[1]), 20_000);
+  // whatson's row says the place; how far the notice is, the Soul's find says of the thing it stands at, once it has a body
+  assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
+  await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
+  const near = await waitFor(() => (cli(SOULS, soulHome, ['find', 'dance floor']).found ?? []).find((r) => r.id === names[1] && Number.isFinite(r.metres)), 20_000);
   console.log(`the Soul finds the dance floor the notice is at ${near.metres} m away`);
-  assert.ok(Number.isFinite(near.metres));
 });
 
 test('A2: announce <id> puts the notice at a thing already there; undo after place --announce takes both back', async () => {
