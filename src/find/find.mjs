@@ -376,12 +376,13 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
     return (around = aroundOf(rowsBy, x ? { kinds, self, souls: [...x.souls], acts: [...x.acts], kids: (id) => [...eachOf(x.kids.get(id))] } : { kinds, self }));
   };
   const soulRows = () => aroundNow().souls;
-  // A Soul's body is known from the index when there is one (souls#6700: a find reads only the rows its words hit).
   /** A row's words and what it is in (K16: its tree's joined with the places holding it), kept for this find. */
   const info = new Map(), infoOf = (row) => {
     let r = info.get(row);
     if (!r) {
-      const chain = chainOf(map, ins, row), own = (x ? x.souls.has(row) : row.scale === 'soul') ? withKind(row, kinds, kindWords, (aroundNow(), rowsBy), around) : x?.of.get(row)?.w ?? withKind(row, kinds, kindWords, map);
+      // #5010: with the index, a body is known by the index's bodies, so a row that is none is not read for it
+      const soul = x ? x.souls.has(row) : row.scale === 'soul';
+      const chain = chainOf(map, ins, row), own = soul ? withKind(row, kinds, kindWords, (aroundNow(), rowsBy), around) : x?.of.get(row)?.w ?? withKind(row, kinds, kindWords, map);
       info.set(row, (r = { up: chain ?? upOf(row), w: chain ? withChain(own, chain) : own }));
     }
     return r;
