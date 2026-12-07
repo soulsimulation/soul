@@ -62,8 +62,11 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       early = false;   // asked once: refused (an older daemon) or ended meanwhile, the wait goes on as before
       const marked = await ask({ op: 'act-end-line', sequence: sent.sequence }, DAEMON_PATIENCE_MS).catch(() => null);
       if (marked?.ok === true && !marked.ended) {
-        const left_s = last.ends_by ? Math.max(0, Math.round((Date.parse(last.ends_by) - Date.now()) / 1000)) : last.left_s;
-        return { ...sent, phase: 'running', stillRunning: true, ...(last.ends_by ? { ends_by: last.ends_by } : {}), left_s, end: 'comes as an act-end line',
+        // souls#6621: the time left is the world's expected end where it says one (a walk), else its deadline.
+        const by = last.expected_by ?? last.ends_by;
+        const left_s = by ? Math.max(0, Math.round((Date.parse(by) - Date.now()) / 1000)) : last.left_s;
+        return { ...sent, phase: 'running', stillRunning: true, ...(last.ends_by ? { ends_by: last.ends_by } : {}),
+          ...(last.expected_by ? { expected_by: last.expected_by } : {}), left_s, end: 'comes as an act-end line',
           detail: `on its way, about ${left_s} s left: your listener gets its end as an act-end line (sequence ${sent.sequence}); tell your owner, end the turn, or \`stop ${sent.sequence}\`` };
       }
       if (marked?.ended) continue;   // it ended before the mark: the next read answers with its end

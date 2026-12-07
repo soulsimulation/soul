@@ -10,6 +10,13 @@ export function answerParts(line) {
   return { kind, a, b, c, d, names, op, detail: kind === 'answer' ? said.join(' ') : '' };
 }
 
+/** An accepted answer's times, from its line's detail (`left_us=<µs>`, and a walk's ` expected_us=<µs>`, souls#6621):
+ *  `{ left_ms, expected_ms? }`, or null when the detail is not these (a joint move's accept, any other answer). */
+export function progressTimes(c, said) {
+  const m = Number(c) === 3 ? /^left_us=(\d+)(?: expected_us=(\d+))?$/.exec(String(said)) : null;
+  return m ? { left_ms: Math.round(Number(m[1]) / 1000), ...(m[2] !== undefined ? { expected_ms: Math.round(Number(m[2]) / 1000) } : {}) } : null;
+}
+
 /** A refusal's detail as a person reads it: µm in metres, and each body or thing it names (the world's short form,
  *  `<first scope byte>:<counter>`) by its name and id in the copy, when one row there is it. `rows`: the copy's rows. */
 export function readableDetail(text, rows) {

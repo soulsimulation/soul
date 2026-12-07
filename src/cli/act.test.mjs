@@ -624,3 +624,16 @@ test('souls#6441: a long act with a listener answers at once, its end left to an
   const end = await actEnd(race.ask, sent, { ms: 60_000, early: true, ...clock });
   assert.deepEqual([end.phase, end.stillRunning], ['done', undefined]);
 });
+
+test('souls#6621: answered at once, the time left is the walk\'s expected end where the world gives one, else its deadline', async () => {
+  const sent = { ok: true, sequence: 7, sent: true };
+  const at = (s) => new Date(Date.now() + s * 1000).toISOString();
+  const ask = (accepted) => async (r) => (r.op === 'act-end-line' ? { ok: true, sequence: 7 }
+    : { ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted', ...accepted }] }, ...(r.quiet ? { mail: [], listener: true } : {}) });
+  const walk = await actEnd(ask({ left_s: 25, ends_by: at(54), expected_by: at(25) }), sent, { early: true, sleep: async () => {} });
+  assert.deepEqual([walk.phase, walk.ends_by !== undefined, walk.expected_by !== undefined], ['running', true, true]);
+  assert.ok(Math.abs(walk.left_s - 25) <= 1, `the expected end: ${walk.left_s}`);
+  const older = await actEnd(ask({ left_s: 54, ends_by: at(54) }), sent, { early: true, sleep: async () => {} });
+  assert.deepEqual([older.phase, older.expected_by], ['running', undefined]);
+  assert.ok(Math.abs(older.left_s - 54) <= 1, `a world with no estimate: the deadline, ${older.left_s}`);
+});

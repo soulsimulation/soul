@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, answerParts, readableDetail } from './refusal.mjs';
+import { activityTry, answerParts, progressTimes, readableDetail } from './refusal.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -18,6 +18,14 @@ test('continuous activities: an act\'s progress answer reads as accepted with ho
   assert.deepEqual([p.kind, p.a, p.c, p.d, p.detail], ['answer', '9', '3', '-', 'left_us=3610000000']);
   assert.equal(answerParts(answer([[1, 0], [2, 9], [3, 3], [4, new Uint8Array(17)]])).detail, '', 'a joint move\'s accept gives none');
   assert.equal(answerParts(answer([[1, 0], [2, 9], [3, 1], [4, new Uint8Array(17)], [5, [1, 2]]])).detail, '', 'a receipt\'s entries are not time');
+});
+
+test('souls#6621: an accepted answer\'s times: its deadline, and a walk\'s expected time when the world says one', () => {
+  assert.deepEqual(progressTimes('3', 'left_us=54000000 expected_us=25500000'), { left_ms: 54_000, expected_ms: 25_500 });
+  assert.deepEqual(progressTimes('3', 'left_us=3610000000'), { left_ms: 3_610_000 }, 'a world that says none: the deadline alone');
+  assert.equal(progressTimes('3', ''), null, 'a joint move\'s accept');
+  assert.equal(progressTimes('2', 'left_us=5'), null, 'a refusal\'s words are not time');
+  assert.equal(progressTimes('3', 'left_us=5 something else'), null);
 });
 
 const ada = { id: `ab${'01'.repeat(15)}-7`, name: 'Ada', parent: `cd${'00'.repeat(15)}-1` };
