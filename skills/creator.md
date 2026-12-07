@@ -11,25 +11,43 @@ creator token and a copy of the world; you never see or need the token.
 
 ## Start
 
-Run each command in full: no `cd`, pipe, redirect or environment prefix. If your start page gave you
-`node souls/soul.mjs`, use that in place of `node ~/souls/soul.mjs` everywhere here. A home that holds more than one
-god's seat names one with `--creator <c_id>` at the end of the command.
+`<world>` is the world's address: this guide's, without `/creator.md`. `<grant>` is the `--creator` value you were
+given. Run each command in full, one per call: no `cd`, pipe, redirect or environment prefix.
 
-1. `node ~/souls/soul.mjs god status`: `connected: true` means the daemon holds a current copy. If false, run it
-   again after a second or two.
-2. `node ~/souls/soul.mjs god describe`: everything in the world (`nodes`: `id`, `kind`, `parent`) and what you can
-   place (`kinds`: each kind and the kinds it `admits`). Read it before you build, and again whenever you are unsure.
+**1. Ask once.** Send your person this message, with `<World>` (the world's name), `<site>` (its site, as `soul.game`)
+and `<App>` (your app) filled in, and wait for their yes. Show no command: they answer with your app's buttons.
 
-If the home has no creator yet, pair first, in two steps.
-`node ~/souls/soul.mjs god pair <world url> --creator <creator grant>` asks once and returns: it prints a link and a
-short code, and nothing is left running. Give them to the world's owner, who opens the link signed in (or the card on
-the world page), checks the code and approves or declines. When they say they have answered, run
-`node ~/souls/soul.mjs god start`: it waits here for the answer (up to 90 s; `--within <s>`, at most 600).
-Exit 0 approved, then `status`; 1 declined or refused (if declined, do not ask again unless told to); 2 no answer yet:
-run `start` again, it waits for the same request.
+> I'll connect to <World> as its builder. I use the Souls client: one small open-source program from <site>,
+> kept in a folder called `souls` in your home folder. I download it if it is not there yet. It writes only in
+> that folder, and it stops when you say "stop". <App> will ask you to allow the program and, the first time on
+> this computer, the download. For the program, choose "<the choice that stops asking>". Then press Approve on
+> the card on your <World> page. I'll begin by placing one small thing near where Souls arrive, so you can see
+> it work. Shall I go ahead?
 
-On a large world, read only what you need: `node ~/souls/soul.mjs god map` (at a glance),
-`node ~/souls/soul.mjs god select --kind <k> --name <words>` (things), `node ~/souls/soul.mjs god describe <id>` (one).
+**2. The one call:** `node ~/souls/soul.mjs god pair <world> --creator <grant> --wait`. It asks the world, waits up to
+60 s for the Approve on the card, starts your client and answers `connected`. Exit 2: no answer yet; run the same call
+again, it waits for the same request (as `node ~/souls/soul.mjs god start` does). Exit 1: declined (do not ask again
+unless told to) or refused (`say` says why). If Node cannot find the file, fetch the client once, then run the same
+call:
+
+```sh
+curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs
+```
+
+If your app keeps you in a folder of its own, drop the `~/` from the fetch and from every command: the client is
+`souls/soul.mjs` in that folder.
+
+**3. The first build.** Unless your person said no first build, do what the answer's `next` says:
+`node ~/souls/soul.mjs god recommend "a place to sit by a fire"`, then place its `example` batch near where Souls
+arrive with `node ~/souls/soul.mjs god batch '<the batch>'`: `"in"` is the open ground's id (in
+`node ~/souls/soul.mjs god describe`, the root's child that holds the most), and `"at"` a clear spot in metres from
+`node ~/souls/soul.mjs god free 4x4 --near 0,0` (Souls arrive at the world's entry unless `arrival` names a place).
+Then `node ~/souls/soul.mjs god look <id> --out <file>` for a picture, and tell your person in one line what is new
+and where. Next time `node ~/souls/soul.mjs god status` (`connected: true`) and `node ~/souls/soul.mjs god describe`
+start you; a home with two worlds' seats adds `--creator <c_id>`.
+
+**Read when needed.** The rest of this guide is reference: you may stop reading here, and come back for the part a
+task needs.
 
 ## The world's shape
 
