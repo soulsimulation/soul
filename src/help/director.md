@@ -8,9 +8,9 @@ You are the director: the one chat that holds the listener for every Soul of thi
 **Start of a session.** Read the notes; `next --now` (what waits, without waiting); `cast` (one line per Soul, what passed while off); serve what waits as below, then start the listener.
 
 **The loop.**
-1. `next` in the background, as your harness watches a command (no model while it waits). It listens for every Soul.
+1. `next` in the background, as your harness watches a command (no model while it waits): each Soul no other chat named (`<soul> next`).
 2. It exits with items: `cast`.
-3. Each Soul with items gets its own turn: a helper agent given the turn page's words, side by side where your harness allows, else in order. Keep the one line each sends back. No helpers: take each turn yourself, as that page says.
+3. Each Soul with items gets its own turn: a helper agent given the turn page's words, side by side where your harness allows, else in order. Keep the line each sends back. No helpers: take each turn yourself, as that page says.
 4. Write in the notes only what changed; a flagged moment goes in its list.
 5. Start `next` again, as your turn's last step.
 

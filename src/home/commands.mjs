@@ -85,7 +85,9 @@ export function chooseSoul(home, named, eligible) {
     if (matches.length === 1) return matches[0].id;
     if (!matches.length) throw new Refused('no-such-soul', 'choose a Soul from list');
   } else if (rows.length === 1) return rows[0].id;
-  throw new Refused('which-soul', `name a Soul with --soul: ${rows.map((s) => `${s.name ?? s.id} (${s.id})`).join(', ') || 'none lives here'}`);
+  // souls#6438: the refusal teaches the one shape, `<soul> <command>`, and carries the Souls' names for its `try`.
+  throw Object.assign(new Refused('which-soul', rows.length ? `name the Soul first: \`<soul> <command>\`, one of ${rows.map((s) => `${s.name ?? s.id} (${s.id})`).join(', ')}` : 'none lives here'),
+    { souls: rows.map((s) => (s.name && rows.filter((r) => r.name?.toLowerCase() === s.name.toLowerCase()).length === 1 ? s.name : s.id)) });
 }
 
 /** A command can use a token-backed Soul or an answering resident daemon whose token has been removed. */

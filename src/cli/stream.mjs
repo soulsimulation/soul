@@ -88,16 +88,20 @@ export const NEXT_READ_S = 45;
 
 /**
  * K25 (#6076): `next`, the one wake command. Blocks until at least one item needs a model turn for one of `souls`
- * (`[{ soul, ask }]`), prints those items once and resolves 0; run again, it continues from the daemon's saved queue.
- * `within` (ms) gives up with 3; `now` never blocks (3 when nothing waits). 4: stopped (the owner said stop, or a newer
- * listener took over); 1: the Soul cannot go on (not paired, token refused). A daemon that restarts, a lost connection
- * or a sleeping computer are waited through. With several Souls the first to answer wins and the other reads are
- * dropped: a reader that closed takes nothing, and what was handed to it is handed again at once to the next run.
- * K47 (#6181): `chars`, a character budget: the daemon hands only what fits it and leaves the rest waiting for the next
- * run; a last `cut` line counts what it left.
+ * (`[{ soul, name, ask }]`), prints those items once and resolves 0; run again, it continues from the daemon's saved
+ * queue. `within` (ms) gives up with 3; `now` never blocks (3 when nothing waits). 4: stopped (the owner said stop, or
+ * no Soul is left to listen for); 1: the Soul cannot go on (not paired, token refused). A daemon that restarts, a lost
+ * connection or a sleeping computer are waited through. With several Souls the first to answer wins and the other
+ * reads are dropped: a reader that closed takes nothing, and what was handed to it is handed again at once to the next
+ * run. K47 (#6181): `chars`, a character budget: the daemon hands only what fits it and leaves the rest waiting for
+ * the next run; a last `cut` line counts what it left.
+ * souls#6438: `take` (the Souls were named) takes each from whoever listens for it; without it a Soul another listener
+ * waits for now is `held` and left to it. A Soul taken later by a newer listener is `lost`. Either drops that Soul
+ * alone: the others are still listened for, and the delivery starts with one `listener` line naming what was dropped.
+ * Only a run left with no Soul ends, 4, saying who holds them.
  */
-export async function next(souls, print, { within = null, now = false, chars = null, listener = randomUUID(), readS = NEXT_READ_S, patienceMs = 10_000,
-  clock = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
+export async function next(souls, print, { within = null, now = false, chars = null, take = false, listener = randomUUID(), readS = NEXT_READ_S,
+  patienceMs = 10_000, clock = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
   const until = within === null ? null : Date.now() + within;
   const done = new AbortController();
   signal?.addEventListener('abort', () => done.abort(), { once: true });
@@ -110,7 +114,8 @@ export async function next(souls, print, { within = null, now = false, chars = n
       if (left <= 0) return { code: NEXT_EXIT.nothing, soul };
       const seconds = now ? 0 : Math.max(1, Math.min(readS, Math.ceil(left / 1000)));
       const got = await Promise.race([
-        ask({ op: 'next', listener, start, now, seconds, ...(chars ? { chars } : {}) }, seconds * 1000 + patienceMs).catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) })),
+        ask({ op: 'next', listener, start, now, seconds, ...(take ? { take: true } : {}), ...(chars ? { chars } : {}) }, seconds * 1000 + patienceMs)
+          .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) })),
         ended.then(() => null)]);
       if (got === null) return null;
       if (got?.ok !== true) {
@@ -122,15 +127,32 @@ export async function next(souls, print, { within = null, now = false, chars = n
         continue;
       }
       start = false; backoff = 1000;
-      if (got.superseded) return { code: NEXT_EXIT.stopped, soul, error: { kind: 'stopped', why: 'newer-listener', say: 'a newer listener took over: do not run next again from here' } };
+      if (got.held) return { dropped: 'held', soul, since: got.since ?? null };
+      if (got.superseded) return { dropped: 'lost', soul };
       if (got.stopped) return { code: NEXT_EXIT.stopped, soul, error: { kind: 'stopped', why: 'listening-off', say: 'your owner said stop: run next again only when they ask' } };
       if (got.lines?.length) return { code: NEXT_EXIT.items, soul, lines: got.left ? [...got.lines, cutLine(chars, got.left)] : got.lines };
       if (now) return { code: NEXT_EXIT.nothing, soul };
     }
   };
-  const runs = souls.map((s) => one(s).then((r) => { if (r && r.code !== NEXT_EXIT.nothing) done.abort(); return r; }));
-  const results = (await Promise.all(runs)).filter(Boolean);
+  const runs = souls.map((s) => one(s).then((r) => { if (r && !r.dropped && r.code !== NEXT_EXIT.nothing) done.abort(); return r; }));
+  const all = (await Promise.all(runs)).filter(Boolean);
+  const nameOf = (id) => souls.find((s) => s.soul === id)?.name ?? id;
+  const dropped = all.filter((r) => r.dropped), results = all.filter((r) => !r.dropped);
+  const held = dropped.filter((r) => r.dropped === 'held').map((r) => nameOf(r.soul)), lost = dropped.filter((r) => r.dropped === 'lost').map((r) => nameOf(r.soul));
   const first = results.find((r) => r.code === NEXT_EXIT.items) ?? results.find((r) => r.code === NEXT_EXIT.cannot) ?? results.find((r) => r.code === NEXT_EXIT.stopped);
+  const at = () => clock().toISOString(), quoted = (w) => (/\s/.test(w) ? JSON.stringify(w) : w);
+  if (dropped.length && dropped.length === souls.length) {
+    const names = dropped.map((r) => nameOf(r.soul)), them = names.join(', ');
+    print({ v: 1, kind: 'stopped', why: lost.length ? 'newer-listener' : 'held', souls: names, clientNowUtc: at(),
+      say: `${lost.length ? 'a newer listener took over' : 'another listener is waiting for'} ${them}: do not run next again from here as it was. ` +
+        `To listen for one of them here, take it by name: \`next ${quoted(names[0])}\` (the other listener then stops listening for it).` });
+    return NEXT_EXIT.stopped;
+  }
+  if (dropped.length) {
+    print({ v: 1, kind: 'listener', lost, held, clientNowUtc: at(),
+      say: `${[lost.length ? `taken by a newer listener: ${lost.join(', ')}` : '', held.length ? `another listener waits for ${held.join(', ')}` : ''].filter(Boolean).join('; ')}. ` +
+        'This run listens for the others; `next <soul>` takes one back.' });
+  }
   if (!first) return results.length ? NEXT_EXIT.nothing : NEXT_EXIT.stopped;
   for (const l of first.lines ?? [first.error]) line(first.soul, l);
   return first.code;

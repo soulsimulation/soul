@@ -1993,9 +1993,11 @@ async function answer(req, conn = null) {
       const id = String(req.listener ?? '');
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, code: 'next-listener', detail: 'a listener names itself: 1 to 64 letters, digits, - or _' };
       // The newest listener wins; one this daemon has not seen (it restarted) is taken as the newest. `--now` is a
-      // look, not a listener: it ends none.
+      // look, not a listener: it ends none. souls#6438: only a listener that named this Soul (`take`) takes it from
+      // one waiting now (an open read); any other is told it is `held` and adopts nothing.
       if (req.now) { /* no listener */ } else if (nextListener !== id) {
         if (req.start !== true && nextListener !== null) return { ok: true, superseded: true, lines: [], daemon: process.pid };
+        if (req.take !== true && [...nextReads].some((c) => !c?.destroyed)) return { ok: true, held: true, since: new Date(nextSince).toISOString(), lines: [], daemon: process.pid };
         if (!(awayControl.data.presence[NEXT_PRESENCE] > Date.now())) nextSince = Date.now(); // attached anew, not a loop's next run
         nextListener = id;
         for (const w of nextStops.splice(0)) w();

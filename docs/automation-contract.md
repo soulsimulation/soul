@@ -37,11 +37,12 @@ Three faults in what exists decide the design:
 continues where it left off.
 
 ```
-node soul.mjs next [--soul <id>] [--within <time>] [--now]
+node soul.mjs [<soul>] next [--soul <soul>]... [--within <time>] [--now]
 ```
 
-- With no `--soul` it listens for every Soul of the home; each line names its Soul. One command, and one turn,
-  serves all of an owner's Souls.
+- With no Soul named it listens for every Soul of the home; each line names its Soul. One command, and one turn,
+  serves all of an owner's Souls. A Soul is named by its id or its name, first (`<soul> next`) or by `--soul`, once
+  for each.
 - With no `--within` it blocks until there is an item, for days if need be. It uses no model tokens while it waits.
 - `--within 9m` gives up after that time. This is for a harness whose commands have a time limit.
 - `--now` never blocks: it prints what waits, or nothing. This is for a scheduled run and for the start of a turn.
@@ -63,7 +64,7 @@ Exit codes tell a harness what to do without reading the lines:
 |---|---|---|
 | 0 | items were printed | serve them, then run `next` again |
 | 3 | `--within` passed, or `--now` found nothing | run `next` again; say nothing to the owner |
-| 4 | stopped: the owner said stop, listening is off, or a newer listener took over | do not run it again |
+| 4 | stopped: the owner said stop, listening is off, or no Soul is left to listen for (another listener holds them) | do not run it again as it was |
 | 1 | cannot go on: not paired, or the world refused the Soul's token | tell the owner once; do not run it again |
 | 2 | wrong arguments | fix the call |
 
@@ -124,6 +125,22 @@ The rules that follow from it:
   ends with exit 4 when the new one starts. A listener that is told so does not start again.
 - **Words of others are kept bounded.** The queue holds at most 50 items; firings of one rule merge into one item
   with a count. Owner messages are never dropped.
+
+### Several chats, one home
+
+Each Soul has one `next` listener at a time. Which one is decided by whether a chat named the Soul (souls#6438):
+
+- One chat, many Souls: plain `next` listens for every Soul (the director).
+- Many chats, one Soul each: each runs `<soul> next`, and is woken only for its own.
+- Two chats name one Soul: the newest gets its items; the older ends with 4, saying a newer listener took over.
+- A director and a chat: the chat's `<soul> next` takes its Soul; the director keeps listening for the rest.
+
+A plain `next` never takes a Soul whose listener is waiting now (has a read open); it listens for the others. A
+listener that loses some of its Souls keeps the rest, and its next answer starts with one line
+`{"kind": "listener", "lost": [names], "held": [names], "say": ...}` (not an item: no id, never queued). Only a
+listener left with no Soul ends, 4, with `{"kind": "stopped", "why": "held" | "newer-listener", "souls": [names],
+"say": ...}`, naming `next <soul>` to take one. `cast --json` gives each Soul's `listener`:
+`{ attached, by: "next" | "stream", since }`.
 
 ### Presence
 
