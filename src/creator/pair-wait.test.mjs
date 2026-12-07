@@ -1,0 +1,140 @@
+// souls#6421: a world creator's agent pairs in one call, `god pair <world> --creator <grant> --wait`, the same call at
+// every stage: one call and one approval to connected, the first build next; again when connected, nothing asked or
+// changed; no answer in the bound (exit 2, the same request next time); a decline. Against a stand-in directory (as
+// pairing-wait.test.mjs's, handing the token over once as directoryd does). The creator's client is a stand-in `ask`
+// in the function's tests; the command's own tests end before any client starts.
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { CREATOR_WORDS, pairAsk } from '../pair/here.mjs';
+import { FIRST_BUILD, GOD_ANSWER_MOST, firstBuild, godAnswer, godPairWait } from './pair-wait.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const GOD = join(here, 'souls-god.mjs');
+const root = mkdtempSync(join(tmpdir(), 'souls-god-wait-'));
+after(() => rmSync(root, { recursive: true, force: true }));
+const GRANT = `creator-${'ab'.repeat(16)}-4`;
+
+/** A directory whose polls answer `state.answer` and hand the token over once (later polls: `delivered`). */
+async function directory() {
+  const state = { answer: 'pending', requests: [], polls: 0, delivered: false };
+  const server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/v1/pair/request') { state.requests.push(JSON.parse(body)); return res.end(JSON.stringify({ code: `BCDF-GHJ${state.requests.length}`, link: `http://127.0.0.1/pair?code=${state.requests.length}`, interval: 1 })); }
+      if (req.url === '/v1/pair/poll') {
+        state.polls++;
+        const a = state.answer;
+        if (a === 'pending') return res.end(JSON.stringify({ pending: 'authorization_pending' }));
+        if (a !== 'approved') return res.end(JSON.stringify({ refused: a }));
+        if (state.delivered) return res.end(JSON.stringify({ refused: 'delivered' }));
+        state.delivered = true;
+        return res.end(JSON.stringify({ token: `${GRANT}.${'cd'.repeat(32)}`, grant: GRANT }));
+      }
+      res.statusCode = 404; res.end('{}');
+    });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  after(() => { server.closeAllConnections(); server.close(); });
+  return { state, url: `http://127.0.0.1:${server.address().port}/w1` };
+}
+
+/** The command run to its end: its last JSON line, stderr and exit code. */
+const god = (home, ...args) => new Promise((ok) => {
+  execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home } }, (e, stdout, stderr) =>
+    ok({ ...JSON.parse(stdout.trim().split('\n').at(-1) || '{}'), status: e?.code ?? 0, stderr, bytes: Buffer.byteLength(stdout.trim().split('\n').at(-1) ?? '') }));
+});
+
+/** The creator's client, stood in: connected, with `mail` of the owner's messages open; each ask recorded. */
+const client = ({ connected = true, mail = 0 } = {}) => {
+  const asks = [];
+  return { asks, ask: async (id, req) => { asks.push({ id, op: req.op, list: req.list }); return req.op === 'status' ? { ok: true, connected } : { ok: true, mail, connected }; } };
+};
+const waitFor = (home, d, c, within = 10) => godPairWait({ home, url: d.url, grant: GRANT, within, ask: c.ask, connectWithin: 2000,
+  pairOnce: (words, say) => pairAsk({ home, url: d.url, label: 'test', creator: GRANT, words, say }) });
+
+test('A2, A5: one call and one approval to connected; the answer names the first build, in the shape, within 1,024 bytes', async () => {
+  const d = await directory(), home = join(root, 'one', '.souls'), c = client();
+  d.state.answer = 'approved';
+  const { exit, ...answer } = await waitFor(home, d, c);
+  assert.deepEqual([exit, answer.ok, answer.step, answer.connected, answer.world], [0, true, 'connected', true, 'w1'], JSON.stringify(answer));
+  assert.deepEqual(Object.keys(answer), ['ok', 'step', 'connected', 'world', 'say', 'next', 'help']);
+  assert.equal(answer.next, firstBuild());
+  assert.ok(answer.next.startsWith(`node soul.mjs god recommend "${FIRST_BUILD}"`), answer.next);
+  assert.match(answer.next, /near where Souls arrive.*node soul\.mjs god look <id> --out <file>.*tell your owner in one line/);
+  assert.ok(Buffer.byteLength(JSON.stringify(answer)) <= GOD_ANSWER_MOST);
+  assert.deepEqual(d.state.requests.map((r) => [r.scope, r.soul]), [['creator', GRANT]], 'one request, as the creator');
+  assert.match(readFileSync(join(home, 'credentials.json'), 'utf8'), /"c_/);
+  assert.ok(!existsSync(join(home, 'pairing-god-w1.json')), 'nothing is left waiting');
+  assert.deepEqual(c.asks.map((a) => a.op), ['status', 'pending'], 'the client started, then the page\'s messages counted, none taken');
+  assert.equal(c.asks[1].list, undefined);
+});
+
+test('A3: run again when connected: answered so, nothing asked and nothing changed', async () => {
+  const d = await directory(), home = join(root, 'again', '.souls');
+  d.state.answer = 'approved';
+  assert.equal((await waitFor(home, d, client())).exit, 0);
+  const creds = readFileSync(join(home, 'credentials.json'), 'utf8'), c = client();
+  const { exit, ...answer } = await waitFor(home, d, c);
+  assert.deepEqual([exit, answer.step, answer.connected], [0, 'here', true], JSON.stringify(answer));
+  assert.match(answer.say, /Already connected.*Nothing was asked and nothing changed/);
+  assert.equal(answer.next, 'node soul.mjs god describe', 'the first build is offered once');
+  assert.equal(d.state.requests.length, 1, 'the world was not asked again');
+  assert.equal(readFileSync(join(home, 'credentials.json'), 'utf8'), creds);
+});
+
+test('the owner\'s messages waiting from the page come before the first build', async () => {
+  const d = await directory(), home = join(root, 'mail', '.souls');
+  d.state.answer = 'approved';
+  const answer = await waitFor(home, d, client({ mail: 2 }));
+  assert.deepEqual([answer.exit, answer.step, answer.next], [0, 'connected', 'node soul.mjs god pending']);
+  assert.match(answer.say, /2 message\(s\)/);
+});
+
+test('approved, a client that does not connect in its bound is said plainly, with what to run', async () => {
+  const d = await directory(), home = join(root, 'slow', '.souls');
+  d.state.answer = 'approved';
+  const answer = await waitFor(home, d, client({ connected: false }));
+  assert.deepEqual([answer.exit, answer.step, answer.connected, answer.next], [0, 'not-connected', false, null]);
+  assert.match(answer.say, /node soul\.mjs god status/);
+});
+
+test('the command: no answer in the bound is exit 2 and the same call waits for the same request; a decline is exit 1', async () => {
+  const d = await directory(), home = join(root, 'late', '.souls');
+  const late = await god(home, 'pair', d.url, '--creator', GRANT, '--wait', '--within', '2');
+  assert.deepEqual([late.status, late.step, late.connected, late.code], [2, 'waiting', false, 'BCDF-GHJ1'], JSON.stringify(late));
+  assert.equal(late.next, `node soul.mjs god pair ${d.url} --creator ${GRANT} --wait --within 2`, 'the same call');
+  assert.match(late.say, /Run the same command again: it waits for this same request, with the same code/);
+  assert.match(late.stderr, /Approve on the w1 page: press Approve on the card.*code BCDF-GHJ1/);
+  assert.ok(late.bytes <= GOD_ANSWER_MOST);
+  const again = await god(home, 'pair', d.url, '--creator', GRANT, '--wait', '--within', '2');
+  assert.deepEqual([again.status, again.code, d.state.requests.length], [2, 'BCDF-GHJ1', 1], 'the same request, not a new one');
+  d.state.answer = 'declined';
+  const declined = await god(home, 'pair', d.url, '--creator', GRANT, '--wait', '--within', '10');
+  assert.deepEqual([declined.status, declined.ok, declined.step, declined.code, declined.next], [1, false, 'declined', 'declined', null], JSON.stringify(declined));
+  assert.equal(declined.say, CREATOR_WORDS.declined);
+  assert.ok(!existsSync(join(home, 'pairing-god-w1.json')) && !existsSync(join(home, 'credentials.json')));
+});
+
+test('the command refuses --within without --wait, and a malformed grant before asking', async () => {
+  const d = await directory(), home = join(root, 'usage', '.souls');
+  assert.equal((await god(home, 'pair', d.url, '--creator', GRANT, '--within', '5')).code, 'usage');
+  assert.equal((await god(home, 'pair', d.url, '--creator', 'creator-x', '--wait')).code, 'not-a-creator');
+  assert.equal(d.state.requests.length, 0);
+});
+
+test('A5: a long say is shortened to fit, never a field dropped', () => {
+  const a = godAnswer({ step: 'connected', connected: true, world: 'w1', say: 'x'.repeat(4000), next: firstBuild() });
+  assert.ok(Buffer.byteLength(JSON.stringify(a)) <= GOD_ANSWER_MOST);
+  assert.deepEqual(Object.keys(a), ['ok', 'step', 'connected', 'world', 'say', 'next', 'help']);
+  // every command in it starts with the prefix: each `god <verb>` follows it
+  const verbs = [...a.next.matchAll(/\bgod \w+/g)].map((m) => a.next.slice(m.index - 'node soul.mjs '.length, m.index));
+  assert.deepEqual(verbs, ['node soul.mjs ', 'node soul.mjs ']);
+});
