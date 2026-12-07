@@ -2,8 +2,8 @@
 
 What an owner's agent asks `find` for, with the right answers, so search accuracy is a number (Soul client tranche,
 K02). The set is [`queries.json`](queries.json): 264 queries over three worlds. This page says what each field means
-and how a run is scored. [`run.mjs`](run.mjs) runs it, and [`baseline.json`](baseline.json) is the first recorded score
-(see "Running it").
+and how a run is scored. [`run.mjs`](run.mjs) runs it, and [`baseline.json`](baseline.json) is main's score with every
+query the runner can count: the score every later change is held to (see "Running it").
 
 ## The worlds
 
@@ -150,7 +150,15 @@ none. An accepted answer that is a label (`{"label": …}`) is the row that labe
 name beside it once Mars is labelled, and changes nothing else in the query.
 
 Until a query's labels exist it is scored apart: a run reports `waiting` (how many, and how many already pass) and
-leaves them out of the measures above. Once K19 lands they count like any other. Eight of the 21 are held out.
+leaves them out of the measures above. Eight of the 21 are held out.
+
+A world's labels come from its `labels` entry in `worlds`: a creator's script (`script`, a path in the souls checkout)
+and the tasks whose labels it gives (`gives`). The runner seeds such a world with a creator, runs the script in the
+creator's home before the test Soul is paired (from the souls checkout, with `--god` this repository's
+`src/creator/souls-god.mjs`), and then counts every query whose `needs.tasks` are all in `gives` like any other; a
+query that also needs another task (K17's descriptions, which the runner does not apply) still waits. Mars's is
+K19's `worlds/patches/mars-labels-20261205/labels.mjs`, giving K14, K15, K16 and K19: 13 of the 21 count, and the 8
+that need K17 wait.
 
 ## Running it
 
@@ -163,7 +171,8 @@ templates, `content/kinds` and the engine build tool) is the souls checkout `SOU
 `pnpm install` done; use one at the commit the set's facts hashes were taken from.
 
 For each world (all three unless `--world` names some) the runner builds it as "The worlds" says, refuses it if the
-facts hash or an accepted id's name differs, serves it with a gateway and a directory, pairs one test Soul, and asks
+facts hash or an accepted id's name differs, serves it with a gateway and a directory, runs its creator's script if
+it has one (`labels`, above; `served()` takes another as `script`), pairs one test Soul, and asks
 every query of that Soul's background process with the thin command's own `find` request: the answer
 `souls.mjs find <q>` gets. It prints the measures per set, and per world, class and scale beneath, then every tuning
 query not right at 1 with what was asked, what came back and what was expected. The held-out third prints its measures
@@ -175,8 +184,10 @@ against the local world: at most that much above the time inside it. The engine'
 `V2_REPLICA_PKG` name, else the ones `node v2/tools/dev/engine-build.mjs --env` names in that checkout. A run takes about 45 s on a quiet laptop with the engine
 built; the worlds live under the OS temp folder and are removed at the end.
 
-[`baseline.json`](baseline.json) is today's `find` (main's client on 5 December 2026), the score later tasks compare
-against. Write a new results file beside it for a change; replace the baseline only in its own change.
+[`baseline.json`](baseline.json) is main's score: the client at the commit it names, every query counted that the
+runner can count (Mars labelled), recorded on a quiet laptop as the second of two runs that agreed. It is the score
+every later change is held to: a change that touches search writes a results file beside it and compares, and a change
+that moves the score records the baseline again in its own pull request.
 
 ## Changing the set
 
