@@ -18,27 +18,33 @@
 //   world (`pairing-god-<world>.json`, #6304 G4): godmode asked in two worlds keeps both waiting, and `god start` waits
 //   for all of them. A Soul's `pair` for another world while this folder's Soul request is younger than ten minutes is
 //   refused `pairing-other-world`, never a silent overwrite.
+// - souls#6415: one home serves every chat on a machine. A young request is never given again under another `--name`:
+//   that `pair` is refused `pairing-other-soul`, naming the Soul waiting. Two pairs at once ask in turn (`asking`).
 
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { pairAddress } from './address.mjs';
-import { pair } from './pair.mjs';
+import { POST_WITHIN_MS, pair } from './pair.mjs';
 import { CREDENTIALS, Refused, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { request } from '../daemon/client.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 
 /** How long `start` waits for the answer by default: under the two minutes a harness gives a command by default. */
 export const PAIR_WITHIN_S = 90;
 /** A waiting request this young is waited for again by a new `pair` for the same world (the page lists ten minutes). */
 const RESUME_WITHIN_MS = 10 * 60_000;
 const FILE = 'pairing.json', LOG = 'pairing.log';
+/** souls#6415: the ask under a `<file>.asking` lock is one directory POST, bounded by POST_WITHIN_MS; a lock older than
+ *  this was left by a pair that ended during its ask, whatever its pid says now (a pid is reused). */
+const ASKING_STALE_MS = 4 * POST_WITHIN_MS;
 
 /** What `start` does, in plain words: what the agent tells its person before running it, and what start says after. */
 export function startNote(name) {
   const who = name || 'the Soul';
-  return `\`node soul.mjs start\` waits for their answer; once they approve, it starts ${who}'s client in the background on ` +
-    `this computer. The client keeps ${who} connected to the world and carries your \`node soul.mjs\` commands to it; it ` +
-    'writes only in this folder\'s `.souls`; it runs until `node soul.mjs quit`, or until your user presses Disconnect on ' +
+  return `\`${commandPrefix()} start\` waits for their answer; once they approve, it starts ${who}'s client in the background on ` +
+    `this computer. The client keeps ${who} connected to the world and carries your \`${commandPrefix()}\` commands to it; it ` +
+    `writes only in its Souls home, \`.souls\`; it runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ` +
     `${who}'s card on the world page.`;
 }
 
@@ -80,25 +86,25 @@ export function askedIn(home) {
   return held?.secret ? { link: held.link, code: held.code, world: held.world, name: held.name ?? null } : null;
 }
 
-const busy = (held) => { if (held && alive(held.pid)) throw new Refused('pairing-busy', `a start in this folder is already waiting for this request's answer (pid ${held.pid}); let it finish, or stop it first`); };
+const busy = (held) => { if (held && alive(held.pid)) throw new Refused('pairing-busy', `a start in this home is already waiting for this request's answer (pid ${held.pid}); let it finish, or stop it first`); };
 
 /** What the two steps say to a Soul's agent (the default) and to a world creator's (`god pair`, `god start`). */
 export const SOUL_WORDS = {
   asked: (name) => `Waiting for your user's approval on the page; nothing is running. Give them the link and the code: they open the link signed in, ` +
     `check the code, and approve or decline. Tell them what comes next: ${startNote(name)} End your turn; when they say they ` +
-    'have answered, run `node soul.mjs start`.',
-  none: 'no request is waiting in this folder: `node soul.mjs pair <world> --name "<Name>"` asks for one',
+    `have answered, run \`${commandPrefix()} start\`.`,
+  none: `no request is waiting in this home: \`${commandPrefix()} pair <world> --name "<Name>"\` asks for one`,
   declined: 'Your user declined this request on the page: nothing joined the world and nothing is running. Do not ask again unless they tell you to.',
-  refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`node soul.mjs pair <world> --name "<Name>"\` asks again with a new code.`,
-  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Once your user says they have answered, run \`node soul.mjs start\` again: it waits for this same request.`,
+  refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`${commandPrefix()} pair <world> --name "<Name>"\` asks again with a new code.`,
+  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Once your user says they have answered, run \`${commandPrefix()} start\` again: it waits for this same request.`,
 };
 export const CREATOR_WORDS = {
-  asked: () => 'Waiting for the world owner\'s approval on the page; nothing is running. Give them the link and the code. When they say they have answered, run `node soul.mjs god start`.',
-  none: 'no request is waiting in this folder: `node soul.mjs god pair <world> --creator <grant>` asks for one',
+  asked: () => `Waiting for the world owner's approval on the page; nothing is running. Give them the link and the code. When they say they have answered, run \`${commandPrefix()} god start\`.`,
+  none: `no request is waiting in this home: \`${commandPrefix()} god pair <world> --creator <grant>\` asks for one`,
   declined: 'The world\'s owner declined this request on the page: nothing joined the world and nothing is running. Do not ask again unless they tell you to.',
-  refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`node soul.mjs god pair <world> --creator <grant>\` asks again with a new code.`,
-  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Run \`node soul.mjs god start\` again: it waits for this same request.`,
-  approved: 'Approved: this computer\'s agent is this world\'s creator. `node soul.mjs god status` next.',
+  refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`${commandPrefix()} god pair <world> --creator <grant>\` asks again with a new code.`,
+  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Run \`${commandPrefix()} god start\` again: it waits for this same request.`,
+  approved: `Approved: this computer's agent is this world's creator. \`${commandPrefix()} god status\` next.`,
 };
 
 /**
@@ -110,6 +116,43 @@ export async function pairAsk({ home, url, name, label, creator, force = false, 
   const address = await pairAddress(url);
   // #6304 G4: a world creator's request is kept per world, so asking godmode in Eden and then Mars keeps both
   const file = creator ? godFile(address.world) : FILE;
+  // souls#6415: one home serves every chat on the machine, so two pairs at once ask in turn, never both
+  const release = asking(home, file);
+  try { return await asked1({ home, address, file, name, label, creator, force, words, say, now }); } finally { release(); }
+}
+
+/**
+ * souls#6415: one `pair` at a time asks for a home's request file: `<file>.asking` is made exclusively and holds its
+ * pid; another `pair` meanwhile is refused `pairing-busy`. One left by a pair that ended (its pid gone, or older than
+ * ASKING_STALE_MS whatever its pid) is moved aside by a rename, so two pairs that find it together take it over once.
+ */
+function asking(home, file) {
+  mkdirSync(home, { recursive: true, mode: 0o700 });
+  const lock = join(home, `${file}.asking`), mine = String(process.pid);
+  for (let tries = 0; ; tries++) {
+    try {
+      writeFileSync(lock, mine, { flag: 'wx', mode: 0o600 });
+      // released only while it is still this pair's: one taken over as stale is another's by then
+      return () => { try { if (readFileSync(lock, 'utf8') === mine) rmSync(lock, { force: true }); } catch { /* gone */ } };
+    } catch (e) {
+      if (e.code !== 'EEXIST' || tries > 2) throw e;
+      let held = '', at = 0;
+      try { held = readFileSync(lock, 'utf8'); at = statSync(lock).mtimeMs; } catch { continue; /* gone meanwhile */ }
+      const pid = Number(held), busy = () => new Refused('pairing-busy', `another pair in this home is asking the world right now${pid ? ` (pid ${pid})` : ''}; run this pair again once it has answered`);
+      // young: a live pid is asking, and a lock with no pid yet is being written
+      if (Date.now() - at < ASKING_STALE_MS && (!pid || alive(pid))) throw busy();
+      const aside = `${lock}.${mine}.stale`;
+      try { renameSync(lock, aside); } catch { continue; /* another pair moved it first: ask again */ }
+      // what was moved is the stale lock read above, or another pair's new one taken in between: that goes back
+      let moved = '', movedAt = 0;
+      try { moved = readFileSync(aside, 'utf8'); movedAt = statSync(aside).mtimeMs; } catch { /* gone */ }
+      if (moved !== held || movedAt !== at) { try { renameSync(aside, lock); } catch { /* gone */ } throw busy(); }
+      rmSync(aside, { force: true });
+    }
+  }
+}
+
+async function asked1({ home, address, file, name, label, creator, force, words, say, now }) {
   let held = waitingIn(home, file);
   busy(held);
   const same = held?.secret && held.world === address.world && held.directory === address.directory;
@@ -117,8 +160,15 @@ export async function pairAsk({ home, url, name, label, creator, force = false, 
   // #6304 A3: a Soul's request waits alone in its folder: a young one for another world is never silently replaced;
   // this `pair` is refused, naming it.
   if (young && !same) {
-    throw new Refused('pairing-other-world', `this folder is already waiting on a Soul's request for the world ${held.world} (code ${held.code}): ` +
-      'answer it on that world\'s page and run start, or pair this world from another folder');
+    throw new Refused('pairing-other-world', `this home is already waiting on a Soul's request for the world ${held.world} (code ${held.code}): ` +
+      'answer it on that world\'s page and run start, then pair this world');
+  }
+  // souls#6415: a young request for another Soul is never given again under this name, nor replaced: one home serves
+  // every chat, and the request waiting may be another chat's.
+  if (young && same && !creator && name && (held.name ?? null) !== name) {
+    const who = held.name ?? 'an unnamed Soul';
+    throw new Refused('pairing-other-soul', `this home waits on the request for ${who} (code ${held.code}): \`${commandPrefix()} start\` finishes it, ` +
+      `or your user declines it on the page; then pair ${name} again`);
   }
   // #6304 A3: asked afresh for the same world, the new request supersedes the old one at the directory (its card says
   // "Replaced"), proved by the old request's secret, which goes only to the directory that issued it.

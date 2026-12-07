@@ -37,7 +37,7 @@ Three faults in what exists decide the design:
 continues where it left off.
 
 ```
-node soul.mjs [<soul>] next [--soul <soul>]... [--within <time>] [--now]
+node ~/souls/soul.mjs [<soul>] next [--soul <soul>]... [--within <time>] [--now]
 ```
 
 - With no Soul named it listens for every Soul of the home; each line names its Soul. One command, and one turn,

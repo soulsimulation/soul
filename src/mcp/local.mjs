@@ -1,4 +1,4 @@
-// #5890: the Souls MCP server for the owner's own harness, over stdio: `node soul.mjs mcp`. An MCP-only harness (one
+// #5890: the Souls MCP server for the owner's own harness, over stdio: `node ~/souls/soul.mjs mcp`. An MCP-only harness (one
 // that cannot run a command) reaches its Souls through these tools: the hosted endpoint's (look, find, act, wait,
 // status; not stop, which quits a daemon) and, for Away, pending, away, presence, schedule and wake. Each tool is
 // exactly one thin command: its arguments become that command's words (`argvFor`) and the command itself is run, in

@@ -24,6 +24,7 @@ import { dirname, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { Refused, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { SKILL_COPIES } from './writes.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 
 export const LIB = ['replica.js', 'replica_bg.wasm'];
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
@@ -79,7 +80,7 @@ async function get(site, path, within = 30_000) {
   } catch (e) {
     throw new Refused('upgrade.unreachable', `${path}: ${e.cause?.code ?? e.message}`);
   }
-  if (path === '/v1/config' && r.headers.get('x-souls-engine') === 'old') throw new Refused('world.previous-engine', 'This world has rolled back to the previous engine. Run: node soul.mjs upgrade --rollback');
+  if (path === '/v1/config' && r.headers.get('x-souls-engine') === 'old') throw new Refused('world.previous-engine', `This world has rolled back to the previous engine. Run: ${commandPrefix()} upgrade --rollback`);
   if (r.status >= 300 && r.status < 400) throw new Refused('upgrade.redirect', `${path} answered ${r.status}; no redirect is followed`);
   if (r.status !== 200) throw new Refused('upgrade.not-served', `${path} answered ${r.status}`);
   return Buffer.from(await r.arrayBuffer());
@@ -289,11 +290,14 @@ function refreshCopies(home) {
 
 /**
  * The first `pair` in a home with no client: the world's address becomes its one trusted site, and what it serves
- * is installed. A home that has a site already is left alone.
+ * is installed. A home that has a site already is left alone. `mine` (`{version, sha256}`, the copy that runs,
+ * souls#6415): of the served version with another hash, it is refused `client-hash-differs` before anything is
+ * fetched or written; a copy of another version is not compared (what is installed is checked, and runs the command).
  */
-export async function firstInstall({ home, url }) {
+export async function firstInstall({ home, url, mine }) {
   if (siteOfHome(readConfig(home))) return null;
   const site = siteOf(url), c = await servedBy(site);
+  if (mine && c.version === mine.version && c.sha256 !== mine.sha256) throw new Refused('client-hash-differs', 'the download was cut or changed; fetch it again');
   if (!Array.isArray(c.files) || !c.skill) throw new Refused('upgrade.not-served', `${site} serves no client files`);
   return install(home, site, c, await fetchChecked(site, c));
 }

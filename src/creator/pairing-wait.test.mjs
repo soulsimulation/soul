@@ -114,7 +114,7 @@ test('#6304 G5: a folder whose client is older than the world serves says so in 
   d.state.serves = '0.2.0';
   const behind = await god(home, 'pair', d.url, '--creator', GRANT);
   assert.deepEqual([behind.status, behind.code, d.state.requests.length], [1, 'client-behind', 0], JSON.stringify(behind));
-  assert.match(behind.detail, /serves soul client 0\.2\.0 and this folder has 0\.1\.0: run `node soul\.mjs upgrade`, then this god pair again/);
+  assert.match(behind.detail, /serves soul client 0\.2\.0 and this home has 0\.1\.0: run `node soul\.mjs upgrade`, then this god pair again/);
   d.state.serves = '0.1.0';
   assert.equal((await god(home, 'pair', d.url, '--creator', GRANT)).code, 'BCDF-GHJ1', 'the same client: asked');
 });
