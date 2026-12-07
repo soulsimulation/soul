@@ -1,5 +1,5 @@
 // #6073 (K22): `doctor` finds what is wrong with a home in one plain sentence each, and `doctor --fix` repairs what
-// cannot lose data. The five cases seen in practice:
+// cannot lose data. The six cases seen in practice:
 //
 //   settings-damaged   config.json does not read; --fix puts back the last good copy (`config.last-good.json`)
 //   stale-world        a world in the settings that no Soul here uses and that does not answer; dropped by
@@ -10,6 +10,9 @@
 //   client-old         one is an older copy than the other; --fix copies the newer over
 //   dead-lock          a Soul's `runtime/daemon.lock` whose process ended (or whose process id now belongs to another
 //                      program); --fix removes it
+//   no-history         a world a Soul here uses whose settings name no `history` (souls#6346: a Soul paired before
+//                      pairing read the world's bootstrap); --fix asks the world (`historyOf`) and writes what it names.
+//                      A world that publishes none is a note, not a problem. `upgrade` does the same fill.
 //
 // Everything a repair replaces or removes is kept first under `doctor/<when>/`. A Soul's folder, its memory and every
 // login stay as they are: `credentials.json` is never read for more than which Soul holds a login where.
@@ -18,6 +21,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSy
 import { join } from 'node:path';
 import { CREDENTIALS, folderOf, runtimeOf } from './home.mjs';
 import { reapable } from './daemons.mjs';
+import { historyOf } from '../pair/address.mjs';
 
 export const LAST_GOOD = 'config.last-good.json';
 const CONFIG = 'config.json';
@@ -209,18 +213,59 @@ export async function diagnose(home, { get = fetch, within = 1500 } = {}) {
     }
   }
 
-  // A world is in use while a Soul holds a login there, a Soul here names it, or a creator's seat does.
-  const used = new Set(Object.values(held).flat());
-  for (const s of Object.values(isObject(config.souls) ? config.souls : {})) if (typeof s?.world === 'string') used.add(s.world);
-  for (const [k, g] of Object.entries(isObject(config.gods) ? config.gods : {})) if (isObject(g) && Object.keys(g).length) used.add(k);
-  const checked = await Promise.all(Object.entries(worlds).map(async ([world, w]) => ({ world, at: where(w), answers: await answers(w, get, within), used: used.has(world) })));
+  const used = usedWorlds(config, held);
+  const [checked, histories] = await Promise.all([
+    Promise.all(Object.entries(worlds).map(async ([world, w]) => ({ world, at: where(w), answers: await answers(w, get, within), used: used.has(world) }))),
+    historyProblems(config, used, get),
+  ]);
+  problems.push(...histories.problems);
   const stale = checked.filter((w) => !w.used && !w.answers);
   for (const w of stale) {
     problems.push({ case: 'stale-world', subject: w.world, repair: 'owner',
       say: `World ${w.world} (${w.at}) is in the settings, but no Soul here uses it and it does not answer.`,
       fix: `Once your owner says yes, \`${CLI} doctor --fix --drop ${w.world}\` takes it out of the settings (a copy is kept).` });
   }
-  return { problems, worlds: checked };
+  return { problems, worlds: checked, ...(histories.notes.length ? { notes: histories.notes } : {}) };
+}
+
+/** A world is in use while a Soul holds a login there, a Soul here names it, or a creator's seat does. */
+function usedWorlds(config, held) {
+  const used = new Set(Object.values(held).flat());
+  for (const s of Object.values(isObject(config.souls) ? config.souls : {})) if (typeof s?.world === 'string') used.add(s.world);
+  for (const [k, g] of Object.entries(isObject(config.gods) ? config.gods : {})) if (isObject(g) && Object.keys(g).length) used.add(k);
+  return used;
+}
+
+/**
+ * souls#6346: each world in use with a connection address and no `history`, asked where its history is. One the world
+ * names is a `no-history` problem `--fix` writes; one that publishes none is a note.
+ */
+async function historyProblems(config, used, get) {
+  const worlds = isObject(config.worlds) ? config.worlds : {}, problems = [], notes = [];
+  const missing = Object.entries(worlds).filter(([k, w]) => used.has(k) && typeof w?.gateway === 'string' && !(typeof w.history === 'string' && w.history));
+  const asked = await Promise.all(missing.map(async ([world, w]) => ({ world, found: await historyOf({ gateway: w.gateway, directory: w.url ?? w.gateway, world, get }) })));
+  for (const { world, found } of asked) {
+    if (found) {
+      problems.push({ case: 'no-history', subject: world, world, found, repair: 'fix',
+        say: `World ${world}'s settings name no history, so \`history\`, \`moments\` and recordings of the past answer no-history.`,
+        fix: `\`${CLI} doctor --fix\` writes the history the world names (${where({ url: found })}); a running Soul reads it at its next \`history\`.` });
+    } else {
+      notes.push({ case: 'no-history', world, say: `World ${world} publishes no history: \`history\`, \`moments\` and recordings of the past answer no-history there.` });
+    }
+  }
+  return { problems, notes };
+}
+
+/**
+ * souls#6346: writes the history of each world in use whose settings name none, as the world names it, keeping the
+ * old settings under `doctor/<when>/` as doctor's repairs do. `upgrade` runs it after its Souls come across. Gives
+ * what it wrote: `[{world, history}]`.
+ */
+export async function fillHistory(home, { get = fetch } = {}) {
+  const { config } = readConfig(home);
+  if (!config) return [];
+  const { problems } = await historyProblems(config, usedWorlds(config, logins(home).held), get);
+  return repair(home, problems).fixed.map((f) => ({ world: f.world, history: f.history }));
 }
 
 /** The folder's `soul.mjs` (what the guide runs) and the home's `bin/eden.mjs` (what upgrades install): each there, and neither older. */
@@ -299,13 +344,19 @@ export function repair(home, problems, { drop = [] } = {}) {
   const stale = new Set(problems.filter((p) => p.case === 'stale-world').map((p) => p.subject));
   for (const w of drop) if (!stale.has(w)) refused.push({ world: w, why: 'not a stale world: a Soul uses it, it answers, or the settings do not name it' });
   const dropping = drop.filter((w) => stale.has(w));
-  if (routes.length || dropping.length) {
+  const histories = problems.filter((p) => p.case === 'no-history' && p.repair === 'fix');
+  if (routes.length || dropping.length || histories.length) {
     const { config } = readConfig(home), good = lastGood(home);
     if (config) {
       config.worlds = isObject(config.worlds) ? config.worlds : {};
       for (const p of routes) {
         config.worlds[p.world] = { ...config.worlds[p.world], ...good.worlds[p.world] };
         fixed.push({ case: 'no-route', soul: p.subject, did: `put world ${p.world} back from the last good copy` });
+      }
+      for (const p of histories) {
+        if (!isObject(config.worlds[p.world]) || (typeof config.worlds[p.world].history === 'string' && config.worlds[p.world].history)) continue;
+        config.worlds[p.world] = { ...config.worlds[p.world], history: p.found };
+        fixed.push({ case: 'no-history', world: p.world, history: p.found, did: `wrote world ${p.world}'s history, as the world names it` });
       }
       for (const w of dropping) {
         delete config.worlds[w];
@@ -330,7 +381,7 @@ export async function doctorCommand(home, args = [], options = {}) {
   let reap; try { reap = reapable({ home, ...options }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
   const reaping = reap.daemons?.length || reap.children?.length ? { reap: { ...reap, then: 'reap' } } : {};
   if (!fix) {
-    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...reaping, say: plainly(before.problems),
+    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(before.notes ? { notes: before.notes } : {}), ...reaping, say: plainly(before.problems),
       ...(before.problems.some((p) => p.repair === 'fix') ? { then: 'doctor --fix' } : {}) };
   }
   const done = repair(home, before.problems, { drop });
@@ -341,6 +392,6 @@ export async function doctorCommand(home, args = [], options = {}) {
   }
   const after = await diagnose(home, options);
   return { ok: done.refused.length === 0, healthy: !after.problems.length, fixed: done.fixed, ...(done.refused.length ? { refused: done.refused } : {}),
-    kept: done.kept, problems: after.problems, worlds: after.worlds, ...reaping,
+    kept: done.kept, problems: after.problems, worlds: after.worlds, ...(after.notes ? { notes: after.notes } : {}), ...reaping,
     say: `${done.fixed.length ? `Fixed ${done.fixed.length}: ${done.fixed.map((f) => f.did).join('; ')}. ` : 'Nothing was fixed. '}${after.problems.length ? `Left: ${plainly(after.problems)}` : 'Nothing is left.'}` };
 }

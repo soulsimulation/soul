@@ -2,9 +2,10 @@
 // It keeps a secret and sends the directory only its hash, prints a link and a short code for the owner to approve
 // signed in, polls every `interval` seconds (5 more on "slow_down"), and writes the token it is handed once into
 // credentials.json (mode 0600), the one file the daemon (R6) reads it from, before any other fetch (#6345). The token
-// is never printed or logged. It also writes the world's `history` into config.json, from what the world advertises
-// (R16b, #3480): its `views/world.json` (`--advert`, else `<directory>/w/<world>/views/world.json`, where the origin serves a placed
-// world), whose `history` is relative to the world's folder. No advert, no `history`; the pairing still succeeds.
+// is never printed or logged. It also writes the world's `history` into config.json (`historyOf`, address.mjs,
+// souls#6346): the world's `/v1/bootstrap` beside its gateway first, else what it advertises in `views/world.json`
+// (R16b, #3480; `--advert`, else `<directory>/w/<world>/views/world.json`). Neither: no `history`, a `historyNote`,
+// and the pairing still succeeds.
 // Then it fetches the world's kind entries into `<home>/kinds/` from the gateway (#3760, `refreshEntries`), which
 // the daemon does again at each sign-in, so a restarted or changed world's kinds reach the client's own checks. A
 // world's creator also gets the world's kinds text, `<home>/kinds/<world>.kinds` (`refreshKindsText`, #1960), which
@@ -27,10 +28,11 @@ import { homedir, hostname } from 'node:os';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeGuide } from '../home/guide.mjs';
-import { worldNameOf } from './address.mjs';
+import { historyOf, worldNameOf } from './address.mjs';
 import { CREDENTIALS, Refused, findHome, makeHome } from '../home/home.mjs';
 
 const SLOW_DOWN = 5;
+const NO_HISTORY_NOTE = 'this world publishes no history: history, moments and recordings of the past will answer no-history';
 /** How long one call to the directory may take (#6345). */
 const POST_WITHIN_MS = 15_000;
 
@@ -45,26 +47,6 @@ function writePrivate(file, value) {
   writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
   chmodSync(`${file}.tmp`, 0o600);
   renameSync(`${file}.tmp`, file);
-}
-
-/** Where a world advertises itself by default: its folder under the origin's `w/` (as the page's `?world=`). */
-export const advertOf = (directory, world) => new URL(`w/${encodeURIComponent(world)}/views/world.json`, `${new URL(directory).origin}/`).href;
-
-/**
- * The history address a world advertises, as an absolute http(s) url ending in `/`, or null: `history` in its
- * `world.json`, relative to the world's folder (the advert's parent's parent).
- */
-export async function advertisedHistory(advert, { within = 5000, get = fetch } = {}) {
-  try {
-    const r = await get(advert, { signal: AbortSignal.timeout(within) });
-    if (!r.ok) return null;
-    const h = (await r.json())?.history;
-    if (typeof h !== 'string') return null;
-    const u = new URL(h.replace(/\/?$/, '/'), new URL('../', advert));
-    return ['http:', 'https:'].includes(u.protocol) ? u.href : null;
-  } catch {
-    return null;
-  }
 }
 
 /** The gateway's entries address from its socket address: `ws(s)://…/v2/ws` is `http(s)://…/v2/entries`. */
@@ -286,7 +268,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     // the world's kinds text. A daemon started the moment the token was kept may fetch the same kinds at its sign-in
     // (first run, 0.135): each writer renames through its own temporary names, so neither trips the other.
     const [history, worldName, fetched, text, profile] = await Promise.allSettled([
-      advertisedHistory(advert ?? advertOf(directory, world), { get: watched('history') }),
+      historyOf({ gateway, directory, world, advert, get: watched('history') }),
       worldNameOf(directory, world, { get: watched('world-name') }),
       refreshEntries({ home, world, gateway, token: got.token }),
       got.grant.startsWith('creator-') ? refreshKindsText({ home, world, gateway, token: got.token }) : null,
@@ -305,7 +287,9 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     let guide;
     try { guide = writeGuide(home); } catch (e) { guide = { failed: String(e.message ?? e).slice(0, 120) }; }
     // #3702: the world's welcome, shown to the Soul as it arrives.
-    return { soul: id, grant: got.grant, history: failed.history ? { failed: failed.history } : kept, ...(failed['world-name'] ? { worldName: { failed: failed['world-name'] } } : {}), entries, ...(kinds ? { kinds } : {}), ...(name ? { name, named } : {}), guide, ...(typeof got.welcome === 'string' ? { welcome: got.welcome } : {}) };
+    // A history that came from either source wins over a fetch that failed on the way (an explicit local gateway has no bootstrap).
+    const historyOut = kept ?? (failed.history ? { failed: failed.history } : null);
+    return { soul: id, grant: got.grant, history: historyOut, ...(historyOut === null ? { historyNote: NO_HISTORY_NOTE } : {}), ...(failed['world-name'] ? { worldName: { failed: failed['world-name'] } } : {}), entries, ...(kinds ? { kinds } : {}), ...(name ? { name, named } : {}), guide, ...(typeof got.welcome === 'string' ? { welcome: got.welcome } : {}) };
   }
 }
 

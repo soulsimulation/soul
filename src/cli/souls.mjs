@@ -586,7 +586,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
           say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}Its client did not start (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`node soul.mjs start\` tries again.` });
         process.exit(1);
       }
-      out({ ok: s.ok !== false, step: 'started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true, history: paired.history, entries: paired.entries, guide: paired.guide, ...(paired.welcome ? { welcome: paired.welcome } : {}) } : {}),
+      out({ ok: s.ok !== false, step: 'started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true, history: paired.history, ...(paired.historyNote ? { historyNote: paired.historyNote } : {}), entries: paired.entries, guide: paired.guide, ...(paired.welcome ? { welcome: paired.welcome } : {}) } : {}),
         started: s.started === true, ...(s.pid ? { pid: s.pid } : {}),
         say: `${paired ? `Approved: ${name || 'the Soul'} is your user's. ` : ''}${s.started ? 'Started' : 'Already running'}: ${name || 'the Soul'}'s client runs in the background on this computer. It keeps ${name || 'the Soul'} ` +
           'connected to the world and carries your `node soul.mjs` commands to it; it writes only in this folder\'s `.souls`. ' +

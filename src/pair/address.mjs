@@ -57,3 +57,58 @@ export async function worldNameOf(directory, world, { get = fetch, within = 3000
     return null;
   }
 }
+
+/** Where a world advertises itself by default: its folder under the origin's `w/` (as the page's `?world=`). */
+export const advertOf = (directory, world) => new URL(`w/${encodeURIComponent(world)}/views/world.json`, `${new URL(directory).origin}/`).href;
+
+/** `h` as a history base: resolved against `at`, ending in `/`, and only http(s); else null. */
+function historyBase(h, at) {
+  if (typeof h !== 'string' || !h) return null;
+  const u = new URL(h.replace(/\/?$/, '/'), at);
+  return ['http:', 'https:'].includes(u.protocol) ? u.href : null;
+}
+
+/**
+ * The history address a world advertises, as an absolute http(s) url ending in `/`, or null: `history` in its
+ * `world.json`, relative to the world's folder (the advert's parent's parent).
+ */
+export async function advertisedHistory(advert, { get = fetch, within = 5000 } = {}) {
+  try {
+    const r = await get(advert, { signal: AbortSignal.timeout(within) });
+    if (!r.ok) return null;
+    return historyBase((await r.json())?.history, new URL('../', advert));
+  } catch {
+    return null;
+  }
+}
+
+/** A gateway's bootstrap address from its socket address: `ws(s)://…/v2/ws` is `http(s)://…/v1/bootstrap`. */
+export function bootstrapOf(gateway) {
+  const u = new URL(gateway);
+  u.protocol = u.protocol === 'wss:' ? 'https:' : u.protocol === 'ws:' ? 'http:' : u.protocol;
+  u.pathname = u.pathname.replace(/\/v2\/ws$/, '') + '/v1/bootstrap';
+  u.search = ''; u.hash = '';
+  return u.href;
+}
+
+/**
+ * Where a world's history is (souls#6346), as an absolute http(s) url ending in `/`, or null; never throws. First the
+ * `history` of the world's own routing record, `/v1/bootstrap` beside its gateway (a path from the site's root,
+ * resolved against the bootstrap's address); else the `history` its `views/world.json` advertises (a local world run
+ * by `worldd serve` has no bootstrap). Pairing writes it, and `doctor --fix` and `upgrade` fill a home paired without it.
+ */
+export async function historyOf({ gateway, directory, world, advert, get = fetch, within = 5000 } = {}) {
+  try {
+    const at = bootstrapOf(gateway);
+    if (/^https?:/.test(at)) {
+      const r = await get(at, { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(within) });
+      const found = r.ok ? historyBase((await r.json())?.history, at) : (await r.body?.cancel?.(), null);
+      if (found) return found;
+    }
+  } catch { /* no bootstrap here: the advert is asked */ }
+  try {
+    return await advertisedHistory(advert ?? advertOf(directory, world), { get, within });
+  } catch {
+    return null;
+  }
+}
