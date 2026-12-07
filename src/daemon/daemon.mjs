@@ -160,7 +160,7 @@
 //   node v2/client/src/daemon/daemon.mjs --home <.souls> --soul <id> --pkg <replica wasm-bindgen pkg> [--ready-fd <n>]
 //   (--ready-fd: a pipe it writes `ready` to once it listens, then closes: how the command that started it knows)
 
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Away } from './away.mjs';
@@ -216,6 +216,7 @@ import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { answerParts, readableDetail } from './refusal.mjs';
+import { makeLog } from './log.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -249,7 +250,8 @@ const rt = runtimeOf(home, soul);
 // Set by `stop` once its last write is done: nothing writes into the Soul's home after it, so `stop`'s answer means
 // the home can be removed at once (`souls retire`, a test's teardown). Every writer below checks it.
 let ended = false;
-const log = (line) => ended || appendFileSync(rt.log, `${new Date().toISOString()} ${line}\n`, { mode: 0o600 });
+const logLine = makeLog(rt.log); // capped, one older file, a repeated line counted (souls#6351)
+const log = (line) => ended || logLine(line);
 
 // --- One per Soul ---------------------------------------------------------------------------------------------
 function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
@@ -540,6 +542,9 @@ let ws = null, signedIn = false, attempt = 0, refusals = 0, stopping = false, si
 let replacedAt = null; // when another client of this Soul took it, while this daemon waits for its next command
 let retryTimer = null, gaveUpAt = -Infinity; // the next sign-in (or ask whether the Soul is free); a sign-in given up
 let lostAt = null; // #4977: when a signed-in socket was lost, until the next is current
+// souls#6351: since the first drop after the last sign-in (null while signed in), and whether the retry waiting is a
+// plain drop's, which a command from the agent cuts short (never a refused token's or a replaced client's).
+let downSince = null, dropRetry = false;
 
 let sentAt = -Infinity; // when an intent last went, on the steady clock
 function send(bytes, sequence, ranked, world = sequence) {
@@ -950,6 +955,7 @@ function refreshKinds() {
 function connect() {
   clearTimeout(retryTimer);
   retryTimer = null;
+  dropRetry = false;
   if (stopping) return; // a retry due while the daemon stops opens nothing
   counts.connects++;
   let step = 'hello', ended = false;
@@ -994,6 +1000,7 @@ function connect() {
         if (a === 'stream.cannot-resume') counts.cannotResume++;
         log(`signed in: ${a}`);
         refusals = 0;
+        downSince = null;
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
         numberAfter(decode(bytes).get(5));
         owed = ownOwed = 0; // versions named on an earlier socket may be another epoch's
@@ -1094,8 +1101,10 @@ function connect() {
     }
     if (stopping) return;
     counts.drops++;
-    // A refused sign-in waits minutes, not seconds: the same token is refused until its owner pairs again.
-    const wait = reconnectWait(attempt, refusals);
+    downSince ??= Date.now();
+    // A refused sign-in waits minutes, not seconds: the same token is refused until its owner pairs again. A drop that
+    // keeps repeating backs off to minutes too (souls#6351).
+    const wait = reconnectWait(attempt, refusals, Math.random, Date.now() - downSince);
     // Signed in, this socket held the Soul and a newer client took it. Not signed in, it asked only if free and a live
     // client holds it; unless its agent asked meanwhile (`takeBack`): then it falls through, and the Soul is taken.
     const held = step === 'stream';
@@ -1124,6 +1133,7 @@ function connect() {
     attempt++;
     log(`socket closed (${code}${reason ? ` ${reason}` : ''}${step === 'stream' ? '' : `, at ${step}`}); again in ${wait} ms`);
     retryTimer = setTimeout(connect, wait);
+    dropRetry = refusals === 0;
   }
   sock.onerror = () => { /* onclose follows */ };
 }
@@ -2369,6 +2379,9 @@ const server = createServer((c) => {
       Promise.resolve().then(() => {
         const req = JSON.parse(line);
         asked = req;
+        // souls#6351: a command from the agent while a drop's retry waits dials now; the owner never waits out a
+        // back-off. Not `status` or `stop`, nor what Away asks for itself (its checks, its leases, its bell).
+        if (dropRetry && !ws && !stopping && !['status', 'stop', 'away', 'presence', 'bell'].includes(req.op) && !req.away) connect();
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
         return requestAuthority.run(req.away ?? null, () => answer(req, c));
       })

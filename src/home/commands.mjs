@@ -38,7 +38,7 @@ export const HOME_COMMANDS = [
 ];
 const ID = /^s_[A-Za-z0-9_-]+$/;
 const GRANT = /^soul-[0-9a-f]{32}-\d+$/;
-const VOLATILE = new Set(['runtime/daemon.lock', 'runtime/daemon.sock', 'runtime/daemon.log']);
+const VOLATILE = new Set(['runtime/daemon.lock', 'runtime/daemon.sock', 'runtime/daemon.log', 'runtime/daemon.1.log']);
 const read = (file) => {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) {
     if (e.code === 'ENOENT') return {};
