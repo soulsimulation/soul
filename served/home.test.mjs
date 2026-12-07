@@ -249,3 +249,16 @@ test('A6: after upgrade, ~/souls/soul.mjs keeps its bytes and still runs every c
   const look = await run(home, client, any, 'look');
   assert.match(look.last.say, /`node ~\/souls\/soul\.mjs start`/, look.text);
 });
+
+test('souls#6841: `cast up` from any folder installs the client from its world, as a first pair does, so its Souls\' clients have their library', async () => {
+  for (const [label, words] of [['--world', (file) => [file, '--world', world()]], ['the file\'s world', (file) => [file]]]) {
+    const home = machine(`cast-${words.length}`), client = fetchClient(join(home, 'souls', 'soul.mjs')), any = folder(dir, `cast-${words.length}-anywhere`);
+    const file = join(any, 'cast.json');
+    writeFileSync(file, JSON.stringify({ ...(words.length === 1 ? { world: world() } : {}), souls: [{ name: 'Castor', character: 'Castor is one of a cast.', body: 'pip' }] }));
+    const r = await run(home, client, any, 'cast', 'up', ...words(file));
+    const souls = join(home, 'souls', '.souls'), cfg = JSON.parse(readFileSync(join(souls, 'config.json'), 'utf8'));
+    assert.equal(cfg.clientSite, site, `${label}: the world is the home's site (${r.text})`);
+    assert.ok(existsSync(join(souls, 'bin', 'eden.mjs')), `${label}: the client is installed`);
+    assert.ok(cfg.clientLib?.['2.5.0'] && existsSync(join(souls, 'bin', 'lib', cfg.clientLib['2.5.0'], 'replica.js')), `${label}: the daemon's library is kept`);
+  }
+});
