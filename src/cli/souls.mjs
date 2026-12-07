@@ -192,6 +192,8 @@
 //                                             one list, newest first, one row per place and stretch, within 2,000
 //                                             characters (K56, ../shoot/moments.mjs); `recordings film <row id>` films one,
 //                                             `recordings clip <row id> [--seconds 10..30]` records it (K57, ../shoot/clip.mjs)
+//   souls.mjs recordings setup [--yes [--browser]]   what pictures need on this computer, installing nothing; with the
+//                                             owner's yes, the pinned driver into the home (souls#6569, ../shoot/setup.mjs)
 //   souls.mjs news [--all|--new]              platform news from the sites of this home's worlds, asked now: unread (or the
 //                                             last 50), then read; --new: how many and the newest title, none read.
 //                                             Any other command mentions what the last check saw once (#3708, #6072)

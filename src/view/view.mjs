@@ -10,7 +10,7 @@
 import { extname, join, resolve } from 'node:path';
 import { readSeat, soulsWithTokens } from '../home/home.mjs';
 import { chooseSoul } from '../home/commands.mjs';
-import { CAMERAS, findPlaywright, globalNodeModules, pageOf, picture, settle, withWorld } from '../shoot/shoot.mjs';
+import { CAMERAS, findPlaywright, globalNodeModules, pageOf, picture, playwrightRoots, settle, withWorld } from '../shoot/shoot.mjs';
 import { computeSight } from './sight.mjs';
 
 export const USAGE = 'view [--alt-only] [--out view.jpg] [--map] [--small] [--page <url>] [--of <Soul>]  |  map [--out map.jpg]';
@@ -170,7 +170,7 @@ export async function runView(args, { home, env = {}, cwd = process.cwd(), ask =
   const chosen = who ?? (o.of && !soulsWithTokens(home).length ? null : grantOf(home, o.soul));
   const soul = chosen?.soul ?? null, grant = o.of ? null : chosen.grant;
   ask ??= soul && askOf ? askOf(soul) : null;
-  const roots = [env.SOULS_PLAYWRIGHT, cwd, home];
+  const roots = playwrightRoots(home, env, cwd);
   const out = o.out ? resolve(cwd, o.out) : null;
   try {
     return await withWorld({ address: page, profile: join(home, 'cache', 'shoot-browser'), size: o.size, pw: pw !== undefined ? pw : findPlaywright([...roots, globalNodeModules()]), fallback: true }, async (p, drawn) => {

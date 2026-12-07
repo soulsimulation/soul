@@ -172,7 +172,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
 import { changedBetween, decode, forgetTaken, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
-import { find, findLimit } from '../find/find.mjs';
+import { find, findLimit, keptWorldWords } from '../find/find.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
@@ -1585,16 +1585,19 @@ function heldKinds() {
   // copy reads the folder's entries again only if the folder changed too (`keptKinds`).
   const dir = join(home, 'kinds'), stamp = folderStamp(dir);
   return kindsKept.get([copy.roots(), stamp], () => {
-    const me = [...rowsOf(copy).values()].find((r) => r.id === ME || r.soul === ME);
+    const rows = [...rowsOf(copy).values()], me = rows.find((r) => r.id === ME || r.soul === ME);
+    // #6449: the world's own words for its kinds (the root's field 110), read by `find` as each kind's card synonyms
+    const said = rows.find((r) => r.parent === null && r.kindWords)?.kindWords ?? null;
     const kinds = { ...definedIn(copy), ...folderKinds(dir, me?.kind) };
     // The same entries (the folder's files, the body's kind, and the creator kinds by their full names, which name their
-    // bytes) give the same object back, so the state's memo of records holds across a changed copy.
+    // bytes) give the same object back, so the state's memo of records holds across a changed copy; and so do the same
+    // world's words for them, so `find`'s index (kept per kinds object) is not built again.
     const sig = `${stamp}\n${me?.kind}\n${Object.keys(kinds).sort().join(' ')}`;
     if (sig !== kindsSame.sig) Object.assign(kindsSame, { sig, kinds });
-    return kindsSame.kinds;
+    return worldWords(kindsSame.kinds, said);
   });
 }
-const kindsSame = { sig: null, kinds: null };
+const kindsSame = { sig: null, kinds: null }, worldWords = keptWorldWords();
 const kindsKept = keptOne(), stateKept = keptOne(), stateMemo = {}, folderKinds = keptKinds();
 /** The rules' state of the copy for this Soul (`stateOf`), kept while the copy's roots and the kinds are the same; when
  *  a sync changed the copy, only the records it changed are read again (`stateMemo`). */
