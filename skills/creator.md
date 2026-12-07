@@ -221,15 +221,16 @@ the root, which `describe` shows), and from then on you place it like any other 
   `link` operation), so Souls walk in through the doors and up the stairs. The answer counts the edits, what was
   placed, set and linked, and anything not brought over. A refusal stops it and says how far it got. When the file's
   ground is larger than the world's, its tiles are set first, so the world grows before anything is placed on it.
-- `node ~/souls/soul.mjs god apply-batch <file> [--dry-run]` applies a reviewed fix written as a `souls-named-batch/1` file
-  (`worlds/patches/*/batch.json`), which names things by their template name (`<thing>` or `<building>/<thing>`), not
-  by id. Each name is found on your copy; one that matches nothing or several things, or a thing that stands neither
-  where the op says it was nor where it goes, is reported and skipped, never guessed. The rest go as ordinary edits
-  of at most 256 operations, and the world checks each. It prints one line per op (`ready`, `applied`, `already`,
-  `refused` with the code, `unresolved`, `ambiguous`, `moved-since`, ...), then the counts. Run `--dry-run` first;
-  a second run finds every op `already` and sends nothing. A thing moved off a roof to the ground gets a new id.
-  If your copy's open ground came without its terrain tiles, a move to the ground is `bad-op`: give the tiles with
-  `--terrain <file>` (`{"tileSize", "tiles"}`, the rows of the ground's field 25), read only for such a copy.
+- `node ~/souls/soul.mjs god apply-batch <file> [--dry-run]` applies a reviewed `souls-named-batch/1` file naming
+  things by template name (`<thing>` or `<building>/<thing>`). A name matching nothing or several, or a thing moved
+  since, is skipped, never guessed; the rest go as checked edits, a line per op, then the counts. `--dry-run` first;
+  a second run sends nothing. A ground without its tiles takes them from `--terrain <file>`.
+
+## A naming pass
+
+1. `god names todo [--in <building>] [--limit n]`: what lacks names, most useful first.
+2. `god names todo --in <building> --json --out pass.json`: an `about` op a row; fill in `title`, `aliases`, `uses` (`help names`); `"merge": true` adds to a node's own.
+3. `god names check pass.json`, `god apply-batch pass.json --dry-run`, then for real. An op finds its node by `id`, else its `kind` within 5 cm of `at`.
 
 ## Furnishing
 

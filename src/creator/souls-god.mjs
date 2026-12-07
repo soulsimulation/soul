@@ -75,6 +75,9 @@
 //                                                --terrain <file> gives the ground's tiles to a copy that came without them
 //   souls-god.mjs names check [<file>]          the naming convention (help names) held against such a file's about and
 //                                                place ops, or the world's named rows: a line per break (souls#6454)
+//   souls-god.mjs names todo [--in <place>] [--scale building|place|thing|part] [--limit n] [--json] [--out <file>]
+//                                                what lacks names, most useful first, a line each (200, at most 1,000);
+//                                                --json: a souls-named-batch/1 file of about ops to fill in (souls#6453)
 //   souls-god.mjs help [<topic>]                 the Soul command's help pages, as text
 //   place <kind> --in <id> --beside <id> [--dir n|ne|e|se|s|sw|w|nw] [--dist m]   beside another (default e, 1 m)
 //   place <kind> --on <id>                       in or on another: its first free slot for a thing, if it has one
@@ -204,7 +207,7 @@ import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
-import { namesCheck } from './names.mjs';
+import { namesCheck, namesTodo } from './names.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -738,8 +741,20 @@ export function requestOf(argv) {
   // souls#6454: the help pages the Soul command prints (help/pages.mjs), as text; with no topic, their index
   if (verb === 'help') { if (rest.length > 1) throw usage('help [<topic>]'); return { help: rest[0] ?? null }; }
   // souls#6454: the naming convention (`help names`) held against a souls-named-batch/1 file, or the whole world
+  // souls#6453: `names todo`, what lacks names, most useful first: a line each, or `about` ops to fill in (--json)
   if (verb === 'names') {
-    if (rest[0] !== 'check' || rest.length > 2) throw usage('names check [<souls-named-batch/1 file>]');
+    const how = 'names check [<souls-named-batch/1 file>] | names todo [--in <place>] [--scale building|place|thing|part] [--limit n] [--json] [--out <file>]';
+    if (rest[0] === 'todo') {
+      const w = rest.slice(1), json = w.includes('--json'), o = w.filter((x) => x !== '--json');
+      if (o.some((x, k) => x.startsWith('--') && (o[k + 1] === undefined || o[k + 1].startsWith('--')))) throw usage(how);
+      const inside = takeOpt(o, '--in'), scale = takeOpt(o, '--scale'), limit = takeOpt(o, '--limit'), out = takeOpt(o, '--out');
+      if (o.length) throw usage(how);
+      const n = limit === undefined ? undefined : Number(limit);
+      if (n !== undefined && !(Number.isInteger(n) && n >= 1 && n <= 1000)) throw usage('--limit is 1 to 1000');
+      if (scale !== undefined && !['building', 'place', 'thing', 'part'].includes(scale)) throw usage('--scale is building, place, thing or part');
+      return { names: { todo: true, ...(inside !== undefined ? { in: inside } : {}), ...(scale ? { scale } : {}), ...(n ? { limit: n } : {}), ...(json ? { json } : {}), ...(out ? { out: absolute(out) } : {}) }, creator };
+    }
+    if (rest[0] !== 'check' || rest.length > 2) throw usage(how);
     return { names: { file: rest[1] === undefined ? null : absolute(rest[1]) }, creator };
   }
   if (verb === 'pair') {
@@ -1301,6 +1316,12 @@ if (isMain(import.meta.url)) {
       const { runNamed } = await import('./named.mjs');
       const said = await runNamed(asked.named, ask, out);
       out(withFix(said));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
+    if (asked.names?.todo) {
+      const said = await namesTodo(asked.names, ask, (t) => process.stdout.write(t));
+      if (said.ok === false || asked.names.out) out(withFix(said)); else process.stderr.write(`${JSON.stringify(said)}\n`);
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
