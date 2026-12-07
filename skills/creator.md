@@ -299,6 +299,8 @@ Get the file within budget before sending it: a model at most 3 MB and 80,000 tr
 texture inside the GLB), textures at most 2,048 px; a picture at most 2 MB. A refusal names what was over
 (`upload.size`, `upload.triangle-budget`, ...).
 
+Then `define <record.json> --tops` makes its tops floors Souls walk on (needs `solids_mm`; over 0.44 m: `walk.top-too-high`).
+
 ## Answers and refusals
 
 - Success: `{"ok": true, "names": {...}, "at": <version>, "changed": ...}`.
