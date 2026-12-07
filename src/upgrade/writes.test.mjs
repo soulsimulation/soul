@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build, stampSkill } from '../../served/build.mjs';
@@ -108,7 +108,7 @@ function fullHome(name) {
 /** Every file in the folder, by path, its hash. */
 function tree(folder) {
   const all = {};
-  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else all[p.slice(folder.length + 1)] = sha(readFileSync(p)); } };
+  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else all[p.slice(folder.length + 1).split(sep).join('/')] = sha(readFileSync(p)); } };
   walk(folder);
   return all;
 }

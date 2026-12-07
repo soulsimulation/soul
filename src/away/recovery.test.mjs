@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { turnPath } from './runner.mjs';
 import { spawn } from 'node:child_process';
+import { createServer as createNetServer } from 'node:net';
 import { dispatch, setMode } from './dispatcher.mjs';
 import { awayCommand } from './away.mjs';
 import { area, lock, readState } from './state.mjs';
@@ -33,19 +34,26 @@ test('away off cannot complete ahead of an in-flight installation then leave a j
   await pause(30); const premature = offReturned; resume(); await on; const result = await off;
   assert.equal(premature, false); assert.equal(result.ok, true); assert.equal(installed, false); assert.equal(readState(h).enabled, false);
 });
-test('off stops the whole orphan group when its leader exits before a descendant', { skip: process.platform === 'win32' && 'the descendant is sometimes still alive right after off on Windows (souls#6671)' }, async (t) => {
-  const h = home(t), marker = join(h, 'descendant');
-  const source = `const {spawn}=require('node:child_process'); const{writeFileSync}=require('node:fs');const c=spawn(process.execPath,['-e','process.on("SIGTERM",()=>{});setInterval(()=>{},1000)'],{stdio:'ignore'});writeFileSync(${JSON.stringify(marker)},String(c.pid));setInterval(()=>{},1000);`;
+test('off stops the whole orphan group when its leader exits before a descendant', async (t) => {
+  // The descendant holds a connection to this test while it lives: its end is read from the connection, never from its
+  // pid, which Windows may give to a new process as soon as the old one has ended.
+  const conns = [], ends = [];
+  const probe = createNetServer((c) => { conns.push(c); ends.push(new Promise((ok) => c.once('close', ok))); c.on('error', () => {}); });
+  await new Promise((ok) => probe.listen(0, '127.0.0.1', ok));
+  t.after(() => { for (const c of conns) c.destroy(); probe.close(); });
+  const h = home(t);
+  const source = `const {spawn}=require('node:child_process');spawn(process.execPath,['-e','process.on("SIGTERM",()=>{});require("node:net").connect(${probe.address().port},"127.0.0.1");setInterval(()=>{},1000)'],{stdio:'ignore'});setInterval(()=>{},1000);`;
   const parent = spawn(process.execPath, ['-e', source], { detached: true, stdio: 'ignore' });
   t.after(() => stop(parent));
-  const until = Date.now() + 2000; while (!existsSync(marker)) { assert.ok(Date.now() < until); await pause(5); }
-  await pause(50); const descendant = Number(readFileSync(marker, 'utf8'));
+  const until = Date.now() + 5000; while (!conns.length) { assert.ok(Date.now() < until, 'the descendant connected'); await pause(5); }
   mkdirSync(join(area(h), 'turn.lock'), { recursive: true });
   writeFileSync(join(area(h), 'turn.lock/owner.json'), JSON.stringify({ pid: 2147483647 }));
   writeFileSync(join(area(h), 'child.json'), JSON.stringify({ pid: parent.pid, turnId: 'orphan', generation: 'old' }));
   const off = await awayCommand(['off'], { home: h, souls: [], remove: async () => ({ removed: true }), waitMs: 100 });
-  let alive = true; try { process.kill(descendant, 0); } catch { alive = false; }
-  assert.equal(off.ok, true); assert.equal(alive, false); assert.equal(existsSync(join(area(h), 'child.json')), false);
+  assert.equal(off.ok, true); assert.equal(existsSync(join(area(h), 'child.json')), false);
+  // Its process has ended when off answers; the loopback tells this test so at its next turn.
+  const ended = await Promise.race([ends[0].then(() => true), pause(1000).then(() => false)]);
+  assert.equal(ended, true, 'the descendant ended');
 });
 test('Windows orphan cleanup enumerates descendants and taskkills each live branch with tree flag', async (t) => {
   const { stopOwnedChild } = await import('./process.mjs'); const h = home(t);

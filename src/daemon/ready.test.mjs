@@ -10,8 +10,9 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { DEFAULT_PKG, call, request } from './client.mjs';
+import { DEFAULT_PKG, call } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { stopClient } from '../../tools/lib/stop-client.mjs';
 
 const PKG = resolve(process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG);
 const SOUL = 's_readytest';
@@ -19,7 +20,7 @@ const dir = mkdtempSync(join(tmpdir(), 'souls-ready-'));
 const homes = [];
 
 after(async () => {
-  for (const home of homes) await request(runtimeOf(home, SOUL).socket, { op: 'stop' }).catch(() => {});
+  for (const home of homes) await stopClient(runtimeOf(home, SOUL));
   rmSync(dir, { recursive: true, force: true });
 });
 

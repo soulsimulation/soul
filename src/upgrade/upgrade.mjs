@@ -22,7 +22,7 @@
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -334,6 +334,7 @@ export async function main(argv, { cwd = process.cwd(), env = process.env, runni
   const finish = spawn(process.execPath, [SELF, '--finish'], {
     detached: true, stdio: ['ignore', fd, fd], cwd, env: { PATH: env.PATH ?? '', SOULS_HOME: home },
   });
+  closeSync(fd); // the finisher has its own copy of the log
   finish.unref();
   putJson(join(home, FINISHING), { pid: finish.pid, at: now() });
   for (const until = Date.now() + within; Date.now() < until;) {

@@ -8,9 +8,12 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { daemonOf, daemons, elapsed, processes, reap, reapable, reapReason } from './daemons.mjs';
 import { doctor } from './commands.mjs';
 import { clientOf, outdated } from './home.mjs';
+
+const HOME_MJS = fileURLToPath(new URL('./home.mjs', import.meta.url));
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-reap-'));
 const kids = [];
@@ -58,14 +61,15 @@ function clientAt(version) {
   mkdirSync(join(file, '..'), { recursive: true });
   writeFileSync(file, `import { createServer } from 'node:net';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { atSocket } from ${JSON.stringify(pathToFileURL(HOME_MJS).href)};
 const arg = (n) => process.argv[process.argv.indexOf(n) + 1];
 const home = arg('--home'), soul = arg('--soul'), rt = join(home, 'souls', soul, 'runtime');
-mkdirSync(rt, { recursive: true }); rmSync(join(rt, 'daemon.sock'), { force: true }); process.chdir(rt);
+mkdirSync(rt, { recursive: true }); rmSync(join(rt, 'daemon.sock'), { force: true });
 const server = createServer((c) => { let b = ''; c.on('data', (d) => { b += d; const k = b.indexOf('\\n'); if (k < 0) return; const req = JSON.parse(b.slice(0, k));
   if (req.op === 'stop') { if (req.quit) writeFileSync(join(rt, 'quit.json'), '{}'); server.close(); c.end('{"ok":true}\\n', () => process.exit(0)); return; }
   c.end(JSON.stringify({ ok: true, soul, pid: process.pid, world: 'w', connected: true, upMs: 4000, rssBytes: 777, daemonClient: { version: ${JSON.stringify(version)}, digest: '${HEX}' }, lastCommand: { op: 'look', at: '2026-12-04T06:00:00.000Z' } }) + '\\n'); }); });
-server.listen('./daemon.sock', () => process.stdout.write('ready\\n'));
+atSocket(join(rt, 'daemon.sock'), (at) => server.listen(at, () => process.stdout.write('ready\\n'))); // a named pipe on Windows
 process.on('SIGTERM', () => process.exit(0));
 `);
   return file;

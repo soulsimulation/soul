@@ -12,7 +12,7 @@ import { help } from '../cli/souls.mjs';
 import { activityHelp, clientHelp } from './activity.mjs';
 import { kindsHeld } from '../check/state.mjs';
 import { encode } from '../history/day.mjs';
-import { runtimeOf } from '../home/home.mjs';
+import { atSocket, runtimeOf } from '../home/home.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const ENTRIES = ['gathering/lecture', 'hall/lecture', 'construction/rack_bay', 'construction/rack_beam', 'construction/rack_upright'];
@@ -111,7 +111,7 @@ test('K12: the CLI asks the Soul\'s running client for help <activity>; with non
   }));
   try {
     assert.equal(await clientHelp(home, soul, 'cinema', 500), null, 'no client running');
-    await new Promise((ok) => server.listen(runtimeOf(home, soul).socket, ok));
+    await new Promise((ok) => atSocket(runtimeOf(home, soul).socket, (at) => server.listen(at, ok)));
     const r = await clientHelp(home, soul, 'cinema', 2000);
     assert.deepEqual(asked, [{ op: 'help', topic: 'cinema' }]);
     assert.deepEqual(r.howto, [{ kind: 'gene:cinema' }]);

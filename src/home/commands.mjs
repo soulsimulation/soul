@@ -116,12 +116,15 @@ function setDefault(home, named) {
 /** Stop an existing daemon without starting one just to stop it; wait for its final save and lock release. */
 async function stopForMove(home, soul) {
   const rt = runtimeOf(home, soul), lock = () => read(rt.lock);
+  // Its pid is read before the stop: it releases its lock before it answers, and until its process ends it still works
+  // in its runtime folder, which Windows cannot move or remove.
+  const held = lock().pid;
   if (process.platform === 'win32' || existsSync(rt.socket)) {   // a Windows pipe has no file
     try { await request(rt.socket, { op: 'stop' }); } catch (e) {
       if (!['ENOENT', 'ECONNREFUSED'].includes(e.code)) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
     }
   }
-  for (const until = Date.now() + 5000; alive(lock().pid);) {
+  for (const until = Date.now() + 5000; alive(lock().pid) || (held !== process.pid && alive(held));) {
     if (Date.now() >= until) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
     await new Promise((r) => setTimeout(r, 20));
   }
