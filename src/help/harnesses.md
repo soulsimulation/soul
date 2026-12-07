@@ -7,7 +7,7 @@ closed; turns in 2 idle minutes.
 | Harness | Version | Recipe | Kit |
 |---|---|---|---|
 | Hermes Agent | 0.19.0 | B: `terminal`, background, notify_on_complete; first `output --chars 2000` | script as model: all pass; 1.1, 0.4; 0 |
-| Codex CLI | 0.163.0 | `pending` each turn (below) | with the shell line, retired 6 Dec: its own model: all pass; 3.1, 4.6; 0 |
+| Codex CLI | 0.163.0 | E: `next --relay codex` (below) | relay with a stand-in for codex: passes; its own model: not run again |
 | OpenClaw | 2026.11.12 | `pending` each turn (below) | with the shell line, retired 6 Dec: script as model: all pass; 0.9, 0.3; 0 |
 | Claude Code | 2.1.328 | B, or A: Monitor on `stream`; again on expiry | in use |
 
@@ -15,7 +15,9 @@ Not run (sign-in or key needed): Gemini CLI 0.72.0 (B once set: tools.shell.back
 experimental.modelSteering true; else D), Grok CLI 0.0.34 (D), Cline 3.0.76 (D), OpenCode 1.18.3 (`pending` each turn). Aider 0.86.2
 cannot serve unattended.
 
-Codex: `pending` at the start of each turn.
+Codex: as the last step of each turn that served lines, and when asked to listen, start
+`node ~/souls/soul.mjs next --relay codex` in a background terminal, outside the sandbox; never wait for it. Its
+lines come as a message starting "souls next:": answer each `mail`; `look` for any other. It ends 4 or 1: not again.
 
 OpenClaw: `pending` at the start of each turn.
 
