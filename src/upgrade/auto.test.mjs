@@ -6,7 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,7 @@ import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { lineOf } from '../home/cast.mjs';
 import { build } from '../../served/build.mjs';
-import { AUTO_LOCK, AUTO_RECORD, autoInstall, behindHome, causeOf, claimNotice, installOnce, readRecord, trustedSite } from './auto.mjs';
+import { AUTO_LOCK, AUTO_RECORD, afterCheck, autoInstall, behindHome, causeOf, claimNotice, installOnce, readRecord, trustedSite } from './auto.mjs';
 import { dropInstallLock, firstInstall, readConfig, revertServed, takeInstallLock, upgradeBundle } from './served.mjs';
 import { Refused } from '../home/home.mjs';
 
@@ -324,7 +324,7 @@ test('#6644: the told reason names the real cause of each error that is not fina
   assert.equal(readConfig(h).client, '1.0.0');
 });
 
-test('#6644: a file of the wrong length again and again backs off, doubling, and is told once', { skip, timeout: 60_000 }, async () => {
+test('#6644: a file of the wrong length again and again backs off, doubling, and is told once, a busy check between two included', { skip, timeout: 60_000 }, async () => {
   const h = await homeOn1('backoff'), still = async () => ({ ok: true, going: 0 });
   serving = served.v2;
   mode = 'cut';
@@ -334,6 +334,11 @@ test('#6644: a file of the wrong length again and again backs off, doubling, and
   assert.ok(wait1 > 0, one.retryAt);
   assert.match(claimNotice(h).say, /wrong length.*waits twice as long/);
   // Within the wait, the running client starts no installer.
+  assert.equal(autoInstall(h, '1.1.0').why, 'backing-off');
+  // A busy check between two wrong-length downloads keeps the backoff, and is not told again.
+  const busy = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: async () => ({ ok: true, going: 1 }) });
+  assert.deepEqual([busy.why, busy.tries, busy.retryAt], ['busy', 1, one.retryAt], JSON.stringify(busy));
+  assert.equal(claimNotice(h), null, 'the backoff was told; the busy wait between is not told again');
   assert.equal(autoInstall(h, '1.1.0').why, 'backing-off');
   const t2 = Date.now(), two = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still });
   mode = null;
@@ -374,12 +379,18 @@ test('#6644: an act started during the install delays that Soul\'s hand-over; on
   // The home is still when the installer starts; an act starts while the client downloads, and ends 1.5 s later.
   onFile = () => { if (!going && !stillAt) { going = 1; setTimeout(() => { stillAt = Date.now(); going = 0; }, 1500); } };
   serving = served.v2;
+  // This process holds the install lock as the installer would, taken 20 minutes ago: waiting keeps it fresh.
+  assert.equal(takeInstallLock(h), true);
+  const old = (Date.now() - 20 * 60_000) / 1000;
+  utimesSync(join(h, AUTO_LOCK), old, old);
   const r = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask });
   onFile = null;
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(p.stops.length, 1);
   assert.ok(stillAt && p.stops[0] >= stillAt, 'the process was stopped only after its act ended');
   assert.equal(r.behind, undefined);
+  assert.ok(Date.now() - statSync(join(h, AUTO_LOCK)).mtimeMs < 60_000, 'the lock was kept fresh while waiting');
+  dropInstallLock(h);
   p.close();
 
   // An act that outlasts the hand-over's deadline: the Soul stays on its process, the install holds, and it is said.
@@ -403,4 +414,45 @@ test('#6644: an act started during the install delays that Soul\'s hand-over; on
   assert.deepEqual(caught.handedOver.map((x) => x.soul), ['s_still']);
   assert.equal(p.stops.length, 1);
   p.close();
+});
+
+test('#6644: a Soul acting through a revert stays on the version put back until its act ends, then is handed back', { skip, timeout: 60_000 }, async () => {
+  const h = await homeOn1('revert-acting');
+  let going = 0, cur = await standIn(h, 's_still'), restarted = false;
+  cur.version = '1.0.0';
+  // The Soul's process on 1.0.0 is stopped and one on 1.1.0 starts, which does not answer as it should (so the install
+  // is put back) and starts an act at once.
+  const ask = async () => {
+    if (cur.stops.length && !restarted) {
+      restarted = true;
+      cur = await standIn(h, 's_still');
+      cur.version = '1.1.0';
+      going = 1;
+      return { ok: false };
+    }
+    return { ok: true, going, daemonClient: { version: cur.version } };
+  };
+  serving = served.v2;
+  const r = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask, revertWithin: 500 });
+  assert.equal(r.ok, false, JSON.stringify(r));
+  assert.deepEqual(r.behind, ['s_still']);
+  assert.match(r.reason, /back on 1\.0\.0, but s_still kept an act going, so its process stays on 1\.1\.0 until it ends; a later check hands it back/);
+  assert.equal(cur.stops.length, 0, 'its act was not cut');
+  assert.equal(readConfig(h).client, '1.0.0');
+  // The process left on 1.1.0: its check names 1.1.0, which failed here; with its act going it asks nothing.
+  const asked = [], install = (_, v) => { asked.push(v); return v === '1.1.0' ? { started: false, why: 'failed-before' } : { started: true }; };
+  afterCheck(h, '1.1.0', '1.1.0', { idle: false, install });
+  assert.deepEqual(asked, ['1.1.0']);
+  // Once the act ends, it asks for the installer for the home's client, which hands it back.
+  going = 0;
+  afterCheck(h, '1.1.0', '1.1.0', { idle: true, install });
+  assert.deepEqual(asked, ['1.1.0', '1.1.0', '1.0.0']);
+  afterCheck(h, '1.0.0', null, { idle: true, install });
+  assert.equal(asked.length, 3, 'a process on the home\'s client asks nothing');
+  const back = await installOnce(h, { to: '1.0.0', version: '1.1.0', ask });
+  assert.equal(back.current, true);
+  assert.deepEqual(back.handedOver.map((x) => x.soul), ['s_still']);
+  assert.equal(cur.stops.length, 1);
+  assert.equal(readRecord(h).behind, undefined, 'the record no longer names it');
+  cur.close();
 });
