@@ -9,7 +9,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { openSync, readFileSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -78,9 +78,15 @@ export function startReady(home, soul, pkg = DEFAULT_PKG, within = READY_WITHIN)
   });
 }
 
-/** The last line of the daemon's log: why it ended (it never holds the token). */
-function lastLine(log) {
-  try { return readFileSync(log, 'utf8').trim().split('\n').at(-1).replace(/^\S+ /, '').slice(0, 160); } catch { return 'no log'; }
+/** The last line of the daemon's log, from its last 4 KB: why it ended (it never holds the token). */
+export function lastLine(log) {
+  let fd;
+  try {
+    fd = openSync(log, 'r');
+    const size = fstatSync(fd).size, buf = Buffer.alloc(Math.min(size, 4096));
+    readSync(fd, buf, 0, buf.length, size - buf.length);
+    return buf.toString('utf8').trim().split('\n').at(-1).replace(/^\S+ /, '').slice(0, 160);
+  } catch { return 'no log'; } finally { if (fd !== undefined) closeSync(fd); }
 }
 
 /**

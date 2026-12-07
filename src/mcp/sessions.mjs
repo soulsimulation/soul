@@ -98,6 +98,7 @@ export function openSessions({ gatewayOf, siteOf = () => null, root, pkg, maxByt
   function scan(s) {
     let size;
     try { size = statSync(s.rt.log).size; } catch { return; }
+    if (size < s.logAt) s.logAt = 0; // emptied at its cap (daemon/log.mjs): read from its start
     if (size <= s.logAt) return;
     const fd = openSync(s.rt.log, 'r'), buf = Buffer.alloc(size - s.logAt);
     try { readSync(fd, buf, 0, buf.length, s.logAt); } finally { closeSync(fd); }
