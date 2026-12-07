@@ -180,8 +180,8 @@ test('A4: stopped before the click, and stopped after it before the client start
   await until(() => d.state.polls >= 2);
   assert.match(after.err(), /check it shows the code BCDF-GHJ1/);
   d.state.answer = 'approved';
-  await until(() => d.state.delivered);
-  await sleep(200);
+  // souls#6700: the token kept is the event waited for, not a time after it was handed (200 ms was short on Windows)
+  await until(() => { try { return soulsOf(home).includes(id); } catch { return false; } });
   after.p.kill('SIGTERM');
   assert.equal((await after.done).signal, 'SIGTERM');
   assert.deepEqual([soulsOf(home), runtimes(home)], [[id], []], 'paired, and no client yet');
