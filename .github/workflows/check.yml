@@ -82,7 +82,7 @@ jobs:
           echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/walk.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
-    runs-on: windows-4525
+    runs-on: windows-2025
     timeout-minutes: 45
     env:
       BRAIN_MODE: fake
