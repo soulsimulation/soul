@@ -169,7 +169,7 @@ export function context(rows, words = '', { cursor = 0, kinds = false } = {}) {
   const text = (r) => (Array.isArray(r.text) ? r.text.join(' ') : typeof r.text === 'string' ? r.text : '');
   const matched = [...rows.values()]
     .filter((r) => r.name && !/(^|:)(body|soul)$/.test(r.kind))
-    .filter((r) => { const hay = `${r.name} ${(r.aliases ?? []).join(' ')} ${r.kind} ${(r.path ?? []).join(' ')} ${text(r)}`.toLowerCase(); return q.every((w) => hay.includes(w)); });
+    .filter((r) => { const hay = `${r.name} ${(r.aliases ?? []).join(' ')} ${(r.uses ?? []).join(' ')} ${r.kind} ${(r.path ?? []).join(' ')} ${text(r)}`.toLowerCase(); return q.every((w) => hay.includes(w)); });
   // #5926: a creator's kind records (`souls:kind`) are left out unless asked for (`--kinds`), and the answer says so.
   const all = matched.filter((r) => kinds || !isKindRow(r)).sort((a, b) => byName(a.name, b.name)), hidden = matched.length - all.length;
   const from = Math.max(Number(cursor) || 0, 0), page = all.slice(from, from + PAGE);

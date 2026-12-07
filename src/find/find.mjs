@@ -3,7 +3,8 @@
 // holds, `{ id, name, kind, path }`, its name as `brief/copy.mjs` gives it. E1's world-wide index and "where is this
 // Soul" are read through this same search, so there is no second one.
 //
-// A word scores 5 in the name, 4 in the id or an alias, 2 in the kind or in the name of what it is in (K09a, its `up`),
+// A word scores 5 in the name, 4 in the id or an alias, 3 in what the world says the row is used for (#6448, its `uses`,
+// field 109: "wait for the train" on one bench), 2 in the kind or in the name of what it is in (K09a, its `up`),
 // 1 in the verbs it offers or what the row says it is (its description, `what`, and its kind's words), and a row
 // missing any word scores nothing. The full name or a full alias scores 100 more, a whole name or alias standing in the
 // words 50 more, and so does a row whose own words hit the rest of the words once the whole name of a row it is in is
@@ -55,11 +56,11 @@ const NOT_LATIN = /(?!\p{Script=Latin})\p{L}/u;
 export const hit = (q, words) => { const b = begins(q); return words.some((w) => w === q || stem(w) === stem(q) || (b && w.startsWith(q))); };
 
 /** The fields a word may hit, in the order it is tried, with what each scores. */
-const SCORES = [['name', 5], ['id', 4], ['alias', 4], ['kind', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1], ['card', 1]];
+const SCORES = [['name', 5], ['id', 4], ['alias', 4], ['use', 3], ['kind', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1], ['card', 1]];
 const SCORE = new Map(SCORES);
 /** The first field word `w` hits, or null. */
 const fieldOf = (w, fields) => SCORES.find(([f]) => hit(w, fields[f] ?? []))?.[0] ?? null;
-const OWN = new Set(['name', 'id', 'alias', 'kind', 'state', 'verb', 'what', 'card']);
+const OWN = new Set(['name', 'id', 'alias', 'use', 'kind', 'state', 'verb', 'what', 'card']);
 
 /** catalog.mjs `score`: every word must hit a field; the name exactly adds 6. */
 export function score(q, fields) {
@@ -148,7 +149,7 @@ const wordsOf = (row) => {
   let w = WORDS.get(row);
   if (!w) {
     const upNames = upOf(row).flatMap((u) => [u.name, ...(u.aliases ?? [])].map(tokensOf)).filter((t) => t.length);
-    WORDS.set(row, (w = { name: tokensOf(row.name), id: [...tokensOf(row.id), ...tokensOf(row.soul)], alias: (row.aliases ?? []).flatMap(tokensOf), kind: kindTokens(row.kind), what: tokensOf(row.what), up: upNames.flat(), upNames, verb: [], cardWords: [], state: [], states: [], names: [tokensOf(row.name), ...(row.aliases ?? []).map(tokensOf)], heads: headsOf([row.name, ...(row.aliases ?? [])]) }));
+    WORDS.set(row, (w = { name: tokensOf(row.name), id: [...tokensOf(row.id), ...tokensOf(row.soul)], alias: (row.aliases ?? []).flatMap(tokensOf), use: (row.uses ?? []).flatMap(tokensOf), kind: kindTokens(row.kind), what: tokensOf(row.what), up: upNames.flat(), upNames, verb: [], cardWords: [], state: [], states: [], names: [tokensOf(row.name), ...(row.aliases ?? []).map(tokensOf)], heads: headsOf([row.name, ...(row.aliases ?? [])]) }));
   }
   return w;
 };
@@ -258,8 +259,9 @@ function indexOf(rows, kinds) {
   x.rows = rows;
   return x;
 }
-const FIELDS = ['name', 'id', 'alias', 'kind', 'up', 'state', 'verb', 'what'];
-/** K10: the fields holding names: the words a misspelt word is read as (never a kind's or a description's words). */
+const FIELDS = ['name', 'id', 'alias', 'use', 'kind', 'up', 'state', 'verb', 'what'];
+/** K10: the fields holding names: the words a misspelt word is read as (never a kind's, a description's or a use's
+ *  words, #6448). */
 const NAMES = ['name', 'alias', 'up'];
 function add(x, row, kinds, rows) {
   const w = withKind(row, kinds, x.kindWords, rows);
@@ -658,7 +660,7 @@ const placeWordsOf = (row) => {
 };
 
 /** K09a: why a row was found, a line per field its words hit (`name: piano`, `in: <the name it is in>`, `does: sit`,
- *  `kind`, `alias`, `id`, `is`: its kind's words for what it is; K09b `state`: the fact a word reads, `free: 2 of 2`,
+ *  `kind`, `alias`, `id`, #6448 `use: wait train`: the words of its uses that hit, `is`: its kind's words for what it is; K09b `state`: the fact a word reads, `free: 2 of 2`,
  *  `held by Oriel`, `music: silent`), and the filters it passed. */
 function whyOf(q, w, up, inside, does, is) {
   const by = new Map();
@@ -678,7 +680,7 @@ function whyOf(q, w, up, inside, does, is) {
   if (is) out.push(`state: ${(w.states ?? []).find((s) => s.word === is)?.said ?? is} (--state)`);
   return out;
 }
-const WHY = { name: 'name', id: 'id', alias: 'alias', kind: 'kind', up: 'in', state: 'state', verb: 'does', what: 'is', card: 'card' };
+const WHY = { name: 'name', id: 'id', alias: 'alias', use: 'use', kind: 'kind', up: 'in', state: 'state', verb: 'does', what: 'is', card: 'card' };
 
 /** #5926: a row that is a kind's record (`souls:kind`, any revision), not a place or a thing. */
 export const isKindRow = (r) => /(^|:)kind$/.test(String(r?.kind ?? '').replace(/@.*$/, ''));
