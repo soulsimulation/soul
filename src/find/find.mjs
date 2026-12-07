@@ -208,6 +208,26 @@ export function kindWordsOf(e) {
   const said = (key) => (typeof e.text?.[key] === 'string' ? e.text[key] : key);
   return [e.card?.category, ...(e.card?.synonyms ?? []).map(said), ...Object.keys(e.forms ?? {})].flatMap(tokensOf);
 }
+/** #6449: `kinds` with the world's words for a kind (field 110: `eden:bench`, or `bench` for any namespace) added to its
+ *  card's synonyms, which `find` reads as the word itself when it is not a key of the entry's text. */
+export function withWorldWords(kinds, said) {
+  const out = { ...kinds };
+  for (const [k, e] of Object.entries(kinds)) {
+    const words = said.get(k) ?? said.get(k.replace(/^[^:]*:/, ''));
+    if (words?.length && e && typeof e === 'object') out[k] = { ...e, card: { ...(e.card ?? {}), synonyms: [...(e.card?.synonyms ?? []), ...words] } };
+  }
+  return out;
+}
+/** #6449: `withWorldWords`, kept: the same object back while `kinds` is the same object and the world's words the same,
+ *  so `find`'s index, kept per kinds object (`INDEXES`), is built again only when field 110 changed. */
+export function keptWorldWords() {
+  let base = null, key = null, out = null;
+  return (kinds, said) => {
+    const k = said?.size ? JSON.stringify([...said]) : '';
+    if (kinds !== base || k !== key) { base = kinds; key = k; out = k ? withWorldWords(kinds, said) : kinds; }
+    return out;
+  };
+}
 /** K48 (#6192): the everyday words a kind's own card says of its things, what they are for and how they are used
  *  ("post a letter in its slot", "climb on one and go round"): its card sentence and its how-tos. */
 export function cardWordsOf(e) {
