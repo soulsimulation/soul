@@ -1,0 +1,93 @@
+{
+ "schema": "souls-named-batch/1",
+ "world": "hamlet",
+ "from": "worlds/templates/hello-hamlet.json",
+ "note": "souls#6448: what each of these things here is used for, as a creator's about (field 109): verb first, 1 to 4 words, only what this thing adds to its kind. Written before the search set's use queries and not edited to fit them. The search runner applies it with the creator's apply-batch before the test Soul is paired.",
+ "ops": [
+  {
+   "op": "about",
+   "node": "pond",
+   "uses": [
+    "skip stones"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "knoll",
+   "uses": [
+    "fly a kite",
+    "watch the sunrise"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "orchard",
+   "uses": [
+    "pick apples"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "plaza",
+   "uses": [
+    "hear the town news"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "bench",
+   "uses": [
+    "wait for friends"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "audience-bench",
+   "uses": [
+    "listen to talks"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "presenter-desk",
+   "uses": [
+    "grade papers"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "presenter-seat",
+   "uses": [
+    "take questions"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "cottage",
+   "uses": [
+    "stay the night"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "lab-reading-room",
+   "uses": [
+    "study in silence"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "lab-pond-hall",
+   "uses": [
+    "run a workshop"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "lab-start",
+   "uses": [
+    "begin the tour"
+   ]
+  }
+ ]
+}
