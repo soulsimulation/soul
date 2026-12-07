@@ -9,13 +9,15 @@ const asset = (name) => readFileSync(new URL(name, import.meta.url));
 // #6110: `map(soul)`, when given, answers `/api/map?soul=<id>` (./map-read.mjs); the page's map script is always served.
 // #6086 (K35): `recordings`, when given ({turn, film, picture}), answers the owner's yes or no (`POST /api/recordings`),
 // a moment picked to film (`POST /api/film`) and a kept picture (`/api/recording?soul=&record=`, read by the page as a blob).
+// souls#6440: and, with `clip` and `clipOf`, a clip of a row of `moments` (`POST /api/clip`, one at a time: another asked
+// while one is being made answers `busy`) and a kept clip (`/api/clip?soul=&row=`, a WebM read by the page as a blob).
 export async function startDashboard({ read, cancel, automation = null, idleMs = null, map = null, recordings = null }) {
   const token = randomBytes(32).toString('hex');
-  let origin, idle = null;
+  let origin, idle = null, clipping = false;
   const rest = () => { if (!idleMs) return; clearTimeout(idle); idle = setTimeout(() => { server.close(); server.closeAllConnections(); }, idleMs); idle.unref(); };
   const server = createServer(async (req, res) => {
     rest();
-    const send = (status, body, type = 'application/json') => { res.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
+    const send = (status, body, type = 'application/json') => { res.writeHead(status, { 'content-type': `${type}; charset=utf-8`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src blob:; media-src blob:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'" }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
     const posted = async () => {
       // The answer already sent when refused: the caller returns.
       if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json') { send(403, { ok: false, code: 'same-origin-json-required' }); return { refused: true }; }
@@ -45,6 +47,20 @@ export async function startDashboard({ read, cancel, automation = null, idleMs =
         if (!jpeg) return send(404, { ok: false, code: 'no-recording' });
         res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
         return res.end(jpeg);
+      }
+      if (recordings?.clipOf && req.method === 'GET' && path.startsWith('/api/clip?')) {
+        const q = new URLSearchParams(path.slice('/api/clip?'.length)), webm = await recordings.clipOf(q.get('soul'), q.get('row'));
+        if (!webm) return send(404, { ok: false, code: 'no-clip' });
+        res.writeHead(200, { 'content-type': 'video/webm', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
+        return res.end(webm);
+      }
+      if (recordings?.clip && req.method === 'POST' && path === '/api/clip') {
+        const { refused, input } = await posted();
+        if (refused) return;
+        if (typeof input.soul !== 'string' || typeof input.row !== 'string' || input.row.length > 40) return send(400, { ok: false, code: 'row-required' });
+        if (clipping) return send(200, { ok: false, code: 'busy', detail: 'A clip is being made for this home already; ask again when it is done.' });
+        clipping = true;
+        try { return send(200, await recordings.clip(input.soul, input.row)); } finally { clipping = false; }
       }
       if (recordings && req.method === 'POST' && ['/api/recordings', '/api/film'].includes(path)) {
         const { refused, input } = await posted();
