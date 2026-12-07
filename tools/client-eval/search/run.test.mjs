@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { creatorBatches, creatorScript, failure, judge, measures, mismatched, report, scaleOf, SET, waits } from './run.mjs';
+import { creatorBatches, creatorScript, failure, judge, measures, mismatched, pathFound, pathSample, report, scaleOf, SET, waits } from './run.mjs';
 
 const world = { regions: ['w-9'] };
 const one = { id: 'x1', world: 'eden', q: 'the bench', class: 'exact', scale: 'thing', expect: 'one', accept: [{ id: 'w-1', name: 'bench' }, { id: 'w-2', name: 'bench 2' }], set: 'tune' };
@@ -111,4 +111,19 @@ test('the set as committed: every query scorable, and a renamed row refuses the 
     assert.ok(q.expect === 'none' ? q.accept.length === 0 : q.accept.length > 0, q.id);
   }
   assert.deepEqual(mismatched([one], new Map([['w-1', { name: 'bench' }], ['w-2', { name: 'sofa' }]])), ['x1: w-2 is sofa, the set says bench 2']);
+});
+
+test('#6452 A3: the sample is named rows only, the same each run; a path given back is right first or tied with its twin', () => {
+  const many = new Map([...Array.from({ length: 300 }, (_, i) => [`r${i}`, { id: `r${i}`, name: `bench ${i}b`, kind: 'eden:bench' }]),
+    ['f', { id: 'f', name: 'floor 844', kind: 'eden:floor' }], ['k', { id: 'k', name: 'oven', kind: 'souls:kind' }]]);
+  const s = pathSample('eden', many);
+  assert.equal(s.length, 200);
+  assert.ok(!s.some((r) => r.id === 'f' || r.id === 'k'));
+  assert.deepEqual(pathSample('eden', many).map((r) => r.id), s.map((r) => r.id));
+  assert.notDeepEqual(pathSample('mars', many).map((r) => r.id), s.map((r) => r.id), 'each world its own draw');
+  const p = 'Eden / Cafe / counter';
+  assert.equal(pathFound('a', p, { found: [{ id: 'a', path: p }] }), true);
+  assert.equal(pathFound('b', p, { found: [{ id: 'a', path: p }, { id: 'b', path: p }], tied: 2 }), true, 'a twin: same name, same chain');
+  assert.equal(pathFound('b', p, { found: [{ id: 'a', path: p }, { id: 'b', path: p }] }), false, 'second, not tied');
+  assert.equal(pathFound('b', p, { found: [{ id: 'a', path: 'Eden / counter' }, { id: 'b', path: p }], tied: 2 }), false);
 });

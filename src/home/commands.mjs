@@ -373,7 +373,7 @@ export async function homeCommand(home, command, args = [], options = {}) {
     if (args.length === 1 && args[0] === '--json') return dashboard(home);
     if (args.length === 1 && args[0] === '--serve') {
       // Loaded here only: `look` and every other command never load the page server or node:http.
-      const [{ startDashboard }, { soulBasics, unattendedNow }, { automationView }, { soulDays }] = await Promise.all([import('./dashboard.mjs'), import('./dashboard-data.mjs'), import('./automation.mjs'), import('./soul-day.mjs')]);
+      const [{ startDashboard }, { soulBasics, unattendedNow, homeMoments }, { automationView }, { soulDays }] = await Promise.all([import('./dashboard.mjs'), import('./dashboard-data.mjs'), import('./automation.mjs'), import('./soul-day.mjs')]);
       // #6086 (K35): whether this machine has a headless browser, looked for once; a recording is made only on the owner's click.
       let browser;
       const pwOf = async () => (browser !== undefined ? browser : (browser = (await import('../shoot/recall.mjs')).playwrightFor(home, process.env)));
@@ -382,8 +382,25 @@ export async function homeCommand(home, command, args = [], options = {}) {
         turn: async (soul, on) => (await import('../shoot/recordings.mjs')).setRecordings(mine(soul), { on }),
         film: async (soul, record) => { mine(soul); const { filmMoment } = await import('../shoot/recall.mjs'); return filmMoment({ home, soul, record, env: process.env, pw: await pwOf() }); },
         picture: async (soul, record) => (await import('../shoot/recordings.mjs')).pictureOf(mine(soul), record),
+        // souls#6440: a row of `moments`, clipped as `recordings clip <row id>` clips it, by the Soul that would film it.
+        clip: async (soul, row) => {
+          mine(soul);
+          const { rowById } = await import('../shoot/moments.mjs'), r = rowById(home, listSouls(home), row);
+          if (r?.film?.soul !== soul) return { ok: false, code: 'no-such-moment', detail: 'this moment is no longer in its memory' };
+          const { recordingsCommand } = await import('../shoot/recall.mjs');
+          try { return await recordingsCommand(home, soul, ['clip', r.film.record], { env: process.env, pw: await pwOf(), ...(r.film.moment ? { moments: { [r.film.record]: r.film.moment } } : {}) }); }
+          catch (e) { return { ok: false, code: e.code ?? 'clip-failed', detail: String(e.message).split('\n')[0].slice(0, 200) }; }
+        },
+        clipOf: async (soul, row) => {
+          const dir = mine(soul), [{ rowById }, { readRecordings, recordingsDir }] = await Promise.all([import('../shoot/moments.mjs'), import('../shoot/recordings.mjs')]);
+          const r = rowById(home, listSouls(home), row), kept = r?.film?.soul === soul ? readRecordings(dir).clips.find((c) => c.record === r.film.record) : null;
+          try { return kept ? readFileSync(join(recordingsDir(dir), kept.file)) : null; } catch { return null; }
+        },
       };
-      const read = async () => { const d = await dashboard(home), [basics, unattended] = await Promise.all([soulBasics(home, d.souls), unattendedNow(home, d.souls)]); return { ...d, basics, unattended, days: soulDays(home, d.souls), browser: !!await pwOf() }; };
+      const read = async () => {
+        const d = await dashboard(home), browser = !!await pwOf(), [basics, unattended, moments] = await Promise.all([soulBasics(home, d.souls), unattendedNow(home, d.souls), homeMoments(home, d.souls, { browser, env: process.env })]);
+        return { ...d, basics, unattended, days: soulDays(home, d.souls), browser, moments };
+      };
       const page = await startDashboard({ read, cancel: (soul, id) => cancelIntention(home, soul, id, listSouls(home)), automation: () => automationView({ home }), idleMs: DASHBOARD_IDLE_MS,
         map: async (soul) => (await import('./map-read.mjs')).soulMap(home, soul), recordings }); // #6110: the overhead map
       return { ok: true, url: page.url, automation: page.automation, note: 'Open this local page in your browser; automation is its Automation page. It closes after an hour unused, or with Ctrl-C. Ordinary dashboard preserves JSON output.' };

@@ -169,6 +169,12 @@ export function build({ out, version, min = '0.0.0', pkg, strict = false, commit
   return soulClient;
 }
 
+/** souls#6421: the start of creator.md, which stands alone: up to the end of its "Read when needed" paragraph. */
+export function creatorStart(text) {
+  const k = text.indexOf('**Read when needed.**');
+  return k < 0 ? null : text.slice(0, text.indexOf('\n\n', k) + 1);
+}
+
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const opt = (n) => { const k = args.indexOf(n); return k >= 0 ? args[k + 1] : undefined; };

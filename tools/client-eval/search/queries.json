@@ -305,6 +305,26 @@
   {"id": "h049", "world": "hamlet", "q": "where can I grade papers", "class": "use", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-42", "name": "presenter-desk"}], "set": "held"},
   {"id": "h050", "world": "hamlet", "q": "somewhere to take questions", "class": "use", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-41", "name": "presenter-seat"}], "set": "tune"},
   {"id": "h051", "world": "hamlet", "q": "where can I stay the night", "class": "use", "scale": "building", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-9", "name": "cottage"}], "set": "tune"},
-  {"id": "h052", "world": "hamlet", "q": "where can I study in silence", "class": "use", "scale": "building", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-54", "name": "lab-reading-room"}], "set": "tune"}
+  {"id": "h052", "world": "hamlet", "q": "where can I study in silence", "class": "use", "scale": "building", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-54", "name": "lab-reading-room"}], "set": "tune"},
+  {"id": "e125", "world": "eden", "q": "land-abbey-cloister-court / Kitchen / kitchen-counter", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-5924", "name": "kitchen-counter"}], "set": "tune"},
+  {"id": "e126", "world": "eden", "q": "hillside-home-14 / Kitchen / kitchen-counter", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-8370", "name": "kitchen-counter"}], "set": "tune"},
+  {"id": "e127", "world": "eden", "q": "alpine-chalet-3 / Bedroom 2", "class": "path", "scale": "place", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-7665", "name": "Bedroom 2"}], "set": "held"},
+  {"id": "e128", "world": "eden", "q": "cliff-house-24 / Landing / landing-lamp", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-8109", "name": "landing-lamp"}], "set": "tune"},
+  {"id": "e129", "world": "eden", "q": "region-vineyard-villa / Living room / living-armchair", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-6112", "name": "living-armchair"}], "set": "tune"},
+  {"id": "e130", "world": "eden", "q": "suburb-house-16 > Bedroom 2", "class": "path", "scale": "place", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-4859", "name": "Bedroom 2"}], "set": "held"},
+  {"id": "e131", "world": "eden", "q": "place-region-harbour / region-harbour-lighthouse / Entrance", "class": "path", "scale": "place", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-1430", "name": "Entrance"}], "set": "tune"},
+  {"id": "e132", "world": "eden", "q": "land-abbey-cloister-court / Nowhere / kitchen-counter", "class": "path", "scale": "thing", "expect": "none", "accept": [], "set": "held"},
+  {"id": "m119", "world": "mars", "q": "chiba / Cinema / tier", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-224", "name": "tier"}], "set": "held"},
+  {"id": "m120", "world": "mars", "q": "camp-tracks / creosote-scrub", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-28", "name": "creosote-scrub"}], "set": "tune"},
+  {"id": "m121", "world": "mars", "q": "camp-tracks / race-track-tracks", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-26", "name": "race-track-tracks"}], "set": "tune"},
+  {"id": "m122", "world": "mars", "q": "OG / clubhouse-sofa", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-152", "name": "clubhouse-sofa"}], "set": "tune"},
+  {"id": "m123", "world": "mars", "q": "Garden and water tank / garden-bed", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-218", "name": "garden-bed"}], "set": "tune"},
+  {"id": "m124", "world": "mars", "q": "chiba / Gallery / tier", "class": "path", "scale": "thing", "expect": "none", "accept": [], "set": "held"},
+  {"id": "h053", "world": "hamlet", "q": "lab-pond-hall / Hall", "class": "path", "scale": "place", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-46", "name": "Hall"}], "set": "tune"},
+  {"id": "h054", "world": "hamlet", "q": "lab-reading-room / Hall", "class": "path", "scale": "place", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-56", "name": "Hall"}], "set": "tune"},
+  {"id": "h055", "world": "hamlet", "q": "knoll / cottage / bench", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-12", "name": "bench"}], "set": "held"},
+  {"id": "h056", "world": "hamlet", "q": "lab-presentation-hall / Hall / presenter-seat", "class": "path", "scale": "thing", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-41", "name": "presenter-seat"}], "set": "tune"},
+  {"id": "h057", "world": "hamlet", "q": "pond shore / pond", "class": "path", "scale": "place", "expect": "one", "accept": [{"id": "cd5ce79e0e0cf90b312c5ba60b941f58-68", "name": "pond"}], "set": "tune"},
+  {"id": "h058", "world": "hamlet", "q": "lab-pond-hall / presenter-desk", "class": "path", "scale": "thing", "expect": "none", "accept": [], "set": "held"}
  ]
 }

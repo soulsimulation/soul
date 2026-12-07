@@ -13,7 +13,7 @@ import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { cloneFile, moveByOps, removeOps, selectOf } from '../creator/things.mjs';
-import { TRACE_MOST } from '../creator/trace.mjs';
+import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { placeOf } from './reads.mjs';
 
@@ -145,14 +145,15 @@ async function editOnce(req) {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
     editsWaiting.set(sequence, (a) => { clearTimeout(t); editsWaiting.delete(sequence); ok(a); });
   });
+  const sent = performance.now();
   if (bytes.length > INTENT_MOST) {
     // #3695: an edit over the agents' frame limit (a landform's tiles) goes by the gateway's creator route; its
     // answer comes on this socket as any edit's does.
     const r = await sendBulk(bytes, sequence);
     if (r) { editsWaiting.get(sequence)?.(null); return closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
   } else if (daemon.signedIn) send(bytes, sequence, 1); else queued.push({ bytes, sequence, ranked: 1 });
-  const a = await got;
-  if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true }, null, { now: true });
+  const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
+  if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1) {
     // This daemon's edits, newest last, for undoing a whole build (G4's history is the world's; this is a mirror).
     const e = (state.edits ??= { done: [], undone: [] });
@@ -165,6 +166,7 @@ async function editOnce(req) {
   const out = a.answer === 1
     ? { ok: true, sequence, ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}) };
+  out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
   // is made again from the copy brought current, once.
   if (out.code === 'edit.stale' && req.world && !req.again) return editOnce({ ...req, again: true });

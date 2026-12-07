@@ -1,0 +1,41 @@
+{
+  "_": "The scripted driver's fixed commands per brief (souls#6462): what a fresh agent would send, in the same shape, with no model. Each step is a Read of a file in the Souls folder (`read`) or the words after `node ~/souls/soul.mjs god` (`run`); `{name}` is a value an earlier step kept (`keep`: a path into its answer), `{name+n}` that value plus n. `open` runs first for every brief.",
+  "open": [
+    {"read": "creator.md"},
+    {"run": "status"},
+    {"run": "where 0,0", "keep": {"near": "nearest.0.id"}},
+    {"run": "describe {near}", "keep": {"ground": "in.0.id"}}
+  ],
+  "cafe": [
+    {"run": "free 6x6 --near 6,6", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "place eden:parasol_table --in {ground} --at {x},0,{z} --title 'Corner cafe'", "keep": {"table": "names.1"}},
+    {"run": "place eden:chair --beside {table} --dir w --facing {table}"},
+    {"run": "place eden:chair --beside {table} --dir e --facing {table}"},
+    {"run": "place eden:cup --on {table}"},
+    {"run": "place eden:kettle --beside {table} --dir n"}
+  ],
+  "dance-hall": [
+    {"run": "free 16x16 --near 0,24", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "place eden:dance_floor --in {ground} --at {x},0,{z} --title 'Dance hall'", "keep": {"floor": "names.1"}},
+    {"run": "name-place 'Dance hall' --around {floor} --what 'Dancing for twenty, every evening.'"}
+  ],
+  "cottage": [
+    {"run": "free 12x12 --near -14,14", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "place eden:cottage --in {ground} --at {x},0,{z} --title 'Rose cottage'", "keep": {"cottage": "names.1"}},
+    {"run": "furnish {cottage}"},
+    {"run": "free 5x5 --near {x},{z+9}", "keep": {"gx": "at.0", "gz": "at.1"}},
+    {"run": "place eden:flower_garden --in {ground} --at {gx},0,{gz}", "keep": {"garden": "names.1"}},
+    {"run": "name-place 'Rose garden' --around {garden}"}
+  ],
+  "lamp-posts": [
+    {"run": "free 32x4 --near 40,-40", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "place eden:footpath --path '[[{x-15},{z}],[{x+15},{z}]]' --width 2"},
+    {"run": "place eden:lamp_post --in {ground} --at {x},0,{z+1.5} --row 10 --gap 3"}
+  ],
+  "model-seat": [
+    {"run": "upload seat.glb", "keep": {"hash": "hash"}},
+    {"run": "batch '[{\"op\":\"define\",\"entry\":{\"format\":\"souls-entry/1\",\"kind\":\"props:model_seat\",\"owner\":\"thing\",\"points\":{\"front\":{\"role\":\"stand\",\"at_mm\":[0,0,500],\"yaw_mdeg\":180000}},\"slots\":{\"seat\":{\"admits\":\"body\",\"posture\":\"sit\",\"most\":1,\"at_mm\":[0,450,0],\"stand\":\"front\"}},\"geometry\":{\"bounds_mm\":[440,950,420]},\"forms\":{\"sit\":{\"who\":\"anyone\",\"starts\":\"act\",\"takes\":{\"seat\":{\"type\":\"slot\",\"select\":{\"of\":\"free_slots\",\"in\":\"this\",\"anchor\":\"me\",\"order\":\"nearest\",\"rank\":1}}},\"needs\":[{\"need\":\"slot_free\",\"slot\":{\"arg\":\"seat\"}}],\"steps\":[{\"step\":\"walk_to\",\"point\":{\"arg\":\"seat\"}},{\"step\":\"sit\",\"slot\":{\"arg\":\"seat\"}}],\"effects\":[{\"change\":\"reparent\",\"what\":\"actor\",\"into\":{\"arg\":\"seat\"},\"event\":\"sat_down\"}]}},\"looks\":{\"model\":\"upload:{hash}\"},\"text\":{\"card\":\"A seat made from an imported model.\"},\"card\":{\"text\":\"card\",\"category\":\"furniture\",\"synonyms\":[\"seat\"]}}}]'", "keep": {"kind": "defines.0"}},
+    {"run": "free 3x3 --near -6,6", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "place {kind} --in {ground} --at {x},0,{z} --title 'Model seat'"}
+  ]
+}

@@ -34,7 +34,8 @@
 //                                             them, `--done <n>` and `--clear` end them (at most 5, 300 bytes each)
 //   souls.mjs listening [yes|no]              the owner's answer to live listening, kept in the Soul's folder (D2);
 //                                             `help awake` (or `help listening`): the stop and each harness's way
-//   souls.mjs find <words...> [--limit n] [--kinds]   one search over the copy (--kinds: kind records too)
+//   souls.mjs find <words...> [--limit n] [--kinds] [--path]   one search over the copy (--kinds: kind records too;
+//                                             --path: each answer's place path; words with " / " are one)
 //   souls.mjs pair <world url> --name "<Name>"   asks the world's directory for a Soul: prints a link and a code for
 //                                             the owner, keeps the request and returns (N13); nothing is left running
 //   souls.mjs pair <world url> --name "<Name>" --wait [--within <s>] [--another]   souls#6416: pair, then start, in one
@@ -412,6 +413,7 @@ async function local({ local: op, soul: named, since, refs, force, ...asked }, h
   // K12: an activity's words go first to the Soul's running client, which holds the creator's own kinds too.
   if (op === 'help') return (asked.topic !== undefined && !pageOf(asked.topic) && await clientHelp(home, named, asked.topic)) || help(home, named, asked.topic);
   if (op === 'listening') return listening(home, named, asked.args);
+  if (op === 'first') return firstHere(home, named, asked);
   const kept =existsSync(join(home, 'souls')) ? readdirSync(join(home, 'souls')).filter((s) => existsSync(join(soulDirOf(home, s), 'memory'))) : [];
   // A newly paired Soul has no memory folder yet, and may still remember.
   const souls = op === 'remember' ? [...new Set([...kept, ...soulsWithTokens(home)])] : kept;
@@ -420,6 +422,20 @@ async function local({ local: op, soul: named, since, refs, force, ...asked }, h
   if (op === 'remember') return { ok: true, soul, ...rememberIn(home, soul, asked.args) };
   if (op === 'digest') return { ok: true, soul, ...digestOf(soulDirOf(home, soul), { since, refs }) };
   return { ok: true, soul, ...(await consolidateIn(home, soulDirOf(home, soul), { force })) };
+}
+
+/** souls#6417: the Soul's name for its command lines when the home holds several Souls (its id if another shares it). */
+function lineName(home, soul) {
+  const souls = listSouls(home), name = souls.find((s) => s.id === soul)?.name;
+  return { several: soulsWithTokens(home).length > 1, name: name && souls.filter((s) => s.name?.toLowerCase() === name.toLowerCase()).length === 1 ? name : soul };
+}
+
+/** souls#6417: `first [--why] [--again]`, the first walk, made from the Soul's own copy by asking its client. */
+async function firstHere(home, named, { why, again }) {
+  const soul = chooseSoul(home, named, soulsWithTokens(home));
+  const { firstCommand } = await import('../pair/first.mjs');
+  return firstCommand({ dir: soulDirOf(home, soul), soul, ...lineName(home, soul), why, again,
+    ask: (r, ms) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: Math.min(ms, DAEMON_PATIENCE_MS) }) });
 }
 
 /**
@@ -588,11 +604,11 @@ export const PAIR_ANSWER_MOST = 1024;
  * PAIR_ANSWER_MOST bytes: `say` is shortened to fit, never a field dropped. `where` is the place's name from a first
  * look; `listening yes` is kept unless an answer is kept already.
  */
-export function pairAnswer({ step = 'started', soul, name, where = null, see = null, say, listen = listenOf(), extra = {}, several = null }) {
+export function pairAnswer({ step = 'started', soul, name, where = null, see = null, say, next = [], listen = listenOf(), extra = {}, several = null }) {
   // souls#6418: in a home of two or more, every printed command names this Soul, and say starts with why
   const tail = several ? ` --soul ${several.word}` : '';
   const answer = { ok: true, step, soul, name: name ?? null, ...(several ? { souls: several.names } : {}), ...extra, where, see,
-    say: several ? `${severalLine(several, name)} ${say}` : say, next: [], listen: `${listen}${tail}`, help: `${commandPrefix()} help skill${tail}` };
+    say: several ? `${severalLine(several, name)} ${say}` : say, next, listen: `${listen}${tail}`, help: `${commandPrefix()} help skill${tail}` };
   // shortened from its end until the bytes fit: by at least a quarter of what is over (a character is at most 4 bytes)
   const over = () => Buffer.byteLength(JSON.stringify(answer)) - PAIR_ANSWER_MOST;
   for (let text = answer.say; over() > 0 && text;) { text = text.slice(0, -Math.max(1, Math.ceil(over() / 4))); answer.say = text ? `${text}…` : ''; }
@@ -621,6 +637,8 @@ function severalLine({ names, word, login }, name) {
 
 /** souls#6416: how long `pair --wait` asks a first look for the place its Soul arrived at, all its looks together. */
 export const WHERE_WITHIN_MS = 6000;
+/** souls#6417: how long the first walk waits for the copy to answer without a gap, after that look has waited. */
+const FIRST_LOOK_MS = 2000;
 /**
  * souls#6416: `pair --wait`'s answer once the Soul's client runs. `ask(req, ms)` asks the Soul's client; each look is
  * given only the time left of `within`, so a client that does not answer costs at most that, never its full patience.
@@ -636,10 +654,24 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
   const where = look?.place?.name ?? look?.room?.name ?? null;
   const dir = soulDirOf(home, soul);
   if (!listeningOf(dir)) setListening(dir, 'yes');
-  const who = name || 'your Soul', several = severalOf(home, soul);
-  return pairAnswer({ soul, name, where, see: seeOf(home, soul, world), several,
-    say: `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until \`${commandPrefix()} quit${several ? ` --soul ${several.word}` : ''}\` or Disconnect on its card. ` +
-      `Run the help command once, then the listen command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
+  // souls#6417: the first walk, once: up to three acts from the Soul's own copy, within the answer's bytes.
+  const { firstGiven, firstWalk, markFirst, firstNext } = await import('../pair/first.mjs');
+  const lines = lineName(home, soul), several = severalOf(home, soul);
+  // a client whose copy gave no place above (or never answered) is not asked again
+  // The look above has waited already, so the walk's own wait for the copy is short. A failure here never costs the
+  // pairing answer: it is given with no walk, as if none were offered.
+  let next = [];
+  try {
+    if (!firstGiven(dir) && where) next = firstNext(await firstWalk({ ask: (r, ms) => ask(r, Math.min(ms, DAEMON_PATIENCE_MS)), soul: lines.name, several: !!several, within: FIRST_LOOK_MS }));
+    if (next.length) markFirst(dir, next);
+  } catch { next = []; }
+  const who = name || 'your Soul', quit = `\`${commandPrefix()} quit${several ? ` --soul ${several.word}` : ''}\``;
+  // With a walk, what to do comes first: the end of say is what is cut when the answer is over its bytes.
+  return pairAnswer({ soul, name, where, see: seeOf(home, soul, world), next, several,
+    say: next.length ? `${who} is in the world${where ? ` at ${where}` : ''}. Tell your user ${who} has arrived; unless your user said no walk, send the acts in next one at a time, a plain line to your user after each. ` +
+        `Run the listen command, so your user's page reaches you, then the help command, and ask what they would like next. Its client runs on this computer until ${quit} or Disconnect on its card.`
+      : `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until ${quit} or Disconnect on its card. ` +
+        `Run the help command once, then the listen command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
 }
 
 /** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */

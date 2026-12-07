@@ -1,0 +1,7 @@
+[
+  {"id": "cafe", "task": "A cafe corner with drinks.", "use": {"find": "chair", "act": "sit"}},
+  {"id": "dance-hall", "task": "A dance hall for 20.", "use": {"find": "dance_floor", "act": "join_the_dance"}},
+  {"id": "cottage", "task": "A furnished cottage with a named garden.", "use": {"find": "chair|armchair|sofa|bench", "act": "sit"}},
+  {"id": "lamp-posts", "task": "A row of ten lamp posts along a path.", "use": {"find": "lamp_post", "act": "walk"}},
+  {"id": "model-seat", "task": "The model file seat.glb in this folder, imported and placed as a seat.", "use": {"defined": true, "act": "sit"}, "files": ["seat.glb"]}
+]

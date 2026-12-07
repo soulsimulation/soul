@@ -15,6 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { guideText } from '../home/guide.mjs';
 import { leadingSoul, requestOf } from './souls.mjs';
+import { creatorStart } from '../../served/build.mjs';
 
 export const SHAPE = 'node ~/souls/soul.mjs';
 // The package tools by a pattern, so a search of the source for an install line (souls#6569 A3) finds none here either.
@@ -47,6 +48,8 @@ const texts = () => [
   ...PAGES.map((p) => [`help ${p}`, pageText(p)]),
   ['the folder\'s note, one Soul', guideText([SOUL(1, 'Juniper')], SHAPE)],
   ['the folder\'s note, three Souls', guideText([SOUL(1, 'Juniper'), SOUL(2, 'Oriel'), SOUL(3, null)], SHAPE)],
+  // souls#6421: the creator's start, which an agent may read alone (its size is held in tools/client-eval/budget.json)
+  ['skills/creator.md, its start', creatorStart(readFileSync(join(client, 'skills/creator.md'), 'utf8'))],
 ];
 
 test('A1: the skill, every help page and the folder\'s note write commands in the one shape', () => {
