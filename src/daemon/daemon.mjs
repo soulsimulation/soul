@@ -2743,10 +2743,9 @@ function filterWakes(now) {
     const a = filterNow(r.filter);
     if (!a) return;
     if (!filterChanged(r, a)) continue;
-    r.fired++;
     fired = true;
-    wakes.merge([{ rule: r.id, why: r.why ?? 'what a filter finds changed', count: 1, at: now, filter: { found: a.names, count: a.ids.length },
-      intention: { words: r.why, setAt: r.setAt }, priority: 'events' }]);
+    wakes.fire(r, { rule: r.id, why: r.why ?? 'what a filter finds changed', count: 1, at: now, filter: { found: a.names, count: a.ids.length },
+      intention: { words: r.why, setAt: r.setAt }, priority: 'events' }, now);
   }
   filterSeen = copyVersion;
   saveWakesIfChanged();

@@ -42,5 +42,7 @@ A real harness (Claude Code run headless, Codex, OpenClaw) is wrapped the same w
 
 The results, per harness, are in section 5 of the contract and in `help harnesses`.
 
-Not run yet: check 9 (the wake budget across six firings: words of others are not yet charged to the one budget) and
-the plan step (`plan` is K28's); their rows say so.
+Check 9 (the wake budget across six firings) is a check of the client alone, so it runs beside the daemon's other wake
+checks, in `src/wake/mail.test.mjs` (the `world` job), not in the kit: a rule with no cooldown fires six times under the
+default budget; four deliveries, the other two firings wait merged into one, and the owner's message is handed at once
+(souls#6433). The kit's row points there. Not run yet: the plan step (`plan` is K28's); its row says so.

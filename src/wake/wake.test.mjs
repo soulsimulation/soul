@@ -30,8 +30,9 @@ test('a rule matches R9 events and queues a wake; another Soul\'s event is marke
 test('A2: wakes in any hour never pass the owner\'s budget, with a reader always open and an event every 10 s', () => {
   for (const [name, most] of [['quiet', 4], ['normal', 12], ['lively', 60], [3, 3]]) {
     const w = new Wakes(ME);
-    w.add(spokeToMe, T0);
-    w.add({ when: { event: 'eden:wave' } }, T0);
+    // No cooldown (souls#6433), so the budget alone holds them.
+    w.add({ ...spokeToMe, every: '0s' }, T0);
+    w.add({ when: { event: 'eden:wave' }, every: '0s' }, T0);
     w.op({ do: 'budget', hour: name, day: null }, T0);
     const handed = []; // when each delivery was made
     for (let t = T0; t < T0 + 5 * HOUR; t += 10_000) {
@@ -50,7 +51,7 @@ test('A2: wakes in any hour never pass the owner\'s budget, with a reader always
   }
   // A day cap holds beside the hour's; there is no unlimited (K29).
   const d = new Wakes(ME);
-  d.add(spokeToMe, T0);
+  d.add({ ...spokeToMe, every: '0s' }, T0);
   d.op({ do: 'budget', hour: 'lively', day: 5 }, T0);
   let n = 0;
   for (let t = T0; t < T0 + 3 * HOUR; t += MIN) { d.onEvent(said(ADA, t), t); if (d.deliver(t).length) { n++; d.confirm(); } }
@@ -147,4 +148,94 @@ test('#6349 A3: a listener that dies with a wake in hand: the next is given it a
   assert.deepEqual(again.map((x) => x.wakeId), ['wake-1']);
   assert.deepEqual(w.deliver(T0 + MIN), [], 'not handed a second time as a new delivery');
   assert.equal(readTurns(home).filter((r) => r.charged).length, 1, 'charged once');
+});
+
+test('souls#6433 A1: `every` is a rule\'s cooldown: three firings in 30 minutes are handed as two items, the second with count 2 at its end', async () => {
+  const { mkdtempSync } = await import('node:fs'), { tmpdir } = await import('node:os'), { join } = await import('node:path');
+  const w = new Wakes(ME, { home: mkdtempSync(join(tmpdir(), 'k6433-')) });
+  w.op({ do: 'add', rule: { ...spokeToMe, every: '30m' } }, T0);
+  assert.equal(w.rules[0].everyMs, 30 * MIN);
+  // A listener always attached: it asks at each firing, and again when nextFree says.
+  w.onEvent(said(ADA, 1), T0);
+  assert.deepEqual(w.deliver(T0).map((x) => [x.rule, x.count]), [['w1', 1]]);
+  w.confirm();
+  w.onEvent(said(ADA, 2), T0 + 5 * MIN);
+  assert.deepEqual(w.deliver(T0 + 5 * MIN), [], 'in the cooldown: it waits');
+  w.onEvent(said(ADA, 3), T0 + 20 * MIN);
+  assert.deepEqual(w.deliver(T0 + 20 * MIN), []);
+  assert.equal(w.due(T0 + 20 * MIN), false);
+  assert.equal(w.nextFree(T0 + 20 * MIN), T0 + 30 * MIN, 'a listener is told to look again at the cooldown\'s end');
+  assert.deepEqual(w.deliver(T0 + 30 * MIN).map((x) => [x.rule, x.count, x.at]), [['w1', 2, T0 + 20 * MIN]]);
+  assert.deepEqual(w.view(T0 + 30 * MIN).rules[0].today, { fired: 3, turns: 2, held: 2 });
+  assert.equal(w.view(T0 + 30 * MIN).rules[0].every, '30m');
+  // A rule saved before `every` reads as 10 minutes; what no rule of the owner's queued (a schedule's wake) never cools.
+  const old = new Wakes(ME, { saved: { rules: [{ id: 'w1', when: { event: ['eden:say'] }, why: null, fired: 0, expiresAt: null }], next: 2 } });
+  old.onEvent(said(ADA, 1), T0);
+  assert.equal(old.deliver(T0).length, 1);
+  old.confirm();
+  old.onEvent(said(ADA, 2), T0 + MIN);
+  old.merge([{ rule: 's1', why: 'the talk starts', count: 1, at: T0 + MIN, priority: 'promises' }]);
+  assert.deepEqual(old.deliver(T0 + MIN).map((x) => x.rule), ['s1'], 'the scheduled wake goes; the rule\'s waits');
+  assert.equal(old.nextFree(T0 + MIN), T0 + 10 * MIN);
+  assert.equal(old.view(T0).rules[0].every, '10m');
+  // A wake handed and not taken comes back after HELD_MS and goes at once, cooldown or not.
+  const back = new Wakes(ME);
+  back.add({ ...spokeToMe, every: '1h' }, T0);
+  back.onEvent(said(ADA, 1), T0);
+  assert.equal(back.deliver(T0).length, 1);
+  assert.deepEqual(back.deliver(T0 + HELD_MS).map((x) => x.wakeId), ['wake-1']);
+  // Refused by name.
+  assert.throws(() => w.add({ ...spokeToMe, every: 'soon' }, T0), { code: 'wake-every-not-a-duration' });
+});
+
+test('souls#6433 A2: `wake try` answers a count and its turns under the budget and the cooldown over a recorded day, and changes nothing', async () => {
+  const { mkdtempSync, readdirSync, readFileSync } = await import('node:fs'), { tmpdir } = await import('node:os'), { join } = await import('node:path');
+  const home = mkdtempSync(join(tmpdir(), 'k6433-try-')), w = new Wakes(ME, { home, nameOf: () => 'Oriel' });
+  w.add({ when: { event: 'eden:wave' } }, T0);
+  const arrives = (t) => ({ name: 'souls:move-ended', fields: { 1: ADA }, actor: ADA, toMe: false, sequence: t });
+  // A recorded day: Ada arrives every 20 minutes for two hours (an hour after the start), Bo once; words all day.
+  const day = [[T0 - 25 * HOUR, arrives(0)], [T0 - 10 * HOUR, { ...arrives(9), actor: 's_bo' }]]; // the first over a day old when asked
+  for (let k = 0; k < 6; k++) day.push([T0 - 23 * HOUR + k * 20 * MIN, arrives(k + 1)]);
+  for (let t = T0 - 22 * HOUR; t < T0; t += 30 * MIN) {
+    day.push([t, { name: 'souls:said', fields: { 1: t % (2 * HOUR) ? 'hello' : 'Oriel, a hand?' }, actor: ADA, toMe: false, sequence: t }]);
+    day.push([t, { name: 'eden:wave', actor: ME, toMe: false }]); // its own: never matches
+  }
+  for (const [t, e] of day.sort((a, b) => a[0] - b[0])) w.onEvent(e, t);
+  const files = () => readdirSync(home, { recursive: true }).sort().map((f) => { try { return [f, readFileSync(join(home, f), 'utf8')]; } catch { return [f, null]; } });
+  const before = [JSON.stringify(w.snapshot()), files()];
+  const ada = { when: { event: 'souls:move-ended', from: [ADA] }, every: '30m' };
+  const out = w.op({ do: 'try', rule: ada }, T0);
+  // Handed at 0, 30, 60, 90, 120 minutes after the first: 5 turns; every firing but the first waited.
+  assert.deepEqual([out.tried.fired, out.tried.turns, out.tried.held, out.tried.waiting], [6, 5, 5, false]);
+  assert.deepEqual(out.tried.budget, { hour: 4, day: 24 });
+  assert.equal(out.tried.every, '30m');
+  assert.match(out.tried.say, /fired 6 times: 5 turns of the day's 24 with a cooldown of 30m/);
+  // Words every 30 minutes with no cooldown: the day's 24 turns, then the rest wait.
+  const words = w.try({ when: { event: 'souls:said' }, every: '0s' }, T0);
+  assert.deepEqual([words.fired, words.turns, words.held, words.waiting], [44, 24, 20, true]);
+  // A `called` rule hears its name as the Soul's own name now.
+  assert.equal(w.try({ when: { event: 'souls:said' }, called: true }, T0).fired, 11);
+  assert.equal(w.try({ when: { event: 'eden:wave' } }, T0).fired, 0, 'what the Soul did itself never fires a rule');
+  assert.deepEqual([JSON.stringify(w.snapshot()), files()], before, 'nothing added, no file written');
+  for (const rule of [{ filter: { find: 'chair', near: 'me', within: 20 } }, { when: { event: 'client:idle', fields: { 1: 1800 } } }]) {
+    assert.throws(() => w.op({ do: 'try', rule }, T0), { code: 'wake-try-unknown' });
+  }
+  assert.throws(() => w.op({ do: 'try', rule: { when: {} } }, T0), { code: 'when-event-not-a-name' });
+});
+
+test('souls#6433 A5: help wakes: eight wishes, each with its rule and cooldown or "not yet"; its rules are ones `wake add` takes', async () => {
+  const { pageText } = await import('../help/pages.mjs');
+  const { wakeOf } = await import('../cli/souls.mjs');
+  const page = pageText('wakes');
+  assert.ok(Buffer.byteLength(page) <= 2500, `${Buffer.byteLength(page)} bytes`);
+  const wishes = page.split('\n').filter((l) => /^\d\. /.test(l));
+  assert.equal(wishes.length, 8, wishes.join('\n'));
+  for (const l of wishes) assert.match(l, /`wake add [^`]+`|not yet|no rule/, l);
+  const rules = [...page.matchAll(/`wake (add|try) ([^`]+)`/g)].map((m) => [m[1], m[2].replaceAll('<soul id>', ADA).replaceAll('<words>', 'bench').replaceAll('<minutes>', '30')]);
+  assert.ok(rules.length >= 6);
+  for (const [what, words] of rules) {
+    const req = wakeOf([what, ...(words.startsWith("'") ? [words.slice(1, -1)] : words.split(' '))]);
+    assert.equal(req.refused, undefined, `${what} ${words}: ${req.detail}`);
+    if (what === 'add') new Wakes(ME).add(req.rule, T0);
+  }
 });

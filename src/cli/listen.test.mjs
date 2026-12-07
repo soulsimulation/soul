@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
+import { WAKES } from './request.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { listen, requestOf, wakeOf } from './souls.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
@@ -301,7 +302,8 @@ test('I3: another Soul walking up and stopping wakes listen --follow\'s soul-arr
     const bodyOf = (who) => waitFor(() => as(who, 'status').body ?? null, 30_000);
     const [bodyA, bodyB] = [await bodyOf(a), await bodyOf(b)];
     assert.notEqual(bodyA, bodyB);
-    assert.ok(as(a, 'wake', 'add', 'soul-arrives').added, 'the rule added');
+    // soul-arrives with no cooldown (souls#6433): the five arrivals come minutes apart, each one a wake.
+    assert.ok(as(a, 'wake', 'add', JSON.stringify({ ...WAKES['soul-arrives'](), every: '0s' })).added, 'the rule added');
     as(a, 'wake', 'budget', 'lively');
     const p = spawn(process.execPath, [CLI, 'listen', '--follow'], { cwd: a.cwd, env: { PATH: process.env.PATH, SOULS_HOME: a.h, SOULS_REPLICA_PKG: PKG }, stdio: ['ignore', 'pipe', 'pipe'] });
     procs.push(p);
