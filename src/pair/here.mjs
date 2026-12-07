@@ -229,7 +229,8 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
       onPoll: ({ interval, polled }) => mark({ interval, polled }),
       // #6345: the token is kept: the request is done with, so a start stopped from here on never polls it again
       // souls#6416: and its approval is in the log at once, so a command stopped from here on is owed its first start
-      onKept: ({ soul }) => { rmSync(join(home, file), { force: true }); log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) }); },
+      // souls#6726: the log first; a command stopped before both are done is finished by firstStartOwed
+      onKept: ({ soul }) => { log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) }); rmSync(join(home, file), { force: true }); },
     });
   } catch (e) {
     if (!(e instanceof Refused || e.code)) throw e;
@@ -281,14 +282,13 @@ function logLines(home) {
 export function firstStartOwed(home, soul) {
   const lines = logLines(home);
   if (lines.some((l) => l.step === 'started' && l.soul === soul)) return false;
-  if (lines.some((l) => l.ok && l.soul === soul && l.step === undefined)) return true;
-  // souls#6726: stopped after the token was kept and before its approval reached the log (onKept): the request still
-  // waits here and the token kept since it is this Soul's. What onKept would have done is done now, and the start owed.
-  const held = waitingIn(home);
-  if (!held?.secret || held.creator || keptSince(home, held) !== soul) return false;
-  rmSync(join(home, FILE), { force: true });
-  log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) });
-  return true;
+  // souls#6726: stopped after the token was kept and before onKept was done: the request still waits here, and the
+  // token kept since it was asked is this Soul's. What onKept had not done yet is done now.
+  const held = waitingIn(home), kept = !!held?.secret && !held.creator && keptSince(home, held) === soul;
+  const approved = lines.some((l) => l.ok && l.soul === soul && l.step === undefined);
+  if (kept && !approved) log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) });
+  if (kept) rmSync(join(home, FILE), { force: true });
+  return approved || kept;
 }
 /** souls#6416: the first answer was given for `soul`. */
 export function markStarted(home, soul) {
