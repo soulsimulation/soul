@@ -9,7 +9,7 @@
 // pairing test starts them; two Souls paired by `pair.mjs` and approved once, each joined with `life:join`.
 //
 // The acts (the thin command, `souls.mjs`): A walks to the bench and sits on it, waves, says a sentence, whispers to
-// B, and sends one malformed act word. The public stream is read by the page's own worker (`web/src/source/worker.ts`
+// B, and sends one malformed act word. The public stream is read by the page's own worker (`viewer/source/worker.ts`
 // with the WASM replica), from the world's `views/world.json` as the page resolves a placed world.
 //
 //   (a) the public stream carries both bodies, the said sentence and not the whisper's words (in no part and in no
@@ -33,9 +33,11 @@
 //   None open: #3772 was fixed by #4075, and #4143 (a wave on a seated body first walked to its own point) by its PR.
 //
 // Fake minds, isolated folders under the OS temp dir, no fixed sleeps (each wait is on an event, bounded as a failure
-// backstop). Run from v2/ after
-//   cargo build -p directoryd -p gatewayd -p worldd -p testworld --locked, replica's wasm-bindgen package in
-//   target/wasm-load/pkg and `npm ci --prefix web` (v2/tools/ci.sh's client leg does all three).
+// backstop). souls#6400: the world's programs and library are the pinned kit's (`npm run kit`; its programs are
+// Linux-only), and the page's worker is a fixture here, `viewer/` (souls' v2/web/src at the kit's commit,
+// 1e93336b1, unchanged): `npm run walk`. Before the acts it does what an agent's loop does: look, then answer the
+// owner's message (`pending`, `ack`). With SOULS_WALK_OUT=<file> it writes its first-try acceptance there, which a
+// release records (tools/release.mjs --walk).
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
@@ -50,6 +52,7 @@ import { request } from '../../src/daemon/client.mjs';
 import { runtimeOf } from '../../src/home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 import { programs } from '../../tools/kit.mjs';
+import { firstTry, readTrace } from '../../tools/client-eval/acts.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -279,11 +282,15 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
     const seqs = Array.isArray(r.sent) ? r.sent.map((x) => x.sequence) : [r.sequence];
     return Promise.all(seqs.map((q) => answered(s, q)));
   }
+  // souls#6400: every act the walk sends, for its first-try acceptance; a probe (an act meant to be refused) is not one.
+  const tried = [];
   async function act(s, ...words) {
     const r = await s.cli('act', ...words);
     assert.equal(r.ok, true, `${s.label} act ${words.join(' ')}: ${JSON.stringify(r)}`);
+    tried.push({ s, seq: r.sequence });
     return { sent: r, answer: await answered(s, r.sequence) };
   }
+  const probe = (s, a) => tried.splice(tried.findIndex((t) => t.s === s && t.seq === a.sent.sequence), 1);
   // C4's answer kinds: 1 receipt, 2 refused, 3 accepted, 4 resolved, 5 unread.
   const accepted = (a) => a.answer === 1 || a.answer === 3;
   // An act that starts a walk is answered accepted (3) as its route is planned (W11, #4087), not when it ends; the
@@ -389,6 +396,7 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   await ended(B, toStump, "B's walk to the stump");
   // #3914: a search of the empty stump, within reach of it, is refused by name, not `arg-missing`.
   const emptySearch = await act(B, `search:${stump.id}`);
+  probe(B, emptySearch);
   assert.equal(emptySearch.answer.reason, 'thing.none-selected', `B's search of the empty stump: ${JSON.stringify(emptySearch.answer)}`);
   await request(B.rt.socket, { op: 'read' });
   const hid = await act(A, `hide:${stump.id}`, `thing=${apple}`);
@@ -579,6 +587,12 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   assert.deepEqual(v2view.errors, []);
   stage('stream continues after the restart');
 
+  // souls#6400: the walk's first-try acceptance (the act scorecard's measure, tools/client-eval/acts.mjs), which a
+  // release records in its release.json (`SOULS_WALK_OUT`, read by tools/release.mjs --walk).
+  const score = firstTry([A, B].map((s) => ({ records: readTrace(s.home, s.soul), seqs: tried.filter((t) => t.s === s).map((t) => t.seq) })));
+  console.log(`e2e: first-try acceptance ${score.firstTryAcceptance}% of ${score.acts} acts: ${JSON.stringify(score.byCause)}`);
+  assert.ok(score.acts >= 10 && typeof score.firstTryAcceptance === 'number', `the walk's acts were scored: ${JSON.stringify(score)}`);
+  if (process.env.SOULS_WALK_OUT) writeFileSync(process.env.SOULS_WALK_OUT, JSON.stringify({ schema: 'souls-walk/1', ...score }, null, 2) + '\n');
   console.log(`e2e: pending markers: ${JSON.stringify(pendingReport)}; misses ${JSON.stringify([...misses].slice(0, 5))}`);
   console.log(`e2e: done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 });

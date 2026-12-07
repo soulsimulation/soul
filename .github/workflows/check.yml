@@ -2,8 +2,9 @@
 # - check: the pinned world kit, and the client's own tests that start no world program, the release smoke test
 #   (served/release.test.mjs) among them.
 # - world: every test (`npm test`), the ones that start the kit's world programs (worldd, gatewayd, directoryd) with
-#   fake minds among them. The kit's programs are Linux-only. The walk and the tests still set aside run elsewhere
-#   (`node tools/test.mjs --list` says which and why).
+#   fake minds among them, then the walk (served/e2e/world.test.mjs): from empty folders two Souls pair, look, find,
+#   act and answer their owner's message on a world started from the kit. The kit's programs are Linux-only. The tests
+#   still set aside run elsewhere (`node tools/test.mjs --list` says which and why).
 # - windows: the seat's privacy test (souls#6347) on a real Windows runner, then the no-world tests, which report
 #   there without failing the job until they pass (soulsimulation/souls#6616). The kit's library is wasm, so it runs
 #   there; its programs do not, and no test here starts one.
@@ -55,6 +56,9 @@ jobs:
       - run: node tools/kit.mjs fetch
       - name: Every test, those that start the kit's world programs among them
         run: npm test
+      - name: The walk, on a world started from the kit (souls#6400)
+        timeout-minutes: 8
+        run: npm run walk
 
   windows:
     runs-on: windows-2025
