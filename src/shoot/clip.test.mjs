@@ -163,5 +163,6 @@ test('a clip is made only on request: the home commands reach the recorder, and 
   walk(src);
   const using = (re) => files.filter((f) => re.test(readFileSync(f, 'utf8'))).map((f) => relative(src, f).split('\\').join('/')).sort();
   assert.deepEqual(using(/\bclipMoment\(/), ['shoot/clip.mjs', 'shoot/recall.mjs']);
-  assert.deepEqual(using(/['/]clip\.mjs'/), ['shoot/recall.mjs']);
+  // souls#6440: the dashboard's data reads the one sentence for a machine that cannot draw (`cannotDraw`), and makes nothing.
+  assert.deepEqual(using(/['/]clip\.mjs'/), ['home/dashboard-data.mjs', 'shoot/recall.mjs']);
 });
