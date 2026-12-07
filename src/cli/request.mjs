@@ -397,7 +397,7 @@ export const WAKES = {
   // T6 of #5269: an activity opened near this Soul (a crew or an offer proposed), or words heard that say its name.
   called: () => ({ when: { event: ['souls:activity-proposed', 'souls:said'] }, called: true, why: 'an activity opened near you, or your name was said' }),
 };
-const WAKE_USAGE = "wake | wake add act-ended | wake add soul-arrives [<soul id>] | wake add idle <minutes> | wake add called | wake add '<rule json>' | wake remove <id> | wake budget <quiet|normal|lively|n> [--day <n>]";
+const WAKE_USAGE = "wake | wake add act-ended | wake add soul-arrives [<soul id>] | wake add idle <minutes> | wake add called | wake add '<rule json>' | wake try '<rule json>' | wake remove <id> | wake budget <quiet|normal|lively|n> [--day <n>]";
 
 /** R5: the daemon request for `wake` words, or a refusal by name. */
 export function wakeOf([what, arg, ...more]) {
@@ -419,6 +419,11 @@ export function wakeOf([what, arg, ...more]) {
       try { return { op: 'wake', do: 'add', rule: JSON.parse(arg) }; } catch { return { refused: 'wake-rule-json', detail: 'a rule is one JSON object' }; }
     }
     return usage;
+  }
+  // souls#6433: what a rule would have cost over the last day; it adds nothing.
+  if (what === 'try') {
+    if (!arg?.trim().startsWith('{') || more.length) return usage;
+    try { return { op: 'wake', do: 'try', rule: JSON.parse(arg) }; } catch { return { refused: 'wake-rule-json', detail: 'a rule is one JSON object' }; }
   }
   if (what === 'budget') {
     const req = { op: 'wake', do: 'budget' }, words = [arg, ...more].filter((w) => w !== undefined);

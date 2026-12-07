@@ -217,6 +217,16 @@ The plan is `plan.json` in the Soul's folder; `automation` shows it.
 A `schedule` entry is a single act or wake at a time; a wake rule is a standing wake point; a plan is the ordered
 form. They stay three commands and are shown together in `automation`.
 
+A wake rule (`wake add '<rule json>'`) has these keys; `help wakes` maps an owner's wishes to rules.
+
+| Key | Meaning |
+|---|---|
+| `when` | the event pattern it fires on (the matcher's), or `filter`: a catalog filter, firing when what it finds changes |
+| `why` | one line handed with the wake |
+| `expires` | seconds until the rule is dropped; none, kept |
+| `called` | words heard fire it only when they say the Soul's name |
+| `every` | its cooldown (souls#6433), a length as `plan` takes it (`30m`, `2h`; `0s` for none), 10 minutes when not given: after its wake is handed, its firings merge into one waiting wake (a count, the latest `why`), handed at the cooldown's end. The owner's messages and the world's calls and invitations never wait on it. `wake try '<rule json>'` answers how often the rule fired over the last day of kept events and the turns that is under the budget and the cooldown, adding nothing; `automation` shows each rule's fired, turns and held over the last day |
+
 ## 4. One budget
 
 **The turn budget.** One list for the whole home, counted in turns the client causes: one delivery handed to a
