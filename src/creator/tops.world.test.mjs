@@ -2,8 +2,8 @@
 // --creator`), served by `worldd serve` behind the real gateway with its uploads on (`--uploads`, `--assets-check`).
 // The creator uploads a model built here from boxes (a 3 m deck 0.3 m high and a block whose top is 0.9 m up), defines
 // a kind of it with `define --tops` and places one: the god is told the block's top is too high, and the seeded Soul
-// walks onto the deck and stands on its top. The same record defined without --tops (as today) leaves the Soul on
-// the ground inside the deck. Run as places.world.test.mjs is run (the kit's world programs and assets-check, or
+// walks onto the deck's floor and stands on its top. The same record defined without --tops (as today) gives its thing
+// no floor. Set aside in tools/test.mjs (AWAY) while the world gives a god-defined kind's floors no floor node. Run as places.world.test.mjs is run (the kit's world programs and assets-check, or
 // WORLDD, GATEWAYD, TESTWORLD, ASSETS_CHECK and SOULS_REPLICA_PKG naming a build). Fake minds; its own folder under
 // the OS temp dir.
 
@@ -107,17 +107,13 @@ const DECK_X = -1.5;
 function recordFile(name, hash) {
   const f = join(dir, `${name}.json`);
   writeFileSync(f, JSON.stringify({ format: 'souls-entry/1', kind: `tops:${name}`, owner: 'thing',
-    geometry: { bounds_mm: [6000, 900, 3000], solids_mm: [[2250, 0, 750, 750, 0, 0, 900]] }, children: { floor: { kind: 'eden:floor', most: 2 } }, looks: { model: `upload:${hash}` }, text: { card: 'A low deck with a block beside it.' } }));
+    geometry: { bounds_mm: [6000, 900, 3000], solids_mm: [[2250, 0, 750, 750, 0, 0, 900]] }, looks: { model: `upload:${hash}` }, text: { card: 'A low deck with a block beside it.' } }));
   return f;
 }
 const placed = (answer) => { assert.equal(answer.ok, true, JSON.stringify(answer)); return Object.values(answer.names)[0]; };
 
-/** Where the Soul stands once it has walked to x,z (metres): its spot, as describe reads it. */
-async function standAt(body, x, z) {
-  const walked = cli(SOULS, soulHome, ['act', `walk:${x},${z}`, '--wait']);
-  console.log(`walk to ${x},${z}: ${walked.phase ?? walked.final ?? walked.result ?? walked.code}`);
-  return waitFor(() => { const p = cli(GOD, godHome, ['describe', body]).at; return Math.hypot(p[0] - x, p[2] - z) <= 0.6 ? p : null; }, 20_000).catch(() => cli(GOD, godHome, ['describe', body]).at);
-}
+/** The floor nodes a placed thing holds: what the world made of its kind's `geometry.floors`. */
+const floorsOf = (id) => cli(GOD, godHome, ['describe']).nodes.filter((n) => n.parent === id && /:floor$/.test(String(n.kind).split('@')[0]));
 
 test('A1, A2: a model uploaded and defined with --tops: its 0.9 m top is told too high, and the Soul stands on its deck', async () => {
   const model = join(dir, 'deck.glb');
@@ -141,24 +137,18 @@ test('A1, A2: a model uploaded and defined with --tops: its 0.9 m top is told to
 
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
   const deck = placed(cli(GOD, godHome, ['place', 'tops:deck', '--in', ground.id, '--at', '12,0,6']));
-  const plainId = placed(cli(GOD, godHome, ['place', 'tops:plain', '--in', ground.id, '--at', '12,0,14']));
-  const nodes = cli(GOD, godHome, ['describe']).nodes;
-  console.log('EXP deck children', JSON.stringify(nodes.filter((n) => n.parent === deck)));
-  console.log('EXP plain children', JSON.stringify(nodes.filter((n) => n.parent === plainId)));
-  console.log('EXP deck', JSON.stringify(cli(GOD, godHome, ['describe', deck])));
+  const plainDeck = placed(cli(GOD, godHome, ['place', 'tops:plain', '--in', ground.id, '--at', '12,0,14']));
+  assert.deepEqual(floorsOf(plainDeck), [], 'as today: a record with no floors gives its thing none');
 
+  // A1: the deck's floor is a place to stand; the seeded Soul walks onto it and stands on its top.
+  const floors = floorsOf(deck);
+  assert.equal(floors.length, 1, `the deck holds the floor its kind declares: ${JSON.stringify(cli(GOD, godHome, ['describe', deck]))}`);
   assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
   const body = await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000), bodyId = typeof body === 'string' ? body : body.id;
-  const floor = nodes.find((n) => n.parent === deck);
-  if (floor) {
-    const r = cli(SOULS, soulHome, ['act', floor.id, '--wait']);
-    console.log('EXP act floor', JSON.stringify(r).slice(0, 400));
-    await sleep(3000);
-    console.log('EXP after act floor', JSON.stringify(cli(GOD, godHome, ['describe', bodyId])));
-  }
-  const on = await standAt(bodyId, 12 + DECK_X, 6);
-  console.log(`EXP walk:x,z on the deck defined with --tops: ${on} m`);
-  console.log('EXP body', JSON.stringify(cli(GOD, godHome, ['describe', bodyId])));
-  const off = await standAt(bodyId, 12 + DECK_X, 14);
-  console.log(`EXP without --tops: ${off} m`);
+  const walked = cli(SOULS, soulHome, ['act', floors[0].id, '--wait']);
+  assert.equal(walked.phase ?? walked.final ?? walked.result, 'done', JSON.stringify(walked));
+  const on = await waitFor(() => { const p = cli(GOD, godHome, ['describe', bodyId]).at; return Math.abs(p[1] - 0.3) <= 0.02 ? p : null; }, 10_000)
+    .catch(() => assert.fail(`the Soul stands at ${cli(GOD, godHome, ['describe', bodyId]).at}, not on the deck's top (0.3 m)`));
+  console.log(`the Soul stands on the deck at ${on} m`);
+  assert.ok(Math.abs(on[0] - (12 + DECK_X)) <= 1.5 && Math.abs(on[2] - 6) <= 1.5, `on the deck: ${on}`);
 });
