@@ -1,0 +1,108 @@
+{
+ "schema": "souls-named-batch/1",
+ "world": "eden",
+ "from": "worlds/templates/eden-2026.json",
+ "note": "souls#6448: what each of these things here is used for, as a creator's about (field 109): verb first, 1 to 4 words, only what this thing adds to its kind. Written before the search set's use queries and not edited to fit them. The search runner applies it with the creator's apply-batch before the test Soul is paired.",
+ "ops": [
+  {
+   "op": "about",
+   "node": "land-park-pond-jetty",
+   "uses": [
+    "feed the ducks"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "campus-quad-fountain",
+   "uses": [
+    "make a wish",
+    "toss in a coin"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "harbour-notices",
+   "uses": [
+    "check the ferry times"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "social-eden-fire",
+   "uses": [
+    "tell ghost stories",
+    "toast marshmallows"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "cafe-menu-board",
+   "uses": [
+    "read today's specials"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "workshop-lift",
+   "uses": [
+    "change the oil"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "festival-stage",
+   "uses": [
+    "play the open mic"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "land-west-lake-rowboat",
+   "uses": [
+    "fish the lake"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "park-picnic-west",
+   "uses": [
+    "eat a packed lunch"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "region-old-town-bell-tower",
+   "uses": [
+    "ring for weddings"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "library-desk-east",
+   "uses": [
+    "ask the librarian"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "park-drinking-water",
+   "uses": [
+    "fill a water bottle"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "promenade-bench-4",
+   "uses": [
+    "watch the sunset"
+   ]
+  },
+  {
+   "op": "about",
+   "node": "region-campus-clock-tower",
+   "uses": [
+    "meet before lectures"
+   ]
+  }
+ ]
+}
