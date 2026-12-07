@@ -1,9 +1,9 @@
 // Pairing a Soul to this machine's agent (Engine v2 W2, #2705): the daemon's side of the device grant (RFC 8628).
 // It keeps a secret and sends the directory only its hash, prints a link and a short code for the owner to approve
 // signed in, polls every `interval` seconds (5 more on "slow_down"), and writes the token it is handed once into
-// credentials.json (mode 0600), the one file the daemon (R6) reads it from. The token is never printed or logged.
-// It also writes the world's `history` into config.json, from what the world advertises (R16b, #3480): its
-// `views/world.json` (`--advert`, else `<directory>/w/<world>/views/world.json`, where the origin serves a placed
+// credentials.json (mode 0600), the one file the daemon (R6) reads it from, before any other fetch (#6345). The token
+// is never printed or logged. It also writes the world's `history` into config.json, from what the world advertises
+// (R16b, #3480): its `views/world.json` (`--advert`, else `<directory>/w/<world>/views/world.json`, where the origin serves a placed
 // world), whose `history` is relative to the world's folder. No advert, no `history`; the pairing still succeeds.
 // Then it fetches the world's kind entries into `<home>/kinds/` from the gateway (#3760, `refreshEntries`), which
 // the daemon does again at each sign-in, so a restarted or changed world's kinds reach the client's own checks. A
@@ -31,6 +31,8 @@ import { worldNameOf } from './address.mjs';
 import { CREDENTIALS, Refused, findHome, makeHome } from '../home/home.mjs';
 
 const SLOW_DOWN = 5;
+/** How long one call to the directory may take (#6345). */
+const POST_WITHIN_MS = 15_000;
 
 function readJson(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) {
@@ -52,9 +54,9 @@ export const advertOf = (directory, world) => new URL(`w/${encodeURIComponent(wo
  * The history address a world advertises, as an absolute http(s) url ending in `/`, or null: `history` in its
  * `world.json`, relative to the world's folder (the advert's parent's parent).
  */
-export async function advertisedHistory(advert, { within = 5000 } = {}) {
+export async function advertisedHistory(advert, { within = 5000, get = fetch } = {}) {
   try {
-    const r = await fetch(advert, { signal: AbortSignal.timeout(within) });
+    const r = await get(advert, { signal: AbortSignal.timeout(within) });
     if (!r.ok) return null;
     const h = (await r.json())?.history;
     if (typeof h !== 'string') return null;
@@ -110,22 +112,28 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   const files = [], served = activitiesFile(home, world);
   let written = 0;
   const activities = list.find((e) => e?.format === 'souls-activities/1' && Array.isArray(e.activities));
-  if (activities) { await writeFile(`${served}.tmp`, JSON.stringify(activities)); await rename(`${served}.tmp`, served); } else await rm(served, { force: true });
+  // #6345: each file goes through a temporary name of this process's own: a pairing and a daemon started the moment
+  // its token was kept may write the same world's kinds at once, and a shared `.tmp` was renamed from under the other.
+  const tmp = `.${process.pid}-${++writes}.tmp`;
+  if (activities) { await writeFile(`${served}${tmp}`, JSON.stringify(activities)); await rename(`${served}${tmp}`, served); } else await rm(served, { force: true });
   for (const e of list) {
     if (e?.format !== 'souls-entry/1' || typeof e.kind !== 'string' || !/^[\w.:@-]+$/.test(e.kind)) continue;
     const f = `${e.kind.replaceAll(':', '.')}.json`, text = JSON.stringify(e);
     files.push(f);
     if (await readFile(join(dir, f), 'utf8').then((t) => t === text, () => false)) continue;
-    await writeFile(join(dir, `${f}.tmp`), text);
-    await rename(join(dir, `${f}.tmp`), join(dir, f));
+    await writeFile(join(dir, `${f}${tmp}`), text);
+    await rename(join(dir, `${f}${tmp}`), join(dir, f));
     written++;
   }
   const now = new Set(files);
   for (const f of held.files ?? []) if (!now.has(f) && /^[\w.@-]+\.json$/.test(f)) await rm(join(dir, f), { force: true });
-  await writeFile(`${mark}.tmp`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities) }) + '\n');
-  await rename(`${mark}.tmp`, mark);
+  await writeFile(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities) }) + '\n');
+  await rename(`${mark}${tmp}`, mark);
   return { entries: files.length, changed: true, written };
 }
+
+/** Kinds written by this process so far: with its pid, the temporary names no other writer shares (#6345). */
+let writes = 0;
 
 const activitiesFile = (home, world) => join(home, 'kinds', `.activities-${encodeURIComponent(world)}.json`);
 
@@ -161,10 +169,11 @@ export async function refreshKindsText({ home, world, gateway, token, within = 1
   }
   const text = await r.text();
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  writeFileSync(`${file}.tmp`, text);
-  renameSync(`${file}.tmp`, file);
-  writeFileSync(`${mark}.tmp`, JSON.stringify({ etag: r.headers.get('etag') }) + '\n');
-  renameSync(`${mark}.tmp`, mark);
+  const tmp = `.${process.pid}-${++writes}.tmp`;
+  writeFileSync(`${file}${tmp}`, text);
+  renameSync(`${file}${tmp}`, file);
+  writeFileSync(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag') }) + '\n');
+  renameSync(`${mark}${tmp}`, mark);
   return { changed: true };
 }
 
@@ -187,18 +196,29 @@ export const ASK_REFUSED = {
  * (N13); `unit` is the milliseconds in a second of polling interval (tests shorten it). `resume` (what `onAsked` gave,
  * with the last `polled`) waits for that request again instead of asking anew, its first poll a full interval after
  * the last. `until` (a time of `now()`) bounds the wait: a poll that would fall after it is not made, and the wait
- * resolves to `{pending: true, interval, polled}`. Resolves to `{soul, grant}`; rejects with a `Refused` naming why
- * (and the device, for `soul-connected`).
+ * resolves to `{pending: true, interval, polled}`. `onKept({soul})` is called once the token is in credentials.json,
+ * before any other fetch (#6345). Resolves to `{soul, grant}`, with each later fetch that failed named
+ * (`{failed}`); rejects with a `Refused` naming why (and the device, for `soul-connected`).
  */
-export async function pair({ home, directory, world, gateway, device, label, soul, creator, force = false, replaces, onAsk, onAsked, unit = 1000, sleep, onPoll, advert, name, resume, until, now = Date.now }) {
+export async function pair({ home, directory, world, gateway, device, label, soul, creator, force = false, replaces, onAsk, onAsked, unit = 1000, sleep, onPoll, advert, name, resume, until, onKept, now = Date.now }) {
   const wait = sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   // The token comes back in the poll's answer: over https, or plain http to this machine only.
   const at = new URL(directory);
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(at.hostname) || at.hostname.endsWith('.localhost');
   if (at.protocol !== 'https:' && !(at.protocol === 'http:' && loopback)) throw new Refused('directory-not-https', 'the directory must be https, or http on this machine');
+  // #6345: bounded, and a reply that is not JSON (a proxy's error page) is refused naming its status.
   const post = async (path, body) => {
-    const r = await fetch(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    return r.json();
+    let r, text;
+    try {
+      r = await fetch(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(POST_WITHIN_MS) });
+      text = await r.text();
+    } catch (e) {
+      if (e?.name === 'TimeoutError') throw new Refused('directory-timeout', `the directory did not answer within ${POST_WITHIN_MS / 1000} s`);
+      throw e;
+    }
+    try { return JSON.parse(text); } catch {
+      throw Object.assign(new Refused('directory-answer', `the directory answered ${r.status} with no JSON`), { status: r.status });
+    }
   };
   const secret = resume?.secret ?? randomBytes(32).toString('hex');
   const asked = resume ? { link: resume.link, code: resume.code, interval: resume.interval } : await post('/v1/pair/request', {
@@ -221,7 +241,12 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     if (until !== undefined && now() + next > until) return { pending: true, interval, polled };
     await wait(next);
     next = interval * unit;
-    const got = await post('/v1/pair/poll', { secret });
+    let got;
+    // #6345: a poll that timed out, or met a proxy's error page, refuses nothing: the wait goes on to the next one.
+    try { got = await post('/v1/pair/poll', { secret }); } catch (e) {
+      if (e.code === 'directory-timeout' || (e.code === 'directory-answer' && e.status >= 500)) continue;
+      throw e;
+    }
     polled = now();
     onPoll?.({ interval, pending: got.pending, polled });
     if (got.pending === 'slow_down') { interval = Math.max(got.interval ?? 0, interval + SLOW_DOWN); next = interval * unit; continue; }
@@ -230,40 +255,57 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     if (typeof got.token !== 'string' || typeof got.grant !== 'string') throw new Refused('pair-answer', 'no token in the answer');
     makeHome(home); // a new home gets its .gitignore (0.133 Q2)
     const id = localId(got.grant);
-    const [history, worldName] = await Promise.all([advertisedHistory(advert ?? advertOf(directory, world)), worldNameOf(directory, world)]);
+    // #6345: the directory hands the token over once. It is on disk before any other network call: the world's row
+    // from what is already known, then credentials.json; only then the world's history address, name and kinds,
+    // side by side, each allowed to fail. A command stopped in between leaves a paired Soul, never a lost token.
     const configFile = join(home, 'config.json');
-    const config = readJson(configFile);
-    config.worlds = { ...config.worlds, [world]: { ...config.worlds?.[world], url: directory, gateway, ...(history ? { history } : {}), ...(worldName ? { name: worldName } : {}) } };
-    // The Soul's name, which its daemon's first join carries (it is born named) and `list` shows.
-    if (name) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world, name } };
-    // #6074: written whole and renamed over the old one, so a crash never leaves the home's config half written.
-    writeFileSync(`${configFile}.${process.pid}.tmp`, JSON.stringify(config, null, 2) + '\n');
-    renameSync(`${configFile}.${process.pid}.tmp`, configFile);
-    // #3760: the world's kinds, so the client's own checks know them; the Soul is paired whether or not they came.
-    // Fetched before the token is written: a daemon can start only once the token is there (an agent's `look` the
-    // moment its owner approves), and one started while these were still being written fetched them all again over
-    // the same files at its sign-in (first run, 0.135).
-    let entries;
-    try { entries = (await refreshEntries({ home, world, gateway, token: got.token })).entries; } catch (e) { entries = { failed: e.code ?? 'entries-unreachable' }; }
-    // #1960: a creator's edits are checked against the world's kinds text.
-    let kinds;
-    if (got.grant.startsWith('creator-')) {
-      try { await refreshKindsText({ home, world, gateway, token: got.token }); kinds = 'kept'; } catch (e) { kinds = { failed: e.code ?? 'kinds-unreachable' }; }
-    }
+    const keepConfig = (learned) => {
+      const config = readJson(configFile);
+      config.worlds = { ...config.worlds, [world]: { ...config.worlds?.[world], url: directory, gateway, ...learned } };
+      // The Soul's name, which its daemon's first join carries (it is born named) and `list` shows.
+      if (name) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world, name } };
+      // #6074: written whole and renamed over the old one, so a crash never leaves the home's config half written.
+      writeFileSync(`${configFile}.${process.pid}.tmp`, JSON.stringify(config, null, 2) + '\n');
+      renameSync(`${configFile}.${process.pid}.tmp`, configFile);
+    };
+    keepConfig({});
     const credFile = join(home, CREDENTIALS);
     const creds = existsSync(credFile) ? readJson(credFile) : {};
     creds.souls = { ...creds.souls, [id]: { ...creds.souls?.[id], [world]: { token: got.token } } };
     writePrivate(credFile, creds);
+    onKept?.({ soul: id });
+    // A fetch that did not answer, or answered an error (a 404 is "none", not a failure), is named in the answer.
+    const failed = {};
+    const watched = (what) => async (u, o) => {
+      let r;
+      try { r = await fetch(u, o); } catch (e) { failed[what] = e?.name === 'TimeoutError' ? `${what}-timeout` : `${what}-unreachable`; throw e; }
+      if (!r.ok && r.status !== 404) failed[what] = `${what}-${r.status}`;
+      return r;
+    };
+    // #3760: the world's kinds, so the client's own checks know them; #1960: a creator's edits are checked against
+    // the world's kinds text. A daemon started the moment the token was kept may fetch the same kinds at its sign-in
+    // (first run, 0.135): each writer renames through its own temporary names, so neither trips the other.
+    const [history, worldName, fetched, text, profile] = await Promise.allSettled([
+      advertisedHistory(advert ?? advertOf(directory, world), { get: watched('history') }),
+      worldNameOf(directory, world, { get: watched('world-name') }),
+      refreshEntries({ home, world, gateway, token: got.token }),
+      got.grant.startsWith('creator-') ? refreshKindsText({ home, world, gateway, token: got.token }) : null,
+      // The Soul's name on its owner's page; the Soul is paired whether or not the directory took it.
+      name ? post('/v1/pair/profile', { token: got.token, name }) : null,
+    ]);
+    const kept = history.value ?? null, called = worldName.value ?? null;
+    if (kept || called) keepConfig({ ...(kept ? { history: kept } : {}), ...(called ? { name: called } : {}) });
+    // A timed-out fetch's DOMException has a numeric code: only a refusal's name is passed on.
+    const why = (e, what) => typeof e?.code === 'string' ? e.code : `${what}-${e?.name === 'TimeoutError' ? 'timeout' : 'unreachable'}`;
+    const entries = fetched.status === 'fulfilled' ? fetched.value.entries : { failed: why(fetched.reason, 'entries') };
+    const kinds = !got.grant.startsWith('creator-') ? undefined : text.status === 'fulfilled' ? 'kept' : { failed: why(text.reason, 'kinds') };
+    const named = !name ? undefined : profile.status === 'rejected' ? { failed: 'profile-unreachable' }
+      : profile.value?.profile?.name ? 'kept' : { failed: profile.value?.refused ?? 'profile' };
     // R19: the folder's guide names who lives here now. The Soul is paired whether or not the guide could be written.
-    // Its owner's page shows the same name; the Soul is paired whether or not the directory took it.
-    let named;
-    if (name) {
-      try { const r = await post('/v1/pair/profile', { token: got.token, name }); named = r?.profile?.name ? 'kept' : { failed: r?.refused ?? 'profile' }; } catch { named = { failed: 'profile-unreachable' }; }
-    }
     let guide;
     try { guide = writeGuide(home); } catch (e) { guide = { failed: String(e.message ?? e).slice(0, 120) }; }
     // #3702: the world's welcome, shown to the Soul as it arrives.
-    return { soul: id, grant: got.grant, history, entries, ...(kinds ? { kinds } : {}), ...(name ? { name, named } : {}), guide, ...(typeof got.welcome === 'string' ? { welcome: got.welcome } : {}) };
+    return { soul: id, grant: got.grant, history: failed.history ? { failed: failed.history } : kept, ...(failed['world-name'] ? { worldName: { failed: failed['world-name'] } } : {}), entries, ...(kinds ? { kinds } : {}), ...(name ? { name, named } : {}), guide, ...(typeof got.welcome === 'string' ? { welcome: got.welcome } : {}) };
   }
 }
 
