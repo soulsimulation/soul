@@ -1,0 +1,200 @@
+// Scenes (soulsimulation/souls#6465) on a real local world: N2's test world (an import-eden world: the open ground and
+// a turned building with rooms) seeded with two Souls, a creator (`worldd seed --creator`) and the library's entries,
+// served by `worldd serve` behind the real gateway; both homes keep the entries in their kinds folder, as a pairing
+// does. Each of the five shipped scenes goes down with one command and one undo takes one back whole; the same scene
+// twice is two whole copies; a scene that does not fit is refused `scene.no-room` with a free spot, one whose kind the
+// world lacks `scene.kind-missing`, and nothing is placed either way; the seeded Souls use each scene (they join the
+// dance, take a cup, sit at the games table, take the lectern, sit by the fire). Run as places.world.test.mjs is run
+// (the kit's world programs, or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a build). Fake minds; its own
+// folder under the OS temp dir.
+
+import { strict as assert } from 'node:assert';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_PKG, request } from '../daemon/client.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { expandScene, loadScene } from './scenes.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const v2 = resolve(here, '../..');
+const bin = (n) => process.env[n.toUpperCase()] ?? join(v2, 'target/debug', n);
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+const KINDS = process.env.SOULS_KINDS ?? resolve(v2, 'kit/share/content/kinds');
+const SOULS = join(here, '../cli/souls.mjs');
+const GOD = join(here, 'souls-god.mjs');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('testworld')]) assert.ok(existsSync(f), `${f}: build it first (see the head of this file)`);
+
+const dir = mkdtempSync(join(tmpdir(), 'souls-6465-'));
+const procs = [], daemons = [];
+const creator = `${randomBytes(16).toString('hex')}-1`;
+const SCENES = ['cafe-corner', 'dance-hall', 'camp-fire', 'stage', 'games-table'];
+
+function run(path, args, ready) {
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+  procs.push(p);
+  return new Promise((ok, fail) => {
+    let out = '';
+    const take = (d) => { out += d; const m = ready?.exec(out); if (m) ok({ p, m }); };
+    p.stdout.on('data', take);
+    p.stderr.on('data', take);
+    p.on('exit', (c) => (ready ? fail(new Error(`${path} ended (${c}): ${out.slice(-2000)}`)) : ok({ code: c, out })));
+  });
+}
+async function waitFor(f, ms = 30_000) {
+  for (const until = Date.now() + ms; ;) {
+    const v = await f();
+    if (v) return v;
+    if (Date.now() > until) throw new Error('timed out');
+    await sleep(100);
+  }
+}
+const cli = (path, home, args) => {
+  const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' }, encoding: 'utf8' });
+  const last = r.stdout.trim().split('\n').at(-1);
+  console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 600)}`);
+  return JSON.parse(last);
+};
+/** Every entry of the library, as `<family>-<file>`. */
+const entries = () => readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory())
+  .flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => [`${d.name}-${f}`, join(KINDS, d.name, f)]));
+function homeFor(name, id, token, gateway) {
+  const home = join(dir, name, '.souls');
+  mkdirSync(join(home, 'kinds'), { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway } } }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
+  chmodSync(join(home, 'credentials.json'), 0o600);
+  for (const [to, from] of entries()) cpSync(from, join(home, 'kinds', to));
+  return home;
+}
+
+let godHome, ground;
+const souls = [];
+before(async () => {
+  const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
+  assert.equal(made.code, 0, made.out);
+  const folder = join(dir, 'world'), lib = join(dir, 'entries');
+  mkdirSync(lib);
+  for (const [to, from] of entries()) cpSync(from, join(lib, to));
+  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '2', '--at', '5,5', '--entries', lib, '--creator', creator]);
+  assert.equal(seeded.code, 0, seeded.out);
+  const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
+  const godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
+  appendFileSync(join(folder, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
+  await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
+  const { m } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
+  const gateway = `ws://${m[1]}/v2/ws`;
+  for (const [k, token] of tokens.entries()) {
+    const id = `s_${token.split('.')[0].slice('soul-'.length)}`, home = homeFor(`soul-${k + 1}`, id, token, gateway);
+    souls.push(home);
+    daemons.push(runtimeOf(home, id));
+    cli(SOULS, home, ['status']);
+  }
+  godHome = homeFor('god', `c_${creator}`, godToken, gateway);
+  daemons.push(runtimeOf(godHome, `c_${creator}`));
+  cli(GOD, godHome, ['status']);
+  for (const rt of daemons.slice(0, -1)) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
+  await waitFor(async () => (await request(daemons.at(-1).socket, { op: 'status' })).connected);
+  ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)).id;
+});
+
+after(async () => {
+  for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
+  await stopThenRemove(procs, dir);
+});
+
+/** The things of the world now, by id. */
+const things = () => new Map(cli(GOD, godHome, ['describe']).nodes.map((n) => [n.id, n]));
+/** Where each scene goes: a row of free ground east of the seeded Souls. */
+const SPOT = { 'cafe-corner': [20, 20], 'dance-hall': [32, 20], 'camp-fire': [20, 34], stage: [32, 34], 'games-table': [44, 20] };
+const placed = {};
+
+test('A1: each of the five goes down with one command, and one undo removes it whole', async () => {
+  for (const name of SCENES) {
+    const was = things();
+    const a = cli(GOD, godHome, ['scene', 'place', name, '--at', SPOT[name].join(',')]);
+    assert.equal(a.ok, true, JSON.stringify(a));
+    const want = expandScene(loadScene(name)).length;
+    assert.equal(a.placed, want);
+    assert.equal(Object.values(a.things).filter(Boolean).length, want, 'every thing has its id');
+    const now = await waitFor(() => { const t = things(); return [...a.names ? Object.values(a.names) : []].every((id) => t.has(id)) ? t : null; });
+    assert.equal(now.size - was.size >= want, true, `${name}: ${want} things or more (a kind's own parts too)`);
+    placed[name] = a;
+  }
+  const before = things();
+  const undone = cli(GOD, godHome, ['undo']);
+  assert.equal(undone.ok, true, JSON.stringify(undone));
+  const left = await waitFor(() => { const t = things(); return Object.values(placed['games-table'].names).every((id) => !t.has(id)) ? t : null; });
+  assert.equal(left.size, before.size - Object.keys(placed['games-table'].names).length, 'the whole scene and nothing else');
+  // And back, for the Souls to use
+  const again = cli(GOD, godHome, ['scene', 'place', 'games-table', '--at', SPOT['games-table'].join(',')]);
+  assert.equal(again.ok, true, JSON.stringify(again));
+  placed['games-table'] = again;
+});
+
+test('A3: a scene that does not fit is refused scene.no-room with a free spot; a kind the world lacks scene.kind-missing; nothing placed', async () => {
+  const was = things();
+  const full = cli(GOD, godHome, ['scene', 'place', 'dance-hall', '--at', SPOT['cafe-corner'].join(',')]);
+  assert.equal(full.ok, false);
+  assert.equal(full.code, 'scene.no-room', JSON.stringify(full));
+  assert.ok(Array.isArray(full.nearest?.at) && full.nearest.at.length === 2, 'the nearest free spot');
+  assert.ok(full.fix, 'with a fix');
+  const checked = cli(GOD, godHome, ['check', 'scene', 'place', 'dance-hall', '--at', full.nearest.at.join(',')]);
+  assert.equal(checked.ok, true, `the spot it names takes the scene: ${JSON.stringify(checked)}`);
+  const file = join(dir, 'bandstand.json');
+  writeFileSync(file, JSON.stringify({ schema: 'souls-scene/1', name: 'bandstand', what: 'A bandstand.', about: 'One this world lacks.', footprint_m: [4, 4],
+    ops: [{ op: 'place', name: 'stand', kind: 'eden:bandstand_of_dreams', in: 'spot', at: [0, 0, 0] }, { op: 'place', name: 'bench', kind: 'eden:bench', in: 'spot', at: [0, 0, 1.5] }] }));
+  const lacking = cli(GOD, godHome, ['scene', 'place', file, '--at', '60,60']);
+  assert.equal(lacking.code, 'scene.kind-missing', JSON.stringify(lacking));
+  assert.deepEqual(lacking.kinds, ['eden:bandstand_of_dreams']);
+  await sleep(1000);
+  assert.equal(things().size, was.size, 'nothing placed');
+});
+
+test('A4: the same scene placed twice in one world is two whole copies', async () => {
+  const second = cli(GOD, godHome, ['scene', 'place', 'camp-fire', '--at', '20,46']);
+  assert.equal(second.ok, true, JSON.stringify(second));
+  const first = placed['camp-fire'];
+  assert.notEqual(second.suffix, first.suffix);
+  const t = await waitFor(() => { const x = things(); return Object.values(second.names).every((id) => x.has(id)) ? x : null; });
+  for (const a of [first, second]) for (const id of Object.values(a.names)) assert.ok(t.has(id), 'each copy whole');
+  assert.equal(Object.keys(second.things).length, Object.keys(first.things).length);
+  const fires = [...t.values()].filter((n) => /marshmallow_fire/.test(n.kind));
+  assert.equal(fires.length, 2, 'two fires');
+});
+
+/** One act of a seeded Soul, waited for: done. */
+const act = (k, words) => {
+  const a = cli(SOULS, souls[k], ['act', words, '--wait']);
+  assert.equal(a.phase ?? a.final ?? a.result, 'done', JSON.stringify(a).slice(0, 800));
+  return a;
+};
+const leave = (k) => cli(SOULS, souls[k], ['act', 'rise', '--wait']);
+
+test('A2: the seeded Souls use each scene', async () => {
+  for (const home of souls) assert.equal(cli(SOULS, home, ['act', 'life:join']).ok, true);
+  for (const home of souls) await waitFor(() => cli(SOULS, home, ['status']).body, 20_000);
+  const id = (scene, name) => placed[scene].things[name];
+  // Two sit at the games table
+  act(0, `sit_in:${id('games-table', 'cards')}`);
+  act(1, `sit_in:${id('games-table', 'cards')}`);
+  leave(0); leave(1);
+  // A cup is taken from the cafe counter
+  act(0, `take:${id('cafe-corner', 'cup-1')}`);
+  // One takes the lectern
+  act(1, `take_the_lectern:${id('stage', 'lectern')}`);
+  cli(SOULS, souls[1], ['act', `step_down:${id('stage', 'lectern')}`, '--wait']);
+  // One sits by the fire
+  act(1, id('camp-fire', 'chair-2'));
+  act(1, `sit:${id('camp-fire', 'chair-2')}`);
+  leave(1);
+  // They join the dance
+  act(0, `join_the_dance:${id('dance-hall', 'floor')}`);
+  act(1, `join_the_dance:${id('dance-hall', 'floor')}`);
+});

@@ -7,17 +7,12 @@
     {"run": "describe {near}", "keep": {"ground": "in.0.id"}}
   ],
   "cafe": [
-    {"run": "free 6x6 --near 6,6", "keep": {"x": "at.0", "z": "at.1"}},
-    {"run": "place eden:parasol_table --in {ground} --at {x},0,{z} --title 'Corner cafe'", "keep": {"table": "names.1"}},
-    {"run": "place eden:chair --beside {table} --dir w --facing {table}"},
-    {"run": "place eden:chair --beside {table} --dir e --facing {table}"},
-    {"run": "place eden:cup --on {table}"},
-    {"run": "place eden:kettle --beside {table} --dir n"}
+    {"run": "free 9x7.5 --near 6,6", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "scene place cafe-corner --at {x},{z}"}
   ],
   "dance-hall": [
-    {"run": "free 16x16 --near 0,24", "keep": {"x": "at.0", "z": "at.1"}},
-    {"run": "place eden:dance_floor --in {ground} --at {x},0,{z} --title 'Dance hall'", "keep": {"floor": "names.1"}},
-    {"run": "name-place 'Dance hall' --around {floor} --what 'Dancing for twenty, every evening.'"}
+    {"run": "free 10x10 --near 0,24", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "scene place dance-hall --at {x},{z}"}
   ],
   "cottage": [
     {"run": "free 12x12 --near -14,14", "keep": {"x": "at.0", "z": "at.1"}},

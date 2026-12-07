@@ -1,0 +1,15 @@
+{
+  "schema": "souls-scene/1",
+  "name": "camp-fire",
+  "what": "A camp fire evening: a marshmallow fire, six camp chairs round it, skewers and a lamp on a camp table, a stack of firewood.",
+  "about": "From the camp evening of Eden's gatherings (showcase plan eden-2026-showcase-gatherings-20261205). A marshmallow fire in the middle, unlit, for a Soul to light; six camp chairs in a ring 1.8 m out, each facing the fire, with the south of the ring left open where one stands to toast. Behind the ring a camp table with four skewers and a crank lamp on it, and beside it a stack of firewood, full.",
+  "footprint_m": [8, 8],
+  "ops": [
+    {"op": "place", "name": "fire", "kind": "eden:marshmallow_fire", "in": "spot", "at": [0, 0, 0], "title": "Camp fire", "aliases": ["fire", "marshmallow fire", "campfire"], "what": "A fire for toasting marshmallows: light it, then toast."},
+    {"op": "place", "name": "chair", "kind": "eden:camp_chair", "in": "spot", "at": [0, 0, 0], "title": "Camp chair", "aliases": ["chair by the fire"], "repeat": {"count": 6, "ring_m": 1.8, "start": 0.5236}},
+    {"op": "place", "name": "table", "kind": "eden:camp_table", "in": "spot", "at": [0, 0, -3.0], "title": "Camp table"},
+    {"op": "place", "name": "skewer", "kind": "eden:marshmallow_skewer", "in": "table", "at": [-0.25, 0.735, 0], "title": "Marshmallow skewer", "repeat": {"count": 4, "row_m": 0.15, "along": "z"}},
+    {"op": "place", "name": "lamp", "kind": "eden:crank_lamp", "in": "table", "at": [0.3, 0.735, 0], "title": "Crank lamp"},
+    {"op": "place", "name": "firewood", "kind": "eden:firewood", "in": "spot", "at": [3.0, 0, -2.2], "title": "Firewood"}
+  ]
+}
