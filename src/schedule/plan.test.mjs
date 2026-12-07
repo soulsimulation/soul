@@ -17,12 +17,12 @@ let files = 0;
 const settle = () => new Promise((r) => setImmediate(r));
 
 /** A client: its numbers (as on disk), the intents it sent, and the items it handed. `world` holds what survives a restart. */
-function client(file, world, { found = null } = {}) {
+function client(file, world, { found = null, check = null } = {}) {
   const c = { now: world.now, items: [], sent: world.sent, paused: false, found };
   c.runner = planRunner(file, 's_me', {
     now: () => world.now,
     paused: () => c.paused,
-    check: async (acts) => ({ keep: acts.filter((a) => !a.startsWith('bad:')).map((a) => ({ verb: a })), dropped: acts.filter((a) => a.startsWith('bad:')).map((a) => ({ reason: `${a} is not here` })) }),
+    check: check ?? (async (acts) => ({ keep: acts.filter((a) => !a.startsWith('bad:')).map((a) => ({ verb: a })), dropped: acts.filter((a) => a.startsWith('bad:')).map((a) => ({ reason: `${a} is not here` })) })),
     send: (keep) => {
       world.numbers.sequence++;
       if (world.online) { world.numbers.sent = world.numbers.sequence; world.numbers.unanswered.push(world.numbers.sequence); }
@@ -57,6 +57,38 @@ test('steps parse in one line each; a bad one is refused by name, with its numbe
   assert.throws(() => newPlan(['act walk:cafe', 'jump'], 0), { code: 'plan-step-unknown', message: /step 2/ });
   assert.throws(() => newPlan(Array(21).fill('wait 1s'), 0), { code: 'plan-steps' });
   assert.throws(() => parseStep('wait until {"find":"chair","kind":"x"}'), { code: 'filter-find-or-kind' });
+});
+
+test('souls#6651: an act step splits on spaces as a shell does; a quoted act keeps its spaces', () => {
+  assert.deepEqual(parseStep("act 'walk:living room' sit:armchair").acts, ['walk:living room', 'sit:armchair']);
+  assert.deepEqual(parseStep('act walk:"notice board"').acts, ['walk:notice board']);
+  assert.deepEqual(parseStep('act walk:library').acts, ['walk:library']);
+  assert.throws(() => parseStep("act 'walk:living room"), { code: 'plan-step-act' });
+  assert.throws(() => parseStep("act ''"), { code: 'plan-step-act' });
+});
+
+test('souls#6651: a step that names its thing is sent as the one thing it names; a name two share is handed back with the choices', async () => {
+  // The daemon's check (`namedActs`, as the act op reads acts): one best match is that id with `resolved`; a tie
+  // throws the wrong form, its try and choices, and nothing is sent.
+  const names = { library: 'L1' };
+  const check = async (acts) => {
+    const keep = acts.map((a) => {
+      const [verb, said] = a.split(':');
+      if (said === 'bench') throw Object.assign(new Error('walk:bench is not an act: try walk:B1 (bench)'), { code: 'act-needs-an-id', try: { act: 'walk:B1', name: 'bench' }, choices: [{ act: 'walk:B1', name: 'bench' }, { act: 'walk:B2', name: 'bench' }] });
+      return names[said] ? { verb: `${verb}:${names[said]}`, resolved: { words: said, id: names[said], name: said } } : { verb: a };
+    });
+    return { keep, dropped: [], resolved: keep.filter((c) => c.resolved).map((c) => c.resolved) };
+  };
+  const file = join(dir, `p${files++}.json`), world = freshWorld(), c = client(file, world, { check });
+  c.runner.op({ do: 'set', steps: ['act walk:library', 'act walk:bench'] });
+  await settle();
+  assert.deepEqual(world.sent.map((s) => s.verbs), [['walk:L1']], 'the name sent as its one thing');
+  answer(c, world, 11, 1);
+  await settle();
+  assert.equal(world.sent.length, 1, 'a tie is never guessed: nothing sent');
+  const back = c.items.at(-1).plan;
+  assert.deepEqual([back.what, back.reason, back.step, back.try.act, back.choices.map((x) => x.act)], ['refused', 'act-needs-an-id', 2, 'walk:B1', ['walk:B1', 'walk:B2']]);
+  assert.deepEqual(back.done, [{ step: 1, resolved: { words: 'library', id: 'L1', name: 'library' } }], 'the done step says what its name meant');
 });
 
 test('a five-step plan runs across a client restart with no model turn between steps, and no step goes twice', async () => {

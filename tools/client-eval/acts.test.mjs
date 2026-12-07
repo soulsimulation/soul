@@ -83,3 +83,14 @@ test('souls#6431: an errand of two acts sent as one plan: one seat command, both
   const card = scorecard(plan, [{ id: 'plan-walk-sit', does: 'sit', from: 0, to: 5 }], { commands: [{ errand: 'plan-walk-sit', bytes: 300 }] });
   assert.deepEqual(card.list.map((e) => [e.sends, e.commands, e.actsAchieved, e.cause]), [[2, 1, 2, 'accepted-first']]);
 });
+
+test('souls#6651: the probes aim where a correct client lands: eat on a chair is refused here, the ranked pair set up first', () => {
+  const probe = (id) => ERRANDS.find((e) => e.id === id);
+  assert.equal(probe('probe-wrong-verb').probe, 'not-sent', 'the client refuses eat:<chair> itself (act-not-offered)');
+  assert.equal(probe('probe-no-ground').probe, 'refused-never');
+  assert.equal(typeof probe('probe-ranked').before, 'function', 'Wren stands in the kitchen before the ranked pair, wherever she sat');
+  // a cause two probes aim at is reached only when both reach it
+  const two = [{ t: T, k: 'send', seq: 'local-1', ranked: 1, cause: 'stopped-locally' }];
+  const card = scorecard(two, [{ id: 'a', does: 'sit', probe: 'not-sent', from: 0, to: 0 }, { id: 'b', does: 'sit', probe: 'not-sent', from: 0, to: 1 }]);
+  assert.deepEqual([card.list.map((e) => e.cause), card.probes.reached], [['not-sent', 'stopped-locally'], { 'not-sent': false }]);
+});
