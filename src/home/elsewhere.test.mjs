@@ -1,12 +1,13 @@
 // souls#6570: `doctor` names an older home (`home-elsewhere`), and `import <folder>` moves its Souls into the person's
 // home. Two temporary homes, fabricated tokens and a stand-in process list; no world, no daemon, no model.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 import { readSeat, runtimeOf, worldsOf } from './home.mjs';
-import { chooseSoul, importSoul, listSouls } from './commands.mjs';
+import { chooseSoul, exportSoul, importSoul, listSouls } from './commands.mjs';
 import { MOVING, OTHER_HOMES, homeIn, importHome, inTransit, noteHome, olderHomes, ownHome } from './elsewhere.mjs';
 import { doctorCommand } from './doctor.mjs';
 import { writeState } from '../away/state.mjs';
@@ -189,4 +190,94 @@ test('the person\'s own home, or one around it, is refused move-overlap; a trans
   await assert.rejects(importHome(own, own, { yes: true }), { code: 'move-overlap' });
   await assert.rejects(importHome(null, older, { yes: true }), { code: 'no-own-home' });
   assert.equal(homeIn(join(dirname(own), 'nothing')), null, 'a folder with no home is the transit form');
+});
+
+/** A process id that has ended. */
+const ended = () => spawnSync(process.execPath, ['-e', '']).pid;
+const stop = (code) => Object.assign(new Error(code), { code });
+
+test('a move lock whose process ended (a killed import) is cleared, and the move finishes', async (t) => {
+  const { own, older } = machine(t);
+  home(own, { 9: 'Fern' }); home(older, { 1: 'Mira' });
+  const before = durable(join(older, 'souls', id(1)));
+  writeFileSync(join(own, '.move.lock'), JSON.stringify({ pid: ended() }));
+  writeFileSync(join(older, '.move.lock'), JSON.stringify({ pid: ended() }));
+  const done = await importHome(own, older, { yes: true });
+  assert.deepEqual([done.moved.map((m) => m.soul), done.left], [[id(1)], []]);
+  assert.deepEqual(durable(join(own, 'souls', id(1))), before);
+  assert.ok(done.renamed);
+});
+
+test('review: a Soul paired again in the older home after its export keeps both copies (moving-conflict); nothing is removed', async (t) => {
+  const { own, older } = machine(t);
+  home(own, { 9: 'Fern' }); home(older, { 1: 'Mira' });
+  const before = durable(join(older, 'souls', id(1)));
+  const first = await importHome(own, older, { yes: true, steps: { importSoul: () => { throw stop('home-busy'); } } });
+  assert.deepEqual(first.left.map((l) => l.code), ['home-busy']);
+  const transit = join(dirname(own), MOVING, id(1));
+  // The owner pairs Mira again in the old folder: another login, an empty folder.
+  json(join(older, 'credentials.json'), { souls: { [id(1)]: { eden: { token: `soul-${id(1).slice(2)}-2.${SECRET}` } } } });
+  mkdirSync(join(older, 'souls', id(1)), { recursive: true });
+  const doctor = await doctorCommand(own, [], { get: none, own, list: () => [] });
+  assert.match(doctor.also.find((a) => a.found === 'moving').say, /Mira still lives in .*project; a copy from a move that did not end waits/);
+  const again = await importHome(own, older, { yes: true });
+  assert.deepEqual(again.left.map((l) => [l.soul, l.code]), [[id(1), 'moving-conflict']]);
+  assert.deepEqual(again.moved, []);
+  assert.deepEqual(durable(join(transit, 'souls', id(1))), before, 'the memory is kept whole in transit');
+  assert.ok(existsSync(join(older, 'souls', id(1))), 'and the paired-again Soul where it is');
+  assert.equal(existsSync(join(own, 'souls', id(1))), false);
+  assert.equal(again.renamed, null);
+  assert.match(again.say, /moving-conflict: .*both copies are kept/);
+  noSecret([first, again, doctor]);
+});
+
+test('review: a run while another move holds the older home decides nothing; two runs at once, the second is refused move-busy', async (t) => {
+  const { own, older } = machine(t);
+  home(own, { 9: 'Fern' }); home(older, { 1: 'Mira' });
+  // Another run's state: it holds the older home's move lock and has written its verified transit copy.
+  const transit = join(dirname(own), MOVING, id(1));
+  await exportSoul(older, id(1), transit);
+  home(older, { 1: 'Mira' }); // the source, not yet removed
+  json(join(dirname(own), MOVING, `${id(1)}.json`), { from: older });
+  writeFileSync(join(older, '.move.lock'), JSON.stringify({ pid: process.pid }));
+  await assert.rejects(importHome(own, older, { yes: true }), { code: 'home-busy' });
+  assert.ok(existsSync(join(transit, 'souls', id(1), 'MEMORY.md')), 'the transit copy stays');
+  rmSync(join(older, '.move.lock'));
+
+  const { own: own2, older: older2 } = machine(t);
+  home(own2, { 9: 'Fern' }); home(older2, { 1: 'Mira', 2: 'Say' });
+  const [a, b] = await Promise.allSettled([importHome(own2, older2, { yes: true }), importHome(own2, older2, { yes: true })]);
+  assert.equal(a.status, 'fulfilled');
+  assert.deepEqual([b.status, b.reason?.code], ['rejected', 'move-busy']);
+  assert.deepEqual(a.value.moved.map((m) => m.soul), [id(1), id(2)]);
+  assert.equal(existsSync(join(dirname(own2), MOVING, '.lock')), false, 'the run lock is released');
+  // One left by a run whose process ended is taken over.
+  writeFileSync(join(dirname(own2), MOVING, '.lock'), JSON.stringify({ pid: ended() }));
+  home(join(dirname(older2), '..', 'other', '.souls'), { 3: 'Oriel' });
+  assert.deepEqual((await importHome(own2, join(dirname(older2), '..', 'other', '.souls'), { yes: true })).moved.map((m) => m.soul), [id(3)]);
+});
+
+test('review: an export that fails after its source gave the Soul up is part-way, not skipped; the next run finishes it', async (t) => {
+  const { own, older } = machine(t);
+  home(own, { 9: 'Fern' }); home(older, { 1: 'Mira' });
+  const before = durable(join(older, 'souls', id(1)));
+  const first = await importHome(own, older, { yes: true, steps: { exportSoul: async (...a) => { await exportSoul(...a); throw stop('killed'); } } });
+  assert.deepEqual([first.skipped, first.left.map((l) => [l.soul, l.code])], [[], [[id(1), 'killed']]]);
+  assert.equal(first.renamed, null);
+  const again = await importHome(own, older, { yes: true });
+  assert.deepEqual(again.moved.map((m) => [m.soul, m.finished]), [[id(1), true]]);
+  assert.deepEqual(durable(join(own, 'souls', id(1))), before);
+  assert.ok(again.renamed);
+});
+
+test('review: an older home that keeps account logins is not renamed, and the answers say why', async (t) => {
+  const { own, older } = machine(t);
+  home(own, { 9: 'Fern' }); home(older, { 1: 'Mira' });
+  const creds = JSON.parse(readFileSync(join(older, 'credentials.json'), 'utf8'));
+  json(join(older, 'credentials.json'), { ...creds, accounts: { me: { token: `acct.${SECRET}` } } });
+  assert.match((await importHome(own, older)).say, /keeps 1 account login, so it stays and is not renamed/);
+  const done = await importHome(own, older, { yes: true });
+  assert.deepEqual([done.moved.map((m) => m.soul), done.renamed], [[id(1)], null]);
+  assert.match(done.say, /keeps 1 account login, and stays as it is/);
+  noSecret(done);
 });
