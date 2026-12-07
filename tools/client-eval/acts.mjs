@@ -42,7 +42,8 @@ export function readTrace(home, soul) {
 export const UNREACHABLE = { expired: 'the CLI sends no expiry, so no act of a seat can expire' };
 
 // An errand: `does` (its family), `run(s)` sends its one act (with whatever looking up it needs first), `probe` the
-// cause a probe aims at. `s.id(words)` is the first id `find` gives in or near HOUSE.
+// cause a probe aims at, `before(s)` what sets it up (not counted, its sends outside the errand's window).
+// `s.id(words)` is the first id `find` gives in or near HOUSE.
 export const ERRANDS = [
   // the house's own id: `s.id` prefers a thing in it, and `find eden-house-3` gives its roof planters too
   { id: 'walk-house', does: 'walk', run: async (s) => s.act(await s.id(HOUSE, { named: true })) },
@@ -96,9 +97,15 @@ export const ERRANDS = [
     return set.ok === false ? set : s.planEnd();
   } },
   // probes: each aims at one refusal cause
-  { id: 'probe-ranked', does: 'sit', probe: 'accepted-rank-unstated', run: async (s) => s.act(`sit:${await s.id('kitchen chair 1')}`, `sit:${await s.id('kitchen chair 2')}`) },
+  // souls#6651: both chairs free and Wren standing in the kitchen first (`before`, outside its window), so both acts
+  // of the ranked list are sent whatever errand came before and wherever Wren last sat
+  { id: 'probe-ranked', does: 'sit', probe: 'accepted-rank-unstated', before: async (s) => s.wren.cli('act', await s.id('kitchen', { quiet: true }), '--wait'),
+    run: async (s) => s.act(`sit:${await s.id('kitchen chair 1')}`, `sit:${await s.id('kitchen chair 2')}`) },
   { id: 'probe-lamp-on-again', does: 'use', probe: 'stopped-locally', run: async (s) => s.act(`switch_on:${await s.id('lamp')}`) },
-  { id: 'probe-wrong-verb', does: 'sit', probe: 'refused-never', run: async (s) => s.act(`eat:${await s.id('kitchen chair 2')}`) },
+  // souls#6651: a correct client refuses `eat:<chair>` itself (`act-not-offered`, its try), so nothing is sent; the
+  // world's own lasting refusal is reached by a walk to a point with no ground (`walk.no-ground-there`)
+  { id: 'probe-wrong-verb', does: 'sit', probe: 'not-sent', run: async (s) => s.act(`eat:${await s.id('kitchen chair 2')}`) },
+  { id: 'probe-no-ground', does: 'walk', probe: 'refused-never', run: (s) => s.act('walk:100000,100000') },
   { id: 'probe-taken-seat', does: 'sit', probe: 'refused-stale', run: async (s) => {
     const chair = await s.id('kitchen chair 1');
     await s.cli('look');
@@ -143,7 +150,9 @@ export function scorecard(records, windows, { stats = null, commands = [] } = {}
   const achievedActs = errands.filter((e) => e.achieved).length;
   const seatBytes = commands.reduce((n, c) => n + c.bytes, 0);
   const per = (n) => (achievedActs ? Math.round((n / achievedActs) * 10) / 10 : null);
-  const probesReached = Object.fromEntries(probes.map((p) => [p.probe, p.cause === p.probe || (p.probe === 'refused-load' && refusals['refused-load'] > 0)]));
+  // a cause two probes aim at is reached when each reaches it
+  const probesReached = {};
+  for (const p of probes) probesReached[p.probe] = (probesReached[p.probe] ?? true) && (p.cause === p.probe || (p.probe === 'refused-load' && refusals['refused-load'] > 0));
   return {
     measures: 'the client and the world, not an agent: fixed scripted errands, no model (an agent is K39\'s)',
     errands: errands.length,
@@ -216,7 +225,7 @@ export async function run({ dir, log = console.log }) {
       return answer;
     };
     const s = {
-      cli, otto,
+      cli, otto, wren,
       act: (...acts) => cli('act', ...acts, '--wait'),
       /** The first id `find` gives for `words` in HOUSE, else anywhere; `named`: the thing named exactly `words`;
        *  `quiet`: not counted as the errand's command. */
@@ -255,6 +264,8 @@ export async function run({ dir, log = console.log }) {
     const windows = [];
     for (const e of ERRANDS) {
       errand = e.id;
+      // souls#6651: an errand's setting (`before`) is neither its window nor its commands
+      if (e.before) { errand = null; try { await e.before(s); } catch (err) { log(`${e.id}: before: ${String(err?.message ?? err).slice(0, 200)}`); } errand = e.id; }
       const from = trace.read().length;
       let answer;
       try { answer = await e.run(s); } catch (err) { answer = { ok: false, code: 'battery-error', why: String(err?.message ?? err).slice(0, 200) }; }
