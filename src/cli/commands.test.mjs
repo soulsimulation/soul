@@ -4,7 +4,7 @@
 // longer answers, a help page that does not teach its command, or an answer made here with a field its row does not
 // list, each fails. No world, no daemon.
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -80,7 +80,9 @@ test('every verb the creator\'s client answers has a row, and every row is a ver
 });
 
 test('each row\'s help page teaches its command: the page writes it in code', () => {
-  const core = readFileSync(join(CLIENT, 'skill/SKILL.md'), 'utf8'), creator = readFileSync(join(CLIENT, 'skills/creator.md'), 'utf8');
+  const core = readFileSync(join(CLIENT, 'skill/SKILL.md'), 'utf8');
+  // souls#6472: the creator's guide is its core and the pages beside it (`god help <topic>`)
+  const creator = [join(CLIENT, 'skills/creator.md'), ...readdirSync(join(CLIENT, 'skills/creator')).map((f) => join(CLIENT, 'skills/creator', f))].map((f) => readFileSync(f, 'utf8')).join('\n');
   const writes = (text, c) => [...text.matchAll(/`([^`\n]+)`/g)].some((m) => m[1] === c || m[1].startsWith(`${c} `) || new RegExp(`(souls-god(\\.mjs)?|soul\\.mjs god) ${c}( |$)`).test(m[1]));
   const wrong = [];
   for (const [c, [, , page]] of SOUL) {

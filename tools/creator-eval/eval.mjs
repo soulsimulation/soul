@@ -35,6 +35,7 @@ const v2 = resolve(here, '../..');
 export const GOD = join(v2, 'src/creator/souls-god.mjs');
 const PAIR = join(v2, 'src/pair/pair.mjs');
 const SKILL = join(v2, 'skills/creator.md');
+const PAGES_DIR = join(v2, 'skills/creator');
 export const PKG = process.env.SOULS_REPLICA_PKG ?? join(v2, 'kit/lib');
 /** The kinds' entries the world is seeded with and its gateway serves, as a served Eden has them (a Soul's acts need them). */
 const KINDS = process.env.SOULS_KINDS ?? join(v2, 'kit/share/content/kinds');
@@ -117,6 +118,8 @@ export function folder(dir, soulMjs) {
   const at = join(dir, 'agent'), souls = join(at, 'souls'), home = join(souls, '.souls');
   mkdirSync(join(home, 'kinds'), { recursive: true, mode: 0o700 });
   copyFileSync(SKILL, join(souls, 'creator.md'));
+  // souls#6472: the guide's pages beside it, as the client's own `god help <topic>` prints them
+  if (existsSync(PAGES_DIR)) { mkdirSync(join(souls, 'creator')); for (const f of readdirSync(PAGES_DIR)) copyFileSync(join(PAGES_DIR, f), join(souls, 'creator', f)); }
   if (soulMjs) copyFileSync(soulMjs, join(souls, 'soul.mjs'));
   return { at, souls, home };
 }

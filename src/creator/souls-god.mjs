@@ -227,9 +227,10 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve as absolute } from 'node:path';
+import { dirname, join, resolve as absolute } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call } from '../daemon/client.mjs';
 import { findHome, makeHome, readSeat, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
@@ -249,7 +250,7 @@ import { recolorOf, runRecolor } from './recolor.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
-import { indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
+import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { needsKinds, reparentOps, stateOps } from './state.mjs';
@@ -930,7 +931,8 @@ export function requestOf(argv) {
   // souls#6470: an edit held until the Souls in the way have moved, and the held edits
   const clear = whenClearOf(verb, rest);
   if (verb === 'held') return { req: heldOf(rest), creator };
-  // souls#6454: the help pages the Soul command prints (help/pages.mjs), as text; with no topic, their index
+  // souls#6472: the creator guide's pages (skills/creator/), then the Soul command's (help/pages.mjs), as text; with no
+  // topic, the guide's index
   if (verb === 'help') { if (rest.length > 1) throw usage('help [<topic>]'); return { help: rest[0] ?? null }; }
   // souls#6454: the naming convention (`help names`) held against a souls-named-batch/1 file, or the whole world
   // souls#6453: `names todo`, what lacks names, most useful first: a line each, or `about` ops to fill in (--json)
@@ -1533,15 +1535,26 @@ export async function runLayer(l, ask) {
   return { ok: true, zones: zonesIn(zones).map((z) => ({ ...z, outline: z.outline.map((p) => p.map(metres)) })), marked, secrets: 'off, as today' };
 }
 
+/** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
+export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
+/** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
+export const creatorPageText = (topic) => (CREATOR_PAGES.includes(topic) && existsSync(join(CREATOR_PAGES_DIR, `${topic}.md`)) ? readFileSync(join(CREATOR_PAGES_DIR, `${topic}.md`), 'utf8') : null);
+/** `help` with no topic: a line per page, `help <topic>: <its When: line>`. */
+export const creatorIndex = () => CREATOR_PAGES.map((t) => {
+  const text = creatorPageText(t) ?? (pageOf(t) ? pageText(pageOf(t)) : '');
+  return `help ${t}: ${/^When: (.*)$/m.exec(text)?.[1] ?? ''}`;
+});
+
 if (isMain(import.meta.url)) {
   const out = (v) => process.stdout.write(JSON.stringify(v) + '\n');
   try {
     const asked = requestOf(process.argv.slice(2));
     if (asked.help !== undefined) {
-      const page = asked.help === null ? null : pageOf(asked.help);
-      if (asked.help === null) out({ ok: true, topics: indexLines(), note: 'help <topic> prints that page; help creator and help names are a creator\'s' });
-      else if (!page) throw Object.assign(new Error(`no page ${JSON.stringify(asked.help)}: help lists the pages`), { code: 'help-topics' });
-      else process.stdout.write(inShape(page === 'skill' ? skillText(null) : pageText(page)));
+      const text = asked.help === null ? null : creatorPageText(asked.help) ?? (pageOf(asked.help) === 'skill' ? skillText(null) : pageOf(asked.help) ? pageText(pageOf(asked.help)) : null);
+      if (asked.help === null) out({ ok: true, topics: creatorIndex(), note: 'help <topic> prints that page; the Soul command\'s pages answer too (help names)' });
+      else if (text === null) { out({ ok: false, code: 'help-topics', detail: `no page ${JSON.stringify(asked.help)}`, topics: creatorIndex() }); process.exit(1); }
+      else process.stdout.write(inShape(text));
       process.exit(0);
     }
     // 0.133 Q2: a creator's pairing adds to a home, so it never takes a parent folder's

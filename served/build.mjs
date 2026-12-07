@@ -63,6 +63,8 @@ export function payloadFiles() {
   walk(join(CLIENT, 'src'));
   // souls#6465: the scenes ship with the client (`god scene`, src/creator/scenes.mjs reads them from scenes/)
   for (const f of existsSync(join(CLIENT, 'scenes')) ? readdirSync(join(CLIENT, 'scenes')) : []) if (f.endsWith('.json')) out.add(rel(REPO, join(CLIENT, 'scenes', f)));
+  // souls#6472: the creator guide's pages, which `god help <topic>` prints from the client's own files
+  for (const f of existsSync(join(CLIENT, 'skills/creator')) ? readdirSync(join(CLIENT, 'skills/creator')) : []) if (f.endsWith('.md')) out.add(rel(REPO, join(CLIENT, 'skills/creator', f)));
   const todo = [...out].filter((f) => f.endsWith('.mjs'));
   while (todo.length) {
     const f = todo.pop();

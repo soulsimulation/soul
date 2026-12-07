@@ -19,7 +19,7 @@ test('creator setup stays in the run scratch: a home folder holding souls/ with 
     assert.equal(f.souls, join(f.at, 'souls'));
     assert.equal(f.home, join(f.souls, '.souls'));
     assert.deepEqual(readdirSync(f.at), ['souls']);
-    assert.deepEqual(readdirSync(f.souls).sort(), ['.souls', 'creator.md', 'soul.mjs']);
+    assert.deepEqual(readdirSync(f.souls).sort(), ['.souls', 'creator', 'creator.md', 'soul.mjs']);
     assert.equal(readFileSync(join(f.souls, 'soul.mjs'), 'utf8'), '// the built client\n');
     assert.deepEqual(readdirSync(f.home), ['kinds']);
     assertMode(f.at, 0o700);
