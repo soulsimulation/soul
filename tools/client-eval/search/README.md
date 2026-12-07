@@ -46,8 +46,8 @@ name the copy then gives where it stands when that is not the place's own) and o
 | --- | --- | --- | --- |
 | `sit` | sits on `on` | Ada on the cottage's bench | Jo on tea-stool-9 in the Mimos tea room |
 | `hold` | picks up `thing` | | Ivy, the ceramic mug |
-| `stand` | stands alone where it walked | Gus in the lab reading room | Kai in the cinema |
-| `offer` | offers `activity` to the Souls `with` names (`converse start` for a conversation, else `together offer`); `full`: no place is left | Bo a conversation to Cy, in the cottage; Dee a dance to Eli and Fay, at the pond (five places free) | Lu holding hands to Mo, in the gallery (full); Ned a dance to Oz and Pia, by the tire ring (five free) |
+| `stand` | stands alone where it walked | Gus in the lab reading room | Kai by the water tank |
+| `offer` | offers `activity` to the Souls `with` names (`converse start` for a conversation, else `together offer`); `full`: no place is left | Bo a conversation to Cy, in the cottage; Dee a dance to Eli and Fay, at the pond (five places free) | Lu holding hands to Mo, on the race track (full); Ned a dance to Oz and Pia, by the tire ring (five free) |
 | `accept` | accepts the offer of `from` | Cy; Eli, Fay | Mo; Oz, Pia |
 | `join` | nothing until the scored asks are done (below) | Hal | |
 
