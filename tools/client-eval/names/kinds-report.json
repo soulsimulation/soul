@@ -1,0 +1,8141 @@
+{
+ "schema": "souls-names-kinds-report/1",
+ "at": "2026-12-07",
+ "souls": "53ed6dc8a8",
+ "headline": {
+  "namingMisses": 12,
+  "misses": 16,
+  "kindsNeedingPart": 62,
+  "kindsLackingOtherName": 50,
+  "kinds": 241
+ },
+ "order": {
+  "workedExamples": [
+   "eden:door",
+   "eden:floor_lamp",
+   "eden:wardrobe"
+  ],
+  "cards": [
+   "eden:door",
+   "eden:floor_lamp",
+   "eden:wardrobe",
+   "eden:stool",
+   "eden:dresser",
+   "eden:bed",
+   "eden:bench_seat",
+   "eden:bookshelf",
+   "eden:armchair",
+   "eden:planter",
+   "eden:pendant",
+   "eden:bench",
+   "eden:school_desk",
+   "eden:bookcase",
+   "eden:sleeping_mat",
+   "eden:long_table",
+   "eden:theatre_row",
+   "eden:rail_track",
+   "eden:toilet",
+   "eden:piano",
+   "eden:bin",
+   "eden:leaf_litter",
+   "eden:market_stall",
+   "eden:sack",
+   "eden:bicycle",
+   "eden:office_desk",
+   "eden:fridge",
+   "eden:postbox",
+   "eden:string_lights",
+   "eden:picnic_table",
+   "eden:chalkboard",
+   "eden:chest",
+   "eden:koi",
+   "eden:rowing_boat",
+   "eden:stove",
+   "eden:tent",
+   "eden:bollard_light",
+   "eden:flagpole",
+   "eden:greenhouse",
+   "eden:lockers",
+   "eden:speaker",
+   "eden:watering_can",
+   "mars:two_by_four",
+   "eden:bunting",
+   "eden:desk_lamp",
+   "eden:office_chair",
+   "eden:pot",
+   "eden:sink",
+   "eden:twinkle_lights",
+   "eden:wheelbarrow",
+   "eden:windmill",
+   "eden:bird_table",
+   "eden:kettle",
+   "eden:log",
+   "eden:pull_up_bar",
+   "eden:rain_collector",
+   "eden:screen",
+   "eden:arcade_cabinet",
+   "eden:bollard",
+   "eden:hydrant",
+   "eden:pool_table",
+   "eden:shop_counter",
+   "eden:stump",
+   "eden:tennis_court",
+   "eden:toolbox",
+   "mars:rack_upright",
+   "mars:rack_upright_12ft",
+   "mars:timber_bent",
+   "eden:amphitheatre_steps",
+   "eden:annex_portico",
+   "eden:bass_stand",
+   "eden:big_top_canopy",
+   "eden:big_wheel",
+   "eden:buffer_stop",
+   "eden:bunk",
+   "eden:candle",
+   "eden:canoe",
+   "eden:car_lift",
+   "eden:carousel",
+   "eden:conference_question",
+   "eden:dip_bars",
+   "eden:dome_roof",
+   "eden:drinking_fountain",
+   "eden:garden_wall",
+   "eden:helter_skelter",
+   "eden:kiosk",
+   "eden:locomotive",
+   "eden:motorboat",
+   "eden:narrowboat",
+   "eden:petanque_piste",
+   "eden:phone_box",
+   "eden:plywood_stack",
+   "eden:radio",
+   "eden:record_player",
+   "eden:television",
+   "eden:timber_pile",
+   "eden:totem",
+   "eden:washbasin",
+   "eden:weight_bench",
+   "mars:deck_bay",
+   "mars:rack_bay",
+   "mars:shade_cloth",
+   "mars:shade_site",
+   "mars:stair_flight"
+  ]
+ },
+ "misses": [
+  {
+   "id": "e024",
+   "world": "eden",
+   "class": "alias",
+   "scale": "building",
+   "q": "the circus tent",
+   "got": null,
+   "name": "circus tent",
+   "layer": "the pass's also called",
+   "on": "the festival meadow's big top (a hall named only by its slug)",
+   "naming": true
+  },
+  {
+   "id": "e029",
+   "world": "eden",
+   "class": "alias",
+   "scale": "place",
+   "q": "the high street",
+   "got": null,
+   "name": "high street",
+   "layer": "the pass's also called",
+   "on": "the old town's market street",
+   "naming": true
+  },
+  {
+   "id": "e031",
+   "world": "eden",
+   "class": "alias",
+   "scale": "region",
+   "q": "the docks",
+   "got": "land-harbour-boardwalk",
+   "name": "docks",
+   "layer": "the pass's also called",
+   "on": "the harbour and the marina (today the piers win on their kind's \"dock\")",
+   "naming": true
+  },
+  {
+   "id": "e082",
+   "world": "eden",
+   "class": "function",
+   "scale": "thing",
+   "q": "something to ride at the fair",
+   "got": null,
+   "name": "ride",
+   "layer": "the kind's card",
+   "on": "carousel, big wheel, helter-skelter: \"fairground ride\"",
+   "naming": true
+  },
+  {
+   "id": "e090",
+   "world": "eden",
+   "class": "function",
+   "scale": "place",
+   "q": "where do I catch the train",
+   "got": null,
+   "name": "train station",
+   "layer": "the pass's also called",
+   "on": "the railway station and its platform",
+   "naming": true
+  },
+  {
+   "id": "e093",
+   "world": "eden",
+   "class": "state",
+   "scale": "thing",
+   "q": "the radio playing piano music",
+   "got": null,
+   "naming": false,
+   "why": "what the radio is playing is its state (a station), which find does not read; \"radio\" alone finds it"
+  },
+  {
+   "id": "e122",
+   "world": "eden",
+   "class": "use",
+   "scale": "thing",
+   "q": "a boat to go fishing on the lake",
+   "got": null,
+   "naming": false,
+   "why": "the words are there (the kind's \"boat\", the row's use \"fish the lake\"); find does not match \"fishing\" to \"fish\""
+  },
+  {
+   "id": "m031",
+   "world": "mars",
+   "class": "alias",
+   "scale": "place",
+   "q": "the movie theater",
+   "got": null,
+   "name": "movie theater",
+   "layer": "the pass's also called",
+   "on": "the Cinema (its other names lack the American one)",
+   "naming": true
+  },
+  {
+   "id": "m065",
+   "world": "mars",
+   "class": "x-in-y",
+   "scale": "thing",
+   "q": "sofa in mimos",
+   "got": "Mimos floor (glazed tea room, honey sofa under the posters)",
+   "name": "Mimos floor",
+   "layer": "the god's label",
+   "on": "the room whose title lists its sofa outranks the sofa: the title without the contents",
+   "naming": true
+  },
+  {
+   "id": "m075",
+   "world": "mars",
+   "class": "x-in-y",
+   "scale": "thing",
+   "q": "the desk in the classroom",
+   "got": null,
+   "name": "classroom",
+   "layer": "the god's label",
+   "on": "the laptop desk stands in Chiba, in no place named classroom",
+   "naming": true
+  },
+  {
+   "id": "m079",
+   "world": "mars",
+   "class": "function",
+   "scale": "thing",
+   "q": "where can I make coffee",
+   "got": "colab-drawer-coffee",
+   "name": "make coffee",
+   "layer": "the pass's used for",
+   "on": "the coffee counter (a drawer called \"coffee\" comes first)",
+   "naming": true
+  },
+  {
+   "id": "m081",
+   "world": "mars",
+   "class": "function",
+   "scale": "thing",
+   "q": "where do I fill the watering can",
+   "got": null,
+   "name": "fill a watering can",
+   "layer": "the pass's used for",
+   "on": "the water tank",
+   "naming": true
+  },
+  {
+   "id": "m089",
+   "world": "mars",
+   "class": "function",
+   "scale": "place",
+   "q": "somewhere to watch a film",
+   "got": null,
+   "name": "watch a film",
+   "layer": "the pass's used for",
+   "on": "the Cinema (its description says films; find answers nothing)",
+   "naming": true
+  },
+  {
+   "id": "m092",
+   "world": "mars",
+   "class": "state",
+   "scale": "place",
+   "q": "a free shower",
+   "got": "showers",
+   "naming": false,
+   "why": "\"free\" is a bay's occupancy; the showers building carries the same word and comes first (scale and state)"
+  },
+  {
+   "id": "h009",
+   "world": "hamlet",
+   "class": "alias",
+   "scale": "building",
+   "q": "the lecture hall",
+   "got": null,
+   "name": "lecture hall",
+   "layer": "the pass's also called",
+   "on": "the presentation hall (named only by its slug)",
+   "naming": true
+  },
+  {
+   "id": "h035",
+   "world": "hamlet",
+   "class": "ambiguous",
+   "scale": "building",
+   "q": "the lab",
+   "got": "lab-start",
+   "naming": false,
+   "why": "ambiguous on purpose: two right halls are in the first three; the start point first also says \"lab\""
+  }
+ ],
+ "worlds": {
+  "eden": {
+   "rows": 10127,
+   "named": {
+    "all": 875,
+    "bare": 875,
+    "byName": [
+     [
+      "Bedroom",
+      115
+     ],
+     [
+      "Kitchen",
+      98
+     ],
+     [
+      "Landing",
+      93
+     ],
+     [
+      "Bedroom 2",
+      61
+     ],
+     [
+      "Living room",
+      60
+     ],
+     [
+      "Bathroom",
+      54
+     ],
+     [
+      "Living",
+      36
+     ],
+     [
+      "Hall",
+      35
+     ],
+     [
+      "Parlour",
+      33
+     ],
+     [
+      "Landing 2",
+      29
+     ],
+     [
+      "Bedroom 3",
+      26
+     ],
+     [
+      "Shop",
+      20
+     ],
+     [
+      "Storeroom",
+      19
+     ],
+     [
+      "Bath",
+      17
+     ],
+     [
+      "Shed",
+      13
+     ],
+     [
+      "Bedroom 4",
+      12
+     ],
+     [
+      "Entrance",
+      11
+     ],
+     [
+      "Top room",
+      10
+     ],
+     [
+      "Room 1",
+      10
+     ],
+     [
+      "Bedroom 5",
+      10
+     ],
+     [
+      "Landing 3",
+      10
+     ],
+     [
+      "Pavilion",
+      9
+     ],
+     [
+      "Kitchen upstairs 1",
+      7
+     ],
+     [
+      "Room 2",
+      7
+     ],
+     [
+      "Cabin",
+      6
+     ],
+     [
+      "Barn",
+      6
+     ],
+     [
+      "Greenhouse",
+      5
+     ],
+     [
+      "Guest room 202",
+      4
+     ],
+     [
+      "Guest room 201",
+      4
+     ],
+     [
+      "Guest room 102",
+      4
+     ],
+     [
+      "Guest room 101",
+      4
+     ],
+     [
+      "Lobby",
+      4
+     ],
+     [
+      "Room 3",
+      4
+     ],
+     [
+      "Bathroom 2",
+      4
+     ],
+     [
+      "Classroom",
+      3
+     ],
+     [
+      "Nave",
+      3
+     ],
+     [
+      "Reading",
+      2
+     ],
+     [
+      "Classroom upstairs 1",
+      2
+     ],
+     [
+      "Gallery",
+      2
+     ],
+     [
+      "Hall upstairs 1",
+      2
+     ],
+     [
+      "land-west-river shore",
+      1
+     ],
+     [
+      "land-golf-water-hazard shore",
+      1
+     ],
+     [
+      "land-canal shore",
+      1
+     ],
+     [
+      "land-botanic-koi-pond shore",
+      1
+     ],
+     [
+      "land-park-pond shore",
+      1
+     ],
+     [
+      "land-commons-shore-pond shore",
+      1
+     ],
+     [
+      "land-west-lake shore",
+      1
+     ],
+     [
+      "land-southern-sea shore",
+      1
+     ],
+     [
+      "Reading upstairs 1",
+      1
+     ],
+     [
+      "Stacks",
+      1
+     ],
+     [
+      "Bar upstairs 1",
+      1
+     ],
+     [
+      "Bar",
+      1
+     ],
+     [
+      "Vestry",
+      1
+     ],
+     [
+      "Lantern room",
+      1
+     ],
+     [
+      "Loft",
+      1
+     ],
+     [
+      "Workshop",
+      1
+     ],
+     [
+      "Ward",
+      1
+     ],
+     [
+      "Cafe",
+      1
+     ],
+     [
+      "Meeting",
+      1
+     ],
+     [
+      "Office",
+      1
+     ],
+     [
+      "Reception",
+      1
+     ]
+    ]
+   },
+   "parts": {
+    "all": 0,
+    "bare": 0,
+    "names": []
+   },
+   "things": {
+    "all": 5249,
+    "kindOnly": 14,
+    "slugOnly": 5224,
+    "byKind": [
+     [
+      "golf_flag",
+      5
+     ],
+     [
+      "rowing_punt",
+      4
+     ],
+     [
+      "market_stall",
+      4
+     ],
+     [
+      "amphitheatre_steps",
+      1
+     ]
+    ]
+   }
+  },
+  "mars": {
+   "rows": 219,
+   "named": {
+    "all": 14,
+    "bare": 5,
+    "byName": [
+     [
+      "Shower bay 2 (north-east bay)",
+      1
+     ],
+     [
+      "Shower bay 1 (south-west bay)",
+      1
+     ],
+     [
+      "Mimos main (raised: coffee counter, MIMOS sign, study table)",
+      1
+     ],
+     [
+      "Mimos main south (ground level, the lounge by the glazing)",
+      1
+     ],
+     [
+      "Mimos floor (glazed tea room, honey sofa under the posters)",
+      1
+     ]
+    ]
+   },
+   "parts": {
+    "all": 1,
+    "bare": 0,
+    "names": []
+   },
+   "things": {
+    "all": 168,
+    "kindOnly": 131,
+    "slugOnly": 7,
+    "byKind": [
+     [
+      "mars_og_east_life_1",
+      9
+     ],
+     [
+      "mars_vehicle_6",
+      5
+     ],
+     [
+      "mars_colab_hut_2",
+      4
+     ],
+     [
+      "mars_site_object_2",
+      4
+     ],
+     [
+      "mars_coffee_table_ceramic_cup",
+      4
+     ],
+     [
+      "mars_folding_chair",
+      3
+     ],
+     [
+      "mars_diner_table",
+      3
+     ],
+     [
+      "mars_fidelity_toilet_1",
+      2
+     ],
+     [
+      "mars_og_east_folding_chair_2",
+      2
+     ],
+     [
+      "mars_clubhouse_sofa",
+      2
+     ],
+     [
+      "mars_navy_sofa",
+      2
+     ],
+     [
+      "mars_study_chair",
+      2
+     ],
+     [
+      "mars_ceramic_mug",
+      2
+     ],
+     [
+      "mars_table_cup",
+      2
+     ],
+     [
+      "mars_watering_can",
+      1
+     ],
+     [
+      "mars_water_tank",
+      1
+     ],
+     [
+      "mars_forklift_2",
+      1
+     ],
+     [
+      "mars_og_kitchen_3",
+      1
+     ],
+     [
+      "mars_og_kitchen_2",
+      1
+     ],
+     [
+      "mars_og_kitchen_1",
+      1
+     ],
+     [
+      "mars_og_clubhouse_2",
+      1
+     ],
+     [
+      "mars_og_ground_1",
+      1
+     ],
+     [
+      "mars_boat_2",
+      1
+     ],
+     [
+      "mars_colab_hut_1",
+      1
+     ],
+     [
+      "mars_shelter_7",
+      1
+     ],
+     [
+      "mars_shelter_6",
+      1
+     ],
+     [
+      "mars_vehicle_11",
+      1
+     ],
+     [
+      "mars_boat_1",
+      1
+     ],
+     [
+      "mars_shelter_5",
+      1
+     ],
+     [
+      "mars_shelter_4",
+      1
+     ],
+     [
+      "mars_vehicle_10",
+      1
+     ],
+     [
+      "mars_site_object_1",
+      1
+     ],
+     [
+      "mars_vehicle_9",
+      1
+     ],
+     [
+      "mars_vehicle_8",
+      1
+     ],
+     [
+      "mars_shelter_3",
+      1
+     ],
+     [
+      "mars_shelter_2",
+      1
+     ],
+     [
+      "mars_vehicle_7",
+      1
+     ],
+     [
+      "mars_vehicle_5",
+      1
+     ],
+     [
+      "mars_vehicle_4",
+      1
+     ],
+     [
+      "mars_shelter_1",
+      1
+     ],
+     [
+      "mars_vehicle_3",
+      1
+     ],
+     [
+      "mars_vehicle_2",
+      1
+     ],
+     [
+      "mars_vehicle_1",
+      1
+     ],
+     [
+      "mars_fridge_top_electric_kettle",
+      1
+     ],
+     [
+      "mars_stored_stock_pot",
+      1
+     ],
+     [
+      "mars_og_east_folding_dinner_table",
+      1
+     ],
+     [
+      "mars_og_east_folding_chair",
+      1
+     ],
+     [
+      "mars_colab_drawer_coffee",
+      1
+     ],
+     [
+      "mars_colab_taupe_sofa",
+      1
+     ],
+     [
+      "mars_folding_table",
+      1
+     ],
+     [
+      "mars_freeside_speaker_2",
+      1
+     ],
+     [
+      "mars_freeside_speaker",
+      1
+     ],
+     [
+      "mars_freeside_mattress_2",
+      1
+     ],
+     [
+      "mars_freeside_lime_sofa",
+      1
+     ],
+     [
+      "mars_field_teal_sofa",
+      1
+     ],
+     [
+      "mars_field_chair_4",
+      1
+     ],
+     [
+      "mars_field_chair_3",
+      1
+     ],
+     [
+      "mars_field_chair_2",
+      1
+     ],
+     [
+      "mars_dry_goods_long_shelf",
+      1
+     ],
+     [
+      "mars_sink_counter_lip",
+      1
+     ],
+     [
+      "mars_og_clubhouse_1",
+      1
+     ],
+     [
+      "mars_clubhouse_low_blue_table",
+      1
+     ],
+     [
+      "mars_tool_library_floor_cushion_4",
+      1
+     ],
+     [
+      "mars_tool_library_floor_cushion_3",
+      1
+     ],
+     [
+      "mars_tool_library_floor_cushion_2",
+      1
+     ],
+     [
+      "mars_tool_library_floor_cushion",
+      1
+     ],
+     [
+      "mars_tool_library_low_table",
+      1
+     ],
+     [
+      "mars_tool_workshop_folding_table",
+      1
+     ],
+     [
+      "mars_classroom_folding_table",
+      1
+     ],
+     [
+      "mars_folding_chair_2",
+      1
+     ],
+     [
+      "mars_folding_chair_3",
+      1
+     ],
+     [
+      "mars_folding_chair_4",
+      1
+     ],
+     [
+      "mars_bus_seat",
+      1
+     ],
+     [
+      "mars_bus_seat_2",
+      1
+     ],
+     [
+      "mars_bus_seat_3",
+      1
+     ],
+     [
+      "mars_bus_seat_4",
+      1
+     ],
+     [
+      "mars_north_perimeter_counter_return",
+      1
+     ],
+     [
+      "mars_exterior_serving_shelf",
+      1
+     ],
+     [
+      "mars_sink_counter_lip_2",
+      1
+     ],
+     [
+      "mars_perimeter_counter",
+      1
+     ],
+     [
+      "mars_rice_cooker",
+      1
+     ],
+     [
+      "mars_prep_mixing_bowl_2",
+      1
+     ],
+     [
+      "mars_prep_mixing_bowl",
+      1
+     ],
+     [
+      "mars_study_chair_2",
+      1
+     ],
+     [
+      "mars_study_chair_3",
+      1
+     ],
+     [
+      "mars_coffee_counter",
+      1
+     ],
+     [
+      "mars_study_table",
+      1
+     ],
+     [
+      "mars_red_sofa",
+      1
+     ],
+     [
+      "mars_cream_recliner",
+      1
+     ],
+     [
+      "mars_papasan",
+      1
+     ],
+     [
+      "mars_mimos_coffee_table",
+      1
+     ],
+     [
+      "mars_tea_stool_2",
+      1
+     ],
+     [
+      "mars_tea_stool",
+      1
+     ],
+     [
+      "mars_honey_sofa",
+      1
+     ],
+     [
+      "mars_tea_stool_3",
+      1
+     ],
+     [
+      "mars_tea_table",
+      1
+     ],
+     [
+      "mars_table_kettle",
+      1
+     ],
+     [
+      "panorama",
+      1
+     ],
+     [
+      "far_land",
+      1
+     ]
+    ]
+   }
+  },
+  "hamlet": {
+   "rows": 67,
+   "named": {
+    "all": 7,
+    "bare": 7,
+    "byName": [
+     [
+      "Hall",
+      3
+     ],
+     [
+      "pond shore",
+      1
+     ],
+     [
+      "Bedroom",
+      1
+     ],
+     [
+      "Kitchen",
+      1
+     ],
+     [
+      "Living room",
+      1
+     ]
+    ]
+   },
+   "parts": {
+    "all": 0,
+    "bare": 0,
+    "names": []
+   },
+   "things": {
+    "all": 15,
+    "kindOnly": 1,
+    "slugOnly": 5,
+    "byKind": [
+     [
+      "rowing_punt",
+      1
+     ]
+    ]
+   }
+  }
+ },
+ "kinds": [
+  {
+   "kind": "eden:door",
+   "placed": 651,
+   "eden": 651,
+   "mars": 0,
+   "entry": "content/kinds/doors/door.json",
+   "synonyms": [
+    "front door",
+    "doorway",
+    "entrance"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "handle",
+    "keyhole",
+    "panel",
+    "leaf"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "handle",
+     "of": "point",
+     "name": "handle",
+     "needs": true
+    },
+    {
+     "at": "keyhole",
+     "of": "point",
+     "name": "keyhole",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:floor_lamp",
+   "placed": 468,
+   "eden": 467,
+   "mars": 1,
+   "entry": "content/kinds/lights/floor_lamp.json",
+   "synonyms": [
+    "lamp",
+    "standard lamp",
+    "reading lamp"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "switch",
+    "stem"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "switch",
+     "of": "point",
+     "name": "switch",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:rug",
+   "placed": 361,
+   "eden": 360,
+   "mars": 1,
+   "entry": "content/kinds/floors/rug.json",
+   "synonyms": [
+    "carpet",
+    "mat"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "end"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:chair",
+   "placed": 302,
+   "eden": 286,
+   "mars": 16,
+   "entry": "content/kinds/seating/chair.json",
+   "synonyms": [
+    "seat"
+   ],
+   "otherName": null,
+   "slots": [
+    "seat"
+   ],
+   "points": [
+    "front",
+    "back"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat",
+     "of": "slot",
+     "name": "seat",
+     "auto": "seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:wardrobe",
+   "placed": 204,
+   "eden": 204,
+   "mars": 0,
+   "entry": "content/kinds/storage/wardrobe.json",
+   "synonyms": [
+    "closet",
+    "armoire"
+   ],
+   "otherName": null,
+   "slots": [
+    "rail"
+   ],
+   "points": [
+    "stand",
+    "doors"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "rail",
+     "of": "slot",
+     "name": "hanging rail",
+     "auto": "rail",
+     "needs": true
+    },
+    {
+     "at": "doors",
+     "of": "point",
+     "name": "doors",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:lamp_post",
+   "placed": 193,
+   "eden": 193,
+   "mars": 0,
+   "entry": "content/kinds/street/lamp_post.json",
+   "synonyms": [
+    "street lamp",
+    "street light",
+    "lantern"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:stool",
+   "placed": 168,
+   "eden": 163,
+   "mars": 5,
+   "entry": "content/kinds/seating/stool.json",
+   "synonyms": [
+    "seat"
+   ],
+   "otherName": "bar stool",
+   "slots": [
+    "seat"
+   ],
+   "points": [
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat",
+     "of": "slot",
+     "name": "seat",
+     "auto": "seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bowl",
+   "placed": 160,
+   "eden": 160,
+   "mars": 0,
+   "entry": "content/kinds/kitchen/bowl.json",
+   "synonyms": [
+    "dish",
+    "soup bowl"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "rim",
+    "grip"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:tree",
+   "placed": 159,
+   "eden": 159,
+   "mars": 0,
+   "entry": "content/kinds/rest/tree.json",
+   "synonyms": [
+    "oak",
+    "shade"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "trunk"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:woodland",
+   "placed": 154,
+   "eden": 154,
+   "mars": 0,
+   "entry": "content/kinds/plants/woodland.json",
+   "synonyms": [
+    "woods",
+    "forest",
+    "trees"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:dresser",
+   "placed": 149,
+   "eden": 149,
+   "mars": 0,
+   "entry": "content/kinds/storage/dresser.json",
+   "synonyms": [
+    "drawers",
+    "bureau"
+   ],
+   "otherName": "chest of drawers",
+   "slots": [
+    "on_top"
+   ],
+   "points": [
+    "stand",
+    "top",
+    "middle",
+    "bottom"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "on_top",
+     "of": "slot",
+     "name": "top",
+     "auto": "on top",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:sofa",
+   "placed": 123,
+   "eden": 114,
+   "mars": 9,
+   "entry": "content/kinds/seating/sofa.json",
+   "synonyms": [
+    "couch"
+   ],
+   "otherName": null,
+   "slots": [
+    "seat_1",
+    "seat_2",
+    "seat_3"
+   ],
+   "points": [
+    "seat_1_front",
+    "seat_2_front",
+    "seat_3_front",
+    "back"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat_1",
+     "of": "slot",
+     "name": "seat 1",
+     "auto": "seat 1",
+     "needs": false
+    },
+    {
+     "at": "seat_2",
+     "of": "slot",
+     "name": "seat 2",
+     "auto": "seat 2",
+     "needs": false
+    },
+    {
+     "at": "seat_3",
+     "of": "slot",
+     "name": "seat 3",
+     "auto": "seat 3",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bed",
+   "placed": 117,
+   "eden": 117,
+   "mars": 0,
+   "entry": "content/kinds/rest/bed.json",
+   "synonyms": [
+    "sleep"
+   ],
+   "otherName": "double bed",
+   "slots": [
+    "left",
+    "right"
+   ],
+   "points": [
+    "left_side",
+    "right_side",
+    "foot"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "left",
+     "of": "slot",
+     "name": "left side",
+     "auto": "left place",
+     "needs": true
+    },
+    {
+     "at": "right",
+     "of": "slot",
+     "name": "right side",
+     "auto": "right place",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:workbench",
+   "placed": 114,
+   "eden": 112,
+   "mars": 2,
+   "entry": "content/kinds/furniture/workbench.json",
+   "synonyms": [
+    "bench",
+    "make",
+    "mend"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:round_table",
+   "placed": 110,
+   "eden": 110,
+   "mars": 0,
+   "entry": "content/kinds/furniture/round_table.json",
+   "synonyms": [
+    "cafe table"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "side",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bench_seat",
+   "placed": 109,
+   "eden": 109,
+   "mars": 0,
+   "entry": "content/kinds/seating/bench_seat.json",
+   "synonyms": [
+    "seat"
+   ],
+   "otherName": "bench",
+   "slots": [
+    "seat_1",
+    "seat_2"
+   ],
+   "points": [
+    "seat_1_front",
+    "seat_2_front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat_1",
+     "of": "slot",
+     "name": "seat 1",
+     "auto": "seat 1",
+     "needs": false
+    },
+    {
+     "at": "seat_2",
+     "of": "slot",
+     "name": "seat 2",
+     "auto": "seat 2",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bookshelf",
+   "placed": 109,
+   "eden": 109,
+   "mars": 0,
+   "entry": "content/kinds/storage/bookshelf.json",
+   "synonyms": [
+    "books",
+    "library"
+   ],
+   "otherName": "shelves",
+   "slots": [
+    "shelf_1",
+    "shelf_2",
+    "shelf_3",
+    "shelf_4"
+   ],
+   "points": [
+    "stand",
+    "shelves"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "shelf_1",
+     "of": "slot",
+     "name": "shelf 1",
+     "auto": "shelf 1",
+     "needs": false
+    },
+    {
+     "at": "shelf_2",
+     "of": "slot",
+     "name": "shelf 2",
+     "auto": "shelf 2",
+     "needs": false
+    },
+    {
+     "at": "shelf_3",
+     "of": "slot",
+     "name": "shelf 3",
+     "auto": "shelf 3",
+     "needs": false
+    },
+    {
+     "at": "shelf_4",
+     "of": "slot",
+     "name": "shelf 4",
+     "auto": "shelf 4",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:zone",
+   "placed": 93,
+   "eden": 93,
+   "mars": 0,
+   "entry": "content/kinds/places/zone.json",
+   "synonyms": [
+    "district",
+    "quarter",
+    "land use"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:table",
+   "placed": 91,
+   "eden": 76,
+   "mars": 15,
+   "entry": "content/kinds/furniture/table.json",
+   "synonyms": [
+    "dining table"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "side",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:armchair",
+   "placed": 75,
+   "eden": 72,
+   "mars": 3,
+   "entry": "content/kinds/seating/armchair.json",
+   "synonyms": [
+    "seat"
+   ],
+   "otherName": "easy chair",
+   "slots": [
+    "seat"
+   ],
+   "points": [
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat",
+     "of": "slot",
+     "name": "seat",
+     "auto": "seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:planter",
+   "placed": 75,
+   "eden": 73,
+   "mars": 2,
+   "entry": "content/kinds/garden/planter.json",
+   "synonyms": [
+    "plant",
+    "grow",
+    "water",
+    "harvest",
+    "weed",
+    "compost"
+   ],
+   "otherName": "garden bed",
+   "slots": [
+    "out"
+   ],
+   "points": [
+    "soil",
+    "stand"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:hall",
+   "placed": 65,
+   "eden": 65,
+   "mars": 0,
+   "entry": "content/kinds/places/hall.json",
+   "synonyms": [
+    "meeting hall",
+    "assembly room"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:footpath",
+   "placed": 64,
+   "eden": 64,
+   "mars": 0,
+   "entry": "content/kinds/places/footpath.json",
+   "synonyms": [
+    "path",
+    "track",
+    "trail",
+    "walkway"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:cottage",
+   "placed": 60,
+   "eden": 60,
+   "mars": 0,
+   "entry": "content/kinds/places/cottage.json",
+   "synonyms": [
+    "house",
+    "home"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:pendant",
+   "placed": 60,
+   "eden": 60,
+   "mars": 0,
+   "entry": "content/kinds/lights/pendant.json",
+   "synonyms": [
+    "ceiling light",
+    "lamp",
+    "hanging lamp"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "pull_cord"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "pull_cord",
+     "of": "point",
+     "name": "pull cord",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:bench",
+   "placed": 52,
+   "eden": 40,
+   "mars": 12,
+   "entry": "content/kinds/seating/bench.json",
+   "synonyms": [
+    "rest"
+   ],
+   "otherName": "park bench",
+   "slots": [
+    "left",
+    "right"
+   ],
+   "points": [
+    "front_left",
+    "front_right"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "left",
+     "of": "slot",
+     "name": "left seat",
+     "auto": "left seat",
+     "needs": false
+    },
+    {
+     "at": "right",
+     "of": "slot",
+     "name": "right seat",
+     "auto": "right seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:school_desk",
+   "placed": 41,
+   "eden": 41,
+   "mars": 0,
+   "entry": "content/kinds/furniture/school_desk.json",
+   "synonyms": [
+    "desk",
+    "write"
+   ],
+   "otherName": null,
+   "slots": [
+    "top"
+   ],
+   "points": [
+    "front",
+    "page"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "top",
+     "of": "slot",
+     "name": "top",
+     "auto": "top",
+     "needs": false
+    },
+    {
+     "at": "page",
+     "of": "point",
+     "name": "page",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:campus_building",
+   "placed": 40,
+   "eden": 0,
+   "mars": 40,
+   "entry": "content/kinds/places/campus_building.json",
+   "synonyms": [
+    "hut",
+    "shelter",
+    "campus"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:potted_plant",
+   "placed": 36,
+   "eden": 36,
+   "mars": 0,
+   "entry": "content/kinds/garden/potted_plant.json",
+   "synonyms": [
+    "flower pot",
+    "pot plant",
+    "houseplant",
+    "water"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "soil",
+    "stand"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bookcase",
+   "placed": 34,
+   "eden": 34,
+   "mars": 0,
+   "entry": "content/kinds/storage/bookcase.json",
+   "synonyms": [
+    "books",
+    "library"
+   ],
+   "otherName": "bookshelf",
+   "slots": [
+    "shelf2",
+    "shelf3"
+   ],
+   "points": [
+    "stand",
+    "shelves"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "shelf2",
+     "of": "slot",
+     "name": "shelf 2",
+     "auto": "shelf 2",
+     "needs": false
+    },
+    {
+     "at": "shelf3",
+     "of": "slot",
+     "name": "shelf 3",
+     "auto": "shelf 3",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:sleeping_mat",
+   "placed": 32,
+   "eden": 30,
+   "mars": 2,
+   "entry": "content/kinds/rest/sleeping_mat.json",
+   "synonyms": [
+    "mat"
+   ],
+   "otherName": "bedroll",
+   "slots": [
+    "mat"
+   ],
+   "points": [
+    "side"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:long_table",
+   "placed": 25,
+   "eden": 25,
+   "mars": 0,
+   "entry": "content/kinds/furniture/long_table.json",
+   "synonyms": [
+    "feast",
+    "refectory"
+   ],
+   "otherName": "trestle table",
+   "slots": [],
+   "points": [
+    "side",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:townhouse",
+   "placed": 24,
+   "eden": 24,
+   "mars": 0,
+   "entry": "content/kinds/places/townhouse.json",
+   "synonyms": [
+    "terrace house",
+    "house"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:desk",
+   "placed": 23,
+   "eden": 22,
+   "mars": 1,
+   "entry": "content/kinds/furniture/desk.json",
+   "synonyms": [
+    "writing desk",
+    "write"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:pine",
+   "placed": 21,
+   "eden": 21,
+   "mars": 0,
+   "entry": "content/kinds/plants/pine.json",
+   "synonyms": [
+    "conifer",
+    "evergreen",
+    "shade"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "trunk"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:sailboat",
+   "placed": 21,
+   "eden": 21,
+   "mars": 0,
+   "entry": "content/kinds/vehicles/sailboat.json",
+   "synonyms": [
+    "boat",
+    "yacht",
+    "sailing boat"
+   ],
+   "otherName": null,
+   "slots": [
+    "port",
+    "starboard",
+    "port_aft",
+    "starboard_aft"
+   ],
+   "points": [
+    "west_landing",
+    "east_landing"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "port",
+     "of": "slot",
+     "name": "port seat",
+     "auto": "port seat",
+     "needs": false
+    },
+    {
+     "at": "starboard",
+     "of": "slot",
+     "name": "starboard seat",
+     "auto": "starboard seat",
+     "needs": false
+    },
+    {
+     "at": "port_aft",
+     "of": "slot",
+     "name": "port aft seat",
+     "auto": "port aft seat",
+     "needs": false
+    },
+    {
+     "at": "starboard_aft",
+     "of": "slot",
+     "name": "starboard aft seat",
+     "auto": "starboard aft seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:theatre_row",
+   "placed": 20,
+   "eden": 20,
+   "mars": 0,
+   "entry": "content/kinds/seating/theatre_row.json",
+   "synonyms": [
+    "theatre"
+   ],
+   "otherName": "theatre seats",
+   "slots": [
+    "seat_1",
+    "seat_2",
+    "seat_3",
+    "seat_4"
+   ],
+   "points": [
+    "seat_1_front",
+    "seat_2_front",
+    "seat_3_front",
+    "seat_4_front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat_1",
+     "of": "slot",
+     "name": "seat 1",
+     "auto": "seat 1",
+     "needs": false
+    },
+    {
+     "at": "seat_2",
+     "of": "slot",
+     "name": "seat 2",
+     "auto": "seat 2",
+     "needs": false
+    },
+    {
+     "at": "seat_3",
+     "of": "slot",
+     "name": "seat 3",
+     "auto": "seat 3",
+     "needs": false
+    },
+    {
+     "at": "seat_4",
+     "of": "slot",
+     "name": "seat 4",
+     "auto": "seat 4",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:parked_vehicle",
+   "placed": 19,
+   "eden": 0,
+   "mars": 19,
+   "entry": "content/kinds/vehicles/parked_vehicle.json",
+   "synonyms": [
+    "truck",
+    "bus",
+    "boat"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:rail_track",
+   "placed": 19,
+   "eden": 19,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "railway",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:shop",
+   "placed": 18,
+   "eden": 18,
+   "mars": 0,
+   "entry": "content/kinds/places/shop.json",
+   "synonyms": [
+    "store",
+    "corner shop"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:toilet",
+   "placed": 18,
+   "eden": 16,
+   "mars": 2,
+   "entry": "content/kinds/washing/toilet.json",
+   "synonyms": [
+    "loo",
+    "wc",
+    "lavatory"
+   ],
+   "otherName": null,
+   "slots": [
+    "seat"
+   ],
+   "points": [
+    "handle",
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat",
+     "of": "slot",
+     "name": "seat",
+     "auto": "seat",
+     "needs": false
+    },
+    {
+     "at": "handle",
+     "of": "point",
+     "name": "handle",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:counter",
+   "placed": 17,
+   "eden": 10,
+   "mars": 7,
+   "entry": "content/kinds/furniture/counter.json",
+   "synonyms": [
+    "worktop"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "side",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bathtub",
+   "placed": 16,
+   "eden": 16,
+   "mars": 0,
+   "entry": "content/kinds/washing/bathtub.json",
+   "synonyms": [
+    "bath",
+    "tub"
+   ],
+   "otherName": null,
+   "slots": [
+    "soak"
+   ],
+   "points": [
+    "taps",
+    "side"
+   ],
+   "named": 1,
+   "parts": [
+    {
+     "at": "taps",
+     "of": "point",
+     "name": "taps",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:house",
+   "placed": 16,
+   "eden": 16,
+   "mars": 0,
+   "entry": "content/kinds/places/house.json",
+   "synonyms": [
+    "family house",
+    "home",
+    "dwelling"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:piano",
+   "placed": 14,
+   "eden": 14,
+   "mars": 0,
+   "entry": "content/kinds/rest/piano.json",
+   "synonyms": [
+    "keys"
+   ],
+   "otherName": null,
+   "slots": [
+    "bench"
+   ],
+   "points": [
+    "bench_back",
+    "keys"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "bench",
+     "of": "slot",
+     "name": "bench",
+     "auto": "bench",
+     "needs": false
+    },
+    {
+     "at": "keys",
+     "of": "point",
+     "name": "keys",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:bin",
+   "placed": 13,
+   "eden": 13,
+   "mars": 0,
+   "entry": "content/kinds/storage/bin.json",
+   "synonyms": [
+    "rubbish",
+    "dustbin"
+   ],
+   "otherName": null,
+   "slots": [
+    "in_1",
+    "in_2",
+    "in_3"
+   ],
+   "points": [
+    "stand",
+    "lid"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "lid",
+     "of": "point",
+     "name": "lid",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:hedge",
+   "placed": 13,
+   "eden": 13,
+   "mars": 0,
+   "entry": "content/kinds/plants/hedge.json",
+   "synonyms": [
+    "bush",
+    "shrubs"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "behind"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:shed",
+   "placed": 13,
+   "eden": 13,
+   "mars": 0,
+   "entry": "content/kinds/places/shed.json",
+   "synonyms": [
+    "hut",
+    "outhouse"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:leaf_litter",
+   "placed": 12,
+   "eden": 12,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "fallen leaves",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:lilypad",
+   "placed": 12,
+   "eden": 12,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:market_stall",
+   "placed": 12,
+   "eden": 12,
+   "mars": 0,
+   "entry": "content/kinds/furniture/market_stall.json",
+   "synonyms": [
+    "stall",
+    "produce"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "vendor",
+    "customer",
+    "apple_side",
+    "fruit"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "fruit",
+     "of": "point",
+     "name": "apples",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:sack",
+   "placed": 12,
+   "eden": 12,
+   "mars": 0,
+   "entry": "content/kinds/storage/sack.json",
+   "synonyms": [
+    "bag",
+    "grain"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "stand",
+    "neck"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "neck",
+     "of": "point",
+     "name": "neck",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:crate",
+   "placed": 11,
+   "eden": 11,
+   "mars": 0,
+   "entry": "content/kinds/storage/crate.json",
+   "synonyms": [
+    "box",
+    "apples"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "stand",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:mural_panel",
+   "placed": 11,
+   "eden": 11,
+   "mars": 0,
+   "entry": "content/kinds/art/mural_panel.json",
+   "synonyms": [
+    "mural",
+    "painting"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "face"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:parasol_table",
+   "placed": 11,
+   "eden": 11,
+   "mars": 0,
+   "entry": "content/kinds/furniture/parasol_table.json",
+   "synonyms": [
+    "parasol",
+    "garden table"
+   ],
+   "otherName": null,
+   "slots": [
+    "seat_1",
+    "seat_2",
+    "seat_3"
+   ],
+   "points": [
+    "side",
+    "top",
+    "by_seat_1",
+    "by_seat_2",
+    "by_seat_3"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat_1",
+     "of": "slot",
+     "name": "seat 1",
+     "auto": "seat 1",
+     "needs": false
+    },
+    {
+     "at": "seat_2",
+     "of": "slot",
+     "name": "seat 2",
+     "auto": "seat 2",
+     "needs": false
+    },
+    {
+     "at": "seat_3",
+     "of": "slot",
+     "name": "seat 3",
+     "auto": "seat 3",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:barrel",
+   "placed": 10,
+   "eden": 10,
+   "mars": 0,
+   "entry": "content/kinds/storage/barrel.json",
+   "synonyms": [
+    "cask",
+    "keg"
+   ],
+   "otherName": null,
+   "slots": [
+    "inside"
+   ],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:tower",
+   "placed": 10,
+   "eden": 10,
+   "mars": 0,
+   "entry": "content/kinds/places/tower.json",
+   "synonyms": [
+    "lookout",
+    "keep"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bicycle",
+   "placed": 9,
+   "eden": 9,
+   "mars": 0,
+   "entry": "content/kinds/vehicles/bicycle.json",
+   "synonyms": [
+    "bike",
+    "cycle"
+   ],
+   "otherName": null,
+   "slots": [
+    "saddle",
+    "basket"
+   ],
+   "points": [
+    "left_side",
+    "handlebar"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "saddle",
+     "of": "slot",
+     "name": "saddle",
+     "auto": "saddle",
+     "needs": false
+    },
+    {
+     "at": "basket",
+     "of": "slot",
+     "name": "basket",
+     "auto": "basket",
+     "needs": false
+    },
+    {
+     "at": "handlebar",
+     "of": "point",
+     "name": "handlebars",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:cup",
+   "placed": 9,
+   "eden": 1,
+   "mars": 8,
+   "entry": "content/kinds/kitchen/cup.json",
+   "synonyms": [
+    "drink",
+    "mug"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "grip",
+    "rim",
+    "stand"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:kitchen_gear",
+   "placed": 9,
+   "eden": 0,
+   "mars": 9,
+   "entry": "content/kinds/kitchen/kitchen_gear.json",
+   "synonyms": [
+    "cooker",
+    "freezer",
+    "pot"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:mountain",
+   "placed": 9,
+   "eden": 8,
+   "mars": 1,
+   "entry": "content/kinds/places/mountain.json",
+   "synonyms": [
+    "peak",
+    "range",
+    "summit"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:office_desk",
+   "placed": 9,
+   "eden": 9,
+   "mars": 0,
+   "entry": "content/kinds/furniture/office_desk.json",
+   "synonyms": [
+    "computer",
+    "office"
+   ],
+   "otherName": "computer desk",
+   "slots": [],
+   "points": [
+    "user",
+    "power",
+    "keys"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "power",
+     "of": "point",
+     "name": "power button",
+     "needs": true
+    },
+    {
+     "at": "keys",
+     "of": "point",
+     "name": "keys",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:pavilion",
+   "placed": 9,
+   "eden": 9,
+   "mars": 0,
+   "entry": "content/kinds/places/pavilion.json",
+   "synonyms": [
+    "gazebo",
+    "shelter"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:pier",
+   "placed": 9,
+   "eden": 9,
+   "mars": 0,
+   "entry": "content/kinds/places/pier.json",
+   "synonyms": [
+    "jetty",
+    "dock",
+    "harbour"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:banner",
+   "placed": 8,
+   "eden": 8,
+   "mars": 0,
+   "entry": "content/kinds/signage/banner.json",
+   "synonyms": [
+    "streamer"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:fridge",
+   "placed": 8,
+   "eden": 5,
+   "mars": 3,
+   "entry": "content/kinds/kitchen/fridge.json",
+   "synonyms": [
+    "refrigerator",
+    "icebox",
+    "cooler"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "handle",
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "handle",
+     "of": "point",
+     "name": "handle",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:hill",
+   "placed": 8,
+   "eden": 8,
+   "mars": 0,
+   "entry": "content/kinds/places/hill.json",
+   "synonyms": [
+    "rise",
+    "knoll",
+    "slope"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:pew",
+   "placed": 8,
+   "eden": 8,
+   "mars": 0,
+   "entry": "content/kinds/seating/pew.json",
+   "synonyms": [
+    "bench"
+   ],
+   "otherName": null,
+   "slots": [
+    "seat_1",
+    "seat_2",
+    "seat_3"
+   ],
+   "points": [
+    "seat_1_front",
+    "seat_2_front",
+    "seat_3_front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat_1",
+     "of": "slot",
+     "name": "seat 1",
+     "auto": "seat 1",
+     "needs": false
+    },
+    {
+     "at": "seat_2",
+     "of": "slot",
+     "name": "seat 2",
+     "auto": "seat 2",
+     "needs": false
+    },
+    {
+     "at": "seat_3",
+     "of": "slot",
+     "name": "seat 3",
+     "auto": "seat 3",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:postbox",
+   "placed": 8,
+   "eden": 8,
+   "mars": 0,
+   "entry": "content/kinds/signage/postbox.json",
+   "synonyms": [
+    "pillar box",
+    "mailbox",
+    "letter box"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "mouth",
+    "door"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "mouth",
+     "of": "point",
+     "name": "letter slot",
+     "needs": true
+    },
+    {
+     "at": "door",
+     "of": "point",
+     "name": "door",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:stair_flight",
+   "placed": 8,
+   "eden": 7,
+   "mars": 1,
+   "entry": "content/kinds/places/stair_flight.json",
+   "synonyms": [
+    "steps",
+    "staircase",
+    "stairway"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:string_lights",
+   "placed": 8,
+   "eden": 8,
+   "mars": 0,
+   "entry": "content/kinds/lights/string_lights.json",
+   "synonyms": [
+    "fairy lights",
+    "festoon lights",
+    "party lights"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "switch"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "switch",
+     "of": "point",
+     "name": "switch",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:book_stack",
+   "placed": 7,
+   "eden": 7,
+   "mars": 0,
+   "entry": "content/kinds/signage/book_stack.json",
+   "synonyms": [
+    "pile of books",
+    "books"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "stand",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:picnic_table",
+   "placed": 7,
+   "eden": 7,
+   "mars": 0,
+   "entry": "content/kinds/furniture/picnic_table.json",
+   "synonyms": [
+    "picnic"
+   ],
+   "otherName": "picnic bench",
+   "slots": [
+    "seat_1",
+    "seat_2",
+    "seat_3",
+    "seat_4"
+   ],
+   "points": [
+    "side",
+    "top",
+    "by_seat_1",
+    "by_seat_2",
+    "by_seat_3",
+    "by_seat_4"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat_1",
+     "of": "slot",
+     "name": "seat 1",
+     "auto": "seat 1",
+     "needs": false
+    },
+    {
+     "at": "seat_2",
+     "of": "slot",
+     "name": "seat 2",
+     "auto": "seat 2",
+     "needs": false
+    },
+    {
+     "at": "seat_3",
+     "of": "slot",
+     "name": "seat 3",
+     "auto": "seat 3",
+     "needs": false
+    },
+    {
+     "at": "seat_4",
+     "of": "slot",
+     "name": "seat 4",
+     "auto": "seat 4",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:barn",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/places/barn.json",
+   "synonyms": [
+    "hay barn",
+    "farm building"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:cabin",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/places/cabin.json",
+   "synonyms": [
+    "log cabin",
+    "hut",
+    "bothy"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:chalkboard",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/signage/chalkboard.json",
+   "synonyms": [
+    "menu board",
+    "A-board"
+   ],
+   "otherName": "blackboard",
+   "slots": [],
+   "points": [
+    "front",
+    "face"
+   ],
+   "named": 1,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:chest",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/storage/chest.json",
+   "synonyms": [
+    "trunk",
+    "coffer"
+   ],
+   "otherName": null,
+   "slots": [
+    "inside"
+   ],
+   "points": [
+    "stand",
+    "lid",
+    "lock"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "lid",
+     "of": "point",
+     "name": "lid",
+     "needs": true
+    },
+    {
+     "at": "lock",
+     "of": "point",
+     "name": "lock",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:duck",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:hearth",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/camp/hearth.json",
+   "synonyms": [
+    "fireplace",
+    "fire"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "stand"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:koi",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "fish",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:lawn",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/floors/lawn.json",
+   "synonyms": [
+    "grass",
+    "park"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "middle"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:mushrooms",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/plants/mushrooms.json",
+   "synonyms": [
+    "toadstools",
+    "fungus"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:pin_board",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/pinboard/pin_board.json",
+   "synonyms": [
+    "notice board",
+    "pinboard"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:rowing_boat",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/vehicles/rowing_boat.json",
+   "synonyms": [
+    "boat",
+    "dinghy",
+    "row boat"
+   ],
+   "otherName": null,
+   "slots": [
+    "oars",
+    "bow",
+    "stern"
+   ],
+   "points": [
+    "landing",
+    "oar_grips"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "oars",
+     "of": "slot",
+     "name": "rowing seat",
+     "auto": "oars seat",
+     "needs": true
+    },
+    {
+     "at": "bow",
+     "of": "slot",
+     "name": "bow seat",
+     "auto": "bow seat",
+     "needs": false
+    },
+    {
+     "at": "stern",
+     "of": "slot",
+     "name": "stern seat",
+     "auto": "stern seat",
+     "needs": false
+    },
+    {
+     "at": "oar_grips",
+     "of": "point",
+     "name": "oars",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:signpost",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/signage/signpost.json",
+   "synonyms": [
+    "fingerpost",
+    "waymark"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:stove",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/kitchen/stove.json",
+   "synonyms": [
+    "cooker",
+    "range",
+    "hob",
+    "oven"
+   ],
+   "otherName": null,
+   "slots": [
+    "hob"
+   ],
+   "points": [
+    "knob",
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "hob",
+     "of": "slot",
+     "name": "hob",
+     "auto": "hob",
+     "needs": false
+    },
+    {
+     "at": "knob",
+     "of": "point",
+     "name": "knob",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:tent",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/containers/tent.json",
+   "synonyms": [
+    "pup tent",
+    "ridge tent"
+   ],
+   "otherName": null,
+   "slots": [
+    "sleep"
+   ],
+   "points": [
+    "door",
+    "toggle"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "toggle",
+     "of": "point",
+     "name": "flap toggle",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:wind_turbine",
+   "placed": 6,
+   "eden": 6,
+   "mars": 0,
+   "entry": "content/kinds/places/wind_turbine.json",
+   "synonyms": [
+    "turbine",
+    "wind generator",
+    "wind power"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bollard_light",
+   "placed": 5,
+   "eden": 5,
+   "mars": 0,
+   "entry": "content/kinds/lights/bollard_light.json",
+   "synonyms": [
+    "path light",
+    "garden light",
+    "bollard lamp"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "switch"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "switch",
+     "of": "point",
+     "name": "switch",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:flagpole",
+   "placed": 5,
+   "eden": 5,
+   "mars": 0,
+   "entry": "content/kinds/signage/flagpole.json",
+   "synonyms": [
+    "pennant",
+    "mast"
+   ],
+   "otherName": "flag",
+   "slots": [],
+   "points": [
+    "foot",
+    "cleat"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "cleat",
+     "of": "point",
+     "name": "cleat",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:golf_flag",
+   "placed": 5,
+   "eden": 5,
+   "mars": 0,
+   "entry": "content/kinds/signage/golf_flag.json",
+   "synonyms": [
+    "pin",
+    "flagstick"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "green",
+    "grip"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:greenhouse",
+   "placed": 5,
+   "eden": 5,
+   "mars": 0,
+   "entry": "content/kinds/garden/greenhouse.json",
+   "synonyms": [
+    "glasshouse",
+    "hothouse"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "door",
+    "vent_pole"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "vent_pole",
+     "of": "point",
+     "name": "vent pole",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:lockers",
+   "placed": 5,
+   "eden": 5,
+   "mars": 0,
+   "entry": "content/kinds/storage/lockers.json",
+   "synonyms": [
+    "locker",
+    "cubby"
+   ],
+   "otherName": null,
+   "slots": [
+    "inside"
+   ],
+   "points": [
+    "stand",
+    "door",
+    "lock"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "door",
+     "of": "point",
+     "name": "door",
+     "needs": true
+    },
+    {
+     "at": "lock",
+     "of": "point",
+     "name": "lock",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:pond",
+   "placed": 5,
+   "eden": 4,
+   "mars": 1,
+   "entry": "content/kinds/places/pond.json",
+   "synonyms": [
+    "pool",
+    "water"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:speaker",
+   "placed": 5,
+   "eden": 3,
+   "mars": 2,
+   "entry": "content/kinds/music/speaker.json",
+   "synonyms": [
+    "loudspeaker",
+    "music"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "switch"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "switch",
+     "of": "point",
+     "name": "switch",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:watering_can",
+   "placed": 5,
+   "eden": 4,
+   "mars": 1,
+   "entry": "content/kinds/garden/watering_can.json",
+   "synonyms": [
+    "water"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "grip",
+    "rose"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "rose",
+     "of": "point",
+     "name": "rose",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "mars:two_by_four",
+   "placed": 5,
+   "eden": 0,
+   "mars": 5,
+   "entry": "content/kinds/construction/two_by_four.json",
+   "synonyms": [],
+   "otherName": "joist",
+   "slots": [],
+   "points": [
+    "end_l",
+    "end_r",
+    "top",
+    "grip_back",
+    "grip_front"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:balloon",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/rides/balloon.json",
+   "synonyms": [
+    "hot-air balloon",
+    "flight"
+   ],
+   "otherName": null,
+   "slots": [
+    "rider_1",
+    "rider_2",
+    "rider_3",
+    "rider_4"
+   ],
+   "points": [
+    "door"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "rider_1",
+     "of": "slot",
+     "name": "rider 1",
+     "auto": "rider 1",
+     "needs": false
+    },
+    {
+     "at": "rider_2",
+     "of": "slot",
+     "name": "rider 2",
+     "auto": "rider 2",
+     "needs": false
+    },
+    {
+     "at": "rider_3",
+     "of": "slot",
+     "name": "rider 3",
+     "auto": "rider 3",
+     "needs": false
+    },
+    {
+     "at": "rider_4",
+     "of": "slot",
+     "name": "rider 4",
+     "auto": "rider 4",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bike_rack",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/vehicles/bike_rack.json",
+   "synonyms": [
+    "bike stand",
+    "cycle rack"
+   ],
+   "otherName": null,
+   "slots": [
+    "stand_1",
+    "stand_2",
+    "stand_3"
+   ],
+   "points": [
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "stand_1",
+     "of": "slot",
+     "name": "stand 1",
+     "auto": "stand 1",
+     "needs": false
+    },
+    {
+     "at": "stand_2",
+     "of": "slot",
+     "name": "stand 2",
+     "auto": "stand 2",
+     "needs": false
+    },
+    {
+     "at": "stand_3",
+     "of": "slot",
+     "name": "stand 3",
+     "auto": "stand 3",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bridge",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/places/bridge.json",
+   "synonyms": [
+    "footbridge",
+    "crossing"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bunting",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "flags",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:compost_bin",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/garden/compost_bin.json",
+   "synonyms": [
+    "compost"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "stand"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:desk_lamp",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/lights/desk_lamp.json",
+   "synonyms": [
+    "lamp",
+    "table lamp",
+    "reading lamp",
+    "anglepoise"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "switch",
+    "base"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "switch",
+     "of": "point",
+     "name": "switch",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:firewood",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/garden/firewood.json",
+   "synonyms": [
+    "woodpile",
+    "logs",
+    "wood"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:office_chair",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/seating/office_chair.json",
+   "synonyms": [
+    "seat"
+   ],
+   "otherName": "swivel chair",
+   "slots": [
+    "seat"
+   ],
+   "points": [
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat",
+     "of": "slot",
+     "name": "seat",
+     "auto": "seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:pot",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/kitchen/pot.json",
+   "synonyms": [
+    "saucepan",
+    "cooking pot",
+    "stew pot"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "rim",
+    "left_handle",
+    "right_handle"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "left_handle",
+     "of": "point",
+     "name": "left handle",
+     "needs": true
+    },
+    {
+     "at": "right_handle",
+     "of": "point",
+     "name": "right handle",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:rail_wagon",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/vehicles/rail_wagon.json",
+   "synonyms": [
+    "train",
+    "carriage",
+    "wagon"
+   ],
+   "otherName": null,
+   "slots": [
+    "bench_1",
+    "bench_2",
+    "bench_3",
+    "bench_4",
+    "bench_5",
+    "bench_6"
+   ],
+   "points": [
+    "side_left",
+    "side_right"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "bench_1",
+     "of": "slot",
+     "name": "bench 1",
+     "auto": "bench 1",
+     "needs": false
+    },
+    {
+     "at": "bench_2",
+     "of": "slot",
+     "name": "bench 2",
+     "auto": "bench 2",
+     "needs": false
+    },
+    {
+     "at": "bench_3",
+     "of": "slot",
+     "name": "bench 3",
+     "auto": "bench 3",
+     "needs": false
+    },
+    {
+     "at": "bench_4",
+     "of": "slot",
+     "name": "bench 4",
+     "auto": "bench 4",
+     "needs": false
+    },
+    {
+     "at": "bench_5",
+     "of": "slot",
+     "name": "bench 5",
+     "auto": "bench 5",
+     "needs": false
+    },
+    {
+     "at": "bench_6",
+     "of": "slot",
+     "name": "bench 6",
+     "auto": "bench 6",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:sink",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/kitchen/sink.json",
+   "synonyms": [
+    "kitchen sink",
+    "basin",
+    "tap"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "tap",
+    "outlet",
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "tap",
+     "of": "point",
+     "name": "tap",
+     "needs": true
+    },
+    {
+     "at": "outlet",
+     "of": "point",
+     "name": "plughole",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:twinkle_lights",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/lights/twinkle_lights.json",
+   "synonyms": [
+    "twinkle",
+    "fairy lights",
+    "night market lights"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "switch"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "switch",
+     "of": "point",
+     "name": "switch",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:wheelbarrow",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/garden/wheelbarrow.json",
+   "synonyms": [
+    "barrow",
+    "cart"
+   ],
+   "otherName": null,
+   "slots": [
+    "tub"
+   ],
+   "points": [
+    "handle_left",
+    "handle_right",
+    "behind"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "tub",
+     "of": "slot",
+     "name": "tub",
+     "auto": "tub",
+     "needs": false
+    },
+    {
+     "at": "handle_left",
+     "of": "point",
+     "name": "left handle",
+     "needs": true
+    },
+    {
+     "at": "handle_right",
+     "of": "point",
+     "name": "right handle",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:windmill",
+   "placed": 4,
+   "eden": 4,
+   "mars": 0,
+   "entry": "content/kinds/places/windmill.json",
+   "synonyms": [
+    "mill",
+    "grain mill",
+    "tower mill"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "brake",
+    "door"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "brake",
+     "of": "point",
+     "name": "brake",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "mars:deck_beam",
+   "placed": 4,
+   "eden": 0,
+   "mars": 4,
+   "entry": "content/kinds/construction/deck_beam.json",
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "end_l",
+    "end_r",
+    "grip_mid",
+    "grip_l",
+    "grip_r"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:rack_beam",
+   "placed": 4,
+   "eden": 0,
+   "mars": 4,
+   "entry": "content/kinds/construction/rack_beam.json",
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "end_l",
+    "end_r",
+    "grip_l2",
+    "grip_l1",
+    "grip_r1",
+    "grip_r2",
+    "grip_l",
+    "grip_r"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bird_table",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "bird feeder",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:campfire",
+   "placed": 3,
+   "eden": 2,
+   "mars": 1,
+   "entry": "content/kinds/camp/campfire.json",
+   "synonyms": [
+    "bonfire",
+    "fire"
+   ],
+   "otherName": null,
+   "slots": [
+    "log_1",
+    "log_2",
+    "log_3"
+   ],
+   "points": [
+    "logs",
+    "stand",
+    "by_log_1",
+    "by_log_2",
+    "by_log_3"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "log_1",
+     "of": "slot",
+     "name": "log 1",
+     "auto": "log 1",
+     "needs": false
+    },
+    {
+     "at": "log_2",
+     "of": "slot",
+     "name": "log 2",
+     "auto": "log 2",
+     "needs": false
+    },
+    {
+     "at": "log_3",
+     "of": "slot",
+     "name": "log 3",
+     "auto": "log 3",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:cow",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:kettle",
+   "placed": 3,
+   "eden": 1,
+   "mars": 2,
+   "entry": "content/kinds/kitchen/kettle.json",
+   "synonyms": [
+    "heat",
+    "brew"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "grip",
+    "button",
+    "spout",
+    "stand"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "button",
+     "of": "point",
+     "name": "button",
+     "needs": true
+    },
+    {
+     "at": "spout",
+     "of": "point",
+     "name": "spout",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:lake",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": "content/kinds/places/lake.json",
+   "synonyms": [
+    "sea",
+    "water",
+    "mere"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:laundry_line",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": "content/kinds/fibre/laundry_line.json",
+   "synonyms": [
+    "washing line",
+    "clothesline"
+   ],
+   "otherName": null,
+   "slots": [
+    "line"
+   ],
+   "points": [
+    "stand"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "line",
+     "of": "slot",
+     "name": "line",
+     "auto": "line",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:log",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": "content/kinds/seating/log.json",
+   "synonyms": [
+    "log"
+   ],
+   "otherName": "fallen tree",
+   "slots": [
+    "seat_1",
+    "seat_2"
+   ],
+   "points": [
+    "seat_1_front",
+    "seat_2_front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat_1",
+     "of": "slot",
+     "name": "seat 1",
+     "auto": "seat 1",
+     "needs": false
+    },
+    {
+     "at": "seat_2",
+     "of": "slot",
+     "name": "seat 2",
+     "auto": "seat 2",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:microphone",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": "content/kinds/music/microphone.json",
+   "synonyms": [
+    "mic",
+    "singing"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "singer_spot",
+    "grip"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:pull_up_bar",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": "content/kinds/play/pull_up_bar.json",
+   "synonyms": [
+    "chin up bar",
+    "exercise",
+    "workout"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "under",
+    "bar"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "bar",
+     "of": "point",
+     "name": "bar",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:rain_collector",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": "content/kinds/water/rain_collector.json",
+   "synonyms": [
+    "barrel",
+    "rain"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "stand",
+    "tap"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "tap",
+     "of": "point",
+     "name": "tap",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:roundhouse",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": "content/kinds/places/roundhouse.json",
+   "synonyms": [
+    "round house",
+    "hut",
+    "home"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:screen",
+   "placed": 3,
+   "eden": 1,
+   "mars": 2,
+   "entry": "content/kinds/signage/screen.json",
+   "synonyms": [
+    "display",
+    "projector screen"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "switch"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "switch",
+     "of": "point",
+     "name": "switch",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:shop_shelving",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": "content/kinds/storage/shop_shelving.json",
+   "synonyms": [
+    "shelves",
+    "aisle"
+   ],
+   "otherName": null,
+   "slots": [
+    "shelf_1",
+    "shelf_2",
+    "shelf_3",
+    "shelf_4"
+   ],
+   "points": [
+    "stand",
+    "shelves"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "shelf_1",
+     "of": "slot",
+     "name": "shelf 1",
+     "auto": "shelf 1",
+     "needs": false
+    },
+    {
+     "at": "shelf_2",
+     "of": "slot",
+     "name": "shelf 2",
+     "auto": "shelf 2",
+     "needs": false
+    },
+    {
+     "at": "shelf_3",
+     "of": "slot",
+     "name": "shelf 3",
+     "auto": "shelf 3",
+     "needs": false
+    },
+    {
+     "at": "shelf_4",
+     "of": "slot",
+     "name": "shelf 4",
+     "auto": "shelf 4",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:shore",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": "content/kinds/floors/shore.json",
+   "synonyms": [
+    "beach",
+    "waterside"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:swan",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:wall_board",
+   "placed": 3,
+   "eden": 3,
+   "mars": 0,
+   "entry": "content/kinds/signage/wall_board.json",
+   "synonyms": [
+    "whiteboard",
+    "classroom board"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "face"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:arcade_cabinet",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/play/arcade_cabinet.json",
+   "synonyms": [
+    "arcade",
+    "video game",
+    "play"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "player",
+    "joystick",
+    "power"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "joystick",
+     "of": "point",
+     "name": "joystick",
+     "needs": true
+    },
+    {
+     "at": "power",
+     "of": "point",
+     "name": "power button",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:birch",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/plants/birch.json",
+   "synonyms": [
+    "silver birch",
+    "shade"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "trunk"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:birdbath",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bollard",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "post",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:channel",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/places/channel.json",
+   "synonyms": [
+    "canal",
+    "ditch",
+    "cutting"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:cup_of_coffee",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/kitchen/cup_of_coffee.json",
+   "synonyms": [
+    "coffee",
+    "mug",
+    "latte"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "grip",
+    "rim"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:dartboard",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/play/dartboard.json",
+   "synonyms": [
+    "darts",
+    "dart board",
+    "play"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "oche",
+    "board",
+    "front"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:flower_garden",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/plants/flower_garden.json",
+   "synonyms": [
+    "garden",
+    "flower beds",
+    "parterre"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:hammock",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/rest/hammock.json",
+   "synonyms": [
+    "swing"
+   ],
+   "otherName": null,
+   "slots": [
+    "sling"
+   ],
+   "points": [
+    "side"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:hydrant",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "fire hydrant",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:music_stand_violin",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/music/music_stand_violin.json",
+   "synonyms": [
+    "violin",
+    "fiddle"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "player"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:pie",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/kitchen/pie.json",
+   "synonyms": [
+    "tart",
+    "dessert"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "grip",
+    "edge"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:podium",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/signage/podium.json",
+   "synonyms": [
+    "rostrum",
+    "speaker stand"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "behind",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:pool_table",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/play/pool_table.json",
+   "synonyms": [
+    "billiards",
+    "snooker",
+    "play"
+   ],
+   "otherName": null,
+   "slots": [
+    "break_end",
+    "side"
+   ],
+   "points": [
+    "by_break_end",
+    "by_side",
+    "cue_ball"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "break_end",
+     "of": "slot",
+     "name": "break end",
+     "auto": "break end",
+     "needs": false
+    },
+    {
+     "at": "side",
+     "of": "slot",
+     "name": "side place",
+     "auto": "side place",
+     "needs": false
+    },
+    {
+     "at": "cue_ball",
+     "of": "point",
+     "name": "cue ball",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:reedbed",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/plants/reedbed.json",
+   "synonyms": [
+    "reeds",
+    "rushes",
+    "shore"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:round_carpet",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/floors/round_carpet.json",
+   "synonyms": [
+    "rug",
+    "carpet"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:sandpit",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/floors/sandpit.json",
+   "synonyms": [
+    "sandbox",
+    "sandcastle"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "edge"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:sheep",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:shop_counter",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/furniture/shop_counter.json",
+   "synonyms": [
+    "till",
+    "serve"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "clerk",
+    "customer",
+    "apple_side",
+    "fruit"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "fruit",
+     "of": "point",
+     "name": "apples",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:situp_bench",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/play/situp_bench.json",
+   "synonyms": [
+    "exercise bench",
+    "exercise",
+    "workout"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "side"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:stump",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/seating/stump.json",
+   "synonyms": [
+    "stump"
+   ],
+   "otherName": "tree stump",
+   "slots": [
+    "seat"
+   ],
+   "points": [
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat",
+     "of": "slot",
+     "name": "seat",
+     "auto": "seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:swings",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/play/swings.json",
+   "synonyms": [
+    "swing",
+    "swing set",
+    "play"
+   ],
+   "otherName": null,
+   "slots": [
+    "swing_1",
+    "swing_2"
+   ],
+   "points": [
+    "by_swing_1",
+    "by_swing_2"
+   ],
+   "named": 2,
+   "parts": [
+    {
+     "at": "swing_1",
+     "of": "slot",
+     "name": "red swing",
+     "auto": "swing 1",
+     "needs": false
+    },
+    {
+     "at": "swing_2",
+     "of": "slot",
+     "name": "blue swing",
+     "auto": "swing 2",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:tennis_court",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/play/tennis_court.json",
+   "synonyms": [
+    "tennis",
+    "court",
+    "play"
+   ],
+   "otherName": null,
+   "slots": [
+    "side_a_1",
+    "side_a_2",
+    "side_b_1",
+    "side_b_2"
+   ],
+   "points": [
+    "by_side_a_1",
+    "by_side_a_2",
+    "by_side_b_1",
+    "by_side_b_2"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "side_a_1",
+     "of": "slot",
+     "name": "side A, first place",
+     "auto": "side a 1 place",
+     "needs": true
+    },
+    {
+     "at": "side_a_2",
+     "of": "slot",
+     "name": "side A, second place",
+     "auto": "side a 2 place",
+     "needs": true
+    },
+    {
+     "at": "side_b_1",
+     "of": "slot",
+     "name": "side B, first place",
+     "auto": "side b 1 place",
+     "needs": true
+    },
+    {
+     "at": "side_b_2",
+     "of": "slot",
+     "name": "side B, second place",
+     "auto": "side b 2 place",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:terrace",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/floors/terrace.json",
+   "synonyms": [
+    "level",
+    "steps"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:toolbox",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/storage/toolbox.json",
+   "synonyms": [
+    "tools",
+    "kit"
+   ],
+   "otherName": null,
+   "slots": [
+    "inside"
+   ],
+   "points": [
+    "stand",
+    "handle"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "handle",
+     "of": "point",
+     "name": "handle",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:toy_blocks",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/play/toy_blocks.json",
+   "synonyms": [
+    "blocks",
+    "building blocks",
+    "play"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "by",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:wildflowers",
+   "placed": 2,
+   "eden": 2,
+   "mars": 0,
+   "entry": "content/kinds/plants/wildflowers.json",
+   "synonyms": [
+    "meadow",
+    "flowers"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:pallet_crates",
+   "placed": 2,
+   "eden": 0,
+   "mars": 2,
+   "entry": "content/kinds/construction/pallet_crates.json",
+   "synonyms": [
+    "pallet",
+    "crates"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "grip_1",
+    "grip_2"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:plywood_sheet",
+   "placed": 2,
+   "eden": 0,
+   "mars": 2,
+   "entry": "content/kinds/construction/plywood_sheet.json",
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "edge_back",
+    "edge_front",
+    "grip_back",
+    "grip_side_l",
+    "grip_side_r",
+    "grip_front"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:rack_upright",
+   "placed": 2,
+   "eden": 0,
+   "mars": 2,
+   "entry": "content/kinds/construction/rack_upright.json",
+   "synonyms": [],
+   "otherName": "frame",
+   "slots": [],
+   "points": [
+    "stand_front",
+    "foot",
+    "grip_low",
+    "grip_high",
+    "seat_front_l_0",
+    "seat_front_r_0",
+    "seat_back_l_0",
+    "seat_back_r_0",
+    "seat_front_l_1",
+    "seat_front_r_1",
+    "seat_back_l_1",
+    "seat_back_r_1",
+    "seat_front_l_2",
+    "seat_front_r_2",
+    "seat_back_l_2",
+    "seat_back_r_2",
+    "seat_front_l_3",
+    "seat_front_r_3",
+    "seat_back_l_3",
+    "seat_back_r_3",
+    "seat_front_l_4",
+    "seat_front_r_4",
+    "seat_back_l_4",
+    "seat_back_r_4",
+    "seat_front_l_5",
+    "seat_front_r_5",
+    "seat_back_l_5",
+    "seat_back_r_5",
+    "seat_front_l_6",
+    "seat_front_r_6",
+    "seat_back_l_6",
+    "seat_back_r_6",
+    "seat_front_l_7",
+    "seat_front_r_7",
+    "seat_back_l_7",
+    "seat_back_r_7",
+    "seat_front_l_8",
+    "seat_front_r_8",
+    "seat_back_l_8",
+    "seat_back_r_8",
+    "seat_front_l_9",
+    "seat_front_r_9",
+    "seat_back_l_9",
+    "seat_back_r_9",
+    "seat_front_l_10",
+    "seat_front_r_10",
+    "seat_back_l_10",
+    "seat_back_r_10",
+    "seat_front_l_11",
+    "seat_front_r_11",
+    "seat_back_l_11",
+    "seat_back_r_11",
+    "seat_front_l_12",
+    "seat_front_r_12",
+    "seat_back_l_12",
+    "seat_back_r_12",
+    "seat_front_l_13",
+    "seat_front_r_13",
+    "seat_back_l_13",
+    "seat_back_r_13"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:rack_upright_12ft",
+   "placed": 2,
+   "eden": 0,
+   "mars": 2,
+   "entry": "content/kinds/construction/rack_upright_12ft.json",
+   "synonyms": [],
+   "otherName": "frame",
+   "slots": [],
+   "points": [
+    "stand_front",
+    "foot",
+    "grip_low",
+    "grip_high",
+    "seat_front_l_0",
+    "seat_front_r_0",
+    "seat_back_l_0",
+    "seat_back_r_0",
+    "seat_front_l_1",
+    "seat_front_r_1",
+    "seat_back_l_1",
+    "seat_back_r_1"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:timber_bent",
+   "placed": 2,
+   "eden": 0,
+   "mars": 2,
+   "entry": "content/kinds/carpentry/timber_bent.json",
+   "synonyms": [],
+   "otherName": "frame",
+   "slots": [],
+   "points": [
+    "stand_front",
+    "grip_low",
+    "grip_high",
+    "seat_front_l",
+    "seat_front_r",
+    "seat_back_l",
+    "seat_back_r"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:timber_rail",
+   "placed": 2,
+   "eden": 0,
+   "mars": 2,
+   "entry": "content/kinds/carpentry/timber_rail.json",
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "end_l",
+    "end_r",
+    "cloth_seat",
+    "grip_back",
+    "grip_l",
+    "grip_r",
+    "grip_front"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:altar",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/hall/altar.json",
+   "synonyms": [
+    "altar table",
+    "shrine"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "top"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:amphitheatre_steps",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/seating/amphitheatre_steps.json",
+   "synonyms": [
+    "steps"
+   ],
+   "otherName": "stone seats",
+   "slots": [
+    "lower_1",
+    "lower_2",
+    "lower_3",
+    "lower_4",
+    "lower_5",
+    "upper_1",
+    "upper_2",
+    "upper_3",
+    "upper_4",
+    "upper_5",
+    "upper_6"
+   ],
+   "points": [
+    "lower_1_front",
+    "lower_2_front",
+    "lower_3_front",
+    "lower_4_front",
+    "lower_5_front",
+    "upper_1_front",
+    "upper_2_front",
+    "upper_3_front",
+    "upper_4_front",
+    "upper_5_front",
+    "upper_6_front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "lower_1",
+     "of": "slot",
+     "name": "lower 1 seat",
+     "auto": "lower 1 seat",
+     "needs": false
+    },
+    {
+     "at": "lower_2",
+     "of": "slot",
+     "name": "lower 2 seat",
+     "auto": "lower 2 seat",
+     "needs": false
+    },
+    {
+     "at": "lower_3",
+     "of": "slot",
+     "name": "lower 3 seat",
+     "auto": "lower 3 seat",
+     "needs": false
+    },
+    {
+     "at": "lower_4",
+     "of": "slot",
+     "name": "lower 4 seat",
+     "auto": "lower 4 seat",
+     "needs": false
+    },
+    {
+     "at": "lower_5",
+     "of": "slot",
+     "name": "lower 5 seat",
+     "auto": "lower 5 seat",
+     "needs": false
+    },
+    {
+     "at": "upper_1",
+     "of": "slot",
+     "name": "upper 1 seat",
+     "auto": "upper 1 seat",
+     "needs": false
+    },
+    {
+     "at": "upper_2",
+     "of": "slot",
+     "name": "upper 2 seat",
+     "auto": "upper 2 seat",
+     "needs": false
+    },
+    {
+     "at": "upper_3",
+     "of": "slot",
+     "name": "upper 3 seat",
+     "auto": "upper 3 seat",
+     "needs": false
+    },
+    {
+     "at": "upper_4",
+     "of": "slot",
+     "name": "upper 4 seat",
+     "auto": "upper 4 seat",
+     "needs": false
+    },
+    {
+     "at": "upper_5",
+     "of": "slot",
+     "name": "upper 5 seat",
+     "auto": "upper 5 seat",
+     "needs": false
+    },
+    {
+     "at": "upper_6",
+     "of": "slot",
+     "name": "upper 6 seat",
+     "auto": "upper 6 seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:annex_portico",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "porch",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bass_stand",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/music/bass_stand.json",
+   "synonyms": [
+    "stand"
+   ],
+   "otherName": "guitar stand",
+   "slots": [
+    "cradle"
+   ],
+   "points": [
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "cradle",
+     "of": "slot",
+     "name": "cradle",
+     "auto": "cradle",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:big_top_canopy",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "circus tent",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:big_wheel",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/rides/big_wheel.json",
+   "synonyms": [
+    "ferris wheel",
+    "observation wheel"
+   ],
+   "otherName": "ride",
+   "slots": [
+    "gondola_1",
+    "gondola_2",
+    "gondola_3",
+    "gondola_4",
+    "gondola_5",
+    "gondola_6",
+    "gondola_7",
+    "gondola_8",
+    "gondola_9",
+    "gondola_10",
+    "gondola_11",
+    "gondola_12",
+    "gondola_13",
+    "gondola_14",
+    "gondola_15",
+    "gondola_16"
+   ],
+   "points": [
+    "boarding",
+    "alighting"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "gondola_1",
+     "of": "slot",
+     "name": "gondola 1",
+     "auto": "gondola 1",
+     "needs": false
+    },
+    {
+     "at": "gondola_2",
+     "of": "slot",
+     "name": "gondola 2",
+     "auto": "gondola 2",
+     "needs": false
+    },
+    {
+     "at": "gondola_3",
+     "of": "slot",
+     "name": "gondola 3",
+     "auto": "gondola 3",
+     "needs": false
+    },
+    {
+     "at": "gondola_4",
+     "of": "slot",
+     "name": "gondola 4",
+     "auto": "gondola 4",
+     "needs": false
+    },
+    {
+     "at": "gondola_5",
+     "of": "slot",
+     "name": "gondola 5",
+     "auto": "gondola 5",
+     "needs": false
+    },
+    {
+     "at": "gondola_6",
+     "of": "slot",
+     "name": "gondola 6",
+     "auto": "gondola 6",
+     "needs": false
+    },
+    {
+     "at": "gondola_7",
+     "of": "slot",
+     "name": "gondola 7",
+     "auto": "gondola 7",
+     "needs": false
+    },
+    {
+     "at": "gondola_8",
+     "of": "slot",
+     "name": "gondola 8",
+     "auto": "gondola 8",
+     "needs": false
+    },
+    {
+     "at": "gondola_9",
+     "of": "slot",
+     "name": "gondola 9",
+     "auto": "gondola 9",
+     "needs": false
+    },
+    {
+     "at": "gondola_10",
+     "of": "slot",
+     "name": "gondola 10",
+     "auto": "gondola 10",
+     "needs": false
+    },
+    {
+     "at": "gondola_11",
+     "of": "slot",
+     "name": "gondola 11",
+     "auto": "gondola 11",
+     "needs": false
+    },
+    {
+     "at": "gondola_12",
+     "of": "slot",
+     "name": "gondola 12",
+     "auto": "gondola 12",
+     "needs": false
+    },
+    {
+     "at": "gondola_13",
+     "of": "slot",
+     "name": "gondola 13",
+     "auto": "gondola 13",
+     "needs": false
+    },
+    {
+     "at": "gondola_14",
+     "of": "slot",
+     "name": "gondola 14",
+     "auto": "gondola 14",
+     "needs": false
+    },
+    {
+     "at": "gondola_15",
+     "of": "slot",
+     "name": "gondola 15",
+     "auto": "gondola 15",
+     "needs": false
+    },
+    {
+     "at": "gondola_16",
+     "of": "slot",
+     "name": "gondola 16",
+     "auto": "gondola 16",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:book",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/storage/book.json",
+   "synonyms": [
+    "novel",
+    "volume"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "spine"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bread_loaf",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/kitchen/bread_loaf.json",
+   "synonyms": [
+    "bread",
+    "loaf"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "grip",
+    "edge"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:buffer_stop",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "buffers",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:bunk",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/rest/bunk.json",
+   "synonyms": [
+    "sleep"
+   ],
+   "otherName": "bunk bed",
+   "slots": [
+    "lower",
+    "upper"
+   ],
+   "points": [
+    "side",
+    "ladder"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "lower",
+     "of": "slot",
+     "name": "lower bunk",
+     "auto": "lower place",
+     "needs": true
+    },
+    {
+     "at": "upper",
+     "of": "slot",
+     "name": "upper bunk",
+     "auto": "upper place",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:cable_car",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/rides/cable_car.json",
+   "synonyms": [
+    "gondola lift",
+    "aerial tramway",
+    "cableway"
+   ],
+   "otherName": null,
+   "slots": [
+    "red_cabin",
+    "yellow_cabin"
+   ],
+   "points": [
+    "valley_station",
+    "mountain_station"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "red_cabin",
+     "of": "slot",
+     "name": "red cabin",
+     "auto": "red cabin",
+     "needs": false
+    },
+    {
+     "at": "yellow_cabin",
+     "of": "slot",
+     "name": "yellow cabin",
+     "auto": "yellow cabin",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:candle",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/lights/candle.json",
+   "synonyms": [
+    "candlestick",
+    "taper",
+    "chamberstick"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "wick",
+    "loop"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "wick",
+     "of": "point",
+     "name": "wick",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:canoe",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/vehicles/canoe.json",
+   "synonyms": [
+    "boat",
+    "kayak"
+   ],
+   "otherName": null,
+   "slots": [
+    "back",
+    "front"
+   ],
+   "points": [
+    "bank",
+    "paddle"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "back",
+     "of": "slot",
+     "name": "back seat",
+     "auto": "back seat",
+     "needs": false
+    },
+    {
+     "at": "front",
+     "of": "slot",
+     "name": "front seat",
+     "auto": "front seat",
+     "needs": false
+    },
+    {
+     "at": "paddle",
+     "of": "point",
+     "name": "paddle",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:car_lift",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/vehicles/car_lift.json",
+   "synonyms": [
+    "vehicle lift",
+    "garage lift"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "mechanic",
+    "control"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "control",
+     "of": "point",
+     "name": "controls",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:carousel",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/rides/carousel.json",
+   "synonyms": [
+    "merry-go-round",
+    "roundabout"
+   ],
+   "otherName": "ride",
+   "slots": [
+    "horse_1",
+    "horse_2",
+    "horse_3",
+    "horse_4",
+    "horse_5",
+    "horse_6"
+   ],
+   "points": [
+    "gate",
+    "exit_gate"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "horse_1",
+     "of": "slot",
+     "name": "horse 1",
+     "auto": "horse 1",
+     "needs": false
+    },
+    {
+     "at": "horse_2",
+     "of": "slot",
+     "name": "horse 2",
+     "auto": "horse 2",
+     "needs": false
+    },
+    {
+     "at": "horse_3",
+     "of": "slot",
+     "name": "horse 3",
+     "auto": "horse 3",
+     "needs": false
+    },
+    {
+     "at": "horse_4",
+     "of": "slot",
+     "name": "horse 4",
+     "auto": "horse 4",
+     "needs": false
+    },
+    {
+     "at": "horse_5",
+     "of": "slot",
+     "name": "horse 5",
+     "auto": "horse 5",
+     "needs": false
+    },
+    {
+     "at": "horse_6",
+     "of": "slot",
+     "name": "horse 6",
+     "auto": "horse 6",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:chapel",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/places/chapel.json",
+   "synonyms": [
+    "church",
+    "kirk",
+    "place of worship"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:chess_table",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/games/chess_table.json",
+   "synonyms": [
+    "chess",
+    "board game"
+   ],
+   "otherName": null,
+   "slots": [
+    "white_seat",
+    "black_seat"
+   ],
+   "points": [
+    "white_stand",
+    "black_stand",
+    "board"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "white_seat",
+     "of": "slot",
+     "name": "white seat",
+     "auto": "white seat",
+     "needs": false
+    },
+    {
+     "at": "black_seat",
+     "of": "slot",
+     "name": "black seat",
+     "auto": "black seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:church",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/places/church.json",
+   "synonyms": [
+    "chapel",
+    "temple",
+    "place of worship",
+    "meeting house"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:climbing_frame",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/play/climbing_frame.json",
+   "synonyms": [
+    "climbing dome",
+    "jungle gym",
+    "play"
+   ],
+   "otherName": null,
+   "slots": [
+    "top"
+   ],
+   "points": [
+    "by_top"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "top",
+     "of": "slot",
+     "name": "top seat",
+     "auto": "top seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:conference_question",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/conference/conference_question.json",
+   "synonyms": [],
+   "otherName": "question",
+   "slots": [],
+   "points": [
+    "front",
+    "face"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:croissant",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/kitchen/croissant.json",
+   "synonyms": [
+    "pastry",
+    "breakfast"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "grip",
+    "edge"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:deck",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/floors/deck.json",
+   "synonyms": [
+    "boardwalk",
+    "platform"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:dip_bars",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/play/dip_bars.json",
+   "synonyms": [
+    "parallel bars",
+    "exercise",
+    "workout"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "between",
+    "left_bar",
+    "right_bar"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "left_bar",
+     "of": "point",
+     "name": "left bar",
+     "needs": true
+    },
+    {
+     "at": "right_bar",
+     "of": "point",
+     "name": "right bar",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:dome_roof",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "dome",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:drinking_fountain",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/washing/drinking_fountain.json",
+   "synonyms": [
+    "water fountain",
+    "bubbler",
+    "drinking tap"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "button",
+    "spout",
+    "drink"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "button",
+     "of": "point",
+     "name": "button",
+     "needs": true
+    },
+    {
+     "at": "spout",
+     "of": "point",
+     "name": "spout",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:drum_kit",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/music/drum_kit.json",
+   "synonyms": [
+    "drums",
+    "percussion"
+   ],
+   "otherName": null,
+   "slots": [
+    "stool"
+   ],
+   "points": [
+    "stool_back"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "stool",
+     "of": "slot",
+     "name": "stool",
+     "auto": "stool",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:dumbbell_rack",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/play/dumbbell_rack.json",
+   "synonyms": [
+    "dumbbells",
+    "weights",
+    "workout"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "weights"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:fence",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:football_pitch",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/field/football_pitch.json",
+   "synonyms": [
+    "football",
+    "soccer",
+    "pitch"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:fountain",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/washing/fountain.json",
+   "synonyms": [
+    "plaza fountain",
+    "water feature"
+   ],
+   "otherName": null,
+   "slots": [
+    "rim_1",
+    "rim_2",
+    "rim_3",
+    "rim_4",
+    "rim_5",
+    "rim_6"
+   ],
+   "points": [
+    "edge_1",
+    "edge_2",
+    "edge_3",
+    "edge_4",
+    "edge_5",
+    "edge_6"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "rim_1",
+     "of": "slot",
+     "name": "rim 1",
+     "auto": "rim 1",
+     "needs": false
+    },
+    {
+     "at": "rim_2",
+     "of": "slot",
+     "name": "rim 2",
+     "auto": "rim 2",
+     "needs": false
+    },
+    {
+     "at": "rim_3",
+     "of": "slot",
+     "name": "rim 3",
+     "auto": "rim 3",
+     "needs": false
+    },
+    {
+     "at": "rim_4",
+     "of": "slot",
+     "name": "rim 4",
+     "auto": "rim 4",
+     "needs": false
+    },
+    {
+     "at": "rim_5",
+     "of": "slot",
+     "name": "rim 5",
+     "auto": "rim 5",
+     "needs": false
+    },
+    {
+     "at": "rim_6",
+     "of": "slot",
+     "name": "rim 6",
+     "auto": "rim 6",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:garden_wall",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "wall",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:guitar_stand",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/music/guitar_stand.json",
+   "synonyms": [
+    "stand"
+   ],
+   "otherName": null,
+   "slots": [
+    "cradle"
+   ],
+   "points": [
+    "front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "cradle",
+     "of": "slot",
+     "name": "cradle",
+     "auto": "cradle",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:guitar_stool",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/music/guitar_stool.json",
+   "synonyms": [
+    "guitar",
+    "stool"
+   ],
+   "otherName": null,
+   "slots": [
+    "seat"
+   ],
+   "points": [
+    "seat_front"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "seat",
+     "of": "slot",
+     "name": "seat",
+     "auto": "seat",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:hall_lecture",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/hall/lecture.json",
+   "synonyms": [
+    "lectern",
+    "talk"
+   ],
+   "otherName": null,
+   "slots": [
+    "lectern"
+   ],
+   "points": [
+    "behind_the_lectern",
+    "off_the_lectern"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "lectern",
+     "of": "slot",
+     "name": "lectern",
+     "auto": "lectern",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:helter_skelter",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/play/helter_skelter.json",
+   "synonyms": [
+    "fair",
+    "spiral slide"
+   ],
+   "otherName": "ride",
+   "slots": [],
+   "points": [
+    "door",
+    "bottom"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:keyboard_stand",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/music/keyboard_stand.json",
+   "synonyms": [
+    "keyboard",
+    "keys"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "player"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:kiosk",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/furniture/kiosk.json",
+   "synonyms": [
+    "booth",
+    "shutter"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "vendor",
+    "customer",
+    "shutter"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "shutter",
+     "of": "point",
+     "name": "shutter",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:ladder",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:lectern",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/lectern/lectern.json",
+   "synonyms": [
+    "book stand",
+    "speech",
+    "talk"
+   ],
+   "otherName": null,
+   "slots": [
+    "lectern"
+   ],
+   "points": [
+    "front",
+    "behind",
+    "aside"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "lectern",
+     "of": "slot",
+     "name": "lectern",
+     "auto": "lectern",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:lighthouse",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/places/lighthouse.json",
+   "synonyms": [
+    "beacon",
+    "light tower"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:lighthouse_bands",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:locomotive",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/vehicles/locomotive.json",
+   "synonyms": [
+    "train",
+    "engine",
+    "steam train"
+   ],
+   "otherName": null,
+   "slots": [
+    "driver",
+    "fireman"
+   ],
+   "points": [
+    "cab_left",
+    "cab_right",
+    "regulator"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "driver",
+     "of": "slot",
+     "name": "driver",
+     "auto": "driver",
+     "needs": false
+    },
+    {
+     "at": "fireman",
+     "of": "slot",
+     "name": "fireman",
+     "auto": "fireman",
+     "needs": false
+    },
+    {
+     "at": "regulator",
+     "of": "point",
+     "name": "regulator",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:motorboat",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/vehicles/motorboat.json",
+   "synonyms": [
+    "boat",
+    "speedboat",
+    "launch"
+   ],
+   "otherName": null,
+   "slots": [
+    "helm",
+    "front",
+    "back_left",
+    "back_right"
+   ],
+   "points": [
+    "jetty",
+    "key",
+    "wheel"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "helm",
+     "of": "slot",
+     "name": "helm",
+     "auto": "helm",
+     "needs": false
+    },
+    {
+     "at": "front",
+     "of": "slot",
+     "name": "front seat",
+     "auto": "front seat",
+     "needs": false
+    },
+    {
+     "at": "back_left",
+     "of": "slot",
+     "name": "back left seat",
+     "auto": "back left seat",
+     "needs": false
+    },
+    {
+     "at": "back_right",
+     "of": "slot",
+     "name": "back right seat",
+     "auto": "back right seat",
+     "needs": false
+    },
+    {
+     "at": "key",
+     "of": "point",
+     "name": "ignition key",
+     "needs": true
+    },
+    {
+     "at": "wheel",
+     "of": "point",
+     "name": "wheel",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:music_stand_cello",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/music/music_stand_cello.json",
+   "synonyms": [
+    "cello"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "player"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:music_stand_viola",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/music/music_stand_viola.json",
+   "synonyms": [
+    "viola"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "player"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:narrowboat",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/vehicles/narrowboat.json",
+   "synonyms": [
+    "boat",
+    "canal boat",
+    "barge",
+    "houseboat"
+   ],
+   "otherName": null,
+   "slots": [
+    "stern",
+    "berth",
+    "galley"
+   ],
+   "points": [
+    "towpath",
+    "hatch",
+    "tiller"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "stern",
+     "of": "slot",
+     "name": "stern seat",
+     "auto": "stern seat",
+     "needs": false
+    },
+    {
+     "at": "berth",
+     "of": "slot",
+     "name": "berth",
+     "auto": "berth",
+     "needs": false
+    },
+    {
+     "at": "galley",
+     "of": "slot",
+     "name": "galley",
+     "auto": "galley",
+     "needs": false
+    },
+    {
+     "at": "hatch",
+     "of": "point",
+     "name": "hatch",
+     "needs": true
+    },
+    {
+     "at": "tiller",
+     "of": "point",
+     "name": "tiller",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:orchard",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/plants/orchard.json",
+   "synonyms": [
+    "fruit trees",
+    "apple trees",
+    "shade"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:petanque_piste",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/play/petanque_piste.json",
+   "synonyms": [
+    "petanque",
+    "boules",
+    "play"
+   ],
+   "otherName": null,
+   "slots": [
+    "circle"
+   ],
+   "points": [
+    "by_circle",
+    "far_end",
+    "jack"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "circle",
+     "of": "slot",
+     "name": "throwing circle",
+     "auto": "circle place",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:phone_box",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/signage/phone_box.json",
+   "synonyms": [
+    "phone booth",
+    "call box",
+    "kiosk"
+   ],
+   "otherName": null,
+   "slots": [
+    "inside"
+   ],
+   "points": [
+    "doorway",
+    "handle"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "handle",
+     "of": "point",
+     "name": "handle",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:picnic_blanket",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/floors/picnic_blanket.json",
+   "synonyms": [
+    "blanket",
+    "rug"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "side"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:picture_frame",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/signage/picture_frame.json",
+   "synonyms": [
+    "painting",
+    "photo"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:plywood_stack",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "plywood",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:radio",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/music/radio.json",
+   "synonyms": [
+    "radio",
+    "music"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "power",
+    "tuner"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "power",
+     "of": "point",
+     "name": "power button",
+     "needs": true
+    },
+    {
+     "at": "tuner",
+     "of": "point",
+     "name": "tuning dial",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:record_player",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/music/record_player.json",
+   "synonyms": [
+    "turntable",
+    "gramophone"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "tonearm",
+    "knob"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "tonearm",
+     "of": "point",
+     "name": "tonearm",
+     "needs": true
+    },
+    {
+     "at": "knob",
+     "of": "point",
+     "name": "knob",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:river",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/places/river.json",
+   "synonyms": [
+    "stream",
+    "water",
+    "brook"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:sand_patch",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/floors/sand_patch.json",
+   "synonyms": [
+    "sand"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:sawhorse",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/furniture/sawhorse.json",
+   "synonyms": [
+    "trestle",
+    "plank"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:see_saw",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/play/see_saw.json",
+   "synonyms": [
+    "seesaw",
+    "teeter totter",
+    "play"
+   ],
+   "otherName": null,
+   "slots": [
+    "end_1",
+    "end_2"
+   ],
+   "points": [
+    "by_end_1",
+    "by_end_2"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "end_1",
+     "of": "slot",
+     "name": "end 1",
+     "auto": "end 1",
+     "needs": false
+    },
+    {
+     "at": "end_2",
+     "of": "slot",
+     "name": "end 2",
+     "auto": "end 2",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:slide",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/play/slide.json",
+   "synonyms": [
+    "chute",
+    "play"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "ladder",
+    "deck",
+    "bottom"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:stage",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/floors/stage.json",
+   "synonyms": [
+    "platform",
+    "performance"
+   ],
+   "otherName": null,
+   "slots": [
+    "spot_1",
+    "spot_2",
+    "spot_3",
+    "spot_4",
+    "spot_5",
+    "spot_6",
+    "spot_7",
+    "spot_8",
+    "spot_9",
+    "spot_10",
+    "spot_11",
+    "spot_12",
+    "spot_13",
+    "spot_14",
+    "spot_15",
+    "spot_16",
+    "spot_17",
+    "spot_18",
+    "spot_19",
+    "spot_20",
+    "spot_21",
+    "spot_22",
+    "spot_23",
+    "spot_24",
+    "spot_25",
+    "spot_26",
+    "spot_27",
+    "spot_28",
+    "spot_29",
+    "spot_30",
+    "spot_31",
+    "spot_32",
+    "spot_33",
+    "spot_34",
+    "spot_35",
+    "spot_36",
+    "spot_37",
+    "spot_38",
+    "spot_39",
+    "spot_40"
+   ],
+   "points": [
+    "steps",
+    "steps_right"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "spot_1",
+     "of": "slot",
+     "name": "spot 1",
+     "auto": "spot 1",
+     "needs": false
+    },
+    {
+     "at": "spot_2",
+     "of": "slot",
+     "name": "spot 2",
+     "auto": "spot 2",
+     "needs": false
+    },
+    {
+     "at": "spot_3",
+     "of": "slot",
+     "name": "spot 3",
+     "auto": "spot 3",
+     "needs": false
+    },
+    {
+     "at": "spot_4",
+     "of": "slot",
+     "name": "spot 4",
+     "auto": "spot 4",
+     "needs": false
+    },
+    {
+     "at": "spot_5",
+     "of": "slot",
+     "name": "spot 5",
+     "auto": "spot 5",
+     "needs": false
+    },
+    {
+     "at": "spot_6",
+     "of": "slot",
+     "name": "spot 6",
+     "auto": "spot 6",
+     "needs": false
+    },
+    {
+     "at": "spot_7",
+     "of": "slot",
+     "name": "spot 7",
+     "auto": "spot 7",
+     "needs": false
+    },
+    {
+     "at": "spot_8",
+     "of": "slot",
+     "name": "spot 8",
+     "auto": "spot 8",
+     "needs": false
+    },
+    {
+     "at": "spot_9",
+     "of": "slot",
+     "name": "spot 9",
+     "auto": "spot 9",
+     "needs": false
+    },
+    {
+     "at": "spot_10",
+     "of": "slot",
+     "name": "spot 10",
+     "auto": "spot 10",
+     "needs": false
+    },
+    {
+     "at": "spot_11",
+     "of": "slot",
+     "name": "spot 11",
+     "auto": "spot 11",
+     "needs": false
+    },
+    {
+     "at": "spot_12",
+     "of": "slot",
+     "name": "spot 12",
+     "auto": "spot 12",
+     "needs": false
+    },
+    {
+     "at": "spot_13",
+     "of": "slot",
+     "name": "spot 13",
+     "auto": "spot 13",
+     "needs": false
+    },
+    {
+     "at": "spot_14",
+     "of": "slot",
+     "name": "spot 14",
+     "auto": "spot 14",
+     "needs": false
+    },
+    {
+     "at": "spot_15",
+     "of": "slot",
+     "name": "spot 15",
+     "auto": "spot 15",
+     "needs": false
+    },
+    {
+     "at": "spot_16",
+     "of": "slot",
+     "name": "spot 16",
+     "auto": "spot 16",
+     "needs": false
+    },
+    {
+     "at": "spot_17",
+     "of": "slot",
+     "name": "spot 17",
+     "auto": "spot 17",
+     "needs": false
+    },
+    {
+     "at": "spot_18",
+     "of": "slot",
+     "name": "spot 18",
+     "auto": "spot 18",
+     "needs": false
+    },
+    {
+     "at": "spot_19",
+     "of": "slot",
+     "name": "spot 19",
+     "auto": "spot 19",
+     "needs": false
+    },
+    {
+     "at": "spot_20",
+     "of": "slot",
+     "name": "spot 20",
+     "auto": "spot 20",
+     "needs": false
+    },
+    {
+     "at": "spot_21",
+     "of": "slot",
+     "name": "spot 21",
+     "auto": "spot 21",
+     "needs": false
+    },
+    {
+     "at": "spot_22",
+     "of": "slot",
+     "name": "spot 22",
+     "auto": "spot 22",
+     "needs": false
+    },
+    {
+     "at": "spot_23",
+     "of": "slot",
+     "name": "spot 23",
+     "auto": "spot 23",
+     "needs": false
+    },
+    {
+     "at": "spot_24",
+     "of": "slot",
+     "name": "spot 24",
+     "auto": "spot 24",
+     "needs": false
+    },
+    {
+     "at": "spot_25",
+     "of": "slot",
+     "name": "spot 25",
+     "auto": "spot 25",
+     "needs": false
+    },
+    {
+     "at": "spot_26",
+     "of": "slot",
+     "name": "spot 26",
+     "auto": "spot 26",
+     "needs": false
+    },
+    {
+     "at": "spot_27",
+     "of": "slot",
+     "name": "spot 27",
+     "auto": "spot 27",
+     "needs": false
+    },
+    {
+     "at": "spot_28",
+     "of": "slot",
+     "name": "spot 28",
+     "auto": "spot 28",
+     "needs": false
+    },
+    {
+     "at": "spot_29",
+     "of": "slot",
+     "name": "spot 29",
+     "auto": "spot 29",
+     "needs": false
+    },
+    {
+     "at": "spot_30",
+     "of": "slot",
+     "name": "spot 30",
+     "auto": "spot 30",
+     "needs": false
+    },
+    {
+     "at": "spot_31",
+     "of": "slot",
+     "name": "spot 31",
+     "auto": "spot 31",
+     "needs": false
+    },
+    {
+     "at": "spot_32",
+     "of": "slot",
+     "name": "spot 32",
+     "auto": "spot 32",
+     "needs": false
+    },
+    {
+     "at": "spot_33",
+     "of": "slot",
+     "name": "spot 33",
+     "auto": "spot 33",
+     "needs": false
+    },
+    {
+     "at": "spot_34",
+     "of": "slot",
+     "name": "spot 34",
+     "auto": "spot 34",
+     "needs": false
+    },
+    {
+     "at": "spot_35",
+     "of": "slot",
+     "name": "spot 35",
+     "auto": "spot 35",
+     "needs": false
+    },
+    {
+     "at": "spot_36",
+     "of": "slot",
+     "name": "spot 36",
+     "auto": "spot 36",
+     "needs": false
+    },
+    {
+     "at": "spot_37",
+     "of": "slot",
+     "name": "spot 37",
+     "auto": "spot 37",
+     "needs": false
+    },
+    {
+     "at": "spot_38",
+     "of": "slot",
+     "name": "spot 38",
+     "auto": "spot 38",
+     "needs": false
+    },
+    {
+     "at": "spot_39",
+     "of": "slot",
+     "name": "spot 39",
+     "auto": "spot 39",
+     "needs": false
+    },
+    {
+     "at": "spot_40",
+     "of": "slot",
+     "name": "spot 40",
+     "auto": "spot 40",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:stage_floor",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/floors/stage_floor.json",
+   "synonyms": [
+    "dance floor",
+    "stage"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:television",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/music/television.json",
+   "synonyms": [
+    "tv",
+    "telly"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "front",
+    "power",
+    "channel",
+    "screen"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "power",
+     "of": "point",
+     "name": "power button",
+     "needs": true
+    },
+    {
+     "at": "channel",
+     "of": "point",
+     "name": "channel button",
+     "needs": true
+    },
+    {
+     "at": "screen",
+     "of": "point",
+     "name": "screen",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:timber_pile",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "lumber",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:totem",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": "totem pole",
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:trough",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/washing/trough.json",
+   "synonyms": [
+    "water trough",
+    "drinking trough"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "side"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:volleyball_net",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/play/volleyball_net.json",
+   "synonyms": [
+    "volleyball",
+    "court"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "near_court",
+    "far_court"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:washbasin",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/washing/washbasin.json",
+   "synonyms": [
+    "basin",
+    "hand basin",
+    "wash basin"
+   ],
+   "otherName": null,
+   "slots": [
+    "rim"
+   ],
+   "points": [
+    "tap",
+    "outlet",
+    "wash"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "rim",
+     "of": "slot",
+     "name": "rim",
+     "auto": "rim",
+     "needs": false
+    },
+    {
+     "at": "tap",
+     "of": "point",
+     "name": "tap",
+     "needs": true
+    },
+    {
+     "at": "outlet",
+     "of": "point",
+     "name": "plughole",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:water_tower",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": null,
+   "base": true,
+   "synonyms": [],
+   "otherName": null,
+   "slots": [],
+   "points": [],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "eden:weight_bench",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/play/weight_bench.json",
+   "synonyms": [
+    "bench press",
+    "barbell",
+    "workout"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "side",
+    "barbell"
+   ],
+   "named": 0,
+   "parts": [
+    {
+     "at": "barbell",
+     "of": "point",
+     "name": "barbell",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "eden:yoga_mat",
+   "placed": 1,
+   "eden": 1,
+   "mars": 0,
+   "entry": "content/kinds/floors/yoga_mat.json",
+   "synonyms": [
+    "exercise",
+    "mat"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "middle"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:deck_bay",
+   "placed": 1,
+   "eden": 0,
+   "mars": 1,
+   "entry": "content/kinds/construction/deck_bay.json",
+   "synonyms": [],
+   "otherName": "deck",
+   "slots": [
+    "upright_a",
+    "upright_b",
+    "beam_low_l",
+    "beam_low_r",
+    "beam_high_l",
+    "beam_high_r",
+    "j1",
+    "j2",
+    "j3",
+    "j4",
+    "j5",
+    "s1",
+    "s2",
+    "stair"
+   ],
+   "points": [],
+   "named": 0,
+   "parts": [
+    {
+     "at": "upright_a",
+     "of": "slot",
+     "name": "first frame",
+     "auto": "upright a",
+     "needs": true
+    },
+    {
+     "at": "upright_b",
+     "of": "slot",
+     "name": "second frame",
+     "auto": "upright b",
+     "needs": true
+    },
+    {
+     "at": "beam_low_l",
+     "of": "slot",
+     "name": "low left beam",
+     "auto": "beam low l",
+     "needs": true
+    },
+    {
+     "at": "beam_low_r",
+     "of": "slot",
+     "name": "low right beam",
+     "auto": "beam low r",
+     "needs": true
+    },
+    {
+     "at": "beam_high_l",
+     "of": "slot",
+     "name": "high left beam",
+     "auto": "beam high l",
+     "needs": true
+    },
+    {
+     "at": "beam_high_r",
+     "of": "slot",
+     "name": "high right beam",
+     "auto": "beam high r",
+     "needs": true
+    },
+    {
+     "at": "j1",
+     "of": "slot",
+     "name": "joist 1",
+     "auto": "j 1",
+     "needs": true
+    },
+    {
+     "at": "j2",
+     "of": "slot",
+     "name": "joist 2",
+     "auto": "j 2",
+     "needs": true
+    },
+    {
+     "at": "j3",
+     "of": "slot",
+     "name": "joist 3",
+     "auto": "j 3",
+     "needs": true
+    },
+    {
+     "at": "j4",
+     "of": "slot",
+     "name": "joist 4",
+     "auto": "j 4",
+     "needs": true
+    },
+    {
+     "at": "j5",
+     "of": "slot",
+     "name": "joist 5",
+     "auto": "j 5",
+     "needs": true
+    },
+    {
+     "at": "s1",
+     "of": "slot",
+     "name": "first sheet",
+     "auto": "s 1",
+     "needs": true
+    },
+    {
+     "at": "s2",
+     "of": "slot",
+     "name": "second sheet",
+     "auto": "s 2",
+     "needs": true
+    },
+    {
+     "at": "stair",
+     "of": "slot",
+     "name": "stair",
+     "auto": "stair",
+     "needs": false
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "mars:frame_stand",
+   "placed": 1,
+   "eden": 0,
+   "mars": 1,
+   "entry": "content/kinds/construction/frame_stand.json",
+   "synonyms": [],
+   "otherName": null,
+   "slots": [
+    "frame_1",
+    "frame_2"
+   ],
+   "points": [],
+   "named": 0,
+   "parts": [
+    {
+     "at": "frame_1",
+     "of": "slot",
+     "name": "frame 1",
+     "auto": "frame 1",
+     "needs": false
+    },
+    {
+     "at": "frame_2",
+     "of": "slot",
+     "name": "frame 2",
+     "auto": "frame 2",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:generator",
+   "placed": 1,
+   "eden": 0,
+   "mars": 1,
+   "entry": "content/kinds/construction/generator.json",
+   "synonyms": [
+    "genset"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "grip_1",
+    "grip_2",
+    "grip_3",
+    "grip_4"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:loading_spot",
+   "placed": 1,
+   "eden": 0,
+   "mars": 1,
+   "entry": "content/kinds/construction/loading_spot.json",
+   "synonyms": [
+    "loading spot",
+    "loading dock"
+   ],
+   "otherName": null,
+   "slots": [
+    "bay_1",
+    "bay_2",
+    "bay_3",
+    "bay_4"
+   ],
+   "points": [],
+   "named": 0,
+   "parts": [
+    {
+     "at": "bay_1",
+     "of": "slot",
+     "name": "bay 1",
+     "auto": "bay 1",
+     "needs": false
+    },
+    {
+     "at": "bay_2",
+     "of": "slot",
+     "name": "bay 2",
+     "auto": "bay 2",
+     "needs": false
+    },
+    {
+     "at": "bay_3",
+     "of": "slot",
+     "name": "bay 3",
+     "auto": "bay 3",
+     "needs": false
+    },
+    {
+     "at": "bay_4",
+     "of": "slot",
+     "name": "bay 4",
+     "auto": "bay 4",
+     "needs": false
+    }
+   ],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:rack_bay",
+   "placed": 1,
+   "eden": 0,
+   "mars": 1,
+   "entry": "content/kinds/construction/rack_bay.json",
+   "synonyms": [],
+   "otherName": "pallet rack",
+   "slots": [
+    "upright_a",
+    "upright_b",
+    "beam_high_l",
+    "beam_high_r",
+    "beam_low_l",
+    "beam_low_r"
+   ],
+   "points": [],
+   "named": 0,
+   "parts": [
+    {
+     "at": "upright_a",
+     "of": "slot",
+     "name": "first frame",
+     "auto": "upright a",
+     "needs": true
+    },
+    {
+     "at": "upright_b",
+     "of": "slot",
+     "name": "second frame",
+     "auto": "upright b",
+     "needs": true
+    },
+    {
+     "at": "beam_high_l",
+     "of": "slot",
+     "name": "high left beam",
+     "auto": "beam high l",
+     "needs": true
+    },
+    {
+     "at": "beam_high_r",
+     "of": "slot",
+     "name": "high right beam",
+     "auto": "beam high r",
+     "needs": true
+    },
+    {
+     "at": "beam_low_l",
+     "of": "slot",
+     "name": "low left beam",
+     "auto": "beam low l",
+     "needs": true
+    },
+    {
+     "at": "beam_low_r",
+     "of": "slot",
+     "name": "low right beam",
+     "auto": "beam low r",
+     "needs": true
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "mars:shade_cloth",
+   "placed": 1,
+   "eden": 0,
+   "mars": 1,
+   "entry": "content/kinds/carpentry/shade_cloth.json",
+   "synonyms": [],
+   "otherName": "shade",
+   "slots": [],
+   "points": [
+    "edge_l",
+    "edge_r",
+    "grip_back",
+    "grip_1",
+    "grip_2",
+    "grip_3",
+    "grip_4",
+    "grip_front"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:shade_site",
+   "placed": 1,
+   "eden": 0,
+   "mars": 1,
+   "entry": "content/kinds/carpentry/shade_site.json",
+   "synonyms": [],
+   "otherName": "shade",
+   "slots": [
+    "bent_a",
+    "bent_b",
+    "rail_l",
+    "rail_r",
+    "cloth"
+   ],
+   "points": [],
+   "named": 0,
+   "parts": [
+    {
+     "at": "bent_a",
+     "of": "slot",
+     "name": "first frame",
+     "auto": "bent a",
+     "needs": true
+    },
+    {
+     "at": "bent_b",
+     "of": "slot",
+     "name": "second frame",
+     "auto": "bent b",
+     "needs": true
+    },
+    {
+     "at": "rail_l",
+     "of": "slot",
+     "name": "left rail",
+     "auto": "rail l",
+     "needs": true
+    },
+    {
+     "at": "rail_r",
+     "of": "slot",
+     "name": "right rail",
+     "auto": "rail r",
+     "needs": true
+    },
+    {
+     "at": "cloth",
+     "of": "slot",
+     "name": "cloth",
+     "auto": "cloth",
+     "needs": false
+    }
+   ],
+   "needsPart": true
+  },
+  {
+   "kind": "mars:stair_flight",
+   "placed": 1,
+   "eden": 0,
+   "mars": 1,
+   "entry": "content/kinds/construction/stair_flight.json",
+   "synonyms": [],
+   "otherName": "stairs",
+   "slots": [],
+   "points": [
+    "hook",
+    "grip_back",
+    "grip_front"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  },
+  {
+   "kind": "mars:timber_bundle",
+   "placed": 1,
+   "eden": 0,
+   "mars": 1,
+   "entry": "content/kinds/construction/timber_bundle.json",
+   "synonyms": [
+    "timber",
+    "lumber"
+   ],
+   "otherName": null,
+   "slots": [],
+   "points": [
+    "grip_1",
+    "grip_2",
+    "grip_3",
+    "grip_4",
+    "grip_5",
+    "grip_6"
+   ],
+   "named": 0,
+   "parts": [],
+   "needsPart": false
+  }
+ ]
+}
