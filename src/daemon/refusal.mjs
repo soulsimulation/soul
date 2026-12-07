@@ -40,7 +40,7 @@ export function activityTry(r, { rows, logged }) {
   const target = String(r.target ?? '').split(' ')[0], reason = r.answers.at(-1)?.reason;
   if (reason === 'resource-blocked') {
     const held = logged.findLast((x) => (x.kind === 'together' || x.kind === 'carry') && ID.test(String(x.offer ?? '')));
-    return { command: held ? `together leave ${held.offer}` : 'find activity', why: 'this body is held by an activity: `together leave <its id or word>` first (`find activity` lists them)' };
+    return { command: held ? `leave ${held.offer}` : 'find activity', why: 'this body is held by an activity: `leave <its id>` first (`find activity` lists them)' };
   }
   if (!r.verbs.some((v) => String(v).startsWith('activity:'))) return undefined;
   if (reason !== 'together.too-far') return null;

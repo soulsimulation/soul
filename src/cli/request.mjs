@@ -350,10 +350,10 @@ export function requestOf(argv, env = process.env) {
     if (rest[0] === undefined || rest.length > 2) return { refused: 'join-usage', detail: 'join <activity id> [<place> | any]: `look` lists the open ones near (to_join), each with its command' };
     Object.assign(req, { activity: rest[0], ...(rest[1] !== undefined ? { place: rest[1] } : {}) });
   }
-  // #5673: leave <thing id>: the form only the role this Soul holds there may send, waited for (together/join.mjs).
+  // #5673, souls#6477: leave [<id>]: what this Soul joined, by its own leave (together/join.mjs); none: the one it is in.
   if (op === 'leave') {
-    if (rest.length !== 1) return { refused: 'leave-usage', detail: 'leave <id>: what you joined with `join <id>`; `look` shows it' };
-    Object.assign(req, { op: 'join', activity: rest[0], leave: true });
+    if (rest.length > 1) return { refused: 'leave-usage', detail: 'leave [<id>]: what you joined; none: the one thing you are in (`look` shows it)' };
+    Object.assign(req, { op: 'join', ...(rest[0] !== undefined ? { activity: rest[0] } : {}), leave: true });
   }
   if (op === 'together') {
     // 0.134 T1: together offer <touch> <body id>, or together accept|decline <offer id>.

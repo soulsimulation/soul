@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { build } from '../../served/build.mjs';
+import { build, creatorStart } from '../../served/build.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const HELP = join(here, '../../src/help');
@@ -20,6 +20,7 @@ function measure() {
     build({ out, version: '0.0.0', commit: '0'.repeat(40) }); // stamped as a release stamps it
     const bytes = {};
     for (const name of ['instructions.md', 'skill.md', 'creator.md']) bytes[name] = statSync(join(out, name)).size;
+    bytes['creator.md start'] = Buffer.byteLength(creatorStart(readFileSync(join(out, 'creator.md'), 'utf8')) ?? '');
     for (const f of readdirSync(HELP).filter((f) => f.endsWith('.md')).sort()) bytes[`help/${f}`] = statSync(join(HELP, f)).size;
     return bytes;
   } finally {

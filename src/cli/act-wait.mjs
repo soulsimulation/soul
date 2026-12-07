@@ -23,6 +23,11 @@ export function actWaitMs(req) {
   return declared === undefined ? ACT_WAIT_MS : Math.min(ACT_WAIT_LONGEST_MS, Math.max(ACT_WAIT_MS, Number(declared) * 1000 + ACT_WAIT_MARGIN_MS));
 }
 
+/** souls#6710: how long a step of `join` (a walk to its place, a role's enter form, the leave's exit form) is waited
+ *  for: the longest wait, not ACT_WAIT_MS. A role's link is written when its enter form ends, so an enter form still
+ *  walking at 60 s had not joined, and the Soul's `leave` then rightly found no place held. */
+export const joinStepMs = (req, step) => (req?.op === 'join' ? Math.max(actWaitMs(step), ACT_WAIT_LONGEST_MS) : actWaitMs(step));
+
 /** souls#6441: an act the world expects to take longer than this, s, answers at once when a listener is attached; its
  *  end comes to that listener as an `act-end` line. About four model steps: a shorter act is cheaper to wait for. */
 export const EARLY_OVER_S = 20;
@@ -102,7 +107,9 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           ...((phase === 'refused' || r?.receipt?.in_place === false) && r?.receipt?.try ? { try: r.receipt.try } : {}),
           // A walk that could not get there: what it waited for, as the world's ladder named it (daemon stuck.mjs);
           // #5946: or why a raised place has no way up on foot.
-          ...((phase === 'refused' || r?.receipt?.in_place === false) && r?.receipt?.why ? { why: r.receipt.why } : {}) };
+          ...((phase === 'refused' || r?.receipt?.in_place === false) && r?.receipt?.why ? { why: r.receipt.why } : {}),
+          // souls#6442: refused, and nothing this Soul can do changes it (`why` says who can)
+          ...(phase === 'refused' && r?.receipt?.stop === true ? { stop: true } : {}) };
       }
       if (message) {
         return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, message: { id: message.id, text: String(message.text), at: message.at },
