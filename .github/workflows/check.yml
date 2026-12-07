@@ -82,8 +82,8 @@ jobs:
           echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/walk.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
-    runs-on: windows-2025
-    timeout-minutes: 20
+    runs-on: windows-4525
+    timeout-minutes: 45
     env:
       BRAIN_MODE: fake
     steps:
@@ -101,8 +101,10 @@ jobs:
       - name: The seat's privacy on Windows (souls#6347)
         timeout-minutes: 3
         run: node tools/test.mjs src/home/seat-private.test.mjs
-      # Not yet green on Windows (soulsimulation/souls#6616): it runs and reports, and does not fail the job, until then.
-      - name: Tests that start no world program (not yet required on Windows)
-        timeout-minutes: 8
+      - name: TEMPORARY diagnosis, each file alone (souls#6645)
+        timeout-minutes: 25
         continue-on-error: true
+        run: node tools/win-diag.mjs
+      - name: Tests that start no world program
+        timeout-minutes: 8
         run: npm run check

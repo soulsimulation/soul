@@ -15,7 +15,8 @@ import { clientOf, outdated } from './home.mjs';
 const dir = mkdtempSync(join(tmpdir(), 'souls-reap-'));
 const kids = [];
 after(() => {
-  for (const k of kids) if (k.exitCode === null && k.signalCode === null) { try { process.kill(k.detached ? -k.pid : k.pid, 'SIGKILL'); } catch { /* gone */ } }
+  // Windows has no process groups: each child is stopped by its own handle, or the test process never exits.
+  for (const k of kids) if (k.exitCode === null && k.signalCode === null) { try { if (k.detached && process.platform !== 'win32') process.kill(-k.pid, 'SIGKILL'); else k.kill('SIGKILL'); } catch { /* gone */ } }
   rmSync(dir, { recursive: true, force: true });
 });
 
