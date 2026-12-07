@@ -6,7 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { DEFAULT_PKG, request, start } from '../src/daemon/client.mjs';
 import { runtimeOf } from '../src/home/home.mjs';
 import { build } from './build.mjs';
+import { ended, killIfRunning, removeDir } from '../tools/lib/remove.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const dir = mkdtempSync(join(tmpdir(), 'souls-one-process-'));
@@ -33,8 +34,9 @@ before(() => {
 });
 after(async () => {
   await request(runtimeOf(home, SOUL).socket, { op: 'stop' }, 3000).catch(() => {});
-  if (daemon && alive(daemon)) process.kill(daemon, 'SIGKILL');
-  rmSync(dir, { recursive: true, force: true });
+  // souls#6726: the daemon may end between the check and the kill, and hold its folder a moment after it ends
+  if (daemon) { killIfRunning(daemon); await ended([daemon]); }
+  await removeDir(dir);
 });
 
 /** `node soul.mjs <words>` in the folder; `pids` lists every Node process it started. */
@@ -80,7 +82,7 @@ test('A1: a waiting `next` sent SIGTERM leaves no process of that command 2 s la
   await done;
   let left = all;
   for (const until = Date.now() + 2000; left.length && Date.now() < until; await sleep(50)) left = all.filter(alive);
-  for (const pid of left) process.kill(pid, 'SIGKILL');
+  for (const pid of left) killIfRunning(pid);
   assert.deepEqual(left, [], `of ${all.length} Node processes the command started, alive 2 s after SIGTERM: ${left.join(', ')}`);
 });
 
