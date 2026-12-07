@@ -985,9 +985,11 @@ export function resolve(req, relation, world) {
     const spots = relationSpots(relation, op.op === 'move' ? { node: self.id } : { kind: op.kind }, { space, kinds: world.kinds ?? {}, entries: world.entries ?? {}, ground });
     const idOf = (id) => (/^\d+$/.test(String(id)) ? Number(id) : id);
     const placed = spots.map((s, i) => {
-      const parent = op.op === 'move' ? String(self.parent) : String(s.in), of = s.of !== undefined && s.of !== null ? nodes.get(String(s.of)) : null;
-      const [x, z] = space.toLocal(parent, s.at), y = op.op === 'move' ? self.at?.[1] ?? 0 : of && String(of.parent) === parent && of.at ? of.at[1] : 0;
-      const o = { ...op, ...(op.op === 'place' ? { in: idOf(parent) } : {}), at: [x, y, z], ...(spots.length > 1 ? { name: i + 1 } : {}) };
+      // souls#6804: a thing moved --inside another room goes into it, a new parent (main makes it souls#6464's move --in)
+      const into = op.op === 'move' && relation.inside !== undefined && s.in != null && String(s.in) !== String(self.parent);
+      const parent = op.op === 'move' && !into ? String(self.parent) : String(s.in), of = s.of !== undefined && s.of !== null ? nodes.get(String(s.of)) : null;
+      const [x, z] = space.toLocal(parent, s.at), y = op.op === 'move' && !into ? self.at?.[1] ?? 0 : of && String(of.parent) === parent && of.at ? of.at[1] : 0;
+      const o = { ...op, ...(op.op === 'place' || into ? { in: idOf(parent) } : {}), at: [x, y, z], ...(spots.length > 1 ? { name: i + 1 } : {}) };
       if (s.yaw !== null) o.yaw = ((Math.round(((s.yaw - (space.planOf(parent)?.yaw ?? 0)) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
       return o;
     });
@@ -1475,7 +1477,7 @@ if (isMain(import.meta.url)) {
           let world;
           try { sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000)); world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')); } finally { rmSync(tmp, { recursive: true, force: true }); }
           const d = sure(await ask({ op: 'describe' }, 15_000)), self = d.nodes.find((n) => n.id === String(mv.node));
-          let into = mv.in, at = mv.at, yaw = self?.yaw;
+          let into = mv.in, at = mv.at, yaw = mv.yaw ?? self?.yaw;
           if (!at && self) {
             // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
             const s = sure(await ask({ op: 'space' }, 15_000));
