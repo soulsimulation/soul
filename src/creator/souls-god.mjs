@@ -1551,7 +1551,7 @@ if (isMain(import.meta.url)) {
     const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req);
     recordEdit(home, req, answer);
     // souls#6464: a move into another parent gives the thing a new id, said plainly
-    if (moved && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
+    if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => (Array.isArray(n.at) ? { ...n, at: n.at.map(metres) } : n));
     out(withFix({ ...answer, ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
