@@ -10,7 +10,7 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build, stampSkill } from '../../served/build.mjs';
@@ -108,7 +108,7 @@ function fullHome(name) {
 /** Every file in the folder, by path, its hash. */
 function tree(folder) {
   const all = {};
-  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else all[p.slice(folder.length + 1)] = sha(readFileSync(p)); } };
+  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else all[p.slice(folder.length + 1).split(sep).join('/')] = sha(readFileSync(p)); } };
   walk(folder);
   return all;
 }
@@ -155,6 +155,19 @@ test('#6071 A1-A2: upgrade and rollback of a full home: the owner\'s files byte 
   assert.deepEqual(outsideList(start, rolled), []);
   assert.deepEqual(ownerConfig(home), settings);
   assert.deepEqual(readFileSync(join(home, 'bin', 'eden.mjs')), readFileSync(join(out[FROM], 'eden.mjs')), 'the client in use is 0.155.0 again');
+});
+
+test('souls#6569: an upgrade and its rollback keep the picture driver and its browser in bin/lib', async () => {
+  serving = TO;
+  const { folder, home } = fullHome('driver');
+  const kept = { 'bin/lib/node_modules/playwright-core/package.json': '{"name":"playwright-core","version":"1.65.1"}', 'bin/lib/browsers/chromium-1/stand-in': 'a browser' };
+  for (const [rel, body] of Object.entries(kept)) { mkdirSync(dirname(join(home, rel)), { recursive: true }); writeFileSync(join(home, rel), body); }
+  const up = await eden(folder, 'upgrade');
+  assert.equal(up.ok, true, JSON.stringify(up));
+  for (const [rel, body] of Object.entries(kept)) assert.equal(readFileSync(join(home, rel), 'utf8'), body, `${rel} after the upgrade`);
+  const back = await eden(folder, 'upgrade', '--rollback');
+  assert.equal(back.ok, true, JSON.stringify(back));
+  for (const [rel, body] of Object.entries(kept)) assert.equal(readFileSync(join(home, rel), 'utf8'), body, `${rel} after the rollback`);
 });
 
 test('#6071 A2: the check names a write outside the list', () => {

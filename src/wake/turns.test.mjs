@@ -104,9 +104,14 @@ test('five Souls woken together with one turn left: one is charged, the four oth
   const souls = ['s_a', 's_b', 's_c', 's_d', 's_e'];
   const kids = souls.map((s) => {
     const p = spawn(process.execPath, ['--input-type=module', '-e', child, s], { stdio: ['pipe', 'pipe', 'inherit'] });
-    const lines = []; let buf = '', want = null;
+    const lines = []; let buf = '', want = null, ended = null;
     p.stdout.on('data', (d) => { buf += d; let k; while ((k = buf.indexOf('\n')) >= 0) { lines.push(JSON.parse(buf.slice(0, k))); buf = buf.slice(k + 1); want?.(); } });
-    const next = () => new Promise((ok) => { const take = () => { if (lines.length) { want = null; ok(lines.shift()); } }; want = take; take(); });
+    // souls#6700: a child that ends (an error it threw is on stderr) fails the round; it is never waited for.
+    p.on('exit', (code, signal) => { ended = `${s} ended (${code ?? signal})`; want?.(); });
+    const next = () => new Promise((ok, fail) => {
+      const take = () => { if (lines.length) { want = null; ok(lines.shift()); } else if (ended) { want = null; fail(new Error(ended)); } };
+      want = take; take();
+    });
     return { p, next };
   });
   try {

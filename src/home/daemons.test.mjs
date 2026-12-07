@@ -8,9 +8,15 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { daemonOf, daemons, elapsed, processes, reap, reapable, reapReason } from './daemons.mjs';
 import { doctor } from './commands.mjs';
 import { clientOf, outdated } from './home.mjs';
+
+const HOME_MJS = fileURLToPath(new URL('./home.mjs', import.meta.url));
+// A Unix socket is a file in its home and goes with it; a Windows named pipe is no file, so a daemon whose home was
+// removed still answers there, and is stopped by asking.
+const PIPES = process.platform === 'win32';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-reap-'));
 const kids = [];
@@ -58,14 +64,15 @@ function clientAt(version) {
   mkdirSync(join(file, '..'), { recursive: true });
   writeFileSync(file, `import { createServer } from 'node:net';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { atSocket } from ${JSON.stringify(pathToFileURL(HOME_MJS).href)};
 const arg = (n) => process.argv[process.argv.indexOf(n) + 1];
 const home = arg('--home'), soul = arg('--soul'), rt = join(home, 'souls', soul, 'runtime');
-mkdirSync(rt, { recursive: true }); rmSync(join(rt, 'daemon.sock'), { force: true }); process.chdir(rt);
+mkdirSync(rt, { recursive: true }); rmSync(join(rt, 'daemon.sock'), { force: true });
 const server = createServer((c) => { let b = ''; c.on('data', (d) => { b += d; const k = b.indexOf('\\n'); if (k < 0) return; const req = JSON.parse(b.slice(0, k));
   if (req.op === 'stop') { if (req.quit) writeFileSync(join(rt, 'quit.json'), '{}'); server.close(); c.end('{"ok":true}\\n', () => process.exit(0)); return; }
   c.end(JSON.stringify({ ok: true, soul, pid: process.pid, world: 'w', connected: true, upMs: 4000, rssBytes: 777, daemonClient: { version: ${JSON.stringify(version)}, digest: '${HEX}' }, lastCommand: { op: 'look', at: '2026-12-04T06:00:00.000Z' } }) + '\\n'); }); });
-server.listen('./daemon.sock', () => process.stdout.write('ready\\n'));
+atSocket(join(rt, 'daemon.sock'), (at) => server.listen(at, () => process.stdout.write('ready\\n'))); // a named pipe on Windows
 process.on('SIGTERM', () => process.exit(0));
 `);
   return file;
@@ -94,7 +101,7 @@ test('daemons lists every daemon across homes; doctor names what reap stops; rea
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
   child.detached = true; kids.push(child);
   mkdirSync(join(h1, 'away', 'turn.lock'), { recursive: true });
-  writeFileSync(join(h1, 'away', 'child.json'), JSON.stringify({ pid: child.pid, turnId: 't1' }));
+  writeFileSync(join(h1, 'away', 'child.json'), JSON.stringify({ pid: child.pid, started: Date.now(), turnId: 't1' }));
   writeFileSync(join(h1, 'away', 'turn.lock', 'owner.json'), JSON.stringify({ pid: 2 ** 30, token: 'x' }));
 
   // This machine's process table, kept to this test's homes: the owner's own daemons are never touched here.
@@ -106,7 +113,7 @@ test('daemons lists every daemon across homes; doctor names what reap stops; rea
   assert.deepEqual(by.s_a.client, { version: '0.155.0', digest: HEX }); assert.equal(by.s_a.memoryBytes, 777); assert.equal(by.s_a.upS, 4);
   assert.deepEqual(by.s_a.lastCommand, { op: 'look', at: '2026-12-04T06:00:00.000Z' }); assert.equal(by.s_a.reap, null);
   assert.equal(by.s_b.client.version, '0.154.0'); assert.equal(by.s_b.reap, 'old-client');
-  assert.equal(by.s_c.answering, false); assert.ok(by.s_c.memoryBytes > 0); assert.ok(Number.isInteger(by.s_c.upS)); assert.equal(by.s_c.reap, 'home-gone');
+  assert.equal(by.s_c.answering, PIPES); assert.ok(by.s_c.memoryBytes > 0); assert.ok(Number.isInteger(by.s_c.upS)); assert.equal(by.s_c.reap, 'home-gone');
   assert.equal(by.s_d.reap, 'retired');
   assert.deepEqual(seen.orphanTurns, [{ home: h1, pid: child.pid }]);
 
@@ -117,7 +124,7 @@ test('daemons lists every daemon across homes; doctor names what reap stops; rea
 
   const done = await reap({ home: h1, list });
   assert.equal(done.ok, true, JSON.stringify(done));
-  assert.deepEqual(done.stopped.map((r) => [r.soul, r.by]).sort(), [['s_b', 'stop'], ['s_c', 'term'], ['s_d', 'stop']]);
+  assert.deepEqual(done.stopped.map((r) => [r.soul, r.by]).sort(), [['s_b', 'stop'], ['s_c', PIPES ? 'stop' : 'term'], ['s_d', 'stop']]);
   assert.deepEqual(done.orphanTurnsStopped, [{ home: h1, pid: child.pid }]);
   await Promise.all([b, c, d, child].map(ended));
   assert.ok(existsSync(join(h1, 'souls', 's_d', 'runtime', 'quit.json')), 'a retired Soul is stopped as quit, so Away does not start it again');

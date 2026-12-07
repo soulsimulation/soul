@@ -3,11 +3,12 @@
 // directory whose next poll answer is set by the test, through the creator's own command.
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, dirname } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { assertMode } from '../../tools/lib/mode.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GOD = join(here, 'souls-god.mjs');
@@ -55,7 +56,7 @@ test('god pair asks once and returns, nothing running; god start waits for the a
   assert.deepEqual([asked.status, asked.step, asked.code], [0, 'approve', 'BCDF-GHJ1'], JSON.stringify(asked));
   assert.equal(asked.say, 'Waiting for the world owner\'s approval on the page; nothing is running. Give them the link and the code. When they say they have answered, run `node soul.mjs god start`.');
   assert.deepEqual([d.state.requests[0].scope, d.state.requests[0].soul, d.state.polls], ['creator', GRANT, 0], 'it asked as the creator and did not wait');
-  assert.equal(statSync(join(home, 'pairing-god-w1.json')).mode & 0o777, 0o600, 'kept per world (#6304 G4)');
+  assertMode(join(home, 'pairing-god-w1.json'), 0o600, 'kept per world (#6304 G4)');
   assert.deepEqual(running(home), [], 'nothing of this home runs after god pair');
   // The same world again within ten minutes: the same request and code.
   const again = await god(home, 'pair', d.url, '--creator', GRANT);

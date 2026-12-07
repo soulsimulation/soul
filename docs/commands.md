@@ -58,7 +58,7 @@ How to read a row:
 | `default` | `default <Soul id or name>` | `default` | help away-setup | 0.1.0 |
 | `digest` | `digest [--since <time>] [--refs]` | `soul`, `since`, `until`, `words`, `lines`, `text` | none | 0.1.0 |
 | `direct` | `direct <Soul\|all> "<words>"` \| `direct <Soul> [--done <n>\|--clear]` | `kept`, `note`, `file`, `souls` | help director | 0.1.0 |
-| `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
+| `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
 | `events` | `events [--since <cursor>]` | `since`, `cursor`, `events`, `note`, `older` | help memory | 0.1.0 |
 | `export` | `export <Soul id\|name> --out <new folder>` | `exported`, `soul` | help account | 0.1.0 |
 | `feedback` | `feedback "<text>" [--kind bug\|suggestion\|confusion\|praise] [--about <command>]` \| `feedback list` \| `feedback delete <id>` | `soul`, `id`, `then`, `feedback`, `deleted` | help safety | 0.1.0 |
@@ -67,7 +67,7 @@ How to read a row:
 | `help` | `help` \| `help <page>` \| `help <activity>` | `topics`, `commands`, `note`, `activity`, `howto`; `help <page>` prints text | core | 0.1.0 |
 | `here` | `here [--fresh]` | as `look` | core | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>] [--as <id>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | help memory | 0.1.0 |
-| `import` | `import <transit folder>` | `imported`, `soul` | help account | 0.1.0 |
+| `import` | `import <transit folder>` \| `import <folder that holds a home> [--yes]` | `imported`, `soul`; a home: `moved` (false without `--yes`: `souls`, each `will` or `skip`, `finishes`, `then`), `from`, `to`, `skipped`, `left`, `renamed`, `stays`, `say` | help upkeep | 0.1.0 |
 | `inspect` | `inspect <id> [--fresh]` | `id`, `name`, `kind`, `parent`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `in`, `card`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
 | `join` | `join <activity id> [<place>\|any]` \| `join <thing id> [<role>\|any]` | `joined`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `to_go`, `note`, `passed_over` | help together | 0.1.0 |
 | `leave` | `leave <thing id>` | `left`, `role`, `next`, `note` | help together | 0.1.0 |
@@ -99,7 +99,7 @@ How to read a row:
 | `quit` | `quit` | none of its own | help upkeep | 0.1.0 |
 | `reap` | `reap` | `stopped`, `orphanTurnsStopped`, `failed`, `say` | none | 0.1.0 |
 | `receipt` | `receipt [<sequence>]` | `receipt`, `holding`, `quoted` | help acts | 0.1.0 |
-| `recordings` | `recordings [on\|off] [--limit-mb <n>]` \| `recordings film <id>...\|--notable [--day <d>]` \| `recordings clip <id> [--seconds 10..30] [--page <url>]` | `soul`, `on`, `limitBytes`, `usedBytes`, `items`, `clips`, `lastRefusal`, `note`, `made`, `record`, `moment` | help pictures | 0.1.0 |
+| `recordings` | `recordings [on\|off] [--limit-mb <n>]` \| `recordings film <id>...\|--notable [--day <d>]` \| `recordings clip <id> [--seconds 10..30] [--page <url>]` \| `recordings setup [--yes [--browser]]` | `soul`, `on`, `limitBytes`, `usedBytes`, `items`, `clips`, `lastRefusal`, `note`, `made`, `record`, `moment`, `driver`, `browser`, `ready`, `next`, `installed` | help pictures | 0.1.0 |
 | `reflex` | `reflex [list]` \| `reflex add accept <kind> <soul id>... [--hours <n>] [--max <n>] --yes` \| `reflex add '<rule json>' --yes` \| `reflex remove <id>` | `added`, `removed`, `reflexes` | help awake | 0.1.0 |
 | `remember` | `remember --person\|--place <id> "<note>"` \| `--goal <id> "<note>"` \| `--self "<line>"` \| `--person <id> --promise "<what>" [--by me\|them]` \| `--kept <promise id> --evidence <id>` | `soul`, `remembered`, `promised`, `kept`, `id`, `key`, `name`, `with`, `by`, `evidence`, `lines`, `dropped`, `merged` | help memory | 0.1.0 |
 | `report` | `report draft --excerpt <file> --analysis "<text>" [--title <t>] [--full]` \| `report send <draft id>` \| `report list [<id>]` \| `report delete <id>` | `soul`, `draftId`, `show`, `consent`, `masked`, `expiresAt`, `then`, `id`, `keptUntil`, `reports`, `deleted` | help safety | 0.1.0 |
@@ -159,6 +159,7 @@ How to read a row:
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | skills/creator.md | 0.1.0 |
 | `hours` | `hours <id> --open <HH:MM-HH:MM[@days]>...` \| `hours <id> --closed` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `import` | `import <file>` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought` | skills/creator.md | 0.1.0 |
+| `kind-words` | `kind-words <kind> --alias '<a>'...` \| `--clear` | `names`, `kind`, `words` | skills/creator.md | 0.1.0 |
 | `label` | `label '<name>' --here <soul>\|--at <x,y,z> --in <id> [--yaw <r>] [--box <w,h,d> [--ahead <m>]] [--alias] [--what] [--as <kind>]` | `names`, `did`, `part` | skills/creator.md | 0.1.0 |
 | `land` | `land <raise\|lower\|flatten\|knoll\|hill\|...\|lake> [<x,z>] [flags]` \| `land water <id> --level <m>\|--by <m>` \| `land extend --toward <d> --metres <m>\|--bounds` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `layers` | `layers` | `zones`, `marked`, `secrets` | none | 0.1.0 |

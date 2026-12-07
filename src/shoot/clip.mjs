@@ -45,7 +45,7 @@ const PRESERVE = () => {
   HTMLCanvasElement.prototype.getContext = function (type, attrs) { if (/webgl/.test(String(type))) attrs = { ...(attrs || {}), preserveDrawingBuffer: true }; return orig.call(this, type, attrs); };
 };
 export const MISSING = {
-  browser: 'headless browser the client can drive (tell your owner pictures are not set up on this computer; install nothing)',
+  browser: 'browser the client can drive (pictures are not set up on this computer: `recordings setup` says what is missing)',
   webgl: 'browser that draws WebGL',
   recorder: 'browser that records WebM video (MediaRecorder)',
   gpu: 'GPU for its browser',

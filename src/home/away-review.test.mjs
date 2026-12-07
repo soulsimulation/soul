@@ -13,9 +13,10 @@ import { homeCommand } from './commands.mjs';
 import { guideText } from './guide.mjs';
 const A = 's_review-a', B = 's_review-b';
 const json = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(value)); };
-function fixture(t) {
+/** A home with two Souls, removed after the test (or by the test, when `removes`: after what it started has ended). */
+function fixture(t, removes = false) {
   const root = resolve('.local/away-home'); mkdirSync(root, { recursive: true });
-  const home = mkdtempSync(join(root, 'test-')); t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = mkdtempSync(join(root, 'test-')); if (!removes) t.after(() => rmSync(home, { recursive: true, force: true }));
   json(join(home, 'config.json'), { souls: { [A]: { name: 'Mira' }, [B]: { name: 'Say' } } });
   mkdirSync(join(home, 'away'));
   for (const soul of [A, B]) mkdirSync(join(home, 'souls', soul), { recursive: true });
@@ -102,13 +103,15 @@ test('home guide is the shape and the start, and leaves presence and policy to t
 });
 
 test('served client retains browser assets and HOME_COMMANDS forwards --serve without a CLI edit', async (t) => {
-  const home = fixture(t), out = join(home, 'served');
+  const home = fixture(t, true), out = join(home, 'served');
   assert.ok(payloadFiles().includes('src/home/dashboard-assets.mjs'));
   assert.ok(payloadFiles().includes('src/home/dashboard-app.mjs'));
   assert.ok(payloadFiles().includes('src/home/inbox-review.mjs'));
   build({ out, version: '1.0.0' });
   const child = spawn(process.execPath, [join(out, 'eden.mjs'), 'dashboard', '--serve'], { cwd: home, env: { PATH: process.env.PATH, SOULS_HOME: home, BRAIN_MODE: 'fake' }, stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(() => child.kill());
+  // The served client ends before its home is removed: Windows removes no folder a running process works in (EBUSY).
+  const ended = new Promise((ok) => child.once('exit', ok));
+  t.after(async () => { child.kill(); await ended; rmSync(home, { recursive: true, force: true, maxRetries: 5 }); });
   const line = await new Promise((ok, fail) => {
     let buf = ''; child.stdout.on('data', (d) => { buf += d; if (buf.includes('\n')) ok(JSON.parse(buf.split('\n')[0])); }); child.on('error', fail); child.on('exit', (code) => { if (!buf.includes('\n')) fail(new Error(`browser command exited ${code}`)); });
   });

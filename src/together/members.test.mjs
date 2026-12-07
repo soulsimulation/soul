@@ -28,7 +28,7 @@ test('the offerer hears another join, the start, a leave and the end, each by na
   assert.deepEqual(shown(entry('souls:activity-joined', {}, { actor: me })), [], 'its own join has its receipt');
   assert.deepEqual(shown(entry('souls:activity-started', {}, { actor: null })), [{ kind: 'together', what: 'started', activity: dance, touch: 'dance-together' }]);
   assert.deepEqual(shown(entry('souls:activity-left')), [{ kind: 'together', what: 'left', activity: dance, touch: 'dance-together', who: 'Bo',
-    note: `Bo left the dance-together; you are the only one left in it, and it holds you (other acts are refused) until you leave: together leave ${dance}` }]);
+    note: `Bo left the dance-together; you are the only one left in it, and it holds you (other acts are refused) until you leave: leave ${dance}` }]);
   // #5378: a member the world took out, its client away too long, is named with what happened.
   assert.deepEqual(shown(entry('souls:member-gone', { 1: dance, 2: boBody, 3: bo, 4: 5 }, { actor: null })), [{ kind: 'together',
     what: 'gone', activity: dance, touch: 'dance-together', who: 'Bo', note: 'Bo was taken out of the dance-together: their client was away two minutes' }]);
@@ -57,11 +57,11 @@ test('#5412: a crew ready for its load\'s step tells each member, the load by na
 
 test('look names the activities this Soul is in and with whom; inspect gives members, roles and the leave', () => {
   assert.deepEqual(doingLines(rows, mine), [
-    `you are in dance-together with Bo (started); leave: together leave ${dance}`,
-    `you are in carry with Bo (not started yet); leave: carry leave ${crew}`,
+    `you are in dance-together with Bo (started); to go: leave ${dance}`,
+    `you are in carry with Bo (not started yet); to go: leave ${crew}`,
   ]);
   assert.deepEqual(activityCard(rows, rows.get(crew), mine), {
-    activity: 'carry', started: false, leave: `carry leave ${crew}`,
+    activity: 'carry', started: false, leave: `leave ${crew}`,
     members: [{ name: 'Bo', role: 'front', body: boBody }, { name: 'you', role: 'back', body: meBody }],
   });
   assert.equal(activityCard(rows, rows.get(beam), mine), null);
@@ -151,15 +151,15 @@ test('one asked is told its offer lapsed, by whom and what, and that nothing is 
 
 test('look says plainly why this Soul is alone in an activity and what it can do', () => {
   const alone = (started) => new Map([...rows].filter(([k]) => k !== crew).map(([k, r]) => [k, k === dance ? { ...r, started, members: r.members.slice(0, 1) } : r]));
-  assert.deepEqual(doingLines(alone(false), mine), [`you offered dance-together and no one has accepted yet: wait for an answer, or take it back: together leave ${dance}`]);
-  assert.deepEqual(doingLines(alone(true), mine), [`you are alone in dance-together: the others left, and it holds you (other acts are refused) until you leave: together leave ${dance}`]);
+  assert.deepEqual(doingLines(alone(false), mine), [`you offered dance-together and no one has accepted yet: wait for an answer, or take it back: leave ${dance}`]);
+  assert.deepEqual(doingLines(alone(true), mine), [`you are alone in dance-together: the others left, and it holds you (other acts are refused) until you leave: leave ${dance}`]);
   // Another's leave, with one still in it besides this Soul.
   const three = new Map(rows).set(dance, { ...rows.get(dance), members: [...rows.get(dance).members, { role: 'eden:two', body: id(13), soul: id(14) }] }).set(id(13), { id: id(13), name: 'Cy', kind: 'souls:body', soul: id(14) });
   const [left] = memberNotes(entry('souls:activity-left'), mine).map((n) => shownEvent(three, n, { mine }));
   assert.match(left.note, /^Bo left the dance-together; you are still in it with Cy, and it holds you/);
   // A crew holds hands, not the whole body; read after this Soul is out of it, the note claims nothing about now.
   const [crewLeft] = memberNotes(entry('souls:activity-left', {}, { node: crew }), mine).map((n) => shownEvent(rows, n, { mine }));
-  assert.equal(crewLeft.note, `Bo left the carry; you are the only one left in it; leave: carry leave ${crew}`);
+  assert.equal(crewLeft.note, `Bo left the carry; you are the only one left in it: leave ${crew}`);
   const gone = new Map([...rows].filter(([k]) => k !== dance));
   const [late] = memberNotes(entry('souls:activity-left'), mine).map((n) => shownEvent(gone, n, { mine, kinds: new Map([[dance, DANCE]]) }));
   assert.equal(late.note, 'Bo left the dance-together');

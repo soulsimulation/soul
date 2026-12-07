@@ -119,7 +119,7 @@ test('with no browser on the machine nothing is made, and the page says so', asy
   await recordingsCommand(home, SOUL, ['on'], { pw: null });
   const r = await recordingsCommand(home, SOUL, ['film', '--notable'], { pw: null });
   assert.deepEqual([r.ok, r.made.length, r.made[0].code], [false, 1, 'no-browser'], 'stops at the first: no browser for any');
-  assert.match(r.made[0].detail, /No headless browser/);
+  assert.match(r.made[0].detail, /Pictures are not set up on this computer/);
   assert.deepEqual(readdirSync(recordingsDir(soulDir(home))), ['index.json'], 'no picture');
   const line = recordingsLine(soulDay(soulDir(home)).recordings, false);
   assert.match(line.text, /no headless browser, so no recording can be made here/);

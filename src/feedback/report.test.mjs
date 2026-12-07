@@ -2,11 +2,12 @@
 // private details and keeps a world's `heard` line marked untrusted. Against a stand-in directory (#5949's contract).
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { consentWords, DRAFT_MS, reportCommand, showOf } from './report.mjs';
+import { assertMode } from '../../tools/lib/mode.mjs';
 
 const TOKEN = `soul-${'a'.repeat(32)}-1.${'b'.repeat(64)}`;
 const T = Date.parse('2026-12-04T08:00:00Z');
@@ -54,7 +55,7 @@ test('a draft masks tokens, emails, phones and home paths, keeps heard lines unt
   assert.ok(d.consent.endsWith('Nothing is sent unless you choose Send.'));
   assert.equal(d.expiresAt, new Date(T + DRAFT_MS).toISOString());
   const file = join(home, 'reports', `${d.draftId}.json`);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assertMode(file, 0o600);
   assert.ok(!readFileSync(file, 'utf8').includes(TOKEN), 'the draft file holds no token');
   const full = await draft(['--full']);
   assert.notEqual(full.consent, d.consent, '--full has its own words');

@@ -5,13 +5,15 @@
 // home; a refusal a page explains names it. No world, no daemon.
 
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { HOME_COMMANDS } from '../home/commands.mjs';
 import { CODE_PAGES, INDEXED, PAGES, SECOND, helpFor, pageOf, pageText, skillText, whenOf } from '../help/pages.mjs';
+import { newPlan } from '../schedule/plan.mjs';
 import { LISTENING_OFFER, LOCAL, OPS, help, requestOf } from './souls.mjs';
 
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -49,9 +51,9 @@ const HOME = {
   memory: ['events', 'history', 'memory', 'remember'],
   pictures: ['map', 'shoot', 'view', 'views'],
   news: ['news'],
-  account: ['accounts', 'adopt', 'dashboard', 'export', 'import', 'list', 'login', 'logout', 'profile', 'retire', 'revoke'],
+  account: ['accounts', 'adopt', 'dashboard', 'export', 'list', 'login', 'logout', 'profile', 'retire', 'revoke'],
   creator: ['pray', 'prayers'],
-  upkeep: ['doctor', 'quit', 'version'],
+  upkeep: ['doctor', 'import', 'quit', 'version'], // souls#6570: import's home form, from doctor's home-elsewhere
   safety: ['feedback', 'report'],
 };
 const FAMILY = { parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake', wakes: 'awake',
@@ -195,6 +197,50 @@ test('a refusal a page explains names that page in `help`; so does an answer tha
   assert.equal(helpFor({ ok: true }, ['carry', 'open', 'beam-1']), 'help carry');
   assert.equal(helpFor({ ok: true, aboard: 'the ferry, under way' }, ['act', 'board:f-1']), 'help acts');
   assert.equal(helpFor({ ok: true, help: 'help find' }, ['look']), undefined, 'one help field, never replaced');
+});
+
+// souls#6442: the refusals a live agent met at least twice in errands-v1 (souls#6546, its results in souls
+// tools/client-eval/results), each with the answer its site gives for the errand's act: a `try` the client runs as
+// written, or `stop` and one sentence saying who can change it.
+const S = 1_000_000;
+// A balloon at its stop for 60 s of each 180 s lap (world time 0 is a landing), as check/aboard.test.mjs has it.
+const balloon = { id: 'b-1', name: 'eden-balloon', course: new Map([[1, [[[0, 0, 0], 60 * S]]], [2, 1]]) };
+const courseAt = (_, t) => (Number(t) % (180 * S) < 60 * S ? [0n, 0n, 0n, 0n, 0n, 0n] : [0n, 1n, 2n, 0n, 0n, -3n]);
+const MET = {
+  // fly: `act ride:<the balloon>` while it is aloft, and again; a rise aboard it is refused the same way
+  'boarding-frame-away': () => [
+    awayNext(nextReturn(courseRowOf(new Map([['b-1', balloon], ['s-1', { id: 's-1', parent: 'b-1' }]]), 's-1'), { courseAt, now: 100 * S }), 'ride:b-1'),
+    awayNext(nextReturn(balloon, { courseAt, now: 59.5 * S }), 'eden:rise'),
+    awayNext(nextReturn({ id: 'b-1', name: 'eden-balloon' }, { courseAt, now: 0 }), 'ride:b-1'),
+  ],
+};
+const words = (line) => [...line.matchAll(/'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2]);
+
+test('a refusal a live agent met says what to do next: a try that runs as written, or stop and who can change it', () => {
+  const [aloft, leaving, lost] = MET['boarding-frame-away']();
+  assert.deepEqual([aloft, leaving], [{ try: "plan 'wait 82s' 'act ride:b-1'" }, { try: "plan 'wait 123s' 'act eden:rise'" }], 'back at its stop, then the act again');
+  assert.deepEqual([lost.stop, /creator/.test(lost.why), lost.try], [true, true, undefined]);
+  for (const [code, fixture] of Object.entries(MET)) {
+    for (const answer of fixture()) {
+      assert.ok(answer.try || (answer.stop === true && /^[^.;]+$/.test(answer.why)), `${code}: a try, or stop and one sentence`);
+      if (!answer.try) continue;
+      const w = words(answer.try), { req } = requestOf(w);
+      assert.ok(!w.some((x) => ['cd', '--home'].includes(x)), `${code}: ${answer.try} is in the one shape`);
+      if (req.op === 'plan') assert.equal(newPlan(req.steps, 0).steps.length, req.steps.length, `${code}: each step of ${answer.try} parses`);
+    }
+  }
+});
+
+// A code the page explains that only the world gives, which the client passes on as it comes (its source: worldd).
+const RELAYED = new Set(['in-a-crew']);
+
+test('every code the refusals page names is in the client\'s source, or is one the world gives and the client relays', () => {
+  const src = join(client, 'src');
+  const text = readdirSync(src, { recursive: true }).map(String).filter((f) => f.endsWith('.mjs') && !f.endsWith('.test.mjs') && f.replace(/\\/g, '/') !== 'help/pages.mjs')
+    .map((f) => readFileSync(join(src, f), 'utf8')).join('\n');
+  const codes = [...pages.refusals.matchAll(/`([a-z][a-z0-9]*(?:[-_][a-z0-9]+)+)`/g)].map((m) => m[1]);
+  assert.ok(codes.length >= 10, 'the page names its codes');
+  for (const code of codes) assert.ok(RELAYED.has(code) !== text.includes(code), `help refusals names \`${code}\`: ${RELAYED.has(code) ? 'the client has it now; take it off RELAYED' : 'no source file has it'}`);
 });
 
 test('help with no topic lists the index and the commands; a page prints its text; an unknown topic names the pages', () => {

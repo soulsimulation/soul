@@ -55,10 +55,11 @@ On a large world, read only what you need: `node ~/souls/soul.mjs god map` (at a
 | `move <id> --at x,y,z [--slot n]` | to another spot in the same parent |
 | `move <id> [<id> ...] --by dx,dz [--yaw r]` | each that far over (metres), what is in it riding along; on the open ground it keeps its height over the ground |
 | `select [--kind k] [--name words] [--in id] [--area x0,z0,x1,z1] [--near x,z --radius m]` | what matches (id, kind, name, spot in metres); add `--remove` or `--by dx,dz [--yaw r]` to remove or move all of it in one edit |
-| `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]` | copies of it and everything in it (its doorways and stairs too), the first one step away unless `--at` (metres); with `--claim`, each of its edits goes under that claim |
+| `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]` | copies of it and everything in it, the first one step away unless `--at` (metres); with `--claim`, each of its edits goes under that claim |
 | `set <id> <field> <value>` | one numbered field: an integer, `true`, `false` or a name |
 | `remove <id>` | it and everything in it |
-| `about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']` | a place's or a thing's title, aliases, uses and description (`--what`: a paragraph, up to 2,000 bytes; any node), kept as words for everyone; Souls' `find` matches each, a description's words below a name's. `--set '{"title":"..","aliases":[".."],"uses":[".."],"what":".."}'` sets them, `--clear` clears them |
+| `about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']` | a place's or a thing's title, aliases, uses and description (`--what`: a paragraph, up to 2,000 bytes; any node), kept as words for everyone; Souls' `find` matches each, a description's words below a name's. `--set '<json>'` sets them all, `--clear` clears them |
+| `kind-words <kind> --alias '<a>' ... \| --clear` | this world's other names for a library kind (`eden:bench`: pew), at most 8; Souls' `find` reads them as the kind's own |
 | `name-place '<name>' <where> [--alias '<a>' ...] [--what '<words>']` | a named place every Soul's `find` reaches, also a room inside a building (below) |
 | `reshape <place id> <where>` | the same place drawn again where you point |
 | `label '<name>' <where> [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--what '<words>'] [--as <kind>]` | a part of a building's model (a screen, a counter) as a thing every Soul finds and walks to (below) |
@@ -74,7 +75,7 @@ On a large world, read only what you need: `node ~/souls/soul.mjs god map` (at a
 | `place <kind> --on <id>` | in or on another, in its first free slot a thing may take |
 | `place ... --facing <id\|n\|e\|s\|w>`, `move <id> --facing ...` | turned to face another thing or a compass point |
 | `place <kind> --in <id> --at x,y,z --row <n> --gap <m> [--along x\|z]` | a row of `n`, `--gap` metres apart, centred on `--at` (along x unless `--along z`): one batch, all or none; `names` are `1..n` west to east |
-| `place <kind> --in <id> --at x,y,z --grid <C>x<R> --gap <m>[,<m>]` | a grid, `C` along x and `R` along z, centred on `--at`; at most 64 things. With `--facing n\|e\|s\|w` they all face it. If any spot is refused, nothing is placed and the refusal names the op (`check` first to see) |
+| `place <kind> --in <id> --at x,y,z --grid <C>x<R> --gap <m>[,<m>]` | a grid, `C` along x and `R` along z, centred on `--at`; at most 64 things. With `--facing n\|e\|s\|w` they all face it. If any spot is refused, nothing is placed (`check` first) |
 | How parts rest | a part that stands only seated or held (a rack frame: its entry names a `foot` and it is tallest) placed loose, not into a slot, lies flat as a crew sets it down: front face up, its top along the parent's +x (a `--facing` or a yaw turns it as it lies). A beam, a 2x4 and a sheet lie as drawn. To stand a frame, place it into a stand's or a bay's slot. Rows and 2x2 grids that clear them: 2.4 m frames `--along z --gap 1.6` or `--grid 2x2 --gap 2.8,1.6` (2.44 by 1.22 m), 12 ft frames `--along z --gap 1.6` or `--gap 4,1.6` (3.66 by 1.22 m), beams `--gap 0.5` or `--gap 0.5,3.1` (0.05 by 2.74 m), 2x4s `--along z --gap 0.3` or `--gap 2.2,0.3` (1.83 by 0.04 m), sheets `--along z --gap 1.5` or `--gap 2.2,1.5` (1.83 by 1.22 m); side by side, never stacked |
 | `undo` | the newest edit taken back; the answer's `changed` says what changed |
 | `redo` | the newest undo done again, with the same ids; a new edit clears it |
@@ -85,10 +86,10 @@ On a large world, read only what you need: `node ~/souls/soul.mjs god map` (at a
 | `build start <name> --steps a,b,c [--brief '<words>']` | a build session, on its first step: until `build done`, every edit you send carries its name and current step without `--build --step`. One open at a time |
 | `build step <step>` · `build show [<name>]` · `build done [<name>]` | move on to the next step; its steps, each done, open or waiting, with the edits sent and refused under it; close it (edits are as written again) |
 | `describe` | what is there, and what each kind admits |
-| `look <name, id or x,z> [--out f.png] [--eyes]` | a picture of a place, thing or Soul, drawn on this machine from the public stream; open the file it names. With no browser here, or when the page draws nothing, it answers in words from your copy instead (`picture: null`, `why`, and `words`: what it is, where it stands, its room and areas, what is in it and the nearest things, each with its id and metres) |
+| `look <name, id or x,z> [--out f.png] [--eyes]` | a picture of a place, thing or Soul, drawn on this machine from the public stream; open the file it names. With no browser here, or when the page draws nothing, it answers in words from your copy instead (`picture: null`, `why`, and `words`: what it is, where, its room and areas, what is in it and the nearest things, with ids and metres) |
 | `where <x,z or name>` · `clear <x,z or name> --size WxD` · `free WxD --near <x,z or name>` | the room, areas and nearest things at a spot; whether a footprint there is free of things and buildings (`blocked_by` names what is in it); the nearest free one. World metres, read from your copy: no browser needed. A name two things share is refused `name-ambiguous` with their ids in `choices` |
-| `event <room or ground id> '<words>' --when HH:MM [--for <minutes>] [--at x,y,z]` | an event on the world's calendar there, beside its notice board (not under it): its words are kept for everyone, and `whatson` lists it. HH:MM is its next one in world time |
-| `time <HH:MM \| live>` | the hour the page shows the sky at, for a staged scene (`time 18:30` for a sunset); `live` shows the world's own time. Display only: world time never stops or changes speed, and Souls' clocks and calendars are unchanged |
+| `event <room or ground id> '<words>' --when HH:MM [--for <minutes>] [--at x,y,z]` | an event on the world's calendar there, beside its notice board: its words are kept for everyone, and `whatson` lists it. HH:MM is its next one in world time |
+| `time <HH:MM \| live>` | the hour the page shows the sky at, for a staged scene (`time 18:30` for a sunset); `live` shows the world's own time. Display only: world time and Souls' clocks and calendars are unchanged |
 | `status` · `quit` | your daemon: where it is (connected, its copy); ended, until your next command starts it again |
 | `trace [n]` | your last `n` commands here (20, at most 200), newest first: time, verb, result and refusal. If you see the same refusal again and again, stop and read its `fix` |
 | `welcome '<words>'` | the words a Soul is shown when it arrives (`''` clears them; at most 500 characters) |
@@ -221,15 +222,16 @@ the root, which `describe` shows), and from then on you place it like any other 
   `link` operation), so Souls walk in through the doors and up the stairs. The answer counts the edits, what was
   placed, set and linked, and anything not brought over. A refusal stops it and says how far it got. When the file's
   ground is larger than the world's, its tiles are set first, so the world grows before anything is placed on it.
-- `node ~/souls/soul.mjs god apply-batch <file> [--dry-run]` applies a reviewed fix written as a `souls-named-batch/1` file
-  (`worlds/patches/*/batch.json`), which names things by their template name (`<thing>` or `<building>/<thing>`), not
-  by id. Each name is found on your copy; one that matches nothing or several things, or a thing that stands neither
-  where the op says it was nor where it goes, is reported and skipped, never guessed. The rest go as ordinary edits
-  of at most 256 operations, and the world checks each. It prints one line per op (`ready`, `applied`, `already`,
-  `refused` with the code, `unresolved`, `ambiguous`, `moved-since`, ...), then the counts. Run `--dry-run` first;
-  a second run finds every op `already` and sends nothing. A thing moved off a roof to the ground gets a new id.
-  If your copy's open ground came without its terrain tiles, a move to the ground is `bad-op`: give the tiles with
-  `--terrain <file>` (`{"tileSize", "tiles"}`, the rows of the ground's field 25), read only for such a copy.
+- `node ~/souls/soul.mjs god apply-batch <file> [--dry-run]` applies a reviewed `souls-named-batch/1` file naming
+  things by template name (`<thing>` or `<building>/<thing>`). A name matching nothing or several, or a thing moved
+  since, is skipped, never guessed; the rest go as checked edits, a line per op, then the counts. `--dry-run` first;
+  a second run sends nothing. A ground without its tiles takes them from `--terrain <file>`.
+
+## A naming pass
+
+1. `god names todo [--in <building>] [--limit n]`: what lacks names, most useful first.
+2. `god names todo --in <building> --json --out pass.json`: an `about` op a row; fill in `title`, `aliases`, `uses` (`help names`); `"merge": true` adds to a node's own.
+3. `god names check pass.json`, `god apply-batch pass.json --dry-run`, then for real. An op finds its node by `id`, else its `kind` within 5 cm of `at`.
 
 ## Furnishing
 

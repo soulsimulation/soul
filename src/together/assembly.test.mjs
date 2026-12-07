@@ -62,7 +62,7 @@ const ofKind = (rows, w) => [...rows.values()].filter((r) => r.kind === KIND[w] 
 function plain(lines) {
   for (const l of lines) {
     assert.doesNotMatch(l, /\b(should|next)\b/i, l);
-    assert.match(l, /: `(look|carry open|carry leave) [^`<>|]+`$/, l);
+    assert.match(l, /: `(look|carry open|leave) [^`<>|]+`$/, l);
   }
 }
 
@@ -113,7 +113,7 @@ test('E303.1, E303.3: in the middle, a braced frame\'s holder is told so; no loo
   ]);
   plain(lines);
   const held = holderLines(rows, rows.get(id(500)), { slotOf, kinds, mine, metres });
-  assert.equal(held[1], `you hold frame_3 of deck row (${row}) with Bo: braced: it stands without its holders: \`carry leave ${id(500)}\``);
+  assert.equal(held[1], `you hold frame_3 of deck row (${row}) with Bo: braced: it stands without its holders: \`leave ${id(500)}\``);
   plain(held);
   // `look <assembly id>`: every place, in the plan's order.
   const all = assemblyLook(rows, rows.get(row), plan, { slotOf, kinds });

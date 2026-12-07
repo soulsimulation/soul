@@ -116,12 +116,15 @@ function setDefault(home, named) {
 /** Stop an existing daemon without starting one just to stop it; wait for its final save and lock release. */
 async function stopForMove(home, soul) {
   const rt = runtimeOf(home, soul), lock = () => read(rt.lock);
+  // Its pid is read before the stop: it releases its lock before it answers, and until its process ends it still works
+  // in its runtime folder, which Windows cannot move or remove.
+  const held = lock().pid;
   if (process.platform === 'win32' || existsSync(rt.socket)) {   // a Windows pipe has no file
     try { await request(rt.socket, { op: 'stop' }); } catch (e) {
       if (!['ENOENT', 'ECONNREFUSED'].includes(e.code)) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
     }
   }
-  for (const until = Date.now() + 5000; alive(lock().pid);) {
+  for (const until = Date.now() + 5000; alive(lock().pid) || (held !== process.pid && alive(held));) {
     if (Date.now() >= until) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
     await new Promise((r) => setTimeout(r, 20));
   }
@@ -344,9 +347,11 @@ export const DASHBOARD_IDLE_MS = 60 * 60_000;
  * address given, for the agent to hand its owner. The page reads this home and its Souls' own clients, nothing else.
  */
 async function openDashboard(home, { within = 15_000 } = {}) {
-  const { spawn } = await import('node:child_process');
+  const { spawn } = await import('node:child_process'), { tmpdir } = await import('node:os');
   const cli = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
-  const child = spawn(process.execPath, [cli, 'dashboard', '--serve'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', SOULS_HOME: home } });
+  // It works in the system's temporary folder, so for its hour it holds no folder of the owner's open (Windows could
+  // then neither move nor remove that folder).
+  const child = spawn(process.execPath, [cli, 'dashboard', '--serve'], { detached: true, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', SOULS_HOME: home } });
   const said = await new Promise((ok) => {
     let buf = '';
     const done = (v) => { clearTimeout(timer); child.stdout.destroy(); child.unref(); ok(v); };
@@ -392,6 +397,8 @@ export async function homeCommand(home, command, args = [], options = {}) {
   // K56 (#6208): the cast's shot list, every Soul of the home's notable moments in one list; a read of the home's records.
   if (command === 'moments') return (await import('../shoot/moments.mjs')).momentsCommand(home, args, { souls: listSouls(home), env: process.env });
   if (command === 'recordings') {
+    // souls#6569: what pictures need on this computer, the home's and no one Soul's; with the owner's yes, the missing piece.
+    if (args[0] === 'setup') return (await import('../shoot/setup.mjs')).setupCommand(home, args.slice(1), { env: process.env });
     const at = args.indexOf('--soul'), named = at < 0 ? undefined : args[at + 1];
     const { recordingsCommand } = await import('../shoot/recall.mjs');
     // K56: `recordings film <row id>` films a row of `moments` as the record it names, in the Soul that remembers it.
@@ -427,7 +434,11 @@ export async function homeCommand(home, command, args = [], options = {}) {
   if (command === 'doctor') return doctorCommand(home, args);
   if (command === 'daemons') return daemons({ home });
   if (command === 'reap') return reap({ home });
-  if (command === 'import') return importSoul(home, args[0]);
+  if (command === 'import') {
+    // souls#6570: a folder that holds a home moves all its Souls into the person's home (`--yes`), whatever home this command uses.
+    const folder = args.find((a) => !a.startsWith('--')), { homeIn, importHome, ownHome } = await import('./elsewhere.mjs'), older = homeIn(folder);
+    return older ? importHome(ownHome(), older, { yes: args.includes('--yes') }) : importSoul(home, folder);
+  }
   if (command === 'export') {
     const k = args.indexOf('--out');
     return exportSoul(home, args[0], k < 0 ? undefined : args[k + 1]);

@@ -4,7 +4,7 @@ When: a `code` not named above.
 Each line: what it means, the one thing to do.
 
 - Taken or full: `find` another.
-- `boarding-frame-away`: back in n s (`detail`). Never schedule it. Tell your owner ("back in n s; I will wait"), wait that long (`wait`), act again. Aboard, `rise` only at its stop (`why`: when).
+- `boarding-frame-away`: back at its stop in n s. Do its `try` (wait, act again), tell your owner ("back in n s; I will wait"), end your turn. Never schedule it. `stop`: tell your owner `why`.
 - Unreachable: say where you got to, not the place asked.
 - `which-soul`: pair, or name the Soul first, `<soul> <command>` (the answer's `try`).
 - `resource-blocked`, `in-a-crew`: while you are in an activity or a crew, other acts are refused. Leave it first, or do its `try`.
