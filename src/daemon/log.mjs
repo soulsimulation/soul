@@ -23,14 +23,16 @@ function spanOf(ms) {
 export const olderOf = (file) => file.replace(/(\.log)?$/, '.1$1');
 
 /**
- * The writer of `file`: `log(line)` appends one timestamped line. A line equal to the one before (bar its `<n> ms`)
- * within REPEAT_SPAN is counted, not written; the run is closed by one line `… the same, <n> times in <span>` when a
- * different line comes, the span has passed, or `log.flush()`.
+ * The writer of `file`: `log(line)` appends one timestamped line. A line equal (bar its `<n> ms`) to one of the two
+ * written before, within REPEAT_SPAN of the first of them, is counted, not written; the run is closed by one line
+ * `… the same, <n> times in <span>` when a different line comes, the span has passed, or `log.flush()`.
  */
 export function makeLog(file, { cap = LOG_CAP, now = Date.now } = {}) {
   const older = olderOf(file);
   let size = sizeOf(file), appends = 0;
-  let run = null; // the line last written: {key, at}, and its repeats since: {count, last}
+  // The run: the last one or two lines written (a drop is often two: `not signed in …` then `socket closed …`), each
+  // {key, at}, and the lines since that were one of them, counted: {count, last}.
+  let recent = [], count = 0, last = 0;
 
   function append(text) {
     if (++appends % RESTAT_EVERY === 0) size = sizeOf(file);
@@ -46,16 +48,18 @@ export function makeLog(file, { cap = LOG_CAP, now = Date.now } = {}) {
   const stamped = (t, line) => append(`${new Date(t).toISOString()} ${line}\n`);
 
   function flush() {
-    if (run?.count > 0) stamped(run.last, `… the same, ${run.count} times in ${spanOf(run.last - run.at)}`);
-    if (run) run.count = 0;
+    if (count > 0) stamped(last, `… the same, ${count} times in ${spanOf(last - recent[0].at)}`);
+    const closed = count > 0;
+    count = 0;
+    return closed;
   }
 
   function log(line) {
     const t = now(), key = keyOf(line);
-    if (run && run.key === key && t - run.at < REPEAT_SPAN) { run.count++; run.last = t; return; }
-    flush();
+    if (recent.length && t - recent[0].at < REPEAT_SPAN && recent.some((r) => r.key === key)) { count++; last = t; return; }
+    const closed = flush() || (recent.length && t - recent[0].at >= REPEAT_SPAN);
     stamped(t, line);
-    run = { key, at: t, count: 0, last: t };
+    recent = closed ? [{ key, at: t }] : [...recent, { key, at: t }].slice(-2);
   }
   log.flush = flush;
   return log;

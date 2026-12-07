@@ -47,6 +47,20 @@ test('A3: a day with no world: the log of every dial stays a few kilobytes', () 
   assert.ok(statSync(file).size < 20_000, `${statSync(file).size} B`);
 });
 
+test('a drop of two lines (given up, then closed) repeating is written once too', () => {
+  let t = 0;
+  const file = fresh(), log = makeLog(file, { now: () => t });
+  for (let k = 0; k < 50; k++) {
+    log('not signed in within 5000 ms (at hello, state 0); giving it up');
+    log(`socket closed (1006, at hello); again in ${300 + k} ms`);
+    t += 8000;
+  }
+  log('signed in: stream.resumed');
+  const got = lines(file);
+  assert.equal(got.length, 4, got.join('\n'));
+  assert.match(got[2], /… the same, 98 times in 6 min 32 s$/);
+});
+
 test('a run of the same line is closed every 10 minutes, and a different number elsewhere is a different line', () => {
   let t = 0;
   const file = fresh(), log = makeLog(file, { now: () => t });

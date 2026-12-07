@@ -1,6 +1,6 @@
 // souls#6351 A2, A3: a daemon whose gateway refuses every connection backs off, writes each repeated line once, and
-// dials at once when its agent asks for something (`status` and `stop` excepted). No world program: a TCP server that
-// closes each connection as it comes stands for a world that has gone.
+// dials at once when its agent asks for something (`status` and `stop` excepted). No world program: a server that
+// refuses each upgrade stands for a world that has gone.
 import { strict as assert } from 'node:assert';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -19,7 +19,8 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 let gone;
 
 before(async () => {
-  gone = createServer((c) => { dials.push(Date.now()); c.destroy(); });
+  // A front door with no gateway behind it: each upgrade is answered 503 at once.
+  gone = createServer((c) => { dials.push(Date.now()); c.on('error', () => {}); c.end('HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'); });
   await new Promise((ok) => gone.listen(0, '127.0.0.1', ok));
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${gone.address().port}/v2/ws` } } }));
