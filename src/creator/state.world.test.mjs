@@ -163,10 +163,13 @@ test('A3: a table moved --in another room is one table there, with its title, al
   const now = moved.moved.now;
   const there = cli(GOD, godHome, ['describe', now]);
   assert.equal(there.in[0].id, to.id, 'in the other room');
-  assert.equal(there.text, 'oak table');
+  for (const f of ['4', '101', '106']) assert.ok(there.fields[f], `its words field ${f} carried`);
   assert.ok(no(there.fields.clean), 'its state kept');
   assert.equal(cli(GOD, godHome, ['describe', table]).code, 'edit.node-missing', 'the old id is gone');
   assert.equal(cli(GOD, godHome, ['describe']).nodes.filter((n) => /:table/.test(n.kind)).length, 1, 'one table');
-  // A Soul finds it by its alias and by its description, at its new id
-  for (const words of ['the big table', 'wobbly']) await waitFor(() => (cli(SOULS, soulHome, ['find', words]).found ?? []).some((r) => r.id === now), 20_000);
+  // A Soul finds it by its title, its alias and its description, at its new id, named as before
+  for (const words of ['oak table', 'the big table', 'wobbly']) {
+    const row = await waitFor(() => (cli(SOULS, soulHome, ['find', words]).found ?? []).find((r) => r.id === now), 20_000);
+    assert.equal(row.name, 'oak table');
+  }
 });
