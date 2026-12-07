@@ -49,18 +49,19 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { request } from '../../src/daemon/client.mjs';
 import { runtimeOf } from '../../src/home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { programs } from '../../tools/kit.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
 const content = resolve(v2, 'kit/share/content/kinds');
-const bin = (n) => process.env[n.toUpperCase()] ?? join(v2, 'target/debug', n);
+const bin = (n) => process.env[n.toUpperCase()] ?? join(programs(), n);
 const PKG = process.env.SOULS_REPLICA_PKG ?? join(v2, 'kit/lib');
 const CLI = join(v2, 'src/cli/souls.mjs');
-const WORKER = join(v2, 'web/src/source/worker.ts');
+const WORKER = join(here, 'viewer/source/worker.ts');
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('directoryd'), bin('testworld')]) {
-  assert.ok(existsSync(f), `${f}: build it first (see the head of this file)`);
+  assert.ok(existsSync(f), `${f}: the pinned kit carries it (npm run kit); its programs are Linux-only`);
 }
 // The page's worker imports `replica` as the page's bundler names it.
 const replicaUrl = pathToFileURL(join(PKG, 'replica.js')).href;
@@ -81,7 +82,7 @@ async function pending(issue, what, check) {
     return;
   }
   pendingReport.push({ issue, what, failed: false });
-  assert.fail(`PENDING #${issue} now passes: ${what}. Remove its marker in v2/client/served/e2e/world.test.mjs in the fix's PR.`);
+  assert.fail(`PENDING #${issue} now passes: ${what}. Remove its marker in served/e2e/world.test.mjs in the fix's PR.`);
 }
 
 // ---- Processes ---------------------------------------------------------------------------------------------------
