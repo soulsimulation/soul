@@ -22,6 +22,7 @@ import { listed, readSchedule } from '../schedule/schedule.mjs';
 import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, setAutomation, sharesOf } from '../wake/turns.mjs';
+import { everyOf, everyText, todayOf } from '../wake/wake.mjs';
 import { chooseSoul } from './commands.mjs';
 
 const HOUR_MS = 3_600_000, DAY_MS = 86_400_000, ROWS_SHOWN = 50;
@@ -58,7 +59,9 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
   const how = status?.listener?.streams ? `a stream (${status.listener.streams} open since ${status.listener.since})` : nexts ? `next, run again after each turn (since ${status.listener.next.since})`
     : away.enabled ? 'not in chat; Away\'s job serves it while you are away' : null;
   const rules = (saved.wake?.rules ?? []).filter((r) => r.expiresAt === null || r.expiresAt > now)
-    .map((r) => ({ id: r.id, why: r.why, when: r.when, fired: r.fired, ...(r.called ? { called: true } : {}), expiresAt: iso(r.expiresAt) }));
+    // souls#6433: per rule, the last 24 hours: fired, turns it caused, firings held by the budget or its cooldown.
+    .map((r) => ({ id: r.id, why: r.why, when: r.when, fired: r.fired, ...(r.called ? { called: true } : {}), expiresAt: iso(r.expiresAt),
+      every: everyText(everyOf(r)), today: todayOf(r, now) }));
   const reflexes = (saved.reflex?.rules ?? []).filter((r) => r.expiresAt > now && r.fired < r.max)
     .map((r) => ({ id: r.id, when: r.when, send: r.send, fired: r.fired, max: r.max, expiresAt: iso(r.expiresAt),
       lastFired: iso(r.lastFired), recent: (r.firings ?? []).map((f) => ({ ...f, at: iso(f.at) })) })); // K30: its firings
@@ -110,7 +113,7 @@ export function linesOf({ paused, budget, spent, away, souls }) {
   ];
   for (const s of souls) {
     lines.push(`${s.soul}: client ${s.client}; listening ${s.listening.attached ? s.listening.how : s.listening.how ?? 'none'}${s.listening.warning ? ` (${s.listening.warning})` : ''}; ` +
-      `${s.wakeRules.length} wake rule${s.wakeRules.length === 1 ? '' : 's'}, ${s.waiting} waiting; ${s.schedule.length} scheduled; plan ${s.plan ? `${s.plan.id} ${s.plan.status}${s.plan.step ? ` at step ${s.plan.step} of ${s.plan.of}` : ''}` : 'none'}; ${s.reflexes.length} reflex${s.reflexes.length === 1 ? '' : 'es'}${s.reflexes.some((x) => x.lastFired) ? ` (last fired ${s.reflexes.map((x) => x.lastFired).filter(Boolean).sort().at(-1)})` : ''}` +
+      `${s.wakeRules.length} wake rule${s.wakeRules.length === 1 ? '' : 's'}${s.wakeRules.length ? ` (${s.wakeRules.map((r) => `${r.id}: fired ${r.today.fired} today, ${r.today.turns} turn${r.today.turns === 1 ? '' : 's'}, ${r.today.held} held, every ${r.every}`).join('; ')})` : ''}, ${s.waiting} waiting; ${s.schedule.length} scheduled; plan ${s.plan ? `${s.plan.id} ${s.plan.status}${s.plan.step ? ` at step ${s.plan.step} of ${s.plan.of}` : ''}` : 'none'}; ${s.reflexes.length} reflex${s.reflexes.length === 1 ? '' : 'es'}${s.reflexes.some((x) => x.lastFired) ? ` (last fired ${s.reflexes.map((x) => x.lastFired).filter(Boolean).sort().at(-1)})` : ''}` +
       `${s.openMessages.length ? `; ${s.openMessages.length} open message${s.openMessages.length === 1 ? '' : 's'} from you, the oldest since ${s.openMessages[0].since}` : ''}` +
       `; turns today ${s.turnsToday.charged} of its share of ${s.turnsToday.share}${s.turnsToday.set ? '' : ' (an even split)'}.`);
   }

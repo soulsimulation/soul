@@ -83,6 +83,10 @@ export const ERRANDS = [
   { id: 'leave-hold-hands', does: 'join', run: (s) => s.cli('together', 'leave', 'hold-hands') },
   { id: 'say-otto', does: 'speak', run: (s) => s.cli('say', 'good to see you, Otto') },
   { id: 'walk-kitchen-3', does: 'walk', run: async (s) => s.act(await s.id('kitchen')) },
+  // souls#6429: errands that name their target in the act, no find first: each resolving one is one command
+  { id: 'name-place', does: 'walk', run: (s) => s.act(`walk:${HOUSE}`) },
+  { id: 'name-thing', does: 'walk', run: (s) => s.act('walk:plaza fountain') },
+  { id: 'name-soul', does: 'walk', run: (s) => s.act('walk:Otto') },
   // probes: each aims at one refusal cause
   { id: 'probe-ranked', does: 'sit', probe: 'accepted-rank-unstated', run: async (s) => s.act(`sit:${await s.id('kitchen chair 1')}`, `sit:${await s.id('kitchen chair 2')}`) },
   { id: 'probe-lamp-on-again', does: 'use', probe: 'stopped-locally', run: async (s) => s.act(`switch_on:${await s.id('lamp')}`) },
@@ -93,6 +97,8 @@ export const ERRANDS = [
     await s.otto.cli('act', `sit:${chair}`, '--wait');
     return s.act(`sit:${chair}`);
   } },
+  // souls#6429: a name every house's kitchen shares is refused with the choices, nothing sent
+  { id: 'probe-name-shared', does: 'sit', probe: 'not-sent', run: (s) => s.act('sit:kitchen chair 1') },
   { id: 'probe-burst', does: 'speak', probe: 'refused-load', run: async (s) => {
     let last = null;
     for (let k = 0; k < 12; k++) last = await s.cli('say', `count ${k + 1}`);
@@ -115,7 +121,7 @@ export function scorecard(records, windows, { stats = null, commands = [] } = {}
     const sends = records.slice(w.from, w.to).filter((r) => r.k === 'send');
     const first = sends[0];
     const cause = first ? (firstAnswer.get(first.seq) ?? 'unanswered') : 'not-sent';
-    return { id: w.id, does: w.does, ...(w.probe ? { probe: w.probe } : {}), sends: sends.length, cause,
+    return { id: w.id, does: w.does, ...(w.probe ? { probe: w.probe } : {}), sends: sends.length, commands: commands.filter((c) => c.errand === w.id).length, cause,
       achieved: sends.some((x) => achieved.has(x.seq)), ...(!ACCEPTED.has(cause) && w.answer?.code ? { code: w.answer.code } : {}),
       ...(w.answer?.rose ? { rose: true } : {}) };
   });

@@ -54,7 +54,7 @@ const HOME = {
   upkeep: ['doctor', 'quit', 'version'],
   safety: ['feedback', 'report'],
 };
-const FAMILY = { parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake',
+const FAMILY = { parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake', wakes: 'awake',
   director: 'awake', 'director-turn': 'awake', 'director-notes': 'awake' };
 // K53 (#6205): the director's pages name commands that K51 (`cast`, #6203) and K52 (`turn`, `direct`, #6204) add.
 // Until one lands it counts as a command the client has; once it does, the check below holds it like any other.
@@ -129,9 +129,11 @@ test('every index line has its page and every indexed page its line; each page i
 });
 
 test('every command the core and the pages write exists, and each daemon command parses with its flags', () => {
-  // A quoted JSON list stands as one; a placeholder as an id; an optional part's brackets go.
-  const words = (c) => c.replace(/'[^']*'/g, 'JSONLIST').replace(/"[^"]*"/g, 'x').replace(/<(sequence|cursor|minutes|n|min|s)>/g, '7').replace(/<[^>]*>/g, 'ab-1').replace(/\[|\]|\.\.\./g, ' ')
-    .split(/\s+/).filter(Boolean).map((w) => (w === 'JSONLIST' ? '[]' : w));
+  // A quoted JSON list stands as one; a quoted JSON object (a wake rule, souls#6433) as itself, placeholders as ids; a
+  // placeholder as an id; an optional part's brackets go.
+  const json = [];
+  const words = (c) => c.replace(/'(\{[^']*\})'/g, (_, j) => `JSONRULE${json.push(j.replace(/<[^>]*>/g, 'ab-1')) - 1}`).replace(/'[^']*'/g, 'JSONLIST').replace(/"[^"]*"/g, 'x').replace(/<(sequence|cursor|minutes|n|min|s)>/g, '7').replace(/<[^>]*>/g, 'ab-1').replace(/\[|\]|\.\.\./g, ' ')
+    .split(/\s+/).filter(Boolean).map((w) => (w === 'JSONLIST' ? '[]' : /^JSONRULE\d+$/.test(w) ? json[Number(w.slice(8))] : w));
   for (const [name, text] of [['core', core], ...Object.entries(pages)]) {
     const commands = commandsIn(text);
     assert.deepEqual(commands.filter((c) => !COMMANDS.has(c.split(' ')[0]) && !COMING.includes(c.split(' ')[0])), [], `${name}: commands the client does not have`);

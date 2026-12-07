@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from '../../served/build.mjs';
 import { atSocket, runtimeOf } from './home.mjs';
-import { soulBasics } from './dashboard-data.mjs';
+import { soulBasics, unattendedNow } from './dashboard-data.mjs';
 import { homeCommand } from './commands.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
@@ -115,6 +115,7 @@ test('`dashboard` starts the page in the background and prints its address; --js
   const data = await read(page.url);
   assert.deepEqual(data.basics.map((b) => b.soul).sort(), [A, B]);
   assert.equal(data.basics.find((b) => b.soul === A).journal.lines.length, 3);
+  assert.deepEqual(data.unattended, { souls: 1, items: 1, since: null }, 'souls#6439: A\'s held wake, and nobody ever listened');
   assert.equal(asked, 0, 'no request to the world or its site');
   await assert.rejects(homeCommand(home, 'dashboard', ['--nope']), { code: 'dashboard-usage' });
 });
@@ -135,4 +136,16 @@ test('the served client opens the page with one command too', async (t) => {
   stop(t, page.pid);
   assert.equal(page.ok, true);
   assert.equal((await read(page.url)).basics.length, 2);
+});
+
+// souls#6439: the first screen's banner counts what `cast` counts: Souls with items waiting and no listener.
+test('the page\'s data carries the unattended Souls, the items waiting and since when, as cast counts them', async (t) => {
+  const home = fixture(t), last = Date.parse('2026-12-04T08:00:00.000Z');
+  const state = JSON.parse(readFileSync(join(home, 'souls', A, 'runtime', 'daemon.json'), 'utf8'));
+  put(join(home, 'souls', A, 'runtime', 'daemon.json'), { ...state, listenerLast: last, next: { items: [{ id: 'm1', kind: 'mail', state: 'waiting' }, { id: 'm2', kind: 'mail', state: 'taken' }] } });
+  put(join(home, 'souls', B, 'runtime', 'daemon.json'), { next: { items: [{ id: 'm3', kind: 'mail', state: 'waiting' }] }, listenerLast: last + 60_000 });
+  const souls = [{ id: A, name: 'Mira', world: 'eden' }, { id: B, name: 'Say', world: 'eden' }];
+  assert.deepEqual(await unattendedNow(home, souls), { souls: 2, items: 3, since: new Date(last + 60_000).toISOString() });
+  put(join(home, 'souls', B, 'listening.json'), { answer: 'no', at: '2026-12-04T09:00:00.000Z' });
+  assert.deepEqual(await unattendedNow(home, souls), { souls: 1, items: 2, since: new Date(last).toISOString() }, 'an owner who said no is not counted');
 });

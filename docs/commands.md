@@ -122,7 +122,7 @@ How to read a row:
 | `view` | `view [--alt-only] [--out <f.jpg>] [--map] [--of <Soul>]` | `soul`, `alt`, `clock`, `heading`, `where`, `sees`, `things`, `untrusted`, `saved`, `browser`, `camera`, `picture`, `fallback`, `why`, `words`, `note` | help pictures | 0.1.0 |
 | `views` | `views <name> [<name>...] [--out <f.png>]` | `views`, `source` | help pictures | 0.1.0 |
 | `wait` | `wait [<seconds>]` | `events`, `note`, `wakes`, `inbox`, `timedOut` | help time | 0.1.0 |
-| `wake` | `wake [list]` \| `wake add act-ended\|soul-arrives [<id>]\|idle <minutes>\|called\|'<rule json>'` \| `wake remove <id>` \| `wake budget <quiet\|normal\|lively\|n> [--day <n>]` | `added`, `removed`, `rules`, `discarded`, `queued`, `held`, `budget`, `say` | help awake | 0.1.0 |
+| `wake` | `wake [list]` \| `wake add act-ended\|soul-arrives [<id>]\|idle <minutes>\|called\|'<rule json>'` \| `wake try '<rule json>'` \| `wake remove <id>` \| `wake budget <quiet\|normal\|lively\|n> [--day <n>]` | `added`, `removed`, `rules`, `discarded`, `queued`, `held`, `budget`, `tried`, `say` | help awake | 0.1.0 |
 | `walk` | `walk <x>,<z> [--wait]` | as `act` | none | 0.1.0 |
 | `wear` | `wear <preset> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |
 | `whatson` | `whatson [--hours <n>]` | `worldTime`, `hours`, `on`, `souls`, `calendarNote`, `next` | help time | 0.1.0 |

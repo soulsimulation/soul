@@ -96,6 +96,9 @@ test('owner off releases a persisted claim before delivering; with away off the 
   assert.equal(f.wakes.delivered.length, 2, 'handed again is charged again, as any re-handed wake');
   f.a.ownerConfirm();
   assert.equal(f.wakes.held.length, 0);
+  const writes = f.writes();
+  f.a.ownerConfirm();
+  assert.equal(f.writes(), writes, 'nothing held, nothing confirmed: a read writes nothing (souls#6642)');
 });
 
 test('owner presence and away off stop only unattended turns: reflexes and scheduled acts run in every mode', () => {

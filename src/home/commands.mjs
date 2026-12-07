@@ -367,7 +367,7 @@ export async function homeCommand(home, command, args = [], options = {}) {
     if (args.length === 1 && args[0] === '--json') return dashboard(home);
     if (args.length === 1 && args[0] === '--serve') {
       // Loaded here only: `look` and every other command never load the page server or node:http.
-      const [{ startDashboard }, { soulBasics }, { automationView }, { soulDays }] = await Promise.all([import('./dashboard.mjs'), import('./dashboard-data.mjs'), import('./automation.mjs'), import('./soul-day.mjs')]);
+      const [{ startDashboard }, { soulBasics, unattendedNow }, { automationView }, { soulDays }] = await Promise.all([import('./dashboard.mjs'), import('./dashboard-data.mjs'), import('./automation.mjs'), import('./soul-day.mjs')]);
       // #6086 (K35): whether this machine has a headless browser, looked for once; a recording is made only on the owner's click.
       let browser;
       const pwOf = async () => (browser !== undefined ? browser : (browser = (await import('../shoot/recall.mjs')).playwrightFor(home, process.env)));
@@ -377,7 +377,7 @@ export async function homeCommand(home, command, args = [], options = {}) {
         film: async (soul, record) => { mine(soul); const { filmMoment } = await import('../shoot/recall.mjs'); return filmMoment({ home, soul, record, env: process.env, pw: await pwOf() }); },
         picture: async (soul, record) => (await import('../shoot/recordings.mjs')).pictureOf(mine(soul), record),
       };
-      const read = async () => { const d = await dashboard(home); return { ...d, basics: await soulBasics(home, d.souls), days: soulDays(home, d.souls), browser: !!await pwOf() }; };
+      const read = async () => { const d = await dashboard(home), [basics, unattended] = await Promise.all([soulBasics(home, d.souls), unattendedNow(home, d.souls)]); return { ...d, basics, unattended, days: soulDays(home, d.souls), browser: !!await pwOf() }; };
       const page = await startDashboard({ read, cancel: (soul, id) => cancelIntention(home, soul, id, listSouls(home)), automation: () => automationView({ home }), idleMs: DASHBOARD_IDLE_MS,
         map: async (soul) => (await import('./map-read.mjs')).soulMap(home, soul), recordings }); // #6110: the overhead map
       return { ok: true, url: page.url, automation: page.automation, note: 'Open this local page in your browser; automation is its Automation page. It closes after an hour unused, or with Ctrl-C. Ordinary dashboard preserves JSON output.' };

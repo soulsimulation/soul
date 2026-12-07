@@ -16,14 +16,14 @@ import { findHome, soulsWithTokens } from '../home/home.mjs';
 
 /** The daemon request for `wake` arguments (without --soul). Throws what is wrong. */
 export function wakeRequest(args) {
-  const usage = "usage: wake | wake add '<rule json>' | wake remove <id> | wake budget <quiet|normal|lively|n> [--day <n>]";
+  const usage = "usage: wake | wake add '<rule json>' | wake try '<rule json>' | wake remove <id> | wake budget <quiet|normal|lively|n> [--day <n>]";
   const [what, arg, ...rest] = args;
   if (what === undefined || what === 'list') { if (arg !== undefined) throw new Error(usage); return { op: 'wake', do: 'list' }; }
   if (what === 'remove' && arg && !rest.length) return { op: 'wake', do: 'remove', id: arg };
-  if (what === 'add' && arg && !rest.length) {
+  if ((what === 'add' || what === 'try') && arg && !rest.length) {
     let rule;
-    try { rule = JSON.parse(arg); } catch { throw new Error('wake add: the rule must be JSON'); }
-    return { op: 'wake', do: 'add', rule };
+    try { rule = JSON.parse(arg); } catch { throw new Error(`wake ${what}: the rule must be JSON`); }
+    return { op: 'wake', do: what, rule };
   }
   if (what === 'budget') {
     const req = { op: 'wake', do: 'budget' };

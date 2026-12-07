@@ -2,6 +2,7 @@
 When: an act with parts: a seat, held things, a boat, a dance.
 
 - A building's id is its largest room; a Soul's, 1.2 m beside them.
+- A name goes where an id does when one thing is its best match (`walk:notice board`, `act library`); tied or a word dropped: refused with `choices`.
 - Give fallbacks for what others may want (`act sit:<id> sit:<id>`); report which held.
 - Ids after a verb's act are its things: `fill:<cup id> <tap id>`.
 - Another thing's seat: `attend:<id> seat=<bench id>/left`.

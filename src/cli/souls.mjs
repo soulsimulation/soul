@@ -22,7 +22,8 @@
 //   souls.mjs next [--soul <id>] [--within 9m] [--now]   K25: blocks until something needs a turn, prints it once
 //                                             and exits; run again, it goes on from a saved queue. Exit 0 items, 3
 //                                             nothing (--within, --now), 4 stopped, 1 cannot go on, 2 wrong words
-//                                             (v2/docs/automation-contract.md section 2); every Soul with no --soul
+//                                             (v2/docs/automation-contract.md section 2); every Soul with no --soul;
+//                                             --relay codex: its lines queued into this Codex chat (wake/relay.mjs)
 //   souls.mjs output [--chars <n>|off]        K47: the home's character budget for next, look and act --wait: over it,
 //                                             the most important part first and what was left out named; a command's
 //                                             own `--chars <n>` (0: all) wins (an app that shows only 2,000, Hermes)
@@ -238,10 +239,11 @@ import { holdPresence } from '../away/presence.mjs';
 import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
 import { recordTurn } from '../wake/turns.mjs';
+import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
 import { LOCAL, OPS, requestOf, scheduleAddArgs } from './request.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, listen, newCrew, nextOf, riseFirst } from './act-wait.mjs';
-import { LISTENING_OFFER, inShape } from './help-text.mjs';
+import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, takeChars } from './fit.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
@@ -264,21 +266,23 @@ export function agentLabel(env = process.env) {
 }
 
 /**
- * K25: `next`'s words, or what is wrong with them: `[<soul>] [--soul <soul>]... [--within <time>] [--now]`. A Soul by
- * its id or its name; several by `--soul` each (souls#6438); none: every Soul of the home.
+ * K25: `next`'s words, or what is wrong with them: `[<soul>] [--soul <soul>]... [--within <time>] [--now] [--relay <app>]`.
+ * A Soul by its id or its name; several by `--soul` each (souls#6438); none: every Soul of the home. souls#6567:
+ * `--relay` takes a name of the relay table (wake/relay.mjs) and nothing else, and never goes with `--now`.
  */
 export function nextArgs(words) {
-  const usage = 'usage: next [<soul>] [--soul <soul>]... [--within <time, 10s to 24h>] [--now]';
-  const a = { souls: [], within: null, now: false };
+  const usage = `usage: next [<soul>] [--soul <soul>]... [--within <time, 10s to 24h>] [--now] [--relay ${Object.keys(RELAYS).join('|')}]`;
+  const a = { souls: [], within: null, now: false, relay: null };
   let bare = false;
   for (let k = 0; k < words.length; k++) {
     if (words[k] === '--now' && !a.now) a.now = true;
     else if (words[k] === '--soul' && words[k + 1]) a.souls.push(words[++k]);
     else if (words[k] === '--within' && a.within === null) { a.within = durationMs(words[++k]); if (a.within === null) return { refused: usage }; }
+    else if (words[k] === '--relay' && a.relay === null && Object.hasOwn(RELAYS, words[k + 1] ?? '')) a.relay = words[++k];
     else if (!bare && !words[k].startsWith('-')) { bare = true; a.souls.push(words[k]); }
     else return { refused: usage };
   }
-  return a.now && a.within !== null ? { refused: usage } : a;
+  return a.now && (a.within !== null || a.relay !== null) ? { refused: usage } : a;
 }
 
 /**
@@ -291,6 +295,9 @@ async function nextCommand(home, words, chars = null) {
   const say = (v) => process.stdout.write(JSON.stringify({ v: 1, ...v }) + '\n');
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
+  // souls#6567: a relay outside its chat is refused before anything is asked, so nothing is handed.
+  const relay = a.relay === null ? null : relayOf(a.relay, process.env);
+  if (relay?.refused) { say({ kind: 'error', ...relay.refused, fatal: true }); return NEXT_EXIT.usage; }
   const tokens = soulsWithTokens(home);
   let souls;
   try { souls = a.souls.length ? [...new Set(a.souls.map((s) => chooseSoul(home, s, tokens)))] : tokens; } catch (e) {
@@ -306,11 +313,23 @@ async function nextCommand(home, words, chars = null) {
   const asks = souls.filter((s) => !off.includes(s)).map((soul) => ({ soul, name: names.get(soul) ?? null, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) }));
   const controller = new AbortController(), stop = () => controller.abort();
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
+  const opts = { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal };
+  if (relay) {
+    // souls#6567: lines are queued into the chat as one message, within the budget (the rest waits for the next run);
+    // a time limit with nothing waits again. A failed queue leaves the lines handed and not taken: the next `next` is
+    // handed them again at once.
+    const budget = chars ?? RELAY_CHARS;
+    const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget }); return { code, lines: got }; },
+      (got) => send(relay.relay, relay.thread, messageOf(got, budget)), { nothing: NEXT_EXIT.nothing, signal: controller.signal });
+    for (const l of r.lines ?? []) process.stdout.write(JSON.stringify(l) + '\n');
+    if (r.failed) say({ kind: 'error', code: 'relay-failed', exit: r.failed.exit, detail: r.failed.detail, fatal: true });
+    await new Promise((ok) => process.stdout.write('', ok));
+    return r.code;
+  }
   // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
   // owner's messages first; the lines are printed together (fit.mjs).
   const lines = [];
-  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'),
-    { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal });
+  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'), opts);
   if (lines.length) process.stdout.write(fitLines(lines, chars));
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
   if (code === NEXT_EXIT.nothing) recordTurn(home, { at: Date.now(), cause: a.now ? 'next --now found nothing' : 'next reached its time limit', souls, charged: false, why: 'found nothing' });
@@ -359,7 +378,7 @@ export function pairingState(home) {
   if (last.ok === false) return { ok: true, in_world: false, pairing: 'refused', code: last.code, say: last.code === 'declined' ? 'Not in the world: your user declined the pairing. Do not ask again unless they tell you to.' : `Not in the world: the pairing ended (${last.code}). Run pair again for a new link and code.` };
   if (last.soul) return { ok: true, in_world: false, pairing: 'approved', soul: last.soul, say: 'Approved: your Soul is arriving. Look again in a few seconds.' };
   return { ok: true, in_world: false, pairing: 'waiting', link: ask?.link, code: ask?.code,
-    say: `Not in the world yet: waiting for your owner to approve. They open ${ask?.link ?? 'the link pair printed'} signed in and check the code ${ask?.code ?? ''}; the card is also on the world page. Once they have answered, \`node soul.mjs start\`.` };
+    say: `Not in the world yet: waiting for your owner to approve. They open ${ask?.link ?? 'the link pair printed'} signed in and check the code ${ask?.code ?? ''}; the card is also on the world page. Once they have answered, \`${commandPrefix()} start\`.` };
 }
 
 /**
@@ -552,8 +571,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       out(answer); process.exit(exit);
     }
     // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 10 min.
-    // A failing answer (daemon-not-started) carries it too.
-    updating = ['status', 'look'].includes(req?.op) ? clientUpdate({ home }).catch(() => null) : null;
+    // A failing answer (daemon-not-started) carries it too. souls#6430: `pending` is a chat's one first command, so it
+    // asks too (never `pending --check`, which prints nothing); `run` names the command that installs it.
+    updating = ['status', 'look'].includes(req?.op) || (req?.op === 'pending' && req.list) ? clientUpdate({ home }).then((u) => u && { ...u, run: 'upgrade' }, () => null) : null;
     if (process.argv[2] === 'shoot') { // G10: drawn here, in a browser, from the public stream; no daemon unless it must use words
       const souls = soulsWithTokens(home), ask = souls.length === 1 ? (r) => call(home, souls[0], r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }) : null;
       out(await runShoot(process.argv.slice(3), { home, env: process.env, ask }));
@@ -606,14 +626,14 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       try { s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); } catch (e) {
         // Approved and kept, but the client did not start: said plainly, and start tries again.
         out({ ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true } : {}),
-          say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}Its client did not start (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`node soul.mjs start\` tries again.` });
+          say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}Its client did not start (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${commandPrefix()} start\` tries again.` });
         process.exit(1);
       }
       out({ ok: s.ok !== false, step: 'started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true, history: paired.history, ...(paired.historyNote ? { historyNote: paired.historyNote } : {}), entries: paired.entries, guide: paired.guide, ...(paired.welcome ? { welcome: paired.welcome } : {}) } : {}),
         started: s.started === true, ...(s.pid ? { pid: s.pid } : {}),
         say: `${paired ? `Approved: ${name || 'the Soul'} is your user's. ` : ''}${s.started ? 'Started' : 'Already running'}: ${name || 'the Soul'}'s client runs in the background on this computer. It keeps ${name || 'the Soul'} ` +
-          'connected to the world and carries your `node soul.mjs` commands to it; it writes only in this folder\'s `.souls`. ' +
-          `It runs until \`node soul.mjs quit\`, or until your user presses Disconnect on ${name || 'the Soul'}'s card on the world page.` });
+          `connected to the world and carries your \`${commandPrefix()}\` commands to it; it writes only in its Souls home, \`.souls\`. ` +
+          `It runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ${name || 'the Soul'}'s card on the world page.` });
     }
     else {
       // Before the owner approves there is no Soul here: look and status say where the pairing stands, plainly.
@@ -675,6 +695,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (asked.now !== undefined && answer && typeof answer === 'object') answer.now = await ask({ op: 'now', text: asked.now }, DAEMON_PATIENCE_MS);
       const update = await updating;
       if (update && answer && typeof answer === 'object') answer.update = update;
+      // souls#6430: an owner not yet asked about live listening: `pending` says so, with the question to ask once.
+      if (req.op === 'pending' && req.list && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
       const awayOn = req.quit && answer && typeof answer === 'object' ? awayServesOthers(home, soul) : null;
       if (awayOn) answer.away = awayOn;
       if (req.op === 'status' && answer && typeof answer === 'object') answer.client = clientVersions(home);

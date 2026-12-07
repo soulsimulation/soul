@@ -125,7 +125,7 @@ test('status and look (here) carry `update` when the site serves a newer client;
   servers.push(daemon);
   await new Promise((ok) => atSocket(runtimeOf(home, SOUL).socket, (p) => daemon.listen(p, ok)));
   serving = '1.1.0';
-  for (const cmd of ['status', 'look', 'here']) assert.deepEqual((await souls(home, cmd)).update, { from: '1.0.0', to: '1.1.0' }, cmd);
+  for (const cmd of ['status', 'look', 'here']) assert.deepEqual((await souls(home, cmd)).update, { from: '1.0.0', to: '1.1.0', run: 'upgrade' }, cmd);
   assert.equal((await souls(home, 'find', 'book')).update, undefined, 'find');
   serving = '1.0.0';
   rmSync(join(home, '.client-check.json'));
@@ -161,7 +161,7 @@ test('4 Dec: `version` answers with no daemon, and a failing status or look stil
   for (const cmd of ['status', 'look']) {
     const r = await souls(home, cmd);
     assert.equal(r.ok, false, JSON.stringify(r));
-    assert.deepEqual(r.update, { from: '1.0.0', to: '1.1.0' }, cmd);
+    assert.deepEqual(r.update, { from: '1.0.0', to: '1.1.0', run: 'upgrade' }, cmd);
   }
   serving = '1.0.0';
   rmSync(join(home, '.client-check.json'));
@@ -183,8 +183,70 @@ test('#6190: `version` says what the site serves now, not the kept check of a fe
   serving = '1.1.0';
 });
 
-test('the skill says: at a session\'s start, run `upgrade` and tell the owner what changed', () => {
-  const skill = readFileSync(join(dirname(CLI), '../help/start.md'), 'utf8');
-  // K32 (#6083), souls#6426: the first step of `help start`, the same rule.
-  assert.match(skill, /\n1\. `upgrade`, without asking first: [^\n]*your data is kept[^\n]*A new version: `help skill` again, tell your owner\. Refused \(`ok: false`\): carry on, no retry\./);
+test('souls#6430: `help start` names one command for an existing Soul, `pending`; `update` in it is the one reason to `upgrade`', () => {
+  const page = readFileSync(join(dirname(CLI), '../help/start.md'), 'utf8');
+  assert.match(page, /\n2\. Else `pending`; do what it says/);
+  assert.match(page, /\n3\. `update` in it: `upgrade` unasked \(your data is kept\), then `help skill` again, tell your owner\. Refused: carry on\./);
+  assert.match(page, /\n4\. `listening: null`: ask its `offer` once with your app's question form[^\n]*keep the answer: `listening yes\|no`/);
+  assert.doesNotMatch(page, /\n1\. `upgrade`/, 'upgrade is no longer the first step');
+  assert.ok(Buffer.byteLength(page) <= 1137 - 200, `${Buffer.byteLength(page)} bytes: at least 200 shorter than souls#6426 left it`);
+});
+
+/** A home with one paired Soul whose stand-in daemon answers `pending` as an idle Soul does. */
+async function pendingHome(name, clientSite) {
+  const home = homeWith(name, { client: '1.0.0', clientSite, worlds: { local: { url: clientSite } } });
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: 'stand-in' } } } }), { mode: 0o600 });
+  const daemon = netServer((c) => c.on('data', () => c.end(JSON.stringify({ ok: true, soul: SOUL, open: [], due: false }) + '\n')));
+  servers.push(daemon);
+  await new Promise((ok) => atSocket(runtimeOf(home, SOUL).socket, (p) => daemon.listen(p, ok)));
+  return home;
+}
+
+/** The thin command's exit code, stdout and time, as a scheduler runs it. */
+function run(home, ...args) {
+  return new Promise((ok) => {
+    const t0 = performance.now();
+    const p = spawn(process.execPath, [CLI, ...args, '--soul', SOUL], { env: { PATH: process.env.PATH, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.on('close', (code) => ok({ code, out, ms: performance.now() - t0 }));
+  });
+}
+
+test('souls#6430 A1, A2: `pending` says a newer client is served (`update` with `run`) and an owner not yet asked about listening', async () => {
+  const home = await pendingHome('pending', site);
+  serving = '1.1.0';
+  const first = await souls(home, 'pending');
+  assert.equal(first.ok, true);
+  assert.deepEqual(first.update, { from: '1.0.0', to: '1.1.0', run: 'upgrade' });
+  assert.equal(first.listening, null);
+  assert.match(first.offer, /listen/i, 'the question to ask once');
+  // A current client and an answered owner: neither field.
+  serving = '1.0.0';
+  rmSync(join(home, '.client-check.json'));
+  assert.equal((await souls(home, 'listening', 'no')).answer, 'no');
+  const quiet = await souls(home, 'pending');
+  assert.equal(quiet.ok, true);
+  for (const k of ['update', 'listening', 'offer']) assert.equal(k in quiet, false, k);
+  serving = '1.1.0';
+});
+
+test('souls#6430 A4: with the site unreachable, `pending` answers within its usual time plus 1.5 s and says no update', async () => {
+  const usual = await run(await pendingHome('pending-usual', site), 'pending');
+  const slow = await run(await pendingHome('pending-silent', silent), 'pending');
+  assert.equal(slow.code, 0);
+  assert.equal(JSON.parse(slow.out.trim()).update, undefined);
+  assert.ok(slow.ms < usual.ms + 1500 + 500, `${Math.round(slow.ms)} ms against ${Math.round(usual.ms)} ms`);
+});
+
+test('souls#6430 A5: `pending --check` prints nothing and asks the site nothing', async () => {
+  const home = await pendingHome('pending-check', site);
+  serving = '1.1.0';
+  asked = 0;
+  const r = await run(home, 'pending', '--check');
+  assert.equal(r.code, 1, 'nothing waits: exit 1');
+  assert.equal(r.out, '');
+  assert.equal(asked, 0, 'no update check started');
+  await souls(home, 'pending');
+  assert.equal(asked, 1, 'the listing form asks (the counter counts)');
 });

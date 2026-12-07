@@ -79,7 +79,12 @@ before(async () => {
   let out = '';
   w.stdout.on('data', (d) => { out += d; });
   await waitFor(() => { try { return statSync(world).isSocket(); } catch { return false; } });
-  named = Object.fromEntries(out.trim().split('\n').map((l) => l.split(' ')).filter((p) => p[0] === 'testworld').map(([, id, ...name]) => [name.join(' '), id]));
+  // worldd prints its names before it binds the socket, but the pipe may not have been read yet when the socket is
+  // seen (#6640: an empty `named` gave gatewayd a `soul-undefined` grant it refused): wait for the names themselves.
+  named = await waitFor(() => {
+    const n = Object.fromEntries(out.trim().split('\n').map((l) => l.split(' ')).filter((p) => p[0] === 'testworld').map(([, id, ...name]) => [name.join(' '), id]));
+    return n.soul && n['the west chair'] && n['the chair in the square'] && n;
+  });
 });
 
 after(async () => {

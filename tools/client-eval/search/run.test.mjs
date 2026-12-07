@@ -2,7 +2,8 @@
 // and a served world; this checks only what it counts.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { failure, judge, measures, mismatched, report, scaleOf, SET } from './run.mjs';
+import { join } from 'node:path';
+import { creatorScript, failure, judge, measures, mismatched, report, scaleOf, SET, waits } from './run.mjs';
 
 const world = { regions: ['w-9'] };
 const one = { id: 'x1', world: 'eden', q: 'the bench', class: 'exact', scale: 'thing', expect: 'one', accept: [{ id: 'w-1', name: 'bench' }, { id: 'w-2', name: 'bench 2' }], set: 'tune' };
@@ -55,6 +56,28 @@ test('report: sets apart, waiting queries out of the measures and counted beside
   assert.equal(rep.tune.queries, 1); assert.equal(rep.held.queries, 1);
   assert.deepEqual(rep.held.waiting, { queries: 1, passing: 1 });
   assert.deepEqual(rep.tune.world.eden.top1, { n: 1, of: 1, share: 100 });
+  // A query waits only for tasks its world's labels script does not give (K19): the Mars labels give K14 to K19 but K17.
+  const mars = SET.worlds.mars;
+  assert.equal(waits({ needs: { tasks: ['K14', 'K19'] } }, mars), false);
+  assert.equal(waits({ needs: { tasks: ['K14', 'K17', 'K19'] } }, mars), true);
+  assert.equal(waits({ needs: { tasks: ['K19'] } }, SET.worlds.eden), true);
+  assert.equal(waits(one, mars), false);
+  const counted = report([{ q: waiting, waiting: false, outcome: { top1: true, top3: true }, ms: 1 }]);
+  assert.equal(counted.held.queries, 1); assert.equal(counted.held.waiting.queries, 0);
+  // As committed: of Mars's 21 waiting queries, only the 8 that need K17 still wait.
+  const still = SET.queries.filter((q) => waits(q, SET.worlds[q.world]));
+  assert.equal(still.length, 8);
+  assert.ok(still.every((q) => q.needs.tasks.includes('K17')));
+});
+
+test('a creator\'s script: the world\'s labels script, or the one given, from the souls checkout with this tree\'s souls-god', () => {
+  const at = { home: '/h/.souls', pkg: '/p', checkout: '/souls' };
+  assert.equal(creatorScript(SET.worlds.eden, {}, at), null);
+  const mars = creatorScript(SET.worlds.mars, {}, at);
+  assert.equal(mars.args[0], join('/souls', 'worlds/patches/mars-labels-20261205/labels.mjs'));
+  assert.equal(mars.args[1], '--god'); assert.match(mars.args[2], /src\/creator\/souls-god\.mjs$/);
+  assert.deepEqual(mars.opts, { cwd: '/souls', env: { SOULS_HOME: '/h/.souls', SOULS_REPLICA_PKG: '/p' } });
+  assert.equal(creatorScript(SET.worlds.hamlet, { script: 'tools/x.mjs' }, at).args[0], join('/souls', 'tools/x.mjs'));
 });
 
 test('a failure says what was asked, what came back and what was expected', () => {
