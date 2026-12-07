@@ -8,6 +8,7 @@ import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/t
 import { placer } from '../carry/carry.mjs';
 import { fillsLast, joinPlan, requiredRoles, servedOf } from '../together/join.mjs';
 import { activitiesServed } from '../pair/pair.mjs';
+import { stateOf } from '../check/state.mjs';
 import { ID, sendIntent, soulNamed } from './intents.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
@@ -118,7 +119,10 @@ export async function give(req) {
  * #5375 (T5 of #5269): `join <activity> [place]`'s steps, each sent once and waited for by the command
  * (`../together/join.mjs` `joinSteps`): `plan` reads the copy for the place and where to walk; `take` sends
  * `activity:join` at that place (a plain name is the kind's role of that name); `start` sends `activity:start` when
- * this Soul's join filled the kind's last required place and it has not started, as an offer's accept starts it.
+ * this Soul's join filled the kind's last required place and it has not started, as an offer's accept starts it;
+ * `part` says whether a role's part holds on its thing now (souls#6477). A `leave` is planned here too: the plan names
+ * the request of the row's own leave (a crew's `carry`, a conversation's `converse`, else `together`'s), which the
+ * command sends as that command would; no new world call.
  */
 export async function joinActivity(req) {
   const age = await ageAfter();
@@ -129,6 +133,11 @@ export async function joinActivity(req) {
   if (req.step === 'plan' || req.step === undefined) {
     const plan = joinPlan(rows, req, { served, mine, me, at, entryOf, kinds });
     return plan.code ? refused(plan.code, plan.detail) : closing({ ok: true, ...plan }, null, { age });
+  }
+  // souls#6477: whether a role's part holds now: the thing's field, as the copy holds it, is the value its role names
+  if (req.step === 'part') {
+    const now = row ? stateOf(copy, kinds, ME).nodes[req.activity]?.fields?.[req.field] : undefined;
+    return closing({ ok: true, holds: now === req.is, ...(now !== undefined ? { now } : {}) }, null, { age });
   }
   if (!row?.members) return refused('activity-missing', `no activity ${req.activity} in the copy: \`look\` lists the open ones near (to_join)`);
   const roles = servedOf(served, row.kind)?.roles?.map((r) => r.role) ?? [];
