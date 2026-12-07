@@ -86,7 +86,7 @@ test('#6448: a world\'s batches, applied by its creator with this tree\'s souls-
   for (const [name, world] of Object.entries(SET.worlds)) {
     const [b, ...more] = creatorBatches(world, {}, at);
     assert.equal(more.length, 0, name);
-    assert.match(b.args[0], /src\/creator\/souls-god\.mjs$/); assert.equal(b.args[1], 'apply-batch');
+    assert.match(b.args[0], /src[\\/]creator[\\/]souls-god\.mjs$/); assert.equal(b.args[1], 'apply-batch');
     const file = JSON.parse(readFileSync(b.args[2], 'utf8'));
     assert.equal(file.schema, 'souls-named-batch/1', name);
     // what a thing is used for (#6447's convention): verb first, 1 to 4 words, and nothing but uses

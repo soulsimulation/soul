@@ -25,6 +25,8 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const LIB = process.env.SOULS_REPLICA_PKG ?? join(REPO, 'kit', 'lib');
 const SERVE = join(REPO, 'kit', 'share', 'v2', 'client', 'served', 'serve.mjs');
 const skip = !existsSync(join(LIB, 'replica_bg.wasm')) || !existsSync(SERVE) ? 'no kit: npm run kit' : false;
+/** souls#6671: on Windows a stand-in's pipe is still held when the next one listens (EADDRINUSE), and a check meets ECONNRESET. */
+const skipOnWindows = skip || (process.platform === 'win32' && 'a stand-in daemon\'s named pipe is reused before it is let go (souls#6671)');
 const CHECK_MS = 1000;
 const dir = mkdtempSync(join(tmpdir(), 'soul-auto-'));
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -291,7 +293,7 @@ async function standIn(h, soul) {
   const rt = runtimeOf(h, soul), stops = [];
   writeFileSync(rt.lock, JSON.stringify({ pid: process.pid, soul }) + '\n');
   const srv = netServer((c) => c.on('data', () => { stops.push(Date.now()); rmSync(rt.lock, { force: true }); c.end(JSON.stringify({ ok: true }) + '\n'); srv.close(); }));
-  await new Promise((ok) => srv.listen(rt.socket, ok));
+  await new Promise((ok) => atSocket(rt.socket, (at) => srv.listen(at, ok))); // a named pipe on Windows, as the client listens
   const p = { stops, close: () => { srv.close(); rmSync(rt.lock, { force: true }); } };
   standIns.push(p);
   return p;
@@ -371,7 +373,7 @@ test('#6644: a revert keeps a config change made after the install began', { ski
   assert.deepEqual(readFileSync(join(h, 'bin', 'eden.mjs')), readFileSync(join(served.v1, 'eden.mjs')));
 });
 
-test('#6644: an act started during the install delays that Soul\'s hand-over; one still going at the deadline is left on its process and handed over later', { skip, timeout: 60_000 }, async () => {
+test('#6644: an act started during the install delays that Soul\'s hand-over; one still going at the deadline is left on its process and handed over later', { skip: skipOnWindows, timeout: 60_000 }, async () => {
   const h = await homeOn1('still');
   let going = 0, stillAt = null, p = await standIn(h, 's_still');
   // The Soul's process as `status` gives it: on 1.1.0 once it was stopped and started again.
@@ -416,7 +418,7 @@ test('#6644: an act started during the install delays that Soul\'s hand-over; on
   p.close();
 });
 
-test('#6644: a Soul acting through a revert stays on the version put back until its act ends, then is handed back', { skip, timeout: 60_000 }, async () => {
+test('#6644: a Soul acting through a revert stays on the version put back until its act ends, then is handed back', { skip: skipOnWindows, timeout: 60_000 }, async () => {
   const h = await homeOn1('revert-acting');
   let going = 0, cur = await standIn(h, 's_still'), restarted = false;
   cur.version = '1.0.0';
