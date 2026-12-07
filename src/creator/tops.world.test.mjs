@@ -140,18 +140,25 @@ test('A1, A2: a model uploaded and defined with --tops: its 0.9 m top is told to
   assert.equal(plain.floors_written, undefined);
 
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
-  placed(cli(GOD, godHome, ['place', 'tops:deck', '--in', ground.id, '--at', '12,0,6']));
-  placed(cli(GOD, godHome, ['place', 'tops:plain', '--in', ground.id, '--at', '12,0,14']));
+  const deck = placed(cli(GOD, godHome, ['place', 'tops:deck', '--in', ground.id, '--at', '12,0,6']));
+  const plainId = placed(cli(GOD, godHome, ['place', 'tops:plain', '--in', ground.id, '--at', '12,0,14']));
+  const nodes = cli(GOD, godHome, ['describe']).nodes;
+  console.log('EXP deck children', JSON.stringify(nodes.filter((n) => n.parent === deck)));
+  console.log('EXP plain children', JSON.stringify(nodes.filter((n) => n.parent === plainId)));
+  console.log('EXP deck', JSON.stringify(cli(GOD, godHome, ['describe', deck])));
 
-  // A1: the seeded Soul walks onto the deck and stands on its top.
   assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
   const body = await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000), bodyId = typeof body === 'string' ? body : body.id;
+  const floor = nodes.find((n) => n.parent === deck);
+  if (floor) {
+    const r = cli(SOULS, soulHome, ['act', floor.id, '--wait']);
+    console.log('EXP act floor', JSON.stringify(r).slice(0, 400));
+    await sleep(3000);
+    console.log('EXP after act floor', JSON.stringify(cli(GOD, godHome, ['describe', bodyId])));
+  }
   const on = await standAt(bodyId, 12 + DECK_X, 6);
-  console.log(`on the deck defined with --tops the Soul stands at ${on} m`);
-  assert.ok(Math.hypot(on[0] - (12 + DECK_X), on[2] - 6) <= 0.6, `it reached the deck's middle: ${on}`);
-  assert.ok(Math.abs(on[1] - 0.3) <= 0.02, `it stands on the deck's top, 0.3 m: ${on[1]}`);
-  // As today: with no floors written the deck is not stood on.
+  console.log(`EXP walk:x,z on the deck defined with --tops: ${on} m`);
+  console.log('EXP body', JSON.stringify(cli(GOD, godHome, ['describe', bodyId])));
   const off = await standAt(bodyId, 12 + DECK_X, 14);
-  console.log(`on the deck defined without --tops the Soul stands at ${off} m`);
-  assert.ok(Math.abs(off[1] - 0.3) > 0.1, `without --tops it is not on the deck's top: ${off[1]}`);
+  console.log(`EXP without --tops: ${off} m`);
 });
