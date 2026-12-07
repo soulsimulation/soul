@@ -1,7 +1,11 @@
-# The one required check (soulsimulation/souls, docs/design/soul-repository.md, section 4): the pinned world kit, and
-# the client's own tests that start no world program, the release smoke test (served/release.test.mjs) among them.
-# No Rust is built. The tests that start the kit's world programs and the walk come back as their fixtures move here
-# (`node tools/test.mjs --list` says which are set aside and why).
+# The checks on every pull request (soulsimulation/souls, docs/design/soul-repository.md, section 4). No Rust is built.
+# - check: the pinned world kit, and the client's own tests that start no world program, the release smoke test
+#   (served/release.test.mjs) among them.
+# - world: every test (`npm test`), the ones that start the kit's world programs (worldd, gatewayd, directoryd) with
+#   fake minds among them. The kit's programs are Linux-only. The walk and the tests still set aside run elsewhere
+#   (`node tools/test.mjs --list` says which and why).
+# - windows: the no-world tests on a real Windows runner, the seat's privacy test (souls#6347) first. The kit's library
+#   is wasm, so it runs there; its programs do not, and no test here starts one.
 name: check
 on:
   pull_request:
@@ -30,3 +34,45 @@ jobs:
       - run: node tools/kit.mjs fetch
       - name: Tests that start no world program, and the release smoke test
         run: node tools/test.mjs --no-world
+
+  world:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: The pinned world kit, by hash
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: Every test, those that start the kit's world programs among them
+        run: npm test
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      BRAIN_MODE: fake
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - name: The pinned world kit, by hash (its wasm library; its programs are Linux-only)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache
+          key: kit-${{ hashFiles('kit.pin.json') }}
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - name: The seat's privacy on Windows (souls#6347)
+        run: node tools/test.mjs src/home/seat-private.test.mjs
+      - name: Tests that start no world program
+        run: npm run check
