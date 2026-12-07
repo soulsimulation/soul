@@ -1,7 +1,7 @@
 // The ported scoring (Engine v2 R7, #2701): catalog.mjs's cases, on the copy's rows.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { INDEX_SLICE, find, kindWordsOf, nameIn, placeName, rootsOf, score, tokensOf, verbsOf } from './find.mjs';
+import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, placeName, rootsOf, score, tokensOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
 const rows = [
@@ -339,5 +339,70 @@ test('K48: a use said with -ing or -ed is read as the word it is made from', () 
   for (const rows of both48()) {
     const r = find(rows, 'somewhere for cooking', { kinds: k48kinds });
     assert.deepEqual([r.found[0]?.id, r.read], ['ck', ['cooking as cook']]);
+  }
+});
+
+// #6350: a name in any script, and a Latin name across its accents. Each case on a list and a Map.
+const world = [
+  { id: 'jo', name: 'José', kind: 'core-soul', path: [] },
+  { id: 'zo', name: 'Zoë', kind: 'core-soul', path: [] },
+  { id: 'cm', name: 'Café Müller', kind: 'eden:place', scale: 'place', path: [] },
+  { id: 'ru', name: 'Алиса', kind: 'core-soul', path: [] },
+  { id: 'zh', name: '李雷明', kind: 'core-soul', path: [] },
+  { id: 'ar', name: 'مريم', kind: 'core-soul', path: [] },
+  { id: 'ja', name: 'ガッコウ', kind: 'eden:place', scale: 'place', path: [] },
+  { id: 'ch', name: 'chair-1', kind: 'core-chair', path: ['World', 'Café Müller'], up: [{ id: 'cm', name: 'Café Müller' }] },
+  { id: 'c2', name: 'chair-2', kind: 'core-chair', path: [] },
+];
+const bothWorld = () => [world, new Map(world.map((r) => [r.id, r]))];
+
+test('#6350: one folding for the words and the names: accents after a Latin letter dropped, marks in other scripts kept', () => {
+  assert.equal(fold('Café Müller'), 'cafe muller');
+  assert.equal(fold('ZOË'), 'zoe');
+  assert.deepEqual(tokensOf('Алиса и Café'), ['алиса', 'и', 'cafe']);
+  assert.deepEqual(tokensOf('李雷'), ['李雷']);
+  assert.equal(fold('ガ'), 'ガ', 'a mark in another script is kept');
+});
+
+test('#6350 A1: a Latin name is found across its accents', () => {
+  for (const rows of bothWorld()) {
+    assert.equal(find(rows, 'Jose').found[0]?.id, 'jo');
+    assert.equal(find(rows, 'Zoe').found[0]?.id, 'zo');
+    assert.equal(find(rows, 'cafe muller').found[0]?.id, 'cm');
+    assert.equal(find(rows, 'José').found[0]?.id, 'jo', 'and by its own spelling');
+  }
+});
+
+test('#6350 A2: a name in Cyrillic, Chinese, Arabic or Japanese is found whole and by its first two characters', () => {
+  for (const rows of bothWorld()) {
+    for (const [id, name] of [['ru', 'Алиса'], ['zh', '李雷明'], ['ar', 'مريم'], ['ja', 'ガッコウ']]) {
+      assert.equal(find(rows, name).found[0]?.id, id, name);
+      assert.equal(find(rows, [...name].slice(0, 2).join('')).found[0]?.id, id, `${name}: its first two`);
+    }
+    assert.deepEqual(find(rows, 'mu').found, [], 'two Latin letters still begin nothing');
+  }
+});
+
+test('#6350: --in compares names through the same folding', () => {
+  for (const rows of bothWorld()) assert.deepEqual(find(rows, 'chair', { in: 'cafe muller' }).found.map((r) => r.id), ['ch']);
+});
+
+test('#6350 A3: a limit is a whole number from 1 to 50; none asked for is the default', () => {
+  assert.deepEqual(findLimit(undefined), 8);
+  assert.deepEqual(findLimit(null), 8);
+  assert.deepEqual(findLimit(1), 1);
+  assert.deepEqual(findLimit(50), 50);
+  for (const bad of [0, -1, 51, 2.5, 'x', Number.NaN]) assert.deepEqual(findLimit(bad), { ok: false, code: 'find.limit', detail: 'limit is 1 to 50' }, String(bad));
+});
+
+test('#6350 A3: words past 400 characters are cut and said; the echo is short', () => {
+  for (const rows of bothWorld()) {
+    for (const long of ['x'.repeat(200_000), 'chair '.repeat(40_000), 'q w e r t y '.repeat(20_000)]) {
+      const t = performance.now(), r = find(rows, long), ms = performance.now() - t;
+      assert.equal(r.cut, 400);
+      assert.ok(ms < 50, `${ms} ms`);
+      assert.ok(Buffer.byteLength(r.note ?? '') <= 300, r.note);
+    }
+    assert.equal(find(rows, 'chair').cut, undefined, 'nothing cut, nothing said');
   }
 });
