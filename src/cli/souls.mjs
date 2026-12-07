@@ -7,7 +7,9 @@
 //   souls.mjs look | here                     the brief: my room, cards outward, what changed, the age
 //   (status, look and here add `update: {from, to}` when the home's site serves a newer client: upgrade/served.mjs;
 //    a failing status or look carries it too)
-//   souls.mjs version                         no daemon: {local, served, skill, copies, latest, behind} (served.mjs versionReport)
+//   souls.mjs version                         no daemon: {local, served, skill, copies, latest, behind, standing, say,
+//                                             heldBy?} (served.mjs versionReport); under its world's floor any other
+//                                             command upgrades the client first, then runs in it (souls#6435)
 //   souls.mjs look set <preset | params file> puts a humanoid look on your default body (`life:look`, G3): a preset
 //                                             (casual, punk, woman) or a core/humanoid@2 params JSON file; prints
 //                                             the receipt
@@ -224,6 +226,7 @@
 // The home is SOULS_HOME, else the nearest .souls; the daemon's library is SOULS_REPLICA_PKG.
 
 import { isMain } from '../../tools/lib/is-main.mjs';
+import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -241,7 +244,7 @@ import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
 import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
-import { clientUpdate, clientVersions, versionReport } from '../upgrade/served.mjs';
+import { clientUpdate, clientVersions, keptStanding, upgradeBundle, versionReport } from '../upgrade/served.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
@@ -700,12 +703,42 @@ async function schedule(home, named, { sub, args, until, missed }) {
   return { ok: true, soul, file: 'memory/schedule.md', ...listed(readSchedule(file), marks, Date.now()) };
 }
 
+/** souls#6435: the commands a client under its world's floor still runs itself, and the mark of a command it ran again. */
+export const FLOOR_FREE = new Set(['upgrade', 'version', 'doctor', 'help', 'export']);
+const FLOOR_MARK = 'SOULS_FLOOR_UPGRADED';
+/**
+ * souls#6435: a client under the oldest its world accepts (the kept check, `keptStanding`: no request) upgrades itself
+ * once (`upgradeBundle`, which hands the Souls' background processes over), then this same command line runs in the
+ * new client, marked so it cannot go round again; gives its exit code. Null: not under a floor, the command runs here.
+ * An upgrade that fails, or leaves the client under the floor, is refused `client-too-old`.
+ */
+async function keepToFloor(home, argv) {
+  let s = null;
+  try { s = keptStanding(home); } catch { return null; }
+  if (s?.standing !== 'too-old') return null;
+  const refuse = (why) => Object.assign(new Error(`this client is ${s.have ?? 'unknown'} and its world accepts ${s.floor} or newer; upgrading it failed: ${why}`), { code: 'client-too-old', try: 'upgrade' });
+  let got;
+  try { got = await upgradeBundle({ home }); } catch (e) { throw refuse(e.code ?? e.message); }
+  if (!got?.upgraded) throw refuse('its world serves no newer client');
+  if (keptStanding(home)?.standing === 'too-old') throw refuse(`${got.upgraded.to} is under the floor too`);
+  const env = { ...process.env, SOULS_HOME: home, [FLOOR_MARK]: JSON.stringify(got.upgraded) };
+  // The library this copy's loader chose is the old client's; the new client's loader chooses its own.
+  if (env.SOULS_REPLICA_PKG?.startsWith(join(home, 'bin', 'lib'))) delete env.SOULS_REPLICA_PKG;
+  const child = spawn(process.execPath, [join(home, 'bin', 'eden.mjs'), ...argv], { stdio: 'inherit', env });
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => child.kill(sig));
+  return new Promise((ok) => child.on('close', (code) => ok(code ?? 1)));
+}
+
 if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands.
   const { serveLocal } = await import('../mcp/local.mjs');
   await serveLocal({ script: fileURLToPath(import.meta.url) });
 } else if (isMain(import.meta.url)) {
   let newsHome = null, updating = null, feeding = null, fitChars = null;
+  const given = process.argv.slice(2);
+  // souls#6435: run again after the client upgraded itself to its world's floor: the answer says so.
+  let floorUpgraded = null;
+  try { floorUpgraded = process.env[FLOOR_MARK] ? JSON.parse(process.env[FLOOR_MARK]) : null; } catch { /* not ours */ }
   // #3708: a command's answer mentions news not mentioned before, once; `news` and `dashboard` say it themselves,
   // and `cast` and `moments` keep to their size (K51, K56), and `pair` (souls#6416).
   const out = (v) => {
@@ -713,6 +746,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       try { const n = mention(newsHome); if (n) v.news = n; } catch { /* no line */ }
     }
     // K32 (#6083): an answer that a help page explains names it, once, in `help` (help/pages.mjs).
+    if (floorUpgraded && v && typeof v === 'object') v.clientUpgraded = floorUpgraded;
     const page = helpFor(v, process.argv.slice(2));
     if (page) v.help = page;
     // K47 (#6181): within a character budget, the answer's most important part first (fit.mjs); none, as it was.
@@ -752,6 +786,10 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     // K47: the home's budget holds for the agent's own reads (`next`, `look`, `act --wait`); a command's --chars for any.
     const agentRead = process.argv[2] === 'next' || req?.op === 'look' || (req?.op === 'act' && asked.wait === true);
     fitChars = charsAsked.chars !== undefined ? charsAsked.chars : agentRead ? outputChars(home) : null;
+    if (!FLOOR_FREE.has(process.argv[2]) && !process.env[FLOOR_MARK]) {
+      const exit = await keepToFloor(home, given);
+      if (exit !== null) process.exit(exit);
+    }
     if (process.argv[2] === 'output') { const answer = outputCommand(home, process.argv.slice(3)); out(answer); process.exit(answer.ok === false ? 1 : 0); }
     if (asked.local === 'away') {
       const answer = await awayCommand(asked.args, { home, env: process.env, script: fileURLToPath(import.meta.url) });

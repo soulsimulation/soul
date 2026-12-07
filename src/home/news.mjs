@@ -73,7 +73,7 @@ export async function checkFeeds(home, { get = fetch, now = Date.now(), force = 
 function withBehind(home, c, items) {
   const local = clientVersions(home).local;
   return items.map((i) => (i.kind === 'release' && /^\d+\.\d+\.\d+$/.test(i.version ?? '')
-    ? { ...i, behind: !!(local && servedIsNewer(home, i.version, local, typeof i.line === 'string' ? i.line : null) && i.version !== c.skippedClient) } : i));
+    ? { ...i, behind: !!(local && servedIsNewer(home, i.version, local) && i.version !== c.skippedClient) } : i));
 }
 
 /** `news [--all|--new]`: asks the sites now, then the unread items of every site, oldest first, all read now. */
