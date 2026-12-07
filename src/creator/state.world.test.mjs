@@ -100,6 +100,8 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
+/** A yes-or-no as the world keeps it: 1 or 0 (a place or set may send true or false). */
+const yes = (v) => v === true || v === 1, no = (v) => v === false || v === 0;
 const placed = (answer) => { assert.equal(answer.ok, true, JSON.stringify(answer)); return Object.values(answer.names)[0]; };
 /** A thing's fields by name, as describe <id> reads them, waited for until `want` takes them. */
 const fieldsOf = (id, want) => waitFor(() => { const d = cli(GOD, godHome, ['describe', id]); return d.ok && want(d.fields) ? d.fields : null; }, 10_000);
@@ -107,9 +109,9 @@ const fieldsOf = (id, want) => waitFor(() => { const d = cli(GOD, godHome, ['des
 test('A1: a candle placed --state lit=true is lit; set <id> lit false puts it out; a name its kind lacks is refused', async () => {
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
   const candle = placed(cli(GOD, godHome, ['place', 'eden:candle', '--in', ground.id, '--at', '10,0,6', '--state', 'lit=true']));
-  await fieldsOf(candle, (f) => f.lit === true);
+  await fieldsOf(candle, (f) => yes(f.lit));
   assert.equal(cli(GOD, godHome, ['set', candle, 'lit', 'false']).ok, true);
-  await fieldsOf(candle, (f) => f.lit === false);
+  await fieldsOf(candle, (f) => no(f.lit));
   const unknown = cli(GOD, godHome, ['set', candle, 'burning', 'true']);
   assert.deepEqual([unknown.ok, unknown.code, unknown.names], [false, 'state.unknown', ['lit']], JSON.stringify(unknown));
   assert.equal(cli(GOD, godHome, ['stock', candle]).code, 'place.no-stock');
@@ -121,7 +123,7 @@ test('A2: a postbox placed --stocked holds letters, and the seeded Soul collects
   const body = await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000), bodyId = typeof body === 'string' ? body : body.id;
   const box = placed(cli(GOD, godHome, ['place', 'eden:postbox', '--in', ground.id, '--at', '12,0,8', '--state', 'locked=false', '--stocked']));
   const f = await fieldsOf(box, (x) => x.letters === 200);
-  assert.equal(f.locked, false);
+  assert.ok(no(f.locked), 'unlocked, by name');
   const walked = cli(SOULS, soulHome, ['act', box, '--wait']);
   assert.equal(walked.phase ?? walked.final ?? walked.result, 'done', JSON.stringify(walked));
   const collected = cli(SOULS, soulHome, ['act', `collect:${box}`, '--wait']);
@@ -135,14 +137,26 @@ test('A2: a postbox placed --stocked holds letters, and the seeded Soul collects
 test('A3: a table moved --in another room is one table there, with its title, aliases, description and state, under a new id', async () => {
   const nodes = cli(GOD, godHome, ['describe']).nodes;
   const building = nodes.find((n) => /:building/.test(n.kind));
-  const roomsOn = (f) => nodes.filter((n) => n.parent === f.id && /:room/.test(n.kind));
-  const floor = nodes.find((n) => n.parent === building.id && /:floor/.test(n.kind) && roomsOn(n).length >= 2);
-  const [from, to] = roomsOn(floor);
-  const table = placed(cli(GOD, godHome, ['place', 'eden:table', '--inside', from.id, '--title', 'oak table', '--alias', 'the big table', '--state', 'clean=false']));
+  const floors = new Set(nodes.filter((n) => n.parent === building.id && /:floor/.test(n.kind)).map((n) => n.id));
+  const rooms = nodes.filter((n) => floors.has(n.parent) && /:room/.test(n.kind));
+  // The first room with a free spot for a table (a corridor has none: place.no-room, nothing sent)
+  let table, from;
+  for (const r of rooms) {
+    const a = cli(GOD, godHome, ['place', 'eden:table', '--inside', r.id, '--title', 'oak table', '--alias', 'the big table', '--state', 'clean=false']);
+    if (a.ok) { [table, from] = [placed(a), r]; break; }
+    assert.equal(a.code, 'place.no-room', JSON.stringify(a));
+  }
+  assert.ok(table, 'a room of the test world\'s building with room for a table');
   assert.equal(cli(GOD, godHome, ['about', table, '--what', 'Scratched, and a little wobbly.']).ok, true);
   assert.equal(cli(GOD, godHome, ['describe', table]).in[0].id, from.id);
 
-  const moved = cli(GOD, godHome, ['move', table, '--in', to.id]);
+  // Into another room with no --at: a free spot inside it, chosen on the copy
+  let moved, to;
+  for (const r of rooms.filter((x) => x.id !== from.id)) {
+    moved = cli(GOD, godHome, ['move', table, '--in', r.id]);
+    if (moved.ok) { to = r; break; }
+    assert.equal(moved.code, 'place.no-room', JSON.stringify(moved));
+  }
   assert.equal(moved.ok, true, JSON.stringify(moved));
   assert.equal(moved.moved.was, table);
   assert.match(moved.moved.now, /^[0-9a-f]{32}-\d+$/);
@@ -151,7 +165,7 @@ test('A3: a table moved --in another room is one table there, with its title, al
   const there = cli(GOD, godHome, ['describe', now]);
   assert.equal(there.in[0].id, to.id, 'in the other room');
   assert.equal(there.text, 'oak table');
-  assert.equal(there.fields.clean, false, 'its state kept');
+  assert.ok(no(there.fields.clean), 'its state kept');
   assert.equal(cli(GOD, godHome, ['describe', table]).code, 'edit.node-missing', 'the old id is gone');
   assert.equal(cli(GOD, godHome, ['describe']).nodes.filter((n) => /:table/.test(n.kind)).length, 1, 'one table');
   // A Soul finds it by its alias and by its description, at its new id
