@@ -1,7 +1,7 @@
 # The search test set
 
 What an owner's agent asks `find` for, with the right answers, so search accuracy is a number (Soul client tranche,
-K02). The set is [`queries.json`](queries.json): 294 queries over three worlds. This page says what each field means
+K02). The set is [`queries.json`](queries.json): 314 queries over three worlds. This page says what each field means
 and how a run is scored. [`run.mjs`](run.mjs) runs it, and [`baseline.json`](baseline.json) is main's score with every
 query the runner can count: the score every later change is held to (see "Running it").
 
@@ -14,9 +14,9 @@ exporter writes, how many rows a Soul's copy held, and the id scope.
 
 | World | Template | Rows | Queries |
 | --- | --- | --- | --- |
-| `eden` | `worlds/templates/eden-2026.json` | 10,126 | 124 |
-| `mars` | `worlds/templates/mars-two.json` (the Mars campus: Chiba, Mimos, the kitchen, the camps) | 210 | 118 |
-| `hamlet` | `worlds/templates/hello-hamlet.json` (the small world: a cottage, three halls, a pond) | 66 | 52 |
+| `eden` | `worlds/templates/eden-2026.json` | 10,126 | 132 |
+| `mars` | `worlds/templates/mars-two.json` (the Mars campus: Chiba, Mimos, the kitchen, the camps) | 210 | 124 |
+| `hamlet` | `worlds/templates/hello-hamlet.json` (the small world: a cottage, three halls, a pond) | 66 | 58 |
 
 To build one, from the repository root (the programs are the engine's own, `v2/tools/dev/engine-build.mjs`):
 
@@ -74,13 +74,14 @@ names its world; a query's `world` tells them apart.)
 | `ambiguous` | several right answers on purpose | "the fridge" on Mars (three) | 15 |
 | `none` | nothing matches | "swimming pool" in Eden, which has a pool table | 29 |
 | `use` | by what the world says this one thing here is used for (its uses, field 109) | "somewhere to skip stones" | 30 |
+| `path` | a place path, names outermost first, as `find` prints it (souls#6452); one fits no chain | "lab-pond-hall / Hall" | 20 |
 
-By scale: 147 things, 71 places, 59 buildings, 9 regions, 8 parts. Regions and parts are thin because the worlds
+By scale: 161 things, 77 places, 59 buildings, 9 regions, 8 parts. Regions and parts are thin because the worlds
 name few of them today; lane G's labels add both.
 
 ## The held-out third
 
-`set` is `tune` (196 queries) or `held` (98). Search is tuned on `tune` only. `held` is run to report, never to
+`set` is `tune` (209 queries) or `held` (105). Search is tuned on `tune` only. `held` is run to report, never to
 decide a change, and nobody reads its failures query by query while tuning.
 
 The third was chosen on 5 December 2026 by a rule, not by eye: within each world and class, the queries are ordered
@@ -88,7 +89,8 @@ by the first 32 bits of SHA-256 of `<world>\n<q>`, and the lowest third (rounded
 moves between sets, and a held query is never reworded, re-answered or removed because of a result. A held query whose
 answer is plainly wrong in the data is fixed in a change that says so and shows the row. A query added later is held
 when that same number is divisible by 3. A class added whole is split as the first third was: the `use` class (#6448,
-7 December 2026), ten queries a world, holds the lowest three of each world.
+7 December 2026), ten queries a world, holds the lowest three of each world; the `path` class (souls#6452, 7 December 2026),
+20 queries, the lowest third of each world (Eden 3 of 8, Mars 2 of 6, the hamlet 2 of 6).
 
 ## A world's uses
 
@@ -134,13 +136,17 @@ Per run, for each set (`tune`, `held`) and beneath it for each world, class and 
 
 Counts are printed beside every share (`41 of 46`): a class has as few as 12 queries, so a share alone misleads.
 The tranche's bars (#6050): top-1 at least 90% on `tune` and 85% on `held`, false hits under 3%, the 95th percentile
-under 30 ms. With 20 `none` queries in `tune` and 9 in `held`, under 3% means no false hit in either.
+under 30 ms. With 20 `none` queries in `tune` and 12 in `held`, under 3% means no false hit in either.
 
 A query the run could not ask (no world, an id that no longer names its row) fails the run. It is never dropped
 from the total.
 
 The test Soul is scored with no body. Then it is named, so it joins the world, and asks every query again, and
 "somewhere to sit": an answer that holds its own body, found or nearest, fails the run (#6190). Those asks are not scored.
+
+Each world also gives paths back (souls#6452): 200 of its named rows, chosen by the first 32 bits of SHA-256 of
+`<world>\n<id>`, are found by id with `--path`, and the path printed is asked as words. It is right when that row is
+first, or tied first with rows of its own name and path. The run prints the count per world and keeps it (`pathsBack`).
 
 ## Queries that wait for a creator's label
 
