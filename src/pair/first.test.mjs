@@ -143,6 +143,11 @@ test('an open activity near is joined when no Soul is near; a Soul near comes fi
   });
   assert.equal(acts[2].act, `${PREFIX} join dddddddddddddddddddddddddddddddd-9`);
   assert.equal(acts[2].why, 'join Juniper\'s dance, 8.5 m');
+  const far = await walk('eden', (req, a) => {
+    if (req.op === 'status') a.map.souls = [];
+    if (req.op === 'look') a.to_join = [line.replace('8.5 m', '151 m')];
+  });
+  assert.ok(!far.some((a) => / join /.test(a.act)), 'an activity past 150 m is not joined');
   const withSoul = await walk('eden', (req, a) => { if (req.op === 'look') a.to_join = [line]; });
   assert.equal(withSoul[2].rule, FIRST_RULES.soul);
 });

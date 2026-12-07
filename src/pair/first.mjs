@@ -110,7 +110,7 @@ export async function firstWalk({ ask, soul = null, several = false, prefix = co
 
   // One Soul to greet, else one open activity to join; alone, another thing to use.
   const other = (map?.souls ?? []).filter((s) => s.id !== self && ID.test(s.id ?? '') && typeof s.m === 'number' && s.m <= FIRST_SOUL_M).sort((a, b) => a.m - b.m)[0];
-  const open = (look?.to_join ?? []).map((l) => /^(.*?) \(([^,()\s]+), ([\d.]+) m[^)]*\) has free places: .*`join (\S+)`$/.exec(String(l))).find(Boolean);
+  const open = (look?.to_join ?? []).map((l) => /^(.*?) \(([^,()\s]+), ([\d.]+) m[^)]*\) has free places: .*`join (\S+)`$/.exec(String(l))).find((m) => m && Number(m[3]) <= FIRST_FAR_M);
   if (other) picks.push({ act: line(`act ${other.id} --wait`), why: `greet ${short(other.name)}, ${round(other.m)} m`, rule: FIRST_RULES.soul });
   else if (open) picks.push({ act: line(`join ${open[4]}`), why: `join ${short(open[1])}, ${round(Number(open[3]))} m`, rule: FIRST_RULES.activity });
   while (picks.length < FIRST_MOST && takeUse());
