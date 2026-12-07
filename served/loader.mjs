@@ -31,7 +31,6 @@
 // - `version` prints this copy's version and, with no daemon, served.mjs `versionReport`: `{local, served, skill,
 //   copies, latest, behind}` from the site check kept 10 minutes and the skill's copies beside the home.
 
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -100,9 +99,12 @@ const theirs = real(self) !== real(installed) && versionIn(installed);
 // choice and this copy hands off to it. `upgrade --from` installs this copy's release whatever the numbers say.
 const lineIn = (file) => { try { return /^const LINE = "([a-z][a-z0-9-]*)";$/m.exec(readFileSync(file, 'utf8'))?.[1] ?? null; } catch { return null; } };
 const explicit = args[0] === 'upgrade' && args.includes('--from');
-if (theirs && !explicit && (lineIn(installed) !== LINE || !newer(VERSION, theirs))) {
-  const r = spawnSync(process.execPath, [installed, ...args], { stdio: 'inherit', env: process.env });
-  process.exit(r.status ?? 1);
+// souls#6423: the hand-off runs the home's client in this process, with the words it would have been started with, so a
+// stop sent to the command reaches the command. What it does decides the exit; nothing of this copy runs after it.
+const handOff = theirs && !explicit && (lineIn(installed) !== LINE || !newer(VERSION, theirs));
+async function handTo(file) {
+  process.argv.splice(1, Infinity, file, ...args);
+  try { await import(pathToFileURL(file).href); } catch (e) { await refused(e); }
 }
 
 // K37 (#6088): the client's name is soul.mjs, and what it says to run names that file. A folder that holds its home's
@@ -110,7 +112,7 @@ if (theirs && !explicit && (lineIn(installed) !== LINE || !newer(VERSION, theirs
 // once: this copy, written whole. The earlier file is left as it is; it hands off to the home's client as before.
 const isClient = (file) => { try { return /^const VERSION = "\d+\.\d+\.\d+";$/m.test(readFileSync(file, 'utf8')); } catch { return false; } };
 const folder = home.endsWith(`${sep}.souls`) ? dirname(home) : null;
-if (folder && !existsSync(join(folder, 'soul.mjs')) && ['eden.mjs', 'souls.mjs'].some((n) => isClient(join(folder, n)))) {
+if (!handOff && folder && !existsSync(join(folder, 'soul.mjs')) && ['eden.mjs', 'souls.mjs'].some((n) => isClient(join(folder, n)))) {
   const tmp = join(folder, `.soul.mjs.${process.pid}.tmp`);
   try { writeFileSync(tmp, readFileSync(self), { mode: 0o755 }); renameSync(tmp, join(folder, 'soul.mjs')); } catch { rmSync(tmp, { force: true }); }
 }
@@ -119,10 +121,11 @@ if (folder && !existsSync(join(folder, 'soul.mjs')) && ['eden.mjs', 'souls.mjs']
 // their own folder and rename it in; a tree with its `.whole` is never removed, so the loser drops its own copy and
 // uses the winner's. A folder there without `.whole` (damaged by hand: this code renames only whole trees in) is
 // moved aside by a rename, the new tree renamed in, then the one moved aside removed.
-const digest = createHash('sha256').update(JSON.stringify(FILES)).digest('hex').slice(0, 16);
+// A hand-off unpacks nothing of this copy, so its digest is not worked out (about 15 ms of a 3.5 MB client).
+const digest = handOff ? '' : createHash('sha256').update(JSON.stringify(FILES)).digest('hex').slice(0, 16);
 const root = join(home, 'bin', 'client', `${VERSION}-${digest}`);
 const whole = () => existsSync(join(root, '.whole'));
-if (!whole()) {
+if (!handOff && !whole()) {
   const tmp = `${root}.${process.pid}.tmp`, bad = `${root}.${process.pid}.bad`;
   rmSync(tmp, { recursive: true, force: true });
   for (const [f, text] of Object.entries(FILES)) {
@@ -150,7 +153,8 @@ const hinted = async (v) => { try { return (await import(pathToFileURL(join(root
 const refused = async (e) => { say(await hinted({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 300) })); process.exitCode = 1; };
 const env = { ...process.env, SOULS_HOME: home };
 
-if (args[0] === 'version') {
+if (handOff) await handTo(installed);
+else if (args[0] === 'version') {
   let report = {};
   try { report = await (await served()).versionReport({ home, version: VERSION }); } catch { /* the version alone */ }
   say({ ok: true, version: VERSION, ...report });
@@ -184,10 +188,7 @@ else if (args[0] === 'upgrade') {
     try { got = await (await served()).firstInstall({ home, url: site, mine }); } catch (e) { await refused(e); ready = false; }
     // #6304: a first install of another version than this copy removes this copy's unpacked files: the home's new
     // client, the world's, runs the command instead.
-    if (got && got.client !== VERSION && existsSync(installed)) {
-      const r = spawnSync(process.execPath, [installed, ...args], { stdio: 'inherit', env: process.env });
-      process.exit(r.status ?? 1);
-    }
+    if (got && got.client !== VERSION && existsSync(installed)) { await handTo(installed); ready = false; }
   }
   if (ready) {
     // The daemon's library for this version: kept, else fetched by hash from the home's site.
