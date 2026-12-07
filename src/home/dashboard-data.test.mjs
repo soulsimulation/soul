@@ -8,8 +8,9 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from '../../served/build.mjs';
 import { atSocket, runtimeOf } from './home.mjs';
-import { soulBasics, unattendedNow } from './dashboard-data.mjs';
-import { homeCommand } from './commands.mjs';
+import { homeMoments, soulBasics, unattendedNow } from './dashboard-data.mjs';
+import { homeCommand, listSouls } from './commands.mjs';
+import { setRecordings } from '../shoot/recordings.mjs';
 
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const A = 's_dash-a', B = 's_dash-b';
@@ -159,4 +160,78 @@ test('the page\'s data carries the unattended Souls, the items waiting and since
   assert.deepEqual(await unattendedNow(home, souls), { souls: 2, items: 3, since: new Date(last + 60_000).toISOString() });
   put(join(home, 'souls', B, 'listening.json'), { answer: 'no', at: '2026-12-04T09:00:00.000Z' });
   assert.deepEqual(await unattendedNow(home, souls), { souls: 1, items: 2, since: new Date(last).toISOString() }, 'an owner who said no is not counted');
+});
+
+// souls#6440: the first screen's Moments, from the same reader as `moments`. Two Souls of the home met at the hall.
+const memory = (home, soul, rows) => put(join(home, 'souls', soul, 'memory', 'log', 'memory-events.jsonl'), rows.map((value) => JSON.stringify({ version: 'eden-memory-folder/1', kind: 'event', value: { world: 'garden', ...value } })).join('\n') + '\n');
+function metHome(t, page) {
+  const home = fixture(t, { worlds: { garden: { page } }, souls: { [A]: { name: 'Mira', world: 'garden' }, [B]: { name: 'Say', world: 'garden' } } });
+  const today = new Date(Date.now() - 3_600_000).toISOString().slice(0, 10), at = (hhmm) => `${today}T${hhmm}.000Z`;
+  memory(home, A, [{ id: 'arrival:garden:9:hall', at: at('09:00:00'), type: 'arrival', placeId: 'garden-7', seen: { 'garden-7': 'Music hall' } },
+    { id: 'meet:garden:say', at: at('09:01:00'), type: 'meet', person: { id: B, name: 'Say' }, placeId: 'garden-7', seen: { [B]: 'Say', 'garden-7': 'Music hall' } }]);
+  memory(home, B, [{ id: 'arrival:garden:8:hall', at: at('08:59:30'), type: 'arrival', placeId: 'garden-7', seen: { 'garden-7': 'Music hall' } },
+    { id: 'meet:garden:mira', at: at('09:01:10'), type: 'meet', person: { id: A, name: 'Mira' }, placeId: 'garden-7', seen: { [A]: 'Mira', 'garden-7': 'Music hall' } }]);
+  return home;
+}
+const hall = async (home, opts) => { const m = await homeMoments(home, listSouls(home), { served: async () => 'yes', ...opts }); return { m, row: m.rows.find((r) => r.place === 'Music hall') }; };
+
+test('souls#6440 A1: two Souls of the home that met are one row of the first screen naming both, with its link', async (t) => {
+  const page = 'https://soul.example/w/garden/', home = metHome(t, page);
+  const { m, row } = await hall(home);
+  assert.equal(m.rows.filter((r) => r.place === 'Music hall').length, 1, JSON.stringify(m.rows.map((r) => r.place)));
+  assert.deepEqual(row.souls.map((s) => s.name).sort(), ['Mira', 'Say']);
+  assert.ok(row.link.startsWith(page) && /[?&]place=garden-7/.test(row.link) && /#t=\d+/.test(row.link), row.link);
+  assert.deepEqual([row.served, row.gone, row.clip, row.still], ['yes', false, null, null]);
+  assert.match(row.text, /Mira|Say/);
+  assert.equal(m.days, 7);
+});
+
+test('souls#6440 A3: recordings off, the link only; on with no browser, the one sentence and the link; on with one, a clip to make', async (t) => {
+  const home = metHome(t, 'https://soul.example/w/garden/');
+  let { m, row } = await hall(home, { browser: true });
+  assert.deepEqual([row.make, row.cannot, !!row.link], [false, null, true], 'off: the link only');
+  assert.deepEqual(m.off.map((s) => s.name).sort(), ['Mira', 'Say'], 'the Souls whose owner has not said yes, for the one click');
+  for (const id of [A, B]) setRecordings(join(home, 'souls', id), { on: true });
+  ({ m, row } = await hall(home, { browser: false }));
+  assert.equal(row.make, false);
+  assert.match(row.cannot, /^This machine cannot draw the clip, as it has no browser the client can drive[^;]*; the moment is at https:\/\//);
+  assert.ok(row.cannot.endsWith(row.link), 'it keeps the link');
+  assert.deepEqual(m.off, []);
+  ({ row } = await hall(home, { browser: true }));
+  assert.deepEqual([row.make, row.cannot, [A, B].includes(row.film)], [true, null, true]);
+});
+
+test('souls#6440 A5: a row whose day the world no longer serves offers neither the link nor a clip, and says so', async (t) => {
+  const home = metHome(t, 'https://soul.example/w/garden/');
+  for (const id of [A, B]) setRecordings(join(home, 'souls', id), { on: true });
+  const { row } = await hall(home, { browser: true, served: async () => 'no' });
+  assert.deepEqual([row.gone, row.link, row.make, row.cannot], [true, null, false, null]);
+});
+
+test('souls#6440: the page opens only an https: address, or a world on this machine', async (t) => {
+  assert.equal((await hall(metHome(t, 'http://soul.example/w/garden/'))).row.link, null);
+  assert.equal((await hall(metHome(t, 'javascript:alert(1)//'))).row.link, null);
+  assert.match((await hall(metHome(t, 'http://127.0.0.1:9/w/garden/'))).row.link, /^http:\/\/127\.0\.0\.1:9\//);
+});
+
+test('souls#6440: the page started by `dashboard` lists the moments, makes a clip only on the owner\'s yes, and gives a kept one', async (t) => {
+  const home = metHome(t, 'https://soul.example/w/garden/');
+  const page = await cli(home, 'dashboard'); stop(t, page.pid);
+  const u = new URL(page.url), token = u.hash.slice(1);
+  const ask = (path, body) => fetch(new URL(path, u.origin), { method: body ? 'POST' : 'GET', headers: { 'x-souls-dashboard': token, origin: u.origin, ...(body ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const row = (await read(page.url)).moments.rows.find((r) => r.place === 'Music hall');
+  assert.deepEqual(row.souls.map((s) => s.name).sort(), ['Mira', 'Say']);
+  const off = await (await ask('/api/clip', { soul: row.film, row: row.id })).json();
+  assert.deepEqual([off.ok, off.code], [false, 'recordings-off'], JSON.stringify(off));
+  assert.equal((await ask(`/api/clip?soul=${row.film}&row=${row.id}`)).status, 404);
+  const other = row.film === A ? B : A;
+  assert.equal((await (await ask('/api/clip', { soul: other, row: row.id })).json()).code, 'no-such-moment', 'a row is clipped by the Soul that films it');
+  // A clip kept for that row's record is given back, and listed with the row.
+  const { clipFileOf } = await import('../shoot/recordings.mjs'), record = (await import('../shoot/moments.mjs')).rowById(home, listSouls(home), row.id).film.record;
+  const dir = join(home, 'souls', row.film, 'recordings'), file = clipFileOf(record), bytes = Buffer.from('1a45dfa3000000', 'hex');
+  mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, file), bytes);
+  put(join(dir, 'index.json'), { version: 'souls-recordings/1', on: true, limitBytes: 20 * 1024 * 1024, items: [], clips: [{ record, file, bytes: bytes.length, made: '2026-12-04T10:00:00.000Z' }] });
+  const kept = await ask(`/api/clip?soul=${row.film}&row=${row.id}`);
+  assert.deepEqual([kept.status, kept.headers.get('content-type'), Buffer.from(await kept.arrayBuffer())], [200, 'video/webm', bytes]);
+  assert.deepEqual((await read(page.url)).moments.rows.find((r) => r.id === row.id).clip, { soul: row.film, record });
 });

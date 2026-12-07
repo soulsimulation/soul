@@ -71,6 +71,7 @@ export const LOCAL = [
   'away',
   'consolidate',
   'digest',
+  'first',
   'help',
   'listening',
   'memory',
@@ -194,6 +195,11 @@ export function requestOf(argv, env = process.env) {
   }
   if (op === 'help') return { local: op, soul: opts.soul, topic: rest.length ? rest.join(' ') : undefined };
   if (op === 'memory' || op === 'remember' || op === 'listening') return { local: op, soul: opts.soul, args: rest };
+  // souls#6417: the first walk, made here from the Soul's own copy.
+  if (op === 'first') {
+    if (rest.some((w) => !['--why', '--again'].includes(w))) return { refused: 'first-usage', detail: 'first [--why] [--again]' };
+    return { local: op, soul: opts.soul, why: rest.includes('--why'), again: rest.includes('--again') };
+  }
   if (LOCAL.includes(op)) return { local: op, soul: opts.soul, since: opts.since ?? null, refs: rest.includes('--refs'), force: rest.includes('--force') };
   if (!OPS.includes(op)) return { refused: 'unknown-command', detail: `one of ${OPS.join(', ')}` };
   const req = { op: RENAMED[op] ?? op };
@@ -231,6 +237,8 @@ export function requestOf(argv, env = process.env) {
   }
   // #5926: `--kinds` shows a creator's kind records too, which context and find leave out by default.
   if ((op === 'context' || op === 'find') && rest.includes('--kinds')) { req.kinds = true; rest.splice(rest.indexOf('--kinds'), 1); }
+  // souls#6452: `--path` gives each answer its place path ("Eden / Commons / Cafe / counter")
+  if (op === 'find' && rest.includes('--path')) { req.path = true; rest.splice(rest.indexOf('--path'), 1); }
   if (op === 'context') { req.words = rest.join(' '); if (opts.cursor !== undefined) req.cursor = Number(opts.cursor); }
   if (op === 'find') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); if (opts.in) req.in = opts.in; if (opts.verb) req.verb = opts.verb; if (opts.state) req.state = opts.state; }
   if (op === 'act' || op === 'can') req.acts = rest.map(forSeconds);

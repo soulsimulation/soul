@@ -35,6 +35,13 @@
 // lies on (their names and kinds, 2: `holding: basket`, `on: north bench`) and the word of each activity it is in (2,
 // `doing: conversation`), read from the copy as it is at each find (`state.mjs` `soulOf`), and it shows what it is
 // doing (`doing`). Its own line is searched (1) and never shown: `why` names the word that hit it (`line: gate`).
+//
+// souls#6452: a place path. Words holding " / " or " > " (spaced: "a/v room" is one name) are a path, outermost first:
+// "Eden / Commons / Cafe / counter". Its last part is ranked as words of their own; a row is kept only when what it is
+// in (`chainOf`, else `upOf`) holds each earlier part, in order, as a whole name or alias (levels may be left out). No
+// score is added: a row fits the path or it does not. A path no row's chain fits finds nothing, and `note` and
+// `unmatched` name the part that failed. An answer's `path` (`pathOf`) is given when the words were a path, or asked
+// for (`path: true`); given back as words, it finds that row.
 
 import { insideOf } from '../brief/inside.mjs';
 import { aroundOf, doingOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
@@ -270,6 +277,27 @@ export function placeName(path) {
 export function pathOf(up, row) {
   return [...(up ?? [])].reverse().map((u) => u.name).filter((n) => n && !NAMELESS.test(n)).concat(row.name).join(' / ');
 }
+/** souls#6452: the parts of words that are a path (" / " or " > ", spaced), outermost first; null when they are not one. */
+export function pathParts(words) {
+  const parts = String(words ?? '').split(/\s+[/>]\s+/).map((p) => p.trim());
+  return parts.length > 1 && parts.every(Boolean) ? parts : null;
+}
+/** souls#6452: how many of a path's earlier parts (`parts`, outermost first) a row's chain (`up`, nearest first) holds in
+ *  order, each as a whole name or alias of one level, levels left out allowed: all of them when the row fits. */
+export function pathHeld(parts, up) {
+  const levels = [...(up ?? [])].reverse();
+  let k = 0;
+  for (let i = 0; i < levels.length && k < parts.length; i++) {
+    if ([levels[i].name, ...(levels[i].aliases ?? [])].some((n) => samePart(parts[k], n))) k++;
+  }
+  return k;
+}
+/** A path's part names a level when their words are the same (`tokensOf`, as `nameIn` compares), or, for a part of
+ *  stop words only, the same folded text. */
+const samePart = (part, name) => {
+  const a = tokensOf(part), b = tokensOf(name);
+  return a.length ? a.length === b.length && a.every((w, i) => w === b[i]) : fold(part).trim() === fold(name).trim();
+};
 
 /**
  * The copy's rows by their words, for `find` on a Map of rows (`rowsOf`): each word's stem names the rows holding it
@@ -372,14 +400,16 @@ const WORDS_MOST = 400, ECHO = 120;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** #6350: a find's row count: a whole number from 1 to 50, or the default when none is asked for; else the refusal. */
 export const findLimit = (n) => (n == null ? 8 : Number.isInteger(n) && n >= 1 && n <= 50 ? n : { ok: false, code: 'find.limit', detail: 'limit is 1 to 50' });
-function search(rows, words, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, spot = null } = {}) {
+function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, spot = null, path: paths = false } = {}) {
+  // souls#6452: a path is read as its last part, kept to the rows whose chain holds the parts before it
+  const parts = pathParts(asked), words = parts ? parts.at(-1) : asked, before = parts ? parts.slice(0, -1) : null;
   // #6450: a part its thing left behind is passed over as the asker's own body is (`spot`: where a node is, µm)
   const mine = (row) => (self != null && (row.id === self || row.soul === self)) || partAway(rows, row, spot);
   // #6062: an id given whole (a row's, or a Soul's for its body, as `memory` names people) is that row, first.
-  const said0 = tokensOf(words), kindWords = new Map(), whole = String(words ?? '').trim();
+  const said0 = tokensOf(words), kindWords = new Map(), whole = String(asked ?? '').trim();
   // #6456: a person word asks for people: it and the words that only join the question are taken out, and only
   // Souls' bodies are answered
-  const people = said0.some((w) => PEOPLE.has(w)), q = people ? said0.filter((w) => !PEOPLE.has(w) && !PEOPLE_JOIN.has(w)) : said0;
+  const people = !parts && said0.some((w) => PEOPLE.has(w)), q = people ? said0.filter((w) => !PEOPLE.has(w) && !PEOPLE_JOIN.has(w)) : said0;
   // K09a: `--in <place>` keeps the rows inside that place (its id, or its name or an alias exactly), `--verb <v>` the
   // rows whose kind offers that act word exactly; either alone lists them.
   const inside = String(place ?? '').trim(), does = String(verb ?? '').trim().toLowerCase(), filters = [];
@@ -416,7 +446,7 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
   const wordsOfRow = (row) => infoOf(row).w;
   /** K16: the rows held by the places a word names. */
   const namedBy = (w) => (ins ? [...ins.places.values()].filter((g) => hit(w, placeWordsOf(g.row))) : []);
-  let hidden = 0;
+  let hidden = 0, missed = null;
   // K10: the word that says what is wanted: the last before "in", "at", "on", "of" ("the fridge in the kitchen")
   const head = tokensOf(fold(words).split(/\b(?:in|inside|at|on|of|near|by|with)\b/)[0]).at(-1) ?? q.at(-1);
   /** The rows a word hits, by the index, kept for this find. */
@@ -480,6 +510,8 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
         // comes after that building: "the hall you can close" is a hall, not a hall's door
         else if (s && s < 1000 && x && partNamed(x.owners, row, w, q)) s = Math.max(0.5, s - PART);
       }
+      // souls#6452: a path's earlier parts in what the row is in, in order; else it is passed over, and how far it fit kept
+      if (s && before) { const k = pathHeld(before, up); if (k < before.length) { if (!missed || k > missed.k) missed = { k, out: [] }; if (k === missed.k) missed.out.push({ s, row, w, up, m: metres?.(row) ?? Infinity }); continue; } }
       // #5926: a creator's kind record (`souls:kind`) is no place or thing; it shows only when asked for.
       if (s && !kindRows && isKindRow(row)) hidden++;
       else if (s) out.push({ s, row, w, up, m: metres?.(row) ?? Infinity });
@@ -488,6 +520,8 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
     return out.sort((a, b) => b.s - a.s || bigness(b.row) - bigness(a.row) || a.m - b.m || byName(String(a.row.name), String(b.row.name)));
   };
   let out = rank(q), used = q, unmatched = [], read = [], near = null, known = null, names = null;
+  // souls#6452: the last part found rows, and none is under the path: nothing, and the part that failed is named
+  const offPath = before && !out.length && missed;
   /** Every word the rows hold (K10), and every word of their names, each read once a find. */
   const vocab = () => (known ??= x ? [...x.words.keys()] : [...vocabOf(each(), wordsOfRow, FIELDS)]);
   const nameWords = () => (names ??= x ? [...x.names.keys()] : [...vocabOf(each(), wordsOfRow, NAMES)]);
@@ -495,7 +529,7 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
   const held = (w) => (x ? x.byStem.has(stem(w)) || (begins(w) && vocab().some((k) => k.startsWith(w))) || soulRows().some((r) => hit(w, FIELDS.flatMap((f) => wordsOfRow(r)[f] ?? []))) : vocab().some((k) => hit(w, [k])));
   // K10: no row holds every word: forgive (a word misspelt or said another way, a state, a stray word), and say how.
   // Not while a Map's index is first built: each other reading would read every row (a cold Eden find took 0.4 s).
-  if (!out.length && q.length && (x || !(rows instanceof Map))) {
+  if (!out.length && q.length && !offPath && (x || !(rows instanceof Map))) {
     const bestOf = (t, card) => {
       let best = null;
       for (const alt of t.alts) {
@@ -538,13 +572,19 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
   }
   const shown = (r) => {
     const { row, w, up, m } = r, at = inOf(row, up), why = whyOf(used, w, up, inside, does, is);
-    return { id: row.id, name: row.name, ...(row.page ? { page: row.page } : {}), kind: row.kind, ...(row.soul ? { soul: row.soul, parent: row.parent } : {}), ...(at ? { in: at } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m) } : {}), ...(w.doingSaid ? { doing: w.doingSaid } : {}), ...(why.length ? { why } : {}) };
+    return { id: row.id, name: row.name, ...(row.page ? { page: row.page } : {}), kind: row.kind, ...(row.soul ? { soul: row.soul, parent: row.parent } : {}), ...(at ? { in: at } : {}), ...(parts || paths ? { path: pathOf(up, row) } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m) } : {}), ...(w.doingSaid ? { doing: w.doingSaid } : {}), ...(why.length ? { why } : {}) };
   };
   const found = out.slice(0, limit).map(shown);
   const said = {
     ...(unmatched.length ? { unmatched } : {}),
     ...(read.length ? { read } : {}),
   };
+  if (offPath) {
+    const near = missed.out.sort((a, b) => b.s - a.s || bigness(b.row) - bigness(a.row) || a.m - b.m || byName(String(a.row.name), String(b.row.name))).slice(0, 3).map(shown);
+    const failed = before[missed.k], at = missed.k ? ` under "${clip(before.slice(0, missed.k).join(' / '), ECHO)}"` : '';
+    return { found, note: `Nothing at "${clip(asked, ECHO)}": no "${clip(words, ECHO)}" is in anything called "${clip(failed, ECHO)}"${at}. Nearest: ${near.map((r) => r.path).join('; ')}.`,
+      unmatched: [failed], near, ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
+  }
   if (!found.length && q.length) {
     // K10: nothing holds the words: say so, and the nearest names: the rows that hold the most of them, else the
     // names nearest in spelling

@@ -278,6 +278,30 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   return { ask, rows, stop, born };
 }
 
+/** souls#6452 A3: the named rows whose printed path is given back, at most `n` a world: not a kind's record and not a
+ *  nameless kind and number (`floor 844`), chosen by the first 32 bits of SHA-256 of `<world>\n<id>`, lowest first. */
+export function pathSample(world, rows, n = PATH_SAMPLE) {
+  const key = (id) => createHash('sha256').update(`${world}\n${id}`).digest().readUInt32BE(0);
+  return [...rows.values()].filter((r) => r.name && !/^[a-z_]+ \d+$/.test(r.name) && !/(^|:)kind$/.test(String(r.kind ?? '').replace(/@.*$/, '')))
+    .map((r) => [key(r.id), r]).sort((a, b) => a[0] - b[0]).slice(0, n).map(([, r]) => r);
+}
+export const PATH_SAMPLE = 200;
+/** souls#6452 A3: a path given back is right when its row is first, or tied first with rows of its own name and path. */
+export function pathFound(id, path, answer) {
+  const found = answer.found ?? [], tied = answer.tied ?? 1;
+  return found[0]?.id === id || (found[0]?.path === path && found.slice(0, tied).some((f) => f.id === id));
+}
+/** souls#6452 A3: each sampled row found by its id with its path (`--path`), then by that path. */
+async function pathsBack(name, w) {
+  const misses = [], sample = pathSample(name, w.rows);
+  for (const r of sample) {
+    const path = (await w.ask({ op: 'find', words: r.id, path: true, limit: 1 })).found?.[0]?.path;
+    const a = path ? await w.ask({ op: 'find', words: path, limit: 50 }) : {};
+    if (!path || !pathFound(r.id, path, a)) misses.push(`${r.id} "${path}": ${(a.found ?? []).slice(0, 3).map((f) => f.id).join(', ') || a.note}`);
+  }
+  return { n: sample.length - misses.length, of: sample.length, misses };
+}
+
 /** The accepted ids that do not name the row the set says, in this world's copy. */
 export function mismatched(queries, rows) {
   const bad = [];
@@ -318,7 +342,9 @@ async function main(argv) {
           const found = answer.found.map((f) => ({ ...f, scale: scaleOf(w.rows.get(f.id) ?? f, world) }));
           results.push({ q, found, ms: median(times), waiting: waits(q, world), outcome: judge(q, found.map((f) => f.id), world, (id) => w.rows.get(id)) });
         }
-        worlds[name] = { rows: w.rows.size, factsSha256: world.factsSha256, readyS: round(ready / 1000) };
+        const back = await pathsBack(name, w);
+        console.log(`${name}: a printed path given back found its row ${back.n} of ${back.of}${back.misses.length ? `:\n  ${back.misses.slice(0, 10).join('\n  ')}` : ''}`);
+        worlds[name] = { rows: w.rows.size, factsSha256: world.factsSha256, readyS: round(ready / 1000), pathsBack: { n: back.n, of: back.of } };
         // #6190: born, the Soul asks every query again and "somewhere to sit" (not scored): no answer may hold its body.
         const body = await w.born();
         for (const words of ['somewhere to sit', ...queries.map((q) => q.q)]) {
