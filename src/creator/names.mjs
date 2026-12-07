@@ -32,6 +32,17 @@ function holds(outer, inner) {
   return false;
 }
 
+/** A level's own words: its label without the levels above it that it repeats ("Mimos Coffee Table" in Mimos is
+ *  "coffee table"), so a thing on it that repeats those is found to repeat it. */
+function ownWords(a, above) {
+  let t = tokensOf(a.name);
+  for (const b of above.filter(named)) {
+    const w = tokensOf(b.name).map(stem);
+    for (let k = 0; w.length && k + w.length <= t.length; k++) if (w.every((x, j) => x === stem(t[k + j]))) { t = [...t.slice(0, k), ...t.slice(k + w.length)]; break; }
+  }
+  return t.length === tokensOf(a.name).length ? [] : t;
+}
+
 /** A row's scale, or a new row's from its kind (a room, place or area is a place). */
 const scaleOf = (r) => r.scale ?? (/:(room|place|area|path)$/.test(String(r.kind ?? '').replace(/@.*$/, '')) ? 'place' : 'thing');
 
@@ -125,7 +136,7 @@ export function checkRows(rows, kinds = {}, ops = null) {
       if (same(label, kindName(r.kind)) && (ofKind.get(`${scopes.get(r.id)}\n${plain(r.kind)}`) ?? 0) > 1) advice(r, 1, 'the kind alone, where another of its kind stands: add what it is next to, its side or a quality');
       // Rule 2: a label repeats no level above it
       const t = tokensOf(label);
-      const over = up.find((a) => named(a) && holds(t, tokensOf(a.name)));
+      const over = up.find((a, k) => named(a) && (holds(t, tokensOf(a.name)) || holds(t, ownWords(a, up.slice(k + 1)))));
       if (over) error(r, 2, `repeats "${over.name}" (${over.id}), a level above it`);
       // Rule 7: one label once in a place, one place name once in the world
       const l = `${scopes.get(r.id)}\n${fold(label).trim().replace(/\s+/g, ' ')}`, all = labelled.get(l) ?? [];

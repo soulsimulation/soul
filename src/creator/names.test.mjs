@@ -44,6 +44,11 @@ test('Mars: "Coffee Table Ceramic Cup" is advised on its case and refused for re
   assert.ok(!said.breaks.some((b) => b.rule === 4), 'the import name is not counted');
   assert.equal(said.ok, false);
   assert.equal(said.bytes, 'Coffee Table Ceramic Cup'.length + 'Freeside Mattress 2'.length, 'the import name adds no bytes');
+  // The batch titles the table "Mimos Coffee Table" too: its own words, past Mimos, are what the cup repeats
+  const both = checkRows(world(), kinds, [{ i: 0, id: 't-1', title: 'Mimos Coffee Table' }, { i: 1, id: 'c-1', title: 'Coffee Table Ceramic Cup' }]);
+  assert.match(both.breaks.find((b) => b.id === 't-1' && b.rule === 2).error, /"Mimos" \(b-1\)/);
+  assert.match(both.breaks.find((b) => b.id === 'c-1' && b.rule === 2).error, /"Mimos Coffee Table" \(t-1\)/);
+  assert.ok(!checkRows(world(), kinds, [{ i: 0, id: 'c-1', title: 'table cup' }]).breaks.some((b) => b.rule === 2), 'a word of a level is not the level');
 });
 
 test('two things labelled alike in one place are refused with both ids; a 151-byte node with its bytes', () => {
