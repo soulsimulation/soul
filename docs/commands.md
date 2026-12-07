@@ -138,6 +138,7 @@ How to read a row:
 | `about` | `about <id> [--title '<t>'] [--alias '<a>'...] [--what '<w>']` \| `--set '<json>'` \| `--clear` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `access` | `access <id> private\|public\|none` | `names` | skills/creator.md | 0.1.0 |
 | `ack` | `ack <message id> "<reply>" [--close done\|failed]` | `acked`, `reply`, `closed`, `open`, `next`, `after` | skills/creator.md | 0.1.0 |
+| `announce` | `announce <id> '<words>' [--for <minutes>]`; `place ... --announce '<words>' [--for <minutes>]` (and `batch`'s) | `names` | skills/creator.md | 0.4.3 |
 | `answer` | `answer <prayer id> "<words>"` | `prayer` | skills/creator.md | 0.1.0 |
 | `apply-batch` | `apply-batch <souls-named-batch/1 file> [--dry-run] [--terrain <file>]` | lines, then: `dryRun`, `schema`, `world`, `ops`, `counts`, `edits`, `checks` | skills/creator.md | 0.1.0 |
 | `arrival` | `arrival <place id>` \| `arrival --clear` | `names`, `did` | skills/creator.md | 0.1.0 |
@@ -157,6 +158,7 @@ How to read a row:
 | `free` | `free <WxD> --near <x,z\|name\|id> [--page <url>]` | `near`, `size`, `distance`, `within`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
 | `furnish` | `furnish <building or room id> [--style <s>]` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `help` | `help [<topic>]` | `topics`, `note`; `help <page>` prints text | skills/creator.md | 0.1.0 |
+| `held` | `held` \| `held cancel <n>` \| `held --done`; `place`, `move`, `remove`, `batch` take `--when-clear [--within <minutes>]` (answer: `held`, `within`, `until`, `in_the_way`, `say`) | `held`; `cancelled`, `sent`; `done` (`n`, `what`, `outcome`, `sent`, `answer`, `why`, `in_the_way`) | skills/creator.md | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | skills/creator.md | 0.1.0 |
 | `hours` | `hours <id> --open <HH:MM-HH:MM[@days]>...` \| `hours <id> --closed` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `import` | `import <file>` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought` | skills/creator.md | 0.1.0 |
@@ -181,6 +183,7 @@ How to read a row:
 | `redo` | `redo` | `redone` | skills/creator.md | 0.1.0 |
 | `remove` | `remove <id>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `reshape` | `reshape <place id> <where, as name-place>` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
+| `scene` | `scene list`, `scene place <name or file> (--at <x,z>\|--in <room or named place>) [--yaw <r>]` | `scenes`, `note`, `scene`, `at`, `yaw`, `in`, `footprint_m`, `suffix`, `placed`, `things`, `undo`, `names`, `sequence`, `nearest`, `kinds`, `blocked_by` | skills/creator.md | 0.4.3 |
 | `secret` | `secret` | `secrets`; refused today, as secret.off | none | 0.1.0 |
 | `select` | `select [--kind <k>] [--name <w>] [--in <id>] [--area <x0,z0,x1,z1>] [--near <x,z> [--radius <m>]] [--remove\|--by <dx,dz> [--yaw <r>]]` | `selected`, `things`, `names`, `did` | skills/creator.md | 0.1.0 |
 | `set` | `set <id> <field name or number> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
