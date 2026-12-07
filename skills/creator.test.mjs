@@ -48,3 +48,10 @@ test('no command has a cd, pipe, redirect, environment prefix or --home', () => 
   const shell = commands.filter((c) => FORBIDDEN.some((f) => c.includes(f)));
   assert.deepEqual(shell, [], 'a command with a cd, pipe, redirect, environment prefix or --home');
 });
+
+test('souls#6455: the guide never tells an agent to dump the world, redirect, pipe or run jq', () => {
+  const shell = code(GUIDE).filter((c) => /(^|\s)jq\s/.test(c) || / > \S/.test(c) || c.includes(' | ') || /world\.json/.test(c));
+  assert.deepEqual(shell, [], 'a line that redirects, pipes or runs another program');
+  assert.doesNotMatch(GUIDE, /describe > |\bjq '/, 'the old dump paragraph');
+  for (const verb of ['search', 'who', 'names todo']) assert.ok(code(GUIDE).some((c) => c.startsWith(`${SHAPE} ${verb}`)), `${verb}: one line that writes it`);
+});
