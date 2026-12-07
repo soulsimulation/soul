@@ -101,7 +101,8 @@ function momentsView(root, m) {
   for (const r of m.rows) {
     const li = node('li', undefined, 'moment');
     li.append(node('span', `${time(r.at)}${r.worldTime ? ` · world day ${r.worldTime.worldDay}${r.worldTime.time ? `, ${r.worldTime.time}` : ''}` : ''} · ${r.place ?? 'place not recorded'}`, 'at'),
-      node('strong', names(r.souls.map((s) => s.name))), node('p', r.text));
+      node('p', undefined), node('p', r.text));
+    li.children[1].append(node('strong', names(r.souls.map((s) => s.name))));
     if (r.clip) li.append(clipPlayer(r, `/api/clip?soul=${encodeURIComponent(r.clip.soul)}&row=${encodeURIComponent(r.id)}`));
     else if (r.still) { const img = node('img', undefined, 'recording'); img.alt = `A picture of this moment, made afterwards from the world's history`; void blobOf(`/api/recording?soul=${encodeURIComponent(r.still.soul)}&record=${encodeURIComponent(r.still.record)}`).then((u) => { if (u) img.src = u; else img.remove(); }); li.append(img); }
     // A chosen camera (souls#6306) goes in this row, beside the link and the clip.
