@@ -2,8 +2,9 @@
 // and a served world; this checks only what it counts.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { creatorScript, failure, judge, measures, mismatched, report, scaleOf, SET, waits } from './run.mjs';
+import { creatorBatches, creatorScript, failure, judge, measures, mismatched, report, scaleOf, SET, waits } from './run.mjs';
 
 const world = { regions: ['w-9'] };
 const one = { id: 'x1', world: 'eden', q: 'the bench', class: 'exact', scale: 'thing', expect: 'one', accept: [{ id: 'w-1', name: 'bench' }, { id: 'w-2', name: 'bench 2' }], set: 'tune' };
@@ -75,9 +76,27 @@ test('a creator\'s script: the world\'s labels script, or the one given, from th
   assert.equal(creatorScript(SET.worlds.eden, {}, at), null);
   const mars = creatorScript(SET.worlds.mars, {}, at);
   assert.equal(mars.args[0], join('/souls', 'worlds/patches/mars-labels-20261205/labels.mjs'));
-  assert.equal(mars.args[1], '--god'); assert.match(mars.args[2], /src\/creator\/souls-god\.mjs$/);
+  assert.equal(mars.args[1], '--god'); assert.match(mars.args[2], /src[\\/]creator[\\/]souls-god\.mjs$/);
   assert.deepEqual(mars.opts, { cwd: '/souls', env: { SOULS_HOME: '/h/.souls', SOULS_REPLICA_PKG: '/p' } });
   assert.equal(creatorScript(SET.worlds.hamlet, { script: 'tools/x.mjs' }, at).args[0], join('/souls', 'tools/x.mjs'));
+});
+
+test('#6448: a world\'s batches, applied by its creator with this tree\'s souls-god apply-batch, each a committed file', () => {
+  const at = { home: '/h/.souls', pkg: '/p' };
+  for (const [name, world] of Object.entries(SET.worlds)) {
+    const [b, ...more] = creatorBatches(world, {}, at);
+    assert.equal(more.length, 0, name);
+    assert.match(b.args[0], /src[\\/]creator[\\/]souls-god\.mjs$/); assert.equal(b.args[1], 'apply-batch');
+    const file = JSON.parse(readFileSync(b.args[2], 'utf8'));
+    assert.equal(file.schema, 'souls-named-batch/1', name);
+    // what a thing is used for (#6447's convention): verb first, 1 to 4 words, and nothing but uses
+    for (const op of file.ops) {
+      assert.deepEqual(Object.keys(op).sort(), ['node', 'op', 'uses'], JSON.stringify(op));
+      for (const u of op.uses) assert.ok(u.split(' ').length <= 4, u);
+    }
+    assert.deepEqual(b.opts.env, { SOULS_HOME: '/h/.souls', SOULS_REPLICA_PKG: '/p' });
+  }
+  assert.deepEqual(creatorBatches(SET.worlds.eden, { batches: [] }, at), []);
 });
 
 test('a failure says what was asked, what came back and what was expected', () => {

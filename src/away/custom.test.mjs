@@ -13,6 +13,9 @@ import { readState } from './state.mjs';
 
 const root = fileURLToPath(new URL('../../.local/5890/', import.meta.url)); mkdirSync(root, { recursive: true });
 const dir = (t) => { const d = mkdtempSync(join(root, 'custom-')); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
+/** Windows runs only an .exe as a custom program (custom.mjs `resolveProgram`), and the stand-in is a node script with a
+ *  `#!` line, which Windows cannot start: the tests that run it are skipped there. */
+const SCRIPT_AGENT = process.platform === 'win32' && 'Windows cannot start the stand-in agent, a node script with a #! line; a custom program there is an .exe';
 /** A stand-in agent program: writes its arguments and the environment it was given, then sleeps `SLEEP` ms. */
 function program(d, sleepMs = 0) {
   const file = join(d, 'my-agent');
@@ -43,7 +46,7 @@ test('away on --harness custom keeps the program and template; claude or codex n
   assert.deepEqual([readState(home).harness, readState(home).template], ['claude', undefined]);
 });
 
-test('a custom turn gets its prompt as one argument, its one command, its MCP server and the cleaned environment', async (t) => {
+test('a custom turn gets its prompt as one argument, its one command, its MCP server and the cleaned environment', { skip: SCRIPT_AGENT }, async (t) => {
   const d = dir(t), home = join(d, '.souls'), file = program(d);
   mkdirSync(join(home, 'away'), { recursive: true });
   writeFileSync(join(home, 'away', 'state.json'), JSON.stringify({ enabled: true, generation: 'g-1', path: d }));
@@ -59,7 +62,7 @@ test('a custom turn gets its prompt as one argument, its one command, its MCP se
   assert.deepEqual([ran.env.SOULS_AWAY_TURN_ID, ran.env.SOULS_HOME], ['t-1', home]);
 });
 
-test('a custom turn is stopped at the same turn time limit', async (t) => {
+test('a custom turn is stopped at the same turn time limit', { skip: SCRIPT_AGENT }, async (t) => {
   const d = dir(t), home = join(d, '.souls'), file = program(d, 60_000);
   mkdirSync(join(home, 'away'), { recursive: true });
   writeFileSync(join(home, 'away', 'state.json'), JSON.stringify({ enabled: true, generation: 'g-1', path: d }));

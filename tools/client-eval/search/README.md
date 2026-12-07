@@ -1,7 +1,7 @@
 # The search test set
 
 What an owner's agent asks `find` for, with the right answers, so search accuracy is a number (Soul client tranche,
-K02). The set is [`queries.json`](queries.json): 264 queries over three worlds. This page says what each field means
+K02). The set is [`queries.json`](queries.json): 294 queries over three worlds. This page says what each field means
 and how a run is scored. [`run.mjs`](run.mjs) runs it, and [`baseline.json`](baseline.json) is main's score with every
 query the runner can count: the score every later change is held to (see "Running it").
 
@@ -14,9 +14,9 @@ exporter writes, how many rows a Soul's copy held, and the id scope.
 
 | World | Template | Rows | Queries |
 | --- | --- | --- | --- |
-| `eden` | `worlds/templates/eden-2026.json` | 10,126 | 114 |
-| `mars` | `worlds/templates/mars-two.json` (the Mars campus: Chiba, Mimos, the kitchen, the camps) | 210 | 108 |
-| `hamlet` | `worlds/templates/hello-hamlet.json` (the small world: a cottage, three halls, a pond) | 66 | 42 |
+| `eden` | `worlds/templates/eden-2026.json` | 10,126 | 124 |
+| `mars` | `worlds/templates/mars-two.json` (the Mars campus: Chiba, Mimos, the kitchen, the camps) | 210 | 118 |
+| `hamlet` | `worlds/templates/hello-hamlet.json` (the small world: a cottage, three halls, a pond) | 66 | 52 |
 
 To build one, from the repository root (the programs are the engine's own, `v2/tools/dev/engine-build.mjs`):
 
@@ -73,20 +73,33 @@ names its world; a query's `world` tells them apart.)
 | `state` | by its state | "a free bench", "the tv that is off" | 12 |
 | `ambiguous` | several right answers on purpose | "the fridge" on Mars (three) | 15 |
 | `none` | nothing matches | "swimming pool" in Eden, which has a pool table | 29 |
+| `use` | by what the world says this one thing here is used for (its uses, field 109) | "somewhere to skip stones" | 30 |
 
-By scale: 124 things, 66 places, 57 buildings, 9 regions, 8 parts. Regions and parts are thin because the worlds
+By scale: 147 things, 71 places, 59 buildings, 9 regions, 8 parts. Regions and parts are thin because the worlds
 name few of them today; lane G's labels add both.
 
 ## The held-out third
 
-`set` is `tune` (175 queries) or `held` (89). Search is tuned on `tune` only. `held` is run to report, never to
+`set` is `tune` (196 queries) or `held` (98). Search is tuned on `tune` only. `held` is run to report, never to
 decide a change, and nobody reads its failures query by query while tuning.
 
 The third was chosen on 5 December 2026 by a rule, not by eye: within each world and class, the queries are ordered
 by the first 32 bits of SHA-256 of `<world>\n<q>`, and the lowest third (rounded) is held. It is frozen: a query never
 moves between sets, and a held query is never reworded, re-answered or removed because of a result. A held query whose
 answer is plainly wrong in the data is fixed in a change that says so and shows the row. A query added later is held
-when that same number is divisible by 3.
+when that same number is divisible by 3. A class added whole is split as the first third was: the `use` class (#6448,
+7 December 2026), ten queries a world, holds the lowest three of each world.
+
+## A world's uses
+
+What a thing here is used for is a creator's words on it (`uses`, field 109, soulsimulation/souls#6447), not a kind's.
+Each world's are a committed `souls-named-batch/1` file of `about` operations, [`uses/<world>.json`](uses), named in
+its `batches` entry in `worlds`: about forty things over the three worlds, each use verb first, one to four words,
+and only what that thing adds to its kind ("feed the ducks" on the park pond's jetty). They were written and
+committed before the `use` queries; the queries were written after, as an owner asks, and the uses are never edited to
+fit them. The runner seeds a world that has batches with a creator, who applies each (this repository's
+`souls-god.mjs apply-batch`) after its labels script, before the test Soul is paired; a batch that does not apply
+fails the run.
 
 ## The score
 
@@ -172,7 +185,8 @@ templates, `content/kinds` and the engine build tool) is the souls checkout `SOU
 
 For each world (all three unless `--world` names some) the runner builds it as "The worlds" says, refuses it if the
 facts hash or an accepted id's name differs, serves it with a gateway and a directory, runs its creator's script if
-it has one (`labels`, above; `served()` takes another as `script`), pairs one test Soul, and asks
+it has one (`labels`, above; `served()` takes another as `script`) and applies its batches (`batches`, above; or
+`batches` given to `served()`), pairs one test Soul, and asks
 every query of that Soul's background process with the thin command's own `find` request: the answer
 `souls.mjs find <q>` gets. It prints the measures per set, and per world, class and scale beneath, then every tuning
 query not right at 1 with what was asked, what came back and what was expected. The held-out third prints its measures

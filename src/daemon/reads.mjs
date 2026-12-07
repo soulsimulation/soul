@@ -163,13 +163,14 @@ export function catalog(rows, kinds = {}, { me = null, cursor = 0, budget = BUDG
   return { ok: true, kinds: page, total: all.length, ...(at ? { from: at } : {}), ...next, nodes: rows.size, entries: Object.keys(kinds).length };
 }
 
-/** The named places and things matching every word of `words` (all of them with none), a page from `cursor`. */
+/** The named places and things matching every word of `words` (all of them with none) in a name, an alias, a use
+ *  (#6448), the kind, the path or the text, a page from `cursor`. */
 export function context(rows, words = '', { cursor = 0, kinds = false } = {}) {
   const q = String(words).toLowerCase().split(/\s+/).filter(Boolean);
   const text = (r) => (Array.isArray(r.text) ? r.text.join(' ') : typeof r.text === 'string' ? r.text : '');
   const matched = [...rows.values()]
     .filter((r) => r.name && !/(^|:)(body|soul)$/.test(r.kind))
-    .filter((r) => { const hay = `${r.name} ${(r.aliases ?? []).join(' ')} ${r.kind} ${(r.path ?? []).join(' ')} ${text(r)}`.toLowerCase(); return q.every((w) => hay.includes(w)); });
+    .filter((r) => { const hay = `${r.name} ${(r.aliases ?? []).join(' ')} ${(r.uses ?? []).join(' ')} ${r.kind} ${(r.path ?? []).join(' ')} ${text(r)}`.toLowerCase(); return q.every((w) => hay.includes(w)); });
   // #5926: a creator's kind records (`souls:kind`) are left out unless asked for (`--kinds`), and the answer says so.
   const all = matched.filter((r) => kinds || !isKindRow(r)).sort((a, b) => byName(a.name, b.name)), hidden = matched.length - all.length;
   const from = Math.max(Number(cursor) || 0, 0), page = all.slice(from, from + PAGE);
