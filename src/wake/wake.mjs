@@ -172,12 +172,14 @@ export class Wakes {
     if (!this.queue.length || (charge && this.over(now)) || this.turns?.paused(now)) return [];
     const priority = { people: 0, promises: 1, events: 2 };
     const wakes = this.queue.sort((a, b) => (priority[a.priority] ?? 2) - (priority[b.priority] ?? 2));
+    // #6349: checked and charged as one step under the home's lock; refused (another Soul took the turn a moment
+    // ago) or the lock not had in time, nothing is handed and the queue stays as it is.
+    if (this.turns && !this.turns.charge(now, { cause: wakes.map((w) => `${w.why}${w.count > 1 ? ` (${w.count}x)` : ''}`).join('; '), charged: charge,
+      ...(charge ? {} : { why: 'with an owner message' }) })) return [];
     this.queue = [];
     this.held.push({ at: now, wakes });
     this.turns?.want(0); // K59: handed, so it waits no more
     if (charge) this.delivered.push(now);
-    this.turns?.charge(now, { cause: wakes.map((w) => `${w.why}${w.count > 1 ? ` (${w.count}x)` : ''}`).join('; '), charged: charge,
-      ...(charge ? {} : { why: 'with an owner message' }) });
     return wakes;
   }
 

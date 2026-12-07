@@ -178,6 +178,7 @@ import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, setListening, wakeLine } from './stream-lines.mjs';
 import { NextQueue, cutToFit } from './next-queue.mjs';
+import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { rankedArgs, receivedParams } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { FOLLOW_AGAIN_MS, FRESH_MS, ageOf, followsAgain } from './age.mjs';
@@ -441,6 +442,14 @@ function queueForNext(e) {
   const l = lineOf(e, lineCtx());
   if (!l || (l.kind === 'act-end' && l.closed !== null)) return;
   if (nextQueue.add(l)) saveNext();
+}
+/** #6349: a delivery `next` or `stream` handed with no wake among them (so the wake budget wrote no row) is still one
+ *  row of the home's turns, uncharged, with its why: an owner's message, a person (called, invite) or an act's end. */
+function listDelivery(lines) {
+  const why = unchargedWhy(lines);
+  if (!why) return;
+  const cause = [...new Set(lines.filter((l) => !l.again && !l.replay).map((l) => (l.from ? `${l.kind} from ${l.from}` : l.kind)))].join('; ');
+  try { recordTurn(home, { at: Date.now(), cause, souls: [soul], mode: 'live', charged: false, why }); } catch { /* a row not kept: the delivery stands */ }
 }
 /** The queue's view of this daemon's messages: which are open here, and which an act serves. */
 const queueOpts = (o) => ({ ...o, open: (m) => mail.has(m), serving: (m) => [...serving.values()].includes(m) });
@@ -1950,7 +1959,7 @@ async function answer(req, conn = null) {
         }
       } finally { readerClosed(); }
       for (const l of lines) if (l.kind === 'mail') handedMail.add(l.id);
-      if (handed.length) saveWakes();
+      if (handed.length) saveWakes(); else listDelivery(lines);
       lines.push(...handed.map((w) => wakeLine(w, { replay })));
       return { ok: true, cursor: eventN, daemon: process.pid, lines, ...(stopped() ? { stopped: true } : {}) };
     }
@@ -1982,13 +1991,14 @@ async function answer(req, conn = null) {
       } else try { awayControl.presence({ do: 'claim', sessionId: NEXT_PRESENCE, leaseMs: NEXT_LEASE_MS }); } catch { /* presence is a courtesy here */ }
       let held = [];
       if (req.start === true && awayControl.ownerCanRead()) { wakes.expire(Date.now()); held = wakes.held.flatMap((g) => g.wakes).map((w) => ({ ...wakeLine(w), again: true })); }
-      let wokeHanded = 0;
+      let wokeHanded = 0, charged = false; // charged: the wake budget wrote this delivery's row
       const collect = () => {
         if (over()) return [];
         const got = [...held, ...nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next' }))];
         held = [];
         const handed = handWakes();
         wokeHanded += handed.length;
+        if (handed.length) charged = true;
         return [...got, ...handed.map((w) => wakeLine(w))];
       };
       let lines = collect();
@@ -2018,6 +2028,7 @@ async function answer(req, conn = null) {
         saveNext();
         if (wokeHanded) saveWakes();
         for (const l of lines) if (l.kind === 'mail') handedMail.add(l.id);
+        if (!charged) listDelivery(lines);
         // The delivery's turn keeps the owner's presence: no Away turn starts beside it.
         awayControl.keep(NEXT_PRESENCE, NEXT_KEEP_MS);
       }
