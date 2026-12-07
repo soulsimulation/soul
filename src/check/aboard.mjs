@@ -51,7 +51,11 @@ function stopOf(course) {
  */
 export function aboardOf({ rows, me, courseAt, now }) {
   const body = [...rows.values()].find((r) => r.id === me || r.soul === me);
-  const on = body?.parent ? rows.get(body.parent) : null;
+  return onCourse(body?.parent ? rows.get(body.parent) : null, { courseAt, now });
+}
+
+/** Row `on` on its course at `now`, as `aboardOf` answers for the thing a Soul is in; null when it has no course. */
+export function onCourse(on, { courseAt, now }) {
   if (!on?.course || typeof courseAt !== 'function' || !Number.isFinite(now)) return null;
   let field;
   try { field = encodeCourse(on.course); } catch { return null; }
@@ -88,4 +92,32 @@ export function aboardWords(a, { refused = false } = {}) {
   }
   const back = a.backInS == null ? 'when it is back at its stop' : `at its stop in ${a.backInS} s`;
   return refused ? `aboard ${a.name}; you can get off ${back} (rise then)` : `aboard ${a.name}, under way; you can get off ${back}`;
+}
+
+/** The row `id` names, or the first row above it that moves on a course (a basket's seat is in its balloon). */
+export function courseRowOf(rows, id) {
+  for (let r = rows.get(id), k = 0; r && k < 8; r = rows.get(r.parent), k++) if (r.course) return r;
+  return null;
+}
+
+/**
+ * When `row` is next back at its stop to get on or off, as `onCourse` answers (`backInS`, null when not within
+ * LOOK_US): at its stop now but refused (its stop ends before a crossing would), the return after it next leaves.
+ */
+export function nextReturn(row, { courseAt, now }) {
+  const a = onCourse(row, { courseAt, now });
+  if (!a?.atStop) return a;
+  const gone = a.takesOffInS == null ? null : onCourse(row, { courseAt, now: now + (a.takesOffInS + 1) * 1_000_000 });
+  const back = gone?.backInS == null ? null : gone.backInS + a.takesOffInS + 1;
+  return { id: a.id, name: a.name, atStop: false, backInS: back };
+}
+
+/**
+ * souls#6442: the way forward from a refusal `boarding-frame-away` (getting on or off a thing away from its stop), for
+ * act `again`, from `nextReturn`'s answer `a`: back within LOOK_US, a plan that waits until it is at its stop and sends
+ * the act again (`try`); else `stop`, with who can change it.
+ */
+export function awayNext(a, again) {
+  if (a?.backInS != null) return { try: `plan 'wait ${a.backInS + 2}s' 'act ${again}'` };
+  return { stop: true, why: `${a?.name ?? 'it'} is away from its stop with no return in view, and only its course or the world's creator can bring it back: tell your owner` };
 }

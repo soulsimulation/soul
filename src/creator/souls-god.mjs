@@ -6,6 +6,9 @@
 //
 //   souls-god.mjs pair <world url> --creator <creator grant>   asks the world's directory once and returns: the link and
 //                                                code for the world's owner; nothing is left running (first day, 28 Nov)
+//   souls-god.mjs pair <world url> --creator <grant> --wait [--within <s>]   souls#6421: pair, then start, in one call
+//                                                (pair-wait.mjs): waits 60 s (exit 2: the same call waits for the same
+//                                                request), then the creator's client and one answer with the first build
 //   souls-god.mjs start [--within <s>]           waits here for the owner's answer (90 s, at most 600): 0 approved (the
 //                                                creator's token kept), 1 refused or declined, 2 no answer yet
 //   souls-god.mjs describe                       what is there (id, kind, parent) and what each kind admits
@@ -192,6 +195,7 @@ import { DEFAULT_PKG, call } from '../daemon/client.mjs';
 import { findHome, makeHome, readSeat, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
+import { godPairWait } from './pair-wait.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
 import { kitEntry } from './kit.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
@@ -764,8 +768,11 @@ export function requestOf(argv) {
   }
   if (verb === 'pair') {
     // #5915: --force takes over a creator grant another device holds (W2's force), once the owner approves.
-    const force = rest.includes('--force'), words = rest.filter((w) => w !== '--force');
-    return { pair: words[0], creator, ...(force ? { force } : {}) };
+    // souls#6421: --wait is pair then start in one call (pair-wait.mjs), --within its bound in seconds.
+    const words = [...rest], force = words.includes('--force'), wait = words.includes('--wait'), within = takeOpt(words, '--within');
+    if (within !== undefined && (!wait || !/^\d+$/.test(within))) throw usage('pair <world url> --creator <grant> --wait [--within <seconds>]');
+    const [url] = words.filter((w) => w !== '--force' && w !== '--wait');
+    return { pair: url, creator, ...(force ? { force } : {}), ...(wait ? { wait } : {}), ...(within !== undefined ? { within: Number(within) } : {}) };
   }
   if (verb === 'start') {
     const w = rest.indexOf('--within');
@@ -1119,7 +1126,7 @@ function helperClaim(home) {
  * keeps the request in this home's `pairing.json` and returns the link and code; `god start` waits for the owner's
  * answer in the foreground. Nothing runs in the background before the approval.
  */
-async function godPair(home, url, grant, force = false) {
+async function godPair(home, url, grant, force = false, { words = CREATOR_WORDS, say } = {}) {
   if (!/^creator-[0-9a-f]{32}-\d+$/.test(grant ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> [--force]'), { code: 'not-a-creator' });
   makeHome(home);
   // #6304 G5: a home whose client is older than the one this world serves says so, in one line, before the owner is
@@ -1128,7 +1135,7 @@ async function godPair(home, url, grant, force = false) {
   const have = readConfig(home).client;
   const c = have ? await servedBy(siteOf(url), CHECK_WITHIN_MS).catch(() => null) : null, served = c?.version;
   if (served && servedIsNewer(home, served, have, c.line ?? null)) throw Object.assign(new Error(`this world serves soul client ${served} and this home has ${have}: run \`${commandPrefix()} upgrade\`, then this god pair again`), { code: 'client-behind' });
-  return pairAsk({ home, url, label: 'souls-god.mjs', creator: grant, force, words: CREATOR_WORDS });
+  return pairAsk({ home, url, label: 'souls-god.mjs', creator: grant, force, words, ...(say ? { say } : {}) });
 }
 
 // ---------------------------------------------------------------- #3700: ownership, access and land-use zones
@@ -1269,6 +1276,15 @@ if (isMain(import.meta.url)) {
     }
     // 0.133 Q2: a creator's pairing adds to a home, so it never takes a parent folder's
     const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
+    if (asked.pair !== undefined && asked.wait) {
+      // souls#6421: pair, then start, in one process; connected, the creator's client runs and the first build is next
+      if (!/^creator-[0-9a-f]{32}-\d+$/.test(asked.creator ?? '')) throw Object.assign(new Error('pair <world url> --creator creator-<32 hex>-<n> --wait'), { code: 'not-a-creator' });
+      const { exit, ...answer } = await godPairWait({ home, url: asked.pair, grant: asked.creator, within: asked.within, tell: (t) => process.stderr.write(t),
+        pairOnce: (words, say) => godPair(home, asked.pair, asked.creator, asked.force, { words, say }),
+        ask: (id, req, ms) => call(home, id, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }) });
+      out(withFix(answer));
+      process.exit(exit);
+    }
     if (asked.pair !== undefined) { out(await godPair(home, asked.pair, asked.creator, asked.force)); process.exit(0); }
     if (asked.start) {
       const waiting = godWaiting(home), tell = (t) => process.stderr.write(t);

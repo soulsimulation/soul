@@ -455,7 +455,7 @@ test('#5430: a role on the thing\'s own named standing places is offered; join t
   // Nobody at the deck yet: a plain join takes a place on the floor, never the deck (the DJ's place).
   const onFloor = [`join_the_dance:${floor}`, 'spot=on_the_floor'];
   assert.deepEqual(joinPlan(empty, { activity: floor }, ctx(empty)),
-    { thing: floor, word: 'dance floor', role: 'dancer', place: 'dancer', form: 'join_the_dance', act: onFloor });
+    { thing: floor, word: 'dance floor', role: 'dancer', place: 'dancer', form: 'join_the_dance', act: onFloor, part: { act: 'dance', while: { field: 'playing', is: true } } });
   // #5873: the DJ's form takes the deck itself, no slot argument, so a bare act never lands on a dancer's place
   assert.deepEqual(joinPlan(empty, { activity: floor, place: 'dj' }, ctx(empty)).act, [`play_the_deck:${floor}`]);
   // Ada at the deck (slot 1) and Bo on the floor (slot 2): the next dancer takes the floor too; 119 places are free.
@@ -618,8 +618,12 @@ test('souls#6477 A2: each of the seven games is joinable, listed in to_join with
     assert.ok(plan.form && plan.act[0].startsWith(`${plan.form}:${game}`), `${raw.kind}: ${JSON.stringify(plan)}`);
     assert.equal(joinPlan(rows, { activity: game, leave: true }, ctx()).code, 'not-joined');
   }
+  // souls#6592: the see-saw's rider is open, so a plain join takes an end.
+  const seesaw = entryAt('play/see_saw.json');
+  assert.equal(joinPlan(thingAt(seesaw, game).rows, { activity: game }, thingAt(seesaw, game).ctx()).role, 'rider');
   // Saying nothing of `open`, a required role is never taken by a plain join: asked for by name only (today's rule).
-  const { rows, ctx } = thingAt(entryAt('play/see_saw.json'), game);
+  const { open: _, ...rider } = seesaw.roles.rider;
+  const { rows, ctx } = thingAt({ ...seesaw, roles: { rider } }, game);
   assert.match(joinPlan(rows, { activity: game }, ctx()).detail, new RegExp(`\`join ${game} rider\``));
   // A bed's or the swings' link with forms is no declared role: still not offered.
   for (const f of ['rest/bed.json', 'play/swings.json', 'posters/poster.json']) assert.deepEqual(rolesOf(entryAt(f)), [], f);
