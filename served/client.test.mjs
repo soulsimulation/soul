@@ -219,7 +219,8 @@ test('souls#6415 (ends 0.133 Q2): the one line, in an empty folder below a Souls
   const gwPort = await freePort();
   // no SOULS_HOME: the client finds the home above it, as on a person's machine
   const local = { cwd: below, env: { PATH: process.env.PATH, HOME: dir } };
-  const r = await ran(process.execPath, ['eden.mjs', 'pair', `${site}?gateway=ws://127.0.0.1:${gwPort}/v2/ws`, '--name', 'Oriel'], local);
+  // souls#6416: a second Soul in a home that has one in this world is asked for by name, with --another
+  const r = await ran(process.execPath, ['eden.mjs', 'pair', `${site}?gateway=ws://127.0.0.1:${gwPort}/v2/ws`, '--name', 'Oriel', '--another'], local);
   const asked = JSON.parse(r.stdout.trim().split('\n').at(-1));
   assert.equal(asked.step, 'approve', r.stdout + r.stderr);
   assert.equal(existsSync(join(below, '.souls')), false, 'no home of its own');

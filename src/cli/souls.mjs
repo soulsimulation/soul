@@ -37,6 +37,12 @@
 //   souls.mjs find <words...> [--limit n] [--kinds]   one search over the copy (--kinds: kind records too)
 //   souls.mjs pair <world url> --name "<Name>"   asks the world's directory for a Soul: prints a link and a code for
 //                                             the owner, keeps the request and returns (N13); nothing is left running
+//   souls.mjs pair <world url> --name "<Name>" --wait [--within <s>] [--another]   souls#6416: pair, then start, in one
+//                                             call: the link and code on stderr at once, a wait of 60 s (exit 2: the
+//                                             same call again waits for the same request), then the client and one
+//                                             answer {step: started, where, see, say, next, listen, help}. A Soul of
+//                                             that world here already: step here; another name: soul-here, unless
+//                                             --another (with or without --wait)
 //   souls.mjs start [--soul <id>] [--within <s>]   waits here for the owner's answer to that request, up to 90 s
 //                                             (exit 0 approved, 1 refused, 2 still waiting: start again); approved,
 //                                             it starts the Soul's client in the background (the daemon), which keeps
@@ -217,7 +223,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call as daemonCall, request as daemonRequest } from '../daemon/client.mjs';
-import { ADDS, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { worldOf } from '../pair/address.mjs';
 import { chooseCommandSoul, chooseSoul, HOME_COMMANDS, homeCommand, listSouls } from '../home/commands.mjs';
 import { keepGoodSettings, withDoctor } from '../home/doctor.mjs';
 import { feedbackCommand } from '../feedback/feedback.mjs';
@@ -358,10 +365,12 @@ function directCommand(home, words) {
 }
 
 /** `pair` (N13): asks and keeps the request (here.mjs), its link and code printed for the agent and the person. */
-async function pairing(home, url, { name } = {}) {
+async function pairing(home, url, { name, words } = {}) {
   const { pairAsk } = await import('../pair/here.mjs');
   if (!url) throw Object.assign(new Error('pair <world url> --name "<Name>"'), { code: 'pair-names-a-world' });
-  const answer = await pairAsk({ home, url, name, label: agentLabel(), say: (v) => process.stderr.write(approvalText(v)) });
+  // souls#6416: under --wait the answer's line goes to stderr with the link and code (first-day readers look for it).
+  const answer = await pairAsk({ home, url, name, label: agentLabel(), ...(words ? { words } : {}),
+    say: (v) => process.stderr.write(approvalText(v) + (words ? `${JSON.stringify({ ok: v.ok, step: v.step, link: v.link, code: v.code, ...(v.resumed ? { resumed: true } : {}), say: v.say })}\n` : '')) });
   if (!name && !answer.resumed) answer.name = 'none given: ask your owner what to call this Soul (or choose one), then run: profile name "<Name>". It is not born without one.';
   return answer;
 }
@@ -471,6 +480,134 @@ export function help(home, named, topic) {
   throw Object.assign(new Error(`no page or kind ${JSON.stringify(topic)}: \`help\` lists the pages; help <activity>: its how-to, from its entry (\`catalog\` lists the kinds here)`), { code: 'help-topics' });
 }
 
+/**
+ * N13: `start`'s body. A request waiting is waited for here, in the foreground; only once it is approved does the Soul's
+ * client start, in the background (the first daemon command starts it the same way: client.mjs `call`). Resolves to
+ * `{exit, answer}` (0 started, 1 refused or not started, 2 still waiting) and, approved here, `paired`, `soul`, `name`.
+ * souls#6416: `pair --wait` runs it with its own words, and `again`, the command that tries again.
+ */
+async function startHere(home, named, { within, words, again = `${commandPrefix()} start` } = {}) {
+  const { askedIn, startWait } = await import('../pair/here.mjs');
+  let paired = null;
+  if (askedIn(home) || soulsWithTokens(home).length === 0) {
+    const held = askedIn(home);
+    const { exit, ...answer } = await startWait({ home, within, ...(words ? { words } : {}), tell: (t) => process.stderr.write(t) });
+    if (exit !== 0) return { exit, answer };
+    paired = { ...answer, world: held?.world ?? null };
+  }
+  const { soul } = paired ? { soul: paired.soul } : await chooseCommandSoul(home, named);
+  const name = listSouls(home).find((x) => x.id === soul)?.name ?? null;
+  let s;
+  try { s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); } catch (e) {
+    // Approved and kept, but the client did not start: said plainly, and start tries again.
+    return { exit: 1, paired, soul, name, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true } : {}),
+      say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}Its client did not start (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${again}\` tries again.` } };
+  }
+  return { exit: 0, paired, soul, name, answer: { ok: s.ok !== false, step: 'started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true, history: paired.history, ...(paired.historyNote ? { historyNote: paired.historyNote } : {}), entries: paired.entries, guide: paired.guide, ...(paired.welcome ? { welcome: paired.welcome } : {}) } : {}),
+    started: s.started === true, ...(s.pid ? { pid: s.pid } : {}),
+    say: `${paired ? `Approved: ${name || 'the Soul'} is your user's. ` : ''}${s.started ? 'Started' : 'Already running'}: ${name || 'the Soul'}'s client runs in the background on this computer. It keeps ${name || 'the Soul'} ` +
+      `connected to the world and carries your \`${commandPrefix()}\` commands to it; it writes only in its Souls home, \`.souls\`. ` +
+      `It runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ${name || 'the Soul'}'s card on the world page.` } };
+}
+
+/** souls#6416: a paired Soul's client started (or found running): `{exit: 0}`, or `{exit: 1, answer}` saying it did not. */
+async function startSoul(home, { soul, name }, again) {
+  try { await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); return { exit: 0 }; } catch (e) {
+    return { exit: 1, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), approved: true,
+      say: `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. Its client did not start (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${again}\` tries again.` } };
+  }
+}
+
+/** souls#6416: the world of the request this home waits on, as a world address, for a `pair --wait` with no url. */
+function waitingWorld(home) {
+  try { const held = JSON.parse(readFileSync(join(home, 'pairing.json'), 'utf8')); return held?.world && held.directory ? { world: held.world, directory: held.directory } : null; } catch { return null; }
+}
+
+/**
+ * souls#6416: the Soul of this world already in the home that `pair` would answer instead of asking: with the same name
+ * (in any case) or with no name asked, `{soul, name}`; with another name, a `soul-here` refusal is thrown. Null when the
+ * home holds no Soul of that world. No network: the world's address is read from the words (`worldOf`).
+ */
+export async function soulHere(home, at, name) {
+  if (!at) return null;
+  const { soulsIn, waitingIn } = await import('../pair/here.mjs');
+  let address = at;
+  if (typeof at === 'string') { try { address = worldOf(at); } catch { return null; } }
+  const souls = soulsIn(home, address, listSouls(home));
+  if (!souls.length) return null;
+  const same = name ? souls.find((s) => s.name?.toLowerCase() === String(name).toLowerCase()) : souls[0];
+  if (same) return { soul: same.id, name: same.name };
+  // one more Soul asked with --another and still waiting for its answer: the same call waits for it
+  const held = waitingIn(home);
+  if (held?.secret && held.world === address.world && held.name?.toLowerCase() === String(name).toLowerCase()) return null;
+  const who = souls.map((s) => s.name ?? s.id).join(' and ');
+  throw new Refused('soul-here', `${who} already lives here in ${address.world}, so ${name} was not asked for; if your user wants one more Soul, ` +
+    `the same command with --another asks for it`);
+}
+
+/** souls#6416: one listener command for the app the client runs in: under Claude Code's watcher `stream`, else one read. */
+export const listenOf = (env = process.env) => `${commandPrefix()} ${env.CLAUDECODE ? 'stream' : 'stream --next'}`;
+/** souls#6416: the Soul's link on its world's page. */
+function seeOf(home, soul, world) {
+  try {
+    const url = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[world]?.url;
+    return url && world ? `${new URL(url).origin}/w/${encodeURIComponent(world)}/#soul/${soul}` : null;
+  } catch { return null; }
+}
+/** souls#6416: the command `pair --wait` was, as an agent runs it again: its url, name and words, nothing else. */
+function sameCommand(req) {
+  const word = (w) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`);
+  return [commandPrefix(), 'pair', ...(req.url ? [word(req.url)] : []), ...(req.name ? ['--name', JSON.stringify(req.name)] : []), '--wait',
+    ...(req.within !== undefined ? ['--within', String(req.within)] : []), ...(req.another ? ['--another'] : [])].join(' ');
+}
+
+/** souls#6416: at most this many bytes in `pair --wait`'s answer, which replaces look, listening and the skill's read. */
+export const PAIR_ANSWER_MOST = 1024;
+/**
+ * souls#6416: `pair --wait`'s one answer, `{ok, step, soul, name, where, see, say, next, listen, help}`, at most
+ * PAIR_ANSWER_MOST bytes: `say` is shortened to fit, never a field dropped. `where` is the place's name from a first
+ * look; `listening yes` is kept unless an answer is kept already.
+ */
+export function pairAnswer({ step = 'started', soul, name, where = null, see = null, say, listen = listenOf(), extra = {} }) {
+  const answer = { ok: true, step, soul, name: name ?? null, ...extra, where, see, say, next: [], listen, help: `${commandPrefix()} help skill` };
+  // shortened from its end until the bytes fit: by at least a quarter of what is over (a character is at most 4 bytes)
+  const over = () => Buffer.byteLength(JSON.stringify(answer)) - PAIR_ANSWER_MOST;
+  for (let text = say; over() > 0 && text;) { text = text.slice(0, -Math.max(1, Math.ceil(over() / 4))); answer.say = text ? `${text}…` : ''; }
+  return answer;
+}
+
+/** souls#6416: how long `pair --wait` asks a first look for the place its Soul arrived at, all its looks together. */
+export const WHERE_WITHIN_MS = 6000;
+/**
+ * souls#6416: `pair --wait`'s answer once the Soul's client runs. `ask(req, ms)` asks the Soul's client; each look is
+ * given only the time left of `within`, so a client that does not answer costs at most that, never its full patience.
+ */
+export async function startedAnswer(home, { soul, name, world, within = WHERE_WITHIN_MS,
+  ask = (r, ms) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }) }) {
+  // A Soul just started joins within a few seconds: its first look holds no room yet, so it is asked again, bounded.
+  let look = null;
+  for (const until = Date.now() + within; ; await new Promise((ok) => setTimeout(ok, 500))) {
+    look = await ask({ op: 'look', fresh: true }, Math.max(500, until - Date.now())).catch(() => null);
+    if ((look?.place?.name || (look?.room?.name && !look.not_in_world)) || Date.now() + 500 > until) break;
+  }
+  const where = look?.place?.name ?? look?.room?.name ?? null;
+  const dir = soulDirOf(home, soul);
+  if (!listeningOf(dir)) setListening(dir, 'yes');
+  const who = name || 'your Soul';
+  return pairAnswer({ soul, name, where, see: seeOf(home, soul, world),
+    say: `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until \`${commandPrefix()} quit\` or Disconnect on its card. ` +
+      `Run the help command once, then the listen command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
+}
+
+/** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */
+async function hereAnswer(home, { soul, name }, req) {
+  let running = false;
+  try { const s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); running = s?.ok !== false; } catch { /* said below */ }
+  const world = listSouls(home).find((r) => r.id === soul)?.world ?? null, who = name || 'your Soul';
+  return { exit: 0, ...pairAnswer({ step: 'here', soul, name, see: seeOf(home, soul, world), extra: { running },
+    say: `${who} already lives here; nothing new was asked. ${running ? 'Its client runs on this computer.' : `Its client did not start: \`${sameCommand(req)}\` tries again.`}` }) };
+}
+
 async function schedule(home, named, { sub, args, until, missed }) {
   const souls = soulsWithTokens(home);
   const soul = chooseSoul(home, named, souls);
@@ -495,9 +632,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
 } else if (isMain(import.meta.url)) {
   let newsHome = null, updating = null, fitChars = null;
   // #3708: a command's answer mentions news not mentioned before, once; `news` and `dashboard` say it themselves,
-  // and `cast` and `moments` keep to their size (K51, K56).
+  // and `cast` and `moments` keep to their size (K51, K56), and `pair` (souls#6416).
   const out = (v) => {
-    if (newsHome && v && typeof v === 'object' && v.ok !== false && !['news', 'dashboard', 'cast', 'moments'].includes(process.argv[2])) {
+    if (newsHome && v && typeof v === 'object' && v.ok !== false && !['news', 'dashboard', 'cast', 'moments', 'pair'].includes(process.argv[2])) {
       try { const n = mention(newsHome); if (n) v.news = n; } catch { /* no line */ }
     }
     // K32 (#6083): an answer that a help page explains names it, once, in `help` (help/pages.mjs).
@@ -536,6 +673,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: ADDS.has(process.argv[2]) || castUp, named: homeNamed });
     newsHome = home;
     keepGoodSettings(home); // #6073: the settings' last good copy, for `doctor --fix`
+    (await import('../home/elsewhere.mjs')).noteHome(home); // souls#6570: an older home this command uses, for `doctor` elsewhere
     // K47: the home's budget holds for the agent's own reads (`next`, `look`, `act --wait`); a command's --chars for any.
     const agentRead = process.argv[2] === 'next' || req?.op === 'look' || (req?.op === 'act' && asked.wait === true);
     fitChars = charsAsked.chars !== undefined ? charsAsked.chars : agentRead ? outputChars(home) : null;
@@ -601,39 +739,50 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     else if (process.argv[2] === 'upgrade') out(await (await import('../upgrade/upgrade.mjs')).main(process.argv.slice(3)));
     else if (asked.local) out(await local(asked, home));
     else if (req.op === 'pair') {
+      // souls#6416: never a second Soul by accident: a Soul of this world here already is answered (its client started
+      // if it is down), another name refused `soul-here` unless `--another` is said; nothing is asked of the world.
+      if (!req.another) {
+        const here = await soulHere(home, req.url ?? waitingWorld(home), req.name);
+        // Approved by this home's own request and stopped before its first answer: the same call starts it and gives
+        // that answer, once; a Soul that has had it is answered `here`.
+        const { firstStartOwed, markStarted } = await import('../pair/here.mjs');
+        if (here && req.wait && firstStartOwed(home, here.soul)) {
+          const { exit, answer } = await startSoul(home, here, sameCommand(req));
+          if (exit !== 0) { out(answer); process.exit(exit); }
+          out(await startedAnswer(home, { soul: here.soul, name: here.name, world: listSouls(home).find((r) => r.id === here.soul)?.world ?? null }));
+          markStarted(home, here.soul); process.exit(0);
+        }
+        if (here) { const { exit, ...answer } = await hereAnswer(home, here, req); out(answer); process.exit(exit); }
+      }
       if (req.as || hasAccount(home)) {
         const paired = await accountPair(home, null, req.url, { as: req.as, move: req.move, fresh: true });
         // Paired at once by the account: its name now, so its first join carries it.
         if (paired?.paired && paired.soul && req.name) paired.profile = await soulProfile(home, paired.soul, ['name', req.name]).then((p) => p.profile, (e) => ({ failed: e.code ?? 'profile' }));
         out(paired); process.exit(0);
       }
-      // N13: asks, keeps the request and returns; the link and code also as plain lines for the person.
-      out(await pairing(home, req.url, { name: req.name })); process.exit(0);
+      if (!req.wait) {
+        // N13: asks, keeps the request and returns; the link and code also as plain lines for the person.
+        out(await pairing(home, req.url, { name: req.name })); process.exit(0);
+      }
+      // souls#6416: pair, then start, in one process: the request asked (or the one waiting given again), its link and
+      // code on stderr at once, then the wait; approved, the client starts and one answer says where the Soul is.
+      const { PAIR_WAIT_S, askedIn, waitWords } = await import('../pair/here.mjs');
+      const again = sameCommand(req), words = waitWords(again);
+      if (req.url) await pairing(home, req.url, { name: req.name, words });
+      else if (!askedIn(home)) throw Object.assign(new Error('pair <world url> --name "<Name>" --wait'), { code: 'pair-names-a-world' });
+      else process.stderr.write(approvalText(askedIn(home)));
+      const { exit, answer, paired, soul, name } = await startHere(home, named, { within: req.within ?? PAIR_WAIT_S, words, again });
+      if (exit === 2) answer.try = again;
+      if (exit !== 0 || !paired) { out(answer); process.exit(exit); }
+      out(await startedAnswer(home, { soul, name, world: paired.world ?? null }));
+      (await import('../pair/here.mjs')).markStarted(home, soul);
+      process.exit(0);
     }
     else if (req.op === 'start') {
-      // N13: a request waiting is waited for here, in the foreground; only once it is approved does the Soul's client
-      // start, in the background. The first daemon command starts it the same way (client.mjs `call`).
-      const { askedIn, startWait } = await import('../pair/here.mjs');
-      let paired = null;
-      if (askedIn(home) || soulsWithTokens(home).length === 0) {
-        const { exit, ...answer } = await startWait({ home, within: req.within, tell: (t) => process.stderr.write(t) });
-        if (exit !== 0) { out(answer); process.exit(exit); }
-        paired = answer;
-      }
-      const { soul } = paired ? { soul: paired.soul } : await chooseCommandSoul(home, named);
-      const name = listSouls(home).find((x) => x.id === soul)?.name ?? null;
-      let s;
-      try { s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); } catch (e) {
-        // Approved and kept, but the client did not start: said plainly, and start tries again.
-        out({ ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true } : {}),
-          say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}Its client did not start (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${commandPrefix()} start\` tries again.` });
-        process.exit(1);
-      }
-      out({ ok: s.ok !== false, step: 'started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true, history: paired.history, ...(paired.historyNote ? { historyNote: paired.historyNote } : {}), entries: paired.entries, guide: paired.guide, ...(paired.welcome ? { welcome: paired.welcome } : {}) } : {}),
-        started: s.started === true, ...(s.pid ? { pid: s.pid } : {}),
-        say: `${paired ? `Approved: ${name || 'the Soul'} is your user's. ` : ''}${s.started ? 'Started' : 'Already running'}: ${name || 'the Soul'}'s client runs in the background on this computer. It keeps ${name || 'the Soul'} ` +
-          `connected to the world and carries your \`${commandPrefix()}\` commands to it; it writes only in its Souls home, \`.souls\`. ` +
-          `It runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ${name || 'the Soul'}'s card on the world page.` });
+      const { exit, answer, paired, soul } = await startHere(home, named, { within: req.within });
+      out(answer);
+      if (exit === 0 && paired) (await import('../pair/here.mjs')).markStarted(home, soul);
+      process.exit(exit);
     }
     else {
       // Before the owner approves there is no Soul here: look and status say where the pairing stands, plainly.

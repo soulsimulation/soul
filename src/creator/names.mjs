@@ -4,10 +4,15 @@
 // resolved on the copy as `apply-batch --dry-run` resolves them (`resolvedRows`). Each break names its node, the rule's
 // number (the page's) and what is wrong; an error makes the check fail, advice does not. With no file only rules 1, 2
 // and 7 are checked: the world's older words are not a pass's.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+//
+// souls#6453: `names todo`, what still lacks a name, most useful first (`todoRows`): a naming pass starts from it, is
+// written as a souls-named-batch/1 file of `about` operations, checked here and sent by `apply-batch`.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { cardWordsOf, fold, kindWordsOf, stem, tokensOf, verbsOf } from '../find/find.mjs';
+import { AWAY_M, cardWordsOf, chainOf, fold, isKindRow, kindWordsOf, partAway, pathOf, stem, tokensOf, upOf, verbsOf } from '../find/find.mjs';
+import { insideOf } from '../brief/inside.mjs';
+import { placeOf } from '../daemon/reads.mjs';
 
 /** The page's numbers: a label's words and bytes, other names, uses and a use's words, a description, a node's words. */
 export const LABEL_WORDS = 4, LABEL_BYTES = 120, ALIASES_MOST = 6, USES_MOST = 4, USE_WORDS = 4, WHAT_BYTES = 240;
@@ -101,7 +106,7 @@ function kindSays(entry, kind) {
  * those nodes, every rule the page checks; with none, against every named row, rules 1, 2 and 7.
  * → `{ ok, breaks: [{ id, name, rule, error | advice, ids?, bytes? }], counts, bytes }`.
  */
-export function checkRows(rows, kinds = {}, ops = null) {
+export function checkRows(rows, kinds = {}, ops = null, { spot = null } = {}) {
   const base = rows instanceof Map ? rows : new Map([...rows].map((r) => [r.id, r]));
   const { view, mine } = ops ? overlay(base, ops) : { view: base, mine: null };
   const checked = mine ?? [...view.values()].filter(named).map((row) => ({ op: null, row }));
@@ -152,7 +157,8 @@ export function checkRows(rows, kinds = {}, ops = null) {
     }
     if (!op) continue;
     // A file's words (rules 4, 5, 6 and the bytes of a node), the import name not counted
-    const others = (op.aliases ?? []).filter((a) => a !== op.import), uses = op.uses ?? [];
+    const imp = op.import ?? importOf(base.get(op.id) ?? {});
+    const others = (op.aliases ?? []).filter((a) => a !== imp), uses = op.uses ?? [];
     const kind = kindName(r.kind);
     if (others.length > ALIASES_MOST) error(r, 4, `at most ${ALIASES_MOST} other names: ${others.length}`);
     for (const a of others) {
@@ -176,6 +182,9 @@ export function checkRows(rows, kinds = {}, ops = null) {
     const most = op.long ? LONG_BYTES : NODE_BYTES;
     if (n > most) error(r, 'bytes', `${n} bytes of words on one node; at most ${most}`, { bytes: n });
   }
+  // souls#6450: with no file, a labelled part its thing left behind (held, in a slot, gone or carried more than AWAY_M
+  // off; `spot(id)` is where a node is, µm), which no Soul's find offers now
+  if (!ops) for (const r of view.values()) if (partAway(view, r, spot)) advice(r, 'part', `its thing ${r.of} is held, in a slot, gone or more than ${AWAY_M} m away: move the part to it, or remove it`);
   const errors = breaks.filter((b) => b.error).length;
   const counts = { nodes: checked.length, errors, advice: breaks.length - errors, byRule: {} };
   for (const b of breaks) counts.byRule[b.rule] = (counts.byRule[b.rule] ?? 0) + 1;
@@ -201,7 +210,7 @@ export function resolvedRows(batch, plan) {
       ...(Array.isArray(op.uses) ? { uses: op.uses.map((u) => String(u).trim()) } : {}), ...(typeof op.what === 'string' ? { what: op.what.trim() } : {}), ...(op.long === true ? { long: true } : {}) };
     if (op.op === 'about') {
       if (!e.id) { unresolved.push({ i: e.i, node: op.node, status: e.status, ...(e.detail ? { detail: e.detail } : {}) }); continue; }
-      rows.push({ i: e.i, id: e.id, import: String(op.node).split('/').pop(), ...words });
+      rows.push({ i: e.i, id: e.id, ...(op.node !== undefined ? { import: String(op.node).split('/').pop() } : {}), ...words });
       continue;
     }
     const name = String(op.name ?? '').trim();
@@ -250,4 +259,151 @@ export async function namesCheck({ file = null }, ask, print) {
   for (const b of said.breaks) print(b);
   const errors = said.counts.errors;
   return { ok: errors === 0, ...(file ? { file: basename(file), unresolved: unresolved.length } : {}), counts: said.counts, bytes: said.bytes };
+}
+
+// ---- souls#6453: names todo --------------------------------------------------------------------------------------
+
+/** A todo's lines: 200 unless asked, at most 1,000, each at most 120 bytes; a kind's card cut to 40 characters. */
+export const TODO_LIMIT = 200, TODO_MOST = 1000, TODO_BYTES = 120, CARD_CHARS = 40;
+export const TODO_SCALES = ['building', 'place', 'thing', 'part'];
+const COMPASS = ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw'];
+/** Where `b` is from `a` in plan (µm; north is -z, east +x), as a compass word. */
+const sideOf = (a, b) => COMPASS[Math.round(((Math.atan2(b[0] - a[0], -(b[2] - a[2])) * 180 / Math.PI + 360) % 360) / 45) % 8];
+const metres = (um) => { const m = um / 1e6; return `${m < 10 ? Math.round(m * 10) / 10 : Math.round(m)}m`; };
+/** Cut `s` to at most `n` bytes, on a whole character, `…` at the cut. */
+const cut = (s, n) => {
+  if (bytes(s) <= n) return s;
+  let t = s;
+  while (t && bytes(t) > n - 3) t = t.slice(0, -1);
+  return `${t.trimEnd()}…`;
+};
+/** A kind entry's card sentence (`cardWordsOf`'s first line). */
+const cardOf = (e) => { const t = e?.text, k = e?.card?.text; return typeof k === 'string' && typeof t?.[k] === 'string' ? t[k] : typeof k === 'string' && !t ? k : ''; };
+const usable = (e) => !!e && (Object.keys(e.forms ?? {}).length > 0 || Object.keys(e.slots ?? {}).length > 0);
+/** Its import name, a template slug: its name, or one of its aliases. */
+const importOf = (r) => (SLUG.test(r.name ?? '') ? r.name : (r.aliases ?? []).find((a) => SLUG.test(a)));
+
+/**
+ * What lacks names on the copy's rows, most useful first (souls#6453, pure): 1. buildings, rooms and named places with
+ * no title of their own; 2. things a Soul can use (their kind's entry has forms or slots) whose name is only a kind and
+ * counter or an import name; 3. things labelled alike inside one place; 4. usable things with no uses whose kind has no
+ * form either. `in`: a building's or place's id, or its name or an alias exactly; `scale`: one of TODO_SCALES.
+ * → `{ ok, rows: [{ line, op }], of, byTier }`: `line` at most TODO_BYTES (id, kind, its kind's card, its path, the two
+ * nearest named things with metres and side, its act words), `op` an `about` to fill in (id, kind, at m, node).
+ */
+export function todoRows(rows, kinds = {}, { in: inside = null, scale = null, limit = TODO_LIMIT } = {}) {
+  const view = rows instanceof Map ? rows : new Map([...rows].map((r) => [r.id, r]));
+  if (!(Number.isInteger(limit) && limit >= 1 && limit <= TODO_MOST)) return { ok: false, code: 'names.limit', detail: `--limit is 1 to ${TODO_MOST}` };
+  if (scale != null && !TODO_SCALES.includes(scale)) return { ok: false, code: 'names.scale', detail: `--scale is ${TODO_SCALES.join(', ')}` };
+  const entryOf = (r) => kinds?.[r.entry ?? r.kind] ?? kinds?.[r.kind];
+  const ins = insideOf(view), ups = new Map();
+  const up = (r) => { let u = ups.get(r.id); if (!u) ups.set(r.id, (u = chainOf(view, ins, r) ?? upOf(r))); return u; };
+  let place = null;
+  if (inside != null) {
+    const want = fold(String(inside)).trim();
+    place = view.get(String(inside)) ?? null;
+    if (!place) {
+      const hits = [...view.values()].filter((r) => (r.scale === 'building' || r.scale === 'place' || /:place$/.test(r.kind)) && [r.name, ...(r.aliases ?? [])].some((n) => fold(n).trim() === want));
+      if (hits.length !== 1) return { ok: false, code: hits.length ? 'names.in-ambiguous' : 'names.in-unknown', detail: hits.length ? `${hits.length} places are called ${inside}: ${hits.map((h) => h.id).join(', ')}` : `no building or place is called ${inside}` };
+      place = hits[0];
+    }
+  }
+  // A building is one with rooms: a footpath, a stair or a bridge has floors too, and is a thing
+  const housing = new Set();
+  for (const r of view.values()) {
+    if (!/:room$/.test(r.kind)) continue;
+    for (let p = view.get(r.parent), k = 0; p && k < 64; p = view.get(p.parent), k++) if (p.scale === 'building') { housing.add(p.id); break; }
+  }
+  const scaleOfRow = (r) => (r.scale === 'building' ? (housing.has(r.id) ? 'building' : 'thing') : r.parent != null && (r.scale === 'place' || /:(room|place)$/.test(r.kind)) ? 'place' : r.scale === 'thing' || r.scale === 'part' ? r.scale : null);
+  /** Within a tier: buildings, rooms, places in a building, other places; things in a building before the rest. */
+  const subOf = (r, s) => (s === 'building' ? 0 : s === 'place' ? (/:room$/.test(r.kind) ? 1 : r.within ? 2 : 3) : ancestors(view, r).some((a) => housing.has(a.id)) ? 0 : 1);
+  const holds = (r) => !place || r.id === place.id || ancestors(view, r).some((a) => a.id === place.id) || up(r).some((u) => u.id === place.id);
+  // Labels alike in one place (rule 7): named things by their place and label
+  const alike = new Map();
+  for (const r of view.values()) {
+    if (r.soul || isKindRow(r) || !named(r) || (r.scale !== 'thing' && r.scale !== 'part')) continue;
+    const k = `${scopeOf(r, ancestors(view, r))}\n${fold(r.name).trim().replace(/\s+/g, ' ')}`;
+    alike.set(k, (alike.get(k) ?? 0) + 1);
+  }
+  const todo = [];
+  for (const r of view.values()) {
+    const s = scaleOfRow(r);
+    if (!s || r.soul || isKindRow(r) || (scale && s !== scale)) continue;
+    const e = entryOf(r);
+    let tier = 0;
+    if (s === 'building' || s === 'place') { if (!named(r)) tier = 1; }
+    else if (!named(r)) { if (usable(e)) tier = 2; }
+    else if ((alike.get(`${scopeOf(r, ancestors(view, r))}\n${fold(r.name).trim().replace(/\s+/g, ' ')}`) ?? 0) > 1) tier = 3;
+    else if (usable(e) && !Object.keys(e.forms ?? {}).length && !(r.uses ?? []).length) tier = 4;
+    if (!tier || !holds(r)) continue;
+    todo.push({ r, tier, sub: subOf(r, s) });
+  }
+  const byTier = { 1: 0, 2: 0, 3: 0, 4: 0 };
+  for (const t of todo) byTier[t.tier]++;
+  // In each tier by `subOf`, then by path, so a building's lines stand together
+  const collate = new Intl.Collator('en', { numeric: true }).compare;
+  for (const t of todo) t.path = pathOf(up(t.r), t.r);
+  // Places by what they hold, most first (a quarter before a clump of trees)
+  for (const t of todo) if ((t.sub === 2 || t.sub === 3) && ins.places.has(t.r.id)) t.held = ins.holds(t.r.id).length;
+  todo.sort((a, b) => a.tier - b.tier || a.sub - b.sub || (b.held ?? 0) - (a.held ?? 0) || collate(a.path, b.path));
+  const shown = todo.slice(0, limit), memo = new Map();
+  // Where a row stands, µm: its pose, else (a place drawn as an area alone) the middle of its outline
+  const at = (r) => {
+    const p = placeOf(view, r.id, memo);
+    if (p?.posed) return p.pos;
+    const box = ins.places.get(r.id)?.box;
+    return box ? [((box[0] + box[2]) / 2) * 1000, p?.pos?.[1] ?? 0, ((box[1] + box[3]) / 2) * 1000] : null;
+  };
+  const posed = (r) => !!placeOf(view, r.id, memo)?.posed;
+  // The named things a line is placed by: named rows that stand somewhere, not Souls
+  const marks = [...view.values()].filter((r) => named(r) && !r.soul && r.scale && r.scale !== 'soul' && r.scale !== 'region' && !isKindRow(r)).map((r) => ({ r, pos: at(r) })).filter((m) => m.pos);
+  const out = shown.map(({ r, path }) => {
+    const e = entryOf(r), pos = at(r), above = new Set([r.id, ...up(r).map((u) => u.id), ...ancestors(view, r).map((a) => a.id)]);
+    // The nearest two, not a level it is in, not one in the other (a room and its building), not where the other is
+    const near = [];
+    if (pos) {
+      const by = marks.filter((m) => !above.has(m.r.id)).map((m) => ({ m, d: Math.hypot(...m.pos.map((v, k) => v - pos[k])) })).sort((a, b) => a.d - b.d);
+      for (const c of by) {
+        if (near.length === 2) break;
+        const upC = new Set(ancestors(view, c.m.r).map((a) => a.id));
+        if (near.some((n) => upC.has(n.m.r.id) || ancestors(view, n.m.r).some((a) => a.id === c.m.r.id) || Math.hypot(...n.m.pos.map((v, k) => v - c.m.pos[k])) < 500_000)) continue;
+        near.push(c);
+      }
+    }
+    const card = cardOf(e).replace(/\s+/g, ' ').trim();
+    const pieces = { card: card.length > CARD_CHARS ? `${card.slice(0, CARD_CHARS - 1).trimEnd()}…` : card, path, near: near.map(({ m }) => m.r.name), verbs: verbsOf(e).filter((v) => v !== 'walk').join(',') };
+    const kind = plain(r.kind);
+    const lineOf = () => [`${r.id} ${kind}`, pieces.card ? ` "${pieces.card}"` : '', ` in ${pieces.path}`, near.length ? `; near ${near.map(({ m, d }, k) => `${pieces.near[k]} ${metres(d)} ${sideOf(pos, m.pos)}`).join(', ')}` : '', pieces.verbs ? `; does ${pieces.verbs}` : ''].join('');
+    // Over the line's bytes, in turn: the card cut to 16 bytes, then left out; the near names cut to 14, the second
+    // left out; two act words; the path's outer levels left out (its own name and the level nearest it stay); then
+    // the line is cut
+    const over = () => bytes(lineOf()) - TODO_BYTES;
+    if (over() > 0 && bytes(pieces.card) > 16) pieces.card = cut(pieces.card, Math.max(16, bytes(pieces.card) - over()));
+    if (over() > 0) pieces.card = '';
+    pieces.near = pieces.near.map((n) => (over() > 0 && bytes(n) > 14 ? cut(n, Math.max(14, bytes(n) - over())) : n));
+    if (over() > 0 && near.length > 1) near.pop();
+    if (over() > 0) pieces.verbs = pieces.verbs.split(',').slice(0, 2).join(',');
+    for (let levels = pieces.path.split(' / '); over() > 0 && levels.length > 2;) { levels = levels.slice(1); pieces.path = `… / ${levels.join(' / ')}`; }
+    let line = lineOf();
+    if (bytes(line) > TODO_BYTES) line = cut(line, TODO_BYTES);
+    const node = importOf(r);
+    // `at` is where its own pose puts it (as apply-batch finds it); a place drawn as an area alone has none
+    const op = { op: 'about', id: r.id, kind: r.kind, ...(pos && posed(r) ? { at: pos.map((v) => Math.round(v / 1000) / 1000) } : {}), ...(node ? { node } : {}) };
+    return { line, op };
+  });
+  return { ok: true, rows: out, of: todo.length, byTier, ...(place ? { in: place.id } : {}) };
+}
+
+/**
+ * `names todo [--in <place>] [--scale s] [--limit n] [--json] [--out <file>]`: the daemon's `todoRows` on the copy,
+ * printed a line each (`write`, text), or with `json` a souls-named-batch/1 file of one `about` op a line, to fill in;
+ * with `out` written to that file instead. → the summary.
+ */
+export async function namesTodo({ in: inside = null, scale = null, limit = TODO_LIMIT, json = false, out = null }, ask, write) {
+  const said = await ask({ op: 'names', todo: { ...(inside != null ? { in: inside } : {}), ...(scale ? { scale } : {}), limit } });
+  if (!Array.isArray(said.rows)) return said;
+  const { SCHEMA } = await import('./named.mjs');
+  const text = json ? `{"schema": ${JSON.stringify(SCHEMA)}, "ops": [\n${said.rows.map((r) => JSON.stringify(r.op)).join(',\n')}\n]}\n` : said.rows.map((r) => `${r.line}\n`).join('');
+  if (out) writeFileSync(out, text); else write(text);
+  return { ok: true, rows: said.rows.length, of: said.of, byTier: said.byTier, ...(said.in ? { in: said.in } : {}), ...(out ? { file: out, bytes: bytes(text) } : {}) };
 }

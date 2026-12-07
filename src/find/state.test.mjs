@@ -2,7 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { find } from './find.mjs';
-import { stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
+import { aroundOf, doingOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
 
 const everyone = { rule: 'everyone' };
 const kinds = {
@@ -90,4 +90,27 @@ test('a row whose state changed is indexed again by what changed, not rebuilt', 
   after.set('b2', row('b2', 'bench', 'eden:bench', { seated: 1 }));
   assert.deepEqual(ids(find(after, 'taken bench', { kinds })), []);
   assert.deepEqual(ids(find(after, 'free bench', { kinds })), ['b1', 'b2', 'b3']);
+});
+
+test('#6456: a Soul\'s body as facts: what it sits on, holds and takes part in, and whether it is alone', () => {
+  const body = (id, name, rest) => row(id, name, 'souls:body', { scale: 'soul', soul: `s-${id}`, parent: 'g', ...rest });
+  const people = new Map([
+    row('g', 'meadow', 'eden:ground', { scale: 'region' }),
+    row('b1', 'north bench', 'eden:bench', { parent: 'g', pos: [10e6, 0, 0] }),
+    row('bed', 'cot', 'eden:cot', { parent: 'g', pos: [40e6, 0, 0] }),
+    body('ada', 'Ada', { pos: [-5e6, 0, 0] }), row('k', 'basket', 'eden:basket', { parent: 'ada' }),
+    body('bo', 'Bo', { parent: 'b1', pos: [0, 0, 0] }), body('cy', 'Cy', { pos: [11e6, 0, 0] }),
+    body('di', 'Di', { parent: 'bed', pos: [0, 0, 0] }),
+    row('t', 'conversation 2', 'souls:conversation', { scale: null, parent: 'g', members: [{ role: 'a', body: 'bo', soul: 's-bo' }, { role: 'b', body: 'cy', soul: 's-cy' }] }),
+  ].map((r) => [r.id, r]));
+  const sleep = { 'eden:cot': { slots: { bed: { admits: 'body', posture: 'lie' } } }, ...kinds };
+  const around = aroundOf(people, { kinds: sleep, self: 's-cy' }), of = (id) => stateOf(people.get(id), null, people, around);
+  assert.deepEqual(of('ada'), { holding: [{ id: 'k', name: 'basket', kind: 'eden:basket' }], alone: true });
+  assert.deepEqual(of('bo'), { on: { id: 'b1', name: 'north bench', kind: 'eden:bench', posture: 'sit' }, activity: [{ id: 't', word: 'conversation', with: ['you'] }] });
+  assert.deepEqual(of('di'), { on: { id: 'bed', name: 'cot', kind: 'eden:cot', posture: 'lie' }, alone: true });
+  assert.deepEqual(stateWordsOf(of('ada')).map((w) => w.word), ['holding', 'carrying', 'alone']);
+  assert.deepEqual(stateWordsOf(of('di')), [{ word: 'lying', said: 'lying on cot' }, { word: 'alone', said: 'alone (no one within 5 m, in no activity)' }]);
+  assert.equal(doingOf(of('bo')), 'sitting on north bench; in a conversation with you');
+  assert.equal(doingOf({}), null);
+  assert.deepEqual(stateOf(people.get('ada'), null, people), {}, 'without what is around it, nothing of the sort');
 });

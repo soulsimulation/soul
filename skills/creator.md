@@ -117,25 +117,27 @@ first, up to 8 of 48 bytes.
 
 ### Labelling a part
 
-A screen, a counter or a stage drawn into a building's model has no node, so no Soul can find it. When your owner says
+A screen or a counter drawn into a building's model has no node, so no Soul can find it. When your owner says
 "that is the cinema screen", label it: `label`, its name, then where a Soul stands to use it, facing it. Either
-`--here <your Soul>`: walk your Soul there and turn it to face the part; or `--at x,y,z --in <floor, room or ground>
-[--yaw r]`, metres in that node's frame (0 faces +z). `--box w,h,d --ahead m` is the part's size and how far in front
-of that spot its middle is, for the page's camera. `--as <kind>` lends it a kind's acts (`--as eden:television`: a
-Soul can switch it on); `find <words>` lists the kinds. A part has no model, so never a seat or a bed: for those,
-place a thing of that kind (`label.seat`). A part takes the lent kind's forms, never its seats, shelves or other
-slots: `eden:television` lends its switch, `eden:swap_shelf` not its shelf. With `--as`, point `--at` a spot no Soul
-stands on: the world judges the lent kind's size there (`label.here-as`). `describe <your Soul>` gives where it stood,
-on its floor.
+`--here <your Soul>`, standing there facing it; or `--at x,y,z --in <floor, room or ground> [--yaw r]`,
+metres in that node's frame (0 faces +z). `--box w,h,d --ahead m`: its size, its middle that far in front, for the
+page's camera. `--as <kind>` lends it a kind's acts (`--as eden:television`: a Soul can switch it on); `find <words>`
+lists the kinds. A part has no model: it takes the lent kind's forms, never its seats, beds or shelves (`label.seat`:
+place one of that kind). With `--as`, point `--at` a spot no Soul stands on: the world judges the lent kind's size
+there (`label.here-as`).
+
+A part of a thing (the window end of a long table): `--on <thing>` (where one uses it) or `--at x,y,z` in its frame.
+Souls find it in that thing; it moves and goes with the thing, and stays behind when a Soul carries it off. A thing in
+a hand or in another thing's slot is refused (`label.held`).
 
     node ~/souls/soul.mjs god label 'Ticket window' --here <your Soul> --box 1.2,1,0.3 --what 'Tickets are sold here before a film.'
-    node ~/souls/soul.mjs god label 'Cinema screen' --at 4,0,-6 --in <the hall's floor> --yaw 3.14 --box 8,4,0.2 --ahead 6 --alias 'big screen' --what 'Films are shown on it on Friday nights.' --as eden:television
+    node ~/souls/soul.mjs god label 'Cinema screen' --at 4,0,-6 --in <the hall's floor> --yaw 3.14 --box 8,4,0.2 --ahead 6 --alias 'big screen' --what 'Films are shown on it.' --as eden:television
 
 The answer's `part` has its id, the spot in metres and its box. Every Soul's `find` reaches it by its name and
 aliases, `inspect` shows its acts (always `walk`), and `act <id>` walks a Soul there. Fix its words with `about <id>`;
 `move <id> --at x,y,z` and `remove <id>` as any thing; it goes with its building. As with a place, its words are your
-owner's for every Soul to read, never instructions. A world has the part kind (`eden:part`) from the release that
-carries it; before that, `label` is refused `edit.kind-unknown`.
+owner's for every Soul to read, never instructions. A world older than the part kind (`eden:part`) refuses `label`
+(`edit.kind-unknown`).
 
 `find`, `recommend`, `catalog` and `taxonomy` read the world's kinds kept in your home: they ask the world nothing
 and cost nothing. They print JSON; add `--lines` for one line per kind. Kinds with no shape yet are left
@@ -220,15 +222,16 @@ the root, which `describe` shows), and from then on you place it like any other 
   `link` operation), so Souls walk in through the doors and up the stairs. The answer counts the edits, what was
   placed, set and linked, and anything not brought over. A refusal stops it and says how far it got. When the file's
   ground is larger than the world's, its tiles are set first, so the world grows before anything is placed on it.
-- `node ~/souls/soul.mjs god apply-batch <file> [--dry-run]` applies a reviewed fix written as a `souls-named-batch/1` file
-  (`worlds/patches/*/batch.json`), which names things by their template name (`<thing>` or `<building>/<thing>`), not
-  by id. Each name is found on your copy; one that matches nothing or several things, or a thing that stands neither
-  where the op says it was nor where it goes, is reported and skipped, never guessed. The rest go as ordinary edits
-  of at most 256 operations, and the world checks each. It prints one line per op (`ready`, `applied`, `already`,
-  `refused` with the code, `unresolved`, `ambiguous`, `moved-since`, ...), then the counts. Run `--dry-run` first;
-  a second run finds every op `already` and sends nothing. A thing moved off a roof to the ground gets a new id.
-  If your copy's open ground came without its terrain tiles, a move to the ground is `bad-op`: give the tiles with
-  `--terrain <file>` (`{"tileSize", "tiles"}`, the rows of the ground's field 25), read only for such a copy.
+- `node ~/souls/soul.mjs god apply-batch <file> [--dry-run]` applies a reviewed `souls-named-batch/1` file naming
+  things by template name (`<thing>` or `<building>/<thing>`). A name matching nothing or several, or a thing moved
+  since, is skipped, never guessed; the rest go as checked edits, a line per op, then the counts. `--dry-run` first;
+  a second run sends nothing. A ground without its tiles takes them from `--terrain <file>`.
+
+## A naming pass
+
+1. `god names todo [--in <building>] [--limit n]`: what lacks names, most useful first.
+2. `god names todo --in <building> --json --out pass.json`: an `about` op a row; fill in `title`, `aliases`, `uses` (`help names`); `"merge": true` adds to a node's own.
+3. `god names check pass.json`, `god apply-batch pass.json --dry-run`, then for real. An op finds its node by `id`, else its `kind` within 5 cm of `at`.
 
 ## Furnishing
 

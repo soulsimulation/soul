@@ -14,7 +14,7 @@
 //
 // Its words change with `about <id> --title | --alias | --use | --what`, and `remove <id>` removes it. A place does not ride
 // with its building, since it is not under it: `withRiders` adds the same move or removal for every place whose
-// field 107 names a node a batch moves or removes.
+// field 107 names a node a batch moves or removes, and so for every labelled part of a thing (`parts.mjs`, #6450).
 
 import { shapeOf, shapeOps } from './shapes.mjs';
 import { framesOf, put, spotsOf } from './things.mjs';
@@ -81,7 +81,7 @@ export function placeVerbOf(verb, words) {
 /** An id as a batch writes it inside a value: `[{hex: scope}, counter]`. */
 const idValue = (id) => { const [scope, counter] = String(id).split('-'); return [{ hex: scope }, Number(counter)]; };
 /** Field 107's value: `[[scope, counter], level]`, or `[[scope, counter]]` for every storey. */
-const inValue = (at) => [idValue(at.in), ...(at.level !== undefined ? [at.level] : [])];
+export const inValue = (at) => [idValue(at.in), ...(at.level !== undefined ? [at.level] : [])];
 /** A box of `w` by `d` m round (x, z), as its four corners. */
 const box = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 const pairOf = (v, flag) => {
@@ -229,20 +229,42 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
  * `ops` with, for each move or removal of a node, the same for every named place whose field 107 names that node or
  * a building under it (a kiosk on a hall's floor, a building on a deck); a place stands under the open ground, so it
  * does not ride with its building by itself. A removal removes it; a move carries its outline rigidly as the moved
- * node's frame moves and turns. `nodes` is an export of the copy as it is before the batch.
+ * node's frame moves and turns. A labelled part of a thing (#6450: `eden:part`, field 107 its thing) stands beside its
+ * thing, not under it, and goes the same way: removed with it, its own spot carried rigidly. `nodes` is an export of
+ * the copy as it is before the batch.
  */
 export function withRiders(nodes, ops) {
   if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'move' || o?.op === 'remove')) return ops;
-  const places = nodes.filter((n) => plain(n.kind) === 'eden:place' && Array.isArray(n.fields?.[F.IN]) && n.fields[F.IN][0]?.id);
-  if (!places.length) return ops;
+  const tied = (n) => Array.isArray(n.fields?.[F.IN]) && n.fields[F.IN][0]?.id;
+  const places = nodes.filter((n) => plain(n.kind) === 'eden:place' && tied(n)), parts = nodes.filter((n) => plain(n.kind) === 'eden:part' && tied(n) && n.pose);
+  if (!places.length && !parts.length) return ops;
   const byId = new Map(nodes.map((n) => [n.id, n])), frame = framesOf(nodes), out = [...ops];
   const removed = new Set(ops.filter((o) => o?.op === 'remove').map((o) => String(o.node)));
   const reshaped = new Set(ops.filter((o) => o?.op === 'set' && Number(o.field) === F.OUTLINE).map((o) => String(o.node)));
+  const moved = new Set(ops.filter((o) => o?.op === 'move').map((o) => String(o.node)));
   for (const o of ops) {
     if (o?.op !== 'move' && o?.op !== 'remove') continue;
     const id = String(o.node), n = byId.get(id);
     /** Whether building `b` is the moved or removed node, or stands under it. */
     const within = (b) => { for (let x = byId.get(b); x; x = byId.get(x.parent)) if (x.id === id) return true; return false; };
+    // A part under the moved or removed node already goes with it.
+    for (const p of parts.filter((q) => within(q.fields[F.IN][0].id) && !within(q.id) && !removed.has(q.id) && !moved.has(q.id))) {
+      if (o.op === 'remove') { out.push({ op: 'remove', node: p.id }); removed.add(p.id); continue; }
+      const to = movedFrame(o, n, byId, frame);
+      if (!to) continue;
+      // Its spot and facing in the moved node's frame, then in the new one, then in its own parent's.
+      const from = frame(n), was = frame(p), c = Math.cos(from.yaw), s = Math.sin(from.yaw);
+      const dx = was.x - from.x, dz = was.z - from.z, q = put(to, dx * c - dz * s, dx * s + dz * c);
+      const pf = frame(byId.get(p.parent)), ex = q.x - pf.x, ez = q.z - pf.z, pc = Math.cos(pf.yaw), ps = Math.sin(pf.yaw);
+      const lift = Array.isArray(o.atUm) ? Number(o.atUm[1]) - Number(n.pose.at[1]) : Array.isArray(o.at) ? Number(o.at[1]) * 1000 - Number(n.pose.at[1]) : 0;
+      const sup = p.pose.support;
+      out.push({
+        op: 'move', node: p.id, atUm: [Math.round((ex * pc - ez * ps) * 1e6), Math.round(Number(p.pose.at[1]) + lift), Math.round((ex * ps + ez * pc) * 1e6)],
+        orientation: quatOfYaw(was.yaw - from.yaw + to.yaw - pf.yaw),
+        ...(sup ? { support: { which: sup.which, ...(sup.node ? { node: sup.node } : {}), ...(sup.height !== undefined ? { height: Number(sup.height) } : {}) } } : {}),
+      });
+      moved.add(p.id);
+    }
     for (const p of places.filter((q) => within(q.fields[F.IN][0].id) && !removed.has(q.id))) {
       if (o.op === 'remove') { out.push({ op: 'remove', node: p.id }); removed.add(p.id); continue; }
       const to = movedFrame(o, n, byId, frame);
@@ -261,6 +283,8 @@ export function withRiders(nodes, ops) {
   return out;
 }
 
+/** A turn about +y by `yaw` radians, as a pose writes it (`things.mjs` `quatOf`): the first non-zero part positive. */
+const quatOfYaw = (yaw) => { const q = [Math.round(Math.cos(yaw / 2) * 2 ** 30), 0, Math.round(Math.sin(yaw / 2) * 2 ** 30), 0]; return q[0] < 0 || (q[0] === 0 && q[2] < 0) ? q.map((c) => (c === 0 ? 0 : -c)) : q; };
 const yawOf = (o) => (Array.isArray(o) ? 2 * Math.atan2(Number(o[2]), Number(o[0])) : 0);
 /** The frame a move op `o` gives node `n` on the open ground, or null when it names no spot. */
 function movedFrame(o, n, byId, frame) {
