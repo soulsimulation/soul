@@ -1,7 +1,7 @@
 # The search test set
 
 What an owner's agent asks `find` for, with the right answers, so search accuracy is a number (Soul client tranche,
-K02). The set is [`queries.json`](queries.json): 314 queries over three worlds. This page says what each field means
+K02). The set is [`queries.json`](queries.json): 379 queries over three worlds. This page says what each field means
 and how a run is scored. [`run.mjs`](run.mjs) runs it, and [`baseline.json`](baseline.json) is main's score with every
 query the runner can count: the score every later change is held to (see "Running it").
 
@@ -15,8 +15,8 @@ exporter writes, how many rows a Soul's copy held, and the id scope.
 | World | Template | Rows | Queries |
 | --- | --- | --- | --- |
 | `eden` | `worlds/templates/eden-2026.json` | 10,126 | 132 |
-| `mars` | `worlds/templates/mars-two.json` (the Mars campus: Chiba, Mimos, the kitchen, the camps) | 210 | 124 |
-| `hamlet` | `worlds/templates/hello-hamlet.json` (the small world: a cottage, three halls, a pond) | 66 | 58 |
+| `mars` | `worlds/templates/mars-two.json` (the Mars campus: Chiba, Mimos, the kitchen, the camps) | 210 | 156 |
+| `hamlet` | `worlds/templates/hello-hamlet.json` (the small world: a cottage, three halls, a pond) | 66 | 91 |
 
 To build one, from the repository root (the programs are the engine's own, `v2/tools/dev/engine-build.mjs`):
 
@@ -33,8 +33,40 @@ export and seed of the hamlet gave the same hash, ids and names.
 every accepted id still names the row the file says (`name`). A world that differs is not scored; the set is updated
 instead, in its own change (see "Changing the set").
 
-Nobody else is in these worlds. A state query ("a free bench") is judged in that state: every seat free, every piano
-silent, the garden beds bare. A query whose answer depends on another Soul's doing is not in the set yet.
+Eden is empty of others. The hamlet and Mars hold a cast (below); every other state query ("a free bench") is judged
+as the template leaves it: every seat the cast does not take free, every piano silent, the garden beds bare.
+
+## The cast
+
+Two worlds are staged with other Souls before the test Soul asks (souls#6574): the hamlet and Mars. Each world's entry
+in `worlds` has `cast`, one line a Soul: its name, the place it walks to first (`at`, a row's id and name; `in`, the
+name the copy then gives where it stands when that is not the place's own) and one scripted act:
+
+| `act` | Does | The hamlet | Mars |
+| --- | --- | --- | --- |
+| `sit` | sits on `on` | Ada on the cottage's bench | Jo on tea-stool-9 in the Mimos tea room |
+| `hold` | picks up `thing` | | Ivy, the ceramic mug |
+| `stand` | stands alone where it walked | Gus in the lab reading room | Kai in the cinema |
+| `offer` | offers `activity` to the Souls `with` names (`converse start` for a conversation, else `together offer`); `full`: no place is left | Bo a conversation to Cy, in the cottage; Dee a dance to Eli and Fay, at the pond (five places free) | Lu holding hands to Mo, in the gallery (full); Ned a dance to Oz and Pia, by the tire ring (five free) |
+| `accept` | accepts the offer of `from` | Cy; Eli, Fay | Mo; Oz, Pia |
+| `join` | nothing until the scored asks are done (below) | Hal | |
+
+Minds are fake: every act is a command of the runner's, never chosen by a model. The cast is paired into one home
+with the director kit's home ([`../director/home.mjs`](../director/home.mjs)), after the world's batches are applied
+and before the test Soul is paired. The runner then waits until the test Soul's copy shows every act, read by the
+client's own `find` (each Soul by its name: `doing`, `in`; and `what is on`), and fails the run naming each member not
+seen (`Ada (sit on bench): in cottage, knoll, doing nothing`): a half-staged world is never scored.
+
+The cast takes nothing another query accepts where the world allows it: the mug and the stool are no query's answer.
+The hamlet has no seat that is not one (its every seat answers "somewhere to sit"), so Ada takes one of the bench's
+seats, and the rest stay free; the hamlet's other classes are held to `baseline.json` like any change.
+
+A body's id differs from run to run, so an answer in the `soul` and `activity` classes names what does not change:
+`{"soul": "<name>"}` is that Soul's body, `{"activity": "<kind>", "with": ["<name>", …]}` the activity of that kind
+with exactly those members. The runner resolves each on the copy before scoring; one the copy does not hold fails the run.
+
+After the scored asks, each `join` Soul runs the join command that `find something to join` printed for the test
+Soul, and the run checks the test Soul's copy then shows it among that activity's members (souls#6574 A3).
 
 ## A query
 
@@ -59,6 +91,8 @@ names its world; a query's `world` tells them apart.)
   - `place`: a room, or a named spot outdoors (a pond, a plaza, a pier, a shower bay).
   - `thing`: an object (a sofa, a kettle, a ferris wheel).
   - `part`: a part of a building or a thing (a door, a window, a stair, a fridge that is part of a camp's mesh).
+  - `soul`: another Soul, by its body (`souls:body`).
+  - `activity`: what Souls are doing together (a `<kind>_activity`, a conversation).
 - `class`: why the query is hard.
 
 | Class | Meaning | Example | Queries |
@@ -75,13 +109,15 @@ names its world; a query's `world` tells them apart.)
 | `none` | nothing matches | "swimming pool" in Eden, which has a pool table | 29 |
 | `use` | by what the world says this one thing here is used for (its uses, field 109) | "somewhere to skip stones" | 30 |
 | `path` | a place path, names outermost first, as `find` prints it (souls#6452); one fits no chain | "lab-pond-hall / Hall" | 20 |
+| `soul` | another Soul, by what it does, holds, where it is or its name (#6456; the cast) | "who is on the bench", "the one with the mug" | 34 |
+| `activity` | what is on, what one could join, an activity by what it is, where or who is in it (#6457; the cast) | "something to join", "the dance at the race track" | 31 |
 
-By scale: 161 things, 77 places, 59 buildings, 9 regions, 8 parts. Regions and parts are thin because the worlds
+By scale: 161 things, 77 places, 59 buildings, 9 regions, 8 parts, 34 Souls, 31 activities. Regions and parts are thin because the worlds
 name few of them today; lane G's labels add both.
 
 ## The held-out third
 
-`set` is `tune` (209 queries) or `held` (105). Search is tuned on `tune` only. `held` is run to report, never to
+`set` is `tune` (252 queries) or `held` (127). Search is tuned on `tune` only. `held` is run to report, never to
 decide a change, and nobody reads its failures query by query while tuning.
 
 The third was chosen on 5 December 2026 by a rule, not by eye: within each world and class, the queries are ordered
@@ -90,7 +126,9 @@ moves between sets, and a held query is never reworded, re-answered or removed b
 answer is plainly wrong in the data is fixed in a change that says so and shows the row. A query added later is held
 when that same number is divisible by 3. A class added whole is split as the first third was: the `use` class (#6448,
 7 December 2026), ten queries a world, holds the lowest three of each world; the `path` class (souls#6452, 7 December 2026),
-20 queries, the lowest third of each world (Eden 3 of 8, Mars 2 of 6, the hamlet 2 of 6).
+20 queries, the lowest third of each world (Eden 3 of 8, Mars 2 of 6, the hamlet 2 of 6); the `soul` and `activity`
+classes (souls#6574, 7 December 2026), the lowest third of each world (`soul`: the hamlet 6 of 17, Mars 6 of 17;
+`activity`: the hamlet 5 of 16, Mars 5 of 15).
 
 ## A world's uses
 
@@ -192,7 +230,8 @@ templates, `content/kinds` and the engine build tool) is the souls checkout `SOU
 For each world (all three unless `--world` names some) the runner builds it as "The worlds" says, refuses it if the
 facts hash or an accepted id's name differs, serves it with a gateway and a directory, runs its creator's script if
 it has one (`labels`, above; `served()` takes another as `script`) and applies its batches (`batches`, above; or
-`batches` given to `served()`), pairs one test Soul, and asks
+`batches` given to `served()`), stages its cast (`cast`, above; or `cast` given to `served()`), pairs one test Soul,
+waits for its copy to show the cast, and asks
 every query of that Soul's background process with the thin command's own `find` request: the answer
 `souls.mjs find <q>` gets. It prints the measures per set, and per world, class and scale beneath, then every tuning
 query not right at 1 with what was asked, what came back and what was expected. The held-out third prints its measures
