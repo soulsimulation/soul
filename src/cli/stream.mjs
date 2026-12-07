@@ -21,6 +21,7 @@ export function durationMs(text) {
 /**
  * Runs a stream until it is stopped (`stream stop`, a signal), `next` printed its first batch, or a fatal error.
  * `ask(req, ms)` asks the daemon; `print(line)` writes one line. Resolves the exit code: 0, or 1 after a fatal error.
+ * `update()` → `{ update: {from, to} | null, waitMs }`: whether a newer client is served, and when to ask again.
  */
 export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, replay = true, hold = true, next = false, heartbeatMs = null, update = null,
   seconds = 60, patienceMs = 10_000, id = randomUUID(), session = randomUUID(), now = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
@@ -32,7 +33,10 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     catch (e) { held = false; return { ok: false, code: e.code ?? 'failed' }; }
   };
   const ended = new Promise((ok) => { if (signal?.aborted) ok(); else signal?.addEventListener('abort', () => ok(), { once: true }); });
+  let over = false, stopChecks;
+  const quit = new Promise((ok) => { stopChecks = ok; });
   const finish = async (code) => {
+    over = true; stopChecks();
     clearInterval(renewing); clearInterval(beating);
     if (hold) await ask({ op: 'presence', do: 'release', sessionId: session }, patienceMs).catch(() => {});
     return code;
@@ -45,8 +49,21 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     renewing.unref?.();
   }
   if (heartbeatMs) { beating = setInterval(() => line({ kind: 'heartbeat', presence: held ? 'held' : 'none' }), heartbeatMs); beating.unref?.(); }
-  const told = update ? await Promise.resolve(update).catch(() => null) : null;
-  if (told && watched.has('update')) line({ kind: 'update', from: told.from ?? null, to: told.to ?? null, say: 'a newer client is served: run `upgrade`, then tell your owner the new version' });
+  // souls#6839: a newer client served is told as it starts and while it runs, once per version. A check that fails
+  // says nothing and the next is asked as usual; it never stops the stream.
+  if (update && watched.has('update')) {
+    const told = new Set();
+    let wait = 60_000;
+    const check = async () => {
+      const r = await Promise.resolve().then(update).catch(() => null), u = r?.update;
+      if (u?.to && !told.has(u.to) && !over) { told.add(u.to); line({ kind: 'update', from: u.from ?? null, to: u.to, say: 'a newer client is served: run `upgrade`, then tell your owner the new version' }); }
+      if (Number.isFinite(r?.waitMs)) wait = Math.max(100, r.waitMs);
+      return wait;
+    };
+    const first = await check();
+    const sleep = (ms) => new Promise((ok) => { const t = setTimeout(() => ok(false), ms); t.unref?.(); quit.then(() => { clearTimeout(t); ok(true); }); });
+    (async (wait) => { while (!(await sleep(wait)) && !over) wait = await check(); })(first);
+  }
   const printed = new Set(), failed = new Set();
   let since, daemon, backoff = 1000;
   for (;;) {

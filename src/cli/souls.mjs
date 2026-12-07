@@ -241,7 +241,7 @@ import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
 import { mention } from '../home/news.mjs';
-import { clientUpdate, clientVersions, versionReport } from '../upgrade/served.mjs';
+import { clientUpdate, clientVersions, listenerCheck, versionReport } from '../upgrade/served.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
@@ -901,7 +901,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
         process.stdout.on('error', stop); // EPIPE: whoever read the stream has gone
         const code = await stream(ask, (l) => process.stdout.write(JSON.stringify(l) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
-          update: req.stream.kinds.includes('update') ? clientUpdate({ home }).catch(() => null) : null });
+          update: req.stream.kinds.includes('update') ? () => listenerCheck({ home }) : null });
         process.exit(code);
       }
       // #5375: `join` and `carry open` are several steps, each waited for to its end, in one call.
