@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, wri
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { stats, transcriptOf } from './stats.mjs';
 import { achievedOf, causeOf, openTrace } from './trace.mjs';
 
@@ -111,12 +111,12 @@ test('A5: the trace is a local file, and with the network refused it is written 
     globalThis.fetch = no('fetch'); globalThis.WebSocket = class { constructor() { no('WebSocket')(); } };
   `);
   const child = `
-    import { openTrace } from ${JSON.stringify(join(here, 'trace.mjs'))};
-    import { runtimeOf } from ${JSON.stringify(join(here, '../home/home.mjs'))};
+    import { openTrace } from ${JSON.stringify(pathToFileURL(join(here, 'trace.mjs')).href)};
+    import { runtimeOf } from ${JSON.stringify(pathToFileURL(join(here, '../home/home.mjs')).href)};
     const tr = openTrace(runtimeOf(${JSON.stringify(home)}, 's_r10').dir);
     for (const r of ${JSON.stringify(records)}) { const { t, ...rest } = r; tr.write(rest); }
   `;
-  const w = spawnSync(process.execPath, ['--import', refuse, '--input-type=module', '-e', child], { encoding: 'utf8' });
+  const w = spawnSync(process.execPath, ['--import', pathToFileURL(refuse).href, '--input-type=module', '-e', child], { encoding: 'utf8' });
   assert.equal(w.status, 0, w.stderr);
   const s = spawnSync(process.execPath, ['--import', refuse, join(here, 'stats.mjs'), '--home', home, '--soul', 's_r10'], { encoding: 'utf8' });
   assert.equal(s.status, 0, s.stderr);

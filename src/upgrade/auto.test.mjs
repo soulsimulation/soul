@@ -12,7 +12,7 @@ import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { lineOf } from '../home/cast.mjs';
@@ -76,7 +76,7 @@ before(async () => {
   b[b.length - 2] ^= 1;
   writeFileSync(join(served.bad, 'eden.mjs'), b);
   serving = served.v1;
-  const { answer } = await import(SERVE);
+  const { answer } = await import(pathToFileURL(SERVE).href);
   server = createServer((req, res) => {
     const path = new URL(req.url, 'http://x').pathname;
     const a = filesMissing && !path.endsWith('/v1/config') ? null : answer(serving, path);

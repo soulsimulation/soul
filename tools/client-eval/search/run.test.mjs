@@ -75,7 +75,7 @@ test('a creator\'s script: the world\'s labels script, or the one given, from th
   assert.equal(creatorScript(SET.worlds.eden, {}, at), null);
   const mars = creatorScript(SET.worlds.mars, {}, at);
   assert.equal(mars.args[0], join('/souls', 'worlds/patches/mars-labels-20261205/labels.mjs'));
-  assert.equal(mars.args[1], '--god'); assert.match(mars.args[2], /src\/creator\/souls-god\.mjs$/);
+  assert.equal(mars.args[1], '--god'); assert.match(mars.args[2], /src[\\/]creator[\\/]souls-god\.mjs$/);
   assert.deepEqual(mars.opts, { cwd: '/souls', env: { SOULS_HOME: '/h/.souls', SOULS_REPLICA_PKG: '/p' } });
   assert.equal(creatorScript(SET.worlds.hamlet, { script: 'tools/x.mjs' }, at).args[0], join('/souls', 'tools/x.mjs'));
 });
