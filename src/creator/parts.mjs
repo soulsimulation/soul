@@ -2,20 +2,20 @@
 // "the screen in the cinema" is baked into the building's model and has no node, so no Soul can find it. `label`
 // makes one: a thing of the library kind `eden:part`, which has no model and no solids. Its pose is where a Soul
 // stands to use the part, on the floor and facing it, so `walk` goes there; field 108 is the part's own box in the
-// node's frame. Its name, aliases and description are fields 4, 101 and 106, the creator's words, as a named place's
+// node's frame. Its name, aliases, description and uses are fields 4, 101, 106 and 109, the creator's words, as a named place's
 // (`places.mjs`), and `about <id>` changes them as it changes any node's. With `--as <kind>` (field 27) it borrows that
 // kind's entry and offers its forms, as a Mars chair borrows `eden:chair`; never its walk boxes or slots (empty fields
 // 12 and 13), and never a seat or a bed, whose heights come from a model's geometry (SEATDEF). It moves and is removed
 // like any thing, and rides with its building.
 //
 //   label '<name>' (--here <soul> | --at x,y,z --in <floor, room or ground> [--yaw r]) [--box w,h,d [--ahead m]]
-//                  [--alias '<a>' ...] [--what '<words>'] [--as <kind>]
+//                  [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>'] [--as <kind>]
 //
 // --here: where that Soul stands now, facing the way it faces; --at: metres in that node's frame, facing --yaw
 // radians (0 faces +z). --box is the part's width, height and depth in metres, its middle --ahead metres (default 1)
 // in front of where one stands, resting on the floor.
 
-import { ALIASES_MOST, F, NAME_MOST, WHAT_MOST } from './places.mjs';
+import { ALIASES_MOST, F, NAME_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 
 export const PART_VERBS = ['label'];
 /** A labelled part's fields beyond a place's: the kind whose entry it borrows, its box, and its walk boxes and slots
@@ -23,7 +23,7 @@ export const PART_VERBS = ['label'];
 export const F_PART = { AS: 27, BOX: 108, SOLIDS: 12, SLOTS: 13 };
 /** How far in front of where one stands the part's middle is, by default (m). */
 export const AHEAD_M = 1;
-const HOW = "label '<name>' (--here <soul> | --at x,y,z --in <floor, room or ground> [--yaw r]) [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--what '<words>'] [--as <kind>]";
+const HOW = "label '<name>' (--here <soul> | --at x,y,z --in <floor, room or ground> [--yaw r]) [--box w,h,d [--ahead m]] [--alias '<a>' ...] [--use '<use>' ...] [--what '<words>'] [--as <kind>]";
 
 const no = (code, detail) => ({ ok: false, code, detail });
 const usage = (detail) => Object.assign(new Error(detail), { code: 'usage' });
@@ -41,6 +41,9 @@ export function partVerbOf(verb, words) {
   const aliases = [];
   for (let a; (a = take('--alias')) !== undefined;) aliases.push(a);
   if (aliases.length) out.aliases = aliases;
+  const uses = [];
+  for (let u; (u = take('--use')) !== undefined;) uses.push(u);
+  if (uses.length) out.uses = uses;
   if (args.length !== 1 || String(args[0]).startsWith('--')) throw usage(HOW);
   out.name = args[0];
   return out;
@@ -115,6 +118,8 @@ export function partOps(kind, w, { nodes, rows = [], entries = {} }) {
   if (aliases.some((a) => !a) || aliases.length > ALIASES_MOST) return no('label.words', `aliases are 1 to ${ALIASES_MOST} lines of words`);
   const what = w.what === undefined ? undefined : String(w.what).trim();
   if (what !== undefined && (!what || Buffer.byteLength(what) > WHAT_MOST)) return no('label.words', `--what is 1 to ${WHAT_MOST} bytes of words`);
+  const uses = w.uses ?? [], badUses = usesRefusal(uses);
+  if (badUses) return no('label.words', badUses);
   const stand = standOf(w, { nodes, rows });
   if (stand.ok === false) return stand;
   const box = boxOf(w);
@@ -128,6 +133,7 @@ export function partOps(kind, w, { nodes, rows = [], entries = {} }) {
     [F.NAME]: { words: name },
     ...(aliases.length ? { [F.ALIASES]: { words: [...new Set(aliases)].join('\n') } } : {}),
     ...(what ? { [F.WHAT]: { words: what } } : {}),
+    ...(uses.length ? { [F.USES]: { words: usesWords(uses) } } : {}),
     ...(box ? { [F_PART.BOX]: box } : {}),
     // A borrowed kind's bounds and slots would give the part a walk box where Souls stand to use it, and a seat or a
     // shelf in the air with nothing under it: it has neither of its own.

@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { guideText } from '../home/guide.mjs';
 import { leadingSoul, requestOf } from './souls.mjs';
@@ -28,8 +28,14 @@ export function outOfShape(text) {
   for (const m of text.matchAll(/\|\s*(grep|head|tail|jq|tee|sh|bash|xargs)\b/g)) out.push(m[0]);
   // A redirect after the client on its line (a word that starts `>`, `>>`, `2>` or `&>`); a placeholder's `<...>` is not one.
   for (const m of text.matchAll(/soul\.mjs([^\n]*)/g)) if (m[1].split(/\s+/).some((w) => /^[\d&]?>/.test(w))) out.push(m[0]);
+  // souls#6415: a shell block's line is the client in the shape, or the one fetch; no other command.
+  for (const m of text.matchAll(/^```(?:sh|bash|shell|console)\n([\s\S]*?)^```/gm)) {
+    for (const line of m[1].split('\n').map((l) => l.trim()).filter(Boolean)) if (!line.startsWith(`${SHAPE} `) && line !== FETCH) out.push(line);
+  }
   return out;
 }
+/** souls#6415: the one fetch, once per machine; the client checks itself on its first `pair`. */
+export const FETCH = 'curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs';
 
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const SOUL = (n, name) => ({ id: `s_${String(n).repeat(32)}-0`, name, world: 'Eden 2026' });
@@ -57,11 +63,12 @@ test('the checker finds each form out of shape, and passes the shape and a usage
   for (const bad of ['node soul.mjs look', 'node eden.mjs look', 'node my-soul/soul.mjs look', 'cd x && node ~/souls/soul.mjs look',
     "sh -c 'node ~/souls/soul.mjs next'", 'out=$(node ~/souls/soul.mjs next)', 'npm i -g playwright', 'npx playwright install',
     'node ~/souls/soul.mjs --home h look', 'SOULS_HOME=h node ~/souls/soul.mjs look', 'run `cd folder` first',
-    'node ~/souls/soul.mjs look | jq .', 'node ~/souls/soul.mjs next > next.out', 'node ~/souls/soul.mjs next >> log']) {
+    'node ~/souls/soul.mjs look | jq .', 'node ~/souls/soul.mjs next > next.out', 'node ~/souls/soul.mjs next >> log',
+    '```sh\ncurl -fsSO <world>/soul.mjs\n```\n', '```sh\nshasum -a 256 -c soul.mjs.sha256\n```\n']) {
     assert.notDeepEqual(outOfShape(bad), [], bad);
   }
   for (const good of ['node ~/souls/soul.mjs look', 'node ~/souls/soul.mjs <soul> <command>', '`act <x,z | thing id>`',
-    '`ack <id> "<reply>" --close done|failed`', 'node ~/souls/soul.mjs <command> [words]']) {
+    '`ack <id> "<reply>" --close done|failed`', 'node ~/souls/soul.mjs <command> [words]', `\`\`\`sh\n${FETCH}\n\`\`\`\n`]) {
     assert.deepEqual(outOfShape(good), [], good);
   }
 });
@@ -116,4 +123,31 @@ test('A4: a chat with another prefix reads its own in a printed page, never ~/so
 test('A5: help schedule-wake is gone, and no file under skill/ or help/ names it', () => {
   assert.equal(PAGES.includes('schedule-wake'), false);
   for (const [name, text] of texts()) assert.doesNotMatch(text, /schedule-wake/, name);
+});
+
+test('souls#6415 A5: the start page writes every command in the one shape, the one fetch its only other', () => {
+  const page = readFileSync(join(client, 'served/instructions.md'), 'utf8');
+  assert.deepEqual(outOfShape(page), []);
+  assert.ok(page.includes(`\`\`\`sh\n${FETCH}\n\`\`\``), 'the page fetches the client once, into ~/souls');
+  assert.doesNotMatch(page, /shasum|sha256sum|mkdir/, 'no separate check, no folder to make');
+});
+
+test('souls#6415 A5: every line the client builds with its prefix is in the shape, and names the prefix it was given', () => {
+  // In a process of its own: some lines are built once, when their module loads (as under the loader, which sets it first).
+  const strings = (prefix) => {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      const [god, here, doctor, home] = await Promise.all(['src/creator/souls-god.mjs', 'src/pair/here.mjs', 'src/home/doctor.mjs', 'src/soul/home.mjs'].map((f) => import(new URL(f, ${JSON.stringify(pathToFileURL(join(client, '/')).href)}))));
+      const all = [...Object.values(god.FIX), here.startNote('Fern'), doctor.DOCTOR_LINE, home.guideHomeHead([], [])];
+      for (const w of [here.SOUL_WORDS, here.CREATOR_WORDS]) for (const v of Object.values(w)) all.push(typeof v === 'function' ? v(7) : v);
+      process.stdout.write(JSON.stringify(all.filter((t) => t.includes(${JSON.stringify(prefix)}))));`], { cwd: client, env: { PATH: process.env.PATH, SOULS_COMMAND: prefix }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const built = strings(SHAPE);
+  assert.ok(built.length >= 15, `the lines that carry the prefix: ${built.length}`);
+  assert.deepEqual(built.map((t) => [t, outOfShape(t)]).filter(([, bad]) => bad.length), []);
+  // The fallback copy in the chat's own folder: the same lines, with its words.
+  const fallback = strings('node souls/soul.mjs');
+  assert.equal(fallback.length, built.length);
+  assert.ok(fallback.every((t) => !t.includes('~/souls')), 'never the other prefix');
 });

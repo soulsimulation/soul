@@ -87,6 +87,14 @@ export const ERRANDS = [
   { id: 'name-place', does: 'walk', run: (s) => s.act(`walk:${HOUSE}`) },
   { id: 'name-thing', does: 'walk', run: (s) => s.act('walk:plaza fountain') },
   { id: 'name-soul', does: 'walk', run: (s) => s.act('walk:Otto') },
+  // souls#6431: an errand of two acts (walk to the living room, sit in its armchair) is one `plan`, as `help time` writes
+  // it: one seat command, no turn between; its ids come from finds made before it (not counted), and its end is read
+  // from `plan` as the listener would hand it (not counted). Not the kitchen chairs: the probes below need them free.
+  { id: 'plan-walk-sit', does: 'sit', run: async (s) => {
+    const room = await s.id('living room', { quiet: true }), chair = await s.id('armchair', { quiet: true });
+    const set = await s.cli('plan', `act walk:${room}`, `act sit:${chair}`);
+    return set.ok === false ? set : s.planEnd();
+  } },
   // probes: each aims at one refusal cause
   { id: 'probe-ranked', does: 'sit', probe: 'accepted-rank-unstated', run: async (s) => s.act(`sit:${await s.id('kitchen chair 1')}`, `sit:${await s.id('kitchen chair 2')}`) },
   { id: 'probe-lamp-on-again', does: 'use', probe: 'stopped-locally', run: async (s) => s.act(`switch_on:${await s.id('lamp')}`) },
@@ -121,8 +129,9 @@ export function scorecard(records, windows, { stats = null, commands = [] } = {}
     const sends = records.slice(w.from, w.to).filter((r) => r.k === 'send');
     const first = sends[0];
     const cause = first ? (firstAnswer.get(first.seq) ?? 'unanswered') : 'not-sent';
+    const done = sends.filter((x) => achieved.has(x.seq)).length;
     return { id: w.id, does: w.does, ...(w.probe ? { probe: w.probe } : {}), sends: sends.length, commands: commands.filter((c) => c.errand === w.id).length, cause,
-      achieved: sends.some((x) => achieved.has(x.seq)), ...(!ACCEPTED.has(cause) && w.answer?.code ? { code: w.answer.code } : {}),
+      achieved: done > 0, ...(done > 1 ? { actsAchieved: done } : {}), ...(!ACCEPTED.has(cause) && w.answer?.code ? { code: w.answer.code } : {}),
       ...(w.answer?.rose ? { rose: true } : {}) };
   });
   const ordinary = errands.filter((e) => !e.probe), probes = errands.filter((e) => e.probe);
@@ -209,9 +218,10 @@ export async function run({ dir, log = console.log }) {
     const s = {
       cli, otto,
       act: (...acts) => cli('act', ...acts, '--wait'),
-      /** The first id `find` gives for `words` in HOUSE, else anywhere; `named`: the thing named exactly `words`. */
-      async id(words, { named = false } = {}) {
-        const found = (await cli('find', words)).found ?? [];
+      /** The first id `find` gives for `words` in HOUSE, else anywhere; `named`: the thing named exactly `words`;
+       *  `quiet`: not counted as the errand's command. */
+      async id(words, { named = false, quiet = false } = {}) {
+        const found = (await (quiet ? wren.cli : cli)('find', words)).found ?? [];
         const row = named ? found.find((r) => r.id && r.name === words)
           : found.find((r) => r.id && (r.in ?? '').includes(HOUSE)) ?? found.find((r) => r.id && !r.kind?.startsWith('souls:body'));
         if (!row) throw new Error(`nothing found for "${words}"`);
@@ -223,6 +233,15 @@ export async function run({ dir, log = console.log }) {
         const m = /\(([0-9a-f]{32}-\d+)/.exec(String(holding)) ?? /([0-9a-f]{32}-\d+)/.exec(JSON.stringify(holding));
         if (!m) throw new Error(`holding nothing: ${JSON.stringify(holding).slice(0, 120)}`);
         return m[1];
+      },
+      /** souls#6431: the plan's state once it no longer runs (finished, or handed back), read as `plan` gives it. */
+      async planEnd() {
+        for (let k = 0; k < 240; k++) {
+          const p = (await wren.cli('plan')).plan;
+          if (p && p.status !== 'running') return { ok: p.status === 'done', phase: p.status, ...(p.reason ? { code: p.reason } : {}), plan: p };
+          await new Promise((r) => setTimeout(r, 250));
+        }
+        return { ok: false, code: 'plan-never-ended' };
       },
       async accept(word) {
         for (let k = 0; k < 20; k++) {

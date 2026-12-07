@@ -60,6 +60,8 @@ export function namedHome(argv) {
  * own `.souls` is not yet approved never reaches a parent folder's. A command that adds to a home (`adds`, [`ADDS`])
  * never takes a parent folder's: it uses `cwd`'s own `.souls`, a new one when there is none (0.133 Q2: a client in a
  * folder below someone's Souls home must not write into it).
+ * A served client never reaches this rule: its loader (served/loader.mjs) finds the home, one order for every command
+ * and ending at the home beside the client (souls#6415), and sets SOULS_HOME. This rule is a run from the repository's.
  */
 export function findHome({ cwd, env = {}, homedir, adds = false, named = null }) {
   if (named) return resolve(cwd, named);

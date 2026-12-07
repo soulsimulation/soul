@@ -398,7 +398,11 @@ test('#6350 A3: a limit is a whole number from 1 to 50; none asked for is the de
 test('#6350 A3: words past 400 characters are cut and said; the echo is short', () => {
   for (const rows of bothWorld()) {
     for (const long of ['x'.repeat(200_000), 'chair '.repeat(40_000), 'q w e r t y '.repeat(20_000)]) {
-      const t = performance.now(), r = find(rows, long), ms = performance.now() - t;
+      // The best of five: a busy machine (the world job runs four files at once beside their world programs) or a
+      // collection only ever adds time, and once it failed a single 50 ms sample at 83 ms (souls#6642); a find that
+      // read past the cut is slow every time.
+      let r, ms = Infinity;
+      for (let i = 0; i < 5; i++) { const t = performance.now(); r = find(rows, long); ms = Math.min(ms, performance.now() - t); }
       assert.equal(r.cut, 400);
       assert.ok(ms < 50, `${ms} ms`);
       assert.ok(Buffer.byteLength(r.note ?? '') <= 300, r.note);
