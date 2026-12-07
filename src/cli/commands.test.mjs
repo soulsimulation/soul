@@ -81,7 +81,7 @@ test('every verb the creator\'s client answers has a row, and every row is a ver
 
 test('each row\'s help page teaches its command: the page writes it in code', () => {
   const core = readFileSync(join(CLIENT, 'skill/SKILL.md'), 'utf8'), creator = readFileSync(join(CLIENT, 'skills/creator.md'), 'utf8');
-  const writes = (text, c) => [...text.matchAll(/`([^`\n]+)`/g)].some((m) => m[1] === c || m[1].startsWith(`${c} `) || new RegExp(`souls-god(\\.mjs)? ${c}( |$)`).test(m[1]));
+  const writes = (text, c) => [...text.matchAll(/`([^`\n]+)`/g)].some((m) => m[1] === c || m[1].startsWith(`${c} `) || new RegExp(`(souls-god(\\.mjs)?|soul\\.mjs god) ${c}( |$)`).test(m[1]));
   const wrong = [];
   for (const [c, [, , page]] of SOUL) {
     if (page === 'none') continue;
