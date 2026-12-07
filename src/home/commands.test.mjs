@@ -27,24 +27,25 @@
 // - #1137 owner gitignore bytes: not applicable; these commands never write gitignore.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as socketServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, runtimeOf } from './home.mjs';
 import { chooseSoul, exportSoul, importSoul, listSouls } from './commands.mjs';
 import { build } from '../../served/build.mjs';
-import { request } from '../daemon/client.mjs';
+import { assertMode, KEEPS_MODES } from '../../tools/lib/mode.mjs';
+import { stopClient } from '../../tools/lib/stop-client.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 const A = `s_${'ab'.repeat(16)}-1`, B = `s_${'ab'.repeat(16)}-2`;
 const token = (id) => `soul-${id.slice(2)}.${'cd'.repeat(32)}`;
 const json = (file, value, mode = 0o600) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(value), { mode }); chmodSync(file, mode); };
 const read = (file) => JSON.parse(readFileSync(file, 'utf8'));
-const folder = (t) => { const p = mkdtempSync(join(tmpdir(), 'r17b-')); t.after(() => rmSync(p, { recursive: true, force: true })); return p; };
+const folder = (t) => { const p = mkdtempSync(join(tmpdir(), 'r17b-')); t.after(() => rmSync(p, { recursive: true, force: true, maxRetries: 5 })); return p; };
 function fixture(t, ids = [A, B]) {
   const dir = folder(t), home = join(dir, '.souls');
   json(join(home, 'config.json'), { worlds: { eden: { url: 'https://directory.example/eden', gateway: 'wss://gateway.example/v2/ws', history: 'https://history.example/eden/' } }, souls: Object.fromEntries(ids.map((id, i) => [id, { name: i ? 'Say' : 'Mira', world: 'eden' }])) });
@@ -134,7 +135,7 @@ test('A2 carried export/import: real CLI moves exact memory, private token and c
   assert.equal(existsSync(join(home, 'souls', A)), false);
   assert.equal(read(join(home, 'credentials.json')).souls[A], undefined);
   assert.ok(read(join(home, 'credentials.json')).souls[B], 'another Soul stays');
-  assert.equal(statSync(join(transit, 'credentials.json')).mode & 0o777, 0o600);
+  assertMode(join(transit, 'credentials.json'), 0o600);
   assert.deepEqual(read(join(transit, 'credentials.json')), { souls: { [A]: { eden: { token: token(A) } } } });
   for (const [name, bytes] of before) assert.deepEqual(readFileSync(join(transit, 'souls', A, name)), bytes);
   for (const name of ['daemon.lock', 'daemon.sock', 'daemon.log']) assert.equal(existsSync(join(transit, 'souls', A, 'runtime', name)), false);
@@ -144,7 +145,7 @@ test('A2 carried export/import: real CLI moves exact memory, private token and c
   assert.equal(imported.code, 0, imported.out + imported.err);
   assert.equal(existsSync(transit), false);
   assert.equal(read(join(next, 'credentials.json')).souls[A].eden.token, token(A));
-  assert.equal(statSync(join(next, 'credentials.json')).mode & 0o777, 0o600);
+  assertMode(join(next, 'credentials.json'), 0o600);
   for (const [name, bytes] of before) assert.deepEqual(readFileSync(join(next, 'souls', A, name)), bytes);
   assert.deepEqual(read(runtimeOf(next, A).state), state);
   assert.equal(listSouls(next)[0].name, 'Mira'); assert.equal(listSouls(home).length, 1);
@@ -162,11 +163,13 @@ test('A2 move refuses collisions, open credentials and symlinks without removing
   assert.ok(existsSync(join(home, 'souls', A)));
   rmSync(join(home, 'souls', A, 'memory', 'linked'));
   await exportSoul(home, A, transit);
-  chmodSync(join(transit, 'credentials.json'), 0o644);
   const to = join(dir, 'next');
-  assert.throws(() => importSoul(to, transit), { code: 'copy-not-verified' });
-  assert.ok(existsSync(transit)); assert.equal(existsSync(to), false);
-  chmodSync(join(transit, 'credentials.json'), 0o600);
+  if (KEEPS_MODES) { // Windows keeps no mode, so there no credentials are open (seatIsPrivate)
+    chmodSync(join(transit, 'credentials.json'), 0o644);
+    assert.throws(() => importSoul(to, transit), { code: 'copy-not-verified' });
+    assert.ok(existsSync(transit)); assert.equal(existsSync(to), false);
+    chmodSync(join(transit, 'credentials.json'), 0o600);
+  }
   json(join(to, 'config.json'), { worlds: { eden: { url: 'https://other.example/', gateway: 'wss://other.example/v2/ws' } } });
   assert.throws(() => importSoul(to, transit), { code: 'world-conflict' });
   assert.ok(existsSync(transit)); assert.equal(existsSync(join(to, 'credentials.json')), false);
@@ -193,24 +196,25 @@ test('A2 concurrent exports at the stale-lock boundary move once and put the tok
   const preload = join(dir, 'boundary.mjs');
   writeFileSync(preload, `import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { join } from 'node:path';
 const read = fs.readFileSync, write = fs.writeFileSync;
 const stage = process.env.MOVE_STAGE, release = process.env.MOVE_RELEASE;
 const pause = () => { write(stage, 'ready'); const until = Date.now() + 10000; while (!fs.existsSync(release)) { if (Date.now() > until) throw Error('boundary timeout'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); } };
 let reads = 0, copied = false;
 fs.readFileSync = (file, ...args) => {
   let bytes, error; try { bytes = read(file, ...args); } catch (e) { error = e; }
-  if (process.env.MOVE_ROLE === 'contender' && String(file).endsWith('/daemon.lock') && ++reads === 2) pause();
+  if (process.env.MOVE_ROLE === 'contender' && /[\\\\/]daemon\\.lock$/.test(String(file)) && ++reads === 2) pause();
   if (error) throw error; return bytes;
 };
 fs.writeFileSync = (file, ...args) => {
   const result = write(file, ...args);
-  if (process.env.MOVE_ROLE === 'winner' && !copied && String(file).startsWith(process.env.MOVE_OUT + '/credentials.json.')) { copied = true; pause(); }
+  if (process.env.MOVE_ROLE === 'winner' && !copied && String(file).startsWith(join(process.env.MOVE_OUT, 'credentials.json.'))) { copied = true; pause(); }
   return result;
 };
 syncBuiltinESMExports();\n`);
   const launch = (role, out) => {
     const stage = join(dir, `${role}.stage`), release = join(dir, `${role}.release`);
-    const child = spawn(process.execPath, ['--import', preload, CLI, 'export', A, '--out', out], { env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, MOVE_ROLE: role, MOVE_OUT: out, MOVE_STAGE: stage, MOVE_RELEASE: release } });
+    const child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, CLI, 'export', A, '--out', out], { env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, MOVE_ROLE: role, MOVE_OUT: out, MOVE_STAGE: stage, MOVE_RELEASE: release } });
     let stdout = '', stderr = '';
     child.stdout.on('data', (d) => { stdout += d; }); child.stderr.on('data', (d) => { stderr += d; });
     const job = { stage, release, child, ended: false };
@@ -272,7 +276,7 @@ test('A3 carried adopt: W2 asks for an owned grant, never new; connected refusal
   const forced = await cli(next, ['adopt', A, '--force'], { cwd: dir });
   assert.equal(forced.code, 0, forced.out + forced.err); assert.equal(requests.findLast((r) => r.path.endsWith('/request')).body.force, true);
   assert.deepEqual(read(rt.state), { cursor: 'keep', sequence: 11 });
-  assert.equal(statSync(join(next, 'credentials.json')).mode & 0o777, 0o600);
+  assertMode(join(next, 'credentials.json'), 0o600);
   const conflict = join(dir, 'conflict');
   json(join(conflict, 'config.json'), { worlds: { eden: { url: 'https://other.example/eden', gateway: 'wss://other.example/v2/ws' } } });
   assert.equal((await cli(conflict, ['adopt', B, url], { cwd: dir })).value.code, 'world-conflict');
@@ -296,17 +300,17 @@ test('A4 carried doctor: reports, and --fix clears dead locks and repairs mode; 
   assert.deepEqual(told.value.problems.map((p) => [p.case, p.subject]), [['dead-lock', A], ['no-route', 's_ghost']]);
   assert.ok(existsSync(rtA.lock), 'doctor alone removes nothing');
   const up = await cli(home, ['doctor', '--fix']);
-  assert.deepEqual(up.value.fixed.map((f) => [f.case, f.soul ?? null]), [['dead-lock', A], ['credentials-open', null]]);
+  assert.deepEqual(up.value.fixed.map((f) => [f.case, f.soul ?? null]), [['dead-lock', A], ...(KEEPS_MODES ? [['credentials-open', null]] : [])]);
   // souls#6348: the repaired Soul's client is started to prove the repair: a live daemon holds its lock now.
-  t.after(() => request(rtA.socket, { op: 'stop' }).catch(() => {}));
+  t.after(() => stopClient(rtA));
   assert.deepEqual(up.value.problems.map((p) => p.case), ['no-route'], 'the client starts'); assert.notEqual(read(rtA.lock).pid, 2 ** 30); assert.ok(existsSync(rtB.lock));
   assert.ok(!up.out.includes('fabricated-credential-only') && !told.out.includes('fabricated-credential-only'));
-  assert.equal(statSync(join(home, 'credentials.json')).mode & 0o777, 0o600);
+  assertMode(join(home, 'credentials.json'), 0o600);
   await new Promise((ok) => server.close(ok));
   const before = listSouls(home), down = await cli(home, ['doctor']);
   assert.deepEqual(down.value.worlds.map((w) => [w.world, w.answers, w.used]), [['eden', false, true]], 'a world a Soul uses is never called stale');
   assert.deepEqual(listSouls(home), before, 'unreachable never retires a resident');
-  assert.equal((await request(rtA.socket, { op: 'stop' })).ok, true);
+  assert.equal((await stopClient(rtA)).ok, true);
 });
 
 test('A5 served eden.mjs carries the home commands, needs no WASM for list, and keeps every token private', async (t) => {

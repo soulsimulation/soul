@@ -8,6 +8,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { stopClient } from '../../tools/lib/stop-client.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const scratch = join(repo, '.local');
@@ -28,9 +29,13 @@ before(async () => {
 });
 
 after(async () => {
-  if (socket) await request(socket, { op: 'stop' }).catch(() => {});
-  rmSync(dir, { recursive: true, force: true });
+  if (socket) await stopClient(runtimeOf(home, soul));
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); // Windows lets go of an ended process's folder a moment later
 });
+
+// Two processes' clocks agree to the millisecond off Windows. On Windows each V8 counts from the system time it read
+// as it started, at the system timer's 15.6 ms grain, so two processes may disagree by up to two of its ticks.
+const skew = process.platform === 'win32' ? 32 : 0;
 
 async function timed(req) {
   const before = Date.now(), out = await request(socket, req), after = Date.now();
@@ -38,7 +43,7 @@ async function timed(req) {
   assert.match(out.clientNowUtc, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
   const sampled = Date.parse(out.clientNowUtc);
   assert.ok(Number.isFinite(sampled));
-  assert.ok(sampled >= before && sampled <= after, 'sampled during this response, rather than at daemon start');
+  assert.ok(sampled >= before - skew && sampled <= after + skew, 'sampled during this response, rather than at daemon start');
   return { out, sampled, before };
 }
 
@@ -55,7 +60,7 @@ test('look and pending expose UTC without changing the replica sequence or age',
 test('pending samples UTC after its existing wait, for both the listing and nonconsuming check', async () => {
   for (const list of [false, true]) {
     const { out, sampled, before } = await timed({ op: 'pending', list, within: 200 });
-    assert.ok(sampled >= before + 200, 'the clock is sampled after pending finishes waiting');
+    assert.ok(sampled >= before + 200 - skew, 'the clock is sampled after pending finishes waiting');
     if (list) assert.equal(out.at, 0);
     else {
       assert.equal(out.due, false);

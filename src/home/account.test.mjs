@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { accountCommand, accountList, accountPair, addressOf, connectedAccounts, login } from '../account/account.mjs';
+import { assertMode, KEEPS_MODES } from '../../tools/lib/mode.mjs';
 const parent=resolve('.local/w15'); mkdirSync(parent,{recursive:true});
 const home=()=>mkdtempSync(join(parent,'account-'));
 const json=(root,name)=>JSON.parse(readFileSync(join(root,name),'utf8'));
@@ -37,14 +38,14 @@ test('login starts once, resumes without another code, keeps secrets private and
     assert.equal(s.sent.filter(r=>new URL(r.at).pathname.endsWith('/login')).length,1);
     s.ready();assert.equal((await login(root,['--wait','--as','main'],s)).connected,true);
     const creds=json(root,'credentials.json'),config=json(root,'config.json');
-    assert.equal(statSync(join(root,'credentials.json')).mode&0o777,0o600);
-    assert.equal(statSync(root).mode&0o777,0o700);
+    assertMode(join(root,'credentials.json'), 0o600);
+    assertMode(root, 0o700);
     assert.ok(creds.accounts.main.token.startsWith('sacct_'));
     assert.ok(!JSON.stringify(config).includes('sacct_'));assert.ok(!JSON.stringify(connectedAccounts(root)).includes('sacct_'));
     assert.deepEqual(Object.keys(creds.pendingLogins),[]);
     await connected(root,s,'second');assert.equal(connectedAccounts(root).accounts.length,2);
     await accountCommand(root,'accounts',['--use','main'],s);assert.equal(json(root,'config.json').activeAccount,'main');
-    chmodSync(join(root,'credentials.json'),0o644);assert.throws(()=>connectedAccounts(root),{code:'credentials-too-open'});
+    if (KEEPS_MODES) { chmodSync(join(root,'credentials.json'),0o644);assert.throws(()=>connectedAccounts(root),{code:'credentials-too-open'}); }
   }finally{rmSync(root,{recursive:true,force:true});}
 });
 test('account adoption uses exact preview bootstrap and explicit move while preserving memory and account isolation',async()=>{
