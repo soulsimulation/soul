@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { checkRows, resolvedRows } from './names.mjs';
+import { checkRows, resolvedRows, todoRows, TODO_BYTES } from './names.mjs';
 import { requestOf, VERBS } from './souls-god.mjs';
 import { pageOf, pageText } from '../help/pages.mjs';
 
@@ -138,6 +138,85 @@ test('the creator command takes help [<topic>] and names check [<file>]', () => 
   assert.equal(requestOf(['names', 'check']).names.file, null);
   assert.match(requestOf(['names', 'check', 'batch.json']).names.file, /batch\.json$/);
   assert.throws(() => requestOf(['names']), /names check/);
+});
+
+// souls#6453: names todo on the same rows, placed (pos in µm, the world's frame; north is -z)
+const ONE = 2 ** 30, I = [ONE, 0, 0, 0];
+function placed() {
+  const rows = world(), at = { 'b-1': [0, 0, 0], 'r-1': [0, 0, 0], 't-1': [2e6, 0, 0], 'c-1': [0, 500000, 0], 'c-2': [100000, 500000, 0], 'b-2': [50e6, 0, 0],
+    'm-1': [1e6, 0, 0], 'b-3': [0, 0, 80e6], 'l-1': [0, 0, 0] };
+  for (const [id, pos] of Object.entries(at)) Object.assign(rows.get(id), { pos, rot: I });
+  rows.set('n-1', row('n-1', 'bench 9', 'eden:bench', 'r-1', { scale: 'thing', titled: false, pos: [0, 0, -3e6], rot: I }));
+  rows.set('n-2', row('n-2', 'lounge-bench-2', 'eden:bench', 'r-1', { scale: 'thing', pos: [0, 0, 3e6], rot: I }));
+  rows.set('p-1', row('p-1', 'red sofa', 'eden:sofa', 'r-1', { scale: 'thing', pos: [-2e6, 0, 0], rot: I }));
+  rows.set('p-2', row('p-2', 'Red Sofa', 'eden:sofa', 'r-1', { scale: 'thing', pos: [-4e6, 0, 0], rot: I }));
+  rows.set('k-1', row('k-1', 'kiosk 3', 'eden:place', 'g-1', { scale: 'region', pos: [9e6, 0, 0], rot: I }));
+  // a room in the house nobody named, and a footpath: floors under it, no room, so a thing
+  rows.set('r-3', row('r-3', 'room 6', 'eden:room', 'b-3', { scale: 'place', pos: [0, 0, 0], rot: I }));
+  rows.set('f-1', row('f-1', 'footpath 2', 'eden:footpath', 'g-1', { scale: 'building', titled: false, pos: [20e6, 0, 0], rot: I }));
+  // what each is in, nearest first, the named levels only (`rowsOf`'s `up`)
+  for (const r of rows.values()) {
+    r.up = [];
+    for (let p = rows.get(r.parent); p; p = rows.get(p.parent)) if (p.titled) r.up.push({ id: p.id, name: p.name, scale: p.scale, by: 'tree' });
+  }
+  return rows;
+}
+const KINDS = {
+  'eden:bench': { forms: { sit: {} }, card: { text: 'card' }, text: { card: 'A long bench for sitting on, with a back to lean on and room for three.' } },
+  'eden:mattress': { slots: { 0: { posture: 'lie' } } },
+  'eden:sofa': { slots: { 0: { posture: 'sit' } }, card: { text: 'card' }, text: { card: 'A soft seat.' } },
+  'eden:cup': { forms: { drink: {} } },
+  'eden:footpath': { forms: { wander: {} } },
+};
+
+test('names todo: buildings, rooms and places first, then usable things by kind and counter, then alike labels, then things with no use; each line at most 120 bytes', () => {
+  const said = todoRows(placed(), KINDS);
+  assert.equal(said.ok, true);
+  const ids = said.rows.map((r) => r.op.id);
+  // 1: the nameless building, its room, the nameless place; 2: nameless usable things, those in a building with rooms
+  // first (the benches and cups), by path, then the footpath and the mattress (Freeside has no room); the lamp (no
+  // entry) is not listed; 3: the sofas labelled alike in one room; 4: none left (both sofas are 3)
+  assert.deepEqual(ids, ['b-3', 'r-3', 'k-1', 'n-1', 'c-1', 'c-2', 'n-2', 'f-1', 'm-1', 'p-1', 'p-2']);
+  assert.deepEqual(said.byTier, { 1: 3, 2: 6, 3: 2, 4: 0 });
+  for (const { line } of said.rows) assert.ok(Buffer.byteLength(line) <= TODO_BYTES, line);
+  const bench = said.rows.find((r) => r.op.id === 'n-1').line;
+  // over 120 bytes, its card goes first; the two nearest named things, not the levels it is in: the table 3.6 m to its
+  // south-east, the sofa 3.6 m south-west
+  assert.equal(bench, 'n-1 bench in Mars / Mimos / South Lounge / bench 9; near coffee table 3.6m se, red sofa 3.6m sw; does sit');
+  assert.match(said.rows.find((r) => r.op.id === 'p-1').line, /^p-1 sofa "A soft seat\." in Mars \/ Mimos \/ South Lounge \/ red sofa; near /);
+  // an op to fill in: id, kind, where it stands (m), its import name when it has one
+  assert.deepEqual(said.rows.find((r) => r.op.id === 'n-2').op, { op: 'about', id: 'n-2', kind: 'eden:bench', at: [0, 0, 3], node: 'lounge-bench-2' });
+  assert.deepEqual(said.rows.find((r) => r.op.id === 'n-1').op, { op: 'about', id: 'n-1', kind: 'eden:bench', at: [0, 0, -3] });
+  // a sofa named on its own is a thing with no use whose kind has no form: 4
+  const one = placed();
+  one.get('p-2').name = 'window sofa';
+  assert.deepEqual(todoRows(one, KINDS).rows.filter((r) => /^p-/.test(r.op.id)).map((r) => r.op.id), ['p-1', 'p-2']);
+  assert.deepEqual(todoRows(one, KINDS).byTier, { 1: 3, 2: 6, 3: 0, 4: 2 });
+  one.get('p-1').uses = ['nap'];
+  assert.deepEqual(todoRows(one, KINDS).byTier[4], 1);
+});
+
+test('names todo --in, --scale and --limit; a long line is cut to 120 bytes', () => {
+  const rows = placed();
+  assert.deepEqual(todoRows(rows, KINDS, { in: 'South Lounge' }).rows.map((r) => r.op.id), ['n-1', 'c-1', 'c-2', 'n-2', 'p-1', 'p-2']);
+  assert.deepEqual(todoRows(rows, KINDS, { in: 'b-2' }).rows.map((r) => r.op.id), ['m-1']);
+  assert.deepEqual(todoRows(rows, KINDS, { scale: 'building' }).rows.map((r) => r.op.id), ['b-3']);
+  const two = todoRows(rows, KINDS, { limit: 2 });
+  assert.deepEqual([two.rows.length, two.of], [2, 11]);
+  assert.equal(todoRows(rows, KINDS, { in: 'Nowhere' }).code, 'names.in-unknown');
+  assert.equal(todoRows(rows, KINDS, { limit: 1001 }).code, 'names.limit');
+  rows.get('r-1').name = 'A Lounge Whose Name Runs On And On Past Any Sensible Length For A Room In A Building';
+  rows.get('b-1').name = 'Mimos Tower Of The Long Names';
+  for (const { line } of todoRows(rows, KINDS).rows) assert.ok(Buffer.byteLength(line) <= TODO_BYTES, `${Buffer.byteLength(line)}: ${line}`);
+});
+
+test('the creator command takes names todo with its flags', () => {
+  assert.deepEqual(requestOf(['names', 'todo']).names, { todo: true });
+  const r = requestOf(['names', 'todo', '--in', 'Mimos', '--scale', 'thing', '--limit', '50', '--json', '--out', 'todo.json']).names;
+  assert.deepEqual({ ...r, out: r.out.endsWith('todo.json') }, { todo: true, in: 'Mimos', scale: 'thing', limit: 50, json: true, out: true });
+  assert.throws(() => requestOf(['names', 'todo', '--limit', '1001']), /1 to 1000/);
+  assert.throws(() => requestOf(['names', 'todo', '--scale', 'room']), /--scale/);
+  assert.throws(() => requestOf(['names', 'todo', '--in']), /names todo/);
 });
 
 test('help names prints the page, under 2,500 bytes, from the Soul command and the creator command alike', () => {

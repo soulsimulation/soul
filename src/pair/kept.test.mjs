@@ -5,7 +5,7 @@
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { worldsOf } from '../home/home.mjs';
 import { pair } from './pair.mjs';
 import { startWait } from './here.mjs';
+import { assertMode } from '../../tools/lib/mode.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(here, '../cli/souls.mjs');
@@ -81,7 +82,7 @@ test('A1, A2: a start stopped once the poll handed the token over and the next f
   assert.equal((await waiting.done).signal, 'SIGKILL');
 
   assert.deepEqual(worldsOf(home, id), ['w'], 'the token is kept for the world');
-  assert.equal(statSync(join(home, 'credentials.json')).mode & 0o777, 0o600);
+  assertMode(join(home, 'credentials.json'), 0o600);
   const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   assert.deepEqual([config.worlds.w.url, config.worlds.w.gateway, config.souls[id].name], [d.directory, d.gateway, 'Fern']);
   assert.ok(!existsSync(join(home, 'pairing.json')), 'the request is done with');

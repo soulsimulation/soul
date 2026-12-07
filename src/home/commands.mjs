@@ -116,12 +116,15 @@ function setDefault(home, named) {
 /** Stop an existing daemon without starting one just to stop it; wait for its final save and lock release. */
 async function stopForMove(home, soul) {
   const rt = runtimeOf(home, soul), lock = () => read(rt.lock);
+  // Its pid is read before the stop: it releases its lock before it answers, and until its process ends it still works
+  // in its runtime folder, which Windows cannot move or remove.
+  const held = lock().pid;
   if (process.platform === 'win32' || existsSync(rt.socket)) {   // a Windows pipe has no file
     try { await request(rt.socket, { op: 'stop' }); } catch (e) {
       if (!['ENOENT', 'ECONNREFUSED'].includes(e.code)) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
     }
   }
-  for (const until = Date.now() + 5000; alive(lock().pid);) {
+  for (const until = Date.now() + 5000; alive(lock().pid) || (held !== process.pid && alive(held));) {
     if (Date.now() >= until) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
     await new Promise((r) => setTimeout(r, 20));
   }
@@ -344,9 +347,11 @@ export const DASHBOARD_IDLE_MS = 60 * 60_000;
  * address given, for the agent to hand its owner. The page reads this home and its Souls' own clients, nothing else.
  */
 async function openDashboard(home, { within = 15_000 } = {}) {
-  const { spawn } = await import('node:child_process');
+  const { spawn } = await import('node:child_process'), { tmpdir } = await import('node:os');
   const cli = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
-  const child = spawn(process.execPath, [cli, 'dashboard', '--serve'], { detached: true, stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', SOULS_HOME: home } });
+  // It works in the system's temporary folder, so for its hour it holds no folder of the owner's open (Windows could
+  // then neither move nor remove that folder).
+  const child = spawn(process.execPath, [cli, 'dashboard', '--serve'], { detached: true, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', SOULS_HOME: home } });
   const said = await new Promise((ok) => {
     let buf = '';
     const done = (v) => { clearTimeout(timer); child.stdout.destroy(); child.unref(); ok(v); };

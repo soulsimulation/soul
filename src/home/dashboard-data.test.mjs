@@ -16,7 +16,11 @@ const A = 's_dash-a', B = 's_dash-b';
 const put = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, typeof value === 'string' ? value : JSON.stringify(value)); };
 function fixture(t, more = {}) {
   const root = resolve('.local/dashboard-home'); mkdirSync(root, { recursive: true });
-  const home = mkdtempSync(join(root, 'test-')); t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = mkdtempSync(join(root, 'test-')); pages.set(t, []);
+  // A page the test started ends before its home is removed: Windows removes no folder a running process works in.
+  t.after(async () => { for (const pid of pages.get(t)) await ended(pid);
+    // A process Windows has ended lets go of its folder a moment later: Node's own retry for EBUSY covers that moment.
+    rmSync(home, { recursive: true, force: true, maxRetries: 5 }); });
   put(join(home, 'config.json'), { souls: { [A]: { name: 'Mira' }, [B]: { name: 'Say' } }, ...more });
   put(join(home, 'credentials.json'), '{}');
   for (const soul of [A, B]) mkdirSync(join(home, 'souls', soul), { recursive: true });
@@ -40,7 +44,14 @@ async function daemon(t, home, soul, answer) {
 const cli = (home, ...args) => new Promise((ok, fail) => execFile(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home } },
   (e, out, err) => { try { ok(JSON.parse(out.trim().split('\n').at(-1))); } catch { fail(e ?? new Error(err)); } }));
 const read = async (url) => { const u = new URL(url), token = u.hash.slice(1); u.hash = ''; const r = await fetch(new URL('/api/review', u), { headers: { 'x-souls-dashboard': token } }); assert.equal(r.status, 200); return r.json(); };
-const stop = (t, pid) => t.after(() => { try { process.kill(pid); } catch { /* closed already */ } });
+/** The page processes each test started, stopped by its fixture's cleanup. */
+const pages = new Map();
+const stop = (t, pid) => pages.get(t).push(pid);
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+async function ended(pid) {
+  try { process.kill(pid); } catch { return; /* closed already */ }
+  for (const until = Date.now() + 5000; alive(pid) && Date.now() < until;) await new Promise((r) => setTimeout(r, 20));
+}
 
 test('a Soul whose client is not running shows what is on disk, and says so', async (t) => {
   const home = fixture(t), [a, b] = await soulBasics(home, [{ id: A }, { id: B }], { within: 300 });

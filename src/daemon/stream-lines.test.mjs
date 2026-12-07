@@ -1,10 +1,11 @@
 // #5921: the daemon's events as `stream` lines, the kinds a stream prints, and the owner's kept listening answer.
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { STREAM_ALL, STREAM_FATAL, STREAM_KINDS, kindsOf, lineOf, listeningOf, mailLine, setListening, wakeLine } from './stream-lines.mjs';
+import { assertMode } from '../../tools/lib/mode.mjs';
 
 test('an owner message and a wake are lines with their stable ids; replay marks the ones printed at start', () => {
   assert.deepEqual(mailLine({ id: 'm_9', text: 'walk back inside', at: 17 }, { serving: true, replay: true }),
@@ -65,7 +66,7 @@ test('D2: the owner\'s answer is kept in the Soul\'s folder, private, and change
   assert.equal(listeningOf(dir).answer, 'yes');
   setListening(dir, 'no');
   assert.equal(listeningOf(dir).answer, 'no');
-  assert.equal(statSync(join(dir, 'listening.json')).mode & 0o777, 0o600);
+  assertMode(join(dir, 'listening.json'), 0o600);
   assert.equal(setListening(dir, 'maybe'), null);
   assert.equal(JSON.parse(readFileSync(join(dir, 'listening.json'), 'utf8')).answer, 'no', 'an answer that is not one leaves it');
 });

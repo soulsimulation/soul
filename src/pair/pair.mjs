@@ -97,25 +97,37 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   // #6345: each file goes through a temporary name of this process's own: a pairing and a daemon started the moment
   // its token was kept may write the same world's kinds at once, and a shared `.tmp` was renamed from under the other.
   const tmp = `.${process.pid}-${++writes}.tmp`;
-  if (activities) { await writeFile(`${served}${tmp}`, JSON.stringify(activities)); await rename(`${served}${tmp}`, served); } else await rm(served, { force: true });
+  if (activities) { await writeFile(`${served}${tmp}`, JSON.stringify(activities)); await renameOver(`${served}${tmp}`, served); } else await rm(served, { force: true });
   for (const e of list) {
     if (e?.format !== 'souls-entry/1' || typeof e.kind !== 'string' || !/^[\w.:@-]+$/.test(e.kind)) continue;
     const f = `${e.kind.replaceAll(':', '.')}.json`, text = JSON.stringify(e);
     files.push(f);
     if (await readFile(join(dir, f), 'utf8').then((t) => t === text, () => false)) continue;
     await writeFile(join(dir, `${f}${tmp}`), text);
-    await rename(join(dir, `${f}${tmp}`), join(dir, f));
+    await renameOver(join(dir, `${f}${tmp}`), join(dir, f));
     written++;
   }
   const now = new Set(files);
   for (const f of held.files ?? []) if (!now.has(f) && /^[\w.@-]+\.json$/.test(f)) await rm(join(dir, f), { force: true });
   await writeFile(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities) }) + '\n');
-  await rename(`${mark}${tmp}`, mark);
+  await renameOver(`${mark}${tmp}`, mark);
   return { entries: files.length, changed: true, written };
 }
 
 /** Kinds written by this process so far: with its pid, the temporary names no other writer shares (#6345). */
 let writes = 0;
+/**
+ * A rename onto a file another writer is reading or renaming onto at the same moment: POSIX replaces it at once, Windows
+ * refuses for that moment (EPERM, EACCES, EBUSY; souls#6671). There it is tried again, a little later each time.
+ */
+async function renameOver(from, to) {
+  for (let tries = 1; ; tries++) {
+    try { return await rename(from, to); } catch (e) {
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code) || tries === 20) throw e;
+      await new Promise((ok) => setTimeout(ok, 10 * tries));
+    }
+  }
+}
 
 const activitiesFile = (home, world) => join(home, 'kinds', `.activities-${encodeURIComponent(world)}.json`);
 
