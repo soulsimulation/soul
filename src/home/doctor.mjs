@@ -18,6 +18,9 @@
 //   no-history         a world a Soul here uses whose settings name no `history` (souls#6346: a Soul paired before
 //                      pairing read the world's bootstrap); --fix asks the world (`historyOf`) and writes what it names.
 //                      A world that publishes none is a note, not a problem. `upgrade` does the same fill.
+//   home-elsewhere     souls#6570, never a fault (beside the problems, in `also`; `healthy` and --fix do not see it): an
+//                      older home than the one beside the client that was run, by its folder, its Souls' names and the
+//                      one command that moves them (`import <folder>`, elsewhere.mjs); and a Soul left part-way in a move
 //
 // Everything a repair replaces or removes is kept first under `doctor/<when>/`. A Soul's folder, its memory and every
 // login stay as they are: `credentials.json` is never read for more than which Soul holds a login where.
@@ -191,7 +194,8 @@ async function answers(w, get, within) {
  * What is wrong with `home`: `{problems: [{case, subject, say, fix, repair}], worlds}`. `repair` is `fix` (doctor --fix
  * does it), `owner` (it waits for the owner's yes or their step) or `none`. Reads only; asks each world's address once.
  */
-export async function diagnose(home, { get = fetch, within = 1500, platform } = {}) {
+export async function diagnose(home, options = {}) {
+  const { get = fetch, within = 1500, platform } = options;
   const problems = [], notes = unchecked(home, platform);
   const { config, damage } = readConfig(home);
   if (damage) {
@@ -212,7 +216,8 @@ export async function diagnose(home, { get = fetch, within = 1500, platform } = 
       fix: `\`${CLI} doctor --fix\` keeps it and removes it; the Soul's client starts from an empty state and syncs again from the world (its wake rules and queue are lost).` });
   }
   problems.push(...clientProblems(home));
-  if (!config) return { problems, worlds: [], ...(notes.length ? { notes } : {}) };
+  const also = await elsewhere(home, options);
+  if (!config) return { problems, worlds: [], also, ...(notes.length ? { notes } : {}) };
 
   const { held, earlier } = logins(home), worlds = isObject(config.worlds) ? config.worlds : {}, good = lastGood(home);
   for (const [soul, keys] of Object.entries(held)) {
@@ -249,7 +254,15 @@ export async function diagnose(home, { get = fetch, within = 1500, platform } = 
       fix: `Once your owner says yes, \`${CLI} doctor --fix --drop ${w.world}\` takes it out of the settings (a copy is kept).` });
   }
   notes.push(...histories.notes);
-  return { problems, worlds: checked, ...(notes.length ? { notes } : {}) };
+  return { problems, worlds: checked, also, ...(notes.length ? { notes } : {}) };
+}
+
+/** souls#6570: the older homes to name (`home-elsewhere`), read only; none when the client that ran names no home of its own. */
+async function elsewhere(home, { own, list, platform } = {}) {
+  try {
+    const { olderHomes, ownHome } = await import('./elsewhere.mjs');
+    return olderHomes({ home, own: own === undefined ? ownHome() : own, ...(list ? { list } : {}), ...(platform ? { platform } : {}) });
+  } catch { return []; }
 }
 
 /** souls#6347: on Windows the mode of credentials.json says nothing, so doctor says it relies on the user folder: a note, never a fault. */
@@ -428,6 +441,9 @@ async function startProblems(home, fixed, { start = (soul) => call(home, soul, {
 }
 
 const plainly = (problems) => (problems.length ? problems.map((p) => p.say).join(' ') : 'Nothing is wrong with this home that doctor can see.');
+/** souls#6570: the older homes, after the faults; never among them. */
+const elsewhereOf = (d) => (d.also?.length ? { also: d.also } : {});
+const alsoSaid = (d) => (d.also?.length ? ` Also: ${d.also.map((a) => a.say).join(' ')}` : '');
 
 /** `doctor [--fix [--drop <world> ...]]`. */
 export async function doctorCommand(home, args = [], options = {}) {
@@ -438,7 +454,8 @@ export async function doctorCommand(home, args = [], options = {}) {
   let reap; try { reap = reapable({ home, ...options }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
   const reaping = reap.daemons?.length || reap.children?.length ? { reap: { ...reap, then: 'reap' } } : {};
   if (!fix) {
-    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(before.notes ? { notes: before.notes } : {}), ...reaping, say: plainly(before.problems),
+    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,
+      say: plainly(before.problems) + alsoSaid(before),
       ...(before.problems.some((p) => p.repair === 'fix') ? { then: 'doctor --fix' } : {}) };
   }
   const done = repair(home, before.problems, { drop });
@@ -451,6 +468,6 @@ export async function doctorCommand(home, args = [], options = {}) {
   const after = await diagnose(home, options);
   after.problems.push(...await startProblems(home, done.fixed, options));
   return { ok: done.refused.length === 0, healthy: !after.problems.length, fixed: done.fixed, ...(done.refused.length ? { refused: done.refused } : {}),
-    kept: done.kept, problems: after.problems, worlds: after.worlds, ...(after.notes ? { notes: after.notes } : {}), ...reaping,
-    say: `${done.fixed.length ? `Fixed ${done.fixed.length}: ${done.fixed.map((f) => f.did).join('; ')}. ` : 'Nothing was fixed. '}${after.problems.length ? `Left: ${plainly(after.problems)}` : 'Nothing is left.'}` };
+    kept: done.kept, problems: after.problems, worlds: after.worlds, ...(after.notes ? { notes: after.notes } : {}), ...elsewhereOf(after), ...reaping,
+    say: `${done.fixed.length ? `Fixed ${done.fixed.length}: ${done.fixed.map((f) => f.did).join('; ')}. ` : 'Nothing was fixed. '}${after.problems.length ? `Left: ${plainly(after.problems)}` : 'Nothing is left.'}${alsoSaid(after)}` };
 }
