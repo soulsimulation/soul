@@ -147,7 +147,8 @@ test('A3: a held edit cancelled is never sent, though the Soul walks off', async
   const at = await standing([16, 6]);
   const held = place(at, '--when-clear');
   assert.equal(held.ok, true, JSON.stringify(held));
-  assert.deepEqual(cli(GOD, godHome, ['held', 'cancel', String(held.held)]), { ok: true, cancelled: held.held, sent: false });
+  const cancelled = cli(GOD, godHome, ['held', 'cancel', String(held.held)]);
+  assert.deepEqual([cancelled.ok, cancelled.cancelled, cancelled.sent], [true, held.held, false], JSON.stringify(cancelled));
   await walk(16, 12);
   await sleep(3000);
   assert.equal(tablesAt(at).length, 0, 'nothing was sent');

@@ -71,8 +71,8 @@ async function holdEdit(req) {
     refused = a.code;
   }
   const kept = h.hold(edit, box, souls, within, refused);
-  const shown = h.shown(kept);
-  return closing({ ok: true, sent: false, ...shown, held: kept.n, within, ...(refused ? { refused } : {}),
+  const { n: _, ...shown } = h.shown(kept);
+  return closing({ ok: true, sent: false, held: kept.n, ...shown, within, ...(refused ? { refused } : {}),
     say: `held: sent when ${souls.length ? souls.map((s) => s.name).join(', ') : 'the Soul in the way'} ${souls.length > 1 ? 'have' : 'has'} moved, within ${within} min; \`held\` lists it, \`held cancel ${kept.n}\` drops it, \`listen --follow\` prints a line when it goes` }, null, { now: true });
 }
 
