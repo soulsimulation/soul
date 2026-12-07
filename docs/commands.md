@@ -167,13 +167,13 @@ How to read a row:
 | `listen` | `listen [<seconds>] [--follow]` | `events`, `note`, `wakes`, `inbox`, `timedOut`; with `--follow`, lines | skills/creator.md | 0.1.0 |
 | `look` | `look <place\|thing\|soul\|id\|x,z> [--eyes] [--out <f.png\|f.jpg>] [--size <WxH>] [--page <url>]` | `picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `frame`, `version`, `note` | skills/creator.md | 0.1.0 |
 | `map` | `map` | `frame`, `extent`, `buildings`, `named`, `roads`, `zones` | skills/creator.md | 0.1.0 |
-| `move` | `move <id> --at <x,y,z> [--slot <n>] [--facing ...] [--beside\|--near\|--inside\|--against\|--between ...]` \| `move <id>... --by <dx,dz> [--yaw <r>]` | `names`, `did`, `build`, `step` | skills/creator.md | 0.1.0 |
+| `move` | `move <id> --at <x,y,z> [--slot <n>] [--facing ...] [--beside\|--near\|--inside\|--against\|--between ...]` \| `move <id>... --by <dx,dz> [--yaw <r>]` \| `move <id> --in <parent> [--at <x,y,z>]` | `names`, `did`, `build`, `step`, `moved`, `not_carried` | skills/creator.md | 0.1.0 |
 | `name-place` | `name-place '<name>' --around <id>... [--pad <m>]\|--here <soul> [--size <w,d>]\|--rect\|--circle\|--area [--in <b> [--level <n>]] [--alias] [--what]` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `names` | `names check [<souls-named-batch/1 file>]` | lines, then: `file`, `unresolved`, `counts`, `bytes` | skills/creator.md | 0.1.0 |
 | `own` | `own <id> <soul id\|god\|group:<name>\|none> [--private\|--public]` | `names` | skills/creator.md | 0.1.0 |
 | `pair` | `pair <world url> --creator <grant> [--force] [--wait [--within <s>]]`; with `--wait`, pair then start in one call (exit 2: the same call again), connected, `next` the first build; a home that is already the world's creator answers `step` `here` | `step`, `link`, `resumed`, `next`, `say`, `connected`, `world`, `code` | skills/creator.md | 0.1.0 |
 | `pending` | `pending` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief` | skills/creator.md | 0.1.0 |
-| `place` | `place <kind> --in <id> [--at <x,y,z>] [--slot <n>] [--title] [--field <n=v>] [--joins <a,b>] [--beside\|--on\|--facing\|--dir\|--dist\|--near\|--inside\|--against\|--between <id> <id>\|--along <path\|id> --count <n> [--step <m>]] [--row <n>\|--grid <CxR> --gap <m> [--along x\|z]] [--build --step]` \| `place <kind> --path\|--area\|--rect\|--circle ...` | `names`, `defines`, `did`, `build`, `step` | skills/creator.md | 0.1.0 |
+| `place` | `place <kind> --in <id> [--at <x,y,z>] [--slot <n>] [--title] [--field <n=v>] [--state <name=v>] [--stocked [<n>]] [--joins <a,b>] [--beside\|--on\|--facing\|--dir\|--dist\|--near\|--inside\|--against\|--between <id> <id>\|--along <path\|id> --count <n> [--step <m>]] [--row <n>\|--grid <CxR> --gap <m> [--along x\|z]] [--build --step]` \| `place <kind> --path\|--area\|--rect\|--circle ...` | `names`, `defines`, `did`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `prayers` | `prayers [--all]` | `prayers`, `note` | skills/creator.md | 0.1.0 |
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint` | skills/creator.md | 0.1.0 |
@@ -183,10 +183,11 @@ How to read a row:
 | `reshape` | `reshape <place id> <where, as name-place>` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `secret` | `secret` | `secrets`; refused today, as secret.off | none | 0.1.0 |
 | `select` | `select [--kind <k>] [--name <w>] [--in <id>] [--area <x0,z0,x1,z1>] [--near <x,z> [--radius <m>]] [--remove\|--by <dx,dz> [--yaw <r>]]` | `selected`, `things`, `names`, `did` | skills/creator.md | 0.1.0 |
-| `set` | `set <id> <field> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
+| `set` | `set <id> <field name or number> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `sky` | `sky --palette <name>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `start` | `start [--within <s>]` | `step`, `soul`, `name`, `named`, `history`, `entries`, `kinds`, `guide`, `welcome`, `link`, `say`, `device`, `answers` | skills/creator.md | 0.1.0 |
 | `status` | `status` | as the Soul's `status` | skills/creator.md | 0.1.0 |
+| `stock` | `stock <id> [<n>]` | `names`, `build`, `step` | skills/creator.md | 0.4.3 |
 | `stop` | `stop` | none of its own | none | 0.1.0 |
 | `strike` | `strike <x,z\|id>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `taxonomy` | `taxonomy [--lines]` | `kinds`, `categories`, `has` | skills/creator.md | 0.1.0 |

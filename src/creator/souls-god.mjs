@@ -16,14 +16,18 @@
 //                                                by name, its slots and what holds each, what is in it, its marks (R8b)
 //   souls-god.mjs map                            the world at a glance: the extent of what stands, its buildings, named
 //                                                things, roads and zones, each with its centre and size in metres (R8d)
-//   souls-god.mjs place <kind> --in <id> [--at x,y,z] [--slot n] [--title '<name>'] [--field n=v ...]   a new thing;
-//                                                metres in the parent; --title is the name Souls see it by ("rack frame 1")
+//   souls-god.mjs place <kind> --in <id> [--at x,y,z] [--slot n] [--title '<name>'] [--state name=v ...] [--stocked [n]]
+//                                                a new thing; metres in the parent; --title is the name Souls see it by
+//                                                ("rack frame 1"); --state a state field by its kind's name for it (lit)
+//                                                or number (--field too); --stocked its stock counts full, or n (souls#6464)
 //   souls-god.mjs place <part> --in <bay> --slot n [--joins a,b]   a part into a bay's slot makes the joints a Soul's
 //                                                put there makes, or those named (ids, or earlier names in a batch)
 //   souls-god.mjs place <kind> --path '[[x,z],...]' [--width m] | --area '[[x,z],...]' | --rect cx,cz,w,d
 //                         | --circle cx,cz,r [--in <id>] [--field n=v ...]   a road or an area laid on the open ground
 //                                                (metres), as today's place by a shape
 //   souls-god.mjs move <id> --at x,y,z [--slot n]                                     to another spot, same parent
+//   souls-god.mjs move <id> --in <parent> [--at x,y,z]   into another parent: one batch removes it and places it again
+//                                                with its kind, words, state and marks; a new id (`moved`: was, now)
 //   souls-god.mjs move <id> [<id> ...] --by dx,dz [--yaw r]   each that far over (metres), what is in it riding along;
 //                                                on the open ground it keeps its height over the ground
 //   souls-god.mjs select [--kind k] [--name words] [--in id] [--area x0,z0,x1,z1] [--near x,z [--radius m]]
@@ -31,7 +35,9 @@
 //                                                moved in one edit (metres)
 //   souls-god.mjs clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]   copies of it and all in it (doorways
 //                                                and stairs too), the first one step away unless --at (metres)
-//   souls-god.mjs set <id> <field> <value>       one numbered field: an integer, true, false or a name
+//   souls-god.mjs set <id> <field> <value>       one field, by its kind's name for it (lit) or its number: an integer,
+//                                                true, false or a name
+//   souls-god.mjs stock <id> [n]                 its stock counts (a postbox's letters) full, or n
 //   souls-god.mjs remove <id>                    it and everything in it
 //   souls-god.mjs hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun ...] | --closed
 //                                                its opening hours, the whole schedule at once (field 81, E7)
@@ -196,8 +202,8 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve as absolute } from 'node:path';
 import { DEFAULT_PKG, call } from '../daemon/client.mjs';
 import { findHome, makeHome, readSeat, soulsWithTokens, worldsOf } from '../home/home.mjs';
@@ -221,6 +227,7 @@ import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
+import { needsKinds, reparentOps, stateOps } from './state.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -277,6 +284,7 @@ export const VERBS = [
   'sky',
   'start',
   'status',
+  'stock',
   'stop',
   'strike',
   'taxonomy',
@@ -350,6 +358,10 @@ export const FIX = {
   'edit.would-bury': 'a Soul stands there now: wait until it has moved, or choose another place',
   'edit.would-cut-off': 'that would shut a Soul in: leave it a way out, or wait until it has moved',
   'edit.in-use': 'a Soul is using that thing: wait until it is done',
+  'state.unknown': 'name a state field its kind gives (the detail lists them; describe <id> shows them by name), or give its number',
+  'place.no-stock': 'stock only a kind whose entry has a stock section: a postbox, a bookshelf, a crate, a wardrobe',
+  'move.has-contents': 'move or remove what is in it first (the detail names each), then move it',
+  'no-library': `pair with the world first (${commandPrefix()} god pair <world url> --creator <grant>): the pairing keeps its kinds`,
   'relation-unknown': 'describe, and name an id it lists with an `at`',
   'place.no-room': 'no free spot there on your copy, so nothing was sent: `nearest` is the nearest free spot the finder saw (x, z metres in the world); place there with --at, or name another thing or a larger --dist',
   'edit.no-copy': 'the daemon has no copy yet: run status until connected is true',
@@ -474,6 +486,20 @@ const xyz = (t) => {
 };
 /** A field's value as written: an integer, true or false, else a name. */
 const valueOf = (t) => (/^-?\d+$/.test(t) ? Number(t) : t === 'true' ? true : t === 'false' ? false : t);
+/** `--state name=v` and `--field n=v` as `{ name or number: value }`; a name is made its number on the copy (state.mjs). */
+const statesOf = (list) => Object.fromEntries(list.map((f) => {
+  const k = String(f).indexOf('=');
+  if (k <= 0) throw usage(`--state name=value, not ${f}`);
+  return [f.slice(0, k), valueOf(f.slice(k + 1))];
+}));
+/** `--stocked [n]` taken from `args`: n, true (each count full), or undefined. */
+const takeStocked = (args) => {
+  const k = args.indexOf('--stocked');
+  if (k < 0) return undefined;
+  const n = /^\d+$/.test(args[k + 1] ?? '') ? Number(args[k + 1]) : true;
+  args.splice(k, n === true ? 1 : 2);
+  return n;
+};
 const node = (t) => (/^\d+$/.test(String(t)) ? Number(t) : String(t));
 
 /** R8c: `history --at <place> | --thing <id> | --soul <name> [--since <µs>] [--until <µs>]` as the daemon's request. */
@@ -521,24 +547,33 @@ export function opsOf(verb, words, { related = false } = {}) {
     const into = takeOpt(args, '--in') ?? on, at = takeOpt(args, '--at'), slot = takeOpt(args, '--slot');
     const row = takeOpt(args, '--row'), grid = takeOpt(args, '--grid'), gap = takeOpt(args, '--gap'), along = takeOpt(args, '--along');
     const title = takeOpt(args, '--title'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
-    const fields = Object.fromEntries(takeAll(args, '--field').map((f) => { const [n, v] = f.split('='); return [n, valueOf(v)]; }));
-    if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--field n=v]');
+    const fields = statesOf([...takeAll(args, '--field'), ...takeAll(args, '--state')]), stocked = takeStocked(args);
+    if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]');
     const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) };
-    const one = titled({ op: 'place', kind: args[0], in: node(into), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...words });
+    const one = titled({ op: 'place', kind: args[0], in: node(into), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(stocked !== undefined ? { stocked } : {}), ...words });
     const joined = joins === undefined ? {} : { joins: joins.split(',').filter(Boolean).map(node) };
     if (row === undefined && grid === undefined && gap === undefined && along === undefined) return [{ ...one, ...joined, name: 1, ...(at ? { at: xyz(at) } : {}) }];
     if (joins !== undefined) throw usage('--joins names one part\'s joints: place it alone, not in a row or a grid');
     return spotsOf(at, row, grid, gap, along).map((p, i) => ({ ...one, name: i + 1, at: p }));
   }
   if (verb === 'move') {
-    const at = takeOpt(args, '--at'), slot = takeOpt(args, '--slot');
-    if (!args[0] || (!at && !related)) throw usage('move <id> --at x,y,z [--slot n] (or --beside, --facing)');
+    const at = takeOpt(args, '--at'), slot = takeOpt(args, '--slot'), into = takeOpt(args, '--in');
+    // souls#6464: into another parent; the client makes it one batch of remove and place (state.mjs reparentOps)
+    if (into !== undefined) {
+      if (args.length !== 1 || related || slot !== undefined) throw usage('move <id> --in <new parent> [--at x,y,z]: no relation, no --slot');
+      return [{ op: 'move', node: node(args[0]), in: node(into), ...(at ? { at: xyz(at) } : {}) }];
+    }
+    if (!args[0] || (!at && !related)) throw usage('move <id> --at x,y,z [--slot n] (or --beside, --facing, --in)');
     if (!at) return [{ op: 'move', node: node(args[0]), ...(slot !== undefined ? { slot: Number(slot) } : {}) }];
     return [{ op: 'move', node: node(args[0]), at: xyz(at), ...(slot !== undefined ? { slot: Number(slot) } : {}) }];
   }
   if (verb === 'set') {
-    if (args.length !== 3 || !/^\d+$/.test(args[1])) throw usage('set <id> <field number> <value>');
-    return [{ op: 'set', node: node(args[0]), field: Number(args[1]), value: valueOf(args[2]) }];
+    if (args.length !== 3) throw usage('set <id> <field name or number> <value>');
+    return [{ op: 'set', node: node(args[0]), field: /^\d+$/.test(args[1]) ? Number(args[1]) : args[1], value: valueOf(args[2]) }];
+  }
+  if (verb === 'stock') {
+    if (args.length < 1 || args.length > 2 || (args[1] !== undefined && !/^\d+$/.test(args[1]))) throw usage('stock <id> [n]');
+    return [{ op: 'stock', node: node(args[0]), ...(args[1] !== undefined ? { count: Number(args[1]) } : {}) }];
   }
   if (verb === 'hours') {
     const closed = args.indexOf('--closed');
@@ -1428,6 +1463,41 @@ if (isMain(import.meta.url)) {
       req = sent;
       if (chose) asked.say = { ...asked.say, chose };
     }
+    // souls#6464: a move into another parent as one batch of remove and place, and state names and stock as fields,
+    // made on the copy with the home's kinds; a refusal here sends nothing.
+    let moved = null;
+    if (req?.ops) {
+      try {
+        const entries = kindsIn(join(home, 'kinds')), sure = (a) => { if (a?.ok === false) throw Object.assign(new Error(a.detail ?? a.code), a); return a; };
+        const mv = req.ops.length === 1 && req.ops[0]?.op === 'move' && req.ops[0].in !== undefined ? req.ops[0] : null;
+        if (mv) {
+          const tmp = mkdtempSync(join(tmpdir(), 'souls-move-'));
+          let world;
+          try { sure(await ask({ op: 'export', file: join(tmp, 'world.souls.json') }, 120_000)); world = JSON.parse(readFileSync(join(tmp, 'world.souls.json'), 'utf8')); } finally { rmSync(tmp, { recursive: true, force: true }); }
+          const d = sure(await ask({ op: 'describe' }, 15_000)), self = d.nodes.find((n) => n.id === String(mv.node));
+          let into = mv.in, at = mv.at, yaw = self?.yaw;
+          if (!at && self) {
+            // No --at: a free spot inside the new parent's outline (a room's, a building's, a place's), as place --inside
+            const s = sure(await ask({ op: 'space' }, 15_000));
+            try {
+              const r = resolve({ op: 'edit', ops: [{ op: 'place', name: 1, kind: self.kind, in: into }] }, { inside: String(into) }, { ...d, space: s.nodes ?? [], entries });
+              ({ in: into, at } = r.ops[0]);
+              yaw = r.ops[0].yaw ?? yaw;
+            } catch (e) { if (e.code !== 'relation-unknown') throw e; }
+          }
+          const { ops, not_carried } = reparentOps({ node: mv.node, into, at, yaw }, world, entries);
+          req = { ...req, ops };
+          moved = String(mv.node);
+          if (not_carried.length) asked.say = { ...asked.say, not_carried };
+        }
+        let kindOf;
+        if (needsKinds(req.ops)) { const d = sure(await ask({ op: 'describe' }, 15_000)); kindOf = (id) => d.nodes.find((n) => n.id === String(id))?.kind; }
+        req = { ...req, ops: stateOps(req.ops, entries, kindOf) };
+      } catch (e) {
+        out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}), ...(e.holds ? { holds: e.holds } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
+        process.exit(1);
+      }
+    }
     // A place's named joins as its joints, of the type its kind declares (racks, lane C).
     if (req?.ops) {
       try { req = { ...req, ops: withJoins(req.ops, kindsIn(join(home, 'kinds'))) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
@@ -1480,6 +1550,8 @@ if (isMain(import.meta.url)) {
     req = inSession(home, req);
     const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req);
     recordEdit(home, req, answer);
+    // souls#6464: a move into another parent gives the thing a new id, said plainly
+    if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => (Array.isArray(n.at) ? { ...n, at: n.at.map(metres) } : n));
     out(withFix({ ...answer, ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
