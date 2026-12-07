@@ -5,8 +5,8 @@ When: `find` is not enough: several reads, kinds, named places.
 - `find <words> --in <place>` keeps what is inside that place; `--verb <v>` what offers that act.
 - A place path, outermost first, ` / ` between names: `find Eden / Commons / Cafe / counter` is the counter under that chain (levels may be left out). No chain fits: `note` and `unmatched` name the part.
 - Each answer to a path says its `path`; `--path` adds it to any find. Give a path in words; an act still takes the `id`.
-- People: `find who is near me`, `find the one carrying a basket`. A person word (who, someone, anyone, people) keeps only Souls, nearest first; each says what it is `doing` (sitting on, holding, in a conversation with).
-- Activities: `find who is dancing` gives the dance (`members`, `started`) and who is in it; `find something to join` (or `find what can I join`) the open ones, nearest first, each with `free` and its `join` command, as `look`'s `to_join`; `find what is on` all. The calendar: `whatson`.
+- People: `find who is near me`, `find the one carrying a basket`. A person word (who, someone, anyone, people) keeps only Souls, nearest first; each says what it is `doing` (sitting on, holding, in a conversation with). `find someone by the pond` (near, by, beside): who is at that place.
+- Activities: `find who is dancing` gives the dance (`members`, `started`) and who is in it; `find something to join` (or `find what can I join`) the open ones, nearest first, each with `free` and its `join` command, as `look`'s `to_join`; `find what is on` all, `find is there a dance going on` (or happening) the dances. The calendar: `whatson`.
 - Parts: `find the left seat of the bench`: `state`, `act`.
 - `find someone alone` (or `--state alone`): no other body within 5 m and in no activity. A Soul's own line is searched but never shown: `inspect` it.
 - `query '[{"kind":"<kind>","near":"me"}]'`: each thing of that kind within 80 m (else `nearest`).
