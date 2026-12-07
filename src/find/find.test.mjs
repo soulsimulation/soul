@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { metresFrom } from '../daemon/reads.mjs';
 import { freeText, openNear, toJoinLines } from '../together/join.mjs';
-import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, pathHeld, pathParts, placeName, rootsOf, score, tokensOf, verbsOf } from './find.mjs';
+import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, thingParts, tokensOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
 const rows = [
@@ -697,4 +697,82 @@ test('#6452 A3: the path an answer prints, given back, finds that row first', ()
       assert.equal(f.found[0]?.id, r.id, `${p}: ${JSON.stringify(f.found.map((x) => x.id))}`);
     }
   }
+});
+
+// souls#6451: named parts. A park with two benches (the library's bench: two seats, `sit` taking a slot of this) and a
+// pool table whose card names the break end and the cue ball; Bo sits on the near bench's left seat.
+const benchEntry = {
+  card: { text: 'card', category: 'seating', synonyms: ['park_bench', 'seat'] }, text: { card: 'A bench for two.', seating: 'seating', park_bench: 'park bench', seat: 'seat', sit: 'sit' },
+  slots: { left: { admits: 'body', posture: 'sit', most: 1 }, right: { admits: 'body', posture: 'sit', most: 1 } },
+  forms: { sit: { takes: { seat: { type: 'slot', select: { of: 'free_slots', in: 'this', anchor: 'me', order: 'nearest', rank: 1 } } } } },
+};
+const poolEntry = {
+  card: { text: 'card', category: 'game', synonyms: ['billiards'], parts: [{ name: 'cue_ball', at: 'cue_ball' }, { name: 'break_end', at: 'break_end' }] },
+  text: { card: 'A pool table for two players.', game: 'game', billiards: 'billiards', play: 'play', cue_ball: 'cue ball', break_end: 'break end' },
+  slots: { break_end: { admits: 'body', most: 1 }, side: { admits: 'body', most: 1 } },
+  points: { by_break_end: { role: 'stand' }, cue_ball: { role: 'contact' } },
+  forms: { play: { takes: { place: { type: 'slot', select: { of: 'free_slots', in: 'this', anchor: 'me', order: 'nearest', rank: 1 } } } } },
+};
+const binEntry = { slots: { in_1: { admits: 'thing', most: 1 } }, forms: { put_in: { takes: { thing: { type: 'thing' }, place: { type: 'slot' } } } } };
+const partKinds = { 'eden:bench': benchEntry, 'eden:pool_table': poolEntry, 'eden:bin': binEntry };
+const park = () => {
+  const r = (id, name, kind, scale, rest = {}) => ({ id, name, kind, ...(scale ? { scale } : {}), parent: 'ground', path: ['park'], ...rest });
+  return new Map([
+    r('ground', 'park', 'eden:ground', 'region', { parent: null, path: [] }),
+    r('b1', 'bench', 'eden:bench', 'thing', { pos: [5e6, 0, 0], seated: 1 }),
+    r('b2', 'bench', 'eden:bench', 'thing', { pos: [40e6, 0, 0] }),
+    r('pt', 'pool table', 'eden:pool_table', 'thing', { pos: [10e6, 0, 0] }),
+    r('bin', 'litter bin', 'eden:bin', 'thing', { pos: [12e6, 0, 0] }),
+    r('me', 'Oriel', 'souls:body', 'soul', { soul: 's-me', pos: [0, 0, 0] }),
+    r('bo', 'Bo', 'souls:body', 'soul', { soul: 's-bo', parent: 'b1', path: ['park', 'bench'], slot: 1 }),
+  ].map((x) => [x.id, x]));
+};
+const askParts = (rows, words, opts = {}) => find(rows, words, { self: 's-me', kinds: partKinds, parts: true, metres: metresFrom(rows instanceof Map ? rows : new Map(rows.map((x) => [x.id, x])), 'me', { placed: true }), ...opts });
+
+test('#6451: a slot with no card name is named from its posture and its key; a card names the rest', () => {
+  assert.equal(slotName('left', 'sit'), 'left seat');
+  assert.equal(slotName('seat_3', 'sit'), 'seat 3');
+  assert.equal(slotName('s1', 'sit'), 'seat 1');
+  assert.equal(slotName('lower', 'lie'), 'lower bed');
+  assert.equal(slotName('sling', 'lie'), 'sling');
+  assert.equal(slotName('bay_left'), 'bay left');
+  assert.deepEqual(partsOf(poolEntry).map((p) => [p.name, p.at, p.slot]), [['cue ball', 'cue_ball', undefined], ['break end', 'break_end', 1], ['side', 'side', 2]]);
+  assert.deepEqual(partsOf(benchEntry).map((p) => p.name), ['left seat', 'right seat'], 'a point no card names is no part');
+});
+
+test('#6451 A1: "a free seat on the bench" gives a free seat of the nearest bench, with its state and its act', () => {
+  for (const rows of [park(), [...park().values()]]) {
+    const f = askParts(rows, 'a free seat on the bench').found;
+    assert.deepEqual({ ...f[0], apart: undefined }, { id: 'b1/right', name: 'right seat', scale: 'part', of: 'b1', slot: 'right', in: 'bench, park', metres: 5, state: 'free', act: 'sit:b1 seat=b1/right', why: ['part: right seat', 'of: bench'], apart: undefined });
+    const left = f.find((x) => x.id === 'b1/left');
+    assert.ok(!left || f.indexOf(left) > 0, 'the taken seat is not the free one');
+    const taken = askParts(rows, 'the left seat of the bench').found[0];
+    assert.deepEqual([taken.id, taken.state, taken.by], ['b1/left', 'taken', 'Bo']);
+  }
+});
+
+test('#6451 A2: "the break end of the pool table" gives the part its card names, in the table', () => {
+  const f = askParts(park(), 'the break end of the pool table').found[0];
+  assert.deepEqual([f.id, f.name, f.in, f.state, f.act], ['pt/break_end', 'break end', 'pool table, park', 'free', 'play:pt place=pt/break_end']);
+  const ball = askParts(park(), 'cue ball on the pool table').found[0];
+  assert.deepEqual([ball.id, ball.point, ball.act, ball.state], ['pt/cue_ball', 'cue_ball', 'walk:pt', undefined], 'a point: no state, walk to its thing');
+  assert.deepEqual(askParts(park(), 'pool table break end').found.map((x) => x.id)[0], 'pt/break_end', 'a thing\'s words, then its part\'s');
+  // a slot that takes things: the act names what it takes
+  assert.deepEqual(thingParts(park().get('bin'), binEntry, () => []).map((p) => [p.name, p.state, p.act]), [['in 1', 'free', 'put_in:bin thing=<id> place=bin/in_1']]);
+});
+
+test('#6451: a part ranks below its thing; parts are never rows and come only when asked for', () => {
+  assert.deepEqual(askParts(park(), 'bench').found.map((x) => x.id).slice(0, 2), ['b1', 'b2']);
+  assert.ok(!askParts(park(), 'bench').found.some((x) => x.id.includes('/')));
+  assert.deepEqual(askParts(park(), 'pool table').found.map((x) => x.id), ['pt']);
+  assert.ok(!askParts(park(), 'the left seat of the bench', { parts: false }).found.some((x) => x.id.includes('/')), 'without `parts`, no part');
+  assert.equal(park().size, 7, 'the rows are as they were');
+});
+
+test('#6451: words that name a part and its thing alike ask for the thing ("the bunk in the loft" is the bunk)', () => {
+  const bunk = { slots: { lower: { admits: 'body', posture: 'lie' }, upper: { admits: 'body', posture: 'lie' } }, card: { parts: [{ name: 'lower_bunk', at: 'lower' }, { name: 'upper_bunk', at: 'upper' }] }, text: { lower_bunk: 'lower bunk', upper_bunk: 'upper bunk' } };
+  const rows = [{ id: 'loft', name: 'Loft', kind: 'eden:room', scale: 'place', parent: 'g', path: ['barn'] }, { id: 'bed', name: 'loft-bed', kind: 'eden:bunk', scale: 'thing', parent: 'loft', path: ['barn', 'Loft'] }];
+  const ask = (w) => find(rows, w, { kinds: { 'eden:bunk': bunk }, parts: true }).found.map((f) => f.id);
+  assert.equal(ask('the bunk in the barn loft')[0], 'bed');
+  assert.equal(ask('the upper bunk of the loft bed')[0], 'bed/upper');
 });

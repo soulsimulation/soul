@@ -6,6 +6,7 @@ When: an act with parts: a seat, held things, a boat, a dance.
 - Give fallbacks for what others may want (`act sit:<id> sit:<id>`); report which held.
 - Ids after a verb's act are its things: `fill:<cup id> <tap id>`.
 - Another thing's seat: `attend:<id> seat=<bench id>/left`.
+- A thing's parts: `find the break end of the pool table` (or `inspect` the thing: `parts`) gives each `<thing id>/<slot>` with `state` (`free`, `taken`, `by`) and its `act`; `inspect` takes the thing's id (`of`), not the part's.
 - `gait=jog|run` after a walk hurries it.
 - Seated, an act at a thing stands you up; with `--wait` any act rises first by itself (`rose`).
 - A word alone is your body's act or the one here by it (`inspect` your body lists them, with `lasts`); several or none: refused, named.

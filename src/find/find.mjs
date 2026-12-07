@@ -50,10 +50,18 @@
 // `toJoinLines`, at any distance), its free places and the command that joins it. A join word (`JOIN`: "something to
 // join", "what can I join") keeps the activities with a free place and a join command; "what is on" (`ON`) every
 // activity; with a person word, an activity is answered when the words name what it is ("who is dancing").
+//
+// souls#6451: named parts. Asked with `parts` (the find command), the words that name a part of a thing ("the left
+// seat of the bench", "the break end of the pool table") give that part: each part a kind's card names (`card.parts`)
+// and each slot its entry declares (`partsOf`, a slot no card names by its posture and key: "left seat", "seat 3"), of
+// the best things the other words name. A part is worked out from its thing's entry and row at each find, never stored
+// and never a row: its id is `<thing id>/<slot or point>`, it is `in` its thing, a slot says whether it is free and who
+// is in it, and it carries the act that uses it (`sit:<id> seat=<id>/left`). It scores as its thing and its own words,
+// and ranks below its thing when they score the same ("bench" is the bench). A creator's labelled part is a row.
 
 import { insideOf } from '../brief/inside.mjs';
 import { activityWord } from '../together/members.mjs';
-import { aroundOf, doingOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
+import { aroundOf, doingOf, slotStateOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
 
 const byName = new Intl.Collator('en', { numeric: true }).compare;
 const STOP = new Set(['the', 'a', 'an', 'to', 'into', 'onto', 'of', 'in', 'at', 'on', 'for', 'and', 'some', 'somewhere', 'place', 'go', 'walk', 'find', 'near', 'nearest', 'closest', 'me',
@@ -428,7 +436,7 @@ const WORDS_MOST = 400, ECHO = 120;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** #6350: a find's row count: a whole number from 1 to 50, or the default when none is asked for; else the refusal. */
 export const findLimit = (n) => (n == null ? 8 : Number.isInteger(n) && n >= 1 && n <= 50 ? n : { ok: false, code: 'find.limit', detail: 'limit is 1 to 50' });
-function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, spot = null, path: paths = false, joins = null } = {}) {
+function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, spot = null, path: paths = false, joins = null, parts: partsAsked = false } = {}) {
   // souls#6452: a path is read as its last part, kept to the rows whose chain holds the parts before it
   const parts = pathParts(asked), words = parts ? parts.at(-1) : asked, before = parts ? parts.slice(0, -1) : null;
   // #6450: a part its thing left behind is passed over as the asker's own body is (`spot`: where a node is, µm)
@@ -577,7 +585,36 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
     // Best first; among equals the larger (K10: "kitchen" is the room before the kitchen's knife), then nearest, then by name.
     return out.sort((a, b) => b.s - a.s || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.row.name), String(b.row.name)));
   };
+  /** souls#6451: a thing's children, and the name of who or what is in a slot (`you` for the asker). */
+  const kidsOf = (id) => (x ? eachOf(x.kids.get(id)) : [...each()].filter((r) => r.parent === id));
+  const holder = (r) => (self != null && r.soul === self ? 'you' : r.name);
+  /** souls#6451: the parts the words name (`partSplits`) of the best things their other words name (`NAMING`), each
+   *  scored as its thing and its own words (`partScore`); never stored, and no row. */
+  const partsFound = (loose) => {
+    const v = partWordsOf(kinds), kept = hidden, best = new Map();
+    for (const [P, T] of partSplits(words, q, loose)) {
+      if (!P.some((w) => namesAPart(w, v))) continue;
+      const things = rank(T, T.at(-1), true).filter((t) => !t.row.members && t.row.scale !== 'soul' && T.some((w) => NAMING.has(fieldOf(w, t.w)))).slice(0, PART_THINGS);
+      // the words that name a part but name its thing too ("the bunk in the barn loft": a bunk) ask for the thing
+      const said = P.filter((w) => !STATE_SAID.has(w));
+      for (const t of things) {
+        if (said.every((w) => hit(w, t.w.name) || hit(w, t.w.alias) || hit(w, t.w.kind))) continue;
+        for (const p of thingParts(t.row, kinds[t.row.entry ?? t.row.kind], kidsOf, holder)) {
+          const s = partScore(P, p, P.at(-1));
+          if (s && !(best.get(p.id)?.s >= t.s + s)) best.set(p.id, { s: t.s + s, row: t.row, w: t.w, up: [{ id: t.row.id, name: t.row.name, scale: t.row.scale ?? 'thing', by: 'part' }, ...t.up], m: t.m, part: p });
+        }
+      }
+    }
+    hidden = kept;
+    return [...best.values()];
+  };
   let out = rank(q), used = q, unmatched = [], read = [], near = null, known = null, names = null;
+  // souls#6451: the named parts of the things the words name, scored as their thing and their own words, below their thing
+  if (partsAsked && kinds && q.length && !parts && !people && !acts && !does && !is) {
+    // a thing and its part said with no "of" are read only when no row holds every word (a whole name standing in them is not)
+    const found = partsFound(!out.slice(0, PART_THINGS).some((r) => score(q, r.w) > 0));
+    if (found.length) out = [...out, ...found].sort((a, b) => b.s - a.s || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.part?.name ?? a.row.name), String(b.part?.name ?? b.row.name)));
+  }
   // souls#6452: the last part found rows, and none is under the path: nothing, and the part that failed is named
   const offPath = before && !out.length && missed;
   /** Every word the rows hold (K10), and every word of their names, each read once a find. */
@@ -629,8 +666,18 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
     if (!done) byCard();
   }
   const shown = (r) => {
+    if (r.part) return partShown(r);
     const { row, w, up, m } = r, at = inOf(row, up), why = whyOf(used, w, up, inside, does, is);
     return { id: row.id, name: row.name, ...(row.page ? { page: row.page } : {}), kind: row.kind, ...(row.soul ? { soul: row.soul, parent: row.parent } : {}), ...(at ? { in: at } : {}), ...(parts || paths ? { path: pathOf(up, row) } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m) } : {}), ...(w.doingSaid ? { doing: w.doingSaid } : {}), ...(w.act ? activityOf(row, w.act, joins) : {}), ...(why.length ? { why } : {}) };
+  };
+  /** souls#6451: a part as `find` shows it: its id `<thing id>/<slot or point>`, its name, its thing (`of`) and that
+   *  thing's slot or point apart (an id with "/" is no row's: `inspect` takes the thing's), where it is (in its thing),
+   *  a slot's state and who is in it, and the act that uses it. */
+  const partShown = ({ row, up, m, part: p }) => {
+    const at = inOf(row, up);
+    return { id: p.id, name: p.name, scale: 'part', of: p.of, ...(p.slot ? { slot: p.slot } : { point: p.point }), ...(at ? { in: at } : {}),
+      ...(paths ? { path: pathOf(up, p) } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m) } : {}), ...(p.state ? { state: p.state } : {}),
+      ...(p.by ? { by: p.by } : {}), act: p.act, why: [`part: ${p.name}`, `of: ${row.name}`] };
   };
   const found = out.slice(0, limit).map(shown);
   const said = {
@@ -684,8 +731,9 @@ const APART = ['in', 'metres'];
 const HEAD = 3;
 /** K10: the larger of two rows that score the same comes first (catalog §2's scales). */
 const BIG = { region: 5, building: 4, place: 3, soul: 2, activity: 1.5, thing: 1, part: 0 };
-/** How large a found row is (`{row, w}`): its scale's, an activity's (#6457, its words hold `act`) between a Soul's and a thing's. */
-const bigness = ({ row, w }) => BIG[row.scale] ?? (w?.act ? BIG.activity : 1);
+/** How large a found row is (`{row, w}`): its scale's, an activity's (#6457, its words hold `act`) between a Soul's and a
+ *  thing's; a thing's named part (souls#6451, `part`) a part's. */
+const bigness = ({ row, w, part }) => (part ? BIG.part : BIG[row.scale] ?? (w?.act ? BIG.activity : 1));
 /** #6457: what `find` shows of an activity: its word, its members, whether it has started, and, when it is open, its
  *  free places and the command that joins it (`joins`). */
 function activityOf(row, act, joins) {
@@ -882,3 +930,125 @@ const WHY = { name: 'name', id: 'id', alias: 'alias', use: 'use', kind: 'kind', 
 
 /** #5926: a row that is a kind's record (`souls:kind`, any revision), not a place or a thing. */
 export const isKindRow = (r) => /(^|:)kind$/.test(String(r?.kind ?? '').replace(/@.*$/, ''));
+
+// ---- souls#6451: named parts ----------------------------------------------------------------------------------------
+
+/** souls#6451: a posture's word for a body's place in a thing. */
+const PLACE_NOUN = { sit: 'seat', lie: 'bed' };
+/** souls#6451: words that say where a slot is on its thing, not what it is: a slot key of these alone (or of letters
+ *  and a number, `s1`) is named with its posture's word ("left seat", "seat 1"). */
+const WHERE_WORDS = new Set(['left', 'right', 'upper', 'lower', 'front', 'back', 'middle', 'centre', 'center', 'top', 'bottom', 'north', 'south', 'east', 'west', 'one', 'other', 'inner', 'outer', 'near', 'far', 'first', 'second', 'third', 'end']);
+/** souls#6451: a slot's name from its own facts: its key made into words, with its posture's word where the key says
+ *  only where it is: `left` with posture `sit` is "left seat", `seat_3` "seat 3", `s1` "seat 1", `bay_left` "bay left". */
+export function slotName(key, posture) {
+  const words = String(key).toLowerCase().split(/_+|(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])/).filter(Boolean);
+  const noun = PLACE_NOUN[posture], num = (w) => /^\d+$/.test(w), alpha = words.filter((w) => !num(w));
+  if (!noun || words.includes(noun) || !alpha.every((w) => WHERE_WORDS.has(w) || w.length <= 2)) return words.join(' ');
+  return [...alpha.filter((w) => w.length > 2), noun, ...words.filter(num)].join(' ');
+}
+const PARTS = new WeakMap();
+/**
+ * souls#6451: the parts a kind's entry names, worked out from the entry when asked and never stored: each part its card
+ * names (`card.parts`, `{name, aka, at}`, its words as the entry's text says them) at a slot or a point of the entry,
+ * then each slot the card does not name, named by `slotName`. A point the card does not name is no part. Each is
+ * `{at, slot?, name, aka, words}`: `slot` the slot's number in the entry (1, 2, ...), `words` its name's and other
+ * names' words. Kept per entry.
+ */
+export function partsOf(e) {
+  if (!e || typeof e !== 'object') return [];
+  let out = PARTS.get(e);
+  if (out) return out;
+  const said = (k) => (typeof e.text?.[k] === 'string' ? e.text[k] : String(k).replace(/_/g, ' '));
+  const slots = Object.keys(e.slots ?? {}), points = e.points ?? {}, named = new Set(), part = (at, k, name, aka) => {
+    named.add(at);
+    out.push({ at, ...(k >= 0 ? { slot: k + 1 } : {}), name, aka, words: { name: tokensOf(name), aka: aka.flatMap(tokensOf) } });
+  };
+  out = [];
+  for (const p of Array.isArray(e.card?.parts) ? e.card.parts : []) {
+    if (typeof p?.name !== 'string' || typeof p.at !== 'string' || named.has(p.at)) continue;
+    const k = slots.indexOf(p.at);
+    if (k >= 0 || points[p.at]) part(p.at, k, said(p.name), (Array.isArray(p.aka) ? p.aka : []).filter((a) => typeof a === 'string').map(said));
+  }
+  slots.forEach((at, k) => { if (!named.has(at)) part(at, k, slotName(at, e.slots[at]?.posture), []); });
+  PARTS.set(e, out);
+  return out;
+}
+
+/** souls#6451: the act that uses a part of thing `id` (entry `e`): for a slot, the first form whose `takes` selects a
+ *  slot of this thing (no `select`, or one `in` this) and that takes a thing exactly when the slot admits things,
+ *  written as `help acts` writes it (`sit:<id> seat=<id>/left`; a thing it takes as `<name>=<id>`); else a walk to it. */
+export function partAct(id, e, p) {
+  const def = p.slot ? e?.slots?.[p.at] : null;
+  if (def) {
+    for (const [form, f] of Object.entries(e.forms ?? {})) {
+      const takes = Object.entries(f?.takes ?? {}), slot = takes.find(([, t]) => t?.type === 'slot' && (!t.select || t.select.in === 'this'));
+      const things = takes.filter(([, t]) => t?.type === 'thing' && !t.select);
+      if (slot && (def.admits === 'thing') === (things.length > 0)) return [`${form}:${id}`, ...things.map(([n]) => `${n}=<id>`), `${slot[0]}=${id}/${p.at}`].join(' ');
+    }
+  }
+  return `walk:${id}`;
+}
+/** souls#6451: the parts of thing `row` (its entry `e`, `partsOf`), each as `find` and `inspect` give it: `{id:
+ *  "<thing id>/<slot or point>", name, of, slot | point, state?, by?, act}`. A slot's state is `free` while it holds
+ *  fewer than its `most` (else one), `taken` when full, and `by` names who or what is in it: the thing's children
+ *  (`kids(id)`) whose slot (`row.slot`, the record's) is its number, named by `nameOf`. */
+export function thingParts(row, e, kids, nameOf = (r) => r.name) {
+  const list = partsOf(e);
+  if (!list.length) return [];
+  const inIt = list.some((p) => p.slot) ? [...kids(row.id)] : [];
+  return list.map((p) => {
+    const s = p.slot ? slotStateOf(e.slots[p.at], inIt.filter((r) => r.slot === p.slot), nameOf) : null;
+    return { id: `${row.id}/${p.at}`, name: p.name, of: row.id, ...(p.slot ? { slot: p.at } : { point: p.at }), ...(s ?? {}), act: partAct(row.id, e, p), part: p };
+  });
+}
+
+const PART_WORDS = new WeakMap();
+/** souls#6451: every word of a part's names in `kinds` (`partsOf`), by stem, kept per kinds: a find whose words hold
+ *  none of them asks for no part. */
+function partWordsOf(kinds) {
+  let v = PART_WORDS.get(kinds);
+  if (!v) {
+    const words = new Set();
+    for (const e of Object.values(kinds)) for (const p of partsOf(e)) for (const w of [...p.words.name, ...p.words.aka]) words.add(w);
+    PART_WORDS.set(kinds, (v = { stems: new Set([...words].map(stem)), words: [...words] }));
+  }
+  return v;
+}
+const namesAPart = (w, v) => v.stems.has(stem(w)) || (begins(w) && v.words.some((k) => k.startsWith(w)));
+/** souls#6451: the words a slot's state is asked by. */
+const SLOT_WORDS = { free: ['free', 'empty', 'vacant', 'available', 'unused'], taken: ['taken', 'occupied', 'busy', 'full'] };
+const STATE_SAID = new Set(Object.values(SLOT_WORDS).flat());
+/** souls#6451: what words `P` score on part `p` (`thingParts`): 5 a word in its name, 4 in another name, 2 a word of
+ *  its state ("free"); a word it holds nowhere scores nothing, and so do words that name none of its names. A name the
+ *  words are in full adds 6, the word wanted (`h`) as the word a name ends on HEAD. */
+export function partScore(P, p, h) {
+  let s = 0, named = false;
+  const state = SLOT_WORDS[p.state] ?? [];
+  for (const w of P) {
+    if (hit(w, p.part.words.name)) { s += 5; named = true; }
+    else if (hit(w, p.part.words.aka)) { s += 4; named = true; }
+    else if (state.includes(w)) s += 2;
+    else return 0;
+  }
+  if (!named) return 0;
+  const names = [p.part.words.name, ...p.part.aka.map(tokensOf)].filter((n) => n.length);
+  if (names.some((n) => n.join(' ') === P.join(' '))) s += 6;
+  const last = (n) => n.filter((t) => !/^\d+$/.test(t)).at(-1);
+  if (h && names.some((n) => last(n) === h || (last(n) && stem(last(n)) === stem(h)))) s += HEAD;
+  return s;
+}
+/** souls#6451: the ways the words name a part of a thing, each `[part's words, thing's words]`: "x of y" (or on, in,
+ *  at), the part before and its thing after; else, when `loose` (no row holds every word), a thing's words and then its
+ *  part's ("the pool table's break end", "bench left seat"). */
+function partSplits(words, q, loose) {
+  const m = /^(.*?)\b(?:of|on|in|at)\b(.*)$/.exec(fold(words));
+  if (m) { const P = tokensOf(m[1]), T = tokensOf(m[2]); return P.length && T.length ? [[P, T]] : []; }
+  const w = q.filter((x) => x.length > 1);
+  return loose && w.length > 1 && w.length <= PART_WORDS_MOST ? w.slice(1).map((_, i) => [w.slice(i + 1), w.slice(0, i + 1)]) : [];
+}
+/** souls#6451: the words a thing's own fields must hold one of for its parts to be read: what names it, never only
+ *  where it is, its state or its uses. */
+const NAMING = new Set(['name', 'id', 'alias', 'kind', 'what']);
+/** souls#6451: the things a find reads the parts of, best first; and how many words a thing and part said with no
+ *  "of" are read for. */
+const PART_THINGS = 12, PART_WORDS_MOST = 6;
