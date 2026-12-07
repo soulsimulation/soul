@@ -29,6 +29,7 @@ import { cpus, loadavg, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
+import { command, makeHome, pairInto } from '../director/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -41,12 +42,16 @@ export const SET = JSON.parse(readFileSync(join(here, 'queries.json'), 'utf8'));
 // ---- Scoring (pure) ------------------------------------------------------------------------------------------------
 
 /** A row's scale (README, "Wrong scale"): its own field once rows carry one, else `region` for the world's regions and
- *  root, else what `scaleOfKind` says for its kind without the namespace, else `thing`. */
+ *  root, `soul` for a Soul's body, `activity` for an activity, else what `scaleOfKind` says for its kind without the
+ *  namespace, else `thing`. */
 export function scaleOf(row, world, scaleOfKind = SET.scaleOfKind) {
   if (!row) return null;
   if (row.scale) return row.scale;
   if (row.root || (world.regions ?? []).includes(row.id)) return 'region';
   const k = String(row.kind ?? '').replace(/@.*$/, '').replace(/^.*:/, '');
+  // #6574: a Soul's body is a `soul`; an activity (a `<kind>_activity`, a conversation, a give) an `activity`
+  if (row.kind === 'souls:body' || String(row.kind).startsWith('souls:body@')) return 'soul';
+  if (row.members || /_activity$/.test(k) || /^souls:(conversation|give)(@|$)/.test(String(row.kind))) return 'activity';
   for (const [scale, kinds] of Object.entries(scaleOfKind)) if (kinds.includes(k)) return scale;
   return 'thing';
 }
@@ -234,6 +239,11 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   const { m } = await run(join(bin, 'directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1',
     '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'), '--gateway-tokens', join(w, 'tokens')], /listening on (\S+)\n/);
   const directory = `http://${m[1]}`;
+  // #6574: the world's cast (`options.cast`, else the world's `cast`) is staged before the test Soul is paired, in a home
+  // of its own; the test Soul's copy is checked to show every act before anything is asked.
+  const where = { directory, world: 'local', gateway: `ws://127.0.0.1:${gw}/v2/ws`, page: 'http://127.0.0.1:1/' };
+  const castList = options.cast ?? world.cast ?? [];
+  const cast = castList.length ? { cast: castList, ...(await stageCast(castList, where, join(dir, 'cast'), pkg, (l) => console.log(`${name}: ${l}`))) } : null;
   // One test Soul through the real pairing path: the client asks, the test owner approves, the token comes back.
   const folder = join(dir, 'searcher'), home = join(folder, '.souls');
   mkdirSync(folder);
@@ -259,6 +269,7 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     const c = await ask({ op: 'context', words: '', kinds: true });
     return c.total >= world.rows;
   }, 90_000);
+  if (cast) cast.view = await castSeen(name, ask, castList).catch(async (e) => { await ask({ op: 'stop' }, 5000).catch(() => {}); await cast.stop(); throw e; });
   // Every row the copy names, as the client's own `context` read gives them (the read the set's answers were taken by).
   for (let cursor = 0; cursor !== undefined;) {
     const c = await ask({ op: 'context', words: '', kinds: true, cursor });
@@ -268,6 +279,7 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   // A world scored is stopped before the next is built, so no world's clock runs beside another's timings.
   const stop = async () => {
     await ask({ op: 'stop' }, 5000).catch(() => {});
+    await cast?.stop().catch(() => {});
     await stopAll(procs.splice(0));
   };
   // #6190: the Soul is scored with no body; then it is named, so it joins the world, and its body's id is given.
@@ -275,7 +287,7 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     await run(process.execPath, [join(repo, 'src/cli/souls.mjs'), 'profile', 'name', 'Searcher', '--soul', soul], null, { cwd: folder, env: { SOULS_HOME: home, SOULS_REPLICA_PKG: pkg } });
     return waitFor(`${name}'s Soul's body`, async () => (await ask({ op: 'status' })).body, 30_000);
   };
-  return { ask, rows, stop, born };
+  return { ask, rows, stop, born, cast };
 }
 
 /** souls#6452 A3: the named rows whose printed path is given back, at most `n` a world: not a kind's record and not a
@@ -325,6 +337,142 @@ async function partsInspected(results, ask) {
   return bad;
 }
 
+// ---- The cast (#6574) ----------------------------------------------------------------------------------------------
+
+/** A cast member's line, as the runner names it when it fails: `Ada (sit on bench)`. */
+export const castLine = (c) => `${c.name} (${{
+  sit: () => `sit on ${c.on?.name}`, hold: () => `hold ${c.thing?.name}`, stand: () => `stand alone at ${c.at?.name}`,
+  offer: () => `${c.activity} with ${c.with?.join(', ')}${c.full ? ', full' : ''}`, accept: () => `accept ${c.from}'s offer`,
+  join: () => 'join what find offers, after the scored asks',
+}[c.act]?.() ?? c.act})`;
+/** The plain kind: no namespace, no revision (`eden:dance_together_activity@2` → `dance_together_activity`). */
+const plainKind = (k) => String(k ?? '').replace(/@.*$/, '').replace(/^.*:/, '');
+/** An activity in the copy matching a cast line: its word (`conversation`, `dance-together`, `hold-hands`) and exactly
+ *  these members (find's `activity` and `members`); `activities` is `find what is on`'s answer. */
+const activityOf = (activities, word, names) => activities.find((a) => (a.activity === word) && a.members?.length === names.length && names.every((n) => a.members.includes(n)));
+
+/** The cast members not yet seen doing their act in the test Soul's copy, by line (README, "The cast"). `view`:
+ *  `bodies` (name → find's row for that Soul's body) and `activities` (`find what is on`'s rows). */
+export function unseen(cast, view) {
+  const missing = [];
+  for (const c of cast) {
+    const b = view.bodies.get(c.name), doing = b?.doing ?? '';
+    const ok = !b ? false
+      : c.act === 'sit' ? doing.split('; ').includes(`sitting on ${c.on.name}`)
+      : c.act === 'hold' ? doing.split('; ').some((d) => d.startsWith('holding ') && d.slice(8).split(', ').includes(c.thing.name))
+      : c.act === 'stand' ? !doing
+      : c.act === 'join' ? !doing
+      : c.act === 'offer' || c.act === 'accept' ? ((o) => Boolean(o && ((a) => a && (o.full ? !a.free : true))(activityOf(view.activities, o.activity, [o.name, ...o.with]))))(c.act === 'offer' ? c : cast.find((x) => x.name === c.from))
+      : false;
+    // a member walked to a place (`at`) is seen in it, by the name the copy gives it (`in`, else the place's own)
+    const there = !c.at || !b || String(b.in ?? '').split(', ').includes(c.in ?? c.at.name);
+    if (!ok || !there) missing.push(`${castLine(c)}: ${b ? `in ${b.in ?? 'nothing named'}, ${doing || 'doing nothing'}` : 'no body'}`);
+  }
+  return missing;
+}
+
+/** The query's accepted answers with ids: `{soul: <name>}` is that Soul's body, `{activity: <kind>, with: [names]}` the
+ *  activity of that kind with exactly those members, both as the copy has them this run (a body's id differs each run).
+ *  One the copy does not hold keeps `id: null`, and the run fails on it. */
+export function resolved(accept, view) {
+  return accept.map((a) => {
+    if (a.soul) return { ...a, id: view.bodies.get(a.soul)?.id ?? null, name: a.soul };
+    if (a.activity) {
+      const hit = view.activities.find((x) => plainKind(x.kind) === plainKind(a.activity) && x.members?.length === a.with.length && a.with.every((n) => x.members.includes(n)));
+      return { ...a, id: hit?.id ?? null, name: `${plainKind(a.activity)} with ${a.with.join(', ')}` };
+    }
+    return a;
+  });
+}
+
+/** What the test Soul's copy says of the cast, by the client's own `find`: each member's body by its name, and every
+ *  activity (`what is on`). */
+async function castView(ask, cast) {
+  const bodies = new Map();
+  for (const c of cast) {
+    const a = await ask({ op: 'find', words: c.name });
+    const b = (a.found ?? []).find((f) => f.kind === 'souls:body' && f.name === c.name);
+    if (b) bodies.set(c.name, b);
+  }
+  return { bodies, activities: ((await ask({ op: 'find', words: 'what is on', limit: 50 })).found ?? []).filter((f) => f.members) };
+}
+
+/** Stages a world's cast (`cast` in its entry) before the test Soul is paired: each Soul paired into one home of the
+ *  director kit (`../director/home.mjs`), born, walked to its place, then its one scripted act: `sit`, `hold`, `stand`
+ *  (the walk alone), an activity offered to the Souls `with` names (`converse` for a conversation, else `together
+ *  offer <activity>`), which each of them accepts; `join` waits for the run (README, "The cast"). Fake minds: every act
+ *  is a command here. → {stop(), members: name → id, h} */
+export async function stageCast(cast, where, dir, pkg, log = () => {}) {
+  const h = makeHome(dir, pkg), members = {};
+  const stop = async () => { for (const id of Object.values(members)) await command(h, ['quit', '--soul', id]).catch(() => {}); };
+  try {
+    for (const c of cast) members[c.name] = await pairInto(h, where, { label: c.name.toLowerCase(), name: c.name, owner: 'castowner' });
+    const run = async (c, words, ms = 180_000) => {
+      const r = await command(h, [...words, '--soul', members[c.name]], { timeoutMs: ms });
+      const said = r.lines.at(-1);
+      if (r.code !== 0 || said?.ok === false || ['refused', 'failed'].includes(said?.phase)) throw new Error(`the cast's ${castLine(c)}: \`${words.join(' ')}\` answered ${r.out.slice(-400) || r.err.slice(-400)}`);
+      return said;
+    };
+    await Promise.all(cast.map((c) => run(c, ['act', 'life:join', '--wait'])));
+    // Each walks to its place first; then the acts, the openers' offers among them; then each asked Soul accepts.
+    await Promise.all(cast.filter((c) => c.at).map((c) => run(c, ['act', `walk:${c.at.id}`, '--wait'])));
+    const asked = cast.filter((c) => c.act === 'offer');
+    await Promise.all(cast.map((c) => c.act === 'sit' ? run(c, ['act', `sit:${c.on.id}`, '--wait'])
+      : c.act === 'hold' ? run(c, ['act', 'pick_up', c.thing.id, '--wait'])
+      : c.act === 'offer' && c.activity === 'conversation' ? run(c, ['converse', 'start', c.with[0], `Hello, ${c.with[0]}.`])
+      : c.act === 'offer' ? run(c, ['together', 'offer', c.activity, ...c.with]) : null));
+    const accept = async (c, opener) => {
+      let last = '';
+      for (const until = Date.now() + 120_000; ;) {
+        if (opener.activity === 'conversation') {
+          const ev = ((await run(c, ['wait', '5'])).events ?? []).find((e) => e.kind === 'conversation' && e.what === 'invited' && e.from === opener.name);
+          if (ev) return run(c, ['converse', 'accept', ev.conversation]);
+        } else {
+          const r = await command(h, ['together', 'accept', opener.activity, '--soul', members[c.name]]);
+          if (r.code === 0 && r.lines.at(-1)?.ok !== false) return r;
+          last = r.out.slice(-300) || r.err.slice(-300);
+          await new Promise((ok) => setTimeout(ok, 1000));
+        }
+        if (Date.now() > until) throw new Error(`the cast's ${c.name} was never offered ${opener.activity} by ${opener.name}${last ? `: ${last}` : ''}`);
+      }
+    };
+    await Promise.all(asked.flatMap((o) => o.with.map((n) => accept(cast.find((c) => c.name === n), o))));
+    log(`${cast.length} Souls staged: ${cast.map(castLine).join('; ')}`);
+    return { stop, members, h };
+  } catch (e) { await stop(); throw e; }
+}
+
+/** Waits until every cast member is seen in the test Soul's copy; a member never seen fails the run by name: a
+ *  half-staged world is never scored. → the copy's view of the cast (`castView`). */
+async function castSeen(name, ask, cast, ms = 180_000) {
+  let view = null, missing = [];
+  for (const until = Date.now() + ms; ;) {
+    view = await castView(ask, cast);
+    missing = unseen(cast, view);
+    if (!missing.length) return view;
+    if (Date.now() > until) throw new Error(`${name}: the cast was not staged, so the world is not scored; not seen in the test Soul's copy: ${missing.join('; ')}`);
+    await pause(1000);
+  }
+}
+
+/** A3: each `join` member runs the join command `find "something to join"` prints in the test Soul's copy; it is
+ *  right when the copy then shows that Soul among the activity's members. → lines for the run's output */
+async function castJoins(name, w) {
+  const out = [];
+  for (const c of (w.cast?.cast ?? []).filter((x) => x.act === 'join')) {
+    const offered = (await w.ask({ op: 'find', words: 'something to join' })).found?.[0];
+    if (!offered?.join) throw new Error(`${name}: find "something to join" printed no join command`);
+    await command(w.cast.h, [...offered.join.split(' '), '--wait', '--soul', w.cast.members[c.name]], { timeoutMs: 180_000 });
+    const joined = await waitFor(`${c.name} among the members of ${offered.id}`, async () => {
+      const a = ((await w.ask({ op: 'find', words: 'what is on', limit: 50 })).found ?? []).find((f) => f.id === offered.id);
+      return a?.members?.includes(c.name) && a;
+    }, 120_000).catch(() => null);
+    if (!joined) throw new Error(`${name}: ${c.name} ran \`${offered.join}\` (find "something to join") and is not among its members`);
+    out.push(`${name}: find "something to join" printed \`${offered.join}\`; ${c.name} ran it and is a member (${joined.members.join(', ')})`);
+  }
+  return out;
+}
+
 // ---- The run -------------------------------------------------------------------------------------------------------
 
 async function main(argv) {
@@ -342,10 +490,17 @@ async function main(argv) {
   let cold = null;
   try {
     for (const name of names) {
-      const world = SET.worlds[name], queries = SET.queries.filter((q) => q.world === name), t = performance.now();
+      const world = SET.worlds[name], queries = SET.queries.filter((q) => q.world === name).map((q) => ({ ...q })), t = performance.now();
       const w = await served(name, world, join(dir, name), eng);
       try {
-        const bad = mismatched(queries, w.rows);
+        // #6574: an answer that names a Soul or an activity is resolved on this run's copy; one it does not hold fails the run.
+        for (const q of queries) {
+          if (!q.accept.some((a) => a.soul || a.activity)) continue;
+          q.accept = resolved(q.accept, w.cast?.view ?? { bodies: new Map(), activities: [] });
+          const lost = q.accept.filter((a) => a.id === null);
+          if (lost.length) throw new Error(`${q.id}: no ${lost.map((a) => a.name).join(', ')} in the test Soul's copy`);
+        }
+        const bad = mismatched(queries.map((q) => ({ ...q, accept: q.accept.filter((a) => !a.soul && !a.activity) })), w.rows);
         if (bad.length) throw new Error(`${name}: not the world the set was written for:\n  ${bad.slice(0, 10).join('\n  ')}`);
         const ready = performance.now() - t;
         for (const q of queries) {
@@ -364,7 +519,8 @@ async function main(argv) {
         console.log(`${name}: inspect lists each of the ${mine.filter((r) => r.found[0]?.of).length} parts find gave first by its name`);
         const back = await pathsBack(name, w);
         console.log(`${name}: a printed path given back found its row ${back.n} of ${back.of}${back.misses.length ? `:\n  ${back.misses.slice(0, 10).join('\n  ')}` : ''}`);
-        worlds[name] = { rows: w.rows.size, factsSha256: world.factsSha256, readyS: round(ready / 1000), pathsBack: { n: back.n, of: back.of } };
+        for (const line of await castJoins(name, w)) console.log(line);
+        worlds[name] = { rows: w.rows.size, ...(w.cast ? { cast: w.cast.cast.length } : {}), factsSha256: world.factsSha256, readyS: round(ready / 1000), pathsBack: { n: back.n, of: back.of } };
         // #6190: born, the Soul asks every query again and "somewhere to sit" (not scored): no answer may hold its body.
         const body = await w.born();
         for (const words of ['somewhere to sit', ...queries.map((q) => q.q)]) {
