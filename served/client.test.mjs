@@ -6,7 +6,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -14,7 +14,8 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../src/daemon/client.mjs';
-import { findHome, runtimeOf } from '../src/home/home.mjs';
+import { runtimeOf, soulsWithTokens } from '../src/home/home.mjs';
+import { godFile } from '../src/pair/here.mjs';
 import { build } from './build.mjs';
 import { answer } from '../kit/share/v2/client/served/serve.mjs';
 import { stopThenRemove } from '../kit/share/v2/tools/teardown/stop.mjs';
@@ -26,7 +27,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-r17-'));
 const procs = [];
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-const real = (p) => realpathSync(p);
 
 function run(path, args, ready, opts = {}) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
@@ -211,33 +211,31 @@ test('A3: a changed bundle, or a redirect, writes nothing', async () => {
   gw.kill();
 });
 
-test('0.133 Q2: the one line, in an empty folder below a Souls home, pairs into a home of its own; that home is not written to', async () => {
+test('souls#6415 (ends 0.133 Q2): the one line, in an empty folder below a Souls home, pairs into that home, as every other command finds it', async () => {
+  serving = served.v1;
   const below = join(folder, 'projects', 'another');
   mkdirSync(below, { recursive: true });
-  const before = snapshot();
   assert.equal((await ran('curl', ['-fsSO', `${site}/eden.mjs`], { cwd: below })).status, 0);
   const gwPort = await freePort();
   // no SOULS_HOME: the client finds the home above it, as on a person's machine
-  const r = await ran(process.execPath, ['eden.mjs', 'pair', `${site}?gateway=ws://127.0.0.1:${gwPort}/v2/ws`], { cwd: below, env: { PATH: process.env.PATH, HOME: dir } });
+  const local = { cwd: below, env: { PATH: process.env.PATH, HOME: dir } };
+  const r = await ran(process.execPath, ['eden.mjs', 'pair', `${site}?gateway=ws://127.0.0.1:${gwPort}/v2/ws`, '--name', 'Oriel'], local);
   const asked = JSON.parse(r.stdout.trim().split('\n').at(-1));
   assert.equal(asked.step, 'approve', r.stdout + r.stderr);
-  // before its approval the new `.souls` is no home yet: a lookup from below still stops at it, never the one above
-  assert.equal(findHome({ cwd: below, env: {}, homedir: dir }), join(real(below), '.souls'), 'the nearest .souls that exists');
-  assert.equal(readFileSync(join(below, '.souls', '.gitignore'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).join(), '*', 'a new home keeps itself out of git');
+  assert.equal(existsSync(join(below, '.souls')), false, 'no home of its own');
+  assert.ok(existsSync(join(home, 'pairing.json')), 'the request is kept in the home above');
   const approve = await fetch(`${directory}/v1/pair/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: asked.code, confirm: true, test_person: 'owner' }) });
   assert.equal(approve.status, 200);
-  await ran(process.execPath, ['eden.mjs', 'start'], { cwd: below, env: { PATH: process.env.PATH, HOME: dir } });
-  assert.ok(existsSync(join(below, '.souls', 'credentials.json')));
-  await ran(process.execPath, ['eden.mjs', 'quit'], { cwd: below, env: { PATH: process.env.PATH, HOME: dir } });
-  assert.ok(existsSync(join(below, '.souls', 'bin', 'eden.mjs')), 'the client installed in the new home');
-  assert.deepEqual(snapshot(), before, 'the home above is byte-identical');
+  await ran(process.execPath, ['eden.mjs', 'start'], local);
+  assert.equal(soulsWithTokens(home).length, 2, 'a second Soul in the one home');
+  await ran(process.execPath, ['eden.mjs', 'Oriel', 'quit'], local);
+  assert.equal(existsSync(join(below, '.souls')), false);
 
-  // a creator's pairing through the loader (`god pair`) pairs in this folder's own home too, never the one above
+  // a creator's pairing through the loader (`god pair`) pairs in the home above too
   const god = join(folder, 'projects', 'a-god');
   mkdirSync(god, { recursive: true });
   assert.equal((await ran('curl', ['-fsSO', `${site}/eden.mjs`], { cwd: god })).status, 0);
   const g = await ran(process.execPath, ['eden.mjs', 'god', 'pair', `${site}?gateway=ws://127.0.0.1:${gwPort}/v2/ws`, '--creator', `creator-${'cd'.repeat(16)}-1`], { cwd: god, env: { PATH: process.env.PATH, HOME: dir } });
-  assert.ok(existsSync(join(god, '.souls', 'pairing.log')), `the creator's pairing is in its own home: ${g.stdout}${g.stderr}`);
-  assert.ok(existsSync(join(god, '.souls', '.gitignore')));
-  assert.deepEqual(snapshot(), before, 'the home above is byte-identical');
+  assert.ok(existsSync(join(home, godFile('local'))), `the creator's pairing is in the home above: ${g.stdout}${g.stderr}`);
+  assert.equal(existsSync(join(god, '.souls')), false);
 });

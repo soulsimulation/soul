@@ -26,6 +26,7 @@ import { pairAddress } from './address.mjs';
 import { pair } from './pair.mjs';
 import { CREDENTIALS, Refused, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { request } from '../daemon/client.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 
 /** How long `start` waits for the answer by default: under the two minutes a harness gives a command by default. */
 export const PAIR_WITHIN_S = 90;
@@ -36,9 +37,9 @@ const FILE = 'pairing.json', LOG = 'pairing.log';
 /** What `start` does, in plain words: what the agent tells its person before running it, and what start says after. */
 export function startNote(name) {
   const who = name || 'the Soul';
-  return `\`node soul.mjs start\` waits for their answer; once they approve, it starts ${who}'s client in the background on ` +
-    `this computer. The client keeps ${who} connected to the world and carries your \`node soul.mjs\` commands to it; it ` +
-    'writes only in this folder\'s `.souls`; it runs until `node soul.mjs quit`, or until your user presses Disconnect on ' +
+  return `\`${commandPrefix()} start\` waits for their answer; once they approve, it starts ${who}'s client in the background on ` +
+    `this computer. The client keeps ${who} connected to the world and carries your \`${commandPrefix()}\` commands to it; it ` +
+    `writes only in this folder's \`.souls\`; it runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ` +
     `${who}'s card on the world page.`;
 }
 
@@ -86,19 +87,19 @@ const busy = (held) => { if (held && alive(held.pid)) throw new Refused('pairing
 export const SOUL_WORDS = {
   asked: (name) => `Waiting for your user's approval on the page; nothing is running. Give them the link and the code: they open the link signed in, ` +
     `check the code, and approve or decline. Tell them what comes next: ${startNote(name)} End your turn; when they say they ` +
-    'have answered, run `node soul.mjs start`.',
-  none: 'no request is waiting in this folder: `node soul.mjs pair <world> --name "<Name>"` asks for one',
+    `have answered, run \`${commandPrefix()} start\`.`,
+  none: `no request is waiting in this folder: \`${commandPrefix()} pair <world> --name "<Name>"\` asks for one`,
   declined: 'Your user declined this request on the page: nothing joined the world and nothing is running. Do not ask again unless they tell you to.',
-  refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`node soul.mjs pair <world> --name "<Name>"\` asks again with a new code.`,
-  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Once your user says they have answered, run \`node soul.mjs start\` again: it waits for this same request.`,
+  refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`${commandPrefix()} pair <world> --name "<Name>"\` asks again with a new code.`,
+  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Once your user says they have answered, run \`${commandPrefix()} start\` again: it waits for this same request.`,
 };
 export const CREATOR_WORDS = {
-  asked: () => 'Waiting for the world owner\'s approval on the page; nothing is running. Give them the link and the code. When they say they have answered, run `node soul.mjs god start`.',
-  none: 'no request is waiting in this folder: `node soul.mjs god pair <world> --creator <grant>` asks for one',
+  asked: () => `Waiting for the world owner's approval on the page; nothing is running. Give them the link and the code. When they say they have answered, run \`${commandPrefix()} god start\`.`,
+  none: `no request is waiting in this folder: \`${commandPrefix()} god pair <world> --creator <grant>\` asks for one`,
   declined: 'The world\'s owner declined this request on the page: nothing joined the world and nothing is running. Do not ask again unless they tell you to.',
-  refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`node soul.mjs god pair <world> --creator <grant>\` asks again with a new code.`,
-  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Run \`node soul.mjs god start\` again: it waits for this same request.`,
-  approved: 'Approved: this computer\'s agent is this world\'s creator. `node soul.mjs god status` next.',
+  refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`${commandPrefix()} god pair <world> --creator <grant>\` asks again with a new code.`,
+  waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Run \`${commandPrefix()} god start\` again: it waits for this same request.`,
+  approved: `Approved: this computer's agent is this world's creator. \`${commandPrefix()} god status\` next.`,
 };
 
 /**

@@ -1,9 +1,16 @@
 // The served client's loader (Engine v2 R17, #2818): the tail of soul.mjs. build.mjs writes VERSION, LINE, ENTRY (the thin
 // command's path) and FILES (the client's modules by repo-relative path) above it; not run on its own.
 //
-// - The home is `--home <path>`, else SOULS_HOME, else the nearest .souls folder that exists upward from here to the
-//   user's home folder, else ./.souls; a command that adds to a home takes ./.souls (0.133 Q2). The command it runs,
-//   or the copy it hands off to, is given that home as SOULS_HOME. A new home gets a `.gitignore` of everything.
+// - The home, one order for every command, the adding ones too (souls#6415, ending 0.133 Q2): `--home <path>`, else
+//   SOULS_HOME, else the nearest .souls folder that exists upward from the working folder to the user's home folder,
+//   else the .souls beside this copy (`~/souls/soul.mjs` finds `~/souls/.souls`; a home's `.souls/bin/eden.mjs`, that
+//   home). The command it runs, or the copy it hands off to, is given that home as SOULS_HOME. A new home gets a
+//   `.gitignore` of everything.
+// - SOULS_COMMAND is the words the agent typed before a command, and every command the client prints starts with them:
+//   `node ~/souls/soul.mjs` for the copy at `~/souls/soul.mjs`, else `node <its path from the working folder>` when it is
+//   inside it, else `node <its full path>` (souls#6415). Set by the first copy that runs and kept by what it hands off to.
+// - The first `pair` in a home checks this copy against the world's `/v1/config`: the same version with another SHA-256
+//   is refused `client-hash-differs` before anything is installed (a cut or changed download).
 // - A copy that is not the home's `.souls/bin/eden.mjs` hands off to that one, its arguments unchanged, unless this
 //   copy is newer (docs/architecture/api.md, "Soul client upgrade", frozen). An installed client of the earlier line
 //   (2.36.x, no `const FILES = ` line) is older whatever its number: nothing is handed to it, and `upgrade` replaces it.
@@ -28,26 +35,29 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const say = (v) => process.stdout.write(JSON.stringify(v) + '\n');
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 
-// 0.133 Q2: a command that adds to a home (home.mjs ADDS: pair, login, adopt, import; `god pair`) never takes a parent
-// folder's: it installs into and pairs in this folder's own `.souls`, unless its person names one (`--home <path>`).
-const ADDS = new Set(['pair', 'login', 'adopt', 'import']);
+// souls#6415: one order for every command. Past the nearest `.souls` upward (every home that exists keeps working), the
+// home beside this copy: `~/souls/soul.mjs` finds `~/souls/.souls` from any folder; a home's own client, that home.
+const self = fileURLToPath(import.meta.url);
+function besideHome() {
+  const here = real(self);
+  return here.endsWith(join('.souls', 'bin', 'eden.mjs')) ? dirname(dirname(here)) : join(dirname(here), '.souls');
+}
 function findHome(argv) {
   const k = argv.indexOf('--home');
   if (k >= 0 && argv[k + 1]) return resolve(argv[k + 1]);
   if (process.env.SOULS_HOME) return resolve(process.env.SOULS_HOME);
   const start = real(process.cwd()), stop = real(homedir());
-  if (ADDS.has(argv[0] === 'god' ? argv[1] : argv[0])) return join(start, '.souls');
   // the nearest `.souls` that exists, a home or one still pairing: never past it to a parent folder's
   for (let dir = start; ; dir = dirname(dir)) {
     const h = join(dir, '.souls');
     if (existsSync(h)) return h;
-    if (dir === stop || dirname(dir) === dir) return join(start, '.souls');
+    if (dir === stop || dirname(dir) === dir) return besideHome();
   }
 }
 
@@ -67,7 +77,21 @@ if (!existsSync(home)) {
   writeFileSync(join(home, '.gitignore'), "# A Souls home: its credentials and its Souls' own files. Never committed.\n*\n");
 }
 const installed = join(home, 'bin', 'eden.mjs');
-const self = fileURLToPath(import.meta.url);
+
+// souls#6415: the words that run this client, as the agent typed them; the home's own client, run by a copy of an earlier
+// client that set none, names the copy beside the home when there is one.
+function commandFor(file) {
+  const f = real(file);
+  if (f === join(real(homedir()), 'souls', 'soul.mjs')) return 'node ~/souls/soul.mjs';
+  const rel = relative(real(process.cwd()), f);
+  const p = rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : f;
+  return `node ${/\s/.test(p) ? `"${p}"` : p}`;
+}
+if (real(self) !== real(installed)) process.env.SOULS_COMMAND = commandFor(self);
+else if (!process.env.SOULS_COMMAND) {
+  const copy = home.endsWith(`${sep}.souls`) ? join(dirname(home), 'soul.mjs') : null;
+  process.env.SOULS_COMMAND = commandFor(copy && existsSync(copy) ? copy : self);
+}
 
 const theirs = real(self) !== real(installed) && versionIn(installed);
 // 5 Dec: numbers are compared within a line (LINE, build.mjs): an installed client of another line is the home's
@@ -153,7 +177,9 @@ else if (args[0] === 'upgrade') {
   const site = rest[0] === 'pair' ? rest.slice(1).find((w) => /^https?:\/\//.test(w)) : undefined;
   if (site) {
     let got = null;
-    try { got = await (await served()).firstInstall({ home, url: site }); } catch (e) { await refused(e); ready = false; }
+    // souls#6415: this copy is checked against what the world serves before anything is installed.
+    const mine = { version: VERSION, sha256: createHash('sha256').update(readFileSync(self)).digest('hex') };
+    try { got = await (await served()).firstInstall({ home, url: site, mine }); } catch (e) { await refused(e); ready = false; }
     // #6304: a first install of another version than this copy removes this copy's unpacked files: the home's new
     // client, the world's, runs the command instead.
     if (got && got.client !== VERSION && existsSync(installed)) {

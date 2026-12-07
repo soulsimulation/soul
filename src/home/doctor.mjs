@@ -28,6 +28,7 @@ import { CREDENTIALS, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
 import { reapable } from './daemons.mjs';
 import { historyOf } from '../pair/address.mjs';
 import { call } from '../daemon/client.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 
 export const LAST_GOOD = 'config.last-good.json';
 const CONFIG = 'config.json';
@@ -35,7 +36,7 @@ const KEPT = 'doctor';
 const SOUL_ID = /^[sc]_[A-Za-z0-9_-]+$/;
 // A token of this client: `soul-<scope>-<n>.<secret>` or a creator's. Only its shape is read, never printed.
 const V2_TOKEN = /^(soul|creator)-[0-9a-f]{32}-\d+\.[0-9a-f]{64}$/;
-const CLI = 'node soul.mjs';
+const CLI = commandPrefix();
 /** The folder's client file, the one the guide names (K37 #6088); the home's own stays `bin/eden.mjs` (frozen). */
 const NAME = 'soul.mjs';
 

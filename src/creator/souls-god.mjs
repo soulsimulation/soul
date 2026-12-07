@@ -193,6 +193,7 @@ import { inSession, recordEdit, sessionAct } from './session.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
 import { PLACE_VERBS, placeVerbOf } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -398,12 +399,12 @@ export const FIX = {
   'zone.unknown': 'layers lists the zones',
   'secret.off': 'secret places are off, as on soul.game today: every place is on every Soul\'s map',
   'which-creator': 'name one with --creator',
-  'pairing-none': 'pair first, with the line from God Mode\'s Connect your agent: node soul.mjs god pair <world url> --creator <grant>',
-  'pairing-waiting': 'run `node soul.mjs god start`: it waits for the world\'s owner to answer the card',
-  'pairing-other-world': 'one folder waits on one request at a time: run `node soul.mjs god start` for the one waiting, or pair this world from another folder',
-  'superseded': 'a newer request from this folder replaced this one: `node soul.mjs god start` waits for the newer one',
+  'pairing-none': `pair first, with the line from God Mode's Connect your agent: ${commandPrefix()} god pair <world url> --creator <grant>`,
+  'pairing-waiting': `run \`${commandPrefix()} god start\`: it waits for the world's owner to answer the card`,
+  'pairing-other-world': `one folder waits on one request at a time: run \`${commandPrefix()} god start\` for the one waiting, or pair this world from another folder`,
+  'superseded': `a newer request from this folder replaced this one: \`${commandPrefix()} god start\` waits for the newer one`,
   // #6304 G2: only a directory from before it refuses a move (0.157 and older); --force still asks it to move the seat
-  'soul-connected': 'this world\'s directory is older and moves a seat from another device only when asked to: node soul.mjs god pair <world url> --creator <grant> --force, and the other device is disconnected once the owner approves',
+  'soul-connected': `this world's directory is older and moves a seat from another device only when asked to: ${commandPrefix()} god pair <world url> --creator <grant> --force, and the other device is disconnected once the owner approves`,
   'hours.malformed': 'hours <id> --open HH:MM-HH:MM[@sat,sun|@mon-fri] (repeat --open), or --closed',
   'nothing-by-that-name': 'give x,z in metres, or a name or id describe lists',
   'no-browser': 'install a headless browser: npm i -g playwright && npx playwright install chromium',
@@ -417,7 +418,7 @@ export const FIX = {
   'welcome-too-long': 'at most 500 characters',
   'welcome-not-text': 'plain words and line breaks only',
   // #6304 G2: the owner approved another device, and the seat moved there (or it was disconnected)
-  'token-refused': 'god mode moved to another device, or this seat was disconnected: to bring it back here, node soul.mjs god pair <world url> --creator <grant>',
+  'token-refused': `god mode moved to another device, or this seat was disconnected: to bring it back here, ${commandPrefix()} god pair <world url> --creator <grant>`,
   'prayer.not-the-creator': 'only the world\'s creator lists and answers its prayers: pair with --creator <its creator grant>',
   'prayer.not-found': 'prayers --all lists the ids of this world\'s prayers',
 };
@@ -1062,7 +1063,7 @@ async function godPair(home, url, grant, force = false) {
   // (servedIsNewer): a home on a line is told only of that line's newer clients, never of another line's.
   const have = readConfig(home).client;
   const c = have ? await servedBy(siteOf(url), CHECK_WITHIN_MS).catch(() => null) : null, served = c?.version;
-  if (served && servedIsNewer(home, served, have, c.line ?? null)) throw Object.assign(new Error(`this world serves soul client ${served} and this folder has ${have}: run \`node soul.mjs upgrade\`, then this god pair again`), { code: 'client-behind' });
+  if (served && servedIsNewer(home, served, have, c.line ?? null)) throw Object.assign(new Error(`this world serves soul client ${served} and this folder has ${have}: run \`${commandPrefix()} upgrade\`, then this god pair again`), { code: 'client-behind' });
   return pairAsk({ home, url, label: 'souls-god.mjs', creator: grant, force, words: CREATOR_WORDS });
 }
 
