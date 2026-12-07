@@ -49,7 +49,6 @@ start you; a home with two worlds' seats adds `--creator <c_id>`.
 **Read when needed.** The rest of this guide is reference, and `node ~/souls/soul.mjs god help <topic>` prints a page
 of the index below: you may stop reading here, and come back for the part a task needs.
 
-
 ## The world's shape
 
 - A tree. The root is the place (`souls:place`); follow `admits` down from it: rooms under the place, or ground, a
@@ -85,7 +84,7 @@ of the index below: you may stop reading here, and come back for the part a task
 ## Good habits
 
 - `describe` first; `check` anything unsure (it costs nothing); then send.
-- Build a room and its contents in one batch, so it never stands half built.
+- Build a room and its contents in one batch (`help batches`), so it never stands half built.
 - Space things 0.5 m apart, inside the room, on the floor (`y` 0), unless a slot holds them.
 - After building, `describe` once and confirm each id is where you meant. Report each thing's kind and id.
 - Name by `help names`; `names check <file>` checks a pass.
