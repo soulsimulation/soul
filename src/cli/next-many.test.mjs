@@ -6,13 +6,14 @@
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request, start } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { ended, killIfRunning, removeDir } from '../../tools/lib/remove.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const CLI = resolve(dirname(fileURLToPath(import.meta.url)), 'souls.mjs');
@@ -22,17 +23,15 @@ const home = join(dir, '.souls');
 const SOULS = { s_juniper6438: 'Juniper', s_mira6438: 'Mira', s_bo6438: 'Bo' };
 const [JUNIPER, MIRA, BO] = Object.keys(SOULS);
 const pids = [], chats = [];
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 after(async () => {
   for (const c of chats) if (c.exitCode === null) c.kill('SIGKILL');
   for (const id of Object.keys(SOULS)) await request(runtimeOf(home, id).socket, { op: 'stop' }, 3000).catch(() => {});
-  for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL');
-  // souls#6700: on Windows a process ends a moment after it is told to, and until then its working folder (its
-  // runtime folder) cannot be removed (EBUSY). Wait for each to end; the files it closed last go a moment later.
-  const running = () => pids.some(alive) || chats.some((c) => c.exitCode === null && c.signalCode === null);
-  for (const until = Date.now() + 10_000; running() && Date.now() < until;) await sleep(20);
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  for (const pid of pids) killIfRunning(pid);
+  // souls#6700, #6726: on Windows a process ends a moment after it is told to, and its working folder (its runtime
+  // folder) is held a moment after that (EBUSY): each is waited for, then the folder is removed as it lets go.
+  await ended([...pids, ...chats.map((c) => c.pid)]);
+  await removeDir(dir);
 });
 
 const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
