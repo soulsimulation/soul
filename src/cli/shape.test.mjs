@@ -26,8 +26,8 @@ export function outOfShape(text) {
   for (const s of LITERAL) if (text.includes(s)) out.push(s);
   for (const m of text.matchAll(/`cd [^`\n]*`/g)) out.push(m[0]);
   for (const m of text.matchAll(/\|\s*(grep|head|tail|jq|tee|sh|bash|xargs)\b/g)) out.push(m[0]);
-  // A redirect after the client on its line; a placeholder's `<...>` is not one.
-  for (const m of text.matchAll(/soul\.mjs([^\n]*)/g)) if (/>/.test(m[1].replace(/<[^<>\n]*>/g, ''))) out.push(m[0]);
+  // A redirect after the client on its line (a word that starts `>`, `>>`, `2>` or `&>`); a placeholder's `<...>` is not one.
+  for (const m of text.matchAll(/soul\.mjs([^\n]*)/g)) if (m[1].split(/\s+/).some((w) => /^[\d&]?>/.test(w))) out.push(m[0]);
   return out;
 }
 
