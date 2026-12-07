@@ -568,9 +568,16 @@ export function pairAnswer({ step = 'started', soul, name, where = null, see = n
   return answer;
 }
 
+/** souls#6416: how long `pair --wait` asks a first look for the place its Soul arrived at. */
+const WHERE_WITHIN_MS = 6000;
 async function startedAnswer(home, { soul, name, world }) {
   const ask = (r) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS });
-  const look = await ask({ op: 'look', fresh: true }).catch(() => null);
+  // A Soul just started joins within a few seconds: its first look holds no room yet, so it is asked again, bounded.
+  let look = null;
+  for (const until = Date.now() + WHERE_WITHIN_MS; ; await new Promise((ok) => setTimeout(ok, 500))) {
+    look = await ask({ op: 'look', fresh: true }).catch(() => null);
+    if ((look?.place?.name || (look?.room?.name && !look.not_in_world)) || Date.now() > until) break;
+  }
   const where = look?.place?.name ?? look?.room?.name ?? null;
   const dir = soulDirOf(home, soul);
   if (!listeningOf(dir)) setListening(dir, 'yes');

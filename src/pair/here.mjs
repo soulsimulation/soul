@@ -20,7 +20,7 @@
 //   refused `pairing-other-world`, never a silent overwrite.
 // - souls#6415: one home serves every chat on a machine. A young request is never given again under another `--name`:
 //   that `pair` is refused `pairing-other-soul`, naming the Soul waiting. Two pairs at once ask in turn (`asking`).
-// - souls#6416: `pair <world> --name "<Name>" --wait` is both steps in one process (WAIT_WORDS): the same call at every
+// - souls#6416: `pair <world> --name "<Name>" --wait` is both steps in one process (`waitWords`): the same call at every
 //   stage. A home that already holds a Soul of that world answers it (`soulsIn`), and another name there is refused
 //   `soul-here` unless `--another` is said; nothing is asked of the world for either.
 
