@@ -6,6 +6,7 @@ When: `find` is not enough: several reads, kinds, named places.
 - A place path, outermost first, ` / ` between names: `find Eden / Commons / Cafe / counter` is the counter under that chain (levels may be left out). No chain fits: `note` and `unmatched` name the part.
 - Each answer to a path says its `path`; `--path` adds it to any find. Give a path in words; an act still takes the `id`.
 - People: `find who is near me`, `find someone at the pond`, `find the one carrying a basket`. A person word (who, someone, anyone, people) keeps only Souls, nearest first; each says what it is `doing` (sitting on, holding, in a conversation with).
+- Activities: `find who is dancing` gives the dance (`members`, `started`) and who is in it; `find something to join` (or `find what can I join`) the open ones, nearest first, each with `free` and its `join` command, as `look`'s `to_join`; `find what is on` all. The calendar: `whatson`.
 - `find someone alone` (or `--state alone`): no other body within 5 m and in no activity. A Soul's own line is searched but never shown: `inspect` it.
 - `query '[{"kind":"<kind>","near":"me"}]'`: each thing of that kind within 80 m (else `nearest`).
 - `batch '[{"look":{}},{"inspect":"<id>"}]'`: several reads in one call.

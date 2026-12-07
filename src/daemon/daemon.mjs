@@ -208,7 +208,7 @@ import { feederFor } from '../memory/feeder.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard } from '../together/members.mjs';
-import { busyIn, crewLoad, memberNext, openNear, toJoinLines, wantedNear } from '../together/join.mjs';
+import { JOIN_NEAR_M, busyIn, crewLoad, freeText, memberNext, openNear, toJoinLines, wantedNear } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { due, onEvent as dueOnEvent, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
@@ -1508,12 +1508,35 @@ function toJoinOf(rows, metres) {
   }
   const entryOf = (r) => (r ? kinds[r.entry ?? r.kind] : null), from = (id) => (rows.get(id) ? metres(rows.get(id)) : undefined);
   const at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
-  // #5377: a crew whose goal slot has been filled since (another crew seated its part) wants no hands
-  const open = openNear(rows, { served, kinds, mine, metres: from, entryOf, at }).filter((a) => (!a.slot || ![...rows.values()].some((r) => r.parent === a.slot.bay && poses.get(r.id)?.slot === a.slot.n)) && !doneCrew(rows, rows.get(a.id), poses));
+  const open = openOf(rows, { served, kinds, mine, from, entryOf, at, poses });
   // The structures near that the world states waits for (sim `structure::F_WAITS`, #5374), each read as `inspect` does.
   const cards = [...rows.values()].filter((r) => r.waits instanceof Map && from(r.id) <= 40 && entryOf(r)?.slots)
     .map((r) => ({ row: r, entry: entryOf(r), card: slotsCard(rows, r, entryOf(r), (id) => poses.get(id)?.slot ?? null, (k) => kinds[k]) }));
   return toJoinLines(open, wantedNear(rows, cards, { metres: from, entryOf, kinds, claimed: claimedLoads(rows, at, entryOf) }), { nameOf: (id) => nameIn(rows, id, mine) });
+}
+
+/** The open activities `to_join` lists (`openNear`), `within` metres (`find`: anywhere). #5377: a crew whose goal slot
+ *  has been filled since (another crew seated its part) wants no hands. */
+function openOf(rows, { served, kinds, mine, from, entryOf, at, poses, within = JOIN_NEAR_M }) {
+  return openNear(rows, { served, kinds, mine, metres: from, entryOf, at, within }).filter((a) => (!a.slot || ![...rows.values()].some((r) => r.parent === a.slot.bay && poses.get(r.id)?.slot === a.slot.n)) && !doneCrew(rows, rows.get(a.id), poses));
+}
+/** #6457: `find`'s activity rows: `(row) => {free, join}` for an open activity at any distance, its free places and the
+ *  command `look`'s `to_join` line ends in (`toJoinLines`), or null; while this Soul is in an activity, `to_join` lists
+ *  nothing to join and neither does this. Read once a find. */
+function findJoins(rows, metres) {
+  let open = null;
+  return (row) => {
+    if (!open) {
+      const mine = mineIn(rows), kinds = heldKinds(), poses = posesOf(copy), entryOf = (r) => (r ? kinds[r.entry ?? r.kind] : null);
+      const from = (id) => (metres && rows.get(id) ? metres(rows.get(id)) : undefined), at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
+      const busy = busyIn(rows, mine);
+      open = new Map(openOf(rows, { served: activitiesServed(home, seat.world), kinds, mine, from, entryOf, at, poses, within: Infinity }).filter((a) => !a.thing).map((a) => {
+        const line = busy ? null : toJoinLines([a], [], { nameOf: (id) => nameIn(rows, id, mine), most: 1 })[0];
+        return [a.id, { free: freeText(a.places), ...(line ? { join: /`([^`]+)`$/.exec(line)?.[1] } : {}) }];
+      }));
+    }
+    return open.get(row.id) ?? null;
+  };
 }
 
 /** The loads the open crews holding nothing yet are for: no second crew is asked to bring one. #5377: the load the
@@ -1951,8 +1974,12 @@ async function answer(req, conn = null) {
       // knows now (waiting for them, every find past a world's restart answered stale, `public-names-timeout`, in 2 s+).
       if (!age.stale && ws) publicNames.hydrate(ws, performance.now() + SYNC_WITHIN).catch((e) => log(`public names: ${String(e.message ?? e).slice(0, 160)}`));
       // Nearest first among equal matches, each with its metres from this Soul's body: anywhere in the world, no radius.
-      return closing({ ok: true }, (rows) => find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state, path: req.path === true,
-        metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos }), { age });
+      return closing({ ok: true }, (rows) => {
+        const metres = metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined;
+        // #6457: an activity's free places and its join command, as `look`'s `to_join` gives them
+        return find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state, path: req.path === true,
+          metres, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres) });
+      }, { age });
     }
     case 'wait': {
       const ms = Math.min(Math.max(Number(req.seconds ?? 30), 0), WAIT_MOST_S) * 1000, until = Date.now() + ms;
