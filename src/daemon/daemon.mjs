@@ -216,7 +216,7 @@ import { planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
-import { answerParts, readableDetail } from './refusal.mjs';
+import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
@@ -521,7 +521,11 @@ function receiptAnswered(e) {
   const r = receipts.get(e.sequence);
   // An accepted act the world gave a deadline (a form's run, a walk): when it ends at the latest, by this machine's clock.
   const at = new Date();
-  const ends = e.left_ms !== undefined ? { ends_by: new Date(at.getTime() + e.left_ms).toISOString(), left_s: Math.round(e.left_ms / 1000) } : {};
+  // souls#6621: a walk's also says when it is expected to end (its route at its gait): `left_s` reads that, `ends_by`
+  // stays the deadline. A world that does not say (an older one, or an act that is not a walk): the deadline's.
+  const ends = e.left_ms !== undefined ? { ends_by: new Date(at.getTime() + e.left_ms).toISOString(),
+    ...(e.expected_ms !== undefined ? { expected_by: new Date(at.getTime() + e.expected_ms).toISOString() } : {}),
+    left_s: Math.round((e.expected_ms ?? e.left_ms) / 1000) } : {};
   if (r) r.answers.push({ answer: ANSWER_NAMES[e.answer] ?? String(e.answer), ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail } : {}), ...(e.version ? { version: e.version } : {}), ...ends, at: at.toISOString() });
   // #5377: a carry stopped by what its load met: the first clear point the world named, for the take's next (`nextStep`)
   const blocked = r && e.reason === 'souls:carry-blocked' ? blockedNext(e.detail) : null;
@@ -1100,10 +1104,11 @@ function connect() {
       // G7: an edit's receipt carries the ids its names became; its refusal, the operation that failed.
       const edit = { ...(names !== '-' ? { names: Object.fromEntries(names.split(',').map((p) => p.split('='))) } : {}), ...(op !== '-' ? { op: Number(op) } : {}) };
       // A refusal's own words (the world's detail: how far apart, what it reaches), after the seven fields.
-      // An act's progress answer (accepted) says how long the world gives it at most, `left_us=<µs>`: a dance's minute.
-      const left = Number(c) === 3 ? /^left_us=(\d+)$/.exec(said) : null;
+      // An act's progress answer (accepted) says how long the world gives it at most, `left_us=<µs>`: a dance's minute;
+      // a walk's also how long it is expected to take, ` expected_us=<µs>` (souls#6621).
+      const left = progressTimes(c, said);
       const detail = said && !left ? readableDetail(said, rowsOf(copy).values()) : '';
-      const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...(left ? { left_ms: Math.round(Number(left[1]) / 1000) } : {}), ...edit };
+      const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...left, ...edit };
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
       note(answered);
       keyAnswered(answered);
@@ -1406,8 +1411,9 @@ function meNow(rows) {
   let now = inBodySlot(rows) && on ? `in ${on.name} (${on.id})` : 'standing';
   if (r) {
     const verb = String(r.verbs[0] ?? '').replace(/^.*:/, '').replace(/_/g, ' '), t = rows.get(String(r.target ?? '').split(' ')[0]);
-    const ends = r.answers.findLast((a) => a.ends_by)?.ends_by, left = ends ? Math.max(0, Math.round((Date.parse(ends) - Date.now()) / 1000)) : null;
-    now = `${verb === 'walk' ? 'walking to' : verb}${t && t.id !== body.id ? ` ${t.name} (${t.id})` : ''}${left !== null ? `, at most ${left} s left` : ''}`;
+    const timed = r.answers.findLast((a) => a.ends_by), ends = timed?.expected_by ?? timed?.ends_by;
+    const left = ends ? Math.max(0, Math.round((Date.parse(ends) - Date.now()) / 1000)) : null;
+    now = `${verb === 'walk' ? 'walking to' : verb}${t && t.id !== body.id ? ` ${t.name} (${t.id})` : ''}${left !== null ? `, ${timed.expected_by ? 'about' : 'at most'} ${left} s left` : ''}`;
   }
   return { now, holding: holdingOf(rows).holding ?? [], metres: metresFrom(rows, body.id, { placed: true }) ?? undefined };
 }
