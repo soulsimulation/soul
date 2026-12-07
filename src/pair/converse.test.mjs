@@ -196,7 +196,7 @@ test('A1 to A3: two joined Souls converse, a bystander hears no private turn, an
       }
       const got = receipts(receiptsDir).slice(n);
       console.log(label, JSON.stringify(req), '->', JSON.stringify(got.map((r) => ({ verb: r.verb, outcome: r.outcome, code: r.code ?? r.reason }))));
-      return got;
+      return Object.assign(got, { sequences: Array.isArray(a.sent) ? a.sent.map((x) => x.sequence) : typeof a.sequence === 'number' ? [a.sequence] : [] });
     };
     s.find = async (words) => (await request(rt.socket, { op: 'find', words, limit: 50 })).found;
     s.heard = [];
@@ -299,9 +299,12 @@ test('A1 to A3: two joined Souls converse, a bystander hears no private turn, an
     await waitFor(async () => (await a.find(plainGame.split(':')[1])).some((r) => r.id === again.offer));
     const [withdrawn] = await a.act({ op: 'give', do: 'withdraw', offer: word });
     assert.equal(withdrawn.outcome, 'receipt', `withdrawn: ${JSON.stringify(withdrawn)}`);
-    const [late] = await b.act({ op: 'act', verb: 'activity:accept', target: again.offer });
+    const accepting = await b.act({ op: 'act', verb: 'activity:accept', target: again.offer }), [late] = accepting;
     assert.equal(late.outcome, 'refusal', `accepted after a withdraw: ${JSON.stringify(late)}`);
-    assert.equal(b.events.findLast((e) => e.kind === 'answer')?.reason, 'offer-withdrawn', 'refused by name');
+    // Its answer reaches the second's events through `wait`, which can come after the receipt: waited for, by its
+    // sequence (souls#6676: read at once, the answer was sometimes not there yet).
+    const refused = await b.waitEvent((e) => e.kind === 'answer' && e.sequence === accepting.sequences[0] && e.reason !== undefined);
+    assert.equal(refused.reason, 'offer-withdrawn', 'refused by name');
     await waitFor(async () => !(await a.find(plainGame.split(':')[1])).some((r) => r.id === again.offer));
     console.log('withdrawn before answered: accept refused offer-withdrawn; the offer is gone');
   } finally {

@@ -675,6 +675,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: ADDS.has(process.argv[2]) || castUp, named: homeNamed });
     newsHome = home;
     keepGoodSettings(home); // #6073: the settings' last good copy, for `doctor --fix`
+    (await import('../home/elsewhere.mjs')).noteHome(home); // souls#6570: an older home this command uses, for `doctor` elsewhere
     // K47: the home's budget holds for the agent's own reads (`next`, `look`, `act --wait`); a command's --chars for any.
     const agentRead = process.argv[2] === 'next' || req?.op === 'look' || (req?.op === 'act' && asked.wait === true);
     fitChars = charsAsked.chars !== undefined ? charsAsked.chars : agentRead ? outputChars(home) : null;
