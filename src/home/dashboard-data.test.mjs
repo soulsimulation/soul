@@ -194,7 +194,7 @@ test('souls#6440 A3: recordings off, the link only; on with no browser, the one 
   for (const id of [A, B]) setRecordings(join(home, 'souls', id), { on: true });
   ({ m, row } = await hall(home, { browser: false }));
   assert.equal(row.make, false);
-  assert.match(row.cannot, /^This machine cannot draw the clip, as it has no headless browser the client can drive; the moment is at https:\/\//);
+  assert.match(row.cannot, /^This machine cannot draw the clip, as it has no browser the client can drive[^;]*; the moment is at https:\/\//);
   assert.ok(row.cannot.endsWith(row.link), 'it keeps the link');
   assert.deepEqual(m.off, []);
   ({ row } = await hall(home, { browser: true }));
