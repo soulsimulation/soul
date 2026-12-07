@@ -8,13 +8,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { answer, catalog, libraryOf, recommend, search, taxonomy } from './catalog.mjs';
+import { answer, catalog, libraryOf, recommend, search, taxonomy, undrawnNote } from './catalog.mjs';
 
 const GOD = join(dirname(fileURLToPath(import.meta.url)), 'souls-god.mjs');
 const entry = (kind, category, card, more = {}) => ({
   format: 'souls-entry/1', kind, owner: 'thing', geometry: { bounds_mm: [500, 900, 500] },
   text: { card, [category]: category, ...(more.text ?? {}) }, card: { text: 'card', category, synonyms: more.synonyms ?? [] },
-  ...(more.slots ? { slots: more.slots } : {}), ...(more.forms ? { forms: more.forms } : {}), ...(more.tags ? { looks: { shape: { tags: more.tags } } } : {}),
+  ...(more.slots ? { slots: more.slots } : {}), ...(more.forms ? { forms: more.forms } : {}), ...(more.undrawn ? {} : { looks: { shape: { tags: more.tags ?? [] } } }),
 });
 const ENTRIES = [
   entry('eden:camp_chair', 'camp', 'A wooden camp chair: sit on it or carry it.', { synonyms: ['chair'], text: { chair: 'chair' }, slots: { seat: { posture: 'sit' } }, tags: ['seat'] }),
@@ -76,4 +76,48 @@ test('souls-god answers the four verbs from the home with no daemon, and only th
   assert.equal(libraryOf(join(dir, '.souls'), undefined).length, 5);
   const none = await run('find', 'zzz', '--lines');
   assert.match(none.stdout, /nothing matches "zzz"/);
+});
+
+// #6474: two kinds that match the same words, one with no looks (the page draws it as a plain box).
+const LINES = [
+  entry('eden:clothes_line', 'laundry', 'A line to hang washing on.', { synonyms: ['washing_line'], text: { washing_line: 'washing line' } }),
+  entry('eden:drying_line', 'laundry', 'A line to dry washing on.', { undrawn: true }),
+];
+
+test('#6474 A1: find, catalog and recommend leave out a kind the page does not draw, and say how many', () => {
+  const found = answer('find', ['washing', 'line'], LINES);
+  assert.deepEqual(found.matches.map((m) => m.kind), ['eden:clothes_line']);
+  assert.equal(found.left_out, 1);
+  assert.equal(answer('catalog', [], LINES).left_out, 1);
+  assert.deepEqual(answer('catalog', [], LINES).rows.map((r) => r.kind), ['eden:clothes_line']);
+  const rec = answer('recommend', ['a', 'line', 'for', 'washing'], LINES);
+  assert.ok(rec.needs.every((n) => n.picks.every((p) => p.kind === 'eden:clothes_line')));
+  assert.equal(rec.left_out, 1);
+  assert.match(answer('find', ['line', '--lines'], LINES), /^1 match "line" \(1 not drawn left out; --undrawn shows them\):/);
+  assert.equal(answer('find', ['washing'], ENTRIES).left_out, 0, 'a library that draws every kind leaves none out');
+});
+
+test('#6474 A2: --undrawn shows both, the undrawn one marked drawn: false; --all keeps its meaning', () => {
+  const found = answer('find', ['washing', 'line', '--undrawn'], LINES);
+  assert.deepEqual(found.matches.map((m) => [m.kind, m.drawn]), [['eden:clothes_line', undefined], ['eden:drying_line', false]]);
+  assert.equal(found.left_out, 0);
+  assert.equal(answer('catalog', ['--undrawn'], LINES).count, 2);
+  assert.ok(answer('recommend', ['a', 'drying', 'line', '--undrawn'], LINES).needs[0].picks.some((p) => p.kind === 'eden:drying_line' && p.drawn === false));
+  assert.match(answer('find', ['drying', '--undrawn', '--lines'], LINES), /eden:drying_line .*\(not drawn: a plain box\)/);
+  const many = Array.from({ length: 30 }, (_, i) => entry(`eden:line_${i}`, 'laundry', 'A line.'));
+  assert.equal(answer('find', ['line'], many).matches.length, 25);
+  assert.equal(answer('find', ['line', '--all'], many).matches.length, 30);
+});
+
+test('#6474 A3: a place of an undrawn kind carries the note; a drawn kind, or one with no entry, none', () => {
+  const kinds = Object.fromEntries(LINES.map((e) => [e.kind, e]));
+  const note = 'drawn as a plain box: this kind has no shape yet';
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line', in: 7 }] }, () => kinds), { note });
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'drying_line', in: 7 }] }, () => kinds), { note }, 'a bare name');
+  assert.deepEqual(undrawnNote({ op: 'edit', world: { verb: 'place', kind: 'eden:drying_line' } }, () => kinds), { note });
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:drying_line' }, { op: 'place', kind: 'eden:clothes_line' }] }, () => kinds),
+    { note: 'drawn as a plain box: eden:drying_line have no shape yet' });
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:clothes_line' }] }, () => kinds), {});
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:unknown' }] }, () => kinds), {});
+  assert.deepEqual(undrawnNote({ op: 'describe' }, () => { throw new Error('read only for a place'); }), {});
 });

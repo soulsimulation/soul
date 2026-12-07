@@ -238,7 +238,7 @@ test('#6071 escape hatch: a Soul of the earlier line takes its new id by a renam
 });
 
 test('#6071 A5: the skill\'s upgrade line says the owner\'s data is kept', () => {
-  // K32 (#6083), souls#6426: the upgrade rule is the first step of `help start`.
-  const line = readFileSync(join(here, '../help/start.md'), 'utf8').split('\n').find((l) => l.startsWith('1. `upgrade`'));
+  // K32 (#6083), souls#6426: the upgrade rule is in `help start`; souls#6430: run when `pending` says `update`.
+  const line = readFileSync(join(here, '../help/start.md'), 'utf8').split('\n').find((l) => l.includes('`upgrade`'));
   assert.match(line, /`upgrade`[^\n]*data is kept/);
 });
