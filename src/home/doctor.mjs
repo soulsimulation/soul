@@ -1,5 +1,5 @@
 // #6073 (K22): `doctor` finds what is wrong with a home in one plain sentence each, and `doctor --fix` repairs what
-// cannot lose data. The six cases seen in practice:
+// cannot lose data. The cases seen in practice:
 //
 //   settings-damaged   config.json does not read; --fix puts back the last good copy (`config.last-good.json`)
 //   stale-world        a world in the settings that no Soul here uses and that does not answer; dropped by
@@ -10,6 +10,11 @@
 //   client-old         one is an older copy than the other; --fix copies the newer over
 //   dead-lock          a Soul's `runtime/daemon.lock` whose process ended (or whose process id now belongs to another
 //                      program); --fix removes it
+//   state-damaged      a Soul's `runtime/daemon.json` that does not read as an object (cut short by a crash or a
+//                      power cut, souls#6348); --fix keeps it and removes it, and the Soul's client starts from an
+//                      empty state (the daemon sets such a file aside itself too, at its start)
+//   client-not-starting  after --fix repaired a Soul's dead lock or damaged state, its client was started (`status`)
+//                      and did not start; the log's last line says why. `healthy` is false while it is so
 //   no-history         a world a Soul here uses whose settings name no `history` (souls#6346: a Soul paired before
 //                      pairing read the world's bootstrap); --fix asks the world (`historyOf`) and writes what it names.
 //                      A world that publishes none is a note, not a problem. `upgrade` does the same fill.
@@ -22,6 +27,7 @@ import { join } from 'node:path';
 import { CREDENTIALS, folderOf, runtimeOf } from './home.mjs';
 import { reapable } from './daemons.mjs';
 import { historyOf } from '../pair/address.mjs';
+import { call } from '../daemon/client.mjs';
 
 export const LAST_GOOD = 'config.last-good.json';
 const CONFIG = 'config.json';
@@ -120,6 +126,17 @@ export function deadLocks(home) {
   return out;
 }
 
+/** Each Soul folder's `runtime/daemon.json` that does not read as an object (souls#6348): `[soul]`. */
+export function damagedStates(home) {
+  let ids = [];
+  try { ids = readdirSync(join(home, 'souls')).filter((id) => SOUL_ID.test(id)); } catch { return []; }
+  return ids.filter((soul) => {
+    const text = readText(join(home, 'souls', soul, 'runtime', 'daemon.json'));
+    if (text === null) return false;
+    try { return !isObject(JSON.parse(text)); } catch { return true; }
+  });
+}
+
 /** The version of a client file: `{version, served}` (served: false for a client of the earlier line), or null. */
 export function clientIn(file) {
   const t = readText(file);
@@ -187,6 +204,11 @@ export async function diagnose(home, { get = fetch, within = 1500 } = {}) {
     problems.push({ case: 'dead-lock', subject: d.soul, repair: 'fix',
       say: `${config ? nameOf(config, d.soul) : d.soul}'s background process ended but left its lock${d.why === 'empty' ? ', empty' : ''}.`,
       fix: `\`${CLI} doctor --fix\` removes the lock (a copy is kept); the next command starts the Soul's client again.` });
+  }
+  for (const soul of damagedStates(home)) {
+    problems.push({ case: 'state-damaged', subject: soul, repair: 'fix',
+      say: `${config ? nameOf(config, soul) : soul}'s saved client state (runtime/daemon.json) is damaged, so its client cannot start from it.`,
+      fix: `\`${CLI} doctor --fix\` keeps it and removes it; the Soul's client starts from an empty state and syncs again from the world (its wake rules and queue are lost).` });
   }
   problems.push(...clientProblems(home));
   if (!config) return { problems, worlds: [] };
@@ -330,6 +352,13 @@ export function repair(home, problems, { drop = [] } = {}) {
     if (process.platform !== 'win32') rmSync(rt.socket, { force: true }); // the dead process's socket, which is no file to keep
     fixed.push({ case: 'dead-lock', soul: p.subject, did: 'removed the lock its ended process left' });
   }
+  for (const p of problems.filter((x) => x.case === 'state-damaged')) {
+    if (!damagedStates(home).includes(p.subject)) continue; // a daemon set it aside since it was read
+    const file = runtimeOf(home, p.subject).state;
+    keep(home, when, file, `${p.subject}.daemon.json`);
+    rmSync(file, { force: true });
+    fixed.push({ case: 'state-damaged', soul: p.subject, did: 'kept and removed its damaged client state' });
+  }
   for (const p of problems.filter((x) => x.case.startsWith('client-') && x.repair === 'fix')) {
     const folder = join(folderOf(home), NAME), bin = join(home, 'bin', 'eden.mjs');
     const [from, to] = p.subject === 'bin/eden.mjs' ? [folder, bin] : [bin, folder];
@@ -370,6 +399,25 @@ export function repair(home, problems, { drop = [] } = {}) {
   return { fixed, refused, kept: existsSync(join(home, KEPT, when)) ? `.souls/${KEPT}/${when}/` : null };
 }
 
+/**
+ * souls#6348: each Soul with a login whose dead lock or damaged state this repair removed is started (asked `status`),
+ * so `doctor --fix` never says healthy while its client cannot start. Souls it did not repair are not started.
+ */
+async function startProblems(home, fixed, { start = (soul) => call(home, soul, { op: 'status' }) } = {}) {
+  const held = logins(home).held;
+  const souls = [...new Set(fixed.filter((f) => f.case === 'dead-lock' || f.case === 'state-damaged').map((f) => f.soul))].filter((s) => held[s]);
+  const out = [], { config } = readConfig(home);
+  for (const soul of souls) {
+    let why = null;
+    try { const s = await start(soul); if (s?.ok === false) why = `${s.code ?? 'refused'}${s.detail ? `: ${s.detail}` : ''}`; } catch (e) { why = String(e.message ?? e.code ?? e).slice(0, 200); }
+    if (why === null) continue;
+    out.push({ case: 'client-not-starting', subject: soul, repair: 'none', detail: why,
+      say: `${config ? nameOf(config, soul) : soul}'s client still does not start after the repair: ${why}.`,
+      fix: `Its log, .souls/souls/${soul}/runtime/daemon.log, says why at its end; \`${CLI} start\` tries again.` });
+  }
+  return out;
+}
+
 const plainly = (problems) => (problems.length ? problems.map((p) => p.say).join(' ') : 'Nothing is wrong with this home that doctor can see.');
 
 /** `doctor [--fix [--drop <world> ...]]`. */
@@ -391,6 +439,7 @@ export async function doctorCommand(home, args = [], options = {}) {
     done.fixed.push({ case: 'credentials-open', did: 'made credentials.json readable by its owner alone' });
   }
   const after = await diagnose(home, options);
+  after.problems.push(...await startProblems(home, done.fixed, options));
   return { ok: done.refused.length === 0, healthy: !after.problems.length, fixed: done.fixed, ...(done.refused.length ? { refused: done.refused } : {}),
     kept: done.kept, problems: after.problems, worlds: after.worlds, ...(after.notes ? { notes: after.notes } : {}), ...reaping,
     say: `${done.fixed.length ? `Fixed ${done.fixed.length}: ${done.fixed.map((f) => f.did).join('; ')}. ` : 'Nothing was fixed. '}${after.problems.length ? `Left: ${plainly(after.problems)}` : 'Nothing is left.'}` };
