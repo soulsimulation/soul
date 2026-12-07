@@ -2,6 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { metresFrom } from '../daemon/reads.mjs';
+import { freeText, openNear, toJoinLines } from '../together/join.mjs';
 import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, pathHeld, pathParts, placeName, rootsOf, score, tokensOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
@@ -530,7 +531,8 @@ test('#6456 A2: someone by where they are, and by what they hold, with what they
   assert.deepEqual(bo.map((f) => [f.id, f.why]), [['bo', ['on: north bench']]]);
   assert.equal(bo[0].doing, 'sitting on north bench; in a conversation with Cy');
   assert.deepEqual(ask(rows, 'someone sitting').found.map((f) => f.id), ['bo']);
-  assert.deepEqual(ask(rows, 'who is in a conversation').found.map((f) => [f.id, f.why]), [['bo', ['doing: conversation']], ['cy', ['doing: conversation']]]);
+  // #6457: asked for by what it is, the conversation itself comes first, then its members
+  assert.deepEqual(ask(rows, 'who is in a conversation').found.map((f) => [f.id, f.why]), [['talk', ['name: conversation']], ['bo', ['doing: conversation']], ['cy', ['doing: conversation']]]);
   assert.equal(ask(rows, 'cy').found[0].doing, 'in a conversation with Bo');
   assert.equal(ask(rows, 'Oriel', { self: 's-bo' }).found[0].doing, undefined, 'no fact, no doing');
 });
@@ -559,6 +561,75 @@ test('#6456: a Soul who sits down is seen sitting at the next find', () => {
   ended.delete('talk');
   assert.deepEqual(ask(ended, 'someone alone').found.map((f) => f.id), ['ada']);
   assert.equal(ask(ended, 'Bo').found[0].doing, 'sitting on north bench');
+});
+
+// #6457: what is happening. The meadow of #6456 with two dances (one entry, `eden:dance_together`, for two): Fin's at the
+// pond, not started, one place free; Gus and Hal's by the gate, started and full. The free places and the join command
+// come from `look`'s own functions (`openNear`, `toJoinLines`), here as the daemon hands them to `find`.
+const danceEntry = { card: { text: 'card', category: 'dance', synonyms: ['group_dance'] }, text: { card: 'A dance for two on one beat: leave any time.', group_dance: 'group dance' } };
+const served = { activities: [{ kind: 'eden:dance_together', roles: [{ role: 'eden:dancer', most: 2 }] }] };
+const happening = () => {
+  const rows = people();
+  const r = (id, name, kind, rest = {}) => ({ id, name, kind, parent: 'ground', path: ['meadow'], ...rest });
+  const body = (id, name, rest) => r(id, name, 'souls:body', { scale: 'soul', soul: `s-${id}`, ...rest });
+  for (const x of [
+    body('fin', 'Fin', { pos: [35e6, 0, 0], up: [{ id: 'pond', name: 'pond', scale: 'place' }] }),
+    body('gus', 'Gus', { pos: [60e6, 0, 0] }),
+    body('hal', 'Hal', { pos: [61e6, 0, 0] }),
+    r('d1', 'dance_together_activity 1', 'eden:dance_together_activity', { members: [{ role: 'eden:dancer', body: 'fin', soul: 's-fin' }], started: false }),
+    r('d2', 'dance_together_activity 2', 'eden:dance_together_activity', { members: [{ role: 'eden:dancer', body: 'gus', soul: 's-gus' }, { role: 'eden:dancer', body: 'hal', soul: 's-hal' }], started: true }),
+  ]) rows.set(x.id, x);
+  return rows;
+};
+const danceKinds = { ...seatKinds, 'eden:dance_together': danceEntry };
+/** `look`'s open activities, at any distance, and the line `to_join` prints for each. */
+const openOf = (rows, within = Infinity) => {
+  const metres = metresFrom(rows, 'me', { placed: true }), mine = ['s-me', 'me'];
+  return openNear(rows, { served, kinds: danceKinds, mine, metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined), entryOf: (r) => danceKinds[r?.kind], within });
+};
+const joinsOf = (rows) => {
+  const open = new Map(openOf(rows).map((a) => [a.id, a]));
+  return (row) => {
+    const a = open.get(row.id);
+    return a ? { free: freeText(a.places), join: /`([^`]+)`$/.exec(toJoinLines([a], [], { nameOf: (id) => rows.get(id)?.name ?? id, most: 1 })[0])[1] } : null;
+  };
+};
+const askOn = (rows, words, opts = {}) => ask(rows, words, { kinds: danceKinds, ...opts, joins: opts.joins ?? joinsOf(rows) });
+
+test('#6457 A1: "who is dancing" gives the dances and their members; "something to join" the open dance, not the full one', () => {
+  for (const rows of [happening(), [...happening().values()]]) {
+    const map = rows instanceof Map ? rows : new Map(rows.map((x) => [x.id, x]));
+    const r = askOn(rows, 'who is dancing', { joins: joinsOf(map) }).found;
+    assert.deepEqual(r.slice(0, 2).map((f) => [f.id, f.activity, f.members, f.started, f.in]), [['d1', 'dance-together', ['Fin'], false, 'pond'], ['d2', 'dance-together', ['Gus', 'Hal'], true, 'meadow']], 'the dances first, nearest first');
+    assert.deepEqual(r.slice(2).map((f) => f.id).sort(), ['fin', 'gus', 'hal'], 'then the Souls dancing');
+    assert.equal(r[0].join, 'join d1');
+    assert.equal(r[1].join, undefined, 'a full dance has no join');
+    for (const words of ['something to join', 'what can I join', 'anything joinable']) {
+      const j = askOn(rows, words, { joins: joinsOf(map) });
+      assert.deepEqual(j.found.map((f) => [f.id, f.free, f.join]), [['d1', 'dancer (1)', 'join d1']], words);
+    }
+  }
+});
+
+test('#6457 A2: the join command find prints is the one look\'s to_join prints for the same activity', () => {
+  const rows = happening(), [d1] = find(rows, 'something to join', { self: 's-me', kinds: danceKinds, joins: joinsOf(rows) }).found;
+  const near = openOf(rows, 40), line = toJoinLines(near, [], { nameOf: (id) => rows.get(id)?.name ?? id }).find((l) => l.includes(`(${d1.id},`));
+  assert.ok(line.endsWith(`\`${d1.join}\``), line);
+});
+
+test('#6457: "what is on" lists every activity and names `whatson`; an activity by its entry\'s words, by a member and by where it is', () => {
+  const rows = happening();
+  const on = askOn(rows, 'what is on');
+  assert.deepEqual(on.found.map((f) => f.id), ['talk', 'd1', 'd2'], 'nearest first');
+  assert.match(on.help, /whatson/);
+  assert.deepEqual(askOn(rows, 'what is on at the pond').found.map((f) => f.id), ['d1']);
+  assert.deepEqual(askOn(rows, "what's happening").found.map((f) => f.id), ['talk', 'd1', 'd2']);
+  assert.deepEqual(askOn(rows, 'group dance').found.slice(0, 2).map((f) => f.id), ['d1', 'd2'], 'its entry\'s synonym');
+  assert.deepEqual(askOn(rows, 'dance with Hal').found.map((f) => [f.id, f.why]), [['hal', ['doing: dance-together', 'name: hal']], ['d2', ['name: dance', 'with: Hal']]], 'Hal, then the dance Hal is in');
+  assert.deepEqual(askOn(rows, 'someone at the pond').found.map((f) => f.id), ['ada', 'fin'], 'where it is alone does not answer for people');
+  const none = askOn(new Map([...rows].filter(([id]) => id !== 'd1')), 'something to join');
+  assert.deepEqual(none.found, []);
+  assert.match(none.note, /Nothing open to join/);
 });
 
 // souls#6452: a place path, "Eden / Commons / Cafe / counter": the last part ranked, the parts before it in the chain.
