@@ -22,7 +22,8 @@
 //   souls.mjs next [--soul <id>] [--within 9m] [--now]   K25: blocks until something needs a turn, prints it once
 //                                             and exits; run again, it goes on from a saved queue. Exit 0 items, 3
 //                                             nothing (--within, --now), 4 stopped, 1 cannot go on, 2 wrong words
-//                                             (v2/docs/automation-contract.md section 2); every Soul with no --soul
+//                                             (v2/docs/automation-contract.md section 2); every Soul with no --soul;
+//                                             --relay codex: its lines queued into this Codex chat (wake/relay.mjs)
 //   souls.mjs output [--chars <n>|off]        K47: the home's character budget for next, look and act --wait: over it,
 //                                             the most important part first and what was left out named; a command's
 //                                             own `--chars <n>` (0: all) wins (an app that shows only 2,000, Hermes)
@@ -238,6 +239,7 @@ import { holdPresence } from '../away/presence.mjs';
 import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
 import { recordTurn } from '../wake/turns.mjs';
+import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
 import { LOCAL, OPS, requestOf, scheduleAddArgs } from './request.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, listen, newCrew, nextOf, riseFirst } from './act-wait.mjs';
@@ -264,21 +266,23 @@ export function agentLabel(env = process.env) {
 }
 
 /**
- * K25: `next`'s words, or what is wrong with them: `[<soul>] [--soul <soul>]... [--within <time>] [--now]`. A Soul by
- * its id or its name; several by `--soul` each (souls#6438); none: every Soul of the home.
+ * K25: `next`'s words, or what is wrong with them: `[<soul>] [--soul <soul>]... [--within <time>] [--now] [--relay <app>]`.
+ * A Soul by its id or its name; several by `--soul` each (souls#6438); none: every Soul of the home. souls#6567:
+ * `--relay` takes a name of the relay table (wake/relay.mjs) and nothing else, and never goes with `--now`.
  */
 export function nextArgs(words) {
-  const usage = 'usage: next [<soul>] [--soul <soul>]... [--within <time, 10s to 24h>] [--now]';
-  const a = { souls: [], within: null, now: false };
+  const usage = `usage: next [<soul>] [--soul <soul>]... [--within <time, 10s to 24h>] [--now] [--relay ${Object.keys(RELAYS).join('|')}]`;
+  const a = { souls: [], within: null, now: false, relay: null };
   let bare = false;
   for (let k = 0; k < words.length; k++) {
     if (words[k] === '--now' && !a.now) a.now = true;
     else if (words[k] === '--soul' && words[k + 1]) a.souls.push(words[++k]);
     else if (words[k] === '--within' && a.within === null) { a.within = durationMs(words[++k]); if (a.within === null) return { refused: usage }; }
+    else if (words[k] === '--relay' && a.relay === null && Object.hasOwn(RELAYS, words[k + 1] ?? '')) a.relay = words[++k];
     else if (!bare && !words[k].startsWith('-')) { bare = true; a.souls.push(words[k]); }
     else return { refused: usage };
   }
-  return a.now && a.within !== null ? { refused: usage } : a;
+  return a.now && (a.within !== null || a.relay !== null) ? { refused: usage } : a;
 }
 
 /**
@@ -291,6 +295,9 @@ async function nextCommand(home, words, chars = null) {
   const say = (v) => process.stdout.write(JSON.stringify({ v: 1, ...v }) + '\n');
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
+  // souls#6567: a relay outside its chat is refused before anything is asked, so nothing is handed.
+  const relay = a.relay === null ? null : relayOf(a.relay, process.env);
+  if (relay?.refused) { say({ kind: 'error', ...relay.refused, fatal: true }); return NEXT_EXIT.usage; }
   const tokens = soulsWithTokens(home);
   let souls;
   try { souls = a.souls.length ? [...new Set(a.souls.map((s) => chooseSoul(home, s, tokens)))] : tokens; } catch (e) {
@@ -306,11 +313,23 @@ async function nextCommand(home, words, chars = null) {
   const asks = souls.filter((s) => !off.includes(s)).map((soul) => ({ soul, name: names.get(soul) ?? null, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) }));
   const controller = new AbortController(), stop = () => controller.abort();
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
+  const opts = { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal };
+  if (relay) {
+    // souls#6567: lines are queued into the chat as one message, within the budget (the rest waits for the next run);
+    // a time limit with nothing waits again. A failed queue leaves the lines handed and not taken: the next `next` is
+    // handed them again at once.
+    const budget = chars ?? RELAY_CHARS;
+    const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget }); return { code, lines: got }; },
+      (got) => send(relay.relay, relay.thread, messageOf(got, budget)), { nothing: NEXT_EXIT.nothing, signal: controller.signal });
+    for (const l of r.lines ?? []) process.stdout.write(JSON.stringify(l) + '\n');
+    if (r.failed) say({ kind: 'error', code: 'relay-failed', exit: r.failed.exit, detail: r.failed.detail, fatal: true });
+    await new Promise((ok) => process.stdout.write('', ok));
+    return r.code;
+  }
   // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
   // owner's messages first; the lines are printed together (fit.mjs).
   const lines = [];
-  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'),
-    { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal });
+  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'), opts);
   if (lines.length) process.stdout.write(fitLines(lines, chars));
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
   if (code === NEXT_EXIT.nothing) recordTurn(home, { at: Date.now(), cause: a.now ? 'next --now found nothing' : 'next reached its time limit', souls, charged: false, why: 'found nothing' });
