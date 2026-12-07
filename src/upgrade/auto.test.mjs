@@ -291,7 +291,7 @@ async function standIn(h, soul) {
   const rt = runtimeOf(h, soul), stops = [];
   writeFileSync(rt.lock, JSON.stringify({ pid: process.pid, soul }) + '\n');
   const srv = netServer((c) => c.on('data', () => { stops.push(Date.now()); rmSync(rt.lock, { force: true }); c.end(JSON.stringify({ ok: true }) + '\n'); srv.close(); }));
-  await new Promise((ok) => srv.listen(rt.socket, ok));
+  await new Promise((ok) => atSocket(rt.socket, (at) => srv.listen(at, ok))); // a named pipe on Windows, as the client listens
   const p = { stops, close: () => { srv.close(); rmSync(rt.lock, { force: true }); } };
   standIns.push(p);
   return p;
