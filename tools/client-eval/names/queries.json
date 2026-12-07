@@ -1,0 +1,824 @@
+{
+ "_": "Not to be shown to an agent that writes names (souls#6445; tracker souls#6389, binding design 7): these are the yardstick its names are held to.",
+ "schema": "souls-names-queries/1",
+ "written": "2026-12-07",
+ "worlds": {
+  "eden": {
+   "template": "worlds/templates/eden-2026.json",
+   "map": "content/worlds/eden/map.json",
+   "factsSha256": "457a5b208926c7715943026080c196ff7364f3e3fa802d9cb24dee35a52fa718",
+   "rows": 10126,
+   "steps": [
+    {
+     "batch": "worlds/patches/eden-2026-about-20261205/batch.json"
+    }
+   ]
+  },
+  "mars": {
+   "template": "worlds/templates/mars-two.json",
+   "map": "content/worlds/mars/map.json",
+   "factsSha256": "66a6bea566c058c004230b27c5cb6e05ad0394c54580f197c0bc7eb27be3aa5c",
+   "rows": 210,
+   "steps": [
+    {
+     "script": "worlds/patches/mars-labels-20261205/labels.mjs"
+    },
+    {
+     "batch": "worlds/patches/mars-about-20261205/batch.json"
+    }
+   ]
+  }
+ },
+ "queries": [
+  {
+   "id": "e01",
+   "world": "eden",
+   "group": "name",
+   "q": "the café",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1192", "name": "Eden Café" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1194", "name": "Cafe" }
+   ]
+  },
+  {
+   "id": "e02",
+   "world": "eden",
+   "group": "name",
+   "q": "the library",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8422", "name": "Eden Library" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8423", "name": "Reading" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1943", "name": "Campus Library Annex" }
+   ]
+  },
+  {
+   "id": "e03",
+   "world": "eden",
+   "group": "name",
+   "q": "the bathhouse",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1232", "name": "Village Bathhouse" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1234", "name": "Bath" }
+   ]
+  },
+  {
+   "id": "e04",
+   "world": "eden",
+   "group": "name",
+   "q": "the lighthouse",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1424", "name": "Harbour Lighthouse" }
+   ]
+  },
+  {
+   "id": "e05",
+   "world": "eden",
+   "group": "name",
+   "q": "the bakery",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1215", "name": "Eden Bakery" }
+   ]
+  },
+  {
+   "id": "e06",
+   "world": "eden",
+   "group": "name",
+   "q": "the pub",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1871", "name": "Crossroads Pub" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1874", "name": "Bar" }
+   ]
+  },
+  {
+   "id": "e07",
+   "world": "eden",
+   "group": "name",
+   "q": "the bandstand",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10167", "name": "Eden Bandstand" }
+   ]
+  },
+  {
+   "id": "e08",
+   "world": "eden",
+   "group": "name",
+   "q": "the clinic",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1227", "name": "Village Clinic" }
+   ]
+  },
+  {
+   "id": "e09",
+   "world": "eden",
+   "group": "name",
+   "q": "the amphitheatre",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10166", "name": "Village Amphitheatre" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-11099", "name": "place-eden-amphitheatre" }
+   ]
+  },
+  {
+   "id": "e10",
+   "world": "eden",
+   "group": "name",
+   "q": "the fish market",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1462", "name": "Harbour Fish Market" }
+   ]
+  },
+  {
+   "id": "e11",
+   "world": "eden",
+   "group": "use",
+   "q": "somewhere to wash my hands",
+   "accept": [],
+   "acceptKinds": [
+    "eden:sink",
+    "eden:washbasin"
+   ]
+  },
+  {
+   "id": "e12",
+   "world": "eden",
+   "group": "use",
+   "q": "something to write on",
+   "accept": [],
+   "acceptKinds": [
+    "eden:chalkboard"
+   ]
+  },
+  {
+   "id": "e13",
+   "world": "eden",
+   "group": "use",
+   "q": "somewhere to get a drink of water",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5795", "name": "park-drinking-water" }
+   ]
+  },
+  {
+   "id": "e14",
+   "world": "eden",
+   "group": "use",
+   "q": "somewhere to play pool",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6287", "name": "bar-pool" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6299", "name": "bar-1-pool" }
+   ]
+  },
+  {
+   "id": "e15",
+   "world": "eden",
+   "group": "use",
+   "q": "something to play the drums on",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10021", "name": "stage-drum-kit" }
+   ]
+  },
+  {
+   "id": "e16",
+   "world": "eden",
+   "group": "use",
+   "q": "a microphone to sing into",
+   "accept": [],
+   "acceptKinds": [
+    "eden:microphone"
+   ]
+  },
+  {
+   "id": "e17",
+   "world": "eden",
+   "group": "use",
+   "q": "somewhere to have a bath",
+   "accept": [],
+   "acceptKinds": [
+    "eden:bathtub"
+   ]
+  },
+  {
+   "id": "e18",
+   "world": "eden",
+   "group": "use",
+   "q": "somewhere for a child to swing",
+   "accept": [],
+   "acceptKinds": [
+    "eden:swings"
+   ]
+  },
+  {
+   "id": "e19",
+   "world": "eden",
+   "group": "use",
+   "q": "somewhere to lock up my bike",
+   "accept": [],
+   "acceptKinds": [
+    "eden:bike_rack"
+   ]
+  },
+  {
+   "id": "e20",
+   "world": "eden",
+   "group": "use",
+   "q": "something to read",
+   "accept": [],
+   "acceptKinds": [
+    "eden:bookcase",
+    "eden:bookshelf"
+   ]
+  },
+  {
+   "id": "e21",
+   "world": "eden",
+   "group": "place",
+   "q": "the counter in the café",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8459", "name": "cafe-counter-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8460", "name": "cafe-counter-2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8461", "name": "cafe-counter-3" }
+   ]
+  },
+  {
+   "id": "e22",
+   "world": "eden",
+   "group": "place",
+   "q": "the sofa in the café",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8472", "name": "cafe-sofa" }
+   ]
+  },
+  {
+   "id": "e23",
+   "world": "eden",
+   "group": "place",
+   "q": "the menu board in the café",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8463", "name": "cafe-menu-board" }
+   ]
+  },
+  {
+   "id": "e24",
+   "world": "eden",
+   "group": "place",
+   "q": "a table on the first floor of the library",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6367", "name": "reading-1-table-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6372", "name": "reading-1-table-3" }
+   ]
+  },
+  {
+   "id": "e25",
+   "world": "eden",
+   "group": "place",
+   "q": "the pool table in the pub",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6287", "name": "bar-pool" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6299", "name": "bar-1-pool" }
+   ]
+  },
+  {
+   "id": "e26",
+   "world": "eden",
+   "group": "place",
+   "q": "the dartboard in the pub",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6288", "name": "bar-darts" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6300", "name": "bar-1-darts" }
+   ]
+  },
+  {
+   "id": "e27",
+   "world": "eden",
+   "group": "place",
+   "q": "the teacher's desk in the Eden classroom",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5954", "name": "classroom-teacher" }
+   ]
+  },
+  {
+   "id": "e28",
+   "world": "eden",
+   "group": "place",
+   "q": "a bench in the music room",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5975", "name": "hall-bench-0" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5976", "name": "hall-bench-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5977", "name": "hall-bench-2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5978", "name": "hall-bench-3" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5983", "name": "gallery-bench" }
+   ]
+  },
+  {
+   "id": "e29",
+   "world": "eden",
+   "group": "place",
+   "q": "the stool in the bakery shop",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5989", "name": "shop-stool" }
+   ]
+  },
+  {
+   "id": "e30",
+   "world": "eden",
+   "group": "place",
+   "q": "an armchair in the library",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8441", "name": "library-armchair-sage" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8442", "name": "library-armchair-rose" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6375", "name": "reading-1-armchair-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6376", "name": "reading-1-armchair-2" }
+   ]
+  },
+  {
+   "id": "e31",
+   "world": "eden",
+   "group": "incidental",
+   "q": "a bench by the fire on the commons",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5728", "name": "social-eden-fire-bench-0" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5729", "name": "social-eden-fire-bench-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5730", "name": "social-eden-fire-bench-2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5731", "name": "social-eden-fire-bench-3" }
+   ]
+  },
+  {
+   "id": "e32",
+   "world": "eden",
+   "group": "incidental",
+   "q": "the ducks on the commons pond",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9122", "name": "commons-pond-duck-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9123", "name": "commons-pond-duck-2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9124", "name": "commons-pond-duck-3" }
+   ]
+  },
+  {
+   "id": "e33",
+   "world": "eden",
+   "group": "incidental",
+   "q": "the fairy lights by the pond",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9835", "name": "lights-pond-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9836", "name": "lights-pond-2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9837", "name": "lights-pond-3" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9838", "name": "lights-pond-4" }
+   ]
+  },
+  {
+   "id": "e34",
+   "world": "eden",
+   "group": "incidental",
+   "q": "the drum kit on the stage",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10021", "name": "stage-drum-kit" }
+   ]
+  },
+  {
+   "id": "e35",
+   "world": "eden",
+   "group": "incidental",
+   "q": "the microphone at the amphitheatre",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10022", "name": "amphitheatre-microphone" }
+   ]
+  },
+  {
+   "id": "e36",
+   "world": "eden",
+   "group": "incidental",
+   "q": "the speaker by the performance stage",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10691", "name": "performance-stage-speaker" }
+   ]
+  },
+  {
+   "id": "e37",
+   "world": "eden",
+   "group": "incidental",
+   "q": "the fountain in the campus quad",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5742", "name": "campus-quad-fountain" }
+   ]
+  },
+  {
+   "id": "e38",
+   "world": "eden",
+   "group": "incidental",
+   "q": "a bench in the campus quad",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9297", "name": "campus-quad-bench-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9298", "name": "campus-quad-bench-2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9299", "name": "campus-quad-bench-3" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9300", "name": "campus-quad-bench-4" }
+   ]
+  },
+  {
+   "id": "e39",
+   "world": "eden",
+   "group": "incidental",
+   "q": "the tall bookcase on the east side of the library",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8428", "name": "library-east-shelf" }
+   ]
+  },
+  {
+   "id": "e40",
+   "world": "eden",
+   "group": "incidental",
+   "q": "a rowing boat in the harbour",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9113", "name": "harbour-rowing-boat-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9114", "name": "harbour-rowing-boat-2" }
+   ]
+  },
+  {
+   "id": "m01",
+   "world": "mars",
+   "group": "name",
+   "q": "the cinema",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-232", "name": "Cinema" }
+   ]
+  },
+  {
+   "id": "m02",
+   "world": "mars",
+   "group": "name",
+   "q": "the dojo",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-99", "name": "Dojo" }
+   ]
+  },
+  {
+   "id": "m03",
+   "world": "mars",
+   "group": "name",
+   "q": "Mimos",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-32", "name": "Mimos" }
+   ]
+  },
+  {
+   "id": "m04",
+   "world": "mars",
+   "group": "name",
+   "q": "the showers",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-95", "name": "Campus Showers" }
+   ]
+  },
+  {
+   "id": "m05",
+   "world": "mars",
+   "group": "name",
+   "q": "the tool library",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-100", "name": "Tool Camp and Library" }
+   ]
+  },
+  {
+   "id": "m06",
+   "world": "mars",
+   "group": "name",
+   "q": "the dining hall",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-52", "name": "Dining hall (diner: blue wall, bus seats)" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-49", "name": "Campus Kitchen and Dining Hall" }
+   ]
+  },
+  {
+   "id": "m07",
+   "world": "mars",
+   "group": "name",
+   "q": "the classroom",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-236", "name": "Classroom" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-121", "name": "Chiba Classroom Table" }
+   ]
+  },
+  {
+   "id": "m08",
+   "world": "mars",
+   "group": "name",
+   "q": "the gallery",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-234", "name": "Gallery" }
+   ]
+  },
+  {
+   "id": "m09",
+   "world": "mars",
+   "group": "name",
+   "q": "Freeside",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-103", "name": "Freeside and CoLab" }
+   ]
+  },
+  {
+   "id": "m10",
+   "world": "mars",
+   "group": "name",
+   "q": "the water tank",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-217", "name": "Campus Water Tank" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-244", "name": "Garden and water tank" }
+   ]
+  },
+  {
+   "id": "m11",
+   "world": "mars",
+   "group": "use",
+   "q": "somewhere to wash my hands",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-51", "name": "Sink Counter Lip 2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-111", "name": "Sink Counter Lip" }
+   ]
+  },
+  {
+   "id": "m12",
+   "world": "mars",
+   "group": "use",
+   "q": "something to boil water in",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-16", "name": "Table Kettle" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-161", "name": "Fridge Top Electric Kettle" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-24", "name": "Water Urn" }
+   ]
+  },
+  {
+   "id": "m13",
+   "world": "mars",
+   "group": "use",
+   "q": "somewhere quiet to sit and read",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-130", "name": "Tool Library Floor Cushion" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-131", "name": "Tool Library Floor Cushion 2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-132", "name": "Tool Library Floor Cushion 3" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-133", "name": "Tool Library Floor Cushion 4" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-122", "name": "Marzipan Laptop Desk" }
+   ]
+  },
+  {
+   "id": "m14",
+   "world": "mars",
+   "group": "use",
+   "q": "something to drink tea from",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-17", "name": "Table Cup" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-18", "name": "Table Cup 2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-20", "name": "Ceramic Mug" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-21", "name": "Ceramic Mug 2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8", "name": "Coffee Table Ceramic Cup" }
+   ]
+  },
+  {
+   "id": "m15",
+   "world": "mars",
+   "group": "use",
+   "q": "somewhere to keep food cold",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-54", "name": "Commercial Fridge 18" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-64", "name": "White Fridge 29" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-47", "name": "Red Mini Refrigerator" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-60", "name": "Chest Freezer 19" }
+   ]
+  },
+  {
+   "id": "m16",
+   "world": "mars",
+   "group": "use",
+   "q": "something to cook rice in",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-23", "name": "Rice Cooker" }
+   ]
+  },
+  {
+   "id": "m17",
+   "world": "mars",
+   "group": "use",
+   "q": "somewhere to lie down",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-139", "name": "Freeside Mattress" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-140", "name": "Freeside Mattress 2" }
+   ]
+  },
+  {
+   "id": "m18",
+   "world": "mars",
+   "group": "use",
+   "q": "somewhere to sit by a fire",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-215", "name": "Field Fire Bowl" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-238", "name": "Patio" }
+   ]
+  },
+  {
+   "id": "m19",
+   "world": "mars",
+   "group": "use",
+   "q": "something to water the plants with",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-220", "name": "Garden Watering Can" }
+   ]
+  },
+  {
+   "id": "m20",
+   "world": "mars",
+   "group": "use",
+   "q": "somewhere to play music",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-143", "name": "Dj Table" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-141", "name": "Freeside Speaker" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-142", "name": "Freeside Speaker 2" }
+   ]
+  },
+  {
+   "id": "m21",
+   "world": "mars",
+   "group": "place",
+   "q": "the fridge in the kitchen",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-54", "name": "Commercial Fridge 18" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-64", "name": "White Fridge 29" }
+   ]
+  },
+  {
+   "id": "m22",
+   "world": "mars",
+   "group": "place",
+   "q": "the fridge in Mimos",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-47", "name": "Red Mini Refrigerator" }
+   ]
+  },
+  {
+   "id": "m23",
+   "world": "mars",
+   "group": "place",
+   "q": "a mug on the study table",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-20", "name": "Ceramic Mug" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-21", "name": "Ceramic Mug 2" }
+   ]
+  },
+  {
+   "id": "m24",
+   "world": "mars",
+   "group": "place",
+   "q": "the kettle on the tea table",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-16", "name": "Table Kettle" }
+   ]
+  },
+  {
+   "id": "m25",
+   "world": "mars",
+   "group": "place",
+   "q": "a stool in the tea room",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-40", "name": "Tea Stool 9" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-46", "name": "Tea Stool 10" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-34", "name": "Tea Stool 11" }
+   ]
+  },
+  {
+   "id": "m26",
+   "world": "mars",
+   "group": "place",
+   "q": "the sofa in the tea room",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-39", "name": "Honey Sofa 13" }
+   ]
+  },
+  {
+   "id": "m27",
+   "world": "mars",
+   "group": "place",
+   "q": "the bookshelf in the library loft",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-128", "name": "Tool Library Bookshelf Timber" }
+   ]
+  },
+  {
+   "id": "m28",
+   "world": "mars",
+   "group": "place",
+   "q": "a seat in the dining hall",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-62", "name": "Bus Seat 20" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-59", "name": "Bus Seat 21" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-57", "name": "Bus Seat 23" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-53", "name": "Bus Seat 25" }
+   ]
+  },
+  {
+   "id": "m29",
+   "world": "mars",
+   "group": "place",
+   "q": "the bowl on the prep table",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-13", "name": "Prep Mixing Bowl" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-14", "name": "Prep Mixing Bowl 2" }
+   ]
+  },
+  {
+   "id": "m30",
+   "world": "mars",
+   "group": "place",
+   "q": "the urn on the kitchen counter",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-24", "name": "Water Urn" }
+   ]
+  },
+  {
+   "id": "m31",
+   "world": "mars",
+   "group": "incidental",
+   "q": "the red sofa by the window in Mimos",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-48", "name": "Red Sofa 12" }
+   ]
+  },
+  {
+   "id": "m32",
+   "world": "mars",
+   "group": "incidental",
+   "q": "the kettle on top of the white fridge",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-161", "name": "Fridge Top Electric Kettle" }
+   ]
+  },
+  {
+   "id": "m33",
+   "world": "mars",
+   "group": "incidental",
+   "q": "the front row of seats in the cinema",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-224", "name": "First Audience Tier" }
+   ]
+  },
+  {
+   "id": "m34",
+   "world": "mars",
+   "group": "incidental",
+   "q": "the chest freezer next to the white fridge",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-60", "name": "Chest Freezer 19" }
+   ]
+  },
+  {
+   "id": "m35",
+   "world": "mars",
+   "group": "incidental",
+   "q": "the round chair in the lounge",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-43", "name": "Papasan 8" }
+   ]
+  },
+  {
+   "id": "m36",
+   "world": "mars",
+   "group": "incidental",
+   "q": "the lamp in the CoLab",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-150", "name": "Colab Floor Lamp" }
+   ]
+  },
+  {
+   "id": "m37",
+   "world": "mars",
+   "group": "incidental",
+   "q": "the projector on the classroom table",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-246", "name": "Classroom projector" }
+   ]
+  },
+  {
+   "id": "m38",
+   "world": "mars",
+   "group": "incidental",
+   "q": "the presenter's seat at the front of the cinema",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-120", "name": "Chiba Podium Desk Seat" }
+   ]
+  },
+  {
+   "id": "m39",
+   "world": "mars",
+   "group": "incidental",
+   "q": "the vise in tool camp",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-135", "name": "Tool Bench Vise" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-134", "name": "Tool Ground Bench Lower" }
+   ]
+  },
+  {
+   "id": "m40",
+   "world": "mars",
+   "group": "incidental",
+   "q": "the low table with the floor cushions",
+   "accept": [
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-129", "name": "Tool Library Low Table" }
+   ]
+  }
+ ]
+}

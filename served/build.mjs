@@ -28,7 +28,7 @@ import { isMain } from '../tools/lib/is-main.mjs';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -46,6 +46,8 @@ const VERSION = /^\d+\.\d+\.\d+$/;
 export const REPOSITORY = 'https://github.com/soulsimulation/soul';
 
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
+/** A path relative to `from`, with `/` on every system: the bundle's names are the same wherever it is built. */
+const rel = (from, p) => relative(from, p).split(sep).join('/');
 
 /** Every file of v2/client/src but its tests, and whatever they import by a relative path, closed; repo-relative. */
 export function payloadFiles() {
@@ -54,7 +56,7 @@ export function payloadFiles() {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (/\.(mjs|json|md)$/.test(e.name) && !/\.test\.mjs$/.test(e.name)) out.add(relative(REPO, p));
+      else if (/\.(mjs|json|md)$/.test(e.name) && !/\.test\.mjs$/.test(e.name)) out.add(rel(REPO, p));
     }
   };
   walk(join(CLIENT, 'src'));
@@ -63,7 +65,7 @@ export function payloadFiles() {
     const f = todo.pop();
     const text = readFileSync(join(REPO, f), 'utf8');
     for (const m of text.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"](\.\.?\/[^'"]+)['"]/g)) {
-      const dep = relative(REPO, resolve(REPO, dirname(f), m[1]));
+      const dep = rel(REPO, resolve(REPO, dirname(f), m[1]));
       if (!out.has(dep) && existsSync(join(REPO, dep))) { out.add(dep); if (/\.(mjs|ts)$/.test(dep)) todo.push(dep); }
     }
   }
@@ -101,7 +103,7 @@ export function vendored(name, from, { strict = false } = {}) {
   const files = { [`node_modules/${name}/package.json`]: readFileSync(pj, 'utf8') };
   const todo = [resolve(dir, entry)];
   while (todo.length) {
-    const f = todo.pop(), key = `node_modules/${name}/${relative(dir, f)}`;
+    const f = todo.pop(), key = `node_modules/${name}/${rel(dir, f)}`;
     if (files[key] !== undefined) continue;
     const text = readFileSync(f, 'utf8');
     files[key] = text;

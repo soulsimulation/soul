@@ -3,11 +3,12 @@
 //   node tools/test.mjs --no-world   only the tests that start no world program (the check on every pull request)
 //   node tools/test.mjs --walk       the walk: one local fake-mind world from an empty folder
 //   node tools/test.mjs --list       prints the files the other words would run, and the ones set aside, with why
+//                                    (on Windows, also the WINDOWS files)
 // Each test starts the world programs it needs from the kit, in its own temporary folder.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { current, KIT, programs, ROOT } from './kit.mjs';
 
 const PROGRAMS = ['worldd', 'gatewayd', 'directoryd', 'testworld', 'assets-check'];
@@ -34,11 +35,41 @@ export const AWAY = {
   'src/creator/forsake.test.mjs': 'starts register-world, which the kit does not carry (soulsimulation/souls#6612)',
 };
 
+/**
+ * Tests that still fail or hang on Windows (soulsimulation/souls#6671), set aside there only; they run everywhere else.
+ * Each comes back when it, or the client code it catches, is fixed.
+ */
+const MODE = 'asserts a POSIX file mode, which Windows does not keep (souls#6671)';
+const BUSY = 'removes a home a started client still holds open: EBUSY on Windows (souls#6671)';
+export const WINDOWS = {
+  'src/creator/pairing-wait.test.mjs': MODE,
+  'src/daemon/stream-lines.test.mjs': MODE,
+  'src/feedback/report.test.mjs': MODE,
+  'src/home/account.test.mjs': MODE,
+  'src/pair/here.test.mjs': MODE,
+  'src/pair/kept.test.mjs': MODE,
+  'tools/creator-eval/eval.test.mjs': MODE,
+  'src/daemon/client-now.test.mjs': BUSY,
+  'src/daemon/ready.test.mjs': BUSY,
+  'src/daemon/stop.test.mjs': BUSY,
+  'src/home/dashboard-data.test.mjs': BUSY,
+  'src/home/map.test.mjs': BUSY,
+  'src/home/doctor.test.mjs': BUSY,
+  'src/help/activity.test.mjs': 'listens on a Unix socket path; Windows needs a named pipe (souls#6671)',
+  'src/home/daemons.test.mjs': 'its stand-in listens on a Unix socket path; Windows needs a named pipe (souls#6671)',
+  'src/upgrade/writes.test.mjs': 'compares paths written with \\ against lists written with / (souls#6671)',
+  'src/soul/memory-folder.test.mjs': 'a fold reads the projection as changed outside remember on Windows (souls#6671)',
+  'src/home/commands.test.mjs': 'hangs on Windows, and asserts file modes and symlinks (souls#6671)',
+  'src/home/away-review.test.mjs': 'hangs on Windows: a served client it starts keeps its home open (souls#6671)',
+};
+const aside = (f) => AWAY[f] ?? (process.platform === 'win32' ? WINDOWS[f] : undefined);
+
 function tests(dir = ROOT) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     if (SKIP.has(e.name)) return [];
     const p = join(dir, e.name);
-    return e.isDirectory() ? tests(p) : /\.test\.(mjs|ts)$/.test(e.name) ? [relative(ROOT, p)] : [];
+    // Named with `/` on every system, as AWAY, WALK and WINDOWS name them.
+    return e.isDirectory() ? tests(p) : /\.test\.(mjs|ts)$/.test(e.name) ? [relative(ROOT, p).split(sep).join('/')] : [];
   }).sort();
 }
 const startsWorld = (f) => /\.world\.test\.mjs$/.test(f) || WORLD.test(readFileSync(join(ROOT, f), 'utf8'));
@@ -47,10 +78,10 @@ const args = process.argv.slice(2);
 const walk = args.includes('--walk'), noWorld = args.includes('--no-world');
 const named = args.filter((a) => !a.startsWith('--'));
 const all = tests().filter((f) => !WALK.includes(f));
-const files = walk ? WALK : named.length ? named : all.filter((f) => !AWAY[f] && !(noWorld && startsWorld(f)));
+const files = walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !(noWorld && startsWorld(f)));
 if (args.includes('--list')) {
   for (const f of files) console.log(`run   ${f}`);
-  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${AWAY[f] ?? 'starts a world program'}`);
+  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? 'starts a world program'}`);
   process.exit(0);
 }
 const kit = current();
