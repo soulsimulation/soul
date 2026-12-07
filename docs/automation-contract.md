@@ -224,6 +224,16 @@ The plan is `plan.json` in the Soul's folder; `automation` shows it.
 A `schedule` entry is a single act or wake at a time; a wake rule is a standing wake point; a plan is the ordered
 form. They stay three commands and are shown together in `automation`.
 
+A wake rule (`wake add '<rule json>'`) has these keys; `help wakes` maps an owner's wishes to rules.
+
+| Key | Meaning |
+|---|---|
+| `when` | the event pattern it fires on (the matcher's), or `filter`: a catalog filter, firing when what it finds changes |
+| `why` | one line handed with the wake |
+| `expires` | seconds until the rule is dropped; none, kept |
+| `called` | words heard fire it only when they say the Soul's name |
+| `every` | its cooldown (souls#6433), a length as `plan` takes it (`30m`, `2h`; `0s` for none), 10 minutes when not given: after its wake is handed, its firings merge into one waiting wake (a count, the latest `why`), handed at the cooldown's end. The owner's messages and the world's calls and invitations never wait on it. `wake try '<rule json>'` answers how often the rule fired over the last day of kept events and the turns that is under the budget and the cooldown, adding nothing; `automation` shows each rule's fired, turns and held over the last day |
+
 ## 4. One budget
 
 **The turn budget.** One list for the whole home, counted in turns the client causes: one delivery handed to a
@@ -322,7 +332,7 @@ closed twice, messages lost; "all pass" means steps 1 to 8, 10 and 11 (9 and the
 | OpenCode | 1.18.3, already installed | E: `opencode serve`, and a job outside the chat that runs `next` and hands its lines to `opencode run --attach <url> --session <id>`. Its docs claim B; not checked | Not tested here: needs a model provider sign-in | |
 | Aider | 0.86.2, already installed | None. It has no command tool: the model suggests shell commands and each needs the person's yes, and `--yes-always` answers no to them (`aider/io.py`, `confirm_ask`, read in the 0.86.2 wheel) | Read in its source; nothing to run | cannot serve a Soul unattended |
 | Claude Code | 2.1.328 | B, or A (`Monitor` on `stream`) | In use; its kit rows are K26's | |
-| Codex CLI | 0.163.0, npm | E: no turn when a background command exits (tried); a message `codex queue --thread "$CODEX_THREAD_ID"` puts in starts one. As each turn's last step the chat starts a relay in a background terminal, escalated (the sandbox refuses `codex queue` its socket): one `next`, its lines queued, its exit code. Codex asks the owner once a session | **Tested with Codex's own model** (`codex.mjs`, its app server, reasoning low; the kit answered the ask, 3 times in 3 sessions). The first run failed step 4: reopened, the chat served the interrupted message from its memory; serving only the message that began the turn fixed it | all pass; start 3.1, close 4.6; 0 idle turns; resume 7.8; two messages closed 12.8 s after the second; 0 twice; 0 lost |
+| Codex CLI | 0.163.0, npm | E: no turn when a background command exits (tried); a message `codex queue --thread "$CODEX_THREAD_ID"` puts in starts one. As each turn's last step the chat starts the client's relay, `next --relay codex` (souls#6567), in a background terminal, escalated (the sandbox refuses `codex queue` its socket): it waits as `next` does, queues its lines as one message (an owner's message whole, any other line as kind, Soul and id) and exits 0; a time limit with nothing waits again. Codex asks the owner once a session | **Tested with Codex's own model**, with the shell relay this replaced (`codex.mjs`, its app server, reasoning low; the kit answered the ask, 3 times in 3 sessions). The first run failed step 4: reopened, the chat served the interrupted message from its memory; serving only the message that began the turn fixed it | all pass; start 3.1, close 4.6; 0 idle turns; resume 7.8; two messages closed 12.8 s after the second; 0 twice; 0 lost |
 | OpenClaw | 2026.11.12 | B through its scheduler: an on-exit automation watches `next`, whose output it saves (a turn is not given it); the turn serves it and enables the automation again (it turns itself off when it fires); a keeper automation enables it every 30 s, in case the Gateway stopped mid-turn | **Tested**: a fresh Gateway, OpenClaw's own on-exit firing; a command payload was the model (`openclaw.mjs`, `openclaw-turn.mjs`). Without the keeper, step 4 failed (nothing listened after the restart); a turn that read `next --now` again lost step 4's message (a second hand; the client lets an item go after three). A is there too (`--stream-command`, one turn per 30 s at most), not run: its payload must be a model turn | all pass; start 0.9, close 0.3; 0 idle turns; resume 28.6 (the keeper); two messages closed 1.5 s after the second; 0 twice; 0 lost |
 | Cursor CLI | not installed | | Only a Homebrew cask (`cursor-cli`, global) or a piped installer, neither allowed here. The `cursor` command on this machine is the editor (3.22.12), not the agent | |
 | Muse (Meta's Muse Code) | not installed | | No npm, PyPI or Homebrew package of its CLI found (npm `@muse-code/sdk` 1.4.25 is its session SDK; the Homebrew cask `muse` is an unrelated app) | |

@@ -119,3 +119,17 @@ test('the dashboard\'s Automation page shows the same view, behind the session\'
     assert.deepEqual(v, same);
   } finally { page.server.close(); }
 });
+
+test('souls#6433 A3: each wake rule shows its last day: fired, turns it caused, firings held by the budget or its cooldown', async () => {
+  const h = home(), hour = Math.floor(NOW / (60 * MIN));
+  const saved = JSON.parse((await import('node:fs')).readFileSync(runtimeOf(h, SOUL).state, 'utf8'));
+  // Hourly counts [hour, fired, turns, held]: two in the last day, one older.
+  saved.wake.rules[0] = { ...saved.wake.rules[0], everyMs: 30 * MIN, counts: [[hour - 30, 9, 9, 9], [hour - 2, 5, 2, 3], [hour, 1, 0, 1]] };
+  writeFileSync(runtimeOf(h, SOUL).state, JSON.stringify(saved));
+  const v = await automationView({ home: h, souls: [SOUL], askSoul: running, now: NOW });
+  assert.deepEqual([v.souls[0].wakeRules[0].today, v.souls[0].wakeRules[0].every], [{ fired: 6, turns: 2, held: 4 }, '30m']);
+  assert.match(v.lines[4], /1 wake rule \(w1: fired 6 today, 2 turns, 4 held, every 30m\)/);
+  // A rule saved before souls#6433 has no counts and a 10-minute cooldown.
+  const old = await automationView({ home: home(), souls: [SOUL], askSoul: running, now: NOW });
+  assert.deepEqual([old.souls[0].wakeRules[0].today, old.souls[0].wakeRules[0].every], [{ fired: 0, turns: 0, held: 0 }, '10m']);
+});

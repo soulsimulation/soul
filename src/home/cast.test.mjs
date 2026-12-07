@@ -37,9 +37,9 @@ test('a running Soul: its place, doing, plan, next wake, waiting, last turn and 
   const v = await castView({ home: h, souls: rows, askSoul: answering({ s_ada: status('s_ada', { place: 'the square', doing: 'standing', ageMs: 400 }) }), now: NOW });
   assert.deepEqual(asks, [{ soul: 's_ada', req: { op: 'status', peek: true, cast: true } }]);
   const s = v.souls[0];
-  assert.deepEqual([s.client, s.place, s.doing, s.plan.step, s.plan.of, s.waiting, s.missed, s.turns24h, s.nextWake], ['running', 'the square', 'standing', 2, 3, 2, 0, 1, at(NOW + 30 * MIN)]);
+  assert.deepEqual([s.client, s.place, s.doing, s.plan.step, s.plan.of, s.waiting, s.missed, s.turns24h, s.nextWake], ['running', 'the square', 'standing', 2, 3, { items: 0, wakes: 2 }, 0, 1, at(NOW + 30 * MIN)]);
   const line = castLines(v, NOW).souls[0];
-  assert.equal(line, 'Ada s_ada local: the square; standing | plan step 2 of 3, ends in 20m | wake in 30m | 2 waiting | last turn 5m ago, 1 in 24h, 1 charged of its share 24 | copy 0s');
+  assert.equal(line, 'Ada s_ada local: the square; standing | plan step 2 of 3, ends in 20m | wake in 30m | 2 waiting | last turn 5m ago, 1 in 24h, 1 charged of its share 24 | listener: never | copy 0s');
   assert.deepEqual(JSON.parse(readFileSync(join(runtimeOf(h, 's_ada').dir, 'cast.json'), 'utf8')), { place: 'the square', doing: 'standing', at: NOW });
 });
 
@@ -83,8 +83,8 @@ test('souls#6438: each Soul says whether a listener holds it, which, and since w
     s_cy: status('s_cy', { place: 'p', doing: 'd', ageMs: 0 }),
   };
   const v = await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW });
-  assert.deepEqual(v.souls.map((s) => s.listener), [{ attached: true, by: 'next', since: at(NOW - 5 * MIN) },
-    { attached: true, by: 'stream', since: at(NOW - 2 * MIN) }, { attached: false, by: null, since: null }]);
+  assert.deepEqual(v.souls.map((s) => s.listener), [{ attached: true, by: 'next', since: at(NOW - 5 * MIN), last: null, answer: null },
+    { attached: true, by: 'stream', since: at(NOW - 2 * MIN), last: null, answer: null }, { attached: false, by: null, since: null, last: null, answer: null }]);
   assert.deepEqual(v.listener, { attached: true, souls: ['s_ada', 's_bo'] });
   const lines = castLines(v, NOW).souls;
   assert.match(lines[0], /\| listening 5m \|/);
@@ -113,4 +113,64 @@ test('cast --json gives the same facts as data; other words are refused', async 
   const text = await castCommand(h, [], { souls: rows, askSoul, now: NOW });
   assert.match(text.souls[0], /^Ada s_ada local: the square; standing/);
   assert.equal((await castCommand(h, ['--all'], { souls: rows, askSoul })).code, 'cast-usage');
+});
+
+// souls#6439: a Soul is unattended when items wait for it and no listener is attached; its owner's `listening no` is off.
+const queue = (...states) => ({ items: states.map((state, k) => ({ id: `m${k}`, kind: 'mail', state })) });
+test('souls#6439: attached, or nothing waiting, says nothing; none with items waiting says since when, and the home says it first', async () => {
+  const ids = ['s_ada', 's_bo', 's_cy', 's_di'], h = home(ids), rows = ids.map((id) => ({ id, name: id.slice(2), world: 'local' }));
+  const by = {
+    // attached, with items waiting
+    s_ada: { ...status('s_ada', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 0, next: { since: at(NOW - 5 * MIN), waiting: true }, last: at(NOW - MIN) }), waiting: { items: 2, wakes: 0 } },
+    // none, nothing waiting
+    s_bo: { ...status('s_bo', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 0, last: at(NOW - 3 * 3_600_000), answer: null }), waiting: { items: 0, wakes: 0 } },
+    // none, an item and a wake waiting
+    s_cy: { ...status('s_cy', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 0, last: at(NOW - 40 * MIN), answer: null }), waiting: { items: 1, wakes: 1 } },
+    // none, never listened, one item waiting
+    s_di: { ...status('s_di', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 0, last: null, answer: null }), waiting: { items: 1, wakes: 0 } },
+  };
+  const v = await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW });
+  assert.deepEqual(v.souls.map((s) => s.waiting), [{ items: 2, wakes: 0 }, { items: 0, wakes: 0 }, { items: 1, wakes: 1 }, { items: 1, wakes: 0 }]);
+  assert.deepEqual(v.unattended, { souls: 2, items: 3, since: at(NOW - 40 * MIN) });
+  const out = castLines(v, NOW);
+  assert.match(out.home, /^UNATTENDED: 2 Souls, 3 items waiting, no listener since 40m ago \| 4 Souls \| budget /);
+  assert.match(out.souls[0], /\| listening 5m \|/);
+  assert.doesNotMatch(out.souls[1], /listen/);
+  assert.match(out.souls[2], /\| 2 waiting \|.*\| listener: none since 40m ago \|/);
+  assert.match(out.souls[3], /\| listener: never \|/);
+  // A3: with the listener back, or nothing waiting, neither says anything.
+  by.s_cy.listener = { streams: 1, since: at(NOW - MIN) }; by.s_di.waiting = { items: 0, wakes: 0 };
+  const quiet = await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW });
+  assert.deepEqual(quiet.unattended, { souls: 0, items: 0, since: null });
+  const lines = castLines(quiet, NOW);
+  assert.doesNotMatch(lines.home, /UNATTENDED/);
+  for (const l of lines.souls) assert.doesNotMatch(l, /listener: /);
+});
+
+test('souls#6439: an owner who said `listening no` is shown as off and not counted', async () => {
+  const h = home(['s_ada', 's_bo']), rows = [{ id: 's_ada', name: 'Ada', world: 'local' }, { id: 's_bo', name: 'Bo', world: 'local' }];
+  writeFileSync(join(h, 'souls', 's_bo', 'listening.json'), JSON.stringify({ answer: 'no', at: at(NOW - MIN) }));
+  writeFileSync(runtimeOf(h, 's_bo').state, JSON.stringify({ next: queue('waiting'), listenerLast: NOW - 9 * MIN }));
+  const by = { s_ada: { ...status('s_ada', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 0, last: at(NOW - 9 * MIN), answer: 'no' }), waiting: { items: 3, wakes: 0 } } };
+  const v = await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW });
+  assert.deepEqual(v.souls.map((s) => s.listener.answer), ['no', 'no'], 'running from its status, down from its listening file');
+  assert.deepEqual(v.unattended, { souls: 0, items: 0, since: null });
+  const out = castLines(v, NOW);
+  assert.doesNotMatch(out.home, /UNATTENDED/);
+  for (const l of out.souls) assert.match(l, /\| listening off( \||$)/);
+});
+
+test('souls#6439: a Soul whose process is down: its waiting items and its last listener from the saved state', async () => {
+  const h = home(['s_bo']), rows = [{ id: 's_bo', name: 'Bo', world: 'local' }];
+  writeFileSync(runtimeOf(h, 's_bo').state, JSON.stringify({ next: queue('waiting', 'handed', 'taken'), wake: { queue: [{ id: 'w1' }], held: [{ at: 1, wakes: [{ id: 'w2' }] }] }, listenerLast: NOW - 2 * 3_600_000 }));
+  const v = await castView({ home: h, souls: rows, askSoul: answering({}), now: NOW });
+  const s = v.souls[0];
+  assert.deepEqual([s.client, s.waiting, s.listener.last], ['down', { items: 2, wakes: 2 }, at(NOW - 2 * 3_600_000)]);
+  assert.deepEqual(v.unattended, { souls: 1, items: 4, since: at(NOW - 2 * 3_600_000) });
+  const out = castLines(v, NOW);
+  assert.match(out.home, /^UNATTENDED: 1 Soul, 4 items waiting, no listener since 2h ago \| 1 Soul \|/);
+  assert.match(out.souls[0], /: DOWN, .*\| 4 waiting \|.*\| listener: none since 2h ago$/);
+  const data = await castCommand(h, ['--json'], { souls: rows, askSoul: answering({}), now: NOW });
+  assert.deepEqual([data.unattended, data.souls[0].listener], [{ souls: 1, items: 4, since: at(NOW - 2 * 3_600_000) },
+    { attached: false, by: null, since: null, last: at(NOW - 2 * 3_600_000), answer: null }]);
 });

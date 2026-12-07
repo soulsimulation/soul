@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { answerOf, CODES, isActWord, missingColon, needsAnId, notOffered } from './wrong-form.mjs';
+import { answerOf, CODES, isActWord, missingColon, needsAnId, notOffered, oneMatch } from './wrong-form.mjs';
 
 const kind = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
 const kinds = { 'eden:humanoid': kind('body/humanoid'), 'eden:practice_mat': kind('camp/practice_mat'), 'eden:guitar_stool': kind('music/guitar_stool'), 'eden:kettle': kind('kitchen/kettle') };
@@ -78,4 +78,56 @@ test('an act the thing does not offer: the nearest thing that does is the try, t
 
 test('the codes are the three wrong forms, each a refusal by name', () => {
   assert.deepEqual(CODES, ['act-needs-an-id', 'act-missing-colon', 'act-not-offered']);
+});
+
+// souls#6429: `<verb>:<words>` is sent when `find` on the copy gives exactly one best match. `findOne` stands in for the
+// daemon's: `find`'s whole answer, its rows as the find command gives them (with `metres` when placed).
+const ada = { id: id(6), name: 'Ada', kind: 'eden:humanoid', soul: id(101), metres: 7 };
+const answers = {
+  library: { found: [{ id: id(7), name: 'library', kind: 'eden:building', metres: 40, in: 'Eden' }] },
+  bench: { found: [{ id: id(8), name: 'bench', metres: 5 }, { id: id(9), name: 'bench', metres: 9 }], tied: 2 },
+  'free bench': { found: [{ id: id(8), name: 'bench', metres: 5 }], unmatched: ['free'] },
+  libary: { found: [{ id: id(7), name: 'library', metres: 40 }], read: ['libary as library'] },
+  ada: { found: [ada] },
+  'the sky': { found: [{ id: id(10), name: 'the sky' }] },
+};
+/** `find` with a verb keeps the rows whose kind offers it: here only the stool, for sit. */
+const findOne = (words, verb) => {
+  const a = answers[String(words).toLowerCase()] ?? { found: [] };
+  return verb ? { ...a, found: a.found.filter((r) => verb === 'sit' && r.id === stool.id) } : a;
+};
+const named = { ...ctx, findOne, find: (w, v) => findOne(w, v).found };
+
+test('souls#6429: one best match is the act, and the answer says what was meant', () => {
+  const one = oneMatch('walk', 'library', named);
+  assert.deepEqual(one, { act: `walk:${id(7)}`, resolved: { words: 'library', id: id(7), name: 'library', metres: 40, in: 'Eden' } });
+  const typo = oneMatch('walk', 'libary', named);
+  assert.equal(typo.act, `walk:${id(7)}`, 'a forgiven typo is sent');
+  assert.deepEqual(typo.resolved.read, ['libary as library'], 'and says how it was read');
+});
+
+test('souls#6429: never a guess: two at the top, a word dropped, nothing found, or a row with no place', () => {
+  assert.equal(oneMatch('walk', 'bench', named), null, 'tied');
+  assert.equal(oneMatch('walk', 'free bench', named), null, 'unmatched');
+  assert.equal(oneMatch('walk', 'lighthouse', named), null, 'nothing');
+  assert.equal(oneMatch('walk', 'the sky', named), null, 'a walk goes to a placed row');
+  assert.equal(oneMatch('walk', '', named), null);
+  // the refusal that stands names the tied rows as its choices
+  const e = needsAnId('walk', 'bench', named);
+  assert.deepEqual([e.code, e.choices.map((c) => c.act)], ['act-needs-an-id', [`walk:${id(8)}`, `walk:${id(9)}`]]);
+});
+
+test('souls#6429: a verb other than walk takes a row that offers it; this Soul\'s own body is never the match', () => {
+  answers.stool = { found: [{ ...stool, metres: 2 }] };
+  assert.equal(oneMatch('sit', 'stool', named).act, `sit:${stool.id}`);
+  assert.equal(oneMatch('sit', 'library', named), null, 'a library offers no sit');
+  answers.oriel = { found: [{ ...me, metres: 0 }] };
+  assert.equal(oneMatch('walk', 'oriel', named), null);
+});
+
+test('souls#6429: a Soul\'s name walks to them; sit on a Soul is refused, and its try is the walk', () => {
+  assert.deepEqual(oneMatch('walk', 'Ada', named), { act: `walk:${ada.id}`, resolved: { words: 'Ada', id: ada.id, name: 'Ada', metres: 7 } });
+  assert.equal(oneMatch('sit', 'Ada', named), null);
+  const e = needsAnId('sit', 'Ada', named);
+  assert.deepEqual(e.try, { act: `walk:${ada.id}`, name: 'Ada', checked: 'unknown' });
 });
