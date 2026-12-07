@@ -510,6 +510,14 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
       `It runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ${name || 'the Soul'}'s card on the world page.` } };
 }
 
+/** souls#6416: a paired Soul's client started (or found running): `{exit: 0}`, or `{exit: 1, answer}` saying it did not. */
+async function startSoul(home, { soul, name }, again) {
+  try { await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); return { exit: 0 }; } catch (e) {
+    return { exit: 1, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), approved: true,
+      say: `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. Its client did not start (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${again}\` tries again.` } };
+  }
+}
+
 /** souls#6416: the world of the request this home waits on, as a world address, for a `pair --wait` with no url. */
 function waitingWorld(home) {
   try { const held = JSON.parse(readFileSync(join(home, 'pairing.json'), 'utf8')); return held?.world && held.directory ? { world: held.world, directory: held.directory } : null; } catch { return null; }
@@ -568,15 +576,19 @@ export function pairAnswer({ step = 'started', soul, name, where = null, see = n
   return answer;
 }
 
-/** souls#6416: how long `pair --wait` asks a first look for the place its Soul arrived at. */
-const WHERE_WITHIN_MS = 6000;
-async function startedAnswer(home, { soul, name, world }) {
-  const ask = (r) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS });
+/** souls#6416: how long `pair --wait` asks a first look for the place its Soul arrived at, all its looks together. */
+export const WHERE_WITHIN_MS = 6000;
+/**
+ * souls#6416: `pair --wait`'s answer once the Soul's client runs. `ask(req, ms)` asks the Soul's client; each look is
+ * given only the time left of `within`, so a client that does not answer costs at most that, never its full patience.
+ */
+export async function startedAnswer(home, { soul, name, world, within = WHERE_WITHIN_MS,
+  ask = (r, ms) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms }) }) {
   // A Soul just started joins within a few seconds: its first look holds no room yet, so it is asked again, bounded.
   let look = null;
-  for (const until = Date.now() + WHERE_WITHIN_MS; ; await new Promise((ok) => setTimeout(ok, 500))) {
-    look = await ask({ op: 'look', fresh: true }).catch(() => null);
-    if ((look?.place?.name || (look?.room?.name && !look.not_in_world)) || Date.now() > until) break;
+  for (const until = Date.now() + within; ; await new Promise((ok) => setTimeout(ok, 500))) {
+    look = await ask({ op: 'look', fresh: true }, Math.max(500, until - Date.now())).catch(() => null);
+    if ((look?.place?.name || (look?.room?.name && !look.not_in_world)) || Date.now() + 500 > until) break;
   }
   const where = look?.place?.name ?? look?.room?.name ?? null;
   const dir = soulDirOf(home, soul);
@@ -730,6 +742,15 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // if it is down), another name refused `soul-here` unless `--another` is said; nothing is asked of the world.
       if (!req.another) {
         const here = await soulHere(home, req.url ?? waitingWorld(home), req.name);
+        // Approved by this home's own request and stopped before its first answer: the same call starts it and gives
+        // that answer, once; a Soul that has had it is answered `here`.
+        const { firstStartOwed, markStarted } = await import('../pair/here.mjs');
+        if (here && req.wait && firstStartOwed(home, here.soul)) {
+          const { exit, answer } = await startSoul(home, here, sameCommand(req));
+          if (exit !== 0) { out(answer); process.exit(exit); }
+          out(await startedAnswer(home, { soul: here.soul, name: here.name, world: listSouls(home).find((r) => r.id === here.soul)?.world ?? null }));
+          markStarted(home, here.soul); process.exit(0);
+        }
         if (here) { const { exit, ...answer } = await hereAnswer(home, here, req); out(answer); process.exit(exit); }
       }
       if (req.as || hasAccount(home)) {
@@ -753,11 +774,14 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (exit === 2) answer.try = again;
       if (exit !== 0 || !paired) { out(answer); process.exit(exit); }
       out(await startedAnswer(home, { soul, name, world: paired.world ?? null }));
+      (await import('../pair/here.mjs')).markStarted(home, soul);
       process.exit(0);
     }
     else if (req.op === 'start') {
-      const { exit, answer } = await startHere(home, named, { within: req.within });
-      out(answer); process.exit(exit);
+      const { exit, answer, paired, soul } = await startHere(home, named, { within: req.within });
+      out(answer);
+      if (exit === 0 && paired) (await import('../pair/here.mjs')).markStarted(home, soul);
+      process.exit(exit);
     }
     else {
       // Before the owner approves there is no Soul here: look and status say where the pairing stands, plainly.

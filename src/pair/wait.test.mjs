@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { PAIR_ANSWER_MOST, pairAnswer } from '../cli/souls.mjs';
+import { PAIR_ANSWER_MOST, WHERE_WITHIN_MS, pairAnswer, startedAnswer } from '../cli/souls.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 
@@ -143,6 +143,9 @@ test('A4: no answer within the bound exits 2 with the same command to try; it wa
   const second = await cli(home, ['pair', d.url, '--name', 'Fern', '--wait', '--within', '2']).done;
   assert.deepEqual([second.status, second.lines[0].code, d.state.requests.length], [2, 'BCDF-GHJ1', 1]);
   assert.match(second.err, /check it shows the code BCDF-GHJ1/);
+  // The same name in another case is the same Soul: its request again.
+  const lower = await cli(home, ['pair', d.url, '--name', 'fern']).done;
+  assert.deepEqual([lower.status, lower.lines[0].code, lower.lines[0].resumed, d.state.requests.length], [0, 'BCDF-GHJ1', true, 1], lower.out);
   // Another Soul's name while Fern's request waits: refused in the owner's words, nothing asked. Another world, too.
   const oriel = await cli(home, ['pair', d.url, '--name', 'Oriel', '--wait']).done;
   assert.deepEqual([oriel.status, oriel.lines[0].code, d.state.requests.length], [1, 'pairing-other-soul', 1]);
@@ -182,13 +185,33 @@ test('A4: stopped before the click, and stopped after it before the client start
   after.p.kill('SIGTERM');
   assert.equal((await after.done).signal, 'SIGTERM');
   assert.deepEqual([soulsOf(home), runtimes(home)], [[id], []], 'paired, and no client yet');
-  // Run again: the Soul here, its client started; nothing asked.
+  // Run again: approved and not started, so it starts the Soul and gives the first answer it was owed; nothing asked.
   d.state.hang = false;
   const last = await cli(home, args).done;
+  if (!library) return assert.deepEqual([last.lines[0].step, last.status], ['not-started', 1], last.out);
   assert.equal(last.status, 0, last.out + last.err);
-  assert.deepEqual([last.lines[0].step, last.lines[0].soul, last.lines[0].name], ['here', id, 'Fern']);
-  if (library) assert.deepEqual([last.lines[0].running, runtimes(home)], [true, [id]]);
+  assert.deepEqual([last.lines[0].step, last.lines[0].soul, last.lines[0].name], ['started', id, 'Fern']);
+  assert.deepEqual(Object.keys(last.lines[0]), ['ok', 'step', 'soul', 'name', 'where', 'see', 'say', 'next', 'listen', 'help']);
+  assert.equal(listeningOf(soulDirOf(home, id))?.answer, 'yes');
+  assert.deepEqual(runtimes(home), [id]);
   assert.deepEqual([d.state.requests.length, soulsOf(home)], [1, [id]]);
+  // Once that answer is given, the same call again is answered here.
+  const after2 = await cli(home, args).done;
+  assert.deepEqual([after2.status, after2.lines[0].step, after2.lines[0].running], [0, 'here', true], after2.out);
+});
+
+test('the first look is bounded as a whole: a client that never answers a look costs at most the bound, not its patience', async () => {
+  const asked = [];
+  // as the client's call does: no answer within its ms, it fails
+  const ask = (req, ms) => { asked.push(ms); return new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('no answer'), { code: 'daemon-not-answering' })), ms)); };
+  const home = join(dir, 'silent', '.souls');
+  mkdirSync(home, { recursive: true });
+  const began = Date.now();
+  const answer = await startedAnswer(home, { soul: id, name: 'Fern', world: 'w', within: WHERE_WITHIN_MS, ask });
+  const took = Date.now() - began;
+  assert.ok(took < WHERE_WITHIN_MS + 1500, `${took} ms`);
+  assert.ok(asked.every((ms) => ms <= WHERE_WITHIN_MS), asked.join(','));
+  assert.deepEqual([answer.step, answer.where], ['started', null]);
 });
 
 test('A2: an answer too long for 1,024 bytes keeps every field and shortens its say; listen outside Claude Code reads once', () => {

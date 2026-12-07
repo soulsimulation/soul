@@ -179,7 +179,7 @@ async function asked1({ home, address, file, name, label, creator, force, words,
   }
   // souls#6415: a young request for another Soul is never given again under this name, nor replaced: one home serves
   // every chat, and the request waiting may be another chat's.
-  if (young && same && !creator && name && (held.name ?? null) !== name) {
+  if (young && same && !creator && name && (held.name ?? '').toLowerCase() !== name.toLowerCase()) {
     const who = held.name ?? 'an unnamed Soul';
     throw new Refused('pairing-other-soul', `this home waits on the request for ${who} (code ${held.code}): \`${commandPrefix()} start\` finishes it, ` +
       `or your user declines it on the page; then pair ${name} again`);
@@ -228,7 +228,8 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
       resume: { secret: held.secret, link: held.link, code: held.code, interval: held.interval, polled: held.polled },
       onPoll: ({ interval, polled }) => mark({ interval, polled }),
       // #6345: the token is kept: the request is done with, so a start stopped from here on never polls it again
-      onKept: () => rmSync(join(home, file), { force: true }),
+      // souls#6416: and its approval is in the log at once, so a command stopped from here on is owed its first start
+      onKept: ({ soul }) => { rmSync(join(home, file), { force: true }); log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) }); },
     });
   } catch (e) {
     if (!(e instanceof Refused || e.code)) throw e;
@@ -254,7 +255,6 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
   rmSync(join(home, file), { force: true });
   const { soul, history, entries, kinds, named, guide, welcome } = out, name = held.name ?? undefined;
   await stopRunning(home, soul);
-  log(home, { ok: true, soul, ...(name ? { name } : {}) });
   return { ok: true, step: 'approved', soul, ...(name ? { name, named } : {}), history, entries, ...(kinds ? { kinds } : {}), guide, ...(welcome ? { welcome } : {}),
     ...(words.approved ? { say: words.approved } : {}), exit: 0 };
 }
@@ -270,6 +270,21 @@ export function soulsIn(home, { world, directory }, rows) {
   try { kept = new URL(config.worlds?.[world]?.url).origin; } catch { return []; }
   if (kept !== new URL(directory).origin) return [];
   return rows.filter((r) => r.id.startsWith('s_') && worldsOf(home, r.id).includes(world)).map((r) => ({ id: r.id, name: r.name ?? null }));
+}
+
+/** souls#6416: the lines of `pairing.log`, which holds the last request's outcome (a new request starts it afresh). */
+function logLines(home) {
+  try { return readFileSync(join(home, LOG), 'utf8').split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)); } catch { return []; }
+}
+/** souls#6416: `soul` was approved by this home's last request, and no first answer of `start` or `pair --wait` has
+ *  been given for it since: the same call starts it and gives that answer. */
+export function firstStartOwed(home, soul) {
+  const lines = logLines(home);
+  return lines.some((l) => l.ok && l.soul === soul && l.step === undefined) && !lines.some((l) => l.step === 'started' && l.soul === soul);
+}
+/** souls#6416: the first answer was given for `soul`. */
+export function markStarted(home, soul) {
+  try { log(home, { ok: true, step: 'started', soul }); } catch { /* a home that cannot be written is said elsewhere */ }
 }
 
 /** The Soul (or creator) of this home holding a token for the request's world, kept after the request was asked: a
