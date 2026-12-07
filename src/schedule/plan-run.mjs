@@ -4,7 +4,9 @@
 //
 //   now()                        the clock, ms
 //   paused()                     true while nothing automatic may be sent (automation paused, the owner's stop)
-//   check(acts)                  async: the ranked acts sifted by the local check, `{keep, dropped}`, as a scheduled act
+//   check(acts)                  async: the ranked acts sifted by the local check, `{keep, dropped, resolved}`, as `act`
+//                                reads them (a name as the one thing it names, `resolved`: what it meant); throws a
+//                                wrong form by name (`code`, `try`, `choices`), handed back as the step refused
 //   send(keep)                   sends the kept acts as one automatic intent; `{sequence}`; throws by name
 //   numbers()                    `{sequence, sent, unanswered}`: the newest numbered, the newest handed to a socket, and
 //                                those sent and not yet answered
@@ -74,7 +76,7 @@ export function planRunner(file, self, deps) {
     }
     // An act.
     if (cur.answer) {
-      if (cur.answer.ok) { advance(p, now); save(); return true; }
+      if (cur.answer.ok) { advance(p, now, cur.resolved ? { resolved: cur.resolved } : {}); save(); return true; }
       back('refused', { reason: cur.answer.reason ?? cur.answer.answer, ...(cur.answer.detail ? { detail: cur.answer.detail } : {}) }, now);
       return false;
     }
@@ -82,8 +84,17 @@ export function planRunner(file, self, deps) {
       if (now >= overdueAt(cur)) back('overdue', {}, now);
       return false;
     }
-    const { keep, dropped } = await deps.check(s.acts);
+    // souls#6651: a step that names its thing is read as `act` reads it; one it cannot read (two at the top, nothing
+    // found) is handed back with the choices, never guessed
+    let checked = null, wrong = null;
+    try { checked = await deps.check(s.acts); } catch (e) { if (!e?.code) throw e; wrong = e; }
     if (plan !== p || p.status !== 'running' || p.current !== cur || cur.sequence !== undefined) return false; // changed while checked
+    if (wrong) {
+      back('refused', { reason: wrong.code, detail: String(wrong.message).slice(0, 300), ...(wrong.try ? { try: wrong.try } : {}), ...(wrong.choices ? { choices: wrong.choices } : {}) }, now);
+      return false;
+    }
+    const { keep, dropped, resolved } = checked;
+    if (resolved?.length) cur.resolved = resolved.length === 1 ? resolved[0] : resolved;
     if (!keep.length) { back('refused', { reason: 'stopped-locally', detail: dropped.map((d) => d.reason).join('; ').slice(0, 300) }, now); return false; }
     if (deps.paused()) return false;
     // Reserved and written before it goes: a crash after this never sends it twice.

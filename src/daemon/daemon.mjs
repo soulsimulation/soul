@@ -2160,13 +2160,7 @@ async function answer(req, conn = null) {
       if (req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
       // souls#6429: an act that names its thing (`walk:library`) is looked up on the copy brought current first; a copy
       // still stale is not searched, and the refusal stands
-      let named = null, acts;
-      try { acts = Array.isArray(req.acts) ? actsOf(req.acts) : null; } catch (e) {
-        if (!e.resolvable) throw e;
-        named = await ageAfter();
-        if (!isCurrent(named, CURRENT_MS)) throw Object.assign(e, { message: `the copy is not current, so the name was not looked up (look --fresh): ${e.message}` });
-        acts = actsOf(req.acts, { resolve: true });
-      }
+      const { candidates: acts, named } = Array.isArray(req.acts) ? await namedActs(req.acts) : { candidates: null, named: null };
       const candidates = standsFromSeat(acts ?? (Array.isArray(req.verbs) ? req.verbs : [req.verb]).map(candidateOf));
       const resolved = candidates.filter((c) => c.resolved).map((c) => c.resolved);
       if (candidates.length === 0 || candidates.length > ACT_MOST || candidates.some((c) => !c.verb || /\s/.test(c.verb))) {
@@ -2566,10 +2560,22 @@ function scheduleNow() {
 }
 
 /** An entry's acts sifted by R8's check on the copy as it is; `current` says whether that copy may refuse. */
-function checkOf(e, current) {
-  const candidates = actsOf(e.acts);
+function checkOf(e, current, candidates = actsOf(e.acts)) {
   if (!candidates.some((c) => c.form)) return { keep: candidates, dropped: [] };
   return sift(candidates, current ? verdicts(candidates) : [], current);
+}
+
+/**
+ * souls#6429, souls#6651: `acts` as the act op reads them: an act that names its thing (`walk:library`) is looked up on
+ * the copy brought current first (`named`: its age); a copy still stale is not searched, and the refusal stands.
+ */
+async function namedActs(acts) {
+  try { return { candidates: actsOf(acts), named: null }; } catch (e) {
+    if (!e.resolvable) throw e;
+    const named = await ageAfter();
+    if (!isCurrent(named, CURRENT_MS)) throw Object.assign(e, { message: `the copy is not current, so the name was not looked up (look --fresh): ${e.message}` });
+    return { candidates: actsOf(acts, { resolve: true }), named };
+  }
 }
 
 /**
@@ -2790,9 +2796,11 @@ function filterWakes(now) {
 const plans = planRunner(planFile(home, soul), soul, {
   now: () => Date.now(),
   paused: () => { try { awayControl.authorize(null, true); return false; } catch { return true; } },
+  // souls#6651: a step's acts as `act` reads them, names too; `resolved`: what each name meant
   check: async (acts) => {
-    const candidates = actsOf(acts), current = candidates.some((c) => c.form) && isCurrent(await ageAfter(), CURRENT_MS);
-    return checkOf({ acts }, current);
+    const { candidates, named } = await namedActs(acts);
+    const current = candidates.some((c) => c.form) && isCurrent(named ?? await ageAfter(), CURRENT_MS);
+    return { ...checkOf({ acts }, current, candidates), resolved: candidates.filter((c) => c.resolved).map((c) => c.resolved) };
   },
   send: (keep) => {
     const { args, params } = wireArgs(keep[0].args, heldKinds(), rowsOf(copy));
