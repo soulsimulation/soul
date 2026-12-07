@@ -78,6 +78,6 @@ jobs:
         run: node tools/test.mjs src/home/seat-private.test.mjs
       # Not yet green on Windows (soulsimulation/souls#6616): it runs and reports, and does not fail the job, until then.
       - name: Tests that start no world program (not yet required on Windows)
-        timeout-minutes: 12
+        timeout-minutes: 8
         continue-on-error: true
         run: npm run check
