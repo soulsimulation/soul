@@ -160,7 +160,7 @@
 //   node v2/client/src/daemon/daemon.mjs --home <.souls> --soul <id> --pkg <replica wasm-bindgen pkg> [--ready-fd <n>]
 //   (--ready-fd: a pipe it writes `ready` to once it listens, then closes: how the command that started it knows)
 
-import { appendFileSync, closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Away } from './away.mjs';
@@ -306,13 +306,36 @@ const CLIENT = clientOf(fileURLToPath(import.meta.url));
 // --- State on disk: the cursor and the sequences ------------------------------------------------------------------
 // #4978: `foreign`, the ranges of sequences another client of this Soul numbered (`[from, to]`, the newest last), whose
 // answers are not this client's; `alias`, an own intent sent under a later sequence than the one its agent was told.
-const state = { cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, ...(existsSync(rt.state) ? JSON.parse(readFileSync(rt.state, 'utf8')) : {}) };
+// souls#6348: a daemon.json that does not read as an object (cut short by a crash or a power cut) is set aside beside
+// itself and the daemon starts from the empty state, still holding the lock, so two starts never set aside one file.
+// Its first `status` and its first `look` each say so once (`recovered`), and what the file held that is gone.
+const recovered = new Map();
+function readState(file) {
+  if (!existsSync(file)) return {};
+  let s; try { s = JSON.parse(readFileSync(file, 'utf8')); } catch { /* damaged */ }
+  if (s !== null && typeof s === 'object' && !Array.isArray(s)) return s;
+  const kept = `daemon.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  renameSync(file, join(rt.dir, kept));
+  log(`state-damaged: daemon.json did not read, kept as ${kept}; started from an empty state`);
+  const said = { file: 'daemon.json', kept, lost: "wake rules, the queue and the schedule's marks kept in it" };
+  recovered.set('status', said).set('look', said);
+  return {};
+}
+/** `{recovered}` for the first answer of `op` after a damaged state was set aside, once; else nothing. */
+const recoveredOnce = (op) => { const r = recovered.get(op); recovered.delete(op); return r ? { recovered: r } : {}; };
+const state = { cursor: null, sequence: 0, unanswered: [], foreign: [], alias: {}, ...readState(rt.state) };
 // #4978: a Soul's acts held when the daemon last stopped were never sent, and the other client may number into them.
 if (seat.grant.actor !== 'creator' && state.sent !== undefined && state.sequence > state.sent) {
   state.foreign.push([state.sent + 1, state.sequence]);
   state.sent = state.sequence;
 }
-const save = () => { if (ended) return; writeFileSync(`${rt.state}.tmp`, JSON.stringify(state) + '\n', { mode: 0o600 }); renameSync(`${rt.state}.tmp`, rt.state); };
+// Flushed before the rename (souls#6348): a power cut leaves the old file or the new one, never one cut short.
+const save = () => {
+  if (ended) return;
+  const fd = openSync(`${rt.state}.tmp`, 'w', 0o600);
+  try { writeSync(fd, JSON.stringify(state) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
+  renameSync(`${rt.state}.tmp`, rt.state);
+};
 const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
@@ -1825,7 +1848,7 @@ async function answer(req, conn = null) {
       const clock = clockOf(copy);
       return {
         clock, worldUs: worldNow(clock),
-        ok: true, soul, pid: process.pid, world: seat.world, worldName: seat.worldName ?? null, connected: signedIn, cursor: state.cursor,
+        ok: true, ...(req.peek === true ? {} : recoveredOnce('status')), soul, pid: process.pid, world: seat.world, worldName: seat.worldName ?? null, connected: signedIn, cursor: state.cursor,
         ...(replacedAt !== null ? { replaced: { at: new Date(replacedAt).toISOString(), say: `Another client of this Soul connected (the last to connect wins). This one signs in again at its next command, or by itself once the other has gone (it checks every ${Math.round(REPLACED_RETRY_MS / 60_000) || 1} min).` } } : {}),
         sequence: state.sequence, unanswered: state.unanswered, queued: queued.length, ...counts,
         syncing: syncing !== null, syncs, roots: JSON.parse(copy.roots()),
@@ -1845,9 +1868,9 @@ async function answer(req, conn = null) {
       const card = row && assemblyLook(rows, row, kinds[row.entry ?? row.kind], { slotOf: (id) => poses.get(id)?.slot ?? null, kinds });
       const fill = card ? fillableLines(rows, row, meNow(rows).metres) : [];
       return closing(card ? { ok: true, ...card, ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
-    } const lookExtra = req.away ? awayControl.brief(req.away) : inboxNews();
-    const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2);
-    return closing({ ok: true, ...lookExtra }, (rows, changes) => {
+    } const lookExtra = req.away ? awayControl.brief(req.away) : inboxNews(), lookRecovered = recoveredOnce('look');
+    const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0);
+    return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
       const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingLines(rows, mineIn(rows)), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
       delete b.changed; // the answer's own closes it

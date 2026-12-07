@@ -37,6 +37,7 @@ import { fileURLToPath } from 'node:url';
 import { atSocket, runtimeOf } from './home.mjs';
 import { chooseSoul, exportSoul, importSoul, listSouls } from './commands.mjs';
 import { build } from '../../served/build.mjs';
+import { request } from '../daemon/client.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 const A = `s_${'ab'.repeat(16)}-1`, B = `s_${'ab'.repeat(16)}-2`;
@@ -296,13 +297,16 @@ test('A4 carried doctor: reports, and --fix clears dead locks and repairs mode; 
   assert.ok(existsSync(rtA.lock), 'doctor alone removes nothing');
   const up = await cli(home, ['doctor', '--fix']);
   assert.deepEqual(up.value.fixed.map((f) => [f.case, f.soul ?? null]), [['dead-lock', A], ['credentials-open', null]]);
-  assert.ok(!existsSync(rtA.socket)); assert.ok(existsSync(rtB.lock));
+  // souls#6348: the repaired Soul's client is started to prove the repair: a live daemon holds its lock now.
+  t.after(() => request(rtA.socket, { op: 'stop' }).catch(() => {}));
+  assert.deepEqual(up.value.problems.map((p) => p.case), ['no-route'], 'the client starts'); assert.notEqual(read(rtA.lock).pid, 2 ** 30); assert.ok(existsSync(rtB.lock));
   assert.ok(!up.out.includes('fabricated-credential-only') && !told.out.includes('fabricated-credential-only'));
   assert.equal(statSync(join(home, 'credentials.json')).mode & 0o777, 0o600);
   await new Promise((ok) => server.close(ok));
   const before = listSouls(home), down = await cli(home, ['doctor']);
   assert.deepEqual(down.value.worlds.map((w) => [w.world, w.answers, w.used]), [['eden', false, true]], 'a world a Soul uses is never called stale');
   assert.deepEqual(listSouls(home), before, 'unreachable never retires a resident');
+  assert.equal((await request(rtA.socket, { op: 'stop' })).ok, true);
 });
 
 test('A5 served eden.mjs carries the home commands, needs no WASM for list, and keeps every token private', async (t) => {
