@@ -1,9 +1,9 @@
 // W15: computer account connections. Tokens and pending poll credentials never leave credentials.json.
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { request } from '../daemon/client.mjs';
-import { CREDENTIALS, Refused, runtimeOf } from '../home/home.mjs';
+import { CREDENTIALS, Refused, runtimeOf, seatIsPrivate } from '../home/home.mjs';
 import { pairAddress, worldNameOf } from '../pair/address.mjs';
 import { localId } from '../pair/pair.mjs';
 import { writeGuide } from '../home/guide.mjs';
@@ -14,7 +14,7 @@ const fail = (code, detail) => { throw new Refused(code, detail); };
 function read(home, name) {
   const path = join(home, name);
   try {
-    if (name === CREDENTIALS && (statSync(path).mode & 0o777) !== 0o600) fail('credentials-too-open', 'credentials.json must be mode 600');
+    if (name === CREDENTIALS && !seatIsPrivate(path).ok) fail('credentials-too-open', 'credentials.json must be mode 600');
     return JSON.parse(readFileSync(path, 'utf8'));
   } catch (e) {
     if (e.code === 'ENOENT') return {};

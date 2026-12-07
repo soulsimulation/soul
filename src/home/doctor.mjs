@@ -24,7 +24,7 @@
 
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CREDENTIALS, folderOf, runtimeOf } from './home.mjs';
+import { CREDENTIALS, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
 import { reapable } from './daemons.mjs';
 import { historyOf } from '../pair/address.mjs';
 import { call } from '../daemon/client.mjs';
@@ -190,8 +190,8 @@ async function answers(w, get, within) {
  * What is wrong with `home`: `{problems: [{case, subject, say, fix, repair}], worlds}`. `repair` is `fix` (doctor --fix
  * does it), `owner` (it waits for the owner's yes or their step) or `none`. Reads only; asks each world's address once.
  */
-export async function diagnose(home, { get = fetch, within = 1500 } = {}) {
-  const problems = [];
+export async function diagnose(home, { get = fetch, within = 1500, platform } = {}) {
+  const problems = [], notes = unchecked(home, platform);
   const { config, damage } = readConfig(home);
   if (damage) {
     const good = lastGood(home);
@@ -211,7 +211,7 @@ export async function diagnose(home, { get = fetch, within = 1500 } = {}) {
       fix: `\`${CLI} doctor --fix\` keeps it and removes it; the Soul's client starts from an empty state and syncs again from the world (its wake rules and queue are lost).` });
   }
   problems.push(...clientProblems(home));
-  if (!config) return { problems, worlds: [] };
+  if (!config) return { problems, worlds: [], ...(notes.length ? { notes } : {}) };
 
   const { held, earlier } = logins(home), worlds = isObject(config.worlds) ? config.worlds : {}, good = lastGood(home);
   for (const [soul, keys] of Object.entries(held)) {
@@ -247,7 +247,15 @@ export async function diagnose(home, { get = fetch, within = 1500 } = {}) {
       say: `World ${w.world} (${w.at}) is in the settings, but no Soul here uses it and it does not answer.`,
       fix: `Once your owner says yes, \`${CLI} doctor --fix --drop ${w.world}\` takes it out of the settings (a copy is kept).` });
   }
-  return { problems, worlds: checked, ...(histories.notes.length ? { notes: histories.notes } : {}) };
+  notes.push(...histories.notes);
+  return { problems, worlds: checked, ...(notes.length ? { notes } : {}) };
+}
+
+/** souls#6347: on Windows the mode of credentials.json says nothing, so doctor says it relies on the user folder: a note, never a fault. */
+function unchecked(home, platform) {
+  const file = join(home, CREDENTIALS);
+  if (!existsSync(file) || seatIsPrivate(file, platform).checked) return [];
+  return [{ case: 'credentials-unchecked', say: 'On Windows the client cannot check that `credentials.json` is private; it relies on your user folder\'s own protection.' }];
 }
 
 /** A world is in use while a Soul holds a login there, a Soul here names it, or a creator's seat does. */
@@ -434,7 +442,8 @@ export async function doctorCommand(home, args = [], options = {}) {
   }
   const done = repair(home, before.problems, { drop });
   // The credentials file is the home's one secret: its mode is put back to the owner's alone, as before.
-  if (existsSync(join(home, CREDENTIALS)) && (statSync(join(home, CREDENTIALS)).mode & 0o777) !== 0o600) {
+  // On Windows its mode is not checked (souls#6347), so nothing is claimed fixed there.
+  if (existsSync(join(home, CREDENTIALS)) && !seatIsPrivate(join(home, CREDENTIALS), options.platform).ok) {
     chmodSync(join(home, CREDENTIALS), 0o600);
     done.fixed.push({ case: 'credentials-open', did: 'made credentials.json readable by its owner alone' });
   }
