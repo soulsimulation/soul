@@ -188,9 +188,16 @@ export function creatorScript(world, { script = world.labels?.script } = {}, { h
   return { args: [join(checkout, script), '--god', join(repo, 'src/creator/souls-god.mjs')], opts: { cwd: checkout, env: { SOULS_HOME: home, SOULS_REPLICA_PKG: pkg } } };
 }
 
+/** #6448: how a world's creator applies its batches (`batches`, else the world's; souls-named-batch/1 files, paths in
+ *  this repository, as the uses of `uses/<world>.json`): this tree's `souls-god apply-batch`, each in turn. */
+export function creatorBatches(world, { batches = world.batches ?? [] } = {}, { home, pkg } = {}) {
+  return batches.map((file) => ({ file, args: [join(repo, 'src/creator/souls-god.mjs'), 'apply-batch', join(repo, file)], opts: { cwd: repo, env: { SOULS_HOME: home, SOULS_REPLICA_PKG: pkg } } }));
+}
+
 /** Builds, checks, serves and pairs one world; → `{ask(req), rows: Map id → {id, name, kind, root}, stop()}`. With a
- *  creator's script (`options.script`, else the world's `labels.script`), the world is seeded with a creator, who runs
- *  it before the Soul is paired (`creatorScript`). */
+ *  creator's script (`options.script`, else the world's `labels.script`) or batches (`options.batches`, else the world's
+ *  `batches`), the world is seeded with a creator, who runs the script and then applies the batches before the Soul is
+ *  paired (`creatorScript`, `creatorBatches`). */
 export async function served(name, world, dir, { bin, pkg }, options = {}) {
   mkdirSync(dir, { recursive: true });
   const facts = join(dir, 'facts.json');
@@ -199,8 +206,8 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   const sha = createHash('sha256').update(readFileSync(facts)).digest('hex');
   if (sha !== world.factsSha256) throw new Error(`${name}: not the world the set was written for (facts ${sha.slice(0, 12)}, the set's ${world.factsSha256.slice(0, 12)}): update the set in its own change`);
   const w = join(dir, 'world');
-  const godHome = join(dir, 'creator', '.souls'), script = creatorScript(world, options, { home: godHome, pkg });
-  const creator = script ? `${randomBytes(16).toString('hex')}-1` : null, godToken = creator && `creator-${creator}.${randomBytes(32).toString('hex')}`;
+  const godHome = join(dir, 'creator', '.souls'), script = creatorScript(world, options, { home: godHome, pkg }), batches = creatorBatches(world, options, { home: godHome, pkg });
+  const creator = script || batches.length ? `${randomBytes(16).toString('hex')}-1` : null, godToken = creator && `creator-${creator}.${randomBytes(32).toString('hex')}`;
   const seeded = await run(join(bin, 'worldd'), ['seed', '--facts', facts, '--dir', w, '--souls', '0', '--at', '0,0', '--entries', join(souls, 'content/kinds'), ...(creator ? ['--creator', creator] : [])]);
   if (seeded.code !== 0) throw new Error(`${name}: worldd seed failed: ${seeded.out.slice(-1000)}`);
   if (creator) appendFileSync(join(w, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
@@ -212,9 +219,17 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     mkdirSync(godHome, { recursive: true });
     writeFileSync(join(godHome, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${gw}/v2/ws` } } }));
     writeFileSync(join(godHome, 'credentials.json'), JSON.stringify({ souls: { [`c_${creator}`]: { local: { token: godToken } } } }), { mode: 0o600 });
-    const labelled = await run(process.execPath, script.args, null, script.opts);
+    const labelled = script ? await run(process.execPath, script.args, null, script.opts) : { code: 0 };
+    const applied = [];
+    // The creator's daemon starts with its first command: its copy must be current before a batch names things on it.
+    const god = batches[0] && [join(repo, 'src/creator/souls-god.mjs'), batches[0].opts];
+    const connected = async () => { const r = await run(process.execPath, [god[0], 'status'], null, god[1]); try { return JSON.parse(r.out.trim().split('\n').at(-1)).connected === true; } catch { return false; } };
+    if (labelled.code === 0 && god) await waitFor(`${name}'s creator's copy`, connected, 60_000);
+    if (labelled.code === 0) for (const b of batches) { const a = await run(process.execPath, b.args, null, b.opts); applied.push({ ...b, ...a }); if (a.code !== 0) break; }
     await request(join(godHome, 'souls', `c_${creator}`, 'runtime', 'daemon.sock'), { op: 'stop' }, 5000).catch(() => {});
     if (labelled.code !== 0) throw new Error(`${name}: the creator's script failed: ${labelled.out.slice(-1500)}`);
+    const failed = applied.find((a) => a.code !== 0);
+    if (failed) throw new Error(`${name}: the creator's batch ${failed.file} failed: ${failed.out.slice(-1500)}`);
   }
   const { m } = await run(join(bin, 'directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1',
     '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'), '--gateway-tokens', join(w, 'tokens')], /listening on (\S+)\n/);

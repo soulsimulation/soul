@@ -321,13 +321,17 @@ export async function libFor(home, version) {
 
 /**
  * Stops each Soul's running daemon, and, when the home's client is a served v2 client, starts the next from it;
- * gives each Soul handed over.
+ * gives each Soul handed over. #6644: `still(soul)`, when given (the client's own install, auto.mjs), is awaited right
+ * before that Soul's process is stopped: true once it has no act going; false leaves the process running as it is
+ * (`{soul, behind: true}`), handed over at a later check. `souls` limits the hand-over to those Souls.
  */
-export async function handOver(home, { within = 10_000 } = {}) {
+export async function handOver(home, { within = 10_000, still = null, souls = null } = {}) {
   const moved = [], start = isServedClient(join(home, 'bin', 'eden.mjs'));
   for (const soul of soulsWithTokens(home)) {
+    if (souls && !souls.includes(soul)) continue;
     const rt = runtimeOf(home, soul);
     if (!existsSync(rt.lock)) continue;
+    if (still && !(await still(soul))) { moved.push({ soul, behind: true }); continue; }
     try { await request(rt.socket, { op: 'stop' }); } catch { continue; }   // a lock left by a process that ended
     for (const until = Date.now() + within; existsSync(rt.lock) && Date.now() < until;) await new Promise((r) => setTimeout(r, 25));
     if (!start) { moved.push({ soul, started: false, ok: true }); continue; }
@@ -347,8 +351,8 @@ export async function handOver(home, { within = 10_000 } = {}) {
  * `/v1/config` is asked within `within`: the agent runs `upgrade` at every session's start, so a network that drops
  * what it is sent costs a few seconds and `upgrade.unreachable`, not the 30 s a file is given.
  */
-export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN_MS, auto = false, lockWait = INSTALL_LOCK_WAIT_MS }) {
-  if (auto) return bundleStep({ home, version, within });
+export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN_MS, auto = false, lockWait = INSTALL_LOCK_WAIT_MS, still = null }) {
+  if (auto) return bundleStep({ home, version, within, still });
   // #6436: an `upgrade` asked for (not the running client's own, auto.mjs) takes the home's one install lock, waiting
   // for an install under way, and tries again a version that failed by itself.
   for (const until = Date.now() + lockWait; !takeInstallLock(home);) {
@@ -360,7 +364,7 @@ export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN
     return await bundleStep({ home, version, within });
   } finally { dropInstallLock(home); }
 }
-async function bundleStep({ home, version, within }) {
+async function bundleStep({ home, version, within, still = null }) {
   const cfg = readConfig(home), site = siteOfHome(cfg), have = cfg.client ?? version;
   if (!site) return { current: true, version: have, note: 'no site yet: pair a Soul first' };
   const c = await servedBy(site, within);
@@ -371,7 +375,7 @@ async function bundleStep({ home, version, within }) {
     return { current: true, version: have, served: c.version, ...(refreshed.length ? { refreshed } : {}) };
   }
   const now = install(home, site, c, await fetchChecked(site, c));
-  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, handedOver: await handOver(home) };
+  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, handedOver: await handOver(home, { still }) };
 }
 
 // An agent starting a session runs `upgrade` itself (4 Dec, the skill's first rule; until then it asked its owner
@@ -419,13 +423,17 @@ export function dropInstallLock(home, pid = process.pid) {
   try { if (Number(readFileSync(join(home, INSTALL_LOCK), 'utf8')) === pid) rmSync(join(home, INSTALL_LOCK), { force: true }); } catch { /* gone */ }
 }
 
+/** #6644: the config fields `install` writes; a revert puts back only these, so a change made since (a pair) stays. */
+const INSTALL_FIELDS = ['client', 'previousClient', 'previousSkill', 'skippedClient', 'clientSite', 'clientLib'];
+
 /**
  * #6436: the running client's own install put back, when a Soul's new process did not answer: the client kept back
- * (`bin/eden-<from>.mjs`), its skill and config.json as the install found it (`upgrade/config-last.json`), then the
- * hand-over. Only what `install` changed: never a crossing from today's client (upgrade.json, a Soul's folder,
- * credentials.json), and no `skippedClient`: the version is tried again when `upgrade` is run.
+ * (`bin/eden-<from>.mjs`), its skill and the client's fields of config.json as the install found them
+ * (`upgrade/config-last.json`; every other field as it is now), then the hand-over (`still`: as `handOver`). Only what
+ * `install` changed: never a crossing from today's client (upgrade.json, a Soul's folder, credentials.json), and no
+ * `skippedClient`: the version is tried again when `upgrade` is run.
  */
-export async function revertServed(home, { from, to }) {
+export async function revertServed(home, { from, to, still = null }) {
   const bin = join(home, 'bin'), kept = join(bin, `eden-${from}.mjs`), cfg = readConfig(home);
   if (cfg.client !== to || !existsSync(kept) || !existsSync(join(home, KEPT_CONFIG))) throw new Refused('upgrade.not-kept', `the client ${from} was not kept back`);
   const was = JSON.parse(readFileSync(join(home, KEPT_CONFIG), 'utf8'));
@@ -438,8 +446,11 @@ export async function revertServed(home, { from, to }) {
   }
   // The client the install found kept back is gone (one version is kept): the record names none then.
   if (was.previousClient && !existsSync(join(bin, `eden-${was.previousClient}.mjs`))) { was.previousClient = null; delete was.previousSkill; }
-  updateConfig(home, (x) => { for (const k of Object.keys(x)) delete x[k]; Object.assign(x, was, { clientLib: { ...was.clientLib, ...cfg.clientLib } }); });
-  return { revertedTo: from, handedOver: await handOver(home) };
+  updateConfig(home, (x) => {
+    for (const k of INSTALL_FIELDS) { if (k in was) x[k] = was[k]; else delete x[k]; }
+    x.clientLib = { ...was.clientLib, ...cfg.clientLib };
+  });
+  return { revertedTo: from, handedOver: await handOver(home, { still }) };
 }
 const CHECKED = '.client-check.json', X_Y_Z = /^\d+\.\d+\.\d+$/;
 
