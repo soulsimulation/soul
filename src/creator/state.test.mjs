@@ -1,0 +1,94 @@
+// souls#6464: state by name, containers stocked, and a thing moved to another parent (state.mjs), on small fixtures:
+// the words as souls-god reads them, and the batch each makes on the copy with the home's kinds.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { requestOf } from './souls-god.mjs';
+import { reparentOps, stateOps } from './state.mjs';
+
+const entries = {
+  'eden:candle': { format: 'souls-entry/1', kind: 'eden:candle', state: { lit: { n: 28, type: 'bool', default: false } } },
+  'eden:postbox': {
+    format: 'souls-entry/1', kind: 'eden:postbox',
+    state: { locked: { n: 28, type: 'bool', default: true }, letters: { n: 29, type: 'int', min: 0, max: 200, default: 0 } },
+    stock: { post: { kind: 'eden:letter', count: 'letters', take: 'collect' } },
+  },
+  'eden:table': { format: 'souls-entry/1', kind: 'eden:table', state: { clean: { n: 28, type: 'bool', default: true } } },
+};
+const opsOf = (words) => requestOf(words).req.ops;
+const refusal = (f) => { try { f(); } catch (e) { return e; } assert.fail('not refused'); };
+
+test('A1: place --state and set name a state field by the kind\'s name for it; numbers and --field still work', () => {
+  assert.deepEqual(stateOps(opsOf(['place', 'eden:candle', '--in', 'aa-1', '--state', 'lit=true']), entries),
+    [{ op: 'place', kind: 'eden:candle', in: 'aa-1', fields: { 28: true }, name: 1 }]);
+  const kindOf = (id) => ({ 'aa-7': 'eden:candle@1220ab' })[id];
+  assert.deepEqual(stateOps(opsOf(['set', 'aa-7', 'lit', 'false']), entries, kindOf), [{ op: 'set', node: 'aa-7', field: 28, value: false }]);
+  assert.deepEqual(stateOps(opsOf(['set', 'aa-7', '28', 'true']), entries), [{ op: 'set', node: 'aa-7', field: 28, value: true }], 'a number needs no library');
+  assert.deepEqual(stateOps(opsOf(['place', 'eden:candle', '--in', 'aa-1', '--field', '28=true', '--field', '15=eden:lawn']), {})[0].fields, { 15: 'eden:lawn', 28: true });
+  assert.deepEqual(stateOps(opsOf(['place', 'eden:candle', '--in', 'aa-1', '--field', 'lit=true']), entries)[0].fields, { 28: true }, '--field takes a name too');
+  // a later op of a batch names an earlier place by its "name": its kind is the batch's
+  assert.deepEqual(stateOps([{ op: 'place', name: 1, kind: 'eden:candle', in: 'aa-1' }, { op: 'set', node: 1, field: 'lit', value: true }], entries)[1], { op: 'set', node: 1, field: 28, value: true });
+});
+
+test('A4: a name the kind does not give is state.unknown with its names; a home with no kinds is no-library', () => {
+  const e = refusal(() => stateOps(opsOf(['place', 'eden:postbox', '--in', 'aa-1', '--state', 'lit=true']), entries));
+  assert.equal(e.code, 'state.unknown');
+  assert.deepEqual(e.names, ['locked', 'letters']);
+  assert.match(e.message, /locked, letters/);
+  assert.equal(refusal(() => stateOps(opsOf(['set', 'aa-7', 'lit', 'false']), {}, () => 'eden:candle')).code, 'no-library');
+  assert.equal(refusal(() => stateOps(opsOf(['place', 'eden:lamp', '--in', 'aa-1', '--state', 'on=true']), entries)).code, 'state.unknown', 'a kind the home has no entry for');
+  assert.equal(refusal(() => stateOps(opsOf(['set', 'zz-9', 'lit', 'false']), entries, () => undefined)).code, 'edit.node-missing');
+});
+
+test('A2: place --stocked fills each count field the stock section names, to its max or n; stock <id> [n] does it to a thing there', () => {
+  assert.deepEqual(stateOps(opsOf(['place', 'eden:postbox', '--in', 'aa-1', '--state', 'locked=false', '--stocked']), entries)[0].fields, { 28: false, 29: 200 });
+  assert.deepEqual(stateOps(opsOf(['place', 'eden:postbox', '--stocked', '5', '--in', 'aa-1']), entries)[0], { op: 'place', kind: 'eden:postbox', in: 'aa-1', fields: { 29: 5 }, name: 1 });
+  assert.deepEqual(stateOps(opsOf(['stock', 'aa-3']), entries, () => 'eden:postbox'), [{ op: 'set', node: 'aa-3', field: 29, value: 200 }]);
+  assert.deepEqual(stateOps(opsOf(['stock', 'aa-3', '12']), entries, () => 'eden:postbox'), [{ op: 'set', node: 'aa-3', field: 29, value: 12 }]);
+  // a row: each stocked
+  assert.ok(stateOps(opsOf(['place', 'eden:postbox', '--in', 'aa-1', '--at', '0,0,0', '--row', '2', '--gap', '1', '--stocked']), entries).every((o) => o.fields[29] === 200));
+  assert.equal(refusal(() => stateOps(opsOf(['place', 'eden:postbox', '--in', 'aa-1', '--stocked', '201']), entries)).code, 'usage');
+});
+
+test('A4: a kind with no stock section is place.no-stock, placed or there', () => {
+  assert.equal(refusal(() => stateOps(opsOf(['place', 'eden:candle', '--in', 'aa-1', '--stocked']), entries)).code, 'place.no-stock');
+  assert.equal(refusal(() => stateOps(opsOf(['stock', 'aa-7']), entries, () => 'eden:candle')).code, 'place.no-stock');
+  assert.equal(refusal(() => stateOps(opsOf(['stock', 'aa-7']), {}, () => 'eden:candle')).code, 'no-library');
+});
+
+// The copy's export (genesis.mjs exportOf): a room with a table, its words by their records' ids; another room.
+const world = {
+  format: 'souls-world/1',
+  nodes: [
+    { id: 'aa-0', kind: 'souls:place', parent: null, fields: {} },
+    { id: 'aa-1', kind: 'eden:room', parent: 'aa-0', fields: {} },
+    { id: 'aa-2', kind: 'eden:room', parent: 'aa-0', fields: {} },
+    { id: 'aa-3', kind: 'eden:table@1220ab', parent: 'aa-1', fields: {
+      2: { hex: '00' }, 4: { map: [[21, { id: 'w1-1' }]] }, 101: { map: [[21, { id: 'w1-2' }]] }, 106: { map: [[21, { id: 'w1-3' }]] }, 28: 0, 143: 'owner:god',
+    } },
+    { id: 'aa-4', kind: 'eden:table', parent: 'aa-1', fields: {} },
+    { id: 'aa-5', kind: 'eden:cup', parent: 'aa-4', fields: {} },
+  ],
+  words: { 'w1-1': 'oak table', 'w1-2': 'the big table', 'w1-3': 'Scratched, and a little wobbly.' },
+};
+
+test('A3: move --in is one batch: the thing removed and placed again in the new parent with its words, state and marks', () => {
+  assert.deepEqual(opsOf(['move', 'aa-3', '--in', 'aa-2', '--at', '1,0,2']), [{ op: 'move', node: 'aa-3', in: 'aa-2', at: [1000, 0, 2000] }]);
+  const { ops, not_carried } = reparentOps({ node: 'aa-3', into: 'aa-2', at: [1000, 0, 2000], yaw: 90000 }, world, entries);
+  assert.deepEqual(ops, [
+    { op: 'remove', node: 'aa-3' },
+    { op: 'place', name: 1, kind: 'eden:table@1220ab', in: 'aa-2', at: [1000, 0, 2000], yaw: 90000, fields: {
+      4: { words: 'oak table' }, 101: { words: 'the big table' }, 106: { words: 'Scratched, and a little wobbly.' }, 28: false, 143: 'owner:god',
+    } },
+  ], 'its kind, title, aliases, description, its state (a bool as one) and its owner; not field 2');
+  assert.deepEqual(not_carried, []);
+  assert.throws(() => opsOf(['move', 'aa-3', '--in', 'aa-2', '--near', 'aa-4']), /no relation/);
+  assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'aa-1' }, world, entries)).code, 'usage', 'its own parent: move --at');
+  assert.equal(refusal(() => reparentOps({ node: 'aa-3', into: 'zz-9' }, world, entries)).code, 'edit.node-missing');
+});
+
+test('A4: a thing with things in it is move.has-contents, naming them', () => {
+  const e = refusal(() => reparentOps({ node: 'aa-4', into: 'aa-2' }, world, entries));
+  assert.equal(e.code, 'move.has-contents');
+  assert.deepEqual(e.holds, ['aa-5']);
+  assert.match(e.message, /aa-5 \(eden:cup\)/);
+});

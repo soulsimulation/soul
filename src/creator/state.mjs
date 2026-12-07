@@ -1,0 +1,119 @@
+// souls#6464: a thing's state by the names its kind's entry gives it, a container stocked, and a thing moved to another
+// parent, all made on the creator's copy before anything is sent (no engine change).
+//
+//   names     `set <id> lit false`, `place … --state lit=true` (and `--field`): a name is the entry's `state.<name>.n`,
+//             read from the kinds files the home keeps (`<home>/kinds/*.json`); a number is sent as it is. A name the
+//             kind does not give is refused `state.unknown` with its names; a home with no kinds files `no-library`.
+//   stock     `place <kind> --stocked [n]`, `stock <id> [n]`: each count field the entry's `stock` section names
+//             (`stock.<x>.count`) set to n, or to that field's `max`; a kind with no stock section is `place.no-stock`.
+//   move --in `move <id> --in <parent> [--at x,y,z]`: one batch, the thing removed and placed again in the new parent
+//             with its kind, words (title, aliases, description, uses), state fields and marks; it takes a new id. A
+//             thing with things in it is refused `move.has-contents` (remove takes the whole subtree).
+
+import { batchValue } from './genesis.mjs';
+
+/** A node's words (`ABOUT` in souls-god.mjs: title, aliases, description, uses) and its owner and access marks. */
+const WORDS = [4, 101, 106, 109], MARKS = [143, 144];
+/** The numbers a kind's state fields take (souls-god.mjs FIX `kind.field-reserved`): 28 to 79. */
+const STATE_FIRST = 28, STATE_LAST = 79;
+
+const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
+const plainOf = (kind) => String(kind ?? '').split('@')[0];
+
+/** The kind's entry the home keeps: by its plain name (`eden:candle`), else the one kind of that short name. */
+export function entryFor(entries, kind) {
+  const plain = plainOf(kind);
+  if (entries[plain]) return entries[plain];
+  const short = Object.values(entries).filter((e) => e.kind.split(':').pop() === plain);
+  return short.length === 1 ? short[0] : null;
+}
+
+const isNumber = (k) => /^\d+$/.test(String(k));
+const library = (entries) => {
+  if (!Object.keys(entries ?? {}).length) throw refused('no-library', 'no kind entries in this home, so a state name cannot be read: names come from the kinds the pairing keeps');
+};
+const entryOrRefuse = (entries, kind) => {
+  library(entries);
+  const e = entryFor(entries, kind);
+  if (!e) throw refused('state.unknown', `${plainOf(kind)} has no entry in this home's library: give the field's number`, { names: [] });
+  return e;
+};
+
+/** The number of a state field given by `name` (or a number, as it is). */
+export function fieldNumber(entries, kind, name) {
+  if (isNumber(name)) return Number(name);
+  const e = entryOrRefuse(entries, kind), state = e.state ?? {}, s = state[name];
+  if (!Number.isInteger(s?.n)) throw refused('state.unknown', `${e.kind} has no state ${name}; its state: ${Object.keys(state).join(', ') || 'none'}`, { names: Object.keys(state) });
+  return s.n;
+}
+
+/** Each count field the kind's `stock` section names, `{ name, n, max }`; refused `place.no-stock` when it has none. */
+export function stockFields(entries, kind) {
+  const e = entryOrRefuse(entries, kind), counts = Object.values(e.stock ?? {}).map((s) => s?.count).filter((c) => typeof c === 'string');
+  if (!counts.length) throw refused('place.no-stock', `${e.kind} keeps no stock`);
+  return [...new Set(counts)].map((name) => ({ name, n: fieldNumber(entries, e.kind, name), max: e.state?.[name]?.max }));
+}
+
+/** The count fields set to `count`, or each to its `max` (`true`): `{ <n>: value }`. */
+function stocked(entries, kind, count) {
+  const out = {};
+  for (const f of stockFields(entries, kind)) {
+    const v = count === true ? f.max : count;
+    if (!Number.isInteger(v)) throw refused('usage', `${f.name} gives no max: give the count, --stocked <n> or stock <id> <n>`);
+    if (Number.isInteger(f.max) && v > f.max) throw refused('usage', `${f.name} holds at most ${f.max}, not ${v}`);
+    out[f.n] = v;
+  }
+  return out;
+}
+
+/** Whether the batch names a state of a thing already there (a `set` by name, a `stock`): its kind is read first. */
+export const needsKinds = (ops) => Array.isArray(ops) && ops.some((o) => o?.op === 'stock' || (o?.op === 'set' && !isNumber(o.field)));
+
+/**
+ * The batch with every state name as its number, and `stocked` and `stock` as the count fields they set. `kindOf(id)`
+ * is a thing's kind on the copy; a later op names an earlier place by its "name" number, whose kind the batch gives.
+ */
+export function stateOps(ops, entries, kindOf = () => null) {
+  if (!Array.isArray(ops)) return ops;
+  const placed = new Map(ops.filter((o) => o?.op === 'place' && Number.isInteger(o.name)).map((o) => [o.name, o.kind]));
+  const kind = (id) => (typeof id === 'number' ? placed.get(id) : kindOf(id)) ?? (() => { throw refused('edit.node-missing', `${id} is not in the copy`); })();
+  return ops.flatMap((o) => {
+    if (o?.op === 'place' && (o.stocked !== undefined || Object.keys(o.fields ?? {}).some((k) => !isNumber(k)))) {
+      const { stocked: count, ...rest } = o, fields = {};
+      for (const [k, v] of Object.entries(o.fields ?? {})) fields[fieldNumber(entries, o.kind, k)] = v;
+      return [{ ...rest, fields: { ...fields, ...(count !== undefined ? stocked(entries, o.kind, count) : {}) } }];
+    }
+    if (o?.op === 'set' && !isNumber(o.field)) return [{ ...o, field: fieldNumber(entries, kind(o.node), o.field) }];
+    if (o?.op === 'stock') return Object.entries(stocked(entries, kind(o.node), o.count ?? true)).map(([n, value]) => ({ op: 'set', node: o.node, field: Number(n), value }));
+    return [o];
+  });
+}
+
+/** Ids as the export names them: a field naming another node keeps naming it. */
+const SAME = { get: (id) => id };
+
+/**
+ * `move <id> --in <parent> [--at x,y,z]` as one batch on the copy's export (`world`, souls-world/1): the thing removed
+ * and placed again in `into` (name 1) with its kind, words, state fields and marks, at `at` (mm in the new parent),
+ * turned `yaw` (millidegrees). `{ ops, not_carried }`: the field numbers whose values have no batch form.
+ */
+export function reparentOps({ node: id, into, at, yaw }, world, entries = {}) {
+  const nodes = world?.nodes ?? [], n = nodes.find((x) => x.id === String(id));
+  if (!n) throw refused('edit.node-missing', `${id} is not in the copy`);
+  if (!nodes.some((x) => x.id === String(into))) throw refused('edit.node-missing', `${into} is not in the copy`);
+  if (String(into) === n.parent) throw refused('usage', `${id} is in ${into} already: move <id> --at x,y,z moves it there`);
+  const inside = nodes.filter((x) => x.parent === n.id);
+  if (inside.length) throw refused('move.has-contents', `${id} holds ${inside.map((x) => `${x.id} (${plainOf(x.kind)})`).join(', ')}: move or remove them first`, { holds: inside.map((x) => x.id) });
+  const state = Object.values(entryFor(entries, n.kind)?.state ?? {}), states = new Set(state.map((s) => s?.n));
+  // The export writes a yes-or-no as 1 or 0 (genesis.mjs plainValue): a bool state goes back as one.
+  const bools = new Set(state.filter((s) => s?.type === 'bool').map((s) => s.n));
+  const carried = (k) => WORDS.includes(k) || MARKS.includes(k) || states.has(k) || (k >= STATE_FIRST && k <= STATE_LAST);
+  const fields = {}, not_carried = [];
+  for (const [k, v] of Object.entries(n.fields ?? {})) {
+    if (!carried(Number(k))) continue;
+    const b = batchValue(v, SAME, world.words ?? {});
+    if (b === null) not_carried.push(Number(k)); else fields[k] = bools.has(Number(k)) && (b === 0 || b === 1) ? b === 1 : b;
+  }
+  const place = { op: 'place', name: 1, kind: n.kind, in: isNumber(into) ? Number(into) : String(into), ...(at ? { at } : {}), ...(yaw !== undefined ? { yaw } : {}), ...(Object.keys(fields).length ? { fields } : {}) };
+  return { ops: [{ op: 'remove', node: n.id }, place], not_carried };
+}
