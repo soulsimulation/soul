@@ -240,7 +240,7 @@ import { addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/
 import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
-import { mention } from '../home/news.mjs';
+import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
 import { clientUpdate, clientVersions, versionReport } from '../upgrade/served.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
@@ -705,7 +705,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   const { serveLocal } = await import('../mcp/local.mjs');
   await serveLocal({ script: fileURLToPath(import.meta.url) });
 } else if (isMain(import.meta.url)) {
-  let newsHome = null, updating = null, fitChars = null;
+  let newsHome = null, updating = null, feeding = null, fitChars = null;
   // #3708: a command's answer mentions news not mentioned before, once; `news` and `dashboard` say it themselves,
   // and `cast` and `moments` keep to their size (K51, K56), and `pair` (souls#6416).
   const out = (v) => {
@@ -786,7 +786,10 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 10 min.
     // A failing answer (daemon-not-started) carries it too. souls#6430: `pending` is a chat's one first command, so it
     // asks too (never `pending --check`, which prints nothing); `run` names the command that installs it.
-    updating = ['status', 'look'].includes(req?.op) || (req?.op === 'pending' && req.list) ? clientUpdate({ home }).then((u) => u && { ...u, run: 'upgrade' }, () => null) : null;
+    const asksSite = ['status', 'look'].includes(req?.op) || (req?.op === 'pending' && req.list);
+    updating = asksSite ? clientUpdate({ home }).then((u) => u && { ...u, run: 'upgrade' }, () => null) : null;
+    // souls#6838: and the sites' news, under the same short cache per site, for the answer's one news line.
+    feeding = asksSite ? checkFeeds(home, { quiet: true, within: FEED_ASK_WITHIN_MS }).catch(() => null) : null;
     if (process.argv[2] === 'shoot') { // G10: drawn here, in a browser, from the public stream; no daemon unless it must use words
       const souls = soulsWithTokens(home), ask = souls.length === 1 ? (r) => call(home, souls[0], r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }) : null;
       out(await runShoot(process.argv.slice(3), { home, env: process.env, ask }));
@@ -925,7 +928,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (req.op === 'carry' && req.do !== 'open') await nextOf(ask, req, answer);
       // C14: a --now line is set once the command has answered, and its outcome added to the answer.
       if (asked.now !== undefined && answer && typeof answer === 'object') answer.now = await ask({ op: 'now', text: asked.now }, DAEMON_PATIENCE_MS);
-      const update = await updating;
+      const update = await updating; await feeding;
       if (update && answer && typeof answer === 'object') answer.update = update;
       // souls#6430: an owner not yet asked about live listening: `pending` says so, with the question to ask once.
       if (req.op === 'pending' && req.list && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
@@ -945,7 +948,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       process.stderr.write(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }) + '\n');
       process.exitCode = 2;
     } else {
-      const update = await updating;
+      const update = await updating; await feeding;
       // souls#6438: which Soul: the command as given, once with each Soul's name first.
       const tries = e.code === 'which-soul' && e.souls?.length ? { try: e.souls.map((n) => [n, ...process.argv.slice(2)].map((w) => (/\s/.test(w) ? JSON.stringify(w) : w)).join(' ')) }
         : typeof e.try === 'string' ? { try: e.try } : {};
