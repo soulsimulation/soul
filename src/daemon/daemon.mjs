@@ -1135,7 +1135,9 @@ function connect() {
     retryTimer = setTimeout(connect, wait);
     dropRetry = refusals === 0;
   }
-  sock.onerror = () => { /* onclose follows */ };
+  // A failed handshake (no gateway behind the front door) fires no close on Node 22's WebSocket, only this: closed
+  // now, not at the sign-in deadline 5 s later. Otherwise onclose follows.
+  sock.onerror = () => { if (sock.readyState !== WebSocket.OPEN) closed(1006); };
 }
 
 // --- What this Soul hears (C6, #3390) ---------------------------------------------------------------------------
