@@ -77,7 +77,9 @@ jobs:
       - run: node tools/kit.mjs fetch
       - name: The walk, on a world started from the kit (souls#6400)
         timeout-minutes: 8
-        run: SOULS_WALK_OUT="$RUNNER_TEMP/walk.json" npm run walk && echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/walk.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          SOULS_WALK_OUT="$RUNNER_TEMP/walk.json" npm run walk
+          echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/walk.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
     runs-on: windows-2025
