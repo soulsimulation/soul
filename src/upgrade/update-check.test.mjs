@@ -57,6 +57,18 @@ test('a newer client served: {from, to}; asked of the site once in 10 minutes', 
   assert.equal(asked, 2, 'asked again after 10 minutes');
 });
 
+test('souls#6840: a sign-in asks again when the answer kept predates it; one kept since is used', async () => {
+  const home = homeWith('signin', { client: '1.0.0', clientSite: site }), t = 1_500_000;
+  serving = '1.0.0'; asked = 0;
+  assert.equal(await clientUpdate({ home, now: t }), null, 'current at the first sign-in');
+  serving = '1.1.0';
+  assert.equal(await clientUpdate({ home, now: t + 60_000 }), null, 'a minute later, the kept answer still says current');
+  assert.deepEqual(await clientUpdate({ home, now: t + 60_000, since: t + 59_000 }), { from: '1.0.0', to: '1.1.0' }, 'a sign-in after it asks');
+  assert.equal(asked, 2);
+  assert.deepEqual(await clientUpdate({ home, now: t + 61_000, since: t + 60_000 }), { from: '1.0.0', to: '1.1.0' }, 'the answer kept since the sign-in');
+  assert.equal(asked, 2, 'a second Soul signing in after the check asks no one');
+});
+
 test('nothing to say: the same version, an older one, the one a rollback passed over, no site, or not a version', async () => {
   const t = 2_000_000;
   serving = '1.0.0';

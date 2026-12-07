@@ -711,7 +711,7 @@ async function sendBulk(bytes, sequence) {
 
 /** Signed in and current: intents go now, and (once a socket) the subscription to what this Soul hears (C6). */
 function current() {
-  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(); } // a new sign-in knows nothing yet
+  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(signedInAt); } // a new sign-in knows nothing yet
   signedIn = true;
   sayListening();
   tellRead();
@@ -1652,18 +1652,19 @@ let confirmAfter = confirmWait();
 
 /**
  * #6436: a running client keeps itself current. At each sign-in and every CHECK_EVERY_MS / 2, the home's site is asked what
- * it serves (the answer kept for the whole home, served.mjs `clientUpdate`); a newer client is installed by one
+ * it serves (the answer kept for the whole home, served.mjs `clientUpdate`; at a sign-in, an answer kept from before it
+ * is asked again, souls#6840: a world restarted on a newer client is heard of at once); a newer client is installed by one
  * detached process per home (auto.mjs), never inside this one. A check that fails says nothing. A client run from
  * source (no version) never installs one.
  */
-function updateCheck() {
+function updateCheck(since = null) {
   if (!CLIENT.version || stopping) return;
   // #6644: an install (or its revert) that left this process on another client, while an act of its Soul was going,
   // has it handed over once none is.
-  clientUpdate({ home, version: CLIENT.version }).then((u) => { if (!stopping) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length }); }, () => {});
+  clientUpdate({ home, version: CLIENT.version, since }).then((u) => { if (!stopping) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length }); }, () => {});
 }
 // At half the interval the check kept is asked again: a world's new client is seen within CHECK_EVERY_MS * 1.5.
-setInterval(updateCheck, CHECK_EVERY_MS / 2).unref();
+setInterval(() => updateCheck(), CHECK_EVERY_MS / 2).unref();
 /** #6436: what the client's own install did, told once per home on the first delivery after it: never a delivery alone. */
 function told(lines) { try { const l = claimNotice(home); if (l) lines.push(l); } catch { /* told by the next */ } }
 
