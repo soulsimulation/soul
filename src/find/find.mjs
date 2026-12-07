@@ -36,10 +36,23 @@ const byName = new Intl.Collator('en', { numeric: true }).compare;
 const STOP = new Set(['the', 'a', 'an', 'to', 'into', 'onto', 'of', 'in', 'at', 'on', 'for', 'and', 'some', 'somewhere', 'place', 'go', 'walk', 'find', 'near', 'nearest', 'closest', 'me',
   // K09a: the words of a question asked by what a thing does ("something to cook on", "where can I sit")
   'something', 'where', 'can', 'i', 'do', 'my']);
-export const tokensOf = (s) => String(s ?? '').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w));
+/** #6350: the one folding of the words and of everything searched: NFKD, a mark after a Latin letter dropped ("José" is
+ *  "jose"), lower case. Marks in other scripts stay: dropping them would change the word. */
+export const fold = (s) => String(s ?? '').normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').toLowerCase();
+/** A word is a run of letters, marks and digits of any script (ASCII alone, the same split read faster: every row's
+ *  name is read so when the index is built). */
+export const tokensOf = (s) => {
+  const t = String(s ?? '');
+  return (ASCII.test(t) ? t.toLowerCase().split(/[^a-z0-9]+/) : fold(t).split(/[^\p{L}\p{M}\p{N}]+/u)).filter((w) => w && !STOP.has(w));
+};
+const ASCII = /^[\x00-\x7f]*$/;
 export const stem = (w) => (w.length < 4 || w[w.length - 1] !== 's' ? w : w.length > 4 && w.endsWith('ies') ? w.slice(0, -3) + 'y'
   : w.length > 5 && w.endsWith('es') && /(ch|sh|ss|x)es$/.test(w) ? w.slice(0, -2) : !w.endsWith('ss') ? w.slice(0, -1) : w);
-export const hit = (q, words) => words.some((w) => w === q || stem(w) === stem(q) || (q.length >= 4 && w.startsWith(q)));
+/** Whether a word may hit a longer word it begins: four letters or more, or two when it holds a letter outside the Latin
+ *  script (#6350: a Chinese or Japanese name has no spaces and is short). */
+const begins = (q) => q.length >= 4 || (q.length >= 2 && NOT_LATIN.test(q));
+const NOT_LATIN = /(?!\p{Script=Latin})\p{L}/u;
+export const hit = (q, words) => { const b = begins(q); return words.some((w) => w === q || stem(w) === stem(q) || (b && w.startsWith(q))); };
 
 /** The fields a word may hit, in the order it is tried, with what each scores. */
 const SCORES = [['name', 5], ['id', 4], ['alias', 4], ['kind', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1], ['card', 1]];
@@ -269,13 +282,14 @@ function drop(x, row) {
 const put = (m, k, row) => { const s = m.get(k); if (s === undefined) m.set(k, row); else if (s instanceof Set) s.add(row); else if (s !== row) m.set(k, new Set([s, row])); };
 const take = (m, k, row) => { const s = m.get(k); if (s === row) m.delete(k); else if (s instanceof Set && s.delete(row) && !s.size) m.delete(k); };
 const each = (s) => (s === undefined ? [] : s instanceof Set ? s : [s]);
-/** The rows a word can hit (`hit`): those holding a word of its stem, or, for a word of four letters or more, a word it begins. */
+/** The rows a word can hit (`hit`): those holding a word of its stem, or, for a word that may (`begins`), a word it begins. */
 function rowsHit(x, q, into, card = false) {
   for (const row of each(x.byStem.get(stem(q)))) into.add(row);
-  if (q.length >= 4) for (const [word, rs] of x.words) if (word.startsWith(q)) for (const row of each(rs)) into.add(row);
+  const b = begins(q);
+  if (b) for (const [word, rs] of x.words) if (word.startsWith(q)) for (const row of each(rs)) into.add(row);
   if (card) {
     for (const row of each(x.cardStem.get(stem(q)))) into.add(row);
-    if (q.length >= 4) for (const [word, rs] of x.cardWords) if (word.startsWith(q)) for (const row of each(rs)) into.add(row);
+    if (b) for (const [word, rs] of x.cardWords) if (word.startsWith(q)) for (const row of each(rs)) into.add(row);
   }
   return into;
 }
@@ -285,14 +299,23 @@ function rowsHit(x, q, into, card = false) {
  *  `metres(row)`, when given, is how far the row is from the asker: each found row carries it (world-wide, no radius).
  *  `kinds`, the kind entries by kind, adds each kind's words (`kindWordsOf`). `self`, the asking Soul's id (#6190): its
  *  own body is never found, nor named as nearest ("somewhere to sit" is never the body that asks). */
-export function find(rows, words, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null } = {}) {
+export function find(rows, words, opts) {
+  const said = String(words ?? '');
+  return said.length > WORDS_MOST ? { ...search(rows, said.slice(0, WORDS_MOST), opts), cut: WORDS_MOST } : search(rows, said, opts);
+}
+/** #6350: the words are read up to this many characters (a longer ask answers `cut`); the note echoes at most `ECHO`. */
+const WORDS_MOST = 400, ECHO = 120;
+const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+/** #6350: a find's row count: a whole number from 1 to 50, or the default when none is asked for; else the refusal. */
+export const findLimit = (n) => (n == null ? 8 : Number.isInteger(n) && n >= 1 && n <= 50 ? n : { ok: false, code: 'find.limit', detail: 'limit is 1 to 50' });
+function search(rows, words, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null } = {}) {
   const mine = (row) => self != null && (row.id === self || row.soul === self);
   // #6062: an id given whole (a row's, or a Soul's for its body, as `memory` names people) is that row, first.
   const q = tokensOf(words), kindWords = new Map(), whole = String(words ?? '').trim();
   // K09a: `--in <place>` keeps the rows inside that place (its id, or its name or an alias exactly), `--verb <v>` the
   // rows whose kind offers that act word exactly; either alone lists them.
   const inside = String(place ?? '').trim(), does = String(verb ?? '').trim().toLowerCase(), filters = [];
-  if (inside) { const lp = inside.toLowerCase(); filters.push((row, w, up) => up.some((u) => u.id === inside || String(u.name).toLowerCase() === lp || (u.aliases ?? []).some((a) => a.toLowerCase() === lp))); }
+  if (inside) { const lp = fold(inside); filters.push((row, w, up) => up.some((u) => u.id === inside || fold(u.name) === lp || (u.aliases ?? []).some((a) => fold(a) === lp))); }
   if (does) filters.push((row, w) => (w.verbs ?? []).includes(does));
   // K09b: `--state <word>` the rows whose state reads that word exactly ("free", "lit", "quiet_piano")
   const is = String(state ?? '').trim().toLowerCase().replace(/\s+/g, '_');
@@ -316,7 +339,7 @@ export function find(rows, words, { limit = 8, within, metres, kinds, kindRows =
   const namedBy = (w) => (ins ? [...ins.places.values()].filter((g) => hit(w, placeWordsOf(g.row))) : []);
   let hidden = 0;
   // K10: the word that says what is wanted: the last before "in", "at", "on", "of" ("the fridge in the kitchen")
-  const head = tokensOf(String(words ?? '').toLowerCase().split(/\b(?:in|inside|at|on|of|near|by|with)\b/)[0]).at(-1) ?? q.at(-1);
+  const head = tokensOf(fold(words).split(/\b(?:in|inside|at|on|of|near|by|with)\b/)[0]).at(-1) ?? q.at(-1);
   /** The rows a word hits, by the index, kept for this find. */
   const hitBy = new Map(), hitsOf = (w, card = false) => {
     const key = card ? `card ${w}` : w;
@@ -383,7 +406,7 @@ export function find(rows, words, { limit = 8, within, metres, kinds, kindRows =
   const vocab = () => (known ??= x ? [...x.words.keys()] : [...vocabOf(each(), wordsOfRow, FIELDS)]);
   const nameWords = () => (names ??= x ? [...x.names.keys()] : [...vocabOf(each(), wordsOfRow, NAMES)]);
   /** Whether a row holds a word `w` hits (`hit`). */
-  const held = (w) => (x ? x.byStem.has(stem(w)) || (w.length >= 4 && vocab().some((k) => k.startsWith(w))) : vocab().some((k) => hit(w, [k])));
+  const held = (w) => (x ? x.byStem.has(stem(w)) || (begins(w) && vocab().some((k) => k.startsWith(w))) : vocab().some((k) => hit(w, [k])));
   // K10: no row holds every word: forgive (a word misspelt or said another way, a state, a stray word), and say how.
   // Not while a Map's index is first built: each other reading would read every row (a cold Eden find took 0.4 s).
   if (!out.length && q.length && (x || !(rows instanceof Map))) {
@@ -453,7 +476,9 @@ export function find(rows, words, { limit = 8, within, metres, kinds, kindRows =
       near = { out: o };
     }
     const nearest = near.out.slice(0, 3).map(shown);
-    return { found, note: `Nothing here is called "${q.join(' ')}"${missing.length ? `; no name holds ${missing.map((w) => `"${w}"`).join(', ')}` : ''}.${nearest.length ? ` Nearest: ${nearest.map((r) => r.name).join(', ')}.` : ''}`,
+    // #6350: the words echoed at most ECHO characters in all
+    const called = clip(q.join(' '), ECHO), rest = ECHO - called.length, lacks = clip(missing.map((w) => `"${w}"`).join(', '), rest);
+    return { found, note: `Nothing here is called "${called}"${missing.length && rest >= 8 ? `; no name holds ${lacks}` : ''}.${nearest.length ? ` Nearest: ${nearest.map((r) => r.name).join(', ')}.` : ''}`,
       ...(missing.length ? { unmatched: missing } : {}), ...(nearest.length ? { near: nearest } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
   }
   // K10: several rows fit equally: each says what tells it apart (where it is, how far), so the asker can choose
