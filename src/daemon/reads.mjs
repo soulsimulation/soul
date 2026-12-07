@@ -163,7 +163,8 @@ export function catalog(rows, kinds = {}, { me = null, cursor = 0, budget = BUDG
   return { ok: true, kinds: page, total: all.length, ...(at ? { from: at } : {}), ...next, nodes: rows.size, entries: Object.keys(kinds).length };
 }
 
-/** The named places and things matching every word of `words` (all of them with none), a page from `cursor`. */
+/** The named places and things matching every word of `words` (all of them with none) in a name, an alias, a use
+ *  (#6448), the kind, the path or the text, a page from `cursor`. */
 export function context(rows, words = '', { cursor = 0, kinds = false } = {}) {
   const q = String(words).toLowerCase().split(/\s+/).filter(Boolean);
   const text = (r) => (Array.isArray(r.text) ? r.text.join(' ') : typeof r.text === 'string' ? r.text : '');
