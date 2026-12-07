@@ -251,7 +251,7 @@ against the local world: at most that much above the time inside it. The engine'
 built; the worlds live under the OS temp folder and are removed at the end.
 
 [`baseline.json`](baseline.json) is main's score: the client at the commit it names, every query counted that the
-runner can count (Mars labelled), recorded on a quiet laptop as the second of two runs that agreed. It is the score
+runner can count (Mars labelled), recorded as the second of two runs that agreed (its load is in the file). It is the score
 every later change is held to: a change that touches search writes a results file beside it and compares, and a change
 that moves the score records the baseline again in its own pull request.
 
