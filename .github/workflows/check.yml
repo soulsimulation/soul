@@ -14,6 +14,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # A branch's head run again on its own, not merged with main (souls#6676: five world runs in a row on one head).
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency: { group: "check-${{ github.ref }}", cancel-in-progress: true }
