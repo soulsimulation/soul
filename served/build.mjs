@@ -49,7 +49,8 @@ const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 /** A path relative to `from`, with `/` on every system: the bundle's names are the same wherever it is built. */
 const rel = (from, p) => relative(from, p).split(sep).join('/');
 
-/** Every file of v2/client/src but its tests, and whatever they import by a relative path, closed; repo-relative. */
+/** Every file of v2/client/src but its tests, and whatever they import by a relative path, closed, and the scenes;
+ *  repo-relative. */
 export function payloadFiles() {
   const out = new Set();
   const walk = (d) => {
@@ -60,6 +61,8 @@ export function payloadFiles() {
     }
   };
   walk(join(CLIENT, 'src'));
+  // souls#6465: the scenes ship with the client (`god scene`, src/creator/scenes.mjs reads them from scenes/)
+  for (const f of existsSync(join(CLIENT, 'scenes')) ? readdirSync(join(CLIENT, 'scenes')) : []) if (f.endsWith('.json')) out.add(rel(REPO, join(CLIENT, 'scenes', f)));
   const todo = [...out].filter((f) => f.endsWith('.mjs'));
   while (todo.length) {
     const f = todo.pop();

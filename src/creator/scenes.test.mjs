@@ -1,0 +1,163 @@
+// Scenes (soulsimulation/souls#6465): loading, repeat, turning, the footprint check and the two refusals, on a small
+// copy of a world (the daemon's `space` answer) and the kit's library; and every shipped scene parses, stays within its
+// footprint and under one edit's operations, and names only kinds the library has.
+import { strict as assert } from 'node:assert';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { OPS_MOST } from './genesis.mjs';
+import { checkScene, expandScene, kindsMissing, loadScene, runScene, sceneArgs, sceneList, sceneOps, SCENES_DIR, spotOf, spotsOf, turnedSize } from './scenes.mjs';
+import { copySpace } from './space.mjs';
+import { requestOf, VERBS } from './souls-god.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const KINDS = resolve(here, '../../kit/share/content/kinds');
+/** The kit's library as a home keeps it: kind → entry. */
+const library = () => Object.fromEntries(readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory())
+  .flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(KINDS, d.name, f), 'utf8'))))
+  .filter((e) => e?.format === 'souls-entry/1').map((e) => [e.kind, e]));
+const SHIPPED = ['cafe-corner', 'camp-fire', 'dance-hall', 'games-table', 'stage'];
+const near = (a, b, eps = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) < eps);
+
+test('every shipped scene parses, places at most one edit of things inside its footprint, and names kinds the library has', () => {
+  assert.deepEqual(sceneList().map((s) => s.name), SHIPPED);
+  const entries = library();
+  for (const name of SHIPPED) {
+    const s = loadScene(name), ops = expandScene(s);
+    assert.ok(ops.length >= 5 && ops.length <= OPS_MOST, `${name}: ${ops.length} things`);
+    assert.deepEqual(kindsMissing(ops, entries), [], `${name} names only the library's kinds`);
+    const [w, d] = s.footprint_m;
+    for (const o of ops.filter((x) => x.in === 'spot')) assert.ok(Math.abs(o.at[0]) <= w / 2 && Math.abs(o.at[2]) <= d / 2, `${name}: ${o.name} inside its footprint`);
+    assert.ok(new Set(ops.map((o) => o.name)).size === ops.length, `${name}: one name each`);
+    // Positions are the scene's own, never a world's: everything within a few metres of its middle
+    assert.ok(ops.every((o) => o.in !== 'spot' || Math.hypot(o.at[0], o.at[2]) < 50), `${name}: relative positions`);
+  }
+  assert.deepEqual(readdirSync(SCENES_DIR).sort(), SHIPPED.map((n) => `${n}.json`));
+});
+
+test('repeat: a row centred on at, a ring facing its middle, and a thing in a repeated thing placed in each', () => {
+  const row = spotsOf({ at: [1, 0, 2], yaw: 0.5, repeat: { count: 3, row_m: 2 } });
+  assert.deepEqual(row.map((s) => s.at), [[-1, 0, 2], [1, 0, 2], [3, 0, 2]]);
+  assert.ok(row.every((s) => s.yaw === 0.5));
+  assert.deepEqual(spotsOf({ at: [0, 0, 0], repeat: { count: 2, row_m: 4, along: 'z' } }).map((s) => s.at), [[0, 0, -2], [0, 0, 2]]);
+  const ring = spotsOf({ at: [0, 0, 0], repeat: { count: 4, ring_m: 2, start: Math.PI / 4 } });
+  for (const s of ring) {
+    // its +z (yaw 0 faces +z) points at the ring's middle
+    const facing = [Math.sin(s.yaw), Math.cos(s.yaw)], toMiddle = [-s.at[0] / 2, -s.at[2] / 2];
+    assert.ok(near(facing, toMiddle, 1e-5), `faces the middle from ${s.at}`);
+    assert.ok(Math.abs(Math.hypot(s.at[0], s.at[2]) - 2) < 1e-5);
+  }
+  const s = checkScene({ schema: 'souls-scene/1', name: 'two', what: 'Two tables.', about: 'x', footprint_m: [6, 2], ops: [
+    { op: 'place', name: 'table', kind: 'eden:table', in: 'spot', at: [0, 0, 0], repeat: { count: 2, row_m: 3 } },
+    { op: 'place', name: 'mug', kind: 'eden:coffee_mug', in: 'table', at: [0, 0.75, 0], repeat: { count: 2, row_m: 0.2 } }] });
+  const ops = expandScene(s);
+  assert.deepEqual(ops.map((o) => `${o.name}<${o.in}`), ['table-1<spot', 'table-2<spot', 'mug-1-1<table-1', 'mug-1-2<table-1', 'mug-2-1<table-2', 'mug-2-2<table-2']);
+});
+
+test('turning and moving: the things on the spot turn about the middle, those in a thing keep its frame', () => {
+  const entries = library();
+  const s = checkScene({ schema: 'souls-scene/1', name: 'corner', what: 'A corner.', about: 'x', footprint_m: [4, 4], ops: [
+    { op: 'place', name: 'table', kind: 'eden:table', in: 'spot', at: [1, 0, 0], yaw: 0.25, title: 'Oak table', aliases: ['table'], what: 'Old.' },
+    { op: 'place', name: 'mug', kind: 'eden:coffee_mug', in: 'table', at: [0.1, 0.75, 0], yaw: 1 },
+    { op: 'place', name: 'fridge', kind: 'eden:fridge', in: 'spot', at: [0, 0, -1.5] },
+    { op: 'place', name: 'pitcher', kind: 'eden:pitcher', in: 'spot', at: [0, 0, 1.5], state: { water: 1000 } }] });
+  const ops = sceneOps(s, expandScene(s), { parent: 'g-1', centre: [10_000, 20_000], yaw: Math.PI / 2, suffix: 'ab12', entries });
+  // +x of the scene is -z of the world when turned a quarter (yaw: x' = x cos + z sin, z' = -x sin + z cos)
+  assert.deepEqual(ops[0].at, [10_000, 0, 19_000]);
+  assert.equal(ops[0].yaw, Math.round(((0.25 + Math.PI / 2) * 180_000) / Math.PI));
+  assert.equal(ops[0].in, 'g-1');
+  assert.deepEqual([ops[1].in, ops[1].at, ops[1].yaw], [1, [100, 750, 0], Math.round((1 * 180_000) / Math.PI)], 'in the table, its own frame');
+  assert.deepEqual(ops[0].fields[101], { words: 'scene-corner-ab12-1\ntable' }, 'named scene-<scene>-<suffix>-<n> first');
+  assert.deepEqual([ops[0].fields[4], ops[0].fields[106]], [{ words: 'Oak table' }, { words: 'Old.' }]);
+  assert.equal(ops[2].fields[29], 3, 'a container placed stocked: each count full');
+  assert.equal(ops[3].fields[28], 1000, 'state by its name');
+  assert.deepEqual(turnedSize([4, 2], Math.PI / 2), [2, 4]);
+  assert.deepEqual(turnedSize([2, 2], Math.PI / 4), [2.83, 2.83]);
+});
+
+// A small copy: open ground, a 2 x 1 m bench at 0,-3, a room from x 10 to 20, z -5 to 5, and a plaza (a named place).
+const um = (x, y, z) => [x * 1e6, y * 1e6, z * 1e6];
+const copied = () => [
+  { id: 'w-0', name: 'the world', kind: 'souls:place@x', parent: null },
+  { id: 's-0', name: 'ground 0', kind: 'eden:ground@x', parent: 'w-0' },
+  { id: 's-1', name: 'plaza', kind: 'eden:place@x', parent: 's-0', outline: [[-40000, 20000], [-20000, 20000], [-20000, 40000], [-40000, 40000]] },
+  { id: 's-2', name: 'hall room', kind: 'eden:room@x', parent: 's-0', outline: [[10000, -5000], [20000, -5000], [20000, 5000], [10000, 5000]] },
+  { id: 's-3', name: 'bench 3', kind: 'eden:bench@x', parent: 's-0', pos: um(0, 0, -3), solids: [[0, 0, 1000, 500, 0, 0, 450]] },
+];
+
+test('the footprint: free ground takes it; a thing or a building there refuses it, with the nearest free spot', () => {
+  const nodes = copied(), space = copySpace(nodes);
+  const ok = spotOf(space, nodes, { at: [0, 6] }, [4, 4]);
+  assert.deepEqual([ok.parent, ok.centre, ok.yaw], ['s-0', [0, 6000], 0]);
+  const no = (asked, fp) => { try { spotOf(space, nodes, asked, fp); } catch (e) { return e; } assert.fail('refused'); };
+  const bench = no({ at: [0, -2] }, [4, 4]);
+  assert.equal(bench.code, 'scene.no-room');
+  assert.deepEqual(bench.blocked_by.map((b) => b.name), ['bench 3']);
+  assert.ok(bench.nearest.at.length === 2 && bench.nearest.distance > 0, 'the nearest free spot of the footprint');
+  assert.equal(no({ at: [10, 0] }, [4, 4]).code, 'scene.no-room', 'a building is not open ground');
+  // In a room: at its middle, inside its outline; a footprint larger than the room is refused
+  const room = spotOf(space, nodes, { in: 'hall room' }, [6, 6]);
+  assert.deepEqual([room.parent, room.world], ['s-2', [15, 0]]);
+  assert.equal(no({ in: 'hall room' }, [12, 4]).code, 'scene.no-room');
+  // A named place is not a parent: the ground under its middle
+  const plaza = spotOf(space, nodes, { in: 'plaza' }, [6, 6]);
+  assert.deepEqual([plaza.parent, plaza.world], ['s-0', [-30, 30]]);
+  assert.equal(no({ in: 'bench 3' }, [2, 2]).code, 'scene.where');
+  assert.equal(no({ in: 'nothing' }, [2, 2]).code, 'scene.where');
+  // Turned a quarter, a long footprint fits where it did not
+  assert.equal(no({ in: 'hall room' }, [12, 4]).code, 'scene.no-room');
+  assert.equal(spotOf(space, nodes, { in: 'hall room', yaw: Math.PI / 2 }, [9, 4]).parent, 's-2');
+});
+
+test('scene place: one edit, all or none; scene.kind-missing and scene.no-room send nothing', async () => {
+  const entries = library(), sent = [];
+  const ask = async (r) => { sent.push(r); return r.op === 'space' ? { ok: true, nodes: copied() } : { ok: true, names: Object.fromEntries(r.ops.map((o) => [o.name, `id-${o.name}`])) }; };
+  const a = await runScene({ act: 'place', scene: 'games-table', at: [0, 10] }, ask, { entries, suffix: 'cafe' });
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual(sent.map((r) => r.op), ['space', 'edit'], 'one edit');
+  assert.equal(sent[1].ops.length, expandScene(loadScene('games-table')).length);
+  assert.equal(a.things.cards, 'id-1');
+  assert.equal(a.in, 's-0');
+  sent.length = 0;
+  const dry = await runScene({ act: 'place', scene: 'games-table', at: [0, 10], dry: true }, ask, { entries });
+  assert.deepEqual([dry.ok, sent.at(-1).op], [true, 'check'], 'check scene place sends nothing');
+  sent.length = 0;
+  const { 'eden:card_table': _, ...lacking } = entries;
+  const missing = await runScene({ act: 'place', scene: 'games-table', at: [0, 10] }, ask, { entries: lacking });
+  assert.deepEqual([missing.ok, missing.code, missing.kinds], [false, 'scene.kind-missing', ['eden:card_table']]);
+  assert.deepEqual(sent, [], 'nothing asked, nothing sent');
+  const full = await runScene({ act: 'place', scene: 'dance-hall', at: [0, -3] }, ask, { entries });
+  assert.deepEqual([full.ok, full.code], [false, 'scene.no-room']);
+  assert.ok(full.nearest?.at);
+  assert.deepEqual(sent.map((r) => r.op), ['space'], 'no edit');
+  const unknown = await runScene({ act: 'place', scene: 'bandstand' }, ask, { entries });
+  assert.equal(unknown.code, 'scene.unknown');
+  const list = await runScene({ act: 'list' });
+  assert.deepEqual(list.scenes.map((s) => s.name), SHIPPED);
+});
+
+test('a scene file of one\'s own, by its path; a bad one is scene.format, naming what is wrong', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'scenes-'));
+  const scene = { schema: 'souls-scene/1', name: 'mine', what: 'Mine.', about: 'x', footprint_m: [2, 2], ops: [{ op: 'place', name: 'chair', kind: 'eden:chair', in: 'spot', at: [0, 0, 0] }] };
+  writeFileSync(join(dir, 'mine.json'), JSON.stringify(scene));
+  assert.equal(loadScene(join(dir, 'mine.json')).name, 'mine');
+  const bad = (patch, why) => assert.throws(() => checkScene({ ...scene, ...patch }), (e) => e.code === 'scene.format' && why.test(e.message), String(why));
+  bad({ schema: 'souls-named-batch/1' }, /schema/);
+  bad({ footprint_m: [2] }, /footprint_m/);
+  bad({ ops: [{ ...scene.ops[0], op: 'move' }] }, /place ops/);
+  bad({ ops: [{ ...scene.ops[0], in: 'eden-dome/Living' }] }, /in is "spot"/);
+  bad({ ops: [{ ...scene.ops[0], repeat: { count: 1, row_m: 1 } }] }, /repeat/);
+  bad({ ops: [{ ...scene.ops[0], repeat: { count: 300, row_m: 1 } }] }, /at most 256/);
+});
+
+test('the verb: scene list, scene place, check scene place', () => {
+  assert.ok(VERBS.includes('scene'));
+  assert.deepEqual(sceneArgs(['list']), { act: 'list' });
+  assert.deepEqual(sceneArgs(['place', 'cafe-corner', '--at', '3,-4', '--yaw', '1.5']), { act: 'place', scene: 'cafe-corner', dry: false, at: [3, -4], yaw: 1.5 });
+  assert.deepEqual(requestOf(['check', 'scene', 'place', 'stage', '--in', 'hall']).scene, { act: 'place', scene: 'stage', dry: true, in: 'hall' });
+  for (const w of [['place', 'stage'], ['place', 'stage', '--at', '1,2', '--in', 'hall'], ['place', '--at', '1,2'], ['place', 'stage', '--at', '1,2,3'], ['drop', 'stage']]) {
+    assert.throws(() => sceneArgs(w), (e) => e.code === 'usage', w.join(' '));
+  }
+});

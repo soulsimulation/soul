@@ -269,6 +269,20 @@ the root, which `describe` shows), and from then on you place it like any other 
   already there (by its recipe name) is left as it is.
 - `check furnish <id>` shows what it would place, and sends nothing.
 
+## Scenes
+
+- A scene is a whole working place in one command: `node ~/souls/soul.mjs god scene list` names them (today a
+  `cafe-corner`, a `dance-hall` for twenty, a `camp-fire` evening, a `stage` with a lectern and seats and a
+  `games-table`), each with what it holds and its footprint in metres.
+- `node ~/souls/soul.mjs god scene place cafe-corner --at 12,-8` puts one down on the open ground with its middle
+  there (metres); `--in <room or named place>` at the middle of a room, turned with it, or of a named place;
+  `--yaw <radians>` turns it. Its seats, counters and tables stand where Souls can reach and use them, its containers
+  stocked. The answer's `things` gives each thing's id by its name in the scene.
+- It is one edit, all or none: one `undo` takes the whole scene back. The same scene can go down twice.
+- Refused before anything is sent: `scene.no-room` when its footprint is not free there (`nearest` is a free spot:
+  place it `--at` that), `scene.kind-missing` when the world lacks a kind it names (`kinds`). `check scene place ...`
+  checks it and sends nothing.
+
 ## Growing the world
 
 - `node ~/souls/soul.mjs god expand <m>` grows the world's ground to a square `m` metres a side, centred on the middle.
