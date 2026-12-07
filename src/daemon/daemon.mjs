@@ -1647,6 +1647,7 @@ const OPS = new Set([
   'query',
   'read',
   'receipt',
+  'act-end-line',
   'redo',
   'reflex',
   'say',
@@ -1677,7 +1678,7 @@ const NS_MOST = 32;
 const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && seat.world !== 'souls' ? seat.world : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
-const PASSIVE = new Set(['away', 'presence', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'stop']);
+const PASSIVE = new Set(['away', 'presence', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
 /** Another client of this Soul took it (`REPLACED`): this one's agent asked for something, so it signs in again. */
 function takeBack() {
   if (replacedAt === null || stopping) return;
@@ -2300,6 +2301,16 @@ async function answer(req, conn = null) {
       const { sequence, sent } = sendIntent(['souls:cancel'], { replaces: which, basis: shownVersion ?? state.cursor });
       return closing({ ok: true, sequence, sent, stops: which, verbs: receipts.get(which)?.verbs ?? null }, null, { now: true });
     }
+    case 'act-end-line': {
+      // souls#6441: the end of this act is printed to the listener as an `act-end` line (`for: null`, or the message it
+      // was sent for), like an act sent with --for. Answered `ended` when it is no longer under way: the caller reads its
+      // end itself. In memory only: a restart of this process during the act loses the mark (`receipt` still answers).
+      const s = Number(req.sequence), r = receipts.get(s);
+      if (!r) return { ok: false, code: 'receipt-not-found', detail: `no intent ${req.sequence} among the last ${RECEIPTS_KEPT} this daemon sent` };
+      if (r.answers.at(-1)?.answer !== 'accepted') return { ok: true, sequence: s, ended: true };
+      if (actFor.get(s) === undefined) sentFor(s, null);
+      return { ok: true, sequence: s };
+    }
     case 'receipt': {
       // #3705: an intent's receipt, as this daemon had its answers; the newest sent when none is named.
       const which = req.sequence !== undefined ? Number(req.sequence) : [...receipts.keys()].at(-1);
@@ -2313,8 +2324,11 @@ async function answer(req, conn = null) {
         // `since_act`: given to this daemon after the act was sent, by this machine's clock (the message's own `at` is the
         // directory's), so one that came before the first read still counts as new.
         const served = new Set(serving.values()), sentMs = Date.parse(r.sentAt);
+        // souls#6441: whether a listener is attached (a `stream` read within 90 s, or a `next` holds its presence), so a
+        // long act can answer at once and leave its end to that listener.
+        const l = listenerOf();
         return { ...got, mail: [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}),
-          ...(mailGot.get(m.id) >= sentMs ? { since_act: true } : {}) })), ...ageNow() };
+          ...(mailGot.get(m.id) >= sentMs ? { since_act: true } : {}) })), listener: l.streams > 0 || l.next !== undefined, ...ageNow() };
       }
       // D7: an act that ended with its receipt names which of its ranked targets now holds this Soul's body (a seat a
       // fallback took), read from the copy brought current.

@@ -76,7 +76,7 @@ to exit. `next` waits through them.
 | Item (`kind`) | When | Charged to the budget |
 |---|---|---|
 | `mail` | the owner wrote to the Soul | no |
-| `act-end` | an act sent for an owner's message ended while that message is still open | no |
+| `act-end` | an act sent for an owner's message ended while that message is still open; or a long act (over 20 s left) that `act --wait` answered at once because a listener was attached ended (`for: null`) | no |
 | `wake` | a wake rule the owner or the agent set has fired, or a scheduled `wake` came due | yes |
 | `plan` | a plan reached a wake point, had a step refused or overdue, or finished | yes |
 | `invite` | another Soul offers something that waits for an answer (a conversation, a carry, a give, a joint act) | no: a person addressing the Soul; listed |

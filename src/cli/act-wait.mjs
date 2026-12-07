@@ -23,6 +23,10 @@ export function actWaitMs(req) {
   return declared === undefined ? ACT_WAIT_MS : Math.min(ACT_WAIT_LONGEST_MS, Math.max(ACT_WAIT_MS, Number(declared) * 1000 + ACT_WAIT_MARGIN_MS));
 }
 
+/** souls#6441: an act the world expects to take longer than this, s, answers at once when a listener is attached; its
+ *  end comes to that listener as an `act-end` line. About four model steps: a shorter act is cheaper to wait for. */
+export const EARLY_OVER_S = 20;
+
 /** An answer that ends an intent: anything but `accepted` (in progress, intents.md rule 8). */
 const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
 
@@ -32,8 +36,12 @@ const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
  * sent (refused here) is returned as it is. `ask` is the daemon's; the receipt op reads the answers it already holds.
  * #5670: an owner's message that arrives while the act runs ends the wait at once, the act still running, so the
  * agent can change its mind (`mail: false`, a step of a command of several steps, waits to its end as before).
+ * souls#6441 (`early`: a plain act that declares no `for=`): one the world expects to take more than EARLY_OVER_S while
+ * a listener (`stream` or `next`) is attached answers at once, running, with when it ends; the daemon then prints its
+ * end to that listener as an `act-end` line (`for: null`). A daemon that does not know the mark (an older client's) is
+ * waited on as before.
  */
-export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
+export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
   if (!sent || sent.ok !== true || sent.sequence === undefined) return sent;
   const until = now() + ms;
   // An activity whose moves keep up longer than this wait (`lasts_s`, the daemon's: a dance held until the next act,
@@ -50,6 +58,16 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     const listed = mail && Array.isArray(polled?.mail) ? polled.mail : null;
     const message = listed ? listed.find((m) => !m.serving && (m.since_act === true || (open && !open.has(m.id)))) : undefined;
     if (listed && !open) open = new Set(listed.map((m) => m.id));
+    if (early && last?.answer === 'accepted' && last.left_s > EARLY_OVER_S && polled.listener === true) {
+      early = false;   // asked once: refused (an older daemon) or ended meanwhile, the wait goes on as before
+      const marked = await ask({ op: 'act-end-line', sequence: sent.sequence }, DAEMON_PATIENCE_MS).catch(() => null);
+      if (marked?.ok === true && !marked.ended) {
+        const left_s = last.ends_by ? Math.max(0, Math.round((Date.parse(last.ends_by) - Date.now()) / 1000)) : last.left_s;
+        return { ...sent, phase: 'running', stillRunning: true, ...(last.ends_by ? { ends_by: last.ends_by } : {}), left_s, end: 'comes as an act-end line',
+          detail: `on its way, about ${left_s} s left: your listener gets its end as an act-end line (sequence ${sent.sequence}); tell your owner, end the turn, or \`stop ${sent.sequence}\`` };
+      }
+      if (marked?.ended) continue;   // it ended before the mark: the next read answers with its end
+    }
     const outlasts = outlastsWait && last?.answer === 'accepted';
     const over = now() >= until || outlasts;
     if (ENDED(last) || over || message) {

@@ -564,3 +564,63 @@ test('A1: pair <world url> prints the link and code and returns; once the owner 
   assert.deepEqual(files(join(parent, '.souls')), before, "the parent folder's home is byte-identical");
   assert.ok(!existsSync(join(parent, '.souls', 'credentials.json')) && !existsSync(join(parent, '.souls', 'pairing.log')), 'nothing new in it');
 });
+
+test('souls#6441: a long act with a listener answers at once, its end left to an act-end line; otherwise it waits as before', async () => {
+  const sent = { ok: true, sequence: 7, sent: true };
+  const ends_by = new Date(Date.now() + 100_000).toISOString();
+  // A daemon: the act's answers each read (`answers(n)`), whether a listener is attached, and how it takes the mark.
+  const daemon = ({ answers, listener = true, mark = () => ({ ok: true, sequence: 7 }) }) => {
+    const asked = [];
+    let reads = 0;
+    const ask = async (r) => {
+      asked.push(r.op === 'receipt' ? (r.quiet ? 'read' : 'last') : r.op);
+      if (r.op === 'act-end-line') return mark(r);
+      if (r.quiet) reads++;
+      return { ok: true, receipt: { sequence: 7, answers: answers(reads) }, ...(r.quiet ? { mail: [], listener } : { at: 'v9' }) };
+    };
+    return { ask, asked };
+  };
+  const walking = (left_s) => [{ answer: 'accepted', left_s, ends_by: new Date(Date.now() + left_s * 1000).toISOString() }];
+  let t = 0;
+  const clock = { now: () => t, sleep: async (ms) => { t += ms; } };
+
+  // 100 s left, a listener: one read, the mark, and the answer: running, when it ends, how its end comes.
+  const long = daemon({ answers: () => [{ answer: 'accepted', left_s: 100, ends_by }] });
+  const at = await actEnd(long.ask, sent, { ms: 60_000, early: true, ...clock });
+  assert.deepEqual(long.asked, ['read', 'act-end-line']);
+  assert.deepEqual([at.ok, at.phase, at.stillRunning, at.ends_by, at.end], [true, 'running', true, ends_by, 'comes as an act-end line']);
+  assert.ok(Math.abs(at.left_s - 100) <= 1, String(at.left_s));
+  assert.match(at.detail, /act-end line \(sequence 7\).*`stop 7`/);
+
+  // No listener: waited for as before, the full window, no mark.
+  t = 0;
+  const alone = daemon({ answers: () => walking(100), listener: false });
+  const still = await actEnd(alone.ask, sent, { ms: 60_000, early: true, ...clock });
+  assert.match(still.detail, /still running after 60 s/);
+  assert.ok(!alone.asked.includes('act-end-line'));
+
+  // 10 s left, a listener: waited for, and its end is the answer (no mark, so no line).
+  t = 0;
+  const short = daemon({ answers: (n) => (n < 3 ? walking(10) : [...walking(10), { answer: 'receipt' }]) });
+  const done = await actEnd(short.ask, sent, { ms: 60_000, early: true, ...clock });
+  assert.deepEqual([done.phase, short.asked.includes('act-end-line')], ['done', false]);
+
+  // Not `early` (an act that declares `for=`, a plan's step, a step of several): waited for as before.
+  t = 0;
+  const declared = daemon({ answers: () => walking(100) });
+  assert.match((await actEnd(declared.ask, sent, { ms: 60_000, ...clock })).detail, /still running after 60 s/);
+  assert.ok(!declared.asked.includes('act-end-line'));
+
+  // An older background process refuses the mark (`unknown-op`): it asks once, then waits as before.
+  t = 0;
+  const older = daemon({ answers: () => walking(100), mark: () => ({ ok: false, code: 'unknown-op' }) });
+  assert.match((await actEnd(older.ask, sent, { ms: 60_000, early: true, ...clock })).detail, /still running after 60 s/);
+  assert.equal(older.asked.filter((a) => a === 'act-end-line').length, 1);
+
+  // Ended between the read and the mark: the daemon says so, and the command answers with the end itself.
+  t = 0;
+  let ended = false;
+  const race = daemon({ answers: () => (ended ? [...walking(100), { answer: 'receipt' }] : walking(100)), mark: () => { ended = true; return { ok: true, sequence: 7, ended: true }; } });
+  const end = await actEnd(race.ask, sent, { ms: 60_000, early: true, ...clock });
+  assert.deepEqual([end.phase, end.stillRunning], ['done', undefined]);
+});
