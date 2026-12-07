@@ -6,10 +6,10 @@ import { DOWN_AFTER, DOWN_FIRST, DOWN_MOST, REFUSED_FIRST, REFUSED_MOST, WAIT_MO
 const least = () => 0, most = () => 1;
 
 test('a dropped socket is tried again at once, growing to 5 s', () => {
-  assert.equal(reconnectWait(0, 0, most), 100);
-  assert.equal(reconnectWait(3, 0, most), 800);
-  assert.equal(reconnectWait(99, 0, most), WAIT_MOST);
-  assert.equal(reconnectWait(99, 0, least), WAIT_MOST / 2);
+  assert.equal(reconnectWait(0, 0, least), 90);
+  assert.equal(reconnectWait(3, 0, most), 880);
+  assert.equal(reconnectWait(99, 0, () => 0.5), WAIT_MOST);
+  assert.equal(reconnectWait(99, 0, least), WAIT_MOST * 0.9, 'within 10% of the bound either way');
 });
 
 test('a refused sign-in waits a minute, then longer, to 15 min: a few tries an hour, not hundreds', () => {
@@ -25,26 +25,22 @@ test('a refused sign-in waits a minute, then longer, to 15 min: a few tries an h
 });
 
 test('souls#6351 A2: a drop that keeps repeating backs off after 3 minutes, from a minute to 5 minutes', () => {
-  assert.equal(reconnectWait(99, 0, most, DOWN_AFTER), WAIT_MOST, 'for 3 minutes, 5 s as before');
-  assert.equal(reconnectWait(99, 0, most, DOWN_AFTER + 1), DOWN_FIRST);
-  assert.equal(reconnectWait(99, 0, least, DOWN_AFTER + 1), DOWN_FIRST / 2, 'with the same spread as today');
-  assert.equal(reconnectWait(99, 0, most, DOWN_AFTER + 600_000), 2 * DOWN_FIRST);
-  assert.equal(reconnectWait(99, 0, most, 86_400_000), DOWN_MOST);
+  const mid = () => 0.5;
+  assert.equal(reconnectWait(99, 0, mid, DOWN_AFTER), WAIT_MOST, 'for 3 minutes, 5 s as before');
+  assert.equal(reconnectWait(99, 0, mid, DOWN_AFTER + 1), DOWN_FIRST);
+  assert.equal(reconnectWait(99, 0, least, DOWN_AFTER + 1), DOWN_FIRST * 0.9);
+  assert.equal(reconnectWait(99, 0, mid, DOWN_AFTER + 600_000), 2 * DOWN_FIRST);
+  assert.equal(reconnectWait(99, 0, least, 86_400_000), 270_000, 'at the cap, every 270 to 330 s');
+  assert.equal(reconnectWait(99, 0, most, 86_400_000), 330_000);
   assert.equal(reconnectWait(0, 1, most, 86_400_000), REFUSED_FIRST, 'a refused token keeps its own rule');
 });
 
-test('souls#6351 A3: a simulated day of drops is a few hundred dials, not about 24,000', () => {
-  // A seeded spread: the daemon's Math.random, made repeatable.
-  let seed = 6351;
-  const spread = () => { seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31; return seed / 2 ** 31; };
+// Main dialled every 2.5 to 5 s for good: about 23,000 a day.
+test('souls#6351 A3: a simulated day of drops is fewer than 400 dials, even at the shortest waits', () => {
   const day = (random) => {
     let t = 0, dials = 0;
     for (let attempt = 0; t < 86_400_000; attempt++) { t += reconnectWait(attempt, 0, random, t); dials++; }
     return dials;
   };
-  const before = (() => { let t = 0, d = 0; for (let a = 0; t < 86_400_000; a++) { t += reconnectWait(a, 0, () => 0.5); d++; } return d; })();
-  assert.ok(before > 20_000, `before: ${before}`);
-  assert.ok(day(most) < 400, `at the longest waits ${day(most)}`);
-  assert.ok(day(spread) < 500, `at the spread ${day(spread)}`);
-  assert.ok(day(least) < 700, `at the shortest waits ${day(least)}`);
+  assert.ok(day(least) < 400, `at the shortest waits (the most dials) ${day(least)}`);
 });
