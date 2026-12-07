@@ -124,7 +124,8 @@ test('A5: the trace is a local file, and with the network refused it is written 
   assert.equal(JSON.parse(s.stdout).achieved, 2);
   const file = join(home, 'souls/s_r10/runtime/trace.jsonl');
   assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, records.length);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  // Windows keeps no POSIX mode (souls#6671): there the file's privacy is its folder's.
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
   // The trace and stats modules import no network code at all.
   for (const f of ['trace.mjs', 'stats.mjs']) {
     assert.doesNotMatch(readFileSync(join(here, f), 'utf8'), /from 'node:(net|http|https|dns|dgram|tls)'|fetch\(|WebSocket/);
