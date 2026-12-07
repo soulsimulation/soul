@@ -1,6 +1,8 @@
 // `inspect`, the other offer after a refused act (R1b) and `history` (part of the resident daemon, daemon.mjs,
 // moved here by #6098).
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { shownState, STATE_WORDS_NOTE } from './shown.mjs';
 import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
 import { climbOffers, rowsWithPlaces, waysOf } from '../view/ways.mjs';
@@ -108,12 +110,22 @@ export async function inspect(req) {
   }, null, { age });
 }
 
+/** The seat's world's `history` as the home's config.json names it now, or null. */
+function savedHistory() {
+  try {
+    const h = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'))?.worlds?.[seat.world]?.history;
+    return typeof h === 'string' && h ? h : null;
+  } catch { return null; }
+}
+
 /**
  * R16 (#2817): what happened at a place, to a thing or with a Soul. Named from the copy as it is and from memory; a
  * name that is not an id is looked up there. History files come from the world's `history` base, as any viewer's.
  */
 export async function historyAnswer(req) {
-  if (!seat.history) return { ok: false, code: 'no-history', detail: `world ${seat.world} names no history in config.json` };
+  // souls#6346: a seat read before `doctor --fix` (or `upgrade`) filled the world's history reads it once more here.
+  const base = seat.history || savedHistory();
+  if (!base) return { ok: false, code: 'no-history', detail: `world ${seat.world} names no history in config.json: \`doctor --fix\` asks the world for it` };
   const by = req.at != null ? 'place' : req.thing != null ? 'thing' : req.soul != null ? 'soul' : null;
   if (!by) return { ok: false, code: 'history-asks-one', detail: 'history --at <place> | --thing <id> | --soul <name>' };
   const memory = readLog(soulDirOf(home, soul)), rows = rowsOf(copy), names = new Map();
@@ -125,7 +137,7 @@ export async function historyAnswer(req) {
     : (by === 'soul' ? named?.soul ?? named?.id : named?.id) ?? [...names].find(([, n]) => n.toLowerCase() === low)?.[0];
   if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
   const num = (v) => (v == null ? undefined : Number(v));
-  const get = async (key) => { const r = await fetch(new URL(key, seat.history)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
+  const get = async (key) => { const r = await fetch(new URL(key, base)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
   const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME });
   return { ...a, at: sequenceOf(daemon.copyVersion) };
 }

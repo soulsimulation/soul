@@ -189,3 +189,32 @@ test('a dead lock: reported, removed by --fix with a copy kept; a live holder is
   assert.deepEqual(deadLocks(home), []);
   assert.equal(withDoctor(failed, home).doctor, undefined, 'with no dead lock, a daemon failure is its own');
 });
+
+test('souls#6346: a world in use with no history is named; --fix writes what the world names and keeps the old settings', async (t) => {
+  const { home } = fixture(t);
+  const config = join(home, 'config.json'), before = bytes(config), data = ownerData(home);
+  const asked = [];
+  const get = async (url) => {
+    asked.push(url);
+    if (url === 'http://127.0.0.1:9/w/eden/v1/bootstrap') return { ok: true, status: 200, json: async () => ({ world: 'eden', history: '/s/w/abc/history' }) };
+    throw new Error('refused');
+  };
+  const told = await doctorCommand(home, [], { get });
+  assert.deepEqual(told.problems.map((p) => [p.case, p.subject, p.found, p.repair]), [['no-history', 'eden', 'http://127.0.0.1:9/s/w/abc/history/', 'fix']]);
+  assert.equal(told.then, 'doctor --fix');
+  assert.deepEqual(bytes(config), before, 'doctor alone changes nothing');
+
+  const fixed = await doctorCommand(home, ['--fix'], { get });
+  assert.deepEqual(fixed.fixed.map((f) => [f.case, f.world]), [['no-history', 'eden']]);
+  assert.equal(read(config).worlds.eden.history, 'http://127.0.0.1:9/s/w/abc/history/');
+  assert.equal(read(config).worlds.eden.gateway, EDEN.gateway);
+  assert.deepEqual(bytes(join(home, fixed.kept.replace(/^\.souls\//, ''), 'config.json')), before, 'the old settings are kept');
+  assert.equal(fixed.healthy, true);
+  assert.deepEqual(ownerData(home), data);
+
+  // A world that publishes none is a note, never a problem.
+  const { home: bare } = fixture(t);
+  const quiet = await doctorCommand(bare, [], { get: none });
+  assert.equal(quiet.healthy, true);
+  assert.deepEqual(quiet.notes.map((n) => [n.case, n.world]), [['no-history', 'eden']]);
+});
