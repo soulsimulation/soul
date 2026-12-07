@@ -16,12 +16,12 @@ import { readLog } from '../soul/digest.mjs';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { soulDay } from '../home/soul-day.mjs';
-import { NO_BROWSER, findPlaywright, globalNodeModules, picture, settle, withWorld } from './shoot.mjs';
+import { NO_BROWSER, findPlaywright, globalNodeModules, picture, playwrightRoots, settle, withWorld } from './shoot.mjs';
 import { NOTABLE_MOST, fileOf, momentAddress, momentOf, pageFor, prune, readRecordings, recordingsDir, setRecordings, summaryOf, writeRecordings } from './recordings.mjs';
 
 /** A picture drawn further than this from the moment asked is not that moment, µs. */
 export const MOMENT_SLACK_US = 120_000_000;
-export const USAGE = 'recordings [on|off] [--limit-mb N]  |  recordings film <record id>... | <moments row id> | --notable [--day YYYY-MM-DD]  |  recordings clip <record id> | <moments row id> [--seconds 10..30]  [--page <url>] [--soul <id>]';
+export const USAGE = 'recordings [on|off] [--limit-mb N]  |  recordings setup [--yes [--browser]]  |  recordings film <record id>... | <moments row id> | --notable [--day YYYY-MM-DD]  |  recordings clip <record id> | <moments row id> [--seconds 10..30]  [--page <url>] [--soul <id>]';
 const SIZE = [1280, 720];
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 
@@ -102,8 +102,8 @@ export function notableMoments(soulDir, { day = null } = {}) {
   return [...new Set((pick?.entries ?? []).map((e) => e.film).filter((r) => r && !kept.has(r)))].slice(0, NOTABLE_MOST);
 }
 
-/** Playwright, as `shoot` finds it: SOULS_PLAYWRIGHT, the folder asked from, the home, the global npm folder. */
-export const playwrightFor = (home, env = {}, cwd = process.cwd()) => findPlaywright([env.SOULS_PLAYWRIGHT, cwd, home, globalNodeModules()]);
+/** Playwright, as `shoot` finds it: the home's `bin/lib` (souls#6569), SOULS_PLAYWRIGHT, the folder asked from, the home, the global npm folder. */
+export const playwrightFor = (home, env = {}, cwd = process.cwd()) => findPlaywright([...playwrightRoots(home, env, cwd), globalNodeModules()]);
 
 /** `recordings …` for Soul `soul` of `home`. */
 export async function recordingsCommand(home, soul, args, { env = {}, cwd = process.cwd(), pw, now, moments = {} } = {}) {

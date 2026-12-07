@@ -111,7 +111,7 @@ export function holderLines(rows, crew, { slotOf, kinds, mine, metres = () => un
   if (!braced || !place) return null;
   const count = countLine({ bay: site, m: metres(site.id), ...countsOf(slotsCard(rows, site, entry, slotOf, (k) => kinds[k])) });
   const others = (crew.members ?? []).filter((x) => !mine.includes(x.body) && !mine.includes(x.soul)).map((x) => nameIn(rows, x.body, mine));
-  const cmd = site.braced.has(n) ? `carry leave ${crew.id}` : `look ${site.id}`;
+  const cmd = site.braced.has(n) ? `leave ${crew.id}` : `look ${site.id}`;
   return [count, `you hold ${place} of ${site.name ?? 'the assembly'} (${site.id})${others.length ? ` with ${others.join(', ')}` : ''}: ${braced}: \`${cmd}\``];
 }
 

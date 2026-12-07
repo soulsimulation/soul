@@ -224,11 +224,15 @@ function installing(home, site, c, got) {
   return cfg;
 }
 
-/** Keeps the library and unpacked client of the version in use and the one kept back; removes the others. */
+/**
+ * Keeps the library and unpacked client of the version in use and the one kept back; removes the others. Only a
+ * library's folder (its hash) is pruned: the picture driver and its browser (`node_modules/`, `browsers/`, souls#6569)
+ * stay through every upgrade.
+ */
 function prune(home, cfg) {
   const keep = [cfg.client, cfg.previousClient].filter(Boolean), libs = Object.values(cfg.clientLib ?? {});
   const at = (d) => { try { return readdirSync(d); } catch { return []; } };
-  for (const d of at(join(home, 'bin', 'lib'))) if (!libs.includes(d)) rmSync(join(home, 'bin', 'lib', d), { recursive: true, force: true });
+  for (const d of at(join(home, 'bin', 'lib'))) if (/^[0-9a-f]{16}(\.tmp)?$/.test(d) && !libs.includes(d)) rmSync(join(home, 'bin', 'lib', d), { recursive: true, force: true });
   for (const d of at(join(home, 'bin', 'client'))) if (!keep.includes(d.split('-')[0])) rmSync(join(home, 'bin', 'client', d), { recursive: true, force: true });
 }
 

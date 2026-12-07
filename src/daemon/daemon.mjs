@@ -172,7 +172,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
 import { changedBetween, decode, forgetTaken, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
-import { find, findLimit } from '../find/find.mjs';
+import { find, findLimit, keptWorldWords } from '../find/find.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
@@ -1359,9 +1359,9 @@ function shownOf(rows, e) {
     // crew seated the part): nothing is left for it, and the one command is to leave
     const led = rows.get(shownE.activity), g = led?.goal, slotsNow = g && posesOf(copy);
     if (g && isCrew(led.kind) && mineIn(rows).includes(led.members?.[0]?.body) && ![...rows.values()].some((r) => r.parent === led.id && !r.soul)
-      && [...rows.values()].some((r) => r.parent === g.bay && slotsNow.get(r.id)?.slot === g.slot)) next = `the slot this crew was for is filled: nothing is left for it: \`carry leave ${led.id}\``;
+      && [...rows.values()].some((r) => r.parent === g.bay && slotsNow.get(r.id)?.slot === g.slot)) next = `the slot this crew was for is filled: nothing is left for it: \`leave ${led.id}\``;
     // #5377: and one this Soul is in whose part is seated (its goal cleared, its slot filled), lead or not
-    else if (led?.members?.some((m) => mineIn(rows).includes(m.body)) && doneCrew(rows, led, posesOf(copy))) next = `the part this crew carried is seated and it holds nothing now: let go: \`carry leave ${led.id}\``;
+    else if (led?.members?.some((m) => mineIn(rows).includes(m.body)) && doneCrew(rows, led, posesOf(copy))) next = `the part this crew carried is seated and it holds nothing now: let go: \`leave ${led.id}\``;
     if (next) shownE.next = next;
   }
   return shownE;
@@ -1473,7 +1473,7 @@ function toJoinOf(rows, metres) {
     const g = busy.goal, bay = g && rows.get(g.bay);
     const dead = bay && isCrew(busy.kind) && mine.includes(busy.members?.[0]?.body) && ![...rows.values()].some((r) => r.parent === busy.id && !r.soul)
       && [...rows.values()].some((r) => r.parent === g.bay && poses.get(r.id)?.slot === g.slot);
-    if (dead) return [`${bay.name ?? 'the structure'} (${bay.id}) has the slot your crew (${busy.id}) was for filled: nothing is left for this crew to bring: \`carry leave ${busy.id}\``];
+    if (dead) return [`${bay.name ?? 'the structure'} (${bay.id}) has the slot your crew (${busy.id}) was for filled: nothing is left for this crew to bring: \`leave ${busy.id}\``];
     // #5377: a crew this Soul leads on the ground that has the hands its load takes and holds nothing yet: its take
     // (again, after a refused one: `part.grip-out-of-reach` walks the carrier to its place first); a load seated in
     // its goal is not to be taken (a frame on its stand sits in the stand's slot and is)
@@ -1488,7 +1488,7 @@ function toJoinOf(rows, metres) {
     const part = isCrew(busy.kind) ? rows.get(busy.parent) : null, site = part && poses.get(part.id)?.slot != null ? rows.get(part.parent) : null;
     const names = Object.keys(kinds[site?.entry ?? site?.kind]?.slots ?? {});
     const filled = site ? new Set([...rows.values()].filter((r) => r.parent === site.id).map((r) => poses.get(r.id)?.slot).filter((n) => n != null)).size : 0;
-    if (names.length && filled >= names.length) return [`${site.name ?? 'the structure'} (${site.id}) is built, every slot filled: ${part.name ?? 'the part'} your crew holds stands in it, so let go: \`carry leave ${busy.id}\``];
+    if (names.length && filled >= names.length) return [`${site.name ?? 'the structure'} (${site.id}) is built, every slot filled: ${part.name ?? 'the part'} your crew holds stands in it, so let go: \`leave ${busy.id}\``];
     // #5377: a seated part that joins on to others (its entry's links name a kind they come `from`: a beam) rests on
     // them and needs no holder; a part others join to (a frame) stands by itself once seated parts join it on the left
     // and the right of the structure (its slots' x), as the rack bay's how-to says. The world refuses a leave it would
@@ -1497,14 +1497,14 @@ function toJoinOf(rows, metres) {
     // #5377: a crew whose goal slot, as this Soul saw it, is filled now that its goal is cleared: its part is seated (a
     // seated beam leaves its crew on the ground), so nothing is left for it
     const done = doneCrew(rows, busy, poses);
-    if (done) return [`${done.name ?? 'the structure'} (${done.id}) has the slot your crew (${busy.id}) was bringing a part to filled; the crew holds nothing now: let go: \`carry leave ${busy.id}\``];
+    if (done) return [`${done.name ?? 'the structure'} (${done.id}) has the slot your crew (${busy.id}) was bringing a part to filled; the crew holds nothing now: let go: \`leave ${busy.id}\``];
     // E303: a standing part the world states braced or not (F_BRACED): that fact, not the left-and-right guess below
     const held = holderLines(rows, busy, { slotOf: (id) => poses.get(id)?.slot ?? null, kinds, mine, metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined) });
     if (held) return held;
-    if (names.length && bears(part)) return [`${site.name ?? 'the structure'} (${site.id}): ${part.name ?? 'the part'} your crew holds is seated and rests on what it joins, so nobody needs to hold it: let go: \`carry leave ${busy.id}\``];
+    if (names.length && bears(part)) return [`${site.name ?? 'the structure'} (${site.id}): ${part.name ?? 'the part'} your crew holds is seated and rests on what it joins, so nobody needs to hold it: let go: \`leave ${busy.id}\``];
     const sides = new Set([...rows.values()].filter((r) => r.parent === site?.id && poses.get(r.id)?.slot != null && bears(r))
       .map((r) => Math.sign(entry(site).slots[names[poses.get(r.id).slot - 1]]?.at_mm?.[0] ?? 0)).filter(Boolean));
-    return names.length && sides.size === 2 ? [`${site.name ?? 'the structure'} (${site.id}) has parts seated on its left and its right that join its frames, so ${part.name ?? "the part"} your crew holds stands by itself: let go: \`carry leave ${busy.id}\``] : [];
+    return names.length && sides.size === 2 ? [`${site.name ?? 'the structure'} (${site.id}) has parts seated on its left and its right that join its frames, so ${part.name ?? "the part"} your crew holds stands by itself: let go: \`leave ${busy.id}\``] : [];
   }
   const entryOf = (r) => (r ? kinds[r.entry ?? r.kind] : null), from = (id) => (rows.get(id) ? metres(rows.get(id)) : undefined);
   const at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
@@ -1585,16 +1585,19 @@ function heldKinds() {
   // copy reads the folder's entries again only if the folder changed too (`keptKinds`).
   const dir = join(home, 'kinds'), stamp = folderStamp(dir);
   return kindsKept.get([copy.roots(), stamp], () => {
-    const me = [...rowsOf(copy).values()].find((r) => r.id === ME || r.soul === ME);
+    const rows = [...rowsOf(copy).values()], me = rows.find((r) => r.id === ME || r.soul === ME);
+    // #6449: the world's own words for its kinds (the root's field 110), read by `find` as each kind's card synonyms
+    const said = rows.find((r) => r.parent === null && r.kindWords)?.kindWords ?? null;
     const kinds = { ...definedIn(copy), ...folderKinds(dir, me?.kind) };
     // The same entries (the folder's files, the body's kind, and the creator kinds by their full names, which name their
-    // bytes) give the same object back, so the state's memo of records holds across a changed copy.
+    // bytes) give the same object back, so the state's memo of records holds across a changed copy; and so do the same
+    // world's words for them, so `find`'s index (kept per kinds object) is not built again.
     const sig = `${stamp}\n${me?.kind}\n${Object.keys(kinds).sort().join(' ')}`;
     if (sig !== kindsSame.sig) Object.assign(kindsSame, { sig, kinds });
-    return kindsSame.kinds;
+    return worldWords(kindsSame.kinds, said);
   });
 }
-const kindsSame = { sig: null, kinds: null };
+const kindsSame = { sig: null, kinds: null }, worldWords = keptWorldWords();
 const kindsKept = keptOne(), stateKept = keptOne(), stateMemo = {}, folderKinds = keptKinds();
 /** The rules' state of the copy for this Soul (`stateOf`), kept while the copy's roots and the kinds are the same; when
  *  a sync changed the copy, only the records it changed are read again (`stateMemo`). */

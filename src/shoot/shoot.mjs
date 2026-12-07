@@ -14,10 +14,11 @@
 
 import { createRequire } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 
-export const NO_BROWSER = 'No headless browser on this machine, so shoot cannot draw here; the answer gives words instead. Tell your owner pictures are not set up on this computer. Install nothing.';
+/** souls#6569: the one sentence when no browser can be driven; `recordings setup` (./setup.mjs) says what is missing. */
+export const NO_BROWSER = 'Pictures are not set up on this computer. `recordings setup` says what is missing.';
 /** #5934: what each camera is, as an answer names it. */
 export const CAMERAS = {
   eyes: "the Soul's own eyes: what it sees, from its head",
@@ -81,10 +82,23 @@ export function pageOf(o, home, env = {}) {
   throw fail('which-page', all.length ? `this home has ${all.length} worlds: give one as --page <url>` : 'give the world page as --page <url>');
 }
 
-/** Playwright from the first of these folders that has it, else the global npm folder; null when none. */
+/** souls#6569: the home's own folder for the driver `recordings setup --yes` installs (`node_modules/`) and its browser (`browsers/`). */
+export const homeLib = (home) => join(home, 'bin', 'lib');
+/** Where Playwright is looked for, in order: the home's `bin/lib`, SOULS_PLAYWRIGHT, the folder asked from, the home. */
+export const playwrightRoots = (home, env = {}, cwd = process.cwd()) => [home && homeLib(home), env.SOULS_PLAYWRIGHT, cwd, home];
+
+/**
+ * Playwright from the first of these folders that has it, else the global npm folder; null when none. From a home's
+ * `bin/lib` with a `browsers/` (after `recordings setup --yes --browser`), its own browser is there, unless the
+ * environment already names a folder for it.
+ */
 export function findPlaywright(roots) {
-  for (const root of roots.filter(Boolean)) for (const name of ['playwright', 'playwright-core', '@playwright/test']) {
-    try { return createRequire(join(resolve(root), 'noop.js'))(name); } catch { /* not here */ }
+  for (const root of roots.filter(Boolean).map((r) => resolve(r))) for (const name of ['playwright', 'playwright-core', '@playwright/test']) {
+    const req = createRequire(join(root, 'noop.js'));
+    try { req.resolve(name); } catch { continue; }
+    const own = join(root, 'browsers');
+    if (root.endsWith(join('bin', 'lib')) && !process.env.PLAYWRIGHT_BROWSERS_PATH && existsSync(own)) process.env.PLAYWRIGHT_BROWSERS_PATH = own;
+    try { return req(name); } catch { /* not loadable here */ }
   }
   return null;
 }
@@ -94,8 +108,9 @@ export function globalNodeModules() {
 
 /** The browser, headless, on the home's shot profile, with WebGL; cookies cleared. A refusal says why there is none. */
 async function launch(pw, profile, size) {
-  // #5934: the full Chromium, else Playwright's default (the headless shell where only it is installed), else Chrome.
-  const tries = [{ channel: 'chromium' }, {}, { channel: 'chrome' }];
+  // souls#6569: the computer's own Chrome, else Edge, else Playwright's full Chromium, else its default (the headless
+  // shell where only it is installed). The first two need only the driver.
+  const tries = [{ channel: 'chrome' }, { channel: 'msedge' }, { channel: 'chromium' }, {}];
   const gpu = [['--ignore-gpu-blocklist'], ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']];
   let last = null;
   for (const t of tries) for (const args of gpu) {
@@ -115,10 +130,12 @@ async function launch(pw, profile, size) {
     } catch (e) {
       last = String(e.message).split('\n')[0];
       try { await ctx?.close(); } catch { /* gone */ }
-      if (/Executable doesn't exist|Failed to launch/i.test(last) && t.channel) break;
+      if (/Executable doesn't exist|Failed to launch|is not found|not supported/i.test(last) && t.channel) break;
     }
   }
-  throw fail('no-browser', `${NO_BROWSER} (${/lock|in use|SingletonLock/i.test(last ?? '') ? 'the shot profile is in use by another shot' : last})`);
+  // The driver's own line names a terminal command when no browser is there; the answer says only what is missing.
+  const why = /lock|in use|SingletonLock/i.test(last ?? '') ? 'the shot profile is in use by another shot' : /Executable doesn't exist|is not found|not supported|\bnp[mx]\b/i.test(last ?? '') ? 'no Chrome, Edge or Chromium found' : last;
+  throw fail('no-browser', `${NO_BROWSER} (${why})`);
 }
 
 /**
@@ -242,7 +259,7 @@ export async function runShoot(args, { home, env = {}, cwd = process.cwd(), ask 
   if (o.picture) return setListPicture({ directory: o.directory, world: o.world, as: o.as, file: resolve(cwd, o.picture) });
   const page = pageOf(o, home, env);
   try {
-    return await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: [env.SOULS_PLAYWRIGHT, cwd, home], ...(pw !== undefined ? { pw } : {}) });
+    return await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
   } catch (e) {
     if (e.code !== 'no-browser') throw e;
     return inWords(o, e.message, ask);

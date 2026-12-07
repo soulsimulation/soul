@@ -397,6 +397,8 @@ export async function homeCommand(home, command, args = [], options = {}) {
   // K56 (#6208): the cast's shot list, every Soul of the home's notable moments in one list; a read of the home's records.
   if (command === 'moments') return (await import('../shoot/moments.mjs')).momentsCommand(home, args, { souls: listSouls(home), env: process.env });
   if (command === 'recordings') {
+    // souls#6569: what pictures need on this computer, the home's and no one Soul's; with the owner's yes, the missing piece.
+    if (args[0] === 'setup') return (await import('../shoot/setup.mjs')).setupCommand(home, args.slice(1), { env: process.env });
     const at = args.indexOf('--soul'), named = at < 0 ? undefined : args[at + 1];
     const { recordingsCommand } = await import('../shoot/recall.mjs');
     // K56: `recordings film <row id>` films a row of `moments` as the record it names, in the Soul that remembers it.
