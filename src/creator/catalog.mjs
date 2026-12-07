@@ -10,6 +10,10 @@
 // one of its synonyms, 100; per word (and its singular), a name 100 alone or 40 in a phrase, a name token 40, a
 // synonym 45, a tag 16, a name substring 14, a category 10, a card word 4, a tag prefix 6, a card substring 1.
 // Every word must match something, unless no kind matches them all. Ties: the shorter name first.
+//
+// A kind whose entry has no `looks` is not drawn: the page shows a placed one as a plain box (#6474). `catalog`,
+// `find` and `recommend` leave such kinds out and say how many (`left_out`); `--undrawn` keeps them, each marked
+// `drawn: false`.
 
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,12 +40,16 @@ export function libraryOf(home, world) {
   return Object.values(all).filter((e) => mine.has(e.kind.replaceAll(':', '.')));
 }
 
+/** Whether the page draws the kind: its entry has a `looks` section. */
+export const drawn = (e) => e?.looks != null;
+
 /** One kind as a row: what `catalog` and `find` print, and what `--json` gives. */
 export function rowOf(e) {
   const card = e.card ?? {};
   const slots = Object.entries(e.slots ?? {});
   return {
     kind: e.kind,
+    ...(drawn(e) ? {} : { drawn: false }),
     name: e.kind.split(':').pop().split('@')[0],
     owner: e.owner,
     category: card.category ?? null,
@@ -71,18 +79,28 @@ export function facet(entries, { category, has } = {}) {
     && want.every((h) => offers(e).has(h)));
 }
 
-/** Every kind (filtered by `category` and `has`), sorted by category then name. */
-export function catalog(entries, opts = {}) {
-  const rows = facet(entries, opts).map(rowOf);
+/** Every kind (filtered by `category` and `has`), sorted by category then name; with `undrawn`, the undrawn too. */
+export function catalog(entries, { undrawn = false, ...opts } = {}) {
+  const all = facet(entries, opts), rows = (undrawn ? all : all.filter(drawn)).map(rowOf);
   rows.sort((a, b) => String(a.category).localeCompare(String(b.category)) || a.name.localeCompare(b.name));
-  return { count: rows.length, rows };
+  return { count: rows.length, rows, left_out: all.length - rows.length };
 }
 
-/** The kinds that match `q`, best first, each with why: `[{row, score, why}]`. */
-export function search(entries, q, { category, has, limit = 25 } = {}) {
+/** The kinds that match `q`, best first, each with why: `[{row, score, why}]`; undrawn ones only with `undrawn`. */
+export function search(entries, q, { category, has, limit = 25, undrawn = false } = {}) {
+  return found(entries, q, { category, has, undrawn }).hits.slice(0, limit);
+}
+
+/** Every match of `q`, best first, and how many undrawn kinds were left out of them. */
+export function found(entries, q, { category, has, undrawn = false } = {}) {
+  const all = ranked(entries, q, { category, has }), hits = undrawn ? all : all.filter((h) => h.row.drawn !== false);
+  return { hits, left_out: all.length - hits.length };
+}
+
+function ranked(entries, q, { category, has }) {
   const pool = facet(entries, { category, has });
   const qw = words(q);
-  if (!qw.length) return pool.slice(0, limit).map((e) => ({ row: rowOf(e), score: 0, why: [] }));
+  if (!qw.length) return pool.map((e) => ({ row: rowOf(e), score: 0, why: [] }));
   const whole = qw.join('_');
   const scored = pool.map((e) => {
     const row = rowOf(e), name = row.name, ntoks = name.split(/[-._]+/);
@@ -112,7 +130,6 @@ export function search(entries, q, { category, has, limit = 25 } = {}) {
   const all = scored.filter((r) => r.matched === qw.length);
   return (all.length ? all : scored)
     .sort((a, b) => b.score - a.score || a.row.name.length - b.row.name.length || a.row.name.localeCompare(b.row.name))
-    .slice(0, limit)
     .map(({ row, score, why }) => ({ row, score: Math.round(score * 10) / 10, why }));
 }
 
@@ -120,27 +137,45 @@ export function search(entries, q, { category, has, limit = 25 } = {}) {
  * What to place for a purpose, per need (two-word phrases first, then single words), with the first pick of each as
  * an example batch for `souls-god batch`, every place in `root`; and the words no kind answers.
  */
-export function recommend(entries, intent, { per = 3, root = '<id of the room or place>' } = {}) {
+export function recommend(entries, intent, { per = 3, root = '<id of the room or place>', undrawn = false } = {}) {
   const qw = words(intent);
-  const needs = [], used = new Set();
-  const pick = (h) => ({ kind: h.row.kind, category: h.row.category, score: h.score, why: h.why });
+  const needs = [], used = new Set(), left = new Set();
+  const pick = (h) => ({ kind: h.row.kind, category: h.row.category, ...(h.row.drawn === false ? { drawn: false } : {}), score: h.score, why: h.why });
+  // The best `per` of a need, undrawn kinds among them left out (and counted) unless asked for.
+  const best = (hits) => {
+    const top = hits.slice(0, per);
+    if (undrawn) return top;
+    for (const h of top) if (h.row.drawn === false) left.add(h.row.kind);
+    return hits.filter((h) => h.row.drawn !== false).slice(0, per);
+  };
   for (let i = 0; i + 1 < qw.length; i++) {
     if (STOP.has(qw[i]) || STOP.has(qw[i + 1])) continue;
     const phrase = `${qw[i]} ${qw[i + 1]}`;
-    const strong = search(entries, phrase, { limit: per }).filter((h) => h.score >= 40 && (h.why.length >= 2 || h.why.some((w) => w === 'name' || w.startsWith('aka='))));
+    const strong = best(search(entries, phrase, { limit: Infinity, undrawn: true }).filter((h) => h.score >= 40 && (h.why.length >= 2 || h.why.some((w) => w === 'name' || w.startsWith('aka=')))));
     if (strong.length) { needs.push({ for: phrase, picks: strong.map(pick) }); used.add(i); used.add(i + 1); i++; }
   }
   for (let i = 0; i < qw.length; i++) {
     const w = qw[i];
     if (used.has(i) || STOP.has(w) || w.length < 3 || /^\d+$/.test(w)) continue;
-    const hits = search(entries, w, { limit: per }).filter((h) => h.score >= 12 || h.why.every((y) => y.startsWith('cat=')));
+    const hits = best(search(entries, w, { limit: Infinity, undrawn: true }).filter((h) => h.score >= 12 || h.why.every((y) => y.startsWith('cat='))));
     if (hits.length) needs.push({ for: w, picks: hits.map(pick) });
   }
   const seen = new Set();
   const firsts = needs.map((n) => n.picks[0].kind).filter((k) => !seen.has(k) && seen.add(k));
   const ops = firsts.map((kind, i) => ({ op: 'place', name: i + 1, kind, in: root }));
   const unmatched = qw.filter((w, i) => !used.has(i) && !STOP.has(w) && w.length >= 3 && !/^\d+$/.test(w) && !needs.some((n) => n.for === w));
-  return { intent, needs, example: ops, unmatched };
+  return { intent, needs, example: ops, unmatched, left_out: left.size };
+}
+
+/** What a place of a kind the page does not draw carries: a note. A kind with no entry in `kindsOf()` has none. */
+export function undrawnNote(req, kindsOf) {
+  const placed = [...(req?.ops ?? []).filter((o) => o?.op === 'place').map((o) => o.kind), ...(req?.world?.verb === 'place' ? [req.world.kind] : [])];
+  if (!placed.length) return {};
+  const kinds = kindsOf();
+  const entryOf = (k) => kinds[k] ?? [Object.values(kinds).filter((e) => e.kind.split(':').pop() === k)].find((m) => m.length === 1)?.[0];
+  const bare = [...new Set(placed.filter((k) => typeof k === 'string' && entryOf(k) && !drawn(entryOf(k))))];
+  if (!bare.length) return {};
+  return { note: `drawn as a plain box: ${new Set(placed).size === 1 ? 'this kind has' : `${bare.join(', ')} have`} no shape yet` };
 }
 
 /** The library's shape: categories with counts and a few kinds each, and what kinds offer (`--has` names) with counts. */
@@ -162,36 +197,37 @@ export function taxonomy(entries) {
   };
 }
 
+const leftOut = (n) => (n ? ` (${n} not drawn left out; --undrawn shows them)` : '');
 const metres = (mm) => mm.map((v) => (v / 1000).toFixed(2).replace(/\.?0+$/, '')).join('x');
-const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}`;
+const line = (r) => `${r.kind} [${r.category ?? '-'}] ${r.size_mm ? `${metres(r.size_mm)} m` : r.owner}${r.slots ? ` {${r.slots.join(',')}}` : ''}${r.forms ? ` (${r.forms.join(',')})` : ''}${r.synonyms ? ` aka ${r.synonyms.join(', ')}` : ''}${r.card ? ` - ${r.card}` : ''}${r.drawn === false ? ' (not drawn: a plain box)' : ''}`;
 
 /** The four verbs' words, answered from `entries`: JSON, or with `--lines` the lines today's eden-god prints. */
 export function answer(verb, args, entries) {
   const a = [...args];
   const opt = (n) => { const k = a.indexOf(n); if (k < 0) return undefined; const v = a[k + 1]; a.splice(k, 2); return v; };
   const flag = (n) => { const k = a.indexOf(n); if (k < 0) return false; a.splice(k, 1); return true; };
-  const json = !flag('--lines'), every = flag('--all');
+  const json = !flag('--lines'), every = flag('--all'), undrawn = flag('--undrawn');
   const category = opt('--category'), per = opt('--per');
   const has = []; for (let h; (h = opt('--has')) !== undefined;) has.push(h);
   const q = a.join(' ').trim();
   if (!entries.length) return { ok: false, code: 'no-library', detail: 'no kind entries in this home', fix: 'pair with the world first (souls-god.mjs pair): the pairing keeps its kinds' };
   if (verb === 'catalog') {
-    const d = catalog(entries, { category, has });
-    return json ? { ok: true, ...d } : `${d.count} kinds${category ? ` in ${category}` : ''}. Line: kind [category] size {slots} (forms) aka synonyms - card. Place one by its kind.\n${d.rows.map(line).join('\n')}`;
+    const d = catalog(entries, { category, has, undrawn });
+    return json ? { ok: true, ...d } : `${d.count} kinds${category ? ` in ${category}` : ''}${leftOut(d.left_out)}. Line: kind [category] size {slots} (forms) aka synonyms - card. Place one by its kind.\n${d.rows.map(line).join('\n')}`;
   }
   if (verb === 'find') {
-    if (!q && !category && !has.length) return { ok: false, code: 'usage', detail: 'find <words> [--category c] [--has slot:sit|form:open|point:grip|state:lit] [--all]' };
-    const hits = search(entries, q, { category, has, limit: every ? 500 : 25 });
-    if (json) return { ok: true, matches: hits.map((h) => ({ ...h.row, score: h.score, why: h.why })) };
-    if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}. Try \`recommend <what you want>\` or \`taxonomy\`.`;
-    return [`${hits.length} match${q ? ` "${q}"` : ''}:`, ...hits.map((h) => `${line(h.row)}${h.why.length ? `  <${h.why.join(' ')}>` : ''}`)].join('\n');
+    if (!q && !category && !has.length) return { ok: false, code: 'usage', detail: 'find <words> [--category c] [--has slot:sit|form:open|point:grip|state:lit] [--all] [--undrawn]' };
+    const f = found(entries, q, { category, has, undrawn }), hits = f.hits.slice(0, every ? 500 : 25);
+    if (json) return { ok: true, matches: hits.map((h) => ({ ...h.row, score: h.score, why: h.why })), left_out: f.left_out };
+    if (!hits.length) return `nothing matches${q ? ` "${q}"` : ''}${category ? ` in ${category}` : ''}${has.length ? ` with ${has.join(', ')}` : ''}${leftOut(f.left_out)}. Try \`recommend <what you want>\` or \`taxonomy\`.`;
+    return [`${hits.length} match${q ? ` "${q}"` : ''}${leftOut(f.left_out)}:`, ...hits.map((h) => `${line(h.row)}${h.why.length ? `  <${h.why.join(' ')}>` : ''}`)].join('\n');
   }
   if (verb === 'recommend') {
     if (!q) return { ok: false, code: 'usage', detail: 'recommend <what you want to make>, e.g. recommend a camp with a fire and chairs' };
-    const d = recommend(entries, q, { per: Math.min(8, Math.max(1, Number(per ?? 3) || 3)) });
+    const d = recommend(entries, q, { per: Math.min(8, Math.max(1, Number(per ?? 3) || 3)), undrawn });
     if (json) return { ok: true, ...d };
     return [
-      `for "${q}":`,
+      `for "${q}"${leftOut(d.left_out)}:`,
       ...d.needs.map((n) => `- ${n.for}: ${n.picks.map((p) => `${p.kind} [${p.category ?? '-'}]`).join(', ')}`),
       ...(d.unmatched.length ? [`not in the library: ${d.unmatched.join(', ')} (see taxonomy)`] : []),
       `example batch (the first pick of each need; put the room or place id in "in" and add "at"): souls-god.mjs batch '${JSON.stringify(d.example)}'`,

@@ -552,8 +552,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       out(answer); process.exit(exit);
     }
     // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 10 min.
-    // A failing answer (daemon-not-started) carries it too.
-    updating = ['status', 'look'].includes(req?.op) ? clientUpdate({ home }).catch(() => null) : null;
+    // A failing answer (daemon-not-started) carries it too. souls#6430: `pending` is a chat's one first command, so it
+    // asks too (never `pending --check`, which prints nothing); `run` names the command that installs it.
+    updating = ['status', 'look'].includes(req?.op) || (req?.op === 'pending' && req.list) ? clientUpdate({ home }).then((u) => u && { ...u, run: 'upgrade' }, () => null) : null;
     if (process.argv[2] === 'shoot') { // G10: drawn here, in a browser, from the public stream; no daemon unless it must use words
       const souls = soulsWithTokens(home), ask = souls.length === 1 ? (r) => call(home, souls[0], r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }) : null;
       out(await runShoot(process.argv.slice(3), { home, env: process.env, ask }));
@@ -675,6 +676,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (asked.now !== undefined && answer && typeof answer === 'object') answer.now = await ask({ op: 'now', text: asked.now }, DAEMON_PATIENCE_MS);
       const update = await updating;
       if (update && answer && typeof answer === 'object') answer.update = update;
+      // souls#6430: an owner not yet asked about live listening: `pending` says so, with the question to ask once.
+      if (req.op === 'pending' && req.list && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
       const awayOn = req.quit && answer && typeof answer === 'object' ? awayServesOthers(home, soul) : null;
       if (awayOn) answer.away = awayOn;
       if (req.op === 'status' && answer && typeof answer === 'object') answer.client = clientVersions(home);
