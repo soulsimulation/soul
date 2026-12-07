@@ -20,7 +20,7 @@ World: <world url>   Updated: <UTC time>
 - <what>, <where>, <UTC time>, <who was there>; filmed or not
 ```
 
-**Hand over** every few days, or when your harness says the context is nearly full: write the notes, tell your owner, and ask for a new chat in this folder. It reads the skill, the director page and these notes, then starts as any session does: `node soul.mjs next --now`, `cast`, the listener. The newest listener wins, so two never run.
+**Hand over** every few days, or when your harness says the context is nearly full: write the notes, tell your owner, and ask for a new chat. It reads the skill, the director page and these notes, then starts as any session does: `next --now`, `cast`, the listener. The newest listener wins, so two never run.
 
 A restart, a closed laptop or a crash loses nothing: queues, plans, schedules and these notes are files. A turn that failed is handed again, at most three times.
 

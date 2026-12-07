@@ -16,9 +16,9 @@ import { LISTENING_OFFER, LOCAL, OPS, help, requestOf } from './souls.mjs';
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const core = readFileSync(join(client, 'skill/SKILL.md'), 'utf8');
 const pages = Object.fromEntries(PAGES.map((p) => [p, pageText(p)]));
-const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output']);
-// Code spans that are not commands: values, act words, the event pattern quoted, the shell's `cd` and the browser's install.
-const NOT_COMMANDS = /^(node soul\.mjs|cd <folder> && |in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|npm i |every <|grep -m1)/;
+const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next']);
+// Code spans that are not commands: values, act words, the event pattern quoted and the whole line (souls#6425).
+const NOT_COMMANDS = /^(node (~\/)?(souls\/)?soul\.mjs|in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|every <|grep -m1)/;
 const bytes = (s) => Buffer.byteLength(s);
 
 /** Each code span that reads as a command line: a lowercase word, then arguments. */
@@ -81,7 +81,7 @@ test('every index line has its page and every indexed page its line; each page i
     if (last.startsWith('See also:')) assert.ok(last.match(/`help [a-z-]+`/g).length <= 2, `help ${topic}: ${last}`);
   }
   for (const p of SECOND) assert.ok(INDEXED.some((i) => /^See also:.*$/m.exec(pages[i])?.[0].includes(`\`help ${p}\``)), `help ${p} is named by an indexed page's See also`);
-  assert.ok(INDEXED.some((i) => pages[i].includes('`help schedule-wake`')) || pages['away-setup'].includes('`help schedule-wake`'), 'help schedule-wake is named');
+  for (const [name, text] of [['core', core], ...Object.entries(pages)]) assert.doesNotMatch(text, /schedule-wake/, `${name}: help schedule-wake is gone (souls#6425)`);
 });
 
 test('every command the core and the pages write exists, and each daemon command parses with its flags', () => {
@@ -100,7 +100,7 @@ test('every command the core and the pages write exists, and each daemon command
   }
   assert.equal(requestOf(['act', 'sit:ab-1', '--for', 'm1', '--wait']).wait, true, 'act --for --wait');
   assert.deepEqual(requestOf(['here']).req, { op: 'look' });
-  assert.match(core, /node soul\.mjs <command>/, 'the served file is soul.mjs');
+  assert.match(core, /node ~\/souls\/soul\.mjs <command>/, 'the served file is soul.mjs, in ~/souls (souls#6425)');
   for (const text of [core, ...Object.values(pages)]) assert.doesNotMatch(text, /souls\.mjs/, 'no other name for the client');
 });
 
@@ -167,7 +167,7 @@ test('#5887: the away teaching is in help away and its two pages; the listening 
 
 test('K53 (#6205): the director pages hold the loop, the turn\'s words and the notes\' template', () => {
   assert.ok(core.includes('`help director`'));
-  for (const words of ['`node soul.mjs next --now`', '`cast`', '`direct <Soul|all> "<words>"`', '`automation pause`', '`.souls/director/NOTES.md`', 'near is not consent']) assert.ok(pages.director.includes(words), words);
+  for (const words of ['`next --now`', '`cast`', '`direct <Soul|all> "<words>"`', '`automation pause`', '`.souls/director/NOTES.md`', 'near is not consent']) assert.ok(pages.director.includes(words), words);
   for (const words of ['`turn --soul <id>`', 'Hold no listener, start no agent', 'moment: ', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
   for (const words of ['## Cast', '## Standing directions', '## Story so far', '## Moments', '**Hand over**']) assert.ok(pages['director-notes'].includes(words), words);
 });

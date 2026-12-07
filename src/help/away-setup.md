@@ -11,4 +11,4 @@ If the owner has an agent that stays on elsewhere and asks for it, `away bell <h
 
 The owner may tune Away; ask before changing a setting, and `away status` shows each one. `away budget <per hour> <per day>` (default 4 and 24; `away budget default`: Away's own cap, inside the home's one turn budget that `automation` shows), `away cost <tokens a day>` (`away cost off`; none by default: a daily cap on the tokens away turns' harness reports; reaching it pauses Away, owner messages too, until the day's spending is 24 hours old, and `away status` says so; a harness that reports no tokens is held by the turn cap alone), `away quiet <HH:MM-HH:MM>` in this computer's local time (`away quiet off`; owner messages are still served in quiet hours), `away limit <minutes>` for one turn (default 20), `away model <name> [--harness claude|codex]` (`default` for the harness's own), `away skip --soul <id>` to leave a Soul out of away turns (`away skip off --soul <id>`).
 
-See also: `help away`, `help schedule-wake`
+See also: `help away`

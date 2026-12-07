@@ -1,0 +1,112 @@
+// souls#6425: every command a page hands an agent has one shape, `node ~/souls/soul.mjs <command> [words]`, from any
+// folder, one per call, nothing in front and nothing joined, so one "don't ask again" in an agent app licenses all of
+// them. `outOfShape(text)` is the one checker (shared with souls#6415); it reads the whole text, not only code spans, as
+// a shell line inside double quotes counts too. Applied to the skill's core, every help page but the design notes
+// (help/README.md), and the folder's note for one Soul and for three. With several Souls the Soul's name is the first
+// word (`node ~/souls/soul.mjs <soul> <command>`), so no page teaches a form the client refuses. No world, no daemon.
+
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { PAGES, pageText } from '../help/pages.mjs';
+import { guideText } from '../home/guide.mjs';
+import { leadingSoul, requestOf } from './souls.mjs';
+
+export const SHAPE = 'node ~/souls/soul.mjs';
+const LITERAL = ['&&', 'sh -c', 'bash -c', '$(', 'npm ', 'npx ', '--home', 'SOULS_HOME=', 'my-soul'];
+
+/** Every piece of `text` out of shape; none, an empty list. A usage line's choices (`done|failed`) are in shape. */
+export function outOfShape(text) {
+  const out = [];
+  for (const m of text.matchAll(/\bnode\s+(\S+?\.mjs)\b/g)) if (m[1] !== '~/souls/soul.mjs') out.push(m[0]);
+  for (const s of LITERAL) if (text.includes(s)) out.push(s);
+  for (const m of text.matchAll(/`cd [^`\n]*`/g)) out.push(m[0]);
+  for (const m of text.matchAll(/\|\s*(grep|head|tail|jq|tee|sh|bash|xargs)\b/g)) out.push(m[0]);
+  // A redirect after the client on its line; a placeholder's `<...>` is not one.
+  for (const m of text.matchAll(/soul\.mjs([^\n]*)/g)) if (/>/.test(m[1].replace(/<[^<>\n]*>/g, ''))) out.push(m[0]);
+  return out;
+}
+
+const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
+const SOUL = (n, name) => ({ id: `s_${String(n).repeat(32)}-0`, name, world: 'Eden 2026' });
+const texts = () => [
+  ['skill/SKILL.md', readFileSync(join(client, 'skill/SKILL.md'), 'utf8')],
+  ...PAGES.map((p) => [`help ${p}`, pageText(p)]),
+  ['the folder\'s note, one Soul', guideText([SOUL(1, 'Juniper')], SHAPE)],
+  ['the folder\'s note, three Souls', guideText([SOUL(1, 'Juniper'), SOUL(2, 'Oriel'), SOUL(3, null)], SHAPE)],
+];
+
+test('A1: the skill, every help page and the folder\'s note write commands in the one shape', () => {
+  const bad = texts().map(([name, text]) => [name, outOfShape(text)]).filter(([, found]) => found.length);
+  assert.deepEqual(bad, []);
+});
+
+test('A6: no page tells the agent to hand its owner a command or to install with npm or npx', () => {
+  const shoot = ['src/shoot/shoot.mjs', 'src/shoot/clip.mjs'].map((f) => [f, readFileSync(join(client, f), 'utf8')]);
+  for (const [name, text] of [...texts(), ...shoot]) {
+    assert.doesNotMatch(text, /\b(npm|npx) (i|install)\b/, `${name} installs a program`);
+    assert.doesNotMatch(text, /give (your|the) owner (a|the) command|command (for )?(your|the) owner to run/i, `${name} hands the owner a command`);
+  }
+});
+
+test('the checker finds each form out of shape, and passes the shape and a usage line\'s choices', () => {
+  for (const bad of ['node soul.mjs look', 'node eden.mjs look', 'node my-soul/soul.mjs look', 'cd x && node ~/souls/soul.mjs look',
+    "sh -c 'node ~/souls/soul.mjs next'", 'out=$(node ~/souls/soul.mjs next)', 'npm i -g playwright', 'npx playwright install',
+    'node ~/souls/soul.mjs --home h look', 'SOULS_HOME=h node ~/souls/soul.mjs look', 'run `cd folder` first',
+    'node ~/souls/soul.mjs look | jq .', 'node ~/souls/soul.mjs next > next.out', 'node ~/souls/soul.mjs next >> log']) {
+    assert.notDeepEqual(outOfShape(bad), [], bad);
+  }
+  for (const good of ['node ~/souls/soul.mjs look', 'node ~/souls/soul.mjs <soul> <command>', '`act <x,z | thing id>`',
+    '`ack <id> "<reply>" --close done|failed`', 'node ~/souls/soul.mjs <command> [words]']) {
+    assert.deepEqual(outOfShape(good), [], good);
+  }
+});
+
+const MIRA = `s_${'ab'.repeat(16)}-1`, JUNIPER = `s_${'ab'.repeat(16)}-2`, SAY = `s_${'ab'.repeat(16)}-3`;
+const TWO = [{ id: MIRA, name: 'Mira' }, { id: JUNIPER, name: 'Juniper' }, { id: SAY, name: 'Say' }];
+
+test('A2: the first word names one Soul by its id or its name in any case; --soul still does and wins', () => {
+  const asked = (...words) => requestOf(leadingSoul(words, TWO));
+  for (const first of ['Mira', 'mira', 'MIRA', MIRA]) assert.deepEqual([asked(first, 'look').soul, asked(first, 'look').req], [MIRA, { op: 'look' }], first);
+  assert.equal(asked('look', '--soul', 'Mira').soul, 'Mira', '--soul as today');
+  assert.equal(asked('mira', 'look', '--soul', 'Juniper').soul, 'Juniper', '--soul wins');
+  assert.deepEqual(leadingSoul(['say', 'look'], TWO), ['say', 'look'], 'a Soul named like a command is addressed with --soul');
+  assert.equal(asked('bob', 'look').refused, 'unknown-command', 'a word that names no Soul is the unknown command it is today');
+  assert.deepEqual(leadingSoul(['look', 'mira'], TWO), ['look', 'mira'], 'a command word first is the command');
+  assert.deepEqual(leadingSoul(['twin', 'look'], [{ id: 's_1', name: 'Twin' }, { id: 's_2', name: 'twin' }]), ['twin', 'look'], 'two Souls of one name: neither');
+  // history's --soul is its question; the named Soul is the one asking.
+  const h = asked('mira', 'history', '--soul', 'Juniper');
+  assert.deepEqual([h.soul, h.req], [MIRA, { op: 'history', soul: 'Juniper' }]);
+});
+
+test('A2: through the program, in a home with two Souls, the name first answers for that Soul', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'shape-')), home = join(dir, '.souls');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { eden: { url: 'https://directory.example/eden' } }, souls: { [MIRA]: { name: 'Mira', world: 'eden' }, [JUNIPER]: { name: 'Juniper', world: 'eden' } } }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries([MIRA, JUNIPER].map((id) => [id, { eden: { token: `soul-${id.slice(2)}.${'cd'.repeat(32)}` } }])) }), { mode: 0o600 });
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [join(client, 'src/cli/souls.mjs'), ...args], { cwd: dir, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home }, encoding: 'utf8' });
+    return JSON.parse(r.stdout.trim().split('\n').at(-1));
+  };
+  assert.equal(run('juniper', 'listening').soul, JUNIPER);
+  assert.equal(run('MIRA', 'listening').soul, MIRA);
+  assert.equal(run('listening', '--soul', 'Juniper').soul, JUNIPER);
+  assert.equal(run('listening').code, 'which-soul', 'no name: which Soul, as today');
+  assert.equal(run('bob', 'listening').code, 'unknown-command');
+});
+
+test('A4: a chat with another prefix reads its own in a printed page, never ~/souls', () => {
+  const r = spawnSync(process.execPath, [join(client, 'src/cli/souls.mjs'), 'help', 'director-turn'], { env: { PATH: process.env.PATH, SOULS_COMMAND: 'node souls/soul.mjs' }, encoding: 'utf8' });
+  assert.match(r.stdout, /`node souls\/soul\.mjs <soul> <command>`/);
+  assert.doesNotMatch(r.stdout, /~\/souls/);
+});
+
+test('A5: help schedule-wake is gone, and no file under skill/ or help/ names it', () => {
+  assert.equal(PAGES.includes('schedule-wake'), false);
+  for (const [name, text] of texts()) assert.doesNotMatch(text, /schedule-wake/, name);
+});
