@@ -37,7 +37,7 @@ const pinOf = (archive, version) => ({ ...PIN, version, sha512: createHash('sha5
 /** The stand-in registry: serves `archive`, and counts what it is asked. */
 const registry = (archive) => {
   const asked = [];
-  const get = async (url) => { asked.push(url); return { ok: true, status: 200, arrayBuffer: async () => archive.buffer.slice(archive.byteOffset, archive.byteOffset + archive.length) }; };
+  const get = async (url) => { asked.push(url); return new Response(archive, { status: 200 }); };
   return { asked, get };
 };
 /** A computer: a temporary home and LOCALAPPDATA, with a stand-in Chrome or Edge where the driver looks for one. */
@@ -120,9 +120,35 @@ test('--browser: refused where Chrome is; with no browser, the installed driver 
   assert.deepEqual([no.ok, no.code], [false, 'browser-not-needed']);
   assert.equal(existsSync(join(chrome.home, 'bin')), false);
   const { home, opts } = computer(null), archive = driverOf('9.9.9'), runs = [];
-  const run = (cmd, args, o) => { runs.push({ cmd, args, at: o.env.PLAYWRIGHT_BROWSERS_PATH }); mkdirSync(join(home, 'bin', 'lib', 'browsers', 'chromium-1'), { recursive: true }); return { status: 0 }; };
+  const run = (cmd, args, o) => { runs.push({ cmd, args, at: o.env.PLAYWRIGHT_BROWSERS_PATH }); mkdirSync(join(home, 'bin', 'lib', 'browsers', `chromium-${PIN.chromium}`), { recursive: true }); return { status: 0 }; };
   const r = await setupCommand(home, ['--yes', '--browser'], { ...opts, get: registry(archive).get, pin: pinOf(archive, '9.9.9'), run });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.deepEqual(runs, [{ cmd: process.execPath, args: [join(home, 'bin', 'lib', 'node_modules', 'playwright-core', 'cli.js'), 'install', 'chromium'], at: join(home, 'bin', 'lib', 'browsers') }]);
   assert.deepEqual([r.driver, r.browser, r.ready], ['found', 'chromium', true]);
+});
+
+test('--yes --browser with a driver found elsewhere (a global one) and no Chrome or Edge: the home\'s own driver first, then its browser', async () => {
+  const { home, opts } = computer(null), archive = driverOf('9.9.9'), { asked, get } = registry(archive), runs = [];
+  const run = (cmd, args) => { runs.push(args.slice(1)); return { status: 0 }; };
+  const r = await setupCommand(home, ['--yes', '--browser'], { ...opts, find: () => ({}), get, pin: pinOf(archive, '9.9.9'), run });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(asked.length, 1, 'one fetch: the pinned driver');
+  assert.deepEqual(runs, [['install', 'chromium']], 'one run: its browser');
+});
+
+test('the download stops past the pinned size; a Chromium of another revision is not counted', async () => {
+  const { home, opts } = computer(null), archive = driverOf('9.9.9'), pin = pinOf(archive, '9.9.9');
+  const long = Buffer.concat([archive, Buffer.alloc(1 << 20)]);
+  let pulled = 0;
+  const endless = async () => new Response(new ReadableStream({ pull(c) { pulled++; c.enqueue(new Uint8Array(64 * 1024)); } }), { status: 200 });
+  for (const get of [async () => new Response(long, { status: 200 }), endless]) {
+    const r = await setupCommand(home, ['--yes'], { ...opts, get, pin });
+    assert.deepEqual([r.ok, r.code], [false, 'driver-hash']);
+    assert.equal(existsSync(join(home, 'bin')), false);
+  }
+  assert.ok(pulled < 100, `${pulled} chunks read of an endless answer`);
+  mkdirSync(join(home, 'bin', 'lib', 'browsers', 'chromium-1000'), { recursive: true });
+  assert.equal(state(home, opts).browser, 'none');
+  mkdirSync(join(home, 'bin', 'lib', 'browsers', `chromium_headless_shell-${PIN.chromium}`), { recursive: true });
+  assert.equal(state(home, opts).browser, 'chromium');
 });

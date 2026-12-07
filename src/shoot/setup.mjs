@@ -15,12 +15,16 @@ import { join, resolve, sep } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { findPlaywright, globalNodeModules, homeLib, playwrightRoots } from './shoot.mjs';
 
-/** The driver this client installs: its version, the registry's sha512 of its archive (base64) and the archive's size. */
+/**
+ * The driver this client installs: its version, the registry's sha512 of its archive (base64), the archive's size, and
+ * the Chromium revision that version drives (its `browsers.json`), the only one of its own browsers counted as there.
+ */
 export const PIN = {
   name: 'playwright-core',
   version: '1.65.1',
   sha512: 'hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==',
   bytes: 3_232_772,
+  chromium: '1255',
   url: 'https://registry.npmjs.org/playwright-core/-/playwright-core-1.65.1.tgz',
 };
 /** The words the agent asks its owner in, through its app's question form, before `--yes`. */
@@ -55,11 +59,12 @@ function browserFolders(home, env, platform) {
 }
 
 /** The browser pictures would use: the computer's Chrome, else Edge, else a Chromium of Playwright's own, else none. */
-export function browserOf(home, { env = process.env, platform = process.platform, exists = existsSync } = {}) {
+export function browserOf(home, { env = process.env, platform = process.platform, exists = existsSync, pin = PIN } = {}) {
   const paths = channelPaths(platform, env);
   if (paths.chrome.some((p) => exists(p))) return 'chrome';
   if (paths.edge.some((p) => exists(p))) return 'edge';
-  const has = (d) => { try { return readdirSync(d).some((n) => /^chromium(_headless_shell)?-\d+$/.test(n)); } catch { return false; } };
+  const own = [`chromium-${pin.chromium}`, `chromium_headless_shell-${pin.chromium}`];
+  const has = (d) => { try { return readdirSync(d).some((n) => own.includes(n)); } catch { return false; } };
   return browserFolders(home, env, platform).some(has) ? 'chromium' : 'none';
 }
 
@@ -72,10 +77,10 @@ export function homeDriver(home) {
  * What pictures need here, as `{driver, browser, ready, next}`: nothing about the computer but these. Reads only: no
  * file is written and nothing is fetched. `find` is the driver lookup (`findPlaywright` over the usual folders).
  */
-export function state(home, { env = process.env, cwd = process.cwd(), platform = process.platform, exists = existsSync, find = (roots) => findPlaywright([...roots, globalNodeModules()]) } = {}) {
+export function state(home, { env = process.env, cwd = process.cwd(), platform = process.platform, exists = existsSync, pin = PIN, find = (roots) => findPlaywright([...roots, globalNodeModules()]) } = {}) {
   const driver = homeDriver(home) || find(playwrightRoots(home, env, cwd)) ? 'found' : 'missing';
-  const browser = browserOf(home, { env, platform, exists }), ready = driver === 'found' && browser !== 'none';
-  const next = ready ? (homeDriver(home) && homeDriver(home) !== PIN.version ? `Pictures are set up. A newer helper is pinned: ask your owner "${ASK}", and on yes run recordings setup --yes.` : 'Pictures are set up.')
+  const browser = browserOf(home, { env, platform, exists, pin }), ready = driver === 'found' && browser !== 'none';
+  const next = ready ? (homeDriver(home) && homeDriver(home) !== pin.version ? `Pictures are set up. A newer helper is pinned: ask your owner "${ASK}", and on yes run recordings setup --yes.` : 'Pictures are set up.')
     : browser === 'none'
       ? `Pictures need their own browser, about 150 MB, as this computer has no Chrome or Edge. Ask your owner "${driver === 'missing' ? ASK_BROWSER : ASK_BROWSER_ONLY}" On yes: recordings setup --yes --browser.`
       : `Ask your owner "${ASK}" On yes: recordings setup --yes.`;
@@ -112,16 +117,34 @@ export function readPackage(gz) {
   return out;
 }
 
+/**
+ * The archive's bytes, read no further than `most`: an answer that says or turns out longer is stopped there, and
+ * `null` says so. Nothing is written.
+ */
+async function capped(r, most) {
+  if (Number(r.headers?.get?.('content-length')) > most) return null;
+  const chunks = [];
+  let n = 0;
+  for await (const c of r.body ?? []) {
+    n += c.length;
+    if (n > most) return null;   // leaving the loop cancels the rest of the answer
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** The driver, fetched, checked against `pin` and unpacked into the home's `bin/lib/node_modules/<name>`; writes nothing until all is checked. */
 export async function installDriver(home, { pin = PIN, get = fetch } = {}) {
   let body;
   try {
     const r = await get(pin.url);
     if (!r.ok) throw new Error(`the registry answered ${r.status}`);
-    body = Buffer.from(await r.arrayBuffer());
+    body = await capped(r, pin.bytes);
   } catch (e) { throw fail('driver-fetch', `the helper program could not be fetched (${String(e.message).split('\n')[0].slice(0, 120)}); nothing was installed`); }
+  const wrong = () => fail('driver-hash', `the helper program fetched is not the one this client names (${pin.name} ${pin.version}); nothing was installed`);
+  if (body === null) throw wrong();
   const sha512 = createHash('sha512').update(body).digest('base64');
-  if (body.length !== pin.bytes || sha512 !== pin.sha512) throw fail('driver-hash', `the helper program fetched is not the one this client names (${pin.name} ${pin.version}); nothing was installed`);
+  if (body.length !== pin.bytes || sha512 !== pin.sha512) throw wrong();
   const files = readPackage(body), lib = join(homeLib(home), 'node_modules'), dir = join(lib, pin.name), tmp = `${dir}.part`;
   rmSync(tmp, { recursive: true, force: true });
   try {
@@ -131,8 +154,12 @@ export async function installDriver(home, { pin = PIN, get = fetch } = {}) {
       mkdirSync(resolve(to, '..'), { recursive: true });
       writeFileSync(to, f.data, { mode: f.mode });
     }
-    rmSync(dir, { recursive: true, force: true });
-    renameSync(tmp, dir);
+    // The driver there before is moved aside, not removed, until the new one is in place: a failed rename puts it back.
+    const old = `${dir}.old`;
+    rmSync(old, { recursive: true, force: true });
+    if (existsSync(dir)) renameSync(dir, old);
+    try { renameSync(tmp, dir); } catch (e) { if (existsSync(old)) renameSync(old, dir); throw e; }
+    rmSync(old, { recursive: true, force: true });
   } catch (e) { rmSync(tmp, { recursive: true, force: true }); throw e; }
   return { name: pin.name, version: pin.version, bytes: body.length };
 }
@@ -150,7 +177,7 @@ export function installBrowser(home, { run = spawnSync } = {}) {
 export async function setupCommand(home, args = [], { env = process.env, cwd = process.cwd(), platform = process.platform, exists = existsSync, find, get = fetch, run = spawnSync, pin = PIN } = {}) {
   const unknown = args.filter((a) => a !== '--yes' && a !== '--browser');
   if (unknown.length || (args.includes('--browser') && !args.includes('--yes'))) throw fail('usage', USAGE);
-  const look = () => state(home, { env, cwd, platform, exists, ...(find ? { find } : {}) });
+  const look = () => state(home, { env, cwd, platform, exists, pin, ...(find ? { find } : {}) });
   const was = look();
   if (!args.includes('--yes')) return { ok: true, ...was };
   if (args.includes('--browser') && (was.browser === 'chrome' || was.browser === 'edge')) {
@@ -158,9 +185,10 @@ export async function setupCommand(home, args = [], { env = process.env, cwd = p
   }
   const installed = [];
   try {
-    const mine = homeDriver(home);
-    if (mine ? mine !== pin.version : was.driver === 'missing') installed.push(await installDriver(home, { pin, get }));
-    if (args.includes('--browser') && was.browser === 'none') installed.push(installBrowser(home, { run }));
+    // The browser is fetched by the home's own driver, so --browser installs it even where another driver was found.
+    const mine = homeDriver(home), browser = args.includes('--browser') && was.browser === 'none';
+    if (mine ? mine !== pin.version : (was.driver === 'missing' || browser)) installed.push(await installDriver(home, { pin, get }));
+    if (browser) installed.push(installBrowser(home, { run }));
   } catch (e) {
     if (!e.code) throw e;
     return { ok: false, code: e.code, detail: e.message, installed, ...look() };
