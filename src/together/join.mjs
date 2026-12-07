@@ -505,6 +505,14 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     let done = await end({ op: 'act', acts: plan.act });
     for (let k = 1; k < RESERVED_TRIES && done?.code === 'thing-reserved'; k++) { await sleep(RESERVED_WAIT_MS); done = await end({ op: 'act', acts: plan.act }); }
     const as = `the ${plan.word} (${plan.thing})`, also = passed.length ? { passed_over: passed } : {};
+    // souls#6710: a form still going when the wait ended has not joined (or left) yet: the world writes the role's link
+    // when the enter form ends (and takes it down when the exit form ends). Never said joined, and no part act is
+    // sent, which would end the enter form on its way and leave this Soul with no place.
+    if (done?.ok === true && done.stillRunning) {
+      const seq = done.sequence, doing = req.leave ? `leaving the ${plan.role} place` : `on its way to the ${plan.role} place`;
+      return { ...done, ok: false, code: 'still-going', ...(req.leave ? { left: false } : { joined: false }),
+        note: `${req.leave ? 'not left' : 'not joined'} yet: ${as}: ${doing}, still going (sequence ${seq}); \`wait\`, then \`look\` says when it is done; \`stop ${seq}\` ends it` };
+    }
     if (done?.ok === true) {
       if (req.leave) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
       const joined = { ok: true, joined: plan.thing, word: plan.word, role: plan.role, ...(plan.seat ? { seat: plan.seat } : {}), ...also, next: roleNext(plan.role), to_go: `leave ${plan.thing}` };

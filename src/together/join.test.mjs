@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { requestOf } from '../cli/souls.mjs';
+import { ACT_WAIT_LONGEST_MS, ACT_WAIT_MS, joinStepMs } from '../cli/act-wait.mjs';
 import { carryIntents, nextStep, placer } from '../carry/carry.mjs';
 /** The strangers' rule for the command in a line (tools/playtest/arena/new-engine/strangers-policy.mjs `commandIn`): its
  *  last backquoted span, else the words after its last ": "; none with a placeholder or a choice. */
@@ -730,6 +731,25 @@ test('souls#6477 A6: a role\'s part is sent once after the join when its while h
   // a part with no while is sent; a refused act is said, the join stands
   const always = await run(false, { ok: false, code: 'resource-held' }, { ...plan, part: { act: 'dance' } });
   assert.deepEqual([always.a.ok, always.a.part], [true, { act: 'dance', sent: false, code: 'resource-held' }]);
+});
+
+test('souls#6710: an enter form still going when the wait ends has not joined: no joined, no part act; a leave still going has not left', async () => {
+  const floor = id(50), plan = { ok: true, thing: floor, word: 'dance floor', role: 'dancer', place: 'dancer', form: 'join_the_dance', act: [`join_the_dance:${floor}`, 'spot=on_the_floor'], part: { act: 'dance' } };
+  // the local Eden's run: the walk to a far place outlasted the wait, the answer said joined and sent `act dance`, which
+  // ended the enter form on its way; the world never wrote the dancer's link, and the dancer's `leave` found none
+  const going = { ok: true, phase: 'running', stillRunning: true, sequence: 6, detail: 'still running after 60 s' };
+  const d = recorder((r) => (r.step === 'plan' ? plan : going));
+  const a = await joinSteps(d.ask, { activity: floor }, d.end);
+  assert.deepEqual([a.ok, a.code, a.joined, a.to_go, a.part], [false, 'still-going', false, undefined, undefined]);
+  assert.match(a.note, /not joined yet: the dance floor .*: on its way to the dancer place, still going \(sequence 6\); `wait`, then `look` says when it is done; `stop 6` ends it/);
+  assert.equal(d.asked.filter((r) => r.acts?.[0] === 'dance').length, 0, 'no part act ends the enter form');
+  // the chess table's leave form still going: not said left
+  const white = { ok: true, thing: floor, word: 'chess table', role: 'white', form: 'leave_white', act: [`leave_white:${floor}`] };
+  const l = await joinSteps(recorder((r) => (r.step === 'plan' ? white : going)).ask, { activity: floor, leave: true }, async () => going);
+  assert.deepEqual([l.ok, l.code, l.left], [false, 'still-going', false]);
+  // the join's steps wait to their end: the longest wait, whatever ACT_WAIT_MS is; any other command's act as before
+  assert.equal(joinStepMs({ op: 'join' }, { op: 'act', acts: [`join_the_dance:${floor}`] }), ACT_WAIT_LONGEST_MS);
+  assert.equal(joinStepMs({ op: 'carry', do: 'open' }, { op: 'carry', do: 'grip' }), ACT_WAIT_MS);
 });
 
 test('souls#6477 A5: no answer under src/together names together leave, carry leave or converse leave', () => {
