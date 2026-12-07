@@ -1,0 +1,102 @@
+// souls#6437: a home's starts go three at a time, and a start that did not answer is tried again. `call` is given a
+// stand-in for `startReady` that makes a socket listen (or says nothing); no daemon, no world.
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { START_SLOTS, START_TRIES, call } from './client.mjs';
+import { atSocket, runtimeOf } from '../home/home.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'souls-6437-'));
+const servers = [];
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+after(() => { for (const s of servers) s.close(); rmSync(dir, { recursive: true, force: true }); });
+
+function makeHome(name, souls = {}) {
+  const home = join(dir, name, '.souls');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ souls }));
+  return home;
+}
+
+/** Makes the Soul's socket answer every request with `{ok, soul}`; `answered` is called at its first answer. */
+function listen(home, soul, answered = () => {}) {
+  let first = true;
+  const server = createServer((c) => c.on('data', () => {
+    if (first) { first = false; answered(); }
+    c.end(JSON.stringify({ ok: true, soul }) + '\n');
+  }));
+  servers.push(server);
+  return new Promise((ok) => atSocket(runtimeOf(home, soul).socket, (p) => server.listen(p, ok)));
+}
+
+test('four starts asked at once run three at a time; the fourth starts when one has answered', async () => {
+  const home = makeHome('four'), souls = ['s_a', 's_b', 's_c', 's_d'];
+  let starting = 0, most = 0;
+  const order = [];
+  const startReady = async (h, soul) => {
+    starting++; most = Math.max(most, starting); order.push(`start ${soul}`);
+    await sleep(300);
+    await listen(h, soul, () => { starting--; order.push(`answered ${soul}`); });
+    return { ready: true };
+  };
+  const said = await Promise.all(souls.map((soul) => call(home, soul, { op: 'status' }, { startReady })));
+  assert.deepEqual(said.map((s) => [s.ok, s.soul, s.started]), souls.map((s) => [true, s, true]));
+  assert.equal(START_SLOTS, 3);
+  assert.equal(most, 3, order.join(', '));
+  const fourth = order.indexOf(order.filter((x) => x.startsWith('start'))[3]);
+  assert.ok(order.slice(0, fourth).some((x) => x.startsWith('answered')), order.join(', '));
+});
+
+test('a start that says nothing twice and answers the third time succeeds', async () => {
+  const home = makeHome('third');
+  let tries = 0;
+  const startReady = async (h, soul) => {
+    if (++tries < 3) return {};
+    await listen(h, soul);
+    return { ready: true };
+  };
+  const said = await call(home, 's_third', { op: 'status' }, { startReady, within: 500 });
+  assert.deepEqual([said.ok, said.soul, said.started, tries], [true, 's_third', true, 3]);
+});
+
+test('three silences: the command says which Soul is down and the last line of its log', async () => {
+  const home = makeHome('silent', { s_quiet: { name: 'Quill' } });
+  writeFileSync(runtimeOf(home, 's_quiet').log, '2026-12-07T10:00:00.000Z loading the library\n2026-12-07T10:00:01.000Z syncing the copy\n');
+  let tries = 0;
+  const startReady = async () => { tries++; return {}; };
+  await assert.rejects(call(home, 's_quiet', { op: 'status' }, { startReady, within: 200 }), (e) => {
+    assert.equal(e.code, 'daemon-not-started');
+    assert.equal(e.soul, 's_quiet');
+    assert.match(e.message, /^Quill \(s_quiet\) is down after 3 starts \(it said nothing in time\): syncing the copy$/);
+    return true;
+  });
+  assert.equal(tries, START_TRIES);
+});
+
+test('a start that ends as it starts is tried again, and then named with its reason', async () => {
+  const home = makeHome('ends');
+  writeFileSync(runtimeOf(home, 's_ends').log, '2026-12-07T10:00:00.000Z not started: token-not-a-soul-token\n');
+  let tries = 0;
+  await assert.rejects(call(home, 's_ends', { op: 'status' }, { startReady: async () => { tries++; return { exited: 2 }; } }), (e) => {
+    assert.equal(e.code, 'daemon-not-started');
+    assert.match(e.message, /^s_ends is down after 3 starts \(the daemon ended as it started \(2\)\): not started: token-not-a-soul-token$/);
+    return true;
+  });
+  assert.equal(tries, 3);
+});
+
+test('slots whose holders were killed are taken over: the gate is never left shut', async () => {
+  const home = makeHome('killed'), gone = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8' }).stdout;
+  for (let k = 0; k < START_SLOTS; k++) {
+    mkdirSync(join(home, 'locks', `start-${k}.lock`), { recursive: true });
+    writeFileSync(join(home, 'locks', `start-${k}.lock`, 'holder.json'), JSON.stringify({ pid: Number(gone), token: 'x' }));
+  }
+  const t0 = performance.now();
+  const said = await call(home, 's_free', { op: 'status' }, { startReady: async (h, soul) => { await listen(h, soul); return { ready: true }; } });
+  assert.equal(said.ok, true);
+  assert.ok(performance.now() - t0 < 1000, `took ${Math.round(performance.now() - t0)} ms`);
+});

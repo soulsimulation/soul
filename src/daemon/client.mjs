@@ -15,6 +15,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { takeHomeLock } from '../home/lock.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PKG = resolve(here, '../../kit/lib');
@@ -111,30 +112,103 @@ export function lastLine(log) {
   } catch { return 'no log'; } finally { if (fd !== undefined) closeSync(fd); }
 }
 
+/** souls#6437: how many of a home's processes start at once. Ten loading the same world at once starved each other
+ *  (K58: 4 of 20 starts unanswered); the gate is in the home, `<home>/locks/start-<k>.lock`, so commands share it. */
+export const START_SLOTS = 3;
+/** A slot whose holder neither answered nor ended is taken over after this (the home lock's own stale rule). */
+export const SLOT_STALE_MS = 90_000;
+/** A slot is given back when its process has answered its first request, or after this, whichever comes first. */
+export const SLOT_HELD_MOST_MS = 30_000;
+/** How many times a start that did not answer is tried before the command says which Soul is down and why. */
+export const START_TRIES = 3;
+/** The least a process just started is given to listen, however long its command waited for a slot. */
+export const LISTEN_LEAST_MS = 10_000;
+
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+/** A start slot of the home: its release, or null if none came free by `until` (never a failure by itself). */
+export async function startSlot(home, until) {
+  for (;;) {
+    for (let k = 0; k < START_SLOTS; k++) {
+      const release = takeHomeLock(home, `start-${k}`, { staleMs: SLOT_STALE_MS });
+      if (release) return release;
+    }
+    if (Date.now() >= until) return null;
+    await sleep(50);
+  }
+}
+
+function soulName(home, soul) {
+  try { return JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).souls?.[soul]?.name ?? null; } catch { return null; }
+}
+
+const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];
+
 /**
  * Sends `req` to the Soul's daemon, starting it first if none answers and waiting until it listens. The library is
  * the served client's (the loader's SOULS_REPLICA_PKG) unless named, so Away's restarts start a served daemon too.
+ * souls#6437: a start takes one of the home's START_SLOTS first (the wait counts inside `within`) and gives it back
+ * once its process has answered; one that did not answer is tried again, START_TRIES in all, and then the error names
+ * the Soul and the log's last line. `startReady` is for tests.
  */
-export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000 } = {}) {
+export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady } = {}) {
   const rt = runtimeOf(home, soul);
+  let why = null;
+  for (let tries = 0; tries < START_TRIES; tries++) {
+    try {
+      return await request(rt.socket, req, ms);
+    } catch (e) {
+      // A process already running that answers late is said as it is; one this command started counts as a try.
+      if (tries > 0 && e.code === 'daemon-not-answering') { why = e; continue; }
+      if (!NOT_LISTENING.includes(e.code)) throw e;
+    }
+    try {
+      return await startOnce(home, soul, req, { pkg, within, ms, launchReady, rt });
+    } catch (e) {
+      if (!['start-silent', 'start-ended', 'daemon-not-answering'].includes(e.code)) throw e;
+      why = e;
+    }
+  }
+  const name = soulName(home, soul);
+  throw Object.assign(new Error(`${name ? `${name} (${soul})` : soul} is down after ${START_TRIES} starts (${why.message}): ${lastLine(rt.log)}`),
+    { code: 'daemon-not-started', soul });
+}
+
+/** One start: a slot, the process, its first answer. Throws `start-silent` (no word in time), `start-ended` (it ended,
+ *  not because another of this Soul's runs) or its first request's error. */
+async function startOnce(home, soul, req, { pkg, within, ms, launchReady, rt }) {
+  const t0 = Date.now();
+  // #6436: the home's client starts it (its own command takes the slot), never this older one.
+  if (outdatedHere(home)) { await startHomes(home, soul, within); return firstAnswer(rt, req, ms, t0 + within); }
+  const release = await startSlot(home, t0 + within);
+  const held = setTimeout(() => release?.(), SLOT_HELD_MOST_MS);
   try {
-    return await request(rt.socket, req, ms);
-  } catch (e) {
-    if (!['ENOENT', 'ECONNREFUSED'].includes(e.code)) throw e;
+    const launched = await launchReady(home, soul, pkg, Math.max(LISTEN_LEAST_MS, t0 + within - Date.now()));
+    if (launched.exited === undefined && !launched.ready) {
+      // No word in time: its socket is asked once more (it may listen by now), else this try is over.
+      return await firstAnswer(rt, req, ms, 0).catch((e) => {
+        throw NOT_LISTENING.includes(e.code) ? Object.assign(new Error('it said nothing in time'), { code: 'start-silent' }) : e;
+      });
+    }
+    // 3: another daemon of this Soul runs, or is starting; 5: one listens on the socket already. Either is asked.
+    if (launched.exited !== undefined && launched.exited !== 3 && launched.exited !== 5) {
+      throw Object.assign(new Error(`the daemon ended as it started (${launched.exited})`), { code: 'start-ended' });
+    }
+    return await firstAnswer(rt, req, ms, launched.ready ? Date.now() + 1000 : t0 + within);
+  } finally {
+    clearTimeout(held);
+    release?.();
   }
-  const t0 = Date.now(), launched = await (outdatedHere(home) ? startHomes(home, soul, within) : startReady(home, soul, pkg, within));
-  // 3: another daemon of this Soul runs, or is starting; 5: one listens on the socket already. Either is asked.
-  if (launched.exited !== undefined && launched.exited !== 3 && launched.exited !== 5) {
-    throw Object.assign(new Error(`the daemon ended as it started (${launched.exited}): ${lastLine(rt.log)}`), { code: 'daemon-not-started' });
-  }
-  // Listening, or another daemon of this Soul's: its socket is asked until it answers.
-  const until = launched.ready ? Date.now() + 1000 : t0 + within;
+}
+
+/** The first answer of a process just started: its socket is asked until it answers, or `until` has passed. */
+async function firstAnswer(rt, req, ms, until) {
   for (;;) {
     try {
       return { ...(await request(rt.socket, req, ms)), started: true };
     } catch (e) {
-      if (!['ENOENT', 'ECONNREFUSED'].includes(e.code) || Date.now() > until) throw e;
-      await new Promise((r) => setTimeout(r, 25));
+      if (!NOT_LISTENING.includes(e.code) || Date.now() > until) throw e;
+      await sleep(25);
     }
   }
 }
