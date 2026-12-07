@@ -386,7 +386,9 @@ function search(rows, words, { limit = 8, within, metres, kinds, kindRows = fals
   const info = new Map(), infoOf = (row) => {
     let r = info.get(row);
     if (!r) {
-      const chain = chainOf(map, ins, row), own = row.scale === 'soul' ? withKind(row, kinds, kindWords, (aroundNow(), rowsBy), around) : x?.of.get(row)?.w ?? withKind(row, kinds, kindWords, map);
+      // #5010: with the index, a body is known by the index's bodies, so a row that is none is not read for it
+      const soul = x ? x.souls.has(row) : row.scale === 'soul';
+      const chain = chainOf(map, ins, row), own = soul ? withKind(row, kinds, kindWords, (aroundNow(), rowsBy), around) : x?.of.get(row)?.w ?? withKind(row, kinds, kindWords, map);
       info.set(row, (r = { up: chain ?? upOf(row), w: chain ? withChain(own, chain) : own }));
     }
     return r;
