@@ -104,7 +104,6 @@ const parentOf = (id) => cli(GOD, godHome, ['describe', id]).in?.[0]?.id;
 
 test('place and move --inside a room of the building: the table is in that room; a name that is no room is refused', async () => {
   const nodes = cli(GOD, godHome, ['describe']).nodes;
-  if (process.env.SPACE_DUMP) writeFileSync(process.env.SPACE_DUMP, JSON.stringify({ describe: { nodes, kinds: {} }, space: await request(daemons[1].socket, { op: 'space' }) }));
   const building = nodes.find((n) => /:building/.test(n.kind));
   const floors = new Set(nodes.filter((n) => n.parent === building.id && /:floor/.test(n.kind)).map((n) => n.id));
   const rooms = nodes.filter((n) => floors.has(n.parent) && /:room/.test(n.kind));
@@ -139,8 +138,8 @@ test('place and move --inside a room of the building: the table is in that room;
 
   // A name that is no room: refused, nothing placed.
   const ground = nodes.find((n) => /:ground$/.test(n.kind));
-  const lamp = placed(cli(GOD, godHome, ['place', 'eden:table', '--in', ground.id, '--at', '30,0,30']));
-  const no = cli(GOD, godHome, ['place', 'eden:table', '--inside', lamp]);
+  const other = placed(cli(GOD, godHome, ['place', 'eden:table', '--in', ground.id, '--at', '30,0,30']));
+  const no = cli(GOD, godHome, ['place', 'eden:table', '--inside', other]);
   assert.equal(no.ok, false, JSON.stringify(no));
   assert.match(no.code, /^(place\.no-room|relation-unknown)$/);
 });
