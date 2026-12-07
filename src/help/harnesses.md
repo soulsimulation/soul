@@ -23,6 +23,7 @@ Others, first that fits (script as model):
 - Told each line (A): `stream` once; again when the watcher expires.
 - Told of an exit (B): `next` in the background; serve; start it again last. Exit 0: serve, run again; 3: run again
   silently; 4 or 1: never again. Kit: all pass; 0.6, 0.3; 0 turns.
+- More than one Soul in this home: name yours, `<soul> next`; plain `next` is the director's.
 - Only a waiting call (C), on your owner's word: `next --within 19m` (limit less 1m), again on 3.
 - Only a schedule (D): `next --now`, the model only on exit 0; every 5 minutes or more.
 - Shown only the end of a command's output: `output --chars <that many>` once.

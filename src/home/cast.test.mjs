@@ -75,6 +75,22 @@ test('the home once: the budget left this hour and day, whether a listener is at
   assert.match(none.home, /no listener attached/);
 });
 
+test('souls#6438: each Soul says whether a listener holds it, which, and since when; its line says how long', async () => {
+  const h = home(['s_ada', 's_bo', 's_cy']), rows = ['s_ada', 's_bo', 's_cy'].map((id) => ({ id, name: id.slice(2), world: 'local' }));
+  const by = {
+    s_ada: status('s_ada', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 0, next: { since: at(NOW - 5 * MIN), waiting: true } }),
+    s_bo: status('s_bo', { place: 'p', doing: 'd', ageMs: 0 }, { streams: 1, since: at(NOW - 2 * MIN) }),
+    s_cy: status('s_cy', { place: 'p', doing: 'd', ageMs: 0 }),
+  };
+  const v = await castView({ home: h, souls: rows, askSoul: answering(by), now: NOW });
+  assert.deepEqual(v.souls.map((s) => s.listener), [{ attached: true, by: 'next', since: at(NOW - 5 * MIN) },
+    { attached: true, by: 'stream', since: at(NOW - 2 * MIN) }, { attached: false, by: null, since: null }]);
+  assert.deepEqual(v.listener, { attached: true, souls: ['s_ada', 's_bo'] });
+  const lines = castLines(v, NOW).souls;
+  assert.match(lines[0], /\| listening 5m \|/);
+  assert.doesNotMatch(lines[2], /listening/);
+});
+
 test('each line is at most 200 bytes, eight Souls fit 2,000 characters, and more are counted, not cut silently', async () => {
   const ids = Array.from({ length: 12 }, (_, k) => `s_k51soul${String(k).padStart(2, '0')}`), h = home(ids);
   const rows = ids.map((id) => ({ id, name: `Ålesund-Wanderer ${id} the very long named`, world: 'a-world-with-a-long-name' }));

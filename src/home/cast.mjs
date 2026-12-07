@@ -65,7 +65,9 @@ async function soulFacts(home, row, { askSoul, now, turns, share }) {
   const next = waitingEntries.filter((e) => e.at !== undefined && !due(e)).map((e) => Date.parse(e.at)).sort((a, b) => a - b)[0];
   const plan = stateOf(readPlan(planFile(home, soul)));
   const mine = turns.filter((t) => Array.isArray(t.souls) && t.souls.includes(soul) && t.at <= now);
-  const listener = running && ((status.listener?.streams ?? 0) > 0 || !!status.listener?.next);
+  // souls#6438: whether a listener holds the Soul, which (`next` or `stream`) and since when.
+  const by = !running ? null : status.listener?.next ? 'next' : (status.listener?.streams ?? 0) > 0 ? 'stream' : null;
+  const listener = { attached: by !== null, by, since: by === 'next' ? status.listener.next.since ?? null : by === 'stream' ? status.listener.since ?? null : null };
   return {
     id: soul, name: row.name ?? null, world: row.world ?? status?.world ?? null, client: running ? 'running' : 'down',
     place: running ? status.cast?.place ?? null : known.place ?? null, doing: running ? status.cast?.doing ?? null : known.doing ?? null,
@@ -86,7 +88,8 @@ export function lineOf(s, now) {
   const wake = s.nextWake ? `wake in ${span(Date.parse(s.nextWake) - now)}` : 'no wake';
   const last = `last turn ${s.lastTurn ? `${span(now - Date.parse(s.lastTurn))} ago` : 'never'}, ${s.turns24h} in 24h, ${s.share.charged} charged of its share ${s.share.n}`;
   const parts = [`${clip(s.name ?? s.id, 32)} ${s.id} ${clip(s.world ?? 'no world', 24)}: ${state}`, plan, wake, `${s.waiting} waiting`,
-    ...(s.missed ? [`${s.missed} missed`] : []), last, ...(s.copyAgeMs !== null ? [`copy ${span(s.copyAgeMs)}`] : [])];
+    ...(s.missed ? [`${s.missed} missed`] : []), last, ...(s.listener?.attached ? [`listening ${s.listener.since ? span(now - Date.parse(s.listener.since)) : ''}`.trim()] : []),
+    ...(s.copyAgeMs !== null ? [`copy ${span(s.copyAgeMs)}`] : [])];
   return clip(parts.join(' | '), LINE_MOST);
 }
 
@@ -97,7 +100,7 @@ export async function castView({ home, souls, askSoul = ask(home), now = Date.no
   const used = chargedToday(turns, now), shares = sharesOf(settings, homeSouls(home, [...souls.map((r) => r.id), ...used.keys()]));
   const share = (id) => ({ charged: used.get(id) ?? 0, n: shares.get(id).n, set: shares.get(id).set });
   const each = await Promise.all(souls.map((row) => soulFacts(home, row, { askSoul, now, turns, share: share(row.id) })));
-  const listening = each.filter((s) => s.listener).map((s) => s.id);
+  const listening = each.filter((s) => s.listener.attached).map((s) => s.id);
   return { ok: true, paused: settings.paused, budget: { hour: b.hour, day: b.day, hourLeft: b.hourLeft, dayLeft: b.dayLeft, nextAt: iso(b.nextAt) },
     listener: { attached: listening.length > 0, souls: listening }, souls: each };
 }

@@ -98,6 +98,13 @@ test('A2: through the program, in a home with two Souls, the name first answers 
   assert.equal(run('listening', '--soul', 'Juniper').soul, JUNIPER);
   assert.equal(run('listening').code, 'which-soul', 'no name: which Soul, as today');
   assert.equal(run('bob', 'listening').code, 'unknown-command');
+  // souls#6438: which Soul teaches the shape: the command as given, once with each Soul's name first.
+  const which = run('look', '--fresh');
+  assert.equal(which.code, 'which-soul');
+  assert.match(which.detail, /name the Soul first: `<soul> <command>`/);
+  assert.deepEqual(which.try.sort(), ['Juniper look --fresh', 'Mira look --fresh']);
+  // `next` is handled before the other commands' words are read: the leading Soul reaches it as --soul <id>.
+  assert.deepEqual(leadingSoul(['juniper', 'next', '--within', '9m'], [{ id: MIRA, name: 'Mira' }, { id: JUNIPER, name: 'Juniper' }]), ['next', '--within', '9m', '--soul', JUNIPER]);
 });
 
 test('A4: a chat with another prefix reads its own in a printed page, never ~/souls', () => {

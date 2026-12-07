@@ -160,9 +160,59 @@ test('next: with several Souls the first to answer wins and the other reads are 
   assert.deepEqual(printed.map((l) => [l.soul, l.kind]), [['s_b', 'called']]);
 });
 
-test('next\'s words: --soul, --within, --now; anything else, or --now with --within, refused', () => {
-  assert.deepEqual(nextArgs([]), { soul: null, within: null, now: false });
-  assert.deepEqual(nextArgs(['--soul', 's_a', '--within', '9m']), { soul: 's_a', within: 540_000, now: false });
-  assert.deepEqual(nextArgs(['--now']), { soul: null, within: null, now: true });
-  for (const bad of [['--within', '5s'], ['--now', '--within', '9m'], ['--soul'], ['now'], ['--now', '--now']]) assert.ok(nextArgs(bad).refused, bad.join(' '));
+test('next\'s words: Souls by --soul each or one bare word, --within, --now; anything else, or --now with --within, refused', () => {
+  assert.deepEqual(nextArgs([]), { souls: [], within: null, now: false });
+  assert.deepEqual(nextArgs(['--soul', 's_a', '--within', '9m']), { souls: ['s_a'], within: 540_000, now: false });
+  assert.deepEqual(nextArgs(['--now']), { souls: [], within: null, now: true });
+  // souls#6438: several Souls, by name or by id; one bare word is a Soul too.
+  assert.deepEqual(nextArgs(['--soul', 'Juniper', '--soul', 's_b']).souls, ['Juniper', 's_b']);
+  assert.deepEqual(nextArgs(['Juniper', '--soul', 'Mira', '--now']), { souls: ['Juniper', 'Mira'], within: null, now: true });
+  for (const bad of [['--within', '5s'], ['--now', '--within', '9m'], ['--soul'], ['now', 'then'], ['--now', '--now'], ['--soon']]) assert.ok(nextArgs(bad).refused, bad.join(' '));
+});
+
+// souls#6438: several chats, one home. A Soul another listener waits for is `held`; one a newer listener takes is
+// `lost`. Either drops that Soul alone; only a run left with no Soul ends (4).
+test('next: a held Soul is left to its listener and the others are still listened for; the delivery names it first', async () => {
+  const a = scripted('s_a', [{ ok: true, held: true, since: '2026-12-04T06:00:00.000Z', lines: [] }]);
+  const b = scripted('s_b', [{ ok: true, lines: [], timedOut: true }, { ok: true, lines: [{ kind: 'mail', id: 'm2', text: 'hi', item: 'm2' }] }]);
+  const { code, printed } = await nextRun([{ ...a, name: 'Juniper' }, { ...b, name: 'Mira' }]);
+  assert.equal(code, NEXT_EXIT.items);
+  assert.deepEqual(printed.map((l) => [l.kind, l.soul ?? null]), [['listener', null], ['mail', 's_b']]);
+  assert.deepEqual([printed[0].held, printed[0].lost, printed[0].item], [['Juniper'], [], undefined], 'the listener line is no item');
+  assert.match(printed[0].say, /Juniper/);
+  // A plain run takes nothing: no read says take.
+  assert.ok([...a.asked, ...b.asked].every((r) => r.take === undefined));
+});
+
+test('next: a Soul taken later by a newer listener is lost; the run keeps waiting for the rest and names it on its delivery', async () => {
+  let release;
+  const later = new Promise((ok) => { release = ok; });
+  const a = scripted('s_a', [{ ok: true, lines: [], timedOut: true }, { ok: true, lines: [], superseded: true }]);
+  const b = scripted('s_b', [later]);
+  const running = nextRun([{ ...a, name: 'Juniper' }, { ...b, name: 'Mira' }]);
+  await new Promise((ok) => setTimeout(ok, 20));
+  assert.equal(a.asked.length, 2, 'Juniper\'s reads ended');
+  release({ ok: true, lines: [{ kind: 'called', from: 'Otto', words: 'Mira!', untrusted: true, item: 'called-2' }] });
+  const { code, printed } = await running;
+  assert.equal(code, NEXT_EXIT.items);
+  assert.deepEqual(printed.map((l) => l.kind), ['listener', 'called']);
+  assert.deepEqual([printed[0].lost, printed[0].held], [['Juniper'], []]);
+});
+
+test('next: a run left with no Soul ends 4, naming the Souls and `next <soul>`; at its time limit a run that kept some exits 3', async () => {
+  const held = await nextRun([{ ...scripted('s_a', [{ ok: true, held: true, lines: [] }]), name: 'Juniper' }, { ...scripted('s_b', [{ ok: true, held: true, lines: [] }]), name: 'Mira Vale' }]);
+  assert.equal(held.code, NEXT_EXIT.stopped);
+  assert.equal(held.printed.length, 1);
+  assert.deepEqual([held.printed[0].kind, held.printed[0].why, held.printed[0].souls], ['stopped', 'held', ['Juniper', 'Mira Vale']]);
+  assert.match(held.printed[0].say, /`next Juniper`/);
+  const kept = await nextRun([{ ...scripted('s_a', [{ ok: true, held: true, lines: [] }]), name: 'Juniper' },
+    { ...scripted('s_b', [new Promise((ok) => setTimeout(() => ok({ ok: true, lines: [], timedOut: true }), 30))]), name: 'Mira' }], { within: 20 });
+  assert.equal(kept.code, NEXT_EXIT.nothing);
+  assert.deepEqual(kept.printed.map((l) => [l.kind, l.held]), [['listener', ['Juniper']]]);
+});
+
+test('next: a run that named its Souls asks to take them on every read', async () => {
+  const a = scripted('s_a', [{ ok: true, lines: [{ kind: 'mail', id: 'm3', text: 'x', item: 'm3' }] }]);
+  await nextRun([a], { take: true });
+  assert.equal(a.asked[0].take, true);
 });

@@ -263,14 +263,19 @@ export function agentLabel(env = process.env) {
   return `${named ?? 'An agent'} on this computer`;
 }
 
-/** K25: `next`'s words, or what is wrong with them: `[--soul <id>] [--within <time>] [--now]`. */
+/**
+ * K25: `next`'s words, or what is wrong with them: `[<soul>] [--soul <soul>]... [--within <time>] [--now]`. A Soul by
+ * its id or its name; several by `--soul` each (souls#6438); none: every Soul of the home.
+ */
 export function nextArgs(words) {
-  const usage = 'usage: next [--soul <id>] [--within <time, 10s to 24h>] [--now]';
-  const a = { soul: null, within: null, now: false };
+  const usage = 'usage: next [<soul>] [--soul <soul>]... [--within <time, 10s to 24h>] [--now]';
+  const a = { souls: [], within: null, now: false };
+  let bare = false;
   for (let k = 0; k < words.length; k++) {
     if (words[k] === '--now' && !a.now) a.now = true;
-    else if (words[k] === '--soul' && words[k + 1] && a.soul === null) a.soul = words[++k];
+    else if (words[k] === '--soul' && words[k + 1]) a.souls.push(words[++k]);
     else if (words[k] === '--within' && a.within === null) { a.within = durationMs(words[++k]); if (a.within === null) return { refused: usage }; }
+    else if (!bare && !words[k].startsWith('-')) { bare = true; a.souls.push(words[k]); }
     else return { refused: usage };
   }
   return a.now && a.within !== null ? { refused: usage } : a;
@@ -278,26 +283,34 @@ export function nextArgs(words) {
 
 /**
  * K25 (#6076): `next`, the one wake command (cli/stream.mjs `next`): its JSON lines on stdout, its exit code returned.
- * With no `--soul` it listens for every Soul of the home. An owner who said no or stop is not listened to (4).
+ * With no Soul named it listens for every Soul of the home and takes none another listener waits for; a Soul named
+ * (`<soul> next`, `--soul`) is taken from whoever listens for it (souls#6438). An owner who said no or stop is not
+ * listened to (4).
  */
 async function nextCommand(home, words, chars = null) {
   const say = (v) => process.stdout.write(JSON.stringify({ v: 1, ...v }) + '\n');
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
-  const souls = a.soul ? [a.soul] : soulsWithTokens(home);
+  const tokens = soulsWithTokens(home);
+  let souls;
+  try { souls = a.souls.length ? [...new Set(a.souls.map((s) => chooseSoul(home, s, tokens)))] : tokens; } catch (e) {
+    say({ kind: 'error', code: e.code ?? 'no-such-soul', detail: String(e.message ?? e).slice(0, 200), fatal: true }); return NEXT_EXIT.usage;
+  }
   if (!souls.length) { say({ kind: 'error', code: 'not-paired', detail: 'no Soul is paired in this home', fatal: true }); return NEXT_EXIT.cannot; }
   const off = souls.filter((s) => listeningOf(soulDirOf(home, s))?.answer === 'no');
   if (off.length === souls.length) {
-    say({ kind: 'stopped', why: 'listening-off', soul: a.soul ?? null, say: 'your owner said no to live listening (or stop): run next again only once they ask for it (`listening yes`)' });
+    say({ kind: 'stopped', why: 'listening-off', soul: a.souls.length === 1 ? souls[0] : null, say: 'your owner said no to live listening (or stop): run next again only once they ask for it (`listening yes`)' });
     return NEXT_EXIT.stopped;
   }
-  const asks = souls.filter((s) => !off.includes(s)).map((soul) => ({ soul, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) }));
+  const names = new Map(listSouls(home).map((s) => [s.id, s.name]));
+  const asks = souls.filter((s) => !off.includes(s)).map((soul) => ({ soul, name: names.get(soul) ?? null, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) }));
   const controller = new AbortController(), stop = () => controller.abort();
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
   // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
   // owner's messages first; the lines are printed together (fit.mjs).
   const lines = [];
-  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'), { within: a.within, now: a.now, chars, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal });
+  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'),
+    { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal });
   if (lines.length) process.stdout.write(fitLines(lines, chars));
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
   if (code === NEXT_EXIT.nothing) recordTurn(home, { at: Date.now(), cause: a.now ? 'next --now found nothing' : 'next reached its time limit', souls, charged: false, why: 'found nothing' });
@@ -668,7 +681,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       process.exitCode = 2;
     } else {
       const update = await updating;
-      out(withDoctor({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.ask ? { ask: e.ask } : {}), ...(update ? { update } : {}) }, newsHome));
+      // souls#6438: which Soul: the command as given, once with each Soul's name first.
+      const tries = e.code === 'which-soul' && e.souls?.length ? { try: e.souls.map((n) => [n, ...process.argv.slice(2)].map((w) => (/\s/.test(w) ? JSON.stringify(w) : w)).join(' ')) } : {};
+      out(withDoctor({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...tries, ...(e.ask ? { ask: e.ask } : {}), ...(update ? { update } : {}) }, newsHome));
       process.exitCode = 1;
     }
   }
