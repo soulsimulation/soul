@@ -8,6 +8,14 @@ import { randomUUID } from 'node:crypto';
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 const holderOf = (dir) => { try { return JSON.parse(readFileSync(join(dir, 'holder.json'), 'utf8')); } catch { return null; } };
+// Windows (souls#6700): a folder another process is reading in (its holder.json open) is not removed until it closes
+// the file (EPERM, EBUSY, ENOTEMPTY), and a folder still being removed refuses a new one of its name (EPERM, EACCES).
+// Removing tries a few times; a folder that will not go is left, and is taken over as any stale lock is.
+const remove = (dir) => {
+  try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 10 }); } catch (e) {
+    if (!['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY'].includes(e.code)) throw e;
+  }
+};
 
 /** Takes `<home>/locks/<name>.lock` once: a release function, or null when another process holds it. */
 export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
@@ -15,6 +23,7 @@ export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
   mkdirSync(join(home, 'locks'), { recursive: true, mode: 0o700 });
   for (let tries = 0; tries < 2; tries++) {
     try { mkdirSync(dir, { mode: 0o700 }); } catch (e) {
+      if (process.platform === 'win32' && (e.code === 'EPERM' || e.code === 'EACCES')) return null; // being removed: held
       if (e.code !== 'EEXIST') throw e;
       // A folder just made has no holder written yet: only its age makes it stale then.
       const held = holderOf(dir);
@@ -25,12 +34,12 @@ export function takeHomeLock(home, name, { staleMs = 10_000 } = {}) {
       // Taken over: moved aside first, so two takers cannot both remove it and both make it.
       const aside = `${dir}.${randomUUID()}.stale`;
       try { renameSync(dir, aside); } catch { continue; }
-      rmSync(aside, { recursive: true, force: true });
+      remove(aside);
       continue;
     }
     const token = randomUUID();
     writeFileSync(join(dir, 'holder.json'), JSON.stringify({ pid: process.pid, token }) + '\n', { mode: 0o600 });
-    return () => { if (holderOf(dir)?.token === token) rmSync(dir, { recursive: true, force: true }); };
+    return () => { if (holderOf(dir)?.token === token) remove(dir); };
   }
   return null;
 }

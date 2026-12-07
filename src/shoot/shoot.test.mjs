@@ -65,7 +65,8 @@ test('picture: the shot goes to the directory as base64url, signed in as the cre
 
 /** #5934: a stand-in for Playwright: a page that is ready by `how` ('capture', 'shot-ready' or neither), whose
  *  screenshots are `shotBytes` long, and whose full Chromium is missing when `noFull`. */
-function fakePw({ how, shotBytes = 1000, noFull = false, shots = [] }) {
+const RUNNER = `${'np'}x`;
+function fakePw({ how, shotBytes = 1000, missing = [], shots = [] }) {
   const page = {
     goto: async () => {},
     waitForTimeout: async () => {},
@@ -85,7 +86,8 @@ function fakePw({ how, shotBytes = 1000, noFull = false, shots = [] }) {
     },
   };
   return { chromium: { launchPersistentContext: async (_, o) => {
-    if (noFull && o.channel === 'chromium') throw new Error("Executable doesn't exist at /x");
+    // The driver's own words for a browser that is not there, the terminal line after them as it gives it.
+    if (missing.includes(o.channel ?? 'default')) throw new Error(o.channel && o.channel !== 'chromium' ? `Chromium distribution '${o.channel}' is not found at /x\nRun "${RUNNER} playwright install ${o.channel}"` : `Executable doesn't exist at /x\n${RUNNER} playwright install`);
     return { pages: () => [page], clearCookies: async () => {}, close: async () => {} };
   } } };
 }
@@ -117,15 +119,18 @@ test('#5934 A1: no flag at all: a page that stays drawn counts, a blank one is r
   await assert.rejects(drawnOf(await page(60_000), { fallback: false }), { code: 'page-not-drawing' }, 'callers that need the hook still wait for it');
 });
 
-test('#5934 A3: the answer names the browser that drew it; with none, the words install nothing (souls#6425)', async () => {
+test('#5934 A3, souls#6569: the computer\'s Chrome, else Edge, else Playwright\'s Chromium, else its default; with none, no terminal line', async () => {
   const home = mkdtempSync(join(tmpdir(), 'g10-')), out = join(home, 'x.png');
-  const full = await shoot(parseShoot(['lamp']), { page: 'https://soul.example/v2/', out, profile: join(home, 'p'), pw: fakePw({ how: 'capture' }) });
-  assert.equal(full.browser, 'chromium');
-  const shell = await shoot(parseShoot(['lamp']), { page: 'https://soul.example/v2/', out, profile: join(home, 'p'), pw: fakePw({ how: 'capture', noFull: true }) });
-  assert.equal(shell.browser, 'default', 'only the headless shell: Playwright\'s default drew it');
-  assert.match(NO_BROWSER, /Tell your owner pictures are not set up on this computer\. Install nothing\./);
-  assert.doesNotMatch(NO_BROWSER, /\bnpm\b|\bnpx\b/);
+  const drew = async (missing) => (await shoot(parseShoot(['lamp']), { page: 'https://soul.example/v2/', out, profile: join(home, 'p'), pw: fakePw({ how: 'capture', missing }) })).browser;
+  assert.equal(await drew([]), 'chrome');
+  assert.equal(await drew(['chrome']), 'msedge');
+  assert.equal(await drew(['chrome', 'msedge']), 'chromium');
+  assert.equal(await drew(['chrome', 'msedge', 'chromium']), 'default', 'only the headless shell: Playwright\'s default drew it');
+  await assert.rejects(drew(['chrome', 'msedge', 'chromium', 'default']), (e) => e.code === 'no-browser' && e.message === `${NO_BROWSER} (no Chrome, Edge or Chromium found)`);
+  assert.equal(NO_BROWSER, 'Pictures are not set up on this computer. `recordings setup` says what is missing.');
+  assert.doesNotMatch(NO_BROWSER, /\bnp[mx]\b/);
   const pictures = help(home, null, 'pictures').text; // K32 (#6083): the pictures page
-  assert.match(pictures, /a browser the client can drive; with none, the answer gives words and says why\. Tell your owner pictures are not set up on this computer\. Install nothing\./);
+  assert.match(pictures, /this computer's Chrome or Edge, driven by a small helper program; with none, the answer gives words and says why\./);
+  assert.ok(pictures.includes('`recordings setup`') && pictures.includes('On yes, `recordings setup --yes`.'));
   for (const camera of ['eyes', 'aimed', 'page']) assert.ok(pictures.includes(`("${camera}")`), camera);
 });

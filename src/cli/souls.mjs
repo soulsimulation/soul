@@ -192,6 +192,8 @@
 //                                             one list, newest first, one row per place and stretch, within 2,000
 //                                             characters (K56, ../shoot/moments.mjs); `recordings film <row id>` films one,
 //                                             `recordings clip <row id> [--seconds 10..30]` records it (K57, ../shoot/clip.mjs)
+//   souls.mjs recordings setup [--yes [--browser]]   what pictures need on this computer, installing nothing; with the
+//                                             owner's yes, the pinned driver into the home (souls#6569, ../shoot/setup.mjs)
 //   souls.mjs news [--all|--new]              platform news from the sites of this home's worlds, asked now: unread (or the
 //                                             last 50), then read; --new: how many and the newest title, none read.
 //                                             Any other command mentions what the last check saw once (#3708, #6072)
@@ -249,7 +251,7 @@ import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
 import { LOCAL, OPS, requestOf, scheduleAddArgs } from './request.mjs';
-import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, listen, newCrew, nextOf, riseFirst } from './act-wait.mjs';
+import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, riseFirst } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, takeChars } from './fit.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
@@ -825,7 +827,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // #5375: `join` and `carry open` are several steps, each waited for to its end, in one call.
       // #5670: a step of these waits to its end whatever arrives (a crew is never left half-formed); the message waits
       // in `pending` and `listen` until the command answers. A single act or look returns when one arrives.
-      const ended = async (r) => actEnd(ask, await ask(r, ms), { ms: actWaitMs(r), mail: false });
+      // souls#6710: a join's steps wait to their end (`joinStepMs`): one still going has not joined
+      const ended = async (r) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(req, r), mail: false });
       const steps = req.op === 'join' ? () => joinSteps((r) => ask(r, ms), req, ended)
         : req.op === 'carry' && req.do === 'open' ? () => openSteps((r) => ask(r, ms), req, ended) : null;
       // Seated, an act waited for that the client's own check knows the world would refuse is not sent: it rises first.

@@ -388,7 +388,8 @@ export async function creatorOp(req) {
         const row = req.node !== undefined ? rows.get(String(req.node)) : roots.length === 1 ? roots[0] : undefined;
         if (!row) return { ok: false, code: req.node !== undefined ? 'edit.node-missing' : 'which-root', detail: req.node !== undefined ? `${req.node} is not in the copy` : `${roots.length} roots: name one with node` };
         const pairs = JSON.parse(row.own).find(([k]) => Number(k) === 6)?.[1] ?? [];
-        return { id: row.id, fields: Object.fromEntries(pairs.map(([k, v]) => [String(k), v])) };
+        // #6449: and the public words its words fields hold, by field number (a field itself names only a reference)
+        return { id: row.id, fields: Object.fromEntries(pairs.map(([k, v]) => [String(k), v])), ...(row.words ? { words: row.words } : {}) };
       }, { now: true });
     }
     case 'edit': {

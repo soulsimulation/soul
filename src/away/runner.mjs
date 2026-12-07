@@ -121,11 +121,13 @@ export function runAgent({ home, script, command, harness, template, turn, env =
     const file = typeof command === 'string' ? command : command?.file;
     const child = spawnAgent(file, [...(typeof command === 'object' ? command.prefix ?? [] : []), ...args], { cwd: home, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'ignore'],
       env: { ...clean, PATH: turnPath(mode.path ?? env.PATH), SOULS_HOME: home, SOULS_AWAY_TURN_ID: turn.turnId, SOULS_AWAY_GENERATION: turn.generation } });
+    // souls#6704: the leader had started by now, so a later process given its pid is told apart from it (process.mjs).
+    const startedBy = Date.now();
     const out = usageLines(child.stdout);
     let started = false, ending = false;
     const activeFile = join(area(home), 'child.json');
     // Record synchronously, before yielding to spawn callbacks or another setup command.
-    if (child.pid) writeFileSync(activeFile, JSON.stringify({ pid: child.pid, turnId: turn.turnId, generation: turn.generation }), { mode: 0o600 });
+    if (child.pid) writeFileSync(activeFile, JSON.stringify({ pid: child.pid, started: startedBy, turnId: turn.turnId, generation: turn.generation }), { mode: 0o600 });
     const stop = () => { void stopOwnedChild(home).catch(() => {}); };
     const limit = setTimeout(() => { finish({ ok: false, started, code: 'away-turn-time-limit' }); }, limitMs);
     const finish = async (v) => {

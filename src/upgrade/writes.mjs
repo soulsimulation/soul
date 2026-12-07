@@ -18,7 +18,7 @@ export const IN_HOME = [
   ['bin/skill-*.md', 'the skill kept back with it'],
   ['bin/.eden.mjs.next', 'the new client, checked, before it is renamed into place'],
   ['bin/.skill.md.next', 'the new skill, the same way'],
-  ['bin/lib/**', 'the daemon\'s library of each kept version'],
+  ['bin/lib/**', 'the daemon\'s library of each kept version (its hash\'s folder); the picture driver and its browser (node_modules/, browsers/, souls#6569) are left as they are'],
   ['bin/client/**', 'the client\'s modules, unpacked by the loader; versions no longer kept are removed'],
   // The crossing of a Soul of the earlier client line (upgrade.mjs) and its rollback.
   ['credentials.json', 'a crossing adds the Soul\'s new token and moves its old entry, untouched, under formerly; a rollback the reverse'],

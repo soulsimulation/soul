@@ -101,7 +101,7 @@ test('daemons lists every daemon across homes; doctor names what reap stops; rea
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
   child.detached = true; kids.push(child);
   mkdirSync(join(h1, 'away', 'turn.lock'), { recursive: true });
-  writeFileSync(join(h1, 'away', 'child.json'), JSON.stringify({ pid: child.pid, turnId: 't1' }));
+  writeFileSync(join(h1, 'away', 'child.json'), JSON.stringify({ pid: child.pid, started: Date.now(), turnId: 't1' }));
   writeFileSync(join(h1, 'away', 'turn.lock', 'owner.json'), JSON.stringify({ pid: 2 ** 30, token: 'x' }));
 
   // This machine's process table, kept to this test's homes: the owner's own daemons are never touched here.
