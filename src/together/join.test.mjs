@@ -624,9 +624,9 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
 // `part` as fixtures, as souls#6592 writes them), the one with the fewest holders first.
 const GAMES = ['games/chess_table', 'games/card_table', 'play/pool_table', 'play/petanque_piste', 'play/tennis_court', 'play/see_saw', 'play/frisbee'];
 const opened = (e) => ({ ...e, roles: Object.fromEntries(Object.entries(e.roles).map(([k, v]) => [k, k === 'now' ? v : { ...v, open: true }])) });
-const thingAt = (entry, tid, { linked = {}, standing = [], x = 0, z = 4 } = {}) => {
+const thingAt = (entry, tid, { linked = {}, standing = [], x = 0, z = 4, more = [] } = {}) => {
   const ek = { [entry.kind]: entry }, ee = (r) => (r ? ek[r.entry ?? r.kind] : null);
-  const rows = rowsOf([[tid, Object.defineProperty({ id: tid, name: local6477(entry.kind), kind: entry.kind, parent: ground, pos: [x * 1e6, 0, z * 1e6] }, 'linked', { value: linked })]]);
+  const rows = rowsOf([[tid, Object.defineProperty({ id: tid, name: local6477(entry.kind), kind: entry.kind, parent: ground, pos: [x * 1e6, 0, z * 1e6] }, 'linked', { value: linked })], ...more]);
   for (const [who, slot] of standing) Object.defineProperty(rows.get(who), 'slot', { value: slot }).parent = tid;
   const ctx = (as = me, ids = mine) => ({ served, kinds: ek, mine: ids, me: as, metres: metresOf(rows), entryOf: ee, at: placer(rows, (k) => rows.get(k)?.slot ?? null, ee) });
   return { rows, ctx };
@@ -790,4 +790,75 @@ test('souls#6477 A5: no answer under src/together names together leave, carry le
     const code = readFileSync(join(dir, f), 'utf8').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
     assert.doesNotMatch(code, /(together|carry|converse) leave/, f);
   }
+});
+
+// soulsimulation/souls#6490: two sides and a score, as the pétanque piste's and the quiz's short files write them
+// (`content/activities/` on the world side): two open roles of the same most, one own place each per member, a stage
+// (`roles.now.stage`), a winner and one `_score` count per side. A fixture of the generated entry's roles, forms and
+// state until the kit carries them.
+const sidesEntry = (kind, most) => {
+  const sides = ['side_a', 'side_b'], field = (n, type, more) => ({ n, type, ...more, audience: { rule: 'everyone' } });
+  const slots = Object.fromEntries(sides.flatMap((s) => Array.from({ length: most }, (_, k) => [`${s}_${k + 1}`, { admits: 'body', most: 1, at_mm: [0, 0, 0], stand: `by_${s}_${k + 1}` }])));
+  const forms = Object.fromEntries(sides.flatMap((s) => [
+    [`join_${s}`, { who: 'anyone', starts: 'act', takes: { place: { type: 'slot', select: { of: 'free_slots', in: 'this', anchor: 'me', order: 'nearest', rank: 1 } } },
+      effects: [{ change: 'link', link: s, from: 'actor' }, { change: 'reparent', what: 'actor', into: { arg: 'place' } }] }],
+    [`leave_${s}`, { who: { link: s }, starts: 'act', effects: [{ change: 'unlink', link: s, from: 'actor' }, { change: 'reparent', what: 'actor', into: 'here' }] }],
+  ]));
+  const own = (s) => Object.keys(slots).filter((k) => k.startsWith(s));
+  return { kind, state: { phase: field(28, 'enum', { values: ['playing', 'over'], default: 'playing' }), winner: field(29, 'enum', { values: ['none', 'side_a', 'side_b'], default: 'none' }),
+    side_a_score: field(30, 'int', { unit: 'count', default: 0 }), side_b_score: field(31, 'int', { unit: 'count', default: 0 }) },
+  links: { side_a: { n: 1, from: 'body', most }, side_b: { n: 2, from: 'body', most } }, slots, forms,
+  roles: { side_a: { need: 'required', open: true, places: { in: 'this', slots: own('side_a') } }, side_b: { need: 'required', open: true, places: { in: 'this', slots: own('side_b') } }, now: { stage: 'phase' } } };
+};
+const [eve6490, fay, gus] = [46, 47, 48].map(id);
+const extra = [body(46, 'Eve', 5, 0), body(47, 'Fay', 5, 1), body(48, 'Gus', 5, 2)];
+/** The plan of a plain join by `w` at a sides entry, the earlier joiners (`held`: [body, role, slot]) linked and standing in their places. */
+const sidesPlan = (entry, tid, w, held) => {
+  const linked = Object.fromEntries(['side_a', 'side_b'].map((r) => [`eden:${r}`, held.filter(([, x]) => x === r).map(([b]) => b)]));
+  const { rows, ctx } = thingAt(entry, tid, { linked, standing: held.map(([b, , s]) => [b, s]), more: extra });
+  return joinPlan(rows, { activity: tid }, ctx(w, [w]));
+};
+/** Plain joins one after another; each takes the role and own place its plan names. */
+const joinsAt = (entry, tid, who, held = []) => who.map((w) => {
+  const p = sidesPlan(entry, tid, w, held);
+  assert.ok(p.form, JSON.stringify(p));
+  held.push([w, p.role, Object.keys(entry.slots).indexOf(p.act[1].split('=')[1]) + 1]);
+  return p.role;
+});
+
+test('souls#6490 A1: four plain joins at a piste of two sides end two and two; a fifth goes to the smaller side', () => {
+  const piste = sidesEntry('eden:petanque_piste', 3), pid = id(83), held = [];
+  assert.deepEqual(joinsAt(piste, pid, [ada, bo, cy, me], held), ['side_a', 'side_b', 'side_a', 'side_b']);
+  assert.equal(new Set(held.map(([, , s]) => s)).size, 4, 'four own places');
+  // Ada (side_a) leaves: one against two, so Eve takes side_a
+  held.splice(0, 1);
+  assert.deepEqual(joinsAt(piste, pid, [eve6490], held), ['side_a']);
+  // two and two again plus one: the next fills the other side; three and three is every place
+  assert.deepEqual(joinsAt(piste, pid, [ada, fay], held), ['side_a', 'side_b']);
+  assert.equal(sidesPlan(piste, pid, gus, held).code, 'seats-full');
+});
+
+test('souls#6490 A2, A3: look reads a game\'s stage, its winner and each side\'s count; a new game clears them', () => {
+  for (const [kind, most, target] of [['eden:petanque_piste', 3, 13], ['eden:quiz', 4, 5]]) {
+    const entry = sidesEntry(kind, most), tid = id(84), word = kind.replace(/^eden:/, '').replace(/_/g, ' ');
+    const at = (fields, as = me) => {
+      const { rows, ctx } = thingAt(entry, tid, { linked: { 'eden:side_a': [ada], 'eden:side_b': [bo] }, standing: [[ada, 1], [bo, most + 1]] });
+      Object.defineProperty(rows.get(tid), 'fields', { value: new Map(fields) });
+      return toJoinLines(openNear(rows, ctx(as, as === me ? mine : [as])), [], { nameOf: (k) => rows.get(k)?.name ?? k })[0];
+    };
+    // Over: the winner and the count, as the record holds them (an enum by its name, a count as a big integer)
+    const over = [[28, 'eden:over'], [29, 'eden:side_a'], [30n, BigInt(target)], [31n, 9n % BigInt(target)]];
+    const said = `over (phase), side_a (winner), ${target} (side_a_score), ${9 % target} (side_b_score)`;
+    const seen = at(over);
+    assert.ok(seen.startsWith(`the ${word} (${tid}, `) && seen.includes(` m, ${said}) has free places: side_a (${most - 1}), side_b (${most - 1}). `) && seen.endsWith(`\`join ${tid}\``), seen);
+    assert.equal(at(over, ada), `you are the side_a at the ${word} (${tid}, ${said}): stay as long as you like; to go: \`leave ${tid}\``);
+    // A new game: every field at its default again (a field never written reads as its default); a winner of `none`
+    // says nothing, as any enum at its `none` default (souls#6867)
+    const fresh = 'playing \\(phase\\), 0 \\(side_a_score\\), 0 \\(side_b_score\\)';
+    assert.match(at([[28, 'eden:playing'], [29, 'eden:none'], [30, 0], [31, 0]]), new RegExp(`, ${fresh}\\) has free places`));
+    assert.match(at([]), new RegExp(`, ${fresh}\\) has free places`));
+  }
+  // No stage, nothing said: the tennis court's line is as it was
+  const court = thingAt(opened(entryAt('play/tennis_court.json')), id(85));
+  assert.doesNotMatch(toJoinLines(openNear(court.rows, court.ctx()), [], { nameOf: (k) => k })[0], /phase|_score/);
 });

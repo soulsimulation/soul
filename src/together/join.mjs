@@ -387,6 +387,21 @@ export function floorLink(entry) {
   return typeof f === 'string' && entry.links?.[f] && !entry.roles[f] ? f : null;
 }
 
+/** A field the copy holds by number, or by number as a big integer. */
+const fieldAt = (fields, n) => (fields instanceof Map ? fields.get(n) ?? fields.get(BigInt(n)) : undefined);
+
+/**
+ * soulsimulation/souls#6490: a thing with a stage (its entry's `roles.now.stage`) also says each count everyone sees
+ * whose name ends in `_score` (a side's count), in the entry's order, as its record holds it (a field never written is
+ * its default): `13 (side_a_score)`. Its stage and winner are enums, said with the rest of its state. `[]` otherwise.
+ */
+export function scoresOf(row, entry) {
+  if (typeof entry?.roles?.now?.stage !== 'string') return [];
+  return Object.entries(entry.state ?? {})
+    .filter(([k, d]) => d?.type === 'int' && k.endsWith('_score') && Number.isInteger(d.n) && (d.audience?.rule ?? 'everyone') === 'everyone')
+    .map(([k, d]) => `${Number(fieldAt(row?.fields, d.n) ?? d.default ?? 0)} (${k})`);
+}
+
 /** The free places of a thing's roles as the agent names them: `listener (4)`. */
 const roleFree = (roles) => roles.filter((r) => r.free > 0).map((r) => (r.most > 1 ? `${r.role} (${r.free})` : r.role)).join(', ');
 
@@ -395,7 +410,7 @@ const roleFree = (roles) => roles.filter((r) => r.free > 0).map((r) => (r.most >
  * free places, the role this Soul holds (`mine`), within `within` metres; for a thing whose entry's floor is a link of
  * its own (`floorLink`), who holds it (`floor`: the others' bodies, and whether this Soul does); and its public state
  * as `find` words it (`state`, souls#6867: a band's `playing` and its `tune`), the facts its entry publishes to all,
- * but an enum at its `none` default.
+ * but an enum at its `none` default, then a staged thing's counts (`scoresOf`, souls#6490).
  * → [{id, thing: true, word, roles, mine, m, state, floor?: {by, mine}}]
  */
 /** The enum value that means the field holds nothing (souls#6867: a band's `tune` once it stops). */
@@ -412,7 +427,7 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     // souls#6867: an enum whose entry names `none` as its default says nothing while it holds it (a band with no tune)
     const fields = stateDefsOf(entryOf(r)).fields, st = stateOf(r, { fields });
     for (const [name, d] of fields) if (d.type === 'enum' && d.default === NONE && st[name] === NONE) delete st[name];
-    const state = stateWordsOf(st).map((w) => w.said);
+    const state = [...stateWordsOf(st).map((w) => w.said), ...scoresOf(r, entryOf(r))];
     out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state,
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
