@@ -11,7 +11,10 @@
 // (the world address its first `pair` named; else the first world of a trusted origin, for a home today's client
 // brought), and `config.clientLib`, each kept version's library folder, `.souls/bin/lib/<the wasm's sha256, 16 hex>/`.
 //
-// Carried over (docs/architecture/souls.md, "The Souls home"): only that site is asked; no redirect is followed
+// Carried over (docs/architecture/souls.md, "The Souls home"): a client is installed only from a trusted world, the
+// home's site or a world of its origin or of `config.trustedOrigins`, and only over https or on this machine
+// (`trustedWorld`, souls#6435); the home's other worlds are asked only what they say (their floor, the client they
+// recommend), never installed from. No redirect is followed
 // (`upgrade.redirect`); every file is checked by length, hash and (client and skill) version before anything is
 // written (`upgrade.mismatch`, the home left byte for byte as it was); one version is kept back; a running daemon
 // hands over: it is stopped, and the new client starts the Soul's next one. Each intent's sequence is on disk before
@@ -92,19 +95,39 @@ export function standingOf({ have, haveLine, soulClient, world, kitProtocol = KI
 }
 
 /**
- * souls#6435: what a home's worlds say together, from each world's facts (`{site, served, minVersion, world}`, null for
- * a world that did not answer): the highest floor; the client to run, the lowest one recommended at or above that floor
- * (every world accepts it), from the world `from`; `heldBy`, that world's site when another recommends a newer one; and
- * the lowest protocol named.
+ * souls#6435: whether the home installs a client from `site`: https or this machine (as auto.mjs's `trustedSite`), and
+ * the home's own site, a world of its origin, or one of `config.trustedOrigins`. Any other world is only asked.
+ */
+export function trustedWorld(cfg, site) {
+  let u;
+  try { u = new URL(site); } catch { return false; }
+  const here = u.protocol === 'http:' && (['localhost', '[::1]'].includes(u.hostname) || /^127\.\d+\.\d+\.\d+$/.test(u.hostname));
+  if (u.protocol !== 'https:' && !here) return false;
+  const home = siteOfHome(cfg);
+  let origin = null;
+  try { origin = home ? new URL(home).origin : null; } catch { /* none */ }
+  return site === home || u.origin === origin || (cfg.trustedOrigins ?? []).includes(u.origin);
+}
+
+/**
+ * souls#6435: what a home's worlds say together, from each world's facts (`{site, trusted, served, minVersion, world}`,
+ * null for a world that did not answer). Only a trusted world's client is ever taken (`trustedWorld`). A floor some
+ * trusted world's client meets counts for the home: the highest is `floor`. A floor none meets is `unmet` (that world's
+ * Souls are refused, never the home's others). The client to run is the lowest trusted one at or above `floor`, from the
+ * world `from`; `heldBy` is that world's site when another trusted world recommends a newer one; `protocol` the lowest.
  */
 export function windowOf(worlds) {
   const known = worlds.filter(Boolean);
-  const floor = known.map((w) => w.minVersion).filter((v) => X_Y_Z.test(v ?? '')).reduce((a, b) => (newer(b, a) ? b : a), null);
-  const offers = known.filter((w) => X_Y_Z.test(w.served ?? '')).sort((a, b) => (a.served === b.served ? 0 : newer(a.served, b.served) ? 1 : -1));
-  const pick = offers.find((w) => !floor || !newer(floor, w.served)) ?? offers.at(-1) ?? null;
+  const offers = known.filter((w) => w.trusted && X_Y_Z.test(w.served ?? '')).sort((a, b) => (a.served === b.served ? 0 : newer(a.served, b.served) ? 1 : -1));
+  const top = offers.at(-1)?.served ?? null;
+  const floors = known.filter((w) => X_Y_Z.test(w.minVersion ?? ''));
+  const met = floors.filter((w) => !newer(w.minVersion, top ?? '0.0.0'));
+  const floor = met.map((w) => w.minVersion).reduce((a, b) => (newer(b, a) ? b : a), null);
+  const pick = offers.find((w) => !floor || !newer(floor, w.served)) ?? null;
   const protocols = known.map((w) => w.world?.protocol).filter(Number.isInteger);
   return { served: pick?.served ?? null, from: pick?.site ?? null, floor, protocol: protocols.length ? Math.min(...protocols) : null,
-    heldBy: pick && offers.some((w) => newer(w.served, pick.served)) ? pick.site : null };
+    heldBy: pick && offers.some((w) => newer(w.served, pick.served)) ? pick.site : null,
+    unmet: floors.filter((w) => !met.includes(w)).map((w) => ({ site: w.site, floor: w.minVersion })) };
 }
 const skillVersion = (text) => /^---\n[\s\S]*?^\s*version:\s*"?([0-9][0-9.]*)"?\s*$/m.exec(text)?.[1];
 
@@ -309,9 +332,9 @@ export async function versionReport({ home, version, now, within }) {
   await clientUpdate({ home, version, now, within, fresh: true }).catch(() => null);
   const v = clientVersions(home), local = v.local ?? version ?? null, copies = skillCopies(home);
   const clientBehind = !!(v.served && local && servedIsNewer(home, v.served, local) && v.served !== readConfig(home).skippedClient);
-  const { standing, say, heldBy } = keptStanding(home, local) ?? standingOf({ have: local, haveLine: installedLine(home) });
+  const { standing, say, heldBy, unmet } = keptStanding(home, { have: local, haveLine: installedLine(home) }) ?? standingOf({ have: local, haveLine: installedLine(home) });
   return { local, served: v.served, skill: v.skill, copies, latest: clientBehind ? v.served : local, behind: clientBehind || copies.some((x) => x.behind),
-    standing, say, ...(heldBy ? { heldBy } : {}) };
+    standing, say, ...(heldBy ? { heldBy } : {}), ...(unmet?.length ? { unmet } : {}) };
 }
 
 /**
@@ -419,6 +442,8 @@ async function bundleStep({ home, version, within, still = null }) {
   // souls#6435: every world of the home is asked (the home's site's refusal is this step's); the client taken is the
   // newest each of them accepts, fetched from a world that serves it and checked against that world's description.
   const { answers, window: w } = await askWorlds(home, cfg, within, Date.now(), { strict: true, keep: false });
+  // `from` is a trusted world (windowOf takes no other's client), and is checked again here, on the path that installs.
+  if (w.from && !trustedWorld(cfg, w.from)) throw new Refused('upgrade.untrusted', `${w.from} is not a world this home installs from`);
   const held = w.heldBy ? { heldBy: worldNamed(cfg, w.heldBy) } : {};
   const c = w.from ? answers.find((a) => a?.site === w.from).soulClient : null;
   const under = standingOf({ have, haveLine: installedLine(home), soulClient: { version: w.served, minVersion: w.floor } }).standing === 'too-old';
@@ -553,7 +578,7 @@ async function askWorlds(home, cfg, within, now, { strict = false, keep = true }
       supported: Array.isArray(c.supported) ? c.supported.filter((v) => X_Y_Z.test(v ?? '')) : null,
       world: a.world ? { release: a.world.release ?? null, protocol: Number.isInteger(a.world.protocol) ? a.world.protocol : null, kit: a.world.kit ?? null } : null };
   });
-  const window = windowOf(facts.map((f, i) => f && { site: sites[i], ...f }));
+  const window = windowOf(facts.map((f, i) => f && { site: sites[i], trusted: trustedWorld(cfg, sites[i]), ...f }));
   if (keep) try {
     const kept = { site: sites[0], at: now, served: window.served, worlds: Object.fromEntries(sites.map((s, i) => [s, facts[i]])) };
     writeFileSync(join(home, `${CHECKED}.${process.pid}.tmp`), JSON.stringify(kept) + '\n', { mode: 0o600 });
@@ -562,17 +587,18 @@ async function askWorlds(home, cfg, within, now, { strict = false, keep = true }
   return { answers, window };
 }
 /**
- * souls#6435: where the client in use stands, from the kept check alone (no request): `standingOf` against the home's
- * worlds together (`windowOf`), with `heldBy`, the name of the world that keeps the home on an older client. Null when
- * nothing is kept for the home's site.
+ * souls#6435: where a client stands, from the kept check alone (no request): `standingOf` against the home's worlds
+ * together (`windowOf`), with `heldBy`, the name of the world that keeps the home on an older client, and `unmet`, each
+ * world whose floor no trusted world's client meets, by name. `have` is the client judged: the one running, else the
+ * home's (`config.client`); `haveLine` its line, else the installed file's. Null when nothing is kept for the home's site.
  */
-export function keptStanding(home, version = null) {
+export function keptStanding(home, { have = null, haveLine } = {}) {
   const cfg = readConfig(home), site = siteOfHome(cfg), kept = readKept(home);
   if (!site || kept?.site !== site || !kept.worlds || typeof kept.worlds !== 'object') return null;
-  const w = windowOf(Object.entries(kept.worlds).map(([s, f]) => f && typeof f === 'object' && { site: s, ...f }));
-  const have = cfg.client ?? version ?? null;
-  return { ...standingOf({ have, haveLine: installedLine(home), soulClient: { version: w.served, minVersion: w.floor }, world: { protocol: w.protocol } }), have,
-    heldBy: w.heldBy ? worldNamed(cfg, w.heldBy) : null };
+  const w = windowOf(Object.entries(kept.worlds).map(([s, f]) => f && typeof f === 'object' && { site: s, ...f, trusted: trustedWorld(cfg, s) }));
+  const judged = have ?? cfg.client ?? null;
+  return { ...standingOf({ have: judged, haveLine: have ? haveLine : installedLine(home), soulClient: { version: w.served, minVersion: w.floor }, world: { protocol: w.protocol } }),
+    have: judged, heldBy: w.heldBy ? worldNamed(cfg, w.heldBy) : null, unmet: w.unmet.map((u) => ({ world: worldNamed(cfg, u.site), floor: u.floor })) };
 }
 
 /**

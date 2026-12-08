@@ -244,7 +244,7 @@ import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
 import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
-import { clientUpdate, clientVersions, keptStanding, upgradeBundle, versionReport } from '../upgrade/served.mjs';
+import { clientUpdate, clientVersions, keptStanding, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
@@ -707,21 +707,43 @@ async function schedule(home, named, { sub, args, until, missed }) {
 export const FLOOR_FREE = new Set(['upgrade', 'version', 'doctor', 'help', 'export']);
 const FLOOR_MARK = 'SOULS_FLOOR_UPGRADED';
 /**
+ * souls#6435: the version of the client running here: an unpacked served client runs from
+ * `<home>/bin/client/<version>-<digest>/` (served/loader.mjs), and an MCP server's commands run that same copy for as long
+ * as the server lives, whatever the home has installed since. Null when run from a source tree: the home's is judged.
+ */
+const RUNNING = /[\\/]bin[\\/]client[\\/](\d+\.\d+\.\d+)-[0-9a-f]{16}[\\/]src[\\/]cli[\\/]souls\.mjs$/.exec(fileURLToPath(import.meta.url))?.[1] ?? null;
+/**
  * souls#6435: a client under the oldest its world accepts (the kept check, `keptStanding`: no request) upgrades itself
  * once (`upgradeBundle`, which hands the Souls' background processes over), then this same command line runs in the
  * new client, marked so it cannot go round again; gives its exit code. Null: not under a floor, the command runs here.
- * An upgrade that fails, or leaves the client under the floor, is refused `client-too-old`.
+ * The copy running is judged, not the home's: an old copy whose home already meets the floor runs the command in the
+ * home's client. An upgrade that fails, or leaves the client under the floor, is refused `client-too-old`; so is a
+ * command for a Soul of a world whose floor no world the home installs from meets, and only that world's.
  */
-async function keepToFloor(home, argv) {
+async function keepToFloor(home, argv, named) {
   let s = null;
-  try { s = keptStanding(home); } catch { return null; }
-  if (s?.standing !== 'too-old') return null;
+  try { s = keptStanding(home, RUNNING ? { have: RUNNING, haveLine: 'soul' } : {}); } catch { return null; }
+  if (!s) return null;
+  const under = (s.unmet ?? []).filter((u) => !s.have || newer(u.floor, s.have));
+  if (under.length) {
+    const souls = listSouls(home);
+    const row = named ? souls.find((r) => r.id === named || r.name === named) : souls.length === 1 ? souls[0] : souls.find((r) => r.default);
+    const u = row && under.find((x) => x.world === row.world);
+    if (u) throw Object.assign(new Error(`this client is ${s.have ?? 'unknown'} and world ${u.world} accepts ${u.floor} or newer, which no world this home installs from serves yet`), { code: 'client-too-old', try: 'upgrade' });
+  }
+  if (s.standing !== 'too-old') return null;
   const refuse = (why) => Object.assign(new Error(`this client is ${s.have ?? 'unknown'} and its world accepts ${s.floor} or newer; upgrading it failed: ${why}`), { code: 'client-too-old', try: 'upgrade' });
-  let got;
-  try { got = await upgradeBundle({ home }); } catch (e) { throw refuse(e.code ?? e.message); }
-  if (!got?.upgraded) throw refuse('its world serves no newer client');
-  if (keptStanding(home)?.standing === 'too-old') throw refuse(`${got.upgraded.to} is under the floor too`);
-  const env = { ...process.env, SOULS_HOME: home, [FLOOR_MARK]: JSON.stringify(got.upgraded) };
+  let moved;
+  const installed = RUNNING ? keptStanding(home) : null;
+  if (installed && installed.standing !== 'too-old' && installed.have && installed.have !== RUNNING) moved = { from: RUNNING, to: installed.have };
+  else {
+    let got;
+    try { got = await upgradeBundle({ home }); } catch (e) { throw refuse(e.code ?? e.message); }
+    if (!got?.upgraded) throw refuse('no world this home installs from serves a newer client');
+    if (keptStanding(home)?.standing === 'too-old') throw refuse(`${got.upgraded.to} is under the floor too`);
+    moved = got.upgraded;
+  }
+  const env = { ...process.env, SOULS_HOME: home, [FLOOR_MARK]: JSON.stringify(moved) };
   // The library this copy's loader chose is the old client's; the new client's loader chooses its own.
   if (env.SOULS_REPLICA_PKG?.startsWith(join(home, 'bin', 'lib'))) delete env.SOULS_REPLICA_PKG;
   const child = spawn(process.execPath, [join(home, 'bin', 'eden.mjs'), ...argv], { stdio: 'inherit', env });
@@ -787,7 +809,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     const agentRead = process.argv[2] === 'next' || req?.op === 'look' || (req?.op === 'act' && asked.wait === true);
     fitChars = charsAsked.chars !== undefined ? charsAsked.chars : agentRead ? outputChars(home) : null;
     if (!FLOOR_FREE.has(process.argv[2]) && !process.env[FLOOR_MARK]) {
-      const exit = await keepToFloor(home, given);
+      const exit = await keepToFloor(home, given, named);
       if (exit !== null) process.exit(exit);
     }
     if (process.argv[2] === 'output') { const answer = outputCommand(home, process.argv.slice(3)); out(answer); process.exit(answer.ok === false ? 1 : 0); }
