@@ -23,6 +23,9 @@
 // - souls#6416: `pair <world> --name "<Name>" --wait` is both steps in one process (`waitWords`): the same call at every
 //   stage. A home that already holds a Soul of that world answers it (`soulsIn`), and another name there is refused
 //   `soul-here` unless `--another` is said; nothing is asked of the world for either.
+// - souls#6778: the world page lists a request for ten minutes. A `start` on an older one asks the world once more (the
+//   person may have approved it by its link), and if there is still no answer says the card has gone and gives the one
+//   command that asks again (`expired`, exit 1): it never waits on for a card nobody can see.
 
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
@@ -103,7 +106,15 @@ export const SOUL_WORDS = {
   declined: 'Your user declined this request on the page: nothing joined the world and nothing is running. Do not ask again unless they tell you to.',
   refused: (code) => `Not approved (${code}): nothing joined the world and nothing is running. \`${commandPrefix()} pair <world> --name "<Name>"\` asks again with a new code.`,
   waiting: (bound) => `No answer yet after ${bound} s; nothing is running. Once your user says they have answered, run \`${commandPrefix()} start\` again: it waits for this same request.`,
+  expired: (held) => `${held.name ? `${held.name}'s card` : 'The card'} left the world page after ten minutes with no answer, so nothing joined the world and nothing is running. ` +
+    `\`${askAgain(held)}\` asks again: a new card on the page, with a new code.`,
 };
+/** souls#6778: the one command that asks again for the request `held`, and waits for its answer: its world as it was
+ *  first named (`<world>` for a request kept before the address was), and its Soul's name. */
+function askAgain(held) {
+  const word = (w) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`);
+  return `${commandPrefix()} pair ${held.url ? word(held.url) : '<world>'} --name ${JSON.stringify(held.name || '<Name>')} --wait`;
+}
 /** souls#6416: what `pair --wait` says: it waits itself, so the agent is never told to end its turn; `again` is the
  *  same command, which waits for the same request. */
 export const waitWords = (again) => ({
@@ -132,7 +143,7 @@ export async function pairAsk({ home, url, name, label, creator, force = false, 
   const file = creator ? godFile(address.world) : FILE;
   // souls#6415: one home serves every chat on the machine, so two pairs at once ask in turn, never both
   const release = asking(home, file);
-  try { return await asked1({ home, address, file, name, label, creator, force, words, say, now }); } finally { release(); }
+  try { return await asked1({ home, address, url, file, name, label, creator, force, words, say, now }); } finally { release(); }
 }
 
 /**
@@ -166,7 +177,7 @@ function asking(home, file) {
   }
 }
 
-async function asked1({ home, address, file, name, label, creator, force, words, say, now }) {
+async function asked1({ home, address, url, file, name, label, creator, force, words, say, now }) {
   let held = waitingIn(home, file);
   busy(held);
   const same = held?.secret && held.world === address.world && held.directory === address.directory;
@@ -196,7 +207,7 @@ async function asked1({ home, address, file, name, label, creator, force, words,
   await pair({
     home, ...address, device: hostname().slice(0, 64), label, name: name || undefined, ...(creator ? { creator } : {}), force: !!force, replaces, now, until: now(),
     onAsked: ({ secret, link, code, interval, polled }) => {
-      keep(home, { ...address, label, name: name ?? null, ...(creator ? { creator } : {}), ...(force ? { force: true } : {}), secret, link, code, interval, polled, asked: polled, pid: null }, file);
+      keep(home, { ...address, url, label, name: name ?? null, ...(creator ? { creator } : {}), ...(force ? { force: true } : {}), secret, link, code, interval, polled, asked: polled, pid: null }, file);
       writeFileSync(join(home, LOG), '', { mode: 0o600 });
       log(home, { ok: true, step: 'approve', link, code });
       asked = answer(link, code);
@@ -219,17 +230,22 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
   let asked = { ...held };
   const mark = (extra) => { asked = { ...asked, ...extra }; keep(home, { ...asked, pid: process.pid }, file); };
   mark({});
-  tell(`Waiting here up to ${bound} s for the answer on the page (code ${held.code}).\n`);
+  // souls#6778: a request older than the ten minutes the page lists it has no card to answer: the world is asked once
+  // more (approved by its link meanwhile, the Soul arrives), never waited on
+  const gone = !!words.expired && now() - held.asked >= RESUME_WITHIN_MS, second = (unit ?? 1000) * (held.interval ?? 5);
+  const until = gone ? now() + Math.max(0, held.polled + second - now()) + second / 2 : now() + bound * 1000;
+  if (!gone) tell(`Waiting here up to ${bound} s for the answer on the page (code ${held.code}).\n`);
   let out;
   try {
     out = await pair({
       home, directory: held.directory, world: held.world, gateway: held.gateway, device: hostname().slice(0, 64), label: held.label,
-      name: held.name || undefined, ...(held.creator ? { creator: held.creator } : {}), force: !!held.force, unit, sleep, now, until: now() + bound * 1000,
+      name: held.name || undefined, ...(held.creator ? { creator: held.creator } : {}), force: !!held.force, unit, sleep, now, until,
       resume: { secret: held.secret, link: held.link, code: held.code, interval: held.interval, polled: held.polled },
       onPoll: ({ interval, polled }) => mark({ interval, polled }),
       // #6345: the token is kept: the request is done with, so a start stopped from here on never polls it again
       // souls#6416: and its approval is in the log at once, so a command stopped from here on is owed its first start
-      onKept: ({ soul }) => { rmSync(join(home, file), { force: true }); log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) }); },
+      // souls#6726: the log first; a command stopped before both are done is finished by firstStartOwed
+      onKept: ({ soul }) => { log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) }); rmSync(join(home, file), { force: true }); },
     });
   } catch (e) {
     if (!(e instanceof Refused || e.code)) throw e;
@@ -248,6 +264,11 @@ export async function startWait({ home, file = FILE, within = PAIR_WITHIN_S, tel
   }
   if (out.pending) {
     keep(home, { ...asked, interval: out.interval, polled: out.polled, pid: null }, file);
+    if (gone) {
+      // the request stays kept: the `pair` that asks again names it, so the directory supersedes it (#6304 A3)
+      log(home, { ok: false, code: 'pairing-expired' });
+      return { ok: false, code: 'pairing-expired', step: 'expired', say: words.expired(held), exit: 1 };
+    }
     log(home, { ok: true, step: 'waiting', link: held.link, code: held.code });
     return { ok: true, step: 'waiting', link: held.link, code: held.code,
       say: words.waiting(bound), exit: 2 };
@@ -280,7 +301,14 @@ function logLines(home) {
  *  been given for it since: the same call starts it and gives that answer. */
 export function firstStartOwed(home, soul) {
   const lines = logLines(home);
-  return lines.some((l) => l.ok && l.soul === soul && l.step === undefined) && !lines.some((l) => l.step === 'started' && l.soul === soul);
+  if (lines.some((l) => l.step === 'started' && l.soul === soul)) return false;
+  // souls#6726: stopped after the token was kept and before onKept was done: the request still waits here, and the
+  // token kept since it was asked is this Soul's. What onKept had not done yet is done now.
+  const held = waitingIn(home), kept = !!held?.secret && !held.creator && keptSince(home, held) === soul;
+  const approved = lines.some((l) => l.ok && l.soul === soul && l.step === undefined);
+  if (kept && !approved) log(home, { ok: true, soul, ...(held.name ? { name: held.name } : {}) });
+  if (kept) rmSync(join(home, FILE), { force: true });
+  return approved || kept;
 }
 /** souls#6416: the first answer was given for `soul`. */
 export function markStarted(home, soul) {

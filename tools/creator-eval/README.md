@@ -1,0 +1,70 @@
+# Creator eval and the god speed battery
+
+Two harnesses for how a god's agent builds, on a local Eden behind a real gateway and directory:
+
+- `eval.mjs`: one brief (a room with a door and a seat), its pairing, the agent's turns, tokens, commands, refusals,
+  and whether the creator token leaks.
+- `battery.mjs`: the god speed battery (soulsimulation/souls#6462). Five standard builds, fixed for good in
+  `briefs.json`, two repeats each, each on its own Eden: the number a task that makes building faster is measured
+  against.
+
+Both give the agent the client in the one shape a person's agent has it: its home folder is the run's, holding
+`souls/soul.mjs` (the client as `served/build.mjs` builds it), the guide `souls/creator.md` and the paired home
+`souls/.souls`. The agent starts in `souls/` and types only `node ~/souls/soul.mjs god <verb>`.
+
+## Running the battery
+
+Needs a soulsimulation/souls build for this machine (the kit's programs are Linux builds) and Eden's facts:
+
+```
+# in a soulsimulation/souls checkout
+node v2/tools/dev/engine-build.mjs                 # prints bin and pkg: the shared release build
+node v2/tools/import-eden/export/export.ts --out <facts.json>
+
+# here
+WORLDD=<bin>/worldd GATEWAYD=<bin>/gatewayd DIRECTORYD=<bin>/directoryd \
+  node tools/creator-eval/battery.mjs --facts <facts.json> --out .local/battery --scripted
+```
+
+- `--scripted`: no model. Each brief's fixed commands (`scripted.json`) are run as an agent runs them, through the
+  same hand-over `--external-driver` uses. This proves the harness and gives the world's own times; agent calls,
+  turns and tokens are the script's, not a model's.
+- Without it, the builder is a live model (`claude -p`, `--model sonnet`, at most `--max-turns 40`) through a
+  signed-in seat named by `SEAT_CONFIG_DIR`. Run it only on the owner's word: it spends the seat's quota. The world
+  budget rule (minds) is not touched; the world's minds stay fake.
+- `--external-driver`: another worker answers each run's `ready.json` (as `eval.mjs`).
+- `--briefs cafe,cottage` and `--repeats n` narrow a run while developing; a reported table is all five, two repeats.
+
+Each run keeps its transcript, the world's, gateway's and directory's logs and `result.json` in
+`<out>/<brief>-<n>/`; the battery writes `<out>/battery.json` (every record) and `<out>/battery.md` (the table).
+Measure on a quiet machine.
+
+## What it records
+
+Per brief and repeat: agent calls, model turns, wall seconds (the agent's, from start to its last word), tokens in
+(input with cache reads and writes) and out, bytes of instructions read (files read, and what the bare command or
+`help` printed), edits sent (rows of `god trace` sent to the world), operations per edit, the world's time per edit
+(`ms` in `god trace`: from send to answer, as the daemon measures it), refusals by code, and whether the world's
+seeded Soul can use the result (the brief's `use`: `sit`, `join_the_dance`, `walk` on the first thing built of that
+kind, through the Soul client).
+
+Then three one-operation edits of the harness's own (place, move, remove a cup) are split into check (the world's
+edit checker by stage: `edit_check.last_us` of the world's `health.json`), commit (the clock's commit phase, at most
+its longest so far) and answer (the rest: the wait for the next tick, at most 50 ms, and the way back through the
+gateway to the daemon). A check over 200 ms is named by its stage.
+
+## Reporting a before and after
+
+A task that claims to make building faster (place by relation, state by name, scenes, adopt, the short guide)
+reports both sides the same way:
+
+1. Run the battery on main (before) and on the task's branch (after), the same facts file and engine build, the
+   same machine, quiet, all five briefs, `--repeats 2`. Live runs only on the owner's word; otherwise `--scripted`,
+   and say the agent columns are the script's.
+2. Post both `battery.md` tables on the task's issue, with these columns: agent calls, model turns, wall s, tokens
+   in, tokens out, instructions read (bytes), edits sent, ops per edit, world ms per edit, refusals by code, seeded
+   Soul can use it. Name the column the task meant to move, its mean over the two repeats before and after, and any
+   column that got worse.
+3. A brief whose seeded Soul can no longer use the result is a regression, whatever the times.
+
+The briefs never change: a new brief is a new battery, not an edit of this one.

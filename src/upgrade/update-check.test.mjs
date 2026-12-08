@@ -18,7 +18,7 @@ import { CHECK_EVERY_MS, clientUpdate, servedIsNewer, versionReport } from './se
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const SOUL = 's_updatecheck';
 const dir = mkdtempSync(join(tmpdir(), 'su-'));
-let site, silent, serving = '1.1.0', servingLine = null, asked = 0, held = 0;
+let site, silent, serving = '1.1.0', asked = 0, held = 0;
 const servers = [];
 
 before(async () => {
@@ -26,7 +26,7 @@ before(async () => {
     if (req.url !== '/local/v1/config') return res.writeHead(404).end();
     asked++;
     res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ soulClient: { contract: 'souls-v2/1', version: serving, ...(servingLine ? { line: servingLine } : {}), files: [], skill: { version: serving } } }));
+    res.end(JSON.stringify({ soulClient: { contract: 'souls-v2/1', version: serving, files: [], skill: { version: serving } } }));
   });
   // A site that takes the connection and never answers.
   const hang = createServer(() => { held++; });
@@ -57,6 +57,18 @@ test('a newer client served: {from, to}; asked of the site once in 10 minutes', 
   assert.equal(asked, 2, 'asked again after 10 minutes');
 });
 
+test('souls#6840: a sign-in asks again when the answer kept predates it; one kept since is used', async () => {
+  const home = homeWith('signin', { client: '1.0.0', clientSite: site }), t = 1_500_000;
+  serving = '1.0.0'; asked = 0;
+  assert.equal(await clientUpdate({ home, now: t }), null, 'current at the first sign-in');
+  serving = '1.1.0';
+  assert.equal(await clientUpdate({ home, now: t + 60_000 }), null, 'a minute later, the kept answer still says current');
+  assert.deepEqual(await clientUpdate({ home, now: t + 60_000, since: t + 59_000 }), { from: '1.0.0', to: '1.1.0' }, 'a sign-in after it asks');
+  assert.equal(asked, 2);
+  assert.deepEqual(await clientUpdate({ home, now: t + 61_000, since: t + 60_000 }), { from: '1.0.0', to: '1.1.0' }, 'the answer kept since the sign-in');
+  assert.equal(asked, 2, 'a second Soul signing in after the check asks no one');
+});
+
 test('nothing to say: the same version, an older one, the one a rollback passed over, no site, or not a version', async () => {
   const t = 2_000_000;
   serving = '1.0.0';
@@ -73,29 +85,23 @@ test('nothing to say: the same version, an older one, the one a rollback passed 
   serving = '1.1.0';
 });
 
-test('5 Dec: a home on the soul line hears only of its line: a souls-tree 0.156 says nothing, a soul 0.2.0 is offered', async () => {
-  const onSoul = (name) => {
-    const home = homeWith(name, { client: '0.1.0', clientSite: site });
+test('souls#6435: one number line: a soul home compares by number; an installed client that names no line takes any other', async () => {
+  const installed = (name, client, line) => {
+    const home = homeWith(name, { client, clientSite: site });
     mkdirSync(join(home, 'bin'), { recursive: true });
-    writeFileSync(join(home, 'bin', 'eden.mjs'), 'const VERSION = "0.1.0";\nconst LINE = "soul";\nconst FILES = {};\n');
+    writeFileSync(join(home, 'bin', 'eden.mjs'), `const VERSION = "${client}";\n${line ? `const LINE = "${line}";\n` : ''}const FILES = {};\n`);
     return home;
   };
   const t = 3_000_000;
-  serving = '0.156.0', servingLine = null;
-  const home = onSoul('soul-line');
-  assert.equal(await clientUpdate({ home, now: t }), null, 'another line is never newer');
-  const report = await versionReport({ home, now: t + 1 });
-  assert.equal(report.behind, false);
-  assert.equal(report.latest, '0.1.0');
-  assert.equal(servedIsNewer(home, '0.157.0', '0.1.0', null), false, 'a news release item of another line is not behind');
-  serving = '0.2.0', servingLine = 'soul';
-  assert.deepEqual(await clientUpdate({ home: onSoul('soul-next'), now: t }), { from: '0.1.0', to: '0.2.0' });
+  serving = '0.2.0';
+  assert.deepEqual(await clientUpdate({ home: installed('soul-next', '0.1.0', 'soul'), now: t }), { from: '0.1.0', to: '0.2.0' });
   serving = '0.1.0';
-  assert.equal(await clientUpdate({ home: onSoul('soul-same'), now: t }), null);
-  // A home on no line (a souls-tree 0.155) is offered a soul release, whatever its number.
-  serving = '0.1.0', servingLine = 'soul';
-  assert.deepEqual(await clientUpdate({ home: homeWith('no-line', { client: '0.155.0', clientSite: site }), now: t }), { from: '0.155.0', to: '0.1.0' });
-  serving = '1.1.0', servingLine = null;
+  assert.equal(await clientUpdate({ home: installed('soul-same', '0.1.0', 'soul'), now: t }), null);
+  // A souls-tree build (0.155, no line) is offered the soul release, whatever its number.
+  assert.deepEqual(await clientUpdate({ home: installed('no-line', '0.155.0', null), now: t }), { from: '0.155.0', to: '0.1.0' });
+  assert.equal(servedIsNewer(installed('soul-high', '0.2.0', 'soul'), '0.1.0', '0.2.0'), false, 'a lower number is not newer');
+  assert.equal(servedIsNewer.length, 3, 'servedIsNewer(home, served, have)');
+  serving = '1.1.0';
 });
 
 test('a site that does not answer says nothing within the timeout, and is not asked again for 10 minutes', async () => {
@@ -153,7 +159,9 @@ test('4 Dec: `version` answers with no daemon, and a failing status or look stil
   const home = homeWith('nodaemon', { client: '1.0.0', clientSite: site, worlds: { local: { url: site } } });
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: 'stand-in' } } } }), { mode: 0o600 });
   serving = '1.1.0';
-  assert.deepEqual(await souls(home, 'version'), { ok: true, local: '1.0.0', served: '1.1.0', skill: null, copies: [], latest: '1.1.0', behind: true });
+  const v = await souls(home, 'version');
+  assert.deepEqual({ ...v, say: undefined }, { ok: true, local: '1.0.0', served: '1.1.0', skill: null, copies: [], latest: '1.1.0', behind: true, standing: 'behind', say: undefined });
+  assert.match(v.say, /recommends client 1\.1\.0: run `.*upgrade`/);
   // A daemon that takes the connection and ends it unanswered: the command fails, and says the update all the same.
   const daemon = netServer((c) => c.destroy());
   servers.push(daemon);

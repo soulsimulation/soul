@@ -1,0 +1,49 @@
+// souls#6930: a flag a command does not read is refused by name, before anything is sent, for every daemon command;
+// `wait` takes a number of seconds or nothing. No world, no daemon.
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { OPS, requestOf } from './request.mjs';
+
+test('an unknown flag on any daemon command is refused unknown-flag by name, never sent', () => {
+  for (const op of OPS) {
+    for (const at of [[op, '--no-such-flag'], [op, 'x', '--no-such-flag']]) {
+      const r = requestOf(at);
+      assert.equal(r.refused, 'unknown-flag', `${at.join(' ')}: ${JSON.stringify(r)}`);
+      assert.equal(r.req, undefined, `${at.join(' ')}: nothing to send`);
+      assert.match(r.detail, new RegExp(`^--no-such-flag: not a flag of ${op}; `));
+    }
+  }
+  // The seats' two calls in souls#5451's rehearsal, each answered daemon-not-answering before.
+  for (const flag of ['--seconds', '--help']) {
+    const r = requestOf(['wait', flag, '45']);
+    assert.deepEqual([r.refused, r.detail.startsWith(`${flag}: not a flag of wait; wait [<seconds>]`)], ['unknown-flag', true], r.detail);
+  }
+  assert.match(requestOf(['find', 'bench', '--near']).detail, /its own: --kinds, --path/, 'the refusal names what the command takes');
+  // A batch item made so is refused by name too.
+  assert.deepEqual(requestOf(['batch', '[{"look":"--x"}]']).req.reads, [{ op: 'look', refused: 'unknown-flag' }]);
+});
+
+test('the flags each command does read still parse, and those every command takes', () => {
+  const ok = [
+    ['find', 'bench', '--kinds', '--path'], ['context', 'x', '--kinds'], ['browse', '--all'], ['pending', '--check'],
+    ['pair', 'https://example.test', '--name', 'Ada', '--wait', '--within', '30', '--another'], ['start', '--within', '30'],
+    ['say', 'hi', '--shout', '--to', 'Ada', '--gesture', 'wave'], ['now', '--clear'], ['plan', 'go', '--skip'],
+    ['plan', 'act walk:library', '--ends', '5m'], ['converse', 'list', '--private'], ['listen', '--follow'],
+    ['stream', '--next', '--no-replay', '--heartbeat', '25m'], ['wake', 'budget', '3', '--day', '20'],
+    ['carry', 'grip', 'ab-1', 'front', '--from', 'ab-2', '--out', 'ab-3'], ['carry', 'to', 'c-1', 'ab-1', 's-1', '--via', 'ab-2'],
+    ['part', 'put', 'c-1', 'ab-1', 's-1', '--joins', 'a,b'], ['act', 'sit:ab-1', '--for', 'm1', '--wait'],
+    ['look', '--fresh', '--soul', 'Ada', '--now', 'resting'], ['whatson', '--hours', '2'], ['ack', 'm1', 'done', '--close', 'done', '--key', 'k1'],
+  ];
+  for (const words of ok) assert.equal(requestOf(words).refused, undefined, `${words.join(' ')}: ${requestOf(words).detail}`);
+});
+
+test('wait takes a number of seconds or nothing: anything else is refused wait-usage, never sent as no number', () => {
+  assert.deepEqual(requestOf(['wait']).req, { op: 'wait' });
+  assert.deepEqual(requestOf(['wait', '540']).req, { op: 'wait', seconds: 540 });
+  assert.deepEqual(requestOf(['wait', '0']).req, { op: 'wait', seconds: 0 });
+  for (const words of [['wait', 'soon'], ['wait', '45s'], ['wait', '5', '6'], ['wait', '-5']]) {
+    const r = requestOf(words);
+    assert.deepEqual([r.refused, r.req], ['wait-usage', undefined], words.join(' '));
+    assert.match(r.detail, /^wait \[<seconds>\]: .*30 s.*600.*`help wait`$/);
+  }
+});

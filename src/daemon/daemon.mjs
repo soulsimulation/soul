@@ -208,7 +208,7 @@ import { feederFor } from '../memory/feeder.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard } from '../together/members.mjs';
-import { busyIn, crewLoad, memberNext, openNear, toJoinLines, wantedNear } from '../together/join.mjs';
+import { JOIN_NEAR_M, busyIn, crewLoad, freeText, memberNext, openNear, toJoinLines, wantedNear } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { due, onEvent as dueOnEvent, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
@@ -220,14 +220,14 @@ import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
-import { creatorOp, EDIT_WITHIN, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
+import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
 import { converse, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
-import { CHECK_EVERY_MS, clientUpdate } from '../upgrade/served.mjs';
+import { CHECK_EVERY_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice } from '../upgrade/auto.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
@@ -590,6 +590,13 @@ let lostAt = null; // #4977: when a signed-in socket was lost, until the next is
 // souls#6351: since the first drop after the last sign-in (null while signed in), and whether the retry waiting is a
 // plain drop's, which a command from the agent cuts short (never a refused token's or a replaced client's).
 let downSince = null, dropRetry = false;
+// souls#6544: the gateway refused this client as under its world's floor (`client.too-old`, in its first frame). Until a
+// newer client takes over, status and every act answer `client-too-old`, and the daemon dials again only after
+// TOO_OLD_RETRY_MS: the upgrade, not a retry, is what lets it in.
+let tooOld = null;
+const TOO_OLD = 'client.too-old', TOO_OLD_RETRY_MS = 15 * 60_000;
+/** souls#6544: the version this client says on its socket: the copy running, else the home's (what `status` reports). */
+const saidVersion = () => { try { return CLIENT.version ?? clientVersions(home).local; } catch { return CLIENT.version; } };
 
 let sentAt = -Infinity; // when an intent last went, on the steady clock
 function send(bytes, sequence, ranked, world = sequence) {
@@ -689,6 +696,28 @@ async function upload(req) {
   }
 }
 
+/** souls#6471: the world's uploads and its quota (`GET /v2/uploads`), or one removed by hash (`DELETE
+ *  /v2/uploads/<hash>`), the creator's; the gateway's answer, or its refusal with what it names (`kind`, the quota's
+ *  figures). The token never leaves here. */
+async function uploads(req) {
+  if (seat.grant.actor !== 'creator') return { ok: false, code: 'upload.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
+  const remove = req.remove === undefined ? null : String(req.remove);
+  if (remove !== null && !/^1220[0-9a-f]{64}$/.test(remove)) return { ok: false, code: 'upload.unknown', detail: 'a hash is 1220 and 64 hex digits' };
+  const u = new URL(seat.gateway);
+  u.protocol = u.protocol === 'wss:' ? 'https:' : u.protocol === 'ws:' ? 'http:' : u.protocol;
+  u.pathname = `${u.pathname.replace(/\/v2\/ws$/, '')}/v2/uploads${remove ? `/${remove}` : ''}`;
+  u.search = ''; u.hash = '';
+  try {
+    const r = await fetch(u, { method: remove ? 'DELETE' : 'GET', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
+    let a = {};
+    try { a = await r.json(); } catch { /* not JSON */ }
+    if (r.status !== 200) { const { refused, ...rest } = a; return { ok: false, code: refused ?? `upload.http-${r.status}`, ...rest }; }
+    return { ok: true, ...a };
+  } catch {
+    return { ok: false, code: 'upload.unreachable', detail: 'the gateway did not answer' };
+  }
+}
+
 async function sendBulk(bytes, sequence) {
   state.unanswered.push(sequence);
   save();
@@ -711,7 +740,7 @@ async function sendBulk(bytes, sequence) {
 
 /** Signed in and current: intents go now, and (once a socket) the subscription to what this Soul hears (C6). */
 function current() {
-  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(); } // a new sign-in knows nothing yet
+  if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(signedInAt); } // a new sign-in knows nothing yet
   signedIn = true;
   sayListening();
   tellRead();
@@ -1006,7 +1035,9 @@ function connect() {
   let step = 'hello', ended = false;
   // Replaced, it asks only if the Soul is free: it never takes the Soul from another client's live socket.
   const free = replacedAt !== null;
-  const sock = new WebSocket(free ? withFree(seat.gateway) : seat.gateway);
+  // souls#6544: the client says its version, so a gateway can refuse one under its world's floor by name.
+  const version = saidVersion();
+  const sock = new WebSocket(free ? withFree(seat.gateway) : seat.gateway, version ? { headers: { 'souls-client': `soul/${version}` } } : undefined);
   sock.binaryType = 'arraybuffer';
   ws = sock;
   const deadline = setTimeout(() => {
@@ -1033,7 +1064,11 @@ function connect() {
     const bytes = new Uint8Array(m.data);
     try {
       if (step === 'hello') {
-        counts.build = wire.wireWorldBuild(bytes);
+        try { counts.build = wire.wireWorldBuild(bytes); } catch (e) {
+          if (String(e.message ?? e) !== TOO_OLD) throw e;
+          refusedTooOld(sock, version);
+          return;
+        }
         sock.send(wire.wireSignIn(seat.token, state.cursor ? unhex(state.cursor) : new Uint8Array(), state.seen ?? undefined));
         step = 'outcome';
         return;
@@ -1146,6 +1181,12 @@ function connect() {
       for (const w of carried.splice(0)) w(false);
     }
     if (stopping) return;
+    if (sock.tooOld) { // souls#6544: no retry on the timer; the upgrade lets it in
+      cutWhy = 'client-too-old';
+      log(`refused ${TOO_OLD}: this client is ${tooOld.have ?? 'unknown'}; upgrading once, and not connecting again for ${TOO_OLD_RETRY_MS} ms`);
+      retryTimer = setTimeout(connect, TOO_OLD_RETRY_MS);
+      return;
+    }
     counts.drops++;
     downSince ??= Date.now();
     // A refused sign-in waits minutes, not seconds: the same token is refused until its owner pairs again. A drop that
@@ -1184,6 +1225,24 @@ function connect() {
   // A failed handshake (no gateway behind the front door) fires no close on Node 22's WebSocket, only this: closed
   // now, not at the sign-in deadline 5 s later. Otherwise onclose follows.
   sock.onerror = () => { if (sock.readyState !== WebSocket.OPEN) closed(1006); };
+}
+
+/**
+ * souls#6544: the gateway refused this client as under its world's floor. The socket is let go with no retry on the
+ * timer, and the client upgrades once by #6435's path: the world is asked again what it accepts (the kept check, from
+ * which every command of the thin client upgrades itself to the floor, `keepToFloor`), and a client running from its
+ * install asks for the installer (#6436's `afterCheck`), which hands this Soul over to the new client, which connects.
+ */
+function refusedTooOld(sock, have) {
+  const first = tooOld === null;
+  tooOld = { at: Date.now(), have: have ?? null };
+  sock.tooOld = true;
+  try { sock.close(); } catch { /* closed below all the same */ }
+  sock.onclose?.({ code: 1008, reason: TOO_OLD });
+  if (!first) return;
+  clientUpdate({ home, version: have, fresh: true }).then((u) => {
+    if (!stopping && CLIENT.version) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length });
+  }, () => {});
 }
 
 // --- What this Soul hears (C6, #3390) ---------------------------------------------------------------------------
@@ -1354,7 +1413,11 @@ function shownOf(rows, e) {
   // every hand is in.
   if (e.kind === 'activity' && shownE.activity) {
     const kinds = heldKinds();
-    let next = memberNext(rows, shownE.activity, e.what, { mine: mineIn(rows), opened: (id) => state.opened?.[id] ?? rows.get(id)?.load ?? null, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null), kinds });
+    // souls#6929: the world's own next command (an activity it says is over: `leave <id>`) comes first, with the
+    // entry's words of why.
+    const told = shownE.next, because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
+    if (typeof because === 'string') shownE.because = because;
+    let next = told ?? memberNext(rows, shownE.activity, e.what, { mine: mineIn(rows), opened: (id) => state.opened?.[id] ?? rows.get(id)?.load ?? null, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null), kinds });
     // #5377: this Soul now leads a crew that holds nothing and whose goal slot is filled (its opener left, another
     // crew seated the part): nothing is left for it, and the one command is to leave
     const led = rows.get(shownE.activity), g = led?.goal, slotsNow = g && posesOf(copy);
@@ -1508,12 +1571,35 @@ function toJoinOf(rows, metres) {
   }
   const entryOf = (r) => (r ? kinds[r.entry ?? r.kind] : null), from = (id) => (rows.get(id) ? metres(rows.get(id)) : undefined);
   const at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
-  // #5377: a crew whose goal slot has been filled since (another crew seated its part) wants no hands
-  const open = openNear(rows, { served, kinds, mine, metres: from, entryOf, at }).filter((a) => (!a.slot || ![...rows.values()].some((r) => r.parent === a.slot.bay && poses.get(r.id)?.slot === a.slot.n)) && !doneCrew(rows, rows.get(a.id), poses));
+  const open = openOf(rows, { served, kinds, mine, from, entryOf, at, poses });
   // The structures near that the world states waits for (sim `structure::F_WAITS`, #5374), each read as `inspect` does.
   const cards = [...rows.values()].filter((r) => r.waits instanceof Map && from(r.id) <= 40 && entryOf(r)?.slots)
     .map((r) => ({ row: r, entry: entryOf(r), card: slotsCard(rows, r, entryOf(r), (id) => poses.get(id)?.slot ?? null, (k) => kinds[k]) }));
   return toJoinLines(open, wantedNear(rows, cards, { metres: from, entryOf, kinds, claimed: claimedLoads(rows, at, entryOf) }), { nameOf: (id) => nameIn(rows, id, mine) });
+}
+
+/** The open activities `to_join` lists (`openNear`), `within` metres (`find`: anywhere). #5377: a crew whose goal slot
+ *  has been filled since (another crew seated its part) wants no hands. */
+function openOf(rows, { served, kinds, mine, from, entryOf, at, poses, within = JOIN_NEAR_M }) {
+  return openNear(rows, { served, kinds, mine, metres: from, entryOf, at, within }).filter((a) => (!a.slot || ![...rows.values()].some((r) => r.parent === a.slot.bay && poses.get(r.id)?.slot === a.slot.n)) && !doneCrew(rows, rows.get(a.id), poses));
+}
+/** #6457: `find`'s activity rows: `(row) => {free, join}` for an open activity at any distance, its free places and the
+ *  command `look`'s `to_join` line ends in (`toJoinLines`), or null; while this Soul is in an activity, `to_join` lists
+ *  nothing to join and neither does this. Read once a find. */
+function findJoins(rows, metres) {
+  let open = null;
+  return (row) => {
+    if (!open) {
+      const mine = mineIn(rows), kinds = heldKinds(), poses = posesOf(copy), entryOf = (r) => (r ? kinds[r.entry ?? r.kind] : null);
+      const from = (id) => (metres && rows.get(id) ? metres(rows.get(id)) : undefined), at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
+      const busy = busyIn(rows, mine);
+      open = new Map(openOf(rows, { served: activitiesServed(home, seat.world), kinds, mine, from, entryOf, at, poses, within: Infinity }).filter((a) => !a.thing).map((a) => {
+        const line = busy ? null : toJoinLines([a], [], { nameOf: (id) => nameIn(rows, id, mine), most: 1 })[0];
+        return [a.id, { free: freeText(a.places), ...(line ? { join: /`([^`]+)`$/.exec(line)?.[1] } : {}) }];
+      }));
+    }
+    return open.get(row.id) ?? null;
+  };
 }
 
 /** The loads the open crews holding nothing yet are for: no second crew is asked to bring one. #5377: the load the
@@ -1629,18 +1715,19 @@ let confirmAfter = confirmWait();
 
 /**
  * #6436: a running client keeps itself current. At each sign-in and every CHECK_EVERY_MS / 2, the home's site is asked what
- * it serves (the answer kept for the whole home, served.mjs `clientUpdate`); a newer client is installed by one
+ * it serves (the answer kept for the whole home, served.mjs `clientUpdate`; at a sign-in, an answer kept from before it
+ * is asked again, souls#6840: a world restarted on a newer client is heard of at once); a newer client is installed by one
  * detached process per home (auto.mjs), never inside this one. A check that fails says nothing. A client run from
  * source (no version) never installs one.
  */
-function updateCheck() {
+function updateCheck(since = null) {
   if (!CLIENT.version || stopping) return;
   // #6644: an install (or its revert) that left this process on another client, while an act of its Soul was going,
   // has it handed over once none is.
-  clientUpdate({ home, version: CLIENT.version }).then((u) => { if (!stopping) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length }); }, () => {});
+  clientUpdate({ home, version: CLIENT.version, since }).then((u) => { if (!stopping) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length }); }, () => {});
 }
 // At half the interval the check kept is asked again: a world's new client is seen within CHECK_EVERY_MS * 1.5.
-setInterval(updateCheck, CHECK_EVERY_MS / 2).unref();
+setInterval(() => updateCheck(), CHECK_EVERY_MS / 2).unref();
 /** #6436: what the client's own install did, told once per home on the first delivery after it: never a delivery alone. */
 function told(lines) { try { const l = claimNotice(home); if (l) lines.push(l); } catch { /* told by the next */ } }
 
@@ -1700,6 +1787,7 @@ const OPS = new Set([
   'turn',
   'undo',
   'upload',
+  'uploads',
   'wait',
   'wake',
   'wear',
@@ -1926,6 +2014,7 @@ async function answer(req, conn = null) {
         beatLateMs: Math.max(beatLate.worst, beatLate.last),
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
         ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
+        ...heldStatus(), // souls#6470: a creator's held edits, and once, those its last stop dropped
       };
     }
     case 'look': if (req.this !== undefined) { // E303: `look <assembly id>`, every place of it
@@ -1952,8 +2041,12 @@ async function answer(req, conn = null) {
       // knows now (waiting for them, every find past a world's restart answered stale, `public-names-timeout`, in 2 s+).
       if (!age.stale && ws) publicNames.hydrate(ws, performance.now() + SYNC_WITHIN).catch((e) => log(`public names: ${String(e.message ?? e).slice(0, 160)}`));
       // Nearest first among equal matches, each with its metres from this Soul's body: anywhere in the world, no radius.
-      return closing({ ok: true }, (rows) => find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state, path: req.path === true,
-        metres: metresFrom(rows, req.near ?? [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos }), { age });
+      return closing({ ok: true }, (rows) => {
+        const metres = metresFrom(rows, req.near ?? [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined;
+        // #6457: an activity's free places and its join command, as `look`'s `to_join` gives them
+        return find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state, path: req.path === true,
+          metres, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true });
+      }, { age });
     }
     case 'wait': {
       const ms = Math.min(Math.max(Number(req.seconds ?? 30), 0), WAIT_MOST_S) * 1000, until = Date.now() + ms;
@@ -2261,6 +2354,7 @@ async function answer(req, conn = null) {
     }
     case 'inspect': return inspect(req);
     case 'upload': return upload(req);
+    case 'uploads': return uploads(req);
     case 'whatson': case 'calendar': return calendar(req);
     // #3704 (today's `query`, `catalog`, `context` and `batch`): reads from the copy, asking the world nothing.
     case 'query': { const age = await readAge(req), rows = rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), me = [...rows.values()].find((r) => r.id === ME || r.soul === ME)?.id ?? null; const q = query(rows, req.questions, { budget: req.budget, me, kinds: heldKinds() }); return q.ok ? closing(q, null, { age }) : { ...q, ...age }; }
@@ -2304,6 +2398,7 @@ async function answer(req, conn = null) {
     }
     case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'check': case 'fields':
     case 'edit': case 'redo': case 'undo': case 'names': case 'who': return creatorOp(req);
+    case 'held': return creatorOp(req); // souls#6470
     case 'pray': case 'answer': case 'now': case 'prayers': return prayerOp(req);
     case 'converse': return converse(req);
     case 'give': return give(req);
@@ -2499,11 +2594,15 @@ const server = createServer((c) => {
         // souls#6351: a command from the agent while a drop's retry waits dials now; the owner never waits out a
         // back-off. Not `status` or `stop`, nor what Away asks for itself (its checks, its leases, its bell).
         if (dropRetry && !ws && !stopping && !['status', 'stop', 'away', 'presence', 'bell'].includes(req.op) && !req.away) connect();
+        // souls#6544: under the world's floor, status and every act say so; only Away's own checks and `stop` go on.
+        if (tooOld && !['stop', 'away', 'presence', 'bell'].includes(req.op) && !req.away) {
+          throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
+        }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
         return requestAuthority.run(req.away ?? null, () => answer(req, c));
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
-        .catch((e) => (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
+        .catch((e) => (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
@@ -2872,7 +2971,7 @@ const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
 bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, state, unhex, wire, daemon });
-bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, queued, save, scope,
+bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
 bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,

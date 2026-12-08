@@ -1,0 +1,14 @@
+{
+  "schema": "souls-scene/1",
+  "name": "dance-hall",
+  "what": "A dance hall for twenty: a floor for 24 dancers with a DJ deck, a jukebox, benches round it, string lights lit.",
+  "about": "From Eden's dance hall (showcase plan eden-2026-showcase-dance-hall-20261205). The hall floor, 6 by 6 m, takes 24 dancers and has its DJ deck at the north end; the mirror ball turns while the deck plays. A jukebox stands by the east side, facing the floor. Three benches along the west side and two along the east, each facing the floor with room to stand at its seats, for those sitting one out. Two strings of lights, lit, close the north and south ends.",
+  "footprint_m": [10, 10],
+  "ops": [
+    {"op": "place", "name": "floor", "kind": "eden:dance_hall", "in": "spot", "at": [0, 0, 0], "title": "Dance floor", "aliases": ["dance hall", "disco", "dj deck"], "what": "A dance floor for twenty-four, its DJ deck at the north end."},
+    {"op": "place", "name": "jukebox", "kind": "eden:jukebox", "in": "spot", "at": [4.2, 0, 0], "yaw": -1.5708, "title": "Jukebox"},
+    {"op": "place", "name": "lights", "kind": "eden:string_lights", "in": "spot", "at": [0, 0, 0], "title": "String lights", "state": {"on": true}, "repeat": {"count": 2, "row_m": 8.8, "along": "z"}},
+    {"op": "place", "name": "bench-west", "kind": "eden:bench", "in": "spot", "at": [-4.4, 0, 0], "yaw": 1.5708, "title": "Bench", "repeat": {"count": 3, "row_m": 2.0, "along": "z"}},
+    {"op": "place", "name": "bench-east", "kind": "eden:bench", "in": "spot", "at": [4.4, 0, 0], "yaw": -1.5708, "title": "Bench", "repeat": {"count": 2, "row_m": 5.2, "along": "z"}}
+  ]
+}

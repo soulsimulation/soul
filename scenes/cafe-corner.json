@@ -1,0 +1,24 @@
+{
+  "schema": "souls-scene/1",
+  "name": "cafe-corner",
+  "what": "A cafe corner: a counter with coffee, water and cups, a fridge of pies, two terrace tables under lit string lights.",
+  "about": "From Eden's cafe (showcase plan eden-2026-showcase-cafe-20261205). Along the back a counter of two halves: coffee mugs and a grinder on the left, a full water pitcher, two empty cups and a tea caddy on the right, every small thing in the counter's front half where a body standing at it reaches it. A fridge of pies at its west end, stocked; string lights, lit, behind it. In front, two parasol tables with three seats each, a mug, a bread roll and an apple on each. Seats, counter and fridge each have the room a medium body needs to stand at them.",
+  "footprint_m": [9, 7.5],
+  "ops": [
+    {"op": "place", "name": "lights", "kind": "eden:string_lights", "in": "spot", "at": [0, 0, -3.4], "title": "Cafe lights", "state": {"on": true}},
+    {"op": "place", "name": "counter-left", "kind": "eden:counter", "in": "spot", "at": [-0.605, 0, -2.6], "title": "Cafe counter", "aliases": ["counter", "coffee counter"], "what": "The cafe counter: coffee mugs and a grinder."},
+    {"op": "place", "name": "counter-right", "kind": "eden:counter", "in": "spot", "at": [0.605, 0, -2.6], "title": "Water counter", "aliases": ["counter", "water and tea"], "what": "The cafe counter: water to pour, cups and tea."},
+    {"op": "place", "name": "grinder", "kind": "eden:coffee_grinder", "in": "counter-left", "at": [-0.35, 0.9, -0.08], "title": "Coffee grinder"},
+    {"op": "place", "name": "mug", "kind": "eden:coffee_mug", "in": "counter-left", "at": [0.18, 0.9, 0.18], "title": "Coffee mug", "repeat": {"count": 3, "row_m": 0.17}},
+    {"op": "place", "name": "pitcher", "kind": "eden:pitcher", "in": "counter-right", "at": [-0.3, 0.9, -0.02], "yaw": 1.5708, "title": "Water pitcher", "state": {"water": 1000}},
+    {"op": "place", "name": "cup", "kind": "eden:cup", "in": "counter-right", "at": [0.12, 0.9, 0.2], "title": "Cup", "aliases": ["cup for water"], "repeat": {"count": 2, "row_m": 0.18}},
+    {"op": "place", "name": "tea", "kind": "eden:tea_caddy", "in": "counter-right", "at": [0.42, 0.9, -0.1], "title": "Tea caddy"},
+    {"op": "place", "name": "fridge", "kind": "eden:fridge", "in": "spot", "at": [-2.1, 0, -2.6], "title": "Cafe fridge", "what": "Cold pies: open it and take one."},
+    {"op": "place", "name": "plant-back", "kind": "eden:potted_plant", "in": "spot", "at": [2.2, 0, -2.6], "title": "Potted plant"},
+    {"op": "place", "name": "plant-front", "kind": "eden:potted_plant", "in": "spot", "at": [3.9, 0, 3.2], "title": "Potted plant"},
+    {"op": "place", "name": "table", "kind": "eden:parasol_table", "in": "spot", "at": [0, 0, 1.1], "title": "Terrace table", "aliases": ["cafe table"], "repeat": {"count": 2, "row_m": 3.9}},
+    {"op": "place", "name": "table-mug", "kind": "eden:coffee_mug", "in": "table", "at": [0.287, 0.74, -0.089], "title": "Coffee mug"},
+    {"op": "place", "name": "table-roll", "kind": "eden:bread_roll", "in": "table", "at": [-0.231, 0.74, 0.191], "title": "Bread roll"},
+    {"op": "place", "name": "table-apple", "kind": "eden:apple", "in": "table", "at": [-0.049, 0.74, -0.296], "title": "Apple"}
+  ]
+}

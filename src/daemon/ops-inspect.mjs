@@ -13,6 +13,7 @@ import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
 import { activityTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
+import { thingParts } from '../find/find.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion).
@@ -95,6 +96,8 @@ export async function inspect(req) {
   const rows = rowsOf(copy), poses = posesOf(copy);
   const activity = activityCard(rows, row, mineIn(rows)), slots = slotsCard(rows, row, entry, (id) => poses.get(id)?.slot ?? null, (k) => heldKinds()[k]);
   const shown = fields ? shownState(row, entry, fields, rows) : null;
+  // souls#6451: its named parts by the names `find` gives them, with a slot's state and the act that uses each
+  const parts = row.members || row.scale === 'soul' ? [] : thingParts(row, entry, (id) => [...rows.values()].filter((r) => r.parent === id), (r) => (r.soul === ME ? 'you' : r.name));
   return closing({
     ok: true, id: row.id, name: row.name, kind: row.kind, ...(row.parent ? { parent: row.parent } : {}), ...activity, ...slots,
     ...(row.path?.length ? { in: row.path.slice().reverse().join(', ') } : {}),
@@ -104,6 +107,7 @@ export async function inspect(req) {
     ...(shown ? { state: shown.state } : {}), ...(Object.keys(shown?.linked ?? {}).length ? { linked: shown.linked } : {}),
     ...(shown?.quoted ? { note: STATE_WORDS_NOTE } : {}), ...(row.hours ? { hours: row.hours } : {}),
     ...(ways?.places.length ? { places: ways.places.map((p) => ({ id: p.id, name: p.name, walk: `act ${p.id}` })) } : {}),
+    ...(parts.length ? { parts: parts.map((p) => ({ id: p.id, name: p.name, ...(p.state ? { state: p.state } : {}), ...(p.by ? { by: p.by } : {}), act: p.act })) } : {}),
     ...(ways?.ways.length ? { ways_up: ways.ways.map((w) => ({ name: w.name, to: w.to })) } : {}), offers,
     related: related(rowsWithPlaces(namedRows(rows), heldKinds()), row.id), // K11
     ...(entry || activity ? {} : { note: 'its kind\'s entry is not on this machine: walking to it is all that is known here' }),

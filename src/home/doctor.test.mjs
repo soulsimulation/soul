@@ -11,6 +11,7 @@ import { runtimeOf } from './home.mjs';
 import { request } from '../daemon/client.mjs';
 import { LAST_GOOD, damageOf, deadLocks, doctorCommand, withDoctor } from './doctor.mjs';
 import { stopClient } from '../../tools/lib/stop-client.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 import { KEEPS_MODES } from '../../tools/lib/mode.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
@@ -25,7 +26,7 @@ const bytes = (file) => readFileSync(file);
 
 function fixture(t, { worlds = { eden: EDEN }, souls = { [A]: { name: 'Mira', world: 'eden' } }, creds = { [A]: { eden: { token: token(A) } } } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'k22-')), home = join(dir, '.souls');
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 })); // a client it started may have only just ended
+  t.after(() => removeDir(dir)); // a client it started may have only just ended, and still hold its folder (souls#6726)
   json(join(home, 'config.json'), { worlds, souls });
   json(join(home, 'credentials.json'), { souls: creds });
   for (const id of Object.keys(creds)) {

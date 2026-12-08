@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { creatorBatches, creatorScript, failure, judge, measures, mismatched, pathFound, pathSample, report, scaleOf, SET, waits } from './run.mjs';
+import { creatorBatches, creatorPass, creatorScript, failure, judge, measures, mismatched, pathFound, pathSample, passTitles, report, resolved, scaleOf, SET, unseen, waits } from './run.mjs';
 
 const world = { regions: ['w-9'] };
 const one = { id: 'x1', world: 'eden', q: 'the bench', class: 'exact', scale: 'thing', expect: 'one', accept: [{ id: 'w-1', name: 'bench' }, { id: 'w-2', name: 'bench 2' }], set: 'tune' };
@@ -113,6 +113,19 @@ test('the set as committed: every query scorable, and a renamed row refuses the 
   assert.deepEqual(mismatched([one], new Map([['w-1', { name: 'bench' }], ['w-2', { name: 'sofa' }]])), ['x1: w-2 is sofa, the set says bench 2']);
 });
 
+test('souls#6451: a kind\'s own part is accepted by its thing\'s id and name with the slot or point; the part class holds 30 or more', () => {
+  const seat = { id: 'x2', accept: [{ id: 'w-1/left', name: 'bench/left' }] };
+  assert.deepEqual(mismatched([seat], new Map([['w-1', { name: 'bench' }]])), []);
+  assert.deepEqual(mismatched([seat], new Map([['w-1', { name: 'sofa' }]])), ['x2: w-1/left is sofa/left, the set says bench/left']);
+  assert.deepEqual(mismatched([seat], new Map()), ['x2: w-1/left is not in the copy, the set says bench/left']);
+  const parts = SET.queries.filter((q) => q.class === 'part');
+  assert.ok(parts.length >= 30 && parts.every((q) => q.scale === 'part'), `${parts.length} part queries`);
+  for (const w of ['eden', 'mars', 'hamlet']) {
+    const mine = parts.filter((q) => q.world === w);
+    assert.equal(mine.filter((q) => q.set === 'held').length, Math.round(mine.length / 3), `${w}: a third held`);
+  }
+});
+
 test('#6452 A3: the sample is named rows only, the same each run; a path given back is right first or tied with its twin', () => {
   const many = new Map([...Array.from({ length: 300 }, (_, i) => [`r${i}`, { id: `r${i}`, name: `bench ${i}b`, kind: 'eden:bench' }]),
     ['f', { id: 'f', name: 'floor 844', kind: 'eden:floor' }], ['k', { id: 'k', name: 'oven', kind: 'souls:kind' }]]);
@@ -126,4 +139,88 @@ test('#6452 A3: the sample is named rows only, the same each run; a path given b
   assert.equal(pathFound('b', p, { found: [{ id: 'a', path: p }, { id: 'b', path: p }], tied: 2 }), true, 'a twin: same name, same chain');
   assert.equal(pathFound('b', p, { found: [{ id: 'a', path: p }, { id: 'b', path: p }] }), false, 'second, not tied');
   assert.equal(pathFound('b', p, { found: [{ id: 'a', path: 'Eden / counter' }, { id: 'b', path: p }], tied: 2 }), false);
+});
+
+// #6574: the cast. What the test Soul's copy shows of it, as `find` gives it: each body by name, and `what is on`.
+const castOf = [
+  { name: 'Ada', act: 'sit', on: { id: 'w-12', name: 'bench' } },
+  { name: 'Gus', act: 'stand', at: { id: 'w-54', name: 'lab-reading-room' } },
+  { name: 'Ivy', act: 'hold', thing: { id: 'w-20', name: 'ceramic-mug' } },
+  { name: 'Dee', act: 'offer', activity: 'dance-together', with: ['Eli'] },
+  { name: 'Eli', act: 'accept', from: 'Dee' },
+  { name: 'Lu', act: 'offer', activity: 'hold-hands', with: ['Mo'], full: true },
+  { name: 'Mo', act: 'accept', from: 'Lu' },
+  { name: 'Hal', act: 'join' },
+];
+const body = (name, id, more = {}) => [name, { id, name, kind: 'souls:body', in: 'ground 1', ...more }];
+const staged = () => ({
+  bodies: new Map([
+    body('Ada', 'b-1', { doing: 'sitting on bench', in: 'cottage, knoll' }), body('Gus', 'b-2', { in: 'Hall, lab-reading-room' }),
+    body('Ivy', 'b-3', { doing: 'holding ceramic-mug, table-cup' }), body('Dee', 'b-4', { doing: 'in a dance-together with Eli' }),
+    body('Eli', 'b-5', { doing: 'in a dance-together with Dee' }), body('Lu', 'b-6'), body('Mo', 'b-7'), body('Hal', 'b-8'),
+  ]),
+  activities: [
+    { id: 'a-1', kind: 'eden:dance_together_activity', activity: 'dance-together', members: ['Dee', 'Eli'], free: 'other (6)' },
+    { id: 'a-2', kind: 'eden:hold_hands_activity@2', activity: 'hold-hands', members: ['Lu', 'Mo'] },
+  ],
+});
+
+test('#6574 A1: a staged world is every act seen; a member that never sat (or left, or is not there) is named', () => {
+  assert.deepEqual(unseen(castOf, staged()), []);
+  const v = staged();
+  v.bodies.get('Ada').doing = undefined;
+  v.bodies.delete('Ivy');
+  v.bodies.get('Gus').in = 'ground 1, place 0';
+  assert.deepEqual(unseen(castOf, v), ['Ada (sit on bench): in cottage, knoll, doing nothing', 'Gus (stand alone at lab-reading-room): in ground 1, place 0, doing nothing', 'Ivy (hold ceramic-mug): no body']);
+  // an activity is seen with exactly its members; one that should be full is not while it has a free place
+  const w = staged();
+  w.activities[0].members = ['Dee'];
+  w.activities[1].free = 'b';
+  assert.deepEqual(unseen(castOf, w).map((l) => l.split(':')[0]), ['Dee (dance-together with Eli)', 'Eli (accept Dee\'s offer)', 'Lu (hold-hands with Mo, full)', 'Mo (accept Lu\'s offer)']);
+  // standing alone is doing nothing there
+  const x = staged();
+  x.bodies.get('Gus').doing = 'in a conversation with Bo';
+  assert.equal(unseen(castOf, x).length, 1);
+});
+
+test('#6574: an answer naming a Soul or an activity is resolved on the copy by name, kind and members; one missing keeps no id', () => {
+  const v = staged();
+  assert.deepEqual(resolved([{ soul: 'Ada' }, { id: 'w-12', name: 'bench' }], v), [{ soul: 'Ada', id: 'b-1', name: 'Ada' }, { id: 'w-12', name: 'bench' }]);
+  assert.deepEqual(resolved([{ activity: 'eden:hold_hands_activity', with: ['Mo', 'Lu'] }], v).map((a) => [a.id, a.name]), [['a-2', 'hold_hands_activity with Mo, Lu']]);
+  assert.equal(resolved([{ activity: 'eden:dance_together_activity', with: ['Dee'] }], v)[0].id, null, 'the members must be exactly these');
+  assert.equal(resolved([{ activity: 'souls:conversation', with: ['Dee', 'Eli'] }], v)[0].id, null, 'the kind must be this one');
+  assert.equal(resolved([{ soul: 'Zed' }], v)[0].id, null);
+});
+
+test('#6574: the casts as committed are staged with what the director kit\'s home does, and the classes hold 30 queries each', () => {
+  for (const name of ['hamlet', 'mars']) {
+    const cast = SET.worlds[name].cast, names = new Set(cast.map((c) => c.name));
+    assert.equal(names.size, cast.length, `${name}: one line a Soul`);
+    for (const c of cast) {
+      assert.ok(['sit', 'hold', 'stand', 'offer', 'accept', 'join'].includes(c.act), `${name}: ${c.name}`);
+      if (c.act === 'offer') for (const n of c.with) assert.equal(cast.find((x) => x.name === n)?.from, c.name, `${name}: ${n} accepts ${c.name}'s offer`);
+    }
+    // the things the cast takes are no other query's answer (the trap: "somewhere to sit" must not become a cast seat)
+    const taken = cast.flatMap((c) => [c.thing?.id].filter(Boolean));
+    assert.ok(!SET.queries.some((q) => q.world === name && q.accept.some((a) => taken.includes(a.id))), `${name}: a held thing is another query's answer`);
+  }
+  for (const cls of ['soul', 'activity']) {
+    const qs = SET.queries.filter((q) => q.class === cls);
+    assert.ok(qs.length >= 30, cls);
+    for (const q of qs) for (const a of q.accept) assert.ok(a.soul ? SET.worlds[q.world].cast.some((c) => c.name === a.soul) : a.activity && a.with.length, q.id);
+  }
+});
+
+test('souls#6459: a world\'s pass is applied by its creator with apply-batch; its titles are what the copy must show', () => {
+  const p = creatorPass('tools/client-eval/search/passes/hamlet.json', { home: '/h', pkg: '/p' });
+  assert.equal(p.args[1], 'apply-batch');
+  assert.match(p.args[0], /src[\\/]creator[\\/]souls-god\.mjs$/);
+  assert.deepEqual(p.opts.env, { SOULS_HOME: '/h', SOULS_REPLICA_PKG: '/p' });
+  assert.deepEqual(passTitles({ ops: [{ op: 'about', id: 'a', title: ' Pond Hall ' }, { op: 'about', id: 'b', aliases: ['x'] }, { op: 'place', name: 'Patio' }, { op: 'about', id: 'c', title: 'Pond Hall' }, { op: 'remove', node: 'd' }] }), ['Pond Hall', 'Patio']);
+  for (const w of ['mars', 'hamlet']) {
+    const file = SET.worlds[w].pass, batch = JSON.parse(readFileSync(join(import.meta.dirname, '../../..', file), 'utf8'));
+    assert.equal(batch.schema, 'souls-named-batch/1', file);
+    assert.ok(batch.ops.every((o) => o.op === 'about' && o.id), `${file}: about operations by id`);
+  }
+  assert.equal(SET.worlds.eden.pass, undefined, 'Eden has no pass: its measure is the yardstick');
 });

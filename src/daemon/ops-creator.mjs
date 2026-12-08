@@ -13,18 +13,68 @@ import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { cloneFile, moveByOps, removeOps, selectOf } from '../creator/things.mjs';
-import { TRACE_MOST } from '../creator/trace.mjs';
+import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { metresFrom, placeOf } from './reads.mjs';
+import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
-let ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, queued, save, scope, seat, send,
+let ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope, seat, send,
   sendBulk, state, unhex, wire, daemon;
 export function bind(d) {
-  ({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, queued, save, scope, seat,
+  ({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope, seat,
     send, sendBulk, state, unhex, wire, daemon } = d);
+  held = null;
+}
+
+// --- souls#6470: edits held until the Souls in the way have moved (`--when-clear`, `held`; creator/held.mjs) --------
+let held = null;
+/** The creator's held edits, made at the first use; what a stop left held is said once by `status`. */
+function heldEdits() {
+  return held ??= new Held({
+    rows: () => rowsOf(copy),
+    version: () => daemon.copyVersion,
+    ready: () => Boolean(daemon.signedIn && daemon.copyVersion),
+    entries: () => kindsIn(join(home, 'kinds')),
+    // The client's own check on the copy, as `check` runs it; then the ordinary edit path, brought current first.
+    check: async (req) => { const w = await worldBatch(req); return w.ok === false ? w : JSON.parse(wire.editCheck(copy, batchOf(w.ops, req.claim), kindsText())); },
+    send: (req) => editOnce(req),
+    note: (e) => note?.(e),
+    keep: (k) => { state.held = k; save(); },
+    kept: state.held,
+  });
+}
+/** `status`'s lines about held edits: how many, and once, those a stop dropped (only a creator holds edits). */
+export const heldStatus = () => (seat?.grant?.actor === 'creator' ? heldEdits().status() : {});
+
+/** `place|move|remove|batch ... --when-clear [--within m]`: sent now when no Soul is in the way, else held. */
+async function holdEdit(req) {
+  if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
+  const { whenClear, ...edit } = req;
+  const within = withinOf(whenClear?.within);
+  if (within === null) return { ok: false, code: 'held.within', sent: false, detail: '--within is whole minutes, 1 to 60' };
+  const age = await ageAfter();
+  if (!daemon.copyVersion) return closing({ ok: false, code: 'edit.no-copy', sent: false, detail: 'no copy of the world yet' }, null, { age });
+  const w = await worldBatch(edit);
+  if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
+  if (w.list) return closing({ ok: false, code: 'held.no-edit', sent: false, detail: 'select holds nothing: add --remove or --by' }, null, { age });
+  const v = JSON.parse(wire.editCheck(copy, batchOf(w.ops, edit.claim), kindsText()));
+  if (!v.ok) return closing({ ...v, sent: false, local: true }, null, { age });
+  const h = heldEdits(), { box, souls } = h.inTheWay(w.ops);
+  let refused = null;
+  if (!souls.length) {
+    // No Soul in the way on the copy: sent now, as without the flag; a refusal that one is (the copy a moment behind
+    // the world, or a Soul cut off from outside the box) holds it all the same.
+    const a = await editOnce(edit);
+    if (a.ok !== false || !IN_THE_WAY.has(a.code)) return a;
+    refused = a.code;
+  }
+  const kept = h.hold(edit, box, souls, within, refused);
+  const { n: _, ...shown } = h.shown(kept);
+  return closing({ ok: true, sent: false, held: kept.n, ...shown, within, ...(refused ? { refused } : {}),
+    say: `held: sent when ${souls.length ? souls.map((s) => s.name).join(', ') : 'the Soul in the way'} ${souls.length > 1 ? 'have' : 'has'} moved, within ${within} min; \`held\` lists it, \`held cancel ${kept.n}\` drops it, \`listen --follow\` prints a line when it goes` }, null, { now: true });
 }
 
 // --- G7 (#2796): a creator's edits -------------------------------------------------------------------------------
@@ -146,14 +196,15 @@ async function editOnce(req) {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
     editsWaiting.set(sequence, (a) => { clearTimeout(t); editsWaiting.delete(sequence); ok(a); });
   });
+  const sent = performance.now();
   if (bytes.length > INTENT_MOST) {
     // #3695: an edit over the agents' frame limit (a landform's tiles) goes by the gateway's creator route; its
     // answer comes on this socket as any edit's does.
     const r = await sendBulk(bytes, sequence);
     if (r) { editsWaiting.get(sequence)?.(null); return closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
   } else if (daemon.signedIn) send(bytes, sequence, 1); else queued.push({ bytes, sequence, ranked: 1 });
-  const a = await got;
-  if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true }, null, { now: true });
+  const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
+  if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1) {
     // This daemon's edits, newest last, for undoing a whole build (G4's history is the world's; this is a mirror).
     const e = (state.edits ??= { done: [], undone: [] });
@@ -166,6 +217,7 @@ async function editOnce(req) {
   const out = a.answer === 1
     ? { ok: true, sequence, ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}) };
+  out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
   // is made again from the copy brought current, once.
   if (out.code === 'edit.stale' && req.world && !req.again) return editOnce({ ...req, again: true });
@@ -400,7 +452,16 @@ export async function creatorOp(req) {
         return { id: row.id, fields: Object.fromEntries(pairs.map(([k, v]) => [String(k), v])), ...(row.words ? { words: row.words } : {}) };
       }, { now: true });
     }
+    // souls#6470: the held edits; one dropped; those sent or dropped, each with its answer
+    case 'held': {
+      const h = heldEdits();
+      if (req.cancel !== undefined) return h.cancel(Number(req.cancel));
+      if (req.done) return { ok: true, done: h.done.slice().reverse() };
+      const list = h.list();
+      return { ok: true, held: list, ...(list.length ? {} : { say: 'nothing is held: place, move, remove or batch with --when-clear holds an edit while a Soul is in the way' }) };
+    }
     case 'edit': {
+      if (req.whenClear !== undefined) return holdEdit(req);
       if (req.world?.verb === 'clone') {
         // #3728: copies are placed as an import is, parents first, an edit a level.
         if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };

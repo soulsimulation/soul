@@ -42,6 +42,10 @@ test('the offerer hears another join, the start, a leave and the end, each by na
 test('a carry set down tells each carrier why, the load by name; a decline is named as its activity, not a conversation', () => {
   const n = memberNotes(entry('souls:carry-set-down', { 1: crew, 2: beam, 3: 'souls:partner-left' }, { actor: null, node: crew }), mine);
   assert.deepEqual(shownEvent(rows, n[0], { mine }), { kind: 'carry', what: 'set-down', activity: crew, why: 'partner-left', load: 'rack beam 7', load_id: beam });
+  // souls#6929: an activity the world says is over (a thing's, its why and field 3 its next command) names its leave.
+  const over = memberNotes(entry('souls:activity-ended', { 1: dance, 2: 'eden:the_music_stopped', 3: 'souls:leave' }, { actor: bo, node: meBody }), mine);
+  assert.deepEqual(over, [{ kind: 'activity', what: 'ended', activity: dance, why: 'the_music_stopped', next: `it is over: \`leave ${dance}\`` }]);
+  assert.equal(memberNotes(entry('souls:activity-ended', { 1: dance, 2: 'souls:thing-gone' }, { node: meBody }), mine)[0].next, undefined, 'no command named, none said');
   // Who declined comes as the event's list (field 3), CBOR in hex as `wireEntry` gives a list: here [[scope, 4]].
   const list = Buffer.concat([Buffer.from([0x81, 0x82, 0x50]), Buffer.from('ab'.repeat(16), 'hex'), Buffer.from([0x04])]).toString('hex');
   const declined = { kind: 'conversation', what: 'declined', conversation: dance, who: list };

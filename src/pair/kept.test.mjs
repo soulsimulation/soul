@@ -13,7 +13,7 @@ import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { worldsOf } from '../home/home.mjs';
 import { pair } from './pair.mjs';
-import { startWait } from './here.mjs';
+import { firstStartOwed, startWait } from './here.mjs';
 import { assertMode } from '../../tools/lib/mode.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -172,4 +172,24 @@ test('A4: two processes writing the kinds of one world at once both end without 
   const files = readdirSync(join(home, 'kinds'));
   assert.equal(files.filter((f) => f.endsWith('.tmp')).length, 0, 'no temporary file is left');
   assert.equal(files.filter((f) => /^eden\.thing-\d+\.json$/.test(f)).length, 400);
+});
+
+test('souls#6726: stopped at each point after the token is kept, the next pair --wait is owed the first start, once', () => {
+  // The order the client writes in: the token (credentials.json), then the approval in the log, then the request removed.
+  const states = { 'token only': [false, true], 'token and approval': [true, true], 'all three': [true, false] };
+  for (const [name, [logged, waiting]] of Object.entries(states)) {
+    const home = join(dir, 'owed', name.replaceAll(' ', '-'));
+    mkdirSync(home, { recursive: true });
+    const asked = Date.now() - 1000;
+    writeFileSync(join(home, 'pairing.log'), JSON.stringify({ ok: true, step: 'approve', code: 'BCDF-GHJK' }) + '\n' +
+      (logged ? JSON.stringify({ ok: true, soul: id, name: 'Fern' }) + '\n' : ''));
+    if (waiting) writeFileSync(join(home, 'pairing.json'), JSON.stringify({ world: 'w', directory: 'http://127.0.0.1', secret: 's', code: 'BCDF-GHJK', name: 'Fern', asked }));
+    writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { w: { token: 't' } } } }));
+    assert.equal(firstStartOwed(home, id), true, name);
+    assert.equal(existsSync(join(home, 'pairing.json')), false, `${name}: the request is done with`);
+    const approvals = readFileSync(join(home, 'pairing.log'), 'utf8').split('\n').filter((l) => l.includes(`"soul":"${id}"`));
+    assert.equal(approvals.length, 1, `${name}: one approval in the log`);
+    writeFileSync(join(home, 'pairing.log'), JSON.stringify({ ok: true, step: 'started', soul: id }) + '\n', { flag: 'a' });
+    assert.equal(firstStartOwed(home, id), false, `${name}: given once`);
+  }
 });

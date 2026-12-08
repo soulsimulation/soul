@@ -9,7 +9,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createOrigin } from '../../kit/share/v2/tools/origin/origin.mjs';
-import { checkFeeds, newsCommand } from './news.mjs';
+import { checkFeeds, mention, metSite, newsCommand } from './news.mjs';
 import { versionReport } from '../upgrade/served.mjs';
 
 const v2 = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -57,7 +57,7 @@ test('A2: news prints the platform feed of the home\'s sites, then it is read; a
   appendFileSync(news, line({ id: 'f3', at: '2026-11-12T00:00:00.000Z', kind: 'release', title: 'Client 0.131', body: '' }));
   assert.deepEqual((await souls(home, 'news', '--new')).new, 0, 'asked a moment ago: the short cache answers');
   assert.deepEqual(await checkFeeds(home, { force: true }), { checked: [base], unreachable: [] });
-  assert.deepEqual((await souls(home, 'list')).news, { unread: 1, then: 'news' });
+  assert.deepEqual((await souls(home, 'list')).news, { unread: 1, newest: 'Client 0.131', then: 'news' });
   assert.equal((await souls(home, 'list')).news, undefined, 'once');
   assert.deepEqual((await souls(home, 'news')).items.map((i) => i.id), ['f3']);
 });
@@ -72,7 +72,7 @@ test('#6072 A1: news --new says how many are new and the newest title, marks non
   assert.deepEqual((await souls(home, 'news', '--new')), { ok: true, new: 0, newest: null, from: 'platform', note: n.note });
 });
 
-test('#6072 A2: no command checks news in the background; a read is fresh, kept 3 minutes; a site that does not answer is named', async () => {
+test('#6072 A2: a command that asks no site checks no news; a read is fresh, kept 3 minutes; a site that does not answer is named', async () => {
   // An HTTPS site that is due, as the removed six-hourly check would have started a detached `news --fetch` for.
   const home = homeOn('quiet', { far: { url: 'https://127.0.0.1:9/w/far/' } });
   await souls(home, 'list');
@@ -87,6 +87,35 @@ test('#6072 A2: no command checks news in the background; a read is fresh, kept 
   assert.equal(asks.length, 2, 'after 3 minutes: asked now');
   const off = await newsCommand(home, ['--new'], { get: () => Promise.reject(new Error('down')) });
   assert.deepEqual([off.ok, off.new, off.unreachable], [true, 0, ['https://127.0.0.1:9']]);
+});
+
+test('souls#6838: news a site posts after the home met it is named once, by title, from a check beside a command', async () => {
+  const home = homeOn('met', { garden: { url: `${base}/w/garden/` } }), t = Date.parse('2026-12-07T10:00:00Z');
+  const old = { id: 'f1', at: '2026-12-06T10:00:00.000Z', kind: 'service', title: 'Yesterday', body: '' };
+  const posted = { id: 'f2', at: '2026-12-07T10:00:05.000Z', kind: 'event', title: 'Gathering tonight', body: '' };
+  let items = [old], asks = 0;
+  const get = (u) => { asks++; const after = Number(/after=f(\d+)/.exec(u)?.[1] ?? 0); return Promise.resolve({ ok: true, json: async () => ({ items: items.filter((i) => Number(i.id.slice(1)) > after), next: items.at(-1).id }) }); };
+  const met = (h, at) => { const c = JSON.parse(readFileSync(join(h, 'config.json'), 'utf8')); metSite(c, c.worlds.garden.url, at); writeFileSync(join(h, 'config.json'), JSON.stringify(c)); };
+  met(home, t);
+  items = [old, posted];
+  await checkFeeds(home, { get, now: t + 10_000, quiet: true });
+  assert.deepEqual(mention(home), { unread: 2, newest: 'Gathering tonight', then: 'news' }, 'the first answer: what came after the home met the site is news');
+  assert.equal(mention(home), null, 'once');
+  await checkFeeds(home, { get, now: t + 20_000, quiet: true });
+  assert.equal(asks, 1, 'asked again within 3 minutes: the kept answer');
+  // A site that does not answer is not asked by every command; `news` still asks it.
+  const down = homeOn('down', { garden: { url: `${base}/w/garden/` } }); let tries = 0;
+  const fail = () => { tries++; return Promise.reject(new Error('down')); };
+  await checkFeeds(down, { get: fail, now: t, quiet: true });
+  await checkFeeds(down, { get: fail, now: t + 60_000, quiet: true });
+  assert.equal(tries, 1, 'tried a minute ago: not asked again beside a command');
+  await newsCommand(down, ['--new'], { get: fail, now: t + 60_000 });
+  assert.equal(tries, 2, '`news` asks');
+  // A home that met the site before the item: never mentioned by the first answer (legacy homes, no `since`, the same).
+  const before = homeOn('before', { garden: { url: `${base}/w/garden/` } });
+  met(before, t + 60_000);
+  await checkFeeds(before, { get, now: t + 70_000, quiet: true });
+  assert.equal(mention(before), null);
 });
 
 test('#6072 A5: a release item carries its client version, and news says behind exactly when version does', async () => {

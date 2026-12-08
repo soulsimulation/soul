@@ -11,7 +11,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { recordingsCommand } from './recall.mjs';
-import { CHUNK_PATH, FPS_LEAST, SECONDS, TICK_US, TRACK_PATH, bitrateFor, clipSeconds, rangeTrack } from './clip.mjs';
+import { CAMERAS, CHUNK_PATH, FPS_LEAST, SECONDS, TICK_US, TRACK_PATH, bitrateFor, cameraUsed, clipSeconds, rangeTrack, shotCameraOf } from './clip.mjs';
 import { LIMIT_LEAST, clipFileOf, fileOf, readRecordings, recordingsDir, summaryOf, writeRecordings } from './recordings.mjs';
 
 const SOUL = 's_mira', PAGE = 'https://soul.example/w/garden';
@@ -30,25 +30,32 @@ const soulDir = (home) => join(home, 'souls', SOUL);
 const on = (home, limitBytes) => writeRecordings(soulDir(home), { ...readRecordings(soulDir(home)), on: true, ...(limitBytes ? { limitBytes } : {}) });
 
 /** A stand-in for Playwright: the page asks for its track at load, and its recorder posts `chunks` of `chunk` bytes. */
-function fakePw({ webgl = true, replays = true, fps = 30, chunk = 50_000, chunks = 4, drawn = (t) => t + 1_000_000, seen = { launches: 0, urls: [], init: 0 } } = {}) {
-  let asked = null;
+function fakePw({ webgl = true, replays = true, fps = 30, chunk = 50_000, chunks = 4, drawn = (t) => t + 1_000_000, cameras = true, said = null, seen = { launches: 0, urls: [], init: 0, tracks: [] } } = {}) {
+  let asked = null, shot = false, last = null;
+  // souls#6306: a page that knows named cameras (souls#6515) shows a track that names one; an older page (`cameras:
+  // false`) refuses it, as its parseShotTrack does, and so never sets `__soulsShot`.
+  const load = async (url) => {
+    seen.urls.push(url); last = url; asked = Number(new URLSearchParams(new URL(url).hash.slice(1)).get('t'));
+    await hit(TRACK_PATH)?.({ fulfill: async (o) => { seen.track = JSON.parse(o.body); seen.tracks.push(seen.track); } });
+    shot = replays && (cameras || !seen.track?.camera);
+  };
   const routes = [];
   const hit = (path) => routes.find(([m]) => m(new URL(path, PAGE)))?.[1];
   const page = {
     addInitScript: async () => { seen.init++; },
     route: async (match, handler) => { routes.push([match, handler]); },
-    goto: async (url) => {
-      seen.urls.push(url); asked = Number(new URLSearchParams(new URL(url).hash.slice(1)).get('t'));
-      await hit(TRACK_PATH)?.({ fulfill: async (o) => { seen.track = JSON.parse(o.body); } });
-    },
+    goto: load,
+    reload: async () => { seen.reloads = (seen.reloads ?? 0) + 1; await load(last); },
     waitForTimeout: async () => {},
-    waitForFunction: async (fn) => { if (String(fn).includes('__soulsShot') && !replays) throw new Error('Timeout'); return { jsonValue: async () => 'capture' }; },
+    waitForFunction: async (fn) => { if (String(fn).includes('__soulsShot') && !shot) throw new Error('Timeout'); return { jsonValue: async () => 'capture' }; },
     setViewportSize: async (s) => { seen.viewport = s; },
     evaluate: async (fn, args) => {
       const src = String(fn);
       if (src.includes('webgl2')) return webgl;
       if (src.includes('clientWidth')) return [1280, 680];
       if (src.includes('.cue()')) return true;
+      if (src.includes('cameraShot')) return said ?? (seen.track?.camera ? { follow: (c) => `follow:${c.follow}`, wide: (c) => `wide:${c.wide.thing}`, broadcast: () => `broadcast:${seen.track.fromTick}` }[Object.keys(seen.track.camera)[0]](seen.track.camera) : null);
+      if (src.includes('capture.aim')) { seen.aimed = (seen.aimed ?? 0) + 1; }
       if (src.includes('capture.aim')) return { spot: { id: args[0], name: 'Music hall', role: 'place' }, aim: { eye: [1, 9, 1], target: [0, 0, 0] } };
       if (src.includes('MediaRecorder')) {
         seen.take = args;
@@ -60,7 +67,7 @@ function fakePw({ webgl = true, replays = true, fps = 30, chunk = 50_000, chunks
       return undefined;
     },
   };
-  return { seen, chromium: { launchPersistentContext: async () => (seen.launches++, { pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
+  return { seen, chromium: { launchPersistentContext: async () => (seen.launches++, routes.length = 0, { pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
 }
 const clip = (home, args, pw) => recordingsCommand(home, SOUL, ['clip', ...args], { pw, now: () => '2026-12-05T10:00:00.000Z' });
 
@@ -165,4 +172,112 @@ test('a clip is made only on request: the home commands reach the recorder, and 
   assert.deepEqual(using(/\bclipMoment\(/), ['shoot/clip.mjs', 'shoot/recall.mjs']);
   // souls#6440: the dashboard's data reads the one sentence for a machine that cannot draw (`cannotDraw`), and makes nothing.
   assert.deepEqual(using(/['/]clip\.mjs'/), ['home/dashboard-data.mjs', 'shoot/recall.mjs']);
+});
+
+const clipAs = (home, args, pw) => recordingsCommand(home, SOUL, ['clip', ...args], { pw, now: () => '2026-12-05T10:00:00.000Z' });
+
+test('souls#6306 the three cameras as shot files: the page\'s own camera in place of the track, the range as before', () => {
+  const at = { body: 'v2_s_mira', place: 'garden-7' };
+  assert.deepEqual(shotCameraOf('follow', at), { follow: 'v2_s_mira' });
+  assert.deepEqual(shotCameraOf('wide', at), { wide: { thing: 'garden-7' } });
+  assert.deepEqual(shotCameraOf('broadcast', at), { broadcast: true });
+  const fixed = rangeTrack(AT_US, 20);
+  for (const word of CAMERAS) {
+    const t = rangeTrack(AT_US, 20, shotCameraOf(word, at));
+    assert.equal(t.schema, 'souls-shot/1');
+    assert.deepEqual([t.fromTick, t.toTick, t.dt], [fixed.fromTick, fixed.toTick, fixed.dt], 'the same range');
+    assert.equal(t.track, undefined, 'exactly one of a track and a camera');
+    assert.equal(t.move, word);
+  }
+  assert.ok(fixed.track && fixed.camera === undefined, 'no camera: the fixed pose, as before');
+  assert.deepEqual(cameraUsed('follow', 'wide:fallback:v2_s_mira'), { camera: 'wide', fallback: true });
+  assert.deepEqual(cameraUsed('broadcast', 'broadcast:123'), { camera: 'broadcast', fallback: false });
+});
+
+test('souls#6306 A3 a word that is not a camera is refused with the three that are', async () => {
+  const home = homeWith();
+  on(home);
+  for (const w of ['eyes', 'overhead', 'Follow', 'aimed']) {
+    await assert.rejects(clipAs(home, [RECORD, '--camera', w], fakePw()), (e) => e.code === 'usage' && /--camera is follow, wide, broadcast/.test(e.message));
+  }
+  await assert.rejects(clipAs(home, [RECORD, '--camera'], fakePw()), (e) => e.code === 'usage');
+});
+
+test('souls#6306 a moment from two cameras: two files beside the fixed one, each naming the camera used; Follow needs the Soul\'s body', async () => {
+  const home = homeWith();
+  on(home);
+  const pw = fakePw();
+  // No client of the Soul answers here, so there is no body to follow: refused, nothing launched.
+  const nobody = await clipAs(home, [RECORD, '--camera', 'follow'], pw);
+  assert.deepEqual([nobody.ok, nobody.code, pw.seen.launches], [false, 'no-body', 0], JSON.stringify(nobody));
+  const wide = await clipAs(home, [RECORD, '--camera', 'wide'], pw);
+  assert.equal(wide.ok, true, JSON.stringify(wide));
+  assert.deepEqual(pw.seen.track.camera, { wide: { thing: 'garden-7' } });
+  assert.deepEqual([wide.camera, wide.asked, wide.shot, wide.note], ['wide', 'wide', 'wide:garden-7', undefined]);
+  assert.equal(pw.seen.aimed ?? 0, 0, 'a named camera is the page\'s own: nothing pinned');
+  const broadcast = await clipAs(home, [RECORD, '--camera', 'broadcast'], pw);
+  assert.deepEqual([broadcast.ok, broadcast.camera], [true, 'broadcast'], JSON.stringify(broadcast));
+  const plain = await clipAs(home, [RECORD], pw);
+  assert.deepEqual([plain.ok, plain.camera, plain.asked], [true, 'fixed', undefined]);
+  assert.deepEqual(readdirSync(recordingsDir(soulDir(home))).sort(), [clipFileOf(RECORD), clipFileOf(RECORD, 'wide'), clipFileOf(RECORD, 'broadcast'), 'index.json'].sort());
+  const kept = summaryOf(readRecordings(soulDir(home)), soulDir(home));
+  assert.deepEqual(kept.clips.map((c) => [c.file, c.camera, c.asked ?? null]), [[clipFileOf(RECORD, 'wide'), 'wide', 'wide'], [clipFileOf(RECORD, 'broadcast'), 'broadcast', 'broadcast'], [clipFileOf(RECORD), 'fixed', null]]);
+  assert.equal(kept.usedBytes, 3 * 200_000, 'the limit counts every camera\'s file');
+  // Asked again, each camera's own: kept, no new take.
+  const launches = pw.seen.launches;
+  assert.equal((await clipAs(home, [RECORD, '--camera', 'wide'], pw)).already, true);
+  assert.equal(pw.seen.launches, launches);
+});
+
+test('souls#6306 Follow: the page\'s own on the Soul\'s body; a body it never drew is filmed wide, and the answer says so', async () => {
+  const home = homeWith();
+  on(home);
+  const { clipMoment } = await import('./clip.mjs');
+  const take = (pw) => clipMoment({ home, soul: SOUL, record: RECORD, camera: 'follow', pw, slackUs: 5e6, now: () => '2026-12-05T10:00:00.000Z', bodyOf: async () => 'v2_s_mira' });
+  let pw = fakePw();
+  let r = await take(pw);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(pw.seen.track.camera, { follow: 'v2_s_mira' });
+  assert.deepEqual([r.camera, r.asked, r.shot], ['follow', 'follow', 'follow:v2_s_mira']);
+  assert.equal(r.clip.file, clipFileOf(RECORD, 'follow'));
+  const home2 = homeWith();
+  on(home2);
+  pw = fakePw({ said: 'wide:fallback:v2_s_mira' });
+  r = await clipMoment({ home: home2, soul: SOUL, record: RECORD, camera: 'follow', pw, slackUs: 5e6, bodyOf: async () => 'v2_s_mira' });
+  assert.deepEqual([r.ok, r.camera, r.asked], [true, 'wide', 'follow']);
+  assert.match(r.note, /^The page did not draw this Soul at the moment's start, so it filmed a wide of where it first was; follow was asked\.$/);
+  assert.equal(readRecordings(soulDir(home2)).clips[0].camera, 'wide', 'the index names the camera used');
+});
+
+test('souls#6306 A2 a page that does not know named cameras: the clip from the fixed camera, saying which was asked and which used', async () => {
+  const home = homeWith();
+  on(home);
+  const pw = fakePw({ cameras: false });
+  const r = await clipAs(home, [RECORD, '--camera', 'wide'], pw);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(pw.seen.tracks.map((t) => (t.camera ? 'camera' : 'track')), ['camera', 'track'], 'the named file, refused; then the fixed one, once');
+  assert.equal(pw.seen.reloads, 1);
+  assert.deepEqual([r.camera, r.asked], ['fixed', 'wide']);
+  assert.match(r.note, /^This world's page does not know named cameras, so the clip was filmed with the fixed camera; wide was asked\.$/);
+  assert.equal(pw.seen.aimed, 1, 'the fixed camera pinned as before');
+  assert.equal(r.clip.file, clipFileOf(RECORD, 'wide'));
+  assert.equal(readRecordings(soulDir(home)).clips[0].camera, 'fixed');
+  // A page that cannot replay at all is refused as before, the named file tried once and the fixed once.
+  const home2 = homeWith();
+  on(home2);
+  const r2 = await clipAs(home2, [RECORD, '--camera', 'broadcast'], fakePw({ replays: false }));
+  assert.deepEqual([r2.ok, r2.code], [false, 'page-cannot-replay']);
+});
+
+test('souls#6306 A4 with no --camera the take, its file and its name are as before', async () => {
+  const home = homeWith();
+  on(home);
+  const pw = fakePw();
+  const r = await clipAs(home, [RECORD], pw);
+  assert.equal(r.ok, true);
+  assert.ok(pw.seen.track.track && !pw.seen.track.camera, 'the fixed pose');
+  assert.equal(pw.seen.aimed, 1);
+  assert.equal(r.clip.file, clipFileOf(RECORD));
+  assert.match(clipFileOf(RECORD), /^[0-9a-f]{16}\.webm$/);
+  assert.equal(r.camera, 'fixed');
 });

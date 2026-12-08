@@ -3,19 +3,24 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { construction, externalAgent, folder, measure, TASK } from './eval.mjs';
+import { COMMAND, construction, externalAgent, folder, measure, task, TASK } from './eval.mjs';
 import { assertMode } from '../lib/mode.mjs';
 
 const scratch = fileURLToPath(new URL('../../.local/g7b/adapter-tests/', import.meta.url));
 mkdirSync(scratch, { recursive: true });
 
-test('creator setup stays in the run scratch with only the skill, command and unpaired home', () => {
+test('creator setup stays in the run scratch: a home folder holding souls/ with the client, the guide and an unpaired home', () => {
   const dir = mkdtempSync(join(scratch, 'setup-'));
   try {
-    const f = folder(dir);
+    const client = join(dir, 'built-soul.mjs');
+    writeFileSync(client, '// the built client\n');
+    const f = folder(dir, client);
     assert.equal(f.at, join(dir, 'agent'));
-    assert.equal(f.home, join(f.at, '.souls'));
-    assert.deepEqual(readdirSync(f.at).sort(), ['.souls', 'creator.md', 'souls-god.mjs']);
+    assert.equal(f.souls, join(f.at, 'souls'));
+    assert.equal(f.home, join(f.souls, '.souls'));
+    assert.deepEqual(readdirSync(f.at), ['souls']);
+    assert.deepEqual(readdirSync(f.souls).sort(), ['.souls', 'creator', 'creator.md', 'soul.mjs']);
+    assert.equal(readFileSync(join(f.souls, 'soul.mjs'), 'utf8'), '// the built client\n');
     assert.deepEqual(readdirSync(f.home), ['kinds']);
     assertMode(f.at, 0o700);
   } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -28,10 +33,14 @@ test('external driver publishes private paths, waits for completion, and retains
     const manifest = JSON.parse(readFileSync(join(dir, 'ready.json'), 'utf8'));
     assertMode(join(dir, 'ready.json'), 0o600);
     assert.equal(manifest.task, TASK);
-    assert.equal(manifest.environment.SOULS_HOME, manifest.home);
+    assert.equal(manifest.command, 'node ~/souls/soul.mjs god');
+    assert.equal(manifest.environment.HOME, join(dir, 'agent'), 'the agent\'s home folder: ~/souls is its Souls folder');
+    assert.equal(manifest.folder, join(dir, 'agent', 'souls'));
+    assert.equal(manifest.home, join(manifest.folder, '.souls'));
+    assert.equal(manifest.environment.SOULS_HOME, undefined, 'the home is found beside the client, as a person\'s is');
     assert.ok(!JSON.stringify(manifest).includes('token'));
     const transcript = [
-      { type: 'assistant', message: { content: [{ type: 'tool_use', input: { command: 'node souls-god.mjs check place fixture --in root' } }] } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', input: { command: 'node ~/souls/soul.mjs god check place fixture --in root' } }] } },
       { type: 'result', result: 'built', num_turns: 1 },
     ].map(JSON.stringify).join('\n');
     writeFileSync(manifest.transcript, transcript);
@@ -39,6 +48,29 @@ test('external driver publishes private paths, waits for completion, and retains
     assert.equal(await pending, transcript);
     assert.equal(measure(transcript).checks, 1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the task names one brief and the one shape of the command', () => {
+  assert.equal(COMMAND, 'node ~/souls/soul.mjs god');
+  assert.match(TASK, /build this: A room with a door and a seat in it\. Use only `node ~\/souls\/soul\.mjs god`\./);
+  assert.match(task('A dance hall for 20.'), /Read creator\.md in this folder: it is your only guide\. Then build this: A dance hall for 20\. Use only/);
+});
+
+test('measure counts calls, edits, checks, refusals and the bytes of instructions read', () => {
+  const guide = 'x'.repeat(1000);
+  const transcript = [
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r', name: 'Read', input: { file_path: 'creator.md' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r', content: guide }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'h', name: 'Bash', input: { command: 'node ~/souls/soul.mjs god' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'h', content: [{ type: 'text', text: 'y'.repeat(200) }] }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'p', name: 'Bash', input: { command: 'node ~/souls/soul.mjs god place eden:chair --in g' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'p', content: '{"ok":false,"code":"edit.child-not-admitted"}' }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'c', name: 'Bash', input: { command: 'node ~/souls/soul.mjs god check place eden:chair --in r' } }] } },
+    { type: 'result', result: 'built', num_turns: 4, usage: { input_tokens: 10, output_tokens: 20 } },
+  ].map(JSON.stringify).join('\n');
+  const m = measure(transcript);
+  assert.deepEqual({ calls: m.calls, commands: m.commands, edits: m.edits, checks: m.checks, refusedBy: m.refusedBy, instructionBytes: m.instructionBytes, turns: m.turns },
+    { calls: 4, commands: 3, edits: 1, checks: 1, refusedBy: ['edit.child-not-admitted'], instructionBytes: 1200, turns: 4 });
 });
 
 test('external driver stops at its bounded wait without claiming a completed trial', async () => {

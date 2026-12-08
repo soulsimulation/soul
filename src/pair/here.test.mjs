@@ -112,6 +112,36 @@ test('past its bound start says to run it again, and waits for the same request;
   assert.equal(new Set(d.state.polls).size, 1);
 });
 
+test('souls#6778: a card older than ten minutes has left the page: start asks once, says so in one line with the command that asks again, and never says wait', async () => {
+  const d = await directory(), home = join(dir, 'expired', '.souls'), file = join(home, 'pairing.json');
+  assert.equal((await cli(home, ['pair', d.url, '--name', 'Fern'])).status, 0);
+  const age = () => { const held = JSON.parse(readFileSync(file, 'utf8')); writeFileSync(file, JSON.stringify({ ...held, asked: held.asked - 11 * 60_000, polled: held.polled - 11 * 60_000 })); };
+  age();
+  const began = Date.now(), r = await cli(home, ['start', '--within', '90']);
+  assert.deepEqual([r.status, r.lines[0].step, r.lines[0].code, d.state.polls.length], [1, 'expired', 'pairing-expired', 1], r.err);
+  assert.ok(Date.now() - began < 60_000, 'it did not wait its 90 s out');
+  assert.equal(r.lines[0].say, `Fern's card left the world page after ten minutes with no answer, so nothing joined the world and nothing is running. ` +
+    `\`node soul.mjs pair '${d.url}' --name "Fern" --wait\` asks again: a new card on the page, with a new code.`);
+  assert.doesNotMatch(r.lines[0].say + r.err, /wait(s|ing) (here|for)|No answer yet/i);
+  assert.deepEqual(running(home), []);
+  assert.match((await cli(home, ['look'])).lines[0].say, /the pairing ended \(pairing-expired\)\. Run pair again/);
+  // approved by its link meanwhile (a request never ends at the directory): the one poll takes it, and the Soul is here
+  d.state.answer = 'approved';
+  const late = await cli(home, ['start']);
+  assert.deepEqual([late.lines.at(-1).approved, late.lines.at(-1).name, existsSync(file)], [true, 'Fern', false], late.err);
+  if (late.lines.at(-1).step === 'started') await cli(home, ['quit']);
+  // asked again: a new request, which names the old one, so the directory supersedes it
+  const again = join(dir, 'expired-again', '.souls'), kept = join(again, 'pairing.json');
+  d.state.answer = 'pending';
+  assert.equal((await cli(again, ['pair', d.url, '--name', 'Moss'])).status, 0);
+  const held = JSON.parse(readFileSync(kept, 'utf8'));
+  writeFileSync(kept, JSON.stringify({ ...held, asked: held.asked - 11 * 60_000, polled: held.polled - 11 * 60_000 }));
+  assert.equal((await cli(again, ['start'])).lines[0].step, 'expired');
+  const fresh = await cli(again, ['pair', d.url, '--name', 'Moss']);
+  assert.deepEqual([fresh.status, fresh.lines[0].code !== held.code, fresh.lines[0].resumed], [0, true, undefined], fresh.err);
+  assert.ok(d.state.requests.at(-1).replaces, 'the new request names the old one');
+});
+
 test('declined on the page, start ends at once: step declined, exit 1, and the agent is told not to ask again', async () => {
   const d = await directory(), home = join(dir, 'declined', '.souls');
   assert.equal((await cli(home, ['pair', d.url, '--name', 'Fern'])).status, 0);

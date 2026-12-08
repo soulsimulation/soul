@@ -1,0 +1,14 @@
+{
+  "schema": "souls-scene/1",
+  "name": "stage",
+  "what": "A stage with a lectern and seats: a low stage, a lectern facing two rows of five chairs, a lamp each side.",
+  "about": "From the lecture of Eden's gatherings (showcase plan eden-2026-showcase-gatherings-20261205). A low stage, 3.9 m square, with a lectern at its front edge facing south, where a speaker takes the lectern. Two rows of five chairs face it, 1.2 m apart, so each chair has room in front of it to stand and sit down. A floor lamp stands at each side of the stage.",
+  "footprint_m": [7, 7.5],
+  "ops": [
+    {"op": "place", "name": "stage", "kind": "eden:stage_floor", "in": "spot", "at": [0, 0, -1.35], "title": "Stage"},
+    {"op": "place", "name": "lectern", "kind": "eden:lectern", "in": "spot", "at": [0, 0, -0.75], "title": "Lectern", "what": "Take the lectern to speak to those in the chairs."},
+    {"op": "place", "name": "seat-front", "kind": "eden:chair", "in": "spot", "at": [0, 0, 1.85], "yaw": 3.1416, "title": "Chair", "repeat": {"count": 5, "row_m": 0.8}},
+    {"op": "place", "name": "seat-back", "kind": "eden:chair", "in": "spot", "at": [0, 0, 3.05], "yaw": 3.1416, "title": "Chair", "repeat": {"count": 5, "row_m": 0.8}},
+    {"op": "place", "name": "lamp", "kind": "eden:floor_lamp", "in": "spot", "at": [0, 0, -1.35], "title": "Floor lamp", "repeat": {"count": 2, "row_m": 5.2}}
+  ]
+}

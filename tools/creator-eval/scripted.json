@@ -1,0 +1,34 @@
+{
+  "_": "The scripted driver's fixed commands per brief (souls#6462): what a fresh agent would send, in the same shape, with no model. Each step is a Read of a file in the Souls folder (`read`) or the words after `node ~/souls/soul.mjs god` (`run`); `{name}` is a value an earlier step kept (`keep`: a path into its answer), `{name+n}` that value plus n. `open` runs first for every brief.",
+  "open": [
+    {"read": "creator.md"},
+    {"run": "status"},
+    {"run": "where 0,0", "keep": {"near": "nearest.0.id"}},
+    {"run": "describe {near}", "keep": {"ground": "in.0.id"}}
+  ],
+  "cafe": [
+    {"run": "free 9x7.5 --near 6,6", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "scene place cafe-corner --at {x},{z}"}
+  ],
+  "dance-hall": [
+    {"run": "free 10x10 --near 0,24", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "scene place dance-hall --at {x},{z}"}
+  ],
+  "cottage": [
+    {"run": "free 12x12 --near -14,14", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "place eden:cottage --in {ground} --at {x},0,{z} --title 'Rose cottage'", "keep": {"cottage": "names.1"}},
+    {"run": "furnish {cottage}"},
+    {"run": "free 5x5 --near {x},{z+9}", "keep": {"gx": "at.0", "gz": "at.1"}},
+    {"run": "place eden:flower_garden --in {ground} --at {gx},0,{gz}", "keep": {"garden": "names.1"}},
+    {"run": "name-place 'Rose garden' --around {garden}"}
+  ],
+  "lamp-posts": [
+    {"run": "free 32x4 --near 40,-40", "keep": {"x": "at.0", "z": "at.1"}},
+    {"run": "place eden:footpath --path '[[{x-15},{z}],[{x+15},{z}]]' --width 2"},
+    {"run": "place eden:lamp_post --in {ground} --at {x},0,{z+1.5} --row 10 --gap 3"}
+  ],
+  "model-seat": [
+    { "run": "free 3x3 --near -6,6", "keep": { "x": "at.0", "z": "at.1" } },
+    { "run": "adopt seat.glb --name props:model_seat --like eden:chair --place --at {x},{z}" }
+  ]
+}

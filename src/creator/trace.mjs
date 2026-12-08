@@ -8,6 +8,9 @@ import { join } from 'node:path';
 
 export const TRACE_MOST = 200;
 const DETAIL_MOST = 200;
+/** An edit's time from send to answer, ms, as the daemon measured it (souls#6462): put on the answer under this key, which
+ *  `JSON.stringify` leaves out, so the agent's answer is unchanged and only the trace row carries it as `ms`. */
+export const SENT_MS = Symbol('sent ms');
 
 /** The verb a daemon request names, as the creator typed it: `place`, `weather`, `check sky`, `batch` (several ops). */
 export function verbOf(req) {
@@ -17,7 +20,8 @@ export function verbOf(req) {
   return String(req.op ?? 'unknown');
 }
 
-/** One row of the trace: when (machine clock, ISO), the verb, whether it was done, and a refusal's code, op and detail. */
+/** One row of the trace: when (machine clock, ISO), the verb, whether it was done, a refusal's code, op and detail, and
+ *  for an edit sent to the world its time from send to answer (`ms`, souls#6462). */
 export function rowOf(req, out, at = new Date()) {
   const row = { at: at.toISOString(), verb: verbOf(req), ok: out?.ok !== false };
   if (out?.ok === false) {
@@ -27,6 +31,7 @@ export function rowOf(req, out, at = new Date()) {
   }
   if (out?.sequence !== undefined) row.sequence = out.sequence;
   if (out?.local) row.local = true;
+  if (Number.isFinite(out?.[SENT_MS])) row.ms = out[SENT_MS];
   return row;
 }
 

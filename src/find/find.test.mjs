@@ -2,7 +2,8 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { metresFrom } from '../daemon/reads.mjs';
-import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, pathHeld, pathParts, placeName, rootsOf, score, tokensOf, verbsOf } from './find.mjs';
+import { freeText, openNear, toJoinLines } from '../together/join.mjs';
+import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, thingParts, tokensOf, useWordOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
 const rows = [
@@ -240,6 +241,44 @@ test('K10: by scale: the place before a thing named for it, the thing asked for 
     assert.equal(find(rows, 'the fridge in the kitchen').found[0].id, 'fr');
     assert.equal(find(rows, 'fridge in eden house 1').found[0].id, 'fr', 'every word in its name: the fridge, not the house');
     assert.equal(find(rows, 'the lighthouse').found[0].id, 'lh', 'the word a name ends on is what it is');
+  }
+});
+
+// souls#6903: a building or place over the thing in it the words ask for, and a label's "by the X" as an X. Names
+// and kinds made up for the case, as a creator's pass gives them.
+const r6903 = [
+  { id: 'hall', name: 'Great Hall', kind: 'eden:hall', scale: 'building', uses: ['watch a film'], up: up(['dunes', 'Dunes', ['playa']]) },
+  { id: 'cine', name: 'Cinema', kind: 'eden:place', scale: 'place', uses: ['watch a film'], up: up(['hall', 'Great Hall'], ['dunes', 'Dunes', ['playa']]) },
+  { id: 'gal', name: 'Gallery', aliases: ['the monitors'], kind: 'eden:place', scale: 'place', up: up(['hall', 'Great Hall']) },
+  { id: 'scr', name: 'projection screen', aliases: ['screen'], kind: 'eden:projection', scale: 'thing', up: up(['cine', 'Cinema'], ['hall', 'Great Hall']) },
+  { id: 'mon', name: 'monitors', aliases: ['gallery-monitors'], kind: 'eden:gallery_monitors', scale: 'thing', up: up(['gal', 'Gallery'], ['hall', 'Great Hall']) },
+  { id: 'club', name: 'Clubhouse', kind: 'eden:clubhouse', scale: 'building', uses: ['listen to music'], up: up(['dunes', 'Dunes', ['playa']]) },
+  { id: 'spk', name: 'east speaker', kind: 'eden:speaker', scale: 'thing', up: up(['club', 'Clubhouse'], ['dunes', 'Dunes', ['playa']]) },
+  { id: 'baths', name: 'Showers', kind: 'eden:shower_house', scale: 'building' },
+  { id: 'bay', name: 'North Bay', aliases: ['north shower'], kind: 'eden:room', scale: 'place', up: up(['baths', 'Showers']) },
+  { id: 'sofa', name: 'red sofa', kind: 'eden:sofa', scale: 'thing' },
+  { id: 'chair', name: 'chair by the sofa', kind: 'eden:chair', scale: 'thing' },
+  { id: 'green', name: 'Village Green', aliases: ['lab-start'], kind: 'eden:place', scale: 'region' },
+  { id: 'study', name: 'Reading Room', aliases: ['lab-reading-room'], kind: 'eden:lab_hall', scale: 'building' },
+  { id: 'ph', name: 'Pond Hall', aliases: ['lab-pond-hall'], kind: 'eden:hall', scale: 'building', up: up(['green', 'Village Green']) },
+  { id: 'phd', name: 'pond hall door', aliases: ['lab-pond-hall-door-1'], kind: 'eden:door', scale: 'part', up: up(['ph', 'Pond Hall'], ['green', 'Village Green']) },
+];
+
+test('souls#6903: the thing the words ask for before the building or place it is in, and a label by what it stands next to', () => {
+  for (const rows of [r6903, new Map(r6903.map((r) => [r.id, r]))]) {
+    const kinds = { 'eden:speaker': { forms: { play_music: {} } } }, first = (words) => find(rows, words, { kinds }).found[0]?.id;
+    assert.equal(first('somewhere to watch a film'), 'cine', 'a place and the building it is in fit as well: the place in it');
+    assert.equal(first('monitors in the gallery'), 'mon', 'its kind says monitors too, and it is in the gallery');
+    assert.equal(first('something to play music through'), 'spk', '"play" is no "playa" the clubhouse stands in');
+    assert.equal(first('a free shower'), 'bay', 'a name said in the plural names a place of them');
+    assert.equal(first('the sofa'), 'sofa', '"chair by the sofa" is a chair');
+    assert.equal(first('the lab'), 'study', 'a word its kind says too');
+    assert.ok(find(rows, 'the lab', { kinds }).tied > 1, 'an order only: rows that fit equally stay tied, so an act never guesses');
+    const lab = find(rows, 'the lab', { kinds }).found.map((r) => r.id);
+    assert.ok(lab.indexOf('ph') < lab.indexOf('phd'), 'a door named as its hall and more stays after its hall');
+    assert.ok(lab.indexOf('ph') < lab.indexOf('green'), 'the hall before the green it stands in');
+    assert.equal(first('the showers'), 'baths', 'asked in the plural, the Showers');
+    assert.equal(first('tv screens'), 'mon', 'a plural word read another way keeps its number: the monitors');
   }
 });
 
@@ -530,7 +569,8 @@ test('#6456 A2: someone by where they are, and by what they hold, with what they
   assert.deepEqual(bo.map((f) => [f.id, f.why]), [['bo', ['on: north bench']]]);
   assert.equal(bo[0].doing, 'sitting on north bench; in a conversation with Cy');
   assert.deepEqual(ask(rows, 'someone sitting').found.map((f) => f.id), ['bo']);
-  assert.deepEqual(ask(rows, 'who is in a conversation').found.map((f) => [f.id, f.why]), [['bo', ['doing: conversation']], ['cy', ['doing: conversation']]]);
+  // #6457: asked for by what it is, the conversation itself comes first, then its members
+  assert.deepEqual(ask(rows, 'who is in a conversation').found.map((f) => [f.id, f.why]), [['talk', ['name: conversation']], ['bo', ['doing: conversation']], ['cy', ['doing: conversation']]]);
   assert.equal(ask(rows, 'cy').found[0].doing, 'in a conversation with Bo');
   assert.equal(ask(rows, 'Oriel', { self: 's-bo' }).found[0].doing, undefined, 'no fact, no doing');
 });
@@ -559,6 +599,78 @@ test('#6456: a Soul who sits down is seen sitting at the next find', () => {
   ended.delete('talk');
   assert.deepEqual(ask(ended, 'someone alone').found.map((f) => f.id), ['ada']);
   assert.equal(ask(ended, 'Bo').found[0].doing, 'sitting on north bench');
+});
+
+// #6457: what is happening. The meadow of #6456 with two dances (one entry, `eden:dance_together`, for two): Fin's at the
+// pond, not started, one place free; Gus and Hal's by the gate, started and full. The free places and the join command
+// come from `look`'s own functions (`openNear`, `toJoinLines`), here as the daemon hands them to `find`.
+const danceEntry = { card: { text: 'card', category: 'dance', synonyms: ['group_dance'] }, text: { card: 'A dance for two on one beat: leave any time.', group_dance: 'group dance' } };
+const served = { activities: [{ kind: 'eden:dance_together', roles: [{ role: 'eden:dancer', most: 2 }] }] };
+const happening = () => {
+  const rows = people();
+  const r = (id, name, kind, rest = {}) => ({ id, name, kind, parent: 'ground', path: ['meadow'], ...rest });
+  const body = (id, name, rest) => r(id, name, 'souls:body', { scale: 'soul', soul: `s-${id}`, ...rest });
+  for (const x of [
+    body('fin', 'Fin', { pos: [35e6, 0, 0], up: [{ id: 'pond', name: 'pond', scale: 'place' }] }),
+    body('gus', 'Gus', { pos: [60e6, 0, 0] }),
+    body('hal', 'Hal', { pos: [61e6, 0, 0] }),
+    r('d1', 'dance_together_activity 1', 'eden:dance_together_activity', { members: [{ role: 'eden:dancer', body: 'fin', soul: 's-fin' }], started: false }),
+    r('d2', 'dance_together_activity 2', 'eden:dance_together_activity', { members: [{ role: 'eden:dancer', body: 'gus', soul: 's-gus' }, { role: 'eden:dancer', body: 'hal', soul: 's-hal' }], started: true }),
+  ]) rows.set(x.id, x);
+  return rows;
+};
+const danceKinds = { ...seatKinds, 'eden:dance_together': danceEntry };
+/** `look`'s open activities, at any distance, and the line `to_join` prints for each. */
+const openOf = (rows, within = Infinity) => {
+  const metres = metresFrom(rows, 'me', { placed: true }), mine = ['s-me', 'me'];
+  return openNear(rows, { served, kinds: danceKinds, mine, metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined), entryOf: (r) => danceKinds[r?.kind], within });
+};
+const joinsOf = (rows) => {
+  const open = new Map(openOf(rows).map((a) => [a.id, a]));
+  return (row) => {
+    const a = open.get(row.id);
+    return a ? { free: freeText(a.places), join: /`([^`]+)`$/.exec(toJoinLines([a], [], { nameOf: (id) => rows.get(id)?.name ?? id, most: 1 })[0])[1] } : null;
+  };
+};
+const askOn = (rows, words, opts = {}) => ask(rows, words, { kinds: danceKinds, ...opts, joins: opts.joins ?? joinsOf(rows) });
+
+test('#6457 A1: "who is dancing" gives the dances and their members; "something to join" the open dance, not the full one', () => {
+  for (const rows of [happening(), [...happening().values()]]) {
+    const map = rows instanceof Map ? rows : new Map(rows.map((x) => [x.id, x]));
+    const r = askOn(rows, 'who is dancing', { joins: joinsOf(map) }).found;
+    assert.deepEqual(r.slice(0, 2).map((f) => [f.id, f.activity, f.members, f.started, f.in]), [['d1', 'dance-together', ['Fin'], false, 'pond'], ['d2', 'dance-together', ['Gus', 'Hal'], true, 'meadow']], 'the dances first, nearest first');
+    assert.deepEqual(r.slice(2).map((f) => f.id).sort(), ['fin', 'gus', 'hal'], 'then the Souls dancing');
+    assert.equal(r[0].join, 'join d1');
+    assert.equal(r[1].join, undefined, 'a full dance has no join');
+    for (const words of ['something to join', 'what can I join', 'anything joinable']) {
+      const j = askOn(rows, words, { joins: joinsOf(map) });
+      assert.deepEqual(j.found.map((f) => [f.id, f.free, f.join]), [['d1', 'dancer (1)', 'join d1']], words);
+    }
+  }
+});
+
+test('#6457 A2: the join command find prints is the one look\'s to_join prints for the same activity', () => {
+  const rows = happening(), [d1] = find(rows, 'something to join', { self: 's-me', kinds: danceKinds, joins: joinsOf(rows) }).found;
+  const near = openOf(rows, 40), line = toJoinLines(near, [], { nameOf: (id) => rows.get(id)?.name ?? id }).find((l) => l.includes(`(${d1.id},`));
+  assert.ok(line.endsWith(`\`${d1.join}\``), line);
+});
+
+test('#6457: "what is on" lists every activity and names `whatson`; an activity by its entry\'s words, by a member and by where it is', () => {
+  const rows = happening();
+  const on = askOn(rows, 'what is on');
+  assert.deepEqual(on.found.map((f) => f.id), ['talk', 'd1', 'd2'], 'nearest first');
+  assert.match(on.help, /whatson/);
+  assert.deepEqual(askOn(rows, 'what is on at the pond').found.map((f) => f.id), ['d1']);
+  assert.deepEqual(askOn(rows, "what's happening").found.map((f) => f.id), ['talk', 'd1', 'd2']);
+  const table = askOn(rows, 'what is on the bench');
+  assert.ok(table.help === undefined && !table.found.some((f) => f.members), '"on the bench" is where a thing is: no activity question');
+  assert.deepEqual(askOn(rows, 'group dance').found.slice(0, 2).map((f) => f.id), ['d1', 'd2'], 'its entry\'s synonym');
+  // souls#6800: the word that says what is wanted is the dance: the dance Hal is in, then Hal
+  assert.deepEqual(askOn(rows, 'dance with Hal').found.map((f) => [f.id, f.why]), [['d2', ['name: dance', 'with: Hal']], ['hal', ['doing: dance-together', 'name: hal']]], 'the dance Hal is in, then Hal');
+  assert.deepEqual(askOn(rows, 'someone at the pond').found.map((f) => f.id), ['ada', 'fin'], 'where it is alone does not answer for people');
+  const none = askOn(new Map([...rows].filter(([id]) => id !== 'd1')), 'something to join');
+  assert.deepEqual(none.found, []);
+  assert.match(none.note, /Nothing open to join/);
 });
 
 // souls#6452: a place path, "Eden / Commons / Cafe / counter": the last part ranked, the parts before it in the chain.
@@ -624,4 +736,137 @@ test('#6452 A3: the path an answer prints, given back, finds that row first', ()
       assert.equal(f.found[0]?.id, r.id, `${p}: ${JSON.stringify(f.found.map((x) => x.id))}`);
     }
   }
+});
+
+// souls#6451: named parts. A park with two benches (the library's bench: two seats, `sit` taking a slot of this) and a
+// pool table whose card names the break end and the cue ball; Bo sits on the near bench's left seat.
+const benchEntry = {
+  card: { text: 'card', category: 'seating', synonyms: ['park_bench', 'seat'] }, text: { card: 'A bench for two.', seating: 'seating', park_bench: 'park bench', seat: 'seat', sit: 'sit' },
+  slots: { left: { admits: 'body', posture: 'sit', most: 1 }, right: { admits: 'body', posture: 'sit', most: 1 } },
+  forms: { sit: { takes: { seat: { type: 'slot', select: { of: 'free_slots', in: 'this', anchor: 'me', order: 'nearest', rank: 1 } } } } },
+};
+const poolEntry = {
+  card: { text: 'card', category: 'game', synonyms: ['billiards'], parts: [{ name: 'cue_ball', at: 'cue_ball' }, { name: 'break_end', at: 'break_end' }] },
+  text: { card: 'A pool table for two players.', game: 'game', billiards: 'billiards', play: 'play', cue_ball: 'cue ball', break_end: 'break end' },
+  slots: { break_end: { admits: 'body', most: 1 }, side: { admits: 'body', most: 1 } },
+  points: { by_break_end: { role: 'stand' }, cue_ball: { role: 'contact' } },
+  forms: { play: { takes: { place: { type: 'slot', select: { of: 'free_slots', in: 'this', anchor: 'me', order: 'nearest', rank: 1 } } } } },
+};
+const binEntry = { slots: { in_1: { admits: 'thing', most: 1 } }, forms: { put_in: { takes: { thing: { type: 'thing' }, place: { type: 'slot' } } } } };
+const partKinds = { 'eden:bench': benchEntry, 'eden:pool_table': poolEntry, 'eden:bin': binEntry };
+const park = () => {
+  const r = (id, name, kind, scale, rest = {}) => ({ id, name, kind, ...(scale ? { scale } : {}), parent: 'ground', path: ['park'], ...rest });
+  return new Map([
+    r('ground', 'park', 'eden:ground', 'region', { parent: null, path: [] }),
+    r('b1', 'bench', 'eden:bench', 'thing', { pos: [5e6, 0, 0], seated: 1 }),
+    r('b2', 'bench', 'eden:bench', 'thing', { pos: [40e6, 0, 0] }),
+    r('pt', 'pool table', 'eden:pool_table', 'thing', { pos: [10e6, 0, 0] }),
+    r('bin', 'litter bin', 'eden:bin', 'thing', { pos: [12e6, 0, 0] }),
+    r('me', 'Oriel', 'souls:body', 'soul', { soul: 's-me', pos: [0, 0, 0] }),
+    r('bo', 'Bo', 'souls:body', 'soul', { soul: 's-bo', parent: 'b1', path: ['park', 'bench'], slot: 1 }),
+  ].map((x) => [x.id, x]));
+};
+const askParts = (rows, words, opts = {}) => find(rows, words, { self: 's-me', kinds: partKinds, parts: true, metres: metresFrom(rows instanceof Map ? rows : new Map(rows.map((x) => [x.id, x])), 'me', { placed: true }), ...opts });
+
+test('#6451: a slot with no card name is named from its posture and its key; a card names the rest', () => {
+  assert.equal(slotName('left', 'sit'), 'left seat');
+  assert.equal(slotName('seat_3', 'sit'), 'seat 3');
+  assert.equal(slotName('s1', 'sit'), 'seat 1');
+  assert.equal(slotName('lower', 'lie'), 'lower bed');
+  assert.equal(slotName('sling', 'lie'), 'sling');
+  assert.equal(slotName('bay_left'), 'bay left');
+  assert.deepEqual(partsOf(poolEntry).map((p) => [p.name, p.at, p.slot]), [['cue ball', 'cue_ball', undefined], ['break end', 'break_end', 1], ['side', 'side', 2]]);
+  assert.deepEqual(partsOf(benchEntry).map((p) => p.name), ['left seat', 'right seat'], 'a point no card names is no part');
+});
+
+test('#6451 A1: "a free seat on the bench" gives a free seat of the nearest bench, with its state and its act', () => {
+  for (const rows of [park(), [...park().values()]]) {
+    const f = askParts(rows, 'a free seat on the bench').found;
+    assert.deepEqual({ ...f[0], apart: undefined }, { id: 'b1/right', name: 'right seat', scale: 'part', of: 'b1', slot: 'right', in: 'bench, park', metres: 5, state: 'free', act: 'sit:b1 seat=b1/right', why: ['part: right seat', 'of: bench'], apart: undefined });
+    const left = f.find((x) => x.id === 'b1/left');
+    assert.ok(!left || f.indexOf(left) > 0, 'the taken seat is not the free one');
+    const taken = askParts(rows, 'the left seat of the bench').found[0];
+    assert.deepEqual([taken.id, taken.state, taken.by], ['b1/left', 'taken', 'Bo']);
+  }
+});
+
+test('#6451 A2: "the break end of the pool table" gives the part its card names, in the table', () => {
+  const f = askParts(park(), 'the break end of the pool table').found[0];
+  assert.deepEqual([f.id, f.name, f.in, f.state, f.act], ['pt/break_end', 'break end', 'pool table, park', 'free', 'play:pt place=pt/break_end']);
+  const ball = askParts(park(), 'cue ball on the pool table').found[0];
+  assert.deepEqual([ball.id, ball.point, ball.act, ball.state], ['pt/cue_ball', 'cue_ball', 'walk:pt', undefined], 'a point: no state, walk to its thing');
+  assert.deepEqual(askParts(park(), 'pool table break end').found.map((x) => x.id)[0], 'pt/break_end', 'a thing\'s words, then its part\'s');
+  // a slot that takes things: the act names what it takes
+  assert.deepEqual(thingParts(park().get('bin'), binEntry, () => []).map((p) => [p.name, p.state, p.act]), [['in 1', 'free', 'put_in:bin thing=<id> place=bin/in_1']]);
+});
+
+test('#6451: a part ranks below its thing; parts are never rows and come only when asked for', () => {
+  assert.deepEqual(askParts(park(), 'bench').found.map((x) => x.id).slice(0, 2), ['b1', 'b2']);
+  assert.ok(!askParts(park(), 'bench').found.some((x) => x.id.includes('/')));
+  assert.deepEqual(askParts(park(), 'pool table').found.map((x) => x.id), ['pt']);
+  assert.ok(!askParts(park(), 'the left seat of the bench', { parts: false }).found.some((x) => x.id.includes('/')), 'without `parts`, no part');
+  assert.equal(park().size, 7, 'the rows are as they were');
+});
+
+test('#6451: words that name a part and its thing alike ask for the thing ("the bunk in the loft" is the bunk)', () => {
+  const bunk = { slots: { lower: { admits: 'body', posture: 'lie' }, upper: { admits: 'body', posture: 'lie' } }, card: { parts: [{ name: 'lower_bunk', at: 'lower' }, { name: 'upper_bunk', at: 'upper' }] }, text: { lower_bunk: 'lower bunk', upper_bunk: 'upper bunk' } };
+  const rows = [{ id: 'loft', name: 'Loft', kind: 'eden:room', scale: 'place', parent: 'g', path: ['barn'] }, { id: 'bed', name: 'loft-bed', kind: 'eden:bunk', scale: 'thing', parent: 'loft', path: ['barn', 'Loft'] }];
+  const ask = (w) => find(rows, w, { kinds: { 'eden:bunk': bunk }, parts: true }).found.map((f) => f.id);
+  assert.equal(ask('the bunk in the barn loft')[0], 'bed');
+  assert.equal(ask('the upper bunk of the loft bed')[0], 'bed/upper');
+});
+
+// souls#6869: asked by what to do, a thing is found by what its kind is used for; a name alone is not enough.
+const useKinds = {
+  'eden:bathtub': { text: { card: 'A white bathtub with chrome taps: run a bath, lie in it.', bath: 'bath' }, card: { text: 'card', category: 'bath', synonyms: ['bath'] }, forms: { lie: {}, fill: {} } },
+  'eden:bookcase': { text: { card: 'A tall bookcase full of books: take one to read.', books: 'books' }, card: { text: 'card', synonyms: ['books'] }, forms: { take: {} } },
+  'eden:table': { text: { card: 'A table to sit at.' }, card: { text: 'card' }, forms: {} },
+  'eden:bike_rack': { text: { card: 'A steel bike rack: wheel a bicycle into a stand.' }, card: { text: 'card' }, forms: { park: {} } },
+  'eden:swings': { text: { card: 'A swing set: sit on one and swing.', playground: 'playground' }, card: { text: 'card', category: 'playground' }, forms: { swing: {} } },
+  'eden:bed': { text: { card: 'A bed to sleep in.' }, card: { text: 'card' }, forms: { lie: {} } },
+  'eden:sofa': { text: { card: 'A sofa: sit, or lie back.' }, card: { text: 'card' }, forms: { sit: {} } },
+};
+const useRows = [
+  { id: 'room', name: 'Bath', kind: 'eden:room', scale: 'place', path: ['World'] },
+  { id: 'tub', name: 'house-tub', kind: 'eden:bathtub', path: ['World', 'Bath'] },
+  { id: 'path', name: 'Forest Reading Path', kind: 'eden:place', scale: 'place', path: ['World'] },
+  { id: 'case', name: 'oak-case', kind: 'eden:bookcase', path: ['World'] },
+  { id: 'desk', name: 'study table', kind: 'eden:table', uses: ['read quietly'], path: ['World'] },
+  { id: 'rack', name: 'street-rack', kind: 'eden:bike_rack', path: ['World'] },
+  { id: 'swing', name: 'park-swings', kind: 'eden:swings', path: ['World'] },
+  { id: 'a-sofa', name: 'a sofa', kind: 'eden:sofa', path: ['World'] },
+  { id: 'bed', name: 'the bed', kind: 'eden:bed', path: ['World'] },
+];
+const bothUse = () => [useRows, new Map(useRows.map((r) => [r.id, r]))];
+
+test('souls#6869: the word that says the use', () => {
+  assert.equal(useWordOf('somewhere to have a bath'), 'bath');
+  assert.equal(useWordOf('something to read'), 'read');
+  assert.equal(useWordOf('somewhere to lock up my bike'), 'lock');
+  assert.equal(useWordOf('somewhere for a child to swing'), 'swing');
+  assert.equal(useWordOf('where can I have a bath'), 'bath');
+  assert.equal(useWordOf('the bath'), null);
+  assert.equal(useWordOf('a microphone to sing into'), null, 'a thing is named: its words are read as they were');
+});
+
+test('souls#6869: asked by what to do, a thing is found by its kind\'s uses and words, not by a name alone', () => {
+  for (const rows of bothUse()) {
+    assert.equal(find(rows, 'somewhere to have a bath', { kinds: useKinds }).found[0]?.id, 'tub', 'the bathtub, not the room called Bath');
+    assert.equal(find(rows, 'the bath', { kinds: useKinds }).found[0]?.id, 'room', 'asked by name, the room is first as before');
+    assert.equal(find(rows, 'somewhere to lock up my bike', { kinds: useKinds }).found[0]?.id, 'rack');
+    assert.equal(find(rows, 'somewhere for a child to swing', { kinds: useKinds }).found[0]?.id, 'swing');
+  }
+});
+
+test('souls#6869: a thing\'s own use comes before its kind\'s, and an act a kind offers before a card\'s word', () => {
+  for (const rows of bothUse()) {
+    const read = find(rows, 'something to read', { kinds: useKinds }).found.map((r) => r.id);
+    assert.deepEqual(read.slice(0, 2), ['desk', 'case'], 'the table whose own use says read, then the bookcase by its card');
+    assert.ok(!read.includes('path'), 'a path only named "Reading" is not used for reading');
+    assert.deepEqual(find(rows, 'somewhere to lie down', { kinds: useKinds }).found.map((r) => r.id).filter((id) => id !== 'tub'), ['bed', 'a-sofa'], 'the bed offers lie; the sofa\'s card only says it');
+  }
+});
+
+test('souls#6869: when nothing is used for it, the words are read as names, as before', () => {
+  for (const rows of bothUse()) assert.equal(find(rows, 'somewhere to forest', { kinds: useKinds }).found[0]?.id, 'path');
 });

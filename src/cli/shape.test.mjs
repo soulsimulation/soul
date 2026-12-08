@@ -14,6 +14,7 @@ import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { guideText } from '../home/guide.mjs';
+import { FIRST_MESSAGE } from './help-text.mjs';
 import { leadingSoul, requestOf } from './souls.mjs';
 import { creatorStart } from '../../served/build.mjs';
 
@@ -134,8 +135,14 @@ test('A5: help schedule-wake is gone, and no file under skill/ or help/ names it
 test('souls#6415 A5: the start page writes every command in the one shape, the one fetch its only other', () => {
   const page = readFileSync(join(client, 'served/instructions.md'), 'utf8');
   assert.deepEqual(outOfShape(page), []);
-  assert.ok(page.includes(`\`\`\`sh\n${FETCH}\n\`\`\``), 'the page fetches the client once, into ~/souls');
+  assert.deepEqual(outOfShape(FIRST_MESSAGE), [], 'the first message, which the build stamps into the page');
+  // souls#6413: the pairing call is the first command; the fetch follows it, for a computer with no client yet
+  assert.ok(page.includes(`\`${FETCH}\``), 'the page fetches the client once, into ~/souls');
   assert.doesNotMatch(page, /shasum|sha256sum|mkdir/, 'no separate check, no folder to make');
+  // souls#6778: a Soul is one call that waits for the click, and one more Soul is the same call with one word
+  assert.ok(page.includes(`\`\`\`sh\n${SHAPE} pair <world> --name "<Name>" --wait\n\`\`\``), 'the page\'s pair call');
+  assert.match(page, /add `--another`/);
+  assert.doesNotMatch(page, /soul\.mjs start\b/, 'no start after pair');
 });
 
 test('souls#6415 A5: every line the client builds with its prefix is in the shape, and names the prefix it was given', () => {

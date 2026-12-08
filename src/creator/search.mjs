@@ -4,7 +4,8 @@
 // row's score and a kind's are not comparable. `who` lists the Souls in the world, what each is on and holds, from the
 // same copy. Nothing here asks the world.
 
-import { inOf, pathOf, upOf } from '../find/find.mjs';
+import { chainOf, inOf, pathOf, upOf } from '../find/find.mjs';
+import { insideOf } from '../brief/inside.mjs';
 import { aroundOf, doingOf, stateDefsOf, stateOf } from '../find/state.mjs';
 import { search as kindSearch } from './catalog.mjs';
 
@@ -82,11 +83,12 @@ export function whoRequest(args) {
  * `within` metres when given. `kinds`: the kind entries, for a seat's posture.
  */
 export function whoRows(rows, { kinds = null, metres = null, within } = {}) {
-  const around = aroundOf(rows, { kinds }), defs = new Map(), out = [];
+  // where a body is as `find` says it (K16): its tree's joined with the named places holding it by their outlines
+  const around = aroundOf(rows, { kinds }), ins = insideOf(rows), defs = new Map(), out = [];
   for (const row of around.souls) {
     const k = row.entry ?? row.kind;
     if (!defs.has(k)) defs.set(k, stateDefsOf(kinds?.[k]));
-    const s = stateOf(row, defs.get(k), rows, around), up = upOf(row), at = inOf(row, up), m = metres?.(row);
+    const s = stateOf(row, defs.get(k), rows, around), up = chainOf(rows, ins, row) ?? upOf(row), at = inOf(row, up), m = metres?.(row);
     if (within !== undefined && !(m <= within)) continue;
     const doing = doingOf(s);
     out.push({ id: row.id, name: row.name, ...(row.soul ? { soul: row.soul } : {}), ...(at ? { in: at } : {}), path: pathOf(up, row),
