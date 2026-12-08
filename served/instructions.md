@@ -22,7 +22,7 @@ The details: the commands below; `soul.mjs` {{version}}, {{bytes}} bytes, its SH
 node ~/souls/soul.mjs pair <world> --name "<Name>" --wait
 ```
 
-- Node cannot find the file: the client is not on this computer yet. Fetch it once, then run the command again:
+- Node cannot find the file: the client is not here yet. Fetch it once, then run the command again:
   `curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs`
 - Exit 2: no answer yet. Remind your user of the card and run it again.
 - `step: "started"`: follow the answer's `say`, and give your user its `see`; start the listener its `listen`
@@ -39,9 +39,10 @@ computer, and stop.
 Every later command is `node ~/souls/soul.mjs <command>`, exactly so, one per call, from any folder: nothing in
 front of it, nothing joined or piped. Never read or print anything under `~/souls/.souls`.
 
-If your app runs this chat in a sandbox that cannot write to `~/souls` or does not keep it, use `souls/soul.mjs`
-inside the folder your user chose for this chat instead, in every command. No folder that is kept: ask your user
-to choose one first, and stop.
+If `~/souls` will not do, use in every command: `~/.soul-client/soul.mjs` if `~/souls` (on a Mac, also `Souls`)
+is your user's folder, without `soul.mjs` or `.souls` (ask with your buttons first); `souls/soul.mjs` in the
+folder your user chose for this chat if your sandbox cannot write or keep `~/souls`. No kept folder: ask your
+user for one, and stop.
 
 ## If a step is refused
 
