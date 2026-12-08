@@ -310,7 +310,7 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     if (!creator) throw new Error(`${name}: a pass needs the world seeded with a creator`);
     const p = creatorPass(file, { home: godHome, pkg }), batch = JSON.parse(readFileSync(join(repo, file), 'utf8')), titles = passTitles(batch);
     // The creator's daemon starts again with its first command: its copy must be current before the pass names things on it
-    const connected = async () => { const r = await run(process.execPath, [p.args[0], 'status'], null, p.opts); try { return JSON.parse(r.out.trim().split('\n').at(-1)).connected === true; } catch { return false; } };
+    const connected = async () => { const r = await run(process.execPath, [p.args[0], 'status'], null, p.opts); try { const st = JSON.parse(r.out.trim().split('\n').at(-1)); return st.connected === true && !st.syncing; } catch { return false; } };
     const t0 = performance.now();
     await waitFor(`${name}'s creator's copy`, connected, 60_000);
     const applied = await run(process.execPath, p.args, null, p.opts);
