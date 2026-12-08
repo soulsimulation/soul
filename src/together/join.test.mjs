@@ -285,14 +285,40 @@ test('#5673: look offers the lecture\'s roles with their free places and the exa
   assert.deepEqual(open.map((a) => [a.id, a.thing, a.roles.map((r) => [r.role, r.enter, r.exit, r.free])]),
     [[talk, true, [['speaker', 'take_the_lectern', 'step_down', 1], ['listener', 'attend', 'leave', 4]]]], 'the forms that link and unlink each role, read from the entry');
   const [line] = toJoinLines(open, [], { nameOf });
-  assert.equal(line, `the hall lecture (${talk}, 7.2 m) has free places: speaker, listener (4). Joining walks you to your place and you stay until you send \`leave ${talk}\`: \`join ${talk} speaker\` or \`join ${talk}\``);
+  assert.equal(line, `the hall lecture (${talk}, 7.2 m, announced (phase)) has free places: speaker, listener (4). Joining walks you to your place and you stay until you send \`leave ${talk}\`: \`join ${talk} speaker\` or \`join ${talk}\``);
   assert.equal(commandIn(line), `join ${talk}`, 'the strangers\' policy runs the plain join: a listener');
   // Ada speaking and one seat taken: the line says so; a Soul that holds a role is told how to go.
   const busy = hall({ 'eden:speaker': [ada], 'eden:listener': [bo] }, [[bo, benchL, 1]]);
   assert.equal(toJoinLines(openNear(busy, roleCtx(busy)), [], { nameOf: (k) => busy.get(k)?.name ?? k })[0],
-    `the hall lecture (${talk}, 7.2 m, speaker Ada) has free places: listener (3). Joining walks you to your place and you stay until you send \`leave ${talk}\`: \`join ${talk}\``);
+    `the hall lecture (${talk}, 7.2 m, announced (phase), speaker Ada) has free places: listener (3). Joining walks you to your place and you stay until you send \`leave ${talk}\`: \`join ${talk}\``);
   const bos = roleCtx(busy, bo, [id(103), bo]);
-  assert.equal(toJoinLines(openNear(busy, bos), [], { nameOf })[0], `you are the listener at the hall lecture (${talk}): stay as long as you like; to go: \`leave ${talk}\``);
+  assert.equal(toJoinLines(openNear(busy, bos), [], { nameOf })[0], `you are the listener at the hall lecture (${talk}, announced (phase)): stay as long as you like; to go: \`leave ${talk}\``);
+});
+
+// souls#6867: a band's `look` line names what its record publishes to everyone, as `find` words it: the tune it holds
+// and whether it is playing. The band's entry as the world serves it (souls `content/kinds/music/band.json`: its
+// state, links, seat and roles, and the forms that join and leave), which this kit does not carry yet.
+const BAND = {"kind":"eden:band","state":{"tune":{"n":28,"type":"enum","values":["waltz","harbour_lights","low_tide","night_train","paper_lanterns","open_window"],"default":"waltz","audience":{"rule":"everyone"}},"playing":{"n":29,"type":"bool","default":false,"audience":{"rule":"everyone"}}},"links":{"leader":{"n":1,"from":"body","most":1,"audience":{"rule":"everyone"}},"player":{"n":2,"from":"body","most":12,"audience":{"rule":"everyone"}},"listener":{"n":3,"from":"body","most":60,"audience":{"rule":"everyone"}}},"slots":{"at_the_stand":{"admits":"body","most":1,"at_mm":[0,0,-500],"stand":"behind_the_stand"}},"roles":{"leader":{"need":"replaceable","places":{"in":"this","slots":["at_the_stand"]}},"player":{"need":"optional","open":true,"places":{"in":"here","within_mm":12000}},"listener":{"need":"optional","places":{"in":"here","posture":"sit","within_mm":12000}},"now":{"floor":"leader"}},"forms":{"join_leader":{"who":"anyone","starts":"act","takes":{"place":{"type":"slot","select":{"of":"free_slots","in":"this","anchor":"me","order":"nearest","rank":1}}},"needs":[{"need":"slot_free","slot":{"arg":"place"}}],"steps":[{"step":"walk_to","point":{"arg":"place"}}],"effects":[{"change":"link","link":"leader","from":"actor","event":"took_the_lead"},{"change":"reparent","what":"actor","into":{"arg":"place"},"event":"stood_at_the_stand"}]},"leave_leader":{"who":{"link":"leader"},"starts":"act","needs":[],"steps":[],"effects":[{"change":"unlink","link":"leader","from":"actor","event":"gave_up_the_lead"},{"change":"reparent","what":"actor","into":"here","event":"left_the_stand"}]},"join_player":{"who":"anyone","starts":"act","needs":[],"steps":[],"effects":[{"change":"link","link":"player","from":"actor","event":"joined_the_band"}]},"leave_player":{"who":{"link":"player"},"starts":"act","needs":[],"steps":[],"effects":[{"change":"unlink","link":"player","from":"actor","event":"left_the_band"}]},"join_listener":{"who":"anyone","starts":"act","takes":{"seat":{"type":"slot","select":{"of":"free_slots","in":"parent","anchor":"this","order":"nearest","rank":1}}},"needs":[{"need":"slot_free","slot":{"arg":"seat"}}],"steps":[{"step":"walk_to","point":{"arg":"seat"}},{"step":"sit","slot":{"arg":"seat"}}],"effects":[{"change":"link","link":"listener","from":"actor","event":"sat_in_to_listen"},{"change":"reparent","what":"actor","into":{"arg":"seat"},"event":"sat_down"}]},"leave_listener":{"who":{"link":"listener"},"starts":"act","needs":[],"steps":[{"step":"rise"}],"effects":[{"change":"unlink","link":"listener","from":"actor","event":"stopped_listening"},{"change":"reparent","what":"actor","into":"here","event":"stood_up"}]}}};
+test('#6867: a member\'s and a bystander\'s look name the band\'s tune while it plays, and stop saying playing when it stops', () => {
+  const band = id(80), bk = { [BAND.kind]: BAND }, be = (r) => (r ? bk[r.entry ?? r.kind] : null);
+  // the copy holds a record's fields as a Map by number, out of the row's own keys
+  const bandOf = (fields) => {
+    const row = Object.defineProperties({ id: band, name: 'band stand', kind: BAND.kind, parent: ground, pos: [6e6, 0, 3e6] }, {
+      linked: { value: { 'eden:leader': [ada], 'eden:player': [bo] } }, fields: { value: new Map(Object.entries(fields).map(([k, v]) => [Number(k), v])) } });
+    const rows = rowsOf([[band, row]]);
+    const ctx = (as, ids) => ({ served, kinds: bk, mine: ids, me: as, metres: metresOf(rows), entryOf: be, at: placer(rows, () => null, be) });
+    const nameOf = (k) => rows.get(k)?.name ?? k, lineOf = (c) => toJoinLines(openNear(rows, c), [], { nameOf })[0];
+    return { member: lineOf(ctx(bo, [id(103), bo])), bystander: lineOf(ctx(me, mine)) };
+  };
+  // the leader called night_train and counted in: the record holds the tune (field 28) and playing (29)
+  const playing = bandOf({ 28: 'eden:night_train', 29: true });
+  assert.equal(playing.member, `you are the player at the band (${band}, night_train (tune), playing): stay as long as you like; to go: \`leave ${band}\``);
+  assert.match(playing.bystander, new RegExp(`^the band \\(${band}, 3 m, night_train \\(tune\\), playing, leader Ada\\) has free places: `));
+  // the tune ended: playing is false, so neither line says playing. The world keeps the tune it last called in its
+  // record (end_tune and tune_over set only playing), so the lines still name it: the client says what is published.
+  const stopped = bandOf({ 28: 'eden:night_train', 29: false });
+  for (const line of [stopped.member, stopped.bystander]) assert.doesNotMatch(line, /playing/, line);
+  assert.match(stopped.member, /, night_train \(tune\)\):/);
 });
 
 test('#5673: join plans the form of the role asked, any takes a role nobody depends on, a refused join names the next step', () => {
@@ -556,7 +582,7 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
   // 2.3: nobody holds the floor: the line says it is open; the plain join comes last (the strangers' policy runs it)
   const empty = panelOf(PANEL);
   const open = lineOf(empty);
-  assert.equal(open, `the hall panel (${panel}, 7.2 m, the floor is open) has free places: speaker (4), listener (4), moderator. ${stays}: \`join ${panel} speaker\` or \`join ${panel} moderator\` or \`join ${panel}\``);
+  assert.equal(open, `the hall panel (${panel}, 7.2 m, announced (phase), the floor is open) has free places: speaker (4), listener (4), moderator. ${stays}: \`join ${panel} speaker\` or \`join ${panel} moderator\` or \`join ${panel}\``);
   assert.equal(commandIn(open), `join ${panel}`);
   assert.equal(joinPlan(empty.rows, { activity: panel }, empty.ctx()).role, 'listener');
   assert.deepEqual(joinPlan(empty.rows, { activity: panel, place: 'moderator' }, empty.ctx()),
@@ -565,11 +591,11 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
   // 2.1, 2.3: two speakers at their own places, Bo with the floor, Cy moderating, Frame listening
   const linked = { 'eden:speaker': [ada, bo], 'eden:floor': [bo], 'eden:moderator': [cy], 'eden:listener': [frame] };
   const two = panelOf(PANEL, linked, [[ada, 1], [bo, 2]], [[cy, benchL, 1], [frame, benchL, 2]]);
-  assert.equal(lineOf(two), `the hall panel (${panel}, 7.2 m, speakers Ada and Bo, moderator Cy, Bo has the floor) has free places: speaker (2), listener (2). ${stays}: \`join ${panel} speaker\` or \`join ${panel}\``);
+  assert.equal(lineOf(two), `the hall panel (${panel}, 7.2 m, announced (phase), speakers Ada and Bo, moderator Cy, Bo has the floor) has free places: speaker (2), listener (2). ${stays}: \`join ${panel} speaker\` or \`join ${panel}\``);
   assert.deepEqual(joinPlan(two.rows, { activity: panel, place: 'speaker' }, two.ctx()).act, [`take_a_place:${panel}`, 'place=place_3'], 'a third speaker gets the next free place');
   // each speaker's own line says who has the floor
-  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}), you have the floor: stay as long as you like; to go: \`leave ${panel}\``);
-  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}), Bo has the floor: stay as long as you like; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, announced (phase)), you have the floor: stay as long as you like; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, announced (phase)), Bo has the floor: stay as long as you like; to go: \`leave ${panel}\``);
   // four speakers: the place is refused naming each of them
   const four = panelOf(PANEL, { 'eden:speaker': [ada, bo, cy, frame2] }, [[ada, 1], [bo, 2], [cy, 3], [frame2, 4]]);
   assert.match(lineOf(four), new RegExp(`, speakers Ada, Bo, Cy and rack frame 2, the floor is open\\) has free places: listener \\(4\\), moderator\\.`));

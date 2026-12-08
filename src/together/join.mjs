@@ -22,6 +22,7 @@ import { roomOnFloor } from '../brief/brief.mjs';
 import { crewNeeds, isCrew, loadOf, slotPoint } from '../carry/carry.mjs';
 import { assemblyLines } from './assembly.mjs';
 import { activityWord, nameIn } from './members.mjs';
+import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 
 export { wantedNear } from './assembly.mjs';
 
@@ -385,8 +386,9 @@ const roleFree = (roles) => roles.filter((r) => r.free > 0).map((r) => (r.most >
 /**
  * The things with roles near this Soul (#5673), for `look`'s `to_join`: each with its roles, who holds each and the
  * free places, the role this Soul holds (`mine`), within `within` metres; for a thing whose entry's floor is a link of
- * its own (`floorLink`), who holds it (`floor`: the others' bodies, and whether this Soul does).
- * → [{id, thing: true, word, roles, mine, m, floor?: {by, mine}}]
+ * its own (`floorLink`), who holds it (`floor`: the others' bodies, and whether this Soul does); and its public state
+ * as `find` words it (`state`, souls#6867: a band's `playing` and its `tune`), the facts its entry publishes to all.
+ * → [{id, thing: true, word, roles, mine, m, state, floor?: {by, mine}}]
  */
 export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, within = JOIN_NEAR_M }) {
   const out = [], from = me ? at(me)?.pos : undefined;
@@ -396,7 +398,8 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     if (!(m <= within)) continue;
     const roles = rolePlaces(rows, r, { entryOf, at, from });
     const held = roles.find((x) => x.held.some((b) => mine.includes(b))), floor = floorLink(entryOf(r)), by = floor ? holdersOf(r, floor) : [];
-    out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m,
+    const state = stateWordsOf(stateOf(r, { fields: stateDefsOf(entryOf(r)).fields })).map((w) => w.said);
+    out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state,
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
   return out.sort((x, y) => x.m - y.m);
@@ -408,10 +411,12 @@ export function roleLine(t, { nameOf }) {
   // #6090: who has the floor, for a thing whose floor is a link of its own (several speakers); none for the lecture's
   const by = t.floor ? [...(t.floor.mine ? ['you'] : []), ...t.floor.by.map(nameOf)] : [];
   const floor = !t.floor ? null : by.length ? `${andList(by)} ${by.length === 1 && !t.floor.mine ? 'has' : 'have'} the floor` : 'the floor is open';
-  if (t.mine) return `you are the ${t.mine} at the ${t.word} (${t.id})${floor ? `, ${floor}` : ''}: stay as long as you like; to go: \`leave ${t.id}\``;
+  // souls#6867: the thing's public state, as `find` words it (a band: `playing, night_train (tune)`)
+  const state = (t.state ?? []).map((x) => `, ${x}`).join('');
+  if (t.mine) return `you are the ${t.mine} at the ${t.word} (${t.id}${state})${floor ? `, ${floor}` : ''}: stay as long as you like; to go: \`leave ${t.id}\``;
   // every holder of a role but an open one (#6090: the speakers of a panel, each by name; never a hall of listeners)
   const held = t.roles.filter((r) => r.held.length && (r.most === 1 || !plainTakes(r))).map((r) => `${r.role}${r.held.length > 1 ? 's' : ''} ${andList(r.held.map(nameOf))}`);
-  const said = [...held, ...(floor ? [floor] : [])].map((x) => `, ${x}`).join('');
+  const said = state + [...held, ...(floor ? [floor] : [])].map((x) => `, ${x}`).join('');
   const free = roleFree(t.roles), leads = t.roles.filter((r) => r.free > 0 && !plainTakes(r)), any = t.roles.find((r) => r.free > 0 && plainTakes(r));
   if (!free) return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has no free place`;
   const cmds = [...leads.map((r) => `\`join ${t.id} ${r.role}\``), any && `\`join ${t.id}\``].filter(Boolean).join(' or ');
