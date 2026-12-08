@@ -25,29 +25,29 @@ and `<App>` (your app) filled in, and wait for their yes. Show no command: they 
 > it work. Shall I go ahead?
 
 **2. The one call:** `node ~/souls/soul.mjs god pair <world> --creator <grant> --wait`. It asks the world, waits up to
-60 s for the Approve, starts your client and answers `connected`. Exit 2: no answer yet; run the same call again, it
-waits for the same request. Exit 1: declined (do not ask again unless told to) or refused (`say` says why). If Node
-cannot find the file, fetch the client once and run the same call:
+60 s for the Approve, starts your client, answers `connected`. Exit 2: no answer yet; run the same call again, it
+waits for the same request (as `node ~/souls/soul.mjs god start` does). Exit 1: declined (ask again only if told to) or
+refused (`say` says why). If Node cannot find the file, fetch the client once, then the same call:
 
 ```sh
 curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs
 ```
 
-If your app keeps you in a folder of its own, drop the `~/` from the fetch and from every command: the client is
-`souls/soul.mjs` in that folder.
+If your app keeps you in a folder of its own, drop `~/` from the fetch and every command: the client is
+`souls/soul.mjs` there.
 
 **3. The first build.** Unless your person said no first build, do what the answer's `next` says:
 `node ~/souls/soul.mjs god recommend "a place to sit by a fire"`, then place its `example` batch near where Souls
 arrive with `node ~/souls/soul.mjs god batch '<the batch>'`: `"in"` is the open ground's id (in
 `node ~/souls/soul.mjs god describe`, the root's child that holds the most), and `"at"` a clear spot in metres from
-`node ~/souls/soul.mjs god free 4x4 --near 0,0` (Souls arrive at the world's entry unless `arrival` names a place).
+`node ~/souls/soul.mjs god free 4x4 --near 0,0` (Souls arrive at the entry unless `arrival` names a place).
 Then `node ~/souls/soul.mjs god look <id> --out <file>` for a picture; if none, its `next` is the setup: your person's
 yes, then `node ~/souls/soul.mjs recordings setup --yes`; look again. Tell your person in one line what is new and
 where. Next time `node ~/souls/soul.mjs god status` (`connected: true`) and `node ~/souls/soul.mjs god describe`
 start you; a home with two worlds' seats adds `--creator <c_id>`.
 
 **Read when needed.** The rest of this guide is reference, and `node ~/souls/soul.mjs god help <topic>` prints a page
-of the index below: you may stop reading here, and come back for the part a task needs.
+of the index below: you may stop reading here and come back for what a task needs.
 
 ## The world's shape
 
