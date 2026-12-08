@@ -376,13 +376,15 @@ export async function firstInstall({ home, url, mine }) {
 
 /**
  * The library for `version`'s daemon, folder name: kept, else fetched from the home's site when it serves that
- * version (a home today's client upgraded has the bundle but not yet the library). Null when there is none.
+ * version (a home today's client upgraded has the bundle but not yet the library). Null when there is none, or when
+ * the home's site is not one it installs from (`trustedWorld`: plain http off this machine is never asked).
  */
 export async function libFor(home, version) {
   const cfg = readConfig(home);
   if (cfg.clientLib?.[version] && existsSync(join(home, 'bin', 'lib', cfg.clientLib[version]))) return cfg.clientLib[version];
   const site = siteOfHome(cfg);
-  if (!site) return null;
+  // souls#6873: fetched only from a world the home installs from, https or this machine, as `bundleStep`.
+  if (!site || !trustedWorld(cfg, site)) return null;
   const c = await servedBy(site);
   if (c.version !== version || !Array.isArray(c.files)) return null;
   const lib = putLib(home, await fetchChecked(site, c, LIB));
