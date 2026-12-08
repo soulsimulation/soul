@@ -175,6 +175,10 @@
 //                                                its parent at its spot, from now for an hour (or --for): the same
 //                                                edit, so one undo takes both; `whatson` lists it (souls#6475)
 //   souls-god.mjs announce <id> '<words>' [--for <minutes>]   the same notice at a thing already there
+//   souls-god.mjs event --programme <file.json> [--into <room or ground id>]   a programme in one edit (souls#6483):
+//                                                its item, and an item for each part linked part_of it and to its place
+//                                                ({"title", "parts": [{"title", "place": <thing id or name>, "in_min",
+//                                                "for_min"}]}, real minutes from now); one unknown place refuses it all
 //   souls-god.mjs about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']
 //                         | --set '{"title":..,"aliases":[..],"uses":[..],"what":..}' | --clear
 //                                                a place's or a thing's title, aliases, uses (field 109: what one goes
@@ -745,9 +749,76 @@ export function eventOps({ into, words, start, minutes = 60, at }) {
     fields: { [ENTRY.start]: start, [ENTRY.end]: start + minutes * MINUTE_US, [ENTRY.words]: { words } } }];
 }
 
+/** souls#6483: the most parts one programme file holds. */
+export const PROGRAMME_PARTS_MOST = 12;
+
+/**
+ * souls#6483: a programme file (`{"title", "parts": [{"title", "place", "in_min", "for_min"}]}`): a title, and each
+ * part's title, its place (a thing's id or name) and when, in real minutes from when it is posted.
+ */
+export function programmeOf(json) {
+  const how = 'a programme file is {"title", "parts": [{"title", "place": "<thing id or name>", "in_min", "for_min"}]}';
+  const line = (t) => typeof t === 'string' && t.trim() && t.length <= 200;
+  if (!json || typeof json !== 'object' || !line(json.title) || !Array.isArray(json.parts) || !json.parts.length) throw usage(how);
+  if (json.parts.length > PROGRAMME_PARTS_MOST) throw usage(`a programme has at most ${PROGRAMME_PARTS_MOST} parts`);
+  const parts = json.parts.map((p, i) => {
+    if (!p || !line(p.title) || !line(p.place)) throw usage(`part ${i + 1}: ${how}`);
+    if (!Number.isInteger(p.in_min) || p.in_min < 0 || p.in_min > 7 * 24 * 60) throw usage(`part ${i + 1}: in_min is whole minutes from now, 0 to a week`);
+    if (!Number.isInteger(p.for_min) || p.for_min < 1 || p.for_min > 7 * 24 * 60) throw usage(`part ${i + 1}: for_min is whole minutes, 1 to a week`);
+    return { title: p.title.trim(), place: p.place.trim(), in: p.in_min, for: p.for_min };
+  });
+  return { title: json.title.trim(), parts };
+}
+
+/**
+ * souls#6483: each part's place as a node of the copy (`describe`'s nodes): its id, else the one thing whose own name
+ * it is (case aside). One unknown or ambiguous place refuses the whole programme. → { ok, places: [id] } or a refusal.
+ */
+export function programmePlaces(parts, nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const places = [];
+  for (const p of parts) {
+    if (byId.has(p.place)) { places.push(p.place); continue; }
+    const named = nodes.filter((n) => typeof n.name === 'string' && n.name.toLowerCase() === p.place.toLowerCase());
+    if (named.length !== 1) {
+      return { ok: false, code: named.length ? 'programme.place-ambiguous' : 'programme.unknown-place',
+        detail: `${p.place} (${p.title}) ${named.length ? `names ${named.length} things: give an id` : 'is no id or name in this copy: describe lists them'}; nothing was posted`,
+        ...(named.length ? { choices: named.map((n) => n.id) } : {}) };
+    }
+    places.push(named[0].id);
+  }
+  return { ok: true, places };
+}
+
+/**
+ * souls#6483: the one batch that posts a programme: its own calendar item (from its first part's start to its last
+ * part's end), and one item for each part, linked `part_of` the programme's and `place` to the thing where it is. All
+ * are placed in `into` (the open ground unless given). `at`: each part's [start, end] in world µs.
+ */
+export function programmeOps({ title, parts, places, at, into }) {
+  const ns = ENTRY.kind.split(':')[0], start = Math.min(...at.map((a) => a[0])), end = Math.max(...at.map((a) => a[1]));
+  const item = (name, s, e, words) => ({ op: 'place', name, kind: ENTRY.kind, in: node(into), fields: { [ENTRY.start]: s, [ENTRY.end]: e, [ENTRY.words]: { words } } });
+  const ops = [item(1, start, end, title)], links = [];
+  let n = parts.length + 1;
+  parts.forEach((p, i) => {
+    ops.push(item(i + 2, at[i][0], at[i][1], p.title));
+    links.push({ op: 'link', name: ++n, type: `${ns}:part_of`, ends: [i + 2, 1], owner: 0, bare: true });
+    links.push({ op: 'link', name: ++n, type: `${ns}:place`, ends: [i + 2, node(places[i])], owner: 0, bare: true });
+  });
+  return [...ops, ...links];
+}
+
 /** `event`'s words: where, what, when (HH:MM, or world µs as `<n>us`), how long and the spot. */
 export function eventOf(words) {
   const args = [...words];
+  const programme = takeOpt(args, '--programme');
+  if (programme !== undefined) {
+    const into = takeOpt(args, '--into');
+    if (args.length || !programme) throw usage('event --programme <file.json> [--into <room or ground id>]');
+    let json;
+    try { json = JSON.parse(readFileSync(programme, 'utf8')); } catch (e) { throw Object.assign(new Error(`${programme}: ${e.code ?? 'not JSON'}`), { code: 'file-unreadable' }); }
+    return { programme: programmeOf(json), ...(into ? { into } : {}) };
+  }
   const when = takeOpt(args, '--when'), long = takeOpt(args, '--for'), at = takeOpt(args, '--at');
   const how = "event <room or ground id> '<words>' --when HH:MM|<world µs>us [--for <minutes>] [--at x,y,z]";
   if (args.length !== 2 || !args[1].trim() || !when) throw usage(how);
@@ -1784,7 +1855,18 @@ if (isMain(import.meta.url)) {
       }
       process.exit();
     }
-    if (asked.event) {
+    if (asked.event?.programme) {
+      // souls#6483: the places by id or name on the creator's copy, each part's times on its clock, then one edit.
+      const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
+      const d = await ask({ op: 'describe' });
+      const found = d.ok === false ? d : programmePlaces(e.programme.parts, d.nodes ?? []);
+      const into = e.into ?? (d.nodes ?? []).find((n) => /:ground$/.test(String(n.kind).replace(/@.*$/, '')))?.id;
+      const when = found.ok === false ? found : !into ? { ok: false, code: 'programme.no-ground', detail: 'no open ground in this copy: give --into <room or ground id>' }
+        : await ask({ op: 'when', in: e.programme.parts.flatMap((p) => [p.in, p.in + p.for]) });
+      if (when.ok === false) { out(withFix(when)); process.exit(1); }
+      const at = e.programme.parts.map((_, i) => [when.worldUs[2 * i], when.worldUs[2 * i + 1]]);
+      asked.req = { op: 'edit', ops: programmeOps({ ...e.programme, places: found.places, at, into }) };
+    } else if (asked.event) {
       // HH:MM is its next one on the world's published calendar, read from the creator's copy.
       const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
       const when = e.start === undefined ? await ask({ op: 'when', at: e.when }) : { ok: true, worldUs: e.start };

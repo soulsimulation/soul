@@ -1991,6 +1991,12 @@ async function answer(req, conn = null) {
     }
     case 'when': {
       // #3699: the next world time at local HH:MM on the world's published calendar (a creator's event start).
+      // souls#6483: or, with `in` (a list of real minutes from now), the world time of each on the published clock.
+      if (Array.isArray(req.in)) {
+        const clock = clockOf(copy), nowMs = Date.now();
+        if (!req.in.every((m) => Number.isInteger(m) && m >= 0 && m <= 7 * 24 * 60)) return { ok: false, code: 'when.not-minutes', detail: 'in: whole real minutes from now, 0 to a week' };
+        return clock ? { ok: true, worldUs: req.in.map((m) => worldNow(clock, (nowMs + m * 60_000) * 1000)) } : { ok: false, code: 'when.no-clock', detail: 'the copy has no world clock yet' };
+      }
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(req.at ?? ''))) return { ok: false, code: 'when.not-a-time', detail: 'HH:MM, 00:00 to 23:59' };
       const clock = clockOf(copy), worldUs = nextWorldTime(req.at, calendarOf(copy), clock ? worldNow(clock) : null);
       return worldUs === null ? { ok: false, code: 'when.no-calendar', detail: 'the copy has no world clock or calendar yet' } : { ok: true, worldUs };
