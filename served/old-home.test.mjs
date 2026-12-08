@@ -1,7 +1,7 @@
 // souls#6898: one command moves a home on a souls-tree client (0.15x, no line) to the `soul` line: the world's client,
 // fetched into the home's folder and run with `upgrade`. The home's own client never does it (it compares numbers, and
 // 0.4.2 is below 0.155.0). A copy of an old home with two paired Souls, fake minds, a stand-in world serving the soul
-// release; its Souls, their names, their worlds and their files come across as they were. A home already on the soul
+// release; its Souls, their names, their worlds, their tokens and their files come across as they were. A home already on the soul
 // line is left as it is. Needs the kit's library (npm run kit).
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
@@ -49,8 +49,13 @@ const run = (folder, file, ...args) => new Promise((ok) => {
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { err += d; });
-  p.on('close', () => { try { ok(JSON.parse(out.trim().split('\n').at(-1))); } catch { ok({ raw: out + err }); } });
+  // `said`: everything it printed, to check no token ever reaches it
+  p.on('close', () => { let last; try { last = JSON.parse(out.trim().split('\n').at(-1)); } catch { last = { raw: out + err }; } ok(Object.defineProperty(last, 'said', { value: out + err })); });
 });
+// v2 Soul tokens in their form (soul-<32 hex>-<n>.<64 hex>), made up: no world ever issued them.
+const TOKENS = { s_ada: `soul-${'a'.repeat(32)}-0.${'1'.repeat(64)}`, s_bo: `soul-${'b'.repeat(32)}-0.${'2'.repeat(64)}` };
+const noToken = (r) => { for (const t of Object.values(TOKENS)) assert.ok(!r.said.includes(t), 'no token is printed'); };
+const credentials = (home) => readFileSync(join(home, 'credentials.json'));
 const config = (home) => JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
 
 /** A copy of a home on `from`'s client: two Souls paired in one world, each with its own files, and the folder's copy of the client. */
@@ -64,6 +69,8 @@ function homeOn(from, name, client) {
     version: 1, client, clientSite: site, worlds: { test: { url: site, worldId: 'test' } },
     souls: { s_ada: { name: 'Ada', world: 'test', state: 'active' }, s_bo: { name: 'Bo', world: 'test', state: 'active' } },
   }, null, 2) + '\n');
+  // The pairing: each Soul's token for its world (made up for this home), in the one file that holds tokens.
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { s_ada: { test: { token: TOKENS.s_ada } }, s_bo: { test: { token: TOKENS.s_bo } } } }, null, 2) + '\n', { mode: 0o600 });
   for (const s of ['s_ada', 's_bo']) {
     mkdirSync(join(home, 'souls', s), { recursive: true });
     writeFileSync(join(home, 'souls', s, 'memory.md'), `what ${s} keeps\n`);
@@ -74,7 +81,7 @@ function homeOn(from, name, client) {
 const moveCommand = async ({ folder }) => { cpSync(join(release, 'eden.mjs'), join(folder, 'soul.mjs')); return run(folder, 'soul.mjs', 'upgrade'); };
 
 test('a 0.15x home: its own `upgrade` stays put; the world\'s client run with `upgrade` moves it to the soul line, every Soul as it was', { skip }, async () => {
-  const old = homeOn(earlier, 'old', '0.155.0'), before = config(old.home);
+  const old = homeOn(earlier, 'old', '0.155.0'), before = config(old.home), paired = credentials(old.home);
   // The home's own client compares numbers: 0.4.2 is not newer than 0.155.0, so nothing moves.
   const own = await run(old.folder, join(old.home, 'bin', 'eden.mjs'), 'upgrade');
   assert.equal(config(old.home).client, '0.155.0', JSON.stringify(own));
@@ -82,6 +89,7 @@ test('a 0.15x home: its own `upgrade` stays put; the world\'s client run with `u
   const moved = await moveCommand(old);
   assert.equal(moved.ok, true, JSON.stringify(moved));
   assert.deepEqual(moved.upgraded, { from: '0.155.0', to: '0.4.2' });
+  assert.equal(moved.home.ok, true, 'v2 Souls need no crossing: no directory is asked');
   assert.deepEqual(readFileSync(join(old.home, 'bin', 'eden.mjs')), readFileSync(join(release, 'eden.mjs')));
   assert.match(readFileSync(join(old.home, 'bin', 'eden.mjs'), 'utf8'), /^const LINE = "soul";$/m);
   const cfg = config(old.home);
@@ -90,6 +98,8 @@ test('a 0.15x home: its own `upgrade` stays put; the world\'s client run with `u
   assert.deepEqual(cfg.souls, before.souls, 'every Soul, its name and its world');
   assert.deepEqual(cfg.worlds, before.worlds, 'every pairing');
   assert.equal(cfg.clientSite, site);
+  assert.deepEqual(credentials(old.home), paired, 'every Soul\'s token, byte for byte');
+  noToken(moved);
   for (const s of ['s_ada', 's_bo']) assert.equal(readFileSync(join(old.home, 'souls', s, 'memory.md'), 'utf8'), `what ${s} keeps\n`);
   assert.equal((await run(old.folder, 'soul.mjs', 'version')).version, '0.4.2');
 
@@ -103,6 +113,8 @@ test('a 0.15x home: its own `upgrade` stays put; the world\'s client run with `u
   assert.equal(back.ok, true, JSON.stringify(back));
   assert.equal(config(old.home).client, '0.155.0');
   assert.deepEqual(config(old.home).souls, before.souls);
+  assert.deepEqual(credentials(old.home), paired, 'and after the rollback');
+  noToken(back);
 });
 
 test('a home already on the soul line is left alone by the same command', { skip }, async () => {
