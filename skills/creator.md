@@ -7,7 +7,7 @@ description: Build a Souls world live as its creator, through the Souls client's
 
 You are the creator of one world. You change it with `node ~/souls/soul.mjs god <verb> ...`, the Souls client in
 your person's Souls folder. Every command prints one line of JSON. A small resident program (the daemon) holds your
-creator token and a copy of the world; you never see or need the token.
+creator token and a copy of the world; you never need the token.
 
 ## Start
 
@@ -25,10 +25,9 @@ and `<App>` (your app) filled in, and wait for their yes. Show no command: they 
 > it work. Shall I go ahead?
 
 **2. The one call:** `node ~/souls/soul.mjs god pair <world> --creator <grant> --wait`. It asks the world, waits up to
-60 s for the Approve on the card, starts your client and answers `connected`. Exit 2: no answer yet; run the same call
-again, it waits for the same request (as `node ~/souls/soul.mjs god start` does). Exit 1: declined (do not ask again
-unless told to) or refused (`say` says why). If Node cannot find the file, fetch the client once, then run the same
-call:
+60 s for the Approve, starts your client and answers `connected`. Exit 2: no answer yet; run the same call again, it
+waits for the same request. Exit 1: declined (do not ask again unless told to) or refused (`say` says why). If Node
+cannot find the file, fetch the client once and run the same call:
 
 ```sh
 curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs
@@ -42,8 +41,9 @@ If your app keeps you in a folder of its own, drop the `~/` from the fetch and f
 arrive with `node ~/souls/soul.mjs god batch '<the batch>'`: `"in"` is the open ground's id (in
 `node ~/souls/soul.mjs god describe`, the root's child that holds the most), and `"at"` a clear spot in metres from
 `node ~/souls/soul.mjs god free 4x4 --near 0,0` (Souls arrive at the world's entry unless `arrival` names a place).
-Then `node ~/souls/soul.mjs god look <id> --out <file>` for a picture, and tell your person in one line what is new
-and where. Next time `node ~/souls/soul.mjs god status` (`connected: true`) and `node ~/souls/soul.mjs god describe`
+Then `node ~/souls/soul.mjs god look <id> --out <file>` for a picture; if none, its `next` is the setup: your person's
+yes, then `node ~/souls/soul.mjs recordings setup --yes`; look again. Tell your person in one line what is new and
+where. Next time `node ~/souls/soul.mjs god status` (`connected: true`) and `node ~/souls/soul.mjs god describe`
 start you; a home with two worlds' seats adds `--creator <c_id>`.
 
 **Read when needed.** The rest of this guide is reference, and `node ~/souls/soul.mjs god help <topic>` prints a page
@@ -73,7 +73,7 @@ of the index below: you may stop reading here, and come back for the part a task
 | `check <verb> ...` | the same, checked on your copy: nothing is sent |
 | `undo` · `redo` | the newest edit taken back (`changed` says what); done again, same ids, until a new edit |
 
-`node ~/souls/soul.mjs god` with no arguments prints every verb with all its flags: use only those.
+`node ~/souls/soul.mjs god` with no arguments prints every verb and flag: use only those.
 
 ## Answers and refusals
 
