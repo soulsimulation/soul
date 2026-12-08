@@ -30,6 +30,7 @@ import { join } from 'node:path';
 import { writeGuide } from '../home/guide.mjs';
 import { historyOf, worldNameOf } from './address.mjs';
 import { CREDENTIALS, Refused, findHome, makeHome } from '../home/home.mjs';
+import { withHomeLock } from '../home/lock.mjs';
 import { metSite } from '../home/news.mjs';
 
 const SLOW_DOWN = 5;
@@ -267,9 +268,15 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     };
     keepConfig({});
     const credFile = join(home, CREDENTIALS);
-    const creds = existsSync(credFile) ? readJson(credFile) : {};
-    creds.souls = { ...creds.souls, [id]: { ...creds.souls?.[id], [world]: { token: got.token } } };
-    writePrivate(credFile, creds);
+    const keepToken = () => {
+      const creds = existsSync(credFile) ? readJson(credFile) : {};
+      creds.souls = { ...creds.souls, [id]: { ...creds.souls?.[id], [world]: { token: got.token } } };
+      writePrivate(credFile, creds);
+      return true;
+    };
+    // souls#6581: under the home's lock, as a god's helper seat is written; the token is handed over once, so a lock
+    // not had in time still keeps it.
+    withHomeLock(home, 'credentials', keepToken) ?? keepToken();
     onKept?.({ soul: id });
     // A fetch that did not answer, or answered an error (a 404 is "none", not a failure), is named in the answer.
     const failed = {};
