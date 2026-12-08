@@ -169,7 +169,7 @@ How to read a row:
 | `layers` | `layers` | `zones`, `marked`, `secrets` | none | 0.1.0 |
 | `listen` | `listen [<seconds>] [--follow]` | `events`, `note`, `wakes`, `inbox`, `timedOut`; with `--follow`, lines | skills/creator.md | 0.1.0 |
 | `look` | `look <place\|thing\|soul\|id\|x,z> [--eyes] [--out <f.png\|f.jpg>] [--size <WxH>] [--page <url>]` | `picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `frame`, `version`, `note` | skills/creator.md | 0.1.0 |
-| `map` | `map` | `frame`, `extent`, `buildings`, `named`, `roads`, `zones` | skills/creator.md | 0.1.0 |
+| `map` | `map` | `frame`, `extent`, `arrives`, `buildings`, `named`, `roads`, `zones` | skills/creator.md | 0.1.0 |
 | `move` | `move <id> --at <x,y,z> [--slot <n>] [--facing ...] [--beside\|--near\|--inside\|--against\|--between ...]` \| `move <id>... --by <dx,dz> [--yaw <r>]` \| `move <id> --in <parent> [--at <x,y,z>]` | `names`, `did`, `build`, `step`, `moved`, `not_carried` | skills/creator.md | 0.1.0 |
 | `name-place` | `name-place '<name>' --around <id>... [--pad <m>]\|--here <soul> [--size <w,d>]\|--rect\|--circle\|--area [--in <b> [--level <n>]] [--alias] [--what]` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `names` | `names check [<souls-named-batch/1 file>]` | lines, then: `file`, `unresolved`, `counts`, `bytes` | skills/creator.md | 0.1.0 |

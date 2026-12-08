@@ -40,7 +40,8 @@ If your app keeps you in a folder of its own, drop `~/` from the fetch and every
 `node ~/souls/soul.mjs god recommend "a place to sit by a fire"`, then place its `example` batch near where Souls
 arrive with `node ~/souls/soul.mjs god batch '<the batch>'`: `"in"` is the open ground's id (in
 `node ~/souls/soul.mjs god describe`, the root's child that holds the most), and `"at"` a clear spot in metres from
-`node ~/souls/soul.mjs god free 4x4 --near 0,0` (Souls arrive at the entry unless `arrival` names a place).
+`node ~/souls/soul.mjs god free 4x4 --near <x,z>`, `<x,z>` where Souls arrive (`next` names it, as does `god map`'s
+`arrives`, unless `arrival` names a place).
 Then `node ~/souls/soul.mjs god look <id> --out <file>` for a picture; if none, its `next` is the setup: your person's
 yes, then `node ~/souls/soul.mjs recordings setup --yes`; look again. Tell your person in one line what is new and
 where. Next time `node ~/souls/soul.mjs god status` (`connected: true`) and `node ~/souls/soul.mjs god describe`
@@ -63,7 +64,7 @@ of the index below: you may stop reading here and come back for what a task need
 
 | Verb | What it does |
 | --- | --- |
-| `describe [<id>]` · `map` | what is there and what each kind admits; one thing in full; the world at a glance, in metres |
+| `describe [<id>]` · `map` | what is there and what each kind admits; one thing in full; the world at a glance, where Souls arrive, in metres |
 | `find <words>` · `recommend <what>` | kinds that match, best first; kinds for each need, and an example batch |
 | `place <kind> --in <id> [--at x,y,z] [--title '<name>']` | a new thing; the answer's `names["1"]` is its id |
 | `move <id> --at x,y,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
