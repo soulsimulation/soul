@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { creatorBatches, creatorScript, failure, judge, measures, mismatched, pathFound, pathSample, report, resolved, scaleOf, SET, unseen, waits } from './run.mjs';
+import { creatorBatches, creatorPass, creatorScript, failure, judge, measures, mismatched, pathFound, pathSample, passTitles, report, resolved, scaleOf, SET, unseen, waits } from './run.mjs';
 
 const world = { regions: ['w-9'] };
 const one = { id: 'x1', world: 'eden', q: 'the bench', class: 'exact', scale: 'thing', expect: 'one', accept: [{ id: 'w-1', name: 'bench' }, { id: 'w-2', name: 'bench 2' }], set: 'tune' };
@@ -209,4 +209,18 @@ test('#6574: the casts as committed are staged with what the director kit\'s hom
     assert.ok(qs.length >= 30, cls);
     for (const q of qs) for (const a of q.accept) assert.ok(a.soul ? SET.worlds[q.world].cast.some((c) => c.name === a.soul) : a.activity && a.with.length, q.id);
   }
+});
+
+test('souls#6459: a world\'s pass is applied by its creator with apply-batch; its titles are what the copy must show', () => {
+  const p = creatorPass('tools/client-eval/search/passes/hamlet.json', { home: '/h', pkg: '/p' });
+  assert.equal(p.args[1], 'apply-batch');
+  assert.match(p.args[0], /src[\\/]creator[\\/]souls-god\.mjs$/);
+  assert.deepEqual(p.opts.env, { SOULS_HOME: '/h', SOULS_REPLICA_PKG: '/p' });
+  assert.deepEqual(passTitles({ ops: [{ op: 'about', id: 'a', title: ' Pond Hall ' }, { op: 'about', id: 'b', aliases: ['x'] }, { op: 'place', name: 'Patio' }, { op: 'about', id: 'c', title: 'Pond Hall' }, { op: 'remove', node: 'd' }] }), ['Pond Hall', 'Patio']);
+  for (const w of ['mars', 'hamlet']) {
+    const file = SET.worlds[w].pass, batch = JSON.parse(readFileSync(join(import.meta.dirname, '../../..', file), 'utf8'));
+    assert.equal(batch.schema, 'souls-named-batch/1', file);
+    assert.ok(batch.ops.every((o) => o.op === 'about' && o.id), `${file}: about operations by id`);
+  }
+  assert.equal(SET.worlds.eden.pass, undefined, 'Eden has no pass: its measure is the yardstick');
 });

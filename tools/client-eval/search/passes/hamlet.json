@@ -1,0 +1,529 @@
+{
+ "schema": "souls-named-batch/1",
+ "world": "hamlet",
+ "from": "worlds/templates/hello-hamlet.json",
+ "note": "Full naming pass for hamlet: buildings, places, doors, seats, the boat and every window, named as a person would.",
+ "ops": [
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-0",
+   "kind": "souls:place",
+   "title": "Hamlet",
+   "aliases": [
+    "village"
+   ],
+   "what": "A small hamlet: a plaza at its centre, halls to the north and south, a cottage on the knoll to the east and a pond to the south-west."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-70",
+   "kind": "eden:place",
+   "title": "Village Centre",
+   "aliases": [
+    "lab-start",
+    "town centre",
+    "start",
+    "middle of the village"
+   ],
+   "what": "The open middle of the hamlet around the plaza, where newcomers begin."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-28",
+   "kind": "eden:zone",
+   "title": "residential quarter",
+   "aliases": [
+    "lab-start",
+    "homes",
+    "housing",
+    "neighbourhood"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-13",
+   "kind": "eden:flag",
+   "aliases": [
+    "square",
+    "town square",
+    "meeting point"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-14",
+   "kind": "eden:flag",
+   "aliases": [
+    "apple trees",
+    "fruit trees",
+    "apple orchard"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-71",
+   "kind": "eden:place",
+   "title": "Knoll",
+   "aliases": [
+    "hillside",
+    "rise",
+    "east hill"
+   ],
+   "what": "A grassy rise east of the plaza with the cottage on it."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-15",
+   "kind": "eden:knoll",
+   "title": "hilltop",
+   "aliases": [
+    "hill",
+    "top of the hill",
+    "summit",
+    "lookout"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-69",
+   "kind": "eden:place",
+   "title": "Pond Shore",
+   "aliases": [
+    "shore",
+    "bank",
+    "pondside",
+    "waterside",
+    "water's edge"
+   ],
+   "what": "The bank around the pond, south-west of the plaza."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-68",
+   "kind": "eden:place",
+   "title": "Pond",
+   "aliases": [
+    "water",
+    "lake",
+    "open water"
+   ],
+   "what": "The pond's open water, where the rowing boat floats."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8",
+   "kind": "eden:pond",
+   "aliases": [
+    "pool",
+    "duck pond"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-67",
+   "kind": "eden:rowing_punt",
+   "title": "rowing boat",
+   "aliases": [
+    "rowing-punt-1",
+    "punt",
+    "rowboat",
+    "boat",
+    "skiff",
+    "dinghy"
+   ],
+   "uses": [
+    "go boating",
+    "row with a friend"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9",
+   "kind": "eden:cottage",
+   "title": "Cottage",
+   "aliases": [
+    "house",
+    "home",
+    "little house",
+    "dwelling"
+   ],
+   "what": "A small cottage on the knoll east of the plaza: living room, kitchen and bedroom; front door on the west side."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-64",
+   "kind": "eden:door",
+   "title": "front door",
+   "aliases": [
+    "cottage-door-1",
+    "cottage door",
+    "main door",
+    "entrance"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10",
+   "kind": "eden:door",
+   "title": "bedroom door",
+   "aliases": [
+    "cottage-door-1-0"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-11",
+   "kind": "eden:door",
+   "title": "kitchen door",
+   "aliases": [
+    "cottage-door-2"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-12",
+   "kind": "eden:bench",
+   "title": "porch bench",
+   "aliases": [
+    "garden bench",
+    "doorstep bench",
+    "seat by the door"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-17",
+   "kind": "eden:room",
+   "aliases": [
+    "lounge",
+    "sitting room",
+    "front room",
+    "parlour"
+   ],
+   "uses": [
+    "relax",
+    "chat with guests"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-18",
+   "kind": "eden:room",
+   "aliases": [
+    "cookroom"
+   ],
+   "uses": [
+    "cook a meal",
+    "make tea",
+    "eat"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-19",
+   "kind": "eden:room",
+   "aliases": [
+    "bedchamber",
+    "sleeping room"
+   ],
+   "uses": [
+    "sleep",
+    "rest",
+    "get dressed"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-26",
+   "kind": "eden:window",
+   "title": "north window"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-20",
+   "kind": "eden:window",
+   "title": "east window"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-27",
+   "kind": "eden:window",
+   "title": "north window"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-22",
+   "kind": "eden:window",
+   "title": "west window"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-25",
+   "kind": "eden:window",
+   "title": "south window, west end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-24",
+   "kind": "eden:window",
+   "title": "south window, east end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-21",
+   "kind": "eden:window",
+   "title": "east window"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-23",
+   "kind": "eden:window",
+   "title": "west window"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-29",
+   "kind": "eden:hall",
+   "title": "Presentation Hall",
+   "aliases": [
+    "lab-presentation-hall",
+    "lecture hall",
+    "auditorium"
+   ],
+   "uses": [
+    "give a talk",
+    "hold a meeting"
+   ],
+   "what": "A hall for talks north-east of the plaza; its door is on the south side."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-65",
+   "kind": "eden:door",
+   "title": "presentation hall door",
+   "aliases": [
+    "lab-presentation-hall-door-1",
+    "lecture hall door"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-43",
+   "kind": "eden:bench",
+   "title": "audience bench",
+   "aliases": [
+    "audience-bench",
+    "pew",
+    "listeners' bench"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-42",
+   "kind": "eden:desk",
+   "title": "presenter desk",
+   "aliases": [
+    "presenter-desk",
+    "lectern",
+    "podium",
+    "speaker's desk"
+   ],
+   "uses": [
+    "grade papers",
+    "prepare a talk"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-41",
+   "kind": "eden:chair",
+   "title": "presenter chair",
+   "aliases": [
+    "presenter-seat",
+    "speaker's chair",
+    "presenter's seat"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-33",
+   "kind": "eden:window",
+   "title": "north window"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-32",
+   "kind": "eden:window",
+   "title": "north window, west end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-34",
+   "kind": "eden:window",
+   "title": "north window, east end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-39",
+   "kind": "eden:window",
+   "title": "east window, north end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-40",
+   "kind": "eden:window",
+   "title": "east window, south end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-37",
+   "kind": "eden:window",
+   "title": "west window, north end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-38",
+   "kind": "eden:window",
+   "title": "west window, south end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-35",
+   "kind": "eden:window",
+   "title": "south window, west end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-36",
+   "kind": "eden:window",
+   "title": "south window, east end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-54",
+   "kind": "eden:lab_closeable_hall",
+   "title": "Reading Room",
+   "aliases": [
+    "lab-reading-room",
+    "library",
+    "study hall",
+    "quiet room"
+   ],
+   "uses": [
+    "study in silence",
+    "read"
+   ],
+   "what": "A quiet hall north-west of the plaza for reading and study."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-62",
+   "kind": "eden:window",
+   "title": "east window, north end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-63",
+   "kind": "eden:window",
+   "title": "east window, south end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-60",
+   "kind": "eden:window",
+   "title": "west window, north end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-61",
+   "kind": "eden:window",
+   "title": "west window, south end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-59",
+   "kind": "eden:window",
+   "title": "south window"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-57",
+   "kind": "eden:window",
+   "title": "north window, west end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-58",
+   "kind": "eden:window",
+   "title": "north window, east end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-44",
+   "kind": "eden:hall",
+   "title": "Pond Hall",
+   "aliases": [
+    "lab-pond-hall",
+    "workshop",
+    "workshop hall"
+   ],
+   "uses": [
+    "run a workshop",
+    "hold a class"
+   ],
+   "what": "A hall for workshops south of the plaza by the pond; door on the north side."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-66",
+   "kind": "eden:door",
+   "title": "pond hall door",
+   "aliases": [
+    "lab-pond-hall-door-1",
+    "workshop door"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-49",
+   "kind": "eden:window",
+   "title": "north window"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-51",
+   "kind": "eden:window",
+   "title": "east window, north end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-50",
+   "kind": "eden:window",
+   "title": "east window, south end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-53",
+   "kind": "eden:window",
+   "title": "west window, north end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-52",
+   "kind": "eden:window",
+   "title": "west window, south end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-48",
+   "kind": "eden:window",
+   "title": "south window, west end"
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-47",
+   "kind": "eden:window",
+   "title": "south window, east end"
+  }
+ ]
+}

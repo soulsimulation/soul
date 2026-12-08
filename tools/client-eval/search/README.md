@@ -145,6 +145,19 @@ fit them. The runner seeds a world that has batches with a creator, who applies 
 `souls-god.mjs apply-batch`) after its labels script, before the test Soul is paired; a batch that does not apply
 fails the run.
 
+## A world's naming pass
+
+A naming pass is a god's agent naming a whole world once, through the creator's own commands (souls#6459): `names
+todo` (what lacks a name), a `souls-named-batch/1` file of `about` operations (titles, other names, uses, descriptions,
+by `help names`), `names check` on it, and `apply-batch`. Mars's and the hamlet's are [`passes/<world>.json`](passes),
+each written by a fresh agent given `help names`, `names todo` and a Soul's `find` on the world as `--serve` starts it,
+and never shown this set, a baseline or a run's failures. A world's `pass` in `worlds` names its file.
+
+The runner applies a pass after it has checked the world (the facts hash, and every accepted id naming the row the set
+says), as the world's creator, then waits until the test Soul's copy shows every title the pass gives, and reads the
+copy's rows again. A pass may give a row a title: answers are scored by id. `--no-pass` runs without it (the world
+before the pass). A pass is written once and kept, so the run can be repeated; it is never edited to suit a result.
+
 ## The score
 
 A run answers every query once with `find <q>` in its world, with the default limit, from a Soul's copy that has
@@ -227,8 +240,12 @@ that need K17 wait.
 ## Running it
 
 ```
-SOULS_CHECKOUT=<a soulsimulation/souls checkout> node tools/client-eval/search/run.mjs [--world eden|mars|hamlet[,...]] [--write <results.json>] [--show-held] [--keep]
+SOULS_CHECKOUT=<a soulsimulation/souls checkout> node tools/client-eval/search/run.mjs [--world eden|mars|hamlet[,...]] [--write <results.json>] [--show-held] [--keep] [--no-pass]
+SOULS_CHECKOUT=<a soulsimulation/souls checkout> node tools/client-eval/search/run.mjs --serve <world>
 ```
+
+`--serve <world>` builds that world as a run does (its labels and batches; no cast, no pass), pairs one Soul, prints the
+creator's home and the Soul's home, and stays up until stopped: what a naming pass is written on.
 
 The client asked is this repository's (`src/`, with `npm ci` and `npm run kit` done). The world side (the exporter, the
 templates, `content/kinds` and the engine build tool) is the souls checkout `SOULS_CHECKOUT` names, with its
@@ -238,7 +255,8 @@ For each world (all three unless `--world` names some) the runner builds it as "
 facts hash or an accepted id's name differs, serves it with a gateway and a directory, runs its creator's script if
 it has one (`labels`, above; `served()` takes another as `script`) and applies its batches (`batches`, above; or
 `batches` given to `served()`), stages its cast (`cast`, above; or `cast` given to `served()`), pairs one test Soul,
-waits for its copy to show the cast, and asks
+waits for its copy to show the cast, checks every accepted id, applies its naming pass (`pass`, above, unless
+`--no-pass`), and asks
 every query of that Soul's background process with the thin command's own `find` request: the answer
 `souls.mjs find <q>` gets. It prints the measures per set, and per world, class and scale beneath, then every tuning
 query not right at 1 with what was asked, what came back and what was expected. The held-out third prints its measures
@@ -251,7 +269,7 @@ against the local world: at most that much above the time inside it. The engine'
 built; the worlds live under the OS temp folder and are removed at the end.
 
 [`baseline.json`](baseline.json) is main's score: the client at the commit it names, every query counted that the
-runner can count (Mars labelled), recorded as the second of two runs that agreed (its load is in the file). It is the score
+runner can count (Mars labelled; Mars and the hamlet named by their passes), recorded as the second of two runs that agreed (its load is in the file). It is the score
 every later change is held to: a change that touches search writes a results file beside it and compares, and a change
 that moves the score records the baseline again in its own pull request.
 

@@ -2,7 +2,8 @@
 // The search runner (Soul client tranche, K06, #6056): every query of the test set (`queries.json`, K02) asked of a
 // Soul's own background process in a local world, scored as the README here defines it.
 //
-//   node tools/client-eval/search/run.mjs [--world eden|mars|hamlet[,...]] [--write <results.json>] [--show-held] [--keep]
+//   node tools/client-eval/search/run.mjs [--world eden|mars|hamlet[,...]] [--write <results.json>] [--show-held] [--keep] [--no-pass]
+//   node tools/client-eval/search/run.mjs --serve <world>
 //
 // Each world is built from its template the way the README says (the exporter, `worldd seed`), checked to be the
 // world the set was written for (the facts file's hash, and every accepted id naming the row the set says), served
@@ -199,6 +200,23 @@ export function creatorBatches(world, { batches = world.batches ?? [] } = {}, { 
   return batches.map((file) => ({ file, args: [join(repo, 'src/creator/souls-god.mjs'), 'apply-batch', join(repo, file)], opts: { cwd: repo, env: { SOULS_HOME: home, SOULS_REPLICA_PKG: pkg } } }));
 }
 
+/** souls#6459: how a world's creator applies its naming pass (`pass`, a souls-named-batch/1 file in this repository,
+ *  `passes/<world>.json`): this tree's `souls-god apply-batch`, after the world is checked, as a god's agent sends it. */
+export function creatorPass(file, { home, pkg } = {}) {
+  return { file, args: [join(repo, 'src/creator/souls-god.mjs'), 'apply-batch', join(repo, file)], opts: { cwd: repo, env: { SOULS_HOME: home, SOULS_REPLICA_PKG: pkg } } };
+}
+
+/** souls#6459: the titles a pass gives (its `about` and `place` ops' `title`, else a new place's `name`), each once: the
+ *  test Soul's copy has the pass when every one names a row. */
+export function passTitles(batch) {
+  return [...new Set((batch.ops ?? []).map((o) => (o.op === 'about' || o.op === 'place') && (o.title ?? (o.op === 'place' ? o.name : undefined))).filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim()))];
+}
+
+/** souls#6459: what `apply-batch` said of each op, one JSON line each (`{i, op, id, status, code?}`). */
+export function passSaid(out) {
+  return String(out).split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((o) => o && Number.isInteger(o.i) && o.status);
+}
+
 /** Builds, checks, serves and pairs one world; → `{ask(req), rows: Map id → {id, name, kind, root}, stop()}`. With a
  *  creator's script (`options.script`, else the world's `labels.script`) or batches (`options.batches`, else the world's
  *  `batches`), the world is seeded with a creator, who runs the script and then applies the batches before the Soul is
@@ -212,14 +230,16 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   if (sha !== world.factsSha256) throw new Error(`${name}: not the world the set was written for (facts ${sha.slice(0, 12)}, the set's ${world.factsSha256.slice(0, 12)}): update the set in its own change`);
   const w = join(dir, 'world');
   const godHome = join(dir, 'creator', '.souls'), script = creatorScript(world, options, { home: godHome, pkg }), batches = creatorBatches(world, options, { home: godHome, pkg });
-  const creator = script || batches.length ? `${randomBytes(16).toString('hex')}-1` : null, godToken = creator && `creator-${creator}.${randomBytes(32).toString('hex')}`;
+  const creator = script || batches.length || world.pass ? `${randomBytes(16).toString('hex')}-1` : null, godToken = creator && `creator-${creator}.${randomBytes(32).toString('hex')}`;
   const seeded = await run(join(bin, 'worldd'), ['seed', '--facts', facts, '--dir', w, '--souls', '0', '--at', '0,0', '--entries', join(souls, 'content/kinds'), ...(creator ? ['--creator', creator] : [])]);
   if (seeded.code !== 0) throw new Error(`${name}: worldd seed failed: ${seeded.out.slice(-1000)}`);
-  if (creator) appendFileSync(join(w, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
+  const creatorLine = creator && `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}`;
+  if (creator) appendFileSync(join(w, 'tokens'), `${creatorLine}\n`);
   await run(join(bin, 'worldd'), ['serve', '--dir', w], /listening /);
   const gw = await freePort();
   await run(join(bin, 'gatewayd'), ['--listen', `127.0.0.1:${gw}`, '--world', join(w, 'gateway.sock'), '--tokens', join(w, 'tokens'),
     '--build', `1220${'ab'.repeat(32)}`, '--entries', join(w, 'entries')], /listening (\S+)\n/);
+  const stopCreator = () => creator ? request(join(godHome, 'souls', `c_${creator}`, 'runtime', 'daemon.sock'), { op: 'stop' }, 5000).catch(() => {}) : Promise.resolve();
   if (creator) {
     mkdirSync(godHome, { recursive: true });
     writeFileSync(join(godHome, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${gw}/v2/ws` } } }));
@@ -231,7 +251,7 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     const connected = async () => { const r = await run(process.execPath, [god[0], 'status'], null, god[1]); try { return JSON.parse(r.out.trim().split('\n').at(-1)).connected === true; } catch { return false; } };
     if (labelled.code === 0 && god) await waitFor(`${name}'s creator's copy`, connected, 60_000);
     if (labelled.code === 0) for (const b of batches) { const a = await run(process.execPath, b.args, null, b.opts); applied.push({ ...b, ...a }); if (a.code !== 0) break; }
-    await request(join(godHome, 'souls', `c_${creator}`, 'runtime', 'daemon.sock'), { op: 'stop' }, 5000).catch(() => {});
+    await stopCreator();
     if (labelled.code !== 0) throw new Error(`${name}: the creator's script failed: ${labelled.out.slice(-1500)}`);
     const failed = applied.find((a) => a.code !== 0);
     if (failed) throw new Error(`${name}: the creator's batch ${failed.file} failed: ${failed.out.slice(-1500)}`);
@@ -263,6 +283,15 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   const socket = join(home, 'souls', soul, 'runtime', 'daemon.sock');
   const ask = (req, ms = 30_000) => request(socket, req, ms);
   const rows = new Map();
+  /** Every row the copy names, as the client's own `context` read gives them (the read the set's answers were taken by). */
+  const readRows = async () => {
+    rows.clear();
+    for (let cursor = 0; cursor !== undefined;) {
+      const c = await ask({ op: 'context', words: '', kinds: true, cursor });
+      for (const t of c.targets) rows.set(t.ref, { id: t.ref, name: t.name, kind: t.kind, root: t.in === undefined });
+      cursor = c.nextCursor;
+    }
+  };
   await waitFor(`${name}'s copy (${world.rows} rows)`, async () => {
     const s = await ask({ op: 'status' });
     if (!s.connected || s.syncing || !s.syncs?.length) return false;
@@ -270,12 +299,7 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     return c.total >= world.rows;
   }, 90_000);
   if (cast) cast.view = await castSeen(name, ask, castList).catch(async (e) => { await ask({ op: 'stop' }, 5000).catch(() => {}); await cast.stop(); throw e; });
-  // Every row the copy names, as the client's own `context` read gives them (the read the set's answers were taken by).
-  for (let cursor = 0; cursor !== undefined;) {
-    const c = await ask({ op: 'context', words: '', kinds: true, cursor });
-    for (const t of c.targets) rows.set(t.ref, { id: t.ref, name: t.name, kind: t.kind, root: t.in === undefined });
-    cursor = c.nextCursor;
-  }
+  await readRows();
   // A world scored is stopped before the next is built, so no world's clock runs beside another's timings.
   const stop = async () => {
     await ask({ op: 'stop' }, 5000).catch(() => {});
@@ -287,7 +311,43 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     await run(process.execPath, [join(repo, 'src/cli/souls.mjs'), 'profile', 'name', 'Searcher', '--soul', soul], null, { cwd: folder, env: { SOULS_HOME: home, SOULS_REPLICA_PKG: pkg } });
     return waitFor(`${name}'s Soul's body`, async () => (await ask({ op: 'status' })).body, 30_000);
   };
-  return { ask, rows, stop, born, cast };
+  // souls#6459: the naming pass, sent by the creator once the world is checked; the test Soul's copy then shows each of
+  // its titles, and its rows are read again. → `{file, ops, titles, ms}`
+  const pass = async (file) => {
+    if (!creator) throw new Error(`${name}: a pass needs the world seeded with a creator`);
+    const p = creatorPass(file, { home: godHome, pkg }), batch = JSON.parse(readFileSync(join(repo, file), 'utf8')), titles = passTitles(batch);
+    // The directory writes the tokens file again when it pairs a Soul, without the creator's seat: it is given back,
+    // and the creator's daemon, started again by its first command, is connected before the pass names things on it.
+    if (!readFileSync(join(w, 'tokens'), 'utf8').split('\n').includes(creatorLine)) appendFileSync(join(w, 'tokens'), `${creatorLine}\n`);
+    const connected = async () => { const r = await run(process.execPath, [p.args[0], 'status'], null, p.opts); try { return JSON.parse(r.out.trim().split('\n').at(-1)).connected === true; } catch { return false; } };
+    const t0 = performance.now();
+    await waitFor(`${name}'s creator's copy`, connected, 60_000);
+    const applied = await run(process.execPath, p.args, null, p.opts);
+    // The world's time once the pass has landed, as the creator's copy has it: the test Soul's copy has the pass when
+    // its own clock is there too
+    const landed = await run(process.execPath, [p.args[0], 'status'], null, p.opts).then((r) => JSON.parse(r.out.trim().split('\n').at(-1)).clock?.world ?? null).catch(() => null);
+    await stopCreator();
+    // What the world said of each op: applied, already, or the creator's own words kept (`changed-since`); a thing a
+    // cast member is using is refused (`edit.in-use`, BUILDSAFE), and one it holds is not in the creator's export
+    // (`unresolved`): both are reported; anything else fails the run.
+    const held = new Set(castList.filter((c) => c.act === 'hold').map((c) => c.thing.id));
+    const said = passSaid(applied.out).map((o) => ({ ...o, id: o.id ?? batch.ops[o.i]?.id }));
+    const inUse = said.filter((o) => (o.status === 'refused' && o.code === 'edit.in-use') || (o.status === 'unresolved' && held.has(o.id)));
+    const bad = said.filter((o) => !['applied', 'already', 'changed-since'].includes(o.status) && !inUse.includes(o));
+    if (bad.length || !said.length) throw new Error(`${name}: the pass ${file} failed:\n  ${(bad.length ? bad.map((o) => JSON.stringify(o)) : [applied.out.slice(-1500)]).slice(0, 10).join('\n  ')}`);
+    if (landed === null) throw new Error(`${name}: the creator's copy gave no world time after the pass`);
+    await waitFor(`${name}'s pass in the test Soul's copy (the world's time ${landed})`, async () => {
+      const st = await ask({ op: 'status' });
+      return st.connected && !st.syncing && (st.clock?.world ?? -1) >= landed;
+    }, 90_000);
+    await pause(1000);
+    await readRows();
+    // The titles the world took (an op applied: not the creator's own words kept, not a thing in use), and how many of
+    // them the copy's rows now carry (a part or a label's row may be named apart)
+    const took = passTitles({ ops: batch.ops.filter((o, i) => said.some((x) => x.i === i && x.status === 'applied')) }), names = new Set([...rows.values()].map((r) => r.name));
+    return { file, ops: batch.ops.length, titles: titles.length, statuses: Object.fromEntries(said.reduce((m, o) => m.set(o.status, (m.get(o.status) ?? 0) + 1), new Map())), inUse: inUse.map((o) => o.id), titlesSeen: { n: took.filter((t) => names.has(t)).length, of: took.length }, ms: round(performance.now() - t0) };
+  };
+  return { ask, rows, stop, born, cast, pass };
 }
 
 /** souls#6452 A3: the named rows whose printed path is given back, at most `n` a world: not a kind's record and not a
@@ -475,8 +535,27 @@ async function castJoins(name, w) {
 
 // ---- The run -------------------------------------------------------------------------------------------------------
 
+/** souls#6459 `--serve <world>`: the world as the set builds it (its labels and batches; no cast, no pass) with its
+ *  creator's home and one paired Soul, up until stopped: what a naming pass is written on. */
+async function serve(name) {
+  needSouls();
+  if (!SET.worlds[name]) throw new Error(`no world ${name} in the set: ${Object.keys(SET.worlds).join(', ')}`);
+  const eng = await engine(), dir = mkdtempSync(join(tmpdir(), 'souls-serve-'));
+  const w = await served(name, SET.worlds[name], join(dir, name), eng, { cast: [] });
+  const creatorHome = join(dir, name, 'creator', '.souls'), soulHome = join(dir, name, 'searcher', '.souls');
+  console.log(JSON.stringify({ world: name, rows: w.rows.size, creatorHome, soulHome, replicaPkg: eng.pkg }));
+  console.log(`up: SOULS_HOME=${creatorHome} SOULS_REPLICA_PKG=${eng.pkg} node src/creator/souls-god.mjs names todo`);
+  console.log('Ctrl-C stops it and removes the folder');
+  const end = async () => { await w.stop(); rmSync(dir, { recursive: true, force: true }); process.exit(0); };
+  process.on('SIGINT', end);
+  process.on('SIGTERM', end);
+  await new Promise(() => {});
+}
+
 async function main(argv) {
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
+  if (opt('--serve')) return serve(opt('--serve'));
+  const noPass = argv.includes('--no-pass'), passes = {};
   const names = (opt('--world') ?? Object.keys(SET.worlds).join(',')).split(',').filter(Boolean);
   for (const n of names) if (!SET.worlds[n]) throw new Error(`no world ${n} in the set: ${Object.keys(SET.worlds).join(', ')}`);
   // Times are read against how busy the machine was: its load average (1 min) at the start and the end, and its cores.
@@ -502,6 +581,8 @@ async function main(argv) {
         }
         const bad = mismatched(queries.map((q) => ({ ...q, accept: q.accept.filter((a) => !a.soul && !a.activity) })), w.rows);
         if (bad.length) throw new Error(`${name}: not the world the set was written for:\n  ${bad.slice(0, 10).join('\n  ')}`);
+        // souls#6459: the world checked, its naming pass is applied (a pass may give a row a title: answers are scored by id)
+        if (world.pass && !noPass) { passes[name] = await w.pass(world.pass); console.log(`${name}: pass ${world.pass} applied, ${passes[name].ops} ops, ${passes[name].titles} titles, ${passes[name].titlesSeen.n} of the ${passes[name].titlesSeen.of} it took named in the copy's rows (${JSON.stringify(passes[name].statuses)}${passes[name].inUse.length ? `; refused as in use: ${passes[name].inUse.join(', ')}` : ''}), in the test Soul's copy after ${passes[name].ms} ms`); }
         const ready = performance.now() - t;
         for (const q of queries) {
           const req = { op: 'find', words: q.q.split(/\s+/).join(' ') }; // `souls.mjs find <words>`'s request
@@ -520,7 +601,7 @@ async function main(argv) {
         const back = await pathsBack(name, w);
         console.log(`${name}: a printed path given back found its row ${back.n} of ${back.of}${back.misses.length ? `:\n  ${back.misses.slice(0, 10).join('\n  ')}` : ''}`);
         for (const line of await castJoins(name, w)) console.log(line);
-        worlds[name] = { rows: w.rows.size, ...(w.cast ? { cast: w.cast.cast.length } : {}), factsSha256: world.factsSha256, readyS: round(ready / 1000), pathsBack: { n: back.n, of: back.of } };
+        worlds[name] = { rows: w.rows.size, ...(passes[name] ? { pass: passes[name] } : {}), ...(w.cast ? { cast: w.cast.cast.length } : {}), factsSha256: world.factsSha256, readyS: round(ready / 1000), pathsBack: { n: back.n, of: back.of } };
         // #6190: born, the Soul asks every query again and "somewhere to sit" (not scored): no answer may hold its body.
         const body = await w.born();
         for (const words of ['somewhere to sit', ...queries.map((q) => q.q)]) {
@@ -537,7 +618,7 @@ async function main(argv) {
   }
   const rep = report(results);
   load.end = round(loadavg()[0]);
-  console.log(`search test set ${SET.schema}, frozen ${SET.frozen}: ${results.length} queries over ${names.join(', ')} in ${round((performance.now() - t0) / 1000)} s; cold first find ${cold?.ms} ms; load ${load.start} to ${load.end} on ${load.cores} cores`);
+  console.log(`search test set ${SET.schema}, frozen ${SET.frozen}: ${results.length} queries over ${names.join(', ')}${noPass ? ' (no pass)' : ''} in ${round((performance.now() - t0) / 1000)} s; cold first find ${cold?.ms} ms; load ${load.start} to ${load.end} on ${load.cores} cores`);
   console.log(printed(rep));
   const failing = results.filter((r) => !r.outcome.top1 && !r.waiting && (r.q.set === 'tune' || argv.includes('--show-held')));
   if (failing.length) console.log(`\nNot right at 1 (${failing.length}${argv.includes('--show-held') ? '' : ', tuning set only'}):\n` + failing.map(failure).join('\n'));
@@ -548,7 +629,7 @@ async function main(argv) {
     const client = { tree: await git('rev-parse', 'HEAD:src'), commit: await git('rev-parse', 'HEAD'), clean: (await git('status', '--porcelain', '--', 'src')) === '' };
     // The held-out third's per-query answers are not kept: it is read by its measures alone.
     const perQuery = results.filter((r) => r.q.set === 'tune').map((r) => ({ id: r.q.id, top1: r.outcome.top1, top3: r.outcome.top3, first: r.found[0]?.id ?? null, ms: round(r.ms) }));
-    writeFileSync(resolve(out), JSON.stringify({ schema: 'souls-search-results/1', testset: SET.schema, frozen: SET.frozen, client, at: new Date().toISOString().slice(0, 10),
+    writeFileSync(resolve(out), JSON.stringify({ schema: 'souls-search-results/1', testset: SET.schema, frozen: SET.frozen, client, pass: !noPass, at: new Date().toISOString().slice(0, 10),
       time: 'round trip of the find request to the Soul\'s daemon, median of five after the scored ask', load, cold, worlds, score: rep, tune: perQuery }, null, 1) + '\n');
     console.log(`\nwrote ${out}`);
   }
