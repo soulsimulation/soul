@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { editsOf, heldOf, planOf, quatOfYaw, resolveName, indexOf, runNamed, sendPlan } from './named.mjs';
+import { editsOf, heldIdsOf, heldOf, planOf, quatOfYaw, resolveName, indexOf, runNamed, sendPlan } from './named.mjs';
 
 const S = 'ab'.repeat(16), id = (n) => `${S}-${n}`;
 const hex = (t) => ({ hex: Buffer.from(t).toString('hex') });
@@ -337,6 +337,37 @@ test('S01: a remove of what a Soul owns is refused; a refused place leaves the p
   await sendPlan(plan, ask);
   assert.deepEqual(plan.map((e) => [e.status, e.code]), [['refused', 'edit.would-bury'], ['parent-unplaced', undefined], ['applied', undefined], ['applied', undefined]]);
   assert.deepEqual(sent, [['place', 'place', 'place', 'remove'], ['place'], ['place'], ['remove']]);
+});
+
+test('souls#6905: an about on a thing a Soul holds is resolved by its id and applies', async () => {
+  const w = landed(world(), planOf(PLACES, world(), flat, KINDS));
+  // a Soul holds the mug: the copy's export leaves it out; the world's rows still hold it, in the body
+  w.nodes = w.nodes.filter((n) => n.id !== id(101));
+  delete w.nodes.find((n) => n.id === id(1)).fields[25];
+  const rows = [{ id: id(300), kind: 'souls:body', aliases: [] }, { id: id(101), kind: 'eden:mug', parent: id(300), aliases: ['showcase-mug'] }, { id: id(100), kind: 'eden:jukebox', aliases: ['showcase-jukebox'] }];
+  const about = { op: 'about', id: id(101), kind: 'eden:mug', title: 'the blue mug', uses: ['drink tea'] };
+  const batch = { schema: 'souls-named-batch/1', ops: [about] };
+  assert.equal(planOf(batch, w, flat, KINDS)[0].status, 'unresolved'); // the copy alone does not hold it
+  const heldIds = heldIdsOf(rows, [id(101), id(100)], indexOf(w));
+  assert.deepEqual([...heldIds.keys()], [id(101)]); // the jukebox is in the copy: not held
+  assert.equal(planOf({ ...batch, ops: [{ ...about, kind: 'eden:lamp' }] }, w, flat, KINDS, new Map(), heldIds)[0].status, 'unresolved'); // another kind is not guessed
+  const dir = mkdtempSync(join(tmpdir(), 'named-held-about-')), file = join(dir, 'batch.json');
+  writeFileSync(file, JSON.stringify(batch));
+  const asked = [], sent = [];
+  const ask = async (req) => {
+    asked.push(req.op);
+    if (req.op === 'export') { writeFileSync(req.file, JSON.stringify(w)); return { ok: true }; }
+    if (req.op === 'space') return { ok: true, nodes: rows };
+    if (req.op === 'edit') sent.push(...req.ops);
+    return { ok: true };
+  };
+  try {
+    const lines = [], said = await runNamed({ file, dry: false }, ask, (l) => lines.push(l));
+    assert.deepEqual([said.ok, said.counts], [true, { applied: 1 }]);
+    assert.deepEqual(asked, ['export', 'space', 'edit']);
+    assert.equal(lines[0].id, id(101));
+    assert.deepEqual(sent, [{ op: 'set', node: id(101), field: 4, value: { words: 'the blue mug' } }, { op: 'set', node: id(101), field: 109, value: { words: 'drink tea' } }]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('S01: a dry run checks each edit on the copy, sends nothing and says what it would send', async () => {
