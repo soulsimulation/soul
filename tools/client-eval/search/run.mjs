@@ -309,7 +309,11 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   const pass = async (file) => {
     if (!creator) throw new Error(`${name}: a pass needs the world seeded with a creator`);
     const p = creatorPass(file, { home: godHome, pkg }), batch = JSON.parse(readFileSync(join(repo, file), 'utf8')), titles = passTitles(batch);
-    const t0 = performance.now(), applied = await run(process.execPath, p.args, null, p.opts);
+    // The creator's daemon starts again with its first command: its copy must be current before the pass names things on it
+    const connected = async () => { const r = await run(process.execPath, [p.args[0], 'status'], null, p.opts); try { return JSON.parse(r.out.trim().split('\n').at(-1)).connected === true; } catch { return false; } };
+    const t0 = performance.now();
+    await waitFor(`${name}'s creator's copy`, connected, 60_000);
+    const applied = await run(process.execPath, p.args, null, p.opts);
     await request(join(godHome, 'souls', `c_${creator}`, 'runtime', 'daemon.sock'), { op: 'stop' }, 5000).catch(() => {});
     if (applied.code !== 0) throw new Error(`${name}: the pass ${file} failed: ${applied.out.slice(-1500)}`);
     await waitFor(`${name}'s pass in the test Soul's copy (${titles.length} titles)`, async () => {
