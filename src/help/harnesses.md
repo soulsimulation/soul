@@ -9,7 +9,7 @@ closed; turns in 2 idle minutes.
 | Hermes Agent | 0.19.0 | B: `terminal`, background, notify_on_complete; first `output --chars 2000` | script as model: all pass; 1.1, 0.4; 0 |
 | Codex CLI | 0.163.0 | E: `next --relay codex` (below) | relay with a stand-in for codex: passes; its own model: not run again |
 | OpenClaw | 2026.11.12 | `pending` each turn (below) | with the shell line, retired 6 Dec: script as model: all pass; 0.9, 0.3; 0 |
-| Claude Code | 2.1.328 | B, or A: Monitor on `stream`; again on expiry | in use |
+| Claude Code | 2.1.337 | B, or A: Monitor on `stream` (expires: 30 min, 10 under `-p`); again | not measured in the app itself: no signed-in seat yet |
 
 Not run (sign-in or key needed): Gemini CLI 0.72.0 (B once set: tools.shell.backgroundCompletionBehavior "inject",
 experimental.modelSteering true; else D), Grok CLI 0.0.34 (D), Cline 3.0.76 (D), OpenCode 1.18.3 (`pending` each turn). Aider 0.86.2

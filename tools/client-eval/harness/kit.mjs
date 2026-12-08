@@ -8,7 +8,10 @@
 //     waits; an invitation and a name called between two runs; `next` run 100 times while one message is served;
 //   check 11, the client alone: `stream` and `next` run at once, and each message reaches the agent once.
 //
-//   node tools/client-eval/harness/kit.mjs run --dir .local/<fresh> [--idle 2m] [--harness <module.mjs>] [--out <result.json>]
+//   node tools/client-eval/harness/kit.mjs run --dir .local/<fresh> --souls <souls checkout> [--idle 2m] [--harness <module.mjs>] [--out <result.json>]
+//
+// The world is the souls checkout's (`tools/playtest/arena/new-engine/world.mjs`, `run.sh`, its engine build); the
+// Souls run this checkout's client (`SOUL_CLIENT_SRC`).
 //
 // The harness under test is a module whose `makeHarness(ctx)` gives { name, version, recipe, start(), kill() } and
 // pushes each turn it starts on `ctx.turns` (see README.md). With no --harness the reference is `script.mjs`: recipe B
@@ -19,9 +22,9 @@
 // length it used. Check 9 (the wake budget across six firings) is the client alone and runs in src/wake/mail.test.mjs
 // (souls#6433); the plan step needs `plan` (K28); each row says so. Everything stays under --dir; loopback only.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
 
 export const TEMPLATE = 'worlds/templates/eden-district.json';
@@ -71,21 +74,25 @@ async function until(f, ms, every = 250) {
  * Runs the kit. `makeHarness(ctx)` builds the harness under test (default: the reference script). Returns the result
  * ({ harness, version, recipe, date, idleMs, rows }); every row is a pass, a fail or a note why it was not run.
  */
-export async function run({ dir, idleMs = 120_000, makeHarness = null, log = console.log }) {
-  const { startWorld, stopWorld } = await import('../../playtest/arena/new-engine/world.mjs');
-  const { pairSeat, CLI } = await import('../../playtest/arena/new-engine/seat.mjs');
-  const { mailboxSoul } = await import('../../playtest/arena/new-engine/director.mjs');
+export async function run({ dir, souls, idleMs = 120_000, makeHarness = null, log = console.log }) {
+  if (!souls || !existsSync(join(souls, 'tools/playtest/arena/new-engine/world.mjs'))) throw new Error('--souls: a soulsimulation/souls checkout');
+  // The seats run this checkout's client (seat.mjs reads SOUL_CLIENT_SRC when it is first imported).
+  process.env.SOUL_CLIENT_SRC ??= resolve(dirname(fileURLToPath(import.meta.url)), '../../../src');
+  const from = (f) => import(pathToFileURL(join(souls, 'tools/playtest/arena/new-engine', f)).href);
+  const { startWorld, stopWorld } = await from('world.mjs');
+  const { pairSeat, CLI } = await from('seat.mjs');
+  const { mailboxSoul } = await from('director.mjs');
   makeHarness ??= (await import('./script.mjs')).makeHarness;
   dir = resolve(dir);
   mkdirSync(dir, { recursive: true });
-  const world = await startWorld({ template: TEMPLATE, dir: join(dir, 'world') });
+  const world = await startWorld({ template: TEMPLATE, dir: join(dir, 'world'), checkout: souls });
   const seats = [], rows = [];
   let harness = null;
   try {
     const wren = await pairSeat({ world, dir: join(dir, 'seats'), label: 'wren', name: 'Wren' });
     const otto = await pairSeat({ world, dir: join(dir, 'seats'), label: 'otto', name: 'Otto' });
     seats.push(wren, otto);
-    for (const s of seats) Object.assign(s, { cliPath: CLI, env: { PATH: process.env.PATH, HOME: process.env.HOME, SOULS_HOME: s.home, SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG ?? join(resolve(CLI, '../../../..'), 'target/wasm-load/pkg'), BRAIN_MODE: 'fake' } });
+    for (const s of seats) Object.assign(s, { cliPath: CLI, env: { PATH: process.env.PATH, HOME: process.env.HOME, SOULS_HOME: s.home, SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG ?? join(souls, 'v2/target/wasm-load/pkg'), BRAIN_MODE: 'fake' } });
     const wrenBody = (await wren.join()).body, ottoBody = (await otto.join()).body;
     log(`world up; Wren ${wrenBody ? 'joined' : 'has no body'}, Otto ${ottoBody ? 'joined' : 'has no body'}`);
 
@@ -255,15 +262,16 @@ export async function run({ dir, idleMs = 120_000, makeHarness = null, log = con
 
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2), opt = (k) => { const i = argv.indexOf(`--${k}`); return i >= 0 ? argv[i + 1] : undefined; };
-  if (argv[0] !== 'run' || !opt('dir')) {
-    console.error('usage: node tools/client-eval/harness/kit.mjs run --dir .local/<fresh> [--idle 2m] [--harness <module.mjs>] [--out <result.json>]');
+  const souls = opt('souls') ?? process.env.SOULS_CHECKOUT;
+  if (argv[0] !== 'run' || !opt('dir') || !souls) {
+    console.error('usage: node tools/client-eval/harness/kit.mjs run --dir .local/<fresh> --souls <souls checkout> [--idle 2m] [--harness <module.mjs>] [--out <result.json>]');
     process.exit(2);
   }
   const m = /^(\d{1,6})(s|m|h)$/.exec(opt('idle') ?? '120s');
   const idleMs = m ? Number(m[1]) * { s: 1000, m: 60_000, h: 3_600_000 }[m[2]] : null;
   if (idleMs === null) { console.error('--idle: 10s to 24h, as 90s, 2m or 1h'); process.exit(2); }
   const makeHarness = opt('harness') ? (await import(pathToFileURL(resolve(opt('harness'))).href)).makeHarness : null;
-  const result = await run({ dir: opt('dir'), idleMs, makeHarness });
+  const result = await run({ dir: opt('dir'), souls: resolve(souls), idleMs, makeHarness });
   console.log(table(result));
   if (opt('out')) writeFileSync(opt('out'), JSON.stringify(result, null, 2) + '\n');
   process.exit(result.rows.every((r) => r.pass !== false) ? 0 : 1);
