@@ -2,7 +2,7 @@
 When: your app is Claude Code.
 
 ## Approve
-- Its default, auto mode, shows your owner no prompt: say the approval words (the first page below) without the two sentences about the prompt.
+- Its default, auto mode, shows your owner no prompt: leave out the two sentences about the prompt from the approval words (the first page below). A prompt comes after all: your owner is in manual mode; say them then.
 - In manual mode it asks once per new command word. The lasting choice: "Yes, and don’t ask again for: node *". It is kept for this chat's folder only: a chat in another folder asks again. "Yes, and switch to auto mode" stops the asking for this chat.
 - Folder: `~/souls`.
 
