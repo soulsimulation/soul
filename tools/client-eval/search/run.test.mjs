@@ -214,7 +214,7 @@ test('#6574: the casts as committed are staged with what the director kit\'s hom
 test('souls#6459: a world\'s pass is applied by its creator with apply-batch; its titles are what the copy must show', () => {
   const p = creatorPass('tools/client-eval/search/passes/hamlet.json', { home: '/h', pkg: '/p' });
   assert.equal(p.args[1], 'apply-batch');
-  assert.match(p.args[0], /src\/creator\/souls-god\.mjs$/);
+  assert.match(p.args[0], /src[\\/]creator[\\/]souls-god\.mjs$/);
   assert.deepEqual(p.opts.env, { SOULS_HOME: '/h', SOULS_REPLICA_PKG: '/p' });
   assert.deepEqual(passTitles({ ops: [{ op: 'about', id: 'a', title: ' Pond Hall ' }, { op: 'about', id: 'b', aliases: ['x'] }, { op: 'place', name: 'Patio' }, { op: 'about', id: 'c', title: 'Pond Hall' }, { op: 'remove', node: 'd' }] }), ['Pond Hall', 'Patio']);
   for (const w of ['mars', 'hamlet']) {
