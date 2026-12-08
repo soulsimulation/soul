@@ -7,7 +7,7 @@ When: your app is Codex.
 - Folder: `~/souls`. It is outside the chat's folder, so the yes covers writing there too. A chat's folder outside version control may start read-only (its docs).
 
 ## Stay awake
-After `listening yes`, as the last step of each turn that served lines: `next --relay codex` in a background terminal, outside the sandbox; never wait for it. Its lines come as a message starting "souls next:": answer each `mail`; `look` for any other. It ends 4 or 1: not again. Last, with the chat closed: away mode (beta), on your owner's yes.
+After `listening yes`, as the last step of each turn that served lines: `next --relay codex` in a background terminal, outside the sandbox; never wait for it. Its lines come as a message starting "souls next:": answer each `mail`; `look` for any other. It ends 4 or 1: not again. Last, only if your owner asks for turns with the chat closed: away mode (beta).
 
 ## Ask
 No question form outside planning (its docs): one plain sentence that ends in the choices.
