@@ -52,8 +52,9 @@
 // activity; with a person word, an activity is answered when the words name what it is ("who is dancing").
 //
 // souls#6903: a name's head word is the last before a word that says where ("chair by the sofa" is a chair), and not a
-// plural one for one asked for ("a shower" is no "Showers"); a word in a name or alias its kind says too adds 1; what a
-// row is in is hit by whole words only; among rows that score the same, one in another comes first (`heldFirst`).
+// plural one for one asked for ("a shower" is no "Showers"); what a row is in is hit by whole words only; among rows
+// that score the same, more words its kind says too, then one in another, come first (`kindToo`, `heldFirst`): an
+// order only, so rows that fit equally stay tied (souls#6429: an act never takes one of them as the one match).
 //
 // souls#6800: where people are and what they do, as people say it. "by", "beside" and "around" say near as "near" does
 // ("someone by the pond"). "going on" and "happening" ask for activities wherever they stand. On a body or an activity
@@ -114,8 +115,7 @@ export const hit = (q, words, start = true) => { const b = start && begins(q); r
 /** The fields a word may hit, in the order it is tried, with what each scores. */
 const SCORES = [['name', 5], ['id', 4], ['alias', 4], ['use', 3], ['kind', 2], ['holding', 2], ['on', 2], ['doing', 2], ['member', 2], ['up', 2], ['state', 2], ['verb', 1], ['what', 1], ['card', 1]];
 const SCORE = new Map(SCORES);
-/** souls#6903: what a word in a name or an alias adds when the row's kind holds it too. */
-const KIND_TOO = 1;
+
 /** The first field word `w` hits, or null. souls#6903: what a row is in (`up`) is hit by whole words only, never by a
  *  word it begins: "play" is no "playa" the speakers stand in. souls#6800: what Souls do is said as a verb, so on a Soul's body or an
  *  activity (`soul`, `act`) a word said with -ing or -ed that hits none hits by the word it is made from, or that word
@@ -132,17 +132,21 @@ const OWN = new Set(['name', 'id', 'alias', 'use', 'kind', 'state', 'holding', '
 /** #6457: the fields that say what an activity is: with a person word, an activity is answered only by these. */
 const ACT = new Set(['name', 'id', 'kind', 'doing', 'what', 'card']);
 
-/** catalog.mjs `score`: every word must hit a field; the name exactly adds 6. souls#6903: a word in a name or an alias
- *  that its kind says too adds KIND_TOO ("the sofa" is a sofa before the chair named for the sofa it stands by). */
+/** catalog.mjs `score`: every word must hit a field; the name exactly adds 6. */
 export function score(q, fields) {
   let s = 0;
   for (const w of q) {
     const f = fieldOf(w, fields);
     if (!f) return 0;
-    s += SCORE.get(f) + ((f === 'name' || f === 'alias') && hit(w, fields.kind ?? []) ? KIND_TOO : 0);
+    s += SCORE.get(f);
   }
   return s + (fields.name.join(' ') === q.join(' ') ? 6 : 0);
 }
+
+/** souls#6903: how many of the words a row's name or alias holds that its kind says too: among rows that score the
+ *  same, more comes first ("the lab": the hall whose kind says lab). Only an order: rows that score the same stay tied,
+ *  so an act that names one never takes it as the one match (souls#6429). */
+export const kindToo = (q, fields) => q.filter((w) => { const f = fieldOf(w, fields); return (f === 'name' || f === 'alias') && hit(w, fields.kind ?? []); }).length;
 
 /** Where a name of two words or more stands whole in the words, or -1. */
 function spanOf(q, name) {
@@ -599,7 +603,7 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
         // K10: every word in its name ("fridge in eden house 1" and eden-house-1-fridge) counts as a name standing whole
         if (s && s < 100 && q.length > 1 && own >= 5 * q.length) s = Math.max(s, 50 + q.length);
         // K10: the word a name ends on says what it is: "the library" is the library before the library's dome
-        if (s && s < 1000 && h && w.heads.some((n) => sameHead(n, h))) s += HEAD;
+        if (s && s < 1000 && h && w.heads.some((n) => sameHead(n, h, head))) s += HEAD;
         // K10: a name that says otherwise: "swimming pool" is not the pond called "swimming pond" whose kind says "pool"
         else if (s && s < 100 && otherwise(q, h, w)) s = 0;
         // K48: a thing named as a building or place and more ("lab-pond-hall-door-1"), none of the more asked for,
@@ -610,10 +614,10 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
       if (s && before) { const k = pathHeld(before, up); if (k < before.length) { if (!missed || k > missed.k) missed = { k, out: [] }; if (k === missed.k) missed.out.push({ s, row, w, up, m: metresOf(row, w) }); continue; } }
       // #5926: a creator's kind record (`souls:kind`) is no place or thing; it shows only when asked for.
       if (s && !kindRows && isKindRow(row)) hidden++;
-      else if (s) out.push({ s, row, w, up, m: metresOf(row, w) });
+      else if (s) out.push({ s, row, w, up, m: metresOf(row, w), k: q.length ? kindToo(q, w) : 0 });
     }
-    // Best first; among equals the larger (K10: "kitchen" is the room before the kitchen's knife), then nearest, then by name.
-    return out.sort((a, b) => b.s - a.s || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.row.name), String(b.row.name)));
+    // Best first (`order`).
+    return out.sort(order);
   };
   /** souls#6451: a thing's children, and the name of who or what is in a slot (`you` for the asker). */
   const kidsOf = (id) => (x ? eachOf(x.kids.get(id)) : [...each()].filter((r) => r.parent === id));
@@ -643,7 +647,7 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
   if (partsAsked && kinds && q.length && !parts && !people && !acts && !does && !is) {
     // a thing and its part said with no "of" are read only when no row holds every word (a whole name standing in them is not)
     const found = partsFound(!out.slice(0, PART_THINGS).some((r) => score(q, r.w) > 0));
-    if (found.length) out = [...out, ...found].sort((a, b) => b.s - a.s || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.part?.name ?? a.row.name), String(b.part?.name ?? b.row.name)));
+    if (found.length) out = [...out, ...found].sort(order);
   }
   // souls#6452: the last part found rows, and none is under the path: nothing, and the part that failed is named
   const offPath = before && !out.length && missed;
@@ -667,7 +671,7 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
       return best;
     };
     const take = (best, t) => {
-      out = best.out.sort((a, b) => b.s - a.s || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.row.name), String(b.row.name)));
+      out = best.out.sort(order);
       ({ q: used } = best.alt);
       unmatched = t.unmatched;
       read = best.alt.read;
@@ -763,6 +767,9 @@ const APART = ['in', 'metres'];
 const WHERE_SAID = /\b(?:in|inside|at|on|of|near|by|with)\b/;
 /** K10: the head word of a name (the word it ends on) scores this much more. */
 const HEAD = 3;
+/** Best first; among equals more words its kind says too (souls#6903, `kindToo`), then the larger (K10: "kitchen" is the
+ *  room before the kitchen's knife), then nearest, then by name. */
+const order = (a, b) => b.s - a.s || (b.k ?? 0) - (a.k ?? 0) || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.part?.name ?? a.row.name), String(b.part?.name ?? b.row.name));
 /** K10: the larger of two rows that score the same comes first (catalog §2's scales). */
 const BIG = { region: 5, building: 4, place: 3, soul: 2, activity: 1.5, thing: 1, part: 0 };
 /** How large a found row is (`{row, w}`): its scale's, an activity's (#6457, its words hold `act`) between a Soul's and a
@@ -775,8 +782,9 @@ function activityOf(row, act, joins) {
   return { ...(act.word ? { activity: act.word } : {}), members: act.members, started: Boolean(row.started), ...(j?.free ? { free: j.free } : {}), ...(j?.join ? { join: j.join } : {}) };
 }
 /** K10: whether a name's head word `n` is the word wanted, `h`, as said or by its stem; souls#6903: not a plural head
- *  for one asked for ("a free shower" is a shower bay, not the Showers: a name said in the plural names a place of them). */
-const sameHead = (n, h) => n === h || (stem(n) === stem(h) && !(stem(h) === h && stem(n) !== n));
+ *  when the words said one (`said`, their head as said, before any word is read another way): "a free shower" is a
+ *  shower bay, not the Showers, a name in the plural naming a place of them; "tv screens" read as monitors is several. */
+const sameHead = (n, h, said = h) => n === h || (stem(n) === stem(h) && !(stem(said) === said && stem(n) !== n));
 /** The head words of a row's names: each name's last word that is not a number, before any words in brackets and
  *  before a word that says where it is (souls#6903: "chair by the sofa" is a chair, as the words' head is read). */
 const headsOf = (names) => names.map((n) => {

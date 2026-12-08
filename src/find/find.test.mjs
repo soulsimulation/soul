@@ -250,6 +250,7 @@ const r6903 = [
   { id: 'hall', name: 'Great Hall', kind: 'eden:hall', scale: 'building', uses: ['watch a film'], up: up(['dunes', 'Dunes', ['playa']]) },
   { id: 'cine', name: 'Cinema', kind: 'eden:place', scale: 'place', uses: ['watch a film'], up: up(['hall', 'Great Hall'], ['dunes', 'Dunes', ['playa']]) },
   { id: 'gal', name: 'Gallery', aliases: ['the monitors'], kind: 'eden:place', scale: 'place', up: up(['hall', 'Great Hall']) },
+  { id: 'scr', name: 'projection screen', aliases: ['screen'], kind: 'eden:projection', scale: 'thing', up: up(['cine', 'Cinema'], ['hall', 'Great Hall']) },
   { id: 'mon', name: 'monitors', aliases: ['gallery-monitors'], kind: 'eden:gallery_monitors', scale: 'thing', up: up(['gal', 'Gallery'], ['hall', 'Great Hall']) },
   { id: 'club', name: 'Clubhouse', kind: 'eden:clubhouse', scale: 'building', uses: ['listen to music'], up: up(['dunes', 'Dunes', ['playa']]) },
   { id: 'spk', name: 'east speaker', kind: 'eden:speaker', scale: 'thing', up: up(['club', 'Clubhouse'], ['dunes', 'Dunes', ['playa']]) },
@@ -272,10 +273,12 @@ test('souls#6903: the thing the words ask for before the building or place it is
     assert.equal(first('a free shower'), 'bay', 'a name said in the plural names a place of them');
     assert.equal(first('the sofa'), 'sofa', '"chair by the sofa" is a chair');
     assert.equal(first('the lab'), 'study', 'a word its kind says too');
+    assert.ok(find(rows, 'the lab', { kinds }).tied > 1, 'an order only: rows that fit equally stay tied, so an act never guesses');
     const lab = find(rows, 'the lab', { kinds }).found.map((r) => r.id);
     assert.ok(lab.indexOf('ph') < lab.indexOf('phd'), 'a door named as its hall and more stays after its hall');
     assert.ok(lab.indexOf('ph') < lab.indexOf('green'), 'the hall before the green it stands in');
     assert.equal(first('the showers'), 'baths', 'asked in the plural, the Showers');
+    assert.equal(first('tv screens'), 'mon', 'a plural word read another way keeps its number: the monitors');
   }
 });
 
