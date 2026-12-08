@@ -473,10 +473,11 @@ async function bundleStep({ home, version, within, still = null }) {
 // first). `status` and `look` say `update` too: they ask the home's site what it serves (souls.mjs), not the platform
 // feed, which is read every 6 h.
 // #6436: SOULS_CLIENT_CHECK_MS is a test's shorter interval (at least 1 s), nothing else.
-// souls#6839/#7088: the site's answer is kept a minute, so a home asks its site at most once a minute, however many
-// Souls and commands it has; each running process looks at the kept answer every CHECK_TICK_MS (a file read, no
-// request), so a newer client is seen within CHECK_EVERY_MS + CHECK_TICK_MS of being served (65 s), and installed then.
-export const CHECK_EVERY_MS = Math.max(Number(process.env.SOULS_CLIENT_CHECK_MS) || 60_000, 1000), CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
+// souls#6839/#7088: the site's answer is kept 40 s, so a home asks its site at most once in 40 s, however many Souls and
+// commands it has; each running process looks at the kept answer every CHECK_TICK_MS (a file read, no request), so a
+// newer client is seen within CHECK_EVERY_MS + CHECK_TICK_MS of being served (45 s) and installed and handed over a few
+// seconds later: the running client and its listener are on it within 60 s (served/forward.test.mjs asserts it).
+export const CHECK_EVERY_MS = Math.max(Number(process.env.SOULS_CLIENT_CHECK_MS) || 40_000, 1000), CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
 export const CHECK_TICK_MS = Math.min(5000, Math.max(250, Math.floor(CHECK_EVERY_MS / 4)));
 /** #6436: what the running client's own install did last (auto.mjs). */
 export const AUTO_RECORD = join('upgrade', 'auto.json');

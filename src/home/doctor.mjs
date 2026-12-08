@@ -146,7 +146,7 @@ export function damagedStates(home) {
 export function clientIn(file) {
   const t = readText(file);
   if (t === null) return null;
-  return { version: /^const VERSION = "(\d+\.\d+\.\d+)";$/m.exec(t)?.[1] ?? null, served: /^const FILES = /m.test(t) };
+  return { version: /^const VERSION = "(\d+\.\d+\.\d+)";$/m.exec(t)?.[1] ?? null, served: /^const FILES = /m.test(t), line: /^const LINE = "([a-z][a-z0-9-]*)";$/m.exec(t)?.[1] ?? null };
 }
 const older = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
 
@@ -313,6 +313,11 @@ export async function fillHistory(home, { get = fetch } = {}) {
   return repair(home, problems).fixed.map((f) => ({ world: f.world, history: f.history }));
 }
 
+/**
+ * souls#7088: the folder's `soul.mjs` of the `soul` line, older than the home's client of that line, is the launcher an
+ * upgrade leaves as it was (souls#6415 A6): it hands every command to the home's client, so it is never out of date.
+ */
+const launcher = (f, b) => f.served && f.line === 'soul' && b.line === 'soul' && !!f.version;
 /** The folder's `soul.mjs` (what the guide runs) and the home's `bin/eden.mjs` (what upgrades install): each there, and neither older. */
 function clientProblems(home) {
   const folder = join(folderOf(home), NAME), bin = join(home, 'bin', 'eden.mjs');
@@ -327,7 +332,7 @@ function clientProblems(home) {
     out.push({ case: 'client-missing', subject: 'bin/eden.mjs', repair: 'fix',
       say: 'The home has no copy of its client in .souls/bin/, where upgrades and the away job look for it.',
       fix: `\`${CLI} doctor --fix\` copies this folder's ${NAME} ${f.version} there.` });
-  } else if (f && fresh(b) && (!f.served || !f.version || older(f.version, b.version))) {
+  } else if (f && fresh(b) && (!f.served || !f.version || older(f.version, b.version)) && !launcher(f, b)) {
     out.push({ case: 'client-old', subject: NAME, repair: 'fix',
       say: `This folder's ${NAME} is ${f.served && f.version ? `an older copy (${f.version})` : 'a client of the earlier line'}, while the home's is ${b.version}.`,
       fix: `\`${CLI} doctor --fix\` copies the home's client over it and keeps the old one in .souls/${KEPT}/.` });

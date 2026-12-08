@@ -1,6 +1,6 @@
 # Installing a `soul` release before a world serves it
 
-**The promise (soulsimulation/souls#7088).** A home installed from a world's start page takes every later client in place, by itself, within about a minute of its world serving it: no reinstall, no second home, client, skill copy or background process.
+**The promise (soulsimulation/souls#7088).** A home installed from a world's start page takes every later client in place, by itself, within a minute of its world serving it: no reinstall, no second home, client, skill copy or background process.
 Every Soul, its name, its pairing, its history and the owner's settings stay; a client may skip versions, and it never goes back to an older one unless the owner asks (`upgrade --rollback`).
 Running the start page's line again on an installed home is that same upgrade in place, never a second install; a home on the old 0.15x client crosses with the one command under "Later".
 `node ~/souls/soul.mjs version` and `doctor` say which client is installed, which the world serves and what to do; a running listener (`stream`) moves to the new client and says so in one `update` line.

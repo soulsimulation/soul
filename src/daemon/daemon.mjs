@@ -1736,8 +1736,8 @@ function updateCheck(since = null) {
   // has it handed over once none is.
   clientUpdate({ home, version: CLIENT.version, since }).then((u) => { if (!stopping) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length }); }, () => {});
 }
-// souls#6839: the kept check is looked at every CHECK_TICK_MS and asked again once older than CHECK_EVERY_MS (a
-// minute): a world's new client is seen within CHECK_EVERY_MS + CHECK_TICK_MS, with one request per home a minute.
+// souls#6839: the kept check is looked at every CHECK_TICK_MS and asked again once older than CHECK_EVERY_MS (40 s):
+// a world's new client is seen within CHECK_EVERY_MS + CHECK_TICK_MS, with one request per home in that time.
 setInterval(() => updateCheck(), CHECK_TICK_MS).unref();
 /** #6436: what the client's own install did, told once per home on the first delivery after it: never a delivery alone. */
 function told(lines) { try { const l = claimNotice(home); if (l) lines.push(l); } catch { /* told by the next */ } }

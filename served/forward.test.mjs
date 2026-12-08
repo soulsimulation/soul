@@ -13,8 +13,11 @@
 //       is refused with a line saying why.
 //   D4  a home of the old 0.15x client moved to the `soul` line by one command (#6898), then D1's checks on it.
 //
-// SOULS_CLIENT_CHECK_MS shortens the client's check (60 s by default: one request per home a minute) so the run is
-// short; the 60 s bound is asserted all the same. With SOULS_FORWARD_OUT=<file> the summary is written there as JSON.
+// SOULS_CLIENT_CHECK_MS shortens the client's check so most of the run is short; the skip (D3) runs with the client's
+// default check (40 s), and every step asserts the 60 s bound from the default too: the default check and look
+// (CHECK_EVERY_MS + CHECK_TICK_MS) plus the install and hand-over measured. Each step also runs `doctor`: no old copy
+// of the client, and nothing it did not say before the first upgrade. With SOULS_FORWARD_OUT=<file> the summary is
+// written there as JSON.
 import { strict as assert } from 'node:assert';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -27,6 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { request } from '../src/daemon/client.mjs';
 import { processes } from '../src/home/daemons.mjs';
 import { runtimeOf, soulsWithTokens } from '../src/home/home.mjs';
+import { CHECK_EVERY_MS as DEFAULT_CHECK_MS, CHECK_TICK_MS as DEFAULT_TICK_MS } from '../src/upgrade/served.mjs';
 import { build } from './build.mjs';
 
 const LIB = process.env.SOULS_REPLICA_PKG ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'lib');
@@ -94,10 +98,10 @@ after(async () => {
 });
 
 /** A person's computer: their home folder, the world their client came from. Commands run as an agent runs them. */
-function person(name, world) {
+function person(name, world, { checkMs = CHECK_MS } = {}) {
   const home = join(dir, name);
   mkdirSync(home, { recursive: true });
-  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', CLAUDECODE: '1', SOULS_CLIENT_CHECK_MS: String(CHECK_MS) };
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', CLAUDECODE: '1', ...(checkMs ? { SOULS_CLIENT_CHECK_MS: String(checkMs) } : {}) };
   /** A command line as the page writes it: `~/` is the person's home; only node and curl, never through a shell. */
   const sh = (line, { cwd = home, wait = true } = {}) => {
     const [program, ...args] = [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]).map((w) => (w.startsWith('~/') ? join(home, w.slice(2)) : w));
@@ -110,7 +114,7 @@ function person(name, world) {
     if (!wait) { started.push(p); return out; }
     return out.done.then(() => Object.assign(out, { answer: out.stdout.trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).at(-1) ?? null }));
   };
-  return { name, dir: home, world, site: `${origin}/w/${world}`, env, sh };
+  return { name, dir: home, world, site: `${origin}/w/${world}`, env, sh, checkMs };
 }
 
 /** One home's state, as the test compares it: what must stay, and what there must be one of. */
@@ -215,6 +219,11 @@ async function forward(h, version, label) {
   }, (WITHIN_S + 30) * 1000, `${label}: processes and listener on ${version}`);
   const took = { processes: (processesAt - t0) / 1000, listener: (listenerAt - t0) / 1000 };
   assert.ok(took.processes <= WITHIN_S && took.listener <= WITHIN_S, `${label}: on ${version} within ${WITHIN_S} s (${JSON.stringify(took)})`);
+  // The bound from the default check: seen within its check and look, then installed and handed over as measured here
+  // (a measure that includes this run's own wait for its check, so it is counted twice when the check is shortened).
+  const worst = (DEFAULT_CHECK_MS + DEFAULT_TICK_MS) / 1000 + Math.max(took.processes, took.listener) * (h.p.checkMs ? 1 : 0);
+  assert.ok(worst <= WITHIN_S, `${label}: with the default ${DEFAULT_CHECK_MS / 1000} s check, at most ${worst} s`);
+  took.worstDefault = Math.round(worst * 10) / 10;
   assert.equal(h.listener.code, null, `the listener runs on: ${h.listener.stderr}`);
   assert.equal(h.listener.p.pid, pid);
   assert.equal(children(pid), 0, 'the listener moved in its own process: no child');
@@ -225,19 +234,34 @@ async function forward(h, version, label) {
   const now = inventory(h);
   assert.deepEqual(now.keep, was.keep, `${label}: the same Souls, names, pairings, files and settings`);
   oneOfEach(h, now, version);
-  h.steps.push({ step: label, to: version, seconds: took, before: was.counts, after: now.counts });
-  h.t?.diagnostic(`${label}: every Soul's process on ${version} after ${took.processes} s, the listener after ${took.listener} s; ${said1(now.counts)}`);
+  const doctor = await doctorSays(h, label);
+  h.steps.push({ step: label, to: version, seconds: took, before: was.counts, after: now.counts, doctor });
+  h.t?.diagnostic(`${label}: every Soul's process on ${version} after ${took.processes} s, the listener after ${took.listener} s${h.p.checkMs ? ` (with the default check: at most ${took.worstDefault} s)` : ' (the default check)'}; ${said1(now.counts)}; doctor: ${doctor}`);
 }
+/**
+ * `doctor` after a step: no old copy of the client (`client-old`, `client-missing`), and no problem it did not have
+ * before the first upgrade (`h.doctor`, the cases it gave then: a world nobody answers for, in this stand-in).
+ */
+async function doctorSays(h, label) {
+  const r = await h.p.sh(`${h.cmd} doctor`, { cwd: h.cwd });
+  assert.ok(r.answer?.ok, `${label}: doctor answers: ${r.stdout}${r.stderr}`);
+  const cases = r.answer.problems.map((p) => `${p.case}:${p.subject ?? ''}`);
+  if (!h.doctor) { h.doctor = cases; return cases.length ? `baseline ${cases.join(', ')}` : 'healthy'; }
+  assert.deepEqual(cases.filter((c) => c.startsWith('client-')), [], `${label}: doctor finds no old or missing client: ${r.stdout}`);
+  assert.deepEqual(cases.filter((c) => !h.doctor.includes(c)), [], `${label}: doctor says nothing new: ${r.stdout}`);
+  return cases.length ? `nothing new (${cases.join(', ')})` : 'healthy';
+}
+
 /** One step's counts, said in one line for the run's log. */
 const said1 = (c) => `homes ${c.homes}, clients in use ${c.inUse}, kept back ${c.keptBack}, folder copies ${c.folderClients}, unpacked ${c.unpacked}, skill files ${c.skillFiles} ${JSON.stringify(c.skillsPerApp)} on ${c.skillVersions.join(', ')}, background processes ${c.processes} (most for one Soul ${c.processesPerSoul})`;
 
 /** Installs the client as the start page says and pairs two Souls; the listener is the one the second answer names. */
-async function startPage(name, world, t) {
-  const p = person(name, world);
+async function startPage(name, world, t, opts) {
+  const p = person(name, world, opts);
   serving[world] = V[0];
   const fetchLine = `curl -fsS --create-dirs -o ~/souls/soul.mjs ${p.site}/soul.mjs`;
   const call = (soul, more = '') => `node ~/souls/soul.mjs pair ${p.site} --name "${soul}" --wait${more}`;
-  const h = { p, t, folder: join(p.dir, 'souls'), home: join(p.dir, 'souls', '.souls'), cwd: join(p.dir, 'chat'), steps: [], fetchLine, call };
+  const h = { p, t, folder: join(p.dir, 'souls'), home: join(p.dir, 'souls', '.souls'), cwd: join(p.dir, 'chat'), steps: [], fetchLine, call, cmd: 'node ~/souls/soul.mjs' };
   mkdirSync(h.cwd, { recursive: true });
   const fetched = await p.sh(fetchLine);
   assert.equal(fetched.code, 0, fetched.stderr);
@@ -248,6 +272,8 @@ async function startPage(name, world, t) {
   keepSkill(h);
   // The latest answer's listener: with two Souls it names its Soul.
   await listen(h, second.answer.soul, second.answer.listen);
+  const base = await doctorSays(h, 'installed');
+  t.diagnostic(`${name}: doctor after the install: ${base}`);
   summary.homes[name] = h;
   return h;
 }
@@ -278,6 +304,7 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   const now = inventory(h);
   assert.deepEqual(now.keep, was.keep, 'D2: the same Souls, pairings, files and settings');
   oneOfEach(h, now, V[4]);
+  await doctorSays(h, 'D2');
   h.steps.push({ step: 'D2 the start page\'s line again', to: V[4], seconds: { line: tookLine }, before: was.counts, after: now.counts });
   t.diagnostic(`D2 the start page's line again with ${V[4]} served: upgraded in place in ${tookLine} s, no pairing asked; ${said1(now.counts)}`);
 
@@ -299,8 +326,10 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   t.diagnostic(`D3 ${OLDER} served over ${V[4]}: nothing moved; upgrade says: ${up.answer.say}`);
 });
 
-test('D3: a skip from the first build to the fourth passes the same checks', { skip, timeout: 300_000 }, async (t) => {
-  const h = await startPage('skipper', 'skip', t);
+test('D3: a skip from the first build to the fourth passes the same checks, on the client\'s default check', { skip, timeout: 300_000 }, async (t) => {
+  assert.equal(process.env.SOULS_CLIENT_CHECK_MS, undefined, 'the default check is the client\'s own');
+  assert.equal(DEFAULT_CHECK_MS, 40_000);
+  const h = await startPage('skipper', 'skip', t, { checkMs: null });
   await forward(h, V[3], `D3 skip ${V[0]} to ${V[3]}`);
 });
 
@@ -318,7 +347,7 @@ test('D4: a home of the old 0.15x client moved to the soul line by one command, 
     souls: Object.fromEntries(Object.entries(ids).map(([s, name]) => [s, { name, world: 'old', state: 'active' }])) }, null, 2) + '\n');
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries(Object.keys(ids).map((s, k) => [s, { old: { token: `soul-${String(k + 1).padStart(2, '0').repeat(16)}-0.${randomBytes(32).toString('hex')}` } }])) }), { mode: 0o600 });
   for (const s of Object.keys(ids)) { mkdirSync(join(home, 'souls', s), { recursive: true }); writeFileSync(join(home, 'souls', s, 'memory.md'), `what ${s} keeps\n`); }
-  const h = { p, t, folder, home, cwd: folder, steps: [], old: true };
+  const h = { p, t, folder, home, cwd: folder, steps: [], old: true, cmd: 'node soul.mjs' };
   summary.homes.older = h;
   const was = inventory(h);
   // The one command (#6898), in the folder that holds `.souls`: the world's client, then `upgrade`.
@@ -331,6 +360,7 @@ test('D4: a home of the old 0.15x client moved to the soul line by one command, 
   // Each Soul's process starts on the soul line, and the listener.
   for (const s of Object.keys(ids)) { const r = await p.sh(`node soul.mjs status --soul ${s}`, { cwd: folder }); assert.equal(r.code, 0, r.stdout + r.stderr); }
   await listen(h, 's_ada', 'node soul.mjs stream --soul s_ada');
+  t.diagnostic(`D4: doctor after the move: ${await doctorSays(h, 'D4 moved')}`);
   h.steps.push({ step: 'D4 the one command', to: V[0], before: was.counts, after: inventory(h).counts });
   t.diagnostic(`D4 the one command moved the 0.155.0 home to ${V[0]}, every Soul and pairing kept: ${said1(inventory(h).counts)}`);
   for (const v of V.slice(1, 4)) await forward(h, v, `D4 ${V[0]}+ to ${v}`);
