@@ -10,17 +10,22 @@ import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { area } from './state.mjs';
 import { FOLDER_COPIES } from '../upgrade/writes.mjs';
+import { HARNESSES, harnessOf } from '../help/harness.mjs';
 const execFileAsync = promisify(execFile);
 const xml = (s) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const unit = (s) => '"' + String(s).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%').replaceAll('\n', '\\n') + '"';
-/** The agent harness this runs in. `unknown` (#5950, for a feedback note): 'unknown' when none is detected, no throw. */
+/** The agent harness this runs in, read from the one table of apps (../help/harness.mjs, souls#7102): the app the
+ * help pages find, by Away's name for it. `unknown` (#5950, for a feedback note): 'unknown' when Away runs no such
+ * app, no throw. */
 export function detectHarness(env = process.env, explicit, { unknown = false } = {}) {
-  if (explicit && ['claude', 'codex'].includes(explicit)) return explicit;
-  if (explicit) throw Object.assign(new Error('Supported away harnesses are claude and codex.'), { code: 'away-harness' });
-  if (env.CLAUDECODE) return 'claude';
-  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX) return 'codex';
+  const runs = HARNESSES.filter((h) => h.away), names = runs.map((h) => h.away).join(' or ');
+  if (explicit && runs.some((h) => h.away === explicit)) return explicit;
+  if (explicit) throw Object.assign(new Error(`Supported away harnesses are ${names}.`), { code: 'away-harness' });
+  const app = harnessOf(env);
+  if (app.away) return app.away;
   if (unknown) return 'unknown';
-  throw Object.assign(new Error('Cannot detect your agent harness. Run away on --harness claude or --harness codex after owner consent in chat.'), { code: 'away-harness' });
+  const seen = app.page === 'other' ? 'Cannot detect your agent harness' : `Away does not run in ${app.label} yet`;
+  throw Object.assign(new Error(`${seen}. Run away on ${runs.map((h) => `--harness ${h.away}`).join(' or ')} after owner consent in chat.`), { code: 'away-harness' });
 }
 async function command(exec, name, args, missingOkay = false) {
   try {
