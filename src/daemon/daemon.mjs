@@ -227,7 +227,7 @@ import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
 import { converse, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
-import { CHECK_EVERY_MS, clientUpdate } from '../upgrade/served.mjs';
+import { CHECK_EVERY_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice } from '../upgrade/auto.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
@@ -590,6 +590,13 @@ let lostAt = null; // #4977: when a signed-in socket was lost, until the next is
 // souls#6351: since the first drop after the last sign-in (null while signed in), and whether the retry waiting is a
 // plain drop's, which a command from the agent cuts short (never a refused token's or a replaced client's).
 let downSince = null, dropRetry = false;
+// souls#6544: the gateway refused this client as under its world's floor (`client.too-old`, in its first frame). Until a
+// newer client takes over, status and every act answer `client-too-old`, and the daemon dials again only after
+// TOO_OLD_RETRY_MS: the upgrade, not a retry, is what lets it in.
+let tooOld = null;
+const TOO_OLD = 'client.too-old', TOO_OLD_RETRY_MS = 15 * 60_000;
+/** souls#6544: the version this client says on its socket: the copy running, else the home's (what `status` reports). */
+const saidVersion = () => { try { return CLIENT.version ?? clientVersions(home).local; } catch { return CLIENT.version; } };
 
 let sentAt = -Infinity; // when an intent last went, on the steady clock
 function send(bytes, sequence, ranked, world = sequence) {
@@ -1028,7 +1035,9 @@ function connect() {
   let step = 'hello', ended = false;
   // Replaced, it asks only if the Soul is free: it never takes the Soul from another client's live socket.
   const free = replacedAt !== null;
-  const sock = new WebSocket(free ? withFree(seat.gateway) : seat.gateway);
+  // souls#6544: the client says its version, so a gateway can refuse one under its world's floor by name.
+  const version = saidVersion();
+  const sock = new WebSocket(free ? withFree(seat.gateway) : seat.gateway, version ? { headers: { 'souls-client': `soul/${version}` } } : undefined);
   sock.binaryType = 'arraybuffer';
   ws = sock;
   const deadline = setTimeout(() => {
@@ -1055,7 +1064,11 @@ function connect() {
     const bytes = new Uint8Array(m.data);
     try {
       if (step === 'hello') {
-        counts.build = wire.wireWorldBuild(bytes);
+        try { counts.build = wire.wireWorldBuild(bytes); } catch (e) {
+          if (String(e.message ?? e) !== TOO_OLD) throw e;
+          refusedTooOld(sock, version);
+          return;
+        }
         sock.send(wire.wireSignIn(seat.token, state.cursor ? unhex(state.cursor) : new Uint8Array(), state.seen ?? undefined));
         step = 'outcome';
         return;
@@ -1168,6 +1181,12 @@ function connect() {
       for (const w of carried.splice(0)) w(false);
     }
     if (stopping) return;
+    if (sock.tooOld) { // souls#6544: no retry on the timer; the upgrade lets it in
+      cutWhy = 'client-too-old';
+      log(`refused ${TOO_OLD}: this client is ${tooOld.have ?? 'unknown'}; upgrading once, and not connecting again for ${TOO_OLD_RETRY_MS} ms`);
+      retryTimer = setTimeout(connect, TOO_OLD_RETRY_MS);
+      return;
+    }
     counts.drops++;
     downSince ??= Date.now();
     // A refused sign-in waits minutes, not seconds: the same token is refused until its owner pairs again. A drop that
@@ -1206,6 +1225,24 @@ function connect() {
   // A failed handshake (no gateway behind the front door) fires no close on Node 22's WebSocket, only this: closed
   // now, not at the sign-in deadline 5 s later. Otherwise onclose follows.
   sock.onerror = () => { if (sock.readyState !== WebSocket.OPEN) closed(1006); };
+}
+
+/**
+ * souls#6544: the gateway refused this client as under its world's floor. The socket is let go with no retry on the
+ * timer, and the client upgrades once by #6435's path: the world is asked again what it accepts (the kept check, from
+ * which every command of the thin client upgrades itself to the floor, `keepToFloor`), and a client running from its
+ * install asks for the installer (#6436's `afterCheck`), which hands this Soul over to the new client, which connects.
+ */
+function refusedTooOld(sock, have) {
+  const first = tooOld === null;
+  tooOld = { at: Date.now(), have: have ?? null };
+  sock.tooOld = true;
+  try { sock.close(); } catch { /* closed below all the same */ }
+  sock.onclose?.({ code: 1008, reason: TOO_OLD });
+  if (!first) return;
+  clientUpdate({ home, version: have, fresh: true }).then((u) => {
+    if (!stopping && CLIENT.version) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length });
+  }, () => {});
 }
 
 // --- What this Soul hears (C6, #3390) ---------------------------------------------------------------------------
@@ -2552,11 +2589,15 @@ const server = createServer((c) => {
         // souls#6351: a command from the agent while a drop's retry waits dials now; the owner never waits out a
         // back-off. Not `status` or `stop`, nor what Away asks for itself (its checks, its leases, its bell).
         if (dropRetry && !ws && !stopping && !['status', 'stop', 'away', 'presence', 'bell'].includes(req.op) && !req.away) connect();
+        // souls#6544: under the world's floor, status and every act say so; only Away's own checks and `stop` go on.
+        if (tooOld && !['stop', 'away', 'presence', 'bell'].includes(req.op) && !req.away) {
+          throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
+        }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
         return requestAuthority.run(req.away ?? null, () => answer(req, c));
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
-        .catch((e) => (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
+        .catch((e) => (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
