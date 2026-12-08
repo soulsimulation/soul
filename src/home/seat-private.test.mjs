@@ -10,6 +10,7 @@
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { removeDir } from '../../tools/lib/remove.mjs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -58,8 +59,8 @@ async function directory(t) {
 /** A home paired by the client's own writer, `pair`, to a world whose gateway refuses. */
 async function pairedHome(t) {
   const dir = mkdtempSync(join(tmpdir(), 'seat-private-')), home = join(dir, '.souls');
-  // Windows holds a folder a process has open: removal retries while a stopped background process lets go.
-  t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }));
+  // The test ends its background process first; Windows may hold that ended process's folder a moment longer.
+  t.after(() => removeDir(dir));
   const gateway = `ws://127.0.0.1:${await refusingPort()}/v2/ws`;
   const got = await pair({ home, directory: await directory(t), world: 'w', gateway, device: 'test', label: 'test', name: 'Fern', unit: 1, sleep: async () => {} });
   assert.equal(got.soul, ID);
