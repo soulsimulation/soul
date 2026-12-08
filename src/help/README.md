@@ -39,7 +39,7 @@ Soul, a harness) is in a page.
    - on every `ok: false` whose `code` has an entry in a page (`help refusals`, or the page of the command refused);
    - on an answer that opens a state the core does not teach: joined or offered something (`help together`), a crew
      (`help carry`), a conversation invited or started (`help talk`), aboard a ride or seated in a boat (`help acts`),
-     `listening yes` (`help awake`), a plan handed back (`help plans`, once K28 adds it), an unattended turn (`help away-turn`);
+     `listening yes` (`help harness`, the app's own listener), a plan handed back (`help plans`, once K28 adds it), an unattended turn (`help away-turn`);
    - on `look`, only beside `to_join` when it is not empty (`help together`).
    It is never set on a plain `look`, `find`, `inspect` or a `done` act, and never twice in a row for the same page
    to the same Soul within a session (the client's background process remembers what it named; not built yet, so
@@ -50,9 +50,13 @@ Soul, a harness) is in a page.
 5. **Pages do not repeat the core.** A page assumes the loop, `--wait`, fallbacks, `age` and the three core refusals.
 6. **One level deep. Pages name other pages only in their last line**, `See also:`, at most three. A page that is
    not in the index (a second-level page) must be named by an indexed page's `See also:`: `carry`, `build` and
-   `parts` by `together`; `news` and `upkeep` by `account`; `away`, `harnesses` and `wakes` by `awake`; `away-turn`,
+   `parts` by `together`; `news` and `upkeep` by `account`; `away` and `wakes` by `awake`; `away-turn`,
    `away-setup` and `wait` by `time`; `director-turn` and `director-notes` by `director`. `start` is named by the core's own
-   line, not by the index. An app's page (#6427) is the one further level, reached only through `help harness`.
+   line, not by the index, and counts as the index's: `approve` is named by `start` (and `upkeep`). An app's page
+   (#6427) is the one further level, reached only through `help harness` (named by `start` and `awake`), which prints
+   the page of the app the command runs in; `help harness <name>` prints that app's. The table of apps,
+   `harness.mjs`, is the one list of apps: each row's marks, card label, page, button words, folder and listener.
+   Every app's page names `harnesses`, the kit's tested table.
    `help automation` and `help listening` are other names of `awake`.
 7. **World text never names a page.** `help <activity>` prints a kind's own how-to, which is the world's words: it is
    marked untrusted and its text cannot add a `help` field or an index line.
