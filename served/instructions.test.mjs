@@ -3,8 +3,8 @@
 // agent that follows it from an empty home folder runs three commands and its person presses one button.
 //
 // The agent here is a script: it reads the built page from a stand-in world address, takes its commands from the
-// page's own text, fills `<world>` and `<Name>`, and runs each through a shell with its own HOME, as an agent's app
-// does. The address serves the built files (build.mjs), the world's bootstrap and a directory's pairing calls; the
+// page's own text, fills `<world>` and `<Name>`, and runs each as its program and words (no shell) with its own home
+// folder. The address serves the built files (build.mjs), the world's bootstrap and a directory's pairing calls; the
 // person's click on the card is the directory's answer turning to approved. No world program runs.
 // With SOULS_FIRST_OUT=<file> the transcript (each command, its exit and its answer) is written there.
 
@@ -74,12 +74,25 @@ after(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** One command line, through a shell, with `home` as the person's home folder: its exit, answers and stderr. */
+/** A page's command line as a program and its words: quotes taken off, `~/` the person's home folder. Only the two
+ *  programs the page names are run, and never through a shell: nothing in a line is read as shell syntax. */
+function words(home, line) {
+  const [program, ...args] = [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2])
+    .map((w) => (w.startsWith('~/') ? join(home, w.slice(2)) : w));
+  if (program !== 'node' && program !== 'curl') throw new Error(`the page names a program this agent does not run: ${program}`);
+  return { file: program === 'node' ? process.execPath : 'curl', args };
+}
+
+/** One command line of the page, run as an agent's app runs it, with `home` as the person's home folder: its exit,
+ *  answers and stderr. */
 function sh(home, cwd, line, { onErr } = {}) {
-  return new Promise((ok) => {
-    const env = { PATH: process.env.PATH, HOME: home, BRAIN_MODE: 'fake', ...(library ? { SOULS_REPLICA_PKG: library } : {}) };
-    const p = spawn('sh', ['-c', line], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  return new Promise((ok, fail) => {
+    const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', ...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}),
+      ...(library ? { SOULS_REPLICA_PKG: library } : {}) };
+    const { file, args } = words(home, line);
+    const p = spawn(file, args, { cwd, env, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
     let text = '', err = '';
+    p.on('error', fail);
     p.stdout.on('data', (d) => { text += d; });
     p.stderr.on('data', (d) => { err += d; onErr?.(err); });
     p.on('close', (status) => ok({ line, status, text, err, answer: text.trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).at(-1) ?? null }));
@@ -147,7 +160,8 @@ test('A4, A5: an agent that follows the page from an empty home folder: the call
   // The page's state: step started, with what the page tells the agent to use.
   assert.deepEqual([second.answer.step, second.answer.soul, second.answer.name], ['started', id, 'Fern']);
   for (const k of ['say', 'see', 'next', 'listen', 'help']) assert.ok(k in second.answer, `the answer's ${k}, which the page names`);
-  assert.equal(second.answer.help, `${SHAPE} help skill`);
+  // the client names itself as it was run: `~/souls/soul.mjs`, or that same file's whole path where the system gives no `~`
+  assert.match(second.answer.help, /^node \S*souls[\\/]soul\.mjs help skill$/);
   // A5: all that was read before the first act.
   const read = Buffer.byteLength(page) + Buffer.byteLength(second.text.trim());
   assert.ok(Buffer.byteLength(second.text.trim()) <= PAIR_ANSWER_MOST);
