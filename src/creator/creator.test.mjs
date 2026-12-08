@@ -55,14 +55,14 @@ let relay;
 
 function makeRelay(port) {
   // `target` is the gateway it forwards to; `posts` are the plain HTTP connections (uploads), which a test that moves
-  // `target` closes, so the daemon's next upload opens a new one to the new gateway.
+  // `target` closes, so the daemon's next upload opens a new one to the new gateway (its uploads list and removals too).
   const r = { up: 0, port: 0, target: port, posts: new Set() };
   const server = createServer((down) => {
     const upstream = createConnection(r.target, '127.0.0.1');
     let entries = null; // the daemon's entries fetch at sign-in (#3760) is not a request to the world
     down.on('data', (d) => {
       entries ??= d.subarray(0, 15).toString('latin1') === 'GET /v2/entries';
-      if (d.subarray(0, 5).toString('latin1') === 'POST ') r.posts.add(down);
+      if (/^(POST |DELETE |GET \/v2\/uploads)/.test(d.subarray(0, 16).toString('latin1'))) r.posts.add(down);
       if (!entries) r.up += d.length;
       upstream.write(d);
     });
@@ -980,8 +980,8 @@ test('#3697 gap 2: a Soul finds a creator\'s kind, its inspect lists the form, a
   assert.equal(again.dropped?.[0]?.reason, 'field_differs');
 });
 
-/** An 8 by 8 RGBA PNG whose tEXt chunk carries `text`. */
-function png(text) {
+/** An 8 by 8 RGBA PNG of one colour (`fill`, each channel) whose tEXt chunk carries `text`. */
+function png(text, fill = 0) {
   const chunk = (type, data) => {
     const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
     const body = Buffer.concat([Buffer.from(type), data]);
@@ -990,7 +990,7 @@ function png(text) {
   };
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(8, 0); ihdr.writeUInt32BE(8, 4); ihdr.set([8, 6, 0, 0, 0], 8);
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', ihdr), chunk('tEXt', Buffer.from(text)),
-    chunk('IDAT', deflateSync(Buffer.alloc(8 * 33))), chunk('IEND', Buffer.alloc(0))]);
+    chunk('IDAT', deflateSync(Buffer.alloc(8 * 33, fill).map((v, i) => (i % 33 ? v : 0)))), chunk('IEND', Buffer.alloc(0))]);
 }
 
 test('#3697: a creator uploads a picture through the check and hold point; an allowed one is served by hash', async () => {
@@ -1123,6 +1123,39 @@ test('K3: a kind whose look is an uploaded model names an allowed upload; any ot
   const d = await god('describe');
   assert.equal(d.nodes.find((x) => x.id === statue.names['1'])?.kind, 'k3:statue');
   assert.ok(d.kinds[ok.defines[0]], 'the definition is in the world');
+});
+
+// The gateway's routes are souls#6471's; the kit's programs answer them once it pins an engine with that change.
+test('souls#6471: uploads lists the world\'s files and its quota; a used one is kept, naming its kind; an unused one is removed', { todo: 'until the kit pins an engine with soulsimulation/souls#6471' }, async () => {
+  await connected();
+  const used = join(dir, 'q-used.png'), spare = join(dir, 'q-spare.png');
+  writeFileSync(used, png('the sign\'s look', 0x61));
+  writeFileSync(spare, png('a picture no kind names', 0x62));
+  const a = await god('upload', used), b = await god('upload', spare);
+  assert.equal(a.state, 'allowed', JSON.stringify(a)); assert.equal(b.state, 'allowed', JSON.stringify(b));
+  const record = join(dir, 'q-sign.json');
+  writeFileSync(record, JSON.stringify({ format: 'souls-entry/1', kind: 'q:sign', owner: 'thing', geometry: { bounds_mm: [500, 1500, 100] }, looks: { model: `upload:${a.hash}` }, text: { card: 'A sign.' } }));
+  const defined = await god('define', record);
+  assert.equal(defined.ok, true, JSON.stringify(defined));
+  const list = await god('uploads');
+  assert.equal(list.ok, true, JSON.stringify(list));
+  for (const h of [a.hash, b.hash]) assert.deepEqual(list.uploads.filter((u) => u.hash === h).map((u) => [u.format, u.state]), [['png', 'allowed']], h);
+  assert.equal(list.files, list.uploads.length);
+  assert.deepEqual([list.most_files, list.most_bytes], [200, 200_000_000], 'the default quota');
+  const kept = await god('uploads', 'remove', a.hash);
+  assert.equal(kept.code, 'upload.in-use', JSON.stringify(kept));
+  assert.match(kept.kind, /^q:sign@1220[0-9a-f]{64}$/, 'it names the kind that uses it');
+  assert.ok(kept.fix, 'with a fix');
+  const removed = await god('uploads', 'remove', b.hash);
+  assert.equal(removed.ok, true, JSON.stringify(removed));
+  assert.equal(removed.removed, b.hash);
+  assert.match(removed.cached, /caches/, 'it says served copies may stay in caches');
+  assert.equal(removed.files, list.files - 1, 'the quota is freed');
+  assert.ok(!(await god('uploads')).uploads.some((u) => u.hash === b.hash), 'no longer listed');
+  assert.equal((await fetch(b.url)).status, 404, 'no longer served');
+  assert.equal((await god('uploads', 'remove', b.hash)).code, 'upload.unknown');
+  assert.equal((await god('uploads', 'remove', 'abc')).code, 'usage');
+  assert.equal((await god('uploads', 'extra')).code, 'usage');
 });
 
 test('#4022: in a world that holds uploads for review, souls-god reports a held upload as held, and it is not served', async () => {

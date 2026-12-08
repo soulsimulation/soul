@@ -79,6 +79,10 @@
 //                                                floors, higher}` geometry.floors rows, or `tops: {refused, detail}`;
 //                                                a model's answer is kept in the home (uploads/<hash>.json) for
 //                                                define --tops: upload, then define --tops
+//   souls-god.mjs uploads                        the world's uploads (hash, format, bytes, state) and its quota (files,
+//                                                bytes, most_files, most_bytes; over it an upload is upload.quota)
+//   souls-god.mjs uploads remove <hash>          removes one no kind uses (upload.in-use names the kind that does);
+//                                                copies already served may stay in caches for up to a year
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
 //   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json
 //   souls-god.mjs import <file>                  such a file's nodes into this world, as edits, parents first
@@ -322,6 +326,7 @@ export const VERBS = [
   'trace',
   'undo',
   'upload',
+  'uploads',
   'visitors',
   'weather',
   'welcome',
@@ -362,6 +367,10 @@ export const FIX = {
   'upload.external-resource': 'export the GLB self-contained: every texture inside it',
   'upload.triangle-budget': 'at most 80,000 triangles: decimate it',
   'upload.off': 'this world takes no uploads',
+  'upload.quota': 'the world holds its most uploads: list them (souls-god uploads) and remove one no kind uses (souls-god uploads remove <hash>)',
+  'upload.in-use': 'a kind names it as its model: define that kind again without it, or keep the file',
+  'upload.unknown': 'no upload by that hash: souls-god uploads lists the hashes this world holds',
+  'upload.unchecked': 'the world did not say which kinds use it: try again in a moment',
   'define.no-solids': 'add geometry.solids_mm to the record, its own walk boxes [[cx, cz, hx, hz, yaw_mdeg, y0, y1]] in mm (a deck\'s posts, a wall): floors are stood on only with them',
   'define.no-tops': 'upload the model again from here (souls-god upload <file.glb>), name its hash as looks.model "upload:<hash>", then define <record.json> --tops',
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
@@ -1022,6 +1031,12 @@ export function requestOf(argv) {
   if (verb === 'upload') {
     if (rest.length !== 1 || !/\.(glb|png|jpe?g)$/i.test(rest[0])) throw usage('upload <file.glb|png|jpg>');
     return { req: { op: 'upload', path: absolute(rest[0]) }, creator };
+  }
+  // souls#6471: the world's uploads and its quota; one removed by hash
+  if (verb === 'uploads') {
+    if (rest.length === 0) return { req: { op: 'uploads' }, creator };
+    if (rest.length === 2 && rest[0] === 'remove' && /^1220[0-9a-f]{64}$/.test(rest[1])) return { req: { op: 'uploads', remove: rest[1] }, creator };
+    throw usage('uploads | uploads remove <hash, 1220 and 64 hex digits, as uploads lists it>');
   }
   // R8c: what happened at a place, to a thing or a Soul, from the world's public history (the daemon's R16 answer)
   if (verb === 'history') return { req: historyOf(rest), creator };
