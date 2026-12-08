@@ -249,6 +249,7 @@ import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
 import { helpFor, indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
+import { harnessOf } from '../help/harness.mjs';
 import { awayCommand, awayServesOthers } from '../away/away.mjs';
 import { taggedRequest } from '../away/runner.mjs';
 import { holdPresence } from '../away/presence.mjs';
@@ -271,14 +272,10 @@ const call = (home, soul, req, opts) => daemonCall(home, soul, taggedRequest(req
 const request = (socket, req, ms) => daemonRequest(socket, taggedRequest(req), ms);
 export { pairAddress, worldOf } from '../pair/address.mjs';
 
-/** The harnesses an agent may run in, by an environment variable each sets for the commands it runs. */
-const HARNESSES = [['CLAUDECODE', 'Claude Code'], ['CODEX_SANDBOX', 'Codex'], ['CODEX_THREAD_ID', 'Codex'], ['CURSOR_AGENT', 'Cursor'],
-  ['CURSOR_TRACE_ID', 'Cursor'], ['GEMINI_CLI', 'Gemini CLI']];
 /** The label the owner's approval card shows for this agent (first day, 25 Nov: it said "souls.mjs" and the computer's
- *  name): the harness it runs in, "on this computer"; never the host's name. */
+ *  name): the app it runs in, from the one table of apps (souls#6427), "on this computer"; never the host's name. */
 export function agentLabel(env = process.env) {
-  const named = HARNESSES.find(([k]) => env[k])?.[1];
-  return `${named ?? 'An agent'} on this computer`;
+  return `${harnessOf(env).label} on this computer`;
 }
 
 /**
@@ -450,7 +447,7 @@ function listening(home, named, args) {
   if (args.length === 0) return { ok: true, soul, answer: listeningOf(dir)?.answer ?? null, at: listeningOf(dir)?.at ?? null, offer: LISTENING_OFFER };
   if (args.length !== 1 || !['yes', 'no'].includes(args[0])) throw Object.assign(new Error('listening | listening yes | listening no: what your owner answered'), { code: 'listening-usage' });
   const kept = setListening(dir, args[0]);
-  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start `stream` as your harness watches it (help awake)' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn' };
+  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start your app\'s listener, as `help harness` says' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn' };
 }
 
 /**
