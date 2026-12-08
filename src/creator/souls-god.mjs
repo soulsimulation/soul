@@ -1403,10 +1403,10 @@ async function godPair(home, url, grant, force = false, { words = CREATOR_WORDS,
   makeHome(home);
   // #6304 G5: a home whose client is older than the one this world serves says so, in one line, before the owner is
   // asked. A world that does not answer in time, or serves no client, is asked as before. Compared as `upgrade` does
-  // (servedIsNewer): a home on a line is told only of that line's newer clients, never of another line's.
+  // (servedIsNewer).
   const have = readConfig(home).client;
   const c = have ? await servedBy(siteOf(url), CHECK_WITHIN_MS).catch(() => null) : null, served = c?.version;
-  if (served && servedIsNewer(home, served, have, c.line ?? null)) throw Object.assign(new Error(`this world serves soul client ${served} and this home has ${have}: run \`${commandPrefix()} upgrade\`, then this god pair again`), { code: 'client-behind' });
+  if (served && servedIsNewer(home, served, have)) throw Object.assign(new Error(`this world serves soul client ${served} and this home has ${have}: run \`${commandPrefix()} upgrade\`, then this god pair again`), { code: 'client-behind' });
   return pairAsk({ home, url, label: 'souls-god.mjs', creator: grant, force, words, ...(say ? { say } : {}) });
 }
 

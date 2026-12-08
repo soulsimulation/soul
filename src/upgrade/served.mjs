@@ -11,7 +11,10 @@
 // (the world address its first `pair` named; else the first world of a trusted origin, for a home today's client
 // brought), and `config.clientLib`, each kept version's library folder, `.souls/bin/lib/<the wasm's sha256, 16 hex>/`.
 //
-// Carried over (docs/architecture/souls.md, "The Souls home"): only that site is asked; no redirect is followed
+// Carried over (docs/architecture/souls.md, "The Souls home"): a client is installed only from a trusted world, the
+// home's site or a world of its origin or of `config.trustedOrigins`, and only over https or on this machine
+// (`trustedWorld`, souls#6435); the home's other worlds are asked only what they say (their floor, the client they
+// recommend), never installed from. No redirect is followed
 // (`upgrade.redirect`); every file is checked by length, hash and (client and skill) version before anything is
 // written (`upgrade.mismatch`, the home left byte for byte as it was); one version is kept back; a running daemon
 // hands over: it is stopped, and the new client starts the Soul's next one. Each intent's sequence is on disk before
@@ -27,6 +30,7 @@ import { SKILL_COPIES } from './writes.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 
 export const LIB = ['replica.js', 'replica_bg.wasm'];
+const CHECKED = '.client-check.json', X_Y_Z = /^\d+\.\d+\.\d+$/;
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 const num = (v) => String(v).split('.').map(Number);
 /** Whether version `a` is above `b` (x.y.z, by number); anything is above no version. */
@@ -41,27 +45,89 @@ export const clientVersion = (text) => /^const VERSION = "(\d+\.\d+\.\d+)";$/m.e
 /** Whether the home's client is this one (a v2 bundle), so its daemon can be started. */
 export const isServedClient = (file) => { try { return /^const FILES = /m.test(readFileSync(file, 'utf8')); } catch { return false; } };
 /**
- * 4 Dec: the served (v2) line began again at 0.x while the client before it (tools/world-launcher, 2.36.x) has higher
- * numbers. A home whose installed client is a bundle of that earlier line is older than any served client, whatever
- * the numbers say; a home with no installed client is compared by number.
- */
-export const onOldLine = (home) => { const f = join(home, 'bin', 'eden.mjs'); return existsSync(f) && !isServedClient(f); };
-/**
- * 5 Dec: a `soul` release names its line, `const LINE = "soul";` in its eden.mjs and `line` in its soul-client.json
- * (served/build.mjs); a client built in the souls tree (0.15x) names none. The home's line is its installed client's.
+ * 5 Dec: a `soul` release names its line, `const LINE = "soul";` in its eden.mjs (served/build.mjs). Read here only for
+ * the one rule of souls#6435 (`installedLine`, `standingOf`).
  */
 export const lineIn = (text) => /^const LINE = "([a-z][a-z0-9-]*)";$/m.exec(text ?? '')?.[1] ?? null;
-export const lineOfHome = (home) => { try { return lineIn(readFileSync(join(home, 'bin', 'eden.mjs'), 'utf8')); } catch { return null; } };
+/** The line the home's installed client names: undefined when none is installed, null when it names none. */
+export function installedLine(home) {
+  let text;
+  try { text = readFileSync(join(home, 'bin', 'eden.mjs'), 'utf8'); } catch { return undefined; }
+  return lineIn(text);
+}
 /**
- * Whether `served`, on `line` (null: none), is newer than the client the home has in use, `have`. A home on a line
- * takes only that line's clients, compared by number, and never hears of another line's; a home on no line takes any
- * other version of a line's client, and others by number.
+ * souls#6435, one number line: an installed client that does not name the line `soul` (a build of the souls tree, 0.15x,
+ * or the client before it, 2.36.x) counts as under every floor, and any other version a world serves is newer than it.
  */
-export function servedIsNewer(home, served, have, line = null) {
-  if (onOldLine(home)) return true;
-  const mine = lineOfHome(home);
-  if (mine) return line === mine && newer(served, have);
-  return line ? served !== have : newer(served, have);
+const offLine = (home) => { const l = installedLine(home); return l !== undefined && l !== 'soul'; };
+/** Whether `served` is newer than the client the home has in use, `have`. */
+export function servedIsNewer(home, served, have) {
+  return offLine(home) ? served !== have : newer(served, have);
+}
+
+/**
+ * souls#6435: the protocol of the kit this client is built against (kit/kit.json `protocol`; a test holds the two
+ * equal). A world that names a lower one (`world.protocol` in `/v1/config`, souls#6398) has not taken this release yet.
+ */
+export const KIT_PROTOCOL = 2;
+/**
+ * souls#6435: where the client in use stands against what its world says: `{standing, say, floor?, to?}`.
+ * `have` is the client in use; `haveLine` the line its installed file names (`installedLine`); `soulClient` the world's
+ * `{version, minVersion}` (the client it recommends and the oldest it accepts); `world` its `{protocol}`. A fact the world
+ * does not give is never a reason: no floor is never `too-old`, no protocol never `newer-than-this-world`.
+ */
+export function standingOf({ have, haveLine, soulClient, world, kitProtocol = KIT_PROTOCOL }) {
+  const run = `\`${commandPrefix()} upgrade\``;
+  const floor = X_Y_Z.test(soulClient?.minVersion ?? '') ? soulClient.minVersion : null;
+  const to = X_Y_Z.test(soulClient?.version ?? '') ? soulClient.version : null;
+  const known = X_Y_Z.test(have ?? '');
+  if (floor && ((haveLine !== undefined && haveLine !== 'soul') || (known && newer(floor, have)))) {
+    return { standing: 'too-old', say: `This client (${have ?? 'unknown'}) is under the oldest this world accepts, ${floor}: run ${run}; any other command upgrades it first by itself.`, floor, ...(to ? { to } : {}) };
+  }
+  if (Number.isInteger(world?.protocol) && Number.isInteger(kitProtocol) && kitProtocol > world.protocol) {
+    return { standing: 'newer-than-this-world', say: `This client speaks protocol ${kitProtocol}, newer than this world's ${world.protocol}: keep it, and tell the world's owner; the world takes it at its next release.`, ...(floor ? { floor } : {}) };
+  }
+  if (to && known && (haveLine !== undefined && haveLine !== 'soul' ? to !== have : newer(to, have))) {
+    return { standing: 'behind', say: `This world recommends client ${to}: run ${run} to take it (your Souls and memory are kept).`, to, ...(floor ? { floor } : {}) };
+  }
+  if (!to && !floor) return { standing: 'unknown', say: 'This client has not heard from its world: run `version` again when the world answers.' };
+  return { standing: 'current', say: 'This client is the one its world recommends: nothing to do.', ...(floor ? { floor } : {}) };
+}
+
+/**
+ * souls#6435: whether the home installs a client from `site`: https or this machine (as auto.mjs's `trustedSite`), and
+ * the home's own site, a world of its origin, or one of `config.trustedOrigins`. Any other world is only asked.
+ */
+export function trustedWorld(cfg, site) {
+  let u;
+  try { u = new URL(site); } catch { return false; }
+  const here = u.protocol === 'http:' && (['localhost', '[::1]'].includes(u.hostname) || /^127\.\d+\.\d+\.\d+$/.test(u.hostname));
+  if (u.protocol !== 'https:' && !here) return false;
+  const home = siteOfHome(cfg);
+  let origin = null;
+  try { origin = home ? new URL(home).origin : null; } catch { /* none */ }
+  return site === home || u.origin === origin || (cfg.trustedOrigins ?? []).includes(u.origin);
+}
+
+/**
+ * souls#6435: what a home's worlds say together, from each world's facts (`{site, trusted, served, minVersion, world}`,
+ * null for a world that did not answer). Only a trusted world's client is ever taken (`trustedWorld`). A floor some
+ * trusted world's client meets counts for the home: the highest is `floor`. A floor none meets is `unmet` (that world's
+ * Souls are refused, never the home's others). The client to run is the lowest trusted one at or above `floor`, from the
+ * world `from`; `heldBy` is that world's site when another trusted world recommends a newer one; `protocol` the lowest.
+ */
+export function windowOf(worlds) {
+  const known = worlds.filter(Boolean);
+  const offers = known.filter((w) => w.trusted && X_Y_Z.test(w.served ?? '')).sort((a, b) => (a.served === b.served ? 0 : newer(a.served, b.served) ? 1 : -1));
+  const top = offers.at(-1)?.served ?? null;
+  const floors = known.filter((w) => X_Y_Z.test(w.minVersion ?? ''));
+  const met = floors.filter((w) => !newer(w.minVersion, top ?? '0.0.0'));
+  const floor = met.map((w) => w.minVersion).reduce((a, b) => (newer(b, a) ? b : a), null);
+  const pick = offers.find((w) => !floor || !newer(floor, w.served)) ?? null;
+  const protocols = known.map((w) => w.world?.protocol).filter(Number.isInteger);
+  return { served: pick?.served ?? null, from: pick?.site ?? null, floor, protocol: protocols.length ? Math.min(...protocols) : null,
+    heldBy: pick && offers.some((w) => newer(w.served, pick.served)) ? pick.site : null,
+    unmet: floors.filter((w) => !met.includes(w)).map((w) => ({ site: w.site, floor: w.minVersion })) };
 }
 const skillVersion = (text) => /^---\n[\s\S]*?^\s*version:\s*"?([0-9][0-9.]*)"?\s*$/m.exec(text)?.[1];
 
@@ -86,15 +152,19 @@ async function get(site, path, within = 30_000) {
   return Buffer.from(await r.arrayBuffer());
 }
 
-/** What the site serves: its `soulClient`. */
-export async function servedBy(site, within) {
-  let c;
-  try { c = JSON.parse(await get(site, '/v1/config', within)).soulClient; } catch (e) {
+/** What the site says of its clients and itself: its `soulClient`, and its `world` (souls#6398; null when it names none). */
+export async function worldConfig(site, within) {
+  let body;
+  try { body = JSON.parse(await get(site, '/v1/config', within)); } catch (e) {
     if (e instanceof Refused) throw e;
     throw new Refused('upgrade.not-a-world', '/v1/config is not JSON');
   }
-  if (typeof c?.version !== 'string') throw new Refused('upgrade.not-a-world', '/v1/config has no soulClient');
-  return c;
+  if (typeof body?.soulClient?.version !== 'string') throw new Refused('upgrade.not-a-world', '/v1/config has no soulClient');
+  return { soulClient: body.soulClient, world: body.world && typeof body.world === 'object' ? body.world : null };
+}
+/** What the site serves: its `soulClient`. */
+export async function servedBy(site, within) {
+  return (await worldConfig(site, within)).soulClient;
 }
 
 /** Fetches `names` of what `c` describes, each checked before the next is asked for. */
@@ -249,24 +319,22 @@ export function clientVersions(home) {
   const cfg = json(['config.json']) ?? {}, kept = json(['.client-check.json']), site = siteOfHome(cfg);
   const local = xyz(cfg.client), served = site && kept?.site === site ? xyz(kept.served) : null;
   const skill = /^---\n[\s\S]*?^\s*version:\s*"?(\d+\.\d+\.\d+)"?\s*$/m.exec(read(['bin', 'skill.md']) ?? '')?.[1] ?? null;
-  return { local, served, skill, latest: served && servedIsNewer(home, served, local, kept?.line ?? null) ? served : local };
-}
-
-/** The line of the client the home's site serves, from the check `clientUpdate` kept (null: none, or not checked). */
-function servedLine(home) {
-  try { return JSON.parse(readFileSync(join(home, CHECKED), 'utf8')).line ?? null; } catch { return null; }
+  return { local, served, skill, latest: served && servedIsNewer(home, served, local) ? served : local };
 }
 
 /**
  * `version`, with no daemon: `clientVersions` after asking the site what it serves now (#6190: never the kept check,
  * which said an old version for up to 10 minutes, after an upgrade too; the answer is kept for `status`), and `behind`
- * when the site serves a client newer than the one in use. `version` is the running copy's.
+ * when the site serves a client newer than the one in use. `version` is the running copy's. souls#6435: and where the
+ * client stands (`standing`, `say`: `standingOf`), and `heldBy`, the world that keeps the home on an older client.
  */
 export async function versionReport({ home, version, now, within }) {
   await clientUpdate({ home, version, now, within, fresh: true }).catch(() => null);
   const v = clientVersions(home), local = v.local ?? version ?? null, copies = skillCopies(home);
-  const clientBehind = !!(v.served && local && servedIsNewer(home, v.served, local, servedLine(home)) && v.served !== readConfig(home).skippedClient);
-  return { local, served: v.served, skill: v.skill, copies, latest: clientBehind ? v.served : local, behind: clientBehind || copies.some((x) => x.behind) };
+  const clientBehind = !!(v.served && local && servedIsNewer(home, v.served, local) && v.served !== readConfig(home).skippedClient);
+  const { standing, say, heldBy, unmet } = keptStanding(home, { have: local, haveLine: installedLine(home) }) ?? standingOf({ have: local, haveLine: installedLine(home) });
+  return { local, served: v.served, skill: v.skill, copies, latest: clientBehind ? v.served : local, behind: clientBehind || copies.some((x) => x.behind),
+    standing, say, ...(heldBy ? { heldBy } : {}), ...(unmet?.length ? { unmet } : {}) };
 }
 
 /**
@@ -371,15 +439,23 @@ export async function upgradeBundle({ home, version, within = UPGRADE_ASK_WITHIN
 async function bundleStep({ home, version, within, still = null }) {
   const cfg = readConfig(home), site = siteOfHome(cfg), have = cfg.client ?? version;
   if (!site) return { current: true, version: have, note: 'no site yet: pair a Soul first' };
-  const c = await servedBy(site, within);
-  // A world that serves no files beside its client (today's, or a stand-in) has nothing for this step.
-  if (!Array.isArray(c.files) || !c.skill || !servedIsNewer(home, c.version, have, c.line ?? null) || c.version === cfg.skippedClient) {
+  // souls#6435: every world of the home is asked (the home's site's refusal is this step's); the client taken is the
+  // newest each of them accepts, fetched from a world that serves it and checked against that world's description.
+  const { answers, window: w } = await askWorlds(home, cfg, within, Date.now(), { strict: true, keep: false });
+  // `from` is a trusted world (windowOf takes no other's client), and is checked again here, on the path that installs.
+  if (w.from && !trustedWorld(cfg, w.from)) throw new Refused('upgrade.untrusted', `${w.from} is not a world this home installs from`);
+  const held = w.heldBy ? { heldBy: worldNamed(cfg, w.heldBy) } : {};
+  const c = w.from ? answers.find((a) => a?.site === w.from).soulClient : null;
+  const under = standingOf({ have, haveLine: installedLine(home), soulClient: { version: w.served, minVersion: w.floor } }).standing === 'too-old';
+  // A world that serves no files beside its client (today's, or a stand-in) has nothing for this step. Under the floor,
+  // the version the owner passed over (`skippedClient`) is taken all the same.
+  if (!c || !servedIsNewer(home, c.version, have) || (c.version === cfg.skippedClient && !under)) {
     await libFor(home, have).catch(() => null);
     const refreshed = refreshCopies(home);
-    return { current: true, version: have, served: c.version, ...(refreshed.length ? { refreshed } : {}) };
+    return { current: true, version: have, served: c?.version ?? answers[0].soulClient.version, ...held, ...(refreshed.length ? { refreshed } : {}) };
   }
-  const now = install(home, site, c, await fetchChecked(site, c));
-  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, handedOver: await handOver(home, { still }) };
+  const now = install(home, site, c, await fetchChecked(w.from, c));
+  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...held, handedOver: await handOver(home, { still }) };
 }
 
 // An agent starting a session runs `upgrade` itself (4 Dec, the skill's first rule; until then it asked its owner
@@ -456,7 +532,6 @@ export async function revertServed(home, { from, to, still = null }) {
   });
   return { revertedTo: from, handedOver: await handOver(home, { still }) };
 }
-const CHECKED = '.client-check.json', X_Y_Z = /^\d+\.\d+\.\d+$/;
 
 /**
  * `{from, to}` when the home's site serves a newer client than the one in use, the one `upgrade` would install; else
@@ -468,20 +543,62 @@ const CHECKED = '.client-check.json', X_Y_Z = /^\d+\.\d+\.\d+$/;
 export async function clientUpdate({ home, version, now = Date.now(), within = CHECK_WITHIN_MS, fresh = false, since = null }) {
   const cfg = readConfig(home), site = siteOfHome(cfg), have = cfg.client ?? version;
   if (!site || !X_Y_Z.test(have ?? '')) return null;
-  let kept = null;
-  try { kept = JSON.parse(readFileSync(join(home, CHECKED), 'utf8')); } catch { /* not checked yet */ }
+  const kept = readKept(home);
   const useKept = !fresh && kept?.site === site && now >= kept.at && now - kept.at < CHECK_EVERY_MS && !(since !== null && kept.at < since);
-  let served = useKept ? kept.served : undefined, line = useKept ? kept.line ?? null : null;
-  if (served === undefined) {
-    const c = await servedBy(site, within).then((x) => (Array.isArray(x.files) && x.skill && X_Y_Z.test(x.version) ? x : null), () => null);
-    served = c?.version ?? null;
-    line = typeof c?.line === 'string' ? c.line : null;
-    try {
-      writeFileSync(join(home, `${CHECKED}.${process.pid}.tmp`), JSON.stringify({ site, at: now, served, line }) + '\n', { mode: 0o600 });
-      renameSync(join(home, `${CHECKED}.${process.pid}.tmp`), join(home, CHECKED));
-    } catch { /* asked again next time */ }
-  }
-  return X_Y_Z.test(served ?? '') && servedIsNewer(home, served, have, line) && served !== cfg.skippedClient ? { from: have, to: served } : null;
+  const served = useKept ? kept.served : (await askWorlds(home, cfg, within, now)).window.served;
+  return X_Y_Z.test(served ?? '') && servedIsNewer(home, served, have) && served !== cfg.skippedClient ? { from: have, to: served } : null;
+}
+
+function readKept(home) {
+  try { return JSON.parse(readFileSync(join(home, CHECKED), 'utf8')); } catch { return null; /* not checked yet */ }
+}
+/** Every world site of the home, its one trusted site first; none when it has no trusted site. */
+function sitesOfHome(cfg) {
+  const first = siteOfHome(cfg), out = first ? [first] : [];
+  if (first) for (const w of Object.values(cfg.worlds ?? {})) { try { const s = siteOf(w.url); if (!out.includes(s)) out.push(s); } catch { /* no address */ } }
+  return out;
+}
+/** The name the home gives the world at `site` (its key in config.json's `worlds`), else the site. */
+function worldNamed(cfg, site) {
+  return Object.entries(cfg.worlds ?? {}).find(([, w]) => { try { return siteOf(w.url) === site; } catch { return false; } })?.[0] ?? site;
+}
+/**
+ * souls#6435: asks each world of the home what it serves and says (`/v1/config`, within `within`, together), and keeps
+ * the answers in `.client-check.json`: `{site, at, served, worlds: {<site>: {served, minVersion, supported, world} | null}}`,
+ * `served` being the client the home should run (`windowOf`). A world that does not answer is kept as null. `upgrade`
+ * (`strict`) throws the home's own site's refusal and keeps nothing (#6071: a failed upgrade leaves every file as it was).
+ */
+async function askWorlds(home, cfg, within, now, { strict = false, keep = true } = {}) {
+  const sites = sitesOfHome(cfg);
+  const answers = await Promise.all(sites.map((s, i) => worldConfig(s, within).then((a) => ({ site: s, ...a }), (e) => { if (strict && i === 0) throw e; return null; })));
+  const facts = answers.map((a) => {
+    const c = a?.soulClient;
+    if (!c) return null;
+    return { served: Array.isArray(c.files) && c.skill && X_Y_Z.test(c.version) ? c.version : null, minVersion: X_Y_Z.test(c.minVersion ?? '') ? c.minVersion : null,
+      supported: Array.isArray(c.supported) ? c.supported.filter((v) => X_Y_Z.test(v ?? '')) : null,
+      world: a.world ? { release: a.world.release ?? null, protocol: Number.isInteger(a.world.protocol) ? a.world.protocol : null, kit: a.world.kit ?? null } : null };
+  });
+  const window = windowOf(facts.map((f, i) => f && { site: sites[i], trusted: trustedWorld(cfg, sites[i]), ...f }));
+  if (keep) try {
+    const kept = { site: sites[0], at: now, served: window.served, worlds: Object.fromEntries(sites.map((s, i) => [s, facts[i]])) };
+    writeFileSync(join(home, `${CHECKED}.${process.pid}.tmp`), JSON.stringify(kept) + '\n', { mode: 0o600 });
+    renameSync(join(home, `${CHECKED}.${process.pid}.tmp`), join(home, CHECKED));
+  } catch { /* asked again next time */ }
+  return { answers, window };
+}
+/**
+ * souls#6435: where a client stands, from the kept check alone (no request): `standingOf` against the home's worlds
+ * together (`windowOf`), with `heldBy`, the name of the world that keeps the home on an older client, and `unmet`, each
+ * world whose floor no trusted world's client meets, by name. `have` is the client judged: the one running, else the
+ * home's (`config.client`); `haveLine` its line, else the installed file's. Null when nothing is kept for the home's site.
+ */
+export function keptStanding(home, { have = null, haveLine } = {}) {
+  const cfg = readConfig(home), site = siteOfHome(cfg), kept = readKept(home);
+  if (!site || kept?.site !== site || !kept.worlds || typeof kept.worlds !== 'object') return null;
+  const w = windowOf(Object.entries(kept.worlds).map(([s, f]) => f && typeof f === 'object' && { site: s, ...f, trusted: trustedWorld(cfg, s) }));
+  const judged = have ?? cfg.client ?? null;
+  return { ...standingOf({ have: judged, haveLine: have ? haveLine : installedLine(home), soulClient: { version: w.served, minVersion: w.floor }, world: { protocol: w.protocol } }),
+    have: judged, heldBy: w.heldBy ? worldNamed(cfg, w.heldBy) : null, unmet: w.unmet.map((u) => ({ world: worldNamed(cfg, u.site), floor: u.floor })) };
 }
 
 /**
@@ -498,7 +615,7 @@ export async function installFrom({ home, dir }) {
   let c;
   try { c = JSON.parse(readFileSync(join(dir, 'soul-client.json'), 'utf8')); } catch { throw new Refused('upgrade.not-a-release', `${dir} has no readable soul-client.json`); }
   if (!X_Y_Z.test(c?.version ?? '') || !Array.isArray(c.files) || !c.skill) throw new Refused('upgrade.not-a-release', 'soul-client.json describes no client');
-  if (c.version === have && (c.line ?? null) === lineOfHome(home)) return { current: true, version: have, release: c.version };
+  if (c.version === have && !offLine(home)) return { current: true, version: have, release: c.version };
   const described = { 'eden.mjs': [c, clientVersion], 'skill.md': [c.skill, skillVersion] };
   const got = {};
   for (const name of ['eden.mjs', 'skill.md', ...LIB]) {

@@ -202,7 +202,8 @@ test('#6071 A4: `version` compares the client, the skill\'s copies and the world
   serving = TO;
   const { folder, home } = fullHome('version');
   const v = await eden(folder, 'version');
-  assert.deepEqual(v, { ok: true, version: FROM, local: FROM, served: TO, skill: FROM, latest: TO, behind: true,
+  assert.match(v.say, /recommends client/);
+  assert.deepEqual({ ...v, say: undefined }, { ok: true, version: FROM, local: FROM, served: TO, skill: FROM, latest: TO, behind: true, standing: 'behind', say: undefined,
     copies: [{ file: 'SKILL.md', version: '0.150.0', behind: true }, { file: '.claude/skills/souls/SKILL.md', version: FROM, behind: false }] });
 
   // The world serves the client in use: nothing to install, and the copy behind becomes the home's skill.
