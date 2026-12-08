@@ -210,10 +210,11 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   const creator = script || batches.length ? `${randomBytes(16).toString('hex')}-1` : null, godToken = creator && `creator-${creator}.${randomBytes(32).toString('hex')}`;
   const seeded = await run(join(bin, 'worldd'), ['seed', '--facts', facts, '--dir', w, '--souls', '0', '--at', '0,0', '--entries', join(souls, 'content/kinds'), ...(creator ? ['--creator', creator] : [])]);
   if (seeded.code !== 0) throw new Error(`${name}: worldd seed failed: ${seeded.out.slice(-1000)}`);
-  if (creator) appendFileSync(join(w, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
+  const tokens = join(w, 'tokens'), godLine = creator && `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`;
+  if (creator) appendFileSync(tokens, godLine);
   await run(join(bin, 'worldd'), ['serve', '--dir', w], /listening /);
   const gw = await freePort();
-  await run(join(bin, 'gatewayd'), ['--listen', `127.0.0.1:${gw}`, '--world', join(w, 'gateway.sock'), '--tokens', join(w, 'tokens'),
+  await run(join(bin, 'gatewayd'), ['--listen', `127.0.0.1:${gw}`, '--world', join(w, 'gateway.sock'), '--tokens', tokens,
     '--build', `1220${'ab'.repeat(32)}`, '--entries', join(w, 'entries')], /listening (\S+)\n/);
   if (creator) {
     mkdirSync(godHome, { recursive: true });
@@ -232,7 +233,7 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     if (failed) throw new Error(`${name}: the creator's batch ${failed.file} failed: ${failed.out.slice(-1500)}`);
   }
   const { m } = await run(join(bin, 'directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1',
-    '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'), '--gateway-tokens', join(w, 'tokens')], /listening on (\S+)\n/);
+    '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'), '--gateway-tokens', tokens], /listening on (\S+)\n/);
   const directory = `http://${m[1]}`;
   // One test Soul through the real pairing path: the client asks, the test owner approves, the token comes back.
   const folder = join(dir, 'searcher'), home = join(folder, '.souls');
@@ -246,6 +247,10 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   if (approved.status !== 200) throw new Error(`${name}: the test owner's approval answered ${approved.status}`);
   const paired = await asking;
   if (paired.code !== 0) throw new Error(`${name}: pairing failed: ${paired.out.slice(-1000)}`);
+  // souls#6455: the directory owns the gateway's tokens file and writes it whole from its pairing store, at its start
+  // and after each pairing, which drops the creator's line written above: the creator's next sign-in was refused
+  // `token.refused`, so its copy never saw a Soul born after this. Written back after this pairing, the directory's last.
+  if (godLine && !readFileSync(tokens, 'utf8').includes(godLine)) appendFileSync(tokens, godLine);
   const soul = JSON.parse(paired.out.trim().split('\n').at(-1)).soul;
   // The Soul's background process, started by the thin command; asked on its socket once its copy has synced.
   const started = await run(process.execPath, [join(repo, 'src/cli/souls.mjs'), 'status', '--soul', soul], null, { cwd: folder, env: { SOULS_HOME: home, SOULS_REPLICA_PKG: pkg } });
