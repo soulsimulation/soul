@@ -1,0 +1,2269 @@
+{
+ "schema": "souls-named-batch/1",
+ "world": "mars",
+ "from": "worlds/templates/mars-two.json",
+ "note": "Full naming pass for mars: labels, other names, uses and descriptions for its places, buildings, rooms and things.",
+ "ops": [
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-228",
+   "kind": "eden:place",
+   "title": "Campus",
+   "aliases": [
+    "camp-tracks",
+    "camp",
+    "Mars College"
+   ],
+   "what": "The Mars College campus on the desert playa, with its halls, huts and campers."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-229",
+   "kind": "eden:place",
+   "title": "Desert",
+   "aliases": [
+    "creosote-scrub",
+    "creosote scrub",
+    "scrubland",
+    "playa",
+    "open desert"
+   ],
+   "what": "Open creosote scrub desert all around the campus."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-227",
+   "kind": "eden:place",
+   "title": "Race Track",
+   "aliases": [
+    "race-track-tracks",
+    "racetrack",
+    "dirt track",
+    "tire track oval"
+   ],
+   "what": "A dirt race track west of campus, its long oval marked out by a ring of half-buried tires."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-230",
+   "kind": "eden:place",
+   "title": "East Scrub",
+   "aliases": [
+    "scrub-toward-the-wash",
+    "the wash",
+    "toward the wash",
+    "wash scrub"
+   ],
+   "what": "Scrubland far east of campus, running out toward the wash."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-244",
+   "kind": "eden:place",
+   "title": "Garden",
+   "aliases": [
+    "Garden and water tank",
+    "vegetable garden",
+    "veggie patch"
+   ],
+   "uses": [
+    "grow tomatoes"
+   ],
+   "what": "Tomato planters, a hydroponics cart and a raised water tank."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-242",
+   "kind": "eden:place",
+   "aliases": [
+    "OG camp",
+    "old camp",
+    "original camp"
+   ],
+   "what": "The old camp in the north-west: the West Racks clubhouse, sofas, a griddle and a dinner table."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-240",
+   "kind": "eden:place",
+   "aliases": [
+    "co-lab",
+    "huts",
+    "hut row",
+    "coworking huts"
+   ],
+   "what": "A row of five small huts and a shelter on the east side of campus."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-238",
+   "kind": "eden:place",
+   "aliases": [
+    "field",
+    "fire pit area",
+    "courtyard",
+    "outdoor lounge"
+   ],
+   "uses": [
+    "sit by the fire"
+   ],
+   "what": "An open-air seating area north of the Showers, round a fire bowl."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-236",
+   "kind": "eden:place",
+   "aliases": [
+    "class room",
+    "lecture room",
+    "seminar room",
+    "teaching room"
+   ],
+   "uses": [
+    "teach a class",
+    "give a lesson"
+   ],
+   "what": "An upstairs room in Chiba with a folding table and a projector."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-234",
+   "kind": "eden:place",
+   "aliases": [
+    "art gallery",
+    "exhibition space",
+    "showroom"
+   ],
+   "uses": [
+    "show artwork"
+   ],
+   "what": "A corner of Chiba with two navy sofas, a wall of monitors and a laptop desk above."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-232",
+   "kind": "eden:place",
+   "aliases": [
+    "movie theater",
+    "screening room",
+    "auditorium"
+   ],
+   "uses": [
+    "watch a film",
+    "give a talk"
+   ],
+   "what": "Stepped rows of seats facing a projection screen."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-220",
+   "kind": "eden:mars_watering_can",
+   "title": "watering can",
+   "aliases": [
+    "watering-can",
+    "water can",
+    "sprinkling can"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-219",
+   "kind": "eden:mars_planter",
+   "title": "north planter",
+   "aliases": [
+    "garden-bed-2",
+    "north garden bed",
+    "tomato bed",
+    "raised bed"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-218",
+   "kind": "eden:mars_planter",
+   "title": "south planter",
+   "aliases": [
+    "garden-bed",
+    "south garden bed",
+    "tomato bed",
+    "raised bed"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-217",
+   "kind": "eden:mars_water_tank",
+   "title": "water tank",
+   "aliases": [
+    "water-tank",
+    "water tower",
+    "cistern",
+    "tank"
+   ],
+   "what": "A blue 1500-litre steel tank raised on legs, with a ladder.",
+   "long": true
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-137",
+   "kind": "eden:mars_freeside_hydro_cart_chrome",
+   "title": "hydroponics cart",
+   "aliases": [
+    "freeside-hydro-cart-chrome",
+    "hydro cart",
+    "grow rack",
+    "chrome rack"
+   ],
+   "uses": [
+    "grow greens"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-105",
+   "kind": "eden:mars_west_racks",
+   "title": "West Racks",
+   "aliases": [
+    "west-racks",
+    "racks",
+    "rack shelter",
+    "OG clubhouse"
+   ],
+   "what": "A shelter of tall storage racks holding the OG clubhouse."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-199",
+   "kind": "eden:mars_og_clubhouse_1",
+   "title": "clubhouse",
+   "aliases": [
+    "og-clubhouse",
+    "club house",
+    "OG clubhouse"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-155",
+   "kind": "eden:mars_og_worktop",
+   "title": "worktop",
+   "aliases": [
+    "og-worktop",
+    "kitchen counter",
+    "bar",
+    "prep counter"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-153",
+   "kind": "eden:mars_clubhouse_low_blue_table",
+   "title": "low blue table",
+   "aliases": [
+    "clubhouse-low-blue-table",
+    "blue table",
+    "coffee table"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-200",
+   "kind": "eden:mars_og_clubhouse_2",
+   "title": "clubhouse wall",
+   "aliases": [
+    "og-clubhouse-2",
+    "back wall",
+    "wall"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-152",
+   "kind": "eden:mars_clubhouse_sofa",
+   "title": "east clubhouse sofa",
+   "aliases": [
+    "clubhouse-sofa",
+    "couch",
+    "settee"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-154",
+   "kind": "eden:mars_clubhouse_sofa",
+   "title": "west clubhouse sofa",
+   "aliases": [
+    "clubhouse-sofa-2",
+    "couch",
+    "settee"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-157",
+   "kind": "eden:mars_og_east_folding_dinner_table",
+   "title": "dinner table",
+   "aliases": [
+    "og-east-folding-dinner-table",
+    "dining table",
+    "folding table",
+    "OG table"
+   ],
+   "uses": [
+    "eat dinner"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-158",
+   "kind": "eden:mars_og_east_folding_chair_2",
+   "title": "north dinner chair",
+   "aliases": [
+    "og-east-folding-chair-2",
+    "folding chair",
+    "dining chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-156",
+   "kind": "eden:mars_og_east_folding_chair",
+   "title": "middle dinner chair",
+   "aliases": [
+    "og-east-folding-chair",
+    "folding chair",
+    "dining chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-159",
+   "kind": "eden:mars_og_east_folding_chair_2",
+   "title": "south dinner chair",
+   "aliases": [
+    "og-east-folding-chair-3",
+    "folding chair",
+    "dining chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-151",
+   "kind": "eden:mars_griddle_cart",
+   "title": "griddle cart",
+   "aliases": [
+    "griddle-cart",
+    "griddle",
+    "grill",
+    "flat-top",
+    "barbecue"
+   ],
+   "uses": [
+    "fry breakfast",
+    "grill food"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-201",
+   "kind": "eden:mars_og_kitchen_1",
+   "title": "outdoor kitchen",
+   "aliases": [
+    "og-kitchen",
+    "OG kitchen",
+    "camp kitchen"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-100",
+   "kind": "eden:mars_tool_camp",
+   "title": "Tool Camp",
+   "aliases": [
+    "tool-camp",
+    "Tool Library",
+    "workshop",
+    "makerspace"
+   ],
+   "uses": [
+    "borrow a tool",
+    "build something"
+   ],
+   "what": "Workbenches below; the Tool Library upstairs."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-136",
+   "kind": "eden:mars_tool_workshop_folding_table",
+   "title": "workshop table",
+   "aliases": [
+    "tool-workshop-folding-table",
+    "folding table",
+    "work table"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-129",
+   "kind": "eden:mars_tool_library_low_table",
+   "title": "low table",
+   "aliases": [
+    "tool-library-low-table",
+    "library table",
+    "reading table"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-130",
+   "kind": "eden:mars_tool_library_floor_cushion",
+   "title": "north-west cushion",
+   "aliases": [
+    "tool-library-floor-cushion",
+    "floor cushion",
+    "pillow seat"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-131",
+   "kind": "eden:mars_tool_library_floor_cushion_2",
+   "title": "south-west cushion",
+   "aliases": [
+    "tool-library-floor-cushion-2",
+    "floor cushion",
+    "pillow seat"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-132",
+   "kind": "eden:mars_tool_library_floor_cushion_3",
+   "title": "north-east cushion",
+   "aliases": [
+    "tool-library-floor-cushion-3",
+    "floor cushion",
+    "pillow seat"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-133",
+   "kind": "eden:mars_tool_library_floor_cushion_4",
+   "title": "south-east cushion",
+   "aliases": [
+    "tool-library-floor-cushion-4",
+    "floor cushion",
+    "pillow seat"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-128",
+   "kind": "eden:mars_fidelity_tool_library_bookshelf_timber",
+   "title": "bookshelf",
+   "aliases": [
+    "tool-library-bookshelf-timber",
+    "bookcase",
+    "library shelf",
+    "timber shelf",
+    "books"
+   ],
+   "uses": [
+    "browse books"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-107",
+   "kind": "eden:mars_tool_library_stair",
+   "title": "Library Stairs",
+   "aliases": [
+    "tool-library-stair",
+    "stairs",
+    "staircase",
+    "steps"
+   ],
+   "uses": [
+    "climb to the library"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-135",
+   "kind": "eden:mars_tool_bench_vise",
+   "title": "bench vise",
+   "aliases": [
+    "tool-bench-vise",
+    "vice",
+    "clamp"
+   ],
+   "uses": [
+    "clamp a workpiece"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-134",
+   "kind": "eden:mars_tool_ground_bench_lower",
+   "title": "low workbench",
+   "aliases": [
+    "tool-ground-bench-lower",
+    "workbench",
+    "work bench",
+    "lower bench"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-99",
+   "kind": "eden:mars_dojo",
+   "title": "Dojo",
+   "aliases": [
+    "training hall",
+    "practice hall",
+    "gym",
+    "mat room"
+   ],
+   "uses": [
+    "practice martial arts",
+    "stretch"
+   ],
+   "what": "A training hall on the east side of campus.",
+   "long": true
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-95",
+   "kind": "eden:mars_fidelity_showers",
+   "title": "Showers",
+   "aliases": [
+    "showers",
+    "shower house",
+    "bathhouse",
+    "washroom"
+   ],
+   "uses": [
+    "take a shower",
+    "wash up"
+   ],
+   "what": "The shower house, with a south-west bay and a north-east bay."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-97",
+   "kind": "eden:room",
+   "title": "South-West Bay",
+   "aliases": [
+    "Shower bay 1",
+    "south-west shower",
+    "west shower"
+   ],
+   "uses": [
+    "take a shower"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-98",
+   "kind": "eden:room",
+   "title": "North-East Bay",
+   "aliases": [
+    "Shower bay 2",
+    "north-east shower",
+    "east shower"
+   ],
+   "uses": [
+    "take a shower"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-103",
+   "kind": "eden:mars_fidelity_freeside",
+   "title": "Freeside",
+   "aliases": [
+    "freeside",
+    "lounge",
+    "dance floor",
+    "party space"
+   ],
+   "uses": [
+    "dance",
+    "listen to music"
+   ],
+   "what": "An open lounge with a DJ table, speakers, sofas and sleeping mats."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-138",
+   "kind": "eden:mars_freeside_lime_sofa",
+   "title": "lime sofa",
+   "aliases": [
+    "freeside-lime-sofa",
+    "green sofa",
+    "couch"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-139",
+   "kind": "eden:mars_freeside_mattress",
+   "title": "north mattress",
+   "aliases": [
+    "freeside-mattress",
+    "sleeping mat",
+    "bed",
+    "futon"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-140",
+   "kind": "eden:mars_freeside_mattress_2",
+   "title": "south mattress",
+   "aliases": [
+    "freeside-mattress-2",
+    "sleeping mat",
+    "bed",
+    "futon"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-141",
+   "kind": "eden:mars_freeside_speaker",
+   "title": "east speaker",
+   "aliases": [
+    "freeside-speaker",
+    "loudspeaker",
+    "PA speaker",
+    "sound system"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-142",
+   "kind": "eden:mars_freeside_speaker_2",
+   "title": "west speaker",
+   "aliases": [
+    "freeside-speaker-2",
+    "loudspeaker",
+    "PA speaker",
+    "sound system"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-143",
+   "kind": "eden:mars_dj_table",
+   "title": "DJ table",
+   "aliases": [
+    "dj-table",
+    "DJ booth",
+    "decks",
+    "turntables"
+   ],
+   "uses": [
+    "play a set"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-146",
+   "kind": "eden:mars_folding_table",
+   "title": "folding table",
+   "aliases": [
+    "folding-table",
+    "long table",
+    "camp table"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-145",
+   "kind": "eden:mars_folding_chair",
+   "title": "west folding chair",
+   "aliases": [
+    "folding-chair-2",
+    "chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-144",
+   "kind": "eden:mars_folding_chair",
+   "title": "middle folding chair",
+   "aliases": [
+    "folding-chair",
+    "chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-147",
+   "kind": "eden:mars_folding_chair",
+   "title": "east folding chair",
+   "aliases": [
+    "folding-chair-3",
+    "chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-148",
+   "kind": "eden:mars_colab_taupe_sofa",
+   "title": "taupe sofa",
+   "aliases": [
+    "colab-taupe-sofa",
+    "beige sofa",
+    "couch"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-149",
+   "kind": "eden:mars_colab_drawer_coffee",
+   "title": "coffee table",
+   "aliases": [
+    "colab-drawer-coffee",
+    "drawer table",
+    "low table"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-150",
+   "kind": "eden:mars_colab_floor_lamp",
+   "title": "floor lamp",
+   "aliases": [
+    "colab-floor-lamp",
+    "standing lamp",
+    "lamp",
+    "reading lamp"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-196",
+   "kind": "eden:mars_colab_hut_2",
+   "title": "north hut",
+   "aliases": [
+    "colab-hut-5",
+    "CoLab hut",
+    "cabin",
+    "pod"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-192",
+   "kind": "eden:mars_colab_hut_1",
+   "title": "north middle hut",
+   "aliases": [
+    "colab-hut",
+    "CoLab hut",
+    "cabin",
+    "pod"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-193",
+   "kind": "eden:mars_colab_hut_2",
+   "title": "middle hut",
+   "aliases": [
+    "colab-hut-2",
+    "CoLab hut",
+    "cabin",
+    "pod"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-195",
+   "kind": "eden:mars_colab_hut_2",
+   "title": "south middle hut",
+   "aliases": [
+    "colab-hut-4",
+    "CoLab hut",
+    "cabin",
+    "pod"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-194",
+   "kind": "eden:mars_colab_hut_2",
+   "title": "south hut",
+   "aliases": [
+    "colab-hut-3",
+    "CoLab hut",
+    "cabin",
+    "pod"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-191",
+   "kind": "eden:mars_shelter_7",
+   "title": "hut row shelter",
+   "aliases": [
+    "shelter-7",
+    "CoLab shelter",
+    "shade",
+    "canopy"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-171",
+   "kind": "eden:mars_shelter_3",
+   "title": "east shelter",
+   "aliases": [
+    "shelter-3",
+    "shade",
+    "canopy"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-170",
+   "kind": "eden:mars_shelter_2",
+   "title": "north-west shelter",
+   "aliases": [
+    "shelter-2",
+    "shade",
+    "canopy"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-176",
+   "kind": "eden:mars_shelter_4",
+   "title": "long north shelter",
+   "aliases": [
+    "shelter-4",
+    "shade",
+    "canopy"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-177",
+   "kind": "eden:mars_shelter_5",
+   "title": "square north shelter",
+   "aliases": [
+    "shelter-5",
+    "shade",
+    "canopy"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-190",
+   "kind": "eden:mars_shelter_6",
+   "title": "south-west shelter",
+   "aliases": [
+    "shelter-6",
+    "long shelter",
+    "shade",
+    "canopy"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-165",
+   "kind": "eden:mars_shelter_1",
+   "title": "south shelter",
+   "aliases": [
+    "shelter",
+    "small shelter"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-181",
+   "kind": "eden:mars_site_object_2",
+   "title": "west tote",
+   "aliases": [
+    "site-object-3",
+    "IBC tote",
+    "water tote",
+    "crate"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-180",
+   "kind": "eden:mars_site_object_2",
+   "title": "middle tote",
+   "aliases": [
+    "site-object-2",
+    "IBC tote",
+    "water tote",
+    "crate"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-184",
+   "kind": "eden:mars_site_object_2",
+   "title": "east tote",
+   "aliases": [
+    "site-object-5",
+    "IBC tote",
+    "water tote",
+    "crate"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-183",
+   "kind": "eden:mars_site_object_2",
+   "title": "south tote",
+   "aliases": [
+    "site-object-4",
+    "IBC tote",
+    "water tote",
+    "crate"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-162",
+   "kind": "eden:mars_vehicle_1",
+   "title": "vehicle by the showers",
+   "aliases": [
+    "vehicle",
+    "truck",
+    "RV",
+    "rig"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-163",
+   "kind": "eden:mars_vehicle_2",
+   "title": "west bus",
+   "aliases": [
+    "vehicle-2",
+    "school bus",
+    "skoolie",
+    "coach"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-167",
+   "kind": "eden:mars_vehicle_5",
+   "title": "east bus",
+   "aliases": [
+    "vehicle-5",
+    "school bus",
+    "skoolie",
+    "coach"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-164",
+   "kind": "eden:mars_vehicle_3",
+   "title": "camper by the bus",
+   "aliases": [
+    "vehicle-3",
+    "RV",
+    "motorhome",
+    "camper van"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-172",
+   "kind": "eden:mars_vehicle_8",
+   "title": "north-west camper",
+   "aliases": [
+    "vehicle-8",
+    "RV",
+    "motorhome",
+    "camper van"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-185",
+   "kind": "eden:mars_vehicle_6",
+   "title": "west end camper",
+   "aliases": [
+    "vehicle-11",
+    "RV",
+    "motorhome",
+    "camper row"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-187",
+   "kind": "eden:mars_vehicle_6",
+   "title": "inner west camper",
+   "aliases": [
+    "vehicle-13",
+    "RV",
+    "motorhome",
+    "camper row"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-168",
+   "kind": "eden:mars_vehicle_6",
+   "title": "middle camper",
+   "aliases": [
+    "vehicle-6",
+    "RV",
+    "motorhome",
+    "camper row"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-186",
+   "kind": "eden:mars_vehicle_6",
+   "title": "inner east camper",
+   "aliases": [
+    "vehicle-12",
+    "RV",
+    "motorhome",
+    "camper row"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-188",
+   "kind": "eden:mars_vehicle_6",
+   "title": "east end camper",
+   "aliases": [
+    "vehicle-14",
+    "RV",
+    "motorhome",
+    "camper row"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-166",
+   "kind": "eden:mars_vehicle_4",
+   "title": "north-east van",
+   "aliases": [
+    "vehicle-4",
+    "camper van",
+    "minivan"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-169",
+   "kind": "eden:mars_vehicle_7",
+   "title": "north van",
+   "aliases": [
+    "vehicle-7",
+    "camper van",
+    "minivan"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-173",
+   "kind": "eden:mars_vehicle_9",
+   "title": "van by the boat",
+   "aliases": [
+    "vehicle-9",
+    "camper van",
+    "minivan"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-189",
+   "kind": "eden:mars_vehicle_11",
+   "title": "tall truck",
+   "aliases": [
+    "vehicle-15",
+    "box truck",
+    "lorry"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-175",
+   "kind": "eden:mars_vehicle_10",
+   "title": "vehicle row",
+   "aliases": [
+    "vehicle-10",
+    "parked vehicles",
+    "trailers",
+    "row of trucks"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-179",
+   "kind": "eden:mars_boat_1",
+   "aliases": [
+    "ship",
+    "vessel",
+    "boat on land"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-197",
+   "kind": "eden:mars_boat_2",
+   "title": "mast",
+   "aliases": [
+    "boat-2",
+    "boat mast",
+    "flagpole"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-204",
+   "kind": "eden:mars_forklift_1",
+   "aliases": [
+    "fork lift",
+    "lift truck",
+    "loader"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-205",
+   "kind": "eden:mars_forklift_2",
+   "title": "forklift seat",
+   "aliases": [
+    "forklift-2",
+    "driver's seat"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-178",
+   "kind": "eden:mars_fidelity_toilet_1",
+   "title": "north toilet",
+   "aliases": [
+    "toilet",
+    "loo",
+    "outhouse",
+    "porta-potty",
+    "restroom"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-182",
+   "kind": "eden:mars_fidelity_toilet_1",
+   "title": "west toilet",
+   "aliases": [
+    "toilet-2",
+    "loo",
+    "outhouse",
+    "porta-potty",
+    "restroom"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-65",
+   "kind": "eden:mars_fidelity_chiba",
+   "title": "Chiba",
+   "aliases": [
+    "chiba",
+    "Chiba hall",
+    "main hall"
+   ],
+   "uses": [
+    "watch a film",
+    "give a talk"
+   ],
+   "what": "The big hall: the Cinema, the Gallery and the Classroom upstairs."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-221",
+   "kind": "eden:mars_hall_projection",
+   "title": "projection screen",
+   "aliases": [
+    "hall-projection",
+    "cinema screen",
+    "movie screen",
+    "screen"
+   ],
+   "uses": [
+    "watch a film",
+    "show slides"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-222",
+   "kind": "eden:mars_gallery_monitors",
+   "title": "monitors",
+   "aliases": [
+    "gallery-monitors",
+    "monitor wall",
+    "screens",
+    "displays"
+   ],
+   "uses": [
+    "show artwork",
+    "show a video"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-246",
+   "kind": "eden:part",
+   "title": "projector",
+   "aliases": [
+    "Classroom projector",
+    "beamer"
+   ],
+   "uses": [
+    "show slides"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-121",
+   "kind": "eden:mars_classroom_folding_table",
+   "title": "folding table",
+   "aliases": [
+    "classroom-folding-table",
+    "class table",
+    "desk"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-122",
+   "kind": "eden:mars_marzipan_desk_laptop",
+   "title": "laptop desk",
+   "aliases": [
+    "marzipan-desk-laptop",
+    "Marzipan desk",
+    "computer desk",
+    "desk",
+    "laptop"
+   ],
+   "uses": [
+    "use the laptop"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-224",
+   "kind": "eden:mars_tier",
+   "title": "front row",
+   "aliases": [
+    "tier",
+    "front tier",
+    "bench",
+    "bleacher"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-225",
+   "kind": "eden:mars_tier_2",
+   "title": "second row",
+   "aliases": [
+    "tier-2",
+    "second tier",
+    "bench",
+    "bleacher"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-116",
+   "kind": "eden:mars_tier_3",
+   "title": "third row",
+   "aliases": [
+    "tier-3",
+    "third tier",
+    "bench",
+    "bleacher"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-226",
+   "kind": "eden:mars_tier_4",
+   "title": "back row",
+   "aliases": [
+    "tier-4",
+    "back tier",
+    "top tier",
+    "bench",
+    "bleacher"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-115",
+   "kind": "eden:mars_folding_chair_4",
+   "title": "low folding chair",
+   "aliases": [
+    "folding-chair-6",
+    "chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-114",
+   "kind": "eden:mars_folding_chair_3",
+   "title": "middle folding chair",
+   "aliases": [
+    "folding-chair-5",
+    "chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-113",
+   "kind": "eden:mars_folding_chair_2",
+   "title": "top folding chair",
+   "aliases": [
+    "folding-chair-4",
+    "chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-119",
+   "kind": "eden:mars_projector_table",
+   "title": "projector table",
+   "aliases": [
+    "projector-table",
+    "AV table",
+    "side table"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-120",
+   "kind": "eden:mars_presenter_timber_box",
+   "title": "presenter's box",
+   "aliases": [
+    "presenter-timber-box",
+    "timber box",
+    "soapbox",
+    "podium",
+    "stool"
+   ],
+   "uses": [
+    "give a talk"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-117",
+   "kind": "eden:mars_navy_sofa",
+   "title": "north navy sofa",
+   "aliases": [
+    "navy-sofa",
+    "blue sofa",
+    "couch"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-118",
+   "kind": "eden:mars_navy_sofa",
+   "title": "south navy sofa",
+   "aliases": [
+    "navy-sofa-2",
+    "blue sofa",
+    "couch"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-216",
+   "kind": "eden:mars_beanbag_seat",
+   "title": "beanbag",
+   "aliases": [
+    "field-beanbag",
+    "bean bag",
+    "beanbag chair",
+    "pouf"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-215",
+   "kind": "eden:mars_fire_bowl_fire",
+   "title": "fire bowl",
+   "aliases": [
+    "field-fire-bowl",
+    "fire pit",
+    "campfire",
+    "bonfire",
+    "fire"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-127",
+   "kind": "eden:mars_field_teal_sofa",
+   "title": "teal sofa",
+   "aliases": [
+    "field-teal-sofa",
+    "blue-green sofa",
+    "outdoor sofa",
+    "couch"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-125",
+   "kind": "eden:mars_field_chair_3",
+   "title": "chair by the sofa",
+   "aliases": [
+    "field-chair-3",
+    "field chair",
+    "patio chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-124",
+   "kind": "eden:mars_field_chair_2",
+   "title": "chair by the fire",
+   "aliases": [
+    "field-chair-2",
+    "field chair",
+    "patio chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-123",
+   "kind": "eden:mars_field_chair",
+   "title": "north-west chair",
+   "aliases": [
+    "field-chair",
+    "field chair",
+    "patio chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-126",
+   "kind": "eden:mars_field_chair_4",
+   "title": "south-west chair",
+   "aliases": [
+    "field-chair-4",
+    "field chair",
+    "patio chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-49",
+   "kind": "eden:mars_fidelity_kitchen",
+   "title": "Kitchen",
+   "aliases": [
+    "kitchen",
+    "camp kitchen",
+    "Chiba kitchen",
+    "mess hall"
+   ],
+   "uses": [
+    "cook a meal"
+   ],
+   "what": "The camp kitchen: a cook room and a blue-walled dining hall."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-50",
+   "kind": "eden:room",
+   "title": "Cook Room",
+   "aliases": [
+    "Working kitchen",
+    "galley",
+    "cooking area"
+   ],
+   "uses": [
+    "cook a meal",
+    "wash dishes"
+   ],
+   "what": "Counters, sinks, a prep table, fridges and a freezer."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-52",
+   "kind": "eden:room",
+   "title": "Dining Hall",
+   "aliases": [
+    "Dining hall",
+    "diner",
+    "dining room",
+    "eating area"
+   ],
+   "uses": [
+    "eat a meal"
+   ],
+   "what": "The diner: a blue wall and old bus seats at three tables."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-90",
+   "kind": "eden:window",
+   "title": "serving hatch",
+   "aliases": [
+    "hatch",
+    "service window",
+    "serving window",
+    "pass-through"
+   ],
+   "uses": [
+    "hand out food"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-58",
+   "kind": "eden:mars_exterior_serving_shelf",
+   "title": "serving shelf",
+   "aliases": [
+    "exterior-serving-shelf",
+    "outside shelf",
+    "pass shelf",
+    "serving counter"
+   ],
+   "uses": [
+    "serve food"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-60",
+   "kind": "eden:mars_chest_freezer",
+   "title": "chest freezer",
+   "aliases": [
+    "chest-freezer-19",
+    "freezer",
+    "deep freezer",
+    "ice box"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-64",
+   "kind": "eden:mars_white_fridge",
+   "title": "white fridge",
+   "aliases": [
+    "white-fridge-29",
+    "retro fridge",
+    "fridge",
+    "refrigerator"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-54",
+   "kind": "eden:mars_commercial_fridge",
+   "title": "commercial fridge",
+   "aliases": [
+    "commercial-fridge-18",
+    "big fridge",
+    "steel fridge",
+    "fridge"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-12",
+   "kind": "eden:mars_prep_table",
+   "title": "prep table",
+   "aliases": [
+    "prep-table-15",
+    "prep counter",
+    "kitchen island",
+    "chopping table"
+   ],
+   "uses": [
+    "chop vegetables"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-13",
+   "kind": "eden:mars_prep_mixing_bowl",
+   "title": "low mixing bowl",
+   "aliases": [
+    "prep-mixing-bowl",
+    "mixing bowl",
+    "bowl"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-14",
+   "kind": "eden:mars_prep_mixing_bowl_2",
+   "title": "top mixing bowl",
+   "aliases": [
+    "prep-mixing-bowl-2",
+    "mixing bowl",
+    "bowl"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-22",
+   "kind": "eden:mars_perimeter_counter",
+   "title": "west counter",
+   "aliases": [
+    "perimeter-counter",
+    "long counter",
+    "main counter",
+    "worktop"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-24",
+   "kind": "eden:mars_water_urn",
+   "title": "water urn",
+   "aliases": [
+    "water-urn",
+    "hot water urn",
+    "tea urn",
+    "dispenser"
+   ],
+   "uses": [
+    "get hot water"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-23",
+   "kind": "eden:mars_rice_cooker",
+   "title": "rice cooker",
+   "aliases": [
+    "rice-cooker",
+    "rice pot"
+   ],
+   "uses": [
+    "cook rice"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-63",
+   "kind": "eden:mars_north_perimeter_counter_return",
+   "title": "north counter",
+   "aliases": [
+    "north-perimeter-counter-return",
+    "counter return",
+    "corner counter"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-51",
+   "kind": "eden:mars_sink_counter_lip_2",
+   "title": "sink counter",
+   "aliases": [
+    "sink-counter-lip-2",
+    "sink",
+    "sinks",
+    "washing-up"
+   ],
+   "uses": [
+    "wash dishes",
+    "wash hands"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-111",
+   "kind": "eden:mars_sink_counter_lip",
+   "title": "sink ledge",
+   "aliases": [
+    "sink-counter-lip",
+    "sink lip",
+    "sink edge"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-112",
+   "kind": "eden:mars_dry_goods_long_shelf",
+   "title": "dry goods shelf",
+   "aliases": [
+    "dry-goods-long-shelf",
+    "pantry shelf",
+    "pantry",
+    "long shelf"
+   ],
+   "uses": [
+    "store dry food"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-160",
+   "kind": "eden:mars_stored_stock_pot",
+   "title": "stock pot",
+   "aliases": [
+    "stored-stock-pot",
+    "soup pot",
+    "big pot",
+    "cooking pot"
+   ],
+   "uses": [
+    "make soup"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-161",
+   "kind": "eden:mars_fridge_top_electric_kettle",
+   "title": "electric kettle",
+   "aliases": [
+    "fridge-top-electric-kettle",
+    "kettle on the fridge",
+    "kettle"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-62",
+   "kind": "eden:mars_bus_seat",
+   "title": "south bus seat",
+   "aliases": [
+    "bus-seat-20",
+    "booth",
+    "bench",
+    "bus bench"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-59",
+   "kind": "eden:mars_bus_seat_2",
+   "title": "inner south bus seat",
+   "aliases": [
+    "bus-seat-21",
+    "booth",
+    "bench",
+    "bus bench"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-57",
+   "kind": "eden:mars_bus_seat_3",
+   "title": "inner north bus seat",
+   "aliases": [
+    "bus-seat-23",
+    "booth",
+    "bench",
+    "bus bench"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-53",
+   "kind": "eden:mars_bus_seat_4",
+   "title": "north bus seat",
+   "aliases": [
+    "bus-seat-25",
+    "booth",
+    "bench",
+    "bus bench"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-55",
+   "kind": "eden:mars_diner_table",
+   "title": "south table",
+   "aliases": [
+    "diner-table-26",
+    "diner table",
+    "dining table"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-61",
+   "kind": "eden:mars_diner_table",
+   "title": "middle table",
+   "aliases": [
+    "diner-table-27",
+    "diner table",
+    "dining table"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-56",
+   "kind": "eden:mars_diner_table",
+   "title": "north table",
+   "aliases": [
+    "diner-table-28",
+    "diner table",
+    "dining table"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-32",
+   "kind": "eden:mars_fidelity_mimos",
+   "title": "Mimos",
+   "aliases": [
+    "mimos",
+    "Mimos cafe",
+    "cafe",
+    "coffee shop"
+   ],
+   "uses": [
+    "have a coffee",
+    "have tea"
+   ],
+   "what": "A glazed cafe: coffee counter, lounge and tea room."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-35",
+   "kind": "eden:room",
+   "title": "Main Room",
+   "aliases": [
+    "Mimos main",
+    "coffee bar",
+    "study area"
+   ],
+   "uses": [
+    "have a coffee"
+   ],
+   "what": "Raised: the coffee counter, the MIMOS sign and a study table."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-42",
+   "kind": "eden:room",
+   "title": "Lounge",
+   "aliases": [
+    "Mimos main south",
+    "glass lounge",
+    "sitting room"
+   ],
+   "uses": [
+    "relax"
+   ],
+   "what": "Ground level by the glazing: sofa, papasan, recliner."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-33",
+   "kind": "eden:room",
+   "title": "Tea Room",
+   "aliases": [
+    "Mimos floor",
+    "glazed tea room",
+    "poster room"
+   ],
+   "uses": [
+    "have tea"
+   ],
+   "what": "A honey sofa under the posters and a tea table."
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-223",
+   "kind": "eden:mars_tea_room_mat",
+   "title": "floor mat",
+   "aliases": [
+    "tea-room-mat",
+    "rug",
+    "tatami",
+    "woven mat"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-47",
+   "kind": "eden:mars_red_mini_refrigerator",
+   "title": "red mini fridge",
+   "aliases": [
+    "red-mini-refrigerator",
+    "mini fridge",
+    "little fridge",
+    "red fridge"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-37",
+   "kind": "eden:mars_coffee_counter",
+   "title": "coffee counter",
+   "aliases": [
+    "coffee-counter-1",
+    "bar",
+    "counter",
+    "espresso bar"
+   ],
+   "uses": [
+    "make coffee"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-19",
+   "kind": "eden:mars_study_table",
+   "title": "study table",
+   "aliases": [
+    "study-table-3",
+    "work table",
+    "desk"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-45",
+   "kind": "eden:mars_study_chair",
+   "title": "east study chair",
+   "aliases": [
+    "study-chair-7",
+    "chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-38",
+   "kind": "eden:mars_study_chair_3",
+   "title": "north study chair",
+   "aliases": [
+    "study-chair-6",
+    "chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-36",
+   "kind": "eden:mars_study_chair",
+   "title": "west study chair",
+   "aliases": [
+    "study-chair-4",
+    "chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-41",
+   "kind": "eden:mars_study_chair_2",
+   "title": "study stool",
+   "aliases": [
+    "study-chair-5",
+    "stool",
+    "bar stool"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-20",
+   "kind": "eden:mars_ceramic_mug",
+   "title": "west mug",
+   "aliases": [
+    "ceramic-mug",
+    "mug",
+    "ceramic mug",
+    "coffee cup"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-21",
+   "kind": "eden:mars_ceramic_mug",
+   "title": "east mug",
+   "aliases": [
+    "ceramic-mug-2",
+    "mug",
+    "ceramic mug",
+    "coffee cup"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-48",
+   "kind": "eden:mars_red_sofa",
+   "title": "red sofa",
+   "aliases": [
+    "red-sofa-12",
+    "couch",
+    "settee"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-44",
+   "kind": "eden:mars_cream_recliner",
+   "title": "cream recliner",
+   "aliases": [
+    "cream-recliner-14",
+    "recliner",
+    "armchair",
+    "easy chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-43",
+   "kind": "eden:mars_papasan",
+   "title": "papasan chair",
+   "aliases": [
+    "papasan-8",
+    "papasan",
+    "round chair",
+    "bowl chair"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-7",
+   "kind": "eden:mars_mimos_coffee_table",
+   "title": "coffee table",
+   "aliases": [
+    "mimos-coffee-table",
+    "low table"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8",
+   "kind": "eden:mars_coffee_table_ceramic_cup",
+   "title": "west cup",
+   "aliases": [
+    "coffee-table-ceramic-cup",
+    "cup",
+    "ceramic cup",
+    "mug"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9",
+   "kind": "eden:mars_coffee_table_ceramic_cup",
+   "title": "inner west cup",
+   "aliases": [
+    "coffee-table-ceramic-cup-2",
+    "cup",
+    "ceramic cup",
+    "mug"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10",
+   "kind": "eden:mars_coffee_table_ceramic_cup",
+   "title": "inner east cup",
+   "aliases": [
+    "coffee-table-ceramic-cup-3",
+    "cup",
+    "ceramic cup",
+    "mug"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-11",
+   "kind": "eden:mars_coffee_table_ceramic_cup",
+   "title": "east cup",
+   "aliases": [
+    "coffee-table-ceramic-cup-4",
+    "cup",
+    "ceramic cup",
+    "mug"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-39",
+   "kind": "eden:mars_honey_sofa",
+   "title": "honey sofa",
+   "aliases": [
+    "honey-sofa-13",
+    "yellow sofa",
+    "couch",
+    "settee"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-15",
+   "kind": "eden:mars_tea_table",
+   "title": "tea table",
+   "aliases": [
+    "tea-table-2",
+    "low table"
+   ],
+   "uses": [
+    "take tea"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-16",
+   "kind": "eden:mars_table_kettle",
+   "title": "kettle",
+   "aliases": [
+    "table-kettle",
+    "tea kettle",
+    "teapot"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-17",
+   "kind": "eden:mars_table_cup",
+   "title": "west teacup",
+   "aliases": [
+    "table-cup",
+    "cup",
+    "tea cup"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-18",
+   "kind": "eden:mars_table_cup",
+   "title": "east teacup",
+   "aliases": [
+    "table-cup-2",
+    "cup",
+    "tea cup"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-40",
+   "kind": "eden:mars_tea_stool",
+   "title": "west stool",
+   "aliases": [
+    "tea-stool-9",
+    "tea stool",
+    "stool"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-46",
+   "kind": "eden:mars_tea_stool_2",
+   "title": "north stool",
+   "aliases": [
+    "tea-stool-10",
+    "tea stool",
+    "stool"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-34",
+   "kind": "eden:mars_tea_stool_3",
+   "title": "south stool",
+   "aliases": [
+    "tea-stool-11",
+    "tea stool",
+    "stool"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-27",
+   "kind": "eden:tire_tracks",
+   "title": "camp tire tracks",
+   "aliases": [
+    "camp-tracks",
+    "wheel tracks",
+    "ruts"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-26",
+   "kind": "eden:tire_tracks",
+   "title": "racing tracks",
+   "aliases": [
+    "race-track-tracks",
+    "race tire tracks",
+    "skid marks"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-28",
+   "kind": "eden:desert_scrub",
+   "title": "creosote bushes",
+   "aliases": [
+    "creosote-scrub",
+    "creosote",
+    "greasewood",
+    "bushes"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-29",
+   "kind": "eden:desert_scrub",
+   "title": "dry brush",
+   "aliases": [
+    "scrub-toward-the-wash",
+    "brush",
+    "shrubs"
+   ]
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-25",
+   "kind": "eden:tire_ring",
+   "title": "tire ring",
+   "aliases": [
+    "tire-ring",
+    "buried tires",
+    "track edge",
+    "tire wall"
+   ],
+   "what": "A long oval of half-buried tires marking out the race track.",
+   "long": true
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-31",
+   "kind": "eden:panorama",
+   "title": "mountains",
+   "aliases": [
+    "mountain range",
+    "peaks",
+    "hills",
+    "ridge"
+   ],
+   "what": "Bare desert mountains along the horizon.",
+   "long": true
+  },
+  {
+   "op": "about",
+   "id": "cd5ce79e0e0cf90b312c5ba60b941f58-30",
+   "kind": "eden:far_land",
+   "title": "horizon",
+   "aliases": [
+    "distance",
+    "skyline",
+    "far desert"
+   ]
+  }
+ ]
+}

@@ -198,6 +198,7 @@ How to read a row:
 | `trace` | `trace [<n>]` | `kept`, `most`, `refused`, `rows` | skills/creator.md | 0.1.0 |
 | `undo` | `undo [--build <name>]` | `undone`, `build`, `steps`, `to` | skills/creator.md | 0.1.0 |
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
+| `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |
 | `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `welcome` | `welcome '<words>'` | `world` | skills/creator.md | 0.1.0 |
