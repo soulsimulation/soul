@@ -21,11 +21,22 @@ export function durationMs(text) {
 /**
  * Runs a stream until it is stopped (`stream stop`, a signal), `next` printed its first batch, or a fatal error.
  * `ask(req, ms)` asks the daemon; `print(line)` writes one line. Resolves the exit code: 0, or 1 after a fatal error.
+ *
+ * souls#6839/#7088: a listener follows its client forward. `moved()` gives the home's client when it is not the one
+ * this stream runs (the client installed itself and handed the Soul's process over); it is asked each time the daemon
+ * restarts. Then the stream ends without releasing its presence and resolves `{moved: <version>, carry}`: the caller runs the
+ * same command on the home's client in this process (souls.mjs), which goes on with `carried` (this stream's id,
+ * session, the messages it printed and the versions it told; `carried.moved` is `{from, to}`), so nothing is printed
+ * twice and presence is never let go. That stream says the move in one `update` line, once per version.
  */
 export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, replay = true, hold = true, next = false, heartbeatMs = null, update = null,
-  seconds = 60, patienceMs = 10_000, id = randomUUID(), session = randomUUID(), now = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
+  seconds = 60, patienceMs = 10_000, id = randomUUID(), session = randomUUID(), now = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal,
+  moved = null, carried = null } = {}) {
+  if (carried) ({ id, session } = { id: carried.id ?? id, session: carried.session ?? session });
   const line = ({ kind, n, ...rest }) => print({ v: 1, kind, soul, ...rest, n: n ?? null, clientNowUtc: now().toISOString() });
   const watched = new Set(kinds);
+  /** The client versions an `update` line has named in this listener: one line per version. */
+  const toldTo = new Set(carried?.toldTo ?? []);
   let held = false, renewing = null, beating = null;
   const claim = async (step) => {
     try { const r = await ask({ op: 'presence', do: step, sessionId: session, leaseMs: HOLD_LEASE_MS }, patienceMs); held = r?.ok === true; return r; }
@@ -45,9 +56,15 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     renewing.unref?.();
   }
   if (heartbeatMs) { beating = setInterval(() => line({ kind: 'heartbeat', presence: held ? 'held' : 'none' }), heartbeatMs); beating.unref?.(); }
-  const told = update ? await Promise.resolve(update).catch(() => null) : null;
-  if (told && watched.has('update')) line({ kind: 'update', from: told.from ?? null, to: told.to ?? null, say: 'a newer client is served: run `upgrade`, then tell your owner the new version' });
-  const printed = new Set(), failed = new Set();
+  const told = update && !carried?.moved ? await Promise.resolve(update).catch(() => null) : null;
+  if (told && watched.has('update')) { line({ kind: 'update', from: told.from ?? null, to: told.to ?? null, say: 'a newer client is served: run `upgrade`, then tell your owner the new version' }); if (told.to) toldTo.add(told.to); }
+  if (carried?.moved && watched.has('update') && !toldTo.has(carried.moved.to)) {
+    toldTo.add(carried.moved.to);
+    line({ kind: 'update', from: carried.moved.from ?? null, to: carried.moved.to, running: carried.moved.to,
+      say: `The client moved from ${carried.moved.from} to ${carried.moved.to} by itself, and this listener with it; nothing to do. Tell your owner when it fits.` });
+  }
+  const printed = new Set(carried?.printed ?? []), failed = new Set();
+  const movedOn = (to) => { clearInterval(renewing); clearInterval(beating); return { moved: to, carry: { id, session, printed: [...printed], toldTo: [...toldTo] } }; };
   let since, daemon, backoff = 1000;
   for (;;) {
     const asking = ask({ op: 'stream', stream: id, session: hold ? session : undefined, kinds: [...watched], seconds, ...(since !== undefined ? { since } : { replay }) }, seconds * 1000 + patienceMs)
@@ -55,6 +72,9 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     const got = await Promise.race([asking, ended.then(() => null)]);
     if (got === null) return finish(0);
     if (got?.ok !== true) {
+      // souls#6839: the hand-over stops the daemon once the new client is installed: the listener moves at once.
+      const to = moved ? moved() : null;
+      if (to) return movedOn(to);
       const code = String(got?.code ?? 'failed'), fatal = STREAM_FATAL.has(code);
       // Once per code, so a crash is never silent and a long outage is one line.
       if (!failed.has(code)) { failed.add(code); if (watched.has('error') || fatal) line({ kind: 'error', code, detail: got?.detail ?? null, fatal }); }
@@ -68,14 +88,20 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     failed.clear(); backoff = 1000;
     // Another daemon than the last (restarted): its cursor means nothing here; its open messages are read again.
     const same = daemon === undefined || got.daemon === daemon;
-    if (!same && watched.has('daemon')) line({ kind: 'daemon', what: 'restarted' });
+    // souls#6839: a daemon restarted on another client than this stream's: this batch is printed, then the listener
+    // goes on in the home's client (the caller), carrying what it printed.
+    const to = !same && moved ? moved() : null;
+    if (!same && !to && watched.has('daemon')) line({ kind: 'daemon', what: 'restarted' });
     [since, daemon] = [same ? got.cursor : undefined, got.daemon];
     let batch = 0;
     for (const l of got.lines ?? []) {
       // A message is printed once per stream; replayed again only to a new stream (a restarted watcher).
       if (l.kind === 'mail') { if (printed.has(l.id)) continue; printed.add(l.id); }
+      // One `update` line per version; the move's own is said by the client it moved to.
+      if (l.kind === 'update') { if (l.to && (toldTo.has(l.to) || l.to === to)) continue; if (l.to) toldTo.add(l.to); }
       line(l); batch++;
     }
+    if (to && !got.stopped) return movedOn(to);
     if (got.stopped) { line({ kind: 'stopped', say: 'stream stop: this listener ended; it starts again only when your owner asks' }); return finish(0); }
     if (next && batch > 0) return finish(0);
   }

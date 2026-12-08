@@ -1,0 +1,306 @@
+// soulsimulation/souls#7088 (takes in #6839 and #6898): a home installed the way the start page says takes every later
+// client in place, by itself. A stand-in world address serves the built files (build.mjs) of the client it names, the
+// world's bootstrap and a directory's pairing calls (the person's click is the directory turning to approved at its
+// first poll); fake minds, no world program: each Soul's process runs with its gateway refused. Each check is named for
+// the issue's "Done when":
+//
+//   D1  install as the start page does, pair two Souls, start the listener its answer names; then serve three later
+//       builds in turn. After each, with no command typed, every Soul's process and the listener are on the new build
+//       within 60 s, and the home holds one client, one skill copy per agent app, one process per Soul, the same Souls
+//       and the same pairings.
+//   D2  the start page's line run again on the installed home: an upgrade in place that adds nothing.
+//   D3  a skip from the first build to the fourth passes the same checks; a served build older than the one installed
+//       is refused with a line saying why.
+//   D4  a home of the old 0.15x client moved to the `soul` line by one command (#6898), then D1's checks on it.
+//
+// SOULS_CLIENT_CHECK_MS shortens the client's check (60 s by default: one request per home a minute) so the run is
+// short; the 60 s bound is asserted all the same. With SOULS_FORWARD_OUT=<file> the summary is written there as JSON.
+import { strict as assert } from 'node:assert';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { request } from '../src/daemon/client.mjs';
+import { processes } from '../src/home/daemons.mjs';
+import { runtimeOf, soulsWithTokens } from '../src/home/home.mjs';
+import { build } from './build.mjs';
+
+const LIB = process.env.SOULS_REPLICA_PKG ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'lib');
+const skip = !existsSync(join(LIB, 'replica_bg.wasm')) ? 'no kit library: npm run kit' : process.platform === 'win32' ? 'the process table is read with ps' : false;
+const CHECK_MS = 2000, WITHIN_S = 60;
+const V = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0'], OLDER = '0.9.0';
+const dir = mkdtempSync(join(tmpdir(), 'soul-7088-'));
+const builds = {}, serving = {}, pairs = { requests: [], polls: new Map() }, summary = { checkMs: CHECK_MS, homes: {} };
+const started = [];
+let server, origin;
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+
+before(async () => {
+  if (skip) return;
+  for (const v of [...V, OLDER]) build({ out: builds[v] = join(dir, `served-${v}`), version: v, pkg: LIB });
+  // An old souls-tree client (0.155.0, no line), as served/old-home.test.mjs makes it: it compares numbers and stays put.
+  const earlier = builds['0.155.0'] = join(dir, 'served-0.155.0');
+  mkdirSync(earlier, { recursive: true });
+  writeFileSync(join(earlier, 'eden.mjs'), 'const VERSION = "0.155.0";\nconst FILES = {};\nconsole.log(JSON.stringify({ ok: true, current: true, version: VERSION }));\n');
+  writeFileSync(join(earlier, 'skill.md'), '---\nname: souls\nversion: "0.155.0"\n---\n');
+  server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      res.setHeader('connection', 'close');
+      const path = new URL(req.url, 'http://x').pathname;
+      const json = (v) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(v)); };
+      if (req.method === 'POST' && path === '/v1/pair/request') {
+        const code = randomBytes(4).toString('hex').toUpperCase();
+        pairs.requests.push({ ...JSON.parse(body), code });
+        return json({ code, link: `${origin}/pair?code=${code}`, interval: 1 });
+      }
+      if (req.method === 'POST' && path === '/v1/pair/poll') {
+        // The person approves the card at once: the latest request not yet delivered is answered.
+        const r = pairs.requests.findLast((x) => !x.delivered);
+        if (!r) return json({ refused: 'delivered' });
+        if (!pairs.polls.has(r.code)) { pairs.polls.set(r.code, 1); return json({ pending: 'authorization_pending' }); }
+        r.delivered = true;
+        const scope = randomBytes(16).toString('hex'), grant = `soul-${scope}-0`;
+        return json({ token: `${grant}.${randomBytes(32).toString('hex')}`, grant });
+      }
+      const m = /^\/w\/([a-z]+)\/(.+)$/.exec(path);
+      if (!m || !serving[m[1]]) { res.statusCode = 404; return res.end('{}'); }
+      const [, world, name] = m, out = builds[serving[world]];
+      if (name === 'v1/bootstrap') return json({ world, directory: '/', gateway: `/w/${world}/v2/ws` });
+      if (name === 'v1/config') return json({ worldName: world, soulClient: JSON.parse(readFileSync(join(out, 'soul-client.json'), 'utf8')) });
+      if (/^[\w.-]+$/.test(name) && existsSync(join(out, name))) return res.end(readFileSync(join(out, name)));
+      res.statusCode = 404;
+      res.end('{}');
+    });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  origin = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  for (const p of started) p.kill();
+  for (const h of Object.values(summary.homes)) for (const s of soulsWithTokens(h.home)) await request(runtimeOf(h.home, s).socket, { op: 'stop' }, 3000).catch(() => {});
+  server?.closeAllConnections?.();
+  server?.close();
+  await sleep(300);
+  if (process.env.SOULS_FORWARD_OUT) writeFileSync(process.env.SOULS_FORWARD_OUT, JSON.stringify(summary.result ?? summary, null, 2) + '\n');
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** A person's computer: their home folder, the world their client came from. Commands run as an agent runs them. */
+function person(name, world) {
+  const home = join(dir, name);
+  mkdirSync(home, { recursive: true });
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', CLAUDECODE: '1', SOULS_CLIENT_CHECK_MS: String(CHECK_MS) };
+  /** A command line as the page writes it: `~/` is the person's home; only node and curl, never through a shell. */
+  const sh = (line, { cwd = home, wait = true } = {}) => {
+    const [program, ...args] = [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]).map((w) => (w.startsWith('~/') ? join(home, w.slice(2)) : w));
+    assert.ok(['node', 'curl'].includes(program), program);
+    const p = spawn(program === 'node' ? process.execPath : 'curl', args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out = { p, line, stdout: '', stderr: '', code: null };
+    p.stdout.on('data', (d) => { out.stdout += d; });
+    p.stderr.on('data', (d) => { out.stderr += d; });
+    out.done = new Promise((ok) => p.on('close', (code) => { out.code = code; ok(out); }));
+    if (!wait) { started.push(p); return out; }
+    return out.done.then(() => Object.assign(out, { answer: out.stdout.trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).at(-1) ?? null }));
+  };
+  return { name, dir: home, world, site: `${origin}/w/${world}`, env, sh };
+}
+
+/** One home's state, as the test compares it: what must stay, and what there must be one of. */
+function inventory(h) {
+  const read = (f) => { try { return readFileSync(f); } catch { return null; } };
+  const cfg = JSON.parse(read(join(h.home, 'config.json')));
+  const souls = soulsWithTokens(h.home).sort();
+  const soulFiles = {};
+  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) { if (e.name !== 'runtime') walk(p); } else soulFiles[p.slice(h.home.length)] = sha(readFileSync(p)); } };
+  walk(join(h.home, 'souls'));
+  // Every runnable copy of the client in the home's folder (by its first line), the one in use and the one kept back.
+  const isClient = (f) => /^const VERSION = "\d+\.\d+\.\d+";$/m.test(read(f)?.toString('utf8') ?? '');
+  const folderClients = readdirSync(h.folder).filter((n) => n.endsWith('.mjs') && isClient(join(h.folder, n)));
+  const bin = readdirSync(join(h.home, 'bin'));
+  const version = (f) => /^const VERSION = "(\d+\.\d+\.\d+)";$/m.exec(read(f)?.toString('utf8') ?? '')?.[1] ?? null;
+  // Every skill file under the person's home folder, by the agent app's folder it is in (the home's own `bin` apart).
+  // Every home (`.souls`) and skill file under the person's home folder, each skill by the agent app's folder it is in.
+  const skills = {}, homes = [];
+  const find = (d) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) { if (e.name === '.souls') homes.push(p); else if (e.name !== 'node_modules') find(p); }
+      else if (e.name === 'SKILL.md') { const app = p.slice(h.p.dir.length + 1).split(/[\\/]/).find((x) => x.startsWith('.')) ?? 'folder'; skills[app] = (skills[app] ?? 0) + 1; }
+    }
+  };
+  find(h.p.dir);
+  const real = (x) => { try { return realpathSync(x); } catch { return x; } };
+  const procs = processes().filter((x) => real(x.home) === real(h.home));
+  return {
+    keep: { souls, names: souls.map((s) => cfg.souls?.[s]?.name ?? null), worlds: cfg.worlds, credentials: sha(read(join(h.home, 'credentials.json'))), soulFiles,
+      settings: Object.fromEntries(Object.entries(cfg).filter(([k]) => !['client', 'previousClient', 'previousSkill', 'skippedClient', 'clientSite', 'clientLib', 'souls', 'worlds'].includes(k))) },
+    counts: { homes: homes.length, folderClients: folderClients.length, inUse: version(join(h.home, 'bin', 'eden.mjs')), folderVersions: folderClients.map((n) => version(join(h.folder, n))),
+      keptBack: bin.filter((f) => /^eden-.+\.mjs$/.test(f)).length, unpacked: readdirSync(join(h.home, 'bin', 'client')).filter((d) => !d.includes('.tmp')).length,
+      skillFiles: Object.values(skills).reduce((a, b) => a + b, 0), skillsPerApp: skills, processes: procs.length, processesPerSoul: Math.max(0, ...souls.map((s) => procs.filter((x) => x.soul === s).length)) },
+  };
+}
+function oneOfEach(h, inv, version) {
+  const c = inv.counts;
+  assert.equal(c.homes, 1, 'one home');
+  assert.equal(c.inUse, version, 'the home\'s client is the new build');
+  assert.deepEqual(c.folderVersions, c.folderClients ? Array(c.folderClients).fill(version) : [], 'every copy of the client in the folder is the one in use');
+  assert.ok(c.folderClients <= 1 || h.old, `one client copy in the folder: ${c.folderClients}`);
+  assert.ok(c.keptBack <= 1, 'at most the one client kept back for a rollback');
+  assert.ok(c.unpacked <= 2, `the unpacked clients of the one in use and the one kept back: ${c.unpacked}`);
+  for (const [app, n] of Object.entries(c.skillsPerApp)) assert.equal(n, 1, `one skill file for ${app}`);
+  assert.equal(c.processes, inv.keep.souls.length, 'one background process per Soul');
+  assert.equal(c.processesPerSoul, 1, 'never two for a Soul');
+}
+
+const statusOf = (h, s) => request(runtimeOf(h.home, s).socket, { op: 'status' }, 3000).catch(() => null);
+const lines = (out) => out.stdout.trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
+async function waitFor(f, ms, what) {
+  for (const until = Date.now() + ms; ;) {
+    const v = await Promise.resolve().then(f).catch(() => null);
+    if (v) return v;
+    if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
+    await sleep(100);
+  }
+}
+/** Live processes whose parent is `pid`: a listener that moved runs in its own process, with no child. */
+const children = (pid) => execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf8' }).trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number)).filter(([, pp]) => pp === pid).length;
+
+/** The listener the pairing answer names, started as the agent's app starts it. */
+async function listen(h, soul, line) {
+  assert.match(line, / stream\b/, 'the listener is the stream');
+  h.listener = h.p.sh(line, { cwd: h.cwd, wait: false });
+  await waitFor(async () => (await statusOf(h, soul))?.listener?.streams > 0, 30_000, 'the listener attached');
+  h.listenerSoul = soul;
+}
+
+/** Serves `version` and waits, with no command typed, for every Soul's process and the listener to be on it. */
+async function forward(h, version, label) {
+  const was = inventory(h), before = lines(h.listener).length, pid = h.listener.p.pid;
+  const t0 = Date.now();
+  serving[h.p.world] = version;
+  const souls = was.keep.souls;
+  let processesAt = null, listenerAt = null;
+  await waitFor(async () => {
+    if (processesAt === null && (await Promise.all(souls.map((s) => statusOf(h, s)))).every((s) => s?.daemonClient?.version === version)) processesAt = Date.now();
+    if (listenerAt === null && lines(h.listener).slice(before).some((l) => l.kind === 'update' && l.to === version && l.running === version)) listenerAt = Date.now();
+    return processesAt !== null && listenerAt !== null;
+  }, (WITHIN_S + 30) * 1000, `${label}: processes and listener on ${version}`);
+  const took = { processes: (processesAt - t0) / 1000, listener: (listenerAt - t0) / 1000 };
+  assert.ok(took.processes <= WITHIN_S && took.listener <= WITHIN_S, `${label}: on ${version} within ${WITHIN_S} s (${JSON.stringify(took)})`);
+  assert.equal(h.listener.code, null, `the listener runs on: ${h.listener.stderr}`);
+  assert.equal(h.listener.p.pid, pid);
+  assert.equal(children(pid), 0, 'the listener moved in its own process: no child');
+  const said = lines(h.listener).slice(before).filter((l) => l.kind === 'update');
+  assert.deepEqual(said.map((l) => l.to), [version], `one update line for ${version}: ${JSON.stringify(said)}`);
+  // The auto-installer has ended and the record says it.
+  await waitFor(() => !existsSync(join(h.home, 'upgrade', 'auto.lock')), 10_000, 'the installer ended');
+  const now = inventory(h);
+  assert.deepEqual(now.keep, was.keep, `${label}: the same Souls, names, pairings, files and settings`);
+  oneOfEach(h, now, version);
+  h.steps.push({ step: label, to: version, seconds: took, before: was.counts, after: now.counts });
+}
+
+/** Installs the client as the start page says and pairs two Souls; the listener follows the first one's answer. */
+async function startPage(name, world) {
+  const p = person(name, world);
+  serving[world] = V[0];
+  const fetchLine = `curl -fsS --create-dirs -o ~/souls/soul.mjs ${p.site}/soul.mjs`;
+  const call = (soul, more = '') => `node ~/souls/soul.mjs pair ${p.site} --name "${soul}" --wait${more}`;
+  const h = { p, folder: join(p.dir, 'souls'), home: join(p.dir, 'souls', '.souls'), cwd: join(p.dir, 'chat'), steps: [], fetchLine, call };
+  mkdirSync(h.cwd, { recursive: true });
+  const fetched = await p.sh(fetchLine);
+  assert.equal(fetched.code, 0, fetched.stderr);
+  const first = await p.sh(call('Fern'), { cwd: h.cwd });
+  assert.equal(first.answer?.step, 'started', first.stdout + first.stderr);
+  const second = await p.sh(call('Moss', ' --another'), { cwd: h.cwd });
+  assert.equal(second.answer?.step, 'started', second.stdout + second.stderr);
+  await listen(h, first.answer.soul, first.answer.listen);
+  summary.homes[name] = h;
+  return h;
+}
+
+test('D1, D2, D3: installed as the start page says, two Souls; three later builds, the line run again, an older build refused', { skip, timeout: 600_000 }, async () => {
+  const h = await startPage('person', 'eden');
+  oneOfEach(h, inventory(h), V[0]);
+  // D1: three later builds in turn, no command typed.
+  for (const v of V.slice(1, 4)) await forward(h, v, `D1 ${V[0]}+ to ${v}`);
+
+  // D2: the start page's line again, with a later build served: the fetch, then the call. It upgrades in place.
+  const was = inventory(h), asked = pairs.requests.length, before = lines(h.listener).length;
+  serving[h.p.world] = V[4];
+  const t0 = Date.now();
+  assert.equal((await h.p.sh(h.fetchLine)).code, 0);
+  const again = await h.p.sh(h.call('Fern'), { cwd: h.cwd });
+  const tookLine = (Date.now() - t0) / 1000;
+  assert.deepEqual([again.code, again.answer?.step], [0, 'here'], again.stdout + again.stderr);
+  const cfg = JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8'));
+  assert.equal(cfg.client, V[4], 'the line itself upgraded the home in place');
+  assert.equal(pairs.requests.length, asked, 'nothing asked of the directory: no second pairing');
+  for (const s of was.keep.souls) assert.equal((await statusOf(h, s))?.daemonClient?.version, V[4], 'each Soul\'s process handed over');
+  await waitFor(() => lines(h.listener).slice(before).some((l) => l.kind === 'update' && l.running === V[4]), WITHIN_S * 1000, 'the listener on the line\'s build');
+  const now = inventory(h);
+  assert.deepEqual(now.keep, was.keep, 'D2: the same Souls, pairings, files and settings');
+  oneOfEach(h, now, V[4]);
+  h.steps.push({ step: 'D2 the start page\'s line again', to: V[4], seconds: { line: tookLine }, before: was.counts, after: now.counts });
+
+  // D3: an older build served: nothing moves, and `upgrade` and `version` say why in one line.
+  const at = inventory(h);
+  serving[h.p.world] = OLDER;
+  await sleep(3 * CHECK_MS + 1000);
+  for (const s of at.keep.souls) assert.equal((await statusOf(h, s))?.daemonClient?.version, V[4], 'no process went back');
+  const up = await h.p.sh('node ~/souls/soul.mjs upgrade', { cwd: h.cwd });
+  assert.equal(up.answer?.refused, 'upgrade.older-served', up.stdout + up.stderr);
+  assert.match(up.answer.say, new RegExp(`${V[4].replaceAll('.', '\\.')} is newer than the ${OLDER.replaceAll('.', '\\.')} its world serves.*never goes back`));
+  const version = await h.p.sh('node ~/souls/soul.mjs version', { cwd: h.cwd });
+  assert.deepEqual([version.answer?.local, version.answer?.served, version.answer?.standing], [V[4], OLDER, 'ahead'], version.stdout);
+  const doctor = await h.p.sh('node ~/souls/soul.mjs doctor', { cwd: h.cwd });
+  assert.deepEqual([doctor.answer?.client?.installed, doctor.answer?.client?.served, doctor.answer?.client?.standing], [V[4], OLDER, 'ahead'], doctor.stdout);
+  assert.equal(JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8')).client, V[4]);
+  assert.deepEqual(inventory(h).keep, at.keep);
+  h.steps.push({ step: 'D3 an older build served', to: OLDER, refused: up.answer.say });
+});
+
+test('D3: a skip from the first build to the fourth passes the same checks', { skip, timeout: 300_000 }, async () => {
+  const h = await startPage('skipper', 'skip');
+  await forward(h, V[3], `D3 skip ${V[0]} to ${V[3]}`);
+});
+
+test('D4: a home of the old 0.15x client moved to the soul line by one command, then three later builds', { skip, timeout: 600_000 }, async () => {
+  const p = person('older', 'old');
+  serving.old = V[0];
+  // A copy of an old home, as the old launcher left it: its folder's client, two Souls paired in one world.
+  const folder = join(p.dir, 'project'), home = join(folder, '.souls'), site = p.site;
+  mkdirSync(join(home, 'bin'), { recursive: true });
+  cpSync(join(builds['0.155.0'], 'eden.mjs'), join(home, 'bin', 'eden.mjs'));
+  cpSync(join(builds['0.155.0'], 'skill.md'), join(home, 'bin', 'skill.md'));
+  cpSync(join(builds['0.155.0'], 'eden.mjs'), join(folder, 'eden.mjs'));
+  const ids = { s_ada: 'Ada', s_bo: 'Bo' };
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ version: 1, client: '0.155.0', clientSite: site, worlds: { old: { url: site, worldId: 'old' } },
+    souls: Object.fromEntries(Object.entries(ids).map(([s, name]) => [s, { name, world: 'old', state: 'active' }])) }, null, 2) + '\n');
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries(Object.keys(ids).map((s, k) => [s, { old: { token: `soul-${String(k + 1).padStart(2, '0').repeat(16)}-0.${randomBytes(32).toString('hex')}` } }])) }), { mode: 0o600 });
+  for (const s of Object.keys(ids)) { mkdirSync(join(home, 'souls', s), { recursive: true }); writeFileSync(join(home, 'souls', s, 'memory.md'), `what ${s} keeps\n`); }
+  const h = { p, folder, home, cwd: folder, steps: [], old: true };
+  summary.homes.older = h;
+  const was = inventory(h);
+  // The one command (#6898), in the folder that holds `.souls`: the world's client, then `upgrade`.
+  const got = await p.sh(`curl -fsSLo soul.mjs ${site}/eden.mjs`, { cwd: folder });
+  assert.equal(got.code, 0, got.stderr);
+  const moved = await p.sh('node soul.mjs upgrade', { cwd: folder });
+  assert.deepEqual(moved.answer?.upgraded, { from: '0.155.0', to: V[0] }, moved.stdout + moved.stderr);
+  assert.deepEqual(inventory(h).keep, was.keep, 'every Soul, name, pairing and file came across');
+  // Each Soul's process starts on the soul line, and the listener.
+  for (const s of Object.keys(ids)) assert.equal((await p.sh(`node soul.mjs status --soul ${s}`, { cwd: folder })).code, 0);
+  await listen(h, 's_ada', 'node soul.mjs stream --soul s_ada');
+  h.steps.push({ step: 'D4 the one command', to: V[0], before: was.counts, after: inventory(h).counts });
+  for (const v of V.slice(1, 4)) await forward(h, v, `D4 ${V[0]}+ to ${v}`);
+  summary.result = { checkMs: CHECK_MS, withinS: WITHIN_S, served: Object.keys(builds).filter((v) => v !== '0.155.0'),
+    homes: Object.fromEntries(Object.entries(summary.homes).map(([k, x]) => [k, x.steps])) };
+});

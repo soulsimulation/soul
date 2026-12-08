@@ -76,6 +76,34 @@ test('a daemon restarted under the stream is said, and its open messages read ag
   assert.deepEqual(asked.filter((r) => r.op === 'stream').map((r) => r.since), [undefined, 9, undefined]);
 });
 
+test('souls#6839: a daemon gone or restarted on the home\'s newer client moves the listener on, presence kept; the client it moves to says it once', async () => {
+  // The hand-over stops the daemon: the read fails, the home's client is newer, the stream ends with what it carries.
+  const gone = await run([
+    { ok: true, cursor: 4, daemon: 1, lines: [{ kind: 'mail', id: 'm_1', text: 'hi', at: 1, replay: true }] },
+    Object.assign(new Error('daemon-closed'), { code: 'daemon-closed' }),
+  ], { moved: () => '1.1.0' });
+  // (the first read, from the same daemon, does not move it: only a gone or restarted daemon is a hand-over)
+  assert.deepEqual(gone.code, { moved: '1.1.0', carry: { id: 'st1', session: 'p1', printed: ['m_1'], toldTo: [] } });
+  assert.deepEqual(gone.printed.map((l) => l.kind), ['mail'], 'no error line for the move');
+  assert.deepEqual(gone.asked.filter((r) => r.op === 'presence').map((r) => r.do), ['claim'], 'presence is not released');
+  // A daemon restarted on the new client with a batch: the batch is printed (its own update line left to the new
+  // client), then the stream moves.
+  const restarted = await run([
+    { ok: true, cursor: 4, daemon: 1, lines: [] },
+    { ok: true, cursor: 1, daemon: 2, lines: [{ kind: 'wake', wakeId: 'w-1', why: 'bell' }, { kind: 'update', from: '1.0.0', to: '1.1.0', say: 'moved' }] },
+  ], { moved: () => '1.1.0' });
+  assert.equal(restarted.code.moved, '1.1.0');
+  assert.deepEqual(restarted.printed.map((l) => l.kind), ['wake']);
+  // The client it moved to: one update line, the same stream and session, nothing printed twice.
+  const moved = await run([
+    { ok: true, cursor: 2, daemon: 2, lines: [{ kind: 'mail', id: 'm_1', text: 'hi', at: 1, replay: true }, { kind: 'update', from: '1.0.0', to: '1.1.0', say: 'moved' }, { kind: 'mail', id: 'm_2', text: 'new', at: 2 }] },
+  ], { id: 'other', session: 'other', moved: () => null, carried: { ...gone.code.carry, moved: { from: '1.0.0', to: '1.1.0' } }, update: Promise.resolve({ from: '1.0.0', to: '1.1.0' }) });
+  assert.equal(moved.code, 0);
+  assert.deepEqual(moved.printed.map((l) => [l.kind, l.to ?? l.id ?? null]), [['update', '1.1.0'], ['mail', 'm_2'], ['stopped', null]]);
+  assert.deepEqual([moved.printed[0].from, moved.printed[0].running], ['1.0.0', '1.1.0']);
+  assert.ok(moved.asked.every((r) => (r.op === 'presence' ? r.sessionId === 'p1' : r.stream === 'st1')), 'the same stream and session');
+});
+
 test('--next exits after its first lines; --kinds is passed to the daemon; an update and heartbeats are lines', async () => {
   const next = await run([{ ok: true, cursor: 3, daemon: 1, lines: [] }, { ok: true, cursor: 4, daemon: 1, lines: [{ kind: 'mail', id: 'm_1', text: 'run', at: 2, n: 4 }] }, { ok: true, cursor: 5, daemon: 1, lines: [{ kind: 'mail', id: 'm_2', text: 'x', n: 5 }] }],
     { next: true, kinds: ['mail'], update: Promise.resolve({ from: '0.153.0', to: '0.154.0' }) });

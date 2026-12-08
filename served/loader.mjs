@@ -19,6 +19,8 @@
 // - A folder that has its client only under an earlier name gets `soul.mjs`, the name every message gives (K37).
 // - The modules are unpacked once into `.souls/bin/client/<version>-<digest>/` and the thin command runs from there,
 //   so its daemon and its pairing start from files, as they do in the repository.
+// - souls#7088: `pair <world url>` run by a copy newer than the home's client (the start page's line run again, its
+//   fetch a later client) first upgrades the home in place, as `upgrade` does; it never installs a second client.
 // - `pair <world url>` (the url anywhere after `pair`) in a home with no client first installs it (`../src/upgrade/served.mjs`): the world's address
 //   becomes the home's one trusted site, and the client, the skill and the daemon's library are fetched from it, each
 //   checked by length and hash before anything is written. A command whose version has no library yet fetches it.
@@ -228,6 +230,12 @@ else if (args[0] === 'upgrade') {
     // souls#6415: this copy is checked against what the world serves before anything is installed.
     const mine = { version: VERSION, sha256: createHash('sha256').update(readFileSync(self)).digest('hex') };
     try { got = await (await served()).firstInstall({ home, url: site, mine }); } catch (e) { await refused(e); ready = false; }
+    // souls#7088: the start page's line run again on a home that has a client (this copy, just fetched, is newer than
+    // the home's): an upgrade in place, the one `upgrade` makes, before the command; never a second install. A failure
+    // leaves the home as it was and the command runs all the same; the running client installs it at a later check.
+    if (ready && got === null && theirs && lineIn(installed) === LINE && newer(VERSION, theirs)) {
+      try { await (await served()).upgradeBundle({ home, version: theirs }); } catch { /* the home is as it was */ }
+    }
     // #6304: a first install of another version than this copy removes this copy's unpacked files: the home's new
     // client, the world's, runs the command instead.
     if (got && got.client !== VERSION && existsSync(installed)) { await handTo(installed); ready = false; }

@@ -26,7 +26,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { dirname, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { Refused, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
-import { SKILL_COPIES } from './writes.mjs';
+import { FOLDER_COPIES, SKILL_COPIES } from './writes.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 
 export const LIB = ['replica.js', 'replica_bg.wasm'];
@@ -90,9 +90,16 @@ export function standingOf({ have, haveLine, soulClient, world, kitProtocol = KI
   if (to && known && (haveLine !== undefined && haveLine !== 'soul' ? to !== have : newer(to, have))) {
     return { standing: 'behind', say: `This world recommends client ${to}: run ${run} to take it (your Souls and memory are kept).`, to, ...(floor ? { floor } : {}) };
   }
+  // souls#7088: a client never goes back by itself; one newer than its world serves stays, and says so.
+  if (to && known && (haveLine === undefined || haveLine === 'soul') && newer(have, to)) {
+    return { standing: 'ahead', say: olderServed(have, to), to, ...(floor ? { floor } : {}) };
+  }
   if (!to && !floor) return { standing: 'unknown', say: 'This client has not heard from its world: run `version` again when the world answers.' };
   return { standing: 'current', say: 'This client is the one its world recommends: nothing to do.', ...(floor ? { floor } : {}) };
 }
+
+/** souls#7088: the one line that says why a served client older than the one in use is not installed. */
+export const olderServed = (have, served) => `This home's client ${have} is newer than the ${served} its world serves, so ${served} is not installed: a client never goes back by itself. Nothing to do; \`${commandPrefix()} upgrade --rollback\` goes back only if the owner asks.`;
 
 /**
  * souls#6435: whether the home installs a client from `site`: https or this machine (as auto.mjs's `trustedSite`), and
@@ -232,7 +239,7 @@ function saved(home) {
   const bin = join(home, 'bin'), at = (d) => { try { return readdirSync(d); } catch { return []; } };
   const files = [join(home, '.gitignore'), join(home, 'config.json'), join(home, 'config.json.tmp'), join(home, KEPT_CONFIG), join(home, `${KEPT_CONFIG}.tmp`), join(bin, 'eden.mjs'), join(bin, 'skill.md'),
     join(bin, '.eden.mjs.next'), join(bin, '.skill.md.next'), ...at(bin).filter((f) => KEPT_FILE.test(f)).map((f) => join(bin, f)),
-    ...SKILL_COPIES.map((rel) => join(dirname(home), rel))];
+    ...SKILL_COPIES.map((rel) => join(dirname(home), rel)), ...FOLDER_COPIES.map((rel) => join(dirname(home), rel))];
   // A path that is a folder is not one of these files: it is left alone, and writing over it fails the install.
   const bytes = (f) => { try { return readFileSync(f); } catch (e) { if (e.code === 'ENOENT') return null; if (e.code === 'EISDIR') return undefined; throw e; } };
   return { files: new Map(files.map((f) => [f, bytes(f)]).filter(([, b]) => b !== undefined)), bin: existsSync(bin), libs: at(join(bin, 'lib')), upgrade: existsSync(join(home, 'upgrade')) };
@@ -290,8 +297,28 @@ function installing(home, site, c, got) {
     x.clientLib = Object.fromEntries(Object.entries({ ...x.clientLib, [c.version]: lib }).filter(([v]) => v === c.version || v === x.previousClient));
   });
   for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f)) writeFileSync(f, got['skill.md']); }
+  putFolderCopies(home, got['eden.mjs'], (v, line) => line !== 'soul' || newer(c.version, v));
   try { prune(home, cfg); } catch { /* the client's own files: removed by the next install */ }
   return cfg;
+}
+
+/**
+ * souls#7088: the folder's copies of the client (`~/souls/soul.mjs`, and an earlier name beside it), replaced in place by
+ * `bytes` where a served client is there and `replace(itsVersion, itsLine)` says so: the home keeps one client, the one
+ * every name of it runs, and `doctor` finds no older copy. A file that is not a served client (2.36.x, anything else)
+ * is left as it is.
+ */
+function putFolderCopies(home, bytes, replace) {
+  for (const rel of FOLDER_COPIES) {
+    const f = join(dirname(home), rel);
+    let text;
+    try { text = readFileSync(f, 'utf8'); } catch { continue; }
+    const v = clientVersion(text);
+    if (!v || !/^const FILES = /m.test(text) || !replace(v, lineIn(text))) continue;
+    const tmp = join(dirname(f), `.${rel}.${process.pid}.tmp`); // the name the loader knows as the client's own
+    writeFileSync(tmp, bytes, { mode: 0o755 });
+    renameSync(tmp, f);
+  }
 }
 
 /**
@@ -453,8 +480,10 @@ async function bundleStep({ home, version, within, still = null }) {
   // the version the owner passed over (`skippedClient`) is taken all the same.
   if (!c || !servedIsNewer(home, c.version, have) || (c.version === cfg.skippedClient && !under)) {
     await libFor(home, have).catch(() => null);
-    const refreshed = refreshCopies(home);
-    return { current: true, version: have, served: c?.version ?? answers[0].soulClient.version, ...held, ...(refreshed.length ? { refreshed } : {}) };
+    const refreshed = refreshCopies(home), served = c?.version ?? answers[0].soulClient.version;
+    // souls#7088: a served client older than the one in use (same line) is refused, with the line saying why.
+    const back = X_Y_Z.test(served ?? '') && X_Y_Z.test(have ?? '') && !offLine(home) && newer(have, served) ? { refused: 'upgrade.older-served', say: olderServed(have, served) } : {};
+    return { current: true, version: have, served, ...back, ...held, ...(refreshed.length ? { refreshed } : {}) };
   }
   const now = install(home, site, c, await fetchChecked(w.from, c));
   return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...held, handedOver: await handOver(home, { still }) };
@@ -464,7 +493,11 @@ async function bundleStep({ home, version, within, still = null }) {
 // first). `status` and `look` say `update` too: they ask the home's site what it serves (souls.mjs), not the platform
 // feed, which is read every 6 h.
 // #6436: SOULS_CLIENT_CHECK_MS is a test's shorter interval (at least 1 s), nothing else.
-export const CHECK_EVERY_MS = Math.max(Number(process.env.SOULS_CLIENT_CHECK_MS) || 10 * 60_000, 1000), CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
+// souls#6839/#7088: the site's answer is kept a minute, so a home asks its site at most once a minute, however many
+// Souls and commands it has; each running process looks at the kept answer every CHECK_TICK_MS (a file read, no
+// request), so a newer client is seen within CHECK_EVERY_MS + CHECK_TICK_MS of being served (65 s), and installed then.
+export const CHECK_EVERY_MS = Math.max(Number(process.env.SOULS_CLIENT_CHECK_MS) || 60_000, 1000), CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
+export const CHECK_TICK_MS = Math.min(5000, Math.max(250, Math.floor(CHECK_EVERY_MS / 4)));
 /** #6436: what the running client's own install did last (auto.mjs). */
 export const AUTO_RECORD = join('upgrade', 'auto.json');
 
@@ -519,6 +552,8 @@ export async function revertServed(home, { from, to, still = null }) {
   const bin = join(home, 'bin'), kept = join(bin, `eden-${from}.mjs`), cfg = readConfig(home);
   if (cfg.client !== to || !existsSync(kept) || !existsSync(join(home, KEPT_CONFIG))) throw new Refused('upgrade.not-kept', `the client ${from} was not kept back`);
   const was = JSON.parse(readFileSync(join(home, KEPT_CONFIG), 'utf8'));
+  // souls#7088: the folder's copies the install moved to `to` go back with it.
+  putFolderCopies(home, readFileSync(kept), (v) => v === to);
   renameSync(kept, join(bin, 'eden.mjs'));
   const skill = cfg.previousSkill ? join(bin, `skill-${cfg.previousSkill}.md`) : null;
   if (skill && existsSync(skill)) {

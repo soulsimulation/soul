@@ -32,6 +32,7 @@ import { reapable } from './daemons.mjs';
 import { historyOf } from '../pair/address.mjs';
 import { call } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { clientVersions, keptStanding } from '../upgrade/served.mjs';
 
 export const LAST_GOOD = 'config.last-good.json';
 const CONFIG = 'config.json';
@@ -440,6 +441,20 @@ async function startProblems(home, fixed, { start = (soul) => call(home, soul, {
   return out;
 }
 
+/**
+ * souls#7088: which client the home has installed, which its world serves (the kept check, no request) and what to do,
+ * as `version` says it: `{installed, served, standing, say}`. Null for a home with no client of its own.
+ */
+export function clientSaid(home) {
+  try {
+    const v = clientVersions(home);
+    if (!v.local) return null;
+    const s = keptStanding(home);
+    return { installed: v.local, served: v.served, standing: s?.standing ?? 'unknown',
+      say: s?.say ?? `This home's client is ${v.local}; its world has not been asked yet: \`${commandPrefix()} version\` asks it.` };
+  } catch { return null; }
+}
+
 const plainly = (problems) => (problems.length ? problems.map((p) => p.say).join(' ') : 'Nothing is wrong with this home that doctor can see.');
 /** souls#6570: the older homes, after the faults; never among them. */
 const elsewhereOf = (d) => (d.also?.length ? { also: d.also } : {});
@@ -453,8 +468,9 @@ export async function doctorCommand(home, args = [], options = {}) {
   const before = await diagnose(home, options);
   let reap; try { reap = reapable({ home, ...options }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
   const reaping = reap.daemons?.length || reap.children?.length ? { reap: { ...reap, then: 'reap' } } : {};
+  const client = clientSaid(home);
   if (!fix) {
-    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,
+    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(client ? { client } : {}), ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,
       say: plainly(before.problems) + alsoSaid(before),
       ...(before.problems.some((p) => p.repair === 'fix') ? { then: 'doctor --fix' } : {}) };
   }
