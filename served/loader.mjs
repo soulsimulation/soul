@@ -23,7 +23,8 @@
 //   checked by length and hash before anything is written. A command whose version has no library yet fetches it.
 //   `cast up` installs the same way from its world (`--world`, else the cast file's), souls#6841.
 // - `upgrade`: a newer client from that site (served.mjs), then R18's `main` (`../src/upgrade/upgrade.mjs`), which
-//   brings the home's Souls of today's client across; `upgrade --rollback`: R18's `main`, then the daemons hand over.
+//   brings the home's Souls of today's client across. Run by a copy over a home whose client is of another line
+//   (0.15x), it does not hand off: it moves the home to what its site serves (souls#6898); `upgrade --rollback`: R18's `main`, then the daemons hand over.
 //   `ok` is the client step's: a Soul that could not cross is reported on its own, under `home.souls`.
 //   `upgrade --from [<folder>]`: a `soul` release unpacked on this machine (this copy's folder when none is named),
 //   checked and installed into a home that has a client already, before a world serves it (served.mjs installFrom).
@@ -99,7 +100,11 @@ const theirs = real(self) !== real(installed) && versionIn(installed);
 // 5 Dec: numbers are compared within a line (LINE, build.mjs): an installed client of another line is the home's
 // choice and this copy hands off to it. `upgrade --from` installs this copy's release whatever the numbers say.
 const lineIn = (file) => { try { return /^const LINE = "([a-z][a-z0-9-]*)";$/m.exec(readFileSync(file, 'utf8'))?.[1] ?? null; } catch { return null; } };
-const explicit = args[0] === 'upgrade' && args.includes('--from');
+// souls#6898: and `upgrade` run by this copy over a home whose client is of another line (a souls-tree build, 0.15x; the
+// 2.36 client is never handed to) moves the home to what its site serves: the old client's own `upgrade` compares
+// numbers and never takes a lower one. Its rollback is the home's client's, as before.
+const crossLine = args[0] === 'upgrade' && !args.includes('--rollback') && lineIn(installed) !== LINE;
+const explicit = args[0] === 'upgrade' && (args.includes('--from') || crossLine);
 // souls#6423: the hand-off runs the home's client in this process, with the words it would have been started with, so a
 // stop sent to the command reaches the command. What it does decides the exit; nothing of this copy runs after it.
 const handOff = theirs && !explicit && (lineIn(installed) !== LINE || !newer(VERSION, theirs));
