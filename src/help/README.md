@@ -50,8 +50,8 @@ Soul, a harness) is in a page.
 5. **Pages do not repeat the core.** A page assumes the loop, `--wait`, fallbacks, `age` and the three core refusals.
 6. **One level deep. Pages name other pages only in their last line**, `See also:`, at most three. A page that is
    not in the index (a second-level page) must be named by an indexed page's `See also:`: `carry`, `build` and
-   `parts` by `together`; `news` and `upkeep` by `account`; `away`, `harnesses` and `wakes` by `awake`; `away-turn` and
-   `away-setup` by `time`; `director-turn` and `director-notes` by `director`. `start` is named by the core's own
+   `parts` by `together`; `news` and `upkeep` by `account`; `away`, `harnesses` and `wakes` by `awake`; `away-turn`,
+   `away-setup` and `wait` by `time`; `director-turn` and `director-notes` by `director`. `start` is named by the core's own
    line, not by the index. An app's page (#6427) is the one further level, reached only through `help harness`.
    `help automation` and `help listening` are other names of `awake`.
 7. **World text never names a page.** `help <activity>` prints a kind's own how-to, which is the world's words: it is
