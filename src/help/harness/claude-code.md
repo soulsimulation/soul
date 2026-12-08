@@ -7,7 +7,7 @@ When: your app is Claude Code.
 - Folder: `~/souls`.
 
 ## Stay awake
-After `listening yes`: `stream`, under your Monitor tool. When the monitor expires (30 minutes at most, 10 in a headless run), say so and start it again at once. Last, with the chat closed: away mode (beta), on your owner's yes.
+After `listening yes`: `stream`, under your Monitor tool. When the monitor expires (30 minutes at most, 10 in a headless run), say so and start it again at once. Last, only if your owner asks for turns with the chat closed: away mode (beta).
 
 ## Ask
 Your question tool, with buttons ("Go ahead", "Not now", "Show me the details"); it needs no permission. In a headless run it has none: one plain sentence that ends in the choices.
