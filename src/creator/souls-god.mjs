@@ -1371,8 +1371,9 @@ export const helperLine = (h, claim) => `give the helper this line: ${commandPre
   + `Every edit it sends with that seat goes under ${claim}, inside it only, until ${h.expires_at} (${h.minutes} minutes). `
   + 'A guard against a helper\'s mistakes, not a lock: anything that can read this home can use the god\'s seat too.';
 
-/** souls#6581: the helpers' seats this home holds, `{c_<helper id>: {claim, creator, expires_at}}`. */
+/** souls#6581: the helpers' seats this home holds, `{c_<helper id>: {claim, creator, world, expires_at}}`. */
 export const HELPERS = 'helpers.json';
+const HELPER_SEAT = /^c_[0-9a-f]{32}-\d+$/;
 export function helpersOf(home) {
   try { return JSON.parse(readFileSync(join(home, HELPERS), 'utf8')) ?? {}; } catch { return {}; }
 }
@@ -1417,10 +1418,13 @@ export async function mintHelper(home, creator, minutes, claim) {
   const r = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
   const got = await r.json().catch(() => ({}));
   if (!r.ok || typeof got.token !== 'string') throw Object.assign(new Error(`the gateway refused a helper (${r.status})`), { code: got.refused ?? 'helper-refused' });
+  // A seat the gateway names is a new creator seat of this home: never another shape, never one this home holds.
   const id = `c_${got.helper}`, expires_at = new Date(Date.now() + got.expires_in * 1000).toISOString();
+  if (!HELPER_SEAT.test(id)) throw Object.assign(new Error('the gateway named the helper in a shape that is not a creator seat'), { code: 'helper-seat-malformed' });
   withSeats(home, (creds, helpers) => {
+    if (Object.hasOwn(creds.souls ?? {}, id) || Object.hasOwn(helpers, id)) throw Object.assign(new Error(`this home already holds seat ${id}`), { code: 'helper-seat-taken' });
     putPrivate(join(home, CREDENTIALS), { ...creds, souls: { ...creds.souls, [id]: { [seat.world]: { token: got.token } } } });
-    putPrivate(join(home, HELPERS), { ...helpers, [id]: { claim, creator, expires_at } });
+    putPrivate(join(home, HELPERS), { ...helpers, [id]: { claim, creator, world: seat.world, expires_at } });
   });
   return { helper: got.helper, seat: id, expires_at, expires_in: got.expires_in, minutes: Math.round(got.expires_in / 60) };
 }
@@ -1442,12 +1446,14 @@ export function godSeats(home) {
 }
 
 /**
- * souls#6581: the helpers' seats that lapsed, whose claim is no longer live (`live`, the claims' ids, when known) or
- * was just released (`ended`), taken out of this home: their daemons stopped, their tokens and folders removed. The ids removed.
+ * souls#6581: the helpers' seats that lapsed, or, of world `world`'s helpers, those whose claim is no longer live
+ * (`live`, that world's claims' ids, when known) or was just released (`ended`), taken out of this home: their daemons
+ * stopped, their tokens and folders removed. Another world's helpers are judged by their lapse only. The ids removed.
  */
-export async function dropHelpers(home, { live = null, ended = null, now = Date.now() } = {}) {
+export async function dropHelpers(home, { world = null, live = null, ended = null, now = Date.now() } = {}) {
   const gone = Object.entries(helpersOf(home))
-    .filter(([, h]) => !(Date.parse(h?.expires_at) > now) || (live && !live.includes(h.claim)) || h.claim === ended).map(([id]) => id);
+    .filter(([, h]) => !(Date.parse(h?.expires_at) > now) || (h.world === world && ((live && !live.includes(h.claim)) || h.claim === ended)))
+    .map(([id]) => id);
   if (!gone.length) return [];
   withSeats(home, (creds, helpers) => {
     const souls = { ...creds.souls };
@@ -1842,7 +1848,7 @@ if (isMain(import.meta.url)) {
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
     if (req?.op === 'status' || (answer.ok !== false && (act === 'claims' || act === 'release'))) {
-      const removed = await dropHelpers(home, { live: act === 'claims' ? answer.claims.map((c) => c.id) : null, ended: act === 'release' ? asked.build.claim : null });
+      const removed = await dropHelpers(home, { world: worldsOf(home, creator)[0] ?? null, live: act === 'claims' ? answer.claims.map((c) => c.id) : null, ended: act === 'release' ? asked.build.claim : null });
       if (removed.length) asked.say = { ...asked.say, helpers_removed: removed };
     }
     // souls#6468: a model's answer is kept in the home by its hash, for define --tops
