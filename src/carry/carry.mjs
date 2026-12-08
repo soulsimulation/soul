@@ -13,7 +13,9 @@
 //                                     side, where `part take` and `carry lift` both admit it), beside it along its
 //                                     own x (1.2 m), or to the n-th side carrier's place, beside a grip between its
 //                                     ends; front or back --out <m>: that far off its line, away from the middle of what
-//                                     it is seated in (an unseated part comes down at its carriers' middle: outside)
+//                                     it is seated in (an unseated part comes down at its carriers' middle: outside);
+//                                     left or right --out <m>: beside it, that far off its line the same way (a frame's
+//                                     holder clear of the carriers at the seated beams' ends, souls#7000)
 //   carry grip <load> left|right <n>  beside its n-th grip between its ends, from its back: a side carrier's (spot.mjs)
 //   carry lift <crew id> <load id>    lifts a load with the crew (`carry:lift`)
 //   carry to <crew id> <x,z | thing id> [<slot>] [--go <time>]   walks this Soul so the crew's load reaches there (its
@@ -195,9 +197,12 @@ export function gripSpot(at, load, end, from = null, away = null, floor = false)
     return [mid[0] + line[0] * along - line[1] * across, mid[2] + line[1] * along + line[0] * across];
   }
   if (end === 'left' || end === 'right') {
-    // Beside it, along its own x (a frame's face, a beam's side): a holder's place.
-    const x = unit(turn(rot, [M, 0, 0])), d = (from ?? BESIDE) * sign;
-    return [mid[0] + x[0] * d, mid[2] + x[1] * d];
+    // Beside it, along its own x (a frame's face, a beam's side): a holder's place. With `away` (souls#7000), off its
+    // own line too, across that x, on the side away from `away.from`, as a front or back is below.
+    const x = unit(turn(rot, [M, 0, 0])), d = (from ?? BESIDE) * sign, p = [mid[0] + x[0] * d, mid[2] + x[1] * d];
+    if (!away) return p;
+    const n = [-x[1], x[0]], s = Math.sign((mid[0] - away.from[0]) * n[0] + (mid[2] - away.from[1]) * n[1]) || 1;
+    return [p[0] + n[0] * away.by * s, p[1] + n[1] * away.by * s];
   }
   const d = from != null ? from * sign : edges ? (load.hold + STANDING_OFF) * sign
     : load && (lies || floor) ? load.places[end === 'front' ? 1 : 0] : STANDING_FROM * sign;
@@ -685,14 +690,16 @@ function intentsOf(req, ctx) {
       }
       const from = req.from === undefined ? null : Number(req.from);
       if (from !== null && !(from > 0 && from < 10)) return no('carry-usage', '--from <metres, 0 to 10>');
+      if (req.n !== undefined && req.out !== undefined) return no('carry-usage', '--out stands a part\'s front, back, left or right off its line; a side carrier\'s place (left|right <n>) is not moved');
       if (req.n !== undefined && (req.end === 'left' || req.end === 'right')) {
         // A side carrier's place (spot.mjs): beside the load's n-th grip between its ends, from its back.
         const s = /^[1-4]$/.test(String(req.n)) ? sideSpot(at, loadOf(kinds[kindOf(req.thing)]), req.end, Number(req.n)) : null;
         return s ? [walk(ns, ground, s)] : no('carry-grip-unknown', `${req.thing} has no grip ${req.n} between its ends (count from its back, 1 to ${loadOf(kinds[kindOf(req.thing)])?.inner.length ?? 0})`);
       }
-      // --out: off the line, outside what the part is seated in (a rail lifted off its posts comes down clear of them).
+      // --out: off the line, outside what the part is seated in (a rail lifted off its posts comes down clear of them;
+      // a frame's holder stands clear of the carriers at the seated beams' ends, souls#7000).
       const out = req.out === undefined ? null : Number(req.out);
-      if (out !== null && !(out > 0 && out < 5 && (req.end === 'front' || req.end === 'back'))) return no('carry-usage', 'front|back --out <metres, 0 to 5>');
+      if (out !== null && !(out > 0 && out < 5 && ['front', 'back', 'left', 'right'].includes(req.end))) return no('carry-usage', 'front|back|left|right --out <metres, 0 to 5>');
       const bay = out === null ? null : ctx.parentOf?.(req.thing), bayAt = bay && bay !== ground ? placeOf(bay) : null;
       if (out !== null && !bayAt) return no('carry-out-unseated', `${req.thing} is not seated in anything here: --out stands outside what a part is seated in`);
       const away = bayAt ? { by: out * M, from: [bayAt.pos[0], bayAt.pos[2]] } : null;
