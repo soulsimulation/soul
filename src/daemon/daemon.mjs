@@ -207,7 +207,7 @@ import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
 import { feederFor } from '../memory/feeder.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
-import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard } from '../together/members.mjs';
+import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { JOIN_NEAR_M, busyIn, crewLoad, freeText, memberNext, openNear, toJoinLines, wantedNear } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { due, onEvent as dueOnEvent, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -949,6 +949,7 @@ function syncAnswer(sock, n, refused, bytes) {
   const { waiters } = syncing;
   syncing = null;
   hearing();
+  turnsSeen();
   const behind = (done.kind === 'refresh' || done.kind === 'follow') && followsAgain({ at: sequenceOf(copyVersion), owed, again });
   // A waiter is owed the version the newest entry or receipt named when it asked (`need`), not one named since: in a
   // busy world `owed` moves on during every follow, and chasing it held each command until its refresh gave up.
@@ -1380,6 +1381,15 @@ function onEntry(e) {
     for (const n of memberNotes(e, mine)) note({ ...n, sequence: e.sequence });
   }
   if (events.length) remember([{ sequence: e.sequence, at: e.at, actor, events }]);
+}
+
+/** souls#6485: a `your turn` note when the copy shows this Soul newly holding a thing's turn (its `roles.now.floor` link). */
+let myTurns = new Set();
+function turnsSeen() {
+  const rows = rowsOf(copy), kinds = heldKinds();
+  const now = turnsHeld(rows, { mine: mineIn(rows), entryOf: (r) => kinds[r.entry ?? r.kind] ?? null });
+  for (const n of turnNotes(rows, myTurns, now)) note(n);
+  myTurns = now;
 }
 
 /** Heard utterances for an answer: the speaker's name from the copy beside its id. */

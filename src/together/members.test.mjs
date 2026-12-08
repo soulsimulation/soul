@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 // The pin Eden serves its dance by (the client names no activity of its own).
 const DANCE = 'eden:dance_together_activity@1220543a9d3587368b26535d8be47d25e08f30ba23549b9adf3a312b91da91ad3731';
-import { activityCard, doingLines, memberNotes, shownEvent, slotsCard } from './members.mjs';
+import { activityCard, doingLines, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const [me, meBody, bo, boBody, dance, crew, beam, bay, ground] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
@@ -167,4 +167,26 @@ test('look says plainly why this Soul is alone in an activity and what it can do
   const gone = new Map([...rows].filter(([k]) => k !== dance));
   const [late] = memberNotes(entry('souls:activity-left'), mine).map((n) => shownEvent(gone, n, { mine, kinds: new Map([[dance, DANCE]]) }));
   assert.equal(late.note, 'Bo left the dance-together');
+});
+
+test('souls#6485: the Soul a turn passes to gets one `your turn` note with the thing\'s id; the others get none', () => {
+  // A table whose entry names its turn in roles.now.floor; the turn link ends at a Soul (a player of the table).
+  const TABLE = { kind: 'eden:card_table', links: { player: { from: 'soul' }, turn: { from: 'soul' } }, roles: { player: {}, now: { floor: 'turn' } } };
+  const table = id(20), plain = id(21);
+  const at = (turn) => new Map([
+    [table, { id: table, kind: 'eden:card_table', name: 'card table 1', linked: { 'eden:player': [me, bo], 'eden:turn': turn } }],
+    // a thing with a link of the same name but no turn in its entry is not one
+    [plain, { id: plain, kind: 'eden:bench', linked: { 'eden:turn': [me] } }],
+  ]);
+  const entryOf = (r) => (r.kind === 'eden:card_table' ? TABLE : { kind: 'eden:bench', links: { turn: {} } });
+  const held = (rows, who) => turnsHeld(rows, { mine: who, entryOf });
+  const boTurn = at([bo]), myTurn = at([me]);
+  assert.deepEqual([...held(boTurn, mine)], []);
+  assert.deepEqual([...held(myTurn, mine)], [table]);
+  // passed from Bo to this Soul: one note, the thing by id and name; held still: none again; Bo is told nothing
+  assert.deepEqual(turnNotes(myTurn, held(boTurn, mine), held(myTurn, mine)), [{ kind: 'turn', what: 'your-turn', thing: table, name: 'card table 1', note: 'your turn' }]);
+  assert.deepEqual(turnNotes(myTurn, held(myTurn, mine), held(myTurn, mine)), []);
+  assert.deepEqual(turnNotes(myTurn, held(boTurn, [bo]), held(myTurn, [bo])), []);
+  // a body's turn (a link from the body) is this Soul's too
+  assert.deepEqual([...held(at([meBody]), mine)], [table]);
 });

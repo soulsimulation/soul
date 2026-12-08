@@ -75,6 +75,27 @@ export function memberNotes(entry, mine) {
   return out;
 }
 
+/**
+ * The things whose turn this Soul holds now (souls#6485): each row whose kind entry names a turn in `roles.now.floor`
+ * (a link of most one, passed round its players) and whose links of that kind end at this Soul or its body. `mine`:
+ * this Soul's ids; `entryOf(row)`: a row's kind entry.
+ */
+export function turnsHeld(rows, { mine, entryOf }) {
+  const out = new Set();
+  for (const r of rows.values()) {
+    if (!r.linked) continue;
+    const e = entryOf(r), floor = e?.roles?.now?.floor, ns = String(e?.kind ?? '').split(':')[0];
+    if (typeof floor !== 'string' || !ns) continue;
+    if ((r.linked[`${ns}:${floor}`] ?? []).some((id) => mine.includes(id))) out.add(r.id);
+  }
+  return out;
+}
+
+/** The `your turn` notes for `wait` (souls#6485): one for each thing whose turn this Soul holds now and did not before. */
+export function turnNotes(rows, before, now) {
+  return [...now].filter((id) => !before.has(id)).map((id) => ({ kind: 'turn', what: 'your-turn', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}), note: 'your turn' }));
+}
+
 /** A Soul's or a thing's name in the copy: `you` for this Soul; a Soul by its body's name; else the id itself. */
 export function nameIn(rows, id, mine = []) {
   if (mine.includes(id)) return 'you';
