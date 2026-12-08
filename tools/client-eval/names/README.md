@@ -90,6 +90,10 @@ copy on disk and 0.2 % of Mars's.
 
 **The number #6458 must beat on Eden: 30 of 40 at the first row today; its bar is 34 of 40.**
 
+Re-pinned 7 December 2026 (souls#6869): souls#6862 changed Eden's template, so Eden's facts hash is today's; every
+accepted row keeps its id and name. On it, client main `65b322e` scores Eden 32 and Mars 30 of 40 (the about batch
+only, as the set says; Eden's names batches of souls#6458 are patches, not the template).
+
 ### The misses
 
 Every miss, which is the ten worst in each world (a miss at rank 2 is less bad than one with no right row at all). The
