@@ -41,6 +41,11 @@ test('search: at most 2,000 bytes unless --limit; what is left out is counted', 
   assert.equal(a.more, 2 + 8 - a.found.length);
   assert.equal(a.bytes, SEARCH_BYTES);
   assert.equal(searchAnswer({ op: 'find', words: 'row', limit: 8 }, { ok: true, found: many }).found.length, 8, '--limit asks for them all');
+  // what a cut adds (`more`, `bytes`) counts too: no row's length leaves the printed answer past the cap
+  for (let pad = 0; pad < 120; pad++) {
+    const rows = many.map((r) => ({ ...r, path: `${'p'.repeat(200 + pad)} / ${r.name}` }));
+    assert.ok(Buffer.byteLength(JSON.stringify(searchAnswer({ op: 'find', words: 'row' }, { ok: true, found: rows, more: 30 }))) <= SEARCH_BYTES, `pad ${pad}`);
+  }
   assert.equal(searchAnswer({ op: 'find', words: 'row', near: 'nowhere' }, { ok: true, found: many }).code, 'search.near-unknown');
 });
 

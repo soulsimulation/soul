@@ -48,13 +48,15 @@ export function searchAnswer(req, answer, entries = []) {
   const kinds = words ? kindSearch(entries, words, { limit: SEARCH_KINDS }).map((h) => ({ kind: h.row.kind, ...(h.row.category ? { category: h.row.category } : {}), why: h.why.join(' ') })) : [];
   let out = { ...answer, kinds };
   if (req.limit !== undefined) return out;
+  // the answer as printed, with what a cut adds (`more`, `bytes`), is what stays within SEARCH_BYTES
+  const cut = (o, dropped) => (dropped ? { ...o, more: (answer.more ?? 0) + dropped, bytes: SEARCH_BYTES } : o);
   const size = (o) => Buffer.byteLength(JSON.stringify(o));
   let dropped = 0;
-  while (size(out) > SEARCH_BYTES && out.found?.length > 1) {
+  while (size(cut(out, dropped)) > SEARCH_BYTES && out.found?.length > 1) {
     out = { ...out, found: out.found.slice(0, -1) };
     dropped++;
   }
-  return dropped ? { ...out, more: (answer.more ?? 0) + dropped, bytes: SEARCH_BYTES } : out;
+  return cut(out, dropped);
 }
 /** The copy's age fields of an answer, kept on a refusal made of it. */
 const ageOf = (a) => Object.fromEntries(Object.entries(a).filter(([k]) => ['at', 'age', 'stale', 'changed'].includes(k)));
