@@ -79,6 +79,12 @@
 //                                                floors, higher}` geometry.floors rows, or `tops: {refused, detail}`;
 //                                                a model's answer is kept in the home (uploads/<hash>.json) for
 //                                                define --tops: upload, then define --tops
+//   souls-god.mjs adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at x,z | --near <id>)]
+//                                                souls#6466: a model to a usable kind in one command: checked against
+//                                                the world's limits here, uploaded, a record with its bounds, one walk
+//                                                box and its floors; --like borrows a kind's forms and fits its seats
+//                                                and surfaces to the model's own tops (adopt.mjs); the record printed,
+//                                                kept in kinds-own/ to edit and define again, defined, then placed
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
 //   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json
 //   souls-god.mjs import <file>                  such a file's nodes into this world, as edits, parents first
@@ -246,6 +252,7 @@ import { describeThing } from './thing.mjs';
 import { mapOf } from './map.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { inSession, recordEdit, sessionAct } from './session.mjs';
+import { adoptOf, runAdopt } from './adopt.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
@@ -262,6 +269,7 @@ export const VERBS = [
   'about',
   'access',
   'ack',
+  'adopt',
   'announce',
   'answer',
   'apply-batch',
@@ -362,6 +370,13 @@ export const FIX = {
   'upload.external-resource': 'export the GLB self-contained: every texture inside it',
   'upload.triangle-budget': 'at most 80,000 triangles: decimate it',
   'upload.off': 'this world takes no uploads',
+  'adopt.too-large': 'a model is at most 3,000,000 bytes: compress its textures or decimate it, then adopt it again',
+  'adopt.too-many-triangles': 'a model has at most 80,000 triangles: decimate it, then adopt it again',
+  'adopt.texture-too-large': 'textures are at most 2,048 px on a side: resize them, then adopt it again',
+  'adopt.no-seat': 'the kind you borrow has a seat, and a seat\'s height comes from the model: pick a model with a flat seat 0.35 to 0.55 m up, or adopt it without --like',
+  'adopt.held': 'tell the world\'s host the model waits for their review; once it is released, adopt it again',
+  'adopt.unknown-kind': 'find <words> names the kinds this home knows: borrow one of those with --like',
+  'adopt.name': 'name the kind in your own namespace: --name mine:<name>',
   'define.no-solids': 'add geometry.solids_mm to the record, its own walk boxes [[cx, cz, hx, hz, yaw_mdeg, y0, y1]] in mm (a deck\'s posts, a wall): floors are stood on only with them',
   'define.no-tops': 'upload the model again from here (souls-god upload <file.glb>), name its hash as looks.model "upload:<hash>", then define <record.json> --tops',
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
@@ -1019,6 +1034,7 @@ export function requestOf(argv) {
     if (rest.length > 1 || (verb === 'import' && !rest[0])) throw usage(`${verb} ${verb === 'import' ? '<file>' : '[file]'}`);
     return { req: { op: verb, file: absolute(rest[0] ?? 'world.souls.json') }, creator };
   }
+  if (verb === 'adopt') return { adopt: adoptOf(rest), creator };
   if (verb === 'upload') {
     if (rest.length !== 1 || !/\.(glb|png|jpe?g)$/i.test(rest[0])) throw usage('upload <file.glb|png|jpg>');
     return { req: { op: 'upload', path: absolute(rest[0]) }, creator };
@@ -1389,6 +1405,36 @@ export async function mintHelper(home, creator, minutes, claim) {
 }
 
 /** The claim a helper's home builds under (#3727), if this is one. */
+/**
+ * souls#6466: an adopted kind placed: on the open ground at `where.at` (metres), or `--near` a thing (souls#6463,
+ * resolved on the copy's plan with the new record's footprint), as `place` sends it.
+ */
+async function placeAdopted(kind, record, where, ask, home) {
+  const d = await ask({ op: 'describe' }, 15_000);
+  if (d.ok === false) return d;
+  let words;
+  if (where.near !== undefined) words = ['place', kind, '--near', where.near];
+  else {
+    const ground = (d.nodes ?? []).find((n) => /:ground$/.test(String(n.kind).split('@')[0]));
+    if (!ground) return { ok: false, code: 'place.no-ground', detail: 'this world has no open ground to place it on: use --near <id>' };
+    words = ['place', kind, '--in', ground.id, '--at', `${where.at[0]},0,${where.at[1]}`];
+  }
+  const p = requestOf(words);
+  let req = p.req, chose;
+  try {
+    if (p.relation) {
+      const s = await ask({ op: 'space' }, 15_000);
+      if (s.ok === false) return s;
+      ({ chose, ...req } = resolve(p.req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsIn(join(home, 'kinds')), [kind]: record } }));
+    }
+  } catch (e) { return { ok: false, code: e.code ?? 'place.failed', detail: e.message, ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }; }
+  const scoped = helperClaim(home);
+  if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
+  const answer = await ask(req);
+  recordEdit(home, req, answer);
+  return { ...answer, ...(chose ? { chose } : {}) };
+}
+
 function helperClaim(home) {
   try { return JSON.parse(readFileSync(join(home, 'helper.json'), 'utf8')).claim; } catch { return undefined; }
 }
@@ -1713,6 +1759,14 @@ if (isMain(import.meta.url)) {
     // A helper's home sends every edit under its claim (#3727).
     const scoped = helperClaim(home);
     if (scoped && req && (req.op === 'edit' || req.op === 'check') && req.claim === undefined) req = { ...req, claim: scoped };
+    if (asked.adopt) {
+      // souls#6466: a model to a usable kind: uploaded, defined, then placed when asked
+      const said = await runAdopt(asked.adopt, { home, ask, library: libraryOf(home, worldsOf(home, creator)[0]), keepUpload, withTops,
+        place: (kind, record, where) => placeAdopted(kind, record, where, ask, home) });
+      out(withFix(said));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
     if (asked.named) {
       // A reviewed named batch (named.mjs): each op's outcome a line, then the summary.
       const { runNamed } = await import('./named.mjs');
@@ -1777,7 +1831,8 @@ if (isMain(import.meta.url)) {
     out(withFix({ ...answer, ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
-    out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
+    out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
+      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}) }));
     process.exitCode = 1;
   }
 }

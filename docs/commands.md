@@ -138,6 +138,7 @@ How to read a row:
 | `about` | `about <id> [--title '<t>'] [--alias '<a>'...] [--what '<w>']` \| `--set '<json>'` \| `--clear` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `access` | `access <id> private\|public\|none` | `names` | skills/creator.md | 0.1.0 |
 | `ack` | `ack <message id> "<reply>" [--close done\|failed]` | `acked`, `reply`, `closed`, `open`, `next`, `after` | skills/creator.md | 0.1.0 |
+| `adopt` | `adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at <x,z>\|--near <id>)]` | `kind`, `hash`, `kept`, `then`, `saved`, `measured`, `fitted`, `floors_written`, `not_written`, `tops`, `defined`, `record`, `edit`, `placed`, `limit`, `yours` | skills/creator.md | 0.1.0 |
 | `announce` | `announce <id> '<words>' [--for <minutes>]`; `place ... --announce '<words>' [--for <minutes>]` (and `batch`'s) | `names` | skills/creator.md | 0.4.3 |
 | `answer` | `answer <prayer id> "<words>"` | `prayer` | skills/creator.md | 0.1.0 |
 | `apply-batch` | `apply-batch <souls-named-batch/1 file> [--dry-run] [--terrain <file>]` | lines, then: `dryRun`, `schema`, `world`, `ops`, `counts`, `edits`, `checks` | skills/creator.md | 0.1.0 |
