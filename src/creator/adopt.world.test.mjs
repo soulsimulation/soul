@@ -124,10 +124,9 @@ const node = (id) => cli(GOD, godHome, ['describe', id]);
 let ground;
 const groundId = () => (ground ??= cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)).id);
 
-// The world gives no seat place to a kind a god defined after it started: its edit checker prepares a placed thing's
-// places from the entries it booted with, so `sit` is refused `arg-missing: seat` (and `seat=<id>/seat`
-// `no_such_slot`). An engine gap, the same root as tops.world.test.mjs's floors; unproved until the world fixes it.
-test('A1, the chair: adopted like eden:chair, the Soul sits on it at the model\'s own seat height', { todo: 'the world gives a god-defined kind no seat place (soulsimulation/souls#6466)' }, async () => {
+// The world gives no seat place to a kind a god defined after it started until soulsimulation/souls#6877 (PR 6881):
+// `sit` is refused `arg-missing: seat`. Passes against an engine with that change; todo until the kit pins one.
+test('A1, the chair: adopted like eden:chair, the Soul sits on it at the model\'s own seat height', { todo: 'needs an engine with soulsimulation/souls#6877 (PR 6881); the kit pins one without it' }, async () => {
   const chair = adopt('chair', CHAIR, 'mine:chair', 'eden:chair', '7,5');
   assert.equal(chair.said.fitted.seat.top_mm, 450);
   assert.deepEqual(chair.said.record.slots.seat.at_mm, [0, 450, 10]);
@@ -136,7 +135,8 @@ test('A1, the chair: adopted like eden:chair, the Soul sits on it at the model\'
   const seated = await waitFor(() => { const b = node(bodyId); return JSON.stringify(b.in ?? '').includes(chair.id) ? b : null; }, 20_000)
     .catch(() => assert.fail(`the Soul is not in the chair: ${JSON.stringify(node(bodyId))}`));
   console.log(`seated: ${JSON.stringify({ in: seated.in, at: seated.at })}`);
-  assert.ok(Math.abs(seated.at[1] - 0.45) <= 0.05, `seated at ${seated.at[1]} m, the model's seat 0.45 m`);
+  // A seated body's `at` is in its seat's frame: at the seat's own point, slot 1, whose height is the model's 0.45 m.
+  assert.ok(seated.slot === 1 && Math.abs(seated.at[1]) <= 0.05, `in slot ${seated.slot} at ${seated.at[1]} m from the seat's point`);
   cli(SOULS, soulHome, ['act', 'get_up', '--wait']);
 });
 
