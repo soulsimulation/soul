@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { removeDir } from '../../tools/lib/remove.mjs';
 import { daemonOf, daemons, elapsed, processes, reap, reapable, reapReason } from './daemons.mjs';
 import { doctor } from './commands.mjs';
 import { clientOf, outdated } from './home.mjs';
@@ -20,10 +21,12 @@ const PIPES = process.platform === 'win32';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-reap-'));
 const kids = [];
-after(() => {
+after(async () => {
   // Windows has no process groups: each child is stopped by its own handle, or the test process never exits.
   for (const k of kids) if (k.exitCode === null && k.signalCode === null) { try { if (k.detached && process.platform !== 'win32') process.kill(-k.pid, 'SIGKILL'); else k.kill('SIGKILL'); } catch { /* gone */ } }
-  rmSync(dir, { recursive: true, force: true });
+  // Each has ended before the folder goes; Windows may hold an ended process's folder a moment longer (souls#6926).
+  await Promise.all(kids.map(ended));
+  await removeDir(dir);
 });
 
 test('a client is named by its unpacked folder; older is by version, and a daemon naming none is from before', () => {
