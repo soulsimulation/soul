@@ -107,6 +107,8 @@ test('two Souls meet and speak: `recordings clip <row id>` writes one uncut 720p
 
   // souls#6306: the same moment from the page's own cameras, Follow on the row's Soul and the wide of its place: a file
   // each beside the fixed one, each a clip of the stated length, each answer naming the camera the page used.
+  // Each take is about 15 MB: room for all of them (the default limit keeps one, the oldest made going first).
+  await last(['recordings', '--limit-mb', '100', '--soul', row.film.soul]);
   const kept = { [files[0]]: true };
   for (const camera of (process.env.K57_CAMERAS ?? 'follow,wide').split(',')) {
     const r = await last(['recordings', 'clip', row.id, '--seconds', String(SECONDS), '--camera', camera]);
