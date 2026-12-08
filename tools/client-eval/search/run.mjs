@@ -325,8 +325,11 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     const applied = await run(process.execPath, p.args, null, p.opts);
     await stopCreator();
     // What the world said of each op: applied, already, or the creator's own words kept (`changed-since`); a thing a
-    // cast member is using is refused (`edit.in-use`, BUILDSAFE) and reported; anything else fails the run.
-    const said = passSaid(applied.out), inUse = said.filter((o) => o.status === 'refused' && o.code === 'edit.in-use');
+    // cast member is using is refused (`edit.in-use`, BUILDSAFE), and one it holds is not in the creator's export
+    // (`unresolved`): both are reported; anything else fails the run.
+    const held = new Set(castList.filter((c) => c.act === 'hold').map((c) => c.thing.id));
+    const said = passSaid(applied.out).map((o) => ({ ...o, id: o.id ?? batch.ops[o.i]?.id }));
+    const inUse = said.filter((o) => (o.status === 'refused' && o.code === 'edit.in-use') || (o.status === 'unresolved' && held.has(o.id)));
     const bad = said.filter((o) => !['applied', 'already', 'changed-since'].includes(o.status) && !inUse.includes(o));
     if (bad.length || !said.length) throw new Error(`${name}: the pass ${file} failed:\n  ${(bad.length ? bad.map((o) => JSON.stringify(o)) : [applied.out.slice(-1500)]).slice(0, 10).join('\n  ')}`);
     const shown = passTitles({ ops: batch.ops.filter((o) => !inUse.some((u) => u.i === batch.ops.indexOf(o))) });
