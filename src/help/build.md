@@ -9,6 +9,6 @@ Four Souls build one bay well: two carry, one holds a seated frame, one more tak
 4. Then the second frame into upright_b, held the same way.
 5. Beams: two carry each (carry grip <beam> back --from 2.2 | front --from 2.2), part take, both carry to <crew> <bay id> beam_low_l, part put; then beam_low_r (high beams the same). Bring each beam from its slot's side of the bay (_l from the bay's -x, _r from its +x): it stops outside, lined up, and its put sets it in.
 6. When inspect shows no slot left, the bay stands: every crew lets go (carry leave <crew>).
-7. Taking it down is the reverse: hold each frame, unseat the beams (part unseat <crew> <beam>) and lay them down (part put <crew> <x,z>), then the frames back into their stand.
+7. Taking it down is the reverse: hold each frame from outside the bay (carry grip <frame> left|right --out 0.5), unseat the beams (part unseat <crew> <beam>) and lay them down (part put <crew> <x,z>), then the frames back into their stand.
 
 See also: `help carry`, `help parts`

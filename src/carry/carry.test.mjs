@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { CREW_WALK, MOUTH_CLEAR, REACH, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
+import { BESIDE, CREW_WALK, MOUTH_CLEAR, REACH, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
 import { newCrew, nextOf } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included)
@@ -157,9 +157,31 @@ test('front or back --out stands that far off the part\'s line, outside what it 
   near(gripSpot({ pos: [2e6, 0, 6e6] }, loadOf(kinds['mars:rack_beam']), 'back', 2_200_000, { by: 900_000, from: [-5e6, 6e6] }), [2.9e6, 3.8e6], 'away from a bay to its west: east');
   const loose = carryIntents({ do: 'grip', thing: id(2), end: 'back', out: '0.9' }, { ...ctx, parentOf: (n) => rows.get(n)?.parent ?? null });
   assert.equal(loose.code, 'carry-out-unseated', 'a part on the open ground is seated in nothing');
-  assert.equal(carryIntents({ do: 'grip', thing: id(2), end: 'right', out: '0.9' }, seated).code, 'carry-usage', 'front or back only');
+  assert.equal(carryIntents({ do: 'grip', thing: id(2), end: 'side1', out: '0.9' }, seated).code, 'carry-usage', 'front, back, left or right only');
   assert.equal(carryIntents({ do: 'grip', thing: id(2), end: 'back', out: '9' }, seated).code, 'carry-usage', 'under 5 m');
   assert.deepEqual(requestOf(['carry', 'grip', id(2), 'back', '--from', '2.2', '--out', '0.9']).req, { op: 'carry', do: 'grip', thing: id(2), end: 'back', from: '2.2', out: '0.9' });
+});
+
+test('souls#7000: left or right --out stands a frame\'s holder beside it and that far off its line, away from its bay', () => {
+  // As the take-down's holders (souls v2/crates/worldd/tests/edit_served/teardown.rs `holders`): a frame seated in a
+  // bay whose middle is at the origin, its line 1.448 m from it along z (FRAME_Z); each holder BESIDE (1.2 m) along the
+  // frame's own x and HOLDER_OUT (0.5 m) further from the bay's middle than the frame's line (`outside`).
+  const bay = { pos: [0, 0, 0] }, place = (z) => ({ pos: [0, 0, z] });
+  for (const z of [1_448_000, -1_448_000]) {
+    const c = { ...ctx, placeOf: (n) => (n === id(4) ? place(z) : n === id(5) ? bay : at(n)), parentOf: (n) => (n === id(4) ? id(5) : rows.get(n)?.parent ?? null) };
+    const walk = (end, out) => carryIntents({ do: 'grip', thing: id(4), end, ...(out ? { out } : {}) }, c)[0].params[1];
+    const mid = gripSpot(place(z), loadOf(kinds['mars:rack_upright']), 'left', 0, null, false); // its middle on the plan
+    const outside = z + Math.sign(z) * 500_000;
+    near(walk('left', '0.5'), [mid[0] - BESIDE, 0, outside], `left, outside the frame at ${z / 1000} mm`);
+    near(walk('right', '0.5'), [mid[0] + BESIDE, 0, outside], `right, outside the frame at ${z / 1000} mm`);
+    near(walk('right'), [mid[0] + BESIDE, 0, mid[1]], 'without --out: on its line, as before');
+  }
+  // A frame in a stand (unseated from a bay, still in something): off its line away from the stand's middle
+  const seated = { ...ctx, parentOf: (n) => rows.get(n)?.parent ?? null };
+  const on = carryIntents({ do: 'grip', thing: id(4), end: 'left' }, seated)[0].params[1], off = carryIntents({ do: 'grip', thing: id(4), end: 'left', out: '0.5' }, seated)[0].params[1];
+  near(off, [on[0], 0, on[2] - 500_000], 'the frame stands 0.15 m south of its stand\'s middle: its holder 0.5 m further south');
+  assert.equal(carryIntents({ do: 'grip', thing: id(4), end: 'left', n: '1', out: '0.5' }, seated).code, 'carry-usage', 'a side carrier\'s place is not moved');
+  assert.deepEqual(requestOf(['carry', 'grip', id(4), 'right', '--out', '0.5']).req, { op: 'carry', do: 'grip', thing: id(4), end: 'right', out: '0.5' });
 });
 
 test('a crew of six takes the 6.1 m frame at its six grips: front, back, and four sides beside the grips between', () => {
