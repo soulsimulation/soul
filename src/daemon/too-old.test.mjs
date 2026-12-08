@@ -5,13 +5,15 @@
 // answers each socket's first frame with the refusal, and a stand-in site answers `/v1/config` with the floor.
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { encode } from 'cborg';
 import { call, request } from './client.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
+import { stopClient } from '../../tools/lib/stop-client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { KIT_PROTOCOL, keptStanding } from '../upgrade/served.mjs';
 
@@ -45,10 +47,11 @@ before(async () => {
   origin = `http://127.0.0.1:${server.address().port}`;
 });
 after(async () => {
-  for (const [home, soul] of started) await request(runtimeOf(home, soul).socket, { op: 'stop' }).catch(() => {});
+  // Each client has ended before its home goes; Windows may hold an ended client's folder a moment longer (souls#6926).
+  for (const [home, soul] of started) await stopClient(runtimeOf(home, soul));
   server?.closeAllConnections?.();
   server?.close();
-  rmSync(dir, { recursive: true, force: true });
+  await removeDir(dir);
 });
 
 const started = [];
