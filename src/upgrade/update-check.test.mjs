@@ -1,6 +1,6 @@
 // 26 Nov: an agent starting a session sees that its client is out of date, from `status` or `look`, and asks its
 // owner before `upgrade`. `clientUpdate` asks the home's site what it serves (`/v1/config`'s `soulClient`), at most
-// once in 10 minutes and within a short timeout; the thin command adds its answer as `update: {from, to}`. No world,
+// once a minute (souls#6839) and within a short timeout; the thin command adds its answer as `update: {from, to}`. No world,
 // no gateway: a site that serves only `/v1/config`, and a stand-in daemon on the Soul's socket.
 
 import { strict as assert } from 'node:assert';
@@ -47,14 +47,15 @@ function homeWith(name, config) {
   return home;
 }
 
-test('a newer client served: {from, to}; asked of the site once in 10 minutes', async () => {
+test('a newer client served: {from, to}; asked of the site once a minute (souls#6839)', async () => {
   const home = homeWith('newer', { client: '1.0.0', clientSite: site }), t = 1_000_000;
   asked = 0;
   assert.deepEqual(await clientUpdate({ home, now: t }), { from: '1.0.0', to: '1.1.0' });
-  assert.deepEqual(await clientUpdate({ home, now: t + 60_000 }), { from: '1.0.0', to: '1.1.0' }, 'from the kept answer');
-  assert.equal(asked, 1, 'one request in 10 minutes');
+  assert.deepEqual(await clientUpdate({ home, now: t + 30_000 }), { from: '1.0.0', to: '1.1.0' }, 'from the kept answer');
+  assert.equal(CHECK_EVERY_MS, 60_000, 'one request per home a minute');
+  assert.equal(asked, 1, 'one request in a minute');
   await clientUpdate({ home, now: t + CHECK_EVERY_MS });
-  assert.equal(asked, 2, 'asked again after 10 minutes');
+  assert.equal(asked, 2, 'asked again after a minute');
 });
 
 test('souls#6840: a sign-in asks again when the answer kept predates it; one kept since is used', async () => {
@@ -62,10 +63,10 @@ test('souls#6840: a sign-in asks again when the answer kept predates it; one kep
   serving = '1.0.0'; asked = 0;
   assert.equal(await clientUpdate({ home, now: t }), null, 'current at the first sign-in');
   serving = '1.1.0';
-  assert.equal(await clientUpdate({ home, now: t + 60_000 }), null, 'a minute later, the kept answer still says current');
-  assert.deepEqual(await clientUpdate({ home, now: t + 60_000, since: t + 59_000 }), { from: '1.0.0', to: '1.1.0' }, 'a sign-in after it asks');
+  assert.equal(await clientUpdate({ home, now: t + 30_000 }), null, 'half a minute later, the kept answer still says current');
+  assert.deepEqual(await clientUpdate({ home, now: t + 30_000, since: t + 29_000 }), { from: '1.0.0', to: '1.1.0' }, 'a sign-in after it asks');
   assert.equal(asked, 2);
-  assert.deepEqual(await clientUpdate({ home, now: t + 61_000, since: t + 60_000 }), { from: '1.0.0', to: '1.1.0' }, 'the answer kept since the sign-in');
+  assert.deepEqual(await clientUpdate({ home, now: t + 31_000, since: t + 30_000 }), { from: '1.0.0', to: '1.1.0' }, 'the answer kept since the sign-in');
   assert.equal(asked, 2, 'a second Soul signing in after the check asks no one');
 });
 
@@ -104,13 +105,13 @@ test('souls#6435: one number line: a soul home compares by number; an installed 
   serving = '1.1.0';
 });
 
-test('a site that does not answer says nothing within the timeout, and is not asked again for 10 minutes', async () => {
+test('a site that does not answer says nothing within the timeout, and is not asked again for a minute', async () => {
   const home = homeWith('silent', { client: '1.0.0', clientSite: silent }), t = 3_000_000;
   held = 0;
   const t0 = performance.now();
   assert.equal(await clientUpdate({ home, now: t, within: 300 }), null);
   assert.ok(performance.now() - t0 < 1500, `${Math.round(performance.now() - t0)} ms`);
-  assert.equal(await clientUpdate({ home, now: t + 60_000, within: 300 }), null);
+  assert.equal(await clientUpdate({ home, now: t + 30_000, within: 300 }), null);
   assert.equal(held, 1, 'the failure is kept too');
 });
 

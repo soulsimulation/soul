@@ -26,7 +26,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { dirname, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { Refused, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
-import { FOLDER_COPIES, SKILL_COPIES } from './writes.mjs';
+import { SKILL_COPIES } from './writes.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 
 export const LIB = ['replica.js', 'replica_bg.wasm'];
@@ -239,7 +239,7 @@ function saved(home) {
   const bin = join(home, 'bin'), at = (d) => { try { return readdirSync(d); } catch { return []; } };
   const files = [join(home, '.gitignore'), join(home, 'config.json'), join(home, 'config.json.tmp'), join(home, KEPT_CONFIG), join(home, `${KEPT_CONFIG}.tmp`), join(bin, 'eden.mjs'), join(bin, 'skill.md'),
     join(bin, '.eden.mjs.next'), join(bin, '.skill.md.next'), ...at(bin).filter((f) => KEPT_FILE.test(f)).map((f) => join(bin, f)),
-    ...SKILL_COPIES.map((rel) => join(dirname(home), rel)), ...FOLDER_COPIES.map((rel) => join(dirname(home), rel))];
+    ...SKILL_COPIES.map((rel) => join(dirname(home), rel))];
   // A path that is a folder is not one of these files: it is left alone, and writing over it fails the install.
   const bytes = (f) => { try { return readFileSync(f); } catch (e) { if (e.code === 'ENOENT') return null; if (e.code === 'EISDIR') return undefined; throw e; } };
   return { files: new Map(files.map((f) => [f, bytes(f)]).filter(([, b]) => b !== undefined)), bin: existsSync(bin), libs: at(join(bin, 'lib')), upgrade: existsSync(join(home, 'upgrade')) };
@@ -297,28 +297,8 @@ function installing(home, site, c, got) {
     x.clientLib = Object.fromEntries(Object.entries({ ...x.clientLib, [c.version]: lib }).filter(([v]) => v === c.version || v === x.previousClient));
   });
   for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f)) writeFileSync(f, got['skill.md']); }
-  putFolderCopies(home, got['eden.mjs'], (v, line) => line !== 'soul' || newer(c.version, v));
   try { prune(home, cfg); } catch { /* the client's own files: removed by the next install */ }
   return cfg;
-}
-
-/**
- * souls#7088: the folder's copies of the client (`~/souls/soul.mjs`, and an earlier name beside it), replaced in place by
- * `bytes` where a served client is there and `replace(itsVersion, itsLine)` says so: the home keeps one client, the one
- * every name of it runs, and `doctor` finds no older copy. A file that is not a served client (2.36.x, anything else)
- * is left as it is.
- */
-function putFolderCopies(home, bytes, replace) {
-  for (const rel of FOLDER_COPIES) {
-    const f = join(dirname(home), rel);
-    let text;
-    try { text = readFileSync(f, 'utf8'); } catch { continue; }
-    const v = clientVersion(text);
-    if (!v || !/^const FILES = /m.test(text) || !replace(v, lineIn(text))) continue;
-    const tmp = join(dirname(f), `.${rel}.${process.pid}.tmp`); // the name the loader knows as the client's own
-    writeFileSync(tmp, bytes, { mode: 0o755 });
-    renameSync(tmp, f);
-  }
 }
 
 /**
@@ -552,8 +532,6 @@ export async function revertServed(home, { from, to, still = null }) {
   const bin = join(home, 'bin'), kept = join(bin, `eden-${from}.mjs`), cfg = readConfig(home);
   if (cfg.client !== to || !existsSync(kept) || !existsSync(join(home, KEPT_CONFIG))) throw new Refused('upgrade.not-kept', `the client ${from} was not kept back`);
   const was = JSON.parse(readFileSync(join(home, KEPT_CONFIG), 'utf8'));
-  // souls#7088: the folder's copies the install moved to `to` go back with it.
-  putFolderCopies(home, readFileSync(kept), (v) => v === to);
   renameSync(kept, join(bin, 'eden.mjs'));
   const skill = cfg.previousSkill ? join(bin, `skill-${cfg.previousSkill}.md`) : null;
   if (skill && existsSync(skill)) {

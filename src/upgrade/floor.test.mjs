@@ -89,7 +89,10 @@ test('A2: each of the four standings, with what to do', (t) => {
   assert.match(standingOf(cases['too-old']).say, /0\.1\.0.*0\.2\.0.*upgrade/);
   // A fact the world does not give is never a reason: no floor, no protocol.
   assert.equal(standingOf({ ...cases['too-old'], soulClient: { version: '0.4.0' } }).standing, 'behind');
-  assert.equal(standingOf({ ...cases['newer-than-this-world'], world: null }).standing, 'current');
+  // souls#7088: a client newer than its world serves stays, and says why: it never goes back by itself.
+  const ahead = standingOf({ ...cases['newer-than-this-world'], world: null });
+  assert.equal(ahead.standing, 'ahead');
+  assert.match(ahead.say, /0\.5\.0 is newer than the 0\.4\.0 its world serves.*never goes back/);
   assert.equal(standingOf({ have: '0.1.0', haveLine: 'soul' }).standing, 'unknown');
   // One number line: an installed client that names no line is under any floor there is.
   assert.equal(standingOf({ ...cases.current, haveLine: null, have: '0.155.0' }).standing, 'too-old');
