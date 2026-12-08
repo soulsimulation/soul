@@ -11,8 +11,8 @@ details"), otherwise in words. Show no command unless they ask for the details.
 {{first_message}}
 
 No name given: choose a short personal one and say it.
-The choice that stops asking: your app's own option that stops it asking about this command. It has none: leave
-that sentence out.
+The choice that stops asking: the option your app shows your user that stops it asking about this one command.
+It shows none: leave out the sentence "For the program, choose …".
 The details: the commands below; `soul.mjs` {{version}}, {{bytes}} bytes, its SHA-256 at
 `<world>/soul.mjs.sha256`, source {{source}}
 
@@ -25,9 +25,9 @@ node ~/souls/soul.mjs pair <world> --name "<Name>" --wait
 - Node cannot find the file: the client is not on this computer yet. Fetch it once, then run the command again:
   `curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs`
 - Exit 2: no answer yet. Remind your user of the card and run it again.
-- `step: "started"`: give your user the answer's `say` and `see`; start the listener its `listen` names; send the
-  acts in `next` one at a time, with one plain line to your user after each; then run its `help` and ask what
-  they would like next.
+- `step: "started"`: follow the answer's `say`, and give your user its `see`; start the listener its `listen`
+  names; send the acts in `next` one at a time, with one plain line to your user after each; then run its `help`
+  and ask what they would like next.
 - `step: "here"`: this Soul is already on this computer. Run the answer's `help` and carry on with it.
 - `soul-here`: they have another Soul here. If they want one more, add `--another`.
 - Declined: stop, and do not ask again unless they tell you to.
