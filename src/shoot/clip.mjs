@@ -2,7 +2,7 @@
 // past moment, from the world's public history, made on this machine after the fact. A still (K35, `recall.mjs`) is one
 // picture; a clip is the same moment played: one uncut take at the world's own speed, 10 to 30 seconds.
 //
-//   recordings clip <record id> | <moments row id> [--seconds 10..30] [--page <url>] [--soul <id>]
+//   recordings clip <record id> | <moments row id> [--seconds 10..30] [--camera follow|wide|broadcast] [--page <url>] [--soul <id>]
 //
 // How (the finding, in the pull request): the repository's launch-video tools record a past span on the world's page
 // with `?track=<same-origin path>` (a `souls-shot/1` range: the page cues it paused on its first tick and plays it at
@@ -13,6 +13,13 @@
 // its stream and its people from its history) is TypeScript across the engine's viewer and is not carried: the camera
 // is K35's, fixed on the Soul as it was at the moment (else on the place from above its corner), held through the take
 // by the page's shot pin.
+//
+// souls#6306: `--camera` names one of the page's own cameras in the track instead of the fixed pose (souls#6515's
+// `camera` field): `follow` the moment's Soul (its body), `wide` the page's fixed wide framing of the moment's place,
+// `broadcast` the page's own director over the range. The page says which camera it set (the canvas's
+// `data-camera-shot`); a Follow whose body the page did not draw is filmed wide, and the answer says so. A page older
+// than the field refuses the file: the clip is then filmed with the fixed camera, once, and the answer says which camera
+// was asked and which used. The client carries no camera planner.
 //
 // The clip is kept in the Soul's `recordings/` (`clips` in its index, `recordings.mjs`), only after the owner's yes,
 // within the same limit as the stills; over it, the oldest made go first, and a clip that alone is larger is not kept.
@@ -66,13 +73,44 @@ export function clipSeconds(word) {
 /** The recorder's bits a second, so the clip takes at most SHARE of the limit. */
 export const bitrateFor = (seconds, limitBytes) => Math.max(BPS_LEAST, Math.min(BPS_MOST, Math.floor((limitBytes * 8 * SHARE) / seconds)));
 
-/** The range the page replays (`souls-shot/1`): from the moment's tick for `seconds`, its pose a placeholder for the pin. */
-export function rangeTrack(worldUs, seconds) {
-  const fromTick = Math.round(worldUs / TICK_US), pose = { position: [0, 30, 30], target: [0, 0, 0], fov: FOV, key: 'desired', cut: false, valid: true, readability: 1 };
+/** The page's own cameras a clip may name (souls#6306, the page's souls#6515). */
+export const CAMERAS = ['follow', 'wide', 'broadcast'];
+
+/** `--camera`: one of CAMERAS, or null (none: the fixed camera, as before). */
+export function cameraWord(word) {
+  if (word === undefined || word === null) return null;
+  if (!CAMERAS.includes(word)) throw fail('usage', `--camera is ${CAMERAS.join(', ')}`);
+  return word;
+}
+
+/** The shot file's `camera` for a word: Follow on the Soul's `body`, a wide of the moment's `place`, or Broadcast. */
+export function shotCameraOf(word, { body = null, place = null } = {}) {
+  if (word === 'follow') return { follow: body };
+  if (word === 'wide') return { wide: { thing: place } };
+  if (word === 'broadcast') return { broadcast: true };
+  return null;
+}
+
+/**
+ * The range the page replays (`souls-shot/1`): from the moment's tick for `seconds`. With no `camera`, its pose a
+ * placeholder for the pin; with one (`shotCameraOf`), the page's own camera in place of the track.
+ */
+export function rangeTrack(worldUs, seconds, camera = null) {
+  const fromTick = Math.round(worldUs / TICK_US), range = { schema: 'souls-shot/1', fromTick, toTick: fromTick + Math.round((seconds * 1e6) / TICK_US), dt: TICK_US / 1e6 };
+  if (camera) return { ...range, move: Object.keys(camera)[0], camera };
+  const pose = { position: [0, 30, 30], target: [0, 0, 0], fov: FOV, key: 'desired', cut: false, valid: true, readability: 1 };
   return {
-    schema: 'souls-shot/1', fromTick, toTick: fromTick + Math.round((seconds * 1e6) / TICK_US), dt: TICK_US / 1e6, aspect: SIZE[0] / SIZE[1], subjects: [], move: 'fixed',
+    ...range, aspect: SIZE[0] / SIZE[1], subjects: [], move: 'fixed',
     track: { schema: 'mars-camera-track/1', hz: 10, duration: seconds, samples: [{ t: 0, ...pose }, { t: seconds, ...pose }] },
   };
+}
+
+/** The camera the page used, from what it set (`data-camera-shot`: `follow:<body>`, `wide:<thing>`,
+ *  `wide:fallback:<body>`, `broadcast:<seed>`): `{camera, fallback}`; the asked word when the page said nothing. */
+export function cameraUsed(asked, said) {
+  const word = typeof said === 'string' ? said.split(':')[0] : '';
+  if (!CAMERAS.includes(word)) return { camera: asked, fallback: false };
+  return { camera: word, fallback: /^wide:fallback:/.test(said) };
 }
 
 /** The page's address for the take: the moment's link with the track and one drawing pixel per canvas pixel. */
@@ -113,22 +151,27 @@ async function recordTake({ seconds, bps, chunk }) {
  * long, as a WebM in its `recordings/`. `pw` is Playwright, or null when this machine has none. `worldOf(realMs)` is the
  * world's clock as the Soul's client reads it (recall.mjs); `slackUs` how far from the moment a drawn time may be.
  */
-export async function clipMoment({ home, soul, record, moment: given = null, seconds = SECONDS, page = null, env = {}, pw, slackUs, now = () => new Date().toISOString(), worldOf = async () => null }) {
+export async function clipMoment({ home, soul, record, moment: given = null, seconds = SECONDS, camera: asked = null, page = null, env = {}, pw, slackUs, now = () => new Date().toISOString(), worldOf = async () => null, bodyOf = null }) {
   const soulDir = join(home, 'souls', soul), index = readRecordings(soulDir);
   if (!index.on) return { ok: false, code: 'recordings-off', detail: 'recordings are off for this Soul: the owner turns them on (`recordings on`, or the dashboard)' };
   const moment = given ? { ...given, record } : momentOf(readLog(soulDir), record);
   const exact = await worldOf(Date.parse(moment.at));
   if (exact !== null) Object.assign(moment, { worldUs: exact.worldUs, clock: 'world', body: exact.body });
   const link = momentAddress(pageFor(home, moment.world, { page, env }), moment);
-  const had = index.clips.find((r) => r.record === record);
+  const had = index.clips.find((r) => r.record === record && (r.asked ?? null) === asked);
   if (had) return { ok: true, already: true, clip: summaryOf({ ...index, items: [], clips: [had] }).clips[0], link };
   const refuse = (code, detail, more = {}) => { index.lastRefusal = { code, at: now() }; writeRecordings(soulDir, index); return { ok: false, code, detail, link, ...more }; };
   if (!pw) return refuse('cannot-draw', cannotDraw(MISSING.browser, link));
-  const dir = recordingsDir(soulDir), file = clipFileOf(record), part = join(dir, file.replace(/\.webm$/, '.part.webm'));
-  const bps = bitrateFor(seconds, index.limitBytes), track = rangeTrack(moment.worldUs, seconds), chunks = [];
+  // Follow: the Soul's body (the node the page draws it as), the moment's own or the Soul `--soul` names.
+  const body = asked === 'follow' ? (bodyOf ? await bodyOf(Date.parse(moment.at)) : moment.body ?? null) : null;
+  if (asked === 'follow' && !body) return refuse('no-body', 'the page cannot be told which body to follow, as no client of that Soul is running to name it; `--camera wide` films the place');
+  const dir = recordingsDir(soulDir), file = clipFileOf(record, asked), part = join(dir, file.replace(/\.webm$/, '.part.webm'));
+  const fixed = rangeTrack(moment.worldUs, seconds), chunks = [];
+  let track = asked ? rangeTrack(moment.worldUs, seconds, shotCameraOf(asked, { body, place: moment.place })) : fixed, served = false;
+  const bps = bitrateFor(seconds, index.limitBytes);
   const prepare = async (p) => {
     await p.addInitScript(PRESERVE);
-    await p.route((u) => u.pathname === TRACK_PATH, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(track) }));
+    await p.route((u) => u.pathname === TRACK_PATH, (r) => { served = true; return r.fulfill({ contentType: 'application/json', body: JSON.stringify(track) }); });
     await p.route((u) => u.pathname === CHUNK_PATH, (r) => { const b = r.request().postDataBuffer(); if (b) chunks.push(b); return r.fulfill({ status: 204 }); });
   };
   const cost = {}, t0 = Date.now();
@@ -138,18 +181,26 @@ export async function clipMoment({ home, soul, record, moment: given = null, sec
       // The canvas the asked size: the page's own bars take some of the window.
       const c = await p.evaluate(() => { const e = document.querySelector('canvas[aria-label="Live 3D view of the world"]'); return e ? [e.clientWidth, e.clientHeight] : null; });
       if (c && c[0] > 0 && c[1] > 0 && (c[0] !== SIZE[0] || c[1] !== SIZE[1])) { await p.setViewportSize({ width: 2 * SIZE[0] - c[0], height: 2 * SIZE[1] - c[1] }); await settle(p); }
-      const replays = await p.waitForFunction(() => !!globalThis.__soulsShot, null, { timeout: 20_000, polling: 100 }).then(() => true, () => false);
+      const shown = () => p.waitForFunction(() => !!globalThis.__soulsShot, null, { timeout: 20_000, polling: 100 }).then(() => true, () => false);
+      let replays = await shown(), older = false;
+      // A page older than named cameras took the file and refused it: the fixed camera's file, and the page again, once.
+      if (!replays && asked && served) { track = fixed; older = true; await p.reload({ waitUntil: 'domcontentloaded' }); await settle(p); replays = await shown(); }
       if (!replays) return { refused: ['page-cannot-replay', 'this world\'s page cannot replay a span of its history (`?track=`), so no clip can be made of it'] };
       if (!(await p.evaluate(() => globalThis.__soulsShot.cue()))) return { refused: ['moment-not-kept', 'the world\'s history does not hold that span (it may not reach back that far): nothing was kept'] };
-      await p.waitForTimeout(2500);   // the range's first frame, its people drawn
+      await p.waitForTimeout(2500);   // the range's first frame, its people drawn (and a named Follow its 2 s for its body)
       // K35's camera, pinned through the take: the Soul as it was then (in front of a roof that would hide it), else the
       // place from above its corner. Measured on the district: the place's camera saw a meeting under a roof as legs.
-      const aimed = await p.evaluate((names) => names.reduce((hit, n) => hit ?? (n ? globalThis.v2.capture.aim(n) : null), null), [moment.body ?? null, moment.place]);
+      // A named camera is the page's own: nothing is pinned.
+      const named = asked && !older;
+      const aimed = named ? { spot: null } : await p.evaluate((names) => names.reduce((hit, n) => hit ?? (n ? globalThis.v2.capture.aim(n) : null), null), [moment.body ?? null, moment.place]);
       if (!aimed) return { refused: ['nothing-to-aim-at', `the page at that moment has neither the place ${moment.place} nor this Soul`] };
       await settle(p);
       const drawnUs = await p.evaluate(() => globalThis.v2?.director?.t ?? null);
       if (!Number.isFinite(drawnUs) || Math.abs(drawnUs - moment.worldUs) > slackUs) return { refused: ['moment-not-kept', 'the page did not draw that moment (its history may not reach back that far): nothing was kept'], drawnUs };
-      return { ...await p.evaluate(recordTake, { seconds, bps, chunk: CHUNK_PATH }), drawnUs, spot: aimed.spot };
+      const taken = await p.evaluate(recordTake, { seconds, bps, chunk: CHUNK_PATH });
+      // What the page set, read after the take: a Follow whose body it never drew is a wide by then.
+      const said = named ? await p.evaluate(() => document.querySelector('canvas[aria-label="Live 3D view of the world"]')?.dataset.cameraShot ?? null) : null;
+      return { ...taken, drawnUs, spot: aimed.spot, older, said };
     });
     cost.totalMs = Date.now() - t0;
   } catch (e) {
@@ -166,12 +217,19 @@ export async function clipMoment({ home, soul, record, moment: given = null, sec
   mkdirSync(dir, { recursive: true });
   writeFileSync(part, Buffer.concat(chunks));
   renameSync(part, join(dir, file));
+  // The camera used: the fixed one (none asked, or a page older than named cameras), else the one the page says it set.
+  const used = !asked || take.older ? { camera: 'fixed', fallback: false } : cameraUsed(asked, take.said);
+  const said = !asked ? null
+    : take.older ? `This world's page does not know named cameras, so the clip was filmed with the fixed camera; ${asked} was asked.`
+      : used.fallback ? `The page did not draw this Soul at the moment's start, so it filmed a wide of where it first was; ${asked} was asked.` : null;
   const row = { record, at: moment.at, worldUs: moment.worldUs, drawnUs: take.drawnUs, place: moment.place, name: moment.name ?? take.spot?.name ?? null, file,
-    bytes: statSync(join(dir, file)).size, seconds: take.seconds, fps: take.fps, size: take.size, made: now() };
+    bytes: statSync(join(dir, file)).size, seconds: take.seconds, fps: take.fps, size: take.size, made: now(), ...(asked ? { asked, camera: used.camera } : {}) };
   const fresh = readRecordings(soulDir);   // as it is now, with the row
-  fresh.clips = [...fresh.clips.filter((r) => r.record !== record), row];
+  fresh.clips = [...fresh.clips.filter((r) => !(r.record === record && (r.asked ?? null) === asked)), row];
   delete fresh.lastRefusal;
   let removed;
   try { removed = prune(soulDir, fresh, file); writeRecordings(soulDir, fresh); } catch (e) { try { unlinkSync(join(dir, file)); } catch { /* gone */ } throw e; }
-  return { ok: true, clip: summaryOf({ ...fresh, items: [], clips: [row] }).clips[0], path: join(dir, file), camera: `fixed on the ${take.spot?.role ?? 'place'} (K35's), the planner not carried`, ...facts, removed, clock: moment.clock ?? 'wall', link, cost };
+  const camera = asked ? { camera: used.camera, asked, ...(take.said ? { shot: take.said } : {}), ...(said ? { note: said } : {}) }
+    : { camera: 'fixed', fixed: `on the ${take.spot?.role ?? 'place'} (K35's), the planner not carried` };
+  return { ok: true, clip: summaryOf({ ...fresh, items: [], clips: [row] }).clips[0], path: join(dir, file), ...camera, ...facts, removed, clock: moment.clock ?? 'wall', link, cost };
 }

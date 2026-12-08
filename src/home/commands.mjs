@@ -423,7 +423,7 @@ export async function homeCommand(home, command, args = [], options = {}) {
     // K57: and `recordings clip <row id>`.
     const { ROW_ID, rowById } = await import('../shoot/moments.mjs'), rowIds = ['film', 'clip'].includes(args[0]) ? args.slice(1).filter((a) => ROW_ID.test(a)) : [];
     if (rowIds.length) {
-      const words = args.slice(1).filter((a, k, all) => !a.startsWith('--') && !['--page', '--soul', '--seconds'].includes(all[k - 1]));
+      const words = args.slice(1).filter((a, k, all) => !a.startsWith('--') && !['--page', '--soul', '--seconds', '--camera'].includes(all[k - 1]));
       if (words.length !== 1) throw new Refused('recordings-usage', `recordings ${args[0]} <row id> [--page <url>]: one row at a time`);
       const row = rowById(home, listSouls(home), rowIds[0]);
       if (!row) throw new Refused('no-such-moment', `no row ${rowIds[0]} in moments`);
