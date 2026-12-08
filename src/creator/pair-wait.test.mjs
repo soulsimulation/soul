@@ -53,9 +53,13 @@ const god = (home, ...args) => new Promise((ok) => {
 });
 
 /** The creator's client, stood in: connected, with `mail` of the owner's messages open; each ask recorded. */
-const client = ({ connected = true, mail = 0 } = {}) => {
+const client = ({ connected = true, mail = 0, arrives = [-40000, 30500] } = {}) => {
   const asks = [];
-  return { asks, ask: async (id, req) => { asks.push({ id, op: req.op, list: req.list }); return req.op === 'status' ? { ok: true, connected } : { ok: true, mail, connected }; } };
+  return { asks, ask: async (id, req) => {
+    asks.push({ id, op: req.op, list: req.list });
+    if (req.op === 'fields') return { ok: true, id: 'w-0', fields: arrives ? { 93: arrives } : {} };
+    return req.op === 'status' ? { ok: true, connected } : { ok: true, mail, connected };
+  } };
 };
 const waitFor = (home, d, c, within = 10) => godPairWait({ home, url: d.url, grant: GRANT, within, ask: c.ask, connectWithin: 2000,
   pairOnce: (words, say) => pairAsk({ home, url: d.url, label: 'test', creator: GRANT, words, say }) });
@@ -66,14 +70,15 @@ test('A2, A5: one call and one approval to connected; the answer names the first
   const { exit, ...answer } = await waitFor(home, d, c);
   assert.deepEqual([exit, answer.ok, answer.step, answer.connected, answer.world], [0, true, 'connected', true, 'w1'], JSON.stringify(answer));
   assert.deepEqual(Object.keys(answer), ['ok', 'step', 'connected', 'world', 'say', 'next', 'help']);
-  assert.equal(answer.next, firstBuild());
+  assert.equal(answer.next, firstBuild([-40, 30.5]));
+  assert.match(answer.next, /near where Souls arrive \(-40,30\.5: node soul\.mjs god free 4x4 --near -40,30\.5 names a clear spot\)/, 'souls#6723: the world\'s own point');
   assert.ok(answer.next.startsWith(`node soul.mjs god recommend "${FIRST_BUILD}"`), answer.next);
   assert.match(answer.next, /near where Souls arrive.*node soul\.mjs god look <id> --out <file>.*tell your owner in one line/);
   assert.ok(Buffer.byteLength(JSON.stringify(answer)) <= GOD_ANSWER_MOST);
   assert.deepEqual(d.state.requests.map((r) => [r.scope, r.soul]), [['creator', GRANT]], 'one request, as the creator');
   assert.match(readFileSync(join(home, 'credentials.json'), 'utf8'), /"c_/);
   assert.ok(!existsSync(join(home, 'pairing-god-w1.json')), 'nothing is left waiting');
-  assert.deepEqual(c.asks.map((a) => a.op), ['status', 'pending'], 'the client started, then the page\'s messages counted, none taken');
+  assert.deepEqual(c.asks.map((a) => a.op), ['status', 'pending', 'fields'], 'the client started, the page\'s messages counted (none taken), the root read');
   assert.equal(c.asks[1].list, undefined);
 });
 
@@ -137,4 +142,12 @@ test('A5: a long say is shortened to fit, never a field dropped', () => {
   // every command in it starts with the prefix: each `god <verb>` follows it
   const verbs = [...a.next.matchAll(/\bgod \w+/g)].map((m) => a.next.slice(m.index - 'node soul.mjs '.length, m.index));
   assert.deepEqual(verbs, ['node soul.mjs ', 'node soul.mjs ']);
+});
+
+test('souls#6723: a world that says nowhere for its arrivals: the first build names no point', async () => {
+  const d = await directory(), home = join(root, 'nopoint', '.souls');
+  d.state.answer = 'approved';
+  const answer = await waitFor(home, d, client({ arrives: null }));
+  assert.equal(answer.next, firstBuild());
+  assert.doesNotMatch(answer.next, /--near/);
 });

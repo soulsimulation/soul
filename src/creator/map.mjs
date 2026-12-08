@@ -10,8 +10,9 @@ const ROAD = /(^|[:_-])(road|footpath|path|street|lane|track|bridge)($|[_-])/;
 const ROOM = /:room$/, FLOOR = /:floor$/;
 const m = (mm) => Math.round(mm / 100) / 10; // metres, to 10 cm
 
-/** `{ ok, extent, buildings, named, roads, zones }`, each list `{ shown: [...], more }`. */
-export function mapOf(d, rootFields = {}, entries = {}, { zonesField = 142 } = {}) {
+/** `{ ok, extent, arrives, buildings, named, roads, zones }`, each list `{ shown: [...], more }`; `arrives` is where
+ *  the world's host puts new Souls, `[x, z]` metres on the open ground, or null when the world says none. */
+export function mapOf(d, rootFields = {}, entries = {}, { zonesField = 142, pointField = 93 } = {}) {
   const nodes = new Map(d.nodes.map((n) => [String(n.id), n]));
   const world = new Map();
   const centre = (id, k = 0) => {
@@ -53,8 +54,11 @@ export function mapOf(d, rootFields = {}, entries = {}, { zonesField = 142 } = {
     const pts = Array.isArray(z[2]) ? z[2] : [], xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
     return { name: String(z[0]).replace(/^zone:/, ''), use: String(z[1]).replace(/^use:/, ''), ...(pts.length ? { at: [m((Math.min(...xs) + Math.max(...xs)) / 2), m((Math.min(...zs) + Math.max(...zs)) / 2)], size: [m(Math.max(...xs) - Math.min(...xs)), m(Math.max(...zs) - Math.min(...zs))] } : {}) };
   });
+  // souls#6723: where the world's host puts new Souls on the open ground (the world writes it on its root, field 93)
+  const p = rootFields[pointField];
+  const arrives = Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) ? [m(p[0]), m(p[1])] : null;
   return {
-    ok: true, frame: 'metres; x east, z south; centres of each thing', extent,
+    ok: true, frame: 'metres; x east, z south; centres of each thing', extent, arrives,
     buildings: list(buildings.map((n) => ({ ...row(n), rooms: roomsOf.get(n) })).sort(byX)),
     named: list(named.map(row).sort(byX)),
     roads: list(roads.map(row).sort(byX)),

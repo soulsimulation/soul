@@ -134,3 +134,29 @@ test('#6474 A3: a place of an undrawn kind carries the note; a drawn kind, or on
   assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:unknown' }] }, () => kinds), {});
   assert.deepEqual(undrawnNote({ op: 'describe' }, () => { throw new Error('read only for a place'); }), {});
 });
+
+test('souls#6723: "sit" names a kind Souls sit on at rest (its form), never a word inside another use\'s synonym', () => {
+  const library = [
+    entry('eden:exercise_chair', 'exercise', 'A sturdy chair for sets of sit-to-stand rises.', { synonyms: ['chair_rise', 'sit_to_stand'], slots: { seat: { posture: 'sit' } }, forms: { rises_3: {} } }),
+    entry('eden:log', 'seat', 'A fallen log with a mossy top where two can sit.', { slots: { seat_1: { posture: 'sit' } }, forms: { sit: {} } }),
+    entry('eden:hearth', 'camp', 'A stone hearth where a fire burns.', { synonyms: ['fire'], text: { fire: 'fire' } }),
+  ];
+  const d = recommend(library, 'a place to sit by a fire');
+  assert.deepEqual(d.needs.map((n) => [n.for, n.picks[0].kind, n.picks[0].why]), [['sit', 'eden:log', ['does=sit']], ['fire', 'eden:hearth', ['aka=fire']]]);
+  const sit = search(library, 'sit');
+  assert.deepEqual(sit.map((h) => [h.row.kind, h.why[0]]), [['eden:log', 'does=sit'], ['eden:exercise_chair', 'aka~sit']]);
+});
+
+test('souls#6723: a form scores below a whole synonym: "make" is the workbench (its other name), not the bed one makes', () => {
+  const library = [
+    entry('eden:bed', 'rest', 'A bed to sleep in.', { slots: { bed: { posture: 'lie' } }, forms: { make: {}, sleep: {} } }),
+    entry('eden:workbench', 'work', 'A sturdy bench to make and mend things at.', { synonyms: ['make', 'work_table'], forms: { build: {} } }),
+    entry('eden:log', 'seat', 'A fallen log with a mossy top.', { slots: { seat_1: { posture: 'sit' } }, forms: { sit: {} } }),
+    entry('eden:pew', 'seat', 'A long wooden pew.', { slots: { seat_1: { posture: 'sit' } }, forms: { sit: {} } }),
+    entry('eden:sofa', 'seat', 'A soft sofa for two.', { slots: { seat_1: { posture: 'sit' } }, forms: { sit: {} } }),
+    entry('eden:exercise_chair', 'exercise', 'A sturdy chair for sets of rises.', { synonyms: ['sit_to_stand'], forms: { rises_3: {} } }),
+  ];
+  assert.deepEqual(search(library, 'make').map((h) => [h.row.kind, h.why[0]]), [['eden:workbench', 'aka=make'], ['eden:bed', 'does=make']]);
+  assert.deepEqual(search(library, 'sit', { limit: 3 }).map((h) => h.row.kind), ['eden:log', 'eden:pew', 'eden:sofa']);
+  assert.deepEqual(recommend(library, 'a place to sit').needs.map((n) => [n.for, n.picks.map((p) => p.kind)]), [['sit', ['eden:log', 'eden:pew', 'eden:sofa']]]);
+});
