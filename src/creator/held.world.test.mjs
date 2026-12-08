@@ -133,11 +133,13 @@ test('A1: a table where the Soul stands is held, naming it; placed within 5 s of
   await walk(16, 6);
   const t0 = Date.now();
   const [table] = await waitFor(() => { const t = tablesAt(at); return t.length ? t : null; }, 20_000);
-  const ms = Date.now() - t0;
-  console.log(`the table ${table.id} stood at ${metres(table.at)} m ${ms} ms after the Soul had walked off`);
-  assert.ok(ms <= 5000, `placed within 5 s: ${ms} ms`);
   const done = cli(GOD, godHome, ['held', '--done']).done.find((d) => d.n === held.held);
   assert.deepEqual([done.outcome, done.sent, done.answer.ok], ['sent', true, true], JSON.stringify(done));
+  // souls#6894: timed by the creator's client's own record of the world's answer (`held --done`'s `at`), not by when
+  // this test's polling, a process started per look, next saw the table; negative when it was placed during the walk.
+  const ms = Date.parse(done.at) - t0;
+  console.log(`the table ${table.id} stood at ${metres(table.at)} m, placed ${ms} ms after the Soul had walked off`);
+  assert.ok(ms <= 5000, `placed within 5 s: ${ms} ms`);
   // listen --follow's wait: the line the god's agent gets when it goes
   const heard = cli(GOD, godHome, ['listen', '1']);
   assert.ok((heard.events ?? []).some((e) => e.kind === 'held' && e.n === held.held && e.outcome === 'sent'), JSON.stringify(heard));
