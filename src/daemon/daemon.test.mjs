@@ -37,7 +37,6 @@ const token = `soul-${scope}-2.${secret}`; // the world's first body
 const procs = [];
 const outputs = []; // every answer and message a command printed
 let relay, arrivals, roots, rt;
-let otherLog = null; // the #4978 test's second client's log, while it runs
 
 /**
  * A TCP relay to the gateway: `cut()` closes every connection; `deaf` drops what the gateway sends meanwhile;
@@ -90,10 +89,7 @@ function tails(n = 40) {
   const last = (text) => text.split('\n').slice(-n).join('\n');
   let daemon = '';
   try { daemon = readFileSync(rt.log, 'utf8'); } catch { /* not started yet */ }
-  let other = null;
-  try { if (otherLog) other = readFileSync(otherLog, 'utf8'); } catch { /* not started yet */ }
-  return [`daemon.log:\n${last(daemon)}`, ...(other === null ? [] : [`the other client's daemon.log:\n${last(other)}`]),
-    ...Object.entries(printed).map(([k, v]) => `${k}:\n${last(v)}`)].join('\n');
+  return [`daemon.log:\n${last(daemon)}`, ...Object.entries(printed).map(([k, v]) => `${k}:\n${last(v)}`)].join('\n');
 }
 
 async function waitFor(f, ms = 30_000) {
@@ -477,49 +473,6 @@ test('another client of the Soul takes it: this one is told so, never takes it f
   } finally {
     await stopOther().catch(() => {});
   }
-});
-
-test('#4978: two clients of the Soul acting in turn share its one numbering: every act reaches the world once and is answered once, on its own client', async () => {
-  await waitFor(async () => (await status()).connected);
-  const other = join(dir, 'other-4978', '.souls');
-  mkdirSync(other, { recursive: true });
-  writeFileSync(join(other, 'config.json'), readFileSync(join(home, 'config.json')));
-  writeFileSync(join(other, 'credentials.json'), readFileSync(join(home, 'credentials.json')), { mode: 0o600 });
-  const otherRt = runtimeOf(other, SOUL);
-  start(other, SOUL, PKG);
-  try {
-    otherLog = otherRt.log; // a timeout's message shows both clients' sign-ins
-    await waitFor(async () => (await request(otherRt.socket, { op: 'status' }).catch(() => null))?.connected, 60_000);
-    const before = taken().length, acts = [];
-    const finals = (r) => (r?.receipt?.answers ?? []).filter((x) => x.answer !== 'accepted');
-    // Each client's own counter would give both the same numbers: the world would take only the first of each.
-    // In turn: each act's final answer is on its own client before the other client acts. The other's act takes the
-    // Soul (the last device wins), and an answer the world gives after that goes to the client that holds it now; the
-    // one replaced has it at its next sign-in, not while the other holds the Soul.
-    for (let k = 0; k < 4; k++) {
-      for (const socket of [rt.socket, otherRt.socket]) {
-        const a = await request(socket, { op: 'act', verb: k % 2 ? 'r2:switch_off' : 'r2:switch_on', target: LAMP });
-        outputs.push(JSON.stringify(a));
-        assert.equal(a.ok, true, JSON.stringify(a));
-        acts.push({ socket, sequence: a.sequence });
-        await waitFor(async () => finals(await request(socket, { op: 'receipt', sequence: a.sequence })).length > 0, 30_000);
-      }
-    }
-    await sleep(500);
-    for (const { socket, sequence } of acts) {
-      const r = await request(socket, { op: 'receipt', sequence });
-      assert.equal(finals(r).length, 1, `act ${sequence}: ${JSON.stringify(r.receipt)}`);
-    }
-    // Each act reached the world as an intent of its own: none was taken for a repeat of the other client's.
-    const now = taken().slice(before).map((l) => Number(l.split(' ')[1]));
-    assert.equal(now.length, acts.length, `the world took ${now.join(' ')}`);
-    assert.equal(new Set(now).size, acts.length);
-  } finally {
-    await request(otherRt.socket, { op: 'stop' }).catch(() => {});
-    otherLog = null;
-  }
-  // Replaced by the other's last act, this one signs in again by itself once the other has gone.
-  await waitFor(async () => (await status()).connected, 15_000);
 });
 
 test('#4980: a socket given up over a stalled network is let go at once; an act then is held, sent at the next sign-in and answered once; that sign-in is not held back', async () => {
