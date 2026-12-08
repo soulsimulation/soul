@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from '../../served/build.mjs';
-import { KIT_PROTOCOL, keptStanding, servedIsNewer, standingOf, trustedWorld, upgradeBundle, versionReport, windowOf } from './served.mjs';
+import { KIT_PROTOCOL, keptStanding, libFor, servedIsNewer, standingOf, trustedWorld, upgradeBundle, versionReport, windowOf } from './served.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = join(here, '../cli/souls.mjs');
@@ -192,6 +192,16 @@ test('second read: a client is installed only from a trusted world, https or thi
   const w = windowOf([{ site: 'good', trusted: true, served: '0.3.0', minVersion: '0.2.0' }, { site: 'evil', trusted: false, served: '0.9.0', minVersion: '0.9.0' }]);
   assert.deepEqual([w.served, w.from, w.floor, w.unmet], ['0.3.0', 'good', '0.2.0', [{ site: 'evil', floor: '0.9.0' }]]);
   assert.equal(windowOf([{ site: 'good', trusted: true, served: null, minVersion: '0.0.0' }]).unmet.length, 0, 'a zero floor is met by any client');
+});
+
+test('souls#6873: a plain-http home\'s library is never fetched', async (t) => {
+  const home = join(dir, 'lib-http');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ clientSite: 'http://soul.example/w/eden', worlds: { eden: { url: 'http://soul.example/w/eden' } } }));
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url) => { asked.push(String(url)); throw new Error('not asked'); });
+  assert.equal(await libFor(home, '0.3.0'), null);
+  assert.deepEqual(asked, [], 'the site over plain http is not asked');
 });
 
 test('second read: an untrusted world\'s client is never installed; a floor nobody serves refuses only that world\'s Souls', async () => {
