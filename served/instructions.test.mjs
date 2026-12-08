@@ -1,0 +1,179 @@
+// souls#6413: the start page (`instructions.md`, as a world serves it) is for a person who never reads a command. It
+// is short, it holds the first message (help-text.mjs FIRST_MESSAGE) and tells the agent to show no command, and an
+// agent that follows it from an empty home folder runs three commands and its person presses one button.
+//
+// The agent here is a script: it reads the built page from a stand-in world address, takes its commands from the
+// page's own text, fills `<world>` and `<Name>`, and runs each as its program and words (no shell) with its own home
+// folder. The address serves the built files (build.mjs), the world's bootstrap and a directory's pairing calls; the
+// person's click on the card is the directory's answer turning to approved. No world program runs.
+// With SOULS_FIRST_OUT=<file> the transcript (each command, its exit and its answer) is written there.
+
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { FIRST_MESSAGE, SHAPE } from '../src/cli/help-text.mjs';
+import { PAIR_ANSWER_MOST } from '../src/cli/souls.mjs';
+import { build } from './build.mjs';
+
+/** The page's most bytes as served, its stamps filled (souls#6413 A1). */
+const PAGE_MOST = 3600;
+/** The page and the pairing answer together: all an agent reads before its Soul's first act (A5). */
+const FIRST_ACT_MOST = 4700;
+/** The one fetch, once on a computer (souls#6415). */
+const FETCH = 'curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs';
+
+const library = process.env.SOULS_REPLICA_PKG;
+const dir = mkdtempSync(join(tmpdir(), 'souls-6413-'));
+const out = join(dir, 'served');
+const grant = `soul-${'ab'.repeat(16)}-0`, id = `s_${'ab'.repeat(16)}-0`;
+const state = { clicked: false, delivered: false, requests: [], fetched: [] };
+let server, world, page;
+const homes = [];
+
+before(async () => {
+  // stamped as a release stamps it: a version and the full commit
+  build({ out, version: '2.5.0', commit: 'c'.repeat(40), ...(library ? { pkg: library } : {}) });
+  server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => { body += d; });
+    req.on('end', () => {
+      const path = new URL(req.url, 'http://x').pathname;
+      const json = (v) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(v)); };
+      if (req.method === 'POST' && path === '/v1/pair/request') {
+        state.requests.push(JSON.parse(body));
+        return json({ code: 'BCDF-GHJK', link: `http://127.0.0.1:${server.address().port}/pair?code=1`, interval: 1 });
+      }
+      if (req.method === 'POST' && path === '/v1/pair/poll') {
+        if (!state.clicked) return json({ pending: 'authorization_pending' });
+        if (state.delivered) return json({ refused: 'delivered' });
+        state.delivered = true;
+        return json({ token: `${grant}.${'cd'.repeat(32)}`, grant });
+      }
+      if (path === '/w/eden/v1/bootstrap') return json({ world: 'eden', directory: '/', gateway: '/w/eden/v2/ws' });
+      if (path === '/w/eden/v1/config') return json({ worldName: 'Eden', soulClient: JSON.parse(readFileSync(join(out, 'soul-client.json'), 'utf8')) });
+      const name = path.startsWith('/w/eden/') ? path.slice('/w/eden/'.length) : null;
+      if (name && /^[\w.-]+$/.test(name) && existsSync(join(out, name))) { state.fetched.push(name); return res.end(readFileSync(join(out, name))); }
+      res.statusCode = 404;
+      res.end('{}');
+    });
+  });
+  await new Promise((ok, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', ok); });
+  // the page's own rule: `<world>` is the page's address without its last part
+  const address = `http://127.0.0.1:${server.address().port}/w/eden/instructions.md`;
+  world = address.slice(0, address.lastIndexOf('/'));
+  page = await (await fetch(address)).text();
+});
+after(async () => {
+  for (const home of homes) await sh(home, dir, `${SHAPE} quit`).catch(() => {});
+  server?.closeAllConnections();
+  server?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** A page's command line as a program and its words: quotes taken off, `~/` the person's home folder. Only the two
+ *  programs the page names are run, and never through a shell: nothing in a line is read as shell syntax. */
+function words(home, line) {
+  const [program, ...args] = [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2])
+    .map((w) => (w.startsWith('~/') ? join(home, w.slice(2)) : w));
+  if (program !== 'node' && program !== 'curl') throw new Error(`the page names a program this agent does not run: ${program}`);
+  return { file: program === 'node' ? process.execPath : 'curl', args };
+}
+
+/** One command line of the page, run as an agent's app runs it, with `home` as the person's home folder: its exit,
+ *  answers and stderr. */
+function sh(home, cwd, line, { onErr } = {}) {
+  return new Promise((ok, fail) => {
+    const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', ...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}),
+      ...(library ? { SOULS_REPLICA_PKG: library } : {}) };
+    const { file, args } = words(home, line);
+    const p = spawn(file, args, { cwd, env, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    let text = '', err = '';
+    p.on('error', fail);
+    p.stdout.on('data', (d) => { text += d; });
+    p.stderr.on('data', (d) => { err += d; onErr?.(err); });
+    p.on('close', (status) => ok({ line, status, text, err, answer: text.trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).at(-1) ?? null }));
+  });
+}
+
+test('A1, A2: the page is at most 3,600 bytes as served, holds the first message, and shows the person no command', () => {
+  assert.ok(Buffer.byteLength(page) <= PAGE_MOST, `the served page is ${Buffer.byteLength(page)} bytes, over ${PAGE_MOST}`);
+  assert.doesNotMatch(page, /\{\{/, 'every stamp is filled');
+  const paragraphs = FIRST_MESSAGE.split('\n\n');
+  assert.equal(paragraphs.length, 2);
+  for (const p of paragraphs) assert.ok(page.includes(`> ${p}\n`), `the page holds the first message: ${p.slice(0, 40)}…`);
+  assert.match(page, /Show no command unless they ask for the details\./);
+  for (const [gone, why] of [[/\bcd\s/, 'no folder to change to'], [/mkdir/, 'no folder to make'], [/shasum|sha256sum/, 'no check command'],
+    [/word for word/i, 'no command shown word for word'], [/\b[0-9a-f]{64}\b/, 'no hash on the page'], [/\baway\b/i, 'no away mode on the first day']]) {
+    assert.doesNotMatch(page, gone, why);
+  }
+  // The message is for a person: no command, no file name, no path, and it ends with the question.
+  assert.doesNotMatch(FIRST_MESSAGE, /\bnode\b|curl|\.mjs|~\/|--\w|[{}$|]/, 'the first message shows no command');
+  assert.match(FIRST_MESSAGE, /Shall I go ahead\?$/);
+});
+
+test('A3: the first command is the pairing call, alone; the one fetch follows it', () => {
+  // every command's shape is src/cli/shape.test.mjs's check, on this page too; the stamps add none (A2 above)
+  const blocks = [...page.matchAll(/^```sh\n([\s\S]*?)^```/gm)].map((m) => m[1].trim());
+  assert.deepEqual(blocks, [`${SHAPE} pair <world> --name "<Name>" --wait`]);
+  assert.ok(page.includes(`\`${FETCH}\``), 'the one fetch, once on a computer');
+  assert.ok(page.indexOf(FETCH) > page.indexOf(blocks[0]), 'the fetch comes after the call, for a computer with no client');
+  assert.deepEqual([...page.matchAll(/\bnode\s+(\S+)/g)].map((m) => m[1]).filter((f) => f !== '~/souls/soul.mjs'), [], 'one program, one place');
+});
+
+test('A4, A5: an agent that follows the page from an empty home folder: the call, the fetch, the call, one click; again from another folder, one call', async (t) => {
+  const home = join(dir, 'person'), chat = join(home, 'projects', 'notes'), other = join(dir, 'another-chat');
+  for (const f of [chat, other]) mkdirSync(f, { recursive: true });
+  homes.push(home);
+  const fill = (line) => line.replaceAll('<world>', world).replaceAll('<Name>', 'Fern');
+  const call = fill(/^```sh\n([\s\S]*?)^```/m.exec(page)[1].trim());
+  const fetchLine = fill(/`(curl [^`]+)`/.exec(page)[1]);
+  const ran = [];
+  const run = async (cwd, line, opts) => { const r = await sh(home, cwd, line, opts); ran.push(r); return r; };
+
+  // 1. The call: Node cannot find the file, which is how the agent learns this computer has no client yet.
+  const first = await run(chat, call);
+  assert.notEqual(first.status, 0);
+  assert.match(first.err, /Cannot find module/);
+  // 2. The one fetch.
+  const fetched = await run(chat, fetchLine);
+  assert.equal(fetched.status, 0, fetched.err);
+  assert.deepEqual(readdirSync(join(home, 'souls')), ['soul.mjs']);
+  // 3. The same call; the person presses Approve on the card once it is on the page.
+  const second = await run(chat, call, { onErr: (err) => { if (/"step":"approve"/.test(err)) state.clicked = true; } });
+  assert.deepEqual(readdirSync(chat), [], 'nothing is written in the chat\'s folder');
+  assert.deepEqual([state.requests.length, state.requests[0].name], [1, 'Fern'], 'one request, one card');
+  assert.deepEqual(ran.map((r) => r.line), [call, fetchLine, call], 'three commands');
+  const transcript = () => ran.map((r) => ({ folder: r === ran[3] ? 'another chat' : 'the chat', command: r.line.replaceAll(world, '<world>'), exit: r.status,
+    answer: r.answer && JSON.parse(JSON.stringify(r.answer).replaceAll(world.replace('/w/eden', ''), '<site>')), ...(r.answer ? {} : { stderr: r.err.trim().split('\n').find((l) => /Cannot find module/.test(l))?.replace(/'[^']*'/, "'~/souls/soul.mjs'") ?? '' }) }));
+  const write = () => { if (process.env.SOULS_FIRST_OUT) writeFileSync(process.env.SOULS_FIRST_OUT, JSON.stringify({ page: Buffer.byteLength(page), commands: transcript() }, null, 2) + '\n'); };
+  if (!library) {
+    // no library to start the Soul's client with (the kit is not here): the pairing itself is done, and said so
+    write();
+    assert.equal(second.answer?.step, 'not-started', second.text + second.err);
+    return t.diagnostic('no library (SOULS_REPLICA_PKG): the Soul was approved, its client not started');
+  }
+  assert.equal(second.status, 0, second.text + second.err);
+  // The page's state: step started, with what the page tells the agent to use.
+  assert.deepEqual([second.answer.step, second.answer.soul, second.answer.name], ['started', id, 'Fern']);
+  for (const k of ['say', 'see', 'next', 'listen', 'help']) assert.ok(k in second.answer, `the answer's ${k}, which the page names`);
+  // the client names itself as it was run: `~/souls/soul.mjs`, or that same file's whole path where the system gives no `~`
+  assert.match(second.answer.help, /^node \S*souls[\\/]soul\.mjs help skill$/);
+  // A5: all that was read before the first act.
+  const read = Buffer.byteLength(page) + Buffer.byteLength(second.text.trim());
+  assert.ok(Buffer.byteLength(second.text.trim()) <= PAIR_ANSWER_MOST);
+  assert.ok(read <= FIRST_ACT_MOST, `${read} bytes read before the first act, over ${FIRST_ACT_MOST}`);
+
+  // Again, from another chat's folder: one command, nothing fetched, nothing asked.
+  const clients = state.fetched.filter((f) => f === 'soul.mjs').length;
+  const again = await run(other, call);
+  write();
+  assert.deepEqual([again.status, again.answer.step, again.answer.soul], [0, 'here', id], again.text + again.err);
+  assert.equal(state.fetched.filter((f) => f === 'soul.mjs').length, clients, 'no fetch');
+  assert.equal(state.requests.length, 1, 'nothing asked of the world');
+  assert.deepEqual(readdirSync(other), []);
+  t.diagnostic(`read before the first act: ${read} bytes (the page ${Buffer.byteLength(page)}, the answer ${Buffer.byteLength(second.text.trim())})`);
+});

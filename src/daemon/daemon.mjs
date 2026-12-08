@@ -689,6 +689,28 @@ async function upload(req) {
   }
 }
 
+/** souls#6471: the world's uploads and its quota (`GET /v2/uploads`), or one removed by hash (`DELETE
+ *  /v2/uploads/<hash>`), the creator's; the gateway's answer, or its refusal with what it names (`kind`, the quota's
+ *  figures). The token never leaves here. */
+async function uploads(req) {
+  if (seat.grant.actor !== 'creator') return { ok: false, code: 'upload.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
+  const remove = req.remove === undefined ? null : String(req.remove);
+  if (remove !== null && !/^1220[0-9a-f]{64}$/.test(remove)) return { ok: false, code: 'upload.unknown', detail: 'a hash is 1220 and 64 hex digits' };
+  const u = new URL(seat.gateway);
+  u.protocol = u.protocol === 'wss:' ? 'https:' : u.protocol === 'ws:' ? 'http:' : u.protocol;
+  u.pathname = `${u.pathname.replace(/\/v2\/ws$/, '')}/v2/uploads${remove ? `/${remove}` : ''}`;
+  u.search = ''; u.hash = '';
+  try {
+    const r = await fetch(u, { method: remove ? 'DELETE' : 'GET', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
+    let a = {};
+    try { a = await r.json(); } catch { /* not JSON */ }
+    if (r.status !== 200) { const { refused, ...rest } = a; return { ok: false, code: refused ?? `upload.http-${r.status}`, ...rest }; }
+    return { ok: true, ...a };
+  } catch {
+    return { ok: false, code: 'upload.unreachable', detail: 'the gateway did not answer' };
+  }
+}
+
 async function sendBulk(bytes, sequence) {
   state.unanswered.push(sequence);
   save();
@@ -1724,6 +1746,7 @@ const OPS = new Set([
   'turn',
   'undo',
   'upload',
+  'uploads',
   'wait',
   'wake',
   'wear',
@@ -2289,6 +2312,7 @@ async function answer(req, conn = null) {
     }
     case 'inspect': return inspect(req);
     case 'upload': return upload(req);
+    case 'uploads': return uploads(req);
     case 'whatson': case 'calendar': return calendar(req);
     // #3704 (today's `query`, `catalog`, `context` and `batch`): reads from the copy, asking the world nothing.
     case 'query': { const age = await readAge(req), rows = rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds()), me = [...rows.values()].find((r) => r.id === ME || r.soul === ME)?.id ?? null; const q = query(rows, req.questions, { budget: req.budget, me, kinds: heldKinds() }); return q.ok ? closing(q, null, { age }) : { ...q, ...age }; }

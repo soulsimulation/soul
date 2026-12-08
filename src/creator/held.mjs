@@ -15,8 +15,12 @@ import { placeOf } from '../daemon/reads.mjs';
 export const WITHIN_MIN = 10, WITHIN_MOST = 60;
 /** A body's half-width and a margin, and a thing's half-width with no bounds known, mm. */
 export const PAD_MM = 500, HALF_MM = 500;
-/** The world's refusals that mean a Soul is still in the way (BUILDSAFE): a held edit refused so stays held. */
-export const IN_THE_WAY = new Set(['edit.would-bury', 'edit.in-use', 'edit.would-cut-off', 'edit.terrain-under-soul']);
+/**
+ * The world's refusals that mean a Soul is still in the way (BUILDSAFE), or moved since the copy the edit was judged on
+ * (`edit.body-stale`: the world's walk of a body that is still moving, which a copy a moment behind shows clear already;
+ * soulsimulation/souls#6894): a held edit refused so stays held, sent again once a Soul has moved.
+ */
+export const IN_THE_WAY = new Set(['edit.would-bury', 'edit.in-use', 'edit.would-cut-off', 'edit.terrain-under-soul', 'edit.body-stale']);
 /** How many finished held edits `held --done` keeps; how often the held edits are looked at, ms. */
 export const DONE_KEPT = 50, TICK_MS = 500;
 

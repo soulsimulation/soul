@@ -124,6 +124,17 @@ test('a world refusal that a Soul is in the way keeps it held, sent again only o
   assert.deepEqual([t.held.list().length, t.held.done[0].outcome, t.held.done[0].answer.code], [0, 'sent', 'edit.node-missing']);
 });
 
+test('souls#6894: sent while the Soul still walks, refused edit.body-stale: still held, sent again once it has moved on', async () => {
+  const t = made({ answers: [{ ok: false, code: 'edit.body-stale' }, { ok: true }] });
+  t.hold();
+  t.walk();
+  await t.held.tick();
+  assert.deepEqual([t.sent.length, t.held.list()[0].last_refused], [1, 'edit.body-stale']);
+  t.rows.get('b-1').pos = [14 * M, 0, 5 * M]; t.version++;
+  await t.held.tick();
+  assert.deepEqual([t.sent.length, t.held.list().length, t.held.done[0].outcome, t.held.done[0].answer.ok], [2, 0, 'sent', true]);
+});
+
 test('a stop drops what is held: the next status says so once, and held --done lists it', () => {
   const t = made();
   t.hold();

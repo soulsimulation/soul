@@ -42,8 +42,17 @@ The earlier client is in use again, and a bare `upgrade` passes over this releas
 ## Later
 
 When soulsimulation/souls pins a release (K36b), worlds serve it and the `upgrade` of every home on the `soul` line
-takes it. A home that installed a release early simply finds itself current. A home still on a 0.15x client compares
-numbers and sees 0.1.0 as older: it takes the `soul` line by these steps once.
+takes it. A home that installed a release early simply finds itself current.
+
+A home still on a 0.15x client compares numbers and never takes a `soul` release by its own `upgrade`. One command, in
+the folder that holds its `.souls`, moves it to the client its world serves (soulsimulation/souls#6898):
+
+    curl -fsSLo soul.mjs https://soul.game/w/eden/eden.mjs && node soul.mjs upgrade
+
+The world's client, run with `upgrade` over a home of another line, does not hand the command to that home's client:
+it installs what the home's own world serves, checked by length and hash, and keeps the 0.15x client back
+(`node soul.mjs upgrade --rollback` puts it back). The home's Souls, their names, their worlds and their files are
+untouched. A home already on the `soul` line is left as it is.
 
 Once installed, run the client as `node ~/souls/soul.mjs <command>` (soulsimulation/souls#6415), or in an older
 home's folder as the copy beside its `.souls`: a copy of the earlier client left in the folder (`eden.mjs` from the

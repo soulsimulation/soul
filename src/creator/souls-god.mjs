@@ -85,6 +85,10 @@
 //                                                box and its floors; --like borrows a kind's forms and fits its seats
 //                                                and surfaces to the model's own tops (adopt.mjs); the record printed,
 //                                                kept in kinds-own/ to edit and define again, defined, then placed
+//   souls-god.mjs uploads                        the world's uploads (hash, format, bytes, state) and its quota (files,
+//                                                bytes, most_files, most_bytes; over it an upload is upload.quota)
+//   souls-god.mjs uploads remove <hash>          removes one no kind uses (upload.in-use names the kind that does);
+//                                                copies already served may stay in caches for up to a year
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
 //   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json
 //   souls-god.mjs import <file>                  such a file's nodes into this world, as edits, parents first
@@ -330,6 +334,7 @@ export const VERBS = [
   'trace',
   'undo',
   'upload',
+  'uploads',
   'visitors',
   'weather',
   'welcome',
@@ -377,6 +382,10 @@ export const FIX = {
   'adopt.held': 'tell the world\'s host the model waits for their review; once it is released, adopt it again',
   'adopt.unknown-kind': 'find <words> names the kinds this home knows: borrow one of those with --like',
   'adopt.name': 'name the kind in your own namespace: --name mine:<name>',
+  'upload.quota': 'the world holds its most uploads: list them (souls-god uploads) and remove one no kind uses (souls-god uploads remove <hash>)',
+  'upload.in-use': 'a kind names it as its model: define that kind again without it, or keep the file',
+  'upload.unknown': 'no upload by that hash: souls-god uploads lists the hashes this world holds',
+  'upload.unchecked': 'the world did not say which kinds use it: try again in a moment',
   'define.no-solids': 'add geometry.solids_mm to the record, its own walk boxes [[cx, cz, hx, hz, yaw_mdeg, y0, y1]] in mm (a deck\'s posts, a wall): floors are stood on only with them',
   'define.no-tops': 'upload the model again from here (souls-god upload <file.glb>), name its hash as looks.model "upload:<hash>", then define <record.json> --tops',
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
@@ -1039,6 +1048,12 @@ export function requestOf(argv) {
     if (rest.length !== 1 || !/\.(glb|png|jpe?g)$/i.test(rest[0])) throw usage('upload <file.glb|png|jpg>');
     return { req: { op: 'upload', path: absolute(rest[0]) }, creator };
   }
+  // souls#6471: the world's uploads and its quota; one removed by hash
+  if (verb === 'uploads') {
+    if (rest.length === 0) return { req: { op: 'uploads' }, creator };
+    if (rest.length === 2 && rest[0] === 'remove' && /^1220[0-9a-f]{64}$/.test(rest[1])) return { req: { op: 'uploads', remove: rest[1] }, creator };
+    throw usage('uploads | uploads remove <hash, 1220 and 64 hex digits, as uploads lists it>');
+  }
   // R8c: what happened at a place, to a thing or a Soul, from the world's public history (the daemon's R16 answer)
   if (verb === 'history') return { req: historyOf(rest), creator };
   if (verb === 'trace') {
@@ -1449,10 +1464,10 @@ async function godPair(home, url, grant, force = false, { words = CREATOR_WORDS,
   makeHome(home);
   // #6304 G5: a home whose client is older than the one this world serves says so, in one line, before the owner is
   // asked. A world that does not answer in time, or serves no client, is asked as before. Compared as `upgrade` does
-  // (servedIsNewer): a home on a line is told only of that line's newer clients, never of another line's.
+  // (servedIsNewer).
   const have = readConfig(home).client;
   const c = have ? await servedBy(siteOf(url), CHECK_WITHIN_MS).catch(() => null) : null, served = c?.version;
-  if (served && servedIsNewer(home, served, have, c.line ?? null)) throw Object.assign(new Error(`this world serves soul client ${served} and this home has ${have}: run \`${commandPrefix()} upgrade\`, then this god pair again`), { code: 'client-behind' });
+  if (served && servedIsNewer(home, served, have)) throw Object.assign(new Error(`this world serves soul client ${served} and this home has ${have}: run \`${commandPrefix()} upgrade\`, then this god pair again`), { code: 'client-behind' });
   return pairAsk({ home, url, label: 'souls-god.mjs', creator: grant, force, words, ...(say ? { say } : {}) });
 }
 
