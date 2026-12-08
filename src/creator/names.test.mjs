@@ -245,10 +245,10 @@ test('the creator command takes names todo with its flags', () => {
   assert.throws(() => requestOf(['names', 'todo', '--in']), /names todo/);
 });
 
-test('help names prints the page, under 2,800 bytes, from the Soul command and the creator command alike', () => {
+test('help names prints the page, under 2,500 bytes, from the Soul command and the creator command alike', () => {
   assert.equal(pageOf('names'), 'names');
   const page = pageText('names');
-  assert.ok(Buffer.byteLength(page) <= 2800, `${Buffer.byteLength(page)} bytes`);
+  assert.ok(Buffer.byteLength(page) <= 2500, `${Buffer.byteLength(page)} bytes`);
   const env = { ...process.env, SOULS_COMMAND: 'node ~/souls/soul.mjs', SOULS_HOME: join(here, 'no-home-here') };
   for (const cli of ['../cli/souls.mjs', './souls-god.mjs']) {
     const r = spawnSync(process.execPath, [join(here, cli), 'help', 'names'], { encoding: 'utf8', env });
