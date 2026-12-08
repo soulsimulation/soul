@@ -42,7 +42,7 @@ export const CODE_PAGES = {
   'boarding-frame-away': 'refusals', 'which-soul': 'refusals', 'resource-blocked': 'refusals', 'in-a-crew': 'refusals',
   'nothing-by-that-name': 'refusals', 'mail-closed': 'refusals', 'mail-not-found': 'refusals', 'receipt-not-found': 'refusals',
   'daemon-not-started': 'refusals', 'daemon-not-answering': 'refusals', 'token-refused': 'refusals', 'listening-off': 'refusals',
-  'unknown-flag': 'refusals', 'carry-crew-too-small': 'carry', 'eyes-need-capture': 'pictures', 'feedback-private': 'safety',
+  'carry-crew-too-small': 'carry', 'eyes-need-capture': 'pictures', 'feedback-private': 'safety',
 };
 
 /**

@@ -259,8 +259,6 @@ test('souls#6930: help wait is a short page: what wait takes, how long it holds,
   assert.ok(bytes(pages.wait) <= 1000, `help wait: ${bytes(pages.wait)} bytes`);
   for (const words of ['`wait`', '`wait <seconds>`', '30 s', 'at most 600', '`wait 0`', '`unknown-flag`']) assert.ok(pages.wait.includes(words), words);
   assert.match(pages.time.trimEnd().split('\n').at(-1), /`help wait`/, 'help time names it');
-  assert.ok(pages.refusals.includes('`unknown-flag`'));
-  assert.equal(helpFor({ ok: false, code: 'unknown-flag' }, ['wait']), 'help refusals');
 });
 
 test('#5887: the away teaching is in help away and its two pages; the listening offer is in `listening`\'s own answer', () => {
