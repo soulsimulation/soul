@@ -30,6 +30,13 @@
 // from (`rootsOf`). A thing named as its building or place and more ("lab-pond-hall-door-1") comes after that
 // building when nothing but the building's name and what the thing does is asked (`partNamed`).
 //
+// souls#6869: asked by what to do. Words that begin "something", "somewhere", "anything", "a place" or "where can I"
+// and say a use after "to" ("something to read", "somewhere to have a bath") are first read by use: the use word
+// (`useWordOf`), or that word said another way, must be one of the row's uses, of its kind's words (acts, card, how-tos,
+// its own words for what it is, and a world's words for the kind) or its kind, and in that reading every word may hit a
+// kind's card (1). A row's own words still score above its kind's (`SCORES`); a kind that offers the act itself comes
+// before one whose card only says the word (`ACTS`). When nothing is used for it, the words are read as before.
+//
 // #6456: people. A person word ("who", "someone", `PEOPLE`) is taken out of the words and keeps only Souls' bodies;
 // alone, it lists every other Soul, nearest first. A Soul's body is also searched by what it holds and what it sits or
 // lies on (their names and kinds, 2: `holding: basket`, `on: north bench`) and the word of each activity it is in (2,
@@ -470,7 +477,8 @@ const WORDS_MOST = 400, ECHO = 120;
 const clip = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 /** #6350: a find's row count: a whole number from 1 to 50, or the default when none is asked for; else the refusal. */
 export const findLimit = (n) => (n == null ? 8 : Number.isInteger(n) && n >= 1 && n <= 50 ? n : { ok: false, code: 'find.limit', detail: 'limit is 1 to 50' });
-function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, spot = null, path: paths = false, joins = null, parts: partsAsked = false } = {}) {
+function search(rows, asked, opts = {}) {
+  const { limit = 8, within, metres, kinds, kindRows = false, in: place = null, verb = null, state = null, self = null, spot = null, path: paths = false, joins = null, parts: partsAsked = false, byUse = true } = opts;
   // souls#6452: a path is read as its last part, kept to the rows whose chain holds the parts before it
   const parts = pathParts(asked), words = parts ? parts.at(-1) : asked, before = parts ? parts.slice(0, -1) : null;
   // #6450: a part its thing left behind is passed over as the asker's own body is (`spot`: where a node is, µm)
@@ -493,6 +501,12 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
   if (is) filters.push((row, w) => (w.states ?? []).some((s) => s.word === is));
   if (people) filters.push((row) => row.scale === 'soul' || (q.length && row.members));
   if (acts) filters.push((row) => row.members && (!joining || Boolean(joins?.(row)?.join)));
+  // souls#6869: asked by what to do ("something to read", "somewhere to have a bath"), a row is found by what it is
+  // used for: the word after "to" (`useWordOf`), or that word said another way (`SAME`), is one of its uses, of its
+  // kind's words (its acts, its card and how-tos, its own words for what it is) or its kind; its name alone is not
+  // enough (a room called "Bath" is no bath). In this reading a kind's card words count for every word.
+  const use = byUse && kinds && !parts && !people && !acts ? useWordOf(words) : null, usedFor = use ? [use, ...(SAME.get(stem(use)) ?? []).flat()] : null;
+  if (usedFor) filters.push((row, w) => usedFor.some((u) => USED.some((f) => hit(u, (f === 'card' ? w.cardWords : w[f]) ?? []))));
   if (!q.length && !filters.length) return { found: [], note: 'Say what to find.' };
   const map = rows instanceof Map ? rows : null, x = map ? indexOf(map, kinds) : null;  // K16: the places holding rows by their outlines
   const ins = map ? insideOf(map) : null;
@@ -560,6 +574,7 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
    *  (#6448: "a bicycle" read as a bike is no worktop whose use is "fix bikes"). */
   const rank = (q, h = head, every = false, card = false, named = false) => {
     const out = [];
+    card ||= Boolean(usedFor);
     hidden = 0;
     // A row any word scores holds a word each of them hits, and a whole name standing in the words holds one of them:
     // the rows no word hits score nothing, and are passed by without reading them.
@@ -571,7 +586,7 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
       hits.push(...soulRows().filter((row) => !hits.includes(row)), ...actRows().filter((row) => !hits.includes(row)));
     } else if (x && q.length) {
       hits = new Set();
-      for (const w of q) rowsHit(x, w, hits);
+      for (const w of q) rowsHit(x, w, hits, card);
       // K16: a row the words score holds every word, in its own words or a holding place's: so the rows held by the
       // places one word names are enough, the word whose places hold fewest (none, when a word names no place)
       let fewest = null;
@@ -609,6 +624,9 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
         // K48: a thing named as a building or place and more ("lab-pond-hall-door-1"), none of the more asked for,
         // comes after that building: "the hall you can close" is a hall, not a hall's door
         else if (s && s < 1000 && x && partNamed(x.owners, row, w, q)) s = Math.max(0.5, s - PART);
+        // souls#6869: asked by what to do, a thing whose kind offers that act ("lie": a bed) comes before one whose
+        // card only says the word (a sofa's "lie back")
+        if (s && s < 1000 && usedFor && hit(use, w.verb)) s += ACTS;
       }
       // souls#6452: a path's earlier parts in what the row is in, in order; else it is passed over, and how far it fit kept
       if (s && before) { const k = pathHeld(before, up); if (k < before.length) { if (!missed || k > missed.k) missed = { k, out: [] }; if (k === missed.k) missed.out.push({ s, row, w, up, m: metresOf(row, w) }); continue; } }
@@ -713,6 +731,8 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
       ...(paths ? { path: pathOf(up, p) } : {}), ...(Number.isFinite(m) ? { metres: Math.round(m) } : {}), ...(p.state ? { state: p.state } : {}),
       ...(p.by ? { by: p.by } : {}), act: p.act, why: [`part: ${p.name}`, `of: ${row.name}`] };
   };
+  // souls#6869: nothing is used for it: the words are read again as names, as any other words are
+  if (usedFor && !out.length) return search(rows, asked, { ...opts, byUse: false });
   // souls#6903: among rows that fit equally, a building or place comes after the rows in it
   out = heldFirst(out, used, limit);
   const found = out.slice(0, limit).map(shown);
@@ -765,6 +785,8 @@ function search(rows, asked, { limit = 8, within, metres, kinds, kindRows = fals
 const APART = ['in', 'metres'];
 /** K10: the words after which words and names say where the thing is, not what it is ("the fridge in the kitchen"). */
 const WHERE_SAID = /\b(?:in|inside|at|on|of|near|by|with)\b/;
+/** souls#6869: asked by what to do, a row whose kind offers the act itself scores this much more. */
+const ACTS = 0.5;
 /** K10: the head word of a name (the word it ends on) scores this much more. */
 const HEAD = 3;
 /** Best first; among equals more words its kind says too (souls#6903, `kindToo`), then the larger (K10: "kitchen" is the
@@ -879,9 +901,25 @@ const SAME = new Map(Object.entries({
   // what a thing is for: the things that do it
   cook: ['kitchen', 'stove', 'oven'], pray: ['church', 'chapel'], wash: ['sink', 'basin', 'shower'],
   swim: ['pool', 'beach'], sleep: ['bed'], eat: ['dining', 'kitchen', 'cafe'], read: ['library', 'book'],
+  // souls#6869: a bike is locked up where it is parked; a child's, a kid's place is a playground
+  lock: ['park'], child: ['playground'], kid: ['playground'],
   // what Souls do together: the activity that is it (souls#6800)
   talk: ['conversation'], chat: ['conversation'], converse: ['conversation'],
 }).map(([k, v]) => [k, v.map((s) => s.split(' '))]));
+/** souls#6869: the fields that say what a row is used for: its own uses, then its kind's (its kind, its acts, its own
+ *  words for what it is, its card and how-tos). */
+const USED = ['use', 'kind', 'verb', 'what', 'card'];
+/** souls#6869: the words that ask by what to do: "something to read", "somewhere to lock up my bike", "anywhere for a
+ *  child to swing", "where can I have a bath". */
+const USE_ASKED = /^\s*(?:is\s+there\s+)?(?:something|somewhere|anything|anywhere|a\s+place|where\s+(?:can|could|do|would|might)\s+(?:i|we|one))\b/i;
+/** souls#6869: the word that says the use in words asked by what to do: the first after the last "to" (after "can I"
+ *  when no "to" is said) that is not a stray letter or a word that only says to do something ("have", "get", "up"). */
+export function useWordOf(words) {
+  const said = fold(words);
+  if (!USE_ASKED.test(said)) return null;
+  const at = said.lastIndexOf(' to '), rest = at >= 0 ? said.slice(at + 4) : /^\s*where\b/.test(said) ? said.replace(USE_ASKED, '') : null;
+  return rest == null ? null : tokensOf(rest).find((w) => !SOFT.has(w) && !/^[a-z]$/.test(w)) ?? null;
+}
 /** Phrases said another way, as above. */
 const SAME2 = new Map(Object.entries({ 'gas station': ['petrol station'], 'filling station': ['petrol station'] })
   .map(([k, v]) => [k, v.map((s) => s.split(' '))]));

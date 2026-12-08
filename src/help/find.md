@@ -2,6 +2,7 @@
 When: `find` is not enough: several reads, kinds, named places.
 
 - How `find` reads words: the last word before "in", "at" or "of" is what is wanted ("the fridge in the kitchen": a fridge); among equal matches the larger, then the nearer. No row holds every word: a typo, another word for it, a state word ("free") or a clause ("that is on") is forgiven, and the answer says how (`read`, `unmatched`). Nothing found: `note` says which word no name holds, `near` the nearest names. Equal matches: `tied`, each with `apart` (where, how far): pick by it, or ask; never guess. Never your own body.
+- Asked by what to do (`find something to read`, `find somewhere to have a bath`): the word after "to" must be what a thing is used for, so a room only named "Bath" is passed over. Ranking: a thing's own words (name, other names, its own uses) come before its kind's (its acts, then its card's words); a world's own words for a kind count as the kind's. Nothing is used for it: the words are read as names.
 - `find <words> --in <place>` keeps what is inside that place; `--verb <v>` what offers that act.
 - A place path, outermost first, ` / ` between names: `find Eden / Commons / Cafe / counter` is the counter under that chain (levels may be left out). No chain fits: `note` and `unmatched` name the part.
 - Each answer to a path says its `path`; `--path` adds it to any find. Give a path in words; an act still takes the `id`.
