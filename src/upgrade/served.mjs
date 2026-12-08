@@ -331,7 +331,7 @@ export function clientVersions(home) {
 
 /**
  * `version`, with no daemon: `clientVersions` after asking the site what it serves now (#6190: never the kept check,
- * which said an old version for up to 10 minutes, after an upgrade too; the answer is kept for `status`), and `behind`
+ * which could say an old version for as long as it was kept, after an upgrade too; the answer is kept for `status`), and `behind`
  * when the site serves a client newer than the one in use. `version` is the running copy's. souls#6435: and where the
  * client stands (`standing`, `say`: `standingOf`), and `heldBy`, the world that keeps the home on an older client.
  */
@@ -551,7 +551,7 @@ export async function revertServed(home, { from, to, still = null }) {
 
 /**
  * `{from, to}` when the home's site serves a newer client than the one in use, the one `upgrade` would install; else
- * null. The site's answer, or that it gave none, is kept in `.client-check.json` for 10 minutes, so a session costs one
+ * null. The site's answer, or that it gave none, is kept in `.client-check.json` for CHECK_EVERY_MS (40 s), so a session costs one
  * small request; a check that fails, or takes longer than `within`, says nothing. `fresh` asks the site whatever is kept;
  * `since` asks it when the answer kept is older than that time (souls#6840: a sign-in, so a process started under a world
  * that serves a newer client since the last check hears of it at once, not up to 15 minutes later).

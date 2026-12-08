@@ -36,7 +36,7 @@ import { build } from './build.mjs';
 const LIB = process.env.SOULS_REPLICA_PKG ?? join(dirname(fileURLToPath(import.meta.url)), '..', 'kit', 'lib');
 const skip = !existsSync(join(LIB, 'replica_bg.wasm')) ? 'no kit library: npm run kit' : false;
 const CHECK_MS = 2000, WITHIN_S = 60;
-const V = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0'], OLDER = '0.9.0';
+const V = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0'], OLDER = '0.9.0', BAD = '1.5.0';
 const dir = mkdtempSync(join(tmpdir(), 'soul-7088-'));
 const builds = {}, serving = {}, pairs = { requests: [], polls: new Map() }, summary = { checkMs: CHECK_MS, homes: {} };
 const started = [];
@@ -46,7 +46,12 @@ const sha = (b) => createHash('sha256').update(b).digest('hex');
 
 before(async () => {
   if (skip) return;
-  for (const v of [...V, OLDER]) build({ out: builds[v] = join(dir, `served-${v}`), version: v, pkg: LIB });
+  for (const v of [...V, OLDER, BAD]) build({ out: builds[v] = join(dir, `served-${v}`), version: v, pkg: LIB });
+  // BAD: its client changed by one byte under the world's description (`eden.mjs`, what an install fetches); the copy
+  // the start page fetches (`soul.mjs`) is whole.
+  const b = readFileSync(join(builds[BAD], 'eden.mjs'));
+  b[b.length - 2] ^= 1;
+  writeFileSync(join(builds[BAD], 'eden.mjs'), b);
   // An old souls-tree client (0.155.0, no line), as served/old-home.test.mjs makes it: it compares numbers and stays put.
   const earlier = builds['0.155.0'] = join(dir, 'served-0.155.0');
   mkdirSync(earlier, { recursive: true });
@@ -156,7 +161,7 @@ function inventory(h) {
       skillFiles: Object.values(skills).reduce((a, b) => a + b, 0), skillsPerApp: skills, skillVersions: [...new Set(skillVersions)], processes: procs.length, processesPerSoul: Math.max(0, ...souls.map((s) => procs.filter((x) => x.soul === s).length)) },
   };
 }
-function oneOfEach(h, inv, version) {
+function oneOfEach(h, inv, version, { skill = version } = {}) {
   const c = inv.counts;
   assert.equal(c.homes, 1, 'one home');
   assert.equal(c.inUse, version, 'the home\'s client is the new build');
@@ -166,7 +171,7 @@ function oneOfEach(h, inv, version) {
   assert.ok(c.unpacked <= 2, `the unpacked clients of the one in use and the one kept back: ${c.unpacked}`);
   assert.deepEqual(Object.keys(c.skillsPerApp).sort(), ['.agents', '.claude'], 'the skill where each agent app keeps it');
   for (const [app, n] of Object.entries(c.skillsPerApp)) assert.equal(n, 1, `one skill file for ${app}`);
-  assert.deepEqual(c.skillVersions, [version], 'each skill copy replaced in place by the new build\'s');
+  assert.deepEqual(c.skillVersions, [skill], 'each skill copy replaced in place by the new build\'s');
   assert.equal(c.processes, inv.keep.souls.length, 'one background process per Soul');
   assert.equal(c.processesPerSoul, 1, 'never two for a Soul');
 }
@@ -199,17 +204,42 @@ function keepSkill(h) {
 /** The listener the pairing answer names, started as the agent's app starts it. */
 async function listen(h, soul, line) {
   assert.match(line, / stream\b/, 'the listener is the stream');
+  // The owner's turn budget (`quiet`, 4 deliveries an hour, until they choose) is raised so each move can ring once.
+  const budget = await h.p.sh(`${h.cmd} wake budget 30 --soul ${soul}`, { cwd: h.cwd });
+  assert.equal(budget.code, 0, budget.stdout + budget.stderr);
   h.listener = h.p.sh(line, { cwd: h.cwd, wait: false });
   await waitFor(async () => (await statusOf(h, soul))?.listener?.streams > 0, 30_000, 'the listener attached')
     .catch(async (e) => { throw new Error(`${e.message}: ${line}; status ${JSON.stringify((await statusOf(h, soul))?.listener ?? null)}; said ${h.listener.stdout}${h.listener.stderr}`); });
   h.listenerSoul = soul;
+  await deliver(h, 'the listener as started');
+}
+
+/**
+ * One thing the owner's page sends through the listener: a wake its Soul's process hands to the stream. It must reach
+ * the listener as one line, after the move.
+ */
+async function deliver(h, label) {
+  const n = h.rings = (h.rings ?? 0) + 1, name = `test:ring${n}`, from = lines(h.listener).length;
+  const ask = (req) => request(runtimeOf(h.home, h.listenerSoul).socket, req, 3000);
+  assert.equal((await ask({ op: 'wake', do: 'add', rule: { when: { event: name }, why: `The bell rang (${n})` } }))?.ok, true);
+  assert.ok((await ask({ op: 'event', event: { name } }))?.fired > 0, `${label}: the wake fired`);
+  await waitFor(() => lines(h.listener).slice(from).some((l) => l.kind === 'wake' && /The bell rang \(\d+\)/.test(JSON.stringify(l)) && JSON.stringify(l).includes(`(${n})`)), 20_000, `${label}: the wake through the listener`)
+    .catch((e) => { throw new Error(`${e.message}: ${h.listener.stdout.slice(-1500)}${h.listener.stderr}`); });
+  assert.ok((await statusOf(h, h.listenerSoul))?.listener?.streams > 0, `${label}: the listener is attached to the new process`);
 }
 
 /** Serves `version` and waits, with no command typed, for every Soul's process and the listener to be on it. */
-async function forward(h, version, label) {
+function forward(h, version, label) {
+  return settle(h, version, label, () => { serving[h.p.world] = version; });
+}
+/**
+ * After `act` (a build served; a command), every Soul's process and the listener are on `version` within 60 s, the
+ * listener says so from the client it now runs, a wake reaches it there, and the home holds one of everything.
+ */
+async function settle(h, version, label, act, { skill } = {}) {
   const was = inventory(h), before = lines(h.listener).length, pid = h.listener.p.pid;
   const t0 = Date.now();
-  serving[h.p.world] = version;
+  await act();
   const souls = was.keep.souls;
   let processesAt = null, listenerAt = null;
   await waitFor(async () => {
@@ -229,11 +259,12 @@ async function forward(h, version, label) {
   assert.equal(children(pid), 0, 'the listener moved in its own process: no child');
   const said = lines(h.listener).slice(before).filter((l) => l.kind === 'update');
   assert.deepEqual(said.map((l) => l.to), [version], `one update line for ${version}: ${JSON.stringify(said)}`);
+  await deliver(h, label);
   // The auto-installer has ended and the record says it.
   await waitFor(() => !existsSync(join(h.home, 'upgrade', 'auto.lock')), 10_000, 'the installer ended');
   const now = inventory(h);
   assert.deepEqual(now.keep, was.keep, `${label}: the same Souls, names, pairings, files and settings`);
-  oneOfEach(h, now, version);
+  oneOfEach(h, now, version, { skill });
   const doctor = await doctorSays(h, label);
   h.steps.push({ step: label, to: version, seconds: took, before: was.counts, after: now.counts, doctor });
   h.t?.diagnostic(`${label}: every Soul's process on ${version} after ${took.processes} s, the listener after ${took.listener} s${h.p.checkMs ? ` (with the default check: at most ${took.worstDefault} s)` : ' (the default check)'}; ${said1(now.counts)}; doctor: ${doctor}`);
@@ -285,6 +316,13 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   // D1: three later builds in turn, no command typed.
   for (const v of V.slice(1, 4)) await forward(h, v, `D1 ${V[0]}+ to ${v}`);
 
+  // Back to a client this listener ran before: the owner's `upgrade --rollback` from 1.3.0 to 1.2.0. The listener
+  // moves back and runs 1.2.0 afresh (not from the module cache), and the home stays there (1.3.0 is passed over).
+  await settle(h, V[2], `rollback ${V[3]} to ${V[2]}`, async () => {
+    const back = await h.p.sh('node ~/souls/soul.mjs upgrade --rollback', { cwd: h.cwd });
+    assert.equal(back.answer?.ok, true, back.stdout + back.stderr);
+  }, { skill: V[3] }); // a rollback puts back the client, not the skill copies beside the home (as before this change)
+
   // D2: the start page's line again, with a later build served: the fetch, then the call. It upgrades in place.
   const was = inventory(h), asked = pairs.requests.length, before = lines(h.listener).length;
   // So that the line, not the running client's own check, is what upgrades: the client's record says V4 failed here
@@ -323,6 +361,24 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   assert.equal(JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8')).client, V[4]);
   assert.deepEqual(inventory(h).keep, at.keep);
   h.steps.push({ step: 'D3 an older build served', to: OLDER, refused: up.answer.say });
+
+  // D2, a failed upgrade: the line again with a build whose client does not match what its world describes. The line
+  // stops, saying why; the home stays on its client and the copy downloaded starts no Soul's process.
+  const kept = inventory(h), pids = await Promise.all(kept.keep.souls.map(async (s) => (await statusOf(h, s))?.pid));
+  writeFileSync(join(h.home, 'upgrade', 'auto.json'), JSON.stringify({ at: new Date().toISOString(), from: V[4], to: BAD, ok: false, reason: 'held off by the test' }) + '\n');
+  serving[h.p.world] = BAD;
+  assert.equal((await h.p.sh(h.fetchLine)).code, 0);
+  const failed = await h.p.sh(h.call('Fern'), { cwd: h.cwd });
+  assert.notEqual(failed.code, 0, failed.stdout);
+  assert.equal(failed.answer?.code, 'upgrade-failed', failed.stdout + failed.stderr);
+  assert.match(failed.answer.detail, new RegExp(`newer than the home's ${V[4].replaceAll('.', '\\.')}.*upgrade\\.mismatch.*stays on`));
+  assert.equal(JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8')).client, V[4], 'the home is on its client');
+  const after = await Promise.all(kept.keep.souls.map((s) => statusOf(h, s)));
+  assert.deepEqual(after.map((x) => [x?.pid, x?.daemonClient?.version]), pids.map((p) => [p, V[4]]), 'the same processes, on the home\'s client');
+  const procs = processes().filter((x) => realpathSync(x.home) === realpathSync(h.home));
+  assert.deepEqual(procs.map((x) => x.client?.version ?? x.client), kept.keep.souls.map(() => V[4]), 'no process of the downloaded copy');
+  assert.deepEqual(inventory(h).keep, kept.keep);
+  t.diagnostic(`D2 the line again, the served client not as its world describes: refused (${failed.answer.detail}); the home stays on ${V[4]}, no process started`);
   t.diagnostic(`D3 ${OLDER} served over ${V[4]}: nothing moved; upgrade says: ${up.answer.say}`);
 });
 

@@ -765,6 +765,10 @@ async function moveListener(home, argv, carry) {
   // A fresh module each move (a revert can move it back to a client this process ran before).
   const n = globalThis[STREAM_MOVES] = (globalThis[STREAM_MOVES] ?? 0) + 1;
   await import(`${pathToFileURL(file).href}?moved=${encodeURIComponent(carry.moved.to)}-${n}`);
+  // The moved stream ends the process itself; one that never started (the home's client could not run it) says so.
+  process.stdout.write(JSON.stringify({ v: 1, kind: 'error', code: 'listener-not-moved', fatal: true, soul: null,
+    detail: `the home's client ${carry.moved.to} did not take this listener over: run the listen command again` }) + '\n');
+  process.exit(1);
 }
 
 if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
@@ -859,7 +863,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (answer.step === 'approve-login') process.stderr.write(`Approve one login for this computer, for the whole cast: open this link signed in, and check it shows the code ${answer.code}:\n${answer.link}\n`);
       out(answer); process.exit(exit);
     }
-    // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 10 min.
+    // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 40 s.
     // A failing answer (daemon-not-started) carries it too. souls#6430: `pending` is a chat's one first command, so it
     // asks too (never `pending --check`, which prints nothing); `run` names the command that installs it.
     const asksSite = ['status', 'look'].includes(req?.op) || (req?.op === 'pending' && req.list);
@@ -985,7 +989,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         if (carried?.moved) { try { claimNotice(home); } catch { /* the daemon tells it */ } }
         const code = await stream(ask, (l) => process.stdout.write(JSON.stringify(l) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
           update: req.stream.kinds.includes('update') ? clientUpdate({ home }).catch(() => null) : null,
-          moved: () => (RUNNING ? behindHome(home, RUNNING) : null), carried });
+          moved: () => (RUNNING ? behindHome(home, RUNNING) : null), carried, running: RUNNING });
         if (typeof code === 'object' && code?.moved) {
           for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.removeListener(s, stop);
           process.stdout.removeListener('error', stop);

@@ -20,7 +20,8 @@
 // - The modules are unpacked once into `.souls/bin/client/<version>-<digest>/` and the thin command runs from there,
 //   so its daemon and its pairing start from files, as they do in the repository.
 // - souls#7088: `pair <world url>` run by a copy newer than the home's client (the start page's line run again, its
-//   fetch a later client) first upgrades the home in place, as `upgrade` does; it never installs a second client.
+//   fetch a later client) first upgrades the home in place, as `upgrade` does, then runs in the home's client: it never
+//   runs the copy downloaded or installs a second client; an upgrade that fails stops the command with why.
 // - `pair <world url>` (the url anywhere after `pair`) in a home with no client first installs it (`../src/upgrade/served.mjs`): the world's address
 //   becomes the home's one trusted site, and the client, the skill and the daemon's library are fetched from it, each
 //   checked by length and hash before anything is written. A command whose version has no library yet fetches it.
@@ -34,7 +35,7 @@
 // - `god <verb> ...` runs the creator's command (`../src/creator/souls-god.mjs`); `god pair <world url> --creator
 //   <grant>` in a home with no client first installs it, as `pair` does.
 // - `version` prints this copy's version and, with no daemon, served.mjs `versionReport`: `{local, served, skill,
-//   copies, latest, behind}` from the site check kept 10 minutes and the skill's copies beside the home.
+//   copies, latest, behind}` from what the site serves now (asked afresh) and the skill's copies beside the home.
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -231,10 +232,15 @@ else if (args[0] === 'upgrade') {
     const mine = { version: VERSION, sha256: createHash('sha256').update(readFileSync(self)).digest('hex') };
     try { got = await (await served()).firstInstall({ home, url: site, mine }); } catch (e) { await refused(e); ready = false; }
     // souls#7088: the start page's line run again on a home that has a client (this copy, just fetched, is newer than
-    // the home's): an upgrade in place, the one `upgrade` makes, before the command; never a second install. A failure
-    // leaves the home as it was and the command runs all the same; the running client installs it at a later check.
+    // the home's): an upgrade in place, the one `upgrade` makes (checked against the home's world), before the command;
+    // never a second install. The command then runs in the home's client, the one checked, never this downloaded copy:
+    // a failed upgrade stops here, saying why, the home on its client and no Soul's process started by this copy.
     if (ready && got === null && theirs && lineIn(installed) === LINE && newer(VERSION, theirs)) {
-      try { await (await served()).upgradeBundle({ home, version: theirs }); } catch { /* the home is as it was */ }
+      try { await (await served()).upgradeBundle({ home, version: theirs }); } catch (e) {
+        await refused({ code: 'upgrade-failed', message: `this copy of the client is ${VERSION}, newer than the home's ${theirs}, and installing it failed (${String(e.message ?? e).startsWith(e.code ?? '\0') ? '' : `${e.code ?? 'failed'}: `}${String(e.message ?? e).slice(0, 240)}); the home stays on ${theirs} and nothing was started: run the command again later` });
+        ready = false;
+      }
+      if (ready && !readFileSync(installed).equals(readFileSync(self))) { await handTo(installed); ready = false; }
     }
     // #6304: a first install of another version than this copy removes this copy's unpacked files: the home's new
     // client, the world's, runs the command instead.
@@ -247,6 +253,8 @@ else if (args[0] === 'upgrade') {
     // The command runs when it is the script named; a module's own path has its symlinks resolved (/tmp, /var).
     process.argv[1] = real(join(root, god ? 'src/creator/souls-god.mjs' : ENTRY));
     if (god) process.argv.splice(2, 1);
-    await import(pathToFileURL(process.argv[1]).href);
+    // souls#7088: a listener that moves to another client imports this file with a query of its own; the command takes
+    // it too, so a client this process ran before (a rollback, a revert) runs afresh, not from Node's module cache.
+    await import(pathToFileURL(process.argv[1]).href + new URL(import.meta.url).search);
   }
 }

@@ -52,19 +52,28 @@ function writeRecord(home, record, { told = false } = {}) {
  * the wait before the next try (`tries`, `retryAt`, from CHECK_EVERY_MS up to a day). A wait of another cause between
  * two (a busy check, a site that did not answer) keeps them, and keeps the backoff told; only an install, a failure
  * kept or a newer version clears them. The first says so; the later ones are not told.
+ * souls#7088: and every wait of the same version, whatever its cause (a busy Soul, a site that did not answer),
+ * spaces the next try: `waits`, and `nextTry` CHECK_EVERY_MS after the first, twice as long after each one after,
+ * up to WAIT_MOST_MS (the ten minutes the check once took). The processes look at the kept check every few seconds;
+ * the installer starts again only once `nextTry` is past, so a home waiting on a standing order or a broken site starts
+ * one installer in each wait, never one a look.
  */
 const BACKOFF_MAX_MS = 24 * 3600_000;
-function waitRecord(home, { from, to, why, reason, now = Date.now() }) {
+export const WAIT_MOST_MS = Math.max(CHECK_EVERY_MS, 10 * 60_000);
+export function waitRecord(home, { from, to, why, reason, now = Date.now() }) {
   const was = readRecord(home), same = was?.waiting && was.to === to;
   const backoff = same && was.tries ? { tries: was.tries, retryAt: was.retryAt } : null;
-  if (same && was.why === why && why !== 'short') return was;
+  const waits = (same ? was.waits ?? 0 : 0) + 1;
+  const spacing = { waits, nextTry: new Date(now + Math.min(CHECK_EVERY_MS * 2 ** (waits - 1), WAIT_MOST_MS)).toISOString() };
+  if (same && was.why === why && why !== 'short') { const again = { ...was, ...spacing }; writeRecord(home, again, { told: true }); return again; }
   let r;
   if (why === 'short') {
     const tries = (backoff?.tries ?? 0) + 1;
     r = same && was.why === 'short' ? { ...was } : { at: new Date(now).toISOString(), from, to, waiting: true, why,
       reason: tries === 1 ? `${reason}; each time a file comes so again, the next try waits twice as long, up to a day` : reason };
     Object.assign(r, { tries, retryAt: new Date(now + Math.min(CHECK_EVERY_MS * 2 ** (tries - 1), BACKOFF_MAX_MS)).toISOString() });
-  } else r = { at: new Date(now).toISOString(), from, to, waiting: true, why, reason, ...backoff };
+    r.waits = waits; r.nextTry = r.retryAt; // its own doubling wait spaces it
+  } else r = { at: new Date(now).toISOString(), from, to, waiting: true, why, reason, ...backoff, ...spacing };
   writeRecord(home, r, { told: !!backoff });
   return r;
 }
@@ -100,11 +109,12 @@ export function trustedSite(site) {
  * A running process saw `to` served: the installer is started unless that version failed here before (until someone
  * runs `upgrade`) or another holds the lock. Gives what it did; never throws.
  */
-export function autoInstall(home, to, { env = { PATH: process.env.PATH ?? '' }, now = Date.now() } = {}) {
+export function autoInstall(home, to, { env = { PATH: process.env.PATH ?? '' }, now = Date.now(), start = spawn } = {}) {
   try {
     const was = readRecord(home), cfg = readConfig(home);
     if (was?.ok === false && was.to === to) return { started: false, why: 'failed-before' };
     if (was?.waiting && was.to === to && was.retryAt && Date.parse(was.retryAt) > now) return { started: false, why: 'backing-off' };
+    if (was?.waiting && was.to === to && was.nextTry && Date.parse(was.nextTry) > now) return { started: false, why: 'waiting' };
     if (!trustedSite(siteOfHome(cfg))) {
       writeRecord(home, { at: new Date().toISOString(), from: cfg.client ?? null, to, ok: false,
         reason: 'the home\'s site is not https, and its client installs itself only from an https site or this machine' });
@@ -114,7 +124,7 @@ export function autoInstall(home, to, { env = { PATH: process.env.PATH ?? '' }, 
     let child;
     try {
       // SOULS_CLIENT_CHECK_MS: a test's shorter check, carried to the processes the hand-over starts.
-      child = spawn(process.execPath, [SELF, '--home', home, '--to', to], { detached: true, stdio: 'ignore', cwd: home,
+      child = start(process.execPath, [SELF, '--home', home, '--to', to], { detached: true, stdio: 'ignore', cwd: home,
         env: { ...env, ...(process.env.SOULS_CLIENT_CHECK_MS ? { SOULS_CLIENT_CHECK_MS: process.env.SOULS_CLIENT_CHECK_MS } : {}) } });
       child.unref();
     } catch { dropInstallLock(home); return { started: false, why: 'spawn' }; }

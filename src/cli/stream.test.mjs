@@ -97,7 +97,7 @@ test('souls#6839: a daemon gone or restarted on the home\'s newer client moves t
   // The client it moved to: one update line, the same stream and session, nothing printed twice.
   const moved = await run([
     { ok: true, cursor: 2, daemon: 2, lines: [{ kind: 'mail', id: 'm_1', text: 'hi', at: 1, replay: true }, { kind: 'update', from: '1.0.0', to: '1.1.0', say: 'moved' }, { kind: 'mail', id: 'm_2', text: 'new', at: 2 }] },
-  ], { id: 'other', session: 'other', moved: () => null, carried: { ...gone.code.carry, moved: { from: '1.0.0', to: '1.1.0' } }, update: Promise.resolve({ from: '1.0.0', to: '1.1.0' }) });
+  ], { id: 'other', session: 'other', moved: () => null, running: '1.1.0', carried: { ...gone.code.carry, moved: { from: '1.0.0', to: '1.1.0' } }, update: Promise.resolve({ from: '1.0.0', to: '1.1.0' }) });
   assert.equal(moved.code, 0);
   assert.deepEqual(moved.printed.map((l) => [l.kind, l.to ?? l.id ?? null]), [['update', '1.1.0'], ['mail', 'm_2'], ['stopped', null]]);
   assert.deepEqual([moved.printed[0].from, moved.printed[0].running], ['1.0.0', '1.1.0']);

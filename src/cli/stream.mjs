@@ -31,7 +31,7 @@ export function durationMs(text) {
  */
 export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, replay = true, hold = true, next = false, heartbeatMs = null, update = null,
   seconds = 60, patienceMs = 10_000, id = randomUUID(), session = randomUUID(), now = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal,
-  moved = null, carried = null } = {}) {
+  moved = null, carried = null, running = null } = {}) {
   if (carried) ({ id, session } = { id: carried.id ?? id, session: carried.session ?? session });
   const line = ({ kind, n, ...rest }) => print({ v: 1, kind, soul, ...rest, n: n ?? null, clientNowUtc: now().toISOString() });
   const watched = new Set(kinds);
@@ -58,9 +58,11 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
   if (heartbeatMs) { beating = setInterval(() => line({ kind: 'heartbeat', presence: held ? 'held' : 'none' }), heartbeatMs); beating.unref?.(); }
   const told = update && !carried?.moved ? await Promise.resolve(update).catch(() => null) : null;
   if (told && watched.has('update')) { line({ kind: 'update', from: told.from ?? null, to: told.to ?? null, say: 'a newer client is served: run `upgrade`, then tell your owner the new version' }); if (told.to) toldTo.add(told.to); }
-  if (carried?.moved && watched.has('update') && !toldTo.has(carried.moved.to)) {
+  // Each move is said once, a move back to a client told before included; the daemon's notice of it is not said again.
+  if (carried?.moved && watched.has('update')) {
     toldTo.add(carried.moved.to);
-    line({ kind: 'update', from: carried.moved.from ?? null, to: carried.moved.to, running: carried.moved.to,
+    // `running`: the client this stream runs, as the command that started it says (souls.mjs RUNNING), not as asked.
+    line({ kind: 'update', from: carried.moved.from ?? null, to: carried.moved.to, running,
       say: `The client moved from ${carried.moved.from} to ${carried.moved.to} by itself, and this listener with it; nothing to do. Tell your owner when it fits.` });
   }
   const printed = new Set(carried?.printed ?? []), failed = new Set();
