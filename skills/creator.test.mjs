@@ -14,7 +14,8 @@ const PAGES = Object.fromEntries(PAGE_FILES.map((f) => [f.slice(0, -3), readFile
 const GUIDE = [CORE, ...Object.values(PAGES)].join('\n');
 const SHAPE = 'node ~/souls/soul.mjs god';
 /** Back-ticked spans that start with `node ` but are not commands to run as written. */
-const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/souls/soul.mjs']);
+// souls#6931: the Start's one setup step for pictures, the client's own `recordings setup`, is the one command not `god`'s.
+const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/souls/soul.mjs', 'node ~/souls/soul.mjs recordings setup --yes']);
 /** What a command never has: each is a second program, a new approval or a home of its own. */
 const FORBIDDEN = [' | ', ' > ', '&&', 'cd ', 'SOULS_HOME=', '--home'];
 /** Where a command starts: the client, or a shell habit the guide must not teach. */
