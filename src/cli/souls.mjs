@@ -753,7 +753,7 @@ async function keepToFloor(home, argv, named) {
 }
 
 /** souls#6839: what a listener hands the client it moves to, in this process (the stream's id, session, printed mail). */
-const STREAM_CARRY = Symbol.for('souls.stream.carry');
+const STREAM_CARRY = Symbol.for('souls.stream.carry'), STREAM_MOVES = Symbol.for('souls.stream.moves');
 /**
  * souls#6839/#7088: the listener moves to the home's client in this process: the same command line runs from the home's
  * `bin/eden.mjs` (its loader unpacks it and imports its own command), with what this stream carries. One process, no
@@ -765,7 +765,9 @@ async function moveListener(home, argv, carry) {
   if (process.env.SOULS_REPLICA_PKG?.startsWith(join(home, 'bin', 'lib'))) delete process.env.SOULS_REPLICA_PKG;
   const file = join(home, 'bin', 'eden.mjs');
   process.argv.splice(1, Infinity, file, ...argv);
-  await import(`${pathToFileURL(file).href}?moved=${encodeURIComponent(carry.moved.to)}`);
+  // A fresh module each move (a revert can move it back to a client this process ran before).
+  const n = globalThis[STREAM_MOVES] = (globalThis[STREAM_MOVES] ?? 0) + 1;
+  await import(`${pathToFileURL(file).href}?moved=${encodeURIComponent(carry.moved.to)}-${n}`);
 }
 
 if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
