@@ -805,26 +805,31 @@ test('#3727: a helper builds only inside its claim, never undoes, and a build re
   const claimed = await god('build', 'claim', 'yard', '--area', '40,0,50,10', '--helper', '--ttl', '5');
   assert.equal(claimed.ok, true, JSON.stringify(claimed));
   assert.match(claimed.claim.helper, /^[0-9a-f]{32}-\d+$/);
-  const helperHome = claimed.helper.home;
-  const helperToken = JSON.parse(readFileSync(join(helperHome, 'credentials.json'), 'utf8')).souls[`c_${claimed.claim.helper}`].local.token;
+  // souls#6581 A1, A4: the helper is one more seat of this home, no home of its own, and its line has no prefix
+  const seat = `c_${claimed.claim.helper}`;
+  assert.equal(claimed.helper.creator, seat);
+  assert.ok(!existsSync(join(home, 'helpers')), 'no helpers/<claim>/ folder');
+  assert.ok(claimed.then.includes(`--creator ${seat}`) && !/SOULS_HOME=|--home/.test(claimed.then), claimed.then);
+  const helperToken = JSON.parse(readFileSync(join(home, 'credentials.json'), 'utf8')).souls[seat].local.token;
   assert.ok(!JSON.stringify(claimed).includes(helperToken.split('.')[1]), 'the helper token is not printed');
-  // The helper's own home: every edit goes under its claim, so inside builds and outside is refused by the world.
-  const helper = (...args) => new Promise((ok) => {
-    execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: helperHome, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => {
-      printed.push(stdout);
-      ok(JSON.parse(stdout.trim().split('\n').at(-1)));
-    });
-  });
+  // A2: every edit sent with the helper's seat goes under its claim, so inside builds and outside is refused by name.
+  const helper = (...args) => god(...args, '--creator', seat);
   for (const until = Date.now() + 15_000; !(await helper('status')).connected && Date.now() < until;) await new Promise((r) => setTimeout(r, 100));
   const inside = await helper('place', 'room', '--in', place.id, '--at', '45,0,5');
   assert.equal(inside.ok, true, JSON.stringify(inside));
   const outside = await helper('place', 'room', '--in', place.id, '--at', '60,0,5');
   assert.deepEqual([outside.ok, outside.code], [false, 'edit.outside-claim'], JSON.stringify(outside));
   assert.equal((await helper('undo')).code, 'edit.not-the-creator', 'an undo is the lead\'s');
-  // The lead may not undo into the helper's claim: the helper's room is in it.
-  await helper('stop');
+  // A3: with no --creator, the god's own edit, outside the claim and not under it
+  const own = await god('place', 'room', '--in', place.id, '--at', '62,0,5');
+  assert.equal(own.ok, true, JSON.stringify(own));
+  // The lead may not undo into the helper's claim: the helper's room is in it. A release takes the helper's seat out.
   const released = await god('build', 'release', claimed.claim.id);
   assert.equal(released.ok, true, JSON.stringify(released));
+  assert.deepEqual(released.helpers_removed, [seat]);
+  assert.equal(JSON.parse(readFileSync(join(home, 'credentials.json'), 'utf8')).souls[seat], undefined);
+  assert.ok(!existsSync(join(home, 'souls', seat)), 'its daemon stopped and its folder removed');
+  await god('remove', own.names['1']);
   // A build of three steps, rewound to its first: the two later steps go, newest first.
   const shell = await god('place', 'room', '--in', place.id, '--at', '70,0,0', '--build', 'barn', '--step', 'shell');
   assert.equal(shell.ok, true, JSON.stringify(shell));

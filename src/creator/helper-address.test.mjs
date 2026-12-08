@@ -2,12 +2,12 @@
 // public address sits under `/w/<slug>`; a home paired against a local world has no prefix. Both keep what they have.
 
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { mintHelper } from './souls-god.mjs';
+import { dropHelpers, godSeats, helperClaim, helpersOf, mintHelper, runBuild } from './souls-god.mjs';
 
 const SCOPE = 'ab'.repeat(16), CREATOR = `c_${SCOPE}`, TOKEN = `creator-${SCOPE}-1.${'cd'.repeat(32)}`;
 let gateway, port, asked = [];
@@ -41,7 +41,7 @@ for (const [where, prefix] of [['the public address, under /w/<slug>', '/w/eden'
       const made = await mintHelper(at, CREATOR, 30, 'yard');
       assert.deepEqual(asked, [{ method: 'POST', url: `${prefix}/v2/creator-helper?minutes=30`, authorization: `Bearer ${TOKEN}` }]);
       assert.equal(made.minutes, 30);
-      assert.equal(JSON.parse(readFileSync(join(made.home, 'helper.json'), 'utf8')).claim, 'yard');
+      assert.equal(helperClaim(at, made.seat), 'yard');
       // without --minutes, no query: the gateway's default
       asked = [];
       await mintHelper(at, CREATOR, undefined, 'barn');
@@ -49,3 +49,69 @@ for (const [where, prefix] of [['the public address, under /w/<slug>', '/w/eden'
     } finally { rmSync(at, { recursive: true, force: true }); }
   });
 }
+
+// soulsimulation/souls#6581: a helper's seat lives in the god's own home and is named by --creator.
+const HELPER = `c_${'ef'.repeat(16)}-2`;
+const credentials = (at) => JSON.parse(readFileSync(join(at, 'credentials.json'), 'utf8')).souls;
+
+test('A1: a helper is one more seat of the god\'s home, with its claim beside it, and no home of its own', async () => {
+  const at = home(`ws://127.0.0.1:${port}/v2/ws`);
+  try {
+    const made = await mintHelper(at, CREATOR, 30, 'c:kyard');
+    assert.equal(made.seat, HELPER);
+    assert.deepEqual(Object.keys(credentials(at)).sort(), [CREATOR, HELPER].sort());
+    assert.equal(credentials(at)[HELPER].eden.token, `creator-${'ef'.repeat(16)}-2.${'01'.repeat(32)}`);
+    assert.equal(credentials(at)[CREATOR].eden.token, TOKEN, 'the god\'s seat is kept as it was');
+    if (process.platform !== 'win32') assert.equal(statSync(join(at, 'credentials.json')).mode & 0o777, 0o600);
+    assert.deepEqual(helpersOf(at)[HELPER], { claim: 'c:kyard', creator: CREATOR, expires_at: made.expires_at });
+    assert.ok(!existsSync(join(at, 'helpers')), 'no helpers/<claim>/ folder');
+    // A3: with no --creator the god's seat is the one; the helper's only when named
+    assert.deepEqual(godSeats(at), [CREATOR]);
+    assert.equal(helperClaim(at, HELPER), 'c:kyard', 'an edit with --creator <helper> goes under its claim');
+    assert.equal(helperClaim(at, CREATOR), undefined, 'the god\'s own edit is under no claim');
+  } finally { rmSync(at, { recursive: true, force: true }); }
+});
+
+test('A4: build claim --helper answers the sub-agent\'s line: the prefix and --creator, when it lapses, no SOULS_HOME', async () => {
+  const at = home(`ws://127.0.0.1:${port}/v2/ws`);
+  const was = process.env.SOULS_COMMAND;
+  process.env.SOULS_COMMAND = 'node ~/souls/soul.mjs';
+  try {
+    const ask = async (req) => (req.op === 'fields' ? { ok: true, id: 'aa-0', fields: {} } : { ok: true, at: 7 });
+    const out = await runBuild({ act: 'claim', part: 'yard', area: [0, 0, 10, 10], helper: true, ttl: 30 }, ask, (minutes, claim) => mintHelper(at, CREATOR, minutes, claim));
+    assert.equal(out.helper.creator, HELPER);
+    assert.ok(out.then.includes(`node ~/souls/soul.mjs god <verb> ... --creator ${HELPER}`), out.then);
+    assert.ok(out.then.includes(out.helper.expires_at), 'it says when it lapses');
+    assert.ok(!/SOULS_HOME=|--home/.test(out.then), out.then);
+    assert.ok(!JSON.stringify(out).includes('01'.repeat(32)), 'the helper token is not printed');
+    assert.equal(helperClaim(at, HELPER), out.claim.id);
+  } finally {
+    if (was === undefined) delete process.env.SOULS_COMMAND; else process.env.SOULS_COMMAND = was;
+    rmSync(at, { recursive: true, force: true });
+  }
+});
+
+test('a lapsed or released helper\'s seat is taken out of the home; a live one stays', async () => {
+  const at = home(`ws://127.0.0.1:${port}/v2/ws`);
+  try {
+    await mintHelper(at, CREATOR, 30, 'c:kyard');
+    mkdirSync(join(at, 'souls', HELPER, 'runtime'), { recursive: true });
+    assert.deepEqual(await dropHelpers(at, { live: ['c:kyard'] }), [], 'live and its claim held');
+    assert.deepEqual(await dropHelpers(at, { live: [] }), [HELPER], 'its claim released');
+    assert.deepEqual(Object.keys(credentials(at)), [CREATOR]);
+    assert.deepEqual(helpersOf(at), {});
+    assert.ok(!existsSync(join(at, 'souls', HELPER)), 'its folder goes with it');
+    const made = await mintHelper(at, CREATOR, 30, 'c:kbarn');
+    assert.deepEqual(await dropHelpers(at, { now: Date.parse(made.expires_at) - 1 }), [], 'not lapsed yet');
+    assert.deepEqual(await dropHelpers(at, { now: Date.parse(made.expires_at) + 1 }), [HELPER], 'lapsed');
+    assert.deepEqual(godSeats(at), [CREATOR]);
+  } finally { rmSync(at, { recursive: true, force: true }); }
+});
+
+test('an older helper\'s home of its own still builds under its claim when SOULS_HOME names it', () => {
+  const at = mkdtempSync(join(tmpdir(), 'souls-helper-old-'));
+  try {
+    writeFileSync(join(at, 'helper.json'), JSON.stringify({ claim: 'c:kold', creator: CREATOR, expires_in: 600 }));
+    assert.equal(helperClaim(at, HELPER), 'c:kold');
+  } finally { rmSync(at, { recursive: true, force: true }); }
+});

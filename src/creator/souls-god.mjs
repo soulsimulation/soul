@@ -145,8 +145,9 @@
 //   place, move, set, remove, batch, check ... --claim <claim>   sent under a build claim: it builds only inside it,
 //                                                and others stay out of it until it is released
 //   souls-god.mjs build claim ... --helper [--ttl <minutes>]   the claim with a helper (#3727): a scoped token for a
-//                                                sub-agent, kept in a home of its own (SOULS_HOME=<that folder>);
-//                                                it builds only under that claim, and lapses after --ttl (default 120)
+//                                                sub-agent, kept as one more seat of this home (souls#6581), named
+//                                                with --creator c_<helper id>; it builds only under that claim, and
+//                                                lapses after --ttl (default 120)
 //   souls-god.mjs build rewind <build> --to <step> [--dry]   undoes every edit of the build after that step, newest
 //                                                first, while they are this daemon's newest (today's build rewind)
 //   souls-god.mjs event <room or ground id> '<words>' --when HH:MM|<world µs>us [--for <minutes>] [--at x,y,z]
@@ -227,12 +228,13 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve as absolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_PKG, call } from '../daemon/client.mjs';
-import { findHome, makeHome, readSeat, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
+import { CREDENTIALS, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { withHomeLock } from '../home/lock.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
@@ -1328,14 +1330,14 @@ export async function runBuild(b, ask, mint) {
     area = areaOf(rows);
   }
   const id = `c:k${randomBytes(4).toString('hex')}`; // a name part starts with a letter
-  // A helper (#3727): minted first, so the claim names it; its token goes to its own home, never to this output.
+  // A helper (#3727): minted first, so the claim names it; its token goes to this home's seats, never to this output.
   const h = b.helper ? await mint(b.ttl, id) : null;
   const out = await set(F_CLAIMS, [...rowsIn(root.fields[F_CLAIMS]), [id, named('part', b.part), ...area, ...(h ? [`helper:h${h.helper}`] : [])]]);
   if (out.ok === false) return out;
   return {
     ...out, claim: { id, part: slug(b.part), area: area.map(metres), ...(h ? { helper: h.helper } : {}) },
-    then: h ? `give the helper SOULS_HOME=${h.home}: its souls-god sends every edit under ${id}, inside it only, for ${h.minutes} minutes` : `send its edits with --claim ${id}`,
-    ...(h ? { helper: { home: h.home, expires_in: h.expires_in } } : {}),
+    then: h ? helperLine(h, id) : `send its edits with --claim ${id}`,
+    ...(h ? { helper: { creator: h.seat, expires_at: h.expires_at, expires_in: h.expires_in } } : {}),
   };
 }
 
@@ -1362,9 +1364,45 @@ export const withFix = (out) => (out?.ok === false && FIX[out.code] ? { ...out, 
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
 
 /**
- * A helper for a claim (#3727): the gateway mints a creator-scope token that lapses after `minutes`, and it is kept in
- * a home of its own beside this one (`helpers/<claim>/`, as `.souls` is): its config, the world's kinds, the token and
- * the claim it builds under. The token is printed nowhere.
+ * souls#6581: the words for the sub-agent: the one command shape with this helper's seat, what it may do, when it
+ * lapses, and that it guards against a helper's mistakes only (the god's seat is in the same home).
+ */
+export const helperLine = (h, claim) => `give the helper this line: ${commandPrefix()} god <verb> ... --creator ${h.seat}. `
+  + `Every edit it sends with that seat goes under ${claim}, inside it only, until ${h.expires_at} (${h.minutes} minutes). `
+  + 'A guard against a helper\'s mistakes, not a lock: anything that can read this home can use the god\'s seat too.';
+
+/** souls#6581: the helpers' seats this home holds, `{c_<helper id>: {claim, creator, expires_at}}`. */
+export const HELPERS = 'helpers.json';
+export function helpersOf(home) {
+  try { return JSON.parse(readFileSync(join(home, HELPERS), 'utf8')) ?? {}; } catch { return {}; }
+}
+
+/** credentials.json read whole: a file that does not parse is refused, never written over. */
+function credentialsOf(home) {
+  try { return JSON.parse(readFileSync(join(home, CREDENTIALS), 'utf8')); } catch (e) {
+    if (e.code === 'ENOENT') return {};
+    throw Object.assign(new Error(`${CREDENTIALS} cannot be read`), { code: 'home-unreadable' });
+  }
+}
+
+/** Written whole, mode 600, and renamed over the old one, as the pairing writes credentials.json. */
+function putPrivate(file, value) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, file);
+}
+
+/** The home's seats and helpers changed together, under the home's lock (`home/lock.mjs`). */
+function withSeats(home, fn) {
+  const done = withHomeLock(home, 'credentials', () => { fn(credentialsOf(home), helpersOf(home)); return true; });
+  if (!done) throw Object.assign(new Error('another command is changing this home\'s seats: try again'), { code: 'home-busy' });
+}
+
+/**
+ * A helper for a claim (#3727): the gateway mints a creator-scope token that lapses after `minutes`. souls#6581: it is
+ * one more seat of this home, `c_<helper id>` in credentials.json for the same world, and the claim it builds under is
+ * kept beside it in helpers.json. The token is printed nowhere.
  */
 export async function mintHelper(home, creator, minutes, claim) {
   const seat = readSeat(home, creator);
@@ -1379,18 +1417,50 @@ export async function mintHelper(home, creator, minutes, claim) {
   const r = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
   const got = await r.json().catch(() => ({}));
   if (!r.ok || typeof got.token !== 'string') throw Object.assign(new Error(`the gateway refused a helper (${r.status})`), { code: got.refused ?? 'helper-refused' });
-  const at = join(home, 'helpers', bare(claim));
-  mkdirSync(join(at, 'kinds'), { recursive: true, mode: 0o700 });
-  writeFileSync(join(at, 'config.json'), JSON.stringify({ worlds: { [seat.world]: world } }));
-  writeFileSync(join(at, 'credentials.json'), JSON.stringify({ souls: { [`c_${got.helper}`]: { [seat.world]: { token: got.token } } } }), { mode: 0o600 });
-  writeFileSync(join(at, 'helper.json'), JSON.stringify({ claim, creator, expires_in: got.expires_in }));
-  try { writeFileSync(join(at, 'kinds', `${seat.world}.kinds`), readFileSync(join(home, 'kinds', `${seat.world}.kinds`))); } catch { /* no kinds kept */ }
-  return { helper: got.helper, home: at, expires_in: got.expires_in, minutes: Math.round(got.expires_in / 60) };
+  const id = `c_${got.helper}`, expires_at = new Date(Date.now() + got.expires_in * 1000).toISOString();
+  withSeats(home, (creds, helpers) => {
+    putPrivate(join(home, CREDENTIALS), { ...creds, souls: { ...creds.souls, [id]: { [seat.world]: { token: got.token } } } });
+    putPrivate(join(home, HELPERS), { ...helpers, [id]: { claim, creator, expires_at } });
+  });
+  return { helper: got.helper, seat: id, expires_at, expires_in: got.expires_in, minutes: Math.round(got.expires_in / 60) };
 }
 
-/** The claim a helper's home builds under (#3727), if this is one. */
-function helperClaim(home) {
+/**
+ * The claim seat `creator` builds under (#3727): a helper's, from helpers.json (souls#6581). An older helper's home of
+ * its own (`helpers/<claim>/`, named by SOULS_HOME) still says it in its helper.json.
+ */
+export function helperClaim(home, creator) {
+  const kept = helpersOf(home)[creator]?.claim;
+  if (kept) return kept;
   try { return JSON.parse(readFileSync(join(home, 'helper.json'), 'utf8')).claim; } catch { return undefined; }
+}
+
+/** The god's seats: every creator seat of this home but its helpers', which only `--creator` names (souls#6581). */
+export function godSeats(home) {
+  const helpers = helpersOf(home);
+  return soulsWithTokens(home).filter((id) => id.startsWith('c_') && !Object.hasOwn(helpers, id));
+}
+
+/**
+ * souls#6581: the helpers' seats that lapsed, whose claim is no longer live (`live`, the claims' ids, when known) or
+ * was just released (`ended`), taken out of this home: their daemons stopped, their tokens and folders removed. The ids removed.
+ */
+export async function dropHelpers(home, { live = null, ended = null, now = Date.now() } = {}) {
+  const gone = Object.entries(helpersOf(home))
+    .filter(([, h]) => !(Date.parse(h?.expires_at) > now) || (live && !live.includes(h.claim)) || h.claim === ended).map(([id]) => id);
+  if (!gone.length) return [];
+  withSeats(home, (creds, helpers) => {
+    const souls = { ...creds.souls };
+    for (const id of gone) { delete souls[id]; delete helpers[id]; }
+    putPrivate(join(home, CREDENTIALS), { ...creds, souls });
+    putPrivate(join(home, HELPERS), helpers);
+  });
+  for (const id of gone) {
+    // A daemon answers `stop` after its last write into the home; one that is not running has nothing to stop.
+    await request(runtimeOf(home, id).socket, { op: 'stop' }, 3000).catch(() => {});
+    rmSync(join(home, 'souls', id), { recursive: true, force: true });
+  }
+  return gone;
 }
 
 /**
@@ -1596,13 +1666,14 @@ if (isMain(import.meta.url)) {
     if (asked.look || asked.space) {
       // The picture needs no creator. The words with no picture, and where, clear and free, come from the creator's
       // copy (the daemon's `space`) when the home has a creator, with no browser (#5006 finding 5).
-      const creators = soulsWithTokens(home).filter((id) => id.startsWith('c_'));
+      const creators = godSeats(home);
       const who = asked.creator ?? (creators.length === 1 ? creators[0] : null);
       const ask = who ? (r) => call(home, who, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 30_000 }) : null;
       out(asked.look ? await runLook(asked.look, { home, env: process.env, ask }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
       process.exit(0);
     }
-    const creators = soulsWithTokens(home).filter((id) => id.startsWith('c_'));
+    // souls#6581: with no --creator, the god's seat, never a helper's
+    const creators = godSeats(home);
     let creator = asked.creator ?? (creators.length === 1 ? creators[0] : undefined);
     if (asked.scene?.act === 'list') { out(await runScene(asked.scene, null, { mine: homeScenes(home) })); process.exit(0); }
     if (asked.library) {
@@ -1710,8 +1781,8 @@ if (isMain(import.meta.url)) {
     if (req?.ops) {
       try { req = { ...req, ops: withJoins(req.ops, kindsIn(join(home, 'kinds'))) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
     }
-    // A helper's home sends every edit under its claim (#3727).
-    const scoped = helperClaim(home);
+    // A helper's seat sends every edit under its claim (#3727, souls#6581).
+    const scoped = helperClaim(home, creator);
     if (scoped && req && (req.op === 'edit' || req.op === 'check') && req.claim === undefined) req = { ...req, claim: scoped };
     if (asked.named) {
       // A reviewed named batch (named.mjs): each op's outcome a line, then the summary.
@@ -1768,6 +1839,12 @@ if (isMain(import.meta.url)) {
     req = inSession(home, req);
     const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req);
     recordEdit(home, req, answer);
+    // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
+    const act = asked.build?.act;
+    if (req?.op === 'status' || (answer.ok !== false && (act === 'claims' || act === 'release'))) {
+      const removed = await dropHelpers(home, { live: act === 'claims' ? answer.claims.map((c) => c.id) : null, ended: act === 'release' ? asked.build.claim : null });
+      if (removed.length) asked.say = { ...asked.say, helpers_removed: removed };
+    }
     // souls#6468: a model's answer is kept in the home by its hash, for define --tops
     if (req?.op === 'upload') asked.say = { ...asked.say, ...keepUpload(home, answer) };
     // souls#6464: a move into another parent gives the thing a new id, said plainly
