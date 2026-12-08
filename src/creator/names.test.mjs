@@ -131,6 +131,32 @@ test('a file\'s about and place ops as rows, as apply-batch --dry-run resolves t
   assert.deepEqual(checkRows(world(), kinds, rows).breaks.filter((b) => b.error), []);
 });
 
+// souls#6904: rule 9, a title that replaces a name keeps the old name's words, as other names or in its description
+test('rule 9: a new title that drops words of the old name is advised with each word; kept as other names or a description, or a level above, it is not', () => {
+  const rows = world();
+  rows.set('r-2', row('r-2', 'Mimos hall (raised: notice board, coat hooks, study table)', 'eden:room', 'b-1', { scale: 'place' }));
+  rows.set('k-1', row('k-1', 'kitchen-fridge-2', 'eden:fridge', 'r-1', { scale: 'thing' }));
+  const dropped = checkRows(rows, kinds, [{ i: 0, id: 'r-2', title: 'Entrance Hall' }]);
+  const nine = dropped.breaks.filter((b) => b.rule === 9);
+  assert.equal(nine.length, 1);
+  assert.match(nine[0].advice, /loses raised, notice, board, coat, hooks, study, table/);
+  assert.ok(!/mimos/.test(nine[0].advice.split('loses')[1]), 'its building\'s name is a level above, not a dropped word');
+  assert.equal(dropped.ok, true, 'advice, not an error');
+  const kept = checkRows(rows, kinds, [{ i: 0, id: 'r-2', title: 'Entrance Hall', aliases: ['notice board', 'coat hooks'], what: 'Raised, with a study table.' }]);
+  assert.deepEqual(kept.breaks.filter((b) => b.rule === 9), []);
+  // an import name kept among the other names keeps its words; its number and the kind's own name are not words lost
+  assert.deepEqual(checkRows(rows, kinds, [{ i: 0, id: 'k-1', import: 'kitchen-fridge-2', title: 'tall fridge', aliases: ['kitchen-fridge-2'] }]).breaks.filter((b) => b.rule === 9), []);
+  assert.match(checkRows(rows, kinds, [{ i: 0, id: 'k-1', title: 'tall fridge' }]).breaks.find((b) => b.rule === 9).advice, /loses kitchen$|loses kitchen:/);
+  // a name nobody gave (a kind and a counter) has no words to keep
+  assert.deepEqual(checkRows(world(), kinds, [{ i: 0, id: 'c-1', title: 'tea cup' }]).breaks.filter((b) => b.rule === 9), []);
+});
+
+test('help names says the two rules of souls#6904', () => {
+  const page = pageText('names');
+  assert.match(page, /common words for it/);
+  assert.match(page, /a title that replaces a name keeps every word of the old name that names something/);
+});
+
 test('the creator command takes help [<topic>] and names check [<file>]', () => {
   assert.ok(VERBS.includes('help') && VERBS.includes('names'));
   assert.deepEqual(requestOf(['help', 'names']), { help: 'names' });
@@ -219,10 +245,10 @@ test('the creator command takes names todo with its flags', () => {
   assert.throws(() => requestOf(['names', 'todo', '--in']), /names todo/);
 });
 
-test('help names prints the page, under 2,500 bytes, from the Soul command and the creator command alike', () => {
+test('help names prints the page, under 2,800 bytes, from the Soul command and the creator command alike', () => {
   assert.equal(pageOf('names'), 'names');
   const page = pageText('names');
-  assert.ok(Buffer.byteLength(page) <= 2500, `${Buffer.byteLength(page)} bytes`);
+  assert.ok(Buffer.byteLength(page) <= 2800, `${Buffer.byteLength(page)} bytes`);
   const env = { ...process.env, SOULS_COMMAND: 'node ~/souls/soul.mjs', SOULS_HOME: join(here, 'no-home-here') };
   for (const cli of ['../cli/souls.mjs', './souls-god.mjs']) {
     const r = spawnSync(process.execPath, [join(here, cli), 'help', 'names'], { encoding: 'utf8', env });
