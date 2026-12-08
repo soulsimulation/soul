@@ -5,7 +5,8 @@
 //   SOULS_HOME, else the nearest .souls folder that exists upward from the working folder to the user's home folder,
 //   else the .souls beside this copy (`~/souls/soul.mjs` finds `~/souls/.souls`; a home's `.souls/bin/eden.mjs`, that
 //   home). The command it runs, or the copy it hands off to, is given that home as SOULS_HOME. A new home gets a
-//   `.gitignore` of everything.
+//   `.gitignore` of everything. A new home beside this copy in a folder named `souls` in any case that is the person's
+//   own (another name on the disk, or anything in it but the client) is refused `home-folder-taken` (souls#7061).
 // - SOULS_COMMAND is the words the agent typed before a command, and every command the client prints starts with them:
 //   `node ~/souls/soul.mjs` for the copy at `~/souls/soul.mjs`, else `node <its path from the working folder>` when it is
 //   inside it, else `node <its full path>` (souls#6415). Set by the first copy that runs and kept by what it hands off to.
@@ -34,9 +35,9 @@
 //   copies, latest, behind}` from the site check kept 10 minutes and the skill's copies beside the home.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const say = (v) => process.stdout.write(JSON.stringify(v) + '\n');
@@ -58,8 +59,26 @@ function findHome(argv) {
   for (let dir = start; ; dir = dirname(dir)) {
     const h = join(dir, '.souls');
     if (existsSync(h)) return h;
-    if (dir === stop || dirname(dir) === dir) return besideHome();
+    if (dir === stop || dirname(dir) === dir) { beside = true; return besideHome(); }
   }
+}
+let beside = false;
+
+// souls#7061: on a disk that ignores case (macOS's by default) `~/souls` is any folder of that name the person keeps
+// (`Souls`, a game library, a checkout). A new home beside this copy is made only in a `souls` folder that is the
+// client's: one named `souls` exactly, holding nothing but the client under its names. Any other is refused, before
+// anything is written, with the folder as the person sees it. A folder with a `.souls` already is a home and is kept.
+function theirFolder(folder) {
+  const name = basename(folder);
+  if (name.toLowerCase() !== 'souls') return null;
+  let names, inside;
+  try { names = readdirSync(dirname(folder)); inside = readdirSync(folder); } catch { return null; }
+  // its name on the disk: the entry its parent lists, `souls` itself when there is one
+  const onDisk = names.includes(name) ? name : names.find((n) => n.toLowerCase() === name.toLowerCase()) ?? name;
+  const ours = /^(?:soul|eden|souls)\.mjs$|^\.soul\.mjs\.\d+\.tmp$|^\.DS_Store$/;
+  if (onDisk === 'souls' && inside.every((n) => ours.test(n))) return null;
+  const shown = (n) => dirname(folder) === real(homedir()) ? ['~', n].join('/') : join(dirname(folder), n);
+  return { code: 'home-folder-taken', detail: `${shown(onDisk)} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into a new folder, such as ${shown('.soul-client')}, and run it from there.` };
 }
 
 const num = (v) => v.split('.').map(Number);
@@ -73,6 +92,12 @@ const at = process.argv.indexOf('--home', 2);
 if (at >= 0 && process.argv[at + 1]) process.argv.splice(at, 2);
 const args = process.argv.slice(2);
 process.env.SOULS_HOME = home;
+const taken = beside && !existsSync(home) && theirFolder(dirname(home));
+if (taken) {
+  // said whole before the exit: a pipe on macOS is written later
+  await new Promise((done) => process.stdout.write(JSON.stringify({ ok: false, ...taken }) + '\n', done));
+  process.exit(1);
+}
 if (!existsSync(home)) {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   writeFileSync(join(home, '.gitignore'), "# A Souls home: its credentials and its Souls' own files. Never committed.\n*\n");

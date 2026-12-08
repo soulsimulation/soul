@@ -262,3 +262,53 @@ test('souls#6841: `cast up` from any folder installs the client from its world, 
     assert.ok(cfg.clientLib?.['2.5.0'] && existsSync(join(souls, 'bin', 'lib', cfg.clientLib['2.5.0'], 'replica.js')), `${label}: the daemon's library is kept`);
   }
 });
+
+/** souls#7061: the refusal, naming the person's folder as it is named on the disk. */
+const takenSaid = (name) => `~/${name} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into a new folder, such as ~/.soul-client, and run it from there.`;
+
+test('souls#7061: a ~/souls that is a folder of the person\'s own (named Souls, on a disk that ignores case) is refused, nothing written in it; a new folder works', async () => {
+  const home = machine('taken'), any = folder(dir, 'taken-anywhere');
+  // On a disk that ignores case (macOS's by default), their folder `Souls` is `~/souls`; elsewhere the same state is a
+  // `souls` folder of theirs.
+  const theirs = folder(home, 'Souls');
+  const ignoresCase = existsSync(join(home, 'souls'));
+  const name = ignoresCase ? 'Souls' : 'souls';
+  if (!ignoresCase) { rmSync(theirs, { recursive: true }); folder(home, 'souls'); }
+  writeFileSync(join(home, name, 'my-notes.txt'), 'mine');
+  const client = fetchClient(join(home, 'souls', 'soul.mjs'));
+  const asks = asked.length;
+  for (const words of [['pair', world(), '--name', 'Fern'], ['look'], ['start']]) {
+    const r = await run(home, client, any, ...words);
+    assert.equal(r.status, 1, r.text);
+    assert.deepEqual([r.last.ok, r.last.code], [false, 'home-folder-taken'], r.text);
+    assert.equal(r.last.detail, takenSaid(name));
+  }
+  assert.deepEqual(readdirSync(join(home, name)).sort(), ['my-notes.txt', 'soul.mjs'], 'no .souls, nothing else written');
+  assert.equal(asked.length, asks, 'the world is not asked');
+
+  // An empty folder named Souls is the person's too: the client never makes one by that name.
+  if (ignoresCase) {
+    const bare = machine('taken-bare');
+    folder(bare, 'Souls');
+    const r = await run(bare, fetchClient(join(bare, 'souls', 'soul.mjs')), any, 'pair', world(), '--name', 'Fern');
+    assert.equal(r.last.code, 'home-folder-taken', r.text);
+    assert.equal(r.last.detail, takenSaid('Souls'));
+    assert.deepEqual(readdirSync(join(bare, 'Souls')), ['soul.mjs']);
+  }
+
+  // As the answer says: the copy moved into the new folder pairs into a home beside it, and their folder stays as it was.
+  const moved = fetchClient(join(home, '.soul-client', 'soul.mjs'));
+  rmSync(join(home, name, 'soul.mjs'));
+  const paired = await run(home, moved, any, 'pair', world(), '--name', 'Fern');
+  assert.equal(paired.last.step, 'approve', paired.text);
+  assert.ok(existsSync(join(home, '.soul-client', '.souls', 'config.json')));
+  assert.deepEqual(readdirSync(join(home, name)), ['my-notes.txt']);
+});
+
+test('souls#7061: a ~/souls that is already a home keeps working, whatever else it holds', async () => {
+  const home = machine('kept'), any = folder(dir, 'kept-anywhere'), client = fetchClient(join(home, 'souls', 'soul.mjs'));
+  assert.equal((await run(home, client, any, 'pair', world(), '--name', 'Fern')).last.step, 'approve');
+  writeFileSync(join(home, 'souls', 'notes.txt'), 'theirs');
+  const look = await run(home, client, any, 'look');
+  assert.match(look.last.say, /waiting for your owner to approve/, look.text);
+});
