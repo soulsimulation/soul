@@ -387,9 +387,13 @@ const roleFree = (roles) => roles.filter((r) => r.free > 0).map((r) => (r.most >
  * The things with roles near this Soul (#5673), for `look`'s `to_join`: each with its roles, who holds each and the
  * free places, the role this Soul holds (`mine`), within `within` metres; for a thing whose entry's floor is a link of
  * its own (`floorLink`), who holds it (`floor`: the others' bodies, and whether this Soul does); and its public state
- * as `find` words it (`state`, souls#6867: a band's `playing` and its `tune`), the facts its entry publishes to all.
+ * as `find` words it (`state`, souls#6867: a band's `playing` and its `tune`), the facts its entry publishes to all,
+ * but an enum at its `none` default.
  * → [{id, thing: true, word, roles, mine, m, state, floor?: {by, mine}}]
  */
+/** The enum value that means the field holds nothing (souls#6867: a band's `tune` once it stops). */
+const NONE = 'none';
+
 export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, within = JOIN_NEAR_M }) {
   const out = [], from = me ? at(me)?.pos : undefined;
   for (const r of rows.values()) {
@@ -398,7 +402,10 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     if (!(m <= within)) continue;
     const roles = rolePlaces(rows, r, { entryOf, at, from });
     const held = roles.find((x) => x.held.some((b) => mine.includes(b))), floor = floorLink(entryOf(r)), by = floor ? holdersOf(r, floor) : [];
-    const state = stateWordsOf(stateOf(r, { fields: stateDefsOf(entryOf(r)).fields })).map((w) => w.said);
+    // souls#6867: an enum whose entry names `none` as its default says nothing while it holds it (a band with no tune)
+    const fields = stateDefsOf(entryOf(r)).fields, st = stateOf(r, { fields });
+    for (const [name, d] of fields) if (d.type === 'enum' && d.default === NONE && st[name] === NONE) delete st[name];
+    const state = stateWordsOf(st).map((w) => w.said);
     out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state,
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
