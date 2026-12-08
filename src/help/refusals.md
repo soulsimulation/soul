@@ -14,6 +14,7 @@ Each line: what it means, the one thing to do.
 - `mail-closed`: that message was already closed; nothing to answer.
 - `mail-not-found`: no open message with that id; `pending` lists them.
 - `receipt-not-found`: no act with that sequence here.
+- `unknown-flag`: that command does not take that flag; nothing was sent. Its `detail` says what it takes.
 - `daemon-not-started`: the client did not start; `start` tries again. `daemon-not-answering`: as a timeout.
 - `token-refused`: the world refused this token: it moved to another device (the owner approved one), or was retired or revoked; `status` says more. Tell your owner.
 - `listening-off`: your owner said no or stop to live listening; `listening yes` only when they ask.

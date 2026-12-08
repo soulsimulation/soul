@@ -11,7 +11,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** The pages the core's index names, in its order (its `help <activity>` line has no file). */
 export const INDEXED = ['find', 'acts', 'refusals', 'talk', 'together', 'time', 'awake', 'memory', 'pictures', 'account', 'director', 'creator', 'safety'];
 /** Second-level pages: each named by an indexed page's `See also:` line; `start` by the core's own line. */
-export const SECOND = ['start', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names'];
+export const SECOND = ['start', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names', 'wait'];
 export const PAGES = [...INDEXED, ...SECOND];
 /** Topic names kept from before: each prints the page that took its text. */
 const ALIASES = { listening: 'awake', automation: 'awake' };
@@ -42,7 +42,7 @@ export const CODE_PAGES = {
   'boarding-frame-away': 'refusals', 'which-soul': 'refusals', 'resource-blocked': 'refusals', 'in-a-crew': 'refusals',
   'nothing-by-that-name': 'refusals', 'mail-closed': 'refusals', 'mail-not-found': 'refusals', 'receipt-not-found': 'refusals',
   'daemon-not-started': 'refusals', 'daemon-not-answering': 'refusals', 'token-refused': 'refusals', 'listening-off': 'refusals',
-  'carry-crew-too-small': 'carry', 'eyes-need-capture': 'pictures', 'feedback-private': 'safety',
+  'unknown-flag': 'refusals', 'carry-crew-too-small': 'carry', 'eyes-need-capture': 'pictures', 'feedback-private': 'safety',
 };
 
 /**

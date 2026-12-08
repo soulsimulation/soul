@@ -79,6 +79,31 @@ export const LOCAL = [
   'schedule',
 ];
 
+/** souls#6930: the flags each daemon command reads from its own words, beyond those every command takes (`--soul`,
+ *  `--now`, `--key` and the rest read before it): any other is refused `unknown-flag`, never sent. */
+const OWN_FLAGS = {
+  browse: ['--all'],
+  carry: ['--on', '--from', '--out', '--go', '--joins', '--via'],
+  context: ['--kinds'],
+  conversations: ['--private'],
+  converse: ['--private'],
+  find: ['--kinds', '--path'],
+  listen: ['--follow'],
+  now: ['--clear'],
+  pair: ['--name', '--within', '--another', '--move'],
+  part: ['--on', '--from', '--out', '--go', '--joins', '--via'],
+  pending: ['--check'],
+  plan: ['--ends', '--skip'],
+  reflex: ['--yes', '--hours', '--max'],
+  say: ['--shout'],
+  shout: ['--shout'],
+  start: ['--within'],
+  stream: ['--kinds', '--all', '--no-hold', '--hold', '--heartbeat', '--next', '--no-replay'],
+  wake: ['--day'],
+};
+/** A command's form, said with an unknown-flag refusal where the command has one short form. */
+const USAGES = { wait: 'wait [<seconds>]: returns when something comes to you, or after 30 s (at most 600); `help wait`' };
+
 /** An offer's arguments as `<name>=<value>` words: given so, or as today's one JSON object (`'{"grams":50}'`). */
 export function argsOf(words) {
   if (words.length === 1 && words[0].trim().startsWith('{')) {
@@ -202,6 +227,10 @@ export function requestOf(argv, env = process.env) {
   }
   if (LOCAL.includes(op)) return { local: op, soul: opts.soul, since: opts.since ?? null, refs: rest.includes('--refs'), force: rest.includes('--force') };
   if (!OPS.includes(op)) return { refused: 'unknown-command', detail: `one of ${OPS.join(', ')}` };
+  // souls#6930: a flag the command does not read is refused by name here; sent on, it reached the daemon as nonsense
+  // (`wait --seconds 45` asked a NaN-second wait and read as daemon-not-answering).
+  const takes = OWN_FLAGS[op] ?? [], stray = rest.find((w) => /^--[a-z][a-z0-9-]*$/.test(w) && !takes.includes(w));
+  if (stray !== undefined) return { refused: 'unknown-flag', detail: `${stray}: not a flag of ${op}; ${USAGES[op] ?? (takes.length ? `its own: ${takes.join(', ')}` : 'it has none of its own')}` };
   const req = { op: RENAMED[op] ?? op };
   if (fresh) req.fresh = true;
   if (op === 'quit') req.quit = true; // the owner's quit: the daemon leaves a marker so Away does not restart it
@@ -394,7 +423,10 @@ export function requestOf(argv, env = process.env) {
     if (does === 'to' && via !== undefined) req.via = via;
     for (const k of Object.keys(req)) if (req[k] === undefined) delete req[k];
   }
-  if (op === 'wait' && rest[0] !== undefined) req.seconds = Number(rest[0]);
+  if (op === 'wait' && rest[0] !== undefined) {
+    if (rest.length > 1 || !/^\d+(\.\d+)?$/.test(rest[0])) return { refused: 'wait-usage', detail: USAGES.wait };
+    req.seconds = Number(rest[0]);
+  }
   if (op === 'listen' && rest.includes('--follow')) req.follow = true;
   if (op === 'stream') return streamRequest(rest, opts.soul);
   if (op === 'history') {

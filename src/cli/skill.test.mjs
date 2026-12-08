@@ -56,7 +56,7 @@ const HOME = {
   upkeep: ['doctor', 'import', 'quit', 'version'], // souls#6570: import's home form, from doctor's home-elsewhere
   safety: ['feedback', 'report'],
 };
-const FAMILY = { parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake', wakes: 'awake',
+const FAMILY = { wait: 'time', parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake', wakes: 'awake',
   director: 'awake', 'director-turn': 'awake', 'director-notes': 'awake' };
 // K53 (#6205): the director's pages name commands that K51 (`cast`, #6203) and K52 (`turn`, `direct`, #6204) add.
 // Until one lands it counts as a command the client has; once it does, the check below holds it like any other.
@@ -138,7 +138,7 @@ test('every command the core and the pages write exists, and each daemon command
   // A quoted JSON list stands as one; a quoted JSON object (a wake rule, souls#6433) as itself, placeholders as ids; a
   // placeholder as an id; an optional part's brackets go.
   const json = [];
-  const words = (c) => c.replace(/'(\{[^']*\})'/g, (_, j) => `JSONRULE${json.push(j.replace(/<[^>]*>/g, 'ab-1')) - 1}`).replace(/'[^']*'/g, 'JSONLIST').replace(/"[^"]*"/g, 'x').replace(/<(sequence|cursor|minutes|n|min|s)>/g, '7').replace(/<[^>]*>/g, 'ab-1').replace(/\[|\]|\.\.\./g, ' ')
+  const words = (c) => c.replace(/'(\{[^']*\})'/g, (_, j) => `JSONRULE${json.push(j.replace(/<[^>]*>/g, 'ab-1')) - 1}`).replace(/'[^']*'/g, 'JSONLIST').replace(/"[^"]*"/g, 'x').replace(/<(sequence|cursor|minutes|seconds|n|min|s)>/g, '7').replace(/<[^>]*>/g, 'ab-1').replace(/\[|\]|\.\.\./g, ' ')
     .split(/\s+/).filter(Boolean).map((w) => (w === 'JSONLIST' ? '[]' : /^JSONRULE\d+$/.test(w) ? json[Number(w.slice(8))] : w));
   for (const [name, text] of [['core', core], ...Object.entries(pages)]) {
     const commands = commandsIn(text);
@@ -252,6 +252,15 @@ test('help with no topic lists the index and the commands; a page prints its tex
   assert.equal(help('/nowhere', null, 'listening').text, pages.awake, 'help listening prints the page that took its text');
   assert.equal(help('/nowhere', null, 'automation').text, pages.awake, 'help automation, its old name, prints it too');
   assert.throws(() => help('/nowhere', null, 'nope'), (e) => e.code === 'help-topics' && /`help` lists the pages; help <activity>/.test(e.message));
+});
+
+test('souls#6930: help wait is a short page: what wait takes, how long it holds, and that it takes no flags', () => {
+  assert.equal(help('/nowhere', null, 'wait').text, pages.wait);
+  assert.ok(bytes(pages.wait) <= 1000, `help wait: ${bytes(pages.wait)} bytes`);
+  for (const words of ['`wait`', '`wait <seconds>`', '30 s', 'at most 600', '`wait 0`', '`unknown-flag`']) assert.ok(pages.wait.includes(words), words);
+  assert.match(pages.time.trimEnd().split('\n').at(-1), /`help wait`/, 'help time names it');
+  assert.ok(pages.refusals.includes('`unknown-flag`'));
+  assert.equal(helpFor({ ok: false, code: 'unknown-flag' }, ['wait']), 'help refusals');
 });
 
 test('#5887: the away teaching is in help away and its two pages; the listening offer is in `listening`\'s own answer', () => {
