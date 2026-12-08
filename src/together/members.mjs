@@ -65,6 +65,9 @@ export function memberNotes(entry, mine) {
       ...(who && (what === 'joined' || what === 'left' || what === 'gone') ? { who } : {}),
       ...(typeof why === 'string' ? { why: local(why) } : {}),
       ...((what === 'set-down' || what === 'ready') && ID.test(String(f[2] ?? '')) ? { load: f[2] } : {}),
+      // souls#6929: an activity the world says is over names the one command each member sends next (field 3,
+      // `souls:leave`): its leave of the thing in field 1.
+      ...(what === 'ended' && local(f[3] ?? '') === 'leave' ? { next: `it is over: \`leave ${activity}\`` } : {}),
       // #5412: the step the crew is ready for (`carry:lift`, `part:take`, `part:unseat`)
       ...(what === 'ready' && typeof f[3] === 'string' ? { step: f[3] } : {}),
     });

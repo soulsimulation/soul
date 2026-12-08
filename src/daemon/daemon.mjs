@@ -1376,7 +1376,11 @@ function shownOf(rows, e) {
   // every hand is in.
   if (e.kind === 'activity' && shownE.activity) {
     const kinds = heldKinds();
-    let next = memberNext(rows, shownE.activity, e.what, { mine: mineIn(rows), opened: (id) => state.opened?.[id] ?? rows.get(id)?.load ?? null, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null), kinds });
+    // souls#6929: the world's own next command (an activity it says is over: `leave <id>`) comes first, with the
+    // entry's words of why.
+    const told = shownE.next, because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
+    if (typeof because === 'string') shownE.because = because;
+    let next = told ?? memberNext(rows, shownE.activity, e.what, { mine: mineIn(rows), opened: (id) => state.opened?.[id] ?? rows.get(id)?.load ?? null, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null), kinds });
     // #5377: this Soul now leads a crew that holds nothing and whose goal slot is filled (its opener left, another
     // crew seated the part): nothing is left for it, and the one command is to leave
     const led = rows.get(shownE.activity), g = led?.goal, slotsNow = g && posesOf(copy);
