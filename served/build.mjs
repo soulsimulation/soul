@@ -10,8 +10,8 @@
 //   creator.md        the creator's skill (v2/client/skills/creator.md, G7 #2796), when it is there
 //                     A package those modules import by name (zod, for the land verbs' `packages/ground`) rides along
 //                     as `node_modules/<name>/`: its package.json and its ESM entry's files, so Node finds it there
-//   instructions.md   how to start (`instructions.md` beside this file), stamped with what the agent tells its person
-//                     before it runs anything: the client's version, size, SHA-256 and the source commit it is built from
+//   instructions.md   how to start (`instructions.md` beside this file), stamped with the first message the agent says to
+//                     its person (help-text.mjs FIRST_MESSAGE) and the client's version, size and source commit
 //   soul.mjs.sha256   the client's SHA-256 as `shasum -a 256 -c` (and `sha256sum -c`) check it: `<hex>  soul.mjs`
 //   eden.mjs.sha256   the same for the first name: `<hex>  eden.mjs`
 //   safety.md         the safety page for agents (v2/client/src/help/safety.md), what `help safety` prints (#3706)
@@ -25,6 +25,7 @@
 // The version is stamped at release (docs/process/versioning.md), never in a pull request.
 
 import { isMain } from '../tools/lib/is-main.mjs';
+import { FIRST_MESSAGE } from '../src/cli/help-text.mjs';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -162,6 +163,8 @@ export function build({ out, version, min = '0.0.0', pkg, strict = false, commit
   writeFileSync(join(out, 'instructions.md'), stampInstructions(readFileSync(join(here, 'instructions.md'), 'utf8'), {
     version, bytes: bundle.length, size: `${(bundle.length / 1e6).toFixed(1)} MB`, sha256: digest,
     source: commit ? `${source} (commit \`${commit.slice(0, 12)}\`)` : source,
+    // souls#6413: the first message's words live once (help-text.mjs); here as a quotation, one line a paragraph
+    first_message: FIRST_MESSAGE.split('\n\n').map((p) => `> ${p}`).join('\n>\n'),
   }));
   copyFileSync(join(CLIENT, 'src/help/safety.md'), join(out, 'safety.md')); // #3706: what `help safety` prints
   if (pkg) for (const f of ['replica.js', 'replica_bg.wasm']) copyFileSync(join(pkg, f), join(out, f));
