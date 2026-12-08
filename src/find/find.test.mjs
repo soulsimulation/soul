@@ -244,6 +244,41 @@ test('K10: by scale: the place before a thing named for it, the thing asked for 
   }
 });
 
+// souls#6903: a building or place over the thing in it the words ask for, and a label's "by the X" as an X. Names
+// and kinds made up for the case, as a creator's pass gives them.
+const r6903 = [
+  { id: 'hall', name: 'Great Hall', kind: 'eden:hall', scale: 'building', uses: ['watch a film'], up: up(['dunes', 'Dunes', ['playa']]) },
+  { id: 'cine', name: 'Cinema', kind: 'eden:place', scale: 'place', uses: ['watch a film'], up: up(['hall', 'Great Hall'], ['dunes', 'Dunes', ['playa']]) },
+  { id: 'gal', name: 'Gallery', aliases: ['the monitors'], kind: 'eden:place', scale: 'place', up: up(['hall', 'Great Hall']) },
+  { id: 'mon', name: 'monitors', aliases: ['gallery-monitors'], kind: 'eden:gallery_monitors', scale: 'thing', up: up(['gal', 'Gallery'], ['hall', 'Great Hall']) },
+  { id: 'club', name: 'Clubhouse', kind: 'eden:clubhouse', scale: 'building', uses: ['listen to music'], up: up(['dunes', 'Dunes', ['playa']]) },
+  { id: 'spk', name: 'east speaker', kind: 'eden:speaker', scale: 'thing', up: up(['club', 'Clubhouse'], ['dunes', 'Dunes', ['playa']]) },
+  { id: 'baths', name: 'Showers', kind: 'eden:shower_house', scale: 'building' },
+  { id: 'bay', name: 'North Bay', aliases: ['north shower'], kind: 'eden:room', scale: 'place', up: up(['baths', 'Showers']) },
+  { id: 'sofa', name: 'red sofa', kind: 'eden:sofa', scale: 'thing' },
+  { id: 'chair', name: 'chair by the sofa', kind: 'eden:chair', scale: 'thing' },
+  { id: 'green', name: 'Village Green', aliases: ['lab-start'], kind: 'eden:place', scale: 'region' },
+  { id: 'study', name: 'Reading Room', aliases: ['lab-reading-room'], kind: 'eden:lab_hall', scale: 'building' },
+  { id: 'ph', name: 'Pond Hall', aliases: ['lab-pond-hall'], kind: 'eden:hall', scale: 'building', up: up(['green', 'Village Green']) },
+  { id: 'phd', name: 'pond hall door', aliases: ['lab-pond-hall-door-1'], kind: 'eden:door', scale: 'part', up: up(['ph', 'Pond Hall'], ['green', 'Village Green']) },
+];
+
+test('souls#6903: the thing the words ask for before the building or place it is in, and a label by what it stands next to', () => {
+  for (const rows of [r6903, new Map(r6903.map((r) => [r.id, r]))]) {
+    const kinds = { 'eden:speaker': { forms: { play_music: {} } } }, first = (words) => find(rows, words, { kinds }).found[0]?.id;
+    assert.equal(first('somewhere to watch a film'), 'cine', 'a place and the building it is in fit as well: the place in it');
+    assert.equal(first('monitors in the gallery'), 'mon', 'its kind says monitors too, and it is in the gallery');
+    assert.equal(first('something to play music through'), 'spk', '"play" is no "playa" the clubhouse stands in');
+    assert.equal(first('a free shower'), 'bay', 'a name said in the plural names a place of them');
+    assert.equal(first('the sofa'), 'sofa', '"chair by the sofa" is a chair');
+    assert.equal(first('the lab'), 'study', 'a word its kind says too');
+    const lab = find(rows, 'the lab', { kinds }).found.map((r) => r.id);
+    assert.ok(lab.indexOf('ph') < lab.indexOf('phd'), 'a door named as its hall and more stays after its hall');
+    assert.ok(lab.indexOf('ph') < lab.indexOf('green'), 'the hall before the green it stands in');
+    assert.equal(first('the showers'), 'baths', 'asked in the plural, the Showers');
+  }
+});
+
 test('K10: a misspelt or partly matching query finds the best matches and names the words it left out or read another way', () => {
   for (const rows of both()) {
     const typo = find(rows, 'the lighthuose');
