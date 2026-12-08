@@ -323,6 +323,9 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     const t0 = performance.now();
     await waitFor(`${name}'s creator's copy`, connected, 60_000);
     const applied = await run(process.execPath, p.args, null, p.opts);
+    // The world's time once the pass has landed, as the creator's copy has it: the test Soul's copy has the pass when
+    // its own clock is there too
+    const landed = await run(process.execPath, [p.args[0], 'status'], null, p.opts).then((r) => JSON.parse(r.out.trim().split('\n').at(-1)).clock?.world ?? null).catch(() => null);
     await stopCreator();
     // What the world said of each op: applied, already, or the creator's own words kept (`changed-since`); a thing a
     // cast member is using is refused (`edit.in-use`, BUILDSAFE), and one it holds is not in the creator's export
@@ -332,18 +335,17 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     const inUse = said.filter((o) => (o.status === 'refused' && o.code === 'edit.in-use') || (o.status === 'unresolved' && held.has(o.id)));
     const bad = said.filter((o) => !['applied', 'already', 'changed-since'].includes(o.status) && !inUse.includes(o));
     if (bad.length || !said.length) throw new Error(`${name}: the pass ${file} failed:\n  ${(bad.length ? bad.map((o) => JSON.stringify(o)) : [applied.out.slice(-1500)]).slice(0, 10).join('\n  ')}`);
-    const shown = passTitles({ ops: batch.ops.filter((o) => !inUse.some((u) => u.i === batch.ops.indexOf(o))) });
-    await waitFor(`${name}'s pass in the test Soul's copy (${shown.length} titles)`, async () => {
-      const s = await ask({ op: 'status' });
-      if (!s.connected || s.syncing) return false;
-      await readRows();
-      const names = new Set([...rows.values()].map((r) => r.name));
-      return shown.every((t) => names.has(t));
+    if (landed === null) throw new Error(`${name}: the creator's copy gave no world time after the pass`);
+    await waitFor(`${name}'s pass in the test Soul's copy (the world's time ${landed})`, async () => {
+      const st = await ask({ op: 'status' });
+      return st.connected && !st.syncing && (st.clock?.world ?? -1) >= landed;
     }, 90_000);
-    // A pass's other names and uses ride with its titles; one more read once the copy has settled
     await pause(1000);
     await readRows();
-    return { file, ops: batch.ops.length, titles: titles.length, statuses: Object.fromEntries(said.reduce((m, o) => m.set(o.status, (m.get(o.status) ?? 0) + 1), new Map())), inUse: inUse.map((o) => o.id), ms: round(performance.now() - t0) };
+    // The titles the world took (an op applied: not the creator's own words kept, not a thing in use), and how many of
+    // them the copy's rows now carry (a part or a label's row may be named apart)
+    const took = passTitles({ ops: batch.ops.filter((o, i) => said.some((x) => x.i === i && x.status === 'applied')) }), names = new Set([...rows.values()].map((r) => r.name));
+    return { file, ops: batch.ops.length, titles: titles.length, statuses: Object.fromEntries(said.reduce((m, o) => m.set(o.status, (m.get(o.status) ?? 0) + 1), new Map())), inUse: inUse.map((o) => o.id), titlesSeen: { n: took.filter((t) => names.has(t)).length, of: took.length }, ms: round(performance.now() - t0) };
   };
   return { ask, rows, stop, born, cast, pass };
 }
@@ -580,7 +582,7 @@ async function main(argv) {
         const bad = mismatched(queries.map((q) => ({ ...q, accept: q.accept.filter((a) => !a.soul && !a.activity) })), w.rows);
         if (bad.length) throw new Error(`${name}: not the world the set was written for:\n  ${bad.slice(0, 10).join('\n  ')}`);
         // souls#6459: the world checked, its naming pass is applied (a pass may give a row a title: answers are scored by id)
-        if (world.pass && !noPass) { passes[name] = await w.pass(world.pass); console.log(`${name}: pass ${world.pass} applied, ${passes[name].ops} ops, ${passes[name].titles} titles (${JSON.stringify(passes[name].statuses)}${passes[name].inUse.length ? `; refused as in use: ${passes[name].inUse.join(', ')}` : ''}), in the test Soul's copy after ${passes[name].ms} ms`); }
+        if (world.pass && !noPass) { passes[name] = await w.pass(world.pass); console.log(`${name}: pass ${world.pass} applied, ${passes[name].ops} ops, ${passes[name].titles} titles, ${passes[name].titlesSeen.n} of the ${passes[name].titlesSeen.of} it took named in the copy's rows (${JSON.stringify(passes[name].statuses)}${passes[name].inUse.length ? `; refused as in use: ${passes[name].inUse.join(', ')}` : ''}), in the test Soul's copy after ${passes[name].ms} ms`); }
         const ready = performance.now() - t;
         for (const q of queries) {
           const req = { op: 'find', words: q.q.split(/\s+/).join(' ') }; // `souls.mjs find <words>`'s request
