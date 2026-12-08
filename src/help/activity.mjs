@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { kindsIn } from '../check/state.mjs';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { rolesOf } from '../together/join.mjs';
 
 const local = (k) => String(k ?? '').split('@')[0].replace(/^[^:]*:/, '');
 const wordsOf = (s) => String(s ?? '').toLowerCase().split(/[\s_-]+/).filter(Boolean);
@@ -38,11 +39,15 @@ function actOf(name, form) {
 /** One entry's how-to: `{kind, what, how, places | slots, acts, find}`. */
 export function howToOf(e) {
   const forms = e.forms ?? {}, out = { kind: e.kind, what: said(e, e.card?.text ?? 'card') };
+  // souls#6929: a role's own enter and exit forms are this client's one `join <id>` and `leave <id>` (souls#6477), so
+  // help names those and never a second way in or out.
+  const roles = rolesOf(e), plain = new Map([...roles.map((r) => [r.enter, 'join <id>']), ...roles.map((r) => [r.exit, 'leave <id>'])]);
+  const commandOf = (f) => plain.get(f) ?? actOf(f, forms[f]);
   const how = [], used = new Set();
   for (const h of Object.values(e.howtos ?? {})) {
     if (!h?.text) continue;
     used.add(h.text);
-    const steps = (h.steps ?? []).map((s) => s?.form).filter((f) => forms[f]).map((f) => actOf(f, forms[f]));
+    const steps = [...new Set((h.steps ?? []).map((s) => s?.form).filter((f) => forms[f]).map(commandOf))];
     how.push(steps.length ? `${said(e, h.text)} (${steps.join(', then ')})` : said(e, h.text));
   }
   for (const [k, v] of Object.entries(e.text ?? {})) if (k.startsWith('howto_') && !used.has(k) && typeof v === 'string') how.push(v);
@@ -52,7 +57,7 @@ export function howToOf(e) {
   if (places.length) out.places = places;
   const slots = Object.entries(e.slots ?? {}).filter(([, s]) => s?.kinds?.length);
   if (slots.length) out.slots = slots.map(([n, s]) => `${n}: takes ${s.kinds.map((k) => local(k).replace(/_/g, ' ')).join(' or ')}`);
-  const acts = Object.entries(forms).filter(([, f]) => f?.who !== 'world').map(([n, f]) => `${actOf(n, f)}   ${whoOf(f.who)}`);
+  const acts = [...new Set(Object.entries(forms).filter(([, f]) => f?.who !== 'world').map(([n, f]) => `${commandOf(n)}   ${plain.has(n) ? 'a member' : whoOf(f.who)}`))];
   if (acts.length) out.acts = acts;
   out.find = `find ${local(e.kind).replace(/_/g, ' ')}`;
   // A creator's kind may come with no how-to: what it has is shown, and that it has none is said (K12).
