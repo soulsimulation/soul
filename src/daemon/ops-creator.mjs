@@ -15,8 +15,9 @@ import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
 import { cloneFile, moveByOps, removeOps, selectOf } from '../creator/things.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
-import { placeOf } from './reads.mjs';
+import { metresFrom, placeOf } from './reads.mjs';
 import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
+import { whoRows } from '../creator/search.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -390,6 +391,13 @@ export async function creatorOp(req) {
       const rows = rowsOf(copy), kinds = kindsIn(join(home, 'kinds'));
       return req.todo ? todoRows(rows, kinds, req.todo) : checkRows(rows, kinds, Array.isArray(req.rows) ? req.rows : null, { spot: (id) => placeOf(rows, id)?.pos });
     }
+    // souls#6455: the Souls in the world, from the copy: where each is, what it is on and holds; nothing asks the world
+    case 'who': return closing({ ok: true }, (rows) => {
+      const from = req.near !== undefined ? metresFrom(rows, String(req.near)) : null;
+      if (req.near !== undefined && !from) return { ok: false, code: 'who.near-unknown', detail: `--near ${req.near}: no such node in your copy, or it has no spot` };
+      const within = req.within === undefined ? undefined : Number(req.within);
+      return { souls: whoRows(rows, { kinds: kindsIn(join(home, 'kinds')), metres: from, within }) };
+    }, { now: true }); // a read: the copy as it is, its age said, never a wait on the world
     case 'space': return closing({ ok: true }, (rows) => {
       // #5006 finding 5: the plan facts a creator's where, clear, free and words-look read, with no browser.
       const shapes = shapesOf(copy);

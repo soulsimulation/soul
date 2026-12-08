@@ -1794,6 +1794,7 @@ const OPS = new Set([
   'whatson',
   'when',
   'whisper',
+  'who',
 ]);
 const REPLY_MOST = 1000; // characters an owner's reply carries (C15; today's client clips at the same)
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -2041,7 +2042,7 @@ async function answer(req, conn = null) {
       if (!age.stale && ws) publicNames.hydrate(ws, performance.now() + SYNC_WITHIN).catch((e) => log(`public names: ${String(e.message ?? e).slice(0, 160)}`));
       // Nearest first among equal matches, each with its metres from this Soul's body: anywhere in the world, no radius.
       return closing({ ok: true }, (rows) => {
-        const metres = metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined;
+        const metres = metresFrom(rows, req.near ?? [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined;
         // #6457: an activity's free places and its join command, as `look`'s `to_join` gives them
         return find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state, path: req.path === true,
           metres, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true });
@@ -2396,7 +2397,7 @@ async function answer(req, conn = null) {
       return answer({ op: 'act', acts: actWords(offer, req.args ?? []), ...(req.for !== undefined ? { for: req.for } : {}) });
     }
     case 'trace': case 'describe': case 'space': case 'export': case 'import': case 'check': case 'fields':
-    case 'edit': case 'redo': case 'undo': case 'names': return creatorOp(req);
+    case 'edit': case 'redo': case 'undo': case 'names': case 'who': return creatorOp(req);
     case 'held': return creatorOp(req); // souls#6470
     case 'pray': case 'answer': case 'now': case 'prayers': return prayerOp(req);
     case 'converse': return converse(req);

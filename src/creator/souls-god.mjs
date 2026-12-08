@@ -13,7 +13,15 @@
 //                                                creator's token kept), 1 refused or declined, 2 no answer yet
 //   souls-god.mjs describe                       what is there (id, kind, parent) and what each kind admits
 //   souls-god.mjs describe <id>                  one thing: its kind and card, each frame it is in, its spot, its fields
-//                                                by name, its slots and what holds each, what is in it, its marks (R8b)
+//                                                by name, its slots and what holds each, what is in it, its marks (R8b),
+//                                                its place path (souls#6455: as `search` prints it)
+//   souls-god.mjs search <words> [--in <id or name>] [--verb <v>] [--state <word>] [--near <id>] [--limit n]
+//                                                the things, places, parts and Souls of the copy a Soul's `find` finds,
+//                                                ranked as it ranks them (the same function and index), each with its
+//                                                `path`, and at most 3 library `kinds` the words match; 8 rows and
+//                                                2,000 bytes unless --limit; metres from --near (souls#6455, search.mjs)
+//   souls-god.mjs who [--near <id>] [--within <m>]   the Souls in the world: where each is, what it is on and holds,
+//                                                from the copy: what an edit would be refused for (edit.in-use)
 //   souls-god.mjs map                            the world at a glance: the extent of what stands, its buildings, named
 //                                                things, roads and zones, each with its centre and size in metres (R8d)
 //   souls-god.mjs place <kind> --in <id> [--at x,y,z] [--slot n] [--title '<name>'] [--state name=v ...] [--stocked [n]]
@@ -265,6 +273,7 @@ import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
+import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { needsKinds, reparentOps, stateOps } from './state.mjs';
 import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
@@ -324,6 +333,7 @@ export const VERBS = [
   'scene',
   'secret',
   'select',
+  'search',
   'set',
   'sky',
   'start',
@@ -341,6 +351,7 @@ export const VERBS = [
   'weather',
   'welcome',
   'where',
+  'who',
   'zone',
   'zone-suggest',
 ];
@@ -991,6 +1002,9 @@ export function requestOf(argv) {
     return { start: true, within: w >= 0 ? Number(rest[w + 1]) : undefined };
   }
   if (LIBRARY.has(verb)) return { library: verb, args: rest, creator };
+  // souls#6455: the Soul's `find` on the creator's copy, with paths and library kinds; the Souls and what they use
+  if (verb === 'search') return { search: searchRequest(rest), creator };
+  if (verb === 'who') return { req: whoRequest(rest), creator };
   // A creator's look (#3699 reads; today's `look --at <ref>`): G10's shot, checked here so a usage is answered at once.
   if (verb === 'look') {
     const how = 'look <place|thing|soul|id> [--eyes] [--out f.png|.jpg] [--size WxH] [--page <url>]';
@@ -1889,10 +1903,19 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
+    if (asked.search) {
+      // souls#6455: the daemon's `find` on this copy (never a second index), then its kinds from the home's library
+      const said = searchAnswer(asked.search, await ask(asked.search, 15_000), libraryOf(home, worldsOf(home, creator)[0]));
+      out(withFix(said));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
     if (asked.thing !== undefined) {
       const d = await ask({ op: 'describe' }, 15_000), f = d.ok === false ? null : await ask({ op: 'fields', node: asked.thing }, 15_000);
       const said = d.ok === false ? d : f.ok === false ? f : describeThing(asked.thing, d, f.fields, kindsIn(join(home, 'kinds')));
       if (Array.isArray(said.at)) said.at = said.at.map(metres); // printed in metres, as every position (#4700)
+      // souls#6455: its place path, as `search` prints it (the copy's `find`, by its id)
+      if (said.ok !== false) { const p = (await ask({ op: 'find', words: asked.thing, path: true, limit: 1, kinds: true }, 15_000)).found?.[0]; if (p?.id === said.id && p.path) said.path = p.path; }
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
       process.exit();

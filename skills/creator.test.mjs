@@ -56,6 +56,13 @@ test('no command has a cd, pipe, redirect, environment prefix or --home', () => 
   assert.deepEqual(shell, [], 'a command with a cd, pipe, redirect, environment prefix or --home');
 });
 
+test('souls#6455: the guide never tells an agent to dump the world, redirect, pipe or run jq', () => {
+  const shell = code(GUIDE).filter((c) => COMMAND.test(c)).filter((c) => /(^|\s)jq\s/.test(c) || / > \S/.test(c) || c.includes(' | ') || /world\.json/.test(c));
+  assert.deepEqual(shell, [], 'a line that redirects, pipes or runs another program');
+  assert.doesNotMatch(GUIDE, /describe > |\bjq '/, 'the old dump paragraph');
+  for (const verb of ['search', 'who', 'names todo']) assert.ok(code(GUIDE).some((c) => c.startsWith(`${SHAPE} ${verb}`)), `${verb}: one line that writes it`);
+});
+
 test('souls#6472: the core is under 7,000 bytes, each page under 2,500', () => {
   assert.ok(Buffer.byteLength(CORE) < 7000, `the core is ${Buffer.byteLength(CORE)} bytes`);
   const over = Object.entries(PAGES).filter(([, t]) => Buffer.byteLength(t) >= 2500).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);

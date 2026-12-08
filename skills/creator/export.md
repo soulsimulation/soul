@@ -22,3 +22,5 @@ When: a world to a file and back; a reviewed batch; a naming pass.
    `title`, `aliases`, `uses` (`help names`); `"merge": true` adds to a node's own.
 3. `node ~/souls/soul.mjs god names check pass.json`, `node ~/souls/soul.mjs god apply-batch pass.json --dry-run`, then
    for real. An op finds its node by `id`, else its `kind` within 5 cm of `at`.
+4. `node ~/souls/soul.mjs god search <words>`: what a Soul's `find` finds for them, each with its `path`, read from
+   your copy; `node ~/souls/soul.mjs god who`: the Souls, where each is and what it is on or holds.

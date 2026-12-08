@@ -276,6 +276,10 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   if (approved.status !== 200) throw new Error(`${name}: the test owner's approval answered ${approved.status}`);
   const paired = await asking;
   if (paired.code !== 0) throw new Error(`${name}: pairing failed: ${paired.out.slice(-1000)}`);
+  // The directory writes the gateway's tokens file whole from its pairing store, at its start and after each pairing,
+  // without the creator's seat: it is given back after this pairing, the directory's last, so every later creator
+  // command signs in (souls#6455: `who` was refused `token.refused` and its copy never saw a Soul born after this).
+  if (creator && !readFileSync(join(w, 'tokens'), 'utf8').split('\n').includes(creatorLine)) appendFileSync(join(w, 'tokens'), `${creatorLine}\n`);
   const soul = JSON.parse(paired.out.trim().split('\n').at(-1)).soul;
   // The Soul's background process, started by the thin command; asked on its socket once its copy has synced.
   const started = await run(process.execPath, [join(repo, 'src/cli/souls.mjs'), 'status', '--soul', soul], null, { cwd: folder, env: { SOULS_HOME: home, SOULS_REPLICA_PKG: pkg } });
@@ -316,9 +320,8 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   const pass = async (file) => {
     if (!creator) throw new Error(`${name}: a pass needs the world seeded with a creator`);
     const p = creatorPass(file, { home: godHome, pkg }), batch = JSON.parse(readFileSync(join(repo, file), 'utf8')), titles = passTitles(batch);
-    // The directory writes the tokens file again when it pairs a Soul, without the creator's seat: it is given back,
-    // and the creator's daemon, started again by its first command, is connected before the pass names things on it.
-    if (!readFileSync(join(w, 'tokens'), 'utf8').split('\n').includes(creatorLine)) appendFileSync(join(w, 'tokens'), `${creatorLine}\n`);
+    // The creator's seat was given back after the pairing (above); its daemon, started again by its first command, is
+    // connected before the pass names things on it.
     const connected = async () => { const r = await run(process.execPath, [p.args[0], 'status'], null, p.opts); try { return JSON.parse(r.out.trim().split('\n').at(-1)).connected === true; } catch { return false; } };
     const t0 = performance.now();
     await waitFor(`${name}'s creator's copy`, connected, 60_000);
