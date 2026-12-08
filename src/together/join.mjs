@@ -299,6 +299,13 @@ function partOf(r) {
 /** The bodies that hold `role` of a thing: its links of that name in the copy (`../brief/copy.mjs` `linked`). */
 const holdersOf = (row, role) => Object.entries(row?.linked ?? {}).filter(([k]) => local(k) === role).flatMap(([, v]) => v);
 
+/** souls#6483: a thing's lead role (the first role it cannot run without: `required`, or `replaceable`) and who holds
+ *  it, or null when its entry has no such role. Held, the activity there has started. */
+export function leadOf(row, entry) {
+  const lead = rolesOf(entry).find((r) => r.need === 'required' || r.need === 'replaceable');
+  return lead ? { role: lead.role, held: holdersOf(row, lead.role) } : null;
+}
+
 /**
  * The space a node is in (#5883): the room that holds it (its own room, or on a floor the room whose outline holds it,
  * as `whereOf` finds a body's), else the place on the open ground that holds it (a beach, a square), else the floor
