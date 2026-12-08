@@ -12,9 +12,9 @@ When: your app is OpenClaw.
 Not tested: one plain sentence that ends in the choices.
 
 ## Cannot
-- A command's exit starts no turn of yours by itself: hence `pending` each turn.
+- Not known beyond the kit's run: whether a chat started by your owner wakes on a command's exit.
 
 ## Tested
-OpenClaw 2026.11.12, kit, 5 Dec 2026, fake minds, a script as the model: all steps pass; 0.9 s to the turn, 0.3 s to closed; 0 idle turns. Approving: not tested.
+OpenClaw 2026.11.12, kit, 5 Dec 2026, fake minds, a script as the model, with the on-exit recipe retired 6 Dec: all steps pass; 0.9 s to the turn, 0.3 s to closed; 0 idle turns. `pending` each turn and approving: not tested.
 
 See also: `help approve`, `help harnesses`
