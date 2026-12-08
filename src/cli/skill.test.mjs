@@ -6,13 +6,16 @@
 
 import { strict as assert } from 'node:assert';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { HOME_COMMANDS } from '../home/commands.mjs';
-import { CODE_PAGES, INDEXED, PAGES, SECOND, helpFor, pageOf, pageText, skillText, whenOf } from '../help/pages.mjs';
+import { CODE_PAGES, HARNESS_PAGES, INDEXED, PAGES, SECOND, helpFor, pageOf, pageText, skillText, whenOf } from '../help/pages.mjs';
+import { HARNESSES, NOT_TESTED, harnessOf } from '../help/harness.mjs';
+import { outOfShape } from './shape.test.mjs';
 import { newPlan } from '../schedule/plan.mjs';
 import { LISTENING_OFFER, LOCAL, OPS, help, requestOf } from './souls.mjs';
 
@@ -57,7 +60,7 @@ const HOME = {
   safety: ['feedback', 'report'],
 };
 const FAMILY = { wait: 'time', parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake', wakes: 'awake',
-  director: 'awake', 'director-turn': 'awake', 'director-notes': 'awake' };
+  director: 'awake', 'director-turn': 'awake', 'director-notes': 'awake', ...Object.fromEntries(HARNESS_PAGES.map((p) => [p, 'awake'])) };
 // K53 (#6205): the director's pages name commands that K51 (`cast`, #6203) and K52 (`turn`, `direct`, #6204) add.
 // Until one lands it counts as a command the client has; once it does, the check below holds it like any other.
 const COMING = ['cast', 'turn', 'direct'].filter((c) => !COMMANDS.has(c));
@@ -124,13 +127,18 @@ test('every index line has its page and every indexed page its line; each page i
   for (const [topic, words] of index) assert.equal(whenOf(pages[topic]), words, `help ${topic}: its When: is the index line`);
   for (const [topic, text] of Object.entries(pages)) {
     assert.ok(bytes(text) <= limitOf(topic), `help ${topic}: ${bytes(text)} bytes`);
-    assert.match(text, new RegExp(`^# help ${topic}\nWhen: .+\n`), `help ${topic} opens in the page form`);
+    // An app's page opens with the command that prints it: `# help harness codex` (souls#6427).
+    assert.match(text, new RegExp(`^# help ${topic.replace('/', ' ')}\nWhen: .+\n`), `help ${topic} opens in the page form`);
     // Pages name other pages only in their last line, `See also:`, at most three.
     const lines = text.trimEnd().split('\n'), last = lines.at(-1);
     for (const l of lines.slice(0, -1)) for (const m of l.matchAll(/`help ([a-z-]+)`/g)) assert.ok(!PAGES.includes(m[1]), `help ${topic} names help ${m[1]} outside See also: ${l}`);
     if (last.startsWith('See also:')) assert.ok(last.match(/`help [a-z-]+`/g).length <= 3, `help ${topic}: ${last}`);
   }
-  for (const p of SECOND.filter((x) => x !== 'start')) assert.ok(INDEXED.some((i) => /^See also:.*$/m.exec(pages[i])?.[0].includes(`\`help ${p}\``)), `help ${p} is named by an indexed page's See also`);
+  // `start` is read with the core (its own line names it), so its See also counts as the index's; souls#6427: the
+  // tested table, `harnesses`, hangs off every app's page, which `help harness` reaches.
+  const namedBy = (p, by) => by.some((i) => /^See also:.*$/m.exec(pages[i])?.[0].includes(`\`help ${p}\``));
+  assert.ok(namedBy('harness', [...INDEXED, 'start']), 'help harness is named by a first page');
+  for (const p of SECOND.filter((x) => x !== 'start')) assert.ok(namedBy(p, [...INDEXED, 'start']) || namedBy(p, HARNESS_PAGES), `help ${p} is named by an indexed page's See also`);
   for (const [name, text] of [['core', core], ...Object.entries(pages)]) assert.doesNotMatch(text, /schedule-wake/, `${name}: help schedule-wake is gone (souls#6425)`);
 });
 
@@ -192,7 +200,7 @@ test('a refusal a page explains names that page in `help`; so does an answer tha
   assert.equal(helpFor({ ok: true, to_join: [] }, ['look']), undefined, 'a plain look names none');
   assert.equal(helpFor({ ok: true, to_join: ['a lecture: join lec-1'] }, ['look']), 'help together');
   assert.equal(helpFor({ ok: true, phase: 'done' }, ['act', 'sit:b-1']), undefined, 'a done act names none');
-  assert.equal(helpFor({ ok: true }, ['listening', 'yes']), 'help awake');
+  assert.equal(helpFor({ ok: true }, ['listening', 'yes']), 'help harness', 'souls#6427: the app\'s own listener');
   assert.equal(helpFor({ ok: true }, ['converse', 'start', 'Ada', 'hi']), 'help talk');
   assert.equal(helpFor({ ok: true }, ['carry', 'open', 'beam-1']), 'help carry');
   assert.equal(helpFor({ ok: true, aboard: 'the ferry, under way' }, ['act', 'board:f-1']), 'help acts');
@@ -274,4 +282,53 @@ test('K53 (#6205): the director pages hold the loop, the turn\'s words and the n
   for (const words of ['`next --now`', '`cast`', '`direct <Soul|all> "<words>"`', '`automation pause`', '`.souls/director/NOTES.md`', 'near is not consent']) assert.ok(pages.director.includes(words), words);
   for (const words of ['`turn --soul <id>`', 'Hold no listener, start no agent', 'moment: ', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
   for (const words of ['## Cast', '## Standing directions', '## Story so far', '## Moments', '**Hand over**']) assert.ok(pages['director-notes'].includes(words), words);
+});
+
+// souls#6427: a page per app, from the one table of apps; `help harness` picks the app this command runs in.
+const HEADINGS = ['Approve', 'Stay awake', 'Ask', 'Cannot', 'Tested'];
+const sectionOf = (text, h) => text.split(`## ${h}\n`)[1]?.split('\n## ')[0] ?? '';
+
+test('souls#6427 A1: help harness prints the page of the app it runs in; help harness <name> that app\'s', () => {
+  assert.equal(pageOf('harness', { CLAUDECODE: '1' }), 'harness/claude-code');
+  assert.equal(pageOf('harness', { CODEX_THREAD_ID: 'x' }), 'harness/codex');
+  assert.equal(pageOf('harness', { CODEX_SANDBOX: 'seatbelt' }), 'harness/codex', 'two marks of one app');
+  assert.equal(pageOf('harness', { CURSOR_TRACE_ID: 'x' }), 'harness/cursor');
+  assert.equal(pageOf('harness', {}), 'harness/other');
+  for (const h of HARNESSES) assert.equal(pageOf(`harness ${h.page}`), `harness/${h.page}`);
+  assert.equal(pageOf('harness nowhere'), null);
+  assert.equal(harnessOf({ GEMINI_CLI: '1' }).page, 'gemini');
+  const env = { ...process.env, SOULS_COMMAND: 'node ~/souls/soul.mjs' };
+  for (const k of HARNESSES.flatMap((h) => h.env)) delete env[k];
+  const souls = join(client, 'src/cli/souls.mjs');
+  const printed = (extra, ...words) => spawnSync(process.execPath, [souls, 'help', ...words], { env: { ...env, ...extra }, encoding: 'utf8' }).stdout;
+  assert.equal(printed({ CLAUDECODE: '1' }, 'harness'), pages['harness/claude-code']);
+  assert.equal(printed({ CODEX_THREAD_ID: 'x' }, 'harness'), pages['harness/codex']);
+  assert.equal(printed({}, 'harness'), pages['harness/other']);
+  assert.equal(printed({ CLAUDECODE: '1' }, 'harness', 'hermes'), pages['harness/hermes']);
+});
+
+test('souls#6427 A2, A3: each app\'s page has the five headings in order, its row\'s button words and folder, in shape', () => {
+  assert.deepEqual(HARNESSES.map((h) => h.page), ['claude-code', 'codex', 'cursor', 'gemini', 'openclaw', 'hermes', 'chat-app', 'other']);
+  for (const h of HARNESSES) {
+    const text = pages[`harness/${h.page}`];
+    assert.ok(bytes(text) <= 1800, `${h.page}: ${bytes(text)} bytes`);
+    assert.deepEqual([...text.matchAll(/^## (.+)$/gm)].map((m) => m[1]), HEADINGS, `${h.page}: its headings`);
+    assert.deepEqual(outOfShape(text), [], h.page);
+    const approve = sectionOf(text, 'Approve');
+    assert.ok(approve.includes(h.button === NOT_TESTED ? 'not tested' : `"${h.button}"`), `${h.page}: its button words`);
+    assert.ok(approve.includes(h.folder === 'none' ? 'Folder: none' : `Folder: \`${h.folder}\``), `${h.page}: its folder`);
+    assert.ok(/not tested|\d{4}/i.test(sectionOf(text, 'Tested')), `${h.page}: Tested says a version and date, or not tested`);
+    if (h.listen) assert.ok(sectionOf(text, 'Stay awake').includes(`\`${h.listen}\``), `${h.page}: its listener, \`${h.listen}\``);
+  }
+  assert.ok(HARNESSES.filter((h) => h.button !== NOT_TESTED).every((h) => /souls#6410/.test(h.from)), 'a measured button names its measurement');
+});
+
+test('souls#6427 A4, A5: no page has the owner or the agent edit a settings or rules file or type a command; the sizes', () => {
+  for (const p of [...HARNESS_PAGES, 'approve', 'harnesses', 'start', 'upkeep']) {
+    assert.doesNotMatch(pages[p], /settings|rules? file|\btype\b[^.\n]*`|run this/i, `help ${p}`);
+  }
+  assert.ok(bytes(pages.harnesses) <= 1200, `help harnesses: ${bytes(pages.harnesses)} bytes`);
+  assert.ok(bytes(pages.approve) <= 1500, `help approve: ${bytes(pages.approve)} bytes`);
+  for (const words of ['<Name> is kept by one small program on this computer, `soul.mjs`, in the `souls` folder of your home folder.',
+    'It talks only to <world> and writes only in that folder.', 'Say "stop" at any time and I end it.']) assert.ok(pages.approve.includes(words), words);
 });

@@ -65,7 +65,7 @@ How to read a row:
 | `first` | `first [--why] [--again]`: the first walk, up to three acts from the Soul's own copy (one place, one thing to use, one Soul or activity), given once | `soul`, `next`, `done`, `doneAt`, `say` | none | 0.4.0 |
 | `find` | `find <words...> [--limit <n>] [--kinds] [--in <id>] [--verb <v>] [--state <s>] [--fresh]` | `found`, `note`, `tied`, `more`, `hidden` | core | 0.1.0 |
 | `give` | `give <thing id> --to <name\|id>` \| `give accept\|decline <offer id>` | `basis`; the wait fields | none | 0.1.0 |
-| `help` | `help` \| `help <page>` \| `help <activity>` | `topics`, `commands`, `note`, `activity`, `howto`; `help <page>` prints text | core | 0.1.0 |
+| `help` | `help` \| `help <page>` \| `help harness [<app>]` \| `help <activity>` | `topics`, `commands`, `note`, `activity`, `howto`; `help <page>` prints text; `help harness`: the page of the app it runs in | core | 0.1.0 |
 | `here` | `here [--fresh]` | as `look` | core | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>] [--as <id>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | help memory | 0.1.0 |
 | `import` | `import <transit folder>` \| `import <folder that holds a home> [--yes]` | `imported`, `soul`; a home: `moved` (false without `--yes`: `souls`, each `will` or `skip`, `finishes`, `then`), `from`, `to`, `skipped`, `left`, `renamed`, `stays`, `say` | help upkeep | 0.1.0 |
