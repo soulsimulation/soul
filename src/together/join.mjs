@@ -361,9 +361,12 @@ function freeSeats(rows, thing, role, { entryOf, at, from, slotOf = (k) => rows.
 function freeOwn(rows, thing, names, { entryOf, slotOf = (k) => rows.get(k)?.slot ?? null }) {
   const held = new Map();
   for (const x of rows.values()) if (x.parent === thing.id) held.set(slotOf(x.id), (held.get(slotOf(x.id)) ?? 0) + 1);
+  // souls#6480: what a slot holds is its row's capacity on the thing (field 13: [n, x, y, z, yaw, capacity]), the
+  // places that fit where it was placed; the entry's `most` for a thing with no row for it
+  const own = new Map((thing.slots ?? []).filter((r) => Array.isArray(r) && Number.isInteger(r[5]) && r[5] > 0).map((r) => [r[0], r[5]]));
   return Object.entries(entryOf(thing)?.slots ?? {}).flatMap(([name, s], k) => {
     if (s?.admits !== 'body' || !names.includes(name)) return [];
-    const room = (Number.isInteger(s.most) && s.most > 0 ? s.most : 1) - (held.get(k + 1) ?? 0);
+    const room = (own.get(k + 1) ?? (Number.isInteger(s.most) && s.most > 0 ? s.most : 1)) - (held.get(k + 1) ?? 0);
     return room > 0 ? Array(room).fill(name) : [];
   });
 }

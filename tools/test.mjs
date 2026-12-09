@@ -36,6 +36,7 @@ export const AWAY = {
   'src/creator/forsake.test.mjs': 'starts register-world, which the kit does not carry (soulsimulation/souls#6612)',
   'src/together/part.world.test.mjs': 'kit 2.2\'s worldd does not keep a role\'s part yet; it runs with WORLDD, GATEWAYD and TESTWORLD naming a souls build with #6482 (soulsimulation/souls#7120)',
   'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/souls#6468)',
+  'src/creator/define-activity.world.test.mjs': 'kit 2.2 predates a creator\'s kind holding roles; it runs with WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build (soulsimulation/souls#7307)',
   'src/creator/kind-words.world.test.mjs': 'kit 2.1 predates the cards\' named parts and the world\'s field 110; it runs with SOULS_KINDS and a souls build (soulsimulation/souls#6449)',
 };
 
@@ -60,6 +61,15 @@ function tests(dir = ROOT) {
   }).sort();
 }
 const startsWorld = (f) => /\.world\.test\.mjs$/.test(f) || WORLD.test(readFileSync(join(ROOT, f), 'utf8'));
+
+// souls#7299: the client runs on the Node its package.json names. On an older one (Node 20) ten tests fail, each with
+// an error that does not say why (a `.ts` import refused, a daemon that ends as it starts), so it is said once, here.
+const least = /^>=\s*(\d+)\.(\d+)/.exec(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).engines?.node ?? '');
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (least && (major < Number(least[1]) || (major === Number(least[1]) && minor < Number(least[2])))) {
+  console.error(`node ${process.versions.node}: the client and its tests need node ${least[0].slice(2).trim()} or later (package.json's engines)`);
+  process.exit(1);
+}
 
 const args = process.argv.slice(2);
 const walk = args.includes('--walk'), noWorld = args.includes('--no-world');
