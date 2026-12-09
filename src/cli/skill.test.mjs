@@ -42,7 +42,7 @@ const indexOf = (text) => {
 // The one home of each command the skill taught before the split (K04 section 5). `carry`, `parts` and `build` are
 // one home, as are the three away pages.
 const HOME = {
-  core: ['ack', 'act', 'find', 'help', 'here', 'inspect', 'look', 'pending', 'stop'],
+  core: ['ack', 'act', 'find', 'first', 'help', 'here', 'inspect', 'look', 'pending', 'stop'],
   start: ['listening', 'pair', 'start', 'upgrade'],
   find: ['batch', 'catalog', 'context', 'query'],
   acts: ['can', 'object', 'receipt', 'set-down'],
