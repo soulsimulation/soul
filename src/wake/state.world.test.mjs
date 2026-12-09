@@ -1,5 +1,5 @@
 // souls#7157, on a real local world with no mind: a wake rule on a thing's state wakes the Soul when the world's
-// creator lights its lamp, and when the Soul lights it itself, from the lamp's state as the world publishes it in the Soul's copy; a rule asking for a state
+// creator lights its lamp, and not when the Soul lights it itself; from the lamp's state as the world publishes it in the Soul's copy; a rule asking for a state
 // the lamp does not come to read stays quiet; `wake try` answers for both from the kept events; a find question names
 // the lamp. The world is `worldd gateway-link --creator` (G1b, its toggles world: a lamp beside the body) behind the
 // real gateway (`gatewayd`, I1), as plan.world.test.mjs has it. WORLDD, GATEWAYD and SOULS_REPLICA_PKG name a build.
@@ -135,18 +135,26 @@ test('souls#7157: a rule on a thing\'s state wakes the Soul when the world\'s cr
   const out = await waitFor(async () => { const w = await handed(2000); return w.length && w; }, 30_000, 'the put-out wake');
   assert.deepEqual(out.map((x) => [x.rule, x.why]), [[found.added, 'lamp 3: no longer lit']], JSON.stringify(out));
 
-  // The Soul lights it itself: the copy does not say who changed it, so its own act wakes it too.
+  // The Soul lights it itself: what its own act did wakes none of its rules (each wake is a turn of the budget).
   const own = await ask({ op: 'act', verb: 'r2:switch_on', target: LAMP });
   assert.equal(own.ok, true, JSON.stringify(own));
-  const again = await waitFor(async () => { const w = await handed(2000); return w.some((x) => x.rule === lit.added) && w; }, 30_000, 'the wake on its own act');
-  assert.deepEqual(again.map((x) => x.rule).sort(), [lit.added, found.added].sort(), JSON.stringify(again));
+  await waitFor(async () => (await soul('find', '--state', 'lit')).found?.some((f) => f.id === LAMP), 30_000, 'the lamp lit by the Soul');
+  const ownAt = Date.now();
+  assert.deepEqual(await handed(3000), [], 'no wake on its own act');
+  // Past the few seconds after its act's answer, the creator's change wakes it again.
+  await sleep(Math.max(0, ownAt + 6000 - Date.now()));
+  assert.equal((await god('set', LAMP, '1', 'false')).ok, true);
+  const later = await waitFor(async () => { const w = await handed(2000); return w.length && w; }, 30_000, 'the wake after');
+  assert.deepEqual(later.map((x) => x.rule), [found.added], JSON.stringify(later));
 
-  // `wake try` answers from the kept events: lit twice, held never, any change three times.
+  // `wake try` answers from the kept events, the Soul's own change left out: lit once, held never, any change three times.
   const tried = async (when) => (await soul('wake', 'try', JSON.stringify({ when }))).tried;
-  assert.equal((await tried({ thing: LAMP, state: 'lit' })).fired, 2);
+  assert.equal((await tried({ thing: LAMP, state: 'lit' })).fired, 1);
   assert.equal((await tried({ thing: LAMP, state: 'held' })).fired, 0);
   assert.equal((await tried({ thing: { find: 'lamp' } })).fired, 3);
   const listed = await soul('wake');
-  assert.deepEqual(listed.rules.map((r) => r.today.fired), [2, 0, 3], JSON.stringify(listed.rules));
+  assert.deepEqual(listed.rules.map((r) => r.today.fired), [1, 0, 3], JSON.stringify(listed.rules));
+  for (const r of listed.rules) assert.equal((await soul('wake', 'remove', r.id)).ok, true);
   console.log(JSON.stringify({ k7157: { lit: wakes.find((x) => x.rule === lit.added), any, out, rules: listed.rules.map((r) => ({ when: r.when, today: r.today })) } }));
 });
+

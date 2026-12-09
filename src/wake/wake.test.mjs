@@ -5,7 +5,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { wakeRequest } from '../cli/wake.mjs';
 import { BUDGETS, HELD_MS, QUEUE_MOST, STATE_CHANGED, Wakes } from './wake.mjs';
-import { thingStateWords } from '../find/state.mjs';
+import { thingContents, thingStateWords } from '../find/state.mjs';
 
 const ME = 's_me', ADA = 's_ada';
 const T0 = Date.parse('2026-11-19T10:00:00Z'), MIN = 60_000, HOUR = 60 * MIN;
@@ -255,6 +255,7 @@ test('souls#7157: a rule on a thing\'s state fires when it comes to read the sta
   assert.equal(w.onEvent(turned(LAMP, 'held lit', 'held', 3), T0), true, 'lit');
   assert.equal(w.onEvent(turned(LAMP, 'lit', 'held lit', 4), T0), false, 'still lit, set down: not come to read it');
   assert.equal(w.onEvent({ name: 'souls:said', fields: { 1: LAMP }, actor: ADA, toMe: false, sequence: 5 }, T0), false, 'another event naming it');
+  assert.equal(w.onEvent({ ...turned(SEAT, 'taken', 'free', 9), actor: ME }, T0), false, 'what this Soul\'s own act did');
   const handed = w.deliver(T0);
   assert.deepEqual(handed.map((x) => [x.rule, x.why, x.count]).sort(), [[any, 'bench 3: now lit', 1], [lit, 'lamp 7: now lit', 1]].sort());
   // Its cooldown: the seat's rule took a wake now, so its next firing waits out 10 minutes
@@ -264,7 +265,8 @@ test('souls#7157: a rule on a thing\'s state fires when it comes to read the sta
   assert.equal(w.deliver(T0 + MIN).length, 0, 'in its cooldown');
   assert.equal(w.deliver(T0 + 11 * MIN).length, 1, 'after it');
   for (const [bad, code] of [[{ when: { thing: 'lamp' } }, 'wake-thing-not-an-id'], [{ when: { thing: LAMP, state: 'two words!' } }, 'wake-state-not-a-word'],
-    [{ when: { thing: LAMP, fields: { 1: 2 } } }, 'when-unknown-key'], [{ when: { thing: { find: 'lamp' } } }, 'wake-thing-not-now']]) {
+    [{ when: { thing: LAMP, fields: { 1: 2 } } }, 'when-unknown-key'], [{ when: { thing: { find: 'lamp' } } }, 'wake-thing-not-now'],
+    [{ when: { thing: LAMP, contents: 'half' } }, 'wake-contents-not-a-change'], [{ when: { thing: LAMP, state: 'lit', contents: 'full' } }, 'wake-state-or-contents']]) {
     assert.throws(() => w.add(bad, T0), { code });
   }
 });
@@ -297,4 +299,46 @@ test('souls#7157: a thing\'s state words are find --state\'s, from its kind\'s f
   assert.equal(thingStateWords(bench(1), kinds, rows), 'free');
   assert.equal(thingStateWords(bench(2), kinds, rows), 'taken');
   assert.equal(thingStateWords({ id: 'x', kind: 'souls:unknown', fields: new Map() }, kinds, rows), '', 'a kind not held: none');
+});
+
+test('souls#7157: a rule on what a thing holds fires when it comes to none, to its most, or changes', () => {
+  const CRATE = `${'c'.repeat(32)}-4`;
+  const holds = (now, was, k, most = 6) => ({ name: STATE_CHANGED, fields: { 1: CRATE, 2: '', 3: '', 4: 'crate 4', 5: now, 6: was, ...(most === null ? {} : { 7: most }) }, actor: null, toMe: false, sequence: `state-${k}` });
+  const w = new Wakes(ME);
+  const empty = w.add({ when: { thing: CRATE, contents: 'empty' }, every: '0s' }, T0).id;
+  const full = w.add({ when: { thing: CRATE, contents: 'full' }, every: '0s' }, T0).id;
+  const changed = w.add({ when: { thing: CRATE, contents: 'changed' }, every: '0s' }, T0).id;
+  w.op({ do: 'budget', hour: 'lively', day: null }, T0);
+  const fired = (e) => { w.onEvent(e, T0); const out = w.deliver(T0).map((x) => x.rule).sort(); w.confirm(); return out; };
+  assert.deepEqual(fired(holds(2, 6, 1)), [changed]);
+  assert.deepEqual(fired(holds(0, 2, 2)), [empty, changed].sort());
+  assert.equal(w.rules.find((r) => r.id === changed).fired, 2);
+  assert.deepEqual(fired(holds(6, 0, 3)), [full, changed].sort());
+  assert.deepEqual(fired(holds(7, 6, 4)), [changed], 'over its most: already full');
+  assert.deepEqual(fired(holds(1, 0, 5, null)), [changed], 'no most stated: never full');
+  assert.deepEqual(fired({ ...holds(0, 3, 6), actor: ME }), [], 'what this Soul\'s own act did');
+  w.onEvent({ ...holds(0, 0, 7), fields: { 1: CRATE, 2: 'lit', 3: '', 4: 'crate 4' } }, T0);
+  assert.deepEqual(w.deliver(T0), [], 'a change of its words alone');
+  assert.equal(w.queue.length, 0);
+  // The why: what it holds, of its most
+  const any = new Wakes(ME);
+  any.add({ when: { thing: CRATE } }, T0);
+  any.onEvent(holds(0, 2, 8), T0);
+  assert.equal(any.deliver(T0)[0].why, 'crate 4: holds 0 of 6 (was 2)');
+});
+
+test('souls#7157: what a thing holds is its stock counts and the things in its slots, with the most its entry states', () => {
+  const kinds = {
+    'eden:crate': { state: { apples: { n: 28, type: 'int', min: 0, max: 6, default: 6 } }, stock: { apples: { kind: 'eden:apple', count: 'apples' } } },
+    'eden:swap_shelf': { slots: { shelf: { admits: 'thing', most: 3 } } },
+    'eden:basket': { slots: { in: { admits: 'thing' } } },
+    'eden:bench': { slots: { a: { admits: 'body', most: 2 } } },
+  };
+  const row = (kind, more = {}) => ({ id: 'x', kind, fields: new Map(more.fields ?? []), children: more.children ?? 0, seated: more.seated });
+  assert.deepEqual(thingContents(row('eden:crate'), kinds), { count: 6, most: 6 }, 'its default: full');
+  assert.deepEqual(thingContents(row('eden:crate', { fields: [[28, 0n]] }), kinds), { count: 0, most: 6 });
+  assert.deepEqual(thingContents(row('eden:swap_shelf', { children: 3, seated: 1 }), kinds), { count: 2, most: 3 }, 'a body on it is not held');
+  assert.deepEqual(thingContents(row('eden:basket', { children: 4 }), kinds), { count: 4, most: null }, 'a slot with no most');
+  assert.equal(thingContents(row('eden:bench', { children: 1, seated: 1 }), kinds), null, 'a seat holds no things');
+  assert.equal(thingContents(row('eden:unknown'), kinds), null);
 });

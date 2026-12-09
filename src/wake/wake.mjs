@@ -9,11 +9,14 @@
 //                                here, and the turns that is under the budget and its cooldown. Adds nothing.
 //   "called": true in a rule (`wake add called`, T6 of #5269): words heard (`souls:said`) match only when they say
 //                                the Soul's own name, as a whole word, in any case; other events as the pattern says
-//   "when": {"thing": <id> | [<id>, ...] | <find question>, "state": "<word>"}   souls#7157: a thing's state: fires when
-//                                the words its state reads (`find --state`'s: lit, open, free, taken, an enum's value)
-//                                change, or with `state` only when it comes to read that word. It matches the client's
-//                                own `client:state-changed` events, which the daemon makes when a version of its copy
-//                                changes a thing's state words, so `wake try` replays it from the kept events. A find
+//   "when": {"thing": <id> | [<id>, ...] | <find question>, "state": "<word>" | "contents": "empty"|"full"|"changed"}
+//                                souls#7157: a thing's state: fires when the words its state reads (`find --state`'s:
+//                                lit, open, free, taken, an enum's value) or what it holds change; with `state` only
+//                                when it comes to read that word; with `contents` when what it holds (its stock counts
+//                                and the things in its slots) comes to none, to its entry's most, or changes. It matches
+//                                the client's own `client:state-changed` events, which the daemon makes when a version
+//                                of its copy changes a thing's state, so `wake try` replays it from the kept events. A
+//                                change this Soul's own act on the thing made shortly before wakes nothing. A find
 //                                question (`{"find":"kettle","near":"me","within":20}`, as a filter takes it) names the
 //                                things it finds when the rule is added or tried.
 //   wake                         the rules, the queue and the budget
@@ -56,20 +59,24 @@ const WHY = /^[^\n]{1,200}$/;
 
 /** souls#7157: the client's event for a thing whose state words changed between two versions of its copy (the
  *  daemon's `stateWakes`): fields 1 the thing's id, 2 the words its state reads now and 3 those it read before (each
- *  `thingStateWords`: sorted, one space between), 4 its name. Its actor is the world (null): the copy does not say who
- *  changed it, so a change this Soul's own act made wakes it too (the kettle it put on, boiled). */
+ *  `thingStateWords`: sorted, one space between), 4 its name; for a thing that holds things (`thingContents`), 5 how
+ *  many it holds now, 6 before, and 7 the most its entry states. The copy does not say who changed it: its actor is
+ *  this Soul when its own act on the thing was answered within a few seconds (or is still going), else the world (null). */
 export const STATE_CHANGED = 'client:state-changed';
 /** A node's id as the world writes it. */
 const THING = /^[0-9a-f]{32}-\d+$/;
 /** A state word as `find --state` reads one ("lit", "free", "quiet_piano"). */
 const STATE_WORD = /^[\p{Ll}\p{N}_]{1,40}$/u;
 const THINGS_MOST = 50;
+const CONTENTS = ['empty', 'full', 'changed'];
 
 /** souls#7157: a rule's `when` on a thing's state, in one form: `{event: [STATE_CHANGED], thing: [ids], state?, find?}`.
  *  A find question is answered by `thingsOf(question)` (the daemon's copy): the ids it finds, or null while it cannot
  *  say. Refuses by name. */
 export function parseThingWhen(when, thingsOf = null) {
-  for (const k of Object.keys(when)) if (!['thing', 'state'].includes(k)) throw new Refused('when-unknown-key', `${String(k).slice(0, 20)}: a thing's rule takes thing and state`);
+  for (const k of Object.keys(when)) if (!['thing', 'state', 'contents'].includes(k)) throw new Refused('when-unknown-key', `${String(k).slice(0, 20)}: a thing's rule takes thing, and state or contents`);
+  if ('state' in when && 'contents' in when) throw new Refused('wake-state-or-contents', 'a rule takes state or contents, not both: two rules for both');
+  if ('contents' in when && !CONTENTS.includes(when.contents)) throw new Refused('wake-contents-not-a-change', 'contents is empty, full or changed');
   let thing = when.thing, find = null;
   if (thing && typeof thing === 'object' && !Array.isArray(thing)) {
     find = parseFilter(thing);
@@ -87,7 +94,7 @@ export function parseThingWhen(when, thingsOf = null) {
     state = typeof when.state === 'string' ? when.state.trim().toLowerCase().replace(/\s+/g, '_') : '';
     if (!STATE_WORD.test(state)) throw new Refused('wake-state-not-a-word', 'state is one word its state reads, as find --state takes it: lit, open, free, taken');
   }
-  return { event: [STATE_CHANGED], thing: [...new Set(ids)], ...(state ? { state } : {}), ...(find ? { find } : {}) };
+  return { event: [STATE_CHANGED], thing: [...new Set(ids)], ...(state ? { state } : {}), ...('contents' in when ? { contents: when.contents } : {}), ...(find ? { find } : {}) };
 }
 
 const wordsIn = (v) => (typeof v === 'string' && v ? v.split(' ') : []);
@@ -95,13 +102,23 @@ const wordsIn = (v) => (typeof v === 'string' && v ? v.split(' ') : []);
  *  rule: a `STATE_CHANGED` of one of its things, and with a state, one that comes to read it. */
 export function hits(p, event, self) {
   if (!p.thing) return matches(p, event, self);
-  if (event.name !== STATE_CHANGED || !p.thing.includes(event.fields?.[1])) return false;
-  return !p.state || (wordsIn(event.fields?.[2]).includes(p.state) && !wordsIn(event.fields?.[3]).includes(p.state));
+  if (event.actor === self || event.name !== STATE_CHANGED || !p.thing.includes(event.fields?.[1])) return false;
+  const f = event.fields;
+  if (p.contents) {
+    const now = f[5], was = f[6], most = f[7];
+    if (!Number.isSafeInteger(now) || !Number.isSafeInteger(was)) return false;
+    if (p.contents === 'empty') return now === 0 && was !== 0;
+    if (p.contents === 'full') return Number.isSafeInteger(most) && now >= most && was < most;
+    return now !== was;
+  }
+  return !p.state || (wordsIn(f[2]).includes(p.state) && !wordsIn(f[3]).includes(p.state));
 }
-/** A thing's state wake's why when its rule gives none: `lamp 3: now lit`, `bench 3: now taken, no longer free`. */
+/** A thing's state wake's why when its rule gives none: `lamp 3: now lit`, `bench 3: now taken, no longer free`,
+ *  `crate 4: holds 0 of 6 (was 2)`. */
 function stateWhy(f) {
   const now = wordsIn(f?.[2]), was = wordsIn(f?.[3]), came = now.filter((w) => !was.includes(w)), gone = was.filter((w) => !now.includes(w));
-  return `${f?.[4] ?? f?.[1]}: ${[came.length ? `now ${came.join(', ')}` : '', gone.length ? `no longer ${gone.join(', ')}` : ''].filter(Boolean).join(', ') || 'changed'}`;
+  const holds = Number.isSafeInteger(f?.[5]) && f[5] !== f[6] ? `holds ${f[5]}${Number.isSafeInteger(f[7]) ? ` of ${f[7]}` : ''} (was ${f[6]})` : '';
+  return `${f?.[4] ?? f?.[1]}: ${[came.length ? `now ${came.join(', ')}` : '', gone.length ? `no longer ${gone.join(', ')}` : '', holds].filter(Boolean).join(', ') || 'changed'}`;
 }
 
 /** Checks a rule as `wake add` takes it; gives it in one form, with no id. Refuses by name. */
