@@ -193,7 +193,7 @@ import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from 
 import { mapOf } from '../home/map.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
-import { CURRENT_MS, candidateOf, canOf, isCurrent, judge, sift } from '../check/check.mjs';
+import { CURRENT_MS, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
@@ -3075,8 +3075,9 @@ async function namedActs(acts) {
   try { return { candidates: actsOf(acts), named: null }; } catch (e) {
     if (!e.resolvable) throw e;
     const named = await ageAfter();
-    // souls#7441: `stale`: refused for the copy's age, not the name; a plan's step waits for the copy and checks again
-    if (!isCurrent(named, CURRENT_MS)) throw Object.assign(e, { stale: true, message: `the copy is not current, so the name was not looked up (look --fresh): ${e.message}` });
+    // souls#7441: marked `stale`: refused for the copy's age, not the name; a plan's step waits and checks again
+    const stale = notLookedUp(e, named);
+    if (stale) throw stale;
     return { candidates: actsOf(acts, { resolve: true }), named };
   }
 }

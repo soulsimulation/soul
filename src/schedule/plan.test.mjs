@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { newPlan, parseStep, stateOf } from './plan.mjs';
 import { COPY_WAIT_MS, planRunner } from './plan-run.mjs';
+import { CURRENT_MS, notLookedUp } from '../check/check.mjs';
 import { filterAnswer, filterChanged, parseFilter } from './filter.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-plan-'));
@@ -93,6 +94,16 @@ test('souls#6651: a step that names its thing is sent as the one thing it names;
   assert.deepEqual(back.done, [{ step: 1, resolved: { words: 'library', id: 'L1', name: 'library' } }], 'the done step says what its name meant');
 });
 
+test('souls#7441: the daemon reads a name on a copy not current as not looked up, its refusal marked `stale`', () => {
+  // `namedActs` throws what `notLookedUp` gives for a name its copy would look up (`resolvable`)
+  const e = () => Object.assign(new Error('walk:windmill names 3 things'), { code: 'act-needs-an-id', resolvable: true });
+  const stale = notLookedUp(e(), { age: CURRENT_MS + 1 });
+  assert.deepEqual([stale.code, stale.stale], ['act-needs-an-id', true]);
+  assert.equal(stale.message, 'the copy is not current, so the name was not looked up (look --fresh): walk:windmill names 3 things');
+  assert.equal(notLookedUp(e(), { age: 0, stale: true }).stale, true, 'a copy still syncing is not current');
+  assert.equal(notLookedUp(e(), { age: CURRENT_MS }), null, 'on a current copy the name is looked up');
+});
+
 test('souls#7441: a name not looked up because the copy was not yet current waits for the copy, then goes; a tie on a current copy is still refused', async () => {
   // The daemon's check as `namedActs` reads a name: on a copy not current within CURRENT_MS the name is not looked up
   // and the refusal is marked `stale`; on a current copy `windmill` is one thing and `bench` two.
@@ -129,6 +140,19 @@ test('souls#7441: a name not looked up because the copy was not yet current wait
   world2.now += 1; await c2.runner.tick();
   assert.deepEqual([c2.items.at(-1).plan.reason, world2.sent.length], ['copy-not-current', 0]);
   assert.match(c2.items.at(-1).plan.detail, /not current/);
+
+  // Time the step was not checked (the owner's pause, the client off) never counts: the wait starts afresh after it.
+  const file3 = join(dir, `p${files++}.json`), world3 = freshWorld(), c3 = client(file3, world3, { check });
+  c3.runner.op({ do: 'set', steps: ['act walk:windmill'] });
+  await settle();
+  c3.paused = true;
+  world3.now += COPY_WAIT_MS * 2; await c3.runner.tick();
+  c3.paused = false;
+  world3.now += 1_000; await c3.runner.tick();
+  assert.equal(c3.items.length, 0, 'after a pause the step waits again, not refused at once');
+  const c4 = client(file3, world3, { check }); // started again: the wait starts afresh
+  world3.now += COPY_WAIT_MS - 1; c4.runner.resume(); await c4.runner.tick();
+  assert.equal(c4.items.length, 0, 'after a restart the step waits again, not refused at once');
 });
 
 test('a five-step plan runs across a client restart with no model turn between steps, and no step goes twice', async () => {
