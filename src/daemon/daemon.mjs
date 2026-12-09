@@ -211,7 +211,7 @@ import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { JOIN_NEAR_M, busyIn, crewLoad, freeText, memberNext, openNear, toJoinLines, wantedNear } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
-import { due, onEvent as dueOnEvent, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
+import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
 import { planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
@@ -2727,7 +2727,7 @@ const inFlight = new Set();
 
 /** The file's entries, read again only when it changed; a line that does not parse is logged once and inert. */
 function intentions() {
-  return [...scheduleNow().map(e => ({ intentionId: e.id, kind: 'schedule', reason: e.wake ?? e.acts.join(' '), setAt: e.setAt ?? null,
+  return [...scheduleNow().map(e => ({ intentionId: e.id, kind: 'schedule', reason: doWords(e), setAt: e.setAt ?? null,
     status: state.schedule.marks[e.key]?.missed ? 'missed' : state.schedule.marks[e.key] ? 'due-or-sent' : 'waiting' })),
     ...wakes.rules.map(r => ({ intentionId: r.id, kind: 'wake', reason: r.why ?? 'Event wake', setAt: r.setAt ?? null, status: 'watching' }))];
 }
@@ -2780,6 +2780,7 @@ async function fireEntry(e, now, late, moment = false) {
       for (const w of wakers.splice(0)) w();
       return;
     }
+    if (e.plan) { startRoutine(e, now, late); return; }
     awayControl.authorize(null, true);
     let keep, dropped;
     if (moment) {
@@ -2817,6 +2818,38 @@ async function fireEntry(e, now, late, moment = false) {
   } finally {
     inFlight.delete(e.key);
   }
+}
+
+/**
+ * souls#7159: a routine's occurrence starts its plan (the plan's runner runs it, no turn of the agent's), marked on disk
+ * first so a restart never starts it twice. A plan under way that is not this routine's own paused run is never
+ * replaced: the occurrence is `busy`, told as a missed one is.
+ */
+function startRoutine(e, now, late) {
+  const s = state.schedule, p = plans.plan;
+  const busy = p && (p.status === 'running' || (p.status === 'paused' && p.routine?.entry !== e.id)) ? p.id : null;
+  if (busy) {
+    s.marks[e.key] = { at: now, busy };
+    const missed = { ...shownEntry(e), busy, say: `not started: plan ${busy} was under way` };
+    s.missed.push(missed);
+    wakes.merge([{ rule: e.key, intentionId: e.id, why: `routine ${e.name ?? e.id} not started: a plan was under way`, count: 1, at: now, missed,
+      intention: { words: doWords(e), setAt: e.setAt ?? null }, priority: 'promises' }]);
+    state.wake = wakes.snapshot();
+    save();
+    log(`schedule: routine ${e.name ?? e.id} not started: plan ${busy} under way`);
+    return;
+  }
+  s.marks[e.key] = { at: now, plan: null, late };
+  save();
+  try {
+    const r = plans.op({ do: 'set', steps: e.plan, routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}) } });
+    s.marks[e.key].plan = r.plan.id;
+    log(`schedule: routine ${e.name ?? e.id} started as plan ${r.plan.id} (${late} ms after its moment)`);
+  } catch (err) {
+    s.marks[e.key] = { at: now, failed: err.code ?? 'refused' };
+    log(`schedule: routine ${e.name ?? e.id} not started (${err.code ?? err.message})`);
+  }
+  save();
 }
 
 /** Each second: the beat (a gap is the daemon off or the machine asleep), then the real times that have come. */
@@ -2860,10 +2893,11 @@ function beat() {
       const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
       s.missed.push(missed);
       wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: m.e.wake ?? m.e.acts.join(' '), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
+        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
       state.wake = wakes.snapshot();
     } else s.dropped++;
   }
+  if ((missed.length || fire.length) && pruneOccurrences(scheduleNow(), s.marks)) beatSaved = 0;
   if (missed.length || now - beatSaved >= BEAT_SAVED_MS) { beatSaved = now; save(); }
   for (const f of fire) fireEntry(f.e, now, f.late);
   scheduleWorld(now, off);
@@ -2902,7 +2936,7 @@ function scheduleWorld(now = Date.now(), off = null) {
       const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
       s.missed.push(missed);
       wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: m.e.wake ?? m.e.acts.join(' '), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
+        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
       state.wake = wakes.snapshot();
     } else s.dropped++;
   }
@@ -2915,7 +2949,7 @@ function scheduleWorld(now = Date.now(), off = null) {
   if (prepared === next && isCurrent(ageNow(), CURRENT_MS)) {
     for (const e of scheduleNow()) {
       const k = markKey(e, s.targets[e.key]);
-      if (!s.marks[k] && s.targets[e.key]?.realMs === next && !e.wake) ready.set(k, { version: copyVersion, ...checkOf(e, true) });
+      if (!s.marks[k] && s.targets[e.key]?.realMs === next && e.acts) ready.set(k, { version: copyVersion, ...checkOf(e, true) });
     }
   }
   const prepare = () => { prepared = next; refresh(); };

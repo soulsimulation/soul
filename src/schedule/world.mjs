@@ -57,7 +57,7 @@ export function nextWorldTime(time, cal, worldUs) {
 
 /**
  * #5892: the first world µs at or after `from` (and after `after`, an occurrence already taken) that is `every.time`
- * on weekday `every.day` (0 Sunday) on the published calendar. Its day 0 is 1970-01-01, a Thursday, as
+ * on weekday `every.day` (0 Sunday; null each day, souls#7159) on the published calendar. Its day 0 is 1970-01-01, a Thursday, as
  * `worldTimeOf` dates it.
  */
 export function nextWeekly(every, cal, from, after = null) {
@@ -66,10 +66,12 @@ export function nextWeekly(every, cal, from, after = null) {
   if (after !== null && BigInt(after) + 1n > start) start = BigInt(after) + 1n;
   const local = localAt(cal, start), day = floor(local, DAY), weekday = Number((((day + 4n) % 7n) + 7n) % 7n);
   const [hour, minute] = every.time.split(':').map(BigInt);
-  let target = (day + BigInt((every.day - weekday + 7) % 7)) * DAY + (hour * 60n + minute) * 60_000_000n;
-  if (target < local) target += 7n * DAY;
+  // souls#7159: `every day` (day null) is each day's HH:MM
+  const period = every.day === null ? DAY : 7n * DAY;
+  let target = (day + (every.day === null ? 0n : BigInt((every.day - weekday + 7) % 7))) * DAY + (hour * 60n + minute) * 60_000_000n;
+  if (target < local) target += period;
   let at = worldAt(cal, target);
-  if (at !== null && at < start) at = worldAt(cal, target + 7n * DAY);
+  if (at !== null && at < start) at = worldAt(cal, target + period);
   return at === null ? null : Number(at);
 }
 
