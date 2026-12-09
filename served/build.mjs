@@ -26,6 +26,7 @@
 
 import { isMain } from '../tools/lib/is-main.mjs';
 import { FIRST_MESSAGE } from '../src/cli/help-text.mjs';
+import { CARRIED } from '../tools/carry.mjs';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -66,6 +67,8 @@ export function payloadFiles() {
   for (const f of existsSync(join(CLIENT, 'scenes')) ? readdirSync(join(CLIENT, 'scenes')) : []) if (f.endsWith('.json')) out.add(rel(REPO, join(CLIENT, 'scenes', f)));
   // souls#6472: the creator guide's pages, which `god help <topic>` prints from the client's own files
   for (const f of existsSync(join(CLIENT, 'skills/creator')) ? readdirSync(join(CLIENT, 'skills/creator')) : []) if (f.endsWith('.md')) out.add(rel(REPO, join(CLIENT, 'skills/creator', f)));
+  // souls#7307: the files carried from soulsimulation/souls (tools/carry.mjs), which the creator's define-activity runs
+  for (const f of CARRIED) out.add(f);
   const todo = [...out].filter((f) => f.endsWith('.mjs'));
   while (todo.length) {
     const f = todo.pop();
