@@ -249,8 +249,13 @@ function nameGoesOn(list, i) {
   }
   return n;
 }
-/** Whether `ns` is a namespace of the world's verbs (`eden:walk`), not an act word on a name. */
-const isNamespace = (ns) => ns === NS || ns === 'carrier' || Object.keys(heldKinds()).some((k) => k.startsWith(`${ns}:`));
+/** The world's own verbs on a Soul's life (`life:join`, `life:leave`, `life:look`, `life:wave`): no kind names them. */
+const LIFE = 'life';
+/**
+ * Whether `ns` is a namespace of the world's verbs (`eden:walk`, `life:join`), not an act word on a name. souls#7394:
+ * `life` was not, so `act life:wave` beside a Soul that `find` matched to "wave" was refused as that Soul's missing act.
+ */
+export const isNamespace = (ns) => ns === NS || ns === 'carrier' || ns === LIFE || Object.keys(heldKinds()).some((k) => k.startsWith(`${ns}:`));
 
 /**
  * K49: for receipt `r` the world refused with a code and no detail, the help `actsOf` gives the same act as words
