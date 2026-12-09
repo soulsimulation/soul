@@ -26,3 +26,15 @@ export function seatedAfter(form, answer, seated) {
   if (answer !== 1 || !form) return seated;
   return form === 'sit' || form === 'lie';
 }
+
+/** Whether every candidate act waits for a rise from the thing the body is in (`onId`, or null when the copy shows none):
+ *  a walk, a sit or a lie elsewhere that `verdict(c)` (the world's move check on the copy, seated) refuses as held; or,
+ *  `refused` (soul#196: the world has refused them as held), any act but a rise and one on that thing itself. */
+export function waitsForRise(candidates, { onId = null, refused = false, verdict }) {
+  return candidates.length > 0 && candidates.every((c) => {
+    const form = moveForm(c.verb);
+    if (form === 'rise' || (onId !== null && c.this === onId)) return false;
+    if (refused) return true;
+    return ['walk', 'sit', 'lie'].includes(form) && ['resource-held', 'place-already-held'].includes(verdict(c).reason);
+  });
+}

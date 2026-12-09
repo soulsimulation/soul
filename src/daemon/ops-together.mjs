@@ -10,6 +10,8 @@ import { fieldIs, fillsLast, joinPlan, requiredRoles, servedOf } from '../togeth
 import { activitiesServed } from '../pair/pair.mjs';
 import { stateOf } from '../check/state.mjs';
 import { ID, sendIntent, soulNamed } from './intents.mjs';
+import { clockOf, worldNow } from '../clock/clock.mjs';
+import { USAGE as FOLLOW_USAGE, followIntent } from '../together/follow.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
@@ -155,4 +157,18 @@ export async function joinActivity(req) {
     return closing({ ok: true, sequence, basis: sequenceOf(basis) }, null, { now: true });
   }
   return refused('join-usage', 'join <activity id> [<place> | any]');
+}
+
+/** souls#7183: `follow <name or body id> [--gap <m>]`: the world's standing `souls:follow` on that Soul's body, for an
+ *  hour of world time at most; `stop`, or any act of this Soul's own that takes its legs, ends it. */
+export async function followSoul(req) {
+  await ageAfter();
+  const to = soulNamed(req.to, 'follow-names-a-soul', FOLLOW_USAGE);
+  if (to.code) return { ok: false, code: to.code, detail: to.detail, ...ageNow() };
+  const clock = clockOf(copy), i = followIntent({ to: to.id, gap: req.gap, nowUs: clock ? worldNow(clock) : NaN });
+  if (i.code) return { ok: false, code: i.code, detail: i.detail, ...ageNow() };
+  const basis = daemon.shownVersion ?? state.cursor;
+  const { sequence, sent } = sendIntent([i.verb], { target: i.target, params: i.params, basis, expiry: i.expiry });
+  return closing({ ok: true, sequence, sent, following: to.name, gap_m: i.params[1] / 1e6, basis: sequenceOf(basis),
+    note: 'the world keeps you this gap behind them, catching up when you fall behind, until you `stop`, act, or an hour passes; a stop it makes says why in your stream' }, null, { now: true });
 }

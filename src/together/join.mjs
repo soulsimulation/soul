@@ -280,10 +280,16 @@ export function rolesOf(entry) {
     const enter = forms.find(([, f]) => f?.who !== 'world' && f?.starts !== 'timer' && !holder(f) && does(f, 'link'));
     const exit = forms.find(([, f]) => holder(f) === role && does(f, 'unlink'));
     if (!enter || !exit) continue;
+    // souls#6714: each need of the exit form on the thing's own state that another of the role's own forms, needing
+    // nothing, sets (a DJ's `stop_the_music` before its `stop_playing`): leave sends that one first.
+    const sets = (f, n) => (f?.effects ?? []).some((e) => e?.change === 'set' && e.field === n.field && e.to === n.is);
+    const ready = (exit[1].needs ?? []).filter((n) => n?.need === 'state' && typeof n.field === 'string')
+      .map((n) => ({ field: n.field, is: n.is, form: forms.find(([k, f]) => k !== exit[0] && holder(f) === role && !(f.needs ?? []).length && sets(f, n))?.[0] }))
+      .filter((r) => r.form);
     const slotArg = (own) => Object.entries(enter[1].takes ?? {}).find(([, t]) => t?.type === 'slot' && (t.select?.in === 'this') === own)?.[0] ?? null;
     out.push({ role, most: Number.isInteger(l?.most) && l.most > 0 ? l.most : 1, need: r?.need ?? null,
       ...(typeof r?.open === 'boolean' ? { open: r.open } : {}), ...(partOf(r) ? { part: partOf(r) } : {}),
-      enter: enter[0], exit: exit[0], seat: slotArg(false), own: slotArg(true), slots: ownSlotsOf(r) });
+      enter: enter[0], exit: exit[0], seat: slotArg(false), own: slotArg(true), slots: ownSlotsOf(r), ...(ready.length ? { ready } : {}) });
   }
   return out;
 }
@@ -355,9 +361,12 @@ function freeSeats(rows, thing, role, { entryOf, at, from, slotOf = (k) => rows.
 function freeOwn(rows, thing, names, { entryOf, slotOf = (k) => rows.get(k)?.slot ?? null }) {
   const held = new Map();
   for (const x of rows.values()) if (x.parent === thing.id) held.set(slotOf(x.id), (held.get(slotOf(x.id)) ?? 0) + 1);
+  // souls#6480: what a slot holds is its row's capacity on the thing (field 13: [n, x, y, z, yaw, capacity]), the
+  // places that fit where it was placed; the entry's `most` for a thing with no row for it
+  const own = new Map((thing.slots ?? []).filter((r) => Array.isArray(r) && Number.isInteger(r[5]) && r[5] > 0).map((r) => [r[0], r[5]]));
   return Object.entries(entryOf(thing)?.slots ?? {}).flatMap(([name, s], k) => {
     if (s?.admits !== 'body' || !names.includes(name)) return [];
-    const room = (Number.isInteger(s.most) && s.most > 0 ? s.most : 1) - (held.get(k + 1) ?? 0);
+    const room = (own.get(k + 1) ?? (Number.isInteger(s.most) && s.most > 0 ? s.most : 1)) - (held.get(k + 1) ?? 0);
     return room > 0 ? Array(room).fill(name) : [];
   });
 }
@@ -405,6 +414,30 @@ export function scoresOf(row, entry) {
 /** The free places of a thing's roles as the agent names them: `listener (4)`. */
 const roleFree = (roles) => roles.filter((r) => r.free > 0).map((r) => (r.most > 1 ? `${r.role} (${r.free})` : r.role)).join(', ');
 
+/** souls#7326: the roles a thing cannot start without (its entry's `need: required`) that nobody holds, but `but`:
+ *  what it still waits for once `but` is taken. */
+export const waitsFor = (roles, but = null) => roles.filter((r) => r !== but && r.role !== but?.role && r.need === 'required' && !r.held.length).map((r) => r.role);
+
+/** souls#7326: how many other Souls (their bodies in the copy, not this Soul's) stand within `within` metres of a thing. */
+export function othersNear(rows, thing, { mine, at, within = JOIN_NEAR_M }) {
+  const c = at(thing)?.pos;
+  if (!c) return 0;
+  let n = 0;
+  for (const r of rows.values()) {
+    if (r.soul === undefined || mine.includes(r.id) || mine.includes(r.soul)) continue;
+    const p = at(r.id)?.pos;
+    if (p && Math.hypot(p[0] - c[0], p[2] - c[2]) <= within * 1e6) n++;
+  }
+  return n;
+}
+
+/** souls#7326: what a thing waiting on `waits` (its required roles nobody holds) needs, in words: `its black is held
+ *  too, and no other Soul is near`. */
+function waitWords(waits, others) {
+  const near = others ? `${others} other Soul${others > 1 ? 's are' : ' is'} near` : 'no other Soul is near';
+  return `it starts only when its ${andList(waits)} ${waits.length > 1 ? 'are' : 'is'} held too, and ${near}`;
+}
+
 /**
  * The things with roles near this Soul (#5673), for `look`'s `to_join`: each with its roles, who holds each and the
  * free places, the role this Soul holds (`mine`), within `within` metres; for a thing whose entry's floor is a link of
@@ -429,6 +462,7 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     for (const [name, d] of fields) if (d.type === 'enum' && d.default === NONE && st[name] === NONE) delete st[name];
     const state = [...stateWordsOf(st).map((w) => w.said), ...scoresOf(r, entryOf(r))];
     out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state,
+      waits: waitsFor(roles, held), others: othersNear(rows, r.id, { mine, at, within }),
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
   return out.sort((x, y) => x.m - y.m);
@@ -442,6 +476,8 @@ export function roleLine(t, { nameOf }) {
   const floor = !t.floor ? null : by.length ? `${andList(by)} ${by.length === 1 && !t.floor.mine ? 'has' : 'have'} the floor` : 'the floor is open';
   // souls#6867: the thing's public state, as `find` words it (a band: `playing, night_train (tune)`)
   const state = (t.state ?? []).map((x) => `, ${x}`).join('');
+  // souls#7326: a thing that waits on more required roles than there are other Souls near to take them says so
+  if (t.mine && t.waits?.length > (t.others ?? 0)) return `you are the ${t.mine} at the ${t.word} (${t.id}${state}), waiting: ${waitWords(t.waits, t.others ?? 0)}; to go: \`leave ${t.id}\``;
   if (t.mine) return `you are the ${t.mine} at the ${t.word} (${t.id}${state})${floor ? `, ${floor}` : ''}: stay as long as you like; to go: \`leave ${t.id}\``;
   // every holder of a role but an open one (#6090: the speakers of a panel, each by name; never a hall of listeners)
   const held = t.roles.filter((r) => r.held.length && (r.most === 1 || !plainTakes(r))).map((r) => `${r.role}${r.held.length > 1 ? 's' : ''} ${andList(r.held.map(nameOf))}`);
@@ -449,7 +485,10 @@ export function roleLine(t, { nameOf }) {
   const free = roleFree(t.roles), leads = t.roles.filter((r) => r.free > 0 && !plainTakes(r)), any = t.roles.find((r) => r.free > 0 && plainTakes(r));
   if (!free) return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has no free place`;
   const cmds = [...leads.map((r) => `\`join ${t.id} ${r.role}\``), any && `\`join ${t.id}\``].filter(Boolean).join(' or ');
-  return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has free places: ${free}. Joining walks you to your place and you stay until you send \`leave ${t.id}\`: ${cmds}`;
+  // souls#7326: a thing that needs more holders than one joiner: how many, and whether anyone else is near to come
+  const waits = t.waits ?? [], more = waits.length - (any && waits.includes(any.role) ? 1 : 0);
+  const needs = more > (t.others ?? 0) ? `; it needs its ${andList(waits)} held to start: ${more} more besides you, and ${t.others ? `${t.others} other Soul${t.others > 1 ? 's are' : ' is'} near` : 'no other Soul is near'}` : '';
+  return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has free places: ${free}${needs}. Joining walks you to your place and you stay until you send \`leave ${t.id}\`: ${cmds}`;
 }
 
 /**
@@ -465,7 +504,10 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   const held = roles.find((r) => r.held.some((b) => mine.includes(b)));
   if (req.leave) {
     if (!held) return no('not-joined', `you hold no place at the ${word} (${id}): \`look\``);
-    return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`] };
+    // souls#6714: the role's leave is always taken: an exit need on the thing's state the role's own form meets (the
+    // music off) is read at send time, as a part's `while` is, and that form is sent first when it does not hold.
+    const ready = (held.ready ?? []).map((r) => ({ field: r.field, is: r.is, act: `${r.form}:${id}` }));
+    return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`], ...(ready.length ? { ready } : {}) };
   }
   if (held) return no('already-joined', `you are the ${held.role} at the ${word} (${id}) already: to go, \`leave ${id}\``);
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
@@ -495,7 +537,10 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   // #5873: a place another took on the way (in `skip`) is passed over, as a seat is
   const own = !r.own ? null : r.places ? r.places.find((p) => !skip.includes(p)) : ownSlots.find(([, s], k) => s?.admits === 'body' && !taken.has(k + 1))?.[0];
   if (r.own && r.places && !own) return no('role-taken', `${r.role} has no free place on the ${word}; ${other(r)}`);
-  return { thing: id, word, role: r.role, place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}), ...(r.part ? { part: r.part } : {}) };
+  // souls#7326: the required roles still nobody's once this one is taken, when fewer other Souls are near than that
+  const waits = waitsFor(roles, r), others = waits.length ? othersNear(rows, id, { mine, at }) : 0;
+  return { thing: id, word, role: r.role, place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}), ...(r.part ? { part: r.part } : {}),
+    ...(waits.length > others ? { waits_for: waits, others_near: others } : {}) };
 }
 
 /** What a holder of a role does next, as its one command (`wait`, as any member who does not lead): never the leave,
@@ -534,14 +579,21 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
   const asked = { op: 'join', step: 'plan', activity: req.activity, ...(req.place !== undefined ? { place: req.place } : {}), ...(req.leave ? { leave: true } : {}) };
   plan ??= await ask(asked);
   const skip = [], passed = [];
+  // souls#6714: a leave whose exit form needs the thing's state that the role's own form sets (the music off): read
+  // now, and when it does not hold, that form first, then the exit
+  for (const r of req.leave && plan?.ok === true ? plan.ready ?? [] : []) {
+    const now = await ask({ op: 'join', step: 'part', activity: plan.thing, field: r.field, is: r.is });
+    if (now?.ok === true && now.holds) continue;
+    const done = await end({ op: 'act', acts: [r.act] });
+    if (done?.ok !== true || done.stillRunning) return { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.thing}) is as it was; ${r.act.split(':')[0]}, sent first, did not end` };
+  }
   for (let races = 0; ;) {
     if (plan?.ok !== true) return plan;
     let done = await end({ op: 'act', acts: plan.act });
     for (let k = 1; k < RESERVED_TRIES && done?.code === 'thing-reserved'; k++) { await sleep(RESERVED_WAIT_MS); done = await end({ op: 'act', acts: plan.act }); }
     const as = `the ${plan.word} (${plan.thing})`, also = passed.length ? { passed_over: passed } : {};
     // souls#6710: a form still going when the wait ended has not joined (or left) yet: the world writes the role's link
-    // when the enter form ends (and takes it down when the exit form ends). Never said joined, and no part act is
-    // sent, which would end the enter form on its way and leave this Soul with no place.
+    // when the enter form ends (and takes it down when the exit form ends). Never said joined.
     if (done?.ok === true && done.stillRunning) {
       const seq = done.sequence, doing = req.leave ? `leaving the ${plan.role} place` : `on its way to the ${plan.role} place`;
       return { ...done, ok: false, code: 'still-going', ...(req.leave ? { left: false } : { joined: false }),
@@ -550,7 +602,13 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     if (done?.ok === true) {
       if (req.leave) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
       const joined = { ok: true, joined: plan.thing, word: plan.word, role: plan.role, ...(plan.seat ? { seat: plan.seat } : {}), ...also, next: roleNext(plan.role), to_go: `leave ${plan.thing}` };
-      return plan.part ? { ...joined, ...(await partSteps(ask, end, plan)) } : joined;
+      // souls#7326: a place that waits on others: what for, and its end, the leave; never a wait with no end in sight
+      if (plan.waits_for?.length) {
+        Object.assign(joined, { waits_for: plan.waits_for, others_near: plan.others_near ?? 0,
+          next: plan.others_near ? `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, plan.others_near)}: hold \`wait\` while one may come, or \`leave ${plan.thing}\` to do something else`
+            : `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, 0)}, so nothing starts until another Soul comes and joins: \`leave ${plan.thing}\` and do something you can do alone` });
+      }
+      return plan.part ? { ...joined, ...(await partSteps(ask, plan)) } : joined;
     }
     const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);
     if (!req.leave && place && (raced || (plan.seat && code === WAY_TAKEN))) {
@@ -571,20 +629,19 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
 }
 
 /**
- * The role's part (souls#6477), once its enter form has ended: its body act, sent once when its `while` holds on the
- * thing now (asked of the daemon, `step: 'part'`) or it has none. A stand-in until the world keeps a member's part
- * running (#6482); never repeated. → `{part: {act, sent}, next?}`: not sent, `next` names the act and when.
+ * The role's part (souls#6477), once its enter form has ended. The world keeps a member doing it while its `while`
+ * holds and ends it when that turns false or the member leaves (souls#6482), so the client sends no act of its own
+ * for it (souls#7120): an act it sent would be its own command, and would go on after the music stops. It only reads
+ * the thing's field now (asked of the daemon, `step: 'part'`) to say whether the world has it under way.
+ * → `{part: {act, by: 'the world', while?, now?}, next}`.
  */
-async function partSteps(ask, end, plan) {
+async function partSteps(ask, plan) {
   const { act, while: when } = plan.part;
-  const holds = !when || (await ask({ op: 'join', step: 'part', activity: plan.thing, field: when.field, is: when.is }))?.holds === true;
-  const cond = when ? `${when.field} is ${JSON.stringify(when.is)} at the ${plan.word}` : '';
-  if (!holds) return { part: { act, sent: false, while: cond }, next: `you are the ${plan.role}: once ${cond}, \`act ${act}\`; until then hold \`wait\` as long as you stay` };
-  const a = await end({ op: 'act', acts: [act] });
-  // A body act that repeats answers `running` once the world has it under way: that is its success (act-wait `outlasts`)
-  const sent = a?.ok === true || a?.phase === 'running';
-  return sent ? { part: { act, sent: true, ...(a.sequence !== undefined ? { sequence: a.sequence } : {}) } }
-    : { part: { act, sent: false, code: a?.code ?? 'refused' }, next: `you are the ${plan.role}: \`act ${act}\` was refused (${a?.code ?? 'no answer'}); send it again, or hold \`wait\` as long as you stay` };
+  const keeps = `you are the ${plan.role}: the world keeps you doing ${act}`, after = 'an act of yours pauses it, and it goes on after: hold `wait` as long as you stay';
+  if (!when) return { part: { act, by: 'the world' }, next: `${keeps} while you stay; ${after}` };
+  const holds = (await ask({ op: 'join', step: 'part', activity: plan.thing, field: when.field, is: when.is }))?.holds === true;
+  const cond = `${when.field} is ${JSON.stringify(when.is)} at the ${plan.word}`;
+  return { part: { act, by: 'the world', while: cond, now: holds }, next: `${keeps} while ${cond}${holds ? '' : ' (not now)'}, and stops it when not; ${after}` };
 }
 
 /** Whether a thing's field, as the copy holds it, is the value a role's `while` names: a bool field is held as 1 or 0. */

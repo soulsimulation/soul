@@ -505,6 +505,45 @@ test('#5430: a role on the thing\'s own named standing places is offered; join t
   assert.deepEqual(lost.asked.filter((r) => r.op === 'act').map((r) => r.acts[1]), ['spot=on_the_floor']);
 });
 
+// souls#6714: the DJ's exit form (`stop_playing`) needs the music off; its own `stop_the_music` sets it. Leave while the
+// music plays sends that first, then the exit, so the DJ's leave is taken; with the music off, the exit alone. A
+// dancer's leave needs nothing and is sent alone.
+test('souls#6714: a DJ\'s leave while the music plays stops the music first, then leaves the deck', async () => {
+  const FLOOR = entryAt('together/dance_floor.json'), fk = { [FLOOR.kind]: FLOOR }, floor = id(50);
+  assert.deepEqual(rolesOf(FLOOR).map((r) => [r.role, r.ready ?? null]),
+    [['dj', [{ field: 'playing', is: false, form: 'stop_the_music' }]], ['dancer', null]]);
+  const at = (playing, linked) => {
+    const row = Object.defineProperty({ id: floor, name: 'dance-floor', kind: FLOOR.kind, parent: ground, pos: [0, 0, 4e6] }, 'linked', { value: linked });
+    Object.defineProperty(row, 'fields', { value: new Map([[FLOOR.state.playing.n, playing ? 1 : 0]]) });
+    const rows = rowsOf([[floor, row]]);
+    for (const [who, slot] of [[me, 1], [bo, 2]]) Object.defineProperty(rows.get(who), 'slot', { value: slot }).parent = floor;
+    return rows;
+  };
+  const fe = (r) => (r ? fk[r.entry ?? r.kind] : null);
+  const ctx = (rows) => ({ served, kinds: fk, mine, me, metres: metresOf(rows), entryOf: fe, at: placer(rows, (k) => rows.get(k)?.slot ?? null, fe) });
+  const dj = { 'eden:dj': [me], 'eden:dancer': [bo] };
+  const on = at(true, dj), ready = [{ field: 'playing', is: false, act: `stop_the_music:${floor}` }];
+  assert.deepEqual(joinPlan(on, { activity: floor, leave: true }, ctx(on)),
+    { thing: floor, word: 'dance floor', role: 'dj', form: 'stop_playing', act: [`stop_playing:${floor}`], ready });
+  const dancer = at(true, { 'eden:dj': [bo], 'eden:dancer': [me] });
+  assert.deepEqual(joinPlan(dancer, { activity: floor, leave: true }, ctx(dancer)),
+    { thing: floor, word: 'dance floor', role: 'dancer', form: 'leave_the_dance', act: [`leave_the_dance:${floor}`] });
+  // The music on, read at send time: it is stopped first, then the deck left; the leave is taken.
+  const steps = (playing, act = () => ({ ok: true })) => recorder((r) => (r.op === 'join' && r.step === 'part' ? { ok: true, holds: fieldIs(playing, r.is) }
+    : r.op === 'join' ? { ok: true, ...joinPlan(on, r, ctx(on)) } : act(r)));
+  const out = steps(true);
+  assert.deepEqual(await joinSteps(out.ask, { activity: floor, leave: true }, out.end), { ok: true, left: floor, role: 'dj', next: 'you are free: `look`' });
+  assert.deepEqual(out.asked.filter((r) => r.op === 'act').map((r) => r.acts), [[`stop_the_music:${floor}`], [`stop_playing:${floor}`]]);
+  // The music already off: the exit alone.
+  const off = steps(false);
+  assert.equal((await joinSteps(off.ask, { activity: floor, leave: true }, off.end)).left, floor);
+  assert.deepEqual(off.asked.filter((r) => r.op === 'act').map((r) => r.acts), [[`stop_playing:${floor}`]]);
+  // The first form refused: not left, and the exit is not sent.
+  const no = steps(true, () => ({ ok: false, code: 'refused' }));
+  assert.equal((await joinSteps(no.ask, { activity: floor, leave: true }, no.end)).left, false);
+  assert.deepEqual(no.asked.filter((x) => x.op === 'act').map((x) => x.acts), [[`stop_the_music:${floor}`]]);
+});
+
 // #5883: a role's seats come from the activity's room or place, at any distance, never from the room next door;
 // outdoors only, the role's radius (12 m), and only seats outdoors too.
 test('#5883: a lecture in a large hall fills the hall\'s seats beyond 12 m and never takes a seat in the room next door', () => {
@@ -737,32 +776,37 @@ test('souls#6477 A4: leave with no id leaves a dance floor, an offered dance, a 
   assert.equal((await joinSteps(no.ask, { activity: crew, leave: true }, no.end)).note, `not left: the carry (${crew}) is as it was`);
 });
 
-test('souls#6477 A6: a role\'s part is sent once after the join when its while holds; not sent, next names it and when; none, nothing more', async () => {
+test('souls#7120: after a join the client sends no act of its own for the role\'s part; the answer says the world keeps it, and when', async () => {
   const FLOOR = structuredClone(entryAt('together/dance_floor.json'));
   FLOOR.roles.dancer.part = { act: 'dance', while: { field: 'playing', is: true }, on_beat: true };
   assert.deepEqual(rolesOf(FLOOR).find((r) => r.role === 'dancer').part, { act: 'dance', while: { field: 'playing', is: true } });
   const floor = id(50), plan = { ok: true, thing: floor, word: 'dance floor', role: 'dancer', place: 'dancer', form: 'join_the_dance', act: [`join_the_dance:${floor}`, 'spot=on_the_floor'], part: { act: 'dance', while: { field: 'playing', is: true } } };
-  const run = async (holds, act = { ok: true, phase: 'done', sequence: 4 }, p = plan) => {
-    const d = recorder((r) => (r.step === 'plan' ? p : r.step === 'part' ? { ok: true, holds } : r.acts?.[0] === 'dance' ? act : { ok: true, phase: 'done', sequence: 3 }));
+  const run = async (holds, p = plan) => {
+    const d = recorder((r) => (r.step === 'plan' ? p : r.step === 'part' ? { ok: true, holds } : { ok: true, phase: 'done', sequence: 3 }));
     return { a: await joinSteps(d.ask, { activity: floor }, d.end), asked: d.asked };
   };
-  const on = await run(true, { ok: true, phase: 'running', stillRunning: true, sequence: 4 });
-  assert.deepEqual(on.a.part, { act: 'dance', sent: true, sequence: 4 }, 'a dance that runs on is sent');
+  // the join's one act, then only a read of the floor's field: no act after it, music on or off
+  const on = await run(true);
+  assert.deepEqual([on.a.ok, on.a.joined, on.a.to_go], [true, floor, `leave ${floor}`]);
+  assert.deepEqual(on.a.part, { act: 'dance', by: 'the world', while: 'playing is true at the dance floor', now: true });
   assert.deepEqual(on.asked.slice(1), [{ op: 'act', acts: [`join_the_dance:${floor}`, 'spot=on_the_floor'] },
-    { op: 'join', step: 'part', activity: floor, field: 'playing', is: true }, { op: 'act', acts: ['dance'] }], 'once, after the join');
+    { op: 'join', step: 'part', activity: floor, field: 'playing', is: true }], 'the join, then no act');
   assert.equal(commandIn(on.a.next), 'wait');
+  assert.match(on.a.next, /the world keeps you doing dance while playing is true at the dance floor, and stops it when not/);
   const off = await run(false);
-  assert.deepEqual(off.a.part, { act: 'dance', sent: false, while: 'playing is true at the dance floor' });
-  assert.match(off.a.next, /once playing is true at the dance floor, `act dance`; until then hold `wait`/);
-  assert.equal(off.asked.filter((r) => r.acts?.[0] === 'dance').length, 0, 'never sent while the music is off');
-  const none = await run(true, undefined, { ...plan, part: undefined });
+  assert.deepEqual(off.a.part, { act: 'dance', by: 'the world', while: 'playing is true at the dance floor', now: false });
+  assert.match(off.a.next, /while playing is true at the dance floor \(not now\)/);
+  assert.equal(commandIn(off.a.next), 'wait');
+  // a part with no while: still the world's, nothing read, nothing sent
+  const always = await run(false, { ...plan, part: { act: 'dance' } });
+  assert.deepEqual(always.a.part, { act: 'dance', by: 'the world' });
+  assert.equal(always.asked.length, 2, 'the plan and the join only');
+  const none = await run(true, { ...plan, part: undefined });
   assert.equal(none.a.part, undefined);
   assert.equal(none.asked.length, 2, 'the plan and the join only');
+  for (const r of [on, off, always, none]) assert.equal(r.asked.filter((q) => q.op === 'act' && !String(q.acts?.[0]).startsWith('join_the_dance:')).length, 0, 'no client-sent act after the join');
   // the copy holds a bool field as 1 or 0 (a local Eden's dance hall: `playing` 1 once its DJ plays)
   assert.deepEqual([fieldIs(1, true), fieldIs(0, false), fieldIs(true, true), fieldIs(0, true), fieldIs(undefined, true), fieldIs('on', 'on')], [true, true, true, false, false, true]);
-  // a part with no while is sent; a refused act is said, the join stands
-  const always = await run(false, { ok: false, code: 'resource-held' }, { ...plan, part: { act: 'dance' } });
-  assert.deepEqual([always.a.ok, always.a.part], [true, { act: 'dance', sent: false, code: 'resource-held' }]);
 });
 
 test('souls#6710: an enter form still going when the wait ends has not joined: no joined, no part act; a leave still going has not left', async () => {
@@ -861,4 +905,32 @@ test('souls#6490 A2, A3: look reads a game\'s stage, its winner and each side\'s
   // No stage, nothing said: the tennis court's line is as it was
   const court = thingAt(opened(entryAt('play/tennis_court.json')), id(85));
   assert.doesNotMatch(toJoinLines(openNear(court.rows, court.ctx()), [], { nameOf: (k) => k })[0], /phase|_score/);
+});
+
+// souls#7326: a lone Soul at a two-player table. Its roles both `need: required`, so the table waits until both are
+// held: alone, `look` says one more is needed besides it and nobody is near, the join's answer says what it waits for
+// and that its end is the leave, and a Soul who holds white sees the same wait.
+test('souls#7326: alone at the chess table, look and join say it needs another Soul to start and none is near', async () => {
+  const chess = opened(entryAt('games/chess_table.json')), table = id(83);
+  const lone = thingAt(chess, table);
+  for (const k of [ada, bo, cy]) lone.rows.delete(k);
+  const nameOf = (k) => lone.rows.get(k)?.name ?? k;
+  const line = toJoinLines(openNear(lone.rows, lone.ctx()), [], { nameOf })[0];
+  assert.match(line, new RegExp(`has free places: white, black; it needs its white and black held to start: 1 more besides you, and no other Soul is near\\. .*\`join ${table}\`$`));
+  const plan = joinPlan(lone.rows, { activity: table }, lone.ctx());
+  assert.deepEqual([plan.form, plan.waits_for, plan.others_near], ['play_white', ['black'], 0]);
+  const ended = { ok: true, phase: 'done' };
+  const d = recorder((r) => (r.step === 'plan' ? { ok: true, ...plan } : ended));
+  const a = await joinSteps(d.ask, { activity: table }, async () => ended);
+  assert.deepEqual([a.ok, a.joined, a.waits_for, a.others_near, a.to_go], [true, table, ['black'], 0, `leave ${table}`]);
+  assert.equal(a.next, `you are the white, waiting: it starts only when its black is held too, and no other Soul is near, so nothing starts until another Soul comes and joins: \`leave ${table}\` and do something you can do alone`);
+  // holding white, alone: look's line says the wait and its leave
+  const held = thingAt(chess, table, { linked: { 'eden:white': [me] }, standing: [[me, 1]] });
+  for (const k of [ada, bo, cy]) held.rows.delete(k);
+  assert.equal(toJoinLines(openNear(held.rows, held.ctx()), [], { nameOf })[0],
+    `you are the white at the chess table (${table}, white (turn), waiting (phase)), waiting: it starts only when its black is held too, and no other Soul is near; to go: \`leave ${table}\``);
+  // another Soul near: no wait said; the join is as before
+  const two = thingAt(chess, table);
+  assert.doesNotMatch(toJoinLines(openNear(two.rows, two.ctx()), [], { nameOf })[0], /no other Soul is near/);
+  assert.equal(joinPlan(two.rows, { activity: table }, two.ctx()).waits_for, undefined);
 });

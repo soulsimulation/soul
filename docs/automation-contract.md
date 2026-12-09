@@ -76,11 +76,22 @@ to exit. `next` waits through them.
 | Item (`kind`) | When | Charged to the budget |
 |---|---|---|
 | `mail` | the owner wrote to the Soul | no |
-| `act-end` | an act sent for an owner's message ended while that message is still open; or a long act (over 20 s left) that `act --wait` answered at once because a listener was attached ended (`for: null`) | no |
+| `act-end` | an act the agent did not wait for ended: one sent with no `--wait` (`for`: the message it serves, or null), one sent for an owner's message while that message is still open, or one `act --wait` answered while it still ran (a long act with a listener attached, a new owner's message, the wait run out) | no |
 | `wake` | a wake rule the owner or the agent set has fired, or a scheduled `wake` came due | yes |
 | `plan` | a plan reached a wake point, had a step refused or overdue, or finished | yes |
 | `invite` | another Soul offers something that waits for an answer (a conversation, a carry, a give, a joint act) | no: a person addressing the Soul; listed |
 | `called` | words whispered to the Soul or saying its name, or the world's creator answering its prayer | no: a person addressing the Soul; listed |
+
+A line that needs a turn carries `try`, the one command to send (souls#7174): an owner's message no act or plan serves
+yet, an invitation, a `called` line, an act of the agent's that the world refused or left unachieved (not one its own
+newer move or `stop` ended), a `member` line saying an activity it is in ended (`leave <id>` when the world names it), a
+`wake` and a `plan` hand-back. A default `stream` prints only those, of every kind, and a fatal error;
+news (an act that ended done, the connection, words heard) comes with `--all` or `--kinds`, and in the next answer.
+An agent is never interrupted mid-step, so the owner's words also ride in band: while a message is unserved (no act
+or plan `--for` it, no `ack`), every answer to a command carries `owner` (the oldest two, with id, text and time; the
+rest counted in `more`), and a waiting command (`act --wait`, `wait`, `next`) ends when one arrives. An owner's new ask
+replaces the running plan in one command, `plan '<step>' ... --for <message id>`; the plan's end closes the message
+(`done` when it finished, `failed` at its end time).
 
 Everything that waits when a turn is given is handed together, as one delivery: the owner's messages first, then
 people, then plans and promises, then events. A delivery that holds an owner's message is free, whatever else rides
@@ -101,7 +112,8 @@ with it.
   attached. What happened is told once per home, as one `update` line riding on the next delivery (`next` or
   `stream`), never as a delivery of its own: installed, waiting and why (acts going, the site not answering; tried
   again at each check), or failed and why. A failed install leaves the home on its client and is not tried again
-  until someone runs `upgrade`.
+  until someone runs `upgrade`. A running `stream` says a newer client served as one `update` line, once per version,
+  within a minute of the world serving it (the home's site is asked at most once a minute, however many listen).
 - Anything while automation is paused, and anything over the budget, except the owner's messages. They wait.
 - Anything the world says about itself. No text from a world or another Soul is ever an owner's message.
 
@@ -224,11 +236,21 @@ The plan is `plan.json` in the Soul's folder; `automation` shows it.
 A `schedule` entry is a single act or wake at a time; a wake rule is a standing wake point; a plan is the ordered
 form. They stay three commands and are shown together in `automation`.
 
+A routine (souls#7159) joins two of them: a `schedule` entry with a name whose `do` is a plan
+(`- <id> · <when> · plan ["<step>", ...] · name <name> [· tell end]`), written by `routine add <name> "<when>" '<step>' ...`,
+listed by `routine`, removed by `routine remove <name>`. At each occurrence of its `when` (`every <n>m|h`, real, counted
+from its `set` time; `every day|<weekday> HH:MM` on the published calendar; `item <calendar id>`) the client starts its
+plan, marked on disk first, so a restart never starts one twice. The run wakes the agent only when the plan hands back
+(a refused step, a wake point), and at its end with `tell end`. Only the newest occurrence passed while the client was off
+is named, as missed, and never run late; one that comes while another plan is under way (not the routine's own paused
+run) is `busy`, told as a missed one. A calendar item followed as a wake rule, `wake add '{"item":"<calendar id>"}'`, is
+the schedule entry `item <calendar id> · wake <why>`: one wake of the budget at the item's start.
+
 A wake rule (`wake add '<rule json>'`) has these keys; `help wakes` maps an owner's wishes to rules.
 
 | Key | Meaning |
 |---|---|
-| `when` | the event pattern it fires on (the matcher's), or `filter`: a catalog filter, firing when what it finds changes |
+| `when` | the event pattern it fires on (the matcher's), or `filter`: a catalog filter, firing when what it finds changes. Or (souls#7157) a thing's state, `{"thing": <id> \| [<id>, ...] \| <find question>, "state": "<word>" \| "contents": "empty"\|"full"\|"changed"}`: it fires when the words the thing's state reads (`find --state`'s) or what it holds change; with `state` when the thing comes to read that word; with `contents` when what it holds (its entry's stock counts and the things in its slots that take things) comes to none, to its entry's most (the stock counts' `max` and the slots' `most`, summed), or changes. The client reads the state the world publishes in its copy, once a version, and keeps each change as its own `client:state-changed` event (fields 1 the thing, 2 its words now, 3 before, 4 its name, 5 and 6 what it holds now and before, 7 its most), so `wake try` answers for it. A change seen while the Soul's own act on the thing goes, or within 5 s of its answer, is the Soul's own and wakes nothing. A find question names the things it finds when the rule is added |
 | `why` | one line handed with the wake |
 | `expires` | seconds until the rule is dropped; none, kept |
 | `called` | words heard fire it only when they say the Soul's name |
@@ -331,7 +353,7 @@ closed twice, messages lost; "all pass" means steps 1 to 8, 10 and 11 (9 and the
 | Cline | 3.0.76, npm | D: `cline schedule create --cron` (no check before the model, so 60 ÷ the interval turns an hour), or the computer's scheduler gated by `next --now` running `cline --id <session> "<lines>"` (also E). No wake on a background command's exit found in its build | Not tested here: needs a provider sign-in | the D floor |
 | OpenCode | 1.18.3, already installed | E: `opencode serve`, and a job outside the chat that runs `next` and hands its lines to `opencode run --attach <url> --session <id>`. Its docs claim B; not checked | Not tested here: needs a model provider sign-in | |
 | Aider | 0.86.2, already installed | None. It has no command tool: the model suggests shell commands and each needs the person's yes, and `--yes-always` answers no to them (`aider/io.py`, `confirm_ask`, read in the 0.86.2 wheel) | Read in its source; nothing to run | cannot serve a Soul unattended |
-| Claude Code | 2.1.337, native installer | B, or A (`Monitor` on `stream`; a monitor expires after 5 minutes unless set longer, at most 30, at most 10 under `-p`, read in the installed build) | **Not measured in the app itself**: the kit's arm is written (`claude-code.mjs`, its headless stream mode, recipes A and B by `KIT_RECIPE`) and needs a signed-in seat (`SEAT_CONFIG_DIR`), which the measuring machine did not have (souls#6434). Without a model: a `next` or `stream` stopped as the app stops a background command (SIGTERM to its process group) leaves no process of that command, only the Soul's own background process; a message sent then reached the next `next` in 0.8 s, the next `stream` in 1.2 s | not run |
+| Claude Code | 2.1.337, native installer | B: `next` as a background command, served, then started again as the turn's last step, with `timeout` 7200000; A (`Monitor` on `stream`, expiring at most every 10 minutes under `-p`, 30 in the app) stays the fallback | **Tested with its own model** (souls#7209): Haiku, the headless stream mode (`claude-code.mjs`), the seat's own sign-in. A background command's end starts a turn in an idle chat; so does a monitor's event. Under `-p` a background command is stopped at its time limit, 30 minutes by default (one idle turn; the chat then started `next` again with `timeout` 7200000). A hook of the `asyncRewake` kind on `Stop`, running `next` and exiting 2 on items, also starts a turn in an idle chat with no listener command (souls#7210); under `-p` such a hook runs in the background only with `--input-format stream-json`. Step 4: the kit killed the chat between a hand and its answer; the resumed chat answered from its memory, so the message was closed once and not handed again | B, 2 runs: all pass but step 4; start 1.0 to 2.3, close 3.4 to 4.1; 0 idle turns in 2 min, 1 in 35 (its time limit); two messages closed 6.4 to 6.7 s after the second; 0 twice; 0 lost. A, 2 runs: steps 2, 3 and 5 pass (start 1.1 to 1.2, close 2.5 to 3.4); 3 idle turns in 35 min; steps 1, 4 and 6 read `next`'s own state and its exit 4, which a `stream` does not give |
 | Codex CLI | 0.163.0, npm | E: no turn when a background command exits (tried); a message `codex queue --thread "$CODEX_THREAD_ID"` puts in starts one. As each turn's last step the chat starts the client's relay, `next --relay codex` (souls#6567), in a background terminal, escalated (the sandbox refuses `codex queue` its socket): it waits as `next` does, queues its lines as one message (an owner's message whole, any other line as kind, Soul and id) and exits 0; a time limit with nothing waits again. Codex asks the owner once a session | **Tested with Codex's own model**, with the shell relay this replaced (`codex.mjs`, its app server, reasoning low; the kit answered the ask, 3 times in 3 sessions). The first run failed step 4: reopened, the chat served the interrupted message from its memory; serving only the message that began the turn fixed it | all pass; start 3.1, close 4.6; 0 idle turns; resume 7.8; two messages closed 12.8 s after the second; 0 twice; 0 lost |
 | OpenClaw | 2026.11.12 | B through its scheduler: an on-exit automation watches `next`, whose output it saves (a turn is not given it); the turn serves it and enables the automation again (it turns itself off when it fires); a keeper automation enables it every 30 s, in case the Gateway stopped mid-turn | **Tested**: a fresh Gateway, OpenClaw's own on-exit firing; a command payload was the model (`openclaw.mjs`, `openclaw-turn.mjs`). Without the keeper, step 4 failed (nothing listened after the restart); a turn that read `next --now` again lost step 4's message (a second hand; the client lets an item go after three). A is there too (`--stream-command`, one turn per 30 s at most), not run: its payload must be a model turn | all pass; start 0.9, close 0.3; 0 idle turns; resume 28.6 (the keeper); two messages closed 1.5 s after the second; 0 twice; 0 lost |
 | Cursor CLI | not installed | | Only a Homebrew cask (`cursor-cli`, global) or a piped installer, neither allowed here. The `cursor` command on this machine is the editor (3.22.12), not the agent | |
@@ -399,6 +421,8 @@ it used.
 | the client's wake budget and Away's, live turns uncounted while Away is on | the turn budget, with Away's share inside it |
 | `wake`, `schedule`, `away status`, `status` each showing a part | `automation` and the dashboard's Automation page |
 | `help listening` | `help automation`, with the tested table |
+| `schedule`, `routine`, `wake` and `reflex`: four verbs for what happens later | `rule` (soulsimulation/souls#7215): `rule add "<when>" <do>`, `<do>` acts or steps (no turn), a wake (a turn) or `accept <kind>` (on the owner's yes); `rule` lists each with what it costs. The four answer one more release with `moved`, then go |
+| `wait`, `listen`, `events` and `turn` taught beside `next` and `stream` | taught nowhere (souls#7215): receiving is `next` and `stream`; `wait` stays as a plan's step |
 
 ## 8. Not decided here
 

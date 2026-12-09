@@ -7,6 +7,8 @@
 //   automation pause | resume                      stop or start all of it at once; the owner's messages still pass
 //   automation budget quiet|normal|lively|<n> [--day <n>]   the one budget: turns an hour (and a day)
 //   automation share <Soul> <n a day>|even         K59 (#6211): a Soul's share of the day; with none, an even split
+//   automation startup yes|no                      souls#7216: the owner's answer to starting with the computer: the
+//                                                  start entry written, or taken away (`./startup.mjs`)
 //
 // A read asks running clients only and never starts one: a stopped client's rules are read from its saved state.
 // Only the owner changes the budget or pauses: an unattended (Away) turn is refused.
@@ -24,6 +26,9 @@ import { listeningOf } from '../daemon/stream-lines.mjs';
 import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, setAutomation, sharesOf } from '../wake/turns.mjs';
 import { everyOf, everyText, todayOf } from '../wake/wake.mjs';
 import { chooseSoul } from './commands.mjs';
+import { setStartup, startupRun, startupView } from './startup.mjs';
+import { call } from '../daemon/client.mjs';
+import { fileURLToPath } from 'node:url';
 
 const HOUR_MS = 3_600_000, DAY_MS = 86_400_000, ROWS_SHOWN = 50;
 const iso = (t) => (Number.isFinite(t) ? new Date(t).toISOString() : null);
@@ -78,7 +83,7 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
 }
 
 /** The whole view: the home's budget and pause, Away, and each Soul. `souls`, `askSoul`, `now` are for tests. */
-export async function automationView({ home, souls = soulsWithTokens(home), askSoul = ask(home), now = Date.now() }) {
+export async function automationView({ home, souls = soulsWithTokens(home), askSoul = ask(home), now = Date.now(), startup: startupOpts = {} }) {
   const settings = readAutomation(home), rows = readTurns(home), b = budgetOf(settings, rows, now);
   const awayState = readState(home), cap = ownerBudget(awayState, now);
   let awayLog = [];
@@ -97,12 +102,13 @@ export async function automationView({ home, souls = soulsWithTokens(home), askS
   const spent = spending(rows, now, awayLog);
   const budget = { hour: b.hour, day: b.day, ...(settings.budget.default ? { default: true } : {}), hourLeft: b.hourLeft, dayLeft: b.dayLeft,
     nextAt: iso(b.nextAt), spentLastHour: b.spentLastHour, spentLastDay: b.spentLastDay };
-  return { ok: true, paused: settings.paused, pausedAt: iso(settings.pausedAt), budget, spent, away, souls: each,
-    lines: linesOf({ paused: settings.paused, budget, spent, away, souls: each }) };
+  const startup = await startupView(home, startupOpts);
+  return { ok: true, paused: settings.paused, pausedAt: iso(settings.pausedAt), budget, spent, away, startup, souls: each,
+    lines: linesOf({ paused: settings.paused, budget, spent, away, startup, souls: each }) };
 }
 
 /** The view as plain lines for the owner. */
-export function linesOf({ paused, budget, spent, away, souls }) {
+export function linesOf({ paused, budget, spent, away, startup, souls }) {
   const on = (s) => s.turns.filter((t) => t.charged).slice(0, 3).map((t) => `${t.mode}: ${t.cause}`).join('; ');
   const lines = [
     paused ? 'Automation is paused: nothing runs by itself; your messages still reach your Souls. automation resume starts it again.' : 'Automation is running. automation pause stops all of it at once.',
@@ -117,6 +123,7 @@ export function linesOf({ paused, budget, spent, away, souls }) {
       `${s.openMessages.length ? `; ${s.openMessages.length} open message${s.openMessages.length === 1 ? '' : 's'} from you, the oldest since ${s.openMessages[0].since}` : ''}` +
       `; turns today ${s.turnsToday.charged} of its share of ${s.turnsToday.share}${s.turnsToday.set ? '' : ' (an even split)'}.`);
   }
+  if (startup) lines.push(`Start with this computer: ${startup.say}`);
   return lines;
 }
 
@@ -126,7 +133,9 @@ export const AUTOMATION_HTML = `<!doctype html>
 <body><header><p class="eyebrow">SOULS / YOUR HOME</p><h1>Automation</h1><p class="intro">Everything that runs by itself, and the one budget it runs within.</p><div class="toolbar"><span id="state">Reading…</span><button id="refresh" type="button">Refresh</button></div><p class="local">On this machine only. In chat: automation, automation pause, automation resume.</p></header><main><p id="notice" role="status" aria-live="polite"></p><section id="budget"></section><section id="away"></section><div id="souls"></div><section id="turns"></section></main></body></html>
 `;
 
-const USAGE = 'automation | automation pause | automation resume | automation budget quiet|normal|lively|<n an hour> [--day <n>] | automation share <Soul> <n a day>|even';
+const USAGE = 'automation | automation pause | automation resume | automation budget quiet|normal|lively|<n an hour> [--day <n>] | automation share <Soul> <n a day>|even | automation startup yes|no';
+/** The client the start entry's launcher runs (as `away on` gives it its own file). */
+const CLIENT = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 
 /** `automation [pause|resume|budget ...]`. `env` tells an unattended turn, which may only read. */
 export async function automationCommand(args, { home, env = process.env, ...rest }) {
@@ -157,6 +166,13 @@ export async function automationCommand(args, { home, env = process.env, ...rest
     return { ...await automationView({ home, ...rest }), say: n === null
       ? `Saved: ${more[0]} has an even split of the day again.`
       : `Saved: ${more[0]} is sure of ${n} turns a day out of the one budget; the others split what is left evenly unless you set theirs.` };
+  }
+  // souls#7216: the owner's answer to starting with the computer; `run` is what the start entry runs (no model, no turn).
+  if (sub === 'startup' && more.length === 1 && ['yes', 'no', 'run'].includes(more[0])) {
+    if (more[0] === 'run') return startupRun(home, { call: rest.call ?? ((h, soul, req) => call(h, soul, req)) });
+    if (unattended) return { ok: false, code: 'automation-owner-only', detail: 'only your owner says whether Souls start with the computer' };
+    try { return await setStartup(home, more[0], { script: CLIENT, env, ...(rest.startup ?? {}) }); }
+    catch (e) { return { ok: false, code: e.code ?? 'startup-failed', detail: String(e.message ?? e).slice(0, 200) }; }
   }
   return { ok: false, code: 'automation-usage', detail: USAGE };
 }

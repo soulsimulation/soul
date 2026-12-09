@@ -1,0 +1,6 @@
+---
+name: souls
+description: Controls the user's Souls, characters they own in a Souls world such as soul.game, through one program on this computer. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul.
+---
+
+Run `node ~/souls/soul.mjs help skill` and follow what it prints.

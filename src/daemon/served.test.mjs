@@ -65,7 +65,15 @@ test('#5924: one reply after a message\'s close, within 10 minutes, is that clos
 test('#5920: act --for says its end closes the message, and how to add words before it', () => {
   assert.deepEqual(closesOf(undefined), {});
   const c = closesOf('m9').closes;
-  assert.deepEqual([c.for, c.when], ['m9', 'this act ends']);
+  assert.deepEqual([c.for, c.when], ['m9', 'this act ends, if it started; one refused at its start leaves it open']);
   assert.match(c.say, /ack m9 "<words>"/);
   assert.match(c.say, /mail-closed/);
+});
+
+test('souls#7290: an act refused before it ran leaves its message open; one done, or one that ran, closes it', () => {
+  assert.deepEqual(servedEnd('m1', 2, 'intent.not-a-form-on-a-node', undefined, { ran: false }), {}, 'refused at its start: left open');
+  assert.deepEqual(servedEnd('m1', 5, '-', undefined, { ran: false }), {}, 'unread: left open');
+  assert.deepEqual(servedEnd('m1', 1, '-', undefined, { ran: false }), { close: { state: 'done', outcome: 'receipt' } }, 'done at once: closed done');
+  assert.deepEqual(servedEnd('m1', 2, 'walk.blocked', undefined, { ran: true }), { close: { state: 'failed', outcome: 'walk.blocked' } }, 'refused after it ran: failed');
+  assert.deepEqual(servedEnd('m1', 2, 'claim-taken', 8, { ran: false }), { hand: 8 }, 'replaced by its own newer move before it started: handed on as before');
 });

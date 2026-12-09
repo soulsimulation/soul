@@ -5,7 +5,8 @@
 //   holds it (`row.fields`, `brief/copy.mjs`), read as `check/state.mjs` reads them; a field its record has never
 //   written is the entry's `default`, the value the world's rules give it;
 // - `free`: the bodies its slots take and how many of those are free (`{free: 2, of: 3}`), from the bodies sitting or
-//   lying in it now (`row.seated`, its children that are bodies);
+//   lying in it now (`row.seated`, its children that are bodies) and the bodies on their way to it holding a claim on it
+//   (`row.claimed`, souls#7240: the world's `souls:reserves` links to it), so a seat another Soul walks to reads taken;
 // - `heldBy`: the body holding it (its parent is a Soul's body), by id and name;
 // - `moving`: it is on a course.
 //
@@ -46,7 +47,7 @@ export function stateOf(row, defs, rows = null, around = null) {
     // An enum's value is held as a name (`souls:stand`); the entry lists its values by their local part (`stand`).
     else if (typeof v === 'string') s[name] = d.values?.includes(v.replace(/^[^:]*:/, '')) ? v.replace(/^[^:]*:/, '') : v;
   }
-  if (defs?.seats) s.free = { free: Math.max(defs.seats - (row.seated ?? 0), 0), of: defs.seats };
+  if (defs?.seats) s.free = { free: Math.max(defs.seats - (row.seated ?? 0) - (row.claimed ?? 0), 0), of: defs.seats, ...(row.claimed ? { claimed: row.claimed } : {}) };
   const holder = row.parent && rows instanceof Map ? rows.get(row.parent) : null;
   if (holder?.scale === 'soul') s.heldBy = { id: holder.id, name: holder.name };
   if (row.moving) s.moving = true;
@@ -122,7 +123,10 @@ const OPPOSITE = { open: 'closed', on: 'off', locked: 'unlocked' };
 export function stateWordsOf(s) {
   const out = [];
   for (const [name, v] of Object.entries(s)) {
-    if (name === 'free') out.push(v.free > 0 ? { word: 'free', said: `free (${v.free} of ${v.of} places)` } : { word: 'taken', said: `taken (all ${v.of} places)` });
+    if (name === 'free') {
+      const way = v.claimed ? `; ${v.claimed} claimed by ${v.claimed === 1 ? 'a Soul' : 'Souls'} on the way` : '';
+      out.push(v.free > 0 ? { word: 'free', said: `free (${v.free} of ${v.of} places${way})` } : { word: 'taken', said: `taken (all ${v.of} places${way})` });
+    }
     else if (name === 'heldBy') out.push({ word: 'held', said: `held by ${v.name}` });
     else if (name === 'moving') out.push({ word: 'moving', said: 'moving' });
     else if (name === 'on') { if (POSTURE[v.posture]) out.push({ word: POSTURE[v.posture], said: `${POSTURE[v.posture]} on ${v.name}` }); }
@@ -141,4 +145,40 @@ export function stateWordsOf(s) {
 export function slotStateOf(def, held, nameOf = (r) => r.name) {
   const most = Number.isInteger(def?.most) && def.most > 0 ? def.most : 1;
   return { state: held.length < most ? 'free' : 'taken', ...(held.length ? { by: held.map(nameOf).join(', ') } : {}) };
+}
+
+/** souls#7157: the words a thing's state reads now (`stateWordsOf`, as `find --state` reads them), sorted and joined by
+ *  a space ("" for none), its kind's entry read from `kinds`; `defs` keeps each entry's `stateDefsOf`. A wake rule on
+ *  a thing's state compares these between two versions of the copy. */
+export function thingStateWords(row, kinds, rows = null, defs = new WeakMap()) {
+  const e = kinds?.[row.entry ?? row.kind];
+  let d = e && typeof e === 'object' ? defs.get(e) : null;
+  if (e && typeof e === 'object' && !d) defs.set(e, (d = stateDefsOf(e)));
+  return [...new Set(stateWordsOf(stateOf(row, d ?? null, rows)).map((t) => t.word))].sort().join(' ');
+}
+
+const HOLDS = new WeakMap();
+/** souls#7157: what a kind's entry says a thing holds, kept once per entry: its stock counts (`stock`'s `count` fields,
+ *  each with its default and its `max`) and whether its slots take things, with the sum of their `most`; null for a
+ *  kind that holds nothing. */
+function holdsOf(entry) {
+  const stock = Object.values(entry?.stock ?? {}).map((s) => entry?.state?.[s?.count]).filter((d) => d?.type === 'int' && Number.isInteger(d.n));
+  const slots = Object.values(entry?.slots ?? {}).filter((s) => s && s.admits !== 'body');
+  if (!stock.length && !slots.length) return null;
+  const mosts = [...stock.map((d) => d.max), ...slots.map((s) => s.most)];
+  return { stock, slots: slots.length > 0, most: mosts.every((m) => Number.isInteger(m) && m >= 0) ? mosts.reduce((a, b) => a + b, 0) : null };
+}
+
+/** souls#7157: what a thing holds now, `{count, most}` (`most` null when its entry states none), from its kind's entry in
+ *  `kinds`: its stock counts as its record holds them (else their defaults) and, when its slots take things, the things
+ *  in it (its children that are not bodies). Null for a thing whose kind holds nothing. */
+export function thingContents(row, kinds) {
+  const e = kinds?.[row.entry ?? row.kind];
+  if (!e || typeof e !== 'object') return null;
+  let h = HOLDS.get(e);
+  if (h === undefined) HOLDS.set(e, (h = holdsOf(e)));
+  if (!h) return null;
+  let count = h.slots ? Math.max((row.children ?? 0) - (row.seated ?? 0), 0) : 0;
+  for (const d of h.stock) { const v = fieldAt(row.fields, d.n) ?? d.default ?? 0; count += Math.max(Number(v) || 0, 0); }
+  return { count, most: h.most };
 }

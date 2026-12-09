@@ -5,16 +5,19 @@
 // An offer is one act word the thin command's `act` takes (`daemon.mjs` `actsOf`), named by what it does:
 //   walk     every thing: walk to it (`<id>` alone, or `walk:<id>`)
 //   sit, lie a thing whose kind has a slot of that posture and no form of that name (the world picks the free slot)
-//   <form>   each of the kind's forms, with `who` may start it and the parameters it `takes` (their schema as the
-//            entry writes it: `field`/`value` with `of`, `thing`, `slot`, `part`, `count`, `duration`, `text`, ...).
+//   <form>   each of the kind's forms a Soul may ask for (none only the world starts, souls#7191), with `who` may
+//            start it and the parameters it `takes` (their schema as the entry writes it: `field`/`value` with `of`,
+//            `thing`, `slot`, `part`, `count`, `duration`, `text`, ...).
 //            A parameter with a `select` is chosen by the world when it is left out.
 //   steer, stop, land   a thing that moves on a course (a punt, #3603) with seats for bodies: the engine's own verbs
 //            `carrier:steer`, `carrier:stop` and `carrier:land` for a rider seated in it. steer takes the point to row
 //            toward, `x=<m> z=<m>` in the world's metres; land rows home, and a point given must be by its home.
 // Each carries `act`, its word for `act`, and `usage`, the whole command with each parameter as `<name>=<...>`; a form
-// with preconditions also carries `needs`, each in plain words from the entry (K12: "empty hands", "its on is false").
+// with preconditions also carries `needs`, each in plain words from the entry (K12: "empty hands", "its on is false"),
+// and one that takes a role the thing cannot start without, `needs_others`: the other such roles (souls#7326).
 
-import { find } from '../find/find.mjs';
+import { askable, find } from '../find/find.mjs';
+import { rolesOf } from '../together/join.mjs';
 
 /** Verbs that are the world's own moves when sent with no form arguments (`daemon.mjs` `MOVES`). */
 const MOVE_NAMES = new Set(['walk', 'sit', 'lie', 'rise']);
@@ -24,6 +27,27 @@ function slotNames(entry, form) {
   const all = Object.entries(entry?.slots ?? {}).filter(([, s]) => s?.admits === 'body' || s?.posture);
   const of = all.filter(([, s]) => s?.posture === form);
   return (of.length ? of : all).map(([n]) => n);
+}
+
+/** Whether `v` (a step's `point` or `at`, or an effect's `to`) is argument `n` (`{"arg": n}`). */
+const isArg = (v, n) => v?.arg === n;
+
+/**
+ * soulsimulation/souls#7195: the names form `form`'s `part` argument `n` takes, from the entry alone: a place the kind
+ * declares where its steps go by it (the world's `form_runner::point`: an area, a point, or a slot with its own place),
+ * areas first; and where an effect sets an enum field to it (a dresser's `open` to the drawer opened), only those of
+ * the field's values. Empty when the entry declares none.
+ */
+function partNames(entry, f, n) {
+  const steps = [f, ...(Array.isArray(f?.stages) ? f.stages : [])].flatMap((x) => (Array.isArray(x?.steps) ? x.steps : []));
+  if (!steps.some((s) => isArg(s?.point, n) || isArg(s?.at, n))) return [];
+  const placed = (section) => Object.entries(entry?.[section] ?? {}).filter(([, x]) => Array.isArray(x?.at_mm) || (section === 'slots' && entry?.points?.[x?.stand])).map(([k]) => k);
+  let names = [...new Set([...placed('areas'), ...placed('points'), ...placed('slots')])];
+  for (const e of Array.isArray(f?.effects) ? f.effects : []) {
+    const values = e?.change === 'set' && isArg(e.to, n) ? entry?.state?.[e.field]?.values : null;
+    if (Array.isArray(values)) names = names.filter((x) => values.includes(x));
+  }
+  return names;
 }
 
 /** A parameter's placeholder in `usage`: its choices when the entry lists them, else its type. */
@@ -105,11 +129,17 @@ export function needsOf(entry, f) {
 export function offersOf(id, entry, { moving = false, part = false } = {}) {
   const out = [{ name: 'walk', act: `walk:${id}`, usage: `act ${id}` }];
   const forms = entry?.forms ?? {};
+  // souls#7326: a form that takes one of the thing's roles it cannot start without (`need: required`) names the
+  // others, which other Souls must hold before it starts (`needs_others`: a chess table's white waits for a black)
+  const roles = rolesOf(entry), required = roles.filter((r) => r.need === 'required').map((r) => r.role);
+  const othersOf = (form) => { const r = roles.find((x) => x.enter === form); return r?.need === 'required' ? required.filter((x) => x !== r.role) : []; };
   for (const posture of part ? [] : ['sit', 'lie']) {
     const slots = Object.entries(entry?.slots ?? {}).filter(([, s]) => s?.posture === posture).map(([n]) => n);
     if (slots.length && !forms[posture]) out.push({ name: posture, act: `${posture}:${id}`, slots, usage: `act ${posture}:${id}` });
   }
   for (const [name, f] of Object.entries(forms)) {
+    // souls#7191: a form only the world starts (a restock's timer) is no offer: the world refuses it to every Soul.
+    if (!askable(f)) continue;
     const takes = f?.takes ?? {};
     // A form named as a move (`sit` on a picnic table) is that form only when it is given its arguments; bare, the
     // word is the move, which does not walk there first. So its slot is not left to the world: the first is named.
@@ -117,7 +147,8 @@ export function offersOf(id, entry, { moving = false, part = false } = {}) {
     let lasts = null;
     const params = Object.fromEntries(Object.entries(takes).map(([n, t]) => {
       const slots = t?.type === 'slot' && !Array.isArray(t.of) ? slotNames(entry, name) : null;
-      const p = { ...t, ...(slots?.length ? { of: slots } : {}) };
+      const parts = t?.type === 'part' && !Array.isArray(t.of) ? partNames(entry, f, n) : null;
+      const p = { ...t, ...(slots?.length ? { of: slots } : {}), ...(parts?.length ? { of: parts } : {}) };
       // 0.135: a repeated move's length (`for_s: {"arg": n, "default": s}`, a dance's `for`), whole seconds. Left out,
       // the step's default: an hour is held until the next act or `stop`; none is the move done once.
       const repeats = (f?.steps ?? []).filter((st) => st?.for_s?.arg === n), repeat = repeats[0]?.for_s;
@@ -128,8 +159,8 @@ export function offersOf(id, entry, { moving = false, part = false } = {}) {
       return [n, p];
     }));
     const words = Object.entries(params).map(([n, t]) => (t.optional || t.default !== undefined ? `[${n}=<${placeholder(t)}>]` : `${n}=<${placeholder(t)}>`));
-    const needs = needsOf(entry, f);
-    out.push({ name, act: `${name}:${id}`, form: name, who: f?.who ?? 'anyone', ...(Object.keys(params).length ? { params } : {}), usage: ['act', `${name}:${id}`, ...words].join(' '), ...(lasts ? { lasts } : {}), ...(needs ? { needs } : {}) });
+    const needs = needsOf(entry, f), others = othersOf(name);
+    out.push({ name, act: `${name}:${id}`, form: name, who: f?.who ?? 'anyone', ...(Object.keys(params).length ? { params } : {}), usage: ['act', `${name}:${id}`, ...words].join(' '), ...(lasts ? { lasts } : {}), ...(needs ? { needs } : {}), ...(others.length ? { needs_others: others } : {}) });
   }
   if (moving && slotNames(entry, 'sit').length) out.push(...carrierOffers(id));
   return out;

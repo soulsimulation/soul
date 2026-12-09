@@ -33,6 +33,8 @@
 //   souls-god.mjs place <kind> --path '[[x,z],...]' [--width m] | --area '[[x,z],...]' | --rect cx,cz,w,d
 //                         | --circle cx,cz,r [--in <id>] [--field n=v ...]   a road or an area laid on the open ground
 //                                                (metres), as today's place by a shape
+//   souls-god.mjs place <kind> --at x,y,z --size <w>x<d>   a thing the size of the rectangle round --at (metres): an
+//                                                activity thing (a dance floor) holds the places that fit (souls#6480)
 //   souls-god.mjs move <id> --at x,y,z [--slot n]                                     to another spot, same parent
 //   souls-god.mjs move <id> --in <parent> [--at x,y,z]   into another parent: one batch removes it and places it again
 //                                                with its kind, words, state and marks; a new id (`moved`: was, now)
@@ -81,6 +83,11 @@
 //                                                define.no-tops (no kept answer: upload it again from here)
 //   souls-god.mjs define-kit <kit.json> [--ns <namespace>]   today's kit (a name and shapes in metres) as a record
 //                                                with geometry.parts (kit.mjs), then defined; namespace `kit` unless given
+//   souls-god.mjs define-activity <activity.json> [--ns <namespace>]   souls#7307: an activity from one short file
+//                                                (`souls-activity/1`, as content/activities holds them) written out as
+//                                                its record by the same writer (tools/entry/activity.mjs, carried from
+//                                                soulsimulation/souls), checked, then defined: its roles' places, links
+//                                                and join and leave forms; --ns puts it in your namespace
 //   souls-god.mjs upload <file.glb|png|jpg>     a model or a picture, through the world's check and hold point:
 //                                                {hash, state: allowed|held}; an allowed one is served at `url`; a
 //                                                model's walkable tops at its own size (#5916) as `tops: {version,
@@ -252,7 +259,7 @@ import { isMain } from '../../tools/lib/is-main.mjs';
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve as absolute } from 'node:path';
+import { basename, dirname, join, resolve as absolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { CREDENTIALS, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
@@ -262,6 +269,8 @@ import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '..
 import { godPairWait } from './pair-wait.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
 import { kitEntry } from './kit.mjs';
+import { expand, shortErrors } from '../../tools/entry/activity.mjs';
+import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
 import { copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED } from './space.mjs';
@@ -301,6 +310,7 @@ export const VERBS = [
   'clone',
   'define',
   'define-kit',
+  'define-activity',
   'describe',
   'event',
   'expand',
@@ -365,7 +375,7 @@ const withScenes = () => Object.assign(FIX, SCENE_FIX);
 export const WORLD_VERBS = ['weather', 'sky', 'strike', 'land', 'time', 'expand', 'furnish', 'clone', 'select', 'arrival'];
 /** A world verb by its words, made on the daemon's copy (#3728): a place by its shape (a road or an area, on the
  *  open ground it knows) and `move --by`; `move --at` is G1's move. */
-const SHAPES = ['--path', '--area', '--rect', '--circle'];
+const SHAPES = ['--path', '--area', '--rect', '--circle', '--size'];
 const isWorld = (verb, words) => WORLD_VERBS.includes(verb) || PLACE_VERBS.includes(verb) || PART_VERBS.includes(verb) || (verb === 'place' && words.some((w) => SHAPES.includes(w))) || (verb === 'move' && words.includes('--by'));
 /** The verbs answered from the home's library of kinds, on this machine (#3696). */
 export const LIBRARY = new Set(['catalog', 'find', 'recommend', 'taxonomy']);
@@ -377,7 +387,8 @@ export const FIX = {
   'kind-words.kind-unknown': 'name a kind as find or catalog lists it, namespace and all (eden:bench)',
   'edit.not-the-creator': 'this token is not the world\'s creator\'s: pair with --creator <its creator grant>',
   'edit.kind-unknown': 'use a kind describe lists under kinds (your own kinds too, once defined); label needs eden:part, which a world made before it lacks',
-  'kind.invalid': 'a souls-entry/1 record as content/kinds holds them: whole numbers, sections it can hold (no roles), its kind loads',
+  'kind.invalid': 'a souls-entry/1 record as content/kinds holds them: whole numbers, sections it can hold, its kind loads',
+  'activity.invalid': 'a souls-activity/1 short file as content/activities holds them: fix each path the answer names',
   'kind.too-large': 'a record is at most 64 KiB and its bounds_mm at most 1 km: fewer parts, a shorter text or smaller bounds',
   'kind.effects': 'a form creates only a kind describe lists (its full name) into a slot that admits it (a kind with solids only into a hand), and timers that start each other wait 50 ms or more',
   'kind.audience': 'define a kind for everyone (no audience)',
@@ -667,7 +678,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     if (!args[0]) throw usage('remove <id>');
     return [{ op: 'remove', node: node(args[0]) }];
   }
-  if (verb === 'define' || verb === 'define-kit') return [{ op: 'define', name: 1, entry: definitionOf(verb, args).entry }];
+  if (verb === 'define' || verb === 'define-kit' || verb === 'define-activity') return [{ op: 'define', name: 1, entry: definitionOf(verb, args).entry }];
   throw usage(`one of ${VERBS.join(', ')}`);
 }
 
@@ -675,14 +686,31 @@ export function opsOf(verb, words, { related = false } = {}) {
 export function definitionOf(verb, words) {
   const args = [...words];
   const ns = takeOpt(args, '--ns');
-  if (args.length !== 1) throw usage(verb === 'define' ? 'define <record.json>' : 'define-kit <kit.json> [--ns <namespace>]');
+  if (args.length !== 1) throw usage(verb === 'define' ? 'define <record.json>' : `${verb} <${verb === 'define-kit' ? 'kit' : 'activity'}.json> [--ns <namespace>]`);
   let text;
   try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(`${args[0]}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
   let json;
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
   if (verb === 'define') return { entry: text };
+  if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
   const { entry, not_carried } = kitEntry(json, ns ? { ns } : {});
   return { entry: JSON.stringify(entry), ...(not_carried.length ? { not_carried } : {}) };
+}
+
+/** souls#7307: the record a short activity file is written out as (tools/entry/activity.mjs), in namespace `ns` when
+ *  given; its own errors and the record's, each by path, refused as activity.invalid. */
+export function activityRecord(text, file, ns) {
+  const { entry: short, errors } = parseEntry(text);
+  const refuse = (errs) => Object.assign(new Error(`${file}: ${errs.map((e) => `${e.path || '(top)'}: ${e.reason}`).join('; ')}`), { code: 'activity.invalid', errors: errs });
+  if (!short || errors.length) throw refuse(errors);
+  if (ns !== undefined) short.kind = `${ns}:${String(short.kind).split(':').pop()}`;
+  const own = shortErrors(short);
+  if (own.length) throw refuse(own);
+  const name = basename(file);
+  const record = expand(short, /^[a-z0-9_-]+\.json$/.test(name) ? { from: `content/activities/${name}` } : {});
+  const wrong = validateEntry(record);
+  if (wrong.length) throw refuse(wrong.map((e) => ({ path: `record: ${e.path}`, reason: e.reason })));
+  return record;
 }
 
 // ---------------------------------------------------------------- souls#6468: an uploaded model's tops as floors
@@ -978,7 +1006,7 @@ export function worldVerbOf(verb, words) {
     weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], strike: ['at'], time: ['speed'],
     land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds'],
     expand: [], furnish: ['style'],
-    place: ['path', 'width', 'area', 'rect', 'circle', 'in'],
+    place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw'],
     clone: ['at', 'count', 'step', 'yaw'],
     select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'by', 'yaw'],
@@ -1007,8 +1035,15 @@ export function worldVerbOf(verb, words) {
   if (verb === 'place') {
     const fields = Object.fromEntries(takeAll(args, '--field').map((f) => { const [n, v] = f.split('='); return [n, valueOf(v)]; }));
     if (Object.keys(fields).length) out.fields = fields;
-    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r [--in <id>] [--field n=v]');
+    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,y,z --size <w>x<d> [--in <id>] [--field n=v]');
     out.kind = args.shift();
+    // souls#6480: `--at x,y,z --size <w>x<d>` (metres) is the thing's outline, the rectangle `--rect` writes round it;
+    // an activity thing's places are laid out in it, as many as fit
+    if (out.size !== undefined || out.at !== undefined) {
+      out.rect = sizedOf(out).rect;
+      delete out.at;
+      delete out.size;
+    }
   }
   if (verb === 'move') {
     if (!args.length) throw usage('move <id> [<id> ...] --by dx,dz [--yaw r]');
@@ -1026,6 +1061,21 @@ export function worldVerbOf(verb, words) {
   }
   if (args.length) throw usage(`${verb}: unknown words ${args.join(' ')}`);
   return out;
+}
+
+/** The least side of a `--size`, metres: the room one standing body takes (a standard body's clearance). */
+export const SIZE_LEAST_M = 0.56;
+
+/** souls#6480: `--at x,y,z --size <w>x<d>` (metres) as the `--rect cx,cz,w,d` it writes; a size under one place's, or
+ *  either flag alone, or with another shape, is refused. */
+export function sizedOf({ at, size, path, area, rect, circle }) {
+  const how = 'place <kind> --at x,y,z --size <w>x<d> (metres, each side at least ' + SIZE_LEAST_M + ')';
+  if (at === undefined || size === undefined || [path, area, rect, circle].some((v) => v !== undefined)) throw usage(how);
+  const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(size)), p = String(at).split(',').map(Number);
+  if (!m || p.length !== 3 || !p.every(Number.isFinite)) throw usage(how);
+  const [w, d] = [Number(m[1]), Number(m[2])];
+  if (w < SIZE_LEAST_M || d < SIZE_LEAST_M) throw usage(`a size of ${w}x${d} m holds no one: ${how}`);
+  return { rect: `${p[0]},${p[2]},${w},${d}` };
 }
 
 /** The daemon request the arguments make, and the creator named. */
@@ -1759,7 +1809,7 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (topic) => (CREATOR_PAGES.includes(topic) && existsSync(join(CREATOR_PAGES_DIR, `${topic}.md`)) ? readFileSync(join(CREATOR_PAGES_DIR, `${topic}.md`), 'utf8') : null);
 /** `help` with no topic: a line per page, `help <topic>: <its When: line>`. */

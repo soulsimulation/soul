@@ -8,12 +8,17 @@
 //                                reads them (a name as the one thing it names, `resolved`: what it meant); throws a
 //                                wrong form by name (`code`, `try`, `choices`), handed back as the step refused
 //   send(keep)                   sends the kept acts as one automatic intent; `{sequence}`; throws by name
+//   rise(keep, {refused})        async: the rise the kept acts wait for, as `act --wait` rises first (a walk, a sit or a
+//                                lie the world would refuse while the Soul sits or lies), as acts for `send`; or null.
+//                                `refused`: the world has just refused them as held (soul#196), so no local check asks
 //   numbers()                    `{sequence, sent, unanswered}`: the newest numbered, the newest handed to a socket, and
 //                                those sent and not yet answered
 //   achieved(answer, reason)     whether a final answer is the act done
 //   worldDeadline('HH:MM')       the real ms of the next such world time on the published calendar, or null
 //   filter(question)             the filter's answer now (`./filter.mjs`), or null while the copy is not current
 //   handBack(item)               the item into the wake queue, for the agent's next turn (charged to the one budget)
+//   skipped(run)                 souls#7216: a routine's run that ended at a refused step, with no turn (counted, listed)
+//   served(id, state, outcome)   closes the owner's message a plan was set for (`--for`), at the plan's end
 //   log(line)
 //
 // - **Never twice.** An act's sequence is reserved and written to the file before it is sent. Started again with a
@@ -28,6 +33,9 @@ import { ON_TIME_MS } from './schedule.mjs';
 import { STEPS_MOST, advance, go, handBack, newPlan, overdueAt, readPlan, stateOf, stopPlan, waitEnd, writePlan } from './plan.mjs';
 import { Refused } from '../match/match.mjs';
 
+/** A world's refusals of a move whose body is held where it is: a rise may free it (soul#196). */
+const HELD = ['resource-held', 'place-already-held'];
+
 export function planRunner(file, self, deps) {
   let plan = readPlan(file);
   let busy = false, again = false;
@@ -35,8 +43,21 @@ export function planRunner(file, self, deps) {
   const back = (what, extra, now) => {
     const item = handBack(plan, what, extra, now);
     save();
-    deps.handBack(item);
+    // souls#7159: a routine's run that finished wakes no one unless its routine says `tell end`
+    if (!(what === 'finished' && plan.routine && !plan.routine.tellEnd)) deps.handBack(item);
     deps.log(`plan ${plan.id}: ${what}${what === 'finished' || what === 'ended' ? '' : ` at step ${plan.step + 1}`}`);
+    // souls#7174: a plan set for an owner's message closes it at its end (an outcome is a name: the mailbox takes no spaces)
+    if (plan.for !== undefined && (what === 'finished' || what === 'ended')) deps.served?.(plan.for, what === 'finished' ? 'done' : 'failed', `plan-${what}`);
+  };
+  // souls#7216: a refused step. A routine's run whose routine says `refused skip` (its default) ends there, is counted
+  // and listed, and wakes no one: the next repeat runs. `wake` and `stop`, and every plan the agent set, are handed back.
+  const refused = (extra, now) => {
+    if (!plan.routine || (plan.routine.refused ?? 'skip') !== 'skip') { back('refused', extra, now); return; }
+    handBack(plan, 'refused', extra, now);
+    plan.status = 'skipped';
+    save();
+    deps.skipped?.({ routine: plan.routine.name, entry: plan.routine.entry, plan: plan.id, step: plan.step + 1, ...extra, at: new Date(now).toISOString() });
+    deps.log(`plan ${plan.id}: refused at step ${plan.step + 1}; routine ${plan.routine.name} skips this run`);
   };
 
   /** One step's work; true when the plan moved on and the next step may start now. */
@@ -77,11 +98,31 @@ export function planRunner(file, self, deps) {
     // An act.
     if (cur.answer) {
       if (cur.answer.ok) { advance(p, now, cur.resolved ? { resolved: cur.resolved } : {}); save(); return true; }
-      back('refused', { reason: cur.answer.reason ?? cur.answer.answer, ...(cur.answer.detail ? { detail: cur.answer.detail } : {}) }, now);
-      return false;
+      // soul#196: a step the world refused as held, sent with no rise before it (the local check saw nothing to rise
+      // from), rises first and goes once more if the Soul sits or lies; else the refusal is handed back as it came
+      if (!HELD.includes(cur.answer.reason) || cur.rise || cur.held) {
+        refused({ reason: cur.answer.reason ?? cur.answer.answer, ...(cur.answer.detail ? { detail: cur.answer.detail } : {}) }, now);
+        return false;
+      }
+      cur.held = cur.answer;
+      delete cur.answer; delete cur.sequence; delete cur.sentAt; delete cur.endsBy;
+      save();
     }
     if (cur.sequence !== undefined) {
       if (now >= overdueAt(cur)) back('overdue', {}, now);
+      return false;
+    }
+    // soul#194: a step the world would refuse while the Soul sits or lies rises first, as `act --wait` does: the rise
+    // is sent and waited for, then the step is checked and sent
+    if (cur.rise && !cur.rise.answer) {
+      if (now >= overdueAt({ ...cur.rise, overdueFrom: cur.overdueFrom })) back('overdue', {}, now);
+      return false;
+    }
+    if (cur.rise && !cur.rise.answer.ok) {
+      const r = cur.rise.answer;
+      // soul#196: a rise sent for the world's own refusal of the step: that refusal is handed back, the rise's as detail
+      if (cur.held) refused({ reason: cur.held.reason, rise: true, detail: `${cur.held.detail ? `${cur.held.detail}; ` : ''}the rise was refused ${r.reason ?? r.answer}${r.detail ? `: ${r.detail}` : ''}`.slice(0, 300) }, now);
+      else refused({ reason: r.reason ?? r.answer, rise: true, ...(r.detail ? { detail: r.detail } : {}) }, now);
       return false;
     }
     // souls#6651: a step that names its thing is read as `act` reads it; one it cannot read (two at the top, nothing
@@ -90,13 +131,34 @@ export function planRunner(file, self, deps) {
     try { checked = await deps.check(s.acts); } catch (e) { if (!e?.code) throw e; wrong = e; }
     if (plan !== p || p.status !== 'running' || p.current !== cur || cur.sequence !== undefined) return false; // changed while checked
     if (wrong) {
-      back('refused', { reason: wrong.code, detail: String(wrong.message).slice(0, 300), ...(wrong.try ? { try: wrong.try } : {}), ...(wrong.choices ? { choices: wrong.choices } : {}) }, now);
+      refused({ reason: wrong.code, detail: String(wrong.message).slice(0, 300), ...(wrong.try ? { try: wrong.try } : {}), ...(wrong.choices ? { choices: wrong.choices } : {}) }, now);
       return false;
     }
     const { keep, dropped, resolved } = checked;
     if (resolved?.length) cur.resolved = resolved.length === 1 ? resolved[0] : resolved;
-    if (!keep.length) { back('refused', { reason: 'stopped-locally', detail: dropped.map((d) => d.reason).join('; ').slice(0, 300) }, now); return false; }
+    if (!keep.length) { refused({ reason: 'stopped-locally', detail: dropped.map((d) => d.reason).join('; ').slice(0, 300) }, now); return false; }
+    const rise = cur.rise ? null : await deps.rise?.(keep, { refused: cur.held !== undefined });
+    if (plan !== p || p.status !== 'running' || p.current !== cur || cur.sequence !== undefined || (rise && cur.rise)) return false;
+    if (cur.held && !cur.rise && !rise) {
+      refused({ reason: cur.held.reason, ...(cur.held.detail ? { detail: cur.held.detail } : {}) }, now);
+      return false;
+    }
     if (deps.paused()) return false;
+    if (rise) {
+      // Reserved and written before it goes, as the step's own act is
+      cur.rise = { sequence: deps.numbers().sequence + 1 };
+      save();
+      try {
+        const { sequence } = deps.send(rise);
+        cur.rise = { sequence, sentAt: deps.now() };
+        save();
+        deps.log(`plan ${p.id}: step ${p.step + 1} rises first, as ${sequence}`);
+      } catch (err) {
+        delete cur.rise;
+        refused({ reason: err.code ?? 'refused', rise: true }, now);
+      }
+      return false;
+    }
     // Reserved and written before it goes: a crash after this never sends it twice.
     cur.sequence = deps.numbers().sequence + 1;
     save();
@@ -108,7 +170,7 @@ export function planRunner(file, self, deps) {
       deps.log(`plan ${p.id}: step ${p.step + 1} sent as ${sequence}`);
     } catch (err) {
       delete cur.sequence;
-      back('refused', { reason: err.code ?? 'refused' }, now);
+      refused({ reason: err.code ?? 'refused' }, now);
     }
     return false;
   }
@@ -130,6 +192,9 @@ export function planRunner(file, self, deps) {
   /** Started again: an act marked sent is looked up by its number (see the header). */
   function resume() {
     const cur = plan?.current, s = plan?.steps[plan.step];
+    // A rise sent and not answered, or answered while off: dropped, and the step's own check asks again (a Soul that
+    // rose is not asked to rise again)
+    if (cur?.rise && !cur.rise.answer && !deps.numbers().unanswered.includes(cur.rise.sequence)) { delete cur.rise; save(); }
     if (!cur || s?.kind !== 'act' || cur.sequence === undefined || cur.answer) return;
     if (plan.status !== 'running' && plan.status !== 'paused') return;
     const n = deps.numbers();
@@ -149,6 +214,13 @@ export function planRunner(file, self, deps) {
     /** An answer to one of this Soul's intents (the daemon's `answer` event). */
     answered(e) {
       const cur = plan?.current;
+      if (cur?.rise && !cur.rise.answer && e.sequence !== null && cur.rise.sequence === e.sequence) {
+        if (e.answer === 3) { if (e.left_ms !== undefined) { cur.rise.endsBy = deps.now() + e.left_ms; save(); } return; }
+        cur.rise.answer = { ok: deps.achieved(e.answer, e.reason), answer: e.answer, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: String(e.detail).slice(0, 300) } : {}) };
+        save();
+        tick();
+        return;
+      }
       if (!cur || e.sequence === null || cur.sequence !== e.sequence || cur.answer) return;
       if (e.answer === 3) { if (e.left_ms !== undefined) { cur.endsBy = deps.now() + e.left_ms; save(); } return; }
       cur.answer = { ok: deps.achieved(e.answer, e.reason), answer: e.answer, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: String(e.detail).slice(0, 300) } : {}) };
@@ -175,13 +247,16 @@ export function planRunner(file, self, deps) {
       save();
       return { ...stateOf(plan), say: 'your plan is paused by your own act: plan go carries on, plan stop ends it' };
     },
-    /** The daemon's `{"op":"plan"}`: `do` set (with `steps`), go (with `skip`), stop, or list. */
+    /** The daemon's `{"op":"plan"}`: `do` set (with `steps`; `routine`, a routine's run), go (with `skip`), stop, or list. */
     op(req) {
       const now = deps.now();
       if (req.do === 'set') {
         const old = plan && (plan.status === 'running' || plan.status === 'paused') ? plan.id : null;
-        plan = newPlan(req.steps, now, req.endsMs ? { endsMs: req.endsMs } : {});
+        const next = newPlan(req.steps, now, req.endsMs ? { endsMs: req.endsMs } : {});
+        if (req.routine) next.routine = req.routine;
+        plan = next;
         save();
+        if (req.for !== undefined) { plan.for = req.for; save(); } // souls#7174: the owner's message it serves
         tick();
         return { ok: true, plan: stateOf(plan), ...(old ? { replaced: old } : {}) };
       }
