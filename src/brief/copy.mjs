@@ -200,9 +200,11 @@ export function publicNameRecords(copy, missingOnly = true) {
 /**
  * A node record's fields (key 6) with its big fields read in from their own records: a field of 64 KiB or more (the
  * open ground's terrain tiles) is a record of its own, named by key 0 `[[field, hash], ...]` (replica
- * `tree::BIG_FIELD`, #4713). One whose record the copy does not hold is left out.
+ * `tree::BIG_FIELD`, #4713), and so is any field of 1 KiB or more (`tree::FIELD_APART`, souls#6687:
+ * a change below a node re-sends its record, never these). One whose record the copy does not hold is left out.
  */
 export function allFields(copy, m) {
+  if (!m.has(0)) return m.get(6) instanceof Map ? m.get(6) : new Map();
   const f = new Map(m.get(6) instanceof Map ? m.get(6) : []);
   for (const [n, h] of m.get(0) ?? []) {
     const bytes = copy.record(hex(h));
@@ -327,7 +329,7 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
     for (const c of childrenOf(copy, root, read)) {
       const m = read(c);
       if (!m) continue;
-      const f = m.get(6) instanceof Map ? m.get(6) : new Map(), full = f.get(1) ?? f.get(1n);
+      const f = allFields(copy, m), full = f.get(1) ?? f.get(1n);
       if (plainKind(m.get(2)) === 'souls:kind' && typeof full === 'string') out.add(full);
     }
   }
@@ -424,7 +426,8 @@ const isBodyRecord = (m) => plainKind(m.get(2)) === 'souls:body' || (m.get(9) ??
 function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefined) {
   const path = at.path;
   const { m } = d, id = idText(m.get(1)), kind = plainKind(m.get(2));
-  const fields = m.get(6) instanceof Map ? m.get(6) : new Map();
+  // souls#6687: a node's larger fields (a room's outline, the root's calendar) may be records of their own (key 0).
+  const fields = allFields(copy, m);
   const text = [];
   for (const [n, v] of fields) if (typeof v === 'string' && Number(n) !== F_ENTRY) text.push(v);
   // A thing of a creator's kind (#3697) goes by that kind's full name, so its own revision's record is read.
