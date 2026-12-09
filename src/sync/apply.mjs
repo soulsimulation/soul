@@ -118,6 +118,7 @@ class Index {
         if (field) d = { id: null, below: [] };
         else {
           const bytes = this.copy.record(h), m = bytes ? decode(bytes) : null;
+          if (!(m instanceof Map)) continue; // not held (yet): looked for again at the next walk, never cached
           d = m instanceof Map ? { id: m.has(1) && m.has(2) ? idText(m.get(1)) : null, below: belowOf(m) } : { id: null, below: [] };
         }
       }

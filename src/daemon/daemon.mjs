@@ -906,6 +906,11 @@ const owe = (sequence) => { if (sequence > owed) { owed = sequence; again = 0; }
 // the last entry applied since (0: none, or one was not applied), when a sync last compared the copy, and the entries
 // heard lately: applied again after a sync whose hashes are at an older version than theirs (a seal lags the stream).
 let lastHashes = null, appliedTo = 0, applyBroken = false, comparedAt = null;
+// APPLY: a break (an entry not applied or dropped, a gap, a body come near) holds until a sync's version passes the
+// sequence it happened at (`brokenUntil`); one whose sequence is not known yet (a gap or a body come near, between
+// entries) holds until the next entry heard names it (`brokenNext`). A sync answered from a seal before it ends none.
+let brokenUntil = 0, brokenNext = false;
+const breakAt = (seq) => { applyBroken = true; if (seq === null) brokenNext = true; else brokenUntil = Math.max(brokenUntil, seq + 1); };
 const applyLog = [], APPLY_LOG_MOST = 4096;
 /** The version the copy holds: the last sync's, or past it the last entry applied since, every one before it applied
  *  (for what the stream covers: bodies near this Soul). */
@@ -919,7 +924,7 @@ const holds = (v) => sequenceOf(copyVersion) >= v || (APPLY && appliedSeqs.has(v
 function applyIt(e) {
   let r;
   try { r = applyEntry(copy, e, lastHashes); } catch (err) { r = { ok: false, why: 'threw' }; log(`apply: ${String(err?.message ?? err).slice(0, 120)}`); }
-  if (!r.ok) { applied.notApplied[r.why] = (applied.notApplied[r.why] ?? 0) + 1; applyBroken = true; return false; }
+  if (!r.ok) { applied.notApplied[r.why] = (applied.notApplied[r.why] ?? 0) + 1; breakAt(Number(e.get(1))); return false; }
   applied.records += r.records;
   if (APPLY_AUDIT) for (const [id, bytes] of r.nodes ?? []) appliedNodes.set(id, { bytes, seq: Number(e.get(1)) });
   if (r.records) {
@@ -942,16 +947,16 @@ function streamSaid(kind, item) {
     const level = Number(item.get(2)?.get?.(1) ?? 0);
     streamFull = level === 1 || level === 2;
     if (level !== 1) applied.lowered++;
-    if (!streamFull) { applyBroken = true; followWanted = true; followWhy = 'lowered'; follow(); }
+    if (!streamFull) { breakAt(null); followWanted = true; followWhy = 'lowered'; follow(); }
   } else if (kind === 8) {
     applied.gaps++;
-    applyBroken = true; followWanted = true; followWhy = 'gap'; follow();
+    breakAt(null); followWanted = true; followWhy = 'gap'; follow();
   } else if (kind === 2) {
     const ids = (v) => (Array.isArray(v) ? v.filter(Array.isArray).map((id) => idText(id)) : []);
     for (const t of ids(item.get(3))) { awayOf.add(t); leftAt.set(t, atNow()); }
     const came = ids(item.get(2));
     for (const t of came) awayOf.delete(t);
-    if (came.length && comparedAt !== null) { applied.came++; applyBroken = true; followWanted = true; followWhy = 'came'; follow(); }
+    if (came.length && comparedAt !== null) { applied.came++; breakAt(null); followWanted = true; followWhy = 'came'; follow(); }
   }
 }
 /** APPLY, at each sign-in: nothing is applied until a sync on the new socket has compared the copy (one loaded from
@@ -960,6 +965,8 @@ function applyAnew() {
   comparedAt = null;
   appliedTo = 0;
   applyBroken = false;
+  brokenUntil = 0;
+  brokenNext = false;
   applyLog.length = 0;
   appliedNodes.clear();
   appliedSeqs.clear();
@@ -975,9 +982,10 @@ function applyAnew() {
 function applyOrHold(e) {
   if (!(e instanceof Map)) return false;
   // The last sync's version holds every entry before it (a notification can come after the stream's own).
+  if (brokenNext) { brokenNext = false; brokenUntil = Math.max(brokenUntil, Number(e.get(1)) + 1); }
   if (Number(e.get(1)) < sequenceOf(copyVersion)) return true;
   applyLog.push(e);
-  if (applyLog.length > APPLY_LOG_MOST) { applyLog.shift(); applyBroken = true; } // one dropped: never taken as held
+  if (applyLog.length > APPLY_LOG_MOST) breakAt(Number(applyLog.shift().get(1))); // one dropped: never taken as held
   if (syncing) return true;
   if (copy.empty() || !lastHashes || comparedAt === null || joinsOf.size || !streamFull) return false;
   if (!applyIt(e)) return false;
@@ -1032,7 +1040,7 @@ const plainOf = (v) => (v instanceof Uint8Array ? Buffer.from(v).toString('hex')
 function replayAfter(done) {
   const at = sequenceOf(copyVersion);
   appliedTo = 0;
-  applyBroken = false;
+  applyBroken = brokenNext || at < brokenUntil || !streamFull;
   appliedSeqs.clear();
   appliedSince(copy);
   if (APPLY_AUDIT) try { audit(at); } catch (err) { log(`apply audit: ${String(err?.message ?? err).slice(0, 120)}`); }
@@ -1040,7 +1048,7 @@ function replayAfter(done) {
   const later = applyLog.filter((e) => Number(e.get(1)) >= at).sort((a, b) => Number(a.get(1)) - Number(b.get(1)));
   applyLog.splice(0, applyLog.length, ...later);
   // As `applyOrHold`: while an own join waits for its copy, entries are not applied; the next follow brings them.
-  if (joinsOf.size) { if (later.length) applyBroken = true; return; }
+  if (joinsOf.size) { if (later.length) breakAt(Number(later.at(-1).get(1))); return; }
   for (const e of later) if (applyIt(e)) applied.replayed++;
 }
 function follow() {
@@ -1186,7 +1194,7 @@ function syncAnswer(sock, n, refused, bytes) {
   copyVersion = syncing.version;
   confirmedAt = t;
   // A replay that throws leaves the copy the sync's, and one more follow wanted: never the sync itself refused.
-  if (APPLY) { lastHashes = syncing.hashes; comparedAt = t; try { replayAfter(done); } catch (err) { applyBroken = true; followWanted = true; followWhy = 'replay'; log(`apply: replay: ${String(err?.message ?? err).slice(0, 120)}`); } }
+  if (APPLY) { lastHashes = syncing.hashes; comparedAt = t; try { replayAfter(done); } catch (err) { breakAt(atNow()); followWanted = true; followWhy = 'replay'; log(`apply: replay: ${String(err?.message ?? err).slice(0, 120)}`); } }
   cutAt = null;
   if (laggingAt !== null) log(`caught up: the sync answered ${Math.round(t - laggingAt)} ms after it was found behind`);
   else if (t - syncing.t0 < SYNC_WITHIN) slowLink = false; // a whole sync in time, never behind: the link keeps up
@@ -1736,7 +1744,7 @@ function refresh() {
   // answers at once: the stream is the world's word on what is near, and the compare every APPLY_COMPARE_MS brings the
   // rest (bodies further than the stream covers, at most that old). An entry not applied, or this Soul's own change
   // not yet held, asks the world as without the flag.
-  if (APPLY && seat.grant.actor !== 'creator' && signedIn && comparedAt !== null && !applyBroken && holds(ownOwed) && (syncing || at >= owed)) {
+  if (APPLY && seat.grant.actor !== 'creator' && signedIn && comparedAt !== null && !applyBroken && streamFull && holds(ownOwed) && (syncing || at >= owed)) {
     return Promise.resolve(true);
   }
   if (seat.grant.actor !== 'creator' && signedIn && confirmedAt !== null && performance.now() - confirmedAt < RECENT_MS && holds(ownOwed) && (syncing || at >= owed)) return Promise.resolve(true);
