@@ -602,8 +602,9 @@ export async function soulHere(home, at, name, { another = false, again } = {}) 
   });
 }
 
-/** souls#6416: one listener command for the app the client runs in: under Claude Code's watcher `stream`, else one read. */
-export const listenOf = (env = process.env) => `${commandPrefix()} ${env.CLAUDECODE ? 'stream' : 'stream --next'}`;
+/** souls#6416: one listener command for the app the client runs in: Claude Code's background command `next` (souls#7209:
+ *  its end starts a turn, no idle turns), else one read. */
+export const listenOf = (env = process.env) => `${commandPrefix()} ${env.CLAUDECODE ? 'next' : 'stream --next'}`;
 /** souls#6416: the Soul's link on its world's page. */
 function seeOf(home, soul, world) {
   try {
@@ -1066,12 +1067,13 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // #5670: a step of these waits to its end whatever arrives (a crew is never left half-formed); the message waits
       // in `pending` and `listen` until the command answers. A single act or look returns when one arrives.
       // souls#6710: a join's steps wait to their end (`joinStepMs`): one still going has not joined
-      const ended = async (r) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(req, r), mail: false });
+      // An exact act (`--request-json`) asks nothing beyond its receipt: no act-end line is marked for it.
+      const ended = async (r, o = {}) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(req, r), mail: false, ...o });
       const steps = req.op === 'join' ? () => joinSteps((r) => ask(r, ms), req, ended)
         : req.op === 'carry' && req.do === 'open' ? () => openSteps((r) => ask(r, ms), req, ended) : null;
       // Seated, an act waited for that the client's own check knows the world would refuse is not sent: it rises first.
       if (asked.wait && !asked.exact && req.op === 'act') req.rise = true;
-      let answer = asked.exact ? await ended(req) : steps ? await steps() : asked.wait ? await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: ['act', 'look-set'].includes(req.op),
+      let answer = asked.exact ? await ended(req, { line: false }) : steps ? await steps() : asked.wait ? await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: ['act', 'look-set'].includes(req.op),
         early: req.op === 'act' && !(req.acts ?? []).some((a) => /^for=\d+$/.test(String(a))) }) : await ask(req, ms);
       // First day (28 Nov): seated or lying, an act waited for rises first by itself, once (riseFirst).
       if (asked.wait && !asked.exact && req.op === 'act') answer = await riseFirst(ask, req, answer, { ms: actWaitMs(req) });

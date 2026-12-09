@@ -271,6 +271,8 @@ export const WHAT_MOST = 2000;
 /** #5940: an imported thing's old id (import-eden `F_ORIGIN`), bytes. */
 export const F_ORIGIN = 1;
 export const plainKind = (k) => String(k).replace(/@.*$/, '');
+/** souls#7240: the world's reservation link (sim `forms::RESERVES`), from a body to the thing its form is done at. */
+export const RESERVES = 'souls:reserves';
 /** A bay's field (sim `structure::F_WAITS`, #5374): what each of its empty slots waits on. */
 export const F_WAITS = 147;
 /** A crew activity's field (#5373, T3 of #5269): its goal, `[bay id, slot number]`. */
@@ -511,8 +513,8 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // K09b (#6093): its fields as its record holds them, for its state (`find/state.mjs`), and how many Souls' bodies sit
   // or lie in it now (its children that are bodies) (not enumerable: never printed)
   Object.defineProperty(row, 'fields', { value: fields });
-  const seated = children.reduce((n, h) => n + (bodyAt(h) ? 1 : 0), 0);
-  if (seated) Object.defineProperty(row, 'seated', { value: seated });
+  const inIt = children.filter((h) => bodyAt(h));
+  if (inIt.length) Object.defineProperty(row, 'seated', { value: inIt.length });
   if (Array.isArray(num(12))) Object.defineProperty(row, 'solids', { value: nums(num(12)) });
   if (Array.isArray(num(13))) Object.defineProperty(row, 'slots', { value: nums(num(13)) });
   // #5374: a bay's waits (sim `structure::F_WAITS`: each empty slot's number to the empty slots it waits on), a
@@ -532,6 +534,12 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   const linked = {};
   for (const l of ends) (linked[plainKind(l.get(1))] ??= []).push(...l.get(2).map(idText).filter((e) => e !== id));
   if (ends.length) Object.defineProperty(row, 'linked', { value: linked });
+  // souls#7240: how many bodies are on their way to it, each holding a claim on it: the world's reservation, a
+  // `souls:reserves` link from the body that the thing owns, written when the body's form is accepted (before its walk)
+  // and taken down when the run ends. A body already sitting or lying in it counts once, in `seated` (not enumerable)
+  const ids = readM ? new Set(inIt.map((h) => readM(h)?.get(1)).filter(Array.isArray).map(idText)) : new Set();
+  const claimed = new Set((linked[RESERVES] ?? []).filter((b) => !ids.has(b))).size;
+  if (claimed) Object.defineProperty(row, 'claimed', { value: claimed });
   // What its children are under: its name, and itself in their `up` when it has a name of its own; a floor's storey.
   const mine = given != null ? [{ id, name, ...(scale ? { scale } : {}), by: 'tree', ...(aliases.length ? { aliases } : {}) }] : [];
   const under = { path: [...path, name], up: mine.length ? [...mine, ...at.up] : at.up, level: kind === 'eden:floor' && num(5) != null ? Number(num(5)) : at.level };
