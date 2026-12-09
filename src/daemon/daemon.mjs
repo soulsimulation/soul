@@ -222,7 +222,7 @@ import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
-import { appliedSince, applyEntry } from '../sync/apply.mjs';
+import { appliedSince, applyEntry, recordOf } from '../sync/apply.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -357,7 +357,11 @@ const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view s
 const APPLY = process.env.SOULS_APPLY_ENTRIES === '1';
 const APPLY_COMPARE_MS = 10_000, APPLY_OWN_MS = 500;
 // `asked` compares begun and `compares` finished: a divergence a compare found is repaired once it finishes.
-const applied = { on: APPLY, entries: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, compares: 0, comparesClean: 0, repaired: 0 };
+// SOULS_APPLY_AUDIT=1 (measuring only): at each compare, each node applied since the last is checked against the
+// record the world gave: `same`, or `differ` with the record keys that differ (logged).
+const APPLY_AUDIT = APPLY && process.env.SOULS_APPLY_AUDIT === '1';
+const appliedNodes = new Map(); // node id → its record as last applied (APPLY_AUDIT)
+const applied = { on: APPLY, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, compares: 0, comparesClean: 0, repaired: 0 };
 const counts = { apply: applied, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
 // Bounded transport diagnostics: item kinds only, never tokens, words or encoded frames.
 const viewKinds = [];
@@ -874,6 +878,7 @@ function applyIt(e) {
   const r = applyEntry(copy, e, lastHashes);
   if (!r.ok) { applied.notApplied[r.why] = (applied.notApplied[r.why] ?? 0) + 1; applyBroken = true; return false; }
   applied.records += r.records;
+  if (APPLY_AUDIT) for (const [id, bytes] of r.nodes ?? []) appliedNodes.set(id, bytes);
   for (const [ask, answer] of r.frames) copySaver.took(ask, answer); // K07: the saved copy holds what it names
   appliedTo = Math.max(appliedTo, Number(e.get(1)) + 1);
   return true;
@@ -887,16 +892,30 @@ function applyOrHold(e) {
   if (syncing) return true;
   if (copy.empty() || !lastHashes || joinsOf.size) return false;
   if (!applyIt(e)) return false;
-  applied.entries++;
+  applied.applied++;
   confirmedAt = performance.now(); // the stream's word on what is near; the compare checks the rest
   return true;
 }
+/** APPLY_AUDIT: each node applied since the last compare, against the world's record the compare left in the copy. */
+function audit() {
+  for (const [id, mine] of appliedNodes) {
+    const world = recordOf(copy, id);
+    if (world && Buffer.compare(Buffer.from(world), Buffer.from(mine)) === 0) { applied.same++; continue; }
+    applied.differ++;
+    const a = decode(mine), b = world ? decode(world) : new Map();
+    const keys = [...new Set([...a.keys(), ...b.keys()])].filter((k) => JSON.stringify(plainOf(a.get(k))) !== JSON.stringify(plainOf(b.get(k))));
+    log(`apply audit: ${id} differs at ${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${JSON.stringify(plainOf(a.get(k))).slice(0, 160)} / ${JSON.stringify(plainOf(b.get(k))).slice(0, 160)}`).join('; ')}`);
+  }
+  appliedNodes.clear();
+}
+const plainOf = (v) => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : Array.isArray(v) ? v.map(plainOf) : v instanceof Map ? [...v].map(([k, x]) => [String(k), plainOf(x)]) : typeof v === 'bigint' ? String(v) : v);
 /** APPLY, as a sync ends at the version its hashes are at: the entries heard at or after it are applied again. */
 function replayAfter(done) {
   const at = sequenceOf(copyVersion);
   appliedTo = 0;
   applyBroken = false;
   appliedSince(copy);
+  if (APPLY_AUDIT) audit();
   if (done.kind === 'follow' || done.kind === 'refresh') { applied.compares++; if (done.fetched === 0) applied.comparesClean++; else applied.repaired += done.fetched; }
   const later = applyLog.filter((e) => Number(e.get(1)) >= at).sort((a, b) => Number(a.get(1)) - Number(b.get(1)));
   applyLog.splice(0, applyLog.length, ...later);

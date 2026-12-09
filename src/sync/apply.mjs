@@ -11,12 +11,15 @@
 // one, up to the scope's roots. A child's place in a list or chunk is chosen by its id (#6689), never its hash, so a
 // set or a sample changes no list's length or cut.
 //
+// An entry that names a node after a later one did (an addressed notification is sent on its own way) is not applied.
+//
 // The records go into the copy the way a saved copy is loaded (`saved-copy.mjs`): the new roots as a hashes answer
 // (`onHashes`), each records request the copy then makes (`next`) answered from here (`onRecords`), then `finish`,
 // which lets go of the records no longer named. The library checks every record against its hash as it takes it.
 //
-// Anything else is not applied, and the daemon follows by hash as it does without the flag: a create, a remove, a
-// reparent, a link or an unlink (they change a list of children or links, and where a chunk is cut), a transfer, a
+// A reparent to another slot of the same parent (change 3) is applied too: the node stands still at its new pose,
+// and its parent's list, by id, keeps its order. Anything else is not applied, and the daemon follows by hash as it
+// does without the flag: a create, a remove, a link or an unlink (they change a list of children or links, and where a chunk is cut), a transfer, a
 // time effect or a timer (records the copy does not hold), a node the copy does not hold, a field held as a record
 // of its own (key 0) or one large enough that it might be (`FIELD_APART`, 1 KB), or a field holding a public
 // name or words (those come only beside a record in a sync's answer). The stream covers only bodies near
@@ -76,6 +79,14 @@ function belowOf(m) {
   if (Array.isArray(m.get(0))) for (const p of m.get(0)) if (Array.isArray(p) && p[1] instanceof Uint8Array) out.push({ h: hex(p[1]), field: true });
   if (Array.isArray(m.get(10))) for (const c of m.get(10)) if (c instanceof Uint8Array) out.push({ h: hex(c), field: false });
   return out;
+}
+
+/** A node's record in `copy`, by its id text, if held (for an audit of what was applied against what a sync took). */
+export function recordOf(copy, id) {
+  const ix = indexOf(copy);
+  ix.fresh();
+  const h = ix.byId.get(id);
+  return h ? copy.record(h) ?? null : null;
 }
 
 const sameId = (a, b) => Array.isArray(a) && Array.isArray(b) && idText(a) === idText(b);
@@ -160,6 +171,16 @@ function plan(ix, e, read) {
       h.set(3, o.get(4)); // a node in motion is sealed with its owner as both ends of its hand-off
       m.delete(7);
       m.set(8, h);
+    } else if (kind === 3) {
+      // A move to another slot of the same parent (a new parent is a transfer): the parent lists its children by id,
+      // so only the node's record changes. It stands still in its new slot.
+      const m = node(c.get(2)), from = c.get(3), pose = c.get(4), frame = pose instanceof Map ? pose.get(1) : null;
+      if (!m) return 'node-not-held';
+      if (!Array.isArray(from) || !sameId(from[0], m.get(3)) || (from.length > 1 ? Number(from[1]) !== Number(m.get(4)) : m.has(4))) return 'frame-mismatch';
+      if (!Array.isArray(frame) || !sameId(frame[0], from[0])) return 'crosses-nodes';
+      if (frame.length > 1) m.set(4, frame[1]); else m.delete(4);
+      m.delete(8);
+      m.set(7, pose);
     } else return `change-${kind}`;
     if (late) return 'out-of-order';
   }
@@ -240,5 +261,5 @@ export function applyEntry(copy, e, hashes) {
   // The index follows: the new records' ids and namers, without reading them again.
   for (const f of fresh.values()) ix.info.set(f.h, { id: f.m.has(1) && f.m.has(2) ? idText(f.m.get(1)) : null, below: belowOf(f.m) });
   ix.fresh();
-  return { ok: true, records: records.size, frames };
+  return { ok: true, records: records.size, frames, nodes: [...p.nodes.keys()].map((id) => [id, fresh.get(p.nodes.get(id).h).bytes]) };
 }

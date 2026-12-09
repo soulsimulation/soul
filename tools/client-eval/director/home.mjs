@@ -19,7 +19,7 @@ export const jsonLines = (out) => String(out).split('\n').filter((l) => l.starts
 export function makeHome(dir, pkg) {
   const folder = resolve(dir, 'home'), home = join(folder, '.souls');
   mkdirSync(folder, { recursive: true });
-  return { folder, home, env: { PATH: process.env.PATH, HOME: process.env.HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: pkg, BRAIN_MODE: 'fake', ...(process.env.SOULS_APPLY_ENTRIES ? { SOULS_APPLY_ENTRIES: process.env.SOULS_APPLY_ENTRIES } : {}) } };
+  return { folder, home, env: { PATH: process.env.PATH, HOME: process.env.HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: pkg, BRAIN_MODE: 'fake', ...Object.fromEntries(['SOULS_APPLY_ENTRIES', 'SOULS_APPLY_AUDIT'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) } };
 }
 
 /**

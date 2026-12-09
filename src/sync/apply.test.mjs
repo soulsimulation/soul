@@ -33,7 +33,9 @@ function sealed(n, state) {
   const bodies = [];
   for (let k = 0; k < n; k++) {
     const s = state(k), m = new Map([[1, body(k)], [2, 'souls:body'], [3, room], [5, PUBLIC], [6, new Map([[20, s.f]])], [9, []]]);
-    if (s.moving) { const h = handOff(body(k), [room], s.x, s.at); h.set(3, h.get(4)); m.set(8, h); } else m.set(7, pose([room], s.x));
+    if (s.slot !== undefined) m.set(4, s.slot);
+    const frame = s.slot !== undefined ? [room, s.slot] : [room];
+    if (s.moving) { const h = handOff(body(k), frame, s.x, s.at); h.set(3, h.get(4)); m.set(8, h); } else m.set(7, pose(frame, s.x));
     bodies.push(put(m));
   }
   const listed = n <= 64 ? bodies : Array.from({ length: Math.ceil(n / 64) }, (_, c) => put(new Map([[5, PUBLIC], [10, bodies.slice(c * 64, c * 64 + 64)]])));
@@ -87,6 +89,17 @@ for (const n of [3, 150]) {
     assert.equal(rootOf(copy), hex(again.root));
   });
 }
+
+test('a move to another slot of the same parent stands the node still there', () => {
+  const st = (k) => ({ x: k, f: k, moving: k === 0, at: 5 });
+  const w = sealed(3, st), copy = synced(w);
+  const move = new Map([[1, 3], [2, [SOUL, 100]], [3, [[S, 2]]], [4, pose([[S, 2], 3], 70)]]);
+  const r = applyEntry(copy, entry(40, [move]), w.answer);
+  assert.equal(r.ok, true, r.why);
+  assert.equal(rootOf(copy), hex(sealed(3, (k) => (k === 0 ? { x: 70, f: 0, moving: false, slot: 3 } : st(k))).root));
+  const away = new Map([[1, 3], [2, [SOUL, 101]], [3, [[S, 2]]], [4, pose([[S, 9]], 70)]]);
+  assert.deepEqual(applyEntry(copy, entry(41, [away]), w.answer).why, 'crosses-nodes');
+});
 
 test('what is not applied leaves the copy as it was, and says why', () => {
   const st = (k) => ({ x: k, f: k, moving: false });
