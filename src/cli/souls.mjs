@@ -444,10 +444,10 @@ function lineName(home, soul) {
 }
 
 /** souls#6417: `first [--why] [--again]`, the first walk, made from the Soul's own copy by asking its client. */
-async function firstHere(home, named, { why, again }) {
+async function firstHere(home, named, { why, again, forId }) {
   const soul = chooseSoul(home, named, soulsWithTokens(home));
   const { firstCommand } = await import('../pair/first.mjs');
-  return firstCommand({ dir: soulDirOf(home, soul), soul, ...lineName(home, soul), why, again,
+  return firstCommand({ dir: soulDirOf(home, soul), soul, ...lineName(home, soul), why, again, forId,
     ask: (r, ms) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: Math.min(ms, DAEMON_PATIENCE_MS) }) });
 }
 
@@ -509,7 +509,7 @@ export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/d
  * that are `act`, and the commands of the machinery an agent never needs.
  */
 export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'turn', 'walk', 'lie', 'wear',
-  'browse', 'consolidate', 'daemons', 'digest', 'first', 'mcp', 'presence', 'reap', 'stats']);
+  'browse', 'consolidate', 'daemons', 'digest', 'mcp', 'presence', 'reap', 'stats']);
 export function help(home, named, topic) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };

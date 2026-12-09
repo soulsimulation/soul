@@ -245,9 +245,11 @@ export function requestOf(argv, env = process.env) {
   if (op === 'help') return { local: op, soul: opts.soul, topic: rest.length ? rest.join(' ') : undefined };
   if (op === 'memory' || op === 'remember' || op === 'listening') return { local: op, soul: opts.soul, args: rest };
   // souls#6417: the first walk, made here from the Soul's own copy.
+  // souls#7324, souls#7327: `--for <message id>`, an owner's ask with no one end: a new list, sent as one plan for it
   if (op === 'first') {
-    if (rest.some((w) => !['--why', '--again'].includes(w))) return { refused: 'first-usage', detail: 'first [--why] [--again]' };
-    return { local: op, soul: opts.soul, why: rest.includes('--why'), again: rest.includes('--again') };
+    const forId = opts.for;
+    if (rest.some((w) => !['--why', '--again'].includes(w)) || ('for' in opts && !/^[\w.:-]+$/.test(String(forId ?? '')))) return { refused: 'first-usage', detail: 'first [--why] [--again] [--for <message id>]' };
+    return { local: op, soul: opts.soul, why: rest.includes('--why'), again: rest.includes('--again'), ...(forId !== undefined ? { forId } : {}) };
   }
   if (LOCAL.includes(op)) return { local: op, soul: opts.soul, since: opts.since ?? null, refs: rest.includes('--refs'), force: rest.includes('--force') };
   if (!OPS.includes(op)) return { refused: 'unknown-command', detail: `one of ${OPS.join(', ')}` };
