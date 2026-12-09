@@ -173,7 +173,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
-import { changedBetween, decode, forgetTaken, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
+import { changedBetween, decode, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
@@ -361,7 +361,9 @@ const APPLY_COMPARE_MS = 10_000, APPLY_OWN_MS = 500;
 // record the world gave: `same`, or `differ` with the record keys that differ (logged).
 const APPLY_AUDIT = APPLY && process.env.SOULS_APPLY_AUDIT === '1';
 const appliedNodes = new Map(); // node id → its record as last applied, and the entry's sequence (APPLY_AUDIT)
-const applied = { on: APPLY, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, compares: 0, comparesClean: 0, repaired: 0 };
+let streamFull = true; // APPLY: the view stream's grant is `sampled` or `full`
+const awayOf = new Set(); // APPLY: bodies that left this Soul's interest set (their entries no longer come)
+const applied = { on: APPLY, gaps: 0, lowered: 0, came: 0, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, compares: 0, comparesClean: 0, repaired: 0 };
 const heardOf = new Map(); // node → the sequences of the last entries heard that name it
 const asideOf = []; // [{ id, from, to, sample }] differences waiting for the stream to catch up
 const counts = { apply: applied, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
@@ -924,6 +926,27 @@ function applyIt(e) {
   appliedSeqs.add(Number(e.get(1)));
   return true;
 }
+/**
+ * APPLY: what the view stream says of itself. Entries are applied only while it sends every entry of the bodies near
+ * (`sampled` or `full`). Detail it did not send for its budget (a gap), a grant below `sampled`, or a body that comes
+ * near (whose changes while away were not sent) leave the copy to a follow; a body that goes away is the compare's.
+ */
+function streamSaid(kind, item) {
+  if (kind === 5) {
+    const level = Number(item.get(2)?.get?.(1) ?? 0);
+    streamFull = level === 1 || level === 2;
+    if (!streamFull) { applied.lowered++; applyBroken = true; followWanted = true; followWhy = 'lowered'; follow(); }
+  } else if (kind === 8) {
+    applied.gaps++;
+    applyBroken = true; followWanted = true; followWhy = 'gap'; follow();
+  } else if (kind === 2) {
+    const ids = (v) => (Array.isArray(v) ? v.filter(Array.isArray).map((id) => idText(id)) : []);
+    for (const t of ids(item.get(3))) awayOf.add(t);
+    const came = ids(item.get(2));
+    for (const t of came) awayOf.delete(t);
+    if (came.length && comparedAt !== null) { applied.came++; applyBroken = true; followWanted = true; followWhy = 'came'; follow(); }
+  }
+}
 /** APPLY, at each sign-in: nothing is applied until a sync on the new socket has compared the copy (one loaded from
  *  disk, or from before a world's restart, is not the world's), and nothing heard on an earlier socket is replayed. */
 function applyAnew() {
@@ -935,6 +958,8 @@ function applyAnew() {
   appliedSeqs.clear();
   heardOf.clear();
   asideOf.length = 0;
+  awayOf.clear();
+  streamFull = true;
   appliedSince(copy);
 }
 /** APPLY: an entry with changes is applied now, or after the sync under way (`replayAfter`); false when the copy must
@@ -946,7 +971,7 @@ function applyOrHold(e) {
   applyLog.push(e);
   if (applyLog.length > APPLY_LOG_MOST) { applyLog.shift(); applyBroken = true; } // one dropped: never taken as held
   if (syncing) return true;
-  if (copy.empty() || !lastHashes || comparedAt === null || joinsOf.size) return false;
+  if (copy.empty() || !lastHashes || comparedAt === null || joinsOf.size || !streamFull) return false;
   if (!applyIt(e)) return false;
   applied.applied++;
   confirmedAt = performance.now(); // the stream's word on what is near; the compare checks the rest
@@ -978,7 +1003,8 @@ function audit(at) {
     if ((heardOf.get(w.id) ?? []).some((s) => s > w.from && s < w.to)) { applied.late++; continue; }
     // A stream can be slower than one compare: wait up to three before counting it.
     if (w.tries < 3) { w.tries++; asideOf.push(w); continue; }
-    if (w.sample) applied.unsent++;
+    if (awayOf.has(w.id)) applied.away++;
+    else if (w.sample) applied.unsent++;
     else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to} (now ${at}; heard ${(heardOf.get(w.id) ?? []).slice(-4).join(',')}; it at ${where(rows.get(w.id))}, me at ${where(mine)}): ${w.why}`); }
   }
   for (const [id, { bytes: mine, seq }] of appliedNodes) {
@@ -1475,6 +1501,7 @@ function refusedTooOld(sock, have) {
 function onItem(bytes) {
   const item = decode(decode(bytes).get(31)), kind = item.get(1);
   if (kind === 5) { viewGrants++; granted(); }
+  if (APPLY) streamSaid(kind, item);
   viewKinds.push(kind);
   if (viewKinds.length > 32) viewKinds.shift();
   const entry = wire.wireEntry(bytes);
