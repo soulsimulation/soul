@@ -2,7 +2,7 @@
 // served by `worldd serve` behind the real gateway, as state.world.test.mjs runs it. The creator defines an activity
 // from one short file (`souls-activity/1`) in its own namespace and places one; the seeded Soul joins it by its role's
 // join form, takes its place there, and leaves by its leave form. The toast's short file is defined too. It needs a world
-// whose creator's kinds hold roles (souls#7307): WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build.
+// whose creator's kinds hold roles and that makes their activities as it runs (souls#7307, souls#7309): WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build.
 // Fake minds; its own folder under the OS temp dir.
 
 import { strict as assert } from 'node:assert';
@@ -67,14 +67,14 @@ function homeFor(name, id, token, gateway) {
   return home;
 }
 
-let soulHome, godHome, soulToken, gatewayUrl;
+let soulHome, godHome, soulToken, gatewayUrl, otherHome;
 before(async () => {
   const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
   assert.equal(made.code, 0, made.out);
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
   for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), readFileSync(resolve(v2, 'kit/share/content/kinds', from)));
-  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '1', '--at', '5,5', '--entries', entries, '--creator', creator]);
+  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '2', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   soulToken = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n')[0];
   const godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
@@ -85,11 +85,15 @@ before(async () => {
   const soulId = `s_${soulToken.split('.')[0].slice('soul-'.length)}`;
   soulHome = homeFor('soul', soulId, soulToken, gatewayUrl);
   godHome = homeFor('god', `c_${creator}`, godToken, gatewayUrl);
-  daemons.push(runtimeOf(soulHome, soulId), runtimeOf(godHome, `c_${creator}`));
+  const otherToken = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n')[1], otherId = `s_${otherToken.split('.')[0].slice('soul-'.length)}`;
+  otherHome = homeFor('other', otherId, otherToken, gatewayUrl);
+  daemons.push(runtimeOf(soulHome, soulId), runtimeOf(godHome, `c_${creator}`), runtimeOf(otherHome, otherId));
   cli(SOULS, soulHome, ['status']);
   cli(GOD, godHome, ['status']);
+  cli(SOULS, otherHome, ['status']);
   await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'status' }); return s.connected && !s.syncing; });
   await waitFor(async () => (await request(daemons[1].socket, { op: 'status' })).connected);
+  await waitFor(async () => { const s = await request(daemons[2].socket, { op: 'status' }); return s.connected && !s.syncing; });
 });
 
 after(async () => {
@@ -139,4 +143,31 @@ test('the toast\'s short file is defined, its roles and standing places with it'
   const defined = cli(GOD, godHome, ['define-activity', toast, '--ns', 'party']);
   assert.equal(defined.ok, true, JSON.stringify(defined));
   assert.match(defined.defines[0], /^party:raise_a_toast@/);
+});
+
+test('souls#7319: an activity defined while two Souls are connected is listed and offered by its word, without pairing again', async () => {
+  const words = () => cli(SOULS, soulHome, ['together', 'kinds']).activities?.map((a) => a.word) ?? [];
+  assert.ok(!words().includes('clink'), 'not served before it is defined');
+  const clink = shortFile('clink.json', {
+    format: 'souls-activity/1', kind: 'eden:clink', card: 'Two clink glasses.', category: 'celebration', synonyms: ['cheers'],
+    geometry: { bounds_mm: [2000, 100, 2000] },
+    roles: {
+      first: { need: 'required', most: 1, places: { in: 'here', within_mm: 3000, slots: { a: { at_mm: [-500, 0, 0], yaw_mdeg: 90000 } } }, move: 'raise_glass' },
+      second: { need: 'required', most: 1, places: { in: 'here', within_mm: 3000, slots: { b: { at_mm: [500, 0, 0], yaw_mdeg: 270000 } } }, move: 'raise_glass' },
+    },
+  });
+  const defined = cli(GOD, godHome, ['define-activity', clink, '--ns', 'pub']);
+  assert.equal(defined.ok, true, JSON.stringify(defined));
+  const t0 = Date.now();
+  await waitFor(() => words().includes('clink'), 10_000);
+  console.log(`listed by the connected Soul ${Date.now() - t0} ms after the definition`);
+  assert.equal(cli(SOULS, otherHome, ['act', 'life:join']).ok, true);
+  const other = await waitFor(() => cli(SOULS, otherHome, ['status']).body, 20_000), otherBody = typeof other === 'string' ? other : other.id;
+  const offered = cli(SOULS, soulHome, ['together', 'offer', 'clink', otherBody]);
+  assert.equal(offered.ok, true, JSON.stringify(offered));
+  assert.equal(offered.phase, 'done', JSON.stringify(offered));
+  assert.ok(offered.changed.names.some((n) => /^clink_activity \d+ \(new\)$/.test(n)), JSON.stringify(offered.changed));
+  // The other Soul, connected all along, lists it too, and the offerer takes its offer back by its word.
+  await waitFor(() => cli(SOULS, otherHome, ['together', 'kinds']).activities?.some((a) => a.word === 'clink'), 10_000);
+  assert.equal(cli(SOULS, soulHome, ['together', 'withdraw', 'clink']).ok, true);
 });

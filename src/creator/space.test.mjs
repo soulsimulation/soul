@@ -90,6 +90,40 @@ test('free: the nearest free footprint outward from the point', () => {
   assert.deepEqual([none.at, none.within], [null, 3]);
 });
 
+test('free and clear test each footprint only against what its box meets, with the same answer as every fill (souls#6733)', () => {
+  // A field of squares, turned squares and solid-less discs, two rooms, and one fill wider than the index keeps in cells.
+  const sq = (x, z, h, a = 0) => [[-h, -h], [h, -h], [h, h], [-h, h]].map(([u, v]) => [x + u * Math.cos(a) - v * Math.sin(a), z + u * Math.sin(a) + v * Math.cos(a)]);
+  const fills = [], rooms = [];
+  for (let i = 0; i < 400; i++) {
+    const x = ((i * 37) % 97) - 48, z = ((i * 61) % 89) - 44;
+    fills.push(i % 5 === 0 ? { id: `d${i}`, name: `disc ${i}`, disc: [x + 0.3, z - 0.2] } : { id: `f${i}`, name: `fill ${i}`, poly: sq(x, z, 0.3 + (i % 7) * 0.2, i % 3) });
+  }
+  fills.push({ id: 'wall', name: 'long wall', poly: [[-200, 60], [200, 60], [200, 60.4], [-200, 60.4]] });
+  rooms.push({ id: 'r1', name: 'hall', outline: sq(20, 20, 6) }, { id: 'r2', name: 'shed', outline: sq(-30, 10, 2.5, 0.4) });
+  const input = { point: [0, 0], named: { id: 'f7' }, fills, rooms, areas: [], things: [] };
+  // Every fill and room, in order, as before the index.
+  const all = (p, [w, d]) => {
+    const rect = [[p[0] - w / 2, p[1] - d / 2], [p[0] + w / 2, p[1] - d / 2], [p[0] + w / 2, p[1] + d / 2], [p[0] - w / 2, p[1] + d / 2]], out = new Map();
+    for (const f of fills) {
+      if (f.id === 'f7') continue;
+      const hit = f.poly ? overlap(rect, f.poly) : Math.hypot(Math.max(rect[0][0] - f.disc[0], 0, f.disc[0] - rect[2][0]), Math.max(rect[0][1] - f.disc[1], 0, f.disc[1] - rect[2][1])) < 0.5;
+      if (hit) out.set(f.id, { id: f.id, name: f.name });
+    }
+    for (const r of rooms) if (overlap(rect, r.outline)) out.set(r.id, { id: r.id, name: r.name, room: true });
+    return [...out.values()];
+  };
+  let blocked = 0;
+  for (let x = -60; x <= 60; x += 3.5) for (let z = -60; z <= 64; z += 3.5) for (const sz of [[1, 1], [8, 8], [3, 12]]) {
+    const b = blocking(input, [x, z], sz);
+    assert.deepEqual(b, all([x, z], sz), `at ${x},${z} size ${sz}`);
+    blocked += b.length > 0;
+  }
+  assert.ok(blocked > 100, 'the field blocks');
+  const free = freeOf(input, [8, 8]);
+  assert.ok(free.at, 'a free 8 x 8');
+  assert.deepEqual(all(free.at, [8, 8]), [], 'free by every fill');
+});
+
 test('read through the page, answered as JSON', async () => {
   const pw = drawn(), home = mkdtempSync(join(tmpdir(), 'space-'));
   const a = await runSpace('clear', ['0,-3', '--size', '1x1', '--page', 'https://soul.example/v2/'], { home, pw });

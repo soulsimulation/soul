@@ -61,7 +61,8 @@
 // souls#6903: a name's head word is the last before a word that says where ("chair by the sofa" is a chair), and not a
 // plural one for one asked for ("a shower" is no "Showers"); what a row is in is hit by whole words only; among rows
 // that score the same, more words its kind says too, then one in another, come first (`kindToo`, `heldFirst`): an
-// order only, so rows that fit equally stay tied (souls#6429: an act never takes one of them as the one match).
+// order only, so rows that fit equally stay tied (souls#6429: an act never takes one of them as the one match, save a
+// walk to the nearest of rows in different places, souls#7288 `nearestOf`).
 //
 // souls#7237: asked for one that is free (the word "free", or `--state free`), any row the words fit will do: the
 // nearest to the asker comes first, whatever it is called, and only rows as far are ranked by score (`FREE`).
