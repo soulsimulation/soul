@@ -27,8 +27,8 @@ export const HOOKS = [['SessionStart', 'start', 15], ['UserPromptSubmit', 'promp
 
 const json = (v) => JSON.stringify(v, null, 2) + '\n';
 
-/** What reaches the app from a hook: only the hook's own answer, so a client older than `hook`, or missing, says nothing. */
 const DESCRIPTION = 'Your Souls in every Claude Code and Codex chat: the Souls skill, the client\'s commands as tools, and your messages to your Souls served in the turn you send them.';
+/** What reaches the app from a hook: only the hook's own answer, so a client older than `hook`, or missing, says nothing. */
 export const ONLY_ANSWERS = `grep -E '^[{]"(hookSpecificOutput|decision)"'`;
 /**
  * The plugin's files, `{path: text}`, for the client at `script` run by `node`. A missing or older client says nothing

@@ -175,3 +175,19 @@ test('souls#7210: no Soul paired, a stand-in that is not the app\'s JSON: nothin
   assert.equal(existsSync(join(dir, '.souls', SESSION_FILE)), false);
   // the plugin's own command line with a client missing or older than `hook`: tools/plugin.test.mjs
 });
+
+test('souls#7211: a Codex chat file is never the trace; the last Claude Code chat stays named', async (t) => {
+  const { tmpdir } = await import('node:os');
+  const { keepSession, appOfSession } = await import('./hooks.mjs');
+  const home = mkdtempSync(join(tmpdir(), 'souls-session-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const claude = join(home, '.claude', 'projects', 'p', 'c1.jsonl');
+  const codex = join(home, '.codex', 'sessions', '2026', '12', '09', 'rollout-2026-12-09T03-00-00-a1.jsonl');
+  assert.equal(appOfSession(codex, 'other'), 'codex', 'by its path, whatever the environment says');
+  assert.equal(appOfSession(claude, 'claude-code'), 'claude-code');
+  keepSession(home, { transcript_path: claude }, 0, 'claude-code');
+  keepSession(home, { transcript_path: codex }, 1, 'other');
+  assert.equal(keptSession(home), claude, 'the Codex chat leaves the Claude Code one named');
+  writeFileSync(join(home, SESSION_FILE), JSON.stringify({ file: codex, app: 'codex', at: 'x' }) + '\n');
+  assert.equal(keptSession(home), null, 'a Codex file kept by an older client is not read');
+});

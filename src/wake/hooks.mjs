@@ -151,15 +151,27 @@ function writeAtomic(file, text) {
   renameSync(`${file}.tmp`, file);
 }
 
-/** The chat's session file, as the app named it: kept for the dashboard's agent trace, which reads it only when shown. */
+/** Codex's own chat files (`~/.codex/sessions/.../rollout-*.jsonl`): its hooks may not carry the app's environment. */
+const CODEX_FILE = /(^|[\\/])\.codex[\\/]|(^|[\\/])rollout-[^\\/]*$/;
+/** The app whose chat file this is: Codex's by its path, else the app the environment names. */
+export const appOfSession = (file, app) => (CODEX_FILE.test(file) ? 'codex' : app);
+/**
+ * The chat's session file, as the app named it: kept for the dashboard's agent trace, which reads it only when shown.
+ * The trace reads Claude Code's chat files only, so a Codex chat leaves the kept one as it was (souls#7211).
+ */
 export function keepSession(home, input, now = Date.now(), app = 'claude-code') {
   const file = input?.transcript_path;
   if (typeof file !== 'string' || !isAbsolute(file) || file.length > 2048) return;
+  app = appOfSession(file, app);
+  if (app === 'codex') return;
   try { writeAtomic(join(home, SESSION_FILE), line({ file, app, at: new Date(now).toISOString() }) + '\n'); } catch { /* the trace is not named: no harm */ }
 }
 /** The session file the last hook was handed, or null. */
 export function keptSession(home) {
-  try { const v = JSON.parse(readFileSync(join(home, SESSION_FILE), 'utf8')); return typeof v?.file === 'string' && isAbsolute(v.file) ? v.file : null; } catch { return null; }
+  try {
+    const v = JSON.parse(readFileSync(join(home, SESSION_FILE), 'utf8'));
+    return typeof v?.file === 'string' && isAbsolute(v.file) && appOfSession(v.file, v.app) !== 'codex' ? v.file : null;
+  } catch { return null; }
 }
 
 /** `hook <event>`: the app's JSON on `stdin`, the answer printed in the app's own form. Always exits 0. */
