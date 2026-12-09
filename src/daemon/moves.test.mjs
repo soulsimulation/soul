@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { moveForm, moveVerdict, seatedAfter } from './moves.mjs';
+import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
 
 const pkg = process.env.SOULS_REPLICA_PKG ?? join(resolve(dirname(fileURLToPath(import.meta.url)), '../..'), 'kit/lib');
 const wire = await import(pathToFileURL(join(pkg, 'replica.js')).href);
@@ -35,4 +35,17 @@ test('C14 A3: can on a walk, sit, lie or rise answers from the move check, not u
   assert.equal(seatedAfter('sit', 1, null), true);
   assert.equal(seatedAfter('rise', 1, true), false);
   assert.equal(seatedAfter('walk', 2, true), true, 'a refusal leaves it as it was');
+});
+
+test('soul#196: what waits for a rise: on the local check, a move elsewhere it refuses as held; on the world\'s refusal, any act but a rise or one on the seat itself', () => {
+  const held = () => ({ reason: 'resource-held' }), free = () => ({ verdict: 'yes' });
+  const walk = { verb: 'eden:walk', this: 'w1' }, jump = { verb: 'eden:jump' }, onSeat = { verb: 'eden:sit', this: 's1' }, rise = { verb: 'eden:rise' };
+  assert.equal(waitsForRise([walk], { onId: 's1', verdict: held }), true);
+  assert.equal(waitsForRise([walk], { onId: 's1', verdict: free }), false, 'the local check says it goes');
+  assert.equal(waitsForRise([jump], { onId: 's1', verdict: held }), false, 'not a move: the local check does not judge it');
+  assert.equal(waitsForRise([walk], { onId: 's1', refused: true, verdict: free }), true, 'the world\'s refusal stands for the check');
+  assert.equal(waitsForRise([jump], { onId: null, refused: true, verdict: free }), true, 'no seat in the copy and no target: still rises');
+  assert.equal(waitsForRise([onSeat], { onId: 's1', refused: true, verdict: free }), false, 'an act on the seat itself');
+  assert.equal(waitsForRise([rise], { onId: null, refused: true, verdict: free }), false);
+  assert.equal(waitsForRise([], { refused: true, verdict: free }), false);
 });

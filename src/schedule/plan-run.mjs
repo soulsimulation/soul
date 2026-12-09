@@ -8,8 +8,9 @@
 //                                reads them (a name as the one thing it names, `resolved`: what it meant); throws a
 //                                wrong form by name (`code`, `try`, `choices`), handed back as the step refused
 //   send(keep)                   sends the kept acts as one automatic intent; `{sequence}`; throws by name
-//   rise(keep)                   async: the rise the kept acts wait for, as `act --wait` rises first (a walk, a sit or a
-//                                lie the world would refuse while the Soul sits or lies), as acts for `send`; or null
+//   rise(keep, {refused})        async: the rise the kept acts wait for, as `act --wait` rises first (a walk, a sit or a
+//                                lie the world would refuse while the Soul sits or lies), as acts for `send`; or null.
+//                                `refused`: the world has just refused them as held (soul#196), so no local check asks
 //   numbers()                    `{sequence, sent, unanswered}`: the newest numbered, the newest handed to a socket, and
 //                                those sent and not yet answered
 //   achieved(answer, reason)     whether a final answer is the act done
@@ -31,6 +32,9 @@ import { matches } from '../match/match.mjs';
 import { ON_TIME_MS } from './schedule.mjs';
 import { STEPS_MOST, advance, go, handBack, newPlan, overdueAt, readPlan, stateOf, stopPlan, waitEnd, writePlan } from './plan.mjs';
 import { Refused } from '../match/match.mjs';
+
+/** A world's refusals of a move whose body is held where it is: a rise may free it (soul#196). */
+const HELD = ['resource-held', 'place-already-held'];
 
 export function planRunner(file, self, deps) {
   let plan = readPlan(file);
@@ -94,8 +98,15 @@ export function planRunner(file, self, deps) {
     // An act.
     if (cur.answer) {
       if (cur.answer.ok) { advance(p, now, cur.resolved ? { resolved: cur.resolved } : {}); save(); return true; }
-      refused({ reason: cur.answer.reason ?? cur.answer.answer, ...(cur.answer.detail ? { detail: cur.answer.detail } : {}) }, now);
-      return false;
+      // soul#196: a step the world refused as held, sent with no rise before it (the local check saw nothing to rise
+      // from), rises first and goes once more if the Soul sits or lies; else the refusal is handed back as it came
+      if (!HELD.includes(cur.answer.reason) || cur.rise || cur.held) {
+        refused({ reason: cur.answer.reason ?? cur.answer.answer, ...(cur.answer.detail ? { detail: cur.answer.detail } : {}) }, now);
+        return false;
+      }
+      cur.held = cur.answer;
+      delete cur.answer; delete cur.sequence; delete cur.sentAt; delete cur.endsBy;
+      save();
     }
     if (cur.sequence !== undefined) {
       if (now >= overdueAt(cur)) back('overdue', {}, now);
@@ -108,7 +119,10 @@ export function planRunner(file, self, deps) {
       return false;
     }
     if (cur.rise && !cur.rise.answer.ok) {
-      refused({ reason: cur.rise.answer.reason ?? cur.rise.answer.answer, rise: true, ...(cur.rise.answer.detail ? { detail: cur.rise.answer.detail } : {}) }, now);
+      const r = cur.rise.answer;
+      // soul#196: a rise sent for the world's own refusal of the step: that refusal is handed back, the rise's as detail
+      if (cur.held) refused({ reason: cur.held.reason, rise: true, detail: `${cur.held.detail ? `${cur.held.detail}; ` : ''}the rise was refused ${r.reason ?? r.answer}${r.detail ? `: ${r.detail}` : ''}`.slice(0, 300) }, now);
+      else refused({ reason: r.reason ?? r.answer, rise: true, ...(r.detail ? { detail: r.detail } : {}) }, now);
       return false;
     }
     // souls#6651: a step that names its thing is read as `act` reads it; one it cannot read (two at the top, nothing
@@ -123,8 +137,12 @@ export function planRunner(file, self, deps) {
     const { keep, dropped, resolved } = checked;
     if (resolved?.length) cur.resolved = resolved.length === 1 ? resolved[0] : resolved;
     if (!keep.length) { refused({ reason: 'stopped-locally', detail: dropped.map((d) => d.reason).join('; ').slice(0, 300) }, now); return false; }
-    const rise = cur.rise ? null : await deps.rise?.(keep);
+    const rise = cur.rise ? null : await deps.rise?.(keep, { refused: cur.held !== undefined });
     if (plan !== p || p.status !== 'running' || p.current !== cur || cur.sequence !== undefined || (rise && cur.rise)) return false;
+    if (cur.held && !cur.rise && !rise) {
+      refused({ reason: cur.held.reason, ...(cur.held.detail ? { detail: cur.held.detail } : {}) }, now);
+      return false;
+    }
     if (deps.paused()) return false;
     if (rise) {
       // Reserved and written before it goes, as the step's own act is
