@@ -183,8 +183,9 @@ export function planRunner(file, self, deps) {
       const now = deps.now();
       if (req.do === 'set') {
         const old = plan && (plan.status === 'running' || plan.status === 'paused') ? plan.id : null;
-        plan = newPlan(req.steps, now, { ...(req.endsMs ? { endsMs: req.endsMs } : {}), ...(req.for !== undefined ? { for: req.for } : {}) });
+        plan = newPlan(req.steps, now, req.endsMs ? { endsMs: req.endsMs } : {});
         save();
+        if (req.for !== undefined) { plan.for = req.for; save(); } // souls#7174: the owner's message it serves
         tick();
         return { ok: true, plan: stateOf(plan), ...(old ? { replaced: old } : {}) };
       }

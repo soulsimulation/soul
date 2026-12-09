@@ -109,13 +109,12 @@ export function parseStep(text) {
 }
 
 /** A new plan from its steps' words. Refuses by name; nothing is kept from a plan that does not parse. */
-export function newPlan(texts, now, { endsMs = ENDS_MS, for: serves } = {}) {
+export function newPlan(texts, now, { endsMs = ENDS_MS } = {}) {
   if (!Array.isArray(texts) || texts.length < 1 || texts.length > STEPS_MOST) throw new Refused('plan-steps', `1 to ${STEPS_MOST} steps, each one quoted line`);
   const steps = texts.map((x, k) => {
     try { return parseStep(x); } catch (e) { throw new Refused(e.code ?? 'plan-step', `step ${k + 1}: ${e.message}`); }
   });
-  return { v: 1, id: `p${now.toString(36)}`, setAt: now, endsAt: now + endsMs, status: 'running', step: 0, steps, current: null, done: [], paused: null,
-    ...(serves !== undefined ? { for: serves } : {}) };
+  return { v: 1, id: `p${now.toString(36)}`, setAt: now, endsAt: now + endsMs, status: 'running', step: 0, steps, current: null, done: [], paused: null };
 }
 
 export function readPlan(file) {
