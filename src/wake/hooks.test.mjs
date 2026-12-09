@@ -123,8 +123,8 @@ async function homeWithClient(t, answers) {
     c.on('data', (d) => {
       buf += d;
       const k = buf.indexOf('\n'); if (k < 0) return;
-      const req = JSON.parse(buf.slice(0, k));
-      c.end(JSON.stringify(answers[req.list ? 'pending-list' : req.op] ?? { ok: false, code: 'unknown' }) + '\n');
+      const req = JSON.parse(buf.slice(0, k)), a = answers[req.list ? 'pending-list' : req.op];
+      c.end(JSON.stringify((typeof a === 'function' ? a(req) : a) ?? { ok: false, code: 'unknown' }) + '\n');
     });
   });
   await new Promise((ok) => atSocket(runtimeOf(home, A).socket, (p) => server.listen(p, ok)));
@@ -164,6 +164,29 @@ test('souls#7210: `hook stop` and `hook prompt` answer in the app\'s own form; t
   // listening no: every hook is silent
   setListening(soulDirOf(home, A), 'no');
   for (const event of ['start', 'prompt', 'stop']) assert.deepEqual(await runHook(event, { home, stdin, cwd: dir }), { code: 0, out: '', err: '' }, event);
+});
+
+test('souls#7257: a reflex notice from a turn the stop hook lets end is served once, at the next prompt', async (t) => {
+  // The stand-in hands a fired reflex once, as the client does: in the next answer to the agent (not a `peek`, nor a
+  // `keep`, which take nothing handed once).
+  let notice = { reflexes: [{ rule: 'r-1', fired: 1 }] };
+  const status = (req) => {
+    const hands = req.peek !== true && req.keep !== true && notice;
+    const out = { ok: true, connected: true, owner: OWNER, waiting: { items: 0, wakes: 0 }, ...(hands ? { changed: notice } : {}) };
+    if (hands) notice = null;
+    return out;
+  };
+  const { dir, home } = await homeWithClient(t, { pending: { ok: true, connected: true, due: true, mail: 1 }, status });
+  setListening(soulDirOf(home, A), 'yes');
+  // the owner's message has kept the turn going as often as it may: this turn ends
+  mkdirSync(soulDirOf(home, A), { recursive: true });
+  writeFileSync(join(soulDirOf(home, A), STOPS_FILE), JSON.stringify({ [MSG.id]: STOPS_MOST }));
+  const stdin = JSON.stringify({ transcript_path: join(dir, 'chat.jsonl') });
+  assert.deepEqual(await runHook('stop', { home, stdin, cwd: dir }), { code: 0, out: '', err: '' }, 'the turn is let end');
+  const first = await runHook('prompt', { home, stdin, cwd: dir });
+  assert.match(JSON.parse(first.out).hookSpecificOutput.additionalContext, /"reflexes":\[\{"rule":"r-1"/, 'served at the next prompt');
+  const again = await runHook('prompt', { home, stdin, cwd: dir });
+  assert.doesNotMatch(JSON.parse(again.out).hookSpecificOutput.additionalContext, /r-1/, 'once');
 });
 
 test('souls#7210: no Soul paired, a stand-in that is not the app\'s JSON: nothing said, exit 0', async (t) => {

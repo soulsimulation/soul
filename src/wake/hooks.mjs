@@ -112,20 +112,21 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
   }
   if (event === 'stop') {
     if (paused) return null;
-    const open = [], also = [];
+    const open = [];
     for (const s of souls.filter((x) => x.listening === 'yes')) {
       const check = await ask(s.id, { op: 'pending', within: 1000 });
       if (!(check?.mail > 0)) continue;
-      const st = await ask(s.id, { op: 'status', cast: true });
+      // souls#7257: `keep`: it takes nothing handed once (a reflex fired, a schedule missed), as this turn may end;
+      // the next command, the next prompt or the listener has it
+      const st = await ask(s.id, { op: 'status', cast: true, keep: true });
       for (const m of unserved(st)) open.push({ soul: s, m, try: st.owner?.try ?? null });
-      for (const k of ['missed', 'changed', 'recovered']) if (says(st?.[k])) also.push(line({ soul: s.name ?? s.id, [k]: st[k] }));
     }
     const kept = open.filter(({ soul, m }) => (stops?.count(soul.id, m.id) ?? 0) < STOPS_MOST);
     if (!kept.length) return null;
     for (const { soul, m } of kept) stops?.add(soul.id, m.id);
     const said = kept.map(({ soul, m }) => `${soul.name ?? soul.id}: "${String(m.text).slice(0, 300)}" (message ${m.id})`).join('; ');
     const how = kept[0].try ?? `serve it: an act with --for ${kept[0].m.id}, or ack ${kept[0].m.id} "<reply>" --close done|failed`;
-    return { block: `Your owner's message is not served yet. ${said}. ${how}. Then end the turn.${also.length ? `\nAlso: ${also.join('\n')}`.slice(0, 2000) : ''}` };
+    return { block: `Your owner's message is not served yet. ${said}. ${how}. Then end the turn.` };
   }
   return null;
 }
