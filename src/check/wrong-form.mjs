@@ -52,13 +52,14 @@ function actsOnFound(verb, words, { find, me }, only = false) {
 
 /**
  * souls#6429: `<verb>:<words>` as the one act `find` on the copy gives for them, `{act, resolved}`; null when it finds
- * none, names several (`nearestOf`) or had to drop a word (`unmatched`): never a guess. A walk takes any placed row
- * (one with a distance), any other verb a row whose kind offers it. `resolved` says what was meant, and how a forgiven
+ * none, names several or had to drop a word (`unmatched`): never a guess. A walk takes any placed row (one with a
+ * distance), and of several the words fit equally, the nearest when each other is elsewhere (`nearestOf`); any other
+ * verb takes a row whose kind offers it, and never one of several. `resolved` says what was meant, and how a forgiven
  * word was read (`read`).
  */
 export function oneMatch(verb, words, { findOne, me }) {
   const form = String(verb).replace(/-/g, '_');
-  const a = String(words ?? '').trim() ? findOne?.(words, form === 'walk' ? null : form) : null, row = nearestOf(a);
+  const a = String(words ?? '').trim() ? findOne?.(words, form === 'walk' ? null : form) : null, row = form === 'walk' ? nearestOf(a) : a?.tied ? null : a?.found?.[0];
   if (!row || a.unmatched?.length || !ID.test(String(row.id)) || row.id === me?.id) return null;
   if (form === 'walk' && row.metres === undefined) return null;
   return { act: `${verb}:${row.id}`, resolved: { words, id: row.id, name: row.name, ...(row.metres !== undefined ? { metres: row.metres } : {}),
@@ -66,7 +67,7 @@ export function oneMatch(verb, words, { findOne, me }) {
 }
 
 /**
- * souls#7288: the one row find's answer `a` names: its first, or, where several fit the words equally (`tied`), the
+ * souls#7288: the one place find's answer `a` names, for a walk: its first, or, where several fit the words equally (`tied`), the
  * nearest of those with a distance, when each other is somewhere else (`in`) and farther: "the windmill" is the one
  * 91 m away, not the one in another hamlet at 141 m. A tied row with no distance (a region, a path's name) is no place
  * to go to and is passed over. Null when none is found, or when none tied has a distance, or several are as near or

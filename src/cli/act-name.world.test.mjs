@@ -117,6 +117,17 @@ test('souls#6429: a name in an act is sent when the copy holds exactly one match
   const bare = wren.cli('act', 'rack frame 2', '--wait');
   assert.deepEqual([bare.ok, bare.phase, bare.resolved?.name], [true, 'done', 'rack frame 2'], JSON.stringify(bare));
 
+  // souls#7288: a name of several words not quoted comes as several words, and is one name
+  const split = wren.cli('act', 'walk:frame', 'stand', '--wait');
+  assert.deepEqual([split.ok, split.phase, split.resolved?.words, split.resolved?.id], [true, 'done', 'frame stand', stand.found[0].id], JSON.stringify(split));
+  // no match: refused, nothing sent
+  const none = wren.cli('act', 'walk:lighthouse');
+  assert.deepEqual([none.ok, none.wrong, none.sent, none.try], [false, 'act-needs-an-id', false, undefined], JSON.stringify(none));
+  // a word no act goes by, on a thing's name: refused as that thing's missing act, never sent to the world
+  const music = wren.cli('act', 'music:frame stand');
+  assert.deepEqual([music.ok, music.wrong, music.sent], [false, 'act-not-offered', false], JSON.stringify(music));
+  assert.match(music.detail, /offers no music \(it offers walk/, JSON.stringify(music));
+
   // A3: another Soul's name: walked to, beside them
   const met = wren.cli('act', 'walk:Otto', '--wait');
   assert.deepEqual([met.ok, met.phase, met.resolved?.name], [true, 'done', 'Otto'], JSON.stringify(met));
