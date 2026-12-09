@@ -794,8 +794,8 @@ function search(rows, asked, opts = {}) {
   out = heldFirst(out, used, limit);
   // souls#7237: asked for one that is free ("a free seat", `--state free`), any row the words fit will do: nearest
   // first, score and the rest of `order` only among rows as far; one the copy shows taken has no "free" and is not found
-  const nearest = Boolean(metres) && (is === FREE || used.includes(FREE));
-  if (nearest) out = out.sort((a, b) => a.m - b.m);
+  const byNear = Boolean(metres) && (is === FREE || used.includes(FREE));
+  if (byNear) out = out.sort((a, b) => a.m - b.m);
   const found = out.slice(0, limit).map(shown);
   const said = {
     ...(unmatched.length ? { unmatched } : {}),
@@ -833,7 +833,7 @@ function search(rows, asked, opts = {}) {
       ...(missing.length ? { unmatched: missing } : {}), ...(nearest.length ? { near: nearest } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
   }
   // K10: several rows fit equally: each says what tells it apart (where it is, how far), so the asker can choose
-  const same = (r) => r.s === out[0].s && (!nearest || Math.round(r.m) === Math.round(out[0].m));
+  const same = (r) => r.s === out[0].s && (!byNear || Math.round(r.m) === Math.round(out[0].m));
   let tied = 0;
   while (tied < out.length && same(out[tied])) tied++;
   if (tied < 2) tied = 0;
