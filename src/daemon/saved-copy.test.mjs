@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { decode, rowsOf, takeRecords } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { COPY_FORMAT, CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
+import { COPY_FORMAT, CopySaver, identityOf, loadInto, readSaved, setAside, WALK_SLICE } from './saved-copy.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
@@ -151,15 +151,35 @@ test('a saved copy of another world, gateway, seat or format version is ignored 
   assert.equal(loadInto(new wire.Copy(), readSaved(paths, identity)).held, 5 + 4); // 5 things, the named, the sign, the withheld, the room
 });
 
-test('saving appends only what is new, holds the loop a few milliseconds, and a stop writes at once', async (t) => {
-  const { paths, copy, saver } = await savedOf(3000);
+/**
+ * `save()` watched from the loop: a turn of the loop, queued again each turn, counts the records the save reads from the
+ * copy between two of its turns. Gives the most read in one turn and how many turns the loop took while the save ran.
+ * Counts, not milliseconds, so a loaded machine changes neither (soulsimulation/souls#7110).
+ */
+async function watched(copy, save) {
+  const record = copy.record;
+  let read = 0, most = 0, turns = 0, on = true;
+  copy.record = (h) => { read++; return record.call(copy, h); };
+  const turn = () => { most = Math.max(most, read); read = 0; turns++; if (on) setImmediate(turn); };
+  setImmediate(turn);
+  try { await save(); } finally { on = false; most = Math.max(most, read); delete copy.record; }
+  return { most, turns };
+}
+
+test('saving appends only what is new, never reads more than a slice in one turn of the loop, and a stop writes at once', async () => {
+  const paths = pathsOf(), copy = new wire.Copy(), w = world(3000), saver = new CopySaver({ paths, identity, copy, every: 0 });
+  sync(copy, w, saver);
+  // The first save of a cold start: every record, a slice a turn, the loop turning between.
+  const cold = await watched(copy, () => saver.save());
+  assert.equal(loadInto(new wire.Copy(), readSaved(paths, identity)).held, 3000 + 4);
+  assert.ok(cold.most <= WALK_SLICE, `a save read ${cold.most} records in one turn of the loop`);
+  assert.ok(cold.turns >= Math.ceil(3000 / WALK_SLICE), `the loop turned ${cold.turns} times while 3,000 records were saved`);
   const first = statSync(paths.copy).size;
   sync(copy, world(3000, 1), saver, 2);
-  await saver.save();
+  const warm = await watched(copy, () => saver.save());
   const second = statSync(paths.copy).size;
   assert.ok(second > first && second - first < 200_000, `appended ${second - first} B`); // the new root and thing
-  t.diagnostic(`the longest a save held the loop: ${saver.slowest.toFixed(1)} ms (3,000 records)`);
-  assert.ok(saver.slowest < 50, `a save held the loop ${saver.slowest} ms`); // loose: the machine may be loaded
+  assert.ok(warm.most <= WALK_SLICE, `a save read ${warm.most} records in one turn of the loop`);
   sync(copy, world(3000, 2), saver, 3);
   saver.stop();
   const loaded = loadInto(new wire.Copy(), readSaved(paths, identity));
