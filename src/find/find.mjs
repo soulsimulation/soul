@@ -177,6 +177,9 @@ export function inScore(q, fields) {
   return best;
 }
 
+/** souls#7175: whether a name (its words) stands whole in the words: one word among them, or two or more in a row. */
+const nameStands = (q, name) => (name.length === 1 ? q.includes(name[0]) : nameIn(q, name) > 0);
+
 /** catalog.mjs `nameIn`: the length of a name of two words or more standing whole in the words, or 0. */
 export function nameIn(q, name) {
   const n = name.length;
@@ -666,6 +669,21 @@ function search(rows, asked, opts = {}) {
     return [...best.values()];
   };
   let out = rank(q), used = q, unmatched = [], read = [], near = null, known = null, names = null;
+  // souls#7175: "X with Y" ("the counter with the kettle on it", "the desk with the lamp in the library"): the things X
+  // (and any words after Y that say where) names that hold a thing Y names, best first; they are what is meant
+  if (!parts && !people && !acts && q.length > 1) {
+    const m = WITH_SPLIT.exec(fold(words)), [y, ...where] = m ? m[2].split(WHERE_SAID) : [];
+    const a = m ? tokensOf([m[1], ...where].join(' ')).filter((w) => !SOFT.has(w)) : [], b = m ? tokensOf(y).filter((w) => !SOFT.has(w)) : [];
+    if (a.length && b.length) {
+      const holding = [];
+      for (const o of rank(a, a.at(-1))) {
+        if (o.row.scale !== 'thing' || o.w.soul || o.w.act) continue;
+        const held = [...kidsOf(o.row.id)].filter((k) => k && !k.soul && k.scale === 'thing' && b.every((w) => hit(w, tokensOf(k.name))));
+        if (held.length) holding.push({ ...o, w: { ...o.w, holding: held.flatMap((k) => tokensOf(k.name)) } });
+      }
+      if (holding.length) { out = holding; used = [...a, ...b]; unmatched = q.filter((w) => !used.includes(w)); }
+    }
+  }
   // souls#6451: the named parts of the things the words name, scored as their thing and their own words, below their thing
   if (partsAsked && kinds && q.length && !parts && !people && !acts && !does && !is) {
     // a thing and its part said with no "of" are read only when no row holds every word (a whole name standing in them is not)
@@ -721,6 +739,37 @@ function search(rows, asked, opts = {}) {
       tried.push(t);
     }
     if (!done) byCard();
+  }
+  // souls#7175: a Soul named whole among words that fit it no other way ("sit with Ana", "go and find Ned"): that Soul,
+  // the other words being what to do with it (`unmatched`)
+  if (!out.length && q.length > 1 && !parts && !acts && (x || !(rows instanceof Map))) {
+    const souls = soulRows().filter((r) => !mine(r) && wordsOfRow(r).name.length && nameStands(q, wordsOfRow(r).name));
+    const said = new Set(souls.flatMap((r) => wordsOfRow(r).name)), rest = q.filter((w) => !said.has(w));
+    if (souls.length && rest.length) {
+      out = rank(q.filter((w) => said.has(w))).filter((o) => souls.includes(o.row)).sort(order);
+      if (out.length) { used = q.filter((w) => said.has(w)); unmatched = [...unmatched.filter((w) => !said.has(w)), ...rest.filter((w) => !unmatched.includes(w))]; }
+    }
+  }
+  // souls#7175: "X by Y" (near, beside, around, next to) that no row fits whole: the rows X names that stand within
+  // NEAR_BY_M of one Y names best, nearest it first ("a free bench by the chess table", "the swing by the pond")
+  if (!out.length && spot && !parts && !people && !acts) {
+    const m = NEAR_SPLIT.exec(fold(words)), a = m ? tokensOf(m[1]).filter((w) => !SOFT.has(w)) : [], b = m ? tokensOf(m[2]) : [];
+    if (a.length && b.length) {
+      const by = rank(b, b.at(-1)), anchors = by.filter((o) => o.s === by[0].s).slice(0, NEAR_ANCHORS).map((o) => ({ row: o.row, at: spot(o.row.id) })).filter((o) => o.at);
+      const close = [];
+      if (anchors.length) for (const o of rank(a, a.at(-1))) {
+        const p = !anchors.some((n) => n.row === o.row) && spot(o.row.id);
+        if (!p) continue;
+        const [d, n] = anchors.map((n) => [Math.hypot(p[0] - n.at[0], p[2] - n.at[2]) / 1e6, n]).sort((x, y) => x[0] - y[0])[0];
+        if (d <= NEAR_BY_M) close.push({ ...o, d, n });
+      }
+      if (close.length) {
+        out = close.sort((x, y) => x.d - y.d || y.s - x.s);
+        used = a;
+        unmatched = tokensOf(m[1]).filter((w) => !a.includes(w));
+        read = [`near ${[...new Set(out.slice(0, limit).map((o) => o.n.row.name))].join(', ')}`];
+      }
+    }
   }
   const shown = (r) => {
     if (r.part) return partShown(r);
@@ -786,6 +835,11 @@ function search(rows, asked, opts = {}) {
   return { found, ...said, ...(out.length > limit ? { more: out.length - limit } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
 }
 
+/** souls#7175: "X by Y": where Y is said (`NEAR_SAID`, "next to"), how far an X may stand from a Y (m), and how many
+ *  of the Ys that fit best are measured from. */
+const NEAR_SPLIT = /^(.*?)\b(?:by|beside|near|around|next\s+to)\b(.*)$/, NEAR_BY_M = 25, NEAR_ANCHORS = 8;
+/** souls#7175: "X with Y": the words that say a thing holds another. */
+const WITH_SPLIT = /^(.*?)\b(?:with|holding|containing)\b(.*)$/;
 /** K10: what tells tied rows apart, in the order asked: where each is, then how far. */
 const APART = ['in', 'metres'];
 /** K10: the words after which words and names say where the thing is, not what it is ("the fridge in the kitchen"). */
@@ -882,7 +936,9 @@ function otherwise(q, h, w) {
   if (at < 1 || fieldOf(h, w) !== 'what') return false;
   const before = q[at - 1];
   // K48: the name's next word is a word, not a number ("post a letter" is no "postbox 1" said otherwise)
-  return w.names.some((n) => n.some((t, i) => i + 1 < n.length && !/^\d+$/.test(n[i + 1]) && hit(before, [t]) && !hit(h, [n[i + 1]])));
+  // souls#7175: the next word is the name's own head ("swimming pond"), not a word between ("office lounge television":
+  // "the office telly" is that television)
+  return w.names.some((n) => { const last = n.filter((t) => !/^\d+$/.test(t)).at(-1); return n.some((t, i) => i + 1 < n.length && n[i + 1] === last && hit(before, [t]) && !hit(h, [n[i + 1]])); });
 }
 
 /** Every word the rows hold in `fields`, once. */
@@ -930,7 +986,9 @@ const SAME2 = new Map(Object.entries({ 'gas station': ['petrol station'], 'filli
   .map(([k, v]) => [k, v.map((s) => s.split(' '))]));
 /** Words that say a state or what to do there, not what a thing is called: left out when no row holds them all. */
 const SOFT = new Set(['free', 'empty', 'vacant', 'available', 'unused', 'busy', 'occupied', 'silent', 'quiet', 'loud', 'open', 'closed', 'old', 'new', 'nice', 'good',
-  'get', 'take', 'make', 'have', 'use', 'put', 'buy', 'through', 'with', 'from', 'up', 'down', 'there', 'here', 'nearby', 'any', 'you', 'is', 'are', 'it']);
+  'get', 'take', 'make', 'have', 'use', 'put', 'buy', 'through', 'with', 'from', 'up', 'down', 'there', 'here', 'nearby', 'any', 'you', 'is', 'are', 'it',
+  // souls#7175: whose it is ("the guitar on its stand")
+  'its', 'his', 'her', 'their']);
 /** Words that begin a clause about its state ("the lecture that has been announced"): the words before it name the thing. */
 const CLAUSE = new Set(['that', 'which', 'who', 'being', 'been', 'where', 'when']);
 /** Alternatives tried for one query, at most. */

@@ -20,9 +20,9 @@ const PHASES = ['', 'done', 'refused', 'accepted', 'resolved', 'unread'];
 /** What an agent does with an owner's message (the skill's "serve each open message in one call"). */
 export const serveOf = (id) => `act <act> --for ${id}, or ack ${id} "<reply>" --close done|failed`;
 
-/** An owner's message as a line: `serving` when an act already serves it. */
+/** An owner's message as a line: `serving` when an act already serves it; `meant`, what its words name (souls#7175). */
 export function mailLine(m, { serving = false, replay = false } = {}) {
-  return { kind: 'mail', id: m.id, text: String(m.text), at: m.at, serving, serve: serveOf(m.id), ...(replay ? { replay: true } : {}) };
+  return { kind: 'mail', id: m.id, text: String(m.text), at: m.at, serving, serve: serveOf(m.id), ...(m.meant?.length ? { meant: m.meant } : {}), ...(replay ? { replay: true } : {}) };
 }
 
 /** A wake handed to the owner's reader as a line: its id (stable across restarts), what fired it and why. */
