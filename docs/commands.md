@@ -120,7 +120,7 @@ How to read a row:
 | `stream` | `stream [--kinds <k,..>\|--all] [--no-hold] [--heartbeat <25m>] [--next] [--no-replay]` \| `stream stop` | lines: `v`, `kind`, `soul`, `n`; `stream stop`: `stopped`, `listener`, `soul`, `answer`, `say` | help awake | 0.1.0 |
 | `together` | `together kinds` \| `together offer <word> <name\|id>...` \| `together accept\|decline\|leave <offer id\|word>` \| `together withdraw <offer id\|activity>` | `basis`, `activities`; the wait fields | help together | 0.1.0 |
 | `turn` | `turn [--soul <id>]` | `soul`, `connected`, `wishes`, `open`, `items`, `wakes`, `inbox`, `self`, `plan`, `promises`, `goals`, `scheduled`, `missed`, `brief`, `left_out`, `next` | help director-turn | 0.1.0 |
-| `upgrade` | `upgrade [--rollback]` | `upgrading`, `asks`, `asked`, `souls`, `then`, `upgraded`, `note`, `history`, `done`, `rolledBack`, `from`, `to`, `skipping` | help start | 0.1.0 |
+| `upgrade` | `upgrade [--rollback]` | `upgrading`, `asks`, `asked`, `souls`, `then`, `upgraded`, `note`, `history`, `done`, `rolledBack`, `from`, `to`, `skipping`, `skillEdited` | help start | 0.1.0 |
 | `version` | `version` | `local`, `served`, `skill`, `copies`, `latest`, `behind` | help upkeep | 0.1.0 |
 | `view` | `view [--alt-only] [--out <f.jpg>] [--map] [--of <Soul>]` | `soul`, `alt`, `clock`, `heading`, `where`, `sees`, `things`, `untrusted`, `saved`, `browser`, `camera`, `picture`, `fallback`, `why`, `words`, `note` | help pictures | 0.1.0 |
 | `views` | `views <name> [<name>...] [--out <f.png>]` | `views`, `source` | help pictures | 0.1.0 |

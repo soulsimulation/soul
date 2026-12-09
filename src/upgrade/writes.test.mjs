@@ -279,6 +279,23 @@ test('souls#7207: from a 0.5.0 home, `upgrade` keeps the owner\'s notes byte for
   assert.equal(text.slice(core.length), `\n${OWNER_HEADING}\n\n${notes.toString('utf8').replaceAll('\r\n', '\n')}`);
 });
 
+test('souls#7207: a skill an agent changed in place is kept whole and named by the upgrade that replaces it, never merged', async () => {
+  const { folder, home } = fullHome('edited', ALPHA);
+  serving = FROM;
+  const first = await eden(folder, 'upgrade');
+  assert.deepEqual([first.ok, first.upgraded, first.skillEdited], [true, { from: ALPHA, to: FROM }, undefined], JSON.stringify(first));
+  assert.equal(readConfig(home).skillSha256, sha(readFileSync(join(out[FROM], 'skill.md'))), 'the install knows the hash of what it shipped');
+  const edited = Buffer.concat([readFileSync(join(home, 'bin', 'skill.md')), Buffer.from('\n- Always greet in French.\n')]);
+  writeFileSync(join(home, 'bin', 'skill.md'), edited);
+  serving = TO;
+  const start = tree(folder);
+  const up = await eden(folder, 'upgrade');
+  assert.deepEqual([up.ok, up.upgraded, up.skillEdited?.file], [true, { from: FROM, to: TO }, '.souls/upgrade/skill-edited.md'], JSON.stringify(up));
+  assert.deepEqual(readFileSync(join(home, 'upgrade', 'skill-edited.md')), edited, 'kept whole');
+  assert.deepEqual(readFileSync(join(home, 'bin', 'skill.md')), readFileSync(join(out[TO], 'skill.md')), 'replaced whole: never merged');
+  assert.deepEqual(outsideList(start, tree(folder)), []);
+});
+
 test('#6071 A5: the skill\'s upgrade line says the owner\'s data is kept', () => {
   // K32 (#6083), souls#6426: the upgrade rule is in `help start`; souls#6430: run when `pending` says `update`.
   const line = readFileSync(join(here, '../help/start.md'), 'utf8').split('\n').find((l) => l.includes('`upgrade`'));

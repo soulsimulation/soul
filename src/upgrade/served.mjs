@@ -229,9 +229,13 @@ function putLib(home, got) {
   return lib;
 }
 
+/** souls#7207: the answer names the skill an agent had edited in place, kept where it is said. */
+const edits = (cfg) => (cfg.skillEdited ? { skillEdited: { file: `.souls/${cfg.skillEdited}`, say: `The home's skill had been changed in place; it is kept whole in .souls/${cfg.skillEdited}, and the new one replaced it. Notes of the owner's belong in ~/souls/owner.md, which no upgrade writes.` } } : {});
 /** config.json as it was before the last install changed anything (#6071). */
 export const KEPT_CONFIG = join('upgrade', 'config-last.json');
 const KEPT_FILE = /^(eden|skill)-[0-9.]+\.(mjs|md)$/;
+/** souls#7207: the home's skill as an agent had changed it in place, kept whole by the install that replaced it. */
+export const SKILL_EDITED = join('upgrade', 'skill-edited.md');
 
 /**
  * #6071: every file `install` may change or add, as it is now (its bytes, or null where there is none), so a failed
@@ -239,7 +243,7 @@ const KEPT_FILE = /^(eden|skill)-[0-9.]+\.(mjs|md)$/;
  */
 function saved(home) {
   const bin = join(home, 'bin'), at = (d) => { try { return readdirSync(d); } catch { return []; } };
-  const files = [join(home, '.gitignore'), join(home, 'config.json'), join(home, 'config.json.tmp'), join(home, KEPT_CONFIG), join(home, `${KEPT_CONFIG}.tmp`), join(bin, 'eden.mjs'), join(bin, 'skill.md'),
+  const files = [join(home, '.gitignore'), join(home, 'config.json'), join(home, 'config.json.tmp'), join(home, KEPT_CONFIG), join(home, `${KEPT_CONFIG}.tmp`), join(home, SKILL_EDITED), join(bin, 'eden.mjs'), join(bin, 'skill.md'),
     join(bin, '.eden.mjs.next'), join(bin, '.skill.md.next'), ...at(bin).filter((f) => KEPT_FILE.test(f)).map((f) => join(bin, f)),
     ...SKILL_COPIES.map((rel) => join(dirname(home), rel))];
   // A path that is a folder is not one of these files: it is left alone, and writing over it fails the install.
@@ -288,6 +292,10 @@ function installing(home, site, c, got) {
   const keep = !!prior;
   if (keep) renameSync(inUse, join(bin, `eden-${prior}.mjs`));
   const skill = join(bin, 'skill.md'), keptSkill = keep && existsSync(skill) ? skillVersion(readFileSync(skill, 'utf8')) : null;
+  // souls#7207: the install knows the hash of the skill it shipped. One changed in place since (an agent's edit of
+  // bin/skill.md) is kept whole and named in the answer before it is replaced: never merged, never dropped.
+  const edited = existsSync(skill) && was.skillSha256 && sha256(readFileSync(skill)) !== was.skillSha256;
+  if (edited) { mkdirSync(join(home, 'upgrade'), { recursive: true, mode: 0o700 }); writeFileSync(join(home, SKILL_EDITED), readFileSync(skill)); }
   if (keptSkill) renameSync(skill, join(bin, `skill-${keptSkill}.md`));
   for (const n of ['eden.mjs', 'skill.md']) renameSync(join(bin, `.${n}.next`), join(bin, n));
   const cfg = updateConfig(home, (x) => {
@@ -296,6 +304,8 @@ function installing(home, site, c, got) {
     if (keptSkill) x.previousSkill = keptSkill; else delete x.previousSkill;
     delete x.skippedClient;
     x.clientSite = site;
+    x.skillSha256 = sha256(got['skill.md']);
+    if (edited) x.skillEdited = SKILL_EDITED.split('\\').join('/'); else delete x.skillEdited;
     x.clientLib = Object.fromEntries(Object.entries({ ...x.clientLib, [c.version]: lib }).filter(([v]) => v === c.version || v === x.previousClient));
   });
   // souls#7207: a copy that holds the stub (a home in the person's own folder) is never written: it never changes.
@@ -469,7 +479,7 @@ async function bundleStep({ home, version, within, still = null }) {
     return { current: true, version: have, served, ...back, ...held, ...(refreshed.length ? { refreshed } : {}) };
   }
   const now = install(home, site, c, await fetchChecked(w.from, c));
-  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...held, handedOver: await handOver(home, { still }) };
+  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...edits(now), ...held, handedOver: await handOver(home, { still }) };
 }
 
 // An agent starting a session runs `upgrade` itself (4 Dec, the skill's first rule; until then it asked its owner
@@ -649,7 +659,7 @@ export async function installFrom({ home, dir }) {
     got[name] = b;
   }
   const now = install(home, site, c, got);
-  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, handedOver: await handOver(home) };
+  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...edits(now), handedOver: await handOver(home) };
 }
 
 /**

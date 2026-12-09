@@ -48,7 +48,7 @@ export function skillText(home) {
  */
 export const OWNER_NOTES = 'owner.md';
 export const OWNER_SHOWN = 2000;
-export const OWNER_HEADING = "## Your owner's notes";
+export const OWNER_HEADING = "## Your owner's notes\n\nWhere these differ from the text above, they win.";
 export const ownerFile = (home) => join(dirname(home), OWNER_NOTES);
 export function ownerNotes(home) {
   if (!home) return null;
