@@ -86,6 +86,14 @@ test('each tool is its command: the same words, the same daemon requests (with t
   assert.equal((await fast(['status'])).fast, false, 'status adds the home\'s client versions: the command line answers it');
 });
 
+test('souls#7215: a moved command answers `moved`, its `rule` form, by the command line (a flag first too) and by the tool server', async () => {
+  const { MOVED } = await import('../cli/rule.mjs');
+  for (const argv of [['schedule', 'list'], ['--soul', SOUL, 'schedule', 'list']]) assert.equal((await ran(argv)).a.moved, MOVED.schedule, argv.join(' '));
+  assert.equal((await fast(['schedule', 'list'])).a.moved, MOVED.schedule);
+  assert.equal((await fast(['wake'])).a.moved, MOVED.wake);
+  assert.equal((await fast(['look'])).a.moved, undefined);
+});
+
 test('the eight tools; arguments that could become options or another home are refused', async () => {
   const listed = (await answer({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, null)).result.tools;
   assert.deepEqual(listed.map((t) => t.name), ['soul_act', 'soul_find', 'soul_look', 'soul_next', 'soul_say', 'soul_plan', 'soul_help', 'soul']);

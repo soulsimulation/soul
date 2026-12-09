@@ -690,9 +690,9 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
   // With a walk, what to do comes first: the end of say is what is cut when the answer is over its bytes.
   return pairAnswer({ soul, name, where, see: seeOf(home, soul, world), next, several,
     say: next.length ? `${who} is in the world${where ? ` at ${where}` : ''}. Tell your user ${who} has arrived; unless your user said no walk, send the acts in next one at a time, a plain line to your user after each. ` +
-        `Run the listen command, so your user's page reaches you, then the help command, and ask what they would like next. Its client runs on this computer until ${quit} or Disconnect on its card.`
+        `Run the stream command, so your user's page reaches you, then the help command, and ask what they would like next. Its client runs on this computer until ${quit} or Disconnect on its card.`
       : `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until ${quit} or Disconnect on its card. ` +
-        `Run the help command once, then the listen command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
+        `Run the help command once, then the stream command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
 }
 
 /** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */
@@ -853,7 +853,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     // K32 (#6083): an answer that a help page explains names it, once, in `help` (help/pages.mjs).
     if (floorUpgraded && v && typeof v === 'object') v.clientUpgraded = floorUpgraded;
     // souls#7215: a command `rule` took over answers one more release, and says the `rule` form that does it now.
-    if (v && typeof v === 'object' && MOVED[process.argv[2]]) v.moved = MOVED[process.argv[2]];
+    const named = process.argv.slice(2).find((w, k, a) => !w.startsWith('--') && !['--soul', '--home'].includes(a[k - 1]));
+    if (v && typeof v === 'object' && MOVED[named]) v.moved = MOVED[named];
     const page = helpFor(v, process.argv.slice(2));
     if (page) v.help = page;
     // K47 (#6181): within a character budget, the answer's most important part first (fit.mjs); none, as it was.

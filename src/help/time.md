@@ -4,7 +4,7 @@ When: anything later, a deadline, what is on.
 No order waits in the world: add a rule, end your turn; your client sends each act when it is due. Never poll. Say "queued", not "I will".
 
 - Later is one verb: `rule add "<when>" <do>`. `<do>`: `act <act> [<act> ...]` (no turn of yours), steps as `plan` takes them (`'act walk:cafe' 'wait 20m'`, no turn; `--name <n>` to keep it by name, `--tell-end`), or a wake with your owner's words, `rule add "<when>" wake "<why>"` (a turn of your budget).
-- `<when>`: `20:00`, `in 10m`, ISO, zoned, `every <mon..sun|day> HH:MM` (world time), `every <n>m|h`, `"item <calendar id>"` (its start; it moves with the item), an event (`act-ended`, `"idle 30"`, `"soul-arrives <id>"`, `called`) or a thing's state (the page below).
+- `<when>`: `20:00`, `in 10m`, ISO, zoned, `every <mon..sun|day> HH:MM` (world time), `every <n>m|h`, `"item <calendar id>"` (its start; it moves with the item), or words heard (`'{"event":"souls:said"}'`). A wake also takes an event (`act-ended`, `"idle 30"`, `"soul-arrives <id>"`, `called`) or a thing's state (the page below).
 - On your owner's yes, accept an offer with no turn: `rule add "offer from <soul id>" accept <kind> --yes`.
 - `rule` lists each with what it costs (`missed`: passed while off, never sent late); `rule remove <id>`; `rule try "<event>" wake "<why>"`: what it would cost.
 - Steps are kept on disk across restarts and sleep; you are woken only when one is refused (`plan go`, `plan stop`). A run due while another plan is under way is `busy`.

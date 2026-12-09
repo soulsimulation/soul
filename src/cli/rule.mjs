@@ -150,6 +150,8 @@ export function ruleOf(args, { until, missed } = {}, env = process.env) {
   if (every !== undefined) return refused('rule-usage', '--every is a wake\'s cooldown');
   if (when.state) return refused('rule-when-do', 'a thing\'s state wakes you (wake "<why>"); a step waits for one: \'wait until <filter>\'');
   if (when.rule?.called) return refused('rule-when-do', 'called wakes you (wake "<why>")');
+  // Of the events, only words heard reach the schedule's entries; any other event wakes you, and acts follow in your turn.
+  if (when.time === undefined && when.rule?.when?.event !== 'souls:said') return refused('rule-when-do', 'this event wakes you (wake "<why>"); acts and steps take a time, a calendar item or \'{"event":"souls:said"}\'');
   // Acts or steps: the schedule's entry, at a time or on an event (once), sent by the client with no turn.
   const at = when.time ?? JSON.stringify(when.rule.when);
   if (verb === 'act') {

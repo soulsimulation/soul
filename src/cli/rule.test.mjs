@@ -29,8 +29,12 @@ test('each <do> goes to the store that runs it: acts and steps to the schedule, 
     { local: 'rule', do: 'add', when: 'every day 07:30', does: 'act sit:bench walk:pier', until: undefined, missed: undefined, soul: 's_x' });
   const steps = requestOf(['rule', 'add', 'world 08:00', 'act wave', 'wait 5m', '--name', 'morning', '--tell-end']);
   assert.deepEqual([steps.local, steps.steps, steps.name, steps.tellEnd], ['rule', ['act wave', 'wait 5m'], 'morning', true]);
-  // An event's acts are the schedule's change entry, as its JSON pattern.
-  assert.equal(requestOf(['rule', 'add', 'act-ended', 'act', 'wave']).when, '{"event":"client:act-ended"}');
+  // Words heard are the one event whose acts the schedule keeps (as its JSON pattern); any other event wakes.
+  assert.equal(requestOf(['rule', 'add', '{"event":"souls:said"}', 'act', 'wave']).when, '{"event":"souls:said"}');
+  for (const ev of ['act-ended', 'idle 30', 'soul-arrives', '{"event":"souls:move-ended"}']) {
+    assert.equal(requestOf(['rule', 'add', ev, 'act', 'wave']).refused, 'rule-when-do', ev);
+    assert.equal(requestOf(['rule', 'add', ev, 'act wave', 'wait 5m']).refused, 'rule-when-do', ev);
+  }
   // A wake: at a time, the schedule's; on an event or a thing's state, a wake rule with its cooldown.
   assert.equal(requestOf(['rule', 'add', '2026-12-09T08:00:00Z', 'wake', 'the', 'market', 'opens']).does, 'wake the market opens');
   assert.deepEqual(requestOf(['rule', 'add', 'idle 20', 'wake', 'look around', '--every', '1h']).req,
