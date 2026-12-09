@@ -15,6 +15,10 @@ export const ACT_WAIT_MARGIN_MS = 15_000;
 export const FOR_MOST_S = 3600;
 /** The longest `act --wait` waits, however long the act: past it, the answer says when the act ends and returns. */
 export const ACT_WAIT_LONGEST_MS = 300_000;
+/** soulsimulation/soul#200: the longest a walk still getting nearer is followed past its window. A command tool gives a
+ *  command two minutes by default (Claude Code's Bash, the playtest seats); an answer after that is never read, so the
+ *  wait ends well inside it, not arrived, with the receipt to wait on again. */
+export const FOLLOW_LONGEST_MS = 100_000;
 /** souls#7289: an act still getting there (its body nearer its target, or moving where the target has no distance) is
  *  followed past its wait until it ends, or until this long passes with no progress. */
 export const STALL_MS = 30_000;
@@ -100,8 +104,8 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     }
     const stalled = moving && now() - gained >= STALL_MS;
     const outlasts = outlastsWait && last?.answer === 'accepted';
-    // Within its window an act is waited for as before; past it, while it makes progress, at most ACT_WAIT_LONGEST_MS.
-    const over = (now() >= until && (!moving || stalled || now() >= started + Math.max(ms, ACT_WAIT_LONGEST_MS))) || outlasts;
+    // Within its window an act is waited for as before; past it, while it makes progress, at most FOLLOW_LONGEST_MS.
+    const over = (now() >= until && (!moving || stalled || now() >= started + Math.max(ms, FOLLOW_LONGEST_MS))) || outlasts;
     if (ENDED(last) || over || message) {
       // The last read closes the answer as any command does: the copy's version and what changed since the act.
       const r = await ask({ op: 'receipt', sequence: sent.sequence, part: true }, DAEMON_PATIENCE_MS);
