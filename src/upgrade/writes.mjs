@@ -8,8 +8,9 @@
 
 /** In the home: the client record, the client's own files, and what a crossing of a Soul of the earlier line keeps. */
 export const IN_HOME = [
-  ['config.json', 'the client record (client, previousClient, previousSkill, skippedClient, clientSite, clientLib); a crossing adds its world\'s gateway; a rollback restores the copy below'],
+  ['config.json', 'the client record (client, previousClient, previousSkill, skippedClient, clientSite, clientLib, skillSha256, skillEdited); a crossing adds its world\'s gateway; a rollback restores the copy below'],
   ['upgrade/config-last.json', 'config.json as it was, kept before an install changes anything'],
+  ['upgrade/skill-edited.md', 'souls#7207: bin/skill.md as an agent had changed it in place, kept whole before the install replaced it'],
   ['.gitignore', 'a home made by its first install gets one'],
   ['.client-check.json', 'the last answer of the home\'s site'],
   ['bin/eden.mjs', 'the client in use'],

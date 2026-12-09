@@ -505,7 +505,8 @@ function listenerOf() {
   return { streams: live.length, presence: awayControl.present() ? 'held' : 'none',
     since: live.length ? new Date(Math.min(...live.map((s) => s.at))).toISOString() : null, answer: listeningOf(soulDirOf(home, soul))?.answer ?? null,
     last: Number.isFinite(state.listenerLast) ? new Date(state.listenerLast).toISOString() : null,
-    ...(nextOn ? { next: { since: new Date(nextSince).toISOString(), waiting: [...nextReads].some((c) => !c?.destroyed) } } : {}) };
+    // souls#7229: `id`, the listener that holds it (each `next` run names itself), so a takeover can be seen done.
+    ...(nextOn ? { next: { id: nextListener, since: new Date(nextSince).toISOString(), waiting: [...nextReads].some((c) => !c?.destroyed) } } : {}) };
 }
 const note = (e) => {
   events.push(e);
