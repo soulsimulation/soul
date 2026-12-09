@@ -2352,7 +2352,7 @@ async function answer(req, conn = null) {
       const clock = clockOf(copy);
       return {
         clock, worldUs: worldNow(clock),
-        ok: true, ...(req.peek === true ? {} : recoveredOnce('status')), soul, pid: process.pid, world: seat.world, worldName: seat.worldName ?? null, connected: signedIn, cursor: state.cursor,
+        ok: true, ...(req.peek === true || req.keep === true ? {} : recoveredOnce('status')), soul, pid: process.pid, world: seat.world, worldName: seat.worldName ?? null, connected: signedIn, cursor: state.cursor,
         ...(replacedAt !== null ? { replaced: { at: new Date(replacedAt).toISOString(), say: `Another client of this Soul connected (the last to connect wins). This one signs in again at its next command, or by itself once the other has gone (it checks every ${Math.round(REPLACED_RETRY_MS / 60_000) || 1} min).` } } : {}),
         sequence: state.sequence, unanswered: state.unanswered, queued: queued.length, ...counts,
         syncing: syncing !== null, syncs, roots: JSON.parse(copy.roots()),
@@ -2977,13 +2977,16 @@ const server = createServer((c) => {
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
           // souls#7173: nor the log page's `log`.
           const check = op === 'pending' || op === 'away' || op === 'presence' || op === 'log' || !!asked?.away || (op === 'status' && asked?.peek === true);
+          // souls#7257: the turn-end hook's `status` with `keep` (a turn it may let end) takes nothing handed once
+          // either, so that is served at the next turn's start or by the listener; the owner's words still ride in it.
+          const takes = !check && !(op === 'status' && asked?.keep === true);
           saveWakesIfChanged();
           // R9: the reflexes that fired since the answer before, in this one's `changed`.
-          const fired = check ? [] : reflexes.changed();
+          const fired = takes ? reflexes.changed() : [];
           if (fired.length) out.changed = { ...(out.changed ?? {}), reflexes: fired };
           if (asked?.planPaused) out.plan = asked.planPaused;
           // R15: what the schedule missed while the daemon was off, once, in the next answer.
-          if (!check && state.schedule.missed.length) {
+          if (takes && state.schedule.missed.length) {
             out.missed = { note: MISSED_NOTE, entries: state.schedule.missed.splice(0) };
             save();
           }
