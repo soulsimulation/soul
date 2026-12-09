@@ -471,11 +471,10 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   const held = roles.find((r) => r.held.some((b) => mine.includes(b)));
   if (req.leave) {
     if (!held) return no('not-joined', `you hold no place at the ${word} (${id}): \`look\``);
-    // souls#6714: the role's leave is always taken: an exit need the thing does not meet now (the music still on) is
-    // met first by the role's own form that sets it (`first`, sent before the exit form).
-    const now = held.ready ? stateOf(row, stateDefsOf(entryOf(row))) : {};
-    const first = (held.ready ?? []).filter((r) => !fieldIs(now[r.field], r.is)).map((r) => `${r.form}:${id}`);
-    return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`], ...(first.length ? { first } : {}) };
+    // souls#6714: the role's leave is always taken: an exit need on the thing's state the role's own form meets (the
+    // music off) is read at send time, as a part's `while` is, and that form is sent first when it does not hold.
+    const ready = (held.ready ?? []).map((r) => ({ field: r.field, is: r.is, act: `${r.form}:${id}` }));
+    return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`], ...(ready.length ? { ready } : {}) };
   }
   if (held) return no('already-joined', `you are the ${held.role} at the ${word} (${id}) already: to go, \`leave ${id}\``);
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
@@ -544,10 +543,13 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
   const asked = { op: 'join', step: 'plan', activity: req.activity, ...(req.place !== undefined ? { place: req.place } : {}), ...(req.leave ? { leave: true } : {}) };
   plan ??= await ask(asked);
   const skip = [], passed = [];
-  // souls#6714: a leave whose exit form needs the thing's state set first (the music stopped): that form, then the exit
-  for (const act of req.leave && plan?.ok === true ? plan.first ?? [] : []) {
-    const done = await end({ op: 'act', acts: [act] });
-    if (done?.ok !== true || done.stillRunning) return { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.thing}) is as it was; ${act.split(':')[0]}, sent first, did not end` };
+  // souls#6714: a leave whose exit form needs the thing's state that the role's own form sets (the music off): read
+  // now, and when it does not hold, that form first, then the exit
+  for (const r of req.leave && plan?.ok === true ? plan.ready ?? [] : []) {
+    const now = await ask({ op: 'join', step: 'part', activity: plan.thing, field: r.field, is: r.is });
+    if (now?.ok === true && now.holds) continue;
+    const done = await end({ op: 'act', acts: [r.act] });
+    if (done?.ok !== true || done.stillRunning) return { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.thing}) is as it was; ${r.act.split(':')[0]}, sent first, did not end` };
   }
   for (let races = 0; ;) {
     if (plan?.ok !== true) return plan;
