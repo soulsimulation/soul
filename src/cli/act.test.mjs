@@ -16,6 +16,7 @@ import { decode } from '../brief/copy.mjs';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { ACT_WAIT_LONGEST_MS, ACT_WAIT_MS, actEnd, actWaitMs, forSeconds, lookParams, pairingState, requestOf, riseFirst, worldOf } from './souls.mjs';
+import { FOLLOW_LONGEST_MS } from './act-wait.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -165,12 +166,13 @@ test('souls#7289: --wait follows a walk still getting nearer past 60 s, and a st
   const early = await actEnd(walk(10_000), sent, clock);
   assert.ok(t >= 60_000 && t < 61_000, String(t));
   assert.match(early.detail, /^not arrived yet: don't report this done\. It got no nearer in the last 30 s/);
-  // Still getting nearer at 300 s (a walk of 600 s): the longest wait ends it, not arrived.
+  // Still getting nearer at 100 s (a walk of 600 s): answered not arrived, inside the two minutes a command tool gives a
+  // command; an answer after them is never read (soulsimulation/soul#200: a walk to the lighthouse printed nothing)
   t = 0;
   const slow = async (r) => ({ ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted' }] }, ...(r.quiet ? { near_m: Math.round((900 - 1.2 * t / 1000) * 10) / 10 } : {}) });
   const capped = await actEnd(slow, sent, clock);
-  assert.ok(t >= 300_000 && t < 301_000, String(t));
-  assert.match(capped.detail, /^not arrived yet: don't report this done\. Still on its way after 300 s/);
+  assert.ok(t >= FOLLOW_LONGEST_MS && t < FOLLOW_LONGEST_MS + 1000 && t < 120_000, String(t));
+  assert.match(capped.detail, /^not arrived yet: don't report this done\. Still on its way after 100 s .*`receipt 7 --wait`/);
   // A walk to a place with no distance: moving is progress. Here it moves for 75 s, then ends.
   t = 0;
   const moving = await actEnd(async (r) => ({ ok: true, receipt: { sequence: 7, answers: t >= 75_000 ? [{ answer: 'receipt' }] : [{ answer: 'accepted' }] }, ...(r.quiet ? { at_m: [t / 1000, 0] } : {}) }), sent, clock);
