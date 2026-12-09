@@ -1,0 +1,304 @@
+// soulsimulation/souls#6466: adopt an asset. One verb takes a god's own model file to a usable kind:
+//
+//   god adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at x,z | --near <id>)]
+//
+// - **Checked here first.** The file is read in this client (the GLB's JSON chunk and, for the tops, its own
+//   triangles; no mesh library): its bytes, triangles and texture sides against the world's limits (the gateway's
+//   `assets::check::Limits`), refused before anything is sent (`adopt.too-large`, `adopt.too-many-triangles`,
+//   `adopt.texture-too-large`), each with the limit and the file's own number.
+// - **Uploaded**, as `upload` does; a held upload is `adopt.held` (kept, nothing defined: the world's host releases it).
+// - **A record of its own.** Its bounds are the model's, base-centred as the world fits a model; one walk box over
+//   them (`geometry.solids_mm`), so the thing is solid; the world's measured walkable tops as floors (`withTops`,
+//   souls#6468). Without `--like` it is solid scenery with a card.
+// - **`--like <kind>`** borrows that kind's forms, state, links, text and card, from the home's library, and fits its
+//   slots and points to the model by what they are, never by the kind's name: each slot a body sits or lies in goes on
+//   the model's seat (its largest flat top 350 to 550 mm up, measured here from its triangles: SEATDEF, a seat's height
+//   comes from the model, never typed in), spread along the seat's length, its stand point 450 mm out the way the
+//   borrowed kind's was (further when the model is deeper); each slot a thing rests in goes on the measured top nearest
+//   its scaled height; every other point is scaled from the borrowed kind's bounds to the model's, a stand point set
+//   on the ground outside the model. Every point and slot keeps its name, so no borrowed form names one the record
+//   lacks. A kind with a seat on a model with no seat-high top is refused `adopt.no-seat`, before the upload.
+// - **Kept and defined.** The record is printed and saved as `<home>/kinds-own/<namespace>.<name>.json`, to edit and
+//   `define` again (a new revision); then defined as `define` does, then placed when asked (`--at` on the open ground,
+//   or `--near`, souls#6463).
+
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join, resolve as absolute } from 'node:path';
+
+/** The world's limits on a model (souls, v2/crates/assets/src/check.rs `Limits::default`). */
+export const LIMITS = { bytes: 3_000_000, triangles: 80_000, side: 2_048 };
+/** A seat's height band, mm, and how far a stand point is from it. */
+export const SEAT_MM = [350, 550], STAND_MM = 450;
+/** The smallest flat top this measures, mm² (a stool's seat is about 0.1 m²). */
+const TOP_LEAST_MM2 = 20_000;
+/** Namespaces that are the world's, never a god's own. */
+const NOT_OWN = new Set(['eden', 'souls']);
+
+const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
+const usage = (detail) => refused('usage', detail);
+const takeOpt = (args, name) => { const k = args.indexOf(name); if (k < 0) return undefined; const v = args[k + 1]; args.splice(k, 2); return v; };
+const HOW = 'adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at x,z | --near <id>)]';
+
+/** `adopt`'s words: `{ file, kind, like?, place? }`. */
+export function adoptOf(words) {
+  const args = [...words];
+  const kind = takeOpt(args, '--name'), like = takeOpt(args, '--like'), near = takeOpt(args, '--near'), at = takeOpt(args, '--at');
+  const p = args.indexOf('--place');
+  if (p >= 0) args.splice(p, 1);
+  if (args.length !== 1 || !/\.glb$/i.test(args[0]) || !kind) throw usage(HOW);
+  const m = /^([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)$/.exec(kind);
+  if (!m) throw refused('adopt.name', `--name is <namespace:name>, lower case, e.g. mine:${kind.replace(/[^a-z0-9_]/g, '_').replace(/^[^a-z]+/, '') || 'chair'}`);
+  if (NOT_OWN.has(m[1])) throw refused('adopt.name', `${m[1]}: is the world's namespace; name it in your own, e.g. mine:${m[2]}`);
+  if (p < 0 && (near !== undefined || at !== undefined)) throw usage(`--at and --near go with --place: ${HOW}`);
+  if (p >= 0 && (near === undefined) === (at === undefined)) throw usage(`--place takes --at x,z or --near <id>: ${HOW}`);
+  let place;
+  if (at !== undefined) {
+    const xz = String(at).split(',').map(Number);
+    if (xz.length !== 2 || !xz.every(Number.isFinite)) throw usage('--at x,z: metres on the open ground');
+    place = { at: xz };
+  } else if (near !== undefined) place = { near };
+  return { file: absolute(args[0]), kind, ...(like ? { like } : {}), ...(place ? { place } : {}) };
+}
+
+// ---------------------------------------------------------------- the model, read here
+
+const COMPONENT = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
+const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
+function local(n) {
+  if (Array.isArray(n.matrix) && n.matrix.length === 16) return n.matrix;
+  const [tx, ty, tz] = n.translation ?? [0, 0, 0], [x, y, z, w] = n.rotation ?? [0, 0, 0, 1], [sx, sy, sz] = n.scale ?? [1, 1, 1];
+  return [(1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + w * z) * sx, 2 * (x * z - w * y) * sx, 0,
+    2 * (x * y - w * z) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + w * x) * sy, 0,
+    2 * (x * z + w * y) * sz, 2 * (y * z - w * x) * sz, (1 - 2 * (x * x + y * y)) * sz, 0, tx, ty, tz, 1];
+}
+const apply = (m, [x, y, z]) => [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]];
+
+/** A PNG's or a JPEG's width and height, or null. */
+export function imageSize(b) {
+  if (b.length >= 24 && b.readUInt32BE(0) === 0x89504e47) return [b.readUInt32BE(16), b.readUInt32BE(20)];
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
+    for (let i = 2; i + 9 < b.length;) {
+      if (b[i] !== 0xff) { i++; continue; }
+      const mk = b[i + 1], len = b.readUInt16BE(i + 2);
+      if (mk >= 0xc0 && mk <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mk)) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
+      i += 2 + len;
+    }
+  }
+  return null;
+}
+
+/**
+ * What the client reads of a GLB: `{ bytes, triangles, textures: [[w, h]], bounds_mm, tops, measured }`. Triangles are
+ * counted as the world counts them (each primitive once: a list's count / 3, a strip's or fan's count - 2). Bounds are
+ * the model's box in its scene, mm. `tops` are its upward flat faces (`{top_mm, size_mm, at_mm, area_mm2}`, the model
+ * base-centred as the world fits it: x and z about the box's middle, y from its base), read from its float positions;
+ * `measured` is false for a model packed so they cannot be read here (then `tops` is empty).
+ */
+export function glbFacts(buf) {
+  if (buf.length < 20 || buf.toString('latin1', 0, 4) !== 'glTF' || buf.toString('latin1', 16, 20) !== 'JSON') throw refused('adopt.not-a-model', 'not a GLB (binary glTF 2.0) file');
+  const jl = buf.readUInt32LE(12);
+  let json;
+  try { json = JSON.parse(buf.subarray(20, 20 + jl).toString('utf8')); } catch { throw refused('adopt.not-a-model', 'the GLB\'s JSON chunk does not read'); }
+  const at = 20 + jl, bin = buf.length >= at + 8 && buf.toString('latin1', at + 4, at + 8) === 'BIN\0' ? buf.subarray(at + 8, at + 8 + buf.readUInt32LE(at)) : null;
+  const acc = json.accessors ?? [], views = json.bufferViews ?? [];
+  let triangles = 0;
+  for (const mesh of json.meshes ?? []) for (const p of mesh.primitives ?? []) {
+    const n = acc[p.indices ?? p.attributes?.POSITION]?.count ?? 0, mode = p.mode ?? 4;
+    triangles += mode === 4 ? Math.floor(n / 3) : mode === 5 || mode === 6 ? Math.max(n - 2, 0) : 0;
+  }
+  const viewBytes = (i) => { const v = views[i]; return v && bin ? bin.subarray(v.byteOffset ?? 0, (v.byteOffset ?? 0) + v.byteLength) : null; };
+  const textures = (json.images ?? []).map((im) => (im.bufferView !== undefined ? imageSize(viewBytes(im.bufferView) ?? Buffer.alloc(0)) : null)).filter(Boolean);
+
+  const packed = (json.extensionsRequired ?? []).some((e) => /meshopt|draco|quantization/i.test(e));
+  const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  const grow = (p) => { for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], p[k]); hi[k] = Math.max(hi[k], p[k]); } };
+  const ups = new Map();
+  let measured = !packed && !!bin;
+  const read = (a) => {
+    const v = views[a?.bufferView];
+    if (!a || !v || a.sparse || !bin) return null;
+    const size = COMPONENT[a.componentType], parts = { SCALAR: 1, VEC3: 3 }[a.type];
+    if (!size || !parts) return null;
+    const stride = v.byteStride ?? size * parts, start = (v.byteOffset ?? 0) + (a.byteOffset ?? 0);
+    const get = { 5126: (o) => bin.readFloatLE(o), 5125: (o) => bin.readUInt32LE(o), 5123: (o) => bin.readUInt16LE(o), 5121: (o) => bin[o] }[a.componentType];
+    if (!get || start + stride * (a.count - 1) + size * parts > bin.length) return null;
+    return (i, k = 0) => get(start + i * stride + k * size);
+  };
+  const visit = (i, parent, depth) => {
+    const n = json.nodes?.[i];
+    if (!n || depth > 64) return;
+    const m = mul(parent, local(n));
+    for (const p of json.meshes?.[n.mesh]?.primitives ?? []) {
+      const pa = acc[p.attributes?.POSITION];
+      if (!pa) continue;
+      if (Array.isArray(pa.min) && Array.isArray(pa.max)) {
+        for (let c = 0; c < 8; c++) grow(apply(m, [c & 1 ? pa.max[0] : pa.min[0], c & 2 ? pa.max[1] : pa.min[1], c & 4 ? pa.max[2] : pa.min[2]]));
+      }
+      if (!measured) continue;
+      const pos = pa.componentType === 5126 && pa.type === 'VEC3' ? read(pa) : null;
+      const ix = p.indices !== undefined ? read(acc[p.indices]) : (k) => k;
+      if (!pos || !ix) { measured = false; continue; }
+      if ((p.mode ?? 4) !== 4) continue;
+      const count = p.indices !== undefined ? acc[p.indices].count : pa.count;
+      const vert = (k) => apply(m, [pos(ix(k), 0), pos(ix(k), 1), pos(ix(k), 2)]);
+      for (let t = 0; t + 2 < count; t += 3) {
+        const a = vert(t), b = vert(t + 1), c = vert(t + 2);
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const nx = u[1] * w[2] - u[2] * w[1], ny = u[2] * w[0] - u[0] * w[2], nz = u[0] * w[1] - u[1] * w[0], len = Math.hypot(nx, ny, nz);
+        if (!(len > 0) || ny / len < 0.97) continue;
+        const y = Math.round(((a[1] + b[1] + c[1]) / 3) * 100), g = ups.get(y) ?? { area: 0, lo: [Infinity, Infinity], hi: [-Infinity, -Infinity] };
+        g.area += len / 2;
+        for (const q of [a, b, c]) { g.lo = [Math.min(g.lo[0], q[0]), Math.min(g.lo[1], q[2])]; g.hi = [Math.max(g.hi[0], q[0]), Math.max(g.hi[1], q[2])]; }
+        ups.set(y, g);
+      }
+    }
+    for (const c of n.children ?? []) visit(c, m, depth + 1);
+  };
+  const ident = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const children = new Set((json.nodes ?? []).flatMap((n) => n.children ?? []));
+  const roots = json.scenes?.[json.scene ?? 0]?.nodes ?? (json.nodes ?? []).map((_, i) => i).filter((i) => !children.has(i));
+  for (const r of roots) visit(r, ident, 0);
+  if (!Number.isFinite(lo[0])) throw refused('adopt.not-a-model', 'the model has no positions with a box (accessor min and max) to measure');
+  const mm = (v) => Math.round(v * 1000), cx = (lo[0] + hi[0]) / 2, cz = (lo[2] + hi[2]) / 2;
+  const tops = measured ? [...ups.entries()].map(([y, g]) => ({
+    top_mm: mm(y / 100 - lo[1]), area_mm2: Math.round(g.area * 1e6), size_mm: [mm(g.hi[0] - g.lo[0]), mm(g.hi[1] - g.lo[1])],
+    at_mm: [mm((g.lo[0] + g.hi[0]) / 2 - cx), mm((g.lo[1] + g.hi[1]) / 2 - cz)],
+  })).filter((t) => t.top_mm >= 20 && t.area_mm2 >= TOP_LEAST_MM2).sort((a, b) => a.top_mm - b.top_mm) : [];
+  return { bytes: buf.length, triangles, textures, bounds_mm: [mm(hi[0] - lo[0]), mm(hi[1] - lo[1]), mm(hi[2] - lo[2])], tops, measured };
+}
+
+/** The first of the world's limits the model is over, as a refusal with the limit and its own number; else null. */
+export function overLimit(f) {
+  if (f.bytes > LIMITS.bytes) return refused('adopt.too-large', `the model is ${f.bytes.toLocaleString('en')} bytes; a world takes at most ${LIMITS.bytes.toLocaleString('en')}`, { limit: LIMITS.bytes, yours: f.bytes });
+  if (f.triangles > LIMITS.triangles) return refused('adopt.too-many-triangles', `the model has ${f.triangles.toLocaleString('en')} triangles; a world takes at most ${LIMITS.triangles.toLocaleString('en')}`, { limit: LIMITS.triangles, yours: f.triangles });
+  const side = Math.max(0, ...f.textures.flat());
+  if (side > LIMITS.side) return refused('adopt.texture-too-large', `a texture is ${side} px on a side; a world takes at most ${LIMITS.side}`, { limit: LIMITS.side, yours: side });
+  return null;
+}
+
+// ---------------------------------------------------------------- the record
+
+const round = (v) => Math.round(v);
+/**
+ * The record of `kind` for the model `facts` (`glbFacts`), borrowing `like`'s forms when given: `{ record, fitted }`.
+ * Pure. Refused `adopt.no-seat` when `like` has a slot a body sits or lies in and the model has no top in SEAT_MM.
+ */
+export function fitRecord({ kind, facts, like = null, model = 'upload:pending' }) {
+  const [w, h, d] = facts.bounds_mm, hw = round(w / 2), hd = round(d / 2);
+  const name = kind.split(':')[1].replaceAll('_', ' ');
+  const record = { format: 'souls-entry/1', kind, owner: 'thing',
+    geometry: { bounds_mm: [w, h, d], solids_mm: [[0, 0, hw, hd, 0, 0, h]] }, looks: { model } };
+  if (!like) {
+    return { record: { ...record, text: { card: `A ${name}, of the god's own model: solid, to look at.`, scenery: 'scenery' }, card: { text: 'card', category: 'scenery' } }, fitted: { like: null } };
+  }
+  const lb = like.geometry?.bounds_mm ?? [w, h, d];
+  const s = [w / (lb[0] || w), h / (lb[1] || h), d / (lb[2] || d)];
+  const scaled = (p) => [round(p[0] * s[0]), round(p[1] * s[1]), round(p[2] * s[2])];
+  const points = Object.fromEntries(Object.entries(like.points ?? {}).map(([k, p]) => [k, { ...p, ...(Array.isArray(p.at_mm) ? { at_mm: scaled(p.at_mm) } : {}) }]));
+  const slots = Object.fromEntries(Object.entries(like.slots ?? {}).map(([k, v]) => [k, { ...v }]));
+  const fitted = { like: like.kind, seat: null, surfaces: {} };
+  const moved = new Set();
+
+  // Seats: every slot a body is in, spread along the model's seat, each stand point out the borrowed way.
+  const bodies = Object.entries(like.slots ?? {}).filter(([, v]) => v.admits === 'body');
+  if (bodies.length) {
+    const seat = facts.tops.filter((t) => t.top_mm >= SEAT_MM[0] && t.top_mm <= SEAT_MM[1]).sort((a, b) => b.area_mm2 - a.area_mm2)[0];
+    if (!seat) {
+      throw refused('adopt.no-seat', `${like.kind} has a seat, and this model has no flat top ${SEAT_MM[0]} to ${SEAT_MM[1]} mm up${facts.measured ? `: its tops are ${facts.tops.map((t) => `${t.top_mm} mm`).join(', ') || 'none'}` : ' that this client can read (a packed model)'}; nothing was defined`,
+        { tops: facts.tops.map((t) => t.top_mm) });
+    }
+    const axis = seat.size_mm[0] >= seat.size_mm[1] ? 0 : 1, along = axis === 0 ? 0 : 2;
+    const order = [...bodies].sort((a, b) => (a[1].at_mm?.[along] ?? 0) - (b[1].at_mm?.[along] ?? 0));
+    order.forEach(([k, v], i) => {
+      const spot = [...seat.at_mm];
+      spot[axis] = round(seat.at_mm[axis] - seat.size_mm[axis] / 2 + (seat.size_mm[axis] * (i + 0.5)) / order.length);
+      slots[k] = { ...v, at_mm: [spot[0], seat.top_mm, spot[1]] };
+      const was = like.points?.[v.stand];
+      if (!was) return;
+      let dir = [(was.at_mm?.[0] ?? 0) - (v.at_mm?.[0] ?? 0), (was.at_mm?.[2] ?? 0) - (v.at_mm?.[2] ?? 0)];
+      const len = Math.hypot(...dir);
+      dir = len > 0 ? [dir[0] / len, dir[1] / len] : [0, 1];
+      // Out of the model's box along dir, then a body's room beyond it.
+      const out = Math.min(...[[0, hw], [1, hd]].filter(([k2]) => Math.abs(dir[k2]) > 1e-6).map(([k2, half]) => (Math.sign(dir[k2]) * half - spot[k2]) / dir[k2]));
+      const far = Math.max(STAND_MM, out + 250);
+      points[v.stand] = { ...was, at_mm: [round(spot[0] + dir[0] * far), 0, round(spot[1] + dir[1] * far)] };
+      moved.add(v.stand);
+    });
+    fitted.seat = { top_mm: seat.top_mm, at_mm: seat.at_mm, size_mm: seat.size_mm, seats: order.length };
+  }
+  // Surfaces: every slot a thing rests in, on the measured top nearest its scaled height.
+  for (const [k, v] of Object.entries(like.slots ?? {}).filter(([, v]) => v.admits !== 'body')) {
+    const p = scaled(v.at_mm ?? [0, 0, 0]), top = [...facts.tops].sort((a, b) => Math.abs(a.top_mm - p[1]) - Math.abs(b.top_mm - p[1]))[0];
+    if (!top) { slots[k] = { ...v, at_mm: p }; continue; }
+    const inside = (c, k2) => Math.min(Math.max(c, top.at_mm[k2] - top.size_mm[k2] / 2 + 50), top.at_mm[k2] + top.size_mm[k2] / 2 - 50);
+    slots[k] = { ...v, at_mm: [round(inside(p[0], 0)), top.top_mm, round(inside(p[2], 1))] };
+    fitted.surfaces[k] = top.top_mm;
+  }
+  // Stand points not moved with a seat: on the ground, outside the model.
+  for (const [k, p] of Object.entries(points)) {
+    if (moved.has(k) || p.role !== 'stand' || !Array.isArray(p.at_mm)) continue;
+    let [x, , z] = p.at_mm;
+    if (Math.abs(x) < hw + 200 && Math.abs(z) < hd + 200) {
+      if (Math.abs(x) / (hw || 1) > Math.abs(z) / (hd || 1)) x = Math.sign(x || 1) * (hw + 300); else z = Math.sign(z || 1) * (hd + 300);
+    }
+    points[k] = { ...p, at_mm: [x, 0, z] };
+  }
+  const borrowed = Object.fromEntries(['state', 'links', 'forms', 'text', 'card'].filter((k) => like[k] !== undefined).map((k) => [k, like[k]]));
+  return {
+    record: { ...record, ...borrowed, ...(Object.keys(points).length ? { points } : {}), ...(Object.keys(slots).length ? { slots } : {}),
+      ...(borrowed.card ? {} : { text: { card: `A ${name}, of the god's own model.`, ...(like.text ?? {}) }, card: { text: 'card', category: 'scenery' } }) },
+    fitted,
+  };
+}
+
+/** Where `adopt` keeps a record in the god's home, to edit and define again. */
+export const ownRecord = (home, kind) => join(home, 'kinds-own', `${kind.replace(':', '.')}.json`);
+
+// ---------------------------------------------------------------- the verb
+
+/**
+ * `adopt`, in order: the file read and held to the limits; `--like`'s kind found and fitted (adopt.no-seat stops here,
+ * nothing sent); uploaded; the record's tops and model written; saved; defined; placed when asked. `io`: `ask` (the
+ * creator's daemon), `library` (the home's kinds), `keepUpload` and `withTops` (souls-god.mjs, souls#6468) and `place`
+ * (`(kind, record, where) => answer`). Gives the answer to print.
+ */
+export async function runAdopt(a, { home, ask, library, keepUpload, withTops, place }) {
+  if (!existsSync(a.file) || !statSync(a.file).isFile()) throw refused('adopt.no-file', `${a.file} is not a file here`);
+  const facts = glbFacts(readFileSync(a.file));
+  const over = overLimit(facts);
+  if (over) throw over;
+  let like = null;
+  if (a.like) {
+    like = library.find((e) => e.kind === a.like || e.kind.split('@')[0] === a.like || e.kind.split(':').pop() === a.like) ?? null;
+    if (!like) throw refused('adopt.unknown-kind', `no kind ${a.like} in this home's library: \`find <words>\` names one`);
+  }
+  const { record, fitted } = fitRecord({ kind: a.kind, facts, like });
+
+  const up = await ask({ op: 'upload', path: a.file }, 120_000);
+  if (up?.ok === false) return up;
+  const kept = keepUpload(home, up);
+  if (up.state === 'held') {
+    return { ok: false, code: 'adopt.held', hash: up.hash, detail: 'the world holds every upload for its host to review: the model is kept, and nothing is defined until the world\'s host releases it; adopt it again then' };
+  }
+  record.looks.model = `upload:${up.hash}`;
+  let floors = { floors_written: 0 };
+  try {
+    const t = withTops(record, up);
+    Object.assign(record, t.record);
+    floors = { floors_written: t.written, ...(t.too_high.length ? { not_written: t.too_high } : {}) };
+  } catch (e) { floors = { floors_written: 0, tops: e.code ?? 'not measured' }; }
+
+  const file = ownRecord(home, a.kind);
+  mkdirSync(join(home, 'kinds-own'), { recursive: true });
+  writeFileSync(file, JSON.stringify(record, null, 2) + '\n');
+  const defined = await ask({ op: 'edit', ops: [{ op: 'define', name: 1, entry: JSON.stringify(record) }] });
+  const said = { ok: defined.ok !== false, kind: a.kind, hash: up.hash, ...(kept ?? {}), saved: `kinds-own/${a.kind.replace(':', '.')}.json`,
+    measured: { bounds_mm: facts.bounds_mm, triangles: facts.triangles, tops_mm: facts.tops.map((t) => t.top_mm) }, fitted, ...floors,
+    defined, record, edit: `edit kinds-own/${a.kind.replace(':', '.')}.json, then \`define\` it: a new revision` };
+  if (defined.ok === false) return { ...said, code: defined.code ?? 'adopt.define', detail: defined.detail ?? 'the world refused the record' };
+  if (a.place) {
+    const placed = await place(a.kind, record, a.place);
+    return { ...said, ok: placed?.ok !== false, placed, ...(placed?.ok === false ? { code: placed.code, detail: placed.detail } : {}) };
+  }
+  return said;
+}

@@ -28,9 +28,7 @@
     {"run": "place eden:lamp_post --in {ground} --at {x},0,{z+1.5} --row 10 --gap 3"}
   ],
   "model-seat": [
-    {"run": "upload seat.glb", "keep": {"hash": "hash"}},
-    {"run": "batch '[{\"op\":\"define\",\"entry\":{\"format\":\"souls-entry/1\",\"kind\":\"props:model_seat\",\"owner\":\"thing\",\"points\":{\"front\":{\"role\":\"stand\",\"at_mm\":[0,0,500],\"yaw_mdeg\":180000}},\"slots\":{\"seat\":{\"admits\":\"body\",\"posture\":\"sit\",\"most\":1,\"at_mm\":[0,450,0],\"stand\":\"front\"}},\"geometry\":{\"bounds_mm\":[440,950,420]},\"forms\":{\"sit\":{\"who\":\"anyone\",\"starts\":\"act\",\"takes\":{\"seat\":{\"type\":\"slot\",\"select\":{\"of\":\"free_slots\",\"in\":\"this\",\"anchor\":\"me\",\"order\":\"nearest\",\"rank\":1}}},\"needs\":[{\"need\":\"slot_free\",\"slot\":{\"arg\":\"seat\"}}],\"steps\":[{\"step\":\"walk_to\",\"point\":{\"arg\":\"seat\"}},{\"step\":\"sit\",\"slot\":{\"arg\":\"seat\"}}],\"effects\":[{\"change\":\"reparent\",\"what\":\"actor\",\"into\":{\"arg\":\"seat\"},\"event\":\"sat_down\"}]}},\"looks\":{\"model\":\"upload:{hash}\"},\"text\":{\"card\":\"A seat made from an imported model.\"},\"card\":{\"text\":\"card\",\"category\":\"furniture\",\"synonyms\":[\"seat\"]}}}]'", "keep": {"kind": "defines.0"}},
-    {"run": "free 3x3 --near -6,6", "keep": {"x": "at.0", "z": "at.1"}},
-    {"run": "place {kind} --in {ground} --at {x},0,{z} --title 'Model seat'"}
+    { "run": "free 3x3 --near -6,6", "keep": { "x": "at.0", "z": "at.1" } },
+    { "run": "adopt seat.glb --name props:model_seat --like eden:chair --place --at {x},{z}" }
   ]
 }

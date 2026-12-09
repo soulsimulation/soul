@@ -9,7 +9,7 @@
 // The real anchor is on the world's real line, µs from the Unix epoch as the world's machine read it; this machine's
 // clock stands in for it. R15's scheduler and R15b's world-time triggers read `clockOf` and `worldNow`.
 
-import { decode } from '../brief/copy.mjs';
+import { allFields, decode } from '../brief/copy.mjs';
 
 export const F_CLOCK_WORLD = 66, F_CLOCK_REAL = 67, F_CLOCK_RATE = 68;
 
@@ -31,7 +31,8 @@ export function clockOf(copy) {
     const bytes = copy.record(hash);
     if (!bytes) continue;
     const m = decode(bytes);
-    const c = clockOfFields(m instanceof Map ? m.get(6) : null);
+    // souls#6687: a node's larger fields may be records of their own (key 0); read through them.
+    const c = clockOfFields(m instanceof Map ? allFields(copy, m) : null);
     if (c) return c;
   }
   return null;

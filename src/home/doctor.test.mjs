@@ -165,6 +165,12 @@ test('the client file: missing, or an old copy, is refreshed from the other and 
   put(folder, '#!/usr/bin/env node\n// the earlier line: no FILES\nconst VERSION = "2.36.1";\n', 0o755);
   assert.match((await doctorCommand(home, [], { get: none })).problems[0].say, /a client of the earlier line/);
 
+  // souls#7088: a soul-line copy older than the home's soul-line client is its launcher: it hands every command over.
+  const soulLine = (v) => `#!/usr/bin/env node\nconst VERSION = "${v}";\nconst LINE = "soul";\nconst FILES = {};\n`;
+  put(bin, soulLine('1.1.0'), 0o755); put(folder, soulLine('1.0.0'), 0o755);
+  assert.deepEqual((await doctorCommand(home, [], { get: none })).problems, [], 'the launcher is not an old copy');
+  put(bin, client('0.155.0'), 0o755);
+
   rmSync(bin); put(folder, client('0.155.0'), 0o755);
   const noBin = await doctorCommand(home, ['--fix'], { get: none });
   assert.deepEqual(noBin.fixed.map((f) => f.case), ['client-missing']);

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { rowsOf } from '../brief/copy.mjs';
 import { kindsHeld, kindsIn } from '../check/state.mjs';
 import { nearestIds } from '../check/offers.mjs';
+import { leadOf } from '../together/join.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, heldBlank, noticeBoards, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 
@@ -28,7 +29,10 @@ export async function calendar(req) {
     if (!(hours > 0 && hours <= 168)) return { ok: false, code: 'whatson-usage', detail: 'whatson [--hours n]   (real hours, up to 168; default 3)' };
     return closing({ ok: true }, (rows) => {
       const t = worldTimeOf(cal, worldNow(clock));
-      return { ...(t ? { worldTime: t } : {}), ...whatsOn(calendarItems(copy, kinds), { ...view(rows), hours }), calendarNote: CALENDAR_NOTE, next: 'calendar interest <id>   (say you will come)' };
+      const out = whatsOn(calendarItems(copy, kinds), { ...view(rows), hours, led: ledThings(rows, kinds) });
+      // souls#6483: the first command is the join of what is on now: a programme's part, else an activity under way.
+      const go = out.programmes?.find((p) => p.now?.join)?.now.join ?? out.on.find((r) => r.join)?.join;
+      return { ...(t ? { worldTime: t } : {}), ...out, calendarNote: CALENDAR_NOTE, next: go ?? 'calendar interest <id>   (say you will come)' };
     });
   }
   const does = req.do ?? 'list';
@@ -62,6 +66,18 @@ export async function calendar(req) {
   if (first && first.ok !== true) return first;
   putUp({ first: first?.sequence ?? null, body, words, start, end }).catch((e) => note({ kind: 'calendar', what: 'failed', step: 'put-up', detail: String(e?.message ?? e).slice(0, 200) }));
   return { ok: true, sent: first ? `${board.form}:${board.id}` : null, ...(first ? { sequence: first.sequence } : {}), board: board?.id ?? null, then: 'the notice is written and put up as each step lands; wait reports a calendar event (posted, or failed and why)' };
+}
+
+/** souls#6483: the things in the copy whose lead role is held (`leadOf`): an activity under way there, anywhere in
+ *  the world (the copy has every role link), by id. */
+function ledThings(rows, kinds) {
+  const out = new Set();
+  for (const r of rows.values()) {
+    if (!r.linked) continue;
+    const entry = kinds[r.entry ?? r.kind];
+    if (entry?.roles && leadOf(r, entry)?.held.length) out.add(r.id);
+  }
+  return out;
 }
 
 /** An act's ending as its receipt shows it: refused (with the reason), ended (a receipt), or null while it goes on. */

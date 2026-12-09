@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { metresFrom } from '../daemon/reads.mjs';
 import { freeText, openNear, toJoinLines } from '../together/join.mjs';
-import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, thingParts, tokensOf, verbsOf } from './find.mjs';
+import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, thingParts, tokensOf, useWordOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
 const rows = [
@@ -241,6 +241,44 @@ test('K10: by scale: the place before a thing named for it, the thing asked for 
     assert.equal(find(rows, 'the fridge in the kitchen').found[0].id, 'fr');
     assert.equal(find(rows, 'fridge in eden house 1').found[0].id, 'fr', 'every word in its name: the fridge, not the house');
     assert.equal(find(rows, 'the lighthouse').found[0].id, 'lh', 'the word a name ends on is what it is');
+  }
+});
+
+// souls#6903: a building or place over the thing in it the words ask for, and a label's "by the X" as an X. Names
+// and kinds made up for the case, as a creator's pass gives them.
+const r6903 = [
+  { id: 'hall', name: 'Great Hall', kind: 'eden:hall', scale: 'building', uses: ['watch a film'], up: up(['dunes', 'Dunes', ['playa']]) },
+  { id: 'cine', name: 'Cinema', kind: 'eden:place', scale: 'place', uses: ['watch a film'], up: up(['hall', 'Great Hall'], ['dunes', 'Dunes', ['playa']]) },
+  { id: 'gal', name: 'Gallery', aliases: ['the monitors'], kind: 'eden:place', scale: 'place', up: up(['hall', 'Great Hall']) },
+  { id: 'scr', name: 'projection screen', aliases: ['screen'], kind: 'eden:projection', scale: 'thing', up: up(['cine', 'Cinema'], ['hall', 'Great Hall']) },
+  { id: 'mon', name: 'monitors', aliases: ['gallery-monitors'], kind: 'eden:gallery_monitors', scale: 'thing', up: up(['gal', 'Gallery'], ['hall', 'Great Hall']) },
+  { id: 'club', name: 'Clubhouse', kind: 'eden:clubhouse', scale: 'building', uses: ['listen to music'], up: up(['dunes', 'Dunes', ['playa']]) },
+  { id: 'spk', name: 'east speaker', kind: 'eden:speaker', scale: 'thing', up: up(['club', 'Clubhouse'], ['dunes', 'Dunes', ['playa']]) },
+  { id: 'baths', name: 'Showers', kind: 'eden:shower_house', scale: 'building' },
+  { id: 'bay', name: 'North Bay', aliases: ['north shower'], kind: 'eden:room', scale: 'place', up: up(['baths', 'Showers']) },
+  { id: 'sofa', name: 'red sofa', kind: 'eden:sofa', scale: 'thing' },
+  { id: 'chair', name: 'chair by the sofa', kind: 'eden:chair', scale: 'thing' },
+  { id: 'green', name: 'Village Green', aliases: ['lab-start'], kind: 'eden:place', scale: 'region' },
+  { id: 'study', name: 'Reading Room', aliases: ['lab-reading-room'], kind: 'eden:lab_hall', scale: 'building' },
+  { id: 'ph', name: 'Pond Hall', aliases: ['lab-pond-hall'], kind: 'eden:hall', scale: 'building', up: up(['green', 'Village Green']) },
+  { id: 'phd', name: 'pond hall door', aliases: ['lab-pond-hall-door-1'], kind: 'eden:door', scale: 'part', up: up(['ph', 'Pond Hall'], ['green', 'Village Green']) },
+];
+
+test('souls#6903: the thing the words ask for before the building or place it is in, and a label by what it stands next to', () => {
+  for (const rows of [r6903, new Map(r6903.map((r) => [r.id, r]))]) {
+    const kinds = { 'eden:speaker': { forms: { play_music: {} } } }, first = (words) => find(rows, words, { kinds }).found[0]?.id;
+    assert.equal(first('somewhere to watch a film'), 'cine', 'a place and the building it is in fit as well: the place in it');
+    assert.equal(first('monitors in the gallery'), 'mon', 'its kind says monitors too, and it is in the gallery');
+    assert.equal(first('something to play music through'), 'spk', '"play" is no "playa" the clubhouse stands in');
+    assert.equal(first('a free shower'), 'bay', 'a name said in the plural names a place of them');
+    assert.equal(first('the sofa'), 'sofa', '"chair by the sofa" is a chair');
+    assert.equal(first('the lab'), 'study', 'a word its kind says too');
+    assert.ok(find(rows, 'the lab', { kinds }).tied > 1, 'an order only: rows that fit equally stay tied, so an act never guesses');
+    const lab = find(rows, 'the lab', { kinds }).found.map((r) => r.id);
+    assert.ok(lab.indexOf('ph') < lab.indexOf('phd'), 'a door named as its hall and more stays after its hall');
+    assert.ok(lab.indexOf('ph') < lab.indexOf('green'), 'the hall before the green it stands in');
+    assert.equal(first('the showers'), 'baths', 'asked in the plural, the Showers');
+    assert.equal(first('tv screens'), 'mon', 'a plural word read another way keeps its number: the monitors');
   }
 });
 
@@ -776,4 +814,59 @@ test('#6451: words that name a part and its thing alike ask for the thing ("the 
   const ask = (w) => find(rows, w, { kinds: { 'eden:bunk': bunk }, parts: true }).found.map((f) => f.id);
   assert.equal(ask('the bunk in the barn loft')[0], 'bed');
   assert.equal(ask('the upper bunk of the loft bed')[0], 'bed/upper');
+});
+
+// souls#6869: asked by what to do, a thing is found by what its kind is used for; a name alone is not enough.
+const useKinds = {
+  'eden:bathtub': { text: { card: 'A white bathtub with chrome taps: run a bath, lie in it.', bath: 'bath' }, card: { text: 'card', category: 'bath', synonyms: ['bath'] }, forms: { lie: {}, fill: {} } },
+  'eden:bookcase': { text: { card: 'A tall bookcase full of books: take one to read.', books: 'books' }, card: { text: 'card', synonyms: ['books'] }, forms: { take: {} } },
+  'eden:table': { text: { card: 'A table to sit at.' }, card: { text: 'card' }, forms: {} },
+  'eden:bike_rack': { text: { card: 'A steel bike rack: wheel a bicycle into a stand.' }, card: { text: 'card' }, forms: { park: {} } },
+  'eden:swings': { text: { card: 'A swing set: sit on one and swing.', playground: 'playground' }, card: { text: 'card', category: 'playground' }, forms: { swing: {} } },
+  'eden:bed': { text: { card: 'A bed to sleep in.' }, card: { text: 'card' }, forms: { lie: {} } },
+  'eden:sofa': { text: { card: 'A sofa: sit, or lie back.' }, card: { text: 'card' }, forms: { sit: {} } },
+};
+const useRows = [
+  { id: 'room', name: 'Bath', kind: 'eden:room', scale: 'place', path: ['World'] },
+  { id: 'tub', name: 'house-tub', kind: 'eden:bathtub', path: ['World', 'Bath'] },
+  { id: 'path', name: 'Forest Reading Path', kind: 'eden:place', scale: 'place', path: ['World'] },
+  { id: 'case', name: 'oak-case', kind: 'eden:bookcase', path: ['World'] },
+  { id: 'desk', name: 'study table', kind: 'eden:table', uses: ['read quietly'], path: ['World'] },
+  { id: 'rack', name: 'street-rack', kind: 'eden:bike_rack', path: ['World'] },
+  { id: 'swing', name: 'park-swings', kind: 'eden:swings', path: ['World'] },
+  { id: 'a-sofa', name: 'a sofa', kind: 'eden:sofa', path: ['World'] },
+  { id: 'bed', name: 'the bed', kind: 'eden:bed', path: ['World'] },
+];
+const bothUse = () => [useRows, new Map(useRows.map((r) => [r.id, r]))];
+
+test('souls#6869: the word that says the use', () => {
+  assert.equal(useWordOf('somewhere to have a bath'), 'bath');
+  assert.equal(useWordOf('something to read'), 'read');
+  assert.equal(useWordOf('somewhere to lock up my bike'), 'lock');
+  assert.equal(useWordOf('somewhere for a child to swing'), 'swing');
+  assert.equal(useWordOf('where can I have a bath'), 'bath');
+  assert.equal(useWordOf('the bath'), null);
+  assert.equal(useWordOf('a microphone to sing into'), null, 'a thing is named: its words are read as they were');
+});
+
+test('souls#6869: asked by what to do, a thing is found by its kind\'s uses and words, not by a name alone', () => {
+  for (const rows of bothUse()) {
+    assert.equal(find(rows, 'somewhere to have a bath', { kinds: useKinds }).found[0]?.id, 'tub', 'the bathtub, not the room called Bath');
+    assert.equal(find(rows, 'the bath', { kinds: useKinds }).found[0]?.id, 'room', 'asked by name, the room is first as before');
+    assert.equal(find(rows, 'somewhere to lock up my bike', { kinds: useKinds }).found[0]?.id, 'rack');
+    assert.equal(find(rows, 'somewhere for a child to swing', { kinds: useKinds }).found[0]?.id, 'swing');
+  }
+});
+
+test('souls#6869: a thing\'s own use comes before its kind\'s, and an act a kind offers before a card\'s word', () => {
+  for (const rows of bothUse()) {
+    const read = find(rows, 'something to read', { kinds: useKinds }).found.map((r) => r.id);
+    assert.deepEqual(read.slice(0, 2), ['desk', 'case'], 'the table whose own use says read, then the bookcase by its card');
+    assert.ok(!read.includes('path'), 'a path only named "Reading" is not used for reading');
+    assert.deepEqual(find(rows, 'somewhere to lie down', { kinds: useKinds }).found.map((r) => r.id).filter((id) => id !== 'tub'), ['bed', 'a-sofa'], 'the bed offers lie; the sofa\'s card only says it');
+  }
+});
+
+test('souls#6869: when nothing is used for it, the words are read as names, as before', () => {
+  for (const rows of bothUse()) assert.equal(find(rows, 'somewhere to forest', { kinds: useKinds }).found[0]?.id, 'path');
 });

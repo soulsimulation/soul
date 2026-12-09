@@ -239,7 +239,7 @@ async function runOne(brief, repeat, { out, facts, soulMjs, driver, model, maxTu
 function transcriptEdits(transcript) {
   return transcript.split('\n').map(lastJson).filter((l) => l?.type === 'assistant')
     .flatMap((l) => l.message?.content ?? []).filter((c) => c.type === 'tool_use')
-    .map((c) => c.input?.command ?? '').filter((c) => /soul\.mjs god (place|move|set|remove|batch|clone|about|label|name-place|reshape|recolor|furnish|scene place)\b/.test(c))
+    .map((c) => c.input?.command ?? '').filter((c) => /soul\.mjs god (place|move|set|remove|batch|clone|about|label|name-place|reshape|recolor|furnish|scene place|adopt)\b/.test(c))
     .map(opsOf);
 }
 

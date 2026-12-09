@@ -22,6 +22,7 @@ import { roomOnFloor } from '../brief/brief.mjs';
 import { crewNeeds, isCrew, loadOf, slotPoint } from '../carry/carry.mjs';
 import { assemblyLines } from './assembly.mjs';
 import { activityWord, nameIn } from './members.mjs';
+import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 
 export { wantedNear } from './assembly.mjs';
 
@@ -298,6 +299,13 @@ function partOf(r) {
 /** The bodies that hold `role` of a thing: its links of that name in the copy (`../brief/copy.mjs` `linked`). */
 const holdersOf = (row, role) => Object.entries(row?.linked ?? {}).filter(([k]) => local(k) === role).flatMap(([, v]) => v);
 
+/** souls#6483: a thing's lead role (the first role it cannot run without: `required`, or `replaceable`) and who holds
+ *  it, or null when its entry has no such role. Held, the activity there has started. */
+export function leadOf(row, entry) {
+  const lead = rolesOf(entry).find((r) => r.need === 'required' || r.need === 'replaceable');
+  return lead ? { role: lead.role, held: holdersOf(row, lead.role) } : null;
+}
+
 /**
  * The space a node is in (#5883): the room that holds it (its own room, or on a floor the room whose outline holds it,
  * as `whereOf` finds a body's), else the place on the open ground that holds it (a beach, a square), else the floor
@@ -379,15 +387,35 @@ export function floorLink(entry) {
   return typeof f === 'string' && entry.links?.[f] && !entry.roles[f] ? f : null;
 }
 
+/** A field the copy holds by number, or by number as a big integer. */
+const fieldAt = (fields, n) => (fields instanceof Map ? fields.get(n) ?? fields.get(BigInt(n)) : undefined);
+
+/**
+ * soulsimulation/souls#6490: a thing with a stage (its entry's `roles.now.stage`) also says each count everyone sees
+ * whose name ends in `_score` (a side's count), in the entry's order, as its record holds it (a field never written is
+ * its default): `13 (side_a_score)`. Its stage and winner are enums, said with the rest of its state. `[]` otherwise.
+ */
+export function scoresOf(row, entry) {
+  if (typeof entry?.roles?.now?.stage !== 'string') return [];
+  return Object.entries(entry.state ?? {})
+    .filter(([k, d]) => d?.type === 'int' && k.endsWith('_score') && Number.isInteger(d.n) && (d.audience?.rule ?? 'everyone') === 'everyone')
+    .map(([k, d]) => `${Number(fieldAt(row?.fields, d.n) ?? d.default ?? 0)} (${k})`);
+}
+
 /** The free places of a thing's roles as the agent names them: `listener (4)`. */
 const roleFree = (roles) => roles.filter((r) => r.free > 0).map((r) => (r.most > 1 ? `${r.role} (${r.free})` : r.role)).join(', ');
 
 /**
  * The things with roles near this Soul (#5673), for `look`'s `to_join`: each with its roles, who holds each and the
  * free places, the role this Soul holds (`mine`), within `within` metres; for a thing whose entry's floor is a link of
- * its own (`floorLink`), who holds it (`floor`: the others' bodies, and whether this Soul does).
- * → [{id, thing: true, word, roles, mine, m, floor?: {by, mine}}]
+ * its own (`floorLink`), who holds it (`floor`: the others' bodies, and whether this Soul does); and its public state
+ * as `find` words it (`state`, souls#6867: a band's `playing` and its `tune`), the facts its entry publishes to all,
+ * but an enum at its `none` default, then a staged thing's counts (`scoresOf`, souls#6490).
+ * → [{id, thing: true, word, roles, mine, m, state, floor?: {by, mine}}]
  */
+/** The enum value that means the field holds nothing (souls#6867: a band's `tune` once it stops). */
+const NONE = 'none';
+
 export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, within = JOIN_NEAR_M }) {
   const out = [], from = me ? at(me)?.pos : undefined;
   for (const r of rows.values()) {
@@ -396,7 +424,11 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     if (!(m <= within)) continue;
     const roles = rolePlaces(rows, r, { entryOf, at, from });
     const held = roles.find((x) => x.held.some((b) => mine.includes(b))), floor = floorLink(entryOf(r)), by = floor ? holdersOf(r, floor) : [];
-    out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m,
+    // souls#6867: an enum whose entry names `none` as its default says nothing while it holds it (a band with no tune)
+    const fields = stateDefsOf(entryOf(r)).fields, st = stateOf(r, { fields });
+    for (const [name, d] of fields) if (d.type === 'enum' && d.default === NONE && st[name] === NONE) delete st[name];
+    const state = [...stateWordsOf(st).map((w) => w.said), ...scoresOf(r, entryOf(r))];
+    out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state,
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
   return out.sort((x, y) => x.m - y.m);
@@ -408,10 +440,12 @@ export function roleLine(t, { nameOf }) {
   // #6090: who has the floor, for a thing whose floor is a link of its own (several speakers); none for the lecture's
   const by = t.floor ? [...(t.floor.mine ? ['you'] : []), ...t.floor.by.map(nameOf)] : [];
   const floor = !t.floor ? null : by.length ? `${andList(by)} ${by.length === 1 && !t.floor.mine ? 'has' : 'have'} the floor` : 'the floor is open';
-  if (t.mine) return `you are the ${t.mine} at the ${t.word} (${t.id})${floor ? `, ${floor}` : ''}: stay as long as you like; to go: \`leave ${t.id}\``;
+  // souls#6867: the thing's public state, as `find` words it (a band: `playing, night_train (tune)`)
+  const state = (t.state ?? []).map((x) => `, ${x}`).join('');
+  if (t.mine) return `you are the ${t.mine} at the ${t.word} (${t.id}${state})${floor ? `, ${floor}` : ''}: stay as long as you like; to go: \`leave ${t.id}\``;
   // every holder of a role but an open one (#6090: the speakers of a panel, each by name; never a hall of listeners)
   const held = t.roles.filter((r) => r.held.length && (r.most === 1 || !plainTakes(r))).map((r) => `${r.role}${r.held.length > 1 ? 's' : ''} ${andList(r.held.map(nameOf))}`);
-  const said = [...held, ...(floor ? [floor] : [])].map((x) => `, ${x}`).join('');
+  const said = state + [...held, ...(floor ? [floor] : [])].map((x) => `, ${x}`).join('');
   const free = roleFree(t.roles), leads = t.roles.filter((r) => r.free > 0 && !plainTakes(r)), any = t.roles.find((r) => r.free > 0 && plainTakes(r));
   if (!free) return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has no free place`;
   const cmds = [...leads.map((r) => `\`join ${t.id} ${r.role}\``), any && `\`join ${t.id}\``].filter(Boolean).join(' or ');

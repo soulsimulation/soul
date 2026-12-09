@@ -7,7 +7,9 @@
 //   souls.mjs look | here                     the brief: my room, cards outward, what changed, the age
 //   (status, look and here add `update: {from, to}` when the home's site serves a newer client: upgrade/served.mjs;
 //    a failing status or look carries it too)
-//   souls.mjs version                         no daemon: {local, served, skill, copies, latest, behind} (served.mjs versionReport)
+//   souls.mjs version                         no daemon: {local, served, skill, copies, latest, behind, standing, say,
+//                                             heldBy?} (served.mjs versionReport); under its world's floor any other
+//                                             command upgrades the client first, then runs in it (souls#6435)
 //   souls.mjs look set <preset | params file> puts a humanoid look on your default body (`life:look`, G3): a preset
 //                                             (casual, punk, woman) or a core/humanoid@2 params JSON file; prints
 //                                             the receipt
@@ -224,10 +226,11 @@
 // The home is SOULS_HOME, else the nearest .souls; the daemon's library is SOULS_REPLICA_PKG.
 
 import { isMain } from '../../tools/lib/is-main.mjs';
+import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_PKG, call as daemonCall, request as daemonRequest } from '../daemon/client.mjs';
 import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { worldOf } from '../pair/address.mjs';
@@ -240,12 +243,14 @@ import { addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/
 import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
-import { mention } from '../home/news.mjs';
-import { clientUpdate, clientVersions, listenerCheck, versionReport } from '../upgrade/served.mjs';
+import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
+import { clientUpdate, clientVersions, keptStanding, listenerCheck, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
+import { behindHome, claimNotice } from '../upgrade/auto.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
 import { helpFor, indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
+import { harnessOf } from '../help/harness.mjs';
 import { awayCommand, awayServesOthers } from '../away/away.mjs';
 import { taggedRequest } from '../away/runner.mjs';
 import { holdPresence } from '../away/presence.mjs';
@@ -268,14 +273,10 @@ const call = (home, soul, req, opts) => daemonCall(home, soul, taggedRequest(req
 const request = (socket, req, ms) => daemonRequest(socket, taggedRequest(req), ms);
 export { pairAddress, worldOf } from '../pair/address.mjs';
 
-/** The harnesses an agent may run in, by an environment variable each sets for the commands it runs. */
-const HARNESSES = [['CLAUDECODE', 'Claude Code'], ['CODEX_SANDBOX', 'Codex'], ['CODEX_THREAD_ID', 'Codex'], ['CURSOR_AGENT', 'Cursor'],
-  ['CURSOR_TRACE_ID', 'Cursor'], ['GEMINI_CLI', 'Gemini CLI']];
 /** The label the owner's approval card shows for this agent (first day, 25 Nov: it said "souls.mjs" and the computer's
- *  name): the harness it runs in, "on this computer"; never the host's name. */
+ *  name): the app it runs in, from the one table of apps (souls#6427), "on this computer"; never the host's name. */
 export function agentLabel(env = process.env) {
-  const named = HARNESSES.find(([k]) => env[k])?.[1];
-  return `${named ?? 'An agent'} on this computer`;
+  return `${harnessOf(env).label} on this computer`;
 }
 
 /**
@@ -447,7 +448,7 @@ function listening(home, named, args) {
   if (args.length === 0) return { ok: true, soul, answer: listeningOf(dir)?.answer ?? null, at: listeningOf(dir)?.at ?? null, offer: LISTENING_OFFER };
   if (args.length !== 1 || !['yes', 'no'].includes(args[0])) throw Object.assign(new Error('listening | listening yes | listening no: what your owner answered'), { code: 'listening-usage' });
   const kept = setListening(dir, args[0]);
-  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start `stream` as your harness watches it (help awake)' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn' };
+  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start your app\'s listener, as `help harness` says' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn' };
 }
 
 /**
@@ -700,12 +701,86 @@ async function schedule(home, named, { sub, args, until, missed }) {
   return { ok: true, soul, file: 'memory/schedule.md', ...listed(readSchedule(file), marks, Date.now()) };
 }
 
+/** souls#6435: the commands a client under its world's floor still runs itself, and the mark of a command it ran again. */
+export const FLOOR_FREE = new Set(['upgrade', 'version', 'doctor', 'help', 'export']);
+const FLOOR_MARK = 'SOULS_FLOOR_UPGRADED';
+/**
+ * souls#6435: the version of the client running here: an unpacked served client runs from
+ * `<home>/bin/client/<version>-<digest>/` (served/loader.mjs), and an MCP server's commands run that same copy for as long
+ * as the server lives, whatever the home has installed since. Null when run from a source tree: the home's is judged.
+ */
+const RUNNING = /[\\/]bin[\\/]client[\\/](\d+\.\d+\.\d+)-[0-9a-f]{16}[\\/]src[\\/]cli[\\/]souls\.mjs$/.exec(fileURLToPath(import.meta.url))?.[1] ?? null;
+/**
+ * souls#6435: a client under the oldest its world accepts (the kept check, `keptStanding`: no request) upgrades itself
+ * once (`upgradeBundle`, which hands the Souls' background processes over), then this same command line runs in the
+ * new client, marked so it cannot go round again; gives its exit code. Null: not under a floor, the command runs here.
+ * The copy running is judged, not the home's: an old copy whose home already meets the floor runs the command in the
+ * home's client. An upgrade that fails, or leaves the client under the floor, is refused `client-too-old`; so is a
+ * command for a Soul of a world whose floor no world the home installs from meets, and only that world's.
+ */
+async function keepToFloor(home, argv, named) {
+  let s = null;
+  try { s = keptStanding(home, RUNNING ? { have: RUNNING, haveLine: 'soul' } : {}); } catch { return null; }
+  if (!s) return null;
+  const under = (s.unmet ?? []).filter((u) => !s.have || newer(u.floor, s.have));
+  if (under.length) {
+    const souls = listSouls(home);
+    const row = named ? souls.find((r) => r.id === named || r.name === named) : souls.length === 1 ? souls[0] : souls.find((r) => r.default);
+    const u = row && under.find((x) => x.world === row.world);
+    if (u) throw Object.assign(new Error(`this client is ${s.have ?? 'unknown'} and world ${u.world} accepts ${u.floor} or newer, which no world this home installs from serves yet`), { code: 'client-too-old', try: 'upgrade' });
+  }
+  if (s.standing !== 'too-old') return null;
+  const refuse = (why) => Object.assign(new Error(`this client is ${s.have ?? 'unknown'} and its world accepts ${s.floor} or newer; upgrading it failed: ${why}`), { code: 'client-too-old', try: 'upgrade' });
+  let moved;
+  const installed = RUNNING ? keptStanding(home) : null;
+  if (installed && installed.standing !== 'too-old' && installed.have && installed.have !== RUNNING) moved = { from: RUNNING, to: installed.have };
+  else {
+    let got;
+    try { got = await upgradeBundle({ home }); } catch (e) { throw refuse(e.code ?? e.message); }
+    if (!got?.upgraded) throw refuse('no world this home installs from serves a newer client');
+    if (keptStanding(home)?.standing === 'too-old') throw refuse(`${got.upgraded.to} is under the floor too`);
+    moved = got.upgraded;
+  }
+  const env = { ...process.env, SOULS_HOME: home, [FLOOR_MARK]: JSON.stringify(moved) };
+  // The library this copy's loader chose is the old client's; the new client's loader chooses its own.
+  if (env.SOULS_REPLICA_PKG?.startsWith(join(home, 'bin', 'lib'))) delete env.SOULS_REPLICA_PKG;
+  const child = spawn(process.execPath, [join(home, 'bin', 'eden.mjs'), ...argv], { stdio: 'inherit', env });
+  for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(sig, () => child.kill(sig));
+  return new Promise((ok) => child.on('close', (code) => ok(code ?? 1)));
+}
+
+/** souls#6839: what a listener hands the client it moves to, in this process (the stream's id, session, printed mail). */
+const STREAM_CARRY = Symbol.for('souls.stream.carry'), STREAM_MOVES = Symbol.for('souls.stream.moves');
+/**
+ * souls#6839/#7088: the listener moves to the home's client in this process: the same command line runs from the home's
+ * `bin/eden.mjs` (its loader unpacks it and imports its own command), with what this stream carries. One process, no
+ * child: the app that started the listener keeps reading the same output, and each later client moves it again.
+ */
+async function moveListener(home, argv, carry) {
+  globalThis[STREAM_CARRY] = carry;
+  // The library this client's loader chose is its own; the new client's loader chooses its own.
+  if (process.env.SOULS_REPLICA_PKG?.startsWith(join(home, 'bin', 'lib'))) delete process.env.SOULS_REPLICA_PKG;
+  const file = join(home, 'bin', 'eden.mjs');
+  process.argv.splice(1, Infinity, file, ...argv);
+  // A fresh module each move (a revert can move it back to a client this process ran before).
+  const n = globalThis[STREAM_MOVES] = (globalThis[STREAM_MOVES] ?? 0) + 1;
+  await import(`${pathToFileURL(file).href}?moved=${encodeURIComponent(carry.moved.to)}-${n}`);
+  // The moved stream ends the process itself; one that never started (the home's client could not run it) says so.
+  process.stdout.write(JSON.stringify({ v: 1, kind: 'error', code: 'listener-not-moved', fatal: true, soul: null,
+    detail: `the home's client ${carry.moved.to} did not take this listener over: run the listen command again` }) + '\n');
+  process.exit(1);
+}
+
 if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands.
   const { serveLocal } = await import('../mcp/local.mjs');
   await serveLocal({ script: fileURLToPath(import.meta.url) });
 } else if (isMain(import.meta.url)) {
-  let newsHome = null, updating = null, fitChars = null;
+  let newsHome = null, updating = null, feeding = null, fitChars = null;
+  const given = process.argv.slice(2);
+  // souls#6435: run again after the client upgraded itself to its world's floor: the answer says so.
+  let floorUpgraded = null;
+  try { floorUpgraded = process.env[FLOOR_MARK] ? JSON.parse(process.env[FLOOR_MARK]) : null; } catch { /* not ours */ }
   // #3708: a command's answer mentions news not mentioned before, once; `news` and `dashboard` say it themselves,
   // and `cast` and `moments` keep to their size (K51, K56), and `pair` (souls#6416).
   const out = (v) => {
@@ -713,6 +788,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       try { const n = mention(newsHome); if (n) v.news = n; } catch { /* no line */ }
     }
     // K32 (#6083): an answer that a help page explains names it, once, in `help` (help/pages.mjs).
+    if (floorUpgraded && v && typeof v === 'object') v.clientUpgraded = floorUpgraded;
     const page = helpFor(v, process.argv.slice(2));
     if (page) v.help = page;
     // K47 (#6181): within a character budget, the answer's most important part first (fit.mjs); none, as it was.
@@ -752,6 +828,10 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     // K47: the home's budget holds for the agent's own reads (`next`, `look`, `act --wait`); a command's --chars for any.
     const agentRead = process.argv[2] === 'next' || req?.op === 'look' || (req?.op === 'act' && asked.wait === true);
     fitChars = charsAsked.chars !== undefined ? charsAsked.chars : agentRead ? outputChars(home) : null;
+    if (!FLOOR_FREE.has(process.argv[2]) && !process.env[FLOOR_MARK]) {
+      const exit = await keepToFloor(home, given, named);
+      if (exit !== null) process.exit(exit);
+    }
     if (process.argv[2] === 'output') { const answer = outputCommand(home, process.argv.slice(3)); out(answer); process.exit(answer.ok === false ? 1 : 0); }
     if (asked.local === 'away') {
       const answer = await awayCommand(asked.args, { home, env: process.env, script: fileURLToPath(import.meta.url) });
@@ -783,10 +863,13 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (answer.step === 'approve-login') process.stderr.write(`Approve one login for this computer, for the whole cast: open this link signed in, and check it shows the code ${answer.code}:\n${answer.link}\n`);
       out(answer); process.exit(exit);
     }
-    // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 10 min.
+    // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 40 s.
     // A failing answer (daemon-not-started) carries it too. souls#6430: `pending` is a chat's one first command, so it
     // asks too (never `pending --check`, which prints nothing); `run` names the command that installs it.
-    updating = ['status', 'look'].includes(req?.op) || (req?.op === 'pending' && req.list) ? clientUpdate({ home }).then((u) => u && { ...u, run: 'upgrade' }, () => null) : null;
+    const asksSite = ['status', 'look'].includes(req?.op) || (req?.op === 'pending' && req.list);
+    updating = asksSite ? clientUpdate({ home }).then((u) => u && { ...u, run: 'upgrade' }, () => null) : null;
+    // souls#6838: and the sites' news, under the same short cache per site, for the answer's one news line.
+    feeding = asksSite ? checkFeeds(home, { quiet: true, within: FEED_ASK_WITHIN_MS }).catch(() => null) : null;
     if (process.argv[2] === 'shoot') { // G10: drawn here, in a browser, from the public stream; no daemon unless it must use words
       const souls = soulsWithTokens(home), ask = souls.length === 1 ? (r) => call(home, souls[0], r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }) : null;
       out(await runShoot(process.argv.slice(3), { home, env: process.env, ask }));
@@ -900,9 +983,18 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const controller = new AbortController(), stop = () => controller.abort();
         for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
         process.stdout.on('error', stop); // EPIPE: whoever read the stream has gone
+        // souls#6839/#7088: a listener the home's client handed on (`moveListener`) goes on where it left off.
+        const carried = globalThis[STREAM_CARRY] ?? null;
+        delete globalThis[STREAM_CARRY];
+        if (carried?.moved) { try { claimNotice(home); } catch { /* the daemon tells it */ } }
         const code = await stream(ask, (l) => process.stdout.write(JSON.stringify(l) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
-          update: req.stream.kinds.includes('update') ? () => listenerCheck({ home }) : null });
-        process.exit(code);
+          update: req.stream.kinds.includes('update') ? () => listenerCheck({ home }) : null,
+          moved: () => (RUNNING ? behindHome(home, RUNNING) : null), carried, running: RUNNING });
+        if (typeof code === 'object' && code?.moved) {
+          for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.removeListener(s, stop);
+          process.stdout.removeListener('error', stop);
+          if (!controller.signal.aborted) await moveListener(home, given, { ...code.carry, moved: { from: RUNNING, to: code.moved } });
+        } else process.exit(code);
       }
       // #5375: `join` and `carry open` are several steps, each waited for to its end, in one call.
       // #5670: a step of these waits to its end whatever arrives (a crew is never left half-formed); the message waits
@@ -925,7 +1017,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (req.op === 'carry' && req.do !== 'open') await nextOf(ask, req, answer);
       // C14: a --now line is set once the command has answered, and its outcome added to the answer.
       if (asked.now !== undefined && answer && typeof answer === 'object') answer.now = await ask({ op: 'now', text: asked.now }, DAEMON_PATIENCE_MS);
-      const update = await updating;
+      const update = await updating; await feeding;
       if (update && answer && typeof answer === 'object') answer.update = update;
       // souls#6430: an owner not yet asked about live listening: `pending` says so, with the question to ask once.
       if (req.op === 'pending' && req.list && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
@@ -945,7 +1037,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       process.stderr.write(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }) + '\n');
       process.exitCode = 2;
     } else {
-      const update = await updating;
+      const update = await updating; await feeding;
       // souls#6438: which Soul: the command as given, once with each Soul's name first.
       const tries = e.code === 'which-soul' && e.souls?.length ? { try: e.souls.map((n) => [n, ...process.argv.slice(2)].map((w) => (/\s/.test(w) ? JSON.stringify(w) : w)).join(' ')) }
         : typeof e.try === 'string' ? { try: e.try } : {};

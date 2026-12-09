@@ -16,6 +16,8 @@
 
 import { join, resolve } from 'node:path';
 import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
+import { state as setupState } from '../shoot/setup.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 
 export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id>  [--page <url>]';
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
@@ -569,14 +571,25 @@ export async function lookInWords(o, why, ask) {
  * daemon), the same thing in words from the copy, saying why there is no picture. With no creator here it answers
  * as `shoot` does.
  */
-export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw } = {}) {
+export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {} } = {}) {
   const o = parseShoot(args);
   try {
     const page = pageOf(o, home, env);
     return await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
   } catch (e) {
     if (!WORDS_FOR.has(e.code)) throw e;
-    if (!ask) { if (e.code !== 'no-browser') throw e; return inWords(o, e.message, null); }
-    return lookInWords(o, `${e.code}: ${e.message}`, ask);
+    const step = e.code === 'no-browser' ? pictureStep(home, { env, cwd, ...setup }) : {};
+    if (!ask) { if (e.code !== 'no-browser') throw e; return { ...(await inWords(o, e.message, null)), ...step }; }
+    return { ...(await lookInWords(o, `${e.code}: ${e.message}`, ask)), ...step };
   }
+}
+
+/**
+ * souls#6931: with no browser to draw, the one setup step that makes the next look a picture, as `next` (the owner's
+ * yes, then `recordings setup --yes`), from `recordings setup`'s own reading of this computer; nothing when that finds
+ * pictures set up (the browser failed for another reason, which `why` says). `opts` stand in for the computer in tests.
+ */
+export function pictureStep(home, opts = {}) {
+  const s = setupState(home, { ...opts, prefix: commandPrefix() });
+  return s.ready ? {} : { next: `${s.next} Then run this look again: it writes the picture.` };
 }

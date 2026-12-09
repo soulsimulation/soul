@@ -1,4 +1,5 @@
-// The client's checks: every test file, with the world kit's programs and library (npm run kit first).
+// The client's checks: every test file, with the world kit's programs and library (the pinned kit, fetched when kit/
+// holds none or one fetched for an earlier pin; a local kit from SOULS_KIT npm run kit is used as it is).
 //   node tools/test.mjs [files…]     the tests (all but the walk, or the files named)
 //   node tools/test.mjs --no-world   only the tests that start no world program (the check on every pull request)
 //   node tools/test.mjs --walk       the walk: one local fake-mind world from an empty folder
@@ -9,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { current, KIT, programs, ROOT } from './kit.mjs';
+import { current, fetchKit, KIT, pin, programs, ROOT } from './kit.mjs';
 
 const PROGRAMS = ['worldd', 'gatewayd', 'directoryd', 'testworld', 'assets-check'];
 export const WALK = ["served/e2e/world.test.mjs"];
@@ -33,6 +34,7 @@ export const AWAY = {
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
   'src/home/cast-up.world.test.mjs': 'kit 2.1 predates the medium size class its bodies use (soulsimulation/souls#6612)',
   'src/creator/forsake.test.mjs': 'starts register-world, which the kit does not carry (soulsimulation/souls#6612)',
+  'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/souls#6468)',
   'src/creator/kind-words.world.test.mjs': 'kit 2.1 predates the cards\' named parts and the world\'s field 110; it runs with SOULS_KINDS and a souls build (soulsimulation/souls#6449)',
 };
 
@@ -43,6 +45,8 @@ export const AWAY = {
 export const WINDOWS = {
   'src/daemon/stop.test.mjs': 'asserts a stopped client\'s home is removed the moment its process ends; on Windows its '
     + 'files can stay held for seconds after that process is gone, by no process of the client\'s (souls#6671)',
+  'served/forward.test.mjs': 'counts each Soul\'s background process and the listener\'s children from `ps`, which Windows '
+    + 'does not have; the ubuntu check runs it (souls#7088)',
 };
 const aside = (f) => AWAY[f] ?? (process.platform === 'win32' ? WINDOWS[f] : undefined);
 
@@ -66,8 +70,20 @@ if (args.includes('--list')) {
   for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? 'starts a world program'}`);
   process.exit(0);
 }
-const kit = current();
-if (!kit) { console.error('no kit in kit/: npm run kit (or SOULS_KIT=<folder or tarball> npm run kit)'); process.exit(1); }
+// soulsimulation/souls#7025: the tests run on the kit kit.pin.json names. A kit fetched for an earlier pin (kit/.sha256
+// names the pin it came from) is fetched again: kit 2.1 left in a checkout after the pin moved to 2.2 failed
+// join.test.mjs and scenes.test.mjs on a dance hall and roles the old library lacks. A local kit (SOULS_KIT, which
+// writes no .sha256) is used as it is, and named when it is not the pin.
+const before = current(), fromPin = !before || existsSync(join(KIT, '.sha256'));
+let kit = before;
+if (fromPin) {
+  try { kit = await fetchKit(); } catch (e) { console.error(e.message); process.exit(1); }
+}
+if (!existsSync(join(KIT, '.sha256'))) {
+  if (kit.version !== pin().version) console.log(`kit ${kit.version} is a local kit (SOULS_KIT), not the pinned ${pin().version}: npm run kit puts the pin back`);
+} else if (before && before.version !== kit.version) {
+  console.log(`kit ${before.version} was fetched for an earlier pin: kit ${kit.version} now, as kit.pin.json names`);
+}
 const env = { ...process.env, SOULS_REPLICA_PKG: join(KIT, 'lib') };
 for (const p of PROGRAMS) {
   const at = join(programs(), p);

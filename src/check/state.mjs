@@ -101,7 +101,7 @@ export function stateOf(copy, kinds, me, memo = null) {
       const fields = {};
       // An enum's value is held as a name (`souls:stand`); the entry lists its values by their local part (`stand`).
       const valueOf = (def, v) => (def?.type === 'enum' && typeof v === 'string' && def.values?.includes(v.replace(/^[^:]*:/, '')) ? v.replace(/^[^:]*:/, '') : v);
-      if (m.get(6) instanceof Map) for (const [n, v] of m.get(6)) if (byN[n]) fields[byN[n]] = state[byN[n]].type === 'text' ? textValue(v) : valueOf(state[byN[n]], plain(v));
+      if (m.get(6) instanceof Map) for (const [n, v] of allFields(copy, m)) if (byN[n]) fields[byN[n]] = state[byN[n]].type === 'text' ? textValue(v) : valueOf(state[byN[n]], plain(v));
       r = { id: idText(m.get(1)), kind, fields: Object.keys(fields).length ? fields : null, parent: m.has(3) ? idText(m.get(3)) : null,
         children: childrenOf(copy, m, (c) => (memo?.byHash.has(c) ? NODE : readM(c))) };
     }

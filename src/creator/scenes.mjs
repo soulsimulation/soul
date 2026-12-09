@@ -5,6 +5,7 @@
 //   souls-god.mjs scene list                                          the scenes here: name, what, footprint, things
 //   souls-god.mjs scene place <name or file> (--at x,z | --in <room or named place>) [--yaw r]
 //   souls-god.mjs check scene place ...                               the same, checked on the copy; nothing is sent
+//   souls-god.mjs scene save <name> --around <id> [<id> ...] --what '<words>'   the god's own (souls#6580)
 //
 // `--at x,z` is a point on the open ground (world metres); `--in` a room (the scene stands at its middle, turned with
 // it) or a named place (at its middle, on the floor or ground under it). `--yaw` turns the scene (radians about +y, in
@@ -28,12 +29,19 @@
 //
 // Every thing a placing makes is named `scene-<scene>-<suffix>-<n>` (its first alias), the suffix new per placing, so
 // a scene can be placed twice in one world. Positions in a scene are never world coordinates.
+//
+// souls#6580: `scene save` reads the named things, and what is in or on them, from the copy and writes them as a scene
+// of the god's home (`<home>/scenes/<name>.json`): each thing on the floor at its pose from the middle of their plan
+// box (in the frame of the floor they share), each thing in one at its pose in it, with its kind (namespace:name),
+// title, aliases, description and uses. Not what Souls made: no state, no Soul, nothing a Soul holds. `scene place`
+// and `scene list` read the home's scenes first, then the shipped ones; a home's scene by a shipped one's name wins.
 
 import { randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OPS_MOST } from './genesis.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
 import { blocking, copySpace, freeOf, GATHER_M, inside } from './space.mjs';
 import { entryFor, fieldNumber, stockFields } from './state.mjs';
@@ -41,6 +49,8 @@ import { entryFor, fieldNumber, stockFields } from './state.mjs';
 export const SCENE_SCHEMA = 'souls-scene/1';
 /** The scenes that ship with the client. */
 export const SCENES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../scenes');
+/** The scenes a god saved, in its home. */
+export const homeScenes = (home) => join(home, 'scenes');
 /** The largest footprint side a scene may have, m. */
 export const FOOTPRINT_MOST_M = 100;
 /** The fields a thing's words go in (souls-god.mjs `ABOUT`): title, aliases, description, uses. */
@@ -53,6 +63,7 @@ export const SCENE_FIX = {
   'scene.where': 'scene place <name> --at x,z (metres on the open ground) or --in <a room or a named place describe lists>',
   'scene.no-room': 'nothing was sent: place it --at the `nearest` spot (x, z metres in the world), or somewhere larger',
   'scene.kind-missing': 'this world lacks the kinds named: choose another scene, or define them first (a world keeps the kinds it was made with)',
+  'scene.around': 'scene save <name> --around <id> [<id> ...] --what \'<words>\': things (not Souls, rooms or places) on one floor, within 100 m',
 };
 
 const refused = (code, detail, more = {}) => Object.assign(new Error(detail), { code, ...more });
@@ -75,11 +86,24 @@ export function sceneList(dir = SCENES_DIR) {
   return out;
 }
 
-/** A scene by its name (a file of `dir`) or by a path to a file: checked, never placed yet. */
-export function loadScene(asked, dir = SCENES_DIR) {
-  const byName = /^[a-z0-9][a-z0-9-]*$/.test(String(asked ?? '')) ? join(dir, `${asked}.json`) : null;
-  const file = byName && existsSync(byName) ? byName : existsSync(String(asked ?? '')) && String(asked).endsWith('.json') ? resolve(String(asked)) : null;
-  if (!file) throw refused('scene.unknown', `no scene ${asked}: ${sceneList(dir).map((s) => s.name).join(', ') || 'none here'}`);
+/**
+ * souls#6580: the scenes of the home's folder `mine` (marked `saved`) and the shipped ones (`shipped`); a saved one by
+ * a shipped one's name wins (`over_shipped`), and the shipped one says so (`hidden_by: "saved"`).
+ */
+export function scenesHere(mine, dir = SCENES_DIR) {
+  const own = mine ? sceneList(mine) : [], shipped = sceneList(dir), ownNames = new Set(own.map((s) => s.name)), shippedNames = new Set(shipped.map((s) => s.name));
+  return [
+    ...own.map((s) => ({ ...s, from: 'saved', ...(shippedNames.has(s.name) ? { over_shipped: true } : {}) })),
+    ...shipped.map((s) => ({ ...s, from: 'shipped', ...(ownNames.has(s.name) ? { hidden_by: 'saved' } : {}) })),
+  ];
+}
+
+/** A scene by its name (a file of the first of `dirs` that has it) or by a path to a file: checked, never placed yet. */
+export function loadScene(asked, dirs = SCENES_DIR) {
+  const all = [].concat(dirs);
+  const byName = /^[a-z0-9][a-z0-9-]*$/.test(String(asked ?? '')) ? all.map((d) => join(d, `${asked}.json`)).find(existsSync) : null;
+  const file = byName ?? (existsSync(String(asked ?? '')) && String(asked).endsWith('.json') ? resolve(String(asked)) : null);
+  if (!file) throw refused('scene.unknown', `no scene ${asked}: ${[...new Set(all.flatMap((d) => sceneList(d).map((s) => s.name)))].join(', ') || 'none here'}`);
   let s;
   try { s = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { throw refused('scene.format', `${basename(file)}: ${e.message}`); }
   return checkScene(s, basename(file));
@@ -211,13 +235,126 @@ export function sceneOps(scene, ops, { parent, centre, yaw = 0, suffix, entries 
   });
 }
 
-/** The words of `scene place` and `check scene place`: `{act: 'list'} | {act: 'place', scene, at?, in?, yaw?, dry}`. */
+// --- souls#6580: a god's own scene, saved from the copy ------------------------------------------------------------
+
+/** Kinds that are not a scene's things: the world, its ground and floors, a room's openings, a part label. */
+const NOT_SAVED = new Set(['souls:place', 'eden:world', 'eden:ground', 'eden:floor', 'eden:window', 'eden:doorway', 'eden:calendar_entry', 'eden:room', 'eden:place', 'eden:part']);
+/** Whether a node of the copy is a thing a scene keeps: not a Soul, not a Soul's own record, not an activity or a shape. */
+const keeps = (n) => {
+  const k = plainKind(n.kind);
+  return !NOT_SAVED.has(k) && !k.startsWith('souls:') && !/_activity$/.test(k) && !n.soul && !n.line && !n.outline;
+};
+const UNIT = 2 ** 30;
+/** A node's pose in its parent, its slot's point and turn first: `{at: [x, y, z] m, yaw}` (radians about +y). */
+function poseIn(n, parent) {
+  const q = n.rot ?? [UNIT, 0, 0, 0];
+  let at = (n.pos ?? [0, 0, 0]).map((c) => c / 1e6), yaw = 2 * Math.atan2(q[2], q[0]);
+  const row = n.slot !== undefined ? parent?.slots?.find((r) => Number(r[0]) === n.slot) : null;
+  if (row) {
+    const a = ((Number(row[4]) || 0) / 1000) * (Math.PI / 180), [x, z] = turned([at[0], at[2]], a, [row[1] / 1000, row[3] / 1000]);
+    at = [x, row[2] / 1000 + at[1], z], yaw += a;
+  }
+  return { at, yaw };
+}
+const mm3 = (v) => Math.round(v * 1000) / 1000;
+/** Radians in (-pi, pi], to the micro-radian. */
+const plainYaw = (r) => { const a = Math.atan2(Math.sin(r), Math.cos(r)); return Math.round(a * 1e6) / 1e6; };
+
+/**
+ * The things `scene save` keeps (`space`, a `copySpace` of `nodes`): each named one (by id or name) and what is in or
+ * on it at any depth, parents first: `[{node, in: index of its parent's entry | null}]`. Refused `scene.around`: a name
+ * that names nothing or no thing, or things on different floors.
+ */
+export function sceneNodes(space, nodes, asked) {
+  const byId = new Map(nodes.map((n) => [String(n.id), n])), kids = new Map();
+  for (const n of nodes) if (n.parent != null) kids.set(String(n.parent), [...(kids.get(String(n.parent)) ?? []), n]);
+  const named = [];
+  for (const a of asked) {
+    const n = space.find(a);
+    if (!n) throw refused('scene.around', `nothing here is called ${a}`);
+    if (!keeps(n)) throw refused('scene.around', `${a} is ${n.soul ? 'a Soul' : plainKind(n.kind)}: a scene is made of things`);
+    if (!named.some((m) => String(m.id) === String(n.id))) named.push(n);
+  }
+  // A named thing in another named thing comes with it
+  const under = named.map((n) => space.within(n.id));
+  const tops = named.filter((n) => !under.some((w) => w.has(String(n.id))));
+  const floors = [...new Set(tops.map((n) => String(n.parent)))];
+  if (floors.length > 1) throw refused('scene.around', `the things stand on ${floors.length} floors (${floors.join(', ')}): name things on one`);
+  const out = [];
+  const add = (n, parent) => {
+    const k = out.push({ node: n, in: parent }) - 1;
+    for (const c of kids.get(String(n.id)) ?? []) if (keeps(c)) add(c, k);
+  };
+  for (const n of tops) add(n, null);
+  return { floor: byId.get(floors[0]) ?? null, things: out };
+}
+
+/**
+ * souls#6580: the scene of the named things (`ids`) on the copy (`nodes`, the daemon's `space` answer): a checked
+ * souls-scene/1, its things' poses from the middle of their plan box, the footprint that box. `words` gives each
+ * node's words by field number (the daemon's `fields` answer): its title, aliases, description and uses.
+ */
+export function saveScene(nodes, ids, { name, what, words = new Map() }) {
+  const space = copySpace(nodes), { floor, things } = sceneNodes(space, nodes, ids);
+  const byId = new Map(nodes.map((n) => [String(n.id), n]));
+  // The plan box of every thing kept, in the floor's frame (mm)
+  let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+  for (const { node } of things) {
+    const p = space.planOf(node.id);
+    for (const c of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const [x, z] = floor ? space.toLocal(floor.id, turned([c[0] * p.half[0], c[1] * p.half[1]], p.yaw, p.centre)) : turned([c[0] * p.half[0], c[1] * p.half[1]], p.yaw, p.centre).map((v) => v * 1000);
+      lo = [Math.min(lo[0], x), Math.min(lo[1], z)], hi = [Math.max(hi[0], x), Math.max(hi[1], z)];
+    }
+  }
+  const mid = [(lo[0] + hi[0]) / 2000, (lo[1] + hi[1]) / 2000];
+  const footprint = [hi[0] - lo[0], hi[1] - lo[1]].map((v) => Math.max(0.1, Math.ceil(v / 100) / 10));
+  if (footprint.some((v) => v > FOOTPRINT_MOST_M)) throw refused('scene.around', `the things span ${footprint.join(' by ')} m: a scene is at most ${FOOTPRINT_MOST_M} m a side`);
+  if (things.length > OPS_MOST) throw refused('scene.around', `${things.length} things: a scene places at most ${OPS_MOST}`);
+  const poses = things.map(({ node }) => poseIn(node, byId.get(String(node.parent))));
+  const ground = Math.min(...things.map((t, k) => (t.in === null ? poses[k].at[1] : Infinity)));
+  const counts = new Map(), opName = [];
+  const ops = things.map(({ node, in: up }, k) => {
+    const kind = plainKind(node.kind), short = kind.split(':').pop(), n = (counts.get(short) ?? 0) + 1;
+    counts.set(short, n);
+    opName.push(`${short}-${n}`);
+    const { at, yaw } = poses[k];
+    const w = words.get(String(node.id)) ?? {}, lines = (f) => String(w[f] ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
+    const aliases = lines(WORDS.aliases).filter((a) => !/^scene-[a-z0-9-]+-[0-9a-f]+-\d+$/.test(a)).slice(0, ALIASES_MOST - 1), uses = lines(WORDS.uses);
+    const said = String(w[WORDS.what] ?? '').trim();
+    return {
+      op: 'place', name: opName[k], kind, in: up === null ? 'spot' : opName[up],
+      at: up === null ? [mm3(at[0] - mid[0]), mm3(at[1] - ground), mm3(at[2] - mid[1])] : at.map(mm3),
+      ...(plainYaw(yaw) ? { yaw: plainYaw(yaw) } : {}),
+      ...(line(w[WORDS.title]) ? { title: w[WORDS.title].trim() } : {}),
+      ...(aliases.length ? { aliases } : {}),
+      ...(said && Buffer.byteLength(said) <= WHAT_MOST ? { what: said } : {}),
+      ...(uses.length && !usesRefusal(uses) ? { uses } : {}),
+    };
+  });
+  const kinds = [...new Set(ops.map((o) => o.kind))].sort();
+  return checkScene({ schema: SCENE_SCHEMA, name, what: what.trim(), about: `${what.trim()} Saved by its god with scene save: ${ops.length} things (${kinds.join(', ')}), as placed, with no Soul's state.`, footprint_m: footprint, ops }, name);
+}
+
+/** The scene as its file is written: its words, then one op a line, as the shipped ones are. */
+const sceneText = (s) => `{\n${['schema', 'name', 'what', 'about', 'footprint_m'].map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(s[k])}`).join(',\n')},\n  "ops": [\n${s.ops.map((o) => `    ${JSON.stringify(o)}`).join(',\n')}\n  ]\n}\n`;
+
+/**
+ * The words of `scene list`, `scene save`, `scene place` and `check scene place`: `{act: 'list'} | {act: 'save', name,
+ * around, what} | {act: 'place', scene, at?, in?, yaw?, dry}`.
+ */
 export function sceneArgs(words, dry = false) {
-  const how = 'scene list | scene place <name or file> (--at x,z | --in <room or named place>) [--yaw r]';
+  const how = 'scene list | scene save <name> --around <id> [<id> ...] --what \'<words>\' | scene place <name or file> (--at x,z | --in <room or named place>) [--yaw r]';
   const args = [...words], act = args.shift();
   if (act === 'list' && !args.length && !dry) return { act: 'list' };
-  if (act !== 'place') throw refused('usage', how);
   const take = (k) => { const i = args.indexOf(k); if (i < 0) return undefined; const v = args[i + 1]; if (v === undefined) throw refused('usage', how); args.splice(i, 2); return v; };
+  if (act === 'save' && !dry) {
+    const what = take('--what'), i = args.indexOf('--around'), around = i < 0 ? [] : args.slice(i + 1), name = i < 0 ? args : args.slice(0, i);
+    if (name.length !== 1 || !around.length || around.some((a) => a.startsWith('--'))) throw refused('usage', how);
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(name[0])) throw refused('usage', `a scene's name is lowercase letters, digits and -, not ${name[0]}`);
+    if (!line(what)) throw refused('usage', `--what '<one line saying what the scene is>': ${how}`);
+    return { act: 'save', name: name[0], around, what };
+  }
+  if (act !== 'place') throw refused('usage', how);
   const at = take('--at'), into = take('--in'), yaw = take('--yaw');
   if (args.length !== 1 || (at === undefined) === (into === undefined)) throw refused('usage', how);
   const out = { act: 'place', scene: args[0], dry };
@@ -282,9 +419,10 @@ export async function runScene(a, ask, opts = {}) {
     return { ok: false, code, detail: String(message ?? e).slice(0, 400), ...Object.fromEntries(Object.entries(more).filter(([k]) => ['kinds', 'nearest', 'footprint_m', 'blocked_by', 'choices'].includes(k))) };
   }
 }
-async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, suffix = randomBytes(2).toString('hex') } = {}) {
-  if (a.act === 'list') return { ok: true, scenes: sceneList(dir), note: 'scene place <name> --at x,z | --in <room or named place> [--yaw r]: the whole place, one edit' };
-  const scene = loadScene(a.scene, dir), ops = expandScene(scene);
+async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, suffix = randomBytes(2).toString('hex') } = {}) {
+  if (a.act === 'list') return { ok: true, scenes: scenesHere(mine, dir), note: 'scene place <name> --at x,z | --in <room or named place> [--yaw r]: the whole place, one edit; a saved scene by a shipped one\'s name wins' };
+  if (a.act === 'save') return saveOnce(a, ask, { mine, dir });
+  const scene = loadScene(a.scene, mine ? [mine, dir] : dir), ops = expandScene(scene);
   if (!Object.keys(entries).length) throw refused('no-library', 'no kind entries in this home, so the scene\'s kinds cannot be checked');
   const missing = kindsMissing(ops, entries);
   if (missing.length) throw refused('scene.kind-missing', `this world has no ${missing.join(', ')}`, { kinds: missing });
@@ -298,4 +436,27 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, suffix = rand
   if (answer.ok === false) return { ...answer, ...said, req };
   const things = Object.fromEntries(ops.map((o, i) => [o.name, answer.names?.[i + 1] ?? null]));
   return { ...answer, ...said, placed: ops.length, ...(a.dry ? {} : { things, undo: 'one undo takes the whole scene back' }), req };
+}
+
+/** `scene save`: the named things read from the copy, with their words, written to the home's folder `mine`. */
+async function saveOnce(a, ask, { mine, dir }) {
+  if (!mine) throw refused('no-home', 'no home to save the scene in');
+  const s = await ask({ op: 'space' });
+  if (s.ok === false) return s;
+  const nodes = s.nodes ?? [], { things } = sceneNodes(copySpace(nodes), nodes, a.around), words = new Map();
+  for (const { node } of things) {
+    const f = await ask({ op: 'fields', node: node.id });
+    if (f.ok === false) return f;
+    words.set(String(node.id), f.words ?? {});
+  }
+  const scene = saveScene(nodes, a.around, { name: a.name, what: a.what, words });
+  const file = join(mine, `${scene.name}.json`), replaced = existsSync(file);
+  mkdirSync(mine, { recursive: true });
+  writeFileSync(file, sceneText(scene));
+  const over = sceneList(dir).some((x) => x.name === scene.name);
+  return {
+    ok: true, scene: scene.name, file, saved: scene.ops.length, footprint_m: scene.footprint_m, kinds: [...new Set(scene.ops.map((o) => o.kind))].sort(),
+    ...(replaced ? { replaced: true } : {}), ...(over ? { over_shipped: true } : {}),
+    place: `${commandPrefix()} god scene place ${scene.name} --at <x,z>`,
+  };
 }

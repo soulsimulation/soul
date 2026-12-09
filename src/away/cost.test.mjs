@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { awayCommand } from './away.mjs';
-import { FALLBACK, awayStatus, dispatch, setMode } from './dispatcher.mjs';
+import { BETA, FALLBACK, awayStatus, dispatch, setMode } from './dispatcher.mjs';
 import { costCap } from './budget.mjs';
 import { readState, writeState } from './state.mjs';
 import { automationView } from '../home/automation.mjs';
@@ -109,16 +109,17 @@ test('Away is labelled the fallback for a closed agent app: status, away on, hel
   const { f } = fixture(t);
   const s = await awayStatus(f);
   assert.equal(s.fallback, FALLBACK);
-  assert.equal(s.summary[0], FALLBACK);
+  assert.equal(s.beta, true); // souls#6432
+  assert.deepEqual(s.summary.slice(0, 2), [BETA, FALLBACK]);
   assert.match(FALLBACK, /agent app is closed/);
   assert.match(FALLBACK, /better way/);
   const on = await awayCommand(['on', '--harness', 'claude'], { ...f, resolveHarness: () => '/bin/claude-stand-in', install: async () => ({ platform: 'test', id: 'x' }), env: { PATH: '' } });
   assert.equal(on.fallback, FALLBACK);
   assert.match(on.say, /as the fallback for when your agent app is closed/);
   const away = help('/nowhere', null, 'away').text;
-  assert.match(away, /Away is the fallback for when your agent app is closed/);
-  assert.match(away, /While the app is open, a listener in the chat \(`stream`\) answers sooner and is the better way/);
+  assert.match(away, /Away is the fallback for a closed agent app/);
+  assert.match(away, /With the app open, a listener in the chat \(`stream`\) is the better way/);
   // K32 (#6083): the tuning is in help away-setup, and help listening prints the automation page.
   assert.match(help('/nowhere', null, 'away-setup').text, /`away cost <tokens a day>`/);
-  assert.match(help('/nowhere', null, 'listening').text, /away mode \(below\): the fallback for a closed agent app/);
+  assert.match(help('/nowhere', null, 'listening').text, /no chat open: away mode, a beta/);
 });

@@ -1,0 +1,26 @@
+# god help furnish
+When: buildings, furnishing, and placing beside, on, along, in rows.
+
+- A building kind you place (`cottage`, `house`, `townhouse`, `shop`, `hall`, `tower` and the others) comes with its
+  floors, rooms, doors and stairs in the same edit, so Souls walk in, go up and come out; `names` lists its parts after
+  your own, one `undo` takes it all back. Place it on open ground, at the ground's height: a Soul standing where a
+  wall or floor would go refuses it.
+- `node ~/souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with recipes: the
+  building's own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in free space, out of
+  doorways and off the stairs; one that does not fit, or whose kind the world does not pin, is dropped and named. A
+  double bed with no room to reach it gives way to `eden:bunk`, and the answer says so; where none fits,
+  `no bed fits` and why. A piece already there (by recipe name) is left. `check furnish <id>` shows it, sends nothing.
+- Where things go, from your copy (world metres, no browser): `where <x,z or name>` (room, areas, nearest things),
+  `clear <x,z or name> --size WxD` (free of things and buildings? `blocked_by`), `free WxD --near <x,z or name>`
+  (the nearest free one). A name two things share: `name-ambiguous`, ids in `choices`.
+- `place <kind>` and `move`, by relation (answer: `chose`): `--beside <id> [--dir n|ne|e|...] [--dist m]` (1 m, east;
+  north is -z); `--on <id>` (its first free slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
+  `--against <id>` (a seat faces it), `--between <id> <id>`; `--facing <id|n|e|s|w>` turns it.
+- Many at once, one batch, all or none: `--along <path|id> --count <n> [--step m]`;
+  `--in <id> --at x,y,z --row <n> --gap <m> [--along x|z]` (`names` 1..n west to east); `--grid <C>x<R> --gap <m>[,<m>]` (C along x, R along z, at
+  most 64; `--facing` turns all). One refusal places none: `check` first.
+- Lines and areas on the open ground (metres): `--path '[[x,z],...]' [--width m]` (a road, hedge, wall);
+  `--area '[[x,z],...]'`, `--rect cx,cz,w,d`, `--circle cx,cz,r` (a lawn, pitch, bed, or a named area: `eden:place`,
+  `--field 15=<its kind>`).
+- `node ~/souls/soul.mjs god look <name, id or x,z> [--out f.png] [--eyes]`: a picture, drawn here from the public
+  stream; open the file it names. No browser, or nothing drawn: words from your copy (`picture: null`, `why`, `words`).

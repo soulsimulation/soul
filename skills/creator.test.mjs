@@ -1,14 +1,21 @@
 // The creator guide's examples (soulsimulation/souls#6383): an agent copies what the guide writes, so every length in
-// its examples is metres and every command is written in the one shape, in full, with nothing around it.
+// its examples is metres and every command is written in the one shape, in full, with nothing around it. souls#6472:
+// the guide is a short core and pages beside it (creator/<topic>.md, which `god help <topic>` prints); both are read.
 //   node --test skills/creator.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-const GUIDE = readFileSync(new URL('./creator.md', import.meta.url), 'utf8');
+const CORE = readFileSync(new URL('./creator.md', import.meta.url), 'utf8');
+const PAGE_FILES = readdirSync(new URL('./creator/', import.meta.url)).filter((f) => f.endsWith('.md')).sort();
+const PAGES = Object.fromEntries(PAGE_FILES.map((f) => [f.slice(0, -3), readFileSync(new URL(`./creator/${f}`, import.meta.url), 'utf8')]));
+const GUIDE = [CORE, ...Object.values(PAGES)].join('\n');
 const SHAPE = 'node ~/souls/soul.mjs god';
 /** Back-ticked spans that start with `node ` but are not commands to run as written. */
-const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/souls/soul.mjs']);
+// souls#6931: the Start's one setup step for pictures, the client's own `recordings setup`, is the one command not `god`'s.
+const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/souls/soul.mjs', 'node ~/souls/soul.mjs recordings setup --yes']);
 /** What a command never has: each is a second program, a new approval or a home of its own. */
 const FORBIDDEN = [' | ', ' > ', '&&', 'cd ', 'SOULS_HOME=', '--home'];
 /** Where a command starts: the client, or a shell habit the guide must not teach. */
@@ -47,4 +54,35 @@ test(`every command is written \`${SHAPE} <verb> …\``, () => {
 test('no command has a cd, pipe, redirect, environment prefix or --home', () => {
   const shell = commands.filter((c) => FORBIDDEN.some((f) => c.includes(f)));
   assert.deepEqual(shell, [], 'a command with a cd, pipe, redirect, environment prefix or --home');
+});
+
+test('souls#6455: the guide never tells an agent to dump the world, redirect, pipe or run jq', () => {
+  const shell = code(GUIDE).filter((c) => COMMAND.test(c)).filter((c) => /(^|\s)jq\s/.test(c) || / > \S/.test(c) || c.includes(' | ') || /world\.json/.test(c));
+  assert.deepEqual(shell, [], 'a line that redirects, pipes or runs another program');
+  assert.doesNotMatch(GUIDE, /describe > |\bjq '/, 'the old dump paragraph');
+  for (const verb of ['search', 'who', 'names todo']) assert.ok(code(GUIDE).some((c) => c.startsWith(`${SHAPE} ${verb}`)), `${verb}: one line that writes it`);
+});
+
+test('souls#6472: the core is under 7,000 bytes, each page under 2,500', () => {
+  assert.ok(Buffer.byteLength(CORE) < 7000, `the core is ${Buffer.byteLength(CORE)} bytes`);
+  const over = Object.entries(PAGES).filter(([, t]) => Buffer.byteLength(t) >= 2500).map(([p, t]) => `${p}: ${Buffer.byteLength(t)}`);
+  assert.deepEqual(over, [], 'pages of 2,500 bytes or more');
+});
+
+test('souls#6472: the core\'s index names each page once, by its When: line; god help prints each, and the index', async () => {
+  const { CREATOR_PAGES, creatorIndex } = await import('../src/creator/souls-god.mjs');
+  const index = CORE.slice(CORE.indexOf('## Pages'));
+  for (const [p, text] of Object.entries(PAGES)) {
+    assert.ok(CREATOR_PAGES.includes(p), `${p} is not a topic god help knows`);
+    assert.ok(index.includes(`- \`${p}\`: ${/^When: (.*)$/m.exec(text)[1]}\n`), `${p}: its index line is its When: line`);
+  }
+  for (const p of CREATOR_PAGES) assert.ok(index.includes(`- \`${p}\`: `), `${p}: no index line`);
+  const god = fileURLToPath(new URL('../src/creator/souls-god.mjs', import.meta.url));
+  const env = { PATH: process.env.PATH, SOULS_COMMAND: 'node ~/souls/soul.mjs', SOULS_HOME: fileURLToPath(new URL('./no-home-here', import.meta.url)) };
+  for (const [p, text] of Object.entries(PAGES)) assert.equal(spawnSync(process.execPath, [god, 'help', p], { encoding: 'utf8', env }).stdout, text, p);
+  const all = JSON.parse(spawnSync(process.execPath, [god, 'help'], { encoding: 'utf8', env }).stdout);
+  assert.deepEqual(all.topics, creatorIndex());
+  assert.equal(all.topics.length, CREATOR_PAGES.length);
+  const unknown = spawnSync(process.execPath, [god, 'help', 'nope'], { encoding: 'utf8', env });
+  assert.deepEqual([unknown.status, JSON.parse(unknown.stdout).code, JSON.parse(unknown.stdout).topics], [1, 'help-topics', creatorIndex()]);
 });

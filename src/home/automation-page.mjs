@@ -17,7 +17,7 @@ async function refresh() {
     const v = await r.json();
     document.querySelector('#state').textContent = v.lines[0];
     document.querySelector('#budget').replaceChildren(node('h2', 'The budget'), node('p', v.lines[1]), node('p', v.lines[2]));
-    document.querySelector('#away').replaceChildren(node('h3', 'Away'), node('p', v.lines[3]));
+    document.querySelector('#away').replaceChildren(node('h3', 'Away (beta)'), node('p', v.lines[3]));
     const souls = document.querySelector('#souls'); souls.replaceChildren();
     for (const s of v.souls) {
       const section = node('section'); section.append(node('h2', s.soul), node('p', `Client ${s.client}`, 'eyebrow'));

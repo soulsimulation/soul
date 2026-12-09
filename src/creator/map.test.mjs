@@ -47,3 +47,9 @@ test('map (#5006 row 17): names are the things\' own, never their fields\' words
   assert.deepEqual(map.buildings.shown.map((r) => [r.id, r.kind, r.name, r.rooms]), [['w-44', 'eden:hall', 'The hall', 1]]);
   for (const r of [...map.named.shown, ...map.buildings.shown]) assert.equal(typeof r.name, 'string');
 });
+
+test('souls#6723: map names where the world\'s host puts new Souls, from the root\'s field the world writes', () => {
+  const nodes = [{ id: 'w-0', kind: 'souls:place', parent: null }, { id: 'w-1', kind: 'eden:ground', parent: 'w-0', at: [0, 0, 0] }];
+  assert.deepEqual(mapOf({ nodes }, { 93: [-40000, 30500] }).arrives, [-40, 30.5]);
+  assert.equal(mapOf({ nodes }).arrives, null, 'a world that says none');
+});

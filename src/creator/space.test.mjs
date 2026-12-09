@@ -2,10 +2,13 @@
 // creator's copy with no browser, as `look` in words is. The browser is a stand-in here: its page runs `gatherSpace`
 // against a small drawn world in this process.
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { ASK, PIN, setupCommand } from '../shoot/setup.mjs';
 import { blocking, clearOf, copySpace, freeOf, gatherSpace, inside, overlap, parseSpace, runLook, runSpace, whereOf } from './space.mjs';
 
 // The plaza (an area, 40 m square around 0,0); a house's room from x 10 to 20, z -5 to 5; a 2 x 1 m bench at 0,-3;
@@ -199,4 +202,68 @@ test('look with no picture answers in words from the copy: what, where, what is 
   assert.match((await runLook(['kitchen'], { home, pw: null, cwd: home })).note, /no Soul/);
   await assert.rejects(runLook(['kitchen'], { home, pw: blank, cwd: home }), { code: 'page-not-drawing' });
   assert.ok(pw, 'drawn() stand-in left as it was');
+});
+
+// souls#6931: the creator Start's picture on a fresh home. The first look has no browser driver: it answers in words, and
+// its `next` names the one setup step. That step (`recordings setup --yes`, here from a stand-in registry whose driver
+// draws a stand-in page and writes the file it is asked for) is done, and the same look then writes the picture.
+const tgz = (entries) => {
+  const blocks = [];
+  for (const [name, body] of entries) {
+    const data = Buffer.from(body), h = Buffer.alloc(512);
+    h.write(name, 0, 100); h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116);
+    h.write(`${data.length.toString(8).padStart(11, '0')}\0`, 124); h.write('00000000000\0', 136);
+    h.write('        ', 148); h.write('0', 156); h.write('ustar\0', 257); h.write('00', 263);
+    let sum = 0; for (const b of h) sum += b;
+    h.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148);
+    blocks.push(h, data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+  return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
+};
+const DRAWING_DRIVER = `const { writeFileSync } = require('node:fs');
+const page = {
+  goto: async () => {}, waitForTimeout: async () => {},
+  waitForFunction: async () => ({ jsonValue: async () => 'capture' }),
+  screenshot: async (o) => { const b = Buffer.from('stand-in picture'); if (o && o.path) writeFileSync(o.path, b); return b; },
+  evaluate: async (fn, args) => {
+    const src = String(fn);
+    if (src.includes('webgl2')) return true;
+    if (src.includes('capture.aim')) return { spot: { id: 'b-1', name: args[0], role: 'thing' }, aim: { eye: [0, 5, 5], target: [0, 0, 0] } };
+    if (src.includes('director')) return 42;
+    return undefined;
+  },
+};
+module.exports = { chromium: { launchPersistentContext: async () => ({ pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
+`;
+
+test('#6931: on a fresh home, look names the one setup step; done, the same look writes the picture', async () => {
+  // A computer with Chrome (a stand-in file where the driver looks on Windows) and no driver anywhere.
+  const root = mkdtempSync(join(tmpdir(), 'look-setup-')), home = join(root, 'souls'), apps = join(root, 'apps');
+  mkdirSync(join(apps, 'Google', 'Chrome', 'Application'), { recursive: true });
+  writeFileSync(join(apps, 'Google', 'Chrome', 'Application', 'chrome.exe'), '');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'https://soul.example/w/local' } } }));
+  const computer = { env: { LOCALAPPDATA: apps }, cwd: root, platform: 'win32', find: () => null };
+  const { ask } = asking(), kept = process.env.SOULS_COMMAND;
+  process.env.SOULS_COMMAND = 'node ~/souls/soul.mjs';
+  try {
+    const first = await runLook(['cottage 1', '--out', 'first-build.png'], { home, ask, pw: null, cwd: root, setup: computer });
+    assert.deepEqual([first.ok, first.picture], [true, null]);
+    assert.match(first.why, /^no-browser: /);
+    assert.equal(first.words.of.id, 'b-1', 'the words still come');
+    assert.equal(first.next, `Ask your owner "${ASK}" On yes: node ~/souls/soul.mjs recordings setup --yes. Then run this look again: it writes the picture.`);
+    assert.equal(existsSync(join(root, 'first-build.png')), false);
+
+    // The step it names, as the owner's yes runs it.
+    const archive = tgz([['package/package.json', JSON.stringify({ name: 'playwright-core', version: '9.9.9', main: 'index.js' })], ['package/index.js', DRAWING_DRIVER]]);
+    const pin = { ...PIN, version: '9.9.9', sha512: createHash('sha512').update(archive).digest('base64'), bytes: archive.length, url: 'https://registry.example/playwright-core.tgz' };
+    const set = await setupCommand(home, ['--yes'], { ...computer, pin, get: async () => new Response(archive, { status: 200 }) });
+    assert.deepEqual([set.ok, set.ready], [true, true], JSON.stringify(set));
+
+    const again = await runLook(['cottage 1', '--out', 'first-build.png'], { home, ask, cwd: root, setup: computer });
+    assert.deepEqual([again.ok, again.picture, again.next], [true, join(root, 'first-build.png'), undefined]);
+    assert.equal(readFileSync(join(root, 'first-build.png'), 'utf8'), 'stand-in picture');
+  } finally {
+    if (kept === undefined) delete process.env.SOULS_COMMAND; else process.env.SOULS_COMMAND = kept;
+  }
 });
