@@ -1,0 +1,9 @@
+{"type":"summary","summary":"A made-up session for the log page's tests","leafUuid":"00000000-0000-4000-8000-000000000001"}
+{"type":"user","uuid":"00000000-0000-4000-8000-000000000002","timestamp":"2026-12-01T10:00:00.000Z","message":{"role":"user","content":"Take Mira to the bandstand and say hello."}}
+{"type":"assistant","uuid":"00000000-0000-4000-8000-000000000003","timestamp":"2026-12-01T10:00:02.000Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"not shown"},{"type":"text","text":"I will find the bandstand first."},{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"node soul.mjs find bandstand","description":"Find the bandstand"}}]}}
+{"type":"user","uuid":"00000000-0000-4000-8000-000000000004","timestamp":"2026-12-01T10:00:03.500Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"{\"ok\":true,\"found\":[{\"id\":\"e_7\",\"name\":\"bandstand\"}]}"}]}}
+{"type":"assistant","uuid":"00000000-0000-4000-8000-000000000005","timestamp":"2026-12-01T10:00:05.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_2","name":"Bash","input":{"command":"node soul.mjs act walk:e_7 --wait"}}]}}
+{"type":"user","uuid":"00000000-0000-4000-8000-000000000006","timestamp":"2026-12-01T10:00:09.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_2","is_error":true,"content":[{"type":"text","text":"refused: path-blocked"}]}]}}
+not json at all
+{"type":"system","timestamp":"2026-12-01T10:00:10.000Z","content":"a system note"}
+{"type":"assistant","uuid":"00000000-0000-4000-8000-000000000007","timestamp":"2026-12-01T10:00:11.000Z","message":{"role":"assistant","content":[{"type":"text","text":"The way was blocked; I will try again."}]}}

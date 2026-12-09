@@ -108,6 +108,7 @@ How to read a row:
 | `retire` | `retire <name\|id> [--as <alias>]` \| `retire wait` | `retire`, `soul`, `page`, `next`, `retired`, `here`, `why` | help account | 0.1.0 |
 | `revoke` | `revoke <name\|id> [--as <alias>]` | `revoked`, `soul`, `account`, `here`, `next` | help account | 0.1.0 |
 | `say` | `say "<words>"` \| `say --shout "<words>"` \| `say --to <name\|id> [--gesture <g>] "<words>"` [`--key <k>`] | `verb`, `basis`, `to` | help talk | 0.1.0 |
+| `routine` | `routine add <name> "<when>"\|--item <calendar id> '<step>'... [--tell-end]` \| `routine [list]` \| `routine remove <name>` | `soul`, `file`, `routines`, `missed`, `bad`, `added`, `then`, `removed` | help time | 0.5.1 |
 | `schedule` | `schedule add "<when>" <act>...\|wake "<why>" [--until <time>] [--missed drop\|tell\|late <n>m]` \| `schedule [list]` \| `schedule remove <id>` | `soul`, `file`, `entries`, `bad`, `added`, `then`, `removed` | help time | 0.1.0 |
 | `set-down` | `set-down <held id> [here\|next_to] [<anchor id>]` | `verb`, `basis` | help acts | 0.1.0 |
 | `shoot` | `shoot <place\|soul\|thing> [--eyes] [--page <url>] [--out <f.png>]` | `picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `note` | help pictures | 0.1.0 |

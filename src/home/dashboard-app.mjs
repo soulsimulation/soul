@@ -4,6 +4,8 @@ import { dayView } from './soul-day-app.mjs';
 const token = location.hash.slice(1);
 // Keep the capability out of history/referrers; it is never read from world or log text.
 history.replaceState(null, '', '/');
+// souls#7173: the Log page, every command, answer, word and wake, opened with the same capability.
+{ const a = document.createElement('a'); a.textContent = 'The whole log'; a.href = `/log#${token}`; a.rel = 'noreferrer'; document.querySelector('.toolbar')?.append(a); }
 const node = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
 const time = (v) => { if (v === null || v === undefined) return 'Time not recorded'; const d = new Date(v); return Number.isFinite(d.getTime()) ? d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Time not recorded'; };
 const key = (soul, id) => `intention-${encodeURIComponent(soul)}-${encodeURIComponent(id)}`;
