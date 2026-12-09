@@ -5,9 +5,9 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { saysName } from '../wake/wake.mjs';
 
-/** What a stream watches unless told otherwise; `--all` adds every word heard, activity members and the calendar. */
+/** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
 export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error'];
-export const STREAM_ALL = [...STREAM_KINDS, 'heard', 'member', 'calendar'];
+export const STREAM_ALL = [...STREAM_KINDS, 'heard', 'member', 'calendar', 'followed'];
 /**
  * Codes that end a stream: nothing it can do brings the Soul back by itself (`unknown-op`: a daemon of an older
  * client, which `quit` then any command replaces).
@@ -57,6 +57,8 @@ export function lineOf(e, ctx = {}) {
     case 'replaced': return { kind: 'daemon', what: 'replaced', detail: e.detail };
     case 'token-refused': return { kind: 'error', code: 'token-refused', detail: 'the world refused this token: it moved to another device (the owner approved one), or was retired or revoked; `status` says more', fatal: true };
     case 'calendar': return { kind: 'calendar', what: e.what, ...(e.item ? { item: e.item } : {}), ...(e.step ? { step: e.step } : {}) };
+    // souls#7183: another body began or stopped following this Soul (`who`), or this Soul's own follow ended (`whom`, `why`).
+    case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
     case 'activity': return { kind: 'member', what: e.what, activity: e.activity, ...(e.who ? { who: e.who } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
     default:
       if (!OFFERS.has(e.kind)) return null;
