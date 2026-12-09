@@ -361,7 +361,7 @@ const APPLY_COMPARE_MS = 10_000, APPLY_OWN_MS = 500;
 // record the world gave: `same`, or `differ` with the record keys that differ (logged).
 const APPLY_AUDIT = APPLY && process.env.SOULS_APPLY_AUDIT === '1';
 const appliedNodes = new Map(); // node id → its record as last applied, and the entry's sequence (APPLY_AUDIT)
-const applied = { on: APPLY, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, compares: 0, comparesClean: 0, repaired: 0 };
+const applied = { on: APPLY, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, compares: 0, comparesClean: 0, repaired: 0 };
 const counts = { apply: applied, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
 // Bounded transport diagnostics: item kinds only, never tokens, words or encoded frames.
 const viewKinds = [];
@@ -884,6 +884,7 @@ function granted() {
  * behind it (the world answered from a seal before that tick) follows again FOLLOW_AGAIN_MS later (`followsAgain`).
  */
 let followWanted = false;
+let followWhy = 'other'; // APPLY: why the next follow was asked for (`apply.why`)
 let owed = 0, again = 0, againTimer = null;
 // The newest version this Soul's own receipts named since sign-in: an answer after its own write waits for it.
 let ownOwed = 0;
@@ -1042,7 +1043,8 @@ function closeMail(id, state, outcome) {
 /** Compare and descend through the gateway (R5b): the scope's hashes, then the records not held, level by level. */
 function startSync(sock, kind) {
   // settledAt: once what was on its way when the sync began has been heard (`awaitAnswer`).
-  if (APPLY && (kind === 'follow' || kind === 'refresh')) applied.asked++;
+  if (APPLY && (kind === 'follow' || kind === 'refresh')) { applied.asked++; const why = kind === 'refresh' ? 'command' : followWhy; applied.why[why] = (applied.why[why] ?? 0) + 1; }
+  followWhy = 'other';
   syncing = { n: ++asked, step: 'hashes', out: new Map(), kind, t0: performance.now(), settledAt: Infinity, version: null, waiters: carried.splice(0) };
   forgetTaken(copy); // records an earlier sync took and never finished
   if (cutAt !== null && cutWhy !== 'behind') cutWhy = 'syncing'; // #4979: behind says why until it is current
@@ -1117,7 +1119,7 @@ function syncAnswer(sock, n, refused, bytes) {
   copyVersion = syncing.version;
   confirmedAt = t;
   // A replay that throws leaves the copy the sync's, and one more follow wanted: never the sync itself refused.
-  if (APPLY) { lastHashes = syncing.hashes; comparedAt = t; try { replayAfter(done); } catch (err) { applyBroken = true; followWanted = true; log(`apply: replay: ${String(err?.message ?? err).slice(0, 120)}`); } }
+  if (APPLY) { lastHashes = syncing.hashes; comparedAt = t; try { replayAfter(done); } catch (err) { applyBroken = true; followWanted = true; followWhy = 'replay'; log(`apply: replay: ${String(err?.message ?? err).slice(0, 120)}`); } }
   cutAt = null;
   if (laggingAt !== null) log(`caught up: the sync answered ${Math.round(t - laggingAt)} ms after it was found behind`);
   else if (t - syncing.t0 < SYNC_WITHIN) slowLink = false; // a whole sync in time, never behind: the link keeps up
@@ -1137,6 +1139,7 @@ function syncAnswer(sock, n, refused, bytes) {
     if (behind) {
       again++;
       followWanted = true;
+      followWhy = 'behind';
       clearTimeout(againTimer);
       againTimer = setTimeout(() => { againTimer = null; follow(); }, FOLLOW_AGAIN_MS);
     } else follow();
@@ -1309,7 +1312,7 @@ function connect() {
           // souls#7239: its own entry brings the change; the copy follows only if that entry is not applied soon.
           const v = sequenceOf(b);
           owe(v);
-          setTimeout(() => { if (!holds(v)) { followWanted = true; follow(); } }, APPLY_OWN_MS).unref();
+          setTimeout(() => { if (!holds(v)) { followWanted = true; followWhy = 'own'; follow(); } }, APPLY_OWN_MS).unref();
         } else if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
@@ -1531,7 +1534,7 @@ function onEntry(e, raw = null) {
   counts.entries++;
   entrySeq = Math.max(entrySeq, Number(e.sequence));
   // The version after an entry is its sequence and one (`replica::apply`). APPLY: its changes applied instead.
-  if (e.changes > 0) { owe(e.sequence + 1); if (!APPLY || !applyOrHold(raw)) { followWanted = true; follow(); } }
+  if (e.changes > 0) { owe(e.sequence + 1); if (!APPLY || !applyOrHold(raw)) { followWanted = true; followWhy = 'entry'; follow(); } }
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
   for (const ev of events) fire({ name: ev.name, fields: ev.fields, actor, toMe: Object.values(ev.fields).includes(ME), sequence: e.sequence });
@@ -3064,7 +3067,7 @@ function beat() {
   // Nothing confirmed the copy or was sent for about CONFIRM_EVERY_MS (a sent intent's receipt brings its own follow).
   if (signedIn && !syncing && confirmedAt !== null && performance.now() - Math.max(confirmedAt, sentAt) > confirmAfter) { confirmAfter = confirmWait(); refresh(); }
   // souls#7239 (APPLY): the check on a copy kept by applying entries, every APPLY_COMPARE_MS.
-  if (APPLY && signedIn && !syncing && comparedAt !== null && performance.now() - comparedAt > APPLY_COMPARE_MS) { followWanted = true; follow(); }
+  if (APPLY && signedIn && !syncing && comparedAt !== null && performance.now() - comparedAt > APPLY_COMPARE_MS) { followWanted = true; followWhy = 'check'; follow(); }
   const off = s.beat !== null && now - s.beat > GAP_MS ? [s.beat, now] : null;
   if (off) log(`schedule: no beat for ${Math.round((now - s.beat) / 1000)} s`);
   s.beat = now;
