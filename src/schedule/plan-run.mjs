@@ -8,6 +8,8 @@
 //                                reads them (a name as the one thing it names, `resolved`: what it meant); throws a
 //                                wrong form by name (`code`, `try`, `choices`), handed back as the step refused
 //   send(keep)                   sends the kept acts as one automatic intent; `{sequence}`; throws by name
+//   rise(keep)                   async: the rise the kept acts wait for, as `act --wait` rises first (a walk, a sit or a
+//                                lie the world would refuse while the Soul sits or lies), as acts for `send`; or null
 //   numbers()                    `{sequence, sent, unanswered}`: the newest numbered, the newest handed to a socket, and
 //                                those sent and not yet answered
 //   achieved(answer, reason)     whether a final answer is the act done
@@ -99,6 +101,16 @@ export function planRunner(file, self, deps) {
       if (now >= overdueAt(cur)) back('overdue', {}, now);
       return false;
     }
+    // soul#194: a step the world would refuse while the Soul sits or lies rises first, as `act --wait` does: the rise
+    // is sent and waited for, then the step is checked and sent
+    if (cur.rise && !cur.rise.answer) {
+      if (now >= overdueAt({ ...cur.rise, overdueFrom: cur.overdueFrom })) back('overdue', {}, now);
+      return false;
+    }
+    if (cur.rise && !cur.rise.answer.ok) {
+      refused({ reason: cur.rise.answer.reason ?? cur.rise.answer.answer, rise: true, ...(cur.rise.answer.detail ? { detail: cur.rise.answer.detail } : {}) }, now);
+      return false;
+    }
     // souls#6651: a step that names its thing is read as `act` reads it; one it cannot read (two at the top, nothing
     // found) is handed back with the choices, never guessed
     let checked = null, wrong = null;
@@ -111,7 +123,24 @@ export function planRunner(file, self, deps) {
     const { keep, dropped, resolved } = checked;
     if (resolved?.length) cur.resolved = resolved.length === 1 ? resolved[0] : resolved;
     if (!keep.length) { refused({ reason: 'stopped-locally', detail: dropped.map((d) => d.reason).join('; ').slice(0, 300) }, now); return false; }
+    const rise = cur.rise ? null : await deps.rise?.(keep);
+    if (plan !== p || p.status !== 'running' || p.current !== cur || cur.sequence !== undefined || (rise && cur.rise)) return false;
     if (deps.paused()) return false;
+    if (rise) {
+      // Reserved and written before it goes, as the step's own act is
+      cur.rise = { sequence: deps.numbers().sequence + 1 };
+      save();
+      try {
+        const { sequence } = deps.send(rise);
+        cur.rise = { sequence, sentAt: deps.now() };
+        save();
+        deps.log(`plan ${p.id}: step ${p.step + 1} rises first, as ${sequence}`);
+      } catch (err) {
+        delete cur.rise;
+        refused({ reason: err.code ?? 'refused', rise: true }, now);
+      }
+      return false;
+    }
     // Reserved and written before it goes: a crash after this never sends it twice.
     cur.sequence = deps.numbers().sequence + 1;
     save();
@@ -145,6 +174,9 @@ export function planRunner(file, self, deps) {
   /** Started again: an act marked sent is looked up by its number (see the header). */
   function resume() {
     const cur = plan?.current, s = plan?.steps[plan.step];
+    // A rise sent and not answered, or answered while off: dropped, and the step's own check asks again (a Soul that
+    // rose is not asked to rise again)
+    if (cur?.rise && !cur.rise.answer && !deps.numbers().unanswered.includes(cur.rise.sequence)) { delete cur.rise; save(); }
     if (!cur || s?.kind !== 'act' || cur.sequence === undefined || cur.answer) return;
     if (plan.status !== 'running' && plan.status !== 'paused') return;
     const n = deps.numbers();
@@ -164,6 +196,13 @@ export function planRunner(file, self, deps) {
     /** An answer to one of this Soul's intents (the daemon's `answer` event). */
     answered(e) {
       const cur = plan?.current;
+      if (cur?.rise && !cur.rise.answer && e.sequence !== null && cur.rise.sequence === e.sequence) {
+        if (e.answer === 3) { if (e.left_ms !== undefined) { cur.rise.endsBy = deps.now() + e.left_ms; save(); } return; }
+        cur.rise.answer = { ok: deps.achieved(e.answer, e.reason), answer: e.answer, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: String(e.detail).slice(0, 300) } : {}) };
+        save();
+        tick();
+        return;
+      }
       if (!cur || e.sequence === null || cur.sequence !== e.sequence || cur.answer) return;
       if (e.answer === 3) { if (e.left_ms !== undefined) { cur.endsBy = deps.now() + e.left_ms; save(); } return; }
       cur.answer = { ok: deps.achieved(e.answer, e.reason), answer: e.answer, ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: String(e.detail).slice(0, 300) } : {}) };

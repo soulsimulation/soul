@@ -17,7 +17,7 @@ let files = 0;
 const settle = () => new Promise((r) => setImmediate(r));
 
 /** A client: its numbers (as on disk), the intents it sent, and the items it handed. `world` holds what survives a restart. */
-function client(file, world, { found = null, check = null } = {}) {
+function client(file, world, { found = null, check = null, rise = undefined } = {}) {
   const c = { now: world.now, items: [], sent: world.sent, paused: false, found, served: [] };
   c.runner = planRunner(file, 's_me', {
     now: () => world.now,
@@ -30,6 +30,7 @@ function client(file, world, { found = null, check = null } = {}) {
       return { sequence: world.numbers.sequence };
     },
     numbers: () => world.numbers,
+    ...(rise ? { rise } : {}),
     achieved: (a) => a === 1 || a === 4,
     worldDeadline: () => null,
     filter: () => c.found,
@@ -279,4 +280,31 @@ test('souls#7174: a plan set for an owner\'s message replaces the running one, s
   answer(c, world, 13, 1);
   await settle();
   assert.deepEqual([c.items.at(-1).plan.what, c.served], ['finished', [['m_4', 'done', 'plan-finished']]]);
+});
+
+test('soul#194: a walk from a seat rises first, as act --wait does, and goes once the rise is done; a refused rise pauses the plan', async () => {
+  // The daemon's own check (`riseBefore`), as a plain function: while seated, a walk waits for a rise.
+  const file = join(dir, `p${files++}.json`), world = { ...freshWorld(), seated: true };
+  const rise = async (keep) => (world.seated && keep.every((k) => k.verb.startsWith('walk:')) ? [{ verb: 'eden:rise' }] : null);
+  const c = client(file, world, { rise });
+  c.runner.op({ do: 'set', steps: ['act walk:windmill', 'wait 1m', 'act walk:fountain'] });
+  await settle();
+  assert.deepEqual(world.sent.map((x) => x.verbs), [['eden:rise']], 'the rise goes first; the walk waits for it');
+  world.seated = false;
+  answer(c, world, 11, 1);
+  await settle();
+  assert.deepEqual(world.sent.map((x) => x.verbs), [['eden:rise'], ['walk:windmill']], 'then step 1 walks');
+  assert.equal(c.runner.plan.status, 'running');
+  answer(c, world, 12, 1);
+  await settle();
+  assert.equal(c.runner.plan.step, 1, 'step 1 done');
+  // A rise the world refuses pauses the plan at that step, named, and sends nothing more.
+  const file2 = join(dir, `p${files++}.json`), world2 = { ...freshWorld(), seated: true };
+  const c2 = client(file2, world2, { rise: async () => (world2.seated ? [{ verb: 'eden:rise' }] : null) });
+  c2.runner.op({ do: 'set', steps: ['act walk:windmill'] });
+  await settle();
+  answer(c2, world2, 11, 2, 'boarding-frame-away');
+  await settle();
+  assert.deepEqual([c2.items.at(-1).plan.what, c2.items.at(-1).plan.reason], ['refused', 'boarding-frame-away']);
+  assert.equal(world2.sent.length, 1, 'the walk is not sent');
 });

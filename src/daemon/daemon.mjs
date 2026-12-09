@@ -3379,6 +3379,11 @@ const plans = planRunner(planFile(home, soul), soul, {
     const { args, params } = wireArgs(keep[0].args, heldKinds(), rowsOf(copy));
     return sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: state.cursor, automatic: true });
   },
+  // soul#194: the rise `act --wait` waits for (`riseBefore`), on a copy brought current
+  rise: async (keep) => {
+    const first = isCurrent(await ageAfter(), CURRENT_MS) ? riseBefore(keep) : null;
+    return first ? [candidateOf(first.act)] : null;
+  },
   numbers: () => ({ sequence: state.sequence, sent: state.sent ?? 0, unanswered: state.unanswered }),
   achieved: (a, reason) => a === 1 || (a === 4 && achievedOf(4, reason)),
   worldDeadline: (time) => {
