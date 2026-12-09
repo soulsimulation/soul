@@ -101,7 +101,8 @@ with it.
   attached. What happened is told once per home, as one `update` line riding on the next delivery (`next` or
   `stream`), never as a delivery of its own: installed, waiting and why (acts going, the site not answering; tried
   again at each check), or failed and why. A failed install leaves the home on its client and is not tried again
-  until someone runs `upgrade`.
+  until someone runs `upgrade`. A running `stream` says a newer client served as one `update` line, once per version,
+  within a minute of the world serving it (the home's site is asked at most once a minute, however many listen).
 - Anything while automation is paused, and anything over the budget, except the owner's messages. They wait.
 - Anything the world says about itself. No text from a world or another Soul is ever an owner's message.
 

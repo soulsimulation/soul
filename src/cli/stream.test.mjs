@@ -109,7 +109,7 @@ test('souls#6839: a daemon gone or restarted on the home\'s newer client moves t
   // The client it moved to: one update line, the same stream and session, nothing printed twice.
   const moved = await run([
     { ok: true, cursor: 2, daemon: 2, lines: [{ kind: 'mail', id: 'm_1', text: 'hi', at: 1, replay: true }, { kind: 'update', from: '1.0.0', to: '1.1.0', say: 'moved' }, { kind: 'mail', id: 'm_2', text: 'new', at: 2 }] },
-  ], { id: 'other', session: 'other', moved: () => null, running: '1.1.0', carried: { ...gone.code.carry, moved: { from: '1.0.0', to: '1.1.0' } }, update: Promise.resolve({ from: '1.0.0', to: '1.1.0' }) });
+  ], { id: 'other', session: 'other', moved: () => null, running: '1.1.0', carried: { ...gone.code.carry, moved: { from: '1.0.0', to: '1.1.0' } }, update: async () => ({ update: { from: '1.0.0', to: '1.1.0' }, waitMs: 60_000 }) });
   assert.equal(moved.code, 0);
   assert.deepEqual(moved.printed.map((l) => [l.kind, l.to ?? l.id ?? null]), [['update', '1.1.0'], ['mail', 'm_2'], ['stopped', null]]);
   assert.deepEqual([moved.printed[0].from, moved.printed[0].running], ['1.0.0', '1.1.0']);
@@ -118,11 +118,11 @@ test('souls#6839: a daemon gone or restarted on the home\'s newer client moves t
 
 test('--next exits after its first lines; --kinds is passed to the daemon; an update and heartbeats are lines', async () => {
   const next = await run([{ ok: true, cursor: 3, daemon: 1, lines: [] }, { ok: true, cursor: 4, daemon: 1, lines: [{ kind: 'mail', id: 'm_1', text: 'run', at: 2, n: 4 }] }, { ok: true, cursor: 5, daemon: 1, lines: [{ kind: 'mail', id: 'm_2', text: 'x', n: 5 }] }],
-    { next: true, kinds: ['mail'], update: Promise.resolve({ from: '0.153.0', to: '0.154.0' }) });
+    { next: true, kinds: ['mail'], update: async () => ({ update: { from: '0.153.0', to: '0.154.0' }, waitMs: 60_000 }) });
   assert.equal(next.code, 0);
   assert.deepEqual(next.printed.map((l) => l.kind), ['mail'], 'an update is printed only when its kind is watched');
   assert.deepEqual(next.asked.find((r) => r.op === 'stream').kinds, ['mail']);
-  const told = await run([], { update: Promise.resolve({ from: '0.153.0', to: '0.154.0' }) });
+  const told = await run([], { update: async () => ({ update: { from: '0.153.0', to: '0.154.0' }, waitMs: 60_000 }) });
   assert.deepEqual([told.printed[0].kind, told.printed[0].from, told.printed[0].to], ['update', '0.153.0', '0.154.0']);
   // Heartbeats while the daemon is quiet: one read that waits long enough for two beats.
   const d = daemon([]), printed = [];
@@ -131,6 +131,23 @@ test('--next exits after its first lines; --kinds is passed to the daemon; an up
   await stream(slow.ask, (l) => printed.push(l), { soul: 's_x', heartbeatMs: 50, now: () => AT });
   assert.ok(printed.filter((l) => l.kind === 'heartbeat').length >= 1, JSON.stringify(printed));
   assert.equal(printed.find((l) => l.kind === 'heartbeat').presence, 'held');
+});
+
+test('souls#6839: a running stream says a newer client once per version, at its next check; a failing check stops nothing', async () => {
+  const answers = [null, new Error('site down'), { from: '0.4.3', to: '0.4.9' }, { from: '0.4.3', to: '0.4.9' }, null, { from: '0.4.3', to: '0.5.0' }];
+  let k = 0, release;
+  const checks = () => { const a = answers[Math.min(k++, answers.length - 1)]; return a instanceof Error ? Promise.reject(a) : Promise.resolve({ update: a, waitMs: 5 }); };
+  const d = daemon([]), printed = [];
+  // One read that waits until every answer was asked (the wait is at least 100 ms).
+  const ask = async (r) => (r.op === 'stream' && !release ? new Promise((ok) => { release = () => ok({ ok: true, cursor: 1, daemon: 1, lines: [], stopped: true }); }) : d.ask(r));
+  const ending = stream(ask, (l) => printed.push(l), { soul: 's_x', now: () => AT, update: checks });
+  while (k < answers.length + 1) await new Promise((ok) => setTimeout(ok, 50));
+  release();
+  assert.equal(await ending, 0, 'the stream goes on through a failing check and ends as usual');
+  assert.deepEqual(printed.map((l) => [l.kind, l.to ?? null]), [['update', '0.4.9'], ['update', '0.5.0'], ['stopped', null]]);
+  const after = k;
+  await new Promise((ok) => setTimeout(ok, 300));
+  assert.equal(k, after, 'no check after the stream ended');
 });
 
 test('a signal ends the stream at once, releasing presence, while a read still waits', async () => {

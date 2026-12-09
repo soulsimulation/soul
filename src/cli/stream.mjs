@@ -21,6 +21,7 @@ export function durationMs(text) {
 /**
  * Runs a stream until it is stopped (`stream stop`, a signal), `next` printed its first batch, or a fatal error.
  * `ask(req, ms)` asks the daemon; `print(line)` writes one line. Resolves the exit code: 0, or 1 after a fatal error.
+ * `update()` → `{ update: {from, to} | null, waitMs }`: whether a newer client is served, and when to ask again.
  *
  * souls#6839/#7088: a listener follows its client forward. `moved()` gives the home's client when it is not the one
  * this stream runs (the client installed itself and handed the Soul's process over); it is asked each time the daemon
@@ -43,7 +44,10 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     catch (e) { held = false; return { ok: false, code: e.code ?? 'failed' }; }
   };
   const ended = new Promise((ok) => { if (signal?.aborted) ok(); else signal?.addEventListener('abort', () => ok(), { once: true }); });
+  let over = false, stopChecks;
+  const quit = new Promise((ok) => { stopChecks = ok; });
   const finish = async (code) => {
+    over = true; stopChecks();
     clearInterval(renewing); clearInterval(beating);
     if (hold) await ask({ op: 'presence', do: 'release', sessionId: session }, patienceMs).catch(() => {});
     return code;
@@ -56,8 +60,6 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     renewing.unref?.();
   }
   if (heartbeatMs) { beating = setInterval(() => line({ kind: 'heartbeat', presence: held ? 'held' : 'none' }), heartbeatMs); beating.unref?.(); }
-  const told = update && !carried?.moved ? await Promise.resolve(update).catch(() => null) : null;
-  if (told && watched.has('update')) { line({ kind: 'update', from: told.from ?? null, to: told.to ?? null, say: 'a newer client is served: run `upgrade`, then tell your owner the new version' }); if (told.to) toldTo.add(told.to); }
   // Each move is said once, a move back to a client told before included; the daemon's notice of it is not said again.
   if (carried?.moved && watched.has('update')) {
     toldTo.add(carried.moved.to);
@@ -65,8 +67,22 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     line({ kind: 'update', from: carried.moved.from ?? null, to: carried.moved.to, running,
       say: `The client moved from ${carried.moved.from} to ${carried.moved.to} by itself, and this listener with it; nothing to do. Tell your owner when it fits.` });
   }
+  // souls#6839: a newer client served is told as it starts and while it runs, once per version (`toldTo`, carried
+  // across a move). A check that fails says nothing and the next is asked as usual; it never stops the stream.
+  if (update && watched.has('update')) {
+    let wait = 60_000;
+    const check = async () => {
+      const r = await Promise.resolve().then(update).catch(() => null), u = r?.update;
+      if (u?.to && !toldTo.has(u.to) && !over) { toldTo.add(u.to); line({ kind: 'update', from: u.from ?? null, to: u.to, say: 'a newer client is served: run `upgrade`, then tell your owner the new version' }); }
+      if (Number.isFinite(r?.waitMs)) wait = Math.max(100, r.waitMs);
+      return wait;
+    };
+    const first = await check();
+    const sleep = (ms) => new Promise((ok) => { const t = setTimeout(() => ok(false), ms); t.unref?.(); quit.then(() => { clearTimeout(t); ok(true); }); });
+    (async (wait) => { while (!(await sleep(wait)) && !over) wait = await check(); })(first);
+  }
   const printed = new Set(carried?.printed ?? []), failed = new Set();
-  const movedOn = (to) => { clearInterval(renewing); clearInterval(beating); return { moved: to, carry: { id, session, printed: [...printed], toldTo: [...toldTo] } }; };
+  const movedOn = (to) => { over = true; stopChecks(); clearInterval(renewing); clearInterval(beating); return { moved: to, carry: { id, session, printed: [...printed], toldTo: [...toldTo] } }; };
   let since, daemon, backoff = 1000;
   for (;;) {
     const asking = ask({ op: 'stream', stream: id, session: hold ? session : undefined, kinds: [...watched], seconds, ...(since !== undefined ? { since } : { replay }) }, seconds * 1000 + patienceMs)

@@ -17,7 +17,7 @@ import { request } from '../daemon/client.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 import { lineOf } from '../home/cast.mjs';
 import { build } from '../../served/build.mjs';
-import { AUTO_LOCK, AUTO_RECORD, afterCheck, autoInstall, behindHome, causeOf, claimNotice, installOnce, readRecord, trustedSite } from './auto.mjs';
+import { AUTO_LOCK, AUTO_RECORD, afterCheck, autoInstall, behindHome, causeOf, claimNotice, gaveUp, installOnce, readRecord, trustedSite } from './auto.mjs';
 import { dropInstallLock, firstInstall, readConfig, revertServed, takeInstallLock, upgradeBundle } from './served.mjs';
 import { Refused } from '../home/home.mjs';
 
@@ -461,4 +461,17 @@ test('#6644: a Soul acting through a revert stays on the version put back until 
   assert.equal(cur.stops.length, 1);
   assert.equal(readRecord(h).behind, undefined, 'the record no longer names it');
   cur.close();
+});
+
+test('souls#6839 with #7088: a listener is told to run `upgrade` only for a version the home gave up installing', () => {
+  const home = mkdtempSync(join(tmpdir(), 'gave-up-'));
+  try {
+    assert.equal(gaveUp(home, '1.1.0'), false, 'no record: the home takes it by itself');
+    mkdirSync(join(home, 'upgrade'), { recursive: true });
+    writeFileSync(join(home, AUTO_RECORD), JSON.stringify({ at: 1, from: '1.0.0', to: '1.1.0', waiting: true, reason: 'busy' }));
+    assert.equal(gaveUp(home, '1.1.0'), false, 'waiting: it tries again');
+    writeFileSync(join(home, AUTO_RECORD), JSON.stringify({ at: 1, from: '1.0.0', to: '1.1.0', ok: false, reason: 'hash' }));
+    assert.equal(gaveUp(home, '1.1.0'), true);
+    assert.equal(gaveUp(home, '1.2.0'), false, 'another version');
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
