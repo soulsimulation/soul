@@ -98,3 +98,17 @@ test('the four commands rule took over each name the rule form that does it now'
   assert.deepEqual(Object.keys(MOVED).sort(), ['reflex', 'routine', 'schedule', 'wake']);
   for (const form of Object.values(MOVED)) assert.match(form, /^rule /);
 });
+
+test('souls#7216: a steps rule\'s skipped runs are counted by its name, or by its id when it has none', () => {
+  const soulDir = mkdtempSync(join(tmpdir(), 'souls-7216-rule-')), stateFile = join(soulDir, 'state.json');
+  try {
+    const a = ruleLocal({ do: 'add', when: 'every 5m', steps: ['act wave'] }, { soulDir, stateFile });
+    const b = ruleLocal({ do: 'add', when: 'every 5m', steps: ['act wave'], name: 'walk', refused: 'wake' }, { soulDir, stateFile });
+    assert.match(a.then, /a refused step skips that run/);
+    assert.match(b.then, /you are woken if a step is refused/);
+    writeFileSync(stateFile, JSON.stringify({ schedule: { skips: { [a.added.id]: 2, walk: 1 }, skipped: [{ routine: a.added.id, plan: 'p1', step: 1 }] } }));
+    const listed = ruleLocal({ do: 'list' }, { soulDir, stateFile });
+    assert.deepEqual(listed.rules.map((r) => [r.name ?? r.id, r.skipped]), [[a.added.id, 2], ['walk', 1]]);
+    assert.equal(listed.skipped.length, 1);
+  } finally { rmSync(soulDir, { recursive: true, force: true }); }
+});
