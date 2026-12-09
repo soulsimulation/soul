@@ -5,7 +5,7 @@
 
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { after, test } from 'node:test';
@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { DEFAULT_PKG, call } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopClient } from '../../tools/lib/stop-client.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const PKG = resolve(process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG);
 const SOUL = 's_readytest';
@@ -21,7 +22,10 @@ const homes = [];
 
 after(async () => {
   for (const home of homes) await stopClient(runtimeOf(home, SOUL));
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); // Windows lets go of an ended process's folder a moment later
+  // souls#7299: every daemon here has ended by now (each that answered is stopped and waited for; any that lost the
+  // start to it ended at once, exit 3), but Windows lets go of an ended process's folder (its cwd, `runtime`) a moment
+  // later: rmdir fails EBUSY, which rmSync's maxRetries does not retry. removeDir waits that out.
+  await removeDir(dir);
 });
 
 function makeHome(name, token = `soul-${'5e'.repeat(16)}-2.${randomBytes(32).toString('hex')}`) {
