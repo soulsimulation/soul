@@ -56,7 +56,10 @@ and `stream --next` become other names for `next` and leave the skill.
 
 One JSON object per line, in the form `stream` prints today (`v`, `kind`, `soul`, the item's own fields, `n`,
 `clientNowUtc`). Words from the world carry `untrusted: true`. Every item has an `id` that stays the same across
-restarts, and items handed again carry `again: true`.
+restarts, and items handed again carry `again: true`. Only an owner's message is handed again, until an act serves it
+or `ack` closes it. Any other item (a wake, a plan's end, an act's end, an invitation, a name called) has no message
+to close: it is handed once and counts as taken when it is handed, so a turn that reads it and leaves it is not woken
+by it again (souls#7405).
 
 Exit codes tell a harness what to do without reading the lines:
 

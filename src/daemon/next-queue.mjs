@@ -3,8 +3,11 @@
 // automation state, so nothing is lost between two runs of `next` or across a restart of the client's background
 // process. An item is waiting, handed (written to a listener) or taken (a command of the turn showed it has it):
 //
-// - handed until taken: a handed item goes back to waiting after HAND_AGAIN_MS, and a listener that starts while
-//   handed items exist is given them at once, with `again: true`;
+// - a line with no message to close (an act's end, an invitation, a name called, a member line) is handed once: it
+//   counts as taken when handed, and no later read or new listener is given it again (souls#7405: a chat that read
+//   a notice and left it was handed it back at once by each `next`, 218 times in eight minutes);
+// - a message is handed until taken: it goes back to waiting after HAND_AGAIN_MS, and a listener that starts while
+//   it is handed is given it at once, with `again: true`;
 // - taken is not handed again: a message an act serves is not printed again (its `act-end` is the next item); one
 //   taken and neither served nor closed is handed once more after HAND_AGAIN_MS;
 // - one message, one reader: `stream` claims a message from this queue before it prints it, so a harness that runs
@@ -81,14 +84,16 @@ export class NextQueue {
    *  to `automation`), not dropped, so a sign-in that gives it again does not queue it anew. */
   #expire(now) {
     for (const i of this.items) if (i.state === 'handed' && i.hands >= HANDS_MOST && now - i.handedAt >= HAND_AGAIN_MS) Object.assign(i, { state: 'taken', left: true });
-    this.items = this.items.filter((i) => i.kind === 'mail' || i.state !== 'taken');
+    // souls#7405: a line with no message to close was taken when a read handed it (a read that cut it to fit put it
+    // back to waiting before this runs again).
+    this.items = this.items.filter((i) => i.kind === 'mail' || i.state === 'waiting');
   }
 
   #due(i, now, { start = false, via = 'next', open = () => true, serving = () => false } = {}) {
     if ((i.kind === 'mail' && !open(i.id)) || i.hands >= HANDS_MOST) return false;
     if (i.state === 'waiting') return true;
     const ten = now - (i.state === 'handed' ? i.handedAt : i.takenAt ?? now) >= HAND_AGAIN_MS;
-    if (i.state === 'handed') return ten || (start && (i.via ?? 'next') === via);
+    if (i.state === 'handed') return i.kind === 'mail' && (ten || (start && (i.via ?? 'next') === via));
     // Taken, neither served nor closed: handed once more after ten minutes, at most HANDS_MOST times in all.
     return i.kind === 'mail' && !i.left && !serving(i.id) && ten;
   }
