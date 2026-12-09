@@ -174,15 +174,19 @@ test('souls#7120: a Soul joined with the client\'s one join dances while the mus
   const off = cli(SOULS, dj.home, ['act', `stop_the_music:${floor}`]);
   assert.equal(off.ok, true, JSON.stringify(off));
   await sleep(6000);
-  const ev = await streamEvents();
-  // The music stops as the deck's last run ends (`stop_the_music`: no steps, its effect at once).
-  const stop = runsOf(ev, dj.body).at(-1), musicOff = { at: stop?.ended };
-  assert.ok(stop?.ended !== undefined && stop.ended >= going.now[0].started, `the deck's stop is in the stream: ${JSON.stringify(runsOf(ev, dj.body))}`);
-  const runs = runsOf(ev, dancer.body), last = Math.max(...ev.map((e) => e.at));
-  console.log(`music off at ${musicOff.at}; the dancer's runs: ${JSON.stringify(runs)}; stream to ${last}`);
-  assert.ok(last - musicOff.at >= 4_000_000, `the stream reaches 4 s past the music's end (${(last - musicOff.at) / 1e6} s)`);
+  // The deck's player then steps off (`stop_playing`): its run in the stream shows the stream covers the 6 s between.
+  const offDeck = cli(SOULS, dj.home, ['act', `stop_playing:${floor}`]);
+  assert.equal(offDeck.ok, true, JSON.stringify(offDeck));
+  const { ev, stop, steppedOff } = await waitFor(async () => {
+    const all = await streamEvents(), deck = runsOf(all, dj.body);
+    const [s, o] = deck.slice(-2);
+    return o && s?.started >= going.now[0].started && o.started - s.started >= 5_000_000 ? { ev: all, stop: s, steppedOff: o } : null;
+  }, 20_000);
+  // The music stops as the deck's `stop_the_music` run starts: no steps, its effect at once.
+  const musicOff = { at: stop.started }, runs = runsOf(ev, dancer.body);
+  console.log(`music off at ${musicOff.at}; stepped off the deck at ${steppedOff.started}; the dancer's runs: ${JSON.stringify(runs)}`);
   for (const r of runs.filter((x) => x.started < musicOff.at)) {
     assert.ok(r.ended !== undefined && r.ended - musicOff.at <= 2_000_000, `run ${r.run} ended within 2 s of the music's end: ${JSON.stringify(r)}`);
   }
-  assert.deepEqual(runs.filter((x) => x.started >= musicOff.at), [], 'no run starts while the music is off');
+  assert.deepEqual(runs.filter((x) => x.started >= musicOff.at), [], `no run starts while the music is off (${(steppedOff.started - musicOff.at) / 1e6} s watched)`);
 });
