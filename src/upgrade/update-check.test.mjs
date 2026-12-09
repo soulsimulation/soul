@@ -13,12 +13,13 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { atSocket, runtimeOf } from '../home/home.mjs';
-import { CHECK_EVERY_MS, CHECK_TICK_MS, LISTEN_CHECK_MS, clientUpdate, listenerCheck, servedIsNewer, versionReport } from './served.mjs';
+import { CHECK_EVERY_MS, CHECK_TICK_MS, CHECK_WITHIN_MS, LISTEN_CHECK_MS, clientUpdate, listenerCheck, servedIsNewer, versionReport } from './served.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const SOUL = 's_updatecheck';
 const dir = mkdtempSync(join(tmpdir(), 'su-'));
 let site, silent, serving = '1.1.0', asked = 0, held = 0;
+const hung = []; // souls#7414: each connection the silent site took: when it opened, and when the client closed it
 const servers = [];
 
 before(async () => {
@@ -30,6 +31,7 @@ before(async () => {
   });
   // A site that takes the connection and never answers.
   const hang = createServer(() => { held++; });
+  hang.on('connection', (s) => { const c = { opened: performance.now(), closed: null }; hung.push(c); s.on('close', () => { c.closed = performance.now(); }); });
   for (const s of [http, hang]) { servers.push(s); await new Promise((ok) => s.listen(0, '127.0.0.1', ok)); }
   site = `http://127.0.0.1:${http.address().port}/local`;
   silent = `http://127.0.0.1:${hang.address().port}/local`;
@@ -258,12 +260,21 @@ test('souls#6430 A1, A2: `pending` says a newer client is served (`update` with 
   serving = '1.1.0';
 });
 
-test('souls#6430 A4: with the site unreachable, `pending` answers within its usual time plus 1.5 s and says no update', async () => {
-  const usual = await run(await pendingHome('pending-usual', site), 'pending');
-  const slow = await run(await pendingHome('pending-silent', silent), 'pending');
+test('souls#6430 A4: with the site unreachable, `pending` gives up on it within its 1.5 s check and says no update', async () => {
+  // souls#7414: by the client's own act, not a process's wall time on a shared runner: the silent site never answers,
+  // so `pending` answering at all is the client not waiting on it; the site sees the client close each connection it
+  // opened within the check's bound (CHECK_WITHIN_MS), and the check is kept as unanswered.
+  const home = await pendingHome('pending-silent', silent), from = hung.length;
+  const slow = await run(home, 'pending');
   assert.equal(slow.code, 0);
   assert.equal(JSON.parse(slow.out.trim()).update, undefined);
-  assert.ok(slow.ms < usual.ms + 1500 + 500, `${Math.round(slow.ms)} ms against ${Math.round(usual.ms)} ms`);
+  const mine = hung.slice(from);
+  assert.ok(mine.length >= 1, 'the silent site was asked');
+  for (let k = 0; k < 100 && mine.some((c) => c.closed === null); k++) await new Promise((ok) => setTimeout(ok, 10));
+  const waited = Math.max(...mine.map((c) => (c.closed ?? Infinity) - c.opened));
+  assert.ok(waited < CHECK_WITHIN_MS + 500, `the client held a connection to the silent site ${Math.round(waited)} ms (the whole command ${Math.round(slow.ms)} ms)`);
+  const kept = JSON.parse(readFileSync(join(home, '.client-check.json'), 'utf8'));
+  assert.deepEqual([kept.site, kept.served ?? null, Object.values(kept.worlds)], [kept.site, null, [null]], `kept as unanswered: ${JSON.stringify(kept)}`);
 });
 
 test('souls#6430 A5: `pending --check` prints nothing and asks the site nothing', async () => {
