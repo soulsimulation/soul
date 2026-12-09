@@ -14,13 +14,14 @@ import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, riseFirst } from '../cli/act-wai
 import { LISTENING_OFFER, local, nextCommand, requestOf } from '../cli/souls.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
+import { MOVED } from '../cli/rule.mjs';
 
 /** The background process's requests answered here in one call (the daemon's op, after the command's renames). */
 export const FAST_OPS = new Set(['act', 'look', 'find', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch', 'can',
   'receipt', 'say', 'shout', 'whisper', 'now', 'halt', 'plan', 'ack', 'converse', 'whatson', 'calendar', 'history', 'events',
   'wait', 'wake', 'reflex', 'object', 'set-down', 'lie', 'wear', 'leave', 'stats', 'pray', 'prayers', 'away', 'look-set', 'pending']);
 /** The local commands answered here: those `local()` serves (the rest have paths of their own in the command line). */
-export const FAST_LOCAL = new Set(['help', 'memory', 'remember', 'digest', 'consolidate', 'schedule', 'routine', 'listening', 'first']);
+export const FAST_LOCAL = new Set(['help', 'memory', 'remember', 'digest', 'consolidate', 'rule', 'schedule', 'routine', 'listening', 'first']);
 
 const refusal = (e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.ask ? { ask: e.ask } : {}) });
 
@@ -28,7 +29,13 @@ const refusal = (e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.
  * One command's answer, in this process when it can be: `{answer, fast}`. `home` is the home this server serves;
  * `slow(argv)` runs the command line (for what is not on the fast path); `env` holds an away turn's ids.
  */
-export async function runFast(argv, { home, env = process.env, slow, signal = null }) {
+export async function runFast(argv, opts) {
+  const r = await answered(argv, opts);
+  // souls#7215: a moved command answers as the command line does, with `moved` naming its `rule` form
+  if (r.fast && MOVED[argv[0]] && r.answer && typeof r.answer === 'object') r.answer.moved = MOVED[argv[0]];
+  return r;
+}
+async function answered(argv, { home, env = process.env, slow, signal = null }) {
   if (argv[0] === 'next') {
     const lines = [];
     const code = await nextCommand(home, argv.slice(1), null, { write: (text) => lines.push(...text.split('\n').filter(Boolean).map((l) => JSON.parse(l))), signal });
