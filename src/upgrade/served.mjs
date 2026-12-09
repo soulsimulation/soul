@@ -630,6 +630,25 @@ export function keptStanding(home, { have = null, haveLine } = {}) {
     have: judged, heldBy: w.heldBy ? worldNamed(cfg, w.heldBy) : null, unmet: w.unmet.map((u) => ({ world: worldNamed(cfg, u.site), floor: u.floor })) };
 }
 
+/** souls#6839: how old the answer kept for the home may be before a running listener has the site asked again: the
+ * home's own check (#7088), so a listener asks no more often than the running client does. */
+export const LISTEN_CHECK_MS = CHECK_EVERY_MS;
+const checkedAt = (home) => { try { const { at } = JSON.parse(readFileSync(join(home, CHECKED), 'utf8')); return Number.isFinite(at) ? at : null; } catch { return null; } };
+
+/**
+ * souls#6839: a running listener's check (`stream`): the answer kept for the home while it is younger than `every`, else
+ * the site's (`clientUpdate`, kept again). However many listen, a home asks the site at most once in `every`, and a
+ * newer client is seen within `every` of its being served (the last answer kept was asked before it). → `{ update,
+ * waitMs }`: `update` as `clientUpdate`, `waitMs` until the answer kept is `every` old.
+ */
+export async function listenerCheck({ home, now = Date.now(), every = LISTEN_CHECK_MS, ask = clientUpdate }) {
+  const at = checkedAt(home), due = at === null || now < at || now - at >= every;
+  const update = await ask({ home, now, fresh: due }).catch(() => null);
+  // An answer that could not be kept (an unwritable home) still waits a whole `every`.
+  const from = Math.max(checkedAt(home) ?? 0, due ? now : at);
+  return { update, waitMs: Math.max(1000, from + every - now) };
+}
+
 /**
  * `upgrade --from <folder>`: a `soul` release unpacked on this machine (`soul-client-<x.y.z>.tar`), installed into a
  * home that already has a client, before any world serves that release. The folder's `soul-client.json` describes its
