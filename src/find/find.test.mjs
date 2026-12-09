@@ -903,3 +903,15 @@ test('souls#7237: a seat the copy shows taken is left out; the next nearest free
   assert.deepEqual(freeSeat(rows, 'ana', 's-ana'), ['rows'], 'the bench is full: the rows');
   assert.deepEqual(freeSeat(twoSeats({ bench: 1 }), 'ana', 's-ana'), ['bench', 'rows'], 'one place of two still free: still the bench');
 });
+
+// souls#7253: in a crowd the seats nearest were taken, and Souls were given a piano's stool before the benches: a seat
+// whose kind has no sit form of its own is sat on by the body's own move, where it stands, so the world refused each
+// sit `out-of-reach` from afar. Asked for a free one, a seat whose own act walks there comes first.
+const pianoEntry = { card: { text: 'card' }, text: { card: 'A piano and its stool.', seat: 'seat' }, slots: { stool: { admits: 'body', posture: 'sit', most: 1 } }, forms: { play: {} } };
+test('souls#7253: asked for a free seat, one a bare sit walks to comes before a nearer one sat on only from where the body stands', () => {
+  const kinds = { ...freeKinds, 'eden:piano': pianoEntry };
+  const rows = twoSeats();
+  rows.set('piano', { id: 'piano', name: 'hall-piano-1', kind: 'eden:piano', scale: 'thing', parent: 'ground', path: ['park'], pos: [5e6, 0, 0] });
+  const free = (words, opts = {}) => find(rows, words, { self: 's-ana', kinds, metres: metresFrom(rows, 'ana', { placed: true }), ...opts }).found.map((f) => f.id);
+  assert.deepEqual(free('somewhere to sit', { state: 'free' }), ['bench', 'rows', 'piano'], 'the bench 15 m off, then the rows; the piano 5 m off last');
+});
