@@ -926,6 +926,8 @@ function applyIt(e) {
  *  disk, or from before a world's restart, is not the world's), and nothing heard on an earlier socket is replayed. */
 function applyAnew() {
   comparedAt = null;
+  appliedTo = 0;
+  applyBroken = false;
   applyLog.length = 0;
   appliedNodes.clear();
   appliedSeqs.clear();
@@ -974,6 +976,8 @@ function replayAfter(done) {
   if (done.kind === 'follow' || done.kind === 'refresh') { applied.compares++; if (done.fetched === 0) applied.comparesClean++; else applied.repaired += done.fetched; }
   const later = applyLog.filter((e) => Number(e.get(1)) >= at).sort((a, b) => Number(a.get(1)) - Number(b.get(1)));
   applyLog.splice(0, applyLog.length, ...later);
+  // As `applyOrHold`: while an own join waits for its copy, entries are not applied; the next follow brings them.
+  if (joinsOf.size) { if (later.length) applyBroken = true; return; }
   for (const e of later) if (applyIt(e)) applied.replayed++;
 }
 function follow() {
@@ -1656,7 +1660,6 @@ function refresh() {
   // rest (bodies further than the stream covers, at most that old). An entry not applied, or this Soul's own change
   // not yet held, asks the world as without the flag.
   if (APPLY && seat.grant.actor !== 'creator' && signedIn && comparedAt !== null && !applyBroken && holds(ownOwed) && (syncing || at >= owed)) {
-    confirmedAt = performance.now();
     return Promise.resolve(true);
   }
   if (seat.grant.actor !== 'creator' && signedIn && confirmedAt !== null && performance.now() - confirmedAt < RECENT_MS && holds(ownOwed) && (syncing || at >= owed)) return Promise.resolve(true);
