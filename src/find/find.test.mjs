@@ -870,3 +870,48 @@ test('souls#6869: a thing\'s own use comes before its kind\'s, and an act a kind
 test('souls#6869: when nothing is used for it, the words are read as names, as before', () => {
   for (const rows of bothUse()) assert.equal(find(rows, 'somewhere to forest', { kinds: useKinds }).found[0]?.id, 'path');
 });
+
+// souls#7237: a crowd asked "a free seat" and every Soul was sent to the theatre rows named "seats", 280 m away, with
+// benches free beside it. Asked for one that is free, any row the words fit will do: the nearest first, from each asker.
+const theatreEntry = { card: { text: 'card' }, slots: { s1: { admits: 'body', posture: 'sit', most: 1 } }, forms: { sit: {} } };
+const freeKinds = { 'eden:bench': benchEntry, 'eden:theatre_seats': theatreEntry };
+const twoSeats = (seated = {}) => {
+  const r = (id, name, kind, scale, rest = {}) => ({ id, name, kind, ...(scale ? { scale } : {}), parent: 'ground', path: ['park'], ...rest });
+  return new Map([
+    r('ground', 'park', 'eden:ground', 'region', { parent: null, path: [] }),
+    r('rows', 'big-top-seats-1', 'eden:theatre_seats', 'thing', { pos: [280e6, 0, 0], ...(seated.rows ? { seated: seated.rows } : {}) }),
+    r('bench', 'field-bench-1', 'eden:bench', 'thing', { pos: [15e6, 0, 0], ...(seated.bench ? { seated: seated.bench } : {}) }),
+    r('ana', 'Ana', 'souls:body', 'soul', { soul: 's-ana', pos: [0, 0, 0] }),
+    r('bo', 'Bo', 'souls:body', 'soul', { soul: 's-bo', pos: [290e6, 0, 0] }),
+  ].map((x) => [x.id, x]));
+};
+const freeSeat = (rows, body, soul, words = 'a free seat', opts = {}) =>
+  find(rows, words, { self: soul, kinds: freeKinds, metres: metresFrom(rows, body, { placed: true }), ...opts }).found.map((f) => f.id);
+
+test('souls#7237: two Souls and two seats: each is sent to its nearer free seat, never the far one its name says', () => {
+  const rows = twoSeats();
+  assert.equal(find(rows, 'a free seat', { kinds: freeKinds }).found[0].id, 'rows', 'without a place to measure from: the name says seat');
+  assert.deepEqual(freeSeat(rows, 'ana', 's-ana'), ['bench', 'rows'], 'Ana: the bench 15 m away before the rows named seats');
+  assert.deepEqual(freeSeat(rows, 'bo', 's-bo'), ['rows', 'bench'], 'Bo: the rows beside it');
+  assert.deepEqual(freeSeat(rows, 'ana', 's-ana', 'seat', { state: 'free' }), ['bench', 'rows'], '--state free: the same');
+  assert.deepEqual(freeSeat(rows, 'ana', 's-ana', 'somewhere to sit', { state: 'free' }), ['bench', 'rows'], 'by use: the same');
+  assert.deepEqual(freeSeat(rows, 'ana', 's-ana', 'seat'), ['rows', 'bench'], 'not asked free: the best name first, as before');
+});
+
+test('souls#7237: a seat the copy shows taken is left out; the next nearest free one is given', () => {
+  const rows = twoSeats({ bench: 2 });
+  assert.deepEqual(freeSeat(rows, 'ana', 's-ana'), ['rows'], 'the bench is full: the rows');
+  assert.deepEqual(freeSeat(twoSeats({ bench: 1 }), 'ana', 's-ana'), ['bench', 'rows'], 'one place of two still free: still the bench');
+});
+
+// souls#7253: in a crowd the seats nearest were taken, and Souls were given a piano's stool before the benches: a seat
+// whose kind has no sit form of its own is sat on by the body's own move, where it stands, so the world refused each
+// sit `out-of-reach` from afar. Asked for a free one, a seat whose own act walks there comes first.
+const pianoEntry = { card: { text: 'card' }, text: { card: 'A piano and its stool.', seat: 'seat' }, slots: { stool: { admits: 'body', posture: 'sit', most: 1 } }, forms: { play: {} } };
+test('souls#7253: asked for a free seat, one a bare sit walks to comes before a nearer one sat on only from where the body stands', () => {
+  const kinds = { ...freeKinds, 'eden:piano': pianoEntry };
+  const rows = twoSeats();
+  rows.set('piano', { id: 'piano', name: 'hall-piano-1', kind: 'eden:piano', scale: 'thing', parent: 'ground', path: ['park'], pos: [5e6, 0, 0] });
+  const free = (words, opts = {}) => find(rows, words, { self: 's-ana', kinds, metres: metresFrom(rows, 'ana', { placed: true }), ...opts }).found.map((f) => f.id);
+  assert.deepEqual(free('somewhere to sit', { state: 'free' }), ['bench', 'rows', 'piano'], 'the bench 15 m off, then the rows; the piano 5 m off last');
+});

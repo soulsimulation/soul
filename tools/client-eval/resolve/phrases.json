@@ -1,0 +1,912 @@
+{
+ "schema": "souls-resolve-set/1",
+ "written": "2026-12-08",
+ "souls": "02f77d487b",
+ "world": {
+  "template": "worlds/templates/eden-2026.json",
+  "map": "content/worlds/eden/map.json",
+  "factsSha256": "42182253f152c20738a4d03a6b849f225510754d873d63950818be8a69e14db1",
+  "rows": 10126,
+  "scope": "cd5ce79e0e0cf90b312c5ba60b941f58",
+  "cast": [
+   {
+    "name": "Ana",
+    "act": "sit",
+    "on": {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9258",
+     "name": "campus-quad-bench-2"
+    }
+   },
+   {
+    "name": "Ben",
+    "act": "hold",
+    "thing": {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5725",
+     "name": "commons-reading-book"
+    }
+   },
+   {
+    "name": "Cal",
+    "act": "stand",
+    "at": {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10123",
+     "name": "eden-bandstand"
+    }
+   },
+   {
+    "name": "Eve",
+    "act": "stand",
+    "at": {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10884",
+     "name": "land-park-pond"
+    },
+    "in": "land-park-pond shore"
+   }
+  ]
+ },
+ "phrases": [
+  {
+   "id": "r01",
+   "class": "contents",
+   "q": "the kettle on the cafe counter",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8487",
+     "name": "cafe-kettle"
+    }
+   ]
+  },
+  {
+   "id": "r02",
+   "class": "contents",
+   "q": "the pie on the cafe counter",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8489",
+     "name": "cafe-pie-2"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8488",
+     "name": "cafe-pie-1"
+    }
+   ]
+  },
+  {
+   "id": "r03",
+   "class": "contents",
+   "q": "the candle on the cafe table",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8486",
+     "name": "cafe-candle-2"
+    }
+   ]
+  },
+  {
+   "id": "r04",
+   "class": "contents",
+   "q": "the coffee on cafe table 1",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8483",
+     "name": "cafe-cup-1"
+    }
+   ]
+  },
+  {
+   "id": "r05",
+   "class": "contents",
+   "q": "the croissant in the cafe",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8484",
+     "name": "cafe-plate-1"
+    }
+   ]
+  },
+  {
+   "id": "r06",
+   "class": "contents",
+   "q": "the lamp on the west library desk",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8456",
+     "name": "library-desk-lamp-west"
+    }
+   ]
+  },
+  {
+   "id": "r07",
+   "class": "contents",
+   "q": "the books on the east reading table in the library",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8455",
+     "name": "library-books-east"
+    }
+   ]
+  },
+  {
+   "id": "r08",
+   "class": "contents",
+   "q": "the cooking pot on commons kitchen table 2",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5723",
+     "name": "commons-cooking-pot-2"
+    }
+   ]
+  },
+  {
+   "id": "r09",
+   "class": "contents",
+   "q": "the cup on the counter in eden house 1",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10649",
+     "name": "eden-house-1-carry-cup"
+    }
+   ]
+  },
+  {
+   "id": "r10",
+   "class": "contents",
+   "q": "the guitar on its stand by the stage",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10078",
+     "name": "stage-guitar-guitar"
+    }
+   ]
+  },
+  {
+   "id": "r11",
+   "class": "contents",
+   "q": "the counter with the kettle on it",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8459",
+     "name": "cafe-counter-1"
+    }
+   ]
+  },
+  {
+   "id": "r12",
+   "class": "contents",
+   "q": "the desk with the lamp in the library",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8445",
+     "name": "library-desk-west"
+    }
+   ]
+  },
+  {
+   "id": "r13",
+   "class": "thing",
+   "q": "the fridge in eden house 1",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8628",
+     "name": "eden-house-1-fridge"
+    }
+   ]
+  },
+  {
+   "id": "r14",
+   "class": "thing",
+   "q": "the piano in eden house 3",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8562",
+     "name": "eden-house-3-piano"
+    }
+   ]
+  },
+  {
+   "id": "r15",
+   "class": "thing",
+   "q": "the couch in eden house 2",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8648",
+     "name": "eden-house-2-sofa"
+    }
+   ]
+  },
+  {
+   "id": "r16",
+   "class": "thing",
+   "q": "the bed in lake cabin 4",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-4956",
+     "name": "cabin-bed"
+    }
+   ]
+  },
+  {
+   "id": "r17",
+   "class": "thing",
+   "q": "the pool table in the pub",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6287",
+     "name": "bar-pool"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6299",
+     "name": "bar-1-pool"
+    }
+   ]
+  },
+  {
+   "id": "r18",
+   "class": "thing",
+   "q": "the telly in the office",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10645",
+     "name": "office-lounge-television"
+    }
+   ]
+  },
+  {
+   "id": "r19",
+   "class": "thing",
+   "q": "the radio in eden house 1",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10648",
+     "name": "eden-house-1-radio"
+    }
+   ]
+  },
+  {
+   "id": "r20",
+   "class": "thing",
+   "q": "the rowing boat on the park pond",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9077",
+     "name": "park-pond-rowing-boat"
+    }
+   ]
+  },
+  {
+   "id": "r21",
+   "class": "thing",
+   "q": "the chess table on the commons",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5743",
+     "name": "commons-chess-table"
+    }
+   ]
+  },
+  {
+   "id": "r22",
+   "class": "thing",
+   "q": "the drinking fountain in the park",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5795",
+     "name": "park-drinking-water"
+    }
+   ]
+  },
+  {
+   "id": "r23",
+   "class": "thing",
+   "q": "the menu board in the cafe",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8463",
+     "name": "cafe-menu-board"
+    }
+   ]
+  },
+  {
+   "id": "r24",
+   "class": "thing",
+   "q": "the jukebox in the bar",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6295",
+     "name": "bar-jukebox"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6307",
+     "name": "bar-1-jukebox"
+    }
+   ]
+  },
+  {
+   "id": "r25",
+   "class": "thing",
+   "q": "the steam train",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9100",
+     "name": "railway-locomotive"
+    }
+   ]
+  },
+  {
+   "id": "r26",
+   "class": "thing",
+   "q": "the motorboat in the harbour",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9072",
+     "name": "harbour-motorboat"
+    }
+   ]
+  },
+  {
+   "id": "r27",
+   "class": "thing",
+   "q": "the bass guitar on the stage",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10081",
+     "name": "stage-bass-bass_guitar"
+    }
+   ]
+  },
+  {
+   "id": "r28",
+   "class": "part",
+   "q": "the red swing by the pond",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5796/swing_1",
+     "name": "park-swings/swing_1"
+    }
+   ]
+  },
+  {
+   "id": "r29",
+   "class": "part",
+   "q": "the left seat of campus quad bench 1",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9257/left",
+     "name": "campus-quad-bench-1/left"
+    }
+   ]
+  },
+  {
+   "id": "r30",
+   "class": "part",
+   "q": "the white seat at the chess table",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5743/white_seat",
+     "name": "commons-chess-table/white_seat"
+    }
+   ]
+  },
+  {
+   "id": "r31",
+   "class": "part",
+   "q": "the keys of the piano in eden house 3",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8562/keys",
+     "name": "eden-house-3-piano/keys"
+    }
+   ]
+  },
+  {
+   "id": "r32",
+   "class": "part",
+   "q": "the upper bunk of the loft bed",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-6074/upper",
+     "name": "loft-bed/upper"
+    }
+   ]
+  },
+  {
+   "id": "r33",
+   "class": "part",
+   "q": "horse 3 on the carousel",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9045/horse_3",
+     "name": "resort-carousel/horse_3"
+    }
+   ]
+  },
+  {
+   "id": "r34",
+   "class": "part",
+   "q": "the saddle of bike 1",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9845/saddle",
+     "name": "street-bicycle-bike-1/saddle"
+    }
+   ]
+  },
+  {
+   "id": "r35",
+   "class": "part",
+   "q": "the power button on the office telly",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10645/power",
+     "name": "office-lounge-television/power"
+    }
+   ]
+  },
+  {
+   "id": "r36",
+   "class": "part",
+   "q": "the ignition key of the motorboat",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9072/key",
+     "name": "harbour-motorboat/key"
+    }
+   ]
+  },
+  {
+   "id": "r37",
+   "class": "part",
+   "q": "the stool at the drum kit",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9977/stool",
+     "name": "stage-drum-kit/stool"
+    }
+   ]
+  },
+  {
+   "id": "r38",
+   "class": "place",
+   "q": "the cafe",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1192",
+     "name": "int-cafe"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1194",
+     "name": "Cafe"
+    }
+   ]
+  },
+  {
+   "id": "r39",
+   "class": "place",
+   "q": "the reading room in the library",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8423",
+     "name": "Reading"
+    }
+   ]
+  },
+  {
+   "id": "r40",
+   "class": "place",
+   "q": "the ward at the clinic",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1229",
+     "name": "Ward"
+    }
+   ]
+  },
+  {
+   "id": "r41",
+   "class": "place",
+   "q": "the bandstand",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10123",
+     "name": "eden-bandstand"
+    }
+   ]
+  },
+  {
+   "id": "r42",
+   "class": "place",
+   "q": "the lantern room of the lighthouse",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1434",
+     "name": "Lantern room"
+    }
+   ]
+  },
+  {
+   "id": "r43",
+   "class": "place",
+   "q": "the kitchen in eden house 1",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-854",
+     "name": "Kitchen"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-852",
+     "name": "eden-house-1-kitchen"
+    }
+   ]
+  },
+  {
+   "id": "r44",
+   "class": "place",
+   "q": "town hall",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1306",
+     "name": "region-old-town-domed-hall"
+    }
+   ]
+  },
+  {
+   "id": "r45",
+   "class": "place",
+   "q": "the bakery",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1215",
+     "name": "int-bakery"
+    }
+   ]
+  },
+  {
+   "id": "r46",
+   "class": "place",
+   "q": "the koi pond",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-838",
+     "name": "land-botanic-koi-pond"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10886",
+     "name": "land-botanic-koi-pond"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-11217",
+     "name": "place-region-botanic-garden-koi-pond"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10056",
+     "name": "place-region-botanic-garden-koi-pond"
+    }
+   ]
+  },
+  {
+   "id": "r47",
+   "class": "use",
+   "q": "somewhere to post a letter",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9979",
+     "name": "eden-postbox-1"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9980",
+     "name": "eden-postbox-2"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9983",
+     "name": "eden-postbox-3"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9984",
+     "name": "eden-postbox-4"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9985",
+     "name": "eden-postbox-5"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9986",
+     "name": "eden-postbox-6"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9987",
+     "name": "eden-postbox-7"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9988",
+     "name": "eden-postbox-8"
+    }
+   ]
+  },
+  {
+   "id": "r48",
+   "class": "use",
+   "q": "a free bench by the chess table",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5745",
+     "name": "commons-chess-east"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-5744",
+     "name": "commons-chess-west"
+    }
+   ]
+  },
+  {
+   "id": "r49",
+   "class": "use",
+   "q": "a book to read in the library",
+   "expect": "one",
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8455",
+     "name": "library-books-east"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8454",
+     "name": "library-books-west"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8457",
+     "name": "library-desk-books"
+    }
+   ]
+  },
+  {
+   "id": "r50",
+   "class": "ambiguous",
+   "q": "the windmill",
+   "expect": "several",
+   "want": 2,
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1247",
+     "name": "eden-windmill"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-1423",
+     "name": "region-farm-hamlet-windmill"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10223",
+     "name": "region-cliff-village-windmill-east"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10224",
+     "name": "region-cliff-village-windmill-west"
+    }
+   ]
+  },
+  {
+   "id": "r51",
+   "class": "ambiguous",
+   "q": "the hotel",
+   "expect": "several",
+   "want": 2,
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-3698",
+     "name": "seafront-hotel-1"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-3746",
+     "name": "seafront-hotel-2"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-3794",
+     "name": "seafront-hotel-3"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-3842",
+     "name": "seafront-hotel-4"
+    }
+   ]
+  },
+  {
+   "id": "r52",
+   "class": "ambiguous",
+   "q": "the pond",
+   "expect": "several",
+   "want": 2,
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-837",
+     "name": "land-park-pond"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10884",
+     "name": "land-park-pond"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-836",
+     "name": "land-commons-shore-pond"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10882",
+     "name": "land-commons-shore-pond"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-838",
+     "name": "land-botanic-koi-pond"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10886",
+     "name": "land-botanic-koi-pond"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-840",
+     "name": "land-golf-water-hazard"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10890",
+     "name": "land-golf-water-hazard"
+    }
+   ]
+  },
+  {
+   "id": "r53",
+   "class": "ambiguous",
+   "q": "the cafe counter",
+   "expect": "several",
+   "want": 2,
+   "accept": [
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8459",
+     "name": "cafe-counter-1"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8460",
+     "name": "cafe-counter-2"
+    },
+    {
+     "id": "cd5ce79e0e0cf90b312c5ba60b941f58-8461",
+     "name": "cafe-counter-3"
+    }
+   ]
+  },
+  {
+   "id": "r54",
+   "class": "none",
+   "q": "the swimming pool",
+   "expect": "none",
+   "accept": []
+  },
+  {
+   "id": "r55",
+   "class": "none",
+   "q": "the zoo",
+   "expect": "none",
+   "accept": []
+  },
+  {
+   "id": "r56",
+   "class": "soul",
+   "q": "Ana",
+   "expect": "one",
+   "accept": [
+    {
+     "soul": "Ana"
+    }
+   ]
+  },
+  {
+   "id": "r57",
+   "class": "soul",
+   "q": "sit with Ana",
+   "expect": "one",
+   "accept": [
+    {
+     "soul": "Ana"
+    }
+   ]
+  },
+  {
+   "id": "r58",
+   "class": "soul",
+   "q": "the one sitting on the campus quad bench",
+   "expect": "one",
+   "accept": [
+    {
+     "soul": "Ana"
+    }
+   ]
+  },
+  {
+   "id": "r59",
+   "class": "soul",
+   "q": "who is at the bandstand",
+   "expect": "one",
+   "accept": [
+    {
+     "soul": "Cal"
+    }
+   ]
+  },
+  {
+   "id": "r60",
+   "class": "soul",
+   "q": "the one holding a book",
+   "expect": "one",
+   "accept": [
+    {
+     "soul": "Ben"
+    }
+   ]
+  },
+  {
+   "id": "r61",
+   "class": "soul",
+   "q": "talk to Eve",
+   "expect": "one",
+   "accept": [
+    {
+     "soul": "Eve"
+    }
+   ]
+  },
+  {
+   "id": "r62",
+   "class": "soul",
+   "q": "who is by the park pond",
+   "expect": "one",
+   "accept": [
+    {
+     "soul": "Eve"
+    }
+   ]
+  }
+ ]
+}

@@ -4,9 +4,11 @@
 import { readFileSync } from 'node:fs';
 import { HOME_COMMANDS } from '../home/commands.mjs';
 import { goTime } from '../carry/carry.mjs';
-import { kindsOf } from '../daemon/stream-lines.mjs';
+import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
+import { ruleOf } from './rule.mjs';
+import { followArgs } from '../together/follow.mjs';
 
 export const OPS = [
   'ack',
@@ -25,6 +27,7 @@ export const OPS = [
   'give',
   'together',
   'find',
+  'follow',
   'history',
   'inspect',
   'join',
@@ -45,6 +48,7 @@ export const OPS = [
   'quit',
   'receipt',
   'reflex',
+  'resolve',
   'say',
   'set-down',
   'shout',
@@ -63,7 +67,7 @@ export const OPS = [
 // 0.134 T1: a touch is offered as a give is, to one body on the open ground; the daemon's give handler sends it.
 const RENAMED = { stop: 'halt', quit: 'stop', conversations: 'converse', here: 'look', together: 'give', part: 'carry' };
 /** K08: the reads that answer from the copy at once and take `--fresh` (wait for the world first, at most 2 s). */
-export const FRESH_READS = ['look', 'here', 'find', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch'];
+export const FRESH_READS = ['look', 'here', 'find', 'resolve', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch'];
 const CALENDAR_USAGE = 'calendar | calendar add "<title>" --place <placeId> --in <minutes> --for <minutes> ["description"] | calendar interest|not-coming <id>';
 /** Commands that read the Soul's own memory in the home and never reach the daemon or a world. */
 export const LOCAL = [
@@ -76,6 +80,8 @@ export const LOCAL = [
   'listening',
   'memory',
   'remember',
+  'routine',
+  'rule',
   'schedule',
 ];
 
@@ -88,6 +94,7 @@ const OWN_FLAGS = {
   conversations: ['--private'],
   converse: ['--private'],
   find: ['--kinds', '--path'],
+  follow: ['--gap'],
   listen: ['--follow'],
   now: ['--clear'],
   pair: ['--name', '--within', '--another', '--move'],
@@ -102,7 +109,7 @@ const OWN_FLAGS = {
   wake: ['--day'],
 };
 /** A command's form, said with an unknown-flag refusal where the command has one short form. */
-const USAGES = { wait: 'wait [<seconds>]: returns when something comes to you, or after 30 s (at most 600); `help wait`' };
+const USAGES = { wait: 'wait [<seconds>]: returns when something comes to you, or after 30 s (at most 600)' };
 
 /** An offer's arguments as `<name>=<value>` words: given so, or as today's one JSON object (`'{"grams":50}'`). */
 export function argsOf(words) {
@@ -136,6 +143,8 @@ export function requestOf(argv, env = process.env) {
     return { soul, req: { op: 'away', do: argv[1], ...(argv[1] === 'snapshot' ? {} : { turnId: env.SOULS_AWAY_TURN_ID, generation: env.SOULS_AWAY_GENERATION, wakeIds: args, ...evidence }) } };
   }
   if (argv[0] === 'away') return { local: 'away', args: argv.slice(1) };
+  // souls#7175: `find --ready <words>` is `resolve <words>`: each thing meant with its place, state and acts
+  if (argv[0] === 'find' && argv.includes('--ready')) return requestOf(['resolve', ...argv.slice(1).filter((w) => w !== '--ready')], env);
   // K29: everything automatic in one view, one budget, and one pause.
   if (argv[0] === 'automation') return { local: 'automation', args: argv.slice(1) };
   // An exact act never adds preparation, fallback, status writes or join choreography.
@@ -204,7 +213,8 @@ export function requestOf(argv, env = process.env) {
   // D1: `act ... --wait` sends the act, then waits for its receipt's final phase (actEnd). A carry's or a part's step
   // always waits: the next step needs its end (0.135 C, A).
   const waits = (args[0] === 'act' && args.includes('--wait')) || (['carry', 'part'].includes(args[0]) && args[1] !== 'list')
-    || (['together', 'give'].includes(args[0]) && args[1] !== 'kinds');
+    || (['together', 'give'].includes(args[0]) && args[1] !== 'kinds') || args[0] === 'follow'
+    || (args[0] === 'receipt' && args.includes('--wait'));   // souls#7289: wait on an act already sent
   // souls#6416: `pair ... --wait` is pair then start in one process.
   const pairWait = args[0] === 'pair' && args.includes('--wait');
   if (args.includes('--wait')) args.splice(args.indexOf('--wait'), 1);
@@ -214,9 +224,23 @@ export function requestOf(argv, env = process.env) {
   if (fresh) args.splice(args.indexOf('--fresh'), 1);
   const [op = 'status', ...rest] = args;
   if (fresh && !FRESH_READS.includes(op)) return { refused: 'fresh-usage', detail: `--fresh goes on a read: ${FRESH_READS.join(', ')}` };
+  // souls#7215: `rule`, the one verb for what happens later: the Soul's schedule here, or a wake rule or a reflex its
+  // client keeps (./rule.mjs).
+  if (op === 'rule') {
+    const r = ruleOf(rest, opts, env);
+    if (r.refused) return r;
+    return r.req ? { req: r.req, soul: opts.soul } : { ...r, soul: opts.soul };
+  }
   if (op === 'schedule') {
     const [sub = 'list', ...more] = rest;
     return { local: op, soul: opts.soul, sub, args: more, until: opts.until, missed: opts.missed };
+  }
+  // souls#7159: `routine add <name> "<when>" '<step>' ... [--item <calendar id>] [--tell-end]`, `routine`, `routine remove <name>`
+  if (op === 'routine') {
+    const words = [...rest], tellEnd = words.includes('--tell-end');
+    if (tellEnd) words.splice(words.indexOf('--tell-end'), 1);
+    const [sub = 'list', ...more] = words;
+    return { local: op, soul: opts.soul, sub, args: more, tellEnd, until: opts.until, missed: opts.missed };
   }
   if (op === 'help') return { local: op, soul: opts.soul, topic: rest.length ? rest.join(' ') : undefined };
   if (op === 'memory' || op === 'remember' || op === 'listening') return { local: op, soul: opts.soul, args: rest };
@@ -269,9 +293,13 @@ export function requestOf(argv, env = process.env) {
   // souls#6452: `--path` gives each answer its place path ("Eden / Commons / Cafe / counter")
   if (op === 'find' && rest.includes('--path')) { req.path = true; rest.splice(rest.indexOf('--path'), 1); }
   if (op === 'context') { req.words = rest.join(' '); if (opts.cursor !== undefined) req.cursor = Number(opts.cursor); }
+  // souls#7175: `resolve <words>` (`find --ready`): the things meant, each ready to act on
+  if (op === 'resolve') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); }
   if (op === 'find') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); if (opts.in) req.in = opts.in; if (opts.verb) req.verb = opts.verb; if (opts.state) req.state = opts.state; }
   if (op === 'act' || op === 'can') req.acts = rest.map(forSeconds);
   if ((op === 'act' || op === 'object') && opts.for !== undefined) req.for = opts.for;
+  // souls#7174: an act not waited for answers at once with its sequence; its end comes to the listener as a line.
+  if (op === 'act' && !waits) req.endLine = true;
   if (op === 'inspect') req.this = rest[0];
   // K11: `browse [<id>]` and `catalog`, a page from --cursor.
   if (op === 'browse') {
@@ -339,6 +367,13 @@ export function requestOf(argv, env = process.env) {
   if (op === 'wake') {
     const w = wakeOf(rest);
     if (w.refused) return w;
+    // souls#7159: a calendar item followed as a wake rule is a schedule entry on that item: it wakes at the item's start
+    // as the world publishes it now (it moves with the item), through the one wake budget
+    if (w.do === 'add' && w.rule && typeof w.rule === 'object' && 'item' in w.rule) {
+      const { item, why, ...other } = w.rule;
+      if (typeof item !== 'string' || Object.keys(other).length) return { refused: 'wake-item', detail: '{"item":"<calendar id>","why":"<words>"}: a calendar item from `calendar`' };
+      return { local: 'schedule', soul: opts.soul, sub: 'add', args: ['--item', item, 'wake', typeof why === 'string' && why.trim() ? why.trim() : 'a calendar item you follow starts'] };
+    }
     return { req: w, soul: opts.soul };
   }
   // K28: `plan '<step>' ...` sets a plan (one quoted step each); `plan` lists it; `plan go [--skip]`; `plan stop`.
@@ -350,7 +385,9 @@ export function requestOf(argv, env = process.env) {
     if (first === undefined || first === 'list') return { req: { op: 'plan', do: 'list' }, soul: opts.soul };
     if (first === 'go' && words.length === (skip ? 2 : 1)) return { req: { op: 'plan', do: 'go', skip }, soul: opts.soul };
     if (first === 'stop' && words.length === 1) return { req: { op: 'plan', do: 'stop' }, soul: opts.soul };
-    return { req: { op: 'plan', do: 'set', steps: words, ...(ends ? { endsMs: ends } : {}) }, soul: opts.soul };
+    // souls#7174: `--for <message id>`: the plan serves that message (an owner's new ask replaces the plan in one
+    // command); its end closes it.
+    return { req: { op: 'plan', do: 'set', steps: words, ...(ends ? { endsMs: ends } : {}), ...(opts.for !== undefined ? { for: opts.for } : {}) }, soul: opts.soul };
   }
   // K30: the Soul's reflexes; an add needs the owner's yes and is refused with the question to ask.
   if (op === 'reflex') {
@@ -385,6 +422,12 @@ export function requestOf(argv, env = process.env) {
   if (op === 'leave') {
     if (rest.length > 1) return { refused: 'leave-usage', detail: 'leave [<id>]: what you joined; none: the one thing you are in (`look` shows it)' };
     Object.assign(req, { op: 'join', ...(rest[0] !== undefined ? { activity: rest[0] } : {}), leave: true });
+  }
+  // souls#7183: follow <name or body id> [--gap <m>], the world's own standing follow.
+  if (op === 'follow') {
+    const f = followArgs(rest);
+    if (f.refused) return f;
+    Object.assign(req, f);
   }
   if (op === 'together') {
     // 0.134 T1: together offer <touch> <body id>, or together accept|decline <offer id>.
@@ -447,7 +490,7 @@ export const WAKES = {
   // T6 of #5269: an activity opened near this Soul (a crew or an offer proposed), or words heard that say its name.
   called: () => ({ when: { event: ['souls:activity-proposed', 'souls:said'] }, called: true, why: 'an activity opened near you, or your name was said' }),
 };
-const WAKE_USAGE = "wake | wake add act-ended | wake add soul-arrives [<soul id>] | wake add idle <minutes> | wake add called | wake add '<rule json>' | wake try '<rule json>' | wake remove <id> | wake budget <quiet|normal|lively|n> [--day <n>]";
+const WAKE_USAGE = "wake | wake add act-ended | wake add soul-arrives [<soul id>] | wake add idle <minutes> | wake add called | wake add '<rule json>' | wake add '{\"item\":\"<calendar id>\"}' | wake try '<rule json>' | wake remove <id> | wake budget <quiet|normal|lively|n> [--day <n>]";
 
 /** R5: the daemon request for `wake` words, or a refusal by name. */
 export function wakeOf([what, arg, ...more]) {
@@ -531,7 +574,9 @@ export function streamRequest(rest, soul) {
   if (k.refused) return k;
   const heartbeatMs = beat === undefined ? null : durationMs(beat);
   if (beat !== undefined && heartbeatMs === null) return { refused: 'stream-heartbeat', detail: '--heartbeat <duration>: 10s to 24h, as 90s, 25m or 1h' };
-  return { req: { op: 'stream', stream: { kinds: k.kinds, hold: !noHold, next, replay: !noReplay, heartbeatMs } }, soul };
+  // souls#7174: with no --kinds and no --all, only the lines that need a turn (those with a `try`), of every kind
+  const turns = !all && kindsWords === undefined;
+  return { req: { op: 'stream', stream: { kinds: turns ? STREAM_ALL : k.kinds, hold: !noHold, next, replay: !noReplay, heartbeatMs, ...(turns ? { turns } : {}) } }, soul };
 }
 
 /**

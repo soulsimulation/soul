@@ -63,6 +63,9 @@
 // that score the same, more words its kind says too, then one in another, come first (`kindToo`, `heldFirst`): an
 // order only, so rows that fit equally stay tied (souls#6429: an act never takes one of them as the one match).
 //
+// souls#7237: asked for one that is free (the word "free", or `--state free`), any row the words fit will do: the
+// nearest to the asker comes first, whatever it is called, and only rows as far are ranked by score (`FREE`).
+//
 // souls#6800: where people are and what they do, as people say it. "by", "beside" and "around" say near as "near" does
 // ("someone by the pond"). "going on" and "happening" ask for activities wherever they stand. On a body or an activity
 // a word said with -ing or -ed hits by the word it is made from, or that word said another way ("holding hands",
@@ -177,6 +180,9 @@ export function inScore(q, fields) {
   return best;
 }
 
+/** souls#7175: whether a name (its words) stands whole in the words: one word among them, or two or more in a row. */
+const nameStands = (q, name) => (name.length === 1 ? q.includes(name[0]) : nameIn(q, name) > 0);
+
 /** catalog.mjs `nameIn`: the length of a name of two words or more standing whole in the words, or 0. */
 export function nameIn(q, name) {
   const n = name.length;
@@ -250,11 +256,16 @@ const wordsOf = (row) => {
   return w;
 };
 
+/** soulsimulation/souls#7191: whether a Soul may ask for form `f`: not one only the world starts (`who: world`, or a
+ *  `starts` other than `act`, such as a restock's `timer`), which the world refuses to every Soul. */
+export const askable = (f) => f?.who !== 'world' && (f?.starts ?? 'act') === 'act';
+
 /** K09a: the act words a kind entry offers (`check/offers.mjs` `offersOf`; kept once per kind, never on a row):
- *  `walk`, `sit` and `lie` where it has a slot of that posture and no form of that name, and its forms' names. */
+ *  `walk`, `sit` and `lie` where it has a slot of that posture and no form of that name, and its forms' names, but
+ *  for those only the world starts (`askable`). */
 export function verbsOf(e) {
-  const forms = Object.keys(e?.forms ?? {}), slots = Object.values(e?.slots ?? {});
-  return ['walk', ...['sit', 'lie'].filter((p) => !forms.includes(p) && slots.some((s) => s?.posture === p)), ...forms];
+  const forms = e?.forms ?? {}, slots = Object.values(e?.slots ?? {});
+  return ['walk', ...['sit', 'lie'].filter((p) => !forms[p] && slots.some((s) => s?.posture === p)), ...Object.keys(forms).filter((n) => askable(forms[n]))];
 }
 /** A row's words with its kind's: its words for what it is (`kindWordsOf`) and its verbs, kept per kind in `cache`;
  *  and K09b, its state's (`state.mjs`), read from the row and its kind's fields, `rows` naming who holds it. #6456: a
@@ -661,6 +672,21 @@ function search(rows, asked, opts = {}) {
     return [...best.values()];
   };
   let out = rank(q), used = q, unmatched = [], read = [], near = null, known = null, names = null;
+  // souls#7175: "X with Y" ("the counter with the kettle on it", "the desk with the lamp in the library"): the things X
+  // (and any words after Y that say where) names that hold a thing Y names, best first; they are what is meant
+  if (!parts && !people && !acts && q.length > 1) {
+    const m = WITH_SPLIT.exec(fold(words)), [y, ...where] = m ? m[2].split(WHERE_SAID) : [];
+    const a = m ? tokensOf([m[1], ...where].join(' ')).filter((w) => !SOFT.has(w)) : [], b = m ? tokensOf(y).filter((w) => !SOFT.has(w)) : [];
+    if (a.length && b.length) {
+      const holding = [];
+      for (const o of rank(a, a.at(-1))) {
+        if (o.row.scale !== 'thing' || o.w.soul || o.w.act) continue;
+        const held = [...kidsOf(o.row.id)].filter((k) => k && !k.soul && k.scale === 'thing' && b.every((w) => hit(w, tokensOf(k.name))));
+        if (held.length) holding.push({ ...o, w: { ...o.w, holding: held.flatMap((k) => tokensOf(k.name)) } });
+      }
+      if (holding.length) { out = holding; used = [...a, ...b]; unmatched = q.filter((w) => !used.includes(w)); }
+    }
+  }
   // souls#6451: the named parts of the things the words name, scored as their thing and their own words, below their thing
   if (partsAsked && kinds && q.length && !parts && !people && !acts && !does && !is) {
     // a thing and its part said with no "of" are read only when no row holds every word (a whole name standing in them is not)
@@ -717,6 +743,37 @@ function search(rows, asked, opts = {}) {
     }
     if (!done) byCard();
   }
+  // souls#7175: a Soul named whole among words that fit it no other way ("sit with Ana", "go and find Ned"): that Soul,
+  // the other words being what to do with it (`unmatched`)
+  if (!out.length && q.length > 1 && !parts && !acts && (x || !(rows instanceof Map))) {
+    const souls = soulRows().filter((r) => !mine(r) && wordsOfRow(r).name.length && nameStands(q, wordsOfRow(r).name));
+    const said = new Set(souls.flatMap((r) => wordsOfRow(r).name)), rest = q.filter((w) => !said.has(w));
+    if (souls.length && rest.length) {
+      out = rank(q.filter((w) => said.has(w))).filter((o) => souls.includes(o.row)).sort(order);
+      if (out.length) { used = q.filter((w) => said.has(w)); unmatched = [...unmatched.filter((w) => !said.has(w)), ...rest.filter((w) => !unmatched.includes(w))]; }
+    }
+  }
+  // souls#7175: "X by Y" (near, beside, around, next to) that no row fits whole: the rows X names that stand within
+  // NEAR_BY_M of one Y names best, nearest it first ("a free bench by the chess table", "the swing by the pond")
+  if (!out.length && spot && !parts && !people && !acts) {
+    const m = NEAR_SPLIT.exec(fold(words)), a = m ? tokensOf(m[1]).filter((w) => !SOFT.has(w)) : [], b = m ? tokensOf(m[2]) : [];
+    if (a.length && b.length) {
+      const by = rank(b, b.at(-1)), anchors = by.filter((o) => o.s === by[0].s).slice(0, NEAR_ANCHORS).map((o) => ({ row: o.row, at: spot(o.row.id) })).filter((o) => o.at);
+      const close = [];
+      if (anchors.length) for (const o of rank(a, a.at(-1))) {
+        const p = !anchors.some((n) => n.row === o.row) && spot(o.row.id);
+        if (!p) continue;
+        const [d, n] = anchors.map((n) => [Math.hypot(p[0] - n.at[0], p[2] - n.at[2]) / 1e6, n]).sort((x, y) => x[0] - y[0])[0];
+        if (d <= NEAR_BY_M) close.push({ ...o, d, n });
+      }
+      if (close.length) {
+        out = close.sort((x, y) => x.d - y.d || y.s - x.s);
+        used = a;
+        unmatched = tokensOf(m[1]).filter((w) => !a.includes(w));
+        read = [`near ${[...new Set(out.slice(0, limit).map((o) => o.n.row.name))].join(', ')}`];
+      }
+    }
+  }
   const shown = (r) => {
     if (r.part) return partShown(r);
     const { row, w, up, m } = r, at = inOf(row, up), why = whyOf(used, w, up, inside, does, is);
@@ -735,6 +792,14 @@ function search(rows, asked, opts = {}) {
   if (usedFor && !out.length) return search(rows, asked, { ...opts, byUse: false });
   // souls#6903: among rows that fit equally, a building or place comes after the rows in it
   out = heldFirst(out, used, limit);
+  // souls#7237: asked for one that is free ("a free seat", `--state free`), any row the words fit will do: nearest
+  // first, score and the rest of `order` only among rows as far; one the copy shows taken has no "free" and is not found
+  const byNear = Boolean(metres) && (is === FREE || used.includes(FREE));
+  // souls#7253: and a seat its own act walks to first: one whose kind has no form named for its places' posture (a
+  // piano's stool, a swing, a boat's thwart: a seat used by its own act) is sat on by the body's own move, made where
+  // the body stands, so from afar the world refuses it `out-of-reach`; it comes after every seat that walks there
+  const reached = (r) => (walksTo(kinds?.[r.row.entry ?? r.row.kind]) ? 0 : 1);
+  if (byNear) out = out.sort((a, b) => reached(a) - reached(b) || a.m - b.m);
   const found = out.slice(0, limit).map(shown);
   const said = {
     ...(unmatched.length ? { unmatched } : {}),
@@ -772,7 +837,10 @@ function search(rows, asked, opts = {}) {
       ...(missing.length ? { unmatched: missing } : {}), ...(nearest.length ? { near: nearest } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
   }
   // K10: several rows fit equally: each says what tells it apart (where it is, how far), so the asker can choose
-  const tied = out.length > 1 && out[1].s === out[0].s ? out.filter((r) => r.s === out[0].s).length : 0;
+  const same = (r) => r.s === out[0].s && (!byNear || Math.round(r.m) === Math.round(out[0].m));
+  let tied = 0;
+  while (tied < out.length && same(out[tied])) tied++;
+  if (tied < 2) tied = 0;
   if (tied) {
     const top = found.slice(0, Math.min(tied, found.length)), by = APART.find((k) => new Set(top.map((f) => f[k])).size === top.length) ?? APART.find((k) => new Set(top.map((f) => f[k])).size > 1);
     if (by) for (const f of top) if (f[by] !== undefined) f.apart = by === 'metres' ? `${f.metres} m away` : `${by}: ${f[by]}`;
@@ -781,6 +849,11 @@ function search(rows, asked, opts = {}) {
   return { found, ...said, ...(out.length > limit ? { more: out.length - limit } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
 }
 
+/** souls#7175: "X by Y": where Y is said (`NEAR_SAID`, "next to"), how far an X may stand from a Y (m), and how many
+ *  of the Ys that fit best are measured from. */
+const NEAR_SPLIT = /^(.*?)\b(?:by|beside|near|around|next\s+to)\b(.*)$/, NEAR_BY_M = 25, NEAR_ANCHORS = 8;
+/** souls#7175: "X with Y": the words that say a thing holds another. */
+const WITH_SPLIT = /^(.*?)\b(?:with|holding|containing)\b(.*)$/;
 /** K10: what tells tied rows apart, in the order asked: where each is, then how far. */
 const APART = ['in', 'metres'];
 /** K10: the words after which words and names say where the thing is, not what it is ("the fridge in the kitchen"). */
@@ -789,6 +862,15 @@ const WHERE_SAID = /\b(?:in|inside|at|on|of|near|by|with)\b/;
 const ACTS = 0.5;
 /** K10: the head word of a name (the word it ends on) scores this much more. */
 const HEAD = 3;
+/** souls#7253: whether entry `e`'s bare sit or lie walks to its place first: it has a form of that name for a posture
+ *  its body places take (the world runs that form, its walk then its sit); without one the bare act is the body's own
+ *  move, made where it stands. A thing with no body place reads as walked to: it is no seat. */
+export const walksTo = (e) => {
+  const postures = new Set(Object.values(e?.slots ?? {}).filter((s) => s?.admits === 'body' && s.posture).map((s) => s.posture));
+  return !postures.size || [...postures].some((p) => Boolean(e?.forms?.[p]));
+};
+/** souls#7237: the state word that asks for any one not taken (`state.mjs`: a seat with a free place). */
+const FREE = 'free';
 /** Best first; among equals more words its kind says too (souls#6903, `kindToo`), then the larger (K10: "kitchen" is the
  *  room before the kitchen's knife), then nearest, then by name. */
 const order = (a, b) => b.s - a.s || (b.k ?? 0) - (a.k ?? 0) || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.part?.name ?? a.row.name), String(b.part?.name ?? b.row.name));
@@ -877,7 +959,9 @@ function otherwise(q, h, w) {
   if (at < 1 || fieldOf(h, w) !== 'what') return false;
   const before = q[at - 1];
   // K48: the name's next word is a word, not a number ("post a letter" is no "postbox 1" said otherwise)
-  return w.names.some((n) => n.some((t, i) => i + 1 < n.length && !/^\d+$/.test(n[i + 1]) && hit(before, [t]) && !hit(h, [n[i + 1]])));
+  // souls#7175: the next word is the name's own head ("swimming pond"), not a word between ("office lounge television":
+  // "the office telly" is that television)
+  return w.names.some((n) => { const last = n.filter((t) => !/^\d+$/.test(t)).at(-1); return n.some((t, i) => i + 1 < n.length && n[i + 1] === last && hit(before, [t]) && !hit(h, [n[i + 1]])); });
 }
 
 /** Every word the rows hold in `fields`, once. */
@@ -925,7 +1009,9 @@ const SAME2 = new Map(Object.entries({ 'gas station': ['petrol station'], 'filli
   .map(([k, v]) => [k, v.map((s) => s.split(' '))]));
 /** Words that say a state or what to do there, not what a thing is called: left out when no row holds them all. */
 const SOFT = new Set(['free', 'empty', 'vacant', 'available', 'unused', 'busy', 'occupied', 'silent', 'quiet', 'loud', 'open', 'closed', 'old', 'new', 'nice', 'good',
-  'get', 'take', 'make', 'have', 'use', 'put', 'buy', 'through', 'with', 'from', 'up', 'down', 'there', 'here', 'nearby', 'any', 'you', 'is', 'are', 'it']);
+  'get', 'take', 'make', 'have', 'use', 'put', 'buy', 'through', 'with', 'from', 'up', 'down', 'there', 'here', 'nearby', 'any', 'you', 'is', 'are', 'it',
+  // souls#7175: whose it is ("the guitar on its stand")
+  'its', 'his', 'her', 'their']);
 /** Words that begin a clause about its state ("the lecture that has been announced"): the words before it name the thing. */
 const CLAUSE = new Set(['that', 'which', 'who', 'being', 'been', 'where', 'when']);
 /** Alternatives tried for one query, at most. */
@@ -1108,6 +1194,7 @@ export function partAct(id, e, p) {
   const def = p.slot ? e?.slots?.[p.at] : null;
   if (def) {
     for (const [form, f] of Object.entries(e.forms ?? {})) {
+      if (!askable(f)) continue;
       const takes = Object.entries(f?.takes ?? {}), slot = takes.find(([, t]) => t?.type === 'slot' && (!t.select || t.select.in === 'this'));
       const things = takes.filter(([, t]) => t?.type === 'thing' && !t.select);
       if (slot && (def.admits === 'thing') === (things.length > 0)) return [`${form}:${id}`, ...things.map(([n]) => `${n}=<id>`), `${slot[0]}=${id}/${p.at}`].join(' ');

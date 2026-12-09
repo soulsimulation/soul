@@ -13,8 +13,14 @@
 //           #5892: `item <calendar id>`, at that calendar item's start as the world publishes it now (it moves with the
 //           item; a seen item gone or no longer posted drops the entry, `cancelled`); or `every <mon..sun> HH:MM`, each
 //           week on the published calendar, each occurrence marked once (`<key>#<world µs>`), across restarts.
+//           souls#7159: `every day HH:MM`, each day on the published calendar, as `every <weekday>`; or `every <n>m|h`,
+//           a real interval counted from the entry's `set` time, each occurrence marked once (`<key>#<real ms>`).
 //   <do>    `act <act> [<act> ...]`, a ranked list as `souls.mjs act` takes it, sent with no model turn and checked
-//           at send (R8); or `wake <why>`, a wake through R13's budget, which costs a turn
+//           at send (R8); or `wake <why>`, a wake through R13's budget, which costs a turn; or (souls#7159) `plan
+//           ["<step>", ...]`, a plan's steps as JSON (`./plan.mjs`), run by the plan's runner with no model turn
+//
+// souls#7159: a **routine** is an entry with `name <name>` (unique, listed and removed by it) whose `do` is a plan; it
+// wakes the agent only when its plan hands back (a refused step, a wake point), and at its end with `tell end`.
 //
 // Any other line (a heading, a note) is left alone. A list line that does not parse is named in `schedule list` and
 // is inert. Entries are one-off, each firing at most once, except `every`, which fires once per occurrence.
@@ -40,12 +46,15 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{
 const WORLD = /^world (\d{2}):(\d{2})$/;
 const WORLD_US = /^world (-?\d+)us$/;
 const ITEM = /^item ([0-9a-f]{32}-\d+)$/;
-const EVERY = /^every (sun|mon|tue|wed|thu|fri|sat) (\d{2}):(\d{2})$/;
+const EVERY = /^every (sun|mon|tue|wed|thu|fri|sat|day) (\d{2}):(\d{2})$/;
+const EVERY_REAL = /^every (\d{1,4})(m|h)$/;
+const NAME = /^[a-z][a-z0-9-]{0,31}$/;
+export const STEPS_MOST = 20;
 export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const DURATION = /^(\d{1,6})(s|m|h)$/;
 const UNIT = { s: 1000, m: 60_000, h: 3_600_000 };
 const HEADER = '# Schedule\n\nEach entry: `- <id> · <when> · <do> [· until <time>] [· missed drop|tell|late <n>m]`. '
-  + 'Written by `souls.mjs schedule add`; yours to edit.\n\n';
+  + 'Written by `soul.mjs rule add`; yours to edit.\n\n';
 
 const realTime = (text, code) => {
   if (!ISO.test(text) || Number.isNaN(Date.parse(text))) throw new Refused(code, `${text.slice(0, 40)}: an ISO time with its zone`);
@@ -70,17 +79,27 @@ export function parseTrigger(text) {
   const every = EVERY.exec(t);
   if (every) {
     if (Number(every[2]) > 23 || Number(every[3]) > 59) throw new Refused('when-not-a-time', t);
-    return { every: { day: WEEKDAYS.indexOf(every[1]), time: `${every[2]}:${every[3]}` } };
+    return { every: { day: every[1] === 'day' ? null : WEEKDAYS.indexOf(every[1]), time: `${every[2]}:${every[3]}` } };
   }
-  if (/^(item|every) /.test(t)) throw new Refused('when-not-a-time', `${t.slice(0, 60)}: item <calendar id>, or every <mon..sun> HH:MM`);
+  const real = EVERY_REAL.exec(t);
+  if (real && Number(real[1]) >= 1) return { interval: Number(real[1]) * UNIT[real[2]] };
+  if (/^(item|every) /.test(t)) throw new Refused('when-not-a-time', `${t.slice(0, 60)}: item <calendar id>, every <mon..sun|day> HH:MM, or every <n>m|h`);
   const at = WORLD_US.exec(t);
   if (at && Number.isSafeInteger(Number(at[1]))) return { worldUs: Number(at[1]) };
   return { real: realTime(t, 'when-not-a-time') };
 }
 
-/** The `do` of an entry: `{acts}` or `{wake}`. Refuses by name. */
+/** The `do` of an entry: `{acts}`, `{wake}` or `{plan}` (its steps' words; each is read when the plan starts). */
 export function parseDo(text) {
   const [verb, ...rest] = text.trim().split(/\s+/);
+  if (verb === 'plan') {
+    let steps;
+    try { steps = JSON.parse(text.trim().slice(4)); } catch { steps = null; }
+    if (!Array.isArray(steps) || steps.length < 1 || steps.length > STEPS_MOST || !steps.every((x) => typeof x === 'string' && x.trim() && !x.includes('\n'))) {
+      throw new Refused('do-plan-steps', `plan ["<step>", ...]: 1 to ${STEPS_MOST} steps, each one line`);
+    }
+    return { plan: steps };
+  }
   if (verb === 'wake') {
     const why = text.trim().slice(4).trim();
     if (!why || why.length > 200) throw new Refused('do-wake-why', 'wake <why>, one line');
@@ -102,12 +121,17 @@ export function parseLine(line) {
     if (o.startsWith('set ')) e.setAt = realTime(o.slice(4).trim(), 'set-not-a-time');
     else if (o.startsWith('until ')) e.until = realTime(o.slice(6).trim(), 'until-not-a-time');
     else if (o === 'missed drop' || o === 'missed tell') e.missed = { rule: o.slice(7) };
+    else if (o.startsWith('name ')) {
+      if (!NAME.test(o.slice(5).trim())) throw new Refused('routine-name', 'a name is a lowercase word: letters, digits and -, up to 32');
+      e.name = o.slice(5).trim();
+    } else if (o === 'tell end') e.tellEnd = true;
     else if (o.startsWith('missed late ')) {
       const d = DURATION.exec(o.slice(12).trim());
       if (!d) throw new Refused('missed-late', 'missed late <n>s|m|h');
       e.missed = { rule: 'late', ms: Number(d[1]) * UNIT[d[2]] };
-    } else throw new Refused('entry-option', `${o.slice(0, 40)}: until <time> or missed drop|tell|late <n>m`);
+    } else throw new Refused('entry-option', `${o.slice(0, 40)}: until <time>, missed drop|tell|late <n>m, name <name> or tell end`);
   }
+  if (e.tellEnd && !e.plan) throw new Refused('entry-option', 'tell end is for a plan');
   e.key = `${id}@${createHash('sha256').update(line).digest('hex').slice(0, 12)}`;
   e.line = line;
   return e;
@@ -140,7 +164,7 @@ const writeAtomic = (file, text) => {
  * pattern as JSON; `does` the words after it.
  * A real time already passed is refused.
  */
-export function addEntry(file, { when, does, until, missed }, now) {
+export function addEntry(file, { when, does, until, missed, name, tellEnd }, now) {
   let w = String(when ?? '').trim();
   const rel = /^in (\d{1,6})(s|m|h)$/.exec(w);
   if (rel) w = new Date(now + Number(rel[1]) * UNIT[rel[2]]).toISOString();
@@ -156,18 +180,21 @@ export function addEntry(file, { when, does, until, missed }, now) {
   let line = `- ${id}${SEP}${w}${SEP}${does}${SEP}set ${new Date(now).toISOString()}`;
   if (until) line += `${SEP}until ${until}`;
   if (missed) line += `${SEP}missed ${missed}`;
+  if (name !== undefined) line += `${SEP}name ${name}`;
+  if (tellEnd) line += `${SEP}tell end`;
   const e = parseLine(line);
+  if (e.name && readSchedule(file).entries.some((x) => x.name === e.name)) throw new Refused('routine-name-taken', `${e.name}: a rule has that name (rule remove ${e.name} first)`);
   if (e.real !== undefined && e.real < now - 1000) throw new Refused('when-passed', `${w} has passed: a passed time never fires`);
   const marked = old.replace(/^# Next intention number: \d+\n?/m, '');
   writeAtomic(file, `# Next intention number: ${next + 1}\n${marked}${marked.endsWith('\n') || marked === '' ? '' : '\n'}${line}\n`);
   return e;
 }
 
-/** `schedule remove <id>`: its line taken out; the rest of the file as it was. */
+/** `schedule remove <id>` (or a routine's name): its line taken out; the rest of the file as it was. */
 export function removeEntry(file, id) {
   const { entries } = readSchedule(file);
-  const e = entries.find((x) => x.id === id);
-  if (!e) throw new Refused('entry-not-found', `no entry ${String(id).slice(0, 20)}: schedule list shows them`);
+  const e = entries.find((x) => x.id === id || (x.name !== undefined && x.name === id));
+  if (!e) throw new Refused('entry-not-found', `no entry ${String(id).slice(0, 20)}: rule lists them`);
   const lines = readFileSync(file, 'utf8').split('\n');
   const next = Math.max(Number(/^# Next intention number: (\d+)$/m.exec(lines.join('\n'))?.[1] ?? 1), ...entries.map(x => Number(x.id.slice(1)) + 1));
   writeAtomic(file, `# Next intention number: ${next}\n` + lines.filter((l) => l.trimEnd() !== e.line && !/^# Next intention number: \d+$/.test(l)).join('\n'));
@@ -179,20 +206,57 @@ export const shown = (e) => ({
   ...(e.setAt !== undefined ? { setAt: new Date(e.setAt).toISOString() } : {}),
   id: e.id, ...(e.real !== undefined ? { at: new Date(e.real).toISOString() } : {}), ...(e.change ? { when: e.change } : {}),
   ...(e.world ? { world: e.world } : {}), ...(e.worldUs !== undefined ? { worldUs: e.worldUs } : {}),
-  ...(e.item ? { item: e.item } : {}), ...(e.every ? { every: `${WEEKDAYS[e.every.day]} ${e.every.time}` } : {}),
-  ...(e.acts ? { acts: e.acts } : { wake: e.wake }),
+  ...(e.item ? { item: e.item } : {}), ...(e.every ? { every: `${e.every.day === null ? 'day' : WEEKDAYS[e.every.day]} ${e.every.time}` } : {}),
+  ...(e.interval ? { every: intervalWords(e.interval) } : {}), ...(e.name ? { name: e.name } : {}),
+  ...(e.acts ? { acts: e.acts } : e.plan ? { plan: e.plan, ...(e.tellEnd ? { tellEnd: true } : {}) } : { wake: e.wake }),
   ...(e.until !== null ? { until: new Date(e.until).toISOString() } : {}), missed: e.missed.rule,
 });
+
+const intervalWords = (ms) => (ms % UNIT.h === 0 ? `${ms / UNIT.h}h` : `${ms / UNIT.m}m`);
+
+/** An entry's `do` in words, for a wake's intention. */
+export const doWords = (e) => e.wake ?? e.acts?.join(' ') ?? `routine ${e.name ?? e.id}: ${e.plan.join('; ')}`;
+
+/** souls#7159: a repeating entry's newest occurrence mark (`<key>#<occurrence>`), or its own mark for one-off entries. */
+export function markOf(e, marks) {
+  if (marks[e.key]) return marks[e.key];
+  let best = null;
+  for (const [k, m] of Object.entries(marks)) if (k.startsWith(`${e.key}#`) && (best === null || (m.at ?? 0) > (best.at ?? 0))) best = m;
+  return best;
+}
+
+/** souls#7159: an interval entry's occurrences are counted from its `set` time (else from 0), every `interval` ms. */
+const occurrenceOf = (e, now) => {
+  const from = e.setAt ?? 0;
+  return now < from + e.interval ? null : from + Math.floor((now - from) / e.interval) * e.interval;
+};
+/** The next occurrence of an interval entry after `now`. */
+export const nextOccurrence = (e, now) => (occurrenceOf(e, now) ?? e.setAt ?? 0) + e.interval;
+
+/** souls#7159: only an interval entry's newest occurrence mark is kept; the older ones are let go (true: some were). */
+export function pruneOccurrences(entries, marks) {
+  let pruned = false;
+  for (const e of entries) {
+    if (!e.interval) continue;
+    const keys = Object.keys(marks).filter((k) => k.startsWith(`${e.key}#`));
+    if (keys.length < 2) continue;
+    const newest = Math.max(...keys.map((k) => Number(k.slice(e.key.length + 1))));
+    for (const k of keys) if (Number(k.slice(e.key.length + 1)) !== newest) { delete marks[k]; pruned = true; }
+  }
+  return pruned;
+}
 
 /** Each entry with what became of it, from the daemon's marks. */
 export function listed({ entries, bad }, marks = {}, now) {
   return {
     entries: entries.map((e) => {
-      const m = marks[e.key];
+      const m = markOf(e, marks);
       // An act that never went says why: `failed` by its error's name (E14b), `stopped` by the local check's reasons.
-      const status = m ? (m.cancelled ? 'cancelled' : m.missed ? 'missed' : m.failed ? 'failed' : m.stopped ? 'stopped' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
+      const status = m ? (m.cancelled ? 'cancelled' : m.busy ? 'busy' : m.missed ? 'missed' : m.failed ? 'failed' : m.stopped ? 'stopped' : m.plan ? 'started' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
       return {
         ...shown(e), status, ...(m?.sequence ? { sequence: m.sequence } : {}), ...(m?.failed ? { failed: m.failed } : {}),
+        ...(m?.plan ? { plan: m.plan } : {}), ...(m?.busy ? { busy: m.busy } : {}),
+        ...(e.interval && (e.until === null || now <= e.until) ? { next: new Date(nextOccurrence(e, now)).toISOString() } : {}),
         ...(m?.stopped ? { stopped: m.stopped } : {}), ...(m?.at ? { firedAt: new Date(m.at).toISOString() } : {}),
       };
     }),
@@ -208,6 +272,17 @@ export function listed({ entries, bad }, marks = {}, now) {
 export function due(entries, marks, now, off = null) {
   const fire = [], missed = [];
   for (const e of entries) {
+    // souls#7159: an interval entry's newest occurrence only: those passed before it while off are never run late
+    if (e.interval !== undefined) {
+      const at = occurrenceOf(e, now);
+      if (at === null || (e.until !== null && now > e.until)) continue;
+      const k = { ...e, key: `${e.key}#${at}`, real: at };
+      if (marks[k.key]) continue;
+      const late = now - at;
+      if (late <= ON_TIME_MS || (e.missed.rule === 'late' && late <= e.missed.ms)) fire.push({ e: k, late });
+      else missed.push({ e: k, late, told: e.missed.rule !== 'drop', ...(off && at >= off[0] && at <= off[1] ? { off } : {}) });
+      continue;
+    }
     if (marks[e.key] || e.real === undefined || e.real > now) continue;
     if (e.until !== null && now > e.until) continue;
     const late = now - e.real;

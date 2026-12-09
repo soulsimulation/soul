@@ -26,6 +26,8 @@
 //   within 1 s, holding its own writes, is current already; a copy nothing confirmed for 3 to 5 s is compared unasked):
 //     {"op":"look"}                       the brief (`../brief/brief.mjs`)
 //     {"op":"find","words":"..."}         one search over the copy (`../find/find.mjs`)
+//     {"op":"resolve","words":"..."}      souls#7175: the find, each answer ready to act on: its place, contents, state and
+//                                         acts as commands (`../find/resolve.mjs`), in one call
 //     {"op":"act","verbs":["a","b"]}      a ranked list: the first is the act, the rest its fallbacks, each on `target`
 //     {"op":"wait","seconds":30}          returns when something addressed to this Soul happened, or at the timeout
 //   and C4's (#3368), each sent once as `act` is, its answer arriving as an event (`answer` 1 is a receipt):
@@ -171,19 +173,21 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
-import { changedBetween, decode, forgetTaken, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
+import { changedBetween, decode, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
+import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
+import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
-import { STREAM_KINDS, lineOf, listeningOf, mailLine, setListening, wakeLine } from './stream-lines.mjs';
+import { STREAM_KINDS, lineOf, listeningOf, mailLine, needsTurn, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { NextQueue, cutToFit } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { rankedArgs, receivedParams } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
-import { FOLLOW_AGAIN_MS, FRESH_MS, ageOf, followsAgain } from './age.mjs';
+import { FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, followsAgain } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter } from './moves.mjs';
-import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query } from './reads.mjs';
+import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { browse } from './browse.mjs';
 import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from '../view/ways.mjs';
 import { mapOf } from '../home/map.mjs';
@@ -200,7 +204,7 @@ import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
 import { actWords, nearestOffers, offerNamed } from '../check/offers.mjs';
 import { answerOf, CODES as WRONG_FORMS } from '../check/wrong-form.mjs';
 import { Table } from '../reflex/reflex.mjs';
-import { Wakes } from '../wake/wake.mjs';
+import { STATE_CHANGED, Wakes } from '../wake/wake.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
@@ -210,7 +214,7 @@ import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { JOIN_NEAR_M, busyIn, crewLoad, freeText, memberNext, openNear, toJoinLines, wantedNear } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
-import { due, onEvent as dueOnEvent, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
+import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
 import { planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
@@ -218,13 +222,15 @@ import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
+import { appliedSince, applyEntry, encode, nodesIn, recordOf } from '../sync/apply.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
-import { converse, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
+import { converse, followSoul, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
+import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
@@ -345,12 +351,29 @@ const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
 const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view stream may use
-const counts = { sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
+const APPLY_HEARING_BUDGET = 32_000; // APPLY: the same, at `full` (a ceiling the world grants below, not a spend)
+// soulsimulation/souls#7239: with SOULS_APPLY_ENTRIES=1 the copy is kept by applying the stream's entries
+// (`sync/apply.mjs`), and compared with the world's hashes every APPLY_COMPARE_MS as the check, instead of following by
+// hash after each entry. `apply` counts what was applied, why the rest was not, and what each compare had to fetch.
+const APPLY = process.env.SOULS_APPLY_ENTRIES === '1';
+const APPLY_COMPARE_MS = 10_000, APPLY_OWN_MS = 500;
+// `asked` compares begun and `compares` finished: a divergence a compare found is repaired once it finishes.
+// SOULS_APPLY_AUDIT=1 (measuring only): at each compare, each node applied since the last is checked against the
+// record the world gave: `same`, or `differ` with the record keys that differ (logged).
+const APPLY_AUDIT = APPLY && process.env.SOULS_APPLY_AUDIT === '1';
+const appliedNodes = new Map(); // node id → its record as last applied, and the entry's sequence (APPLY_AUDIT)
+let streamFull = true; // APPLY: the view stream's grant is `sampled` or `full`
+const awayOf = new Set(); // APPLY: bodies that left this Soul's interest set (their entries no longer come)
+const leftAt = new Map(); // APPLY_AUDIT: the stream's sequence when each body last left the set
+const applied = { on: APPLY, addressed: 0, gaps: 0, lowered: 0, came: 0, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, compares: 0, comparesClean: 0, repaired: 0 };
+const heardOf = new Map(); // node → the sequences of the last entries heard that name it
+const asideOf = []; // [{ id, from, to, sample }] differences waiting for the stream to catch up
+const counts = { apply: applied, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
 // Bounded transport diagnostics: item kinds only, never tokens, words or encoded frames.
 const viewKinds = [];
 let viewGrants = 0;
 const reflexes = new Table(soul); // R9: onEvent(event, now) per named event, from the stream (R9b)
-const wakes = new Wakes(soul, { nameOf: () => givenName(), saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
+const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
 const wakeState = () => JSON.stringify([wakes.snapshot(), reflexes.rules, reflexes.next]);
 const saveWakes = () => { state.wake = wakes.snapshot(); state.reflex = { rules: reflexes.rules, next: reflexes.next }; wakesWritten = wakeState(); save(); };
 if (state.reflex) Object.assign(reflexes, state.reflex);
@@ -450,11 +473,21 @@ const streams = new Map(), STREAM_SEEN_MS = 90_000;
 let streamGen = 0, streamStops = [];
 const actFor = new Map(); // #5921: an act of the agent's → the message it was sent for (`act-end` lines), newest kept
 function sentFor(sequence, id) { actFor.set(sequence, id); if (actFor.size > 200) actFor.delete(actFor.keys().next().value); }
-const lineCtx = () => ({ name: givenName(), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null });
-/** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number. */
-function streamLines(since, kinds) {
+/** souls#7174: an act the agent does not wait for (`act` with no `--wait`: the CLI's `endLine`) ends as an `act-end`
+ *  line to the listener (`for`: its message, or null), so it never has to poll for it. */
+function endLine(req, sequence) {
+  if (req.endLine !== true) return {};
+  if (actFor.get(sequence) === undefined) sentFor(sequence, req.for ?? null);
+  return { end: 'comes as an act-end line' };
+}
+// souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
+const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
+const lineCtx = () => ({ name: givenName(), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded });
+/** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
+ *  `turns` (souls#7174: a default stream) only those that need a turn. */
+function streamLines(since, kinds, turns = false) {
   const ctx = lineCtx();
-  return logged.filter((e) => e.n > since).flatMap((e) => { const l = lineOf(e, ctx); return l && kinds.has(l.kind) ? [{ ...l, n: e.n }] : []; });
+  return logged.filter((e) => e.n > since).flatMap((e) => { const l = lineOf(e, ctx); return l && kinds.has(l.kind) && (!turns || needsTurn(l)) ? [{ ...l, n: e.n }] : []; });
 }
 // K25 (#6076): the queue `next` hands from, saved with the Soul's state (next-queue.mjs). The newest `next` listener
 // wins: an older one still waiting ends at its read (`superseded`). A delivery keeps the owner's presence for its turn.
@@ -463,8 +496,8 @@ const saveNext = () => { state.next = nextQueue.snapshot(); save(); };
 const NEXT_PRESENCE = 'next-listener', NEXT_LEASE_MS = 60_000, NEXT_KEEP_MS = 600_000;
 let nextListener = null, nextStops = [], nextSince = 0;
 const nextReads = new Set(); // the connections of the `next` reads open now (one whose caller died is not waiting)
-/** An event that needs a turn (an owner's message, an act's end while its message is open, an invitation, a name
- *  called) is queued for `next`, so a run that starts later still has it. */
+/** An event that needs a turn (an owner's message, an act's end while its message is open, an activity this Soul is in
+ *  ended, an invitation, a name called) is queued for `next`, so a run that starts later still has it. */
 function queueForNext(e) {
   const l = lineOf(e, lineCtx());
   if (!l || (l.kind === 'act-end' && l.closed !== null)) return;
@@ -479,7 +512,22 @@ function listDelivery(lines) {
   try { recordTurn(home, { at: Date.now(), cause, souls: [soul], mode: 'live', charged: false, why }); } catch { /* a row not kept: the delivery stands */ }
 }
 /** The queue's view of this daemon's messages: which are open here, and which an act serves. */
-const queueOpts = (o) => ({ ...o, open: (m) => mail.has(m), serving: (m) => [...serving.values()].includes(m) });
+const queueOpts = (o) => ({ ...o, open: (m) => mail.has(m), serving: (m) => servedNow().has(m) });
+/** souls#7174: the owner's messages no act or plan serves and no note answered, for every answer's `owner`: the oldest
+ *  two with id, text and time, the rest counted, and the command that serves one. Null when none. */
+const notedMail = new Set(); // messages an interim `ack` (no --close) answered
+function ownerOf() {
+  const served = servedNow(), open = [...mail.values()].filter((m) => !served.has(m.id) && !notedMail.has(m.id));
+  if (!open.length) return null;
+  const first = open.slice(0, 2).map((m) => ({ id: m.id, text: String(m.text).slice(0, 500), at: m.at }));
+  return { messages: first, ...(open.length > 2 ? { more: open.length - 2 } : {}), try: `serve it before anything else: ${serveOf(first[0].id)}` };
+}
+/** The owner's messages served now: by an act, or by the plan set for one (souls#7174) while it runs or waits. */
+function servedNow() {
+  const out = new Set(serving.values()), p = plans.plan;
+  if (p?.for !== undefined && (p.status === 'running' || p.status === 'paused')) out.add(p.for);
+  return out;
+}
 /** K25: a stream prints an owner's message only once the queue gives it to the stream, so `next` does not hand it too. */
 function streamClaims(lines, start) {
   const out = lines.filter((l) => l.kind !== 'mail' || nextQueue.claim(l.id, Date.now(), queueOpts({ via: 'stream', start })));
@@ -500,27 +548,71 @@ function listenerOf() {
   return { streams: live.length, presence: awayControl.present() ? 'held' : 'none',
     since: live.length ? new Date(Math.min(...live.map((s) => s.at))).toISOString() : null, answer: listeningOf(soulDirOf(home, soul))?.answer ?? null,
     last: Number.isFinite(state.listenerLast) ? new Date(state.listenerLast).toISOString() : null,
-    ...(nextOn ? { next: { since: new Date(nextSince).toISOString(), waiting: [...nextReads].some((c) => !c?.destroyed) } } : {}) };
+    // souls#7229: `id`, the listener that holds it (each `next` run names itself), so a takeover can be seen done.
+    ...(nextOn ? { next: { id: nextListener, since: new Date(nextSince).toISOString(), waiting: [...nextReads].some((c) => !c?.destroyed) } } : {}) };
 }
 const note = (e) => {
   events.push(e);
   if (events.length > EVENTS_KEPT) events.shift();
   // #3705 (today's `events --since`): every event, numbered, kept for reading again; a read takes nothing.
-  if (e.kind !== 'synced') { logged.push({ n: ++eventN, ...e }); if (logged.length > LOGGED_KEPT) logged.shift(); }
+  // souls#7173: and when it came, for the owner's log page (`log`), beside the event, not in it.
+  if (e.kind !== 'synced') { logged.push({ n: ++eventN, ...e }); loggedAt.set(eventN, Date.now()); if (logged.length > LOGGED_KEPT) loggedAt.delete(logged.shift().n); }
   if (e.kind === 'answer' && e.sequence !== null) { receiptAnswered(e); plans.answered(e); }
   if (e.kind === 'mail') plans.owner(); // K28: the owner's word comes before the plan
   if (e.kind !== 'synced') queueForNext(e);
   if (e.kind !== 'synced') for (const w of wakers.splice(0)) w();
 };
 // #3705: the events since this daemon started, numbered (`n`, the cursor `events --since` takes), the newest kept.
-const logged = [], LOGGED_KEPT = 500;
+const logged = [], LOGGED_KEPT = 500, loggedAt = new Map();
 let eventN = 0;
+// souls#7173: the commands this daemon answered, newest kept, for the owner's log page (`log`): when, how long, what was
+// asked and the start of what came back. In memory only, read over this Soul's own socket; nothing sends it anywhere.
+const commandsSeen = [], COMMANDS_KEPT = 300, ASK_MOST = 300, SAID_MOST = 400, daemonStartedAt = Date.now();
+let commandN = 0;
+/** A request as the page shows it: its fields but the op and the daemon's own bookkeeping; a bell's (its key) is not kept. */
+function askOf(req) {
+  if (!req || req.op === 'bell') return null;
+  const { op: _op, away: _away, part: _part, key: _key, ...rest } = req, text = JSON.stringify(rest);
+  return text === '{}' ? null : text.slice(0, ASK_MOST);
+}
+function seenCommand(op, req, said, ms, code) {
+  commandsSeen.push({ n: ++commandN, at: Date.now(), op, ms, bytes: Buffer.byteLength(said), ...(code ? { code } : {}), ...(req?.part === true ? { part: true } : {}), ask: askOf(req), said: said.slice(0, SAID_MOST) });
+  if (commandsSeen.length > COMMANDS_KEPT) commandsSeen.shift();
+}
+/**
+ * souls#7173: `log`, the owner's log page's read (`../home/log-data.mjs`): the events after `since` with when each came
+ * and the stream line it makes, the commands after `commands`, and where the Soul's client stands. It takes nothing,
+ * syncs nothing and is not traced: the page is not the agent.
+ */
+function logOf(req) {
+  const after = Math.max(Number(req.since ?? 0) || 0, 0), afterCommand = Math.max(Number(req.commands ?? 0) || 0, 0), ctx = lineCtx(), now = Date.now(), rows = rowsOf(copy);
+  // A speaker by the name its body has in the copy, as the brief names those heard (`named`).
+  const nameOf = (e) => (typeof e.name === 'string' ? e.name : typeof e.from === 'string' ? rows.get(e.from)?.name ?? null : null);
+  const detail = (e) => { const { kind: _k, n: _n, ...rest } = e, text = JSON.stringify(rest); return text === '{}' ? null : text.slice(0, SAID_MOST); };
+  return {
+    ok: true, soul, startedAt: new Date(daemonStartedAt).toISOString(), connected: signedIn, cursor: eventN, commandCursor: commandN,
+    events: logged.filter((e) => e.n > after).map((e) => ({ n: e.n, at: loggedAt.get(e.n) ?? null, kind: e.kind, ...(nameOf(e) ? { name: String(nameOf(e)).slice(0, 80) } : {}), line: lineOf(e, ctx), detail: detail(e) })),
+    commands: commandsSeen.filter((c) => c.n > afterCommand),
+    copy: { nodes: rows.size, cursor: state.cursor, syncs: syncs.length },
+    wakes: { rules: wakes.rules.length, budget: wakes.budget, queued: wakes.queue.length, held: wakes.held.length,
+      deliveredLastHour: wakes.delivered.filter((t) => now - t < 3_600_000).length, deliveredLastDay: wakes.delivered.filter((t) => now - t < 86_400_000).length },
+    sequence: state.sequence, unanswered: state.unanswered.length, going: going.length, listener: listenerOf(), ...ageNow(),
+  };
+}
 // #3705 (today's `receipt`): each intent this daemon sent, by sequence, with every answer it had, the newest kept;
 // and the acts still going, newest last, that `stop` ends (an order stays until cancelled).
 const receipts = new Map(), RECEIPTS_KEPT = 200, going = [], entriesAt = new Map();
 const ANSWER_NAMES = ['', 'receipt', 'refused', 'accepted', 'resolved', 'unread'];
 const ORDERS = new Set(['souls:hold', 'souls:follow', 'souls:queue']);
+/** souls#7157: the things this Soul's own acts named, by id: `{sent, answered}` (ms; answered null while it goes). A
+ *  change of a thing's state seen while its act goes, or within OWN_MS of its last answer, is this Soul's own. */
+const ownActs = new Map(), OWN_MS = 5000, OWN_GOING_MS = 600_000;
+const ownAct = (id, now) => { const o = ownActs.get(id); return !!o && (o.answered === null ? now - o.sent <= OWN_GOING_MS : now - o.answered <= OWN_MS); };
 function receiptSent(sequence, ranked, { target, replaces, words }) {
+  if (target && words === undefined) for (const id of String(target).split(/\s+/)) if (ID.test(id)) {
+    ownActs.delete(id); ownActs.set(id, { seq: sequence, sent: Date.now(), answered: null });
+    if (ownActs.size > RECEIPTS_KEPT) ownActs.delete(ownActs.keys().next().value);
+  }
   receipts.set(sequence, { sequence, verbs: ranked, ...(target ? { target: String(target) } : {}), ...(replaces !== undefined ? { replaces } : {}), sentAt: new Date().toISOString(), answers: [] });
   entriesAt.set(sequence, entrySeq); // 0.133: the newest entry seen when it went; its own entries come after it
   if (receipts.size > RECEIPTS_KEPT) { const old = receipts.keys().next().value; receipts.delete(old); entriesAt.delete(old); }
@@ -547,6 +639,8 @@ function receiptAnswered(e) {
     fire({ name: ACT_ENDED, fields: { 1: e.sequence, 2: ANSWER_NAMES[e.answer] ?? String(e.answer), ...(e.reason ? { 3: e.reason } : {}) }, actor: null, toMe: true, sequence: `act-${e.sequence}` });
   }
   if (e.answer !== 3 && !order) { const k = going.indexOf(e.sequence); if (k >= 0) going.splice(k, 1); }
+  // souls#7157: its things' changes from now on are its own for OWN_MS
+  if (e.answer !== 3 && r?.target) for (const id of r.target.split(/\s+/)) { const o = ownActs.get(id); if (o?.seq === e.sequence) o.answered = Date.now(); }
   // A cancel's receipt: what it named has ended.
   if (r?.replaces !== undefined && e.answer === 1) { const k = going.indexOf(r.replaces); if (k >= 0) going.splice(k, 1); }
 }
@@ -660,7 +754,8 @@ function refusedHere(sequence, reason, world) {
   if (k >= 0) { state.unanswered.splice(k, 1); counts.answered++; }
   trace.write({ k: 'answer', seq: sequence, cause: causeOf(2, reason, rankedOf.get(sequence)), achieved: false, code: String(reason).slice(0, 60) });
   rankedOf.delete(sequence); movesOf.delete(sequence); joinsOf.delete(sequence);
-  if (serving.has(sequence)) closeMail(serving.get(sequence), 'failed', reason);
+  // souls#7290: it never reached the world, so it never ran: its message stays open for the agent's next act or ack
+  if (serving.has(sequence)) { serving.delete(sequence); replacedBy.delete(sequence); }
   save();
   const answered = { kind: 'answer', sequence, version: null, answer: 2, reason };
   note(answered);
@@ -768,7 +863,11 @@ function hearing() {
   const body = [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id ?? ME;
   if (ws.hearing === body) return;
   const [s, n] = body.split('-');
-  ws.send(wire.wireSubscribe(unhex(s), BigInt(n), BigInt(HEARING_BUDGET)));
+  // APPLY: at `full`, every entry of a body near, so an applied copy holds the world's own last motion sample (at
+  // `sampled` a steady walk sends one a world second, and the copy names an older sample than the world's record).
+  ws.send(APPLY
+    ? encode(new Map([[30, new Map([[1, [new Map([[2, [unhex(s), BigInt(n)]]])]], [2, 1], [3, BigInt(APPLY_HEARING_BUDGET)]])]]))
+    : wire.wireSubscribe(unhex(s), BigInt(n), BigInt(HEARING_BUDGET)));
   ws.hearing = body;
   // A socket's first subscription: items reach it only once the world's view tier has it, which its grant says, and a
   // change before that comes in no item. So the copy's follow waits for the grant, and the grant brings one. (A later
@@ -796,6 +895,7 @@ function granted() {
  * behind it (the world answered from a seal before that tick) follows again FOLLOW_AGAIN_MS later (`followsAgain`).
  */
 let followWanted = false;
+let followWhy = 'other'; // APPLY: why the next follow was asked for (`apply.why`)
 let owed = 0, again = 0, againTimer = null;
 // The newest version this Soul's own receipts named since sign-in: an answer after its own write waits for it.
 let ownOwed = 0;
@@ -803,6 +903,155 @@ let ownOwed = 0;
 // so an answer after this Soul's own write or edit shows it, not the seal before it.
 let carried = [];
 const owe = (sequence) => { if (sequence > owed) { owed = sequence; again = 0; } };
+// souls#7239 (APPLY): the world's last hashes answer the copy took (its scope's ids and version), the version after
+// the last entry applied since (0: none, or one was not applied), when a sync last compared the copy, and the entries
+// heard lately: applied again after a sync whose hashes are at an older version than theirs (a seal lags the stream).
+let lastHashes = null, appliedTo = 0, applyBroken = false, comparedAt = null;
+// APPLY: a break (an entry not applied or dropped, a gap, a body come near) holds until a sync's version passes the
+// sequence it happened at (`brokenUntil`); one whose sequence is not known yet (a gap or a body come near, between
+// entries) holds until the next entry heard names it (`brokenNext`). A sync answered from a seal before it ends none.
+let brokenUntil = 0, brokenNext = false;
+const breakAt = (seq) => { applyBroken = true; if (seq === null) brokenNext = true; else brokenUntil = Math.max(brokenUntil, seq + 1); };
+const applyLog = [], APPLY_LOG_MOST = 4096;
+/** The version the copy holds: the last sync's, or past it the last entry applied since, every one before it applied
+ *  (for what the stream covers: bodies near this Soul). */
+const atNow = () => Math.max(sequenceOf(copyVersion), APPLY && !applyBroken ? appliedTo : 0);
+// The sequences of the entries applied since the last sync: this Soul's own change is held once its own entry is
+// (`holds`), not because a later entry was.
+const appliedSeqs = new Set();
+/** Whether the copy holds the change at version `v` (the entry of sequence v − 1). */
+const holds = (v) => sequenceOf(copyVersion) >= v || (APPLY && appliedSeqs.has(v - 1));
+/** One entry's changes applied to the copy; false (counted by why) when they are not, and the copy must follow. */
+function applyIt(e) {
+  let r;
+  try { r = applyEntry(copy, e, lastHashes); } catch (err) { r = { ok: false, why: 'threw' }; log(`apply: ${String(err?.message ?? err).slice(0, 120)}`); }
+  if (!r.ok) { applied.notApplied[r.why] = (applied.notApplied[r.why] ?? 0) + 1; breakAt(Number(e.get(1))); return false; }
+  applied.records += r.records;
+  if (APPLY_AUDIT) for (const [id, bytes] of r.nodes ?? []) appliedNodes.set(id, { bytes, seq: Number(e.get(1)) });
+  if (r.records) {
+    // K07: the saved copy holds what the copy now names, under the hashes answer the copy took for it.
+    for (const [ask, answer] of r.frames) copySaver.took(ask, answer);
+    lastHashes = r.hashes;
+    copySaver.synced({ hashes: r.hashes, version: copyVersion, cursor: state.cursor, changed: true, held: r.held, heldBytes: r.heldBytes });
+  }
+  appliedTo = Math.max(appliedTo, Number(e.get(1)) + 1);
+  appliedSeqs.add(Number(e.get(1)));
+  return true;
+}
+/**
+ * APPLY: what the view stream says of itself. Entries are applied only while it sends every entry of the bodies near
+ * (`sampled` or `full`). Detail it did not send for its budget (a gap), a grant below `sampled`, or a body that comes
+ * near (whose changes while away were not sent) leave the copy to a follow; a body that goes away is the compare's.
+ */
+function streamSaid(kind, item) {
+  if (kind === 5) {
+    const level = Number(item.get(2)?.get?.(1) ?? 0);
+    streamFull = level === 1 || level === 2;
+    if (level !== 1) applied.lowered++;
+    if (!streamFull) { breakAt(null); followWanted = true; followWhy = 'lowered'; follow(); }
+  } else if (kind === 8) {
+    applied.gaps++;
+    breakAt(null); followWanted = true; followWhy = 'gap'; follow();
+  } else if (kind === 2) {
+    const ids = (v) => (Array.isArray(v) ? v.filter(Array.isArray).map((id) => idText(id)) : []);
+    for (const t of ids(item.get(3))) { awayOf.add(t); leftAt.set(t, atNow()); }
+    const came = ids(item.get(2));
+    for (const t of came) awayOf.delete(t);
+    if (came.length && comparedAt !== null) { applied.came++; breakAt(null); followWanted = true; followWhy = 'came'; follow(); }
+  }
+}
+/** APPLY, at each sign-in: nothing is applied until a sync on the new socket has compared the copy (one loaded from
+ *  disk, or from before a world's restart, is not the world's), and nothing heard on an earlier socket is replayed. */
+function applyAnew() {
+  comparedAt = null;
+  appliedTo = 0;
+  applyBroken = false;
+  brokenUntil = 0;
+  brokenNext = false;
+  applyLog.length = 0;
+  appliedNodes.clear();
+  appliedSeqs.clear();
+  heardOf.clear();
+  asideOf.length = 0;
+  awayOf.clear();
+  leftAt.clear();
+  streamFull = true;
+  appliedSince(copy);
+}
+/** APPLY: an entry with changes is applied now, or after the sync under way (`replayAfter`); false when the copy must
+ *  follow by hash as it does without the flag. */
+function applyOrHold(e, stream = true) {
+  if (!(e instanceof Map)) return false;
+  // The last sync's version holds every entry before it (a notification can come after the stream's own).
+  if (brokenNext && stream) { brokenNext = false; brokenUntil = Math.max(brokenUntil, Number(e.get(1)) + 1); }
+  if (Number(e.get(1)) < sequenceOf(copyVersion)) return true;
+  applyLog.push(e);
+  if (applyLog.length > APPLY_LOG_MOST) breakAt(Number(applyLog.shift().get(1))); // one dropped: never taken as held
+  if (syncing) return true;
+  if (copy.empty() || !lastHashes || comparedAt === null || joinsOf.size || !streamFull) return false;
+  if (!applyIt(e)) return false;
+  applied.applied++;
+  confirmedAt = performance.now(); // the stream's word on what is near; the compare checks the rest
+  return true;
+}
+/** APPLY_AUDIT: each node applied from an entry before `at` (the version the compare's hashes are at), against the
+ *  world's record the compare left in the copy: `same`, else `differ` (logged), which the compare has repaired. One
+ *  applied from a later entry is newer than that record, and is looked at after the next compare. */
+// APPLY_AUDIT: each node applied from an entry before a compare's version is checked against the world's record at
+// that version. One that differs is put aside until the next compare, then counted by why: the stream brought a later
+// entry for it after the compare (`late`: the copy was a stream's delay behind), the world holds a later motion
+// sample the stream never brought (`unsent`: the `sampled` level thins steady motion), or neither (`differ`: the same
+// entries applied gave other bytes, a defect).
+function heard(e) {
+  const seq = Number(e.get(1));
+  for (const t of nodesIn(e)) {
+    let l = heardOf.get(t);
+    if (!l) heardOf.set(t, (l = []));
+    l.push(seq);
+    if (l.length > 64) l.shift();
+    for (const w of asideOf) if (w.id === t && seq > w.from && seq < w.to) w.late = true;
+  }
+}
+function audit(at) {
+  const text = (v) => String(JSON.stringify(plainOf(v))).slice(0, 160);
+  const rows = asideOf.length ? rowsOf(copy) : null;
+  const where = (r) => (r ? `${r.parent}${r.pos ? ` ${r.pos.map((x) => (x / 1e6).toFixed(1)).join(',')}` : ''}` : '?');
+  const mine = rows && [...rows.values()].find((r) => r.soul === ME);
+  for (const w of asideOf.splice(0)) {
+    if (w.late || (heardOf.get(w.id) ?? []).some((s) => s > w.from && s < w.to)) { applied.late++; continue; }
+    // A stream can be slower than one compare: wait up to three before counting it.
+    if (w.tries < 3) { w.tries++; asideOf.push(w); continue; }
+    if (awayOf.has(w.id) || (leftAt.get(w.id) ?? -1) >= w.from) applied.away++;
+    else if (w.sample) applied.unsent++;
+    else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to} (now ${at}; heard ${(heardOf.get(w.id) ?? []).slice(-4).join(',')}; it at ${where(rows.get(w.id))}, me ${mine?.id ?? '?'} at ${where(mine)}): ${w.why}`); }
+  }
+  for (const [id, { bytes: mine, seq }] of appliedNodes) {
+    if (seq >= at) continue;
+    appliedNodes.delete(id);
+    const world = recordOf(copy, id);
+    if (world && Buffer.compare(Buffer.from(world), Buffer.from(mine)) === 0) { applied.same++; continue; }
+    const a = decode(mine), b = world ? decode(world) : new Map();
+    const keys = [...new Set([...a.keys(), ...b.keys()])].filter((k) => text(a.get(k)) !== text(b.get(k)));
+    const when = (m) => (m.get(8) instanceof Map ? BigInt(m.get(8).get(2)) : -1n);
+    asideOf.push({ id, from: seq, to: at, tries: 0, sample: when(b) > when(a), why: `${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${text(a.get(k))} / ${text(b.get(k))}`).join('; ')}` });
+  }
+}
+const plainOf = (v) => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : Array.isArray(v) ? v.map(plainOf) : v instanceof Map ? [...v].map(([k, x]) => [String(k), plainOf(x)]) : typeof v === 'bigint' ? String(v) : v);
+/** APPLY, as a sync ends at the version its hashes are at: the entries heard at or after it are applied again. */
+function replayAfter(done) {
+  const at = sequenceOf(copyVersion);
+  appliedTo = 0;
+  applyBroken = brokenNext || at < brokenUntil || !streamFull;
+  appliedSeqs.clear();
+  appliedSince(copy);
+  if (APPLY_AUDIT) try { audit(at); } catch (err) { log(`apply audit: ${String(err?.message ?? err).slice(0, 120)}`); }
+  if (done.kind === 'follow' || done.kind === 'refresh') { applied.compares++; if (done.fetched === 0) applied.comparesClean++; else applied.repaired += done.fetched; }
+  const later = applyLog.filter((e) => Number(e.get(1)) >= at).sort((a, b) => Number(a.get(1)) - Number(b.get(1)));
+  applyLog.splice(0, applyLog.length, ...later);
+  // As `applyOrHold`: while an own join waits for its copy, entries are not applied; the next follow brings them.
+  if (joinsOf.size) { if (later.length) breakAt(Number(later.at(-1).get(1))); return; }
+  for (const e of later) if (applyIt(e)) applied.replayed++;
+}
 function follow() {
   if (!followWanted || syncing || !ws || !signedIn || ws.granting) return;
   followWanted = false;
@@ -841,7 +1090,7 @@ function onText(text, sock) {
   mail.set(m.id, m);
   mailGot.set(m.id, Date.now());
   log(`message ${m.id}`); // never its words
-  note({ kind: 'mail', id: m.id, text: String(m.text), at: m.at });
+  note({ kind: 'mail', id: m.id, text: String(m.text), at: m.at, ...meantFor(m) });
 }
 
 /**
@@ -856,6 +1105,7 @@ function closeMail(id, state, outcome) {
   readMail.delete(id);
   toldRead.delete(id);
   replyOf.delete(id);
+  notedMail.delete(id);
   closedMail.set(id, state);
   if (closedMail.size > 200) closedMail.delete(closedMail.keys().next().value);
   if (nextQueue.closed(id)) saveNext(); // K25: closed once, never handed again
@@ -869,6 +1119,8 @@ function closeMail(id, state, outcome) {
 /** Compare and descend through the gateway (R5b): the scope's hashes, then the records not held, level by level. */
 function startSync(sock, kind) {
   // settledAt: once what was on its way when the sync began has been heard (`awaitAnswer`).
+  if (APPLY && (kind === 'follow' || kind === 'refresh')) { applied.asked++; const why = kind === 'refresh' ? 'command' : followWhy; applied.why[why] = (applied.why[why] ?? 0) + 1; }
+  followWhy = 'other';
   syncing = { n: ++asked, step: 'hashes', out: new Map(), kind, t0: performance.now(), settledAt: Infinity, version: null, waiters: carried.splice(0) };
   forgetTaken(copy); // records an earlier sync took and never finished
   if (cutAt !== null && cutWhy !== 'behind') cutWhy = 'syncing'; // #4979: behind says why until it is current
@@ -942,6 +1194,8 @@ function syncAnswer(sock, n, refused, bytes) {
   if (syncing.version !== copyVersion) changedAt = t;
   copyVersion = syncing.version;
   confirmedAt = t;
+  // A replay that throws leaves the copy the sync's, and one more follow wanted: never the sync itself refused.
+  if (APPLY) { lastHashes = syncing.hashes; comparedAt = t; try { replayAfter(done); } catch (err) { breakAt(atNow()); followWanted = true; followWhy = 'replay'; log(`apply: replay: ${String(err?.message ?? err).slice(0, 120)}`); } }
   cutAt = null;
   if (laggingAt !== null) log(`caught up: the sync answered ${Math.round(t - laggingAt)} ms after it was found behind`);
   else if (t - syncing.t0 < SYNC_WITHIN) slowLink = false; // a whole sync in time, never behind: the link keeps up
@@ -950,10 +1204,12 @@ function syncAnswer(sock, n, refused, bytes) {
   syncing = null;
   hearing();
   turnsSeen();
-  const behind = (done.kind === 'refresh' || done.kind === 'follow') && followsAgain({ at: sequenceOf(copyVersion), owed, again });
+  // APPLY: the entries at or after the version the hashes are at were applied again (`replayAfter`), so a follow is
+  // behind only when one of them was not, or this Soul's own change is not held yet (its entry still to come).
+  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (applyBroken || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST : followsAgain({ at: atNow(), owed, again }));
   // A waiter is owed the version the newest entry or receipt named when it asked (`need`), not one named since: in a
   // busy world `owed` moves on during every follow, and chasing it held each command until its refresh gave up.
-  for (const w of waiters) { if (behind && sequenceOf(copyVersion) < w.need) carried.push(w); else w(true); }
+  for (const w of waiters) { if (behind && (APPLY ? applyBroken || !holds(w.need) : sequenceOf(copyVersion) < w.need)) carried.push(w); else w(true); }
   // A refresh (R7) brings the copy current for an answer, and a follow for an entry (R9b); the stream's cursor stays
   // the last frame it was given.
   if (done.kind === 'refresh' || done.kind === 'follow') {
@@ -961,6 +1217,7 @@ function syncAnswer(sock, n, refused, bytes) {
     if (behind) {
       again++;
       followWanted = true;
+      followWhy = 'behind';
       clearTimeout(againTimer);
       againTimer = setTimeout(() => { againTimer = null; follow(); }, FOLLOW_AGAIN_MS);
     } else follow();
@@ -1085,6 +1342,7 @@ function connect() {
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
         numberAfter(decode(bytes).get(5));
         owed = ownOwed = 0; // versions named on an earlier socket may be another epoch's
+        if (APPLY) applyAnew();
         again = 0;
         refreshKinds();
         step = 'stream';
@@ -1128,7 +1386,14 @@ function connect() {
           // read the authoritative body link and renew hearing through the usual sync completion path.
           if (Number(c) === 1) changed = true;
         }
-        if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
+        if (changed && APPLY && b !== '-' && !copy.empty()) {
+          const v = sequenceOf(b);
+          owe(v);
+          // souls#7239: its own entry brings the change. The copy follows only if the stream brought neither it nor any
+          // entry after it soon: an own change the stream did not carry (a `say` is heard, not sent as an entry) waits for
+          // the compare every APPLY_COMPARE_MS, and until then a command asks the world (`refresh`, `holds`).
+          setTimeout(() => { if (!holds(v) && atNow() < v) { followWanted = true; followWhy = 'own'; follow(); } }, APPLY_OWN_MS).unref();
+        } else if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
         if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); }
@@ -1138,7 +1403,9 @@ function connect() {
           // #5670, #5920: replaced by the agent's own newer move, the request goes on there and closes with that move's
           // own end; replaced by a move for another message, it closes failed, saying so (served.mjs)
           const id = serving.get(s), by = replacedBy.get(s);
-          const end = servedEnd(id, Number(c), d, by, { serves: serving.get(by), ended: endedOf.get(by) });
+          // souls#7290: whether it ran: an accepted answer came before this end (the receipt holds the earlier answers)
+          const ran = receipts.get(s)?.answers.some((x) => x.answer === 'accepted') ?? true;
+          const end = servedEnd(id, Number(c), d, by, { serves: serving.get(by), ended: endedOf.get(by), ran });
           serving.delete(s); replacedBy.delete(s);
           if (end.hand !== undefined) serving.set(end.hand, id);
           if (end.close) closeMail(id, end.close.state, end.close.outcome);
@@ -1254,10 +1521,12 @@ function refusedTooOld(sock, have) {
 function onItem(bytes) {
   const item = decode(decode(bytes).get(31)), kind = item.get(1);
   if (kind === 5) { viewGrants++; granted(); }
+  if (APPLY) streamSaid(kind, item);
   viewKinds.push(kind);
   if (viewKinds.length > 32) viewKinds.shift();
   const entry = wire.wireEntry(bytes);
-  if (entry) { onEntry(JSON.parse(entry)); return; }
+  if (entry) { onEntry(JSON.parse(entry), APPLY ? entryOf(item) : null); return; }
+  if (APPLY && kind === 9) addressed(entryOf(item));
   const line = wire.wireHeard(bytes);
   if (!line) return;
   const [, sequence, at, from, audience, words] = line.split(' ');
@@ -1334,14 +1603,34 @@ const MOVE_ENDED = 'souls:move-ended', awayEnded = [];
 const afarEnded = [];
 /** #5152 follow-up: my sits by kind's ends from the open ground, naming the place of the seat, newest last ({sequence, words}). */
 const satEnded = [];
+/** souls#7183: the follows seen open, by their order's intent ({ who, whom }), so their ends are told. */
+const follows = new Map();
 /** 0.133: the newest entry sequence this daemon has seen, and the receipts waiting for an entry. */
 let entrySeq = -1;
 const entryWaiters = [];
-function onEntry(e) {
+/** A view item's entry, decoded (an addressed notification carries it as bytes), or null. */
+/**
+ * APPLY: an entry addressed to this Soul (an activity's news to its members, an utterance) comes on its own queue, and
+ * not as an entry when its body is outside the interest set: its changes are applied as any entry's, or followed.
+ */
+function addressed(e) {
+  if (!(e instanceof Map) || !Array.isArray(e.get(7)) || !e.get(7).length || e.get(1) === undefined) return;
+  if (APPLY_AUDIT) heard(e);
+  applied.addressed++;
+  owe(Number(e.get(1)) + 1);
+  if (!applyOrHold(e, false)) { followWanted = true; followWhy = 'addressed'; follow(); }
+}
+function entryOf(item) {
+  const e = item.get(2);
+  try { return e instanceof Uint8Array ? decode(e) : e instanceof Map ? e : null; } catch { return null; }
+}
+
+function onEntry(e, raw = null) {
   counts.entries++;
   entrySeq = Math.max(entrySeq, Number(e.sequence));
-  // The version after an entry is its sequence and one (`replica::apply`).
-  if (e.changes > 0) { owe(e.sequence + 1); followWanted = true; follow(); }
+  // The version after an entry is its sequence and one (`replica::apply`). APPLY: its changes applied instead.
+  if (APPLY_AUDIT && raw) heard(raw);
+  if (e.changes > 0) { owe(e.sequence + 1); if (!APPLY || !applyOrHold(raw)) { followWanted = true; followWhy = 'entry'; follow(); } }
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
   for (const ev of events) fire({ name: ev.name, fields: ev.fields, actor, toMe: Object.values(ev.fields).includes(ME), sequence: e.sequence });
@@ -1360,6 +1649,11 @@ function onEntry(e) {
     if (sat) { satEnded.push({ sequence: Number(e.sequence), words: sat }); if (satEnded.length > 20) satEnded.shift(); }
   }
   for (const w of entryWaiters.splice(0)) w();
+  // souls#7183: who began or stopped following this Soul, and the end of its own follow, for the stream.
+  if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended')) {
+    const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
+    for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...n, sequence: e.sequence });
+  }
   // A walk of mine the world's ladder ended (N1): what it waited for, for that walk's receipt (stuck.mjs).
   for (const ev of events) {
     const s = ev.name === ORDER_ENDED ? stuckOf(ev, [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean)) : null;
@@ -1448,8 +1742,15 @@ function refresh() {
   // it held each command up to a second, past the command's 5 s under machine load (#4700's audit: a world whose
   // ground record is 8 MB fetches it again whenever a body on the ground moves). A creator's edit is planned at the
   // world's version, so a creator's daemon always asks.
-  const at = sequenceOf(copyVersion);
-  if (seat.grant.actor !== 'creator' && signedIn && confirmedAt !== null && performance.now() - confirmedAt < RECENT_MS && at >= ownOwed && (syncing || at >= owed)) return Promise.resolve(true);
+  const at = atNow();
+  // souls#7239 (APPLY): a copy the stream keeps, every entry with changes applied since a compare on this socket,
+  // answers at once: the stream is the world's word on what is near, and the compare every APPLY_COMPARE_MS brings the
+  // rest (bodies further than the stream covers, at most that old). An entry not applied, or this Soul's own change
+  // not yet held, asks the world as without the flag.
+  if (APPLY && seat.grant.actor !== 'creator' && signedIn && comparedAt !== null && !applyBroken && streamFull && holds(ownOwed) && (syncing || at >= owed)) {
+    return Promise.resolve(true);
+  }
+  if (seat.grant.actor !== 'creator' && signedIn && confirmedAt !== null && performance.now() - confirmedAt < RECENT_MS && holds(ownOwed) && (syncing || at >= owed)) return Promise.resolve(true);
   if (!syncing && (!ws || !signedIn)) return Promise.resolve(false);
   if (!syncing) startSync(ws, 'refresh');
   // It waits for the version owed when it asked (`syncAnswer`), not for one an entry names while it waits.
@@ -1498,6 +1799,19 @@ function meNow(rows) {
     now = `${verb === 'walk' ? 'walking to' : verb}${t && t.id !== body.id ? ` ${t.name} (${t.id})` : ''}${left !== null ? `, ${timed.expected_by ? 'about' : 'at most'} ${left} s left` : ''}`;
   }
   return { now, holding: holdingOf(rows).holding ?? [], metres: metresFrom(rows, body.id, { placed: true }) ?? undefined };
+}
+
+/**
+ * souls#7289: while an act of this Soul's goes, where its body is and how near the nearest of the act's targets, for
+ * `act --wait`, which follows an act still getting there past its first 60 s: `at_m` (x, z, metres) and `near_m`
+ * (metres; none for a target with no place of its own, a zone drawn as an area, or a walk to a point).
+ */
+function wayOf(r) {
+  const rows = rowsOf(copy), body = rows.get(ME) ?? [...rows.values()].find((b) => b.soul === ME), pos = body ? placeOf(rows, body.id)?.pos : null;
+  if (!pos) return {};
+  const from = metresFrom(rows, body.id, { placed: true });
+  const near = String(r.target ?? '').split(' ').map((id) => rows.get(id)).filter(Boolean).map(from).filter((m) => m !== undefined);
+  return { at_m: [Math.round(pos[0] / 1e5) / 10, Math.round(pos[2] / 1e5) / 10], ...(near.length ? { near_m: Math.round(Math.min(...near) * 10) / 10 } : {}) };
 }
 
 /** K51 (#6203): `cast`'s facts for this Soul: the named place its body is in, what it is doing, the copy's age (ms). */
@@ -1775,6 +2089,7 @@ const OPS = new Set([
   'listen',
   'look',
   'look-set',
+  'log',
   'names',
   'next',
   'now',
@@ -1788,6 +2103,7 @@ const OPS = new Set([
   'receipt',
   'act-end-line',
   'redo',
+  'resolve',
   'reflex',
   'say',
   'space',
@@ -1819,7 +2135,7 @@ const NS_MOST = 32;
 const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && seat.world !== 'souls' ? seat.world : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
-const PASSIVE = new Set(['away', 'presence', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
+const PASSIVE = new Set(['away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
 /** Another client of this Soul took it (`REPLACED`): this one's agent asked for something, so it signs in again. */
 function takeBack() {
   if (replacedAt === null || stopping) return;
@@ -1885,6 +2201,7 @@ async function answer(req, conn = null) {
   }
   if (req.op === 'bell') return bellOp(req);
   if (req.op === 'presence') return awayControl.presence(req);
+  if (req.op === 'log') return logOf(req);
   if (req.op !== 'status') lastAsked = { op: String(req.op), at: new Date().toISOString() };
   if (req.away && ['pending', 'listen', 'wait'].includes(req.op)) {
     const age = await ageAfter();
@@ -1925,9 +2242,9 @@ async function answer(req, conn = null) {
       // arrived since the last read, taken as `wait 0` takes it, with the wakes the budget lets through now.
       const handed = handWakes();
       if (handed.length) saveWakes();
-      const got = events.splice(0), served = new Set(serving.values());
+      const got = events.splice(0), served = servedNow();
       heardSince.length = 0;
-      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}) }));
+      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       markRead(open.map((m) => m.id));
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
       return closing({ ok: true, connected: signedIn, open, events: got, inbox: inbox.view(), ...said, ...(handed.length ? { wakes: handed, inbox: inbox.view() } : {}),
@@ -1951,8 +2268,8 @@ async function answer(req, conn = null) {
       while (!signedIn && Date.now() < until) await sleep(50);
       while (signedIn && mail.size === 0 && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < until) await sleep(50);
       const now = Date.now(), queued = nextQueue.hand(now, queueOpts({ start: true, via: 'next' })), woke = handWakes();
-      const served = new Set(serving.values());
-      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}) }));
+      const served = servedNow();
+      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       // Taken, as R13 takes for any other command of the turn.
       awayControl.ownerConfirm(); lastCommand = now;
       markRead([...handedMail, ...open.map((m) => m.id)]);
@@ -1993,6 +2310,7 @@ async function answer(req, conn = null) {
         // later `act --for` or `ack --close` closes it. It goes to the owner's view sockets alone, never the directory.
         const line = JSON.stringify({ note: { id, reply } });
         if (ws && signedIn) ws.send(line); else closes.push(line);
+        notedMail.add(id); // souls#7174: answered for now: no longer in every answer's `owner`
         return { ok: true, acked: id, reply, open: true, sent: signedIn,
           next: `still open: act <act> --for ${id}, or ack ${id} "<reply>" --close done|failed`, ...ageNow() };
       }
@@ -2062,8 +2380,17 @@ async function answer(req, conn = null) {
         const metres = metresFrom(rows, req.near ?? [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined;
         // #6457: an activity's free places and its join command, as `look`'s `to_join` gives them
         return find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state, path: req.path === true,
-          metres, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true });
+          metres, kinds: heldKinds(), spot: (id) => spotOf(rows, id), joins: findJoins(rows, metres), parts: true });
       }, { age });
+    }
+    case 'resolve': {
+      // souls#7175: an owner's words to the things meant, ready to act on, from the copy as `find` reads it
+      const limit = req.limit == null ? RESOLVE_LIMIT : Number.isInteger(req.limit) && req.limit >= 1 && req.limit <= RESOLVE_MOST ? req.limit : null;
+      if (limit === null) return { ok: false, code: 'resolve.limit', detail: `limit is 1 to ${RESOLVE_MOST}` };
+      if (!String(req.words ?? '').trim()) return { ok: false, code: 'resolve.words', detail: 'resolve "<your owner\'s words>"' };
+      const age = await readAge(req);
+      if (!age.stale && ws) publicNames.hydrate(ws, performance.now() + SYNC_WITHIN).catch((e) => log(`public names: ${String(e.message ?? e).slice(0, 160)}`));
+      return closing({ ok: true }, (rows) => ({ asked: String(req.words).slice(0, 200), ...readyIn(rows, req.words, { limit }) }), { age });
     }
     case 'wait': {
       const ms = Math.min(Math.max(Number(req.seconds ?? 30), 0), WAIT_MOST_S) * 1000, until = Date.now() + ms;
@@ -2098,7 +2425,7 @@ async function answer(req, conn = null) {
       // A cursor past this daemon's newest is a former daemon's (a restart): read from the open messages again.
       const from = req.since === undefined || Number(req.since) > eventN ? undefined : Math.max(Number(req.since) || 0, 0);
       const since = from ?? eventN;
-      let got = from === undefined ? [...mail.values()].map((m) => ({ kind: 'mail', id: m.id, text: String(m.text), at: m.at })) : fresh(since);
+      let got = from === undefined ? [...mail.values()].map((m) => ({ kind: 'mail', id: m.id, text: String(m.text), at: m.at, ...meantFor(m) })) : fresh(since);
       // R5: the wakes the owner's rules queued are handed here too, as `wait` hands them, within the budget.
       const gone = () => conn?.destroyed === true;
       let handed = gone() ? [] : handWakes();
@@ -2133,11 +2460,11 @@ async function answer(req, conn = null) {
       listened();
       let lines = [];
       if (replay && req.replay !== false) {
-        const served = new Set(serving.values());
+        const served = servedNow();
         // K25: the messages the queue gives a new stream: not those taken, nor those `next` handed and not yet taken.
-        if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine(m, { serving: served.has(m.id), replay: true })), true));
+        if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine({ ...m, ...meantFor(m) }, { serving: served.has(m.id), replay: true })), true));
         if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
-      } else if (!replay) lines = streamClaims(streamLines(since, kinds), false);
+      } else if (!replay) lines = streamClaims(streamLines(since, kinds, req.turns === true), false);
       const gone = () => conn?.destroyed === true;
       let handed = gone() || !kinds.has('wake') ? [] : handWakes();
       readerOpened();
@@ -2146,7 +2473,7 @@ async function answer(req, conn = null) {
           let w;
           await new Promise((ok) => { const t = setTimeout(ok, Math.max(until - Date.now(), 0)); w = () => { clearTimeout(t); ok(); }; wakers.push(w); streamStops.push(w); });
           streamStops = streamStops.filter((x) => x !== w);
-          lines = streamClaims(streamLines(since, kinds), false);
+          lines = streamClaims(streamLines(since, kinds, req.turns === true), false);
           handed = gone() || !kinds.has('wake') ? [] : handWakes();
         }
       } finally { readerClosed(); listened(); }
@@ -2320,7 +2647,7 @@ async function answer(req, conn = null) {
         const params = x === undefined ? req.params : { ...(req.params ?? {}), 1: [Math.round(x * 1e6), Math.round(z * 1e6)] };
         const { sequence, sent } = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), params, basis, expiry: req.expiry });
         if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
-        return closing({ ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(keep.map((c) => c.this ?? '').join(' '), undefined, keep[0].args), ...closesOf(req.for) }, null, { now: true });
+        return closing({ ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(keep.map((c) => c.this ?? '').join(' '), undefined, keep[0].args), ...closesOf(req.for), ...endLine(req, sequence) }, null, { now: true });
       }
       // FOR-FABLE 14: a walk to a point goes as parameter 1, [x, 0, z] µm on the open ground; the intent's parameters
       // are its first act's, so only the first may be one (its fallbacks walk to things).
@@ -2344,7 +2671,7 @@ async function answer(req, conn = null) {
       const { sequence, sent } = sendIntent(keep.map((c) => c.verb), { target, words, args, params, basis, expiry: req.expiry });
       noteReplaced(serving, replacedBy, sequence, keep[0].verb); // #5670: before this act itself serves
       if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
-      const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for),
+      const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for), ...endLine(req, sequence),
         ...(resolved.length ? { resolved: resolved.length === 1 ? resolved[0] : resolved } : {}) };
       return closing(out, null, age ?? named ? { age: age ?? named } : { now: true });
     }
@@ -2421,6 +2748,7 @@ async function answer(req, conn = null) {
     case 'give': return give(req);
     case 'carry': return carry(req);
     case 'join': return joinActivity(req);
+    case 'follow': return followSoul(req);
     case 'look-set': {
       // G3: the Soul's own look on its default body (`life:look`, G2): its params' bytes as T8's words shape.
       const params = String(req.params ?? '');
@@ -2449,7 +2777,11 @@ async function answer(req, conn = null) {
     case 'stats': return stats(trace.read(), { transcript: transcriptOf(home) });
     case 'reflex': { const out = reflexes.op(req, Date.now()); saveWakes(); return out; }
     case 'wake': { const out = wakes.op(req, Date.now()); saveWakes(); return out; }
-    case 'plan': return { ...plans.op(req), ...ageNow() };
+    case 'plan': {
+      // souls#7174: a plan set for an owner's message serves it (`--for`), as an act does
+      if (req.do === 'set' && req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
+      return { ...plans.op(req), ...ageNow() };
+    }
     case 'event': {
       const e = req.event;
       if (!e || typeof e.name !== 'string') return { ok: false, code: 'event-not-an-event', detail: 'an event has a name' };
@@ -2475,7 +2807,9 @@ async function answer(req, conn = null) {
       // end itself. In memory only: a restart of this process during the act loses the mark (`receipt` still answers).
       const s = Number(req.sequence), r = receipts.get(s);
       if (!r) return { ok: false, code: 'receipt-not-found', detail: `no intent ${req.sequence} among the last ${RECEIPTS_KEPT} this daemon sent` };
-      if (r.answers.at(-1)?.answer !== 'accepted') return { ok: true, sequence: s, ended: true };
+      // souls#7174: one sent and not yet answered is under way too (its end is still to come)
+      const last = r.answers.at(-1)?.answer;
+      if (last !== undefined && last !== 'accepted') return { ok: true, sequence: s, ended: true };
       if (actFor.get(s) === undefined) sentFor(s, null);
       return { ok: true, sequence: s };
     }
@@ -2491,11 +2825,11 @@ async function answer(req, conn = null) {
       if (req.quiet) {
         // `since_act`: given to this daemon after the act was sent, by this machine's clock (the message's own `at` is the
         // directory's), so one that came before the first read still counts as new.
-        const served = new Set(serving.values()), sentMs = Date.parse(r.sentAt);
+        const served = servedNow(), sentMs = Date.parse(r.sentAt);
         // souls#6441: whether a listener is attached (a `stream` read within 90 s, or a `next` holds its presence), so a
         // long act can answer at once and leave its end to that listener.
         const l = listenerOf();
-        return { ...got, mail: [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}),
+        return { ...got, ...(got.receipt.going ? wayOf(r) : {}), mail: [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}),
           ...(mailGot.get(m.id) >= sentMs ? { since_act: true } : {}) })), listener: l.streams > 0 || l.next !== undefined, ...ageNow() };
       }
       // D7: an act that ended with its receipt names which of its ranked targets now holds this Soul's body (a seat a
@@ -2605,14 +2939,15 @@ const server = createServer((c) => {
       const line = buf.slice(0, k);
       buf = buf.slice(k + 1);
       let op = 'unread', asked = null;
+      const askedAt = performance.now();
       Promise.resolve().then(() => {
         const req = JSON.parse(line);
         asked = req;
         // souls#6351: a command from the agent while a drop's retry waits dials now; the owner never waits out a
         // back-off. Not `status` or `stop`, nor what Away asks for itself (its checks, its leases, its bell).
-        if (dropRetry && !ws && !stopping && !['status', 'stop', 'away', 'presence', 'bell'].includes(req.op) && !req.away) connect();
+        if (dropRetry && !ws && !stopping && !['status', 'stop', 'away', 'presence', 'bell', 'log'].includes(req.op) && !req.away) connect();
         // souls#6544: under the world's floor, status and every act say so; only Away's own checks and `stop` go on.
-        if (tooOld && !['stop', 'away', 'presence', 'bell'].includes(req.op) && !req.away) {
+        if (tooOld && !['stop', 'away', 'presence', 'bell', 'log'].includes(req.op) && !req.away) {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
         }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
@@ -2623,7 +2958,8 @@ const server = createServer((c) => {
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
-          const check = op === 'pending' || op === 'away' || op === 'presence' || !!asked?.away || (op === 'status' && asked?.peek === true);
+          // souls#7173: nor the log page's `log`.
+          const check = op === 'pending' || op === 'away' || op === 'presence' || op === 'log' || !!asked?.away || (op === 'status' && asked?.peek === true);
           saveWakesIfChanged();
           // R9: the reflexes that fired since the answer before, in this one's `changed`.
           const fired = check ? [] : reflexes.changed();
@@ -2642,6 +2978,11 @@ const server = createServer((c) => {
             out.clientNowUtc = new Date().toISOString();
             if (changed !== undefined) out.changed = changed;
           }
+          // souls#7174: the owner's words ride in band: while a message is unserved, every answer to the agent says so
+          if (!check && !['stream', 'next', 'stop'].includes(op) && !asked?.quiet && out && typeof out === 'object') {
+            const owner = ownerOf();
+            if (owner) { const { changed } = out; delete out.changed; out.owner = owner; if (changed !== undefined) out.changed = changed; }
+          }
 
           // Every answer carries its age (R10); each but stats's is traced with the bytes it prints, and a refusal's
           // code (#5950: `feedback` sends the last few ops and codes, never their words). The CLI's own waiting polls
@@ -2649,7 +2990,9 @@ const server = createServer((c) => {
           // command the agent ran (`part`: a wait's last read, a rise first) is traced as part of it: its bytes, no command.
           const said = JSON.stringify('age' in out ? out : { ...out, ...ageNow() }) + '\n';
           const polled = op === 'receipt' && asked?.quiet === true;
-          if (op !== 'stats' && !check && !polled) trace.write({ k: 'cmd', op, bytes: Buffer.byteLength(said), ...(asked?.part === true ? { part: true } : {}), ...(out?.ok === false && typeof out.code === 'string' ? { code: out.code.slice(0, 60) } : {}) });
+          // souls#7173: with how long it took (`ms`), and kept for the owner's log page with what was asked.
+          const ms = Math.round(performance.now() - askedAt), code = out?.ok === false && typeof out.code === 'string' ? out.code.slice(0, 60) : null;
+          if (op !== 'stats' && !check && !polled) { trace.write({ k: 'cmd', op, bytes: Buffer.byteLength(said), ms, ...(asked?.part === true ? { part: true } : {}), ...(code ? { code } : {}) }); seenCommand(op, asked, said, ms, code); }
           if (creatorTrace && asked && !UNTRACED.has(asked.op)) creatorTrace.add(rowOf(asked, out));
           if (op === 'stop') stop(c, said, asked?.quit === true);
           else if (!c.destroyed) c.write(said);
@@ -2675,7 +3018,7 @@ const inFlight = new Set();
 
 /** The file's entries, read again only when it changed; a line that does not parse is logged once and inert. */
 function intentions() {
-  return [...scheduleNow().map(e => ({ intentionId: e.id, kind: 'schedule', reason: e.wake ?? e.acts.join(' '), setAt: e.setAt ?? null,
+  return [...scheduleNow().map(e => ({ intentionId: e.id, kind: 'schedule', reason: doWords(e), setAt: e.setAt ?? null,
     status: state.schedule.marks[e.key]?.missed ? 'missed' : state.schedule.marks[e.key] ? 'due-or-sent' : 'waiting' })),
     ...wakes.rules.map(r => ({ intentionId: r.id, kind: 'wake', reason: r.why ?? 'Event wake', setAt: r.setAt ?? null, status: 'watching' }))];
 }
@@ -2728,6 +3071,7 @@ async function fireEntry(e, now, late, moment = false) {
       for (const w of wakers.splice(0)) w();
       return;
     }
+    if (e.plan) { startRoutine(e, now, late); return; }
     awayControl.authorize(null, true);
     let keep, dropped;
     if (moment) {
@@ -2767,6 +3111,38 @@ async function fireEntry(e, now, late, moment = false) {
   }
 }
 
+/**
+ * souls#7159: a routine's occurrence starts its plan (the plan's runner runs it, no turn of the agent's), marked on disk
+ * first so a restart never starts it twice. A plan under way that is not this routine's own paused run is never
+ * replaced: the occurrence is `busy`, told as a missed one is.
+ */
+function startRoutine(e, now, late) {
+  const s = state.schedule, p = plans.plan;
+  const busy = p && (p.status === 'running' || (p.status === 'paused' && p.routine?.entry !== e.id)) ? p.id : null;
+  if (busy) {
+    s.marks[e.key] = { at: now, busy };
+    const missed = { ...shownEntry(e), busy, say: `not started: plan ${busy} was under way` };
+    s.missed.push(missed);
+    wakes.merge([{ rule: e.key, intentionId: e.id, why: `routine ${e.name ?? e.id} not started: a plan was under way`, count: 1, at: now, missed,
+      intention: { words: doWords(e), setAt: e.setAt ?? null }, priority: 'promises' }]);
+    state.wake = wakes.snapshot();
+    save();
+    log(`schedule: routine ${e.name ?? e.id} not started: plan ${busy} under way`);
+    return;
+  }
+  s.marks[e.key] = { at: now, plan: null, late };
+  save();
+  try {
+    const r = plans.op({ do: 'set', steps: e.plan, routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}) } });
+    s.marks[e.key].plan = r.plan.id;
+    log(`schedule: routine ${e.name ?? e.id} started as plan ${r.plan.id} (${late} ms after its moment)`);
+  } catch (err) {
+    s.marks[e.key] = { at: now, failed: err.code ?? 'refused' };
+    log(`schedule: routine ${e.name ?? e.id} not started (${err.code ?? err.message})`);
+  }
+  save();
+}
+
 /** Each second: the beat (a gap is the daemon off or the machine asleep), then the real times that have come. */
 /** R5: when this Soul's agent last sent a command (any but a reader's), and each idle rule's last firing. */
 let lastCommand = Date.now();
@@ -2798,6 +3174,8 @@ function beat() {
   idleCheck(now);
   // Nothing confirmed the copy or was sent for about CONFIRM_EVERY_MS (a sent intent's receipt brings its own follow).
   if (signedIn && !syncing && confirmedAt !== null && performance.now() - Math.max(confirmedAt, sentAt) > confirmAfter) { confirmAfter = confirmWait(); refresh(); }
+  // souls#7239 (APPLY): the check on a copy kept by applying entries, every APPLY_COMPARE_MS.
+  if (APPLY && signedIn && !syncing && comparedAt !== null && performance.now() - comparedAt > APPLY_COMPARE_MS) { followWanted = true; followWhy = 'check'; follow(); }
   const off = s.beat !== null && now - s.beat > GAP_MS ? [s.beat, now] : null;
   if (off) log(`schedule: no beat for ${Math.round((now - s.beat) / 1000)} s`);
   s.beat = now;
@@ -2808,15 +3186,17 @@ function beat() {
       const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
       s.missed.push(missed);
       wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: m.e.wake ?? m.e.acts.join(' '), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
+        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
       state.wake = wakes.snapshot();
     } else s.dropped++;
   }
+  if ((missed.length || fire.length) && pruneOccurrences(scheduleNow(), s.marks)) beatSaved = 0;
   if (missed.length || now - beatSaved >= BEAT_SAVED_MS) { beatSaved = now; save(); }
   for (const f of fire) fireEntry(f.e, now, f.late);
   scheduleWorld(now, off);
   plans.tick();
   filterWakes(now);
+  stateWakes();
 }
 
 /** #5892: the calendar items' starts, read from the copy only while an unmarked `item` entry waits, once per version. */
@@ -2849,7 +3229,7 @@ function scheduleWorld(now = Date.now(), off = null) {
       const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
       s.missed.push(missed);
       wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: m.e.wake ?? m.e.acts.join(' '), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
+        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
       state.wake = wakes.snapshot();
     } else s.dropped++;
   }
@@ -2862,7 +3242,7 @@ function scheduleWorld(now = Date.now(), off = null) {
   if (prepared === next && isCurrent(ageNow(), CURRENT_MS)) {
     for (const e of scheduleNow()) {
       const k = markKey(e, s.targets[e.key]);
-      if (!s.marks[k] && s.targets[e.key]?.realMs === next && !e.wake) ready.set(k, { version: copyVersion, ...checkOf(e, true) });
+      if (!s.marks[k] && s.targets[e.key]?.realMs === next && e.acts) ready.set(k, { version: copyVersion, ...checkOf(e, true) });
     }
   }
   const prepare = () => { prepared = next; refresh(); };
@@ -2925,6 +3305,38 @@ function filterWakes(now) {
   saveWakesIfChanged();
   if (fired) for (const w of wakers.splice(0)) w();
 }
+/**
+ * souls#7157: a thing's state, as the world publishes it in the copy, read once per copy version: each thing whose
+ * record changed (its row is a new object, `rowsOf`) has its state words read again (`thingStateWords`), and a change
+ * is the client's `STATE_CHANGED` event, to the wake rules (kept for `wake try`) and the reflexes as any event; so is a
+ * change in what it holds (`thingContents`). One this Soul's own act on the thing made (`ownAct`) is its own. A thing
+ * first seen (the first read, or come into the copy) only records its words. Bodies and activities are left out:
+ * their state is what they do, not a thing's.
+ */
+const stateSeen = { version: null, rows: new Map() }, stateDefs = new WeakMap();
+function stateWakes() {
+  if (!signedIn || syncing || copyVersion === null || copyVersion === stateSeen.version) return;
+  const rows = rowsOf(copy), seen = stateSeen.rows, first = stateSeen.version === null, changed = [];
+  let things = 0;
+  for (const [id, row] of rows) {
+    if (row.scale === 'soul' || row.members) continue;
+    things++;
+    if (seen.get(id)?.row !== row) changed.push(row);
+  }
+  stateSeen.version = copyVersion;
+  if (!changed.length) return;
+  const kinds = heldKinds(), at = sequenceOf(copyVersion);
+  const now = Date.now();
+  for (const row of changed) {
+    const words = thingStateWords(row, kinds, rows, stateDefs), holds = thingContents(row, kinds), was = seen.get(row.id);
+    seen.set(row.id, { row, words, holds });
+    if (first || !was || (was.words === words && was.holds?.count === holds?.count)) continue;
+    const contents = holds && was.holds ? { 5: holds.count, 6: was.holds.count, ...(holds.most !== null ? { 7: holds.most } : {}) } : {};
+    fire({ name: STATE_CHANGED, fields: { 1: row.id, 2: words, 3: was.words, 4: row.name, ...contents }, actor: ownAct(row.id, now) ? soul : null, toMe: false, sequence: `state-${at}-${row.id}` });
+  }
+  // a thing gone from the copy is let go
+  if (seen.size > things) for (const id of seen.keys()) if (!rows.has(id)) seen.delete(id);
+}
 const plans = planRunner(planFile(home, soul), soul, {
   now: () => Date.now(),
   paused: () => { try { awayControl.authorize(null, true); return false; } catch { return true; } },
@@ -2947,6 +3359,7 @@ const plans = planRunner(planFile(home, soul), soul, {
   filter: filterNow,
   // A plan's newest hand-back stands for it: one still waiting in the queue is replaced, never stacked.
   handBack: (item) => { wakes.queue = wakes.queue.filter((w) => w.rule !== item.rule); wakes.merge([item]); saveWakes(); for (const w of wakers.splice(0)) w(); },
+  served: (id, state, outcome) => { if (mail.has(id)) closeMail(id, state, outcome); },
   log,
 });
 plans.resume();
@@ -2984,9 +3397,35 @@ const daemon = {
 // (`tied`, `unmatched`, `read`), never this Soul's own body, for an act that names its thing.
 const findIn = (words, verb, self) => { const rows = rowsOf(copy); return find(rowsWithPlaces(namedRows(rows), heldKinds()), words, { verb, kinds: heldKinds(), self,
   metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined }); };
+/**
+ * souls#7175: `words` as the copy's things meant, made ready (`find/resolve.mjs`): find's answer, each with its place,
+ * what it is on and holds, its state and its acts. `verb`: only things that offer it (`find`'s own).
+ */
+function readyIn(rows, words, { limit = RESOLVE_LIMIT, verb = null } = {}) {
+  const metres = metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined, kinds = heldKinds();
+  const all = rowsWithPlaces(namedRows(rows), kinds), kids = new Map();
+  for (const r of rows.values()) if (r.parent != null) (kids.get(r.parent) ?? kids.set(r.parent, []).get(r.parent)).push(r);
+  const answer = find(all, words, { limit, self: ME, path: true, metres, kinds, spot: (id) => spotOf(rows, id), joins: findJoins(rows, metres), parts: true,
+    ...(verb ? { verb } : {}) });
+  return resolved(answer, { rows: all, kinds, kids: (id) => kids.get(id) ?? [], self: ME });
+}
+/** souls#7175: what an owner's message `m` means in the copy now (`meant`), each row with the act to send for it; none
+ *  when its words name nothing here. Never stops the message: a search that throws is logged and gives none. */
+function meantFor(m) {
+  try {
+    const rows = rowsOf(copy);
+    if (!rows.size || !String(m.text ?? '').trim()) return {};
+    const meant = meantOf(readyIn(rows, String(m.text).slice(0, 500), { limit: MEANT_MOST }).found, m.text, { forId: m.id });
+    return meant.length ? { meant } : {};
+  } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return {}; }
+}
+/** souls#7175: `<verb>:<words>` refused (several, or a word dropped): the things meant that offer it, ready, as `choices`. */
+const readyChoices = (verb, words) => {
+  try { return meantOf(readyIn(rowsOf(copy), words, { limit: MEANT_MOST, verb: String(verb).replace(/-/g, '_') }).found, `${verb} ${words}`); } catch { return []; }
+};
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
-bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, state, unhex, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
@@ -3019,6 +3458,7 @@ let copySaver;
       const l = loadInto(copy, saved);
       loaded = saved;
       copyVersion = l.version;
+      lastHashes = Buffer.from(saved.head.hashes, 'hex');
       // K08: its rows are known, not new (the first look lists what changed since the stop, not every row), and it is
       // as old as its last confirmation before the stop; `loaded` until the world confirms it.
       shown = rowsOf(copy);

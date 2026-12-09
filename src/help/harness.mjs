@@ -9,11 +9,11 @@ export const NOT_TESTED = 'not tested';
 
 export const HARNESSES = [
   { name: 'Claude Code', label: 'Claude Code', env: ['CLAUDECODE'], page: 'claude-code',
-    button: 'Yes, and don’t ask again for: node *', folder: '~/souls', listen: 'stream', away: 'claude',
-    from: 'measured: souls#6410 (8 Dec 2026, Claude Code 2.1.337); its listener: souls#6434' },
+    button: 'Yes, and don’t ask again for: node *', folder: '~/souls', listen: 'next', away: 'claude',
+    from: 'measured: souls#6410 (8 Dec 2026, Claude Code 2.1.337); its listener: the kit, souls#7209 (9 Dec 2026)' },
   { name: 'Codex', label: 'Codex', env: ['CODEX_SANDBOX', 'CODEX_THREAD_ID'], page: 'codex',
     button: NOT_TESTED, folder: '~/souls', listen: 'next --relay codex', away: 'codex',
-    from: 'read from its docs; its relay: the kit, souls#6567' },
+    from: 'read from its docs; its plugin: a stand-in model, souls#7211; its relay: the kit, souls#6567' },
   { name: 'Cursor', label: 'Cursor', env: ['CURSOR_AGENT', 'CURSOR_TRACE_ID'], page: 'cursor',
     button: NOT_TESTED, folder: '~/souls', listen: 'pending', from: 'not run' },
   { name: 'Gemini CLI', label: 'Gemini CLI', env: ['GEMINI_CLI'], page: 'gemini',

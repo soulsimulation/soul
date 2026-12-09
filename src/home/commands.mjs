@@ -3,6 +3,7 @@
 // Through the served eden.mjs: list; default <id|name>; export <id|name> --out <new folder>; import <folder>;
 // adopt <id|grant> [world URL] [--force]; doctor. Adoption prints W2's owner approval link before waiting.
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CREDENTIALS, Refused, runtimeOf, seatIsPrivate, soulsWithTokens } from './home.mjs';
@@ -14,6 +15,7 @@ import { readAwayReview, cancelIntention } from './away-review.mjs';
 import { daemons, reap, reapable } from './daemons.mjs';
 import { feedSites, newsCommand, unread } from './news.mjs';
 import { doctorCommand } from './doctor.mjs';
+import { skillCommand } from './stub.mjs';
 
 export const HOME_COMMANDS = [
   'accounts',
@@ -35,6 +37,7 @@ export const HOME_COMMANDS = [
   'recordings',
   'retire',
   'revoke',
+  'skill',
 ];
 const ID = /^s_[A-Za-z0-9_-]+$/;
 const GRANT = /^soul-[0-9a-f]{32}-\d+$/;
@@ -347,12 +350,13 @@ export const DASHBOARD_IDLE_MS = 60 * 60_000;
  * #6084 (K33): `dashboard`, one command: the page is started in the background (`dashboard --serve`, detached) and its
  * address given, for the agent to hand its owner. The page reads this home and its Souls' own clients, nothing else.
  */
-async function openDashboard(home, { within = 15_000 } = {}) {
+async function openDashboard(home, { within = 15_000, trace = null } = {}) {
   const { spawn } = await import('node:child_process'), { tmpdir } = await import('node:os');
   const cli = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
   // It works in the system's temporary folder, so for its hour it holds no folder of the owner's open (Windows could
   // then neither move nor remove that folder).
-  const child = spawn(process.execPath, [cli, 'dashboard', '--serve'], { detached: true, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', SOULS_HOME: home } });
+  // souls#7173: the agent's session file to show beside the log, by its full path (the page works in another folder).
+  const child = spawn(process.execPath, [cli, 'dashboard', '--serve', ...(trace ? ['--trace', resolve(trace)] : [])], { detached: true, cwd: tmpdir(), stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: process.env.PATH ?? '', SOULS_HOME: home } });
   const said = await new Promise((ok) => {
     let buf = '';
     const done = (v) => { clearTimeout(timer); child.stdout.destroy(); child.unref(); ok(v); };
@@ -362,7 +366,8 @@ async function openDashboard(home, { within = 15_000 } = {}) {
     child.on('exit', () => done(null));
   });
   if (!said?.ok || typeof said.url !== 'string') return { ok: false, code: 'dashboard-not-started', detail: 'the local page did not start: try `dashboard` again; `dashboard --json` gives the same facts as text' };
-  return { ok: true, url: said.url, pid: child.pid, note: 'Give your owner this address to open in their browser. The page runs on this computer only and reads only this home; it closes after an hour unused, and `dashboard` again gives a new address.' };
+  if (trace && said.trace?.ok === false) return { ok: false, code: said.trace.code, detail: 'the session file named with --trace could not be read: name a readable file by its path', url: said.url, log: said.log ?? null, pid: child.pid };
+  return { ok: true, url: said.url, ...(said.log ? { log: said.log } : {}), pid: child.pid, note: 'Give your owner this address to open in their browser; `log` is its Log page, every command, answer, word and wake, live. The page runs on this computer only and reads only this home; it closes after an hour unused, and `dashboard` again gives a new address.' };
 }
 
 export async function homeCommand(home, command, args = [], options = {}) {
@@ -371,7 +376,11 @@ export async function homeCommand(home, command, args = [], options = {}) {
   if (command === 'list') return args.includes('--account') ? accountList(home, as) : { ok: true, souls: listSouls(home) };
   if (command === 'dashboard') {
     if (args.length === 1 && args[0] === '--json') return dashboard(home);
-    if (args.length === 1 && args[0] === '--serve') {
+    // souls#7173: `--trace <file>`, the owner's agent session file shown beside the Log page's timeline.
+    const traceAt = args.indexOf('--trace'), trace = traceAt < 0 ? null : args[traceAt + 1];
+    if (traceAt >= 0 && (typeof trace !== 'string' || trace.startsWith('--'))) throw new Refused('dashboard-usage', 'dashboard [--json] [--trace <session file>]');
+    const rest = traceAt < 0 ? args : args.filter((_, k) => k !== traceAt && k !== traceAt + 1);
+    if (rest.length === 1 && rest[0] === '--serve') {
       // Loaded here only: `look` and every other command never load the page server or node:http.
       const [{ startDashboard }, { soulBasics, unattendedNow, homeMoments }, { automationView }, { soulDays }] = await Promise.all([import('./dashboard.mjs'), import('./dashboard-data.mjs'), import('./automation.mjs'), import('./soul-day.mjs')]);
       // #6086 (K35): whether this machine has a headless browser, looked for once; a recording is made only on the owner's click.
@@ -401,12 +410,18 @@ export async function homeCommand(home, command, args = [], options = {}) {
         const d = await dashboard(home), browser = !!await pwOf(), [basics, unattended, moments] = await Promise.all([soulBasics(home, d.souls), unattendedNow(home, d.souls), homeMoments(home, d.souls, { browser, env: process.env })]);
         return { ...d, basics, unattended, days: soulDays(home, d.souls), browser, moments };
       };
+      // souls#7173: the Log page, and the agent session file it shows when the owner names one (here or on the page).
+      const [{ homeLog }, { agentTrace }] = await Promise.all([import('./log-data.mjs'), import('./agent-trace.mjs')]);
+      // souls#7210: with no file named, the session file the Souls plugin's hook was last handed (wake/hooks.mjs).
+      const { keptSession } = await import('../wake/hooks.mjs');
+      const agent = agentTrace(null, { handed: () => keptSession(home) }), traced = trace ? agent.set(trace) : null;
+      const log = { read: () => homeLog(home, listSouls(home), { agent }), trace: agent };
       const page = await startDashboard({ read, cancel: (soul, id) => cancelIntention(home, soul, id, listSouls(home)), automation: () => automationView({ home }), idleMs: DASHBOARD_IDLE_MS,
-        map: async (soul) => (await import('./map-read.mjs')).soulMap(home, soul), recordings }); // #6110: the overhead map
-      return { ok: true, url: page.url, automation: page.automation, note: 'Open this local page in your browser; automation is its Automation page. It closes after an hour unused, or with Ctrl-C. Ordinary dashboard preserves JSON output.' };
+        map: async (soul) => (await import('./map-read.mjs')).soulMap(home, soul), recordings, log }); // #6110: the overhead map
+      return { ok: true, url: page.url, automation: page.automation, log: page.log, ...(traced ? { trace: traced } : {}), note: 'Open this local page in your browser; automation is its Automation page and log its Log page. It closes after an hour unused, or with Ctrl-C. Ordinary dashboard preserves JSON output.' };
     }
-    if (args.length) throw new Refused('dashboard-usage', 'dashboard [--json]');
-    return openDashboard(home, options);
+    if (rest.length) throw new Refused('dashboard-usage', 'dashboard [--json] [--trace <session file>]');
+    return openDashboard(home, { ...options, trace });
   }
   if (command === 'news') return newsCommand(home, args);
   // K51 (#6203): every Soul of the home in one line each; a read that starts no client.
@@ -449,7 +464,9 @@ export async function homeCommand(home, command, args = [], options = {}) {
     return soulRetire(home, rows[0]?.id, named, { as });
   }
   if (command === 'default') return setDefault(home, args[0]);
-  if (command === 'doctor') return doctorCommand(home, args);
+  if (command === 'doctor') return doctorCommand(home, args, options.commands ? { commands: options.commands } : {});
+  // souls#7207: the stub skill in the agent apps' skills folders, on the owner's yes.
+  if (command === 'skill') return skillCommand(home, args, { homedir: options.homedir ?? homedir() });
   if (command === 'daemons') return daemons({ home });
   if (command === 'reap') return reap({ home });
   if (command === 'import') {

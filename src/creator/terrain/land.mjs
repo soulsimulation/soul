@@ -74,7 +74,7 @@ export function groundOf(copy) {
   for (const [id, m] of records) {
     if (m.get(3) === undefined || idText(m.get(3)) !== ground.id) continue;
     const kind = String(m.get(2));
-    const f = m.get(6) instanceof Map ? m.get(6) : new Map();
+    const f = allFields(copy, m);
     if (plainKind(kind) === 'eden:place') {
       placeKind ??= kind;
       if (f.has(F.WATER_LEVEL)) waters.set(id, { level: num(f.get(F.WATER_LEVEL)) });

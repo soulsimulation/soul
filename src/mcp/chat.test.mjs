@@ -209,9 +209,13 @@ test('K31-1: one address and one approval in the browser: the chat app looks, fi
   assert.match(after.waiting.then, /^eden_messages/);
   const messages = await tool(chat.token, 'eden_messages');
   assert.deepEqual(messages.answer.open.map((m) => [m.id, m.text]), [[id, 'wave to me']]);
-  // Served by an act for it: the act's end closes it by id.
+  // Served by an act for it, then answered: the act's end closes it by id if the act ran (souls#7290: one refused at
+  // its start leaves it open), and the reply closes it or goes under that close; either way none waits after.
   const served = await tool(chat.token, 'eden_act', { verbs: ['local:wave'], for: id });
   assert.equal(served.answer.ok, true, JSON.stringify(served.answer));
+  await sleep(1000);
+  const answered = await tool(chat.token, 'eden_reply', { id, reply: 'waving', close: 'done' });
+  assert.equal(answered.answer.ok, true, JSON.stringify(answered.answer));
   await waitFor(async () => (await tool(chat.token, 'eden_look')).waiting?.messages === 0, 30_000);
   if (process.env.K31_REPORT) console.log(JSON.stringify(transcript, null, 1));
 });

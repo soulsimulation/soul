@@ -48,6 +48,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, normalize, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { actEnd } from '../../src/cli/act-wait.mjs';
 import { request } from '../../src/daemon/client.mjs';
 import { runtimeOf } from '../../src/home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
@@ -345,6 +346,26 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   }, 20_000);
   stage("the owner's message answered");
 
+  // souls#7290: an act refused before it ran (an act word that is not one) leaves its message open; the next act for it
+  // ends done and closes it done, and the agent's `ack` after that is taken under the close. Before, the refusal closed
+  // the message failed, the act that worked was not linked to it, and the owner read failed.
+  const put2 = await (await fetch(new URL('/v1/mailbox/put', directory), { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ soul: A.soul.replace(/^s_/, 'soul-'), text: 'wave again', test_person: 'alder' }) })).json();
+  await waitFor("the second message in A's pending", async () => ((await A.cli('pending')).open ?? []).some((x) => x.id === put2.id), 20_000);
+  const wrong = await A.cli('act', 'music:bandstand', '--for', put2.id, '--wait');
+  assert.deepEqual([wrong.ok, wrong.phase], [false, 'refused'], `an act word that is not one is sent and refused by the world: ${JSON.stringify(wrong)}`);
+  const served2 = await A.cli('act', 'wave', '--for', put2.id, '--wait');
+  assert.deepEqual([served2.ok, served2.phase, served2.unlinked], [true, 'done', undefined], `the next act serves the message: ${JSON.stringify(served2)}`);
+  const acked2 = await A.cli('ack', put2.id, 'waved');
+  assert.equal(acked2.ok, true, `the ack after the act's end is taken: ${JSON.stringify(acked2)}`);
+  assert.doesNotMatch(String(acked2.detail ?? ''), /failed/, JSON.stringify(acked2));
+  const closed2 = await waitFor("the second message closed", async () => {
+    const r = await (await fetch(new URL('/v1/mailbox/read', directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: put2.id, test_person: 'alder' }) })).json();
+    return r.state !== 'open' && r;
+  }, 20_000);
+  assert.equal(closed2.state, 'done', `the owner reads done: ${JSON.stringify(closed2)}`);
+  stage('a message an act refused at its start is closed by the act that ran');
+
   // Q1: an owner names their Soul on its page; another Soul's copy then finds its body by that name (the body's name
   // field, 30, which the world's describe sets), as an agent asked to "go over to Alder" first does
   const post = (path, body) => fetch(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, test_person: 'alder' }) });
@@ -466,6 +487,15 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   const chair = (await A.cli('find', 'chair')).found.find((r) => r.kind?.startsWith('eden:chair'));
   const walk = await act(A, bench.id, chair.id);
   assert.ok(accepted(walk.answer), `A's walk to the bench: ${JSON.stringify(walk.answer)}`);
+  // souls#7289: while the walk goes, its receipt says where the body is and how near the bench (`at_m`, `near_m`), and
+  // `act --wait` follows it while it gets nearer: a wait of 1 s, standing for its 60 s, ends with the walk's receipt.
+  const walkAsk = (r, ms) => request(A.rt.socket, r, ms), walkFrom = Date.now();
+  const going = await walkAsk({ op: 'receipt', sequence: walk.sent.sequence, quiet: true });
+  if (going.receipt.going) assert.ok(Array.isArray(going.at_m) && typeof going.near_m === 'number', `a going walk says where and how near: ${JSON.stringify(going)}`);
+  const followed = await actEnd(walkAsk, walk.sent, { ms: 1000, every: 100, mail: false, line: false });
+  assert.equal(followed.phase, 'done', `a walk longer than its wait is followed to its end: ${JSON.stringify(followed)}`);
+  assert.ok(Date.now() - walkFrom > 1000, `the walk outlasted the 1 s wait: ${Date.now() - walkFrom} ms`);
+  console.log(`souls#7289: A's walk to the bench was followed ${Date.now() - walkFrom} ms with a 1 s wait; read while going: ${going.receipt.going ? `${going.near_m} m from it` : 'it had ended'}`);
   await ended(A, walk, "A's walk to the bench");
   // 0.133 Q1: its receipt says how far from the bench it ended, from that walk's own end entry (found by sequence)
   const walked = await A.cli('receipt', String(walk.sent.sequence));

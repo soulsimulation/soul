@@ -200,9 +200,11 @@ export function publicNameRecords(copy, missingOnly = true) {
 /**
  * A node record's fields (key 6) with its big fields read in from their own records: a field of 64 KiB or more (the
  * open ground's terrain tiles) is a record of its own, named by key 0 `[[field, hash], ...]` (replica
- * `tree::BIG_FIELD`, #4713). One whose record the copy does not hold is left out.
+ * `tree::BIG_FIELD`, #4713), and so is any field of 1 KiB or more (`tree::FIELD_APART`, souls#6687:
+ * a change below a node re-sends its record, never these). One whose record the copy does not hold is left out.
  */
 export function allFields(copy, m) {
+  if (!m.has(0)) return m.get(6) instanceof Map ? m.get(6) : new Map();
   const f = new Map(m.get(6) instanceof Map ? m.get(6) : []);
   for (const [n, h] of m.get(0) ?? []) {
     const bytes = copy.record(hex(h));
@@ -269,6 +271,8 @@ export const WHAT_MOST = 2000;
 /** #5940: an imported thing's old id (import-eden `F_ORIGIN`), bytes. */
 export const F_ORIGIN = 1;
 export const plainKind = (k) => String(k).replace(/@.*$/, '');
+/** souls#7240: the world's reservation link (sim `forms::RESERVES`), from a body to the thing its form is done at. */
+export const RESERVES = 'souls:reserves';
 /** A bay's field (sim `structure::F_WAITS`, #5374): what each of its empty slots waits on. */
 export const F_WAITS = 147;
 /** A crew activity's field (#5373, T3 of #5269): its goal, `[bay id, slot number]`. */
@@ -327,7 +331,7 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
     for (const c of childrenOf(copy, root, read)) {
       const m = read(c);
       if (!m) continue;
-      const f = m.get(6) instanceof Map ? m.get(6) : new Map(), full = f.get(1) ?? f.get(1n);
+      const f = allFields(copy, m), full = f.get(1) ?? f.get(1n);
       if (plainKind(m.get(2)) === 'souls:kind' && typeof full === 'string') out.add(full);
     }
   }
@@ -424,7 +428,8 @@ const isBodyRecord = (m) => plainKind(m.get(2)) === 'souls:body' || (m.get(9) ??
 function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefined) {
   const path = at.path;
   const { m } = d, id = idText(m.get(1)), kind = plainKind(m.get(2));
-  const fields = m.get(6) instanceof Map ? m.get(6) : new Map();
+  // souls#6687: a node's larger fields (a room's outline, the root's calendar) may be records of their own (key 0).
+  const fields = allFields(copy, m);
   const text = [];
   for (const [n, v] of fields) if (typeof v === 'string' && Number(n) !== F_ENTRY) text.push(v);
   // A thing of a creator's kind (#3697) goes by that kind's full name, so its own revision's record is read.
@@ -508,8 +513,8 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // K09b (#6093): its fields as its record holds them, for its state (`find/state.mjs`), and how many Souls' bodies sit
   // or lie in it now (its children that are bodies) (not enumerable: never printed)
   Object.defineProperty(row, 'fields', { value: fields });
-  const seated = children.reduce((n, h) => n + (bodyAt(h) ? 1 : 0), 0);
-  if (seated) Object.defineProperty(row, 'seated', { value: seated });
+  const inIt = children.filter((h) => bodyAt(h));
+  if (inIt.length) Object.defineProperty(row, 'seated', { value: inIt.length });
   if (Array.isArray(num(12))) Object.defineProperty(row, 'solids', { value: nums(num(12)) });
   if (Array.isArray(num(13))) Object.defineProperty(row, 'slots', { value: nums(num(13)) });
   // #5374: a bay's waits (sim `structure::F_WAITS`: each empty slot's number to the empty slots it waits on), a
@@ -529,6 +534,12 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   const linked = {};
   for (const l of ends) (linked[plainKind(l.get(1))] ??= []).push(...l.get(2).map(idText).filter((e) => e !== id));
   if (ends.length) Object.defineProperty(row, 'linked', { value: linked });
+  // souls#7240: how many bodies are on their way to it, each holding a claim on it: the world's reservation, a
+  // `souls:reserves` link from the body that the thing owns, written when the body's form is accepted (before its walk)
+  // and taken down when the run ends. A body already sitting or lying in it counts once, in `seated` (not enumerable)
+  const ids = readM ? new Set(inIt.map((h) => readM(h)?.get(1)).filter(Array.isArray).map(idText)) : new Set();
+  const claimed = new Set((linked[RESERVES] ?? []).filter((b) => !ids.has(b))).size;
+  if (claimed) Object.defineProperty(row, 'claimed', { value: claimed });
   // What its children are under: its name, and itself in their `up` when it has a name of its own; a floor's storey.
   const mine = given != null ? [{ id, name, ...(scale ? { scale } : {}), by: 'tree', ...(aliases.length ? { aliases } : {}) }] : [];
   const under = { path: [...path, name], up: mine.length ? [...mine, ...at.up] : at.up, level: kind === 'eden:floor' && num(5) != null ? Number(num(5)) : at.level };

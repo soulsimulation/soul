@@ -52,6 +52,7 @@ test('the page was read: both tables, every row with five cells, none empty', ()
   assert.ok(SOUL.size > 80 && GOD.size > 50, `rows read: ${SOUL.size} and ${GOD.size}`);
   assert.ok(COMMON.has('ok') && WAIT.has('phase'), 'the common and wait fields were read');
   assert.match(PAGE, /Add commands and fields\. Never remove a command or change what a field means within a major version/);
+  assert.match(PAGE, /The skill's core teaches at most 12\s+commands/);
   for (const [name, rows] of [['Soul', SOUL], ['creator', GOD]]) {
     for (const [command, cells] of rows) {
       assert.equal(cells.length, 4, `${name} ${command}: words, fields, help, added`);
@@ -70,6 +71,14 @@ test('every command the Soul\'s client answers has a row, and every row is a com
   const index = help('/nowhere', null, undefined);
   assert.equal(JSON.stringify(index).split(COMMAND_TABLE).length - 1, 1);
   assert.ok(COMMAND_TABLE.endsWith('/docs/commands.md'));
+});
+
+test('souls#7215: help lists every command a page teaches and none that no page teaches', () => {
+  const listed = help('/nowhere', null, undefined).commands;
+  assert.deepEqual(listed.filter((c) => SOUL.get(c)?.[2] === 'none'), [], 'listed by help, taught by no page');
+  assert.deepEqual([...SOUL].filter(([c, cells]) => cells[2] !== 'none' && !listed.includes(c)).map(([c]) => c), [], 'taught by a page, not listed by help');
+  // The four `rule` took over answer one more release, and their rows say so.
+  for (const c of ['schedule', 'routine', 'wake', 'reflex']) assert.ok(fieldsOf(SOUL, c).has('moved'), `${c}: moved`);
 });
 
 test('every verb the creator\'s client answers has a row, and every row is a verb it answers', () => {
