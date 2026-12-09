@@ -38,6 +38,8 @@
 //                                             `help awake` (or `help listening`): the stop and each harness's way
 //   souls.mjs find <words...> [--limit n] [--kinds] [--path]   one search over the copy (--kinds: kind records too;
 //                                             --path: each answer's place path; words with " / " are one)
+//   souls.mjs resolve <words...> [--limit n]  souls#7175: an owner's words to the things meant, from the copy in one call:
+//                                             each with its path, what it is on and holds, its state and its acts as commands
 //   souls.mjs pair <world url> --name "<Name>"   asks the world's directory for a Soul: prints a link and a code for
 //                                             the owner, keeps the request and returns (N13); nothing is left running
 //   souls.mjs pair <world url> --name "<Name>" --wait [--within <s>] [--another]   souls#6416: pair, then start, in one
@@ -247,8 +249,8 @@ import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
 import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
-import { clientUpdate, clientVersions, keptStanding, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
-import { behindHome, claimNotice } from '../upgrade/auto.mjs';
+import { clientUpdate, clientVersions, keptStanding, listenerCheck, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
+import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
@@ -1026,7 +1028,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         delete globalThis[STREAM_CARRY];
         if (carried?.moved) { try { claimNotice(home); } catch { /* the daemon tells it */ } }
         const code = await stream(ask, (l) => process.stdout.write(JSON.stringify(l) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
-          update: req.stream.kinds.includes('update') ? clientUpdate({ home }).catch(() => null) : null,
+          update: req.stream.kinds.includes('update') ? () => listenerCheck({ home }).then((r) => ({ ...r, update: r.update && gaveUp(home, r.update.to) ? r.update : null })) : null,
           moved: () => (RUNNING ? behindHome(home, RUNNING) : null), carried, running: RUNNING });
         if (typeof code === 'object' && code?.moved) {
           for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.removeListener(s, stop);

@@ -496,7 +496,8 @@ async function bundleStep({ home, version, within, still = null }) {
 // souls#6839/#7088: the site's answer is kept 40 s, so a home asks its site at most once in 40 s, however many Souls and
 // commands it has; each running process looks at the kept answer every CHECK_TICK_MS (a file read, no request), so a
 // newer client is seen within CHECK_EVERY_MS + CHECK_TICK_MS of being served (45 s) and installed and handed over a few
-// seconds later: the running client and its listener are on it within 60 s (served/forward.test.mjs asserts it).
+// seconds later: the running client and its listener are on it within 60 s (served/forward.test.mjs checks what drives
+// it; its measured run on a quiet machine, SOULS_FORWARD_MEASURED=1, the seconds).
 export const CHECK_EVERY_MS = Math.max(Number(process.env.SOULS_CLIENT_CHECK_MS) || 40_000, 1000), CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
 export const CHECK_TICK_MS = Math.min(5000, Math.max(250, Math.floor(CHECK_EVERY_MS / 4)));
 /** #6436: what the running client's own install did last (auto.mjs). */
@@ -635,6 +636,25 @@ export function keptStanding(home, { have = null, haveLine } = {}) {
   const judged = have ?? cfg.client ?? null;
   return { ...standingOf({ have: judged, haveLine: have ? haveLine : installedLine(home), soulClient: { version: w.served, minVersion: w.floor }, world: { protocol: w.protocol } }),
     have: judged, heldBy: w.heldBy ? worldNamed(cfg, w.heldBy) : null, unmet: w.unmet.map((u) => ({ world: worldNamed(cfg, u.site), floor: u.floor })) };
+}
+
+/** souls#6839: how old the answer kept for the home may be before a running listener has the site asked again: the
+ * home's own check (#7088), so a listener asks no more often than the running client does. */
+export const LISTEN_CHECK_MS = CHECK_EVERY_MS;
+const checkedAt = (home) => { try { const { at } = JSON.parse(readFileSync(join(home, CHECKED), 'utf8')); return Number.isFinite(at) ? at : null; } catch { return null; } };
+
+/**
+ * souls#6839: a running listener's check (`stream`): the answer kept for the home while it is younger than `every`, else
+ * the site's (`clientUpdate`, kept again). However many listen, a home asks the site at most once in `every`, and a
+ * newer client is seen within `every` of its being served (the last answer kept was asked before it). → `{ update,
+ * waitMs }`: `update` as `clientUpdate`, `waitMs` until the answer kept is `every` old.
+ */
+export async function listenerCheck({ home, now = Date.now(), every = LISTEN_CHECK_MS, ask = clientUpdate }) {
+  const at = checkedAt(home), due = at === null || now < at || now - at >= every;
+  const update = await ask({ home, now, fresh: due }).catch(() => null);
+  // An answer that could not be kept (an unwritable home) still waits a whole `every`.
+  const from = Math.max(checkedAt(home) ?? 0, due ? now : at);
+  return { update, waitMs: Math.max(1000, from + every - now) };
 }
 
 /**
