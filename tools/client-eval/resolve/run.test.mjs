@@ -16,14 +16,15 @@ test('the set: at least 50 Eden phrases over things, parts, contents, places, us
   }
 });
 
-test('scored: right at one, right in three, several wanted, none', () => {
+test('scored: right in one call, right at one, right in three, several wanted, none', () => {
   const one = { expect: 'one', accept: [{ id: 'a' }, { id: 'b' }] };
-  assert.deepEqual(judge(one, ['a', 'x']), { top1: true, top3: true });
-  assert.deepEqual(judge(one, ['x', 'y', 'b']), { top1: false, top3: true });
-  assert.deepEqual(judge(one, []), { top1: false, top3: false });
+  assert.deepEqual(judge(one, ['a', 'x']), { one: true, top1: true, top3: true });
+  assert.deepEqual(judge(one, ['a', 'x'], null), { one: false, top1: true, top3: true }, 'its first command refused (tied, a word dropped)');
+  assert.deepEqual(judge(one, ['x', 'y', 'b']), { one: false, top1: false, top3: true });
+  assert.deepEqual(judge(one, []), { one: false, top1: false, top3: false });
   const several = { expect: 'several', want: 2, accept: [{ id: 'a' }, { id: 'b' }] };
-  assert.deepEqual(judge(several, ['a', 'x', 'y']), { top1: true, top3: false });
-  assert.deepEqual(judge({ expect: 'none', accept: [] }, []), { top1: true, top3: true });
-  const m = measures([{ outcome: { top1: true, top3: true }, ms: 4, calls: 2 }, { outcome: { top1: false, top3: true }, ms: 8, calls: 1 }]);
-  assert.deepEqual(m, { n: 2, top1: 1, top3: 2, medianMs: 6, calls: 1.5 });
+  assert.deepEqual(judge(several, ['a', 'x', 'y']), { one: true, top1: true, top3: false });
+  assert.deepEqual(judge({ expect: 'none', accept: [] }, []), { one: true, top1: true, top3: true });
+  const m = measures([{ outcome: { one: true, top1: true, top3: true }, ms: 4, calls: 2 }, { outcome: { one: false, top1: false, top3: true }, ms: 8, calls: 1 }]);
+  assert.deepEqual(m, { n: 2, one: 1, top1: 1, top3: 2, medianMs: 6, calls: 1.5 });
 });

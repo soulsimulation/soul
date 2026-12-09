@@ -66,3 +66,26 @@ function readied(f, { rows, kinds, kids, self }) {
   return { ...base, ...(on ? { on } : {}), ...(holds ? { holds } : {}), ...(state.length ? { state } : {}),
     acts: acts.slice(0, ACTS_SHOWN), ...(acts.length > ACTS_SHOWN ? { more_acts: `inspect ${row.id}` } : {}) };
 }
+
+/** The rows an owner's message carries as `meant`, at most. */
+export const MEANT_MOST = 3;
+
+/**
+ * souls#7175: the ready answers `found` (from `resolved`) as an owner's message carries them (`meant`): at most
+ * MEANT_MOST rows, each with its place and state and `act`, the one command to send for it: the act its words ask
+ * for when one of the thing's acts goes by a word of theirs ("sit on the bench" is `sit:<id>`), else its first. An
+ * act that takes a value it names only as a placeholder is not sent as it is, so it is not chosen. `forId` is the
+ * message the act serves (`--for`); `--wait` asks for its end.
+ */
+export function meantOf(found, words, { forId = null, most = MEANT_MOST } = {}) {
+  const said = new Set(String(words ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
+  const verb = (a) => /^act ([a-z][a-z_-]*):/.exec(a)?.[1] ?? null;
+  const asked = (a) => { const v = verb(a); return Boolean(v) && (said.has(v) || said.has(v.split(/[_-]/)[0])); };
+  return (found ?? []).slice(0, most).map((f) => {
+    const sendable = (f.acts ?? []).filter((a) => !a.includes('<'));
+    const pick = sendable.find(asked) ?? sendable[0] ?? null;
+    const act = pick && pick.startsWith('act ') ? `${pick}${forId ? ` --for ${forId}` : ''} --wait` : pick;
+    return { id: f.id, name: f.name, ...(f.scale ? { scale: f.scale } : {}), ...(f.in ? { in: f.in } : {}), ...(f.metres !== undefined ? { metres: f.metres } : {}),
+      ...(f.on ? { on: f.on.name } : {}), ...(f.doing ? { doing: f.doing } : {}), ...(f.state?.length ? { state: f.state } : {}), ...(act ? { act } : {}) };
+  });
+}
