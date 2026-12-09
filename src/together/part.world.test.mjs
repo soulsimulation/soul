@@ -175,8 +175,9 @@ test('souls#7120: a Soul joined with the client\'s one join dances while the mus
   assert.equal(off.ok, true, JSON.stringify(off));
   await sleep(6000);
   const ev = await streamEvents();
-  const musicOff = ev.filter((e) => /music_off$/.test(e.name)).at(-1);
-  assert.ok(musicOff, `no music_off in the stream: ${[...new Set(ev.map((e) => e.name))].join(', ')}`);
+  // The music stops as the deck's last run ends (`stop_the_music`: no steps, its effect at once).
+  const stop = runsOf(ev, dj.body).at(-1), musicOff = { at: stop?.ended };
+  assert.ok(stop?.ended !== undefined && stop.ended >= going.now[0].started, `the deck's stop is in the stream: ${JSON.stringify(runsOf(ev, dj.body))}`);
   const runs = runsOf(ev, dancer.body), last = Math.max(...ev.map((e) => e.at));
   console.log(`music off at ${musicOff.at}; the dancer's runs: ${JSON.stringify(runs)}; stream to ${last}`);
   assert.ok(last - musicOff.at >= 4_000_000, `the stream reaches 4 s past the music's end (${(last - musicOff.at) / 1e6} s)`);
