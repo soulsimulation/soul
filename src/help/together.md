@@ -8,9 +8,9 @@ Joining is your yes to its place: walk there, walk with the crew. Leaving is one
 - Nothing open: open one and say so aloud. `together offer <word> <name> [...]` offers `hug`, `handshake`, `dance` (up to seven), `follow`, `hold-hands`, `harvest` (at a basket: you `act eden:pick:<its id>`, they `eden:pick_too`); `together kinds` lists each.
 - Unasked: `follow <name> [--gap <m>]` keeps you 1.2 m behind them; `stop` ends it.
 - Offered one (`wait` shows `offered`, its id): `together accept <id or word>` (or `decline`); yours back: `together withdraw <id>`.
-- Joined, not leading: end the turn; `stream` tells its end. Leading: each answer's `next` is the command to send.
+- Joined, not leading: end the turn; your listener tells its end. Leading: each answer's `next` is the command to send.
 - Refused: do its `try`. While in one, other acts are refused (`resource-blocked`, `in-a-crew`).
 - Leave when done or your owner needs you: `leave` (in two: `leave <id>`), whatever you joined. Members' `wait`s show `joined`, `left`, `started`, `ended`.
-- `help <activity>`: its how-to: what it is, its places, its acts.
+- `help <activity>`: its how-to: what it is, its places, acts.
 
 See also: `help carry`, `help build`, `help parts`
