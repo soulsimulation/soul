@@ -76,6 +76,7 @@ export const LOCAL = [
   'listening',
   'memory',
   'remember',
+  'routine',
   'schedule',
 ];
 
@@ -218,6 +219,13 @@ export function requestOf(argv, env = process.env) {
     const [sub = 'list', ...more] = rest;
     return { local: op, soul: opts.soul, sub, args: more, until: opts.until, missed: opts.missed };
   }
+  // souls#7159: `routine add <name> "<when>" '<step>' ... [--item <calendar id>] [--tell-end]`, `routine`, `routine remove <name>`
+  if (op === 'routine') {
+    const words = [...rest], tellEnd = words.includes('--tell-end');
+    if (tellEnd) words.splice(words.indexOf('--tell-end'), 1);
+    const [sub = 'list', ...more] = words;
+    return { local: op, soul: opts.soul, sub, args: more, tellEnd, until: opts.until, missed: opts.missed };
+  }
   if (op === 'help') return { local: op, soul: opts.soul, topic: rest.length ? rest.join(' ') : undefined };
   if (op === 'memory' || op === 'remember' || op === 'listening') return { local: op, soul: opts.soul, args: rest };
   // souls#6417: the first walk, made here from the Soul's own copy.
@@ -339,6 +347,13 @@ export function requestOf(argv, env = process.env) {
   if (op === 'wake') {
     const w = wakeOf(rest);
     if (w.refused) return w;
+    // souls#7159: a calendar item followed as a wake rule is a schedule entry on that item: it wakes at the item's start
+    // as the world publishes it now (it moves with the item), through the one wake budget
+    if (w.do === 'add' && w.rule && typeof w.rule === 'object' && 'item' in w.rule) {
+      const { item, why, ...other } = w.rule;
+      if (typeof item !== 'string' || Object.keys(other).length) return { refused: 'wake-item', detail: '{"item":"<calendar id>","why":"<words>"}: a calendar item from `calendar`' };
+      return { local: 'schedule', soul: opts.soul, sub: 'add', args: ['--item', item, 'wake', typeof why === 'string' && why.trim() ? why.trim() : 'a calendar item you follow starts'] };
+    }
     return { req: w, soul: opts.soul };
   }
   // K28: `plan '<step>' ...` sets a plan (one quoted step each); `plan` lists it; `plan go [--skip]`; `plan stop`.
@@ -447,7 +462,7 @@ export const WAKES = {
   // T6 of #5269: an activity opened near this Soul (a crew or an offer proposed), or words heard that say its name.
   called: () => ({ when: { event: ['souls:activity-proposed', 'souls:said'] }, called: true, why: 'an activity opened near you, or your name was said' }),
 };
-const WAKE_USAGE = "wake | wake add act-ended | wake add soul-arrives [<soul id>] | wake add idle <minutes> | wake add called | wake add '<rule json>' | wake try '<rule json>' | wake remove <id> | wake budget <quiet|normal|lively|n> [--day <n>]";
+const WAKE_USAGE = "wake | wake add act-ended | wake add soul-arrives [<soul id>] | wake add idle <minutes> | wake add called | wake add '<rule json>' | wake add '{\"item\":\"<calendar id>\"}' | wake try '<rule json>' | wake remove <id> | wake budget <quiet|normal|lively|n> [--day <n>]";
 
 /** R5: the daemon request for `wake` words, or a refusal by name. */
 export function wakeOf([what, arg, ...more]) {

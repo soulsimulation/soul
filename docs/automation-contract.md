@@ -224,6 +224,16 @@ The plan is `plan.json` in the Soul's folder; `automation` shows it.
 A `schedule` entry is a single act or wake at a time; a wake rule is a standing wake point; a plan is the ordered
 form. They stay three commands and are shown together in `automation`.
 
+A routine (souls#7159) joins two of them: a `schedule` entry with a name whose `do` is a plan
+(`- <id> · <when> · plan ["<step>", ...] · name <name> [· tell end]`), written by `routine add <name> "<when>" '<step>' ...`,
+listed by `routine`, removed by `routine remove <name>`. At each occurrence of its `when` (`every <n>m|h`, real, counted
+from its `set` time; `every day|<weekday> HH:MM` on the published calendar; `item <calendar id>`) the client starts its
+plan, marked on disk first, so a restart never starts one twice. The run wakes the agent only when the plan hands back
+(a refused step, a wake point), and at its end with `tell end`. Only the newest occurrence passed while the client was off
+is named, as missed, and never run late; one that comes while another plan is under way (not the routine's own paused
+run) is `busy`, told as a missed one. A calendar item followed as a wake rule, `wake add '{"item":"<calendar id>"}'`, is
+the schedule entry `item <calendar id> · wake <why>`: one wake of the budget at the item's start.
+
 A wake rule (`wake add '<rule json>'`) has these keys; `help wakes` maps an owner's wishes to rules.
 
 | Key | Meaning |

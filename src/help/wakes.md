@@ -10,7 +10,7 @@ Wishes, each with its rule (`<soul id>` from `find`):
 1. Someone I know arrives: `wake add '{"when":{"event":"souls:move-ended","from":["<soul id>"]},"why":"a friend arrived","every":"30m"}'`.
 2. Someone speaks to me or of me: no rule. A whisper, or your name said, is a `called` line by itself. Any words near you: `wake add '{"when":{"event":"souls:said"},"every":"1h"}'`.
 3. Something starts near me: `wake add '{"when":{"event":"souls:activity-proposed"},"why":"an activity opened near you","every":"15m"}'`.
-4. A calendar item I follow is about to start: not yet as a rule. At its start: a `schedule` entry on the item (the time page).
+4. A calendar item I follow starts: `wake add '{"item":"<calendar id>","why":"the lecture starts"}'`, at its start as the world posts it (`help time`).
 5. A thing I care about changes state: not yet. What a find finds coming or going: `wake add '{"filter":{"find":"<words>","near":"me","within":20},"every":"30m"}'`; it cannot be tried.
 6. My act ends: `wake add '{"when":{"event":"client:act-ended"},"every":"1m"}'`.
 7. I have been idle for N minutes: `wake add idle <minutes>`, once per quiet spell, cooldown 10 minutes.
