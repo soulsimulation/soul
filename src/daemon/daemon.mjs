@@ -1798,6 +1798,19 @@ function meNow(rows) {
   return { now, holding: holdingOf(rows).holding ?? [], metres: metresFrom(rows, body.id, { placed: true }) ?? undefined };
 }
 
+/**
+ * souls#7289: while an act of this Soul's goes, where its body is and how near the nearest of the act's targets, for
+ * `act --wait`, which follows an act still getting there past its first 60 s: `at_m` (x, z, metres) and `near_m`
+ * (metres; none for a target with no place of its own, a zone drawn as an area, or a walk to a point).
+ */
+function wayOf(r) {
+  const rows = rowsOf(copy), body = rows.get(ME) ?? [...rows.values()].find((b) => b.soul === ME), pos = body ? placeOf(rows, body.id)?.pos : null;
+  if (!pos) return {};
+  const from = metresFrom(rows, body.id, { placed: true });
+  const near = String(r.target ?? '').split(' ').map((id) => rows.get(id)).filter(Boolean).map(from).filter((m) => m !== undefined);
+  return { at_m: [Math.round(pos[0] / 1e5) / 10, Math.round(pos[2] / 1e5) / 10], ...(near.length ? { near_m: Math.round(Math.min(...near) * 10) / 10 } : {}) };
+}
+
 /** K51 (#6203): `cast`'s facts for this Soul: the named place its body is in, what it is doing, the copy's age (ms). */
 /** souls#6439: what waits for a listener: the `next` queue's items not yet taken, and the wakes queued or held. */
 function waitingOf() {
@@ -2813,7 +2826,7 @@ async function answer(req, conn = null) {
         // souls#6441: whether a listener is attached (a `stream` read within 90 s, or a `next` holds its presence), so a
         // long act can answer at once and leave its end to that listener.
         const l = listenerOf();
-        return { ...got, mail: [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}),
+        return { ...got, ...(got.receipt.going ? wayOf(r) : {}), mail: [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}),
           ...(mailGot.get(m.id) >= sentMs ? { since_act: true } : {}) })), listener: l.streams > 0 || l.next !== undefined, ...ageNow() };
       }
       // D7: an act that ended with its receipt names which of its ranked targets now holds this Soul's body (a seat a

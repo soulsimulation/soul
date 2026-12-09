@@ -213,7 +213,8 @@ export function requestOf(argv, env = process.env) {
   // D1: `act ... --wait` sends the act, then waits for its receipt's final phase (actEnd). A carry's or a part's step
   // always waits: the next step needs its end (0.135 C, A).
   const waits = (args[0] === 'act' && args.includes('--wait')) || (['carry', 'part'].includes(args[0]) && args[1] !== 'list')
-    || (['together', 'give'].includes(args[0]) && args[1] !== 'kinds') || args[0] === 'follow';
+    || (['together', 'give'].includes(args[0]) && args[1] !== 'kinds') || args[0] === 'follow'
+    || (args[0] === 'receipt' && args.includes('--wait'));   // souls#7289: wait on an act already sent
   // souls#6416: `pair ... --wait` is pair then start in one process.
   const pairWait = args[0] === 'pair' && args.includes('--wait');
   if (args.includes('--wait')) args.splice(args.indexOf('--wait'), 1);
