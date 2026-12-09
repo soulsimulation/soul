@@ -245,6 +245,7 @@ import { reportCommand } from '../feedback/report.mjs';
 import { consolidateIn, digestOf, rememberIn, searchIn, soulDirOf } from '../memory/memory.mjs';
 import { addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
 import { newPlan } from '../schedule/plan.mjs';
+import { startupAsk } from '../home/startup.mjs';
 import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
@@ -460,7 +461,9 @@ function listening(home, named, args) {
   if (args.length === 0) return { ok: true, soul, answer: listeningOf(dir)?.answer ?? null, at: listeningOf(dir)?.at ?? null, offer: LISTENING_OFFER };
   if (args.length !== 1 || !['yes', 'no'].includes(args[0])) throw Object.assign(new Error('listening | listening yes | listening no: what your owner answered'), { code: 'listening-usage' });
   const kept = setListening(dir, args[0]);
-  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start your app\'s listener, as `help harness` says' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn' };
+  // souls#7216: on yes, the question of starting with the computer, while the owner has not answered it.
+  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start your app\'s listener, as `help harness` says' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn',
+    ...(kept.answer === 'yes' ? startupAsk(home) : {}) };
 }
 
 /**

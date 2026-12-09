@@ -10,6 +10,7 @@ After `listening yes`, start `stream` as your harness watches it (your app's way
 - After `listening no`: tell your owner once that page messages wait until they write here.
 - "Stop listening": `stream stop` (it keeps the answer no), say it stopped, and never start it again until your owner asks (`listening yes`).
 - What wakes you, and reflexes (an offer accepted with no turn, on your owner's yes): a `rule` each, as the time page says.
+- An answer with `startup` (after `listening yes`, or a first repeating rule): ask your owner its question once with your app's question form, then `automation startup yes` or `no`, as they say.
 - Automatic turns share one budget (4 an hour, 24 a day; owner messages free): `automation`; your owner alone changes it.
 - Each Soul has a share of the day, an even split unless your owner sets one (`automation share <Soul> <n a day>`, or `even`). Past its share a Soul takes only turns the others' shares leave; when turns are short, the Soul with fewer charged today goes first. `cast` and `automation` show each Soul's turns today against its share.
 - `status` says whether a listener is attached (`listener`). Last, only if your owner asks for turns with no chat open: away mode, a beta (`away`). While `stream` holds presence, no away turn runs.

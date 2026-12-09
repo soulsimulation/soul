@@ -20,7 +20,10 @@
 //           ["<step>", ...]`, a plan's steps as JSON (`./plan.mjs`), run by the plan's runner with no model turn
 //
 // souls#7159: a **routine** is an entry with `name <name>` (unique, listed and removed by it) whose `do` is a plan; it
-// wakes the agent only when its plan hands back (a refused step, a wake point), and at its end with `tell end`.
+// wakes the agent only when its plan hands back (a wake point, an overdue step), and at its end with `tell end`.
+// souls#7216: a refused step does what its `refused skip|stop|wake` says. `skip` (the default, not written): that run
+// ends, is counted and listed, and the next repeat runs, with no turn. `wake`: the run pauses and asks for a turn.
+// `stop`: the same, and the routine's next repeats wait (held) until the agent goes on or stops the run.
 //
 // Any other line (a heading, a note) is left alone. A list line that does not parse is named in `schedule list` and
 // is inert. Entries are one-off, each firing at most once, except `every`, which fires once per occurrence.
@@ -50,6 +53,8 @@ const EVERY = /^every (sun|mon|tue|wed|thu|fri|sat|day) (\d{2}):(\d{2})$/;
 const EVERY_REAL = /^every (\d{1,4})(m|h)$/;
 const NAME = /^[a-z][a-z0-9-]{0,31}$/;
 export const STEPS_MOST = 20;
+/** souls#7216: what a routine's refused step does; the first is the default. */
+export const REFUSED = ['skip', 'stop', 'wake'];
 export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const DURATION = /^(\d{1,6})(s|m|h)$/;
 const UNIT = { s: 1000, m: 60_000, h: 3_600_000 };
@@ -125,13 +130,18 @@ export function parseLine(line) {
       if (!NAME.test(o.slice(5).trim())) throw new Refused('routine-name', 'a name is a lowercase word: letters, digits and -, up to 32');
       e.name = o.slice(5).trim();
     } else if (o === 'tell end') e.tellEnd = true;
+    else if (o.startsWith('refused ')) {
+      if (!REFUSED.includes(o.slice(8).trim())) throw new Refused('entry-refused', `refused ${REFUSED.join('|')}`);
+      e.refused = o.slice(8).trim();
+    }
     else if (o.startsWith('missed late ')) {
       const d = DURATION.exec(o.slice(12).trim());
       if (!d) throw new Refused('missed-late', 'missed late <n>s|m|h');
       e.missed = { rule: 'late', ms: Number(d[1]) * UNIT[d[2]] };
-    } else throw new Refused('entry-option', `${o.slice(0, 40)}: until <time>, missed drop|tell|late <n>m, name <name> or tell end`);
+    } else throw new Refused('entry-option', `${o.slice(0, 40)}: until <time>, missed drop|tell|late <n>m, name <name>, tell end or refused ${REFUSED.join('|')}`);
   }
   if (e.tellEnd && !e.plan) throw new Refused('entry-option', 'tell end is for a plan');
+  if (e.refused && !e.plan) throw new Refused('entry-option', 'refused is for a plan');
   e.key = `${id}@${createHash('sha256').update(line).digest('hex').slice(0, 12)}`;
   e.line = line;
   return e;
@@ -164,7 +174,7 @@ const writeAtomic = (file, text) => {
  * pattern as JSON; `does` the words after it.
  * A real time already passed is refused.
  */
-export function addEntry(file, { when, does, until, missed, name, tellEnd }, now) {
+export function addEntry(file, { when, does, until, missed, name, tellEnd, refused }, now) {
   let w = String(when ?? '').trim();
   const rel = /^in (\d{1,6})(s|m|h)$/.exec(w);
   if (rel) w = new Date(now + Number(rel[1]) * UNIT[rel[2]]).toISOString();
@@ -182,6 +192,7 @@ export function addEntry(file, { when, does, until, missed, name, tellEnd }, now
   if (missed) line += `${SEP}missed ${missed}`;
   if (name !== undefined) line += `${SEP}name ${name}`;
   if (tellEnd) line += `${SEP}tell end`;
+  if (refused && refused !== REFUSED[0]) line += `${SEP}refused ${refused}`;
   const e = parseLine(line);
   if (e.name && readSchedule(file).entries.some((x) => x.name === e.name)) throw new Refused('routine-name-taken', `${e.name}: a rule has that name (rule remove ${e.name} first)`);
   if (e.real !== undefined && e.real < now - 1000) throw new Refused('when-passed', `${w} has passed: a passed time never fires`);
@@ -208,7 +219,7 @@ export const shown = (e) => ({
   ...(e.world ? { world: e.world } : {}), ...(e.worldUs !== undefined ? { worldUs: e.worldUs } : {}),
   ...(e.item ? { item: e.item } : {}), ...(e.every ? { every: `${e.every.day === null ? 'day' : WEEKDAYS[e.every.day]} ${e.every.time}` } : {}),
   ...(e.interval ? { every: intervalWords(e.interval) } : {}), ...(e.name ? { name: e.name } : {}),
-  ...(e.acts ? { acts: e.acts } : e.plan ? { plan: e.plan, ...(e.tellEnd ? { tellEnd: true } : {}) } : { wake: e.wake }),
+  ...(e.acts ? { acts: e.acts } : e.plan ? { plan: e.plan, ...(e.tellEnd ? { tellEnd: true } : {}), refused: e.refused ?? REFUSED[0] } : { wake: e.wake }),
   ...(e.until !== null ? { until: new Date(e.until).toISOString() } : {}), missed: e.missed.rule,
 });
 
@@ -252,10 +263,10 @@ export function listed({ entries, bad }, marks = {}, now) {
     entries: entries.map((e) => {
       const m = markOf(e, marks);
       // An act that never went says why: `failed` by its error's name (E14b), `stopped` by the local check's reasons.
-      const status = m ? (m.cancelled ? 'cancelled' : m.busy ? 'busy' : m.missed ? 'missed' : m.failed ? 'failed' : m.stopped ? 'stopped' : m.plan ? 'started' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
+      const status = m ? (m.cancelled ? 'cancelled' : m.busy ? 'busy' : m.held ? 'held' : m.missed ? 'missed' : m.failed ? 'failed' : m.stopped ? 'stopped' : m.plan ? 'started' : 'sent') : e.until !== null && now > e.until ? 'ended' : 'waiting';
       return {
         ...shown(e), status, ...(m?.sequence ? { sequence: m.sequence } : {}), ...(m?.failed ? { failed: m.failed } : {}),
-        ...(m?.plan ? { plan: m.plan } : {}), ...(m?.busy ? { busy: m.busy } : {}),
+        ...(m?.plan ? { plan: m.plan } : {}), ...(m?.busy ? { busy: m.busy } : {}), ...(m?.held ? { held: m.held } : {}),
         ...(e.interval && (e.until === null || now <= e.until) ? { next: new Date(nextOccurrence(e, now)).toISOString() } : {}),
         ...(m?.stopped ? { stopped: m.stopped } : {}), ...(m?.at ? { firedAt: new Date(m.at).toISOString() } : {}),
       };

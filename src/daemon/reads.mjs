@@ -67,14 +67,17 @@ function anchorOf(rows, near, me) {
 }
 /**
  * souls#7175: where a row stands for "X by Y" (µm): a place drawn as an area (its outline, mm in its own frame) at the
- * middle of that outline in the world's frame, since such a place sits at its parent's origin ("the bench by the pond":
+ * middle of that outline in the world's frame, with the outline as `ring` (not enumerable) to measure to its edge,
+ * since such a place sits at its parent's origin ("the bench by the pond":
  * the pond's reeds, not the ground's corner); any other row at its own place.
  */
 export function spotOf(rows, id, memo = new Map()) {
   const f = placeOf(rows, id, memo), ring = rows.get(id)?.outline;
   if (!f || !Array.isArray(ring) || ring.length < 3) return f?.pos;
   const pts = ring.map(([x, z]) => { const p = turn(f.rot, [x * 1000, 0, z * 1000]); return [p[0] + f.pos[0], p[2] + f.pos[2]]; });
-  return [pts.reduce((a, p) => a + p[0], 0) / pts.length, f.pos[1], pts.reduce((a, p) => a + p[1], 0) / pts.length];
+  const at = [pts.reduce((a, p) => a + p[0], 0) / pts.length, f.pos[1], pts.reduce((a, p) => a + p[1], 0) / pts.length];
+  // The outline itself (x, z µm, the world's frame), so "by" measures to its nearest edge (`find.mjs` `fromSpot`)
+  return Object.defineProperty(at, 'ring', { value: pts });
 }
 /** How far each row is from node `id`, metres (`row => metres`), or null when the copy lacks it. `placed`: `find`'s
  *  distances, none for a row nothing above it places (a zone at the ground's origin is not `1 m` from a Soul there). */
