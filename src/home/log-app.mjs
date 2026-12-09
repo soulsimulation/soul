@@ -34,18 +34,18 @@ function stateView(root) {
     if (!s.running) c.append(node('p', 'Its client is not running: the timeline shows its saved trace only.', 'bad'));
     else {
       c.append(node('p', `${s.connected ? 'Connected to its world' : 'Not connected to its world'} · client up since ${new Date(s.startedAt).toLocaleTimeString()}`, s.connected ? 'ok' : 'bad'));
-      c.append(node('p', `Its copy of the world: ${s.copy?.nodes ?? '?'} things, at ${s.copy?.cursor ?? '?'}; ${s.stale ? `not known current (${s.gap?.why ?? 'gap'}, ${span(s.gap?.ms)})` : `confirmed ${span(s.age)} ago`}${s.unchangedMs ? `; the world unchanged for ${span(s.unchangedMs)}` : ''}.`, s.stale ? 'bad' : ''));
+      c.append(node('p', `Its copy of the world: ${s.copy?.nodes ?? '?'} things; ${s.stale ? `not known current (${s.gap?.why ?? 'gap'}, ${span(s.gap?.ms)})` : `confirmed ${span(s.age)} ago`}${s.unchangedMs ? `; the world unchanged for ${span(s.unchangedMs)}` : ''}.`, s.stale ? 'bad' : ''));
       c.append(node('p', `Intents sent: ${s.sequence ?? 0} · waiting for an answer ${s.unanswered ?? 0} · acts going ${s.going ?? 0}`));
       c.append(node('p', `Listening: ${s.listener?.streams ? `${s.listener.streams} stream${s.listener.streams === 1 ? '' : 's'}` : s.listener?.next ? 'next' : 'no listener'} · presence ${s.listener?.presence ?? 'unknown'}`));
       if (s.wakes) c.append(node('p', `Wakes: ${s.wakes.rules} rule${s.wakes.rules === 1 ? '' : 's'} · ${s.wakes.deliveredLastHour} delivered in the last hour, ${s.wakes.deliveredLastDay} in the day · ${s.wakes.queued} queued, ${s.wakes.held} held`));
     }
     if (v) {
       c.append(node('p', `Turns today: ${v.turnsToday.charged} of its share of ${v.turnsToday.share}${v.turnsToday.set ? '' : ' (an even split)'}`));
-      c.append(node('p', `Plan: ${v.plan ? `${v.plan.id} · ${v.plan.status}${v.plan.step ? ` · step ${v.plan.step} of ${v.plan.of}` : ''}` : 'none'}`));
+      c.append(node('p', `Plan: ${v.plan ? `${v.plan.id} · ${v.plan.status}${v.plan.step ? ` · step ${v.plan.step} of ${v.plan.of}: ${v.plan.on}` : ''}` : 'none'}`));
       c.append(node('p', `Wake rules: ${v.wakeRules.length || 'none'}`));
       for (const r of v.wakeRules) c.append(node('p', `${r.id} · ${r.why ?? JSON.stringify(r.when)} · fired ${r.today.fired} today · every ${r.every}`, 'rule'));
       c.append(node('p', `Scheduled: ${v.schedule.length || 'nothing'}`));
-      for (const e of v.schedule) c.append(node('p', `${e.line ?? e.id}`, 'rule'));
+      for (const e of v.schedule) c.append(node('p', `${e.id} · ${e.at ? new Date(e.at).toLocaleString() : e.every ?? e.world ?? (e.when ? JSON.stringify(e.when) : '')} · ${e.acts ? `acts ${[].concat(e.acts).join(', ')}` : `wake ${e.wake ?? ''}`}`, 'rule'));
       c.append(node('p', `Routines (reflexes): ${v.reflexes.length || 'none'}`));
       for (const r of v.reflexes) c.append(node('p', `${r.id} · when ${typeof r.when === 'string' ? r.when : JSON.stringify(r.when)} · fired ${r.fired} of ${r.max}`, 'rule'));
       if (v.openMessages.length) c.append(node('p', `${v.openMessages.length} open message${v.openMessages.length === 1 ? '' : 's'} from you`, 'bad'));

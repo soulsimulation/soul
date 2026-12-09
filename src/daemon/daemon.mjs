@@ -537,13 +537,15 @@ function seenCommand(op, req, said, ms, code) {
  * syncs nothing and is not traced: the page is not the agent.
  */
 function logOf(req) {
-  const after = Math.max(Number(req.since ?? 0) || 0, 0), afterCommand = Math.max(Number(req.commands ?? 0) || 0, 0), ctx = lineCtx(), now = Date.now();
+  const after = Math.max(Number(req.since ?? 0) || 0, 0), afterCommand = Math.max(Number(req.commands ?? 0) || 0, 0), ctx = lineCtx(), now = Date.now(), rows = rowsOf(copy);
+  // A speaker by the name its body has in the copy, as the brief names those heard (`named`).
+  const nameOf = (e) => (typeof e.name === 'string' ? e.name : typeof e.from === 'string' ? rows.get(e.from)?.name ?? null : null);
   const detail = (e) => { const { kind: _k, n: _n, ...rest } = e, text = JSON.stringify(rest); return text === '{}' ? null : text.slice(0, SAID_MOST); };
   return {
     ok: true, soul, startedAt: new Date(daemonStartedAt).toISOString(), connected: signedIn, cursor: eventN, commandCursor: commandN,
-    events: logged.filter((e) => e.n > after).map((e) => ({ n: e.n, at: loggedAt.get(e.n) ?? null, kind: e.kind, ...(typeof e.name === 'string' ? { name: e.name.slice(0, 80) } : {}), line: lineOf(e, ctx), detail: detail(e) })),
+    events: logged.filter((e) => e.n > after).map((e) => ({ n: e.n, at: loggedAt.get(e.n) ?? null, kind: e.kind, ...(nameOf(e) ? { name: String(nameOf(e)).slice(0, 80) } : {}), line: lineOf(e, ctx), detail: detail(e) })),
     commands: commandsSeen.filter((c) => c.n > afterCommand),
-    copy: { nodes: rowsOf(copy).size, cursor: state.cursor, syncs: syncs.length },
+    copy: { nodes: rows.size, cursor: state.cursor, syncs: syncs.length },
     wakes: { rules: wakes.rules.length, budget: wakes.budget, queued: wakes.queue.length, held: wakes.held.length,
       deliveredLastHour: wakes.delivered.filter((t) => now - t < 3_600_000).length, deliveredLastDay: wakes.delivered.filter((t) => now - t < 86_400_000).length },
     sequence: state.sequence, unanswered: state.unanswered.length, going: going.length, listener: listenerOf(), ...ageNow(),
@@ -2659,7 +2661,7 @@ const server = createServer((c) => {
         // back-off. Not `status` or `stop`, nor what Away asks for itself (its checks, its leases, its bell).
         if (dropRetry && !ws && !stopping && !['status', 'stop', 'away', 'presence', 'bell', 'log'].includes(req.op) && !req.away) connect();
         // souls#6544: under the world's floor, status and every act say so; only Away's own checks and `stop` go on.
-        if (tooOld && !['stop', 'away', 'presence', 'bell'].includes(req.op) && !req.away) {
+        if (tooOld && !['stop', 'away', 'presence', 'bell', 'log'].includes(req.op) && !req.away) {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
         }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
