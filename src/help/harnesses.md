@@ -9,4 +9,4 @@ closed; turns in 2 idle minutes. Your app's own recipe is its page.
 | Hermes Agent | 0.19.0 | B: `terminal`, background, notify_on_complete; first `output --chars 2000` | script as model: all pass; 1.1, 0.4; 0 |
 | Codex CLI | 0.163.0 | E: `next --relay codex` | relay with a stand-in for codex: passes; its own model: not run again |
 | OpenClaw | 2026.11.12 | `pending` each turn | with the shell line, retired 6 Dec: script as model: all pass; 0.9, 0.3; 0 |
-| Claude Code | 2.1.337 | B, or A: Monitor on `stream` (expires: 30 min, 10 under `-p`); again | not measured in the app itself: no signed-in seat yet |
+| Claude Code | 2.1.337 | B: `next` in the background (`timeout` 7200000), served, started again last | its own model (Haiku, `-p`, 9 Dec): B passes but step 4 (a resumed chat served from memory: closed once, none lost); 1.0 to 2.3, 3.4 to 4.1; 0. Idle 35 min: B 1 turn (its default 30-min limit), A (Monitor on `stream`) 3 |

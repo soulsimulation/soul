@@ -478,8 +478,8 @@ const saveNext = () => { state.next = nextQueue.snapshot(); save(); };
 const NEXT_PRESENCE = 'next-listener', NEXT_LEASE_MS = 60_000, NEXT_KEEP_MS = 600_000;
 let nextListener = null, nextStops = [], nextSince = 0;
 const nextReads = new Set(); // the connections of the `next` reads open now (one whose caller died is not waiting)
-/** An event that needs a turn (an owner's message, an act's end while its message is open, an invitation, a name
- *  called) is queued for `next`, so a run that starts later still has it. */
+/** An event that needs a turn (an owner's message, an act's end while its message is open, an activity this Soul is in
+ *  ended, an invitation, a name called) is queued for `next`, so a run that starts later still has it. */
 function queueForNext(e) {
   const l = lineOf(e, lineCtx());
   if (!l || (l.kind === 'act-end' && l.closed !== null)) return;

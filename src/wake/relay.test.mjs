@@ -122,7 +122,7 @@ test('A3: with no thread, `next --relay codex` is refused at once (relay-no-thre
   }
 });
 
-test('a relay whose time limit passes with nothing waits again by itself, runs nothing, and ends on SIGTERM', { skip: process.platform === 'win32' && 'POSIX signals' }, async () => {
+test('a relay whose time limit passes with nothing waits again by itself, runs nothing, and ends on SIGTERM with 3, run again (souls#7209)', { skip: process.platform === 'win32' && 'POSIX signals' }, async () => {
   pair();
   pids.push(start(home, SOUL, PKG));
   for (const until = Date.now() + 20_000; !(await request(runtimeOf(home, SOUL).socket, { op: 'status' }, 3000).catch(() => null))?.ok;) {
@@ -137,7 +137,7 @@ test('a relay whose time limit passes with nothing waits again by itself, runs n
   assert.equal(existsSync(ran), false, 'codex was not run');
   p.kill('SIGTERM');
   const code = await Promise.race([done, sleep(10_000).then(() => 'still running')]);
-  assert.equal(code, 4, out);
+  assert.equal(code, 3, out);
   assert.equal(existsSync(ran), false);
   await request(runtimeOf(home, SOUL).socket, { op: 'stop' }, 3000).catch(() => {});
 });
