@@ -200,7 +200,7 @@ export function ruleLocal(asked, { soulDir, stateFile, now = Date.now() }) {
     const { rules, bad } = rulesOf(soulDir, savedState(stateFile), now);
     const { missed = [], skips = {}, skipped = [] } = savedState(stateFile).schedule ?? {};
     // souls#7216: each steps rule's runs skipped at a refused step (counted), and the latest of them
-    return { rules: rules.map((r) => (r.name && skips[r.name] ? { ...r, skipped: skips[r.name] } : r)), ...(bad?.length ? { bad } : {}), ...(missed.length ? { missed } : {}), ...(skipped.length ? { skipped } : {}),
+    return { rules: rules.map((r) => (skips[r.name ?? r.id] ? { ...r, skipped: skips[r.name ?? r.id] } : r)), ...(bad?.length ? { bad } : {}), ...(missed.length ? { missed } : {}), ...(skipped.length ? { skipped } : {}),
       ...(rules.length ? {} : { say: 'No rules. rule add "<when>" <do> adds one: acts or steps cost no turn; a wake costs one.' }) };
   }
   if (asked.do === 'remove') return { removed: shown(removeEntry(file, asked.id)) };

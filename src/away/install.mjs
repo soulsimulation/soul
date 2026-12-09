@@ -134,7 +134,7 @@ export const startJobOf = ({ home, platform = process.platform, agentsDir }) => 
  * the owner's logon. `removeJob({ job: startJobOf(...) })` takes it away.
  */
 export async function installStartJob({ home, platform = process.platform, exec = execFileAsync, uid = process.getuid?.(), node = process.execPath, script, agentsDir, env = process.env }) {
-  if (env?.NODE_TEST_CONTEXT && exec === execFileAsync) throw Object.assign(new Error('A test must pass exec; the real scheduler is refused under test.'), { code: 'away-test-launchagents' });
+  if ((process.env.NODE_TEST_CONTEXT || env?.NODE_TEST_CONTEXT) && exec === execFileAsync) throw Object.assign(new Error('A test must pass exec; the real scheduler is refused under test.'), { code: 'away-test-launchagents' });
   const job = startJobOf({ home, platform, agentsDir });
   const launcher = writeLauncher({ home, platform, node, script, path: env?.PATH ?? '', dir: job.launch, run: ['automation', 'startup', 'run'] });
   mkdirSync(dirname(job.file), { recursive: true, mode: platform === 'darwin' ? 0o755 : 0o700 });
@@ -161,6 +161,7 @@ export async function installStartJob({ home, platform = process.platform, exec 
 }
 /** Removes the job from its scheduler and its files; gives its id and the files that were there (#5923). */
 export async function removeJob({ home, platform = process.platform, exec = execFileAsync, uid = process.getuid?.(), agentsDir, job = jobOf({ home, platform, agentsDir }) }) {
+  if (process.env.NODE_TEST_CONTEXT && exec === execFileAsync) throw Object.assign(new Error('A test must pass exec; the real scheduler is refused under test.'), { code: 'away-test-launchagents' });
   const launch = job.launch ?? (home ? area(home) : null);
   const files = [job.file, job.service, ...(launch ? ['launch.sh', 'launch.cmd', 'launch.mjs', 'launch-error.json'].map((f) => join(launch, f)) : [])].filter((f) => f && existsSync(f));
   if (job.platform === 'darwin') await command(exec, 'launchctl', ['bootout', `gui/${uid}/${job.id}`], true);

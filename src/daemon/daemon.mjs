@@ -3007,7 +3007,7 @@ const server = createServer((c) => {
 // --- The Soul's own schedule (R15, #2757) ------------------------------------------------------------------------
 const SCHEDULE = join(soulDirOf(home, soul), 'memory', 'schedule.md');
 const BEAT_MS = 1000, BEAT_SAVED_MS = 10_000, GAP_MS = 15_000;
-/** souls#7216: how many skipped routine runs `routine` lists (the count per routine is kept whole). */
+/** souls#7216: how many skipped runs `rule` lists (the count per rule is kept whole). */
 const SKIPPED_KEPT = 20;
 const MISSED_NOTE = 'not sent: their moment passed while this daemon was off or asleep. Tell your owner; send what still matters yourself.';
 state.schedule = { marks: {}, targets: {}, beat: null, missed: [], dropped: 0, ...(state.schedule ?? {}) };
@@ -3368,7 +3368,7 @@ const plans = planRunner(planFile(home, soul), soul, {
   filter: filterNow,
   // A plan's newest hand-back stands for it: one still waiting in the queue is replaced, never stacked.
   handBack: (item) => { wakes.queue = wakes.queue.filter((w) => w.rule !== item.rule); wakes.merge([item]); saveWakes(); for (const w of wakers.splice(0)) w(); },
-  // souls#7216: a routine's run skipped at a refused step: counted by its routine and listed (`routine`), no wake.
+  // souls#7216: a rule's run skipped at a refused step: counted by its rule (name, else id) and listed (`rule`), no wake.
   skipped: (run) => {
     const s = state.schedule;
     s.skips = { ...(s.skips ?? {}), [run.routine]: (s.skips?.[run.routine] ?? 0) + 1 };
