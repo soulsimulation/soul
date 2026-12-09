@@ -237,7 +237,11 @@ else if (args[0] === 'upgrade') {
     // a failed upgrade stops here, saying why, the home on its client and no Soul's process started by this copy.
     if (ready && got === null && theirs && lineIn(installed) === LINE && newer(VERSION, theirs)) {
       try { await (await served()).upgradeBundle({ home, version: theirs }); } catch (e) {
-        await refused({ code: 'upgrade-failed', message: `this copy of the client is ${VERSION}, newer than the home's ${theirs}, and installing it failed (${String(e.message ?? e).startsWith(e.code ?? '\0') ? '' : `${e.code ?? 'failed'}: `}${String(e.message ?? e).slice(0, 240)}); the home stays on ${theirs} and nothing was started: run the command again later` });
+        // souls#7103: and this copy, never checked against the world, is put back with the home's checked client (what
+        // `doctor --fix` does), so no later command runs it: a newer copy never hands off.
+        const tmp = join(dirname(self), `.${basename(self)}.${process.pid}.tmp`);
+        try { writeFileSync(tmp, readFileSync(installed), { mode: 0o755 }); renameSync(tmp, self); } catch { rmSync(tmp, { force: true }); }
+        await refused({ code: 'upgrade-failed', message: `this copy of the client is ${VERSION}, newer than the home's ${theirs}; the home and this copy stay on ${theirs} and nothing was started: run the command again later. Installing ${VERSION} failed: ${String(e.message ?? e).startsWith(e.code ?? '\0') ? '' : `${e.code ?? 'failed'}: `}${String(e.message ?? e).slice(0, 240)}` });
         ready = false;
       }
       if (ready && !readFileSync(installed).equals(readFileSync(self))) { await handTo(installed); ready = false; }

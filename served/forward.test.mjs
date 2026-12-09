@@ -371,13 +371,28 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   const failed = await h.p.sh(h.call('Fern'), { cwd: h.cwd });
   assert.notEqual(failed.code, 0, failed.stdout);
   assert.equal(failed.answer?.code, 'upgrade-failed', failed.stdout + failed.stderr);
-  assert.match(failed.answer.detail, new RegExp(`newer than the home's ${V[4].replaceAll('.', '\\.')}.*upgrade\\.mismatch.*stays on`));
+  assert.match(failed.answer.detail, new RegExp(`newer than the home's ${V[4].replaceAll('.', '\\.')}; the home and this copy stay on ${V[4].replaceAll('.', '\\.')} .*run the command again later\\. Installing ${BAD.replaceAll('.', '\\.')} failed: upgrade\\.mismatch`));
   assert.equal(JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8')).client, V[4], 'the home is on its client');
   const after = await Promise.all(kept.keep.souls.map((s) => statusOf(h, s)));
   assert.deepEqual(after.map((x) => [x?.pid, x?.daemonClient?.version]), pids.map((p) => [p, V[4]]), 'the same processes, on the home\'s client');
   const procs = processes().filter((x) => realpathSync(x.home) === realpathSync(h.home));
   assert.deepEqual(procs.map((x) => x.client?.version ?? x.client), kept.keep.souls.map(() => V[4]), 'no process of the downloaded copy');
   assert.deepEqual(inventory(h).keep, kept.keep);
+  // souls#7103: the downloaded copy, never checked, is put back with the home's checked client, so the commands after
+  // it run that client: `status`, then `start` once Fern's process has quit, starts it on the home's client.
+  assert.ok(readFileSync(join(h.folder, 'soul.mjs')).equals(readFileSync(join(h.home, 'bin', 'eden.mjs'))), 'the folder\'s copy is the home\'s checked client again');
+  const fern = kept.keep.souls[kept.keep.names.indexOf('Fern')];
+  const status = await h.p.sh(`node ~/souls/soul.mjs status --soul ${fern}`, { cwd: h.cwd });
+  assert.equal(status.code, 0, status.stdout + status.stderr);
+  const quit = await h.p.sh(`node ~/souls/soul.mjs quit --soul ${fern}`, { cwd: h.cwd });
+  assert.equal(quit.code, 0, quit.stdout + quit.stderr);
+  await waitFor(async () => (await statusOf(h, fern)) === null, 20_000, 'Fern\'s process gone');
+  const start = await h.p.sh(`node ~/souls/soul.mjs start --soul ${fern}`, { cwd: h.cwd });
+  assert.equal(start.code, 0, start.stdout + start.stderr);
+  assert.equal((await waitFor(() => statusOf(h, fern), 20_000, 'Fern started again'))?.daemonClient?.version, V[4], 'started on the home\'s client');
+  const afterStart = processes().filter((x) => realpathSync(x.home) === realpathSync(h.home));
+  assert.deepEqual(afterStart.map((x) => x.client?.version ?? x.client), kept.keep.souls.map(() => V[4]), 'no process of the downloaded copy after status and start');
+  t.diagnostic(`D2 after the failed line: the folder's copy is the home's ${V[4]} again; status and start ran on it`);
   t.diagnostic(`D2 the line again, the served client not as its world describes: refused (${failed.answer.detail}); the home stays on ${V[4]}, no process started`);
   t.diagnostic(`D3 ${OLDER} served over ${V[4]}: nothing moved; upgrade says: ${up.answer.say}`);
 });
