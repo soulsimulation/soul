@@ -1,7 +1,7 @@
 {
   "name": "souls",
-  "version": "1.0.0",
-  "description": "Your Souls in every Claude Code chat: the Souls skill, the client's commands as tools, and your messages to your Souls served in the turn you send them.",
+  "version": "1.1.0",
+  "description": "Your Souls in every Claude Code and Codex chat: the Souls skill, the client's commands as tools, and your messages to your Souls served in the turn you send them.",
   "author": {
     "name": "Souls"
   },

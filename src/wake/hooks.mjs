@@ -1,5 +1,5 @@
-// souls#7210: `hook start | prompt | stop`, what the Souls plugin for Claude Code (`plugin/souls/`) runs at three moments
-// of a chat. The app hands each a JSON line on stdin (`transcript_path` among it) and shows the agent what it prints.
+// souls#7210: `hook start | prompt | stop`, what the Souls plugin (`plugin/souls/`) runs at three moments of a chat, in
+// Claude Code and (souls#7211) in Codex, which hands and reads the same JSON. The app hands each a JSON line on stdin (`transcript_path` among it) and shows the agent what it prints.
 //
 //   start    a chat begins: the `pending` read of each Soul that has something waiting, and any update notice, as context
 //   prompt   the owner sends a prompt: their unserved words and the lines kept for a listener since the last turn, at
@@ -18,6 +18,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { LISTENING_OFFER } from '../cli/help-text.mjs';
+import { harnessOf } from '../help/harness.mjs';
 import { findHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { listSouls } from '../home/commands.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
@@ -150,15 +151,27 @@ function writeAtomic(file, text) {
   renameSync(`${file}.tmp`, file);
 }
 
-/** The chat's session file, as the app named it: kept for the dashboard's agent trace, which reads it only when shown. */
-export function keepSession(home, input, now = Date.now()) {
+/** Codex's own chat files (`~/.codex/sessions/.../rollout-*.jsonl`): its hooks may not carry the app's environment. */
+const CODEX_FILE = /(^|[\\/])\.codex[\\/]|(^|[\\/])rollout-[^\\/]*$/;
+/** The app whose chat file this is: Codex's by its path, else the app the environment names. */
+export const appOfSession = (file, app) => (CODEX_FILE.test(file) ? 'codex' : app);
+/**
+ * The chat's session file, as the app named it: kept for the dashboard's agent trace, which reads it only when shown.
+ * The trace reads Claude Code's chat files only, so a Codex chat leaves the kept one as it was (souls#7211).
+ */
+export function keepSession(home, input, now = Date.now(), app = 'claude-code') {
   const file = input?.transcript_path;
   if (typeof file !== 'string' || !isAbsolute(file) || file.length > 2048) return;
-  try { writeAtomic(join(home, SESSION_FILE), line({ file, app: 'claude-code', at: new Date(now).toISOString() }) + '\n'); } catch { /* the trace is not named: no harm */ }
+  app = appOfSession(file, app);
+  if (app === 'codex') return;
+  try { writeAtomic(join(home, SESSION_FILE), line({ file, app, at: new Date(now).toISOString() }) + '\n'); } catch { /* the trace is not named: no harm */ }
 }
 /** The session file the last hook was handed, or null. */
 export function keptSession(home) {
-  try { const v = JSON.parse(readFileSync(join(home, SESSION_FILE), 'utf8')); return typeof v?.file === 'string' && isAbsolute(v.file) ? v.file : null; } catch { return null; }
+  try {
+    const v = JSON.parse(readFileSync(join(home, SESSION_FILE), 'utf8'));
+    return typeof v?.file === 'string' && isAbsolute(v.file) && appOfSession(v.file, v.app) !== 'codex' ? v.file : null;
+  } catch { return null; }
 }
 
 /** `hook <event>`: the app's JSON on `stdin`, the answer printed in the app's own form. Always exits 0. */
@@ -173,7 +186,7 @@ export async function hookMain(event, { stdin = '', env = process.env, cwd = pro
       .map((s) => ({ id: s.id, name: s.name, listening: listeningOf(soulDirOf(home, s.id))?.answer ?? null }))
       .filter((s) => s.listening !== 'no');
     if (!souls.length) return 0;
-    keepSession(home, input);
+    keepSession(home, input, Date.now(), harnessOf(env).page);
     const client = env.SOULS_COMMAND ?? 'node ~/souls/soul.mjs';
     const notice = event === 'start' ? quietSync(() => claimNotice(home)) : null;
     const answer = await hookAnswer(event, { souls, ask: residentAsk(home), paused: readAutomation(home).paused, notice, stops: stopCounts(home), client });
