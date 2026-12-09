@@ -173,7 +173,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
-import { changedBetween, decode, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
+import { changedBetween, decode, forgetTaken, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
@@ -1311,14 +1311,12 @@ function connect() {
           if (Number(c) === 1) changed = true;
         }
         if (changed && APPLY && b !== '-' && !copy.empty()) {
-          // souls#7239: its own entry brings the change; the copy follows only if that entry is not applied soon.
           const v = sequenceOf(b);
           owe(v);
-          setTimeout(() => {
-            if (holds(v)) return;
-            if (APPLY_AUDIT) log(`apply audit: own ${s} kind ${c} at ${v} not held; copy ${sequenceOf(copyVersion)}, applied to ${appliedTo}, last ${[...appliedSeqs].slice(-6).join(',')}, heard ${applyLog.slice(-6).map((e) => { const a = e.get(4); return `${e.get(1)}${a instanceof Map && Array.isArray(a.get(2)) && idText(a.get(2)) === ME ? '*' : ''}`; }).join(',')}`);
-            followWanted = true; followWhy = 'own'; follow();
-          }, APPLY_OWN_MS).unref();
+          // souls#7239: its own entry brings the change. The copy follows only if the stream brought neither it nor any
+          // entry after it soon: an own change the stream did not carry (a `say` is heard, not sent as an entry) waits for
+          // the compare every APPLY_COMPARE_MS, and until then a command asks the world (`refresh`, `holds`).
+          setTimeout(() => { if (!holds(v) && atNow() < v) { followWanted = true; followWhy = 'own'; follow(); } }, APPLY_OWN_MS).unref();
         } else if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
