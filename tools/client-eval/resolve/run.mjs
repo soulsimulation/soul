@@ -8,7 +8,7 @@
 //   ready commands, in one call.
 //
 //   node tools/client-eval/resolve/run.mjs [--write <results.json>] [--keep]
-//   node tools/client-eval/resolve/run.mjs --serve        the world up with its cast, until stopped
+//   node tools/client-eval/resolve/run.mjs --serve [--no-cast]   the world up with its cast (or none), until stopped
 //
 // The world is built, checked and served by the search runner (`../search/run.mjs` `served`), with this set's facts
 // hash and cast (`phrases.json`). Top-1: the first answer is accepted; top-3: an accepted answer is among the first
@@ -19,7 +19,7 @@ import { cpus, loadavg, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
-import { engine, served } from '../search/run.mjs';
+import { engine, served, stopStarted } from '../search/run.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const SET = JSON.parse(readFileSync(join(here, 'phrases.json'), 'utf8'));
@@ -47,6 +47,11 @@ async function accepted(p, ask) {
   for (const a of p.accept) {
     if (a.id) { out.push(a); continue; }
     if (a.soul) { const f = (await ask({ op: 'find', words: a.soul, limit: 3 })).found?.find((x) => x.name === a.soul && x.soul); out.push({ id: f?.id ?? null, name: a.soul }); }
+    if (a.activity) {
+      const same = (m) => m.length === a.with.length && a.with.every((n) => m.includes(n));
+      const f = (await ask({ op: 'find', words: 'what is on', limit: 50 })).found?.find((x) => String(x.kind).replace(/@.*$/, '').includes(a.activity) && same(x.members ?? []));
+      out.push({ id: f?.id ?? null, name: `${a.activity} of ${a.with.join(', ')}` });
+    }
   }
   return out;
 }
@@ -72,13 +77,13 @@ async function timed(way, p, ask) {
 
 async function up(dir) {
   const eng = await engine();
-  return served('eden', SET.world, join(dir, 'eden'), eng, { cast: SET.world.cast });
+  return served('eden', SET.world, join(dir, 'eden'), eng, { cast: process.argv.includes('--no-cast') ? [] : SET.world.cast });
 }
 
 async function main(argv) {
   const opt = (k) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : undefined; };
   const dir = mkdtempSync(join(tmpdir(), 'souls-resolve-'));
-  const w = await up(dir).catch((e) => { rmSync(dir, { recursive: true, force: true }); throw e; });
+  const w = await up(dir).catch(async (e) => { await stopStarted(); try { rmSync(dir, { recursive: true, force: true }); } catch { /* a process still ending */ } throw e; });
   if (argv.includes('--serve')) {
     console.log(JSON.stringify({ rows: w.rows.size, soulHome: join(dir, 'eden', 'searcher', '.souls'), dir }));
     const end = async () => { await w.stop(); rmSync(dir, { recursive: true, force: true }); process.exit(0); };
@@ -91,8 +96,12 @@ async function main(argv) {
   try {
     const lost = [];
     for (const p of SET.phrases) {
+      for (const a of p.accept) {
+        const id = a.id?.split('/')[0], name = a.name?.split('/')[0];
+        if (id && w.rows.get(id)?.name !== name) lost.push(`${p.id}: ${id} is not ${name} (rows so named: ${[...w.rows.values()].filter((r) => r.name === name).map((r) => r.id.replace(/^.*-/, '')).join(' ') || 'none'})`);
+      }
       p.accept = await accepted(p, w.ask);
-      for (const a of p.accept) if (!a.id || (!a.id.includes('/') && !w.rows.has(a.id) && !a.name)) lost.push(`${p.id}: ${a.name}`);
+      for (const a of p.accept) if (!a.id) lost.push(`${p.id}: ${a.name}`);
     }
     if (lost.length) throw new Error(`not in the copy:\n  ${lost.join('\n  ')}`);
     for (const p of SET.phrases) {
@@ -106,6 +115,7 @@ async function main(argv) {
     }
   } finally {
     await w.stop();
+    await stopStarted();
     if (!argv.includes('--keep')) rmSync(dir, { recursive: true, force: true });
   }
   load.end = round(loadavg()[0]);

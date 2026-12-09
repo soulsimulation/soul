@@ -161,6 +161,9 @@ const stopAll = (ps) => Promise.all(ps.map((p) => new Promise((done) => {
   p.kill('SIGTERM');
 })));
 
+/** Stops every process this module started (a run that failed half way). */
+export const stopStarted = () => stopAll(procs.splice(0));
+
 /** The engine's programs and replica's package: V2_BIN / V2_REPLICA_PKG, else the machine's shared build, as the
  *  engine-build tool's `--env` answer names them. */
 export async function engine() {
