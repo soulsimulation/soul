@@ -350,7 +350,7 @@ const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view s
 // an entry or a receipt starts no follow, an answer takes the copy as current, and a follow (the hash compare) runs once
 // every SOULS_SPIKE_APPLY_MS. Each compare's changed rows are checked against the nodes the entries since named.
 const SPIKE_MS = Number(process.env.SOULS_SPIKE_APPLY_MS || 0);
-const spikeNamed = new Set();
+const spikeNamed = []; // [sequence, node id] of each entry heard since the last compare
 let spikeRowsBefore = null;
 const spike = { mode: SPIKE_MS ? 'apply' : 'follow', compares: 0, compareBytes: 0, followBytes: 0, refreshBytes: 0, refreshes: 0, entryBytes: 0, changed: 0, covered: 0, uncovered: 0, uncoveredKinds: {}, comparesClean: 0 };
 const counts = { spike, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
@@ -861,7 +861,8 @@ function spikeName(item) {
   let e = item.get(2);
   if (e instanceof Uint8Array) e = decode(e);
   if (!(e instanceof Map)) return;
-  const add = (id) => { if (Array.isArray(id) && id[0] instanceof Uint8Array) spikeNamed.add(`${Buffer.from(id[0]).toString('hex')}-${id[1]}`); };
+  const seq = Number(e.get(1));
+  const add = (id) => { if (Array.isArray(id) && id[0] instanceof Uint8Array) spikeNamed.push([seq, `${Buffer.from(id[0]).toString('hex')}-${id[1]}`]); };
   add(e.get(6));
   for (const c of e.get(7) ?? []) {
     if (!(c instanceof Map)) continue;
@@ -874,18 +875,20 @@ function spikeName(item) {
 function spikeDone(done) {
   const got = Number(done.got) || 0;
   if (done.kind === 'follow') { spike.followBytes += got; } else if (done.kind === 'refresh') { spike.refreshBytes += got; spike.refreshes++; }
-  if (done.kind !== 'follow' || !spikeRowsBefore) { spikeNamed.clear(); return; }
+  // An entry is in the compared state when its sequence is below the version the hashes were at; later ones wait.
+  const at = sequenceOf(syncing.version), named = new Set(spikeNamed.filter(([q]) => q < at).map(([, id]) => id));
+  spikeNamed.splice(0, spikeNamed.length, ...spikeNamed.filter(([q]) => q >= at));
+  if (done.kind !== 'follow' || !spikeRowsBefore) return;
   spike.compares++;
   spike.compareBytes += got;
   const after = rowsOf(copy);
   let miss = 0;
   for (const c of changedBetween(spikeRowsBefore, after)) {
     spike.changed++;
-    if (spikeNamed.has(c.id)) spike.covered++;
+    if (named.has(c.id)) spike.covered++;
     else { spike.uncovered++; miss++; const k = (after.get(c.id) ?? spikeRowsBefore.get(c.id))?.kind ?? '?'; spike.uncoveredKinds[k] = (spike.uncoveredKinds[k] ?? 0) + 1; }
   }
   if (!miss) spike.comparesClean++;
-  spikeNamed.clear();
 }
 if (SPIKE_MS) setInterval(() => { followWanted = true; follow(); }, SPIKE_MS).unref();
 
