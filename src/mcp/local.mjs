@@ -1,6 +1,6 @@
 // #5890: the Souls MCP server for the owner's own harness, over stdio: `node ~/souls/soul.mjs mcp`. An MCP-only harness (one
 // that cannot run a command) reaches its Souls through these tools: the hosted endpoint's (look, find, act, wait,
-// status; not stop, which quits a daemon) and, for Away, pending, away, presence, schedule and wake. Each tool is
+// status; not stop, which quits a daemon) and, for Away, pending, away, presence and rule. Each tool is
 // exactly one thin command: its arguments become that command's words (`argvFor`) and the command itself is run, in
 // this home with this process's environment (an away turn's ids included), so a tool's answer is the command's answer.
 // String arguments may not start with `--`, so no argument can become another option (`--soul`, `--home`).
@@ -14,6 +14,8 @@ const SOUL_ID = /^s_[A-Za-z0-9_-]{1,80}$/;
 const text = (max, description) => ({ type: 'string', minLength: 1, maxLength: max, description });
 const oneOf = (values, description) => ({ type: 'string', enum: values, description });
 const SOUL_ARG = text(84, 'The Soul (s_...), when this home has more than one.');
+/** souls#7215: `rule`'s own options, which its words may carry. */
+const RULE_FLAGS = ['--name', '--tell-end', '--every', '--hours', '--max', '--yes'];
 
 export const LOCAL_TOOLS = Object.freeze([
   ...TOOLS.filter((t) => t.op !== 'stop'),
@@ -28,16 +30,10 @@ export const LOCAL_TOOLS = Object.freeze([
     description: 'The owner\'s chat presence, by a session id of your own: claim it, renew it, release it. The same as `presence claim|renew|release <sessionId>`.',
     input: { do: oneOf(['claim', 'renew', 'release'], 'What to do.'), sessionId: text(200, 'Your chat session\'s id.') },
     argv: (a) => ['presence', a.do, a.sessionId] },
-  { op: 'schedule', title: 'Schedule', readOnly: false, required: ['do'],
-    description: 'Your Soul\'s own schedule: `add` an entry at `when` (or following a calendar `item`), sending `acts` or waking you with `wake` words; `list`; `remove` an entry by `id`. The same as `schedule add|list|remove`.',
-    input: { do: oneOf(['add', 'list', 'remove'], 'What to do.'), when: text(200, 'add: 20:00, in 10m, an ISO time, or a change as JSON.'),
-      item: text(100, 'add: a calendar item id, instead of when.'), acts: { type: 'array', minItems: 1, maxItems: 5, items: text(100, 'An act.'), description: 'add: one to five acts, best first.' },
-      wake: text(200, 'add: wake words, instead of acts.'), id: text(20, 'remove: the entry id (s<n>).') },
-    argv: (a) => ['schedule', a.do, ...(a.do === 'add' ? [...(a.item ? ['--item', a.item] : [a.when ?? '']), ...(a.wake ? ['wake', a.wake] : a.acts ?? [])] : []), ...(a.do === 'remove' ? [a.id ?? ''] : [])] },
-  { op: 'wake', title: 'Wake', readOnly: false,
-    description: 'Your wake rules: the words after `wake`, as the command takes them (`list`, `add act-ended`, `add idle 30`, `remove <id>`, `budget 12 --day 60`). The same as `wake ...`.',
-    input: { words: { type: 'array', minItems: 1, maxItems: 4, items: text(2000, 'One word, or a rule as JSON.'), description: 'The command\'s words.' } },
-    argv: (a) => ['wake', ...a.words] },
+  { op: 'rule', title: 'Rule', readOnly: false,
+    description: 'Your Soul\'s rules for later, each a when and what to do: the words after `rule`, as the command takes them (`list`; `add`, then the when, then `act <act>...`, quoted steps, `wake <why>` or `accept <kind>`; `try`; `remove <id>`). The same as `rule ...`.',
+    input: { words: { type: 'array', minItems: 1, maxItems: 26, items: text(2000, 'One word: a when, an act, a step, or a rule\'s id.'), description: 'The command\'s words.' } },
+    argv: (a) => ['rule', ...a.words] },
 ].map((t) => Object.freeze({ ...t, name: t.name ?? `eden_${t.op}`, input: { ...t.input, soul: SOUL_ARG } })));
 
 const byName = new Map(LOCAL_TOOLS.map((t) => [t.name, t]));
@@ -63,9 +59,9 @@ export function argvFor(name, args = {}) {
   for (const k of t.required ?? []) if (args[k] === undefined) return { refused: `${k} is required` };
   for (const [k, v] of Object.entries(args)) { const e = check(k, v, t.input[k]); if (e) return { refused: e }; }
   if (args.soul !== undefined && !SOUL_ID.test(args.soul)) return { refused: 'soul: a Soul id, s_...' };
-  // `wake budget <n> --day <n>` is the one option a tool's words may carry.
+  // A rule's own options are the only ones a tool's words may carry.
   const words = Object.entries(args).flatMap(([, v]) => (Array.isArray(v) ? v : [v])).filter((v) => typeof v === 'string');
-  if (words.some((w) => w.startsWith('--') && !(t.op === 'wake' && w === '--day'))) return { refused: 'no argument may start with --' };
+  if (words.some((w) => w.startsWith('--') && !(t.op === 'rule' && RULE_FLAGS.includes(w)))) return { refused: 'no argument may start with --' };
   if (t.op === 'find' && !args.words.trim().split(/\s+/).every((w) => !w.startsWith('--'))) return { refused: 'words: no word may start with --' };
   return { argv: [...t.argv(args), ...(args.soul ? ['--soul', args.soul] : [])] };
 }

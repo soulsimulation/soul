@@ -1,7 +1,7 @@
 // #5890: parity of the local MCP server's tools with the thin commands. Each tool call and the command it names are run
 // for real (`node souls.mjs ...`) in one home, with an away turn's ids in the environment, against a stand-in daemon
 // that answers every request with the request itself: the same request, and the same answer, or the parity fails.
-// `schedule` and `away status` are answered in the home itself, with no daemon asked to do more than its snapshot.
+// `rule list` and `away status` are answered in the home itself, with no daemon asked to do more than its snapshot.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,9 +52,8 @@ const CASES = [
   ['eden_away', { do: 'cancel', id: 's1', soul: SOUL }, ['away', 'cancel', 's1', '--soul', SOUL]],
   ['eden_away', { do: 'status' }, ['away', 'status']],
   ['eden_presence', { do: 'claim', sessionId: 'chat-1' }, ['presence', 'claim', 'chat-1']],
-  ['eden_schedule', { do: 'list' }, ['schedule', 'list']],
-  ['eden_wake', { words: ['add', 'idle', '30'] }, ['wake', 'add', 'idle', '30']],
-  ['eden_wake', { words: ['budget', '12', '--day', '60'] }, ['wake', 'budget', '12', '--day', '60']],
+  ['eden_rule', { words: ['list'] }, ['rule', 'list']],
+  ['eden_rule', { words: ['add', 'idle 30', 'wake', 'look around', '--every', '1h'] }, ['rule', 'add', 'idle 30', 'wake', 'look around', '--every', '1h']],
   ['eden_act', { verbs: ['wave'] }, ['act', 'wave']],
 ];
 
@@ -63,7 +62,7 @@ test('each tool is its thin command: the same words, the same daemon requests (w
     assert.deepEqual(argvFor(name, args).argv, words, name);
     const thin = await ran(words);
     assert.notEqual(thin.a.code, 'command-no-answer', `${name}: the command answered`);
-    if (name !== 'eden_schedule') assert.ok(thin.asked.length > 0, `${name}: the daemon was asked`);
+    if (args.words?.[0] !== 'list') assert.ok(thin.asked.length > 0, `${name}: the daemon was asked`);
     const r = await viaTool(name, args), tool = JSON.parse(r.result.content[0].text);
     const strip = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k === 'news' ? undefined : x)));
     assert.deepEqual(strip(tool.a), strip(thin.a), `${name}: the same answer`);
@@ -72,17 +71,17 @@ test('each tool is its thin command: the same words, the same daemon requests (w
   // the turn's ids reach the daemon on a confirm, as the thin command sends them
   const confirm = (await ran(CASES[1][2])).asked.find((q) => q.do === 'confirm');
   assert.deepEqual([confirm.turnId, confirm.generation, confirm.wakeIds, confirm.outcome, confirm.receipt], ['turn-1', 'gen-1', ['w-1'], 'checked the garden', 7]);
-  const list = (await ran(['schedule', 'list'])).a;
-  assert.equal(list.entries[0].wake, 'check the garden');
+  const list = (await ran(['rule', 'list'])).a;
+  assert.equal(list.rules[0].wake, 'check the garden');
 });
 
-test('the five Away tools are listed; arguments that could become options or other Souls are refused', async () => {
+test('the Away tools are listed; arguments that could become options or other Souls are refused', async () => {
   const listed = (await answer({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, null)).result.tools.map((t) => t.name);
-  for (const n of ['eden_pending', 'eden_away', 'eden_presence', 'eden_schedule', 'eden_wake', 'eden_look', 'eden_act']) assert.ok(listed.includes(n), n);
+  for (const n of ['eden_pending', 'eden_away', 'eden_presence', 'eden_rule', 'eden_look', 'eden_act']) assert.ok(listed.includes(n), n);
   assert.ok(!listed.includes('eden_stop'), 'stop quits a daemon: not a turn\'s tool');
   assert.equal(LOCAL_TOOLS.every((t) => 'soul' in t.input), true);
-  for (const [name, args] of [['eden_wake', { words: ['list', '--soul', 's_other'] }], ['eden_away', { do: 'on' }], ['eden_presence', { do: 'hold', sessionId: 'x' }],
-    ['eden_pending', { soul: 'not a soul' }], ['eden_schedule', { do: 'add', when: '--home', wake: 'x' }], ['eden_pending', { extra: 1 }], ['eden_nope', {}]]) {
+  for (const [name, args] of [['eden_rule', { words: ['list', '--soul', 's_other'] }], ['eden_away', { do: 'on' }], ['eden_presence', { do: 'hold', sessionId: 'x' }],
+    ['eden_pending', { soul: 'not a soul' }], ['eden_rule', { words: ['add', '--home', 'wake', 'x'] }], ['eden_pending', { extra: 1 }], ['eden_nope', {}]]) {
     assert.ok(argvFor(name, args).refused, `${name} ${JSON.stringify(args)}`);
   }
   const bad = await answer({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'eden_away', arguments: { do: 'on' } } }, null);
@@ -96,11 +95,11 @@ test('stdio: one JSON-RPC message per line in, one answer per line out', async (
   const done = serveLocal({ script: CLI, input, output, run: async (argv) => ({ ok: true, argv }) });
   input.end([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }),
     JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), 'not json',
-    JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'eden_schedule', arguments: { do: 'remove', id: 's1' } } })].join('\n') + '\n');
+    JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'eden_rule', arguments: { words: ['remove', 's1'] } } })].join('\n') + '\n');
   await done;
   const lines = out.trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((l) => l.id), [1, null, 2]);
   assert.equal(lines[0].result.serverInfo.name, 'souls');
   assert.equal(lines[1].error.code, -32700);
-  assert.deepEqual(JSON.parse(lines[2].result.content[0].text).argv, ['schedule', 'remove', 's1']);
+  assert.deepEqual(JSON.parse(lines[2].result.content[0].text).argv, ['rule', 'remove', 's1']);
 });
