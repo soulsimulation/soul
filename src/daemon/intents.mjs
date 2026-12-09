@@ -13,10 +13,10 @@ import { CODES as WRONG, isActWord, missingColon, needsAnId, notOffered, oneMatc
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
-let ageNow, answer, awayControl, copy, findOne, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+let ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, state, unhex, wire, daemon;
 export function bind(d) {
-  ({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+  ({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
     requestAuthority, save, scope, seat, send, state, unhex, wire, daemon } = d);
 }
 
@@ -175,6 +175,9 @@ export function actsOf(words, { resolve = false } = {}) {
       const verb = w.slice(0, w.indexOf(':')), said = w.slice(w.indexOf(':') + 1).trim(), act = said && named(verb, said);
       if (act) { list.splice(i, 1, act); i--; continue; }
       const e = needsAnId(verb, said, wrongCtx());
+      // souls#7175: the things meant, ready, each with its act (`meant`'s shape), when the copy names any
+      const ready = said ? readyChoices?.(verb, said) ?? [] : [];
+      if (ready.length) e.choices = ready;
       throw said ? resolvable(e) : e;
     } else if (k > 0 && ID.test(tail) && CARRIER.test(w.slice(0, k))) out.push({ verb: w.slice(0, k), this: tail, carrier: true });
     else if (k > 0 && ID.test(tail)) {
