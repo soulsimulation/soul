@@ -346,6 +346,26 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   }, 20_000);
   stage("the owner's message answered");
 
+  // souls#7290: an act refused before it ran (an act word that is not one) leaves its message open; the next act for it
+  // ends done and closes it done, and the agent's `ack` after that is taken under the close. Before, the refusal closed
+  // the message failed, the act that worked was not linked to it, and the owner read failed.
+  const put2 = await (await fetch(new URL('/v1/mailbox/put', directory), { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ soul: A.soul.replace(/^s_/, 'soul-'), text: 'wave again', test_person: 'alder' }) })).json();
+  await waitFor("the second message in A's pending", async () => ((await A.cli('pending')).open ?? []).some((x) => x.id === put2.id), 20_000);
+  const wrong = await A.cli('act', 'music:bandstand', '--for', put2.id, '--wait');
+  assert.deepEqual([wrong.ok, wrong.phase], [false, 'refused'], `an act word that is not one is sent and refused by the world: ${JSON.stringify(wrong)}`);
+  const served2 = await A.cli('act', 'wave', '--for', put2.id, '--wait');
+  assert.deepEqual([served2.ok, served2.phase, served2.unlinked], [true, 'done', undefined], `the next act serves the message: ${JSON.stringify(served2)}`);
+  const acked2 = await A.cli('ack', put2.id, 'waved');
+  assert.equal(acked2.ok, true, `the ack after the act's end is taken: ${JSON.stringify(acked2)}`);
+  assert.doesNotMatch(String(acked2.detail ?? ''), /failed/, JSON.stringify(acked2));
+  const closed2 = await waitFor("the second message closed", async () => {
+    const r = await (await fetch(new URL('/v1/mailbox/read', directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: put2.id, test_person: 'alder' }) })).json();
+    return r.state !== 'open' && r;
+  }, 20_000);
+  assert.equal(closed2.state, 'done', `the owner reads done: ${JSON.stringify(closed2)}`);
+  stage('a message an act refused at its start is closed by the act that ran');
+
   // Q1: an owner names their Soul on its page; another Soul's copy then finds its body by that name (the body's name
   // field, 30, which the world's describe sets), as an agent asked to "go over to Alder" first does
   const post = (path, body) => fetch(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, test_person: 'alder' }) });
