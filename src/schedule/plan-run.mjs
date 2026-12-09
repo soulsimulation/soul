@@ -35,6 +35,11 @@ import { Refused } from '../match/match.mjs';
 
 /** A world's refusals of a move whose body is held where it is: a rise may free it (soul#196). */
 const HELD = ['resource-held', 'place-already-held'];
+/**
+ * souls#7441: how long a step whose name was not looked up because the copy was not yet current waits for the copy,
+ * checked again at each beat. The beat confirms a connected copy every 3 to 5 s, so this is several chances.
+ */
+export const COPY_WAIT_MS = 30_000;
 
 export function planRunner(file, self, deps) {
   let plan = readPlan(file);
@@ -131,9 +136,24 @@ export function planRunner(file, self, deps) {
     try { checked = await deps.check(s.acts); } catch (e) { if (!e?.code) throw e; wrong = e; }
     if (plan !== p || p.status !== 'running' || p.current !== cur || cur.sequence !== undefined) return false; // changed while checked
     if (wrong) {
-      refused({ reason: wrong.code, detail: String(wrong.message).slice(0, 300), ...(wrong.try ? { try: wrong.try } : {}), ...(wrong.choices ? { choices: wrong.choices } : {}) }, now);
+      const named = { detail: String(wrong.message).slice(0, 300), ...(wrong.try ? { try: wrong.try } : {}), ...(wrong.choices ? { choices: wrong.choices } : {}) };
+      // souls#7441: a name not looked up because the copy was not yet current is not the name's fault: the step waits
+      // for the copy and is checked again at the next beat. A copy still not current after COPY_WAIT_MS is handed back
+      // by that cause (`copy-not-current`), never as the name's.
+      if (wrong.stale) {
+        if (cur.staleSince === undefined) {
+          cur.staleSince = now;
+          save();
+          deps.log(`plan ${p.id}: step ${p.step + 1} waits for the copy to be current`);
+        }
+        if (now < cur.staleSince + COPY_WAIT_MS) return false;
+        refused({ reason: 'copy-not-current', ...named }, now);
+        return false;
+      }
+      refused({ reason: wrong.code, ...named }, now);
       return false;
     }
+    if (cur.staleSince !== undefined) { delete cur.staleSince; save(); }
     const { keep, dropped, resolved } = checked;
     if (resolved?.length) cur.resolved = resolved.length === 1 ? resolved[0] : resolved;
     if (!keep.length) { refused({ reason: 'stopped-locally', detail: dropped.map((d) => d.reason).join('; ').slice(0, 300) }, now); return false; }

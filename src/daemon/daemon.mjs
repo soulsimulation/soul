@@ -3075,7 +3075,8 @@ async function namedActs(acts) {
   try { return { candidates: actsOf(acts), named: null }; } catch (e) {
     if (!e.resolvable) throw e;
     const named = await ageAfter();
-    if (!isCurrent(named, CURRENT_MS)) throw Object.assign(e, { message: `the copy is not current, so the name was not looked up (look --fresh): ${e.message}` });
+    // souls#7441: `stale`: refused for the copy's age, not the name; a plan's step waits for the copy and checks again
+    if (!isCurrent(named, CURRENT_MS)) throw Object.assign(e, { stale: true, message: `the copy is not current, so the name was not looked up (look --fresh): ${e.message}` });
     return { candidates: actsOf(acts, { resolve: true }), named };
   }
 }
