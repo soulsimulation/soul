@@ -237,7 +237,7 @@ test('souls#6433 A5: help wakes: eight wishes, each with its rule and cooldown o
   for (const [what, words] of rules) {
     const req = wakeOf([what, ...(words.startsWith("'") ? [words.slice(1, -1)] : words.split(' '))]);
     assert.equal(req.refused, undefined, `${what} ${words}: ${req.detail}`);
-    if (what === 'add') new Wakes(ME, { thingsOf: () => [LAMP] }).add(req.rule, T0);
+    if (what === 'add' && !('item' in req.rule)) new Wakes(ME, { thingsOf: () => [LAMP] }).add(req.rule, T0); // souls#7159: a calendar item's rule is a schedule entry
   }
 });
 
