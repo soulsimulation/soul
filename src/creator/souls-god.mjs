@@ -33,6 +33,8 @@
 //   souls-god.mjs place <kind> --path '[[x,z],...]' [--width m] | --area '[[x,z],...]' | --rect cx,cz,w,d
 //                         | --circle cx,cz,r [--in <id>] [--field n=v ...]   a road or an area laid on the open ground
 //                                                (metres), as today's place by a shape
+//   souls-god.mjs place <kind> --at x,y,z --size <w>x<d>   a thing the size of the rectangle round --at (metres): an
+//                                                activity thing (a dance floor) holds the places that fit (souls#6480)
 //   souls-god.mjs move <id> --at x,y,z [--slot n]                                     to another spot, same parent
 //   souls-god.mjs move <id> --in <parent> [--at x,y,z]   into another parent: one batch removes it and places it again
 //                                                with its kind, words, state and marks; a new id (`moved`: was, now)
@@ -373,7 +375,7 @@ const withScenes = () => Object.assign(FIX, SCENE_FIX);
 export const WORLD_VERBS = ['weather', 'sky', 'strike', 'land', 'time', 'expand', 'furnish', 'clone', 'select', 'arrival'];
 /** A world verb by its words, made on the daemon's copy (#3728): a place by its shape (a road or an area, on the
  *  open ground it knows) and `move --by`; `move --at` is G1's move. */
-const SHAPES = ['--path', '--area', '--rect', '--circle'];
+const SHAPES = ['--path', '--area', '--rect', '--circle', '--size'];
 const isWorld = (verb, words) => WORLD_VERBS.includes(verb) || PLACE_VERBS.includes(verb) || PART_VERBS.includes(verb) || (verb === 'place' && words.some((w) => SHAPES.includes(w))) || (verb === 'move' && words.includes('--by'));
 /** The verbs answered from the home's library of kinds, on this machine (#3696). */
 export const LIBRARY = new Set(['catalog', 'find', 'recommend', 'taxonomy']);
@@ -1004,7 +1006,7 @@ export function worldVerbOf(verb, words) {
     weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], strike: ['at'], time: ['speed'],
     land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds'],
     expand: [], furnish: ['style'],
-    place: ['path', 'width', 'area', 'rect', 'circle', 'in'],
+    place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw'],
     clone: ['at', 'count', 'step', 'yaw'],
     select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'by', 'yaw'],
@@ -1033,8 +1035,15 @@ export function worldVerbOf(verb, words) {
   if (verb === 'place') {
     const fields = Object.fromEntries(takeAll(args, '--field').map((f) => { const [n, v] = f.split('='); return [n, valueOf(v)]; }));
     if (Object.keys(fields).length) out.fields = fields;
-    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r [--in <id>] [--field n=v]');
+    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,y,z --size <w>x<d> [--in <id>] [--field n=v]');
     out.kind = args.shift();
+    // souls#6480: `--at x,y,z --size <w>x<d>` (metres) is the thing's outline, the rectangle `--rect` writes round it;
+    // an activity thing's places are laid out in it, as many as fit
+    if (out.size !== undefined || out.at !== undefined) {
+      out.rect = sizedOf(out).rect;
+      delete out.at;
+      delete out.size;
+    }
   }
   if (verb === 'move') {
     if (!args.length) throw usage('move <id> [<id> ...] --by dx,dz [--yaw r]');
@@ -1052,6 +1061,21 @@ export function worldVerbOf(verb, words) {
   }
   if (args.length) throw usage(`${verb}: unknown words ${args.join(' ')}`);
   return out;
+}
+
+/** The least side of a `--size`, metres: the room one standing body takes (a standard body's clearance). */
+export const SIZE_LEAST_M = 0.56;
+
+/** souls#6480: `--at x,y,z --size <w>x<d>` (metres) as the `--rect cx,cz,w,d` it writes; a size under one place's, or
+ *  either flag alone, or with another shape, is refused. */
+export function sizedOf({ at, size, path, area, rect, circle }) {
+  const how = 'place <kind> --at x,y,z --size <w>x<d> (metres, each side at least ' + SIZE_LEAST_M + ')';
+  if (at === undefined || size === undefined || [path, area, rect, circle].some((v) => v !== undefined)) throw usage(how);
+  const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(size)), p = String(at).split(',').map(Number);
+  if (!m || p.length !== 3 || !p.every(Number.isFinite)) throw usage(how);
+  const [w, d] = [Number(m[1]), Number(m[2])];
+  if (w < SIZE_LEAST_M || d < SIZE_LEAST_M) throw usage(`a size of ${w}x${d} m holds no one: ${how}`);
+  return { rect: `${p[0]},${p[2]},${w},${d}` };
 }
 
 /** The daemon request the arguments make, and the creator named. */
