@@ -42,7 +42,7 @@ for (const platform of ['darwin', 'linux', 'win32']) test(`${platform}: the star
     assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
     assert.match(plist, /<key>AbandonProcessGroup<\/key><true\/>/, 'the processes it starts outlive it');
     assert.doesNotMatch(plist, /StartInterval|KeepAlive/, 'once at login, never again on a timer');
-    assert.match(plist, new RegExp(`<string>${join(home, 'startup', 'launch.sh').replaceAll('.', '\\.')}</string>`));
+    assert.ok(plist.includes(`<string>${join(home, 'startup', 'launch.sh')}</string>`), 'it runs the home\'s launcher');
     assert.deepEqual(calls.map((c) => c.slice(0, 2)), [['launchctl', 'bootout'], ['launchctl', 'bootstrap']]);
   } else if (platform === 'linux') {
     const unit = readFileSync(job.file, 'utf8');
