@@ -68,13 +68,40 @@ async function minute(pids, ms, during = null) {
   });
 }
 
-/** One busy Soul: walks between two points two metres apart and speaks, while `going()`. */
+/** The loose thing a busy Soul carries (soulsimulation/souls#6689): COPIES_CARRY (its id or name) with
+ *  COPIES_ERRAND=carry, else none (it only walks and speaks). */
+function carried() {
+  if (process.env.COPIES_ERRAND !== 'carry') return null;
+  if (!process.env.COPIES_CARRY) throw new Error('COPIES_ERRAND=carry needs COPIES_CARRY (a thing\'s id or name)');
+  return process.env.COPIES_CARRY;
+}
+
+/** Before a busy minute, a Soul that carries holds its thing where it stands: it fetches it (its pick-up walks there)
+ *  and walks back, so the minute's set-downs fall where it stood (the open ground). */
+async function fetchCarried(h, id) {
+  const thing = carried();
+  if (!thing) return;
+  const st = await request(runtimeOf(h.home, id).socket, { op: 'status', peek: true, map: true }).catch(() => null);
+  await command(h, ['act', 'pick_up', thing, '--wait', '--soul', id]);
+  const at = st?.map?.me?.at;
+  if (at) await command(h, ['walk', `${Math.round(at[0] * 10) / 10},${Math.round(at[1] * 10) / 10}`, '--wait', '--soul', id]);
+}
+
+/** One busy Soul: walks between two points two metres apart and speaks, while `going()`. Carrying (`carried`), it
+ *  sets its thing down at the end of each walk and picks it up again: each set-down puts the thing into its parent's
+ *  child list mid-list and each pick-up takes it out, what a world's chunk cuts cost a follower. */
 async function busy(h, id, k, going) {
   const st = await request(runtimeOf(h.home, id).socket, { op: 'status', peek: true, map: true }).catch(() => null);
   const [mx, mz] = st?.map?.me?.at ?? [k * 2, 0];
+  const thing = carried();
   for (let i = 0; going(); i++) {
     const [x, z] = [mx + (i % 2 ? 2 : -2), mz];
-    await command(h, ['walk', `${Math.round(x * 10) / 10},${Math.round(z * 10) / 10}`, '--soul', id]);
+    // Carrying, the walk ends before the thing is set down there.
+    await command(h, ['walk', `${Math.round(x * 10) / 10},${Math.round(z * 10) / 10}`, ...(thing ? ['--wait'] : []), '--soul', id]);
+    if (thing) {
+      await command(h, ['set-down', thing, 'here', '--soul', id]);
+      await command(h, ['act', 'pick_up', thing, '--wait', '--soul', id]);
+    }
     await command(h, ['say', `line ${i} from soul ${k}`, '--soul', id]);
     await sleep(2000);
   }
@@ -88,6 +115,7 @@ async function sample(h, ids, n, ms, log) {
   for (const x of starts) if (!x.ok) log(`start failed: ${x.why}`);
   const allMs = Date.now() - t0;
   const pids = some.map((id) => pidOf(h, id));
+  for (const id of some) await fetchCarried(h, id);
   // Whether the n copies are of one and the same scope: the roots their copies hold (one shared copy could serve all).
   const roots = await Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => JSON.stringify(st?.roots ?? null), () => null)));
   const idle = await minute(pids, ms);
