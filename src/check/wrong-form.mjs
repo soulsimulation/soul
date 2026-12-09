@@ -9,6 +9,7 @@
 // world's moves, the hands' words).
 
 import { offersOf } from './offers.mjs';
+import { rolesOf } from '../together/join.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
 /** The most choices a refusal names. */
@@ -89,9 +90,18 @@ export function missingColon(verb, rest, ctx) {
   return helped('act-missing-colon', `${verb} and its thing are one word, ${one}, with an id, not "${words.join(' ')}"${said(acts)}`, acts);
 }
 
-/** `<form>:<id>` whose thing offers no such form: the nearest things that do, then the thing's own offers. */
+/** `<form>:<id>` whose thing offers no such form: the nearest things that do, then the thing's own offers. A `join` or
+ *  `leave` of a thing with roles (souls#7325: what `to_join` lists, from the same roles, `rolesOf`) is the `join` or
+ *  `leave` command, as `to_join` gives it: its `try`, each role's own command among its choices. */
 export function notOffered(form, id, ctx) {
   const row = ctx.rows.get(id), name = row?.name ?? id, entry = ctx.kinds[row?.entry ?? row?.kind];
+  const roles = rolesOf(entry);
+  if ((form === 'join' || form === 'leave') && roles.length) {
+    const cmds = form === 'leave' ? [`leave ${id}`] : [`join ${id}`, ...roles.map((r) => `join ${id} ${r.role}`)];
+    const acts = cmds.slice(0, CHOICES_MOST).map((command) => ({ command, name }));
+    return Object.assign(new Error(`${form}:${id} is not an act: ${name} is ${form === 'join' ? 'joined' : 'left'} by the ${form} command, not \`act\`: try \`${cmds[0]}\``), {
+      code: 'act-not-offered', reason: 'bad_input', try: { command: cmds[0], name }, ...(acts.length > 1 ? { choices: acts } : {}) });
+  }
   const own = offersOf(id, entry).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
   const elsewhere = actsOnFound(form, '', ctx, true).filter((a) => !a.act.endsWith(`:${id}`));
   const acts = [...elsewhere, ...own.map((o) => ({ act: o.act, name }))].slice(0, CHOICES_MOST);

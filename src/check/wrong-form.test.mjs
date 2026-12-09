@@ -76,6 +76,20 @@ test('an act the thing does not offer: the nearest thing that does is the try, t
   assert.ok(alone.try.act.endsWith(`:${mat.id}`), 'nothing else offers it: the thing\'s own offer');
 });
 
+// souls#7325: a thing `to_join` lists (one with roles) is joined by the `join` command, not by `act join:<id>`: the
+// refusal's try is that command, never one of the thing's other offers (a chess table's `sit`).
+test('join or leave as an act on a thing with roles: the try is the join or leave command, as to_join gives it', () => {
+  const table = { id: id(11), name: 'chess table 11', kind: 'eden:chess_table' };
+  const c = { ...ctx, rows: new Map([...rows, [table.id, table]]), kinds: { ...kinds, 'eden:chess_table': kind('games/chess_table') } };
+  const e = notOffered('join', table.id, c);
+  assert.equal(e.code, 'act-not-offered');
+  assert.deepEqual(e.try, { command: `join ${table.id}`, name: 'chess table 11' });
+  assert.deepEqual(e.choices.map((x) => x.command).slice(1), ['white', 'black'].map((r) => `join ${table.id} ${r}`));
+  assert.match(e.message, /not an act: .* joined by the join command/);
+  assert.deepEqual(notOffered('leave', table.id, c).try, { command: `leave ${table.id}`, name: 'chess table 11' });
+  assert.equal(notOffered('join', mat.id, ctx).try.act?.includes(':'), true, 'a thing with no roles: as before');
+});
+
 test('the codes are the three wrong forms, each a refusal by name', () => {
   assert.deepEqual(CODES, ['act-needs-an-id', 'act-missing-colon', 'act-not-offered']);
 });
