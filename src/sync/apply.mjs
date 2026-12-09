@@ -187,6 +187,17 @@ function plan(ix, e, read) {
   return { nodes, seq };
 }
 
+/** The nodes an entry's changes name (each as `<hex>-<n>`), whether or not it can be applied. */
+export function nodesIn(e) {
+  const out = new Set();
+  for (const c of e.get(7) ?? []) {
+    if (!(c instanceof Map)) continue;
+    const v = c.get(2), id = v instanceof Map ? v.get(1) : v;
+    if (Array.isArray(id)) out.add(idText(id));
+  }
+  return out;
+}
+
 /** Lets go of the order of entries applied (after a sync, whose version holds every entry before it). */
 export function appliedSince(copy) {
   indexOf(copy).order.clear();

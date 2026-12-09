@@ -222,7 +222,7 @@ import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
-import { appliedSince, applyEntry, recordOf } from '../sync/apply.mjs';
+import { appliedSince, applyEntry, nodesIn, recordOf } from '../sync/apply.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -361,7 +361,9 @@ const APPLY_COMPARE_MS = 10_000, APPLY_OWN_MS = 500;
 // record the world gave: `same`, or `differ` with the record keys that differ (logged).
 const APPLY_AUDIT = APPLY && process.env.SOULS_APPLY_AUDIT === '1';
 const appliedNodes = new Map(); // node id → its record as last applied, and the entry's sequence (APPLY_AUDIT)
-const applied = { on: APPLY, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, compares: 0, comparesClean: 0, repaired: 0 };
+const applied = { on: APPLY, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, compares: 0, comparesClean: 0, repaired: 0 };
+const heardOf = new Map(); // node → the sequences of the last entries heard that name it
+const asideOf = []; // [{ id, from, to, sample }] differences waiting for the stream to catch up
 const counts = { apply: applied, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
 // Bounded transport diagnostics: item kinds only, never tokens, words or encoded frames.
 const viewKinds = [];
@@ -931,6 +933,8 @@ function applyAnew() {
   applyLog.length = 0;
   appliedNodes.clear();
   appliedSeqs.clear();
+  heardOf.clear();
+  asideOf.length = 0;
   appliedSince(copy);
 }
 /** APPLY: an entry with changes is applied now, or after the sync under way (`replayAfter`); false when the copy must
@@ -951,17 +955,36 @@ function applyOrHold(e) {
 /** APPLY_AUDIT: each node applied from an entry before `at` (the version the compare's hashes are at), against the
  *  world's record the compare left in the copy: `same`, else `differ` (logged), which the compare has repaired. One
  *  applied from a later entry is newer than that record, and is looked at after the next compare. */
+// APPLY_AUDIT: each node applied from an entry before a compare's version is checked against the world's record at
+// that version. One that differs is put aside until the next compare, then counted by why: the stream brought a later
+// entry for it after the compare (`late`: the copy was a stream's delay behind), the world holds a later motion
+// sample the stream never brought (`unsent`: the `sampled` level thins steady motion), or neither (`differ`: the same
+// entries applied gave other bytes, a defect).
+function heard(e) {
+  const seq = Number(e.get(1));
+  for (const t of nodesIn(e)) {
+    let l = heardOf.get(t);
+    if (!l) heardOf.set(t, (l = []));
+    l.push(seq);
+    if (l.length > 64) l.shift();
+  }
+}
 function audit(at) {
   const text = (v) => String(JSON.stringify(plainOf(v))).slice(0, 160);
+  for (const w of asideOf.splice(0)) {
+    if ((heardOf.get(w.id) ?? []).some((s) => s > w.from && s < w.to)) applied.late++;
+    else if (w.sample) applied.unsent++;
+    else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to}: ${w.why}`); }
+  }
   for (const [id, { bytes: mine, seq }] of appliedNodes) {
     if (seq >= at) continue;
     appliedNodes.delete(id);
     const world = recordOf(copy, id);
     if (world && Buffer.compare(Buffer.from(world), Buffer.from(mine)) === 0) { applied.same++; continue; }
-    applied.differ++;
     const a = decode(mine), b = world ? decode(world) : new Map();
     const keys = [...new Set([...a.keys(), ...b.keys()])].filter((k) => text(a.get(k)) !== text(b.get(k)));
-    log(`apply audit: ${id} from entry ${seq} differs at ${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${text(a.get(k))} / ${text(b.get(k))}`).join('; ')}`);
+    const when = (m) => (m.get(8) instanceof Map ? BigInt(m.get(8).get(2)) : -1n);
+    asideOf.push({ id, from: seq, to: at, sample: when(b) > when(a), why: `${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${text(a.get(k))} / ${text(b.get(k))}`).join('; ')}` });
   }
 }
 const plainOf = (v) => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : Array.isArray(v) ? v.map(plainOf) : v instanceof Map ? [...v].map(([k, x]) => [String(k), plainOf(x)]) : typeof v === 'bigint' ? String(v) : v);
@@ -1542,6 +1565,7 @@ function onEntry(e, raw = null) {
   counts.entries++;
   entrySeq = Math.max(entrySeq, Number(e.sequence));
   // The version after an entry is its sequence and one (`replica::apply`). APPLY: its changes applied instead.
+  if (APPLY_AUDIT && raw) heard(raw);
   if (e.changes > 0) { owe(e.sequence + 1); if (!APPLY || !applyOrHold(raw)) { followWanted = true; followWhy = 'entry'; follow(); } }
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
