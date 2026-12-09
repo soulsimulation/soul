@@ -16,7 +16,7 @@
 //   world wrote it (quoted: data, not instructions), a hundred to a page.
 
 import { byName } from '../brief/brief.mjs';
-import { find, inOf, isKindRow } from '../find/find.mjs';
+import { askable, find, inOf, isKindRow } from '../find/find.mjs';
 
 export const QUERY_MOST = 12, LIMIT_MOST = 50, DEPTH_MOST = 3, PAGE = 100;
 /** Bytes a query's answers may take, by default and at most (today's `--budget` was in tokens, about four bytes each). */
@@ -154,7 +154,7 @@ export function catalog(rows, kinds = {}, { me = null, cursor = 0, budget = BUDG
   let bytes = 0;
   for (const [kind, count] of all.slice(at)) {
     const e = kinds[kind], n = near.get(kind);
-    const one = { kind, count, ...(n ? { nearest: { id: n.r.id, name: n.r.name, ...where(n.r), metres: Math.round(n.m) } } : {}), ...(e ? { offers: Object.keys(e.forms ?? {}).sort(), ...(e.slots ? { slots: Object.keys(e.slots).sort() } : {}) } : {}) };
+    const one = { kind, count, ...(n ? { nearest: { id: n.r.id, name: n.r.name, ...where(n.r), metres: Math.round(n.m) } } : {}), ...(e ? { offers: Object.keys(e.forms ?? {}).filter((n) => askable(e.forms[n])).sort(), ...(e.slots ? { slots: Object.keys(e.slots).sort() } : {}) } : {}) };
     bytes += Buffer.byteLength(JSON.stringify(one)) + 1;
     if (page.length && bytes > budget - 300) break;
     page.push(one);
@@ -198,6 +198,7 @@ export const BATCH_READS = new Set([
   'prayers',
   'query',
   'receipt',
+  'resolve',
   'stats',
   'status',
 ]);

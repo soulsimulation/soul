@@ -26,6 +26,8 @@
 //   within 1 s, holding its own writes, is current already; a copy nothing confirmed for 3 to 5 s is compared unasked):
 //     {"op":"look"}                       the brief (`../brief/brief.mjs`)
 //     {"op":"find","words":"..."}         one search over the copy (`../find/find.mjs`)
+//     {"op":"resolve","words":"..."}      souls#7175: the find, each answer ready to act on: its place, contents, state and
+//                                         acts as commands (`../find/resolve.mjs`), in one call
 //     {"op":"act","verbs":["a","b"]}      a ranked list: the first is the act, the rest its fallbacks, each on `target`
 //     {"op":"wait","seconds":30}          returns when something addressed to this Soul happened, or at the timeout
 //   and C4's (#3368), each sent once as `act` is, its answer arriving as an event (`answer` 1 is a receipt):
@@ -173,6 +175,7 @@ import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
 import { changedBetween, decode, forgetTaken, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
+import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
@@ -211,7 +214,7 @@ import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { JOIN_NEAR_M, busyIn, crewLoad, freeText, memberNext, openNear, toJoinLines, wantedNear } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
-import { due, onEvent as dueOnEvent, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
+import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
 import { planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
@@ -225,7 +228,8 @@ import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
-import { converse, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
+import { converse, followSoul, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
+import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
@@ -887,7 +891,7 @@ function onText(text, sock) {
   mail.set(m.id, m);
   mailGot.set(m.id, Date.now());
   log(`message ${m.id}`); // never its words
-  note({ kind: 'mail', id: m.id, text: String(m.text), at: m.at });
+  note({ kind: 'mail', id: m.id, text: String(m.text), at: m.at, ...meantFor(m) });
 }
 
 /**
@@ -1380,6 +1384,8 @@ const MOVE_ENDED = 'souls:move-ended', awayEnded = [];
 const afarEnded = [];
 /** #5152 follow-up: my sits by kind's ends from the open ground, naming the place of the seat, newest last ({sequence, words}). */
 const satEnded = [];
+/** souls#7183: the follows seen open, by their order's intent ({ who, whom }), so their ends are told. */
+const follows = new Map();
 /** 0.133: the newest entry sequence this daemon has seen, and the receipts waiting for an entry. */
 let entrySeq = -1;
 const entryWaiters = [];
@@ -1406,6 +1412,11 @@ function onEntry(e) {
     if (sat) { satEnded.push({ sequence: Number(e.sequence), words: sat }); if (satEnded.length > 20) satEnded.shift(); }
   }
   for (const w of entryWaiters.splice(0)) w();
+  // souls#7183: who began or stopped following this Soul, and the end of its own follow, for the stream.
+  if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended')) {
+    const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
+    for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...n, sequence: e.sequence });
+  }
   // A walk of mine the world's ladder ended (N1): what it waited for, for that walk's receipt (stuck.mjs).
   for (const ev of events) {
     const s = ev.name === ORDER_ENDED ? stuckOf(ev, [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean)) : null;
@@ -1835,6 +1846,7 @@ const OPS = new Set([
   'receipt',
   'act-end-line',
   'redo',
+  'resolve',
   'reflex',
   'say',
   'space',
@@ -1975,7 +1987,7 @@ async function answer(req, conn = null) {
       if (handed.length) saveWakes();
       const got = events.splice(0), served = new Set(serving.values());
       heardSince.length = 0;
-      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}) }));
+      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       markRead(open.map((m) => m.id));
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
       return closing({ ok: true, connected: signedIn, open, events: got, inbox: inbox.view(), ...said, ...(handed.length ? { wakes: handed, inbox: inbox.view() } : {}),
@@ -2000,7 +2012,7 @@ async function answer(req, conn = null) {
       while (signedIn && mail.size === 0 && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < until) await sleep(50);
       const now = Date.now(), queued = nextQueue.hand(now, queueOpts({ start: true, via: 'next' })), woke = handWakes();
       const served = new Set(serving.values());
-      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}) }));
+      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       // Taken, as R13 takes for any other command of the turn.
       awayControl.ownerConfirm(); lastCommand = now;
       markRead([...handedMail, ...open.map((m) => m.id)]);
@@ -2113,6 +2125,15 @@ async function answer(req, conn = null) {
           metres, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true });
       }, { age });
     }
+    case 'resolve': {
+      // souls#7175: an owner's words to the things meant, ready to act on, from the copy as `find` reads it
+      const limit = req.limit == null ? RESOLVE_LIMIT : Number.isInteger(req.limit) && req.limit >= 1 && req.limit <= RESOLVE_MOST ? req.limit : null;
+      if (limit === null) return { ok: false, code: 'resolve.limit', detail: `limit is 1 to ${RESOLVE_MOST}` };
+      if (!String(req.words ?? '').trim()) return { ok: false, code: 'resolve.words', detail: 'resolve "<your owner\'s words>"' };
+      const age = await readAge(req);
+      if (!age.stale && ws) publicNames.hydrate(ws, performance.now() + SYNC_WITHIN).catch((e) => log(`public names: ${String(e.message ?? e).slice(0, 160)}`));
+      return closing({ ok: true }, (rows) => ({ asked: String(req.words).slice(0, 200), ...readyIn(rows, req.words, { limit }) }), { age });
+    }
     case 'wait': {
       const ms = Math.min(Math.max(Number(req.seconds ?? 30), 0), WAIT_MOST_S) * 1000, until = Date.now() + ms;
       // R13: the queued wakes are handed as one delivery when the budget allows; over it, they wait for it to.
@@ -2146,7 +2167,7 @@ async function answer(req, conn = null) {
       // A cursor past this daemon's newest is a former daemon's (a restart): read from the open messages again.
       const from = req.since === undefined || Number(req.since) > eventN ? undefined : Math.max(Number(req.since) || 0, 0);
       const since = from ?? eventN;
-      let got = from === undefined ? [...mail.values()].map((m) => ({ kind: 'mail', id: m.id, text: String(m.text), at: m.at })) : fresh(since);
+      let got = from === undefined ? [...mail.values()].map((m) => ({ kind: 'mail', id: m.id, text: String(m.text), at: m.at, ...meantFor(m) })) : fresh(since);
       // R5: the wakes the owner's rules queued are handed here too, as `wait` hands them, within the budget.
       const gone = () => conn?.destroyed === true;
       let handed = gone() ? [] : handWakes();
@@ -2183,7 +2204,7 @@ async function answer(req, conn = null) {
       if (replay && req.replay !== false) {
         const served = new Set(serving.values());
         // K25: the messages the queue gives a new stream: not those taken, nor those `next` handed and not yet taken.
-        if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine(m, { serving: served.has(m.id), replay: true })), true));
+        if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine({ ...m, ...meantFor(m) }, { serving: served.has(m.id), replay: true })), true));
         if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
       } else if (!replay) lines = streamClaims(streamLines(since, kinds), false);
       const gone = () => conn?.destroyed === true;
@@ -2469,6 +2490,7 @@ async function answer(req, conn = null) {
     case 'give': return give(req);
     case 'carry': return carry(req);
     case 'join': return joinActivity(req);
+    case 'follow': return followSoul(req);
     case 'look-set': {
       // G3: the Soul's own look on its default body (`life:look`, G2): its params' bytes as T8's words shape.
       const params = String(req.params ?? '');
@@ -2727,7 +2749,7 @@ const inFlight = new Set();
 
 /** The file's entries, read again only when it changed; a line that does not parse is logged once and inert. */
 function intentions() {
-  return [...scheduleNow().map(e => ({ intentionId: e.id, kind: 'schedule', reason: e.wake ?? e.acts.join(' '), setAt: e.setAt ?? null,
+  return [...scheduleNow().map(e => ({ intentionId: e.id, kind: 'schedule', reason: doWords(e), setAt: e.setAt ?? null,
     status: state.schedule.marks[e.key]?.missed ? 'missed' : state.schedule.marks[e.key] ? 'due-or-sent' : 'waiting' })),
     ...wakes.rules.map(r => ({ intentionId: r.id, kind: 'wake', reason: r.why ?? 'Event wake', setAt: r.setAt ?? null, status: 'watching' }))];
 }
@@ -2780,6 +2802,7 @@ async function fireEntry(e, now, late, moment = false) {
       for (const w of wakers.splice(0)) w();
       return;
     }
+    if (e.plan) { startRoutine(e, now, late); return; }
     awayControl.authorize(null, true);
     let keep, dropped;
     if (moment) {
@@ -2817,6 +2840,38 @@ async function fireEntry(e, now, late, moment = false) {
   } finally {
     inFlight.delete(e.key);
   }
+}
+
+/**
+ * souls#7159: a routine's occurrence starts its plan (the plan's runner runs it, no turn of the agent's), marked on disk
+ * first so a restart never starts it twice. A plan under way that is not this routine's own paused run is never
+ * replaced: the occurrence is `busy`, told as a missed one is.
+ */
+function startRoutine(e, now, late) {
+  const s = state.schedule, p = plans.plan;
+  const busy = p && (p.status === 'running' || (p.status === 'paused' && p.routine?.entry !== e.id)) ? p.id : null;
+  if (busy) {
+    s.marks[e.key] = { at: now, busy };
+    const missed = { ...shownEntry(e), busy, say: `not started: plan ${busy} was under way` };
+    s.missed.push(missed);
+    wakes.merge([{ rule: e.key, intentionId: e.id, why: `routine ${e.name ?? e.id} not started: a plan was under way`, count: 1, at: now, missed,
+      intention: { words: doWords(e), setAt: e.setAt ?? null }, priority: 'promises' }]);
+    state.wake = wakes.snapshot();
+    save();
+    log(`schedule: routine ${e.name ?? e.id} not started: plan ${busy} under way`);
+    return;
+  }
+  s.marks[e.key] = { at: now, plan: null, late };
+  save();
+  try {
+    const r = plans.op({ do: 'set', steps: e.plan, routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}) } });
+    s.marks[e.key].plan = r.plan.id;
+    log(`schedule: routine ${e.name ?? e.id} started as plan ${r.plan.id} (${late} ms after its moment)`);
+  } catch (err) {
+    s.marks[e.key] = { at: now, failed: err.code ?? 'refused' };
+    log(`schedule: routine ${e.name ?? e.id} not started (${err.code ?? err.message})`);
+  }
+  save();
 }
 
 /** Each second: the beat (a gap is the daemon off or the machine asleep), then the real times that have come. */
@@ -2860,10 +2915,11 @@ function beat() {
       const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
       s.missed.push(missed);
       wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: m.e.wake ?? m.e.acts.join(' '), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
+        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
       state.wake = wakes.snapshot();
     } else s.dropped++;
   }
+  if ((missed.length || fire.length) && pruneOccurrences(scheduleNow(), s.marks)) beatSaved = 0;
   if (missed.length || now - beatSaved >= BEAT_SAVED_MS) { beatSaved = now; save(); }
   for (const f of fire) fireEntry(f.e, now, f.late);
   scheduleWorld(now, off);
@@ -2902,7 +2958,7 @@ function scheduleWorld(now = Date.now(), off = null) {
       const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
       s.missed.push(missed);
       wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: m.e.wake ?? m.e.acts.join(' '), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
+        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
       state.wake = wakes.snapshot();
     } else s.dropped++;
   }
@@ -2915,7 +2971,7 @@ function scheduleWorld(now = Date.now(), off = null) {
   if (prepared === next && isCurrent(ageNow(), CURRENT_MS)) {
     for (const e of scheduleNow()) {
       const k = markKey(e, s.targets[e.key]);
-      if (!s.marks[k] && s.targets[e.key]?.realMs === next && !e.wake) ready.set(k, { version: copyVersion, ...checkOf(e, true) });
+      if (!s.marks[k] && s.targets[e.key]?.realMs === next && e.acts) ready.set(k, { version: copyVersion, ...checkOf(e, true) });
     }
   }
   const prepare = () => { prepared = next; refresh(); };
@@ -3069,9 +3125,35 @@ const daemon = {
 // (`tied`, `unmatched`, `read`), never this Soul's own body, for an act that names its thing.
 const findIn = (words, verb, self) => { const rows = rowsOf(copy); return find(rowsWithPlaces(namedRows(rows), heldKinds()), words, { verb, kinds: heldKinds(), self,
   metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined }); };
+/**
+ * souls#7175: `words` as the copy's things meant, made ready (`find/resolve.mjs`): find's answer, each with its place,
+ * what it is on and holds, its state and its acts. `verb`: only things that offer it (`find`'s own).
+ */
+function readyIn(rows, words, { limit = RESOLVE_LIMIT, verb = null } = {}) {
+  const metres = metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined, kinds = heldKinds();
+  const all = rowsWithPlaces(namedRows(rows), kinds), kids = new Map();
+  for (const r of rows.values()) if (r.parent != null) (kids.get(r.parent) ?? kids.set(r.parent, []).get(r.parent)).push(r);
+  const answer = find(all, words, { limit, self: ME, path: true, metres, kinds, spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true,
+    ...(verb ? { verb } : {}) });
+  return resolved(answer, { rows: all, kinds, kids: (id) => kids.get(id) ?? [], self: ME });
+}
+/** souls#7175: what an owner's message `m` means in the copy now (`meant`), each row with the act to send for it; none
+ *  when its words name nothing here. Never stops the message: a search that throws is logged and gives none. */
+function meantFor(m) {
+  try {
+    const rows = rowsOf(copy);
+    if (!rows.size || !String(m.text ?? '').trim()) return {};
+    const meant = meantOf(readyIn(rows, String(m.text).slice(0, 500), { limit: MEANT_MOST }).found, m.text, { forId: m.id });
+    return meant.length ? { meant } : {};
+  } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return {}; }
+}
+/** souls#7175: `<verb>:<words>` refused (several, or a word dropped): the things meant that offer it, ready, as `choices`. */
+const readyChoices = (verb, words) => {
+  try { return meantOf(readyIn(rowsOf(copy), words, { limit: MEANT_MOST, verb: String(verb).replace(/-/g, '_') }).found, `${verb} ${words}`); } catch { return []; }
+};
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
-bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, state, unhex, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });

@@ -113,8 +113,11 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     [since, daemon] = [same ? got.cursor : undefined, got.daemon];
     let batch = 0;
     for (const l of got.lines ?? []) {
-      // A message is printed once per stream; replayed again only to a new stream (a restarted watcher).
+      // A message is printed once per stream; replayed again only to a new stream (a restarted watcher). So is a wake,
+      // by its id (souls#7158: a daemon restarted under the stream replays its unhandled wakes, twice, as the reads
+      // after a restart start from the replay again).
       if (l.kind === 'mail') { if (printed.has(l.id)) continue; printed.add(l.id); }
+      else if (l.wakeId) { const k = `wake:${l.wakeId}`; if (printed.has(k)) continue; printed.add(k); }
       // One `update` line per version; the move's own is said by the client it moved to.
       if (l.kind === 'update') { if (l.to && (toldTo.has(l.to) || l.to === to)) continue; if (l.to) toldTo.add(l.to); }
       line(l); batch++;

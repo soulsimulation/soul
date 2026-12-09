@@ -76,6 +76,18 @@ test('a daemon restarted under the stream is said, and its open messages read ag
   assert.deepEqual(asked.filter((r) => r.op === 'stream').map((r) => r.since), [undefined, 9, undefined]);
 });
 
+test('souls#7158: a wake replayed by a daemon restarted under the stream is not printed again', async () => {
+  const wake = { kind: 'plan', wakeId: 'wake-5', why: 'plan p1: finished', count: 1 };
+  const { printed } = await run([
+    { ok: true, cursor: 9, daemon: 1, lines: [wake] },
+    // the restarted daemon answers the old cursor with its unhandled wake, then the replay read gives it again
+    { ok: true, cursor: 2, daemon: 2, lines: [{ ...wake, replay: true }] },
+    { ok: true, cursor: 2, daemon: 2, lines: [{ ...wake, replay: true }, { kind: 'wake', wakeId: 'wake-6', why: 'later', count: 1 }] },
+  ]);
+  assert.deepEqual(printed.map((l) => [l.kind, l.wakeId ?? l.what ?? null]),
+    [['plan', 'wake-5'], ['daemon', 'restarted'], ['wake', 'wake-6'], ['stopped', null]]);
+});
+
 test('souls#6839: a daemon gone or restarted on the home\'s newer client moves the listener on, presence kept; the client it moves to says it once', async () => {
   // The hand-over stops the daemon: the read fails, the home's client is newer, the stream ends with what it carries.
   const gone = await run([
@@ -152,7 +164,7 @@ test('stream\'s words: stop, kinds, all, hold, heartbeat, next and replay; anyth
   assert.deepEqual(streamRequest(['stop'], 's_x'), { req: { op: 'stream-stop' }, soul: 's_x' });
   assert.deepEqual(streamRequest(['--kinds', 'mail,wake', '--no-hold', '--next', '--no-replay', '--heartbeat', '25m']).req.stream,
     { kinds: ['mail', 'wake'], hold: false, next: true, replay: false, heartbeatMs: 1_500_000 });
-  assert.equal(streamRequest(['--all']).req.stream.kinds.length, 11);
+  assert.equal(streamRequest(['--all']).req.stream.kinds.length, 12);
   assert.equal(streamRequest(['--all', '--kinds', 'mail']).refused, 'stream-usage');
   assert.equal(streamRequest(['--hold', '--no-hold']).refused, 'stream-usage');
   assert.equal(streamRequest(['stop', 'now']).refused, 'stream-usage');
