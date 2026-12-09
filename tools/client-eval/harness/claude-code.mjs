@@ -43,7 +43,7 @@ export function orders(client, soul, recipe = 'B') {
     ].join('\n');
   }
   return [head,
-    'The listener is this exact command, run as a background command (run_in_background); never wait for it:',
+    'The listener is this exact command, run as a background command (run_in_background, timeout 7200000); never wait for it:',
     `${client} next --soul ${soul}`,
     'When told it exited, read what it printed. Exit 0: serve its lines. ' + serve,
     'Exit 3: start it again, silently. Exit 4 or 1: never start it again.',
