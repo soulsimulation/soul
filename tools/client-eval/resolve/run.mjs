@@ -21,7 +21,7 @@
 // carries first.
 //
 // `--mail` (after): the world test. The owner writes "sit on the bench by the pond"; the open message's first `meant`
-// act, sent as it is, must end `done`.
+// act is a sit, and sent as it is, it ends `done`.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -159,7 +159,7 @@ async function mailCheck(w, home) {
   }
   if (!open) throw new Error(`mail: the message ${id} never reached the Soul`);
   const act = open.meant?.[0]?.act;
-  if (!act) throw new Error(`mail: the message carries no meant act: ${JSON.stringify(open).slice(0, 400)}`);
+  if (!/^act sit:/.test(act ?? '')) throw new Error(`mail: the message's first meant act is no sit: ${JSON.stringify(open).slice(0, 400)}`);
   const { spawnSync } = await import('node:child_process');
   const words = act.split(' ').slice(1);
   const r = spawnSync(process.execPath, [join(here, '../../../src/cli/souls.mjs'), 'act', ...words, '--soul', w.soul], { env: { ...process.env, SOULS_HOME: home }, encoding: 'utf8', timeout: 120_000 });

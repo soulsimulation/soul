@@ -73,8 +73,8 @@ export const MEANT_MOST = 3;
 /**
  * souls#7175: the ready answers `found` (from `resolved`) as an owner's message carries them (`meant`): at most
  * MEANT_MOST rows, each with its place and state and `act`, the one command to send for it: the act its words ask
- * for when one of the thing's acts goes by a word of theirs ("sit on the bench" is `sit:<id>`), else its first. An
- * act that takes a value it names only as a placeholder is not sent as it is, so it is not chosen. `forId` is the
+ * for when one of the thing's acts goes by a word of theirs ("sit on the bench" is `sit:<id>`), else its first. A
+ * value an act may leave out is left out; an act that must be given a value is not sent as it is, so not chosen. `forId` is the
  * message the act serves (`--for`); `--wait` asks for its end.
  */
 export function meantOf(found, words, { forId = null, most = MEANT_MOST } = {}) {
@@ -82,7 +82,8 @@ export function meantOf(found, words, { forId = null, most = MEANT_MOST } = {}) 
   const verb = (a) => /^act ([a-z][a-z_-]*):/.exec(a)?.[1] ?? null;
   const asked = (a) => { const v = verb(a); return Boolean(v) && (said.has(v) || said.has(v.split(/[_-]/)[0])); };
   return (found ?? []).slice(0, most).map((f) => {
-    const sendable = (f.acts ?? []).filter((a) => !a.includes('<'));
+    // a value it may leave out (`[seat=<left|right>]`) is left out; one it must be given is a placeholder still
+    const sendable = (f.acts ?? []).map((a) => a.replace(/\s+\[[^\]]*\]/g, '')).filter((a) => !a.includes('<'));
     const pick = sendable.find(asked) ?? sendable[0] ?? null;
     const act = pick && pick.startsWith('act ') ? `${pick}${forId ? ` --for ${forId}` : ''} --wait` : pick;
     return { id: f.id, name: f.name, ...(f.scale ? { scale: f.scale } : {}), ...(f.in ? { in: f.in } : {}), ...(f.metres !== undefined ? { metres: f.metres } : {}),

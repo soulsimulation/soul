@@ -130,7 +130,7 @@ test('a word before the one wanted that a name holds before a word between is no
 
 test('meant: at most three rows, each with the act its words ask for, sent for the message', () => {
   const found = [
-    { id: 'b-1', name: 'bench-north', scale: 'thing', in: 'Park', metres: 4, state: ['free'], acts: ['act b-1', 'act sit:b-1', 'act paint:b-1 colour=<text>'] },
+    { id: 'b-1', name: 'bench-north', scale: 'thing', in: 'Park', metres: 4, state: ['free'], acts: ['act b-1', 'act sit:b-1 [seat=<left|right>]', 'act paint:b-1 colour=<text>'] },
     { id: 's-1', name: 'Ana', scale: 'soul', doing: 'sitting', acts: ['act walk:s-1', 'converse start Ana "<words>"'] },
     { id: 'p-1', name: 'pond', scale: 'thing', acts: ['act paint:p-1 colour=<text>'] },
     { id: 'x-1', name: 'four', acts: [] },
