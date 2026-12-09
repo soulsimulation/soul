@@ -38,6 +38,8 @@ const ASK_MS = 4000, TAKE_MS = 2500, STOPS_KEPT = 50;
 
 const bytes = (s) => Buffer.byteLength(s);
 const line = (v) => JSON.stringify(v);
+/** A field that says something: not empty, nor an object of empty lists (a `changed` with no names). */
+const says = (v) => (Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.values(v).some(says) : v !== undefined && v !== null && v !== '');
 const quiet = async (p) => { try { return await p; } catch { return null; } };
 
 /** A request to a Soul's running client only: null when none runs (a hook never starts one). */
@@ -102,7 +104,7 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
       rows.push(...words.map((m) => line({ soul: name, kind: 'mail', id: m.id, text: m.text, at: m.at })));
       rows.push(...lines.map((l) => line({ soul: name, ...l })));
       // what each read handed once (a reflex fired, a schedule missed, a restart recovered): said here, not lost
-      for (const a of [st, t]) for (const k of ['missed', 'changed', 'recovered']) if (a?.[k]) rows.push(line({ soul: name, [k]: a[k] }));
+      for (const a of [st, t]) for (const k of ['missed', 'changed', 'recovered']) if (says(a?.[k])) rows.push(line({ soul: name, [k]: a[k] }));
     }
     if (!rows.length) return null;
     return { context: fit(`Souls: your owner's words wait unserved, and lines came for their Souls since your last turn. Serve each message first: an act with --for its id, or \`${client} ack <id> "<reply>" --close done\`.`, rows, PROMPT_MOST) };
@@ -115,7 +117,7 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
       if (!(check?.mail > 0)) continue;
       const st = await ask(s.id, { op: 'status', cast: true });
       for (const m of unserved(st)) open.push({ soul: s, m, try: st.owner?.try ?? null });
-      for (const k of ['missed', 'changed', 'recovered']) if (st?.[k]) also.push(line({ soul: s.name ?? s.id, [k]: st[k] }));
+      for (const k of ['missed', 'changed', 'recovered']) if (says(st?.[k])) also.push(line({ soul: s.name ?? s.id, [k]: st[k] }));
     }
     const kept = open.filter(({ soul, m }) => (stops?.count(soul.id, m.id) ?? 0) < STOPS_MOST);
     if (!kept.length) return null;

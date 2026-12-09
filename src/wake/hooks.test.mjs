@@ -76,6 +76,8 @@ test('souls#7210: the owner\'s prompt carries their unserved words and the lines
   assert.deepEqual(kept.asked.map(([, op]) => op), ['status', 'turn']);
   // what the reads handed once is said, not lost: what was heard, a reflex that fired, a restart recovered
   for (const said of ['Oriel: hello there', '"reflexes":["r1"]', '"recovered"']) assert.ok(lines.context.includes(said), said);
+  const empty = asker({ [A]: { status: { ok: true, connected: true, waiting: { items: 1, wakes: 0 } }, turn: { ok: true, items: [{ kind: 'heard', text: 'x' }], changed: { names: [] } } } });
+  assert.doesNotMatch((await hookAnswer('prompt', { souls: souls(), ask: empty.ask })).context, /"changed"/, 'an empty change says nothing');
   // a client not signed in is never sent `turn` (its answer could come after the hook is gone, its lines taken)
   const off = asker({ [A]: { status: { ok: true, connected: false, waiting: { items: 1, wakes: 0 } }, turn: { ok: true, items: [{ kind: 'heard' }] } } });
   assert.equal(await hookAnswer('prompt', { souls: souls(), ask: off.ask }), null);
