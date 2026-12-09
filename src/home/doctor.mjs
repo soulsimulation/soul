@@ -21,6 +21,8 @@
 //   home-elsewhere     souls#6570, never a fault (beside the problems, in `also`; `healthy` and --fix do not see it): an
 //                      older home than the one beside the client that was run, by its folder, its Souls' names and the
 //                      one command that moves them (`import <folder>`, elsewhere.mjs); and a Soul left part-way in a move
+//   owner-notes        souls#7207, never a fault (in `also`): a line of the owner's notes, `~/souls/owner.md`, that runs
+//                      a command this client no longer answers
 //
 // Everything a repair replaces or removes is kept first under `doctor/<when>/`. A Soul's folder, its memory and every
 // login stay as they are: `credentials.json` is never read for more than which Soul holds a login where.
@@ -34,6 +36,7 @@ import { call } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { clientVersions, keptStanding } from '../upgrade/served.mjs';
 import { notStartedSinceBoot, startupOf } from './startup.mjs';
+import { OWNER_NOTES, ownerNotes, staleNoteLines } from '../help/pages.mjs';
 
 export const LAST_GOOD = 'config.last-good.json';
 const CONFIG = 'config.json';
@@ -218,7 +221,7 @@ export async function diagnose(home, options = {}) {
       fix: `\`${CLI} doctor --fix\` keeps it and removes it; the Soul's client starts from an empty state and syncs again from the world (its wake rules and queue are lost).` });
   }
   problems.push(...clientProblems(home));
-  const also = await elsewhere(home, options);
+  const also = [...await elsewhere(home, options), ...ownerNoteLines(home, options.commands)];
   if (!config) return { problems, worlds: [], also, ...(notes.length ? { notes } : {}) };
 
   const { held, earlier } = logins(home), worlds = isObject(config.worlds) ? config.worlds : {}, good = lastGood(home);
@@ -273,6 +276,17 @@ async function elsewhere(home, { own, list, platform } = {}) {
     const { olderHomes, ownHome } = await import('./elsewhere.mjs');
     return olderHomes({ home, own: own === undefined ? ownHome() : own, ...(list ? { list } : {}), ...(platform ? { platform } : {}) });
   } catch { return []; }
+}
+
+/**
+ * souls#7207: a line of the owner's notes (`~/souls/owner.md`, printed after the core by `help skill`) that runs a
+ * command this client no longer answers: named beside the problems, never a fault; doctor never writes the file.
+ */
+function ownerNoteLines(home, commands) {
+  const bytes = commands ? ownerNotes(home) : null;
+  if (!bytes) return [];
+  return staleNoteLines(bytes.toString('utf8'), commands).map(({ line, command }) => ({ case: 'owner-notes', line, command,
+    say: `Line ${line} of your owner's notes (${OWNER_NOTES}) uses \`${command}\`, which this client no longer answers.` }));
 }
 
 /** souls#6347: on Windows the mode of credentials.json says nothing, so doctor says it relies on the user folder: a note, never a fault. */

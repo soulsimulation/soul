@@ -161,7 +161,7 @@ function inventory(h) {
   return {
     keep: { souls, names: souls.map((s) => cfg.souls?.[s]?.name ?? null), worlds: cfg.worlds, credentials: sha(read(join(h.home, 'credentials.json'))), soulFiles,
       // The owner's settings: all of config.json but the client's record and the news feeds' own bookkeeping.
-      settings: Object.fromEntries(Object.entries(cfg).filter(([k]) => !['client', 'previousClient', 'previousSkill', 'skippedClient', 'clientSite', 'clientLib', 'souls', 'worlds', 'feeds'].includes(k))) },
+      settings: Object.fromEntries(Object.entries(cfg).filter(([k]) => !['client', 'previousClient', 'previousSkill', 'skippedClient', 'clientSite', 'clientLib', 'skillSha256', 'skillEdited', 'souls', 'worlds', 'feeds'].includes(k))) },
     counts: { homes: homes.length, folderClients: folderClients.length, inUse: version(join(h.home, 'bin', 'eden.mjs')), folderVersions: folderClients.map((n) => version(join(h.folder, n))),
       keptBack: bin.filter((f) => /^eden-.+\.mjs$/.test(f)).length, unpacked: (existsSync(join(h.home, 'bin', 'client')) ? readdirSync(join(h.home, 'bin', 'client')) : []).filter((d) => !d.includes('.tmp')).length,
       skillFiles: Object.values(skills).reduce((a, b) => a + b, 0), skillsPerApp: skills, skillVersions: [...new Set(skillVersions)], processes: procs.length, processesPerSoul: Math.max(0, ...souls.map((s) => procs.filter((x) => x.soul === s).length)) },
