@@ -2,7 +2,9 @@
 // process runs by itself, with no model turn between them. One plan per Soul, at most 20 steps, dropped at its end time
 // (24 hours unless given).
 //
-//   plan '<step>' '<step>' ... [--ends <n>s|m|h]     a new plan (it replaces the one before)
+//   plan '<step>' '<step>' ... [--ends <n>s|m|h] [--for <message id>]
+//                                                    a new plan (it replaces the one before); `--for`: it serves that
+//                                                    owner's message, closed done at its end (failed at its end time)
 //   plan                                             the plan and the step it is on
 //   plan go [--skip]                                 answer a hand-back: carry on (send a refused step again), or skip it
 //   plan stop                                        end it
@@ -146,7 +148,7 @@ export function stateOf(p) {
     done: p.done.map((d) => ({ step: d.n + 1, ...(d.skipped ? { skipped: true } : {}), ...(d.lateMs ? { lateMs: d.lateMs } : {}), ...(d.found ? { found: d.found } : {}),
       ...(d.resolved ? { resolved: d.resolved } : {}) })),
     left: p.steps.slice(p.step + (p.status === 'done' ? 0 : 1)).map((x) => x.text),
-    ends: iso(p.endsAt),
+    ends: iso(p.endsAt), ...(p.for !== undefined ? { for: p.for } : {}),
   };
 }
 
