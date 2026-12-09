@@ -272,6 +272,8 @@ export function requestOf(argv, env = process.env) {
   if (op === 'find') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); if (opts.in) req.in = opts.in; if (opts.verb) req.verb = opts.verb; if (opts.state) req.state = opts.state; }
   if (op === 'act' || op === 'can') req.acts = rest.map(forSeconds);
   if ((op === 'act' || op === 'object') && opts.for !== undefined) req.for = opts.for;
+  // souls#7174: an act not waited for answers at once with its sequence; its end comes to the listener as a line.
+  if (op === 'act' && !waits) req.endLine = true;
   if (op === 'inspect') req.this = rest[0];
   // K11: `browse [<id>]` and `catalog`, a page from --cursor.
   if (op === 'browse') {
@@ -350,7 +352,9 @@ export function requestOf(argv, env = process.env) {
     if (first === undefined || first === 'list') return { req: { op: 'plan', do: 'list' }, soul: opts.soul };
     if (first === 'go' && words.length === (skip ? 2 : 1)) return { req: { op: 'plan', do: 'go', skip }, soul: opts.soul };
     if (first === 'stop' && words.length === 1) return { req: { op: 'plan', do: 'stop' }, soul: opts.soul };
-    return { req: { op: 'plan', do: 'set', steps: words, ...(ends ? { endsMs: ends } : {}) }, soul: opts.soul };
+    // souls#7174: `--for <message id>`: the plan serves that message (an owner's new ask replaces the plan in one
+    // command); its end closes it.
+    return { req: { op: 'plan', do: 'set', steps: words, ...(ends ? { endsMs: ends } : {}), ...(opts.for !== undefined ? { for: opts.for } : {}) }, soul: opts.soul };
   }
   // K30: the Soul's reflexes; an add needs the owner's yes and is refused with the question to ask.
   if (op === 'reflex') {

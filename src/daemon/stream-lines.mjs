@@ -3,6 +3,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { achievedOf } from '../stats/trace.mjs';
 import { saysName } from '../wake/wake.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members and the calendar. */
@@ -20,37 +21,57 @@ const PHASES = ['', 'done', 'refused', 'accepted', 'resolved', 'unread'];
 /** What an agent does with an owner's message (the skill's "serve each open message in one call"). */
 export const serveOf = (id) => `act <act> --for ${id}, or ack ${id} "<reply>" --close done|failed`;
 
+/**
+ * souls#7174: a line that should interrupt the agent's current course is `urgent: true` with what to do (`try`): the
+ * owner's new words (until an act or a plan serves them), its name said or a whisper, an act of its own the world
+ * refused, a wake, a plan or routine that stopped for the agent. Any other line has no `urgent`: it is an update.
+ */
+const URGENT = (t) => ({ urgent: true, try: t });
+
 /** An owner's message as a line: `serving` when an act already serves it. */
 export function mailLine(m, { serving = false, replay = false } = {}) {
-  return { kind: 'mail', id: m.id, text: String(m.text), at: m.at, serving, serve: serveOf(m.id), ...(replay ? { replay: true } : {}) };
+  return { kind: 'mail', id: m.id, text: String(m.text), at: m.at, serving, serve: serveOf(m.id), ...(serving ? {} : URGENT(serveOf(m.id))), ...(replay ? { replay: true } : {}) };
 }
+
+/** What a plan's hand-back asks of the agent: a stop it must answer is urgent; its end, or a pause for the owner's
+ *  message (that message is the urgent line), is an update. */
+const PLAN_URGENT = new Set(['refused', 'overdue', 'unconfirmed', 'wake']);
+const planTry = (plan) => (plan.what === 'wake' ? 'plan go | plan stop | plan \'<step>\' ... (a new plan)' : 'plan go | plan go --skip | plan stop');
 
 /** A wake handed to the owner's reader as a line: its id (stable across restarts), what fired it and why. */
 export function wakeLine(w, { replay = false } = {}) {
   return { kind: 'wake', wakeId: w.wakeId ?? null, ...(w.rule ? { rule: w.rule } : {}), ...(w.intentionId && w.intentionId !== w.rule ? { intention: w.intentionId } : {}),
     why: w.why ?? null, count: w.count ?? 1, ...(w.untrusted ? { untrusted: true } : {}), ...(replay ? { replay: true } : {}),
     // K28: a plan's hand-back is a `plan` item with the plan's state; a filter's wake says what it finds now.
-    ...(w.plan ? { kind: 'plan', plan: w.plan } : {}), ...(w.filter ? { filter: w.filter } : {}) };
+    ...(w.plan ? { kind: 'plan', plan: w.plan } : {}), ...(w.filter ? { filter: w.filter } : {}),
+    // souls#7174: a wake is a change the agent asked to hear of; a plan's only when it stopped for the agent.
+    ...(!w.plan ? URGENT('look, then act on why, or end the turn') : PLAN_URGENT.has(w.plan.what) ? URGENT(planTry(w.plan)) : {}) };
 }
 
 /**
  * One logged event `e` as a line, or null when no line shows it. `ctx`: `name` (this Soul's given name, for words
- * that call it), `forOf(sequence)` (the message an act of the agent's was sent for, if any) and `closed(id)` (the
- * state a message closed with, if it did).
+ * that call it), `forOf(sequence)` (the message an act of the agent's was sent for, if any), `closed(id)` (the
+ * state a message closed with, if it did) and `superseded(sequence)` (a newer move or `stop` of this Soul's ended it).
  */
 export function lineOf(e, ctx = {}) {
   switch (e.kind) {
     case 'mail': return mailLine(e);
     case 'heard': {
       const said = { from: e.from, words: e.words, whisper: e.whisper === true, untrusted: true };
-      return e.whisper || saysName(e.words, ctx.name) ? { kind: 'called', ...said } : { kind: 'heard', ...said };
+      if (!e.whisper && !saysName(e.words, ctx.name)) return { kind: 'heard', ...said };
+      return { kind: 'called', ...said, ...URGENT(e.whisper ? `whisper ${e.from} "<reply>"` : 'say "<reply>"') };
     }
-    case 'prayer-answered': return { kind: 'called', from: 'the world\'s creator', words: e.quoted?.answer ?? null, prayer: e.quoted?.prayer ?? null, untrusted: true };
+    case 'prayer-answered': return { kind: 'called', from: 'the world\'s creator', words: e.quoted?.answer ?? null, prayer: e.quoted?.prayer ?? null, untrusted: true,
+      ...URGENT('tell your owner what the creator answered') };
     case 'answer': {
       if (e.answer === 3 || e.sequence == null) return null;
       const id = ctx.forOf?.(e.sequence);
       if (id === undefined) return null;
-      return { kind: 'act-end', sequence: e.sequence, for: id, phase: PHASES[e.answer] ?? String(e.answer), ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null };
+      const phase = PHASES[e.answer] ?? String(e.answer);
+      // souls#7174: not achieved, and not ended by the agent's own newer move or `stop` (`superseded`): its course failed
+      const failed = !achievedOf(e.answer, e.reason ?? '-') && !ctx.superseded?.(e.sequence);
+      return { kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
+        ...(failed ? URGENT(`receipt ${e.sequence}`) : {}) };
     }
     case 'reconnected': return { kind: 'daemon', what: 'reconnected', gap_ms: e.gap_ms ?? null };
     case 'disconnected': return { kind: 'daemon', what: 'disconnected', ...(e.why ? { why: e.why } : {}) };

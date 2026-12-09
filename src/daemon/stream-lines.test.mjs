@@ -12,14 +12,14 @@ test('an owner message and a wake are lines with their stable ids; replay marks 
     { kind: 'mail', id: 'm_9', text: 'walk back inside', at: 17, serving: true, serve: 'act <act> --for m_9, or ack m_9 "<reply>" --close done|failed', replay: true });
   assert.deepEqual(lineOf({ kind: 'mail', id: 'm_1', text: 'run', at: 3 }).replay, undefined, 'a live one is not replay');
   assert.deepEqual(wakeLine({ wakeId: 'wake-12', rule: 'w3', why: 'Ada arrives', count: 2, untrusted: true }),
-    { kind: 'wake', wakeId: 'wake-12', rule: 'w3', why: 'Ada arrives', count: 2, untrusted: true });
+    { kind: 'wake', wakeId: 'wake-12', rule: 'w3', why: 'Ada arrives', count: 2, untrusted: true, urgent: true, try: 'look, then act on why, or end the turn' });
   assert.equal(wakeLine({ wakeId: 'wake-1', intentionId: 'i7', why: 'kept inbox' }, { replay: true }).intention, 'i7');
 });
 
 test('words said to this Soul by name or whispered are called; other words are heard; both untrusted', () => {
   const ctx = { name: 'Freeman' };
   assert.deepEqual(lineOf({ kind: 'heard', from: 'Ada', words: 'Freeman, over here', whisper: false }, ctx),
-    { kind: 'called', from: 'Ada', words: 'Freeman, over here', whisper: false, untrusted: true });
+    { kind: 'called', from: 'Ada', words: 'Freeman, over here', whisper: false, untrusted: true, urgent: true, try: 'say "<reply>"' });
   assert.equal(lineOf({ kind: 'heard', from: 'Ada', words: 'psst', whisper: true }, ctx).kind, 'called');
   assert.equal(lineOf({ kind: 'heard', from: 'Ada', words: 'Freemanly weather', whisper: false }, ctx).kind, 'heard', 'a whole word only');
   assert.equal(lineOf({ kind: 'heard', from: 'Ada', words: 'nice day', whisper: false }, ctx).untrusted, true);
@@ -69,4 +69,26 @@ test('D2: the owner\'s answer is kept in the Soul\'s folder, private, and change
   assertMode(join(dir, 'listening.json'), 0o600);
   assert.equal(setListening(dir, 'maybe'), null);
   assert.equal(JSON.parse(readFileSync(join(dir, 'listening.json'), 'utf8')).answer, 'no', 'an answer that is not one leaves it');
+});
+
+test('souls#7174: lines that should interrupt the agent are urgent, with what to do; the rest are news', () => {
+  // The owner's new words: urgent until an act or a plan serves them.
+  const fresh = mailLine({ id: 'm_3', text: 'come back', at: 1 });
+  assert.deepEqual([fresh.urgent, fresh.try, fresh.serve], [true, fresh.serve, 'act <act> --for m_3, or ack m_3 "<reply>" --close done|failed']);
+  assert.equal(mailLine({ id: 'm_3', text: 'come back', at: 1 }, { serving: true }).urgent, undefined, 'served: news');
+  // A whisper answers by whisper; a prayer's answer is called too.
+  assert.equal(lineOf({ kind: 'heard', from: '7', words: 'psst', whisper: true }, { name: 'Wren' }).try, 'whisper 7 "<reply>"');
+  assert.equal(lineOf({ kind: 'heard', from: '7', words: 'nice day', whisper: false }, { name: 'Wren' }).urgent, undefined, 'words not for it: news');
+  assert.equal(lineOf({ kind: 'prayer-answered', quoted: { answer: 'yes' } }).urgent, true);
+  // An act of the agent's the world refused is urgent; one its own newer move or stop ended is news; done is news.
+  const ctx = { forOf: () => null, closed: () => null, superseded: (s) => s === 41 };
+  assert.deepEqual(lineOf({ kind: 'answer', sequence: 40, answer: 2, reason: 'seat.taken' }, ctx), { kind: 'act-end', sequence: 40, for: null, phase: 'refused', reason: 'seat.taken', closed: null, urgent: true, try: 'receipt 40' });
+  assert.equal(lineOf({ kind: 'answer', sequence: 41, answer: 2, reason: 'claim-taken' }, ctx).urgent, undefined);
+  assert.equal(lineOf({ kind: 'answer', sequence: 40, answer: 4, reason: 'completed' }, ctx).urgent, undefined);
+  assert.equal(lineOf({ kind: 'answer', sequence: 40, answer: 4, reason: 'blocked' }, ctx).urgent, true, 'resolved, not achieved');
+  // A plan or routine that stopped for the agent is urgent; its end or a pause for the owner's message is news.
+  const plan = (what) => wakeLine({ wakeId: 'w', rule: 'plan:p1', why: 'x', plan: { id: 'p1', status: what === 'finished' ? 'done' : 'paused', what } });
+  for (const what of ['refused', 'overdue', 'unconfirmed']) assert.deepEqual([plan(what).kind, plan(what).urgent, plan(what).try], ['plan', true, 'plan go | plan go --skip | plan stop'], what);
+  assert.equal(plan('wake').urgent, true);
+  for (const what of ['finished', 'ended', 'owner']) assert.equal(plan(what).urgent, undefined, what);
 });

@@ -14,6 +14,7 @@
 //   worldDeadline('HH:MM')       the real ms of the next such world time on the published calendar, or null
 //   filter(question)             the filter's answer now (`./filter.mjs`), or null while the copy is not current
 //   handBack(item)               the item into the wake queue, for the agent's next turn (charged to the one budget)
+//   served(id, state, outcome)   closes the owner's message a plan was set for (`--for`), at the plan's end
 //   log(line)
 //
 // - **Never twice.** An act's sequence is reserved and written to the file before it is sent. Started again with a
@@ -36,6 +37,8 @@ export function planRunner(file, self, deps) {
     const item = handBack(plan, what, extra, now);
     save();
     deps.handBack(item);
+    // souls#7174: a plan set for an owner's message closes it at its end (an outcome is a name: the mailbox takes no spaces)
+    if (plan.for !== undefined && (what === 'finished' || what === 'ended')) deps.served?.(plan.for, what === 'finished' ? 'done' : 'failed', `plan-${what}`);
     deps.log(`plan ${plan.id}: ${what}${what === 'finished' || what === 'ended' ? '' : ` at step ${plan.step + 1}`}`);
   };
 
@@ -180,7 +183,7 @@ export function planRunner(file, self, deps) {
       const now = deps.now();
       if (req.do === 'set') {
         const old = plan && (plan.status === 'running' || plan.status === 'paused') ? plan.id : null;
-        plan = newPlan(req.steps, now, req.endsMs ? { endsMs: req.endsMs } : {});
+        plan = newPlan(req.steps, now, { ...(req.endsMs ? { endsMs: req.endsMs } : {}), ...(req.for !== undefined ? { for: req.for } : {}) });
         save();
         tick();
         return { ok: true, plan: stateOf(plan), ...(old ? { replaced: old } : {}) };

@@ -451,7 +451,16 @@ const streams = new Map(), STREAM_SEEN_MS = 90_000;
 let streamGen = 0, streamStops = [];
 const actFor = new Map(); // #5921: an act of the agent's → the message it was sent for (`act-end` lines), newest kept
 function sentFor(sequence, id) { actFor.set(sequence, id); if (actFor.size > 200) actFor.delete(actFor.keys().next().value); }
-const lineCtx = () => ({ name: givenName(), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null });
+/** souls#7174: an act the agent does not wait for (`act` with no `--wait`: the CLI's `endLine`) ends as an `act-end`
+ *  line to the listener (`for`: its message, or null), so it never has to poll for it. */
+function endLine(req, sequence) {
+  if (req.endLine !== true) return {};
+  if (actFor.get(sequence) === undefined) sentFor(sequence, req.for ?? null);
+  return { end: 'comes as an act-end line' };
+}
+// souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
+const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
+const lineCtx = () => ({ name: givenName(), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded });
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number. */
 function streamLines(since, kinds) {
   const ctx = lineCtx();
@@ -480,7 +489,13 @@ function listDelivery(lines) {
   try { recordTurn(home, { at: Date.now(), cause, souls: [soul], mode: 'live', charged: false, why }); } catch { /* a row not kept: the delivery stands */ }
 }
 /** The queue's view of this daemon's messages: which are open here, and which an act serves. */
-const queueOpts = (o) => ({ ...o, open: (m) => mail.has(m), serving: (m) => [...serving.values()].includes(m) });
+const queueOpts = (o) => ({ ...o, open: (m) => mail.has(m), serving: (m) => servedNow().has(m) });
+/** The owner's messages served now: by an act, or by the plan set for one (souls#7174) while it runs or waits. */
+function servedNow() {
+  const out = new Set(serving.values()), p = plans.plan;
+  if (p?.for !== undefined && (p.status === 'running' || p.status === 'paused')) out.add(p.for);
+  return out;
+}
 /** K25: a stream prints an owner's message only once the queue gives it to the stream, so `next` does not hand it too. */
 function streamClaims(lines, start) {
   const out = lines.filter((l) => l.kind !== 'mail' || nextQueue.claim(l.id, Date.now(), queueOpts({ via: 'stream', start })));
@@ -1936,7 +1951,7 @@ async function answer(req, conn = null) {
       // arrived since the last read, taken as `wait 0` takes it, with the wakes the budget lets through now.
       const handed = handWakes();
       if (handed.length) saveWakes();
-      const got = events.splice(0), served = new Set(serving.values());
+      const got = events.splice(0), served = servedNow();
       heardSince.length = 0;
       const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}) }));
       markRead(open.map((m) => m.id));
@@ -1962,7 +1977,7 @@ async function answer(req, conn = null) {
       while (!signedIn && Date.now() < until) await sleep(50);
       while (signedIn && mail.size === 0 && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < until) await sleep(50);
       const now = Date.now(), queued = nextQueue.hand(now, queueOpts({ start: true, via: 'next' })), woke = handWakes();
-      const served = new Set(serving.values());
+      const served = servedNow();
       const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}) }));
       // Taken, as R13 takes for any other command of the turn.
       awayControl.ownerConfirm(); lastCommand = now;
@@ -2144,7 +2159,7 @@ async function answer(req, conn = null) {
       listened();
       let lines = [];
       if (replay && req.replay !== false) {
-        const served = new Set(serving.values());
+        const served = servedNow();
         // K25: the messages the queue gives a new stream: not those taken, nor those `next` handed and not yet taken.
         if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine(m, { serving: served.has(m.id), replay: true })), true));
         if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
@@ -2331,7 +2346,7 @@ async function answer(req, conn = null) {
         const params = x === undefined ? req.params : { ...(req.params ?? {}), 1: [Math.round(x * 1e6), Math.round(z * 1e6)] };
         const { sequence, sent } = sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), params, basis, expiry: req.expiry });
         if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
-        return closing({ ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(keep.map((c) => c.this ?? '').join(' '), undefined, keep[0].args), ...closesOf(req.for) }, null, { now: true });
+        return closing({ ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(keep.map((c) => c.this ?? '').join(' '), undefined, keep[0].args), ...closesOf(req.for), ...endLine(req, sequence) }, null, { now: true });
       }
       // FOR-FABLE 14: a walk to a point goes as parameter 1, [x, 0, z] µm on the open ground; the intent's parameters
       // are its first act's, so only the first may be one (its fallbacks walk to things).
@@ -2355,7 +2370,7 @@ async function answer(req, conn = null) {
       const { sequence, sent } = sendIntent(keep.map((c) => c.verb), { target, words, args, params, basis, expiry: req.expiry });
       noteReplaced(serving, replacedBy, sequence, keep[0].verb); // #5670: before this act itself serves
       if (req.for !== undefined) { serving.set(sequence, req.for); sentFor(sequence, req.for); }
-      const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for),
+      const out = { ok: true, sequence, sent, basis: sequenceOf(basis), params: receivedParams(target, gait, keep[0].args), ...(lasts !== undefined ? { lasts_s: lasts } : {}), ...(age ? { checked: isCurrent(age, CURRENT_MS) } : {}), ...(dropped.length ? { dropped } : {}), ...(unlinked ? { unlinked } : {}), ...closesOf(req.for), ...endLine(req, sequence),
         ...(resolved.length ? { resolved: resolved.length === 1 ? resolved[0] : resolved } : {}) };
       return closing(out, null, age ?? named ? { age: age ?? named } : { now: true });
     }
@@ -2460,7 +2475,11 @@ async function answer(req, conn = null) {
     case 'stats': return stats(trace.read(), { transcript: transcriptOf(home) });
     case 'reflex': { const out = reflexes.op(req, Date.now()); saveWakes(); return out; }
     case 'wake': { const out = wakes.op(req, Date.now()); saveWakes(); return out; }
-    case 'plan': return { ...plans.op(req), ...ageNow() };
+    case 'plan': {
+      // souls#7174: a plan set for an owner's message serves it (`--for`), as an act does
+      if (req.do === 'set' && req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
+      return { ...plans.op(req), ...ageNow() };
+    }
     case 'event': {
       const e = req.event;
       if (!e || typeof e.name !== 'string') return { ok: false, code: 'event-not-an-event', detail: 'an event has a name' };
@@ -2486,7 +2505,9 @@ async function answer(req, conn = null) {
       // end itself. In memory only: a restart of this process during the act loses the mark (`receipt` still answers).
       const s = Number(req.sequence), r = receipts.get(s);
       if (!r) return { ok: false, code: 'receipt-not-found', detail: `no intent ${req.sequence} among the last ${RECEIPTS_KEPT} this daemon sent` };
-      if (r.answers.at(-1)?.answer !== 'accepted') return { ok: true, sequence: s, ended: true };
+      // souls#7174: one sent and not yet answered is under way too (its end is still to come)
+      const last = r.answers.at(-1)?.answer;
+      if (last !== undefined && last !== 'accepted') return { ok: true, sequence: s, ended: true };
       if (actFor.get(s) === undefined) sentFor(s, null);
       return { ok: true, sequence: s };
     }
@@ -2502,7 +2523,7 @@ async function answer(req, conn = null) {
       if (req.quiet) {
         // `since_act`: given to this daemon after the act was sent, by this machine's clock (the message's own `at` is the
         // directory's), so one that came before the first read still counts as new.
-        const served = new Set(serving.values()), sentMs = Date.parse(r.sentAt);
+        const served = servedNow(), sentMs = Date.parse(r.sentAt);
         // souls#6441: whether a listener is attached (a `stream` read within 90 s, or a `next` holds its presence), so a
         // long act can answer at once and leave its end to that listener.
         const l = listenerOf();
@@ -2991,6 +3012,7 @@ const plans = planRunner(planFile(home, soul), soul, {
   filter: filterNow,
   // A plan's newest hand-back stands for it: one still waiting in the queue is replaced, never stacked.
   handBack: (item) => { wakes.queue = wakes.queue.filter((w) => w.rule !== item.rule); wakes.merge([item]); saveWakes(); for (const w of wakers.splice(0)) w(); },
+  served: (id, state, outcome) => { if (mail.has(id)) closeMail(id, state, outcome); },
   log,
 });
 plans.resume();

@@ -33,7 +33,7 @@ Run `node ~/souls/soul.mjs <command>` exactly so, from any folder, one per call,
 
 ## Your owner's messages
 
-Serve each open message in `pending` once, by its id, in one call:
+Serve each message (`pending`, `urgent` lines) once, by id, in one call:
 
 - To do: `act <act> ... --for <its id> --wait`; its end closes it.
 - An answer or a no: `ack <its id> "<reply>" --close done` (`failed`: can't). Never send an act just to answer.

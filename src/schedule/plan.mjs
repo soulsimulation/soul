@@ -2,7 +2,9 @@
 // process runs by itself, with no model turn between them. One plan per Soul, at most 20 steps, dropped at its end time
 // (24 hours unless given).
 //
-//   plan '<step>' '<step>' ... [--ends <n>s|m|h]     a new plan (it replaces the one before)
+//   plan '<step>' '<step>' ... [--ends <n>s|m|h] [--for <message id>]
+//                                                    a new plan (it replaces the one before); `--for`: it serves that
+//                                                    owner's message, closed done at its end (failed at its end time)
 //   plan                                             the plan and the step it is on
 //   plan go [--skip]                                 answer a hand-back: carry on (send a refused step again), or skip it
 //   plan stop                                        end it
@@ -107,12 +109,13 @@ export function parseStep(text) {
 }
 
 /** A new plan from its steps' words. Refuses by name; nothing is kept from a plan that does not parse. */
-export function newPlan(texts, now, { endsMs = ENDS_MS } = {}) {
+export function newPlan(texts, now, { endsMs = ENDS_MS, for: serves } = {}) {
   if (!Array.isArray(texts) || texts.length < 1 || texts.length > STEPS_MOST) throw new Refused('plan-steps', `1 to ${STEPS_MOST} steps, each one quoted line`);
   const steps = texts.map((x, k) => {
     try { return parseStep(x); } catch (e) { throw new Refused(e.code ?? 'plan-step', `step ${k + 1}: ${e.message}`); }
   });
-  return { v: 1, id: `p${now.toString(36)}`, setAt: now, endsAt: now + endsMs, status: 'running', step: 0, steps, current: null, done: [], paused: null };
+  return { v: 1, id: `p${now.toString(36)}`, setAt: now, endsAt: now + endsMs, status: 'running', step: 0, steps, current: null, done: [], paused: null,
+    ...(serves !== undefined ? { for: serves } : {}) };
 }
 
 export function readPlan(file) {
@@ -134,7 +137,7 @@ export function stateOf(p) {
   if (!p) return null;
   const s = p.steps[p.step];
   return {
-    id: p.id, status: p.status, ...(p.paused ? { what: p.paused.what } : {}),
+    id: p.id, status: p.status, ...(p.paused ? { what: p.paused.what } : {}), ...(p.for !== undefined ? { for: p.for } : {}),
     ...(s ? { step: p.step + 1, of: p.steps.length, on: s.text } : { of: p.steps.length }),
     ...(p.current?.sequence !== undefined ? { sequence: p.current.sequence } : {}),
     ...(p.current?.until !== undefined ? { until: iso(p.current.until) } : {}),
