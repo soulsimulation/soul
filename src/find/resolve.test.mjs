@@ -105,6 +105,20 @@ test('"X by Y": the Xs that stand near a Y, nearest first, when no row holds eve
   assert.deepEqual(ready('a free bench by the pond', park).found, [], 'with no positions, nothing is near');
 });
 
+test('souls#7175: "X by Y" to a wide area measures to its nearest edge, not its middle', () => {
+  const at = (x, z) => [x * 1e6, 0, z * 1e6];
+  const lake = [
+    { id: 'l-1', name: 'west lake', kind: 'eden:place', scale: 'place', parent: null, path: ['Park'] },
+    { id: 'l-2', name: 'bench-shore', kind: 'eden:bench', scale: 'thing', parent: null, path: ['Park'] },
+    { id: 'l-3', name: 'bench-field', kind: 'eden:bench', scale: 'thing', parent: null, path: ['Park'] },
+  ];
+  // a lake 160 m by 60 m, its middle at 0,0: the shore bench 3 m off its east edge, 83 m from the middle
+  const ring = [[-80e6, -30e6], [80e6, -30e6], [80e6, 30e6], [-80e6, 30e6]];
+  const pos = { 'l-1': Object.defineProperty(at(0, 0), 'ring', { value: ring }), 'l-2': at(83, 0), 'l-3': at(0, 70) };
+  const r = ready('a bench by the lake', lake, { spot: (id) => pos[id] });
+  assert.deepEqual(r.found.map((f) => f.id), ['l-2'], 'the shore bench is by it; the field bench, 40 m off its north edge, is not');
+});
+
 test('"X with Y in Z": the X that holds a Y, even when the Y\'s own name says every word', () => {
   const lib = [
     { id: 'l-1', name: 'Library', kind: 'eden:room', scale: 'place', parent: null, path: ['Eden'] },
