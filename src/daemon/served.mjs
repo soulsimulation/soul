@@ -27,7 +27,7 @@ export function noteReplaced(serving, replacedBy, sequence, verb) {
  */
 export function closesOf(id) {
   if (id === undefined) return {};
-  return { closes: { for: id, when: 'this act ends', say: `words for your owner go while it is open: ack ${id} "<words>"; after it closes, one reply within 10 minutes still shows, and more are refused (mail-closed)` } };
+  return { closes: { for: id, when: 'this act ends, if it started; one refused at its start leaves it open', say: `words for your owner go while it is open: ack ${id} "<words>"; after it closes, one reply within 10 minutes still shows, and more are refused (mail-closed)` } };
 }
 
 /**
@@ -73,8 +73,7 @@ export function replyAfterClose(ends, id, reply, now) {
  * with that end (`servedClose`). `serves` is the message the replacer serves, if any.
  */
 export function servedEnd(id, kind, reason, replacer, { serves, ended, ran = true } = {}) {
-  if (!ran && !achievedOf(kind, reason)) return {};
-  if (!((kind === 2 || kind === 4) && (reason === 'claim-taken' || reason === 'left') && replacer !== undefined)) return { close: servedClose(kind, reason) };
+  if (!((kind === 2 || kind === 4) && (reason === 'claim-taken' || reason === 'left') && replacer !== undefined)) return !ran && !achievedOf(kind, reason) ? {} : { close: servedClose(kind, reason) };
   if (serves === id) return {};
   if (serves !== undefined) return { close: { state: 'failed', outcome: REPLACED } };
   if (ended) return { close: servedClose(ended.kind, ended.reason) };

@@ -353,7 +353,7 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
     body: JSON.stringify({ soul: A.soul.replace(/^s_/, 'soul-'), text: 'wave again', test_person: 'alder' }) })).json();
   await waitFor("the second message in A's pending", async () => ((await A.cli('pending')).open ?? []).some((x) => x.id === put2.id), 20_000);
   const wrong = await A.cli('act', 'music:bandstand', '--for', put2.id, '--wait');
-  assert.equal(wrong.ok, false, `an act word that is not one is refused: ${JSON.stringify(wrong)}`);
+  assert.deepEqual([wrong.ok, wrong.phase], [false, 'refused'], `an act word that is not one is sent and refused by the world: ${JSON.stringify(wrong)}`);
   const served2 = await A.cli('act', 'wave', '--for', put2.id, '--wait');
   assert.deepEqual([served2.ok, served2.phase, served2.unlinked], [true, 'done', undefined], `the next act serves the message: ${JSON.stringify(served2)}`);
   const acked2 = await A.cli('ack', put2.id, 'waved');

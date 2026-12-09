@@ -31,6 +31,9 @@ test('a word one thing here offers is that thing\'s act, hyphens read as the for
 test('souls#7290: a word several things offer goes to the world with no thing, for the nearest that offers it', () => {
   assert.deepEqual(ask('play', rowsOf(mat, stool(4), stool(3))), { verb: 'eden:play' });
   assert.deepEqual(ask('sit', rowsOf(mat, stool(4), stool(3))), { verb: 'eden:sit' });
+  const e = refused(() => ask('walk', rowsOf(mat, stool(4))));
+  assert.equal(e.code, 'act-word-ambiguous', 'a walk, which every thing offers, is not left to the world');
+  assert.equal(e.choices.length, 2);
 });
 
 test('a word nothing here offers is refused naming the nearest offers', () => {
