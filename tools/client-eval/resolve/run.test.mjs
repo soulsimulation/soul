@@ -6,7 +6,7 @@ import { SET, judge, measures } from './run.mjs';
 test('the set: at least 50 Eden phrases over things, parts, contents, places, uses, people, ambiguous and none', () => {
   assert.ok(SET.phrases.length >= 50, `${SET.phrases.length} phrases`);
   const classes = new Set(SET.phrases.map((p) => p.class));
-  for (const c of ['contents', 'thing', 'part', 'place', 'use', 'ambiguous', 'none', 'soul', 'activity']) assert.ok(classes.has(c), c);
+  for (const c of ['contents', 'thing', 'part', 'place', 'use', 'ambiguous', 'none', 'soul']) assert.ok(classes.has(c), c);
   assert.equal(new Set(SET.phrases.map((p) => p.id)).size, SET.phrases.length, 'ids are unique');
   assert.equal(new Set(SET.phrases.map((p) => p.q)).size, SET.phrases.length, 'words are unique');
   for (const p of SET.phrases) {

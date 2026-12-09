@@ -745,6 +745,27 @@ function search(rows, asked, opts = {}) {
       if (out.length) { used = q.filter((w) => said.has(w)); unmatched = [...unmatched.filter((w) => !said.has(w)), ...rest.filter((w) => !unmatched.includes(w))]; }
     }
   }
+  // souls#7175: "X by Y" (near, beside, around, next to) that no row fits whole: the rows X names that stand within
+  // NEAR_BY_M of one Y names best, nearest it first ("a free bench by the chess table", "the swing by the pond")
+  if (!out.length && spot && !parts && !people && !acts) {
+    const m = NEAR_SPLIT.exec(fold(words)), a = m ? tokensOf(m[1]).filter((w) => !SOFT.has(w)) : [], b = m ? tokensOf(m[2]) : [];
+    if (a.length && b.length) {
+      const by = rank(b, b.at(-1)), anchors = by.filter((o) => o.s === by[0].s).slice(0, NEAR_ANCHORS).map((o) => ({ row: o.row, at: spot(o.row.id) })).filter((o) => o.at);
+      const close = [];
+      if (anchors.length) for (const o of rank(a, a.at(-1))) {
+        const p = !anchors.some((n) => n.row === o.row) && spot(o.row.id);
+        if (!p) continue;
+        const [d, n] = anchors.map((n) => [Math.hypot(p[0] - n.at[0], p[2] - n.at[2]) / 1e6, n]).sort((x, y) => x[0] - y[0])[0];
+        if (d <= NEAR_BY_M) close.push({ ...o, d, n });
+      }
+      if (close.length) {
+        out = close.sort((x, y) => y.s - x.s || x.d - y.d);
+        used = a;
+        unmatched = tokensOf(m[1]).filter((w) => !a.includes(w));
+        read = [`near ${[...new Set(out.slice(0, limit).map((o) => o.n.row.name))].join(', ')}`];
+      }
+    }
+  }
   const shown = (r) => {
     if (r.part) return partShown(r);
     const { row, w, up, m } = r, at = inOf(row, up), why = whyOf(used, w, up, inside, does, is);
@@ -809,6 +830,9 @@ function search(rows, asked, opts = {}) {
   return { found, ...said, ...(out.length > limit ? { more: out.length - limit } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
 }
 
+/** souls#7175: "X by Y": where Y is said (`NEAR_SAID`, "next to"), how far an X may stand from a Y (m), and how many
+ *  of the Ys that fit best are measured from. */
+const NEAR_SPLIT = /^(.*?)\b(?:by|beside|near|around|next\s+to)\b(.*)$/, NEAR_BY_M = 25, NEAR_ANCHORS = 8;
 /** souls#7175: a thing is searched by the names of the things on or in it only while it holds at most this many. */
 const HELD_READ = 40;
 /** K10: what tells tied rows apart, in the order asked: where each is, then how far. */
@@ -955,7 +979,9 @@ const SAME2 = new Map(Object.entries({ 'gas station': ['petrol station'], 'filli
   .map(([k, v]) => [k, v.map((s) => s.split(' '))]));
 /** Words that say a state or what to do there, not what a thing is called: left out when no row holds them all. */
 const SOFT = new Set(['free', 'empty', 'vacant', 'available', 'unused', 'busy', 'occupied', 'silent', 'quiet', 'loud', 'open', 'closed', 'old', 'new', 'nice', 'good',
-  'get', 'take', 'make', 'have', 'use', 'put', 'buy', 'through', 'with', 'from', 'up', 'down', 'there', 'here', 'nearby', 'any', 'you', 'is', 'are', 'it']);
+  'get', 'take', 'make', 'have', 'use', 'put', 'buy', 'through', 'with', 'from', 'up', 'down', 'there', 'here', 'nearby', 'any', 'you', 'is', 'are', 'it',
+  // souls#7175: whose it is ("the guitar on its stand")
+  'its', 'his', 'her', 'their']);
 /** Words that begin a clause about its state ("the lecture that has been announced"): the words before it name the thing. */
 const CLAUSE = new Set(['that', 'which', 'who', 'being', 'been', 'where', 'when']);
 /** Alternatives tried for one query, at most. */

@@ -89,3 +89,18 @@ test('a thing is found by the things on it: the counter with the kettle', () => 
   assert.equal(ready('the counter with the kettle on it').found[0]?.id, 'c-2');
   assert.equal(ready('the kettle on the counter').found[0]?.id, 'c-3', 'the word wanted still decides');
 });
+
+test('"X by Y": the Xs that stand near a Y, nearest first, when no row holds every word', () => {
+  const at = (x, z) => [x * 1e6, 0, z * 1e6];
+  const park = [
+    { id: 'p-1', name: 'duck pond', kind: 'eden:pond', scale: 'thing', parent: null, path: ['Park'] },
+    { id: 'p-2', name: 'bench-north', kind: 'eden:bench', scale: 'thing', parent: null, path: ['Park'] },
+    { id: 'p-3', name: 'bench-south', kind: 'eden:bench', scale: 'thing', parent: null, path: ['Park'] },
+    { id: 'p-4', name: 'bench-far', kind: 'eden:bench', scale: 'thing', parent: null, path: ['Park'] },
+  ];
+  const pos = { 'p-1': at(0, 0), 'p-2': at(0, 12), 'p-3': at(0, -6), 'p-4': at(200, 0) };
+  const r = ready('a free bench by the pond', park, { spot: (id) => pos[id] });
+  assert.deepEqual(r.found.map((f) => f.id), ['p-3', 'p-2'], 'the far bench is left out, the nearest first');
+  assert.deepEqual(r.read, ['near duck pond']);
+  assert.deepEqual(ready('a free bench by the pond', park).found, [], 'with no positions, nothing is near');
+});
