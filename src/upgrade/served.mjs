@@ -27,6 +27,7 @@ import { dirname, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { Refused, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { SKILL_COPIES } from './writes.mjs';
+import { holdsStub } from '../home/stub.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 
 export const LIB = ['replica.js', 'replica_bg.wasm'];
@@ -198,7 +199,8 @@ export function readConfig(home) {
     throw new Refused('home-unreadable', 'config.json cannot be read');
   }
 }
-function updateConfig(home, f) {
+/** Reads config.json, lets `f` change it, and writes it whole (souls#7207: the owner's answer to the skill's offer too). */
+export function updateConfig(home, f) {
   const cfg = readConfig(home);
   f(cfg);
   makeHome(home);
@@ -296,7 +298,8 @@ function installing(home, site, c, got) {
     x.clientSite = site;
     x.clientLib = Object.fromEntries(Object.entries({ ...x.clientLib, [c.version]: lib }).filter(([v]) => v === c.version || v === x.previousClient));
   });
-  for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f)) writeFileSync(f, got['skill.md']); }
+  // souls#7207: a copy that holds the stub (a home in the person's own folder) is never written: it never changes.
+  for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, got['skill.md']); }
   try { prune(home, cfg); } catch { /* the client's own files: removed by the next install */ }
   return cfg;
 }
@@ -537,7 +540,7 @@ export async function revertServed(home, { from, to, still = null }) {
   const skill = cfg.previousSkill ? join(bin, `skill-${cfg.previousSkill}.md`) : null;
   if (skill && existsSync(skill)) {
     const bytes = readFileSync(skill);
-    for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f)) writeFileSync(f, bytes); }
+    for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, bytes); }
     renameSync(skill, join(bin, 'skill.md'));
   }
   // The client the install found kept back is gone (one version is kept): the record names none then.
