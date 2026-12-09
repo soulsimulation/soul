@@ -150,6 +150,15 @@ export function homeClient(home) {
   try { return clientVersion(readFileSync(join(home, 'bin', 'eden.mjs'), 'utf8')) ?? null; } catch { return null; }
 }
 /**
+ * souls#6839 with #7088: whether the home gave up installing `to` by itself (its record says it failed, and it is not
+ * tried again until someone runs `upgrade`). Only then is a running listener told to run `upgrade`; otherwise the
+ * listener moves with the home and says the move, one line per version.
+ */
+export function gaveUp(home, to) {
+  try { const r = JSON.parse(readFileSync(join(home, AUTO_RECORD), 'utf8')); return r?.ok === false && r.to === to; } catch { return false; }
+}
+
+/**
  * #6644: whether this process runs another client than the home's: an install, or the revert of one, left it running
  * (an act of its Soul still going at the hand-over); once it has none, it asks for the installer, which hands it over.
  * Gives the home's client then, else null.
