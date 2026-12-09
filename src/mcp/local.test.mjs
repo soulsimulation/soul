@@ -1,7 +1,8 @@
-// #5890: parity of the local MCP server's tools with the thin commands. Each tool call and the command it names are run
-// for real (`node souls.mjs ...`) in one home, with an away turn's ids in the environment, against a stand-in daemon
-// that answers every request with the request itself: the same request, and the same answer, or the parity fails.
-// `schedule` and `away status` are answered in the home itself, with no daemon asked to do more than its snapshot.
+// #5890, souls#7208: parity of the tool server's tools with the commands. Each tool call is answered by the server's
+// one process (./door.mjs) and the command it names is run for real (`node souls.mjs ...`), in one home, with an away
+// turn's ids in the environment, against a stand-in daemon that answers every request with the request itself: the
+// same request, and the same answer, or the parity fails. And the time from the call to the request on the socket,
+// the tool server against the command line.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,14 +11,16 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { atSocket, runtimeOf } from '../home/home.mjs';
-import { LOCAL_TOOLS, answer, argvFor, runCommand, serveLocal } from './local.mjs';
+import { readFileSync } from 'node:fs';
+import { LOCAL_TOOLS, TOOL_FORM, answer, argvFor, instructionsOf, runCommand, runningCore, serveLocal } from './local.mjs';
+import { runFast } from './door.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 const root = fileURLToPath(new URL('../../.local/5890/', import.meta.url)); mkdirSync(root, { recursive: true });
 const SOUL = 's_mcp1';
 const dir = mkdtempSync(join(root, 'mcp-')), home = join(dir, '.souls');
 const env = { PATH: process.env.PATH, SOULS_HOME: home, SOULS_AWAY_TURN_ID: 'turn-1', SOULS_AWAY_GENERATION: 'gen-1' };
-let server, asked = [];
+let server, asked = [], seenAt = [];
 
 before(async () => {
   mkdirSync(home);
@@ -30,7 +33,7 @@ before(async () => {
     let buf = '';
     c.on('data', (d) => {
       buf += d; const k = buf.indexOf('\n'); if (k < 0) return;
-      const req = JSON.parse(buf.slice(0, k)); asked.push(req);
+      const req = JSON.parse(buf.slice(0, k)); asked.push(req); seenAt.push(performance.now());
       c.end(JSON.stringify(req.do === 'snapshot' ? { ok: true, ownerPresent: false, pending: [] } : { ok: true, got: req }) + '\n');
     });
   });
@@ -38,69 +41,105 @@ before(async () => {
 });
 after(() => { server?.close(); rmSync(dir, { recursive: true, force: true }); });
 
-/** The answer and the daemon requests of one run. */
+/** The answer and the daemon requests of one run: the command line, or the tool server's one process. */
 async function ran(argv) { asked = []; const a = await runCommand(CLI, argv, env); return { a, asked }; }
+async function fast(argv) { asked = []; const r = await runFast(argv, { home, env, slow: (w) => runCommand(CLI, w, env) }); return { a: r.answer, fast: r.fast, asked }; }
 async function viaTool(name, args) {
-  const r = await answer({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, (argv) => ran(argv));
+  const r = await answer({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, async (argv) => (await fast(argv)).a);
   assert.equal(r.error, undefined, JSON.stringify(r.error));
-  return r;
+  return { ...r, asked };
 }
+const strip = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k === 'news' ? undefined : x)));
 
 const CASES = [
-  ['eden_pending', {}, ['pending']],
-  ['eden_away', { do: 'confirm', id: 'w-1', outcome: 'checked the garden', receipt: 7 }, ['away', 'confirm', 'w-1', '--outcome', 'checked the garden', '--receipt', '7']],
-  ['eden_away', { do: 'cancel', id: 's1', soul: SOUL }, ['away', 'cancel', 's1', '--soul', SOUL]],
-  ['eden_away', { do: 'status' }, ['away', 'status']],
-  ['eden_presence', { do: 'claim', sessionId: 'chat-1' }, ['presence', 'claim', 'chat-1']],
-  ['eden_schedule', { do: 'list' }, ['schedule', 'list']],
-  ['eden_wake', { words: ['add', 'idle', '30'] }, ['wake', 'add', 'idle', '30']],
-  ['eden_wake', { words: ['budget', '12', '--day', '60'] }, ['wake', 'budget', '12', '--day', '60']],
-  ['eden_act', { verbs: ['wave'] }, ['act', 'wave']],
+  ['soul_act', { acts: ['wave', 'walk:pier'], for: 'm1' }, ['act', 'wave', 'walk:pier', '--for', 'm1']],
+  ['soul_find', { words: 'the bench', limit: 3 }, ['find', 'the', 'bench', '--limit', '3']],
+  ['soul_look', { fresh: true }, ['look', '--fresh']],
+  ['soul_say', { words: 'hello there', to: 'Bo' }, ['say', '--to', 'Bo', 'hello there']],
+  ['soul_plan', { steps: ['act walk:cafe', 'wait 5m'], ends: '2h' }, ['plan', 'act walk:cafe', 'wait 5m', '--ends', '2h']],
+  ['soul', { words: ['pending'] }, ['pending']],
+  ['soul', { words: ['ack', 'm1', 'on my way', '--close', 'done'], soul: SOUL }, ['ack', 'm1', 'on my way', '--close', 'done', '--soul', SOUL]],
+  ['soul', { words: ['away', 'confirm', 'w-1', '--outcome', 'checked the garden', '--receipt', '7'] }, ['away', 'confirm', 'w-1', '--outcome', 'checked the garden', '--receipt', '7']],
+  ['soul', { words: ['away', 'status'] }, ['away', 'status']],
+  ['soul', { words: ['schedule', 'list'] }, ['schedule', 'list']],
+  ['soul', { words: ['wake', 'add', 'idle', '30'] }, ['wake', 'add', 'idle', '30']],
 ];
 
-test('each tool is its thin command: the same words, the same daemon requests (with the turn\'s ids), the same answer', async () => {
+test('each tool is its command: the same words, the same daemon requests (with the turn\'s ids), the same answer', async () => {
   for (const [name, args, words] of CASES) {
     assert.deepEqual(argvFor(name, args).argv, words, name);
     const thin = await ran(words);
     assert.notEqual(thin.a.code, 'command-no-answer', `${name}: the command answered`);
-    if (name !== 'eden_schedule') assert.ok(thin.asked.length > 0, `${name}: the daemon was asked`);
     const r = await viaTool(name, args), tool = JSON.parse(r.result.content[0].text);
-    const strip = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k === 'news' ? undefined : x)));
-    assert.deepEqual(strip(tool.a), strip(thin.a), `${name}: the same answer`);
-    assert.deepEqual(tool.asked, thin.asked, `${name}: the same requests`);
+    assert.deepEqual(strip(tool), strip(thin.a), `${name} ${words[0]}: the same answer`);
+    assert.deepEqual(r.asked, thin.asked, `${name} ${words[0]}: the same requests`);
   }
-  // the turn's ids reach the daemon on a confirm, as the thin command sends them
-  const confirm = (await ran(CASES[1][2])).asked.find((q) => q.do === 'confirm');
+  // the turn's ids reach the daemon on a confirm, as the command line sends them
+  const confirm = (await fast(CASES[7][2])).asked.find((q) => q.do === 'confirm');
   assert.deepEqual([confirm.turnId, confirm.generation, confirm.wakeIds, confirm.outcome, confirm.receipt], ['turn-1', 'gen-1', ['w-1'], 'checked the garden', 7]);
-  const list = (await ran(['schedule', 'list'])).a;
-  assert.equal(list.entries[0].wake, 'check the garden');
+  // the typed tools and the daemon's own requests are answered in this process; schedule's file is read here too
+  for (const words of [['act', 'wave'], ['look'], ['find', 'x'], ['say', 'hi'], ['plan', 'act wave'], ['help', 'time'], ['schedule', 'list'], ['pending']]) assert.equal((await fast(words)).fast, true, words[0]);
+  assert.equal((await fast(['schedule', 'list'])).a.entries[0].wake, 'check the garden');
+  assert.equal((await fast(['status'])).fast, false, 'status adds the home\'s client versions: the command line answers it');
 });
 
-test('the five Away tools are listed; arguments that could become options or other Souls are refused', async () => {
-  const listed = (await answer({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, null)).result.tools.map((t) => t.name);
-  for (const n of ['eden_pending', 'eden_away', 'eden_presence', 'eden_schedule', 'eden_wake', 'eden_look', 'eden_act']) assert.ok(listed.includes(n), n);
-  assert.ok(!listed.includes('eden_stop'), 'stop quits a daemon: not a turn\'s tool');
+test('the eight tools; arguments that could become options or another home are refused', async () => {
+  const listed = (await answer({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, null)).result.tools;
+  assert.deepEqual(listed.map((t) => t.name), ['soul_act', 'soul_find', 'soul_look', 'soul_next', 'soul_say', 'soul_plan', 'soul_help', 'soul']);
+  for (const t of listed) assert.ok(Buffer.byteLength(t.description) < 300, `${t.name}: ${Buffer.byteLength(t.description)} bytes`);
   assert.equal(LOCAL_TOOLS.every((t) => 'soul' in t.input), true);
-  for (const [name, args] of [['eden_wake', { words: ['list', '--soul', 's_other'] }], ['eden_away', { do: 'on' }], ['eden_presence', { do: 'hold', sessionId: 'x' }],
-    ['eden_pending', { soul: 'not a soul' }], ['eden_schedule', { do: 'add', when: '--home', wake: 'x' }], ['eden_pending', { extra: 1 }], ['eden_nope', {}]]) {
+  assert.deepEqual(argvFor('soul_next', {}).argv, ['next', '--within', '55s'], 'next waits at most 55 s');
+  assert.deepEqual(argvFor('soul_next', { now: true }).argv, ['next', '--now']);
+  assert.deepEqual(argvFor('soul_help', { topic: 'harness codex' }).argv, ['help', 'harness', 'codex']);
+  for (const [name, args] of [['soul', { words: ['look', '--home', '/elsewhere'] }], ['soul', { words: ['mcp'] }], ['soul', { words: ['stream'] }], ['soul', { words: ['next'] }],
+    ['soul_act', { acts: ['--home'] }], ['soul_look', { soul: '--home' }], ['soul_next', { seconds: 120 }], ['soul_say', { words: 'a\nb' }], ['soul_find', { extra: 1 }], ['eden_nope', {}]]) {
     assert.ok(argvFor(name, args).refused, `${name} ${JSON.stringify(args)}`);
   }
-  const bad = await answer({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'eden_away', arguments: { do: 'on' } } }, null);
+  const bad = await answer({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'soul', arguments: { words: ['mcp'] } } }, null);
   assert.equal(bad.error.code, -32602);
   assert.equal(await answer({ jsonrpc: '2.0', method: 'notifications/initialized' }, null), null);
 });
 
-test('stdio: one JSON-RPC message per line in, one answer per line out', async () => {
+test('the instructions are the core with its command line in the tool form, and nothing else changed', async () => {
+  const core = readFileSync(fileURLToPath(new URL('../../skill/SKILL.md', import.meta.url)), 'utf8');
+  assert.equal(runningCore(), core);
+  const said = instructionsOf(core);
+  const cut = (t) => t.replace(/^---\n[\s\S]*?\n---\n+/, '').replace(/\n## Commands\n[\s\S]*?(?=\n## )/, '\n## Commands\n');
+  assert.equal(cut(said), cut(core), 'every other line of the core, byte for byte');
+  assert.ok(said.includes(TOOL_FORM) && !said.includes('node ~/souls/soul.mjs <command>'), 'the command line is the tool form');
+  // each command the core teaches in code has its tool: a typed one, or `soul` by its words
+  const init = await answer({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, null, { instructions: said });
+  assert.equal(init.result.instructions, said);
+  assert.ok(Buffer.byteLength(said) < 3600, `${Buffer.byteLength(said)} bytes`);
+});
+
+test('stdio: one JSON-RPC message per line in, one answer per line out; a waiting call holds no other up', async () => {
   const input = new PassThrough(), output = new PassThrough(); let out = '';
   output.on('data', (d) => { out += d; });
-  const done = serveLocal({ script: CLI, input, output, run: async (argv) => ({ ok: true, argv }) });
+  const done = serveLocal({ script: CLI, input, output, instructions: 'core', run: async (argv) => (argv[0] === 'next' ? new Promise((ok) => setTimeout(() => ok({ ok: true, argv }), 300)) : { ok: true, argv }) });
   input.end([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }),
     JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), 'not json',
-    JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'eden_schedule', arguments: { do: 'remove', id: 's1' } } })].join('\n') + '\n');
+    JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'soul_next', arguments: {} } }),
+    JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'soul', arguments: { words: ['rule', 'remove', 's1'] } } })].join('\n') + '\n');
   await done;
   const lines = out.trim().split('\n').map((l) => JSON.parse(l));
-  assert.deepEqual(lines.map((l) => l.id), [1, null, 2]);
-  assert.equal(lines[0].result.serverInfo.name, 'souls');
-  assert.equal(lines[1].error.code, -32700);
-  assert.deepEqual(JSON.parse(lines[2].result.content[0].text).argv, ['schedule', 'remove', 's1']);
+  assert.deepEqual(lines.map((l) => l.id).sort(), [1, 2, 3, null].sort());
+  assert.deepEqual(lines.map((l) => l.id).slice(-1), [2], 'the waiting next answered last');
+  assert.equal(lines.find((l) => l.id === 1).result.instructions, 'core');
+  assert.equal(lines.find((l) => l.id === null).error.code, -32700);
+  assert.deepEqual(JSON.parse(lines.find((l) => l.id === 3).result.content[0].text).argv, ['rule', 'remove', 's1']);
+});
+
+test('souls#7208: from the call to the request on the socket, the tool server against the command line (ten trials each)', async () => {
+  const marks = async (go) => {
+    const ms = [];
+    for (let k = 0; k < 10; k++) { seenAt = []; const t0 = performance.now(); await go(); ms.push(seenAt[0] - t0); }
+    const s = [...ms].sort((a, b) => a - b);
+    return { median: (s[4] + s[5]) / 2, worst: s[9] };
+  };
+  const words = ['act', 'wave'];
+  const door = await marks(() => viaTool('soul_act', { acts: ['wave'] }));
+  const line = await marks(() => runCommand(CLI, words, env));
+  console.log(`command to sent, ms (stand-in daemon): tool server median ${door.median.toFixed(1)} worst ${door.worst.toFixed(1)}; command line median ${line.median.toFixed(1)} worst ${line.worst.toFixed(1)}`);
+  assert.ok(door.median < line.median, 'the tool server is faster than the command line');
 });

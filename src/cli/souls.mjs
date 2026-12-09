@@ -310,8 +310,9 @@ export function nextArgs(words) {
  * (`<soul> next`, `--soul`) is taken from whoever listens for it (souls#6438). An owner who said no or stop is not
  * listened to (4).
  */
-async function nextCommand(home, words, chars = null) {
-  const say = (v) => process.stdout.write(JSON.stringify({ v: 1, ...v }) + '\n');
+export async function nextCommand(home, words, chars = null, { write = (text) => process.stdout.write(text), signal = null } = {}) {
+  const say = (v) => write(JSON.stringify({ v: 1, ...v }) + '\n');
+  const flushed = () => (signal ? null : new Promise((ok) => process.stdout.write('', ok)));
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
   // souls#6567: a relay outside its chat is refused before anything is asked, so nothing is handed.
@@ -330,8 +331,10 @@ async function nextCommand(home, words, chars = null) {
   }
   const names = new Map(listSouls(home).map((s) => [s.id, s.name]));
   const asks = souls.filter((s) => !off.includes(s)).map((soul) => ({ soul, name: names.get(soul) ?? null, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) }));
+  // souls#7208: the tool server gives its own signal; the command line ends on the process's.
   const controller = new AbortController(), stop = () => controller.abort();
-  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+  else for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
   const opts = { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal };
   if (relay) {
     // souls#6567: lines are queued into the chat as one message, within the budget (the rest waits for the next run);
@@ -340,19 +343,19 @@ async function nextCommand(home, words, chars = null) {
     const budget = chars ?? RELAY_CHARS;
     const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget }); return { code, lines: got }; },
       (got) => send(relay.relay, relay.thread, messageOf(got, budget)), { nothing: NEXT_EXIT.nothing, signal: controller.signal });
-    for (const l of r.lines ?? []) process.stdout.write(JSON.stringify(l) + '\n');
+    for (const l of r.lines ?? []) write(JSON.stringify(l) + '\n');
     if (r.failed) say({ kind: 'error', code: 'relay-failed', exit: r.failed.exit, detail: r.failed.detail, fatal: true });
-    await new Promise((ok) => process.stdout.write('', ok));
+    await flushed();
     return r.code;
   }
   // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
   // owner's messages first; the lines are printed together (fit.mjs).
   const lines = [];
-  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'), opts);
-  if (lines.length) process.stdout.write(fitLines(lines, chars));
+  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => write(JSON.stringify(l) + '\n'), opts);
+  if (lines.length) write(fitLines(lines, chars));
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
   if (code === NEXT_EXIT.nothing) recordTurn(home, { at: Date.now(), cause: a.now ? 'next --now found nothing' : 'next reached its time limit', souls, charged: false, why: 'found nothing' });
-  await new Promise((ok) => process.stdout.write('', ok));
+  await flushed();
   return code;
 }
 
@@ -414,7 +417,7 @@ export function approvalText({ link, code }) {
 }
 
 /** A local command: the Soul named, else the home's only Soul with a memory folder. */
-async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
+export async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
   if (op === 'schedule') return schedule(home, named, asked);
   if (op === 'routine') return routine(home, named, asked);
   // K12: an activity's words go first to the Soul's running client, which holds the creator's own kinds too.
