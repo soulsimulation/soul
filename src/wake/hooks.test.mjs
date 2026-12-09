@@ -123,7 +123,8 @@ async function homeWithClient(t, answers) {
     c.on('data', (d) => {
       buf += d;
       const k = buf.indexOf('\n'); if (k < 0) return;
-      const req = JSON.parse(buf.slice(0, k)), a = answers[req.list ? 'pending-list' : req.op];
+      const req = JSON.parse(buf.slice(0, k)), key = req.list ? 'pending-list' : String(req.op);
+      const a = Object.hasOwn(answers, key) ? answers[key] : undefined;
       c.end(JSON.stringify((typeof a === 'function' ? a(req) : a) ?? { ok: false, code: 'unknown' }) + '\n');
     });
   });
