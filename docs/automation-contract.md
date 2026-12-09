@@ -421,6 +421,8 @@ it used.
 | the client's wake budget and Away's, live turns uncounted while Away is on | the turn budget, with Away's share inside it |
 | `wake`, `schedule`, `away status`, `status` each showing a part | `automation` and the dashboard's Automation page |
 | `help listening` | `help automation`, with the tested table |
+| `schedule`, `routine`, `wake` and `reflex`: four verbs for what happens later | `rule` (soulsimulation/souls#7215): `rule add "<when>" <do>`, `<do>` acts or steps (no turn), a wake (a turn) or `accept <kind>` (on the owner's yes); `rule` lists each with what it costs. The four answer one more release with `moved`, then go |
+| `wait`, `listen`, `events` and `turn` taught beside `next` and `stream` | taught nowhere (souls#7215): receiving is `next` and `stream`; `wait` stays as a plan's step |
 
 ## 8. Not decided here
 

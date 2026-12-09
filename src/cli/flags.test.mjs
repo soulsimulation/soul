@@ -44,6 +44,6 @@ test('wait takes a number of seconds or nothing: anything else is refused wait-u
   for (const words of [['wait', 'soon'], ['wait', '45s'], ['wait', '5', '6'], ['wait', '-5']]) {
     const r = requestOf(words);
     assert.deepEqual([r.refused, r.req], ['wait-usage', undefined], words.join(' '));
-    assert.match(r.detail, /^wait \[<seconds>\]: .*30 s.*600.*`help wait`$/);
+    assert.match(r.detail, /^wait \[<seconds>\]: .*30 s.*600\)$/);
   }
 });

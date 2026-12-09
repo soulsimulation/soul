@@ -55,7 +55,7 @@ export function turnOf({ home, soul, name = null, answer, now = Date.now(), most
   const plan = stateOf(readPlan(planFile(home, soul)));
   if (self && Buffer.byteLength(self) > SELF_BYTES) leftOut.push({ part: 'self', cut: true, show: `souls/${soul}/SOUL.md in the home` });
   for (const [part, m] of [['promises', promises], ['goals', goals]]) if (m?.cut) leftOut.push({ part, cut: true, show: `souls/${soul}/memory/${part}.md in the home` });
-  if (waiting.length > SCHEDULED_MOST) leftOut.push({ part: 'scheduled', cut: true, more: waiting.length - SCHEDULED_MOST, show: 'schedule list' });
+  if (waiting.length > SCHEDULED_MOST) leftOut.push({ part: 'scheduled', cut: true, more: waiting.length - SCHEDULED_MOST, show: 'rule' });
 
   // In the order a turn reads them: who, the owner's wishes, what waits for it, what it was doing, then the room.
   const out = {
@@ -74,7 +74,7 @@ export function turnOf({ home, soul, name = null, answer, now = Date.now(), most
   };
   if (out.brief && bytes(out.brief) > BRIEF_BYTES) { delete out.brief; leftOut.push({ part: 'brief', show: 'look' }); }
   const SHOW = { self: `souls/${soul}/SOUL.md in the home`, plan: 'plan', promises: `souls/${soul}/memory/promises.md in the home`,
-    goals: `souls/${soul}/memory/goals.md in the home`, scheduled: 'schedule list', brief: 'look', changed: 'look', missed: 'schedule list', inbox: 'pending' };
+    goals: `souls/${soul}/memory/goals.md in the home`, scheduled: 'rule', brief: 'look', changed: 'look', missed: 'rule', inbox: 'pending' };
   const tail = () => ({ ...(leftOut.length ? { left_out: leftOut } : {}), next: nextOf(out), at: answer.at ?? null });
   const size = () => bytes({ ...out, ...tail() });
   while (size() > most) {

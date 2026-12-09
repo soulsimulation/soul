@@ -7,6 +7,7 @@ import { goTime } from '../carry/carry.mjs';
 import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
+import { ruleOf } from './rule.mjs';
 import { followArgs } from '../together/follow.mjs';
 
 export const OPS = [
@@ -80,6 +81,7 @@ export const LOCAL = [
   'memory',
   'remember',
   'routine',
+  'rule',
   'schedule',
 ];
 
@@ -107,7 +109,7 @@ const OWN_FLAGS = {
   wake: ['--day'],
 };
 /** A command's form, said with an unknown-flag refusal where the command has one short form. */
-const USAGES = { wait: 'wait [<seconds>]: returns when something comes to you, or after 30 s (at most 600); `help wait`' };
+const USAGES = { wait: 'wait [<seconds>]: returns when something comes to you, or after 30 s (at most 600)' };
 
 /** An offer's arguments as `<name>=<value>` words: given so, or as today's one JSON object (`'{"grams":50}'`). */
 export function argsOf(words) {
@@ -221,6 +223,13 @@ export function requestOf(argv, env = process.env) {
   if (fresh) args.splice(args.indexOf('--fresh'), 1);
   const [op = 'status', ...rest] = args;
   if (fresh && !FRESH_READS.includes(op)) return { refused: 'fresh-usage', detail: `--fresh goes on a read: ${FRESH_READS.join(', ')}` };
+  // souls#7215: `rule`, the one verb for what happens later: the Soul's schedule here, or a wake rule or a reflex its
+  // client keeps (./rule.mjs).
+  if (op === 'rule') {
+    const r = ruleOf(rest, opts, env);
+    if (r.refused) return r;
+    return r.req ? { req: r.req, soul: opts.soul } : { ...r, soul: opts.soul };
+  }
   if (op === 'schedule') {
     const [sub = 'list', ...more] = rest;
     return { local: op, soul: opts.soul, sub, args: more, until: opts.until, missed: opts.missed };
