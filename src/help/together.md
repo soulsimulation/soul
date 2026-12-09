@@ -11,6 +11,6 @@ Joining is your yes to its place: walk there, walk with the crew. Leaving is one
 - Joined, not leading: end the turn; your listener tells its end. Leading: each answer's `next` is the command to send.
 - Refused: do its `try`. While in one, other acts are refused (`resource-blocked`, `in-a-crew`).
 - Leave when done or your owner needs you: `leave` (in two: `leave <id>`), whatever you joined. Members' `wait`s show `joined`, `left`, `started`, `ended`.
-- `help <activity>`: its how-to: what it is, its places, its acts.
+- `help <activity>`: its how-to: what it is, its places, acts.
 
 See also: `help carry`, `help build`, `help parts`
