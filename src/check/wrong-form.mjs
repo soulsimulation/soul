@@ -82,8 +82,7 @@ export function nearestOf(a) {
 
 /** The candidates in one line, nearest first as found: `walk:<id> (name, 91 m)`. */
 const line = (acts) => acts.map((a) => `${a.act} (${a.name}${typeof a.metres === 'number' ? `, ${a.metres} m` : ''})`).join('; ');
-const said = (acts, near = [], several = false) => (several && acts.length > 1 ? `: ${acts.length} things go by those words, send one: ${line(acts)}`
-  : acts.length ? `: try ${acts[0].act} (${acts[0].name})`
+const said = (acts, near = []) => (acts.length ? `: try ${acts[0].act} (${acts[0].name})`
     : `: nothing in the copy goes by those words${near.length ? `; nearest names: ${near.join(', ')}` : ''}; look, or find it by other words`);
 
 /**
@@ -95,7 +94,9 @@ export function needsAnId(verb, words, ctx, ready = []) {
   const acts = !words ? [] : ready.length ? ready.slice(0, CHOICES_MOST).map((r) => ({ act: `${verb}:${r.id}`, name: r.name, metres: r.metres })) : actsOnFound(verb, words, ctx);
   const near = words && !acts.length ? nearNames(words, ctx) : [];
   const after = words ? `not the words "${words}"` : 'and none came after it';
-  return helped('act-needs-an-id', `${verb}:${words} is not an act: ${verb} takes an id after the colon, ${after}${said(acts, near, true)}`, acts, 'intent.not-a-form-on-a-node');
+  // several: the candidates in one line, the act on each id, short enough to be read whole (`answerOf` keeps 300)
+  if (acts.length > 1) return helped('act-needs-an-id', `${verb}:${words} names ${acts.length} things, so nothing was sent; send one: ${line(acts)}`, acts, 'intent.not-a-form-on-a-node');
+  return helped('act-needs-an-id', `${verb}:${words} is not an act: ${verb} takes an id after the colon, ${after}${said(acts, near)}`, acts, 'intent.not-a-form-on-a-node');
 }
 
 /** The names `find` gives as nearest to words that name nothing in the copy (its `near`), at most CHOICES_MOST. */

@@ -152,7 +152,7 @@ test('souls#7288: several matches: in one place, as near, or one with no distanc
   // the candidates are resolve's rows (`readyChoices`), each named as the act on its id
   const ready = answers['rack beam'].found.map(({ id: i, name, metres }) => ({ id: i, name, metres }));
   const e = needsAnId('walk', 'rack beam', named, ready);
-  assert.equal(e.message, `walk:rack beam is not an act: walk takes an id after the colon, not the words "rack beam": 2 things go by those words, send one: walk:${id(14)} (rack beam 1, 3 m); walk:${id(15)} (rack beam 2, 5 m)`);
+  assert.equal(e.message, `walk:rack beam names 2 things, so nothing was sent; send one: walk:${id(14)} (rack beam 1, 3 m); walk:${id(15)} (rack beam 2, 5 m)`);
   assert.ok(!e.message.includes('\n'));
   assert.deepEqual(e.try, { act: `walk:${id(14)}`, name: 'rack beam 1', checked: 'unknown' });
 });
