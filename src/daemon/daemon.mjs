@@ -1276,16 +1276,16 @@ const pageNames = () => (pageNamesHeld ??= pageNamesOf(seat.gateway, { log }));
 const namedRows = (rows) => { pageNames().load().catch(() => {}); return withPageNames(rows, pageNames().now()); };
 /** souls#7319: when the world's creator kinds change while this Soul is connected (a god defines, revises or undoes
  *  one), its entries and served activities are fetched again, as at a sign-in: a new activity is listed (`together
- *  kinds`) and offered by its word without pairing again. A second later, so the world has served it (it writes its
- *  activities once the activity's pin is defined, the next tick); an unchanged world answers 304. */
+ *  kinds`) and offered by its word without pairing again. A second after the last change seen, so the world has
+ *  served it (it writes its activities as it defines the activity's pin, the next tick); the first key a start sees is
+ *  fetched for too (a copy loaded from disk may predate a definition), and an unchanged world answers 304. */
 let definedHeld = null, definedTimer = null;
 function definitionsSeen() {
   const key = definedKey(copy);
   if (key === definedHeld) return;
-  const first = definedHeld === null;
   definedHeld = key;
-  if (first || definedTimer) return; // the sign-in fetched them
-  definedTimer = setTimeout(() => { definedTimer = null; refreshKinds(); }, DEFINED_WAIT_MS);
+  clearTimeout(definedTimer);
+  definedTimer = setTimeout(() => { definedTimer = null; if (!stopping) refreshKinds(); }, DEFINED_WAIT_MS);
   definedTimer.unref?.();
 }
 const DEFINED_WAIT_MS = 1000;
@@ -3392,6 +3392,7 @@ function stop(c, said, quit = false) {
     if (quit) writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
     log(quit ? 'stopping: the owner quit' : 'stopping');
     clearInterval(beating);
+    clearTimeout(definedTimer);
     ws?.close();
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save
