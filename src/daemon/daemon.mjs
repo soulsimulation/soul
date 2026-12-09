@@ -187,7 +187,7 @@ import { rankedArgs, receivedParams } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, followsAgain } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter } from './moves.mjs';
-import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query } from './reads.mjs';
+import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { browse } from './browse.mjs';
 import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from '../view/ways.mjs';
 import { mapOf } from '../home/map.mjs';
@@ -754,7 +754,8 @@ function refusedHere(sequence, reason, world) {
   if (k >= 0) { state.unanswered.splice(k, 1); counts.answered++; }
   trace.write({ k: 'answer', seq: sequence, cause: causeOf(2, reason, rankedOf.get(sequence)), achieved: false, code: String(reason).slice(0, 60) });
   rankedOf.delete(sequence); movesOf.delete(sequence); joinsOf.delete(sequence);
-  if (serving.has(sequence)) closeMail(serving.get(sequence), 'failed', reason);
+  // souls#7290: it never reached the world, so it never ran: its message stays open for the agent's next act or ack
+  if (serving.has(sequence)) { serving.delete(sequence); replacedBy.delete(sequence); }
   save();
   const answered = { kind: 'answer', sequence, version: null, answer: 2, reason };
   note(answered);
@@ -1402,7 +1403,9 @@ function connect() {
           // #5670, #5920: replaced by the agent's own newer move, the request goes on there and closes with that move's
           // own end; replaced by a move for another message, it closes failed, saying so (served.mjs)
           const id = serving.get(s), by = replacedBy.get(s);
-          const end = servedEnd(id, Number(c), d, by, { serves: serving.get(by), ended: endedOf.get(by) });
+          // souls#7290: whether it ran: an accepted answer came before this end (the receipt holds the earlier answers)
+          const ran = receipts.get(s)?.answers.some((x) => x.answer === 'accepted') ?? true;
+          const end = servedEnd(id, Number(c), d, by, { serves: serving.get(by), ended: endedOf.get(by), ran });
           serving.delete(s); replacedBy.delete(s);
           if (end.hand !== undefined) serving.set(end.hand, id);
           if (end.close) closeMail(id, end.close.state, end.close.outcome);
@@ -2377,7 +2380,7 @@ async function answer(req, conn = null) {
         const metres = metresFrom(rows, req.near ?? [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined;
         // #6457: an activity's free places and its join command, as `look`'s `to_join` gives them
         return find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state, path: req.path === true,
-          metres, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true });
+          metres, kinds: heldKinds(), spot: (id) => spotOf(rows, id), joins: findJoins(rows, metres), parts: true });
       }, { age });
     }
     case 'resolve': {
@@ -3402,7 +3405,7 @@ function readyIn(rows, words, { limit = RESOLVE_LIMIT, verb = null } = {}) {
   const metres = metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined, kinds = heldKinds();
   const all = rowsWithPlaces(namedRows(rows), kinds), kids = new Map();
   for (const r of rows.values()) if (r.parent != null) (kids.get(r.parent) ?? kids.set(r.parent, []).get(r.parent)).push(r);
-  const answer = find(all, words, { limit, self: ME, path: true, metres, kinds, spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true,
+  const answer = find(all, words, { limit, self: ME, path: true, metres, kinds, spot: (id) => spotOf(rows, id), joins: findJoins(rows, metres), parts: true,
     ...(verb ? { verb } : {}) });
   return resolved(answer, { rows: all, kinds, kids: (id) => kids.get(id) ?? [], self: ME });
 }

@@ -159,10 +159,14 @@ test('A4, A5: a mailbox message reaches the agent, its act closes it with the ou
   assert.match(again.detail, /will not see/);
   await sleep(1200); // past a mailbox read
   assert.equal((await mailbox('read', { id })).state, 'done', 'still closed done, once');
-  // Once only: a second message's act that is refused closes that one `failed`.
+  // souls#7290: a second message's act refused at its start leaves that one open; the agent's ack closes it `failed`.
   const two = await mailbox('put', { soul: GRANT, text: 'again' });
   await waitFor(async () => (await ask({ op: 'wait', seconds: 1 }, 6000)).events.some((e) => e.kind === 'mail' && e.id === two.id));
-  await ask({ op: 'act', verb: 'r2:switch_on', target: LAMP, for: two.id }); // on already: refused
+  const refusedAct = await ask({ op: 'act', verb: 'r2:switch_on', target: LAMP, for: two.id }); // on already: refused
+  await waitFor(async () => (await ask({ op: 'receipt', sequence: refusedAct.sequence })).receipt?.answers.at(-1)?.answer === 'refused');
+  await sleep(1200); // past a mailbox read
+  assert.equal((await mailbox('read', { id: two.id })).state, 'open', 'refused at its start: still open');
+  await ask({ op: 'ack', id: two.id, reply: 'it was on already', close: 'failed' });
   const failed = await waitFor(async () => { const r = await mailbox('read', { id: two.id }); return r.state !== 'open' && r; });
   report.refusedClosed = { state: failed.state, outcome: failed.outcome };
   assert.equal(failed.state, 'failed');
