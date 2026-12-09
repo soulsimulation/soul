@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { installJob, removeJob, detectHarness, jobLoaded, launchAgents } from './install.mjs';
+import { HARNESSES, harnessOf } from '../help/harness.mjs';
 const root = fileURLToPath(new URL('../../.local/5749/', import.meta.url)); mkdirSync(root, { recursive: true });
 for (const platform of ['darwin', 'linux', 'win32']) test(`${platform} installs and removes one owner job with command adapter`, async (t) => {
   const home = mkdtempSync(join(root, `${platform}-`)); t.after(() => rmSync(home, { recursive: true, force: true }));
@@ -25,6 +26,18 @@ test('harness detection is noninteractive and refuses unknown harness', () => {
   assert.equal(detectHarness({ CLAUDECODE: '1' }), 'claude');
   assert.equal(detectHarness({ CODEX_THREAD_ID: 'test' }), 'codex');
   assert.throws(() => detectHarness({}), /harness/);
+});
+test('souls#7102: every app in the table is found the same way by the help pages and by Away', () => {
+  for (const h of HARNESSES) for (const mark of h.env.length ? h.env : [null]) {
+    const env = mark ? { [mark]: '1' } : {}, page = mark ? h.page : 'other';
+    assert.equal(harnessOf(env).page, page, `${mark}: help harness`);
+    const away = HARNESSES.find((r) => r.page === page).away;
+    assert.equal(detectHarness(env, undefined, { unknown: true }), away ?? 'unknown', `${mark}: away`);
+    if (!away) assert.throws(() => detectHarness(env), { code: 'away-harness' }, `${mark}: away refuses an app it does not run`);
+  }
+  assert.throws(() => detectHarness({ CURSOR_AGENT: '1' }), /Away does not run in Cursor yet/);
+  for (const h of HARNESSES.filter((r) => r.away)) assert.equal(detectHarness({}, h.away), h.away);
+  assert.throws(() => detectHarness({}, 'cursor'), /Supported away harnesses are claude or codex/);
 });
 test('a scheduler refusal is reported and never claimed removed', async (t) => {
   const home = mkdtempSync(join(root, 'refusal-')); t.after(() => rmSync(home, { recursive: true, force: true }));

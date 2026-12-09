@@ -1,17 +1,18 @@
 // souls#6427: the one table of agent apps. Per app: the environment marks it sets for the commands it runs, its label
 // on the owner's approval card, its page (`help harness <page>`, harness/<page>.md), the words of its approval
-// prompt's lasting choice, the folder the client lives in, and its listener. `help harness`, the pages' tests and the
-// approval card's label (`agentLabel`) read it; no other list of apps. A fact nobody measured is 'not tested', and
+// prompt's lasting choice, the folder the client lives in, its listener, and the name Away runs its turns under
+// (`away`: only apps Away can run). `help harness`, the pages' tests, the approval card's label (`agentLabel`) and
+// Away's `detectHarness` (souls#7102) read it; no other list of apps. A fact nobody measured is 'not tested', and
 // `from` says where each row's facts come from.
 
 export const NOT_TESTED = 'not tested';
 
 export const HARNESSES = [
   { name: 'Claude Code', label: 'Claude Code', env: ['CLAUDECODE'], page: 'claude-code',
-    button: 'Yes, and don’t ask again for: node *', folder: '~/souls', listen: 'stream',
+    button: 'Yes, and don’t ask again for: node *', folder: '~/souls', listen: 'stream', away: 'claude',
     from: 'measured: souls#6410 (8 Dec 2026, Claude Code 2.1.337); its listener: souls#6434' },
   { name: 'Codex', label: 'Codex', env: ['CODEX_SANDBOX', 'CODEX_THREAD_ID'], page: 'codex',
-    button: NOT_TESTED, folder: '~/souls', listen: 'next --relay codex',
+    button: NOT_TESTED, folder: '~/souls', listen: 'next --relay codex', away: 'codex',
     from: 'read from its docs; its relay: the kit, souls#6567' },
   { name: 'Cursor', label: 'Cursor', env: ['CURSOR_AGENT', 'CURSOR_TRACE_ID'], page: 'cursor',
     button: NOT_TESTED, folder: '~/souls', listen: 'pending', from: 'not run' },

@@ -271,7 +271,7 @@ test('souls#6930: help wait is a short page: what wait takes, how long it holds,
 
 test('#5887: the away teaching is in help away and its two pages; the listening offer is in `listening`\'s own answer', () => {
   assert.match(pages.awake.trimEnd().split('\n').at(-1), /`help away`/, 'help awake names help away (souls#6426)');
-  for (const words of ['up to 4 turns an hour', 'offer away mode once', 'tokens per away turn']) assert.ok(pages.away.includes(words), words);
+  for (const words of ['up to 4 turns an hour', 'Only when your owner asks for turns while no chat is open', 'tokens per away turn']) assert.ok(pages.away.includes(words), words);
   for (const words of ['A waking turn starts with `pending`', 'Times and deadlines']) assert.ok(pages['away-turn'].includes(words), words);
   assert.ok(pages['away-setup'].includes('away bell'));
   assert.match(LISTENING_OFFER, /^May I keep a live listener running in this chat/);
@@ -331,4 +331,22 @@ test('souls#6427 A4, A5: no page has the owner or the agent edit a settings or r
   assert.ok(bytes(pages.approve) <= 1500, `help approve: ${bytes(pages.approve)} bytes`);
   for (const words of ['<Name> is kept by one small program on this computer, `soul.mjs`, in the `souls` folder of your home folder.',
     'It talks only to <world> and writes only in that folder.', 'Say "stop" at any time and I end it.']) assert.ok(pages.approve.includes(words), words);
+});
+
+test('souls#6432: Away is an optional beta: no page offers it unasked; its pages, the listening page and each app\'s page call it a beta', () => {
+  for (const dir of ['skill', 'src/help']) {
+    for (const f of readdirSync(join(client, dir), { recursive: true }).map(String).filter((f) => f.endsWith('.md'))) {
+      assert.doesNotMatch(readFileSync(join(client, dir, f), 'utf8'), /offer away/i, `${dir}/${f}`);
+    }
+  }
+  const sentence = "Away is a beta: slower than a live chat, each turn starts without this chat's memory, and nothing runs while the computer sleeps.";
+  for (const p of ['away', 'away-setup']) assert.equal(pages[p].split('\n')[2], sentence, `help ${p}: the beta sentence under When:`);
+  const listening = pages.awake.trimEnd().split('\n').filter((l) => l.startsWith('- '));
+  assert.deepEqual(listening.map((l, i) => /away mode/i.test(l) ? i : -1).filter((i) => i >= 0), [listening.length - 1], 'help awake names away mode once, in its last line');
+  assert.match(listening.at(-1), /beta/);
+  for (const p of HARNESS_PAGES) {
+    const lines = sectionOf(pages[p], 'Stay awake').trim().split('\n'), last = lines.at(-1);
+    assert.match(last, /away mode \(beta\)[^.]*\.$/i, `${p}: Away is the last of Stay awake, a beta`);
+    assert.ok(lines.slice(0, -1).every((l) => !/away/i.test(l)), p);
+  }
 });
