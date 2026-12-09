@@ -109,6 +109,7 @@ class Index {
   fresh() {
     const roots = this.copy.roots();
     if (roots === this.roots) return;
+    let missed = false;
     const info = new Map(), byId = new Map(), up = new Map(), todo = Object.values(JSON.parse(roots)).map((h) => ({ h, field: false }));
     while (todo.length) {
       const { h, field } = todo.pop();
@@ -118,7 +119,7 @@ class Index {
         if (field) d = { id: null, below: [] };
         else {
           const bytes = this.copy.record(h), m = bytes ? decode(bytes) : null;
-          if (!(m instanceof Map)) continue; // not held (yet): looked for again at the next walk, never cached
+          if (!(m instanceof Map)) { missed = true; continue; } // not held (yet): looked for again, never cached
           d = m instanceof Map ? { id: m.has(1) && m.has(2) ? idText(m.get(1)) : null, below: belowOf(m) } : { id: null, below: [] };
         }
       }
@@ -130,7 +131,7 @@ class Index {
         todo.push(c);
       }
     }
-    Object.assign(this, { roots, info, byId, up });
+    Object.assign(this, { roots: missed ? null : roots, info, byId, up });
   }
 }
 

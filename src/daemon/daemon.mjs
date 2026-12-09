@@ -979,10 +979,10 @@ function applyAnew() {
 }
 /** APPLY: an entry with changes is applied now, or after the sync under way (`replayAfter`); false when the copy must
  *  follow by hash as it does without the flag. */
-function applyOrHold(e) {
+function applyOrHold(e, stream = true) {
   if (!(e instanceof Map)) return false;
   // The last sync's version holds every entry before it (a notification can come after the stream's own).
-  if (brokenNext) { brokenNext = false; brokenUntil = Math.max(brokenUntil, Number(e.get(1)) + 1); }
+  if (brokenNext && stream) { brokenNext = false; brokenUntil = Math.max(brokenUntil, Number(e.get(1)) + 1); }
   if (Number(e.get(1)) < sequenceOf(copyVersion)) return true;
   applyLog.push(e);
   if (applyLog.length > APPLY_LOG_MOST) breakAt(Number(applyLog.shift().get(1))); // one dropped: never taken as held
@@ -1615,7 +1615,7 @@ function addressed(e) {
   if (APPLY_AUDIT) heard(e);
   applied.addressed++;
   owe(Number(e.get(1)) + 1);
-  if (!applyOrHold(e)) { followWanted = true; followWhy = 'addressed'; follow(); }
+  if (!applyOrHold(e, false)) { followWanted = true; followWhy = 'addressed'; follow(); }
 }
 function entryOf(item) {
   const e = item.get(2);
