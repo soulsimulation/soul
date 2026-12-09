@@ -7,6 +7,7 @@ import { goTime } from '../carry/carry.mjs';
 import { kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
+import { followArgs } from '../together/follow.mjs';
 
 export const OPS = [
   'ack',
@@ -25,6 +26,7 @@ export const OPS = [
   'give',
   'together',
   'find',
+  'follow',
   'history',
   'inspect',
   'join',
@@ -89,6 +91,7 @@ const OWN_FLAGS = {
   conversations: ['--private'],
   converse: ['--private'],
   find: ['--kinds', '--path'],
+  follow: ['--gap'],
   listen: ['--follow'],
   now: ['--clear'],
   pair: ['--name', '--within', '--another', '--move'],
@@ -205,7 +208,7 @@ export function requestOf(argv, env = process.env) {
   // D1: `act ... --wait` sends the act, then waits for its receipt's final phase (actEnd). A carry's or a part's step
   // always waits: the next step needs its end (0.135 C, A).
   const waits = (args[0] === 'act' && args.includes('--wait')) || (['carry', 'part'].includes(args[0]) && args[1] !== 'list')
-    || (['together', 'give'].includes(args[0]) && args[1] !== 'kinds');
+    || (['together', 'give'].includes(args[0]) && args[1] !== 'kinds') || args[0] === 'follow';
   // souls#6416: `pair ... --wait` is pair then start in one process.
   const pairWait = args[0] === 'pair' && args.includes('--wait');
   if (args.includes('--wait')) args.splice(args.indexOf('--wait'), 1);
@@ -400,6 +403,12 @@ export function requestOf(argv, env = process.env) {
   if (op === 'leave') {
     if (rest.length > 1) return { refused: 'leave-usage', detail: 'leave [<id>]: what you joined; none: the one thing you are in (`look` shows it)' };
     Object.assign(req, { op: 'join', ...(rest[0] !== undefined ? { activity: rest[0] } : {}), leave: true });
+  }
+  // souls#7183: follow <name or body id> [--gap <m>], the world's own standing follow.
+  if (op === 'follow') {
+    const f = followArgs(rest);
+    if (f.refused) return f;
+    Object.assign(req, f);
   }
   if (op === 'together') {
     // 0.134 T1: together offer <touch> <body id>, or together accept|decline <offer id>.
