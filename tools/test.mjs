@@ -12,7 +12,7 @@ import { availableParallelism } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { current, fetchKit, KIT, pin, programs, ROOT } from './kit.mjs';
 
-const PROGRAMS = ['worldd', 'gatewayd', 'directoryd', 'testworld', 'assets-check'];
+const PROGRAMS = ['worldd', 'gatewayd', 'directoryd', 'register-world', 'testworld', 'assets-check'];
 export const WALK = ["served/e2e/world.test.mjs"];
 const SKIP = new Set(['node_modules', 'kit', '.cache', '.local', 'dist', '.git']);
 /** A test that starts a world program: it names one, or is a `*.world.test.mjs`. */
@@ -32,7 +32,6 @@ export const AWAY = {
   'src/check/offers.test.mjs': 'reads v2/crates/replica/cases/kinds/cup.json (souls)',
   'src/home/layout.test.mjs': 'reads v2/docs/home-layout.md (souls)',
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
-  'src/home/cast-up.world.test.mjs': 'kit 2.1 predates the medium size class its bodies use (soulsimulation/souls#6612)',
   'src/creator/forsake.test.mjs': 'starts register-world, which the kit does not carry (soulsimulation/souls#6612)',
   'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/souls#6468)',
   'src/creator/kind-words.world.test.mjs': 'kit 2.1 predates the cards\' named parts and the world\'s field 110; it runs with SOULS_KINDS and a souls build (soulsimulation/souls#6449)',
