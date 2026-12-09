@@ -222,7 +222,7 @@ import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
-import { appliedSince, applyEntry, nodesIn, recordOf } from '../sync/apply.mjs';
+import { appliedSince, applyEntry, encode, nodesIn, recordOf } from '../sync/apply.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -351,6 +351,7 @@ const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
 const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view stream may use
+const APPLY_HEARING_BUDGET = 32_000; // APPLY: the same, at `full` (a ceiling the world grants below, not a spend)
 // soulsimulation/souls#7239: with SOULS_APPLY_ENTRIES=1 the copy is kept by applying the stream's entries
 // (`sync/apply.mjs`), and compared with the world's hashes every APPLY_COMPARE_MS as the check, instead of following by
 // hash after each entry. `apply` counts what was applied, why the rest was not, and what each compare had to fetch.
@@ -860,7 +861,11 @@ function hearing() {
   const body = [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id ?? ME;
   if (ws.hearing === body) return;
   const [s, n] = body.split('-');
-  ws.send(wire.wireSubscribe(unhex(s), BigInt(n), BigInt(HEARING_BUDGET)));
+  // APPLY: at `full`, every entry of a body near, so an applied copy holds the world's own last motion sample (at
+  // `sampled` a steady walk sends one a world second, and the copy names an older sample than the world's record).
+  ws.send(APPLY
+    ? encode(new Map([[30, new Map([[1, [new Map([[2, [unhex(s), BigInt(n)]]])]], [2, 1], [3, BigInt(APPLY_HEARING_BUDGET)]])]]))
+    : wire.wireSubscribe(unhex(s), BigInt(n), BigInt(HEARING_BUDGET)));
   ws.hearing = body;
   // A socket's first subscription: items reach it only once the world's view tier has it, which its grant says, and a
   // change before that comes in no item. So the copy's follow waits for the grant, and the grant brings one. (A later
@@ -935,7 +940,8 @@ function streamSaid(kind, item) {
   if (kind === 5) {
     const level = Number(item.get(2)?.get?.(1) ?? 0);
     streamFull = level === 1 || level === 2;
-    if (!streamFull) { applied.lowered++; applyBroken = true; followWanted = true; followWhy = 'lowered'; follow(); }
+    if (level !== 1) applied.lowered++;
+    if (!streamFull) { applyBroken = true; followWanted = true; followWhy = 'lowered'; follow(); }
   } else if (kind === 8) {
     applied.gaps++;
     applyBroken = true; followWanted = true; followWhy = 'gap'; follow();
