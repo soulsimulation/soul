@@ -248,7 +248,7 @@ export function requestOf(argv, env = process.env) {
   // souls#7324, souls#7327: `--for <message id>`, an owner's ask with no one end: a new list, sent as one plan for it
   if (op === 'first') {
     const forId = opts.for;
-    if (rest.some((w) => !['--why', '--again'].includes(w)) || ('for' in opts && !/^[\w.:-]+$/.test(String(forId ?? '')))) return { refused: 'first-usage', detail: 'first [--why] [--again] [--for <message id>]' };
+    if (rest.some((w) => !['--why', '--again'].includes(w)) || ('for' in opts && !/^[\w.:][\w.:-]*$/.test(String(forId ?? '')))) return { refused: 'first-usage', detail: 'first [--why] [--again] [--for <message id>]' };
     return { local: op, soul: opts.soul, why: rest.includes('--why'), again: rest.includes('--again'), ...(forId !== undefined ? { forId } : {}) };
   }
   if (LOCAL.includes(op)) return { local: op, soul: opts.soul, since: opts.since ?? null, refs: rest.includes('--refs'), force: rest.includes('--force') };

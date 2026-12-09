@@ -173,6 +173,9 @@ export const FIRST_SAY = 'Send these one at a time, each to its end; after each,
 /** souls#7324: what the agent does with `plan`, in one line. */
 export const FIRST_PLAN_SAY = 'Send plan as it is, one call: the Soul does each act in turn, and its end closes your owner\'s message. Tell your owner what it will do, and end your turn; its end wakes you.';
 
+/** `first --for` with no act to plan (nothing near, or only an activity to join): how the message is still served. */
+export const firstNoPlanSay = (forId, any) => `${any ? 'Nothing here to plan: join what next lists, if it serves the ask, then' : 'Nothing near to do yet:'} answer with \`ack ${forId} "<reply>" --close done\`.`;
+
 /**
  * souls#7324, souls#7327: the acts of a list as one `plan` for an owner's message (`--for <id>`): each `act` line a
  * step, in order; a line that is no act (`join`) stays in `next` only. → the plan's command line, or null.
@@ -200,5 +203,5 @@ export async function firstCommand({ dir, soul, name = null, several = false, wh
   if (acts.length) markFirst(dir, acts);
   const plan = forId ? firstPlan(acts, forId, { prefix, soul: name ?? soul, several }) : null;
   return { ok: true, soul, next: acts.map(({ act, why: w, rule }) => ({ act, why: w, ...(why ? { rule } : {}) })), ...(plan ? { plan } : {}),
-    say: plan ? FIRST_PLAN_SAY : acts.length ? FIRST_SAY : 'The copy holds nothing yet to make a walk from: `look`, then `first` again.' };
+    say: plan ? FIRST_PLAN_SAY : forId ? firstNoPlanSay(forId, acts.length > 0) : acts.length ? FIRST_SAY : 'The copy holds nothing yet to make a walk from: `look`, then `first` again.' };
 }

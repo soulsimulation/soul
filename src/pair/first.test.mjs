@@ -228,6 +228,7 @@ test('the command\'s words: first [--why] [--again] [--for <message id>], anythi
   assert.deepEqual(requestOf(['first', '--for', 'm_1']), { local: 'first', soul: undefined, why: false, again: false, forId: 'm_1' });
   assert.equal(requestOf(['first', 'now']).refused, 'first-usage');
   assert.equal(requestOf(['first', '--for']).refused, 'first-usage');
+  assert.equal(requestOf(['first', '--for', '--why']).refused, 'first-usage');
 });
 
 test('souls#7324, souls#7327: an owner\'s ask with no one end gets a new list, its acts as one plan for that message', async () => {
