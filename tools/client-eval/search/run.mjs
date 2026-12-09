@@ -161,9 +161,12 @@ const stopAll = (ps) => Promise.all(ps.map((p) => new Promise((done) => {
   p.kill('SIGTERM');
 })));
 
+/** Stops every process this module started (a run that failed half way). */
+export const stopStarted = () => stopAll(procs.splice(0));
+
 /** The engine's programs and replica's package: V2_BIN / V2_REPLICA_PKG, else the machine's shared build, as the
  *  engine-build tool's `--env` answer names them. */
-async function engine() {
+export async function engine() {
   if (process.env.V2_BIN && process.env.V2_REPLICA_PKG) return { bin: process.env.V2_BIN, pkg: process.env.V2_REPLICA_PKG };
   const built = await run(process.execPath, [join(v2, 'tools/dev/engine-build.mjs'), '--env'], null, { cwd: souls, env: { ...process.env } });
   const env = Object.fromEntries(built.out.split('\n').map((l) => /^(V2_BIN|V2_REPLICA_PKG)=(.+)$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]));
@@ -236,9 +239,11 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   const creatorLine = creator && `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}`;
   if (creator) appendFileSync(join(w, 'tokens'), `${creatorLine}\n`);
   await run(join(bin, 'worldd'), ['serve', '--dir', w], /listening /);
-  const gw = await freePort();
+  const gw = await freePort(), dirPort = await freePort(), mailKey = join(dir, 'mailbox.key');
+  // souls#7175: the owner's mailbox (the directory's, read by the gateway), so a test may write as the owner (`mail`)
+  writeFileSync(mailKey, randomBytes(32).toString('hex'), { mode: 0o600 });
   await run(join(bin, 'gatewayd'), ['--listen', `127.0.0.1:${gw}`, '--world', join(w, 'gateway.sock'), '--tokens', join(w, 'tokens'),
-    '--build', `1220${'ab'.repeat(32)}`, '--entries', join(w, 'entries')], /listening (\S+)\n/);
+    '--build', `1220${'ab'.repeat(32)}`, '--entries', join(w, 'entries'), '--mailbox', `127.0.0.1:${dirPort}`, '--mailbox-key', mailKey], /listening (\S+)\n/);
   const stopCreator = () => creator ? request(join(godHome, 'souls', `c_${creator}`, 'runtime', 'daemon.sock'), { op: 'stop' }, 5000).catch(() => {}) : Promise.resolve();
   if (creator) {
     mkdirSync(godHome, { recursive: true });
@@ -256,8 +261,8 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     const failed = applied.find((a) => a.code !== 0);
     if (failed) throw new Error(`${name}: the creator's batch ${failed.file} failed: ${failed.out.slice(-1500)}`);
   }
-  const { m } = await run(join(bin, 'directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1',
-    '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'), '--gateway-tokens', join(w, 'tokens')], /listening on (\S+)\n/);
+  const { m } = await run(join(bin, 'directoryd'), ['--listen', `127.0.0.1:${dirPort}`, '--public-url', 'http://127.0.0.1:1',
+    '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'), '--gateway-tokens', join(w, 'tokens'), '--mailbox-key', mailKey], /listening on (\S+)\n/);
   const directory = `http://${m[1]}`;
   // #6574: the world's cast (`options.cast`, else the world's `cast`) is staged before the test Soul is paired, in a home
   // of its own; the test Soul's copy is checked to show every act before anything is asked.
@@ -350,7 +355,9 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     const took = passTitles({ ops: batch.ops.filter((o, i) => said.some((x) => x.i === i && x.status === 'applied')) }), names = new Set([...rows.values()].map((r) => r.name));
     return { file, ops: batch.ops.length, titles: titles.length, statuses: Object.fromEntries(said.reduce((m, o) => m.set(o.status, (m.get(o.status) ?? 0) + 1), new Map())), inUse: inUse.map((o) => o.id), titlesSeen: { n: took.filter((t) => names.has(t)).length, of: took.length }, ms: round(performance.now() - t0) };
   };
-  return { ask, rows, stop, born, cast, pass };
+  /** souls#7175: words to the test Soul from its owner, as the page's box sends them: the message's id. */
+  const mail = async (text) => (await (await fetch(new URL('/v1/mailbox/put', directory), { method: 'POST', body: JSON.stringify({ soul: `soul-${soul.slice(2)}`, text }) })).json()).id;
+  return { ask, rows, stop, born, cast, pass, mail, soul };
 }
 
 /** souls#6452 A3: the named rows whose printed path is given back, at most `n` a world: not a kind's record and not a
