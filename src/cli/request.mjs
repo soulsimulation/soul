@@ -108,7 +108,7 @@ const OWN_FLAGS = {
   wake: ['--day'],
 };
 /** A command's form, said with an unknown-flag refusal where the command has one short form. */
-const USAGES = { wait: 'wait [<seconds>]: returns when something comes to you, or after 30 s (at most 600); `help wait`' };
+const USAGES = { wait: 'wait [<seconds>]: returns when something comes to you, or after 30 s (at most 600)' };
 
 /** An offer's arguments as `<name>=<value>` words: given so, or as today's one JSON object (`'{"grams":50}'`). */
 export function argsOf(words) {

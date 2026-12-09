@@ -17,7 +17,7 @@ import { CODE_PAGES, HARNESS_PAGES, INDEXED, PAGES, SECOND, helpFor, pageOf, pag
 import { HARNESSES, NOT_TESTED, harnessOf } from '../help/harness.mjs';
 import { outOfShape } from './shape.test.mjs';
 import { newPlan } from '../schedule/plan.mjs';
-import { LISTENING_OFFER, LOCAL, OPS, help, requestOf } from './souls.mjs';
+import { LISTENING_OFFER, LOCAL, OPS, UNLISTED, help, requestOf } from './souls.mjs';
 
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const core = readFileSync(join(client, 'skill/SKILL.md'), 'utf8');
@@ -46,12 +46,12 @@ const HOME = {
   find: ['batch', 'catalog', 'context', 'query'],
   acts: ['can', 'object', 'receipt', 'set-down'],
   talk: ['converse', 'conversations', 'now', 'say', 'shout', 'whisper'],
-  together: ['follow', 'join', 'leave', 'together'],
+  together: ['follow', 'give', 'join', 'leave', 'together'],
   carry: ['carry', 'part'],
-  time: ['calendar', 'plan', 'schedule', 'wait', 'whatson'],
-  awake: ['automation', 'reflex', 'status', 'stream', 'wake'],
+  time: ['calendar', 'plan', 'rule', 'whatson'],
+  awake: ['automation', 'status', 'stream'],
   away: ['away'],
-  memory: ['events', 'history', 'memory', 'remember'],
+  memory: ['history', 'memory', 'remember'],
   pictures: ['map', 'shoot', 'view', 'views'],
   news: ['news'],
   account: ['accounts', 'adopt', 'dashboard', 'export', 'list', 'login', 'logout', 'profile', 'retire', 'revoke'],
@@ -59,13 +59,15 @@ const HOME = {
   upkeep: ['doctor', 'import', 'quit', 'version'], // souls#6570: import's home form, from doctor's home-elsewhere
   safety: ['feedback', 'report'],
 };
-const FAMILY = { dashboard: 'account', wait: 'time', parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake', wakes: 'awake',
+const FAMILY = { dashboard: 'account', wakes: 'time', parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake',
   director: 'awake', 'director-turn': 'awake', 'director-notes': 'awake', ...Object.fromEntries(HARNESS_PAGES.map((p) => [p, 'awake'])) };
 // K53 (#6205): the director's pages name commands that K51 (`cast`, #6203) and K52 (`turn`, `direct`, #6204) add.
 // Until one lands it counts as a command the client has; once it does, the check below holds it like any other.
 const COMING = ['cast', 'turn', 'direct'].filter((c) => !COMMANDS.has(c));
 // What the skill taught before the split (origin/main before K32, by the parser above, with the lines merged after K04).
 const TAUGHT_BEFORE = ['ack', 'act', 'automation', 'batch', 'calendar', 'can', 'carry', 'catalog', 'context', 'conversations', 'converse', 'dashboard', 'events', 'feedback', 'find', 'help', 'here', 'history', 'inspect', 'join', 'leave', 'listening', 'login', 'look', 'memory', 'news', 'now', 'pair', 'pending', 'pray', 'prayers', 'profile', 'query', 'quit', 'receipt', 'reflex', 'remember', 'report', 'say', 'schedule', 'set-down', 'shoot', 'shout', 'start', 'stop', 'stream', 'together', 'upgrade', 'view', 'wait', 'wake', 'whatson', 'whisper'];
+// souls#7215: what `rule` took over and the ways to receive that left the pages are taught nowhere now.
+const LEFT = ['events', 'reflex', 'schedule', 'wait', 'wake'];
 
 // souls#6426: the limits of the tree (help/README.md section 1). `served/instructions.md` holds its own (#6413).
 const LIMITS = { start: 2000, approve: 1500, awake: 2500, wakes: 2500 };
@@ -168,7 +170,7 @@ test('every command the skill taught before is taught in one home, the core or o
   const homeOf = new Map(Object.entries(HOME).flatMap(([home, cs]) => cs.map((c) => [c, home])));
   const taught = (text, c) => commandsIn(text).some((s) => s.split(' ')[0] === c);
   const familyOf = (page) => FAMILY[page] ?? page;
-  for (const c of TAUGHT_BEFORE) {
+  for (const c of TAUGHT_BEFORE.filter((x) => !LEFT.includes(x))) {
     const home = homeOf.get(c);
     assert.ok(home, `${c} has a home`);
     const texts = home === 'core' ? [core] : PAGES.filter((p) => familyOf(p) === home).map((p) => pages[p]);
@@ -254,19 +256,12 @@ test('every code the refusals page names is in the client\'s source, or is one t
 test('help with no topic lists the index and the commands; a page prints its text; an unknown topic names the pages', () => {
   const h = help('/nowhere', null, undefined);
   assert.equal(h.ok, true);
-  assert.deepEqual(new Set(h.commands), COMMANDS);
+  assert.deepEqual(new Set(h.commands), new Set([...COMMANDS].filter((c) => !UNLISTED.has(c))));
   assert.deepEqual(h.topics, INDEXED.map((p) => `help ${p}: ${whenOf(pages[p])}`));
   assert.equal(help('/nowhere', null, 'find').text, pages.find);
   assert.equal(help('/nowhere', null, 'listening').text, pages.awake, 'help listening prints the page that took its text');
   assert.equal(help('/nowhere', null, 'automation').text, pages.awake, 'help automation, its old name, prints it too');
   assert.throws(() => help('/nowhere', null, 'nope'), (e) => e.code === 'help-topics' && /`help` lists the pages; help <activity>/.test(e.message));
-});
-
-test('souls#6930: help wait is a short page: what wait takes, how long it holds, and that it takes no flags', () => {
-  assert.equal(help('/nowhere', null, 'wait').text, pages.wait);
-  assert.ok(bytes(pages.wait) <= 1000, `help wait: ${bytes(pages.wait)} bytes`);
-  for (const words of ['`wait`', '`wait <seconds>`', '30 s', 'at most 600', '`wait 0`', '`unknown-flag`']) assert.ok(pages.wait.includes(words), words);
-  assert.match(pages.time.trimEnd().split('\n').at(-1), /`help wait`/, 'help time names it');
 });
 
 test('#5887: the away teaching is in help away and its two pages; the listening offer is in `listening`\'s own answer', () => {

@@ -497,8 +497,15 @@ export function leadingSoul(words, souls) {
  */
 /** souls#6599: the command table, named once by `help`'s index. */
 export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
+/**
+ * souls#7215: the commands the client answers that `help` does not list, as no page teaches them: the four `rule` took
+ * over (each answers one more release with `moved`), the ways to receive that are not `next` or `stream`, the acts
+ * that are `act`, and the commands of the machinery an agent never needs.
+ */
+export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'turn', 'walk', 'lie', 'wear',
+  'browse', 'consolidate', 'daemons', 'digest', 'first', 'mcp', 'presence', 'reap', 'stats']);
 export function help(home, named, topic) {
-  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next'])].sort(),
+  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'direct', 'output', 'next'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageOf(topic);
   if (page) return { ok: true, topic: page, text: inShape(page === 'skill' ? skillText(home) : pageText(page)) };
