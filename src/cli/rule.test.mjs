@@ -1,0 +1,96 @@
+// souls#7215: `rule`, one verb for what happens later, in front of the stores that already run it (no world, no daemon).
+import { strict as assert } from 'node:assert';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { COSTS, MOVED, ruleLocal, ruleOf, whenOf } from './rule.mjs';
+import { requestOf } from './request.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'souls-7215-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+test('a <when> is a time, a calendar item, an event, a thing\'s state or an offer', () => {
+  assert.deepEqual(whenOf('every day 07:30'), { time: 'every day 07:30' });
+  assert.deepEqual(whenOf('item 0123456789abcdef0123456789abcdef-1'), { time: 'item 0123456789abcdef0123456789abcdef-1' });
+  assert.deepEqual(whenOf('act-ended').rule, { when: { event: 'client:act-ended' } });
+  assert.deepEqual(whenOf('soul-arrives s_bo').rule, { when: { event: 'souls:move-ended', from: ['s_bo'] } });
+  assert.deepEqual(whenOf('idle 10').rule, { when: { event: 'client:idle', fields: { 1: 600 } } });
+  assert.equal(whenOf('called').rule.called, true);
+  assert.deepEqual(whenOf('{"thing":"t1","state":"free"}'), { state: true, rule: { when: { thing: 't1', state: 'free' } } });
+  assert.deepEqual(whenOf('{"event":"eden:light-changed"}'), { event: true, rule: { when: { event: 'eden:light-changed' } } });
+  assert.deepEqual(whenOf('offer from s_a s_b'), { offer: ['s_a', 's_b'] });
+  for (const bad of ['', 'idle 0', 'soul-arrives bob', 'offer from bob', '{nope']) assert.equal(whenOf(bad).refused, 'rule-when', bad);
+});
+
+test('each <do> goes to the store that runs it: acts and steps to the schedule, a wake to a rule or the schedule, accept to a reflex', () => {
+  assert.deepEqual(requestOf(['rule']), { local: 'rule', do: 'list', soul: undefined });
+  assert.deepEqual(requestOf(['rule', 'add', 'every day 07:30', 'act', 'sit:bench', 'walk:pier', '--soul', 's_x']),
+    { local: 'rule', do: 'add', when: 'every day 07:30', does: 'act sit:bench walk:pier', until: undefined, missed: undefined, soul: 's_x' });
+  const steps = requestOf(['rule', 'add', 'world 08:00', 'act wave', 'wait 5m', '--name', 'morning', '--tell-end']);
+  assert.deepEqual([steps.local, steps.steps, steps.name, steps.tellEnd], ['rule', ['act wave', 'wait 5m'], 'morning', true]);
+  // An event's acts are the schedule's change entry, as its JSON pattern.
+  assert.equal(requestOf(['rule', 'add', 'act-ended', 'act', 'wave']).when, '{"event":"client:act-ended"}');
+  // A wake: at a time, the schedule's; on an event or a thing's state, a wake rule with its cooldown.
+  assert.equal(requestOf(['rule', 'add', '2026-12-09T08:00:00Z', 'wake', 'the', 'market', 'opens']).does, 'wake the market opens');
+  assert.deepEqual(requestOf(['rule', 'add', 'idle 20', 'wake', 'look around', '--every', '1h']).req,
+    { op: 'wake', do: 'add', rule: { when: { event: 'client:idle', fields: { 1: 1200 } }, why: 'look around', every: '1h' } });
+  assert.deepEqual(requestOf(['rule', 'add', '{"thing":"t1","state":"free"}', 'wake', 'the kettle is free']).req.rule,
+    { when: { thing: 't1', state: 'free' }, why: 'the kettle is free' });
+  assert.deepEqual(requestOf(['rule', 'try', 'act-ended', 'wake', 'x']).req, { op: 'wake', do: 'try', rule: { when: { event: 'client:act-ended' }, why: 'x' } });
+  // An accept is a reflex, on the owner's yes: without it, the question to ask.
+  const ask = requestOf(['rule', 'add', 'offer from s_bo', 'accept', 'carry']);
+  assert.equal(ask.refused, 'reflex-needs-owner-yes');
+  assert.match(ask.ask, /accept carry offers from s_bo/);
+  assert.equal(requestOf(['rule', 'add', 'offer from s_bo', 'accept', 'carry', '--max', '3', '--yes']).req.rule.max, 3);
+  // Removing goes by the id's store.
+  assert.deepEqual(requestOf(['rule', 'remove', 'w2']).req, { op: 'wake', do: 'remove', id: 'w2' });
+  assert.deepEqual(requestOf(['rule', 'remove', 'r1']).req, { op: 'reflex', do: 'remove', id: 'r1' });
+  assert.deepEqual(requestOf(['rule', 'remove', 'morning']), { local: 'rule', do: 'remove', id: 'morning', soul: undefined });
+});
+
+test('a <when> and a <do> that do not go together are refused by name, before anything is kept', () => {
+  for (const [words, code] of [
+    [['rule', 'add', 'offer from s_a', 'wake', 'x'], 'rule-when-do'],
+    [['rule', 'add', 'every day 07:00', 'accept', 'carry', '--yes'], 'rule-when-do'],
+    [['rule', 'add', '{"thing":"t1","state":"free"}', 'act', 'sit:t1'], 'rule-when-do'],
+    [['rule', 'add', 'called', 'act', 'wave'], 'rule-when-do'],
+    [['rule', 'try', 'every day 07:00', 'wake', 'x'], 'rule-usage'],
+    [['rule', 'try', 'act-ended', 'act', 'wave'], 'rule-usage'],
+    [['rule', 'add', 'every day 07:00', 'act', 'wave', '--fast'], 'unknown-flag'],
+    [['rule', 'add', 'every day 07:00'], 'rule-usage'],
+    [['rule', 'nope'], 'rule-usage'],
+  ]) assert.equal(requestOf(words).refused, code, words.join(' '));
+});
+
+test('rule lists every rule of the Soul with what it costs; add and remove keep the schedule file', () => {
+  const soulDir = join(dir, 'souls', 's_x'), stateFile = join(dir, 'state.json');
+  mkdirSync(soulDir, { recursive: true });
+  const now = Date.parse('2026-12-09T06:00:00Z');
+  writeFileSync(stateFile, JSON.stringify({
+    wake: { rules: [{ id: 'w1', when: { event: 'client:act-ended' }, why: 'an act ended', fired: 2, expiresAt: null, everyMs: 600_000, counts: [] }] },
+    reflex: { rules: [{ id: 'r1', when: { event: 'souls:offer' }, send: { verb: 'souls:accept' }, fired: 0, max: 10, expiresAt: now + 3_600_000 }] },
+  }));
+  assert.equal(ruleLocal({ do: 'list' }, { soulDir, stateFile: join(dir, 'none.json'), now }).rules.length, 0);
+  const a = ruleLocal(requestOf(['rule', 'add', 'every day 07:30', 'act', 'sit:bench']), { soulDir, stateFile, now });
+  assert.equal(a.added.do, 'acts');
+  assert.equal(a.added.costs, COSTS.acts);
+  assert.match(a.then, /no turn of yours/);
+  const b = ruleLocal(requestOf(['rule', 'add', 'world 08:00', 'act wave', 'wait 5m', '--name', 'morning']), { soulDir, stateFile, now });
+  assert.deepEqual([b.added.do, b.added.name, b.added.plan], ['steps', 'morning', ['act wave', 'wait 5m']]);
+  assert.throws(() => ruleLocal(requestOf(['rule', 'add', 'world 08:00', 'fly away']), { soulDir, stateFile, now }), (e) => typeof e.code === 'string');
+  const c = ruleLocal(requestOf(['rule', 'add', '2026-12-09T08:00:00Z', 'wake', 'the market opens']), { soulDir, stateFile, now });
+  assert.equal(c.added.costs, COSTS.wake);
+  const { rules } = ruleLocal({ do: 'list' }, { soulDir, stateFile, now });
+  assert.deepEqual(rules.map((r) => [r.id, r.do, r.costs]), [
+    [a.added.id, 'acts', COSTS.acts], [b.added.id, 'steps', COSTS.plan], [c.added.id, 'wake', COSTS.wake], ['w1', 'wake', COSTS.wake], ['r1', 'accept', COSTS.accept]]);
+  assert.match(readFileSync(join(soulDir, 'memory', 'schedule.md'), 'utf8'), /name morning/);
+  assert.equal(ruleLocal({ do: 'remove', id: 'morning' }, { soulDir, stateFile, now }).removed.name, 'morning');
+  assert.equal(ruleLocal({ do: 'remove', id: a.added.id }, { soulDir, stateFile, now }).removed.id, a.added.id);
+  assert.equal(ruleLocal({ do: 'list' }, { soulDir, stateFile, now }).rules.length, 3);
+});
+
+test('the four commands rule took over each name the rule form that does it now', () => {
+  assert.deepEqual(Object.keys(MOVED).sort(), ['reflex', 'routine', 'schedule', 'wake']);
+  for (const form of Object.values(MOVED)) assert.match(form, /^rule /);
+});
