@@ -196,7 +196,7 @@ async function waitFor(f, ms, what) {
  * Live processes whose parent is `pid`, but a Soul's background process (detached, its own session, counted with the
  * others): a listener that moved runs in its own process, with no child running the listener again.
  */
-const children = (pid) => execFileSync('ps', ['-A', '-o', 'ppid=,args='], { encoding: 'utf8' }).trim().split('\n')
+const children = (pid) => execFileSync('ps', ['-A', '-o', 'ppid=,args='], { encoding: 'utf8', maxBuffer: 256 << 20 }).trim().split('\n')
   .map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m) => m && Number(m[1]) === pid && !/daemon[\\/]daemon\.mjs/.test(m[2])).length;
 
 /** The skill where each agent app keeps it, beside the home, as an agent puts it once (the upgrade replaces each in place). */
