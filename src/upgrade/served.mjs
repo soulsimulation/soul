@@ -489,7 +489,8 @@ async function bundleStep({ home, version, within, still = null }) {
 // souls#6839/#7088: the site's answer is kept 40 s, so a home asks its site at most once in 40 s, however many Souls and
 // commands it has; each running process looks at the kept answer every CHECK_TICK_MS (a file read, no request), so a
 // newer client is seen within CHECK_EVERY_MS + CHECK_TICK_MS of being served (45 s) and installed and handed over a few
-// seconds later: the running client and its listener are on it within 60 s (served/forward.test.mjs asserts it).
+// seconds later: the running client and its listener are on it within 60 s (served/forward.test.mjs checks what drives
+// it; its measured run on a quiet machine, SOULS_FORWARD_MEASURED=1, the seconds).
 export const CHECK_EVERY_MS = Math.max(Number(process.env.SOULS_CLIENT_CHECK_MS) || 40_000, 1000), CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
 export const CHECK_TICK_MS = Math.min(5000, Math.max(250, Math.floor(CHECK_EVERY_MS / 4)));
 /** #6436: what the running client's own install did last (auto.mjs). */
