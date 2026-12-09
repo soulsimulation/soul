@@ -41,6 +41,8 @@ function* records(copy) {
     const bytes = copy.record(hash);
     if (!bytes) continue;
     const m = decode(bytes);
+    // souls#6687: a node's fields held apart (key 0) are read into its field 6, for every reader below.
+    if (m.has(0)) m.set(6, allFields(copy, m));
     yield { id: idText(m.get(1)), m };
     todo.push(...childrenOf(copy, m));
   }
