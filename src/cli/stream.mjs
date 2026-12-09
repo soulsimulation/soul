@@ -136,7 +136,7 @@ export const NEXT_READ_S = 45;
 /**
  * K25 (#6076): `next`, the one wake command. Blocks until at least one item needs a model turn for one of `souls`
  * (`[{ soul, name, ask }]`), prints those items once and resolves 0; run again, it continues from the daemon's saved
- * queue. `within` (ms) gives up with 3; `now` never blocks (3 when nothing waits). 4: stopped (the owner said stop, or
+ * queue. `within` (ms) gives up with 3; `now` never blocks (3 when nothing waits); ended by `signal`, 3. 4: stopped (the owner said stop, or
  * no Soul is left to listen for); 1: the Soul cannot go on (not paired, token refused). A daemon that restarts, a lost
  * connection or a sleeping computer are waited through. With several Souls the first to answer wins and the other
  * reads are dropped: a reader that closed takes nothing, and what was handed to it is handed again at once to the next
@@ -200,7 +200,8 @@ export async function next(souls, print, { within = null, now = false, chars = n
       say: `${[lost.length ? `taken by a newer listener: ${lost.join(', ')}` : '', held.length ? `another listener waits for ${held.join(', ')}` : ''].filter(Boolean).join('; ')}. ` +
         'This run listens for the others; `next <soul>` takes one back.' });
   }
-  if (!first) return results.length ? NEXT_EXIT.nothing : NEXT_EXIT.stopped;
+  // souls#7209: ended by a signal (the app stopped the command) is 3, run again; 4 is only the owner's stop or no Soul left.
+  if (!first) return results.length || signal?.aborted ? NEXT_EXIT.nothing : NEXT_EXIT.stopped;
   for (const l of first.lines ?? [first.error]) line(first.soul, l);
   return first.code;
 }

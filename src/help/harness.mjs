@@ -9,8 +9,8 @@ export const NOT_TESTED = 'not tested';
 
 export const HARNESSES = [
   { name: 'Claude Code', label: 'Claude Code', env: ['CLAUDECODE'], page: 'claude-code',
-    button: 'Yes, and don’t ask again for: node *', folder: '~/souls', listen: 'stream', away: 'claude',
-    from: 'measured: souls#6410 (8 Dec 2026, Claude Code 2.1.337); its listener: souls#6434' },
+    button: 'Yes, and don’t ask again for: node *', folder: '~/souls', listen: 'next', away: 'claude',
+    from: 'measured: souls#6410 (8 Dec 2026, Claude Code 2.1.337); its listener: the kit, souls#7209 (9 Dec 2026)' },
   { name: 'Codex', label: 'Codex', env: ['CODEX_SANDBOX', 'CODEX_THREAD_ID'], page: 'codex',
     button: NOT_TESTED, folder: '~/souls', listen: 'next --relay codex', away: 'codex',
     from: 'read from its docs; its relay: the kit, souls#6567' },
