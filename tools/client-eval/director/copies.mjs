@@ -120,8 +120,13 @@ async function sample(h, ids, n, ms, log, busyMost = Infinity) {
   // Whether the n copies are of one and the same scope: the roots their copies hold (one shared copy could serve all).
   const roots = await Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => JSON.stringify(st?.roots ?? null), () => null)));
   const idle = await minute(pids, ms);
+  // SPIKE #7214: the daemons' sync counters across the busy minute.
+  const spikeOf = () => Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => ({ ...(st?.spike ?? {}), follows: st?.follows, entries: st?.entries }), () => ({}))));
+  const spike0 = await spikeOf();
   const busyRows = await minute(pids, ms, (going) => Promise.all(some.map((id, k) => (k < busyMost ? busy(h, id, k, going) : null))));
   busyRows.forEach((r, k) => { r.busy = k < busyMost; });
+  const spike1 = await spikeOf();
+  busyRows.forEach((r, k) => { const d = {}; for (const [key, v] of Object.entries(spike1[k] ?? {})) d[key] = typeof v === 'number' ? v - (spike0[k]?.[key] ?? 0) : v; r.spike = d; });
   // The JS heap's share of each process's memory (the rest: Node itself, the copy's WASM memory, buffers).
   await Promise.all(some.map((id, k) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => { busyRows[k].heapMb = st?.heapBytes ? Math.round(st.heapBytes / 1048576) : null; }, () => {})));
   const s = { n, startMs: spread(starts.map((x) => x.ms)), startAllMs: allMs, startFailed: starts.filter((x) => !x.ok).length, sameRoots: new Set(roots).size === 1 && roots[0] !== 'null', idle, busy: busyRows };

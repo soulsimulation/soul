@@ -346,7 +346,14 @@ const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
 const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view stream may use
-const counts = { sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
+// SPIKE #7214 (throwaway, never merged): SOULS_SPIKE_APPLY_MS > 0 models a copy kept by applying the stream's entries:
+// an entry or a receipt starts no follow, an answer takes the copy as current, and a follow (the hash compare) runs once
+// every SOULS_SPIKE_APPLY_MS. Each compare's changed rows are checked against the nodes the entries since named.
+const SPIKE_MS = Number(process.env.SOULS_SPIKE_APPLY_MS || 0);
+const spikeNamed = new Set();
+let spikeRowsBefore = null;
+const spike = { mode: SPIKE_MS ? 'apply' : 'follow', compares: 0, compareBytes: 0, followBytes: 0, refreshBytes: 0, refreshes: 0, entryBytes: 0, changed: 0, covered: 0, uncovered: 0, uncoveredKinds: {}, comparesClean: 0 };
+const counts = { spike, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
 // Bounded transport diagnostics: item kinds only, never tokens, words or encoded frames.
 const viewKinds = [];
 let viewGrants = 0;
@@ -849,6 +856,39 @@ let ownOwed = 0;
 // so an answer after this Soul's own write or edit shows it, not the seal before it.
 let carried = [];
 const owe = (sequence) => { if (sequence > owed) { owed = sequence; again = 0; } };
+/** SPIKE #7214: the nodes an entry names: its own node, and each change's node (a motion's hand-off's). */
+function spikeName(item) {
+  let e = item.get(2);
+  if (e instanceof Uint8Array) e = decode(e);
+  if (!(e instanceof Map)) return;
+  const add = (id) => { if (Array.isArray(id) && id[0] instanceof Uint8Array) spikeNamed.add(`${Buffer.from(id[0]).toString('hex')}-${id[1]}`); };
+  add(e.get(6));
+  for (const c of e.get(7) ?? []) {
+    if (!(c instanceof Map)) continue;
+    const k = Number(c.get(1)), v = c.get(2);
+    if (k === 7) add(v instanceof Map ? v.get(1) : null); else add(v);
+    if (k === 5 && Array.isArray(c.get(4))) c.get(4).forEach(add);
+  }
+}
+/** SPIKE #7214: a sync's bytes by kind; a compare's changed rows, each covered when an entry since named it. */
+function spikeDone(done) {
+  const got = Number(done.got) || 0;
+  if (done.kind === 'follow') { spike.followBytes += got; } else if (done.kind === 'refresh') { spike.refreshBytes += got; spike.refreshes++; }
+  if (done.kind !== 'follow' || !spikeRowsBefore) { spikeNamed.clear(); return; }
+  spike.compares++;
+  spike.compareBytes += got;
+  const after = rowsOf(copy);
+  let miss = 0;
+  for (const c of changedBetween(spikeRowsBefore, after)) {
+    spike.changed++;
+    if (spikeNamed.has(c.id)) spike.covered++;
+    else { spike.uncovered++; miss++; const k = (after.get(c.id) ?? spikeRowsBefore.get(c.id))?.kind ?? '?'; spike.uncoveredKinds[k] = (spike.uncoveredKinds[k] ?? 0) + 1; }
+  }
+  if (!miss) spike.comparesClean++;
+  spikeNamed.clear();
+}
+if (SPIKE_MS) setInterval(() => { followWanted = true; follow(); }, SPIKE_MS).unref();
+
 function follow() {
   if (!followWanted || syncing || !ws || !signedIn || ws.granting) return;
   followWanted = false;
@@ -917,6 +957,7 @@ function startSync(sock, kind) {
   // settledAt: once what was on its way when the sync began has been heard (`awaitAnswer`).
   syncing = { n: ++asked, step: 'hashes', out: new Map(), kind, t0: performance.now(), settledAt: Infinity, version: null, waiters: carried.splice(0) };
   forgetTaken(copy); // records an earlier sync took and never finished
+  spikeRowsBefore = copy.empty() ? null : rowsOf(copy);
   if (cutAt !== null && cutWhy !== 'behind') cutWhy = 'syncing'; // #4979: behind says why until it is current
   awaitAnswer(sock);
   sock.send(wire.wireSyncScope(BigInt(syncing.n)));
@@ -980,6 +1021,7 @@ function syncAnswer(sock, n, refused, bytes) {
   }
   if (syncing.out.size > 0) { awaitAnswer(sock); return; } // each answer moves the deadline, not only a send
   const done = { kind: syncing.kind, ms: Math.round(performance.now() - syncing.t0), ...JSON.parse(copy.finish()) };
+  spikeDone(done);
   // K07: saved off the command path, after a sync that changed the roots (at most once every 30 s)
   const snapshot = done.kind !== 'refresh' && done.kind !== 'follow';
   copySaver.synced({ hashes: syncing.hashes, version: syncing.version, cursor: snapshot ? syncing.version : state.cursor, changed: done.changed > 0, held: done.held, heldBytes: done.heldBytes });
@@ -1174,7 +1216,7 @@ function connect() {
           // read the authoritative body link and renew hearing through the usual sync completion path.
           if (Number(c) === 1) changed = true;
         }
-        if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
+        if (changed) { if (b !== '-') owe(sequenceOf(b)); if (!SPIKE_MS || joinsOf.size || copy.empty()) { followWanted = true; follow(); } }
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
         if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); }
@@ -1303,7 +1345,7 @@ function onItem(bytes) {
   viewKinds.push(kind);
   if (viewKinds.length > 32) viewKinds.shift();
   const entry = wire.wireEntry(bytes);
-  if (entry) { onEntry(JSON.parse(entry)); return; }
+  if (entry) { spike.entryBytes += bytes.length; try { spikeName(item); } catch { /* not an entry record */ } onEntry(JSON.parse(entry)); return; }
   const line = wire.wireHeard(bytes);
   if (!line) return;
   const [, sequence, at, from, audience, words] = line.split(' ');
@@ -1387,7 +1429,7 @@ function onEntry(e) {
   counts.entries++;
   entrySeq = Math.max(entrySeq, Number(e.sequence));
   // The version after an entry is its sequence and one (`replica::apply`).
-  if (e.changes > 0) { owe(e.sequence + 1); followWanted = true; follow(); }
+  if (e.changes > 0) { owe(e.sequence + 1); if (!SPIKE_MS) { followWanted = true; follow(); } }
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
   for (const ev of events) fire({ name: ev.name, fields: ev.fields, actor, toMe: Object.values(ev.fields).includes(ME), sequence: e.sequence });
@@ -1495,6 +1537,7 @@ function refresh() {
   // ground record is 8 MB fetches it again whenever a body on the ground moves). A creator's edit is planned at the
   // world's version, so a creator's daemon always asks.
   const at = sequenceOf(copyVersion);
+  if (SPIKE_MS && signedIn && !copy.empty()) return Promise.resolve(true);
   if (seat.grant.actor !== 'creator' && signedIn && confirmedAt !== null && performance.now() - confirmedAt < RECENT_MS && at >= ownOwed && (syncing || at >= owed)) return Promise.resolve(true);
   if (!syncing && (!ws || !signedIn)) return Promise.resolve(false);
   if (!syncing) startSync(ws, 'refresh');

@@ -44,7 +44,7 @@ export const READY_WITHIN = 60_000;
 // SOULS_REPLACED_RETRY_MS: a test's shorter wait between a replaced daemon's asks whether the Soul is free;
 // SOULS_CLIENT_CHECK_MS: a test's shorter wait between a running client's checks for a newer one (#6436).
 const daemonEnv = (more = {}) => ({ PATH: process.env.PATH ?? '', ...more,
-  ...Object.fromEntries(['SOULS_REPLACED_RETRY_MS', 'SOULS_CLIENT_CHECK_MS'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
+  ...Object.fromEntries(['SOULS_REPLACED_RETRY_MS', 'SOULS_CLIENT_CHECK_MS', 'SOULS_SPIKE_APPLY_MS'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
 
 function launch(home, soul, pkg, ready) {
   const rt = runtimeOf(home, soul);
