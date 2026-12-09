@@ -137,7 +137,7 @@ export function stateOf(p) {
   if (!p) return null;
   const s = p.steps[p.step];
   return {
-    id: p.id, status: p.status, ...(p.paused ? { what: p.paused.what } : {}), ...(p.for !== undefined ? { for: p.for } : {}),
+    id: p.id, status: p.status, ...(p.paused ? { what: p.paused.what } : {}),
     ...(s ? { step: p.step + 1, of: p.steps.length, on: s.text } : { of: p.steps.length }),
     ...(p.current?.sequence !== undefined ? { sequence: p.current.sequence } : {}),
     ...(p.current?.until !== undefined ? { until: iso(p.current.until) } : {}),
@@ -149,7 +149,7 @@ export function stateOf(p) {
     done: p.done.map((d) => ({ step: d.n + 1, ...(d.skipped ? { skipped: true } : {}), ...(d.lateMs ? { lateMs: d.lateMs } : {}), ...(d.found ? { found: d.found } : {}),
       ...(d.resolved ? { resolved: d.resolved } : {}) })),
     left: p.steps.slice(p.step + (p.status === 'done' ? 0 : 1)).map((x) => x.text),
-    ends: iso(p.endsAt),
+    ends: iso(p.endsAt), ...(p.for !== undefined ? { for: p.for } : {}),
   };
 }
 
