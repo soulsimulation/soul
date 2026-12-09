@@ -20,7 +20,7 @@
 // hands over: it is stopped, and the new client starts the Soul's next one. Each intent's sequence is on disk before
 // it is sent and nothing resends it (R6), so no intent goes twice.
 
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -430,9 +430,17 @@ export async function handOver(home, { within = 10_000, still = null, souls = nu
     if (!start) { moved.push({ soul, started: false, ok: true }); continue; }
     const env = { ...process.env, SOULS_HOME: home };
     delete env.SOULS_REPLICA_PKG;
-    const r = spawnSync(process.execPath, [join(home, 'bin', 'eden.mjs'), 'status', '--soul', soul], { encoding: 'utf8', env });
+    // Waited for without blocking this process: an `upgrade` run in a command (or a test serving the site from this
+    // process) goes on answering while the next process starts.
+    const said = await new Promise((ok) => {
+      let out = '';
+      const c = spawn(process.execPath, [join(home, 'bin', 'eden.mjs'), 'status', '--soul', soul], { env, stdio: ['ignore', 'pipe', 'ignore'] });
+      c.stdout.on('data', (d) => { out += d; });
+      c.on('close', () => ok(out));
+      c.on('error', () => ok(out));
+    });
     let status = null;
-    try { status = JSON.parse(r.stdout.trim().split('\n').at(-1)); } catch { /* said nothing */ }
+    try { status = JSON.parse(said.trim().split('\n').at(-1)); } catch { /* said nothing */ }
     moved.push({ soul, started: status?.started === true, ok: status?.ok !== false });
   }
   return moved;
