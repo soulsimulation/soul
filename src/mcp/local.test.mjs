@@ -67,6 +67,8 @@ const CASES = [
 ];
 
 test('each tool is its command: the same words, the same daemon requests (with the turn\'s ids), the same answer', async () => {
+  // souls#7174: a plan serving the owner's message names it, as `plan --for <id>`.
+  assert.deepEqual(argvFor('soul_plan', { steps: ['act wave'], for: 'm1' }).argv, ['plan', 'act wave', '--for', 'm1']);
   for (const [name, args, words] of CASES) {
     assert.deepEqual(argvFor(name, args).argv, words, name);
     const thin = await ran(words);
@@ -157,7 +159,7 @@ test('souls#7208: `soul.mjs mcp` itself serves: one process answers the instruct
   const lines = out.trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(code, 0, 'it ends when its input ends');
   assert.match(lines.find((l) => l.id === 1).result.instructions, /^# Souls\n/);
-  assert.deepEqual(JSON.parse(lines.find((l) => l.id === 2).result.content[0].text).got, { op: 'act', acts: ['wave'], away: { turnId: 'turn-1', generation: 'gen-1' } });
+  assert.deepEqual(JSON.parse(lines.find((l) => l.id === 2).result.content[0].text).got, { op: 'act', acts: ['wave'], endLine: true, away: { turnId: 'turn-1', generation: 'gen-1' } });
   assert.deepEqual(asked.map((q) => q.op), ['act'], 'one request on the socket, no command started');
 });
 
