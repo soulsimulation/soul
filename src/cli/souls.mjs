@@ -186,6 +186,8 @@
 //   souls.mjs dashboard [--json]              a local page of the home (its address printed; --json: the facts as text):
 //                                             each Soul's world and state, its daemon, accounts and unread news; read
 //                                             here, asks no world (#3708, #6084)
+//   souls.mjs dashboard --trace <file>        the same, its Log page (`log`) showing the owner's agent session file
+//                                             beside the timeline, read here only (souls#7173, ../home/log-data.mjs)
 //   souls.mjs cast [--json]                   every Soul of the home, one line each (place, doing, plan, wake, waiting,
 //                                             last turn, copy age) and the budget, listener and pause once; starts no
 //                                             client, sends nothing to a world (K51, ../home/cast.mjs)
@@ -240,6 +242,7 @@ import { feedbackCommand } from '../feedback/feedback.mjs';
 import { reportCommand } from '../feedback/report.mjs';
 import { consolidateIn, digestOf, rememberIn, searchIn, soulDirOf } from '../memory/memory.mjs';
 import { addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
+import { newPlan } from '../schedule/plan.mjs';
 import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
@@ -411,6 +414,7 @@ export function approvalText({ link, code }) {
 /** A local command: the Soul named, else the home's only Soul with a memory folder. */
 async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
   if (op === 'schedule') return schedule(home, named, asked);
+  if (op === 'routine') return routine(home, named, asked);
   // K12: an activity's words go first to the Soul's running client, which holds the creator's own kinds too.
   if (op === 'help') return (asked.topic !== undefined && !pageOf(asked.topic) && await clientHelp(home, named, asked.topic)) || help(home, named, asked.topic);
   if (op === 'listening') return listening(home, named, asked.args);
@@ -699,6 +703,40 @@ async function schedule(home, named, { sub, args, until, missed }) {
   let marks = {};
   try { marks = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')).schedule?.marks ?? {}; } catch { /* no daemon yet */ }
   return { ok: true, soul, file: 'memory/schedule.md', ...listed(readSchedule(file), marks, Date.now()) };
+}
+
+const ROUTINE_USAGE = 'routine add <name> "<when>" \'<step>\' ... [--tell-end] | routine add <name> --item <calendar id> \'<step>\' ... | routine | routine remove <name>';
+/**
+ * souls#7159: a routine, a named schedule entry whose `do` is a plan (`../schedule/schedule.mjs`): kept in the Soul's
+ * memory/schedule.md, so it outlives the daemon and the machine's sleep; its daemon starts the plan at each occurrence.
+ */
+async function routine(home, named, { sub, args, tellEnd, until, missed }) {
+  const soul = chooseSoul(home, named, soulsWithTokens(home));
+  const file = join(soulDirOf(home, soul), 'memory', 'schedule.md');
+  if (sub === 'add') {
+    const [name, ...rest] = args;
+    const [when, ...steps] = scheduleAddArgs(rest);
+    if (!name || when === undefined || !steps.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
+    newPlan(steps, Date.now()); // each step read now, so a wrong one is refused here by name, not at its first run
+    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd }, Date.now());
+    await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
+    return { ok: true, soul, added: shown(e), then: `end your turn: your client starts it ${e.interval || e.every ? 'each time' : 'then'}, with no turn of yours; you are woken if a step is refused${tellEnd ? ' and at its end' : ''}` };
+  }
+  if (sub === 'remove') {
+    const e = readSchedule(file).entries.find((x) => x.name === args[0] && x.plan);
+    if (!e || args.length !== 1) throw Object.assign(new Error(`no routine ${String(args[0] ?? '').slice(0, 32)}: routine lists them`), { code: 'routine-not-found' });
+    return { ok: true, soul, removed: shown(removeEntry(file, e.id)) };
+  }
+  if (sub !== 'list' || args.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
+  let marks = {}, missedRuns = [];
+  try {
+    const st = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')).schedule ?? {};
+    marks = st.marks ?? {};
+    missedRuns = (st.missed ?? []).filter((m) => m.plan);
+  } catch { /* no daemon yet */ }
+  const read = readSchedule(file), routines = { entries: read.entries.filter((e) => e.plan), bad: read.bad };
+  return { ok: true, soul, file: 'memory/schedule.md', routines: listed(routines, marks, Date.now()).entries,
+    ...(missedRuns.length ? { missed: missedRuns } : {}), ...(read.bad.length ? { bad: read.bad } : {}) };
 }
 
 /** souls#6435: the commands a client under its world's floor still runs itself, and the mark of a command it ran again. */

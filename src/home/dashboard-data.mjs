@@ -86,7 +86,7 @@ function journalOf(dir) {
 }
 
 /** The automatic parts as the Soul's client last saved them: wake rules and their budget, reflexes and the schedule. */
-function automationOf(dir, state, now) {
+export function automationOf(dir, state, now) {
   const wake = state?.wake ?? {}, reflex = state?.reflex ?? {}, marks = state?.schedule?.marks ?? {};
   const read = readSchedule(join(dir, 'memory', 'schedule.md'));
   return {
