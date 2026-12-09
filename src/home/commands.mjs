@@ -412,7 +412,9 @@ export async function homeCommand(home, command, args = [], options = {}) {
       };
       // souls#7173: the Log page, and the agent session file it shows when the owner names one (here or on the page).
       const [{ homeLog }, { agentTrace }] = await Promise.all([import('./log-data.mjs'), import('./agent-trace.mjs')]);
-      const agent = agentTrace(), traced = trace ? agent.set(trace) : null;
+      // souls#7210: with no file named, the session file the Souls plugin's hook was last handed (wake/hooks.mjs).
+      const { keptSession } = await import('../wake/hooks.mjs');
+      const agent = agentTrace(null, { handed: () => keptSession(home) }), traced = trace ? agent.set(trace) : null;
       const log = { read: () => homeLog(home, listSouls(home), { agent }), trace: agent };
       const page = await startDashboard({ read, cancel: (soul, id) => cancelIntention(home, soul, id, listSouls(home)), automation: () => automationView({ home }), idleMs: DASHBOARD_IDLE_MS,
         map: async (soul) => (await import('./map-read.mjs')).soulMap(home, soul), recordings, log }); // #6110: the overhead map

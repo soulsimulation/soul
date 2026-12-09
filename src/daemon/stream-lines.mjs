@@ -3,6 +3,7 @@
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { achievedOf } from '../stats/trace.mjs';
 import { saysName } from '../wake/wake.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
@@ -20,37 +21,60 @@ const PHASES = ['', 'done', 'refused', 'accepted', 'resolved', 'unread'];
 /** What an agent does with an owner's message (the skill's "serve each open message in one call"). */
 export const serveOf = (id) => `act <act> --for ${id}, or ack ${id} "<reply>" --close done|failed`;
 
+/**
+ * souls#7174: a line that needs the agent's turn carries `try`, the one command to send: the owner's new words (until
+ * an act or a plan serves them), its name said or a whisper, an invitation, an act of its own the world refused, a
+ * wake, a plan's hand-back. A line with no `try` is news (an act that ended done, the connection): a default `stream`
+ * prints only lines that need a turn (`needsTurn`); `--all` or `--kinds` prints the rest too.
+ */
+const TRY = (t) => ({ try: t });
+/** Whether a line needs a turn: it has a command to send, or it is a fatal error or the client's update note. */
+export const needsTurn = (l) => l.try !== undefined || (l.kind === 'error' && l.fatal === true) || l.kind === 'update';
+
 /** An owner's message as a line: `serving` when an act already serves it; `meant`, what its words name (souls#7175). */
 export function mailLine(m, { serving = false, replay = false } = {}) {
-  return { kind: 'mail', id: m.id, text: String(m.text), at: m.at, serving, serve: serveOf(m.id), ...(m.meant?.length ? { meant: m.meant } : {}), ...(replay ? { replay: true } : {}) };
+  return { kind: 'mail', id: m.id, text: String(m.text), at: m.at, serving, serve: serveOf(m.id), ...(m.meant?.length ? { meant: m.meant } : {}), ...(serving ? {} : TRY(serveOf(m.id))), ...(replay ? { replay: true } : {}) };
 }
+
+/** What a plan's hand-back asks of the agent, by why it stopped. */
+const PLAN_TRY = { refused: 'plan go | plan go --skip | plan stop', overdue: 'plan go | plan go --skip | plan stop', unconfirmed: 'plan go | plan go --skip | plan stop',
+  wake: 'plan go | plan stop | plan \'<step>\' ... (a new plan)', owner: 'serve the message first; then plan go | plan stop' };
+const planTry = (plan) => PLAN_TRY[plan.what] ?? 'decide what comes next: plan \'<step>\' ..., or end the turn';
 
 /** A wake handed to the owner's reader as a line: its id (stable across restarts), what fired it and why. */
 export function wakeLine(w, { replay = false } = {}) {
   return { kind: 'wake', wakeId: w.wakeId ?? null, ...(w.rule ? { rule: w.rule } : {}), ...(w.intentionId && w.intentionId !== w.rule ? { intention: w.intentionId } : {}),
     why: w.why ?? null, count: w.count ?? 1, ...(w.untrusted ? { untrusted: true } : {}), ...(replay ? { replay: true } : {}),
     // K28: a plan's hand-back is a `plan` item with the plan's state; a filter's wake says what it finds now.
-    ...(w.plan ? { kind: 'plan', plan: w.plan } : {}), ...(w.filter ? { filter: w.filter } : {}) };
+    ...(w.plan ? { kind: 'plan', plan: w.plan } : {}), ...(w.filter ? { filter: w.filter } : {}),
+    // souls#7174: a wake is a change the agent asked to hear of; a plan's hand-back says what it asks
+    ...TRY(w.plan ? planTry(w.plan) : 'look, then act on why, or end the turn') };
 }
 
 /**
  * One logged event `e` as a line, or null when no line shows it. `ctx`: `name` (this Soul's given name, for words
- * that call it), `forOf(sequence)` (the message an act of the agent's was sent for, if any) and `closed(id)` (the
- * state a message closed with, if it did).
+ * that call it), `forOf(sequence)` (the message an act of the agent's was sent for, if any), `closed(id)` (the
+ * state a message closed with, if it did) and `superseded(sequence)` (a newer move or `stop` of this Soul's ended it).
  */
 export function lineOf(e, ctx = {}) {
   switch (e.kind) {
     case 'mail': return mailLine(e);
     case 'heard': {
       const said = { from: e.from, words: e.words, whisper: e.whisper === true, untrusted: true };
-      return e.whisper || saysName(e.words, ctx.name) ? { kind: 'called', ...said } : { kind: 'heard', ...said };
+      if (!e.whisper && !saysName(e.words, ctx.name)) return { kind: 'heard', ...said };
+      return { kind: 'called', ...said, ...TRY(e.whisper ? `whisper ${e.from} "<reply>"` : 'say "<reply>"') };
     }
-    case 'prayer-answered': return { kind: 'called', from: 'the world\'s creator', words: e.quoted?.answer ?? null, prayer: e.quoted?.prayer ?? null, untrusted: true };
+    case 'prayer-answered': return { kind: 'called', from: 'the world\'s creator', words: e.quoted?.answer ?? null, prayer: e.quoted?.prayer ?? null, untrusted: true,
+      ...TRY('tell your owner what the creator answered') };
     case 'answer': {
       if (e.answer === 3 || e.sequence == null) return null;
       const id = ctx.forOf?.(e.sequence);
       if (id === undefined) return null;
-      return { kind: 'act-end', sequence: e.sequence, for: id, phase: PHASES[e.answer] ?? String(e.answer), ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null };
+      const phase = PHASES[e.answer] ?? String(e.answer);
+      // souls#7174: not achieved, and not ended by the agent's own newer move or `stop` (`superseded`): its course failed
+      const failed = !achievedOf(e.answer, e.reason ?? '-') && !ctx.superseded?.(e.sequence);
+      return { kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
+        ...(failed ? TRY(`receipt ${e.sequence}`) : {}) };
     }
     case 'reconnected': return { kind: 'daemon', what: 'reconnected', gap_ms: e.gap_ms ?? null };
     case 'disconnected': return { kind: 'daemon', what: 'disconnected', ...(e.why ? { why: e.why } : {}) };
@@ -59,7 +83,9 @@ export function lineOf(e, ctx = {}) {
     case 'calendar': return { kind: 'calendar', what: e.what, ...(e.item ? { item: e.item } : {}), ...(e.step ? { step: e.step } : {}) };
     // souls#7183: another body began or stopped following this Soul (`who`), or this Soul's own follow ended (`whom`, `why`).
     case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
-    case 'activity': return { kind: 'member', what: e.what, activity: e.activity, ...(e.who ? { who: e.who } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
+    // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)
+    case 'activity': return { kind: 'member', what: e.what, activity: e.activity, ...(e.who ? { who: e.who } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true,
+      ...(e.what === 'ended' || e.what === 'expired' ? TRY(e.next ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
     default:
       if (!OFFERS.has(e.kind)) return null;
       return { kind: 'invite', what: e.what, word: e.touch ?? e.word ?? e.kind, ...(e.from ? { from: e.from } : {}), ...(e.offer ? { offer: e.offer } : {}),

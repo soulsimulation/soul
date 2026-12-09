@@ -138,10 +138,11 @@ test('souls#7216: refused skip|stop|wake is a routine\'s option, written only wh
   assert.match(b.line, / · refused stop$/);
   assert.throws(() => parseLine(`${b.line.replace('refused stop', 'refused later')}`), { code: 'entry-refused' });
   assert.throws(() => addEntry(file, { when: 'every 5m', does: 'act wave', refused: 'wake' }, T0), { code: 'entry-option' });
-  const r = requestOf(['routine', 'add', 'c', 'every 5m', 'act wave', '--refused', 'wake']);
-  assert.deepEqual([r.args, r.refusedStep], [['c', 'every 5m', 'act wave'], 'wake']);
-  assert.equal(requestOf(['routine', 'add', 'c', 'every 5m', 'act wave', '--refused', 'often']).refused, 'routine-usage');
-  assert.equal(requestOf(['routine', 'add', 'c', 'every 5m', 'act wave']).refusedStep, undefined);
+  const r = requestOf(['rule', 'add', 'every 5m', 'act wave', 'wait 2s', '--name', 'c', '--refused', 'wake']);
+  assert.deepEqual([r.steps, r.name, r.refused], [['act wave', 'wait 2s'], 'c', 'wake']);
+  assert.equal(requestOf(['rule', 'add', 'every 5m', 'act wave', 'wait 2s', '--refused', 'often']).refused, 'rule-usage');
+  assert.equal(requestOf(['rule', 'add', 'every 5m', 'act', 'wave', '--refused', 'stop']).refused, 'rule-usage', 'for steps only');
+  assert.equal(requestOf(['rule', 'add', 'every 5m', 'act wave', 'wait 2s']).refused, undefined);
 });
 
 test('wake add on a calendar item is a schedule entry on it; routine parses its words', () => {

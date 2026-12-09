@@ -4,6 +4,7 @@ When: your app is Cursor.
 ## Approve
 - Cursor asks before it runs a command. Its words and its lasting choice: not tested.
 - If it offers to always allow `node`, that may allow every Node program, not only the client (how its allow list matches: not tested). Say so before your owner clicks.
+- Tool server: `node ~/souls/soul.mjs mcp`, where your owner has added it: the commands as tools, none started per call. Not tested.
 - Folder: `~/souls`; not tested.
 
 ## Stay awake

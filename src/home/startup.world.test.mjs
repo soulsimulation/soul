@@ -1,6 +1,6 @@
 // souls#7216, on a real local world with no mind (the world and gateway as routine.world.test.mjs has them):
 //  - a routine whose first step is refused skips that run, with no turn, and its next repeat runs (and skips again);
-//    `routine` counts and lists them;
+//    `rule` counts and lists them;
 //  - a home with a repeating routine and the start entry: its client stopped as a restart stops it, the launcher the
 //    entry names (run here as the OS runs it at login; the entry's file is written with a fake scheduler, so nothing is
 //    installed) starts it again, and the routine's next repeat runs.
@@ -104,7 +104,7 @@ const runOf = (name, not = []) => async () => { const p = (await soul('plan')).p
 test('a routine whose first step is refused skips that run with no turn, and its next repeat runs', { timeout: 240_000 }, async () => {
   await soul('status');
   const before = await current();
-  const added = await soul('routine', 'add', 'skipper', 'every 1m', `act r2:switch_on:${SCOPE}-99`, `act r2:switch_on:${LAMP}`);
+  const added = await soul('rule', 'add', 'every 1m', `act r2:switch_on:${SCOPE}-99`, `act r2:switch_on:${LAMP}`, '--name', 'skipper');
   assert.equal(added.ok, true, JSON.stringify(added));
   assert.equal(added.added.refused, 'skip', 'skip is the default');
   assert.match(added.then, /a refused step skips that run/);
@@ -114,21 +114,21 @@ test('a routine whose first step is refused skips that run with no turn, and its
   assert.ok(run1.reason, 'the refusal is named');
   const run2 = await waitFor(runOf('skipper', [run1.id]), 100_000, 'the next repeat');
   assert.equal(run2.status, 'skipped');
-  const listed = await soul('routine');
-  assert.equal(listed.routines.find((r) => r.name === 'skipper').skipped, 2, JSON.stringify(listed));
+  const listed = await soul('rule');
+  assert.equal(listed.rules.find((r) => r.name === 'skipper').skipped, 2, JSON.stringify(listed));
   assert.deepEqual(listed.skipped.map((s) => [s.routine, s.plan, s.step]), [['skipper', run1.id, 1], ['skipper', run2.id, 1]]);
   const s = await ask({ op: 'status' });
   assert.equal(s.sequence - before.sequence, 2, 'each run sent its first act, which the world refused; the step after it never went');
   assert.deepEqual(s.unanswered, []);
   const w = await ask({ op: 'wait', seconds: 0 });
   assert.equal((w.wakes ?? []).filter((x) => x.plan).length, 0, `no turn for a skipped run: ${JSON.stringify(w.wakes)}`);
-  assert.equal((await soul('routine', 'remove', 'skipper')).removed.name, 'skipper');
+  assert.equal((await soul('rule', 'remove', 'skipper')).removed.name, 'skipper');
   console.log(JSON.stringify({ k7216skip: { runs: [run1.id, run2.id], reason: run1.reason } }));
 });
 
 test('stopped as a restart stops it, the client comes back through the start entry and runs the routine\'s next repeat', { timeout: 240_000 }, async () => {
   await soul('status');
-  const added = await soul('routine', 'add', 'lamp', 'every 1m', `act r2:switch_on:${LAMP}`, 'wait 2s', `act r2:switch_off:${LAMP}`);
+  const added = await soul('rule', 'add', 'every 1m', `act r2:switch_on:${LAMP}`, 'wait 2s', `act r2:switch_off:${LAMP}`, '--name', 'lamp');
   assert.equal(added.ok, true, JSON.stringify(added));
   soon('lamp');
   const run1 = await waitFor(runOf('lamp'), 40_000, 'the first run');
@@ -154,7 +154,7 @@ test('stopped as a restart stops it, the client comes back through the start ent
   const run2 = await waitFor(runOf('lamp', [run1.id]), 100_000, 'the next repeat');
   assert.equal(run2.status, 'done');
   assert.deepEqual(run2.done.map((d) => d.step), [1, 2, 3]);
-  assert.equal((await soul('routine', 'remove', 'lamp')).removed.name, 'lamp');
+  assert.equal((await soul('rule', 'remove', 'lamp')).removed.name, 'lamp');
   const no = await setStartup(home, 'no', { exec, uid: 501, platform, agentsDir: join(dir, 'LaunchAgents') });
   assert.equal(existsSync(yes.entry.file), false, JSON.stringify(no));
   console.log(JSON.stringify({ k7216start: { runs: [run1.id, run2.id], pids: [first.pid, again.pid] } }));

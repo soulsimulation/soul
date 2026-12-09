@@ -63,6 +63,9 @@
 // that score the same, more words its kind says too, then one in another, come first (`kindToo`, `heldFirst`): an
 // order only, so rows that fit equally stay tied (souls#6429: an act never takes one of them as the one match).
 //
+// souls#7237: asked for one that is free (the word "free", or `--state free`), any row the words fit will do: the
+// nearest to the asker comes first, whatever it is called, and only rows as far are ranked by score (`FREE`).
+//
 // souls#6800: where people are and what they do, as people say it. "by", "beside" and "around" say near as "near" does
 // ("someone by the pond"). "going on" and "happening" ask for activities wherever they stand. On a body or an activity
 // a word said with -ing or -ed hits by the word it is made from, or that word said another way ("holding hands",
@@ -789,6 +792,14 @@ function search(rows, asked, opts = {}) {
   if (usedFor && !out.length) return search(rows, asked, { ...opts, byUse: false });
   // souls#6903: among rows that fit equally, a building or place comes after the rows in it
   out = heldFirst(out, used, limit);
+  // souls#7237: asked for one that is free ("a free seat", `--state free`), any row the words fit will do: nearest
+  // first, score and the rest of `order` only among rows as far; one the copy shows taken has no "free" and is not found
+  const byNear = Boolean(metres) && (is === FREE || used.includes(FREE));
+  // souls#7253: and a seat its own act walks to first: one whose kind has no form named for its places' posture (a
+  // piano's stool, a swing, a boat's thwart: a seat used by its own act) is sat on by the body's own move, made where
+  // the body stands, so from afar the world refuses it `out-of-reach`; it comes after every seat that walks there
+  const reached = (r) => (walksTo(kinds?.[r.row.entry ?? r.row.kind]) ? 0 : 1);
+  if (byNear) out = out.sort((a, b) => reached(a) - reached(b) || a.m - b.m);
   const found = out.slice(0, limit).map(shown);
   const said = {
     ...(unmatched.length ? { unmatched } : {}),
@@ -826,7 +837,10 @@ function search(rows, asked, opts = {}) {
       ...(missing.length ? { unmatched: missing } : {}), ...(nearest.length ? { near: nearest } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
   }
   // K10: several rows fit equally: each says what tells it apart (where it is, how far), so the asker can choose
-  const tied = out.length > 1 && out[1].s === out[0].s ? out.filter((r) => r.s === out[0].s).length : 0;
+  const same = (r) => r.s === out[0].s && (!byNear || Math.round(r.m) === Math.round(out[0].m));
+  let tied = 0;
+  while (tied < out.length && same(out[tied])) tied++;
+  if (tied < 2) tied = 0;
   if (tied) {
     const top = found.slice(0, Math.min(tied, found.length)), by = APART.find((k) => new Set(top.map((f) => f[k])).size === top.length) ?? APART.find((k) => new Set(top.map((f) => f[k])).size > 1);
     if (by) for (const f of top) if (f[by] !== undefined) f.apart = by === 'metres' ? `${f.metres} m away` : `${by}: ${f[by]}`;
@@ -848,6 +862,15 @@ const WHERE_SAID = /\b(?:in|inside|at|on|of|near|by|with)\b/;
 const ACTS = 0.5;
 /** K10: the head word of a name (the word it ends on) scores this much more. */
 const HEAD = 3;
+/** souls#7253: whether entry `e`'s bare sit or lie walks to its place first: it has a form of that name for a posture
+ *  its body places take (the world runs that form, its walk then its sit); without one the bare act is the body's own
+ *  move, made where it stands. A thing with no body place reads as walked to: it is no seat. */
+export const walksTo = (e) => {
+  const postures = new Set(Object.values(e?.slots ?? {}).filter((s) => s?.admits === 'body' && s.posture).map((s) => s.posture));
+  return !postures.size || [...postures].some((p) => Boolean(e?.forms?.[p]));
+};
+/** souls#7237: the state word that asks for any one not taken (`state.mjs`: a seat with a free place). */
+const FREE = 'free';
 /** Best first; among equals more words its kind says too (souls#6903, `kindToo`), then the larger (K10: "kitchen" is the
  *  room before the kitchen's knife), then nearest, then by name. */
 const order = (a, b) => b.s - a.s || (b.k ?? 0) - (a.k ?? 0) || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.part?.name ?? a.row.name), String(b.part?.name ?? b.row.name));

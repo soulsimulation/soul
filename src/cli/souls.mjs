@@ -245,7 +245,7 @@ import { reportCommand } from '../feedback/report.mjs';
 import { consolidateIn, digestOf, rememberIn, searchIn, soulDirOf } from '../memory/memory.mjs';
 import { addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
 import { newPlan } from '../schedule/plan.mjs';
-import { repeatingOf, repeats, startupAsk } from '../home/startup.mjs';
+import { startupAsk } from '../home/startup.mjs';
 import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
@@ -267,6 +267,7 @@ import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
 import { LOCAL, OPS, requestOf, scheduleAddArgs } from './request.mjs';
+import { MOVED, ruleLocal } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, riseFirst } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, takeChars } from './fit.mjs';
@@ -312,8 +313,9 @@ export function nextArgs(words) {
  * (`<soul> next`, `--soul`) is taken from whoever listens for it (souls#6438). An owner who said no or stop is not
  * listened to (4).
  */
-async function nextCommand(home, words, chars = null) {
-  const say = (v) => process.stdout.write(JSON.stringify({ v: 1, ...v }) + '\n');
+export async function nextCommand(home, words, chars = null, { write = (text) => process.stdout.write(text), signal = null } = {}) {
+  const say = (v) => write(JSON.stringify({ v: 1, ...v }) + '\n');
+  const flushed = () => (signal ? null : new Promise((ok) => process.stdout.write('', ok)));
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
   // souls#6567: a relay outside its chat is refused before anything is asked, so nothing is handed.
@@ -332,8 +334,10 @@ async function nextCommand(home, words, chars = null) {
   }
   const names = new Map(listSouls(home).map((s) => [s.id, s.name]));
   const asks = souls.filter((s) => !off.includes(s)).map((soul) => ({ soul, name: names.get(soul) ?? null, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) }));
+  // souls#7208: the tool server gives its own signal; the command line ends on the process's.
   const controller = new AbortController(), stop = () => controller.abort();
-  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+  else for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
   const opts = { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal };
   if (relay) {
     // souls#6567: lines are queued into the chat as one message, within the budget (the rest waits for the next run);
@@ -342,19 +346,19 @@ async function nextCommand(home, words, chars = null) {
     const budget = chars ?? RELAY_CHARS;
     const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget }); return { code, lines: got }; },
       (got) => send(relay.relay, relay.thread, messageOf(got, budget)), { nothing: NEXT_EXIT.nothing, signal: controller.signal });
-    for (const l of r.lines ?? []) process.stdout.write(JSON.stringify(l) + '\n');
+    for (const l of r.lines ?? []) write(JSON.stringify(l) + '\n');
     if (r.failed) say({ kind: 'error', code: 'relay-failed', exit: r.failed.exit, detail: r.failed.detail, fatal: true });
-    await new Promise((ok) => process.stdout.write('', ok));
+    await flushed();
     return r.code;
   }
   // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
   // owner's messages first; the lines are printed together (fit.mjs).
   const lines = [];
-  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'), opts);
-  if (lines.length) process.stdout.write(fitLines(lines, chars));
+  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => write(JSON.stringify(l) + '\n'), opts);
+  if (lines.length) write(fitLines(lines, chars));
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
   if (code === NEXT_EXIT.nothing) recordTurn(home, { at: Date.now(), cause: a.now ? 'next --now found nothing' : 'next reached its time limit', souls, charged: false, why: 'found nothing' });
-  await new Promise((ok) => process.stdout.write('', ok));
+  await flushed();
   return code;
 }
 
@@ -416,9 +420,10 @@ export function approvalText({ link, code }) {
 }
 
 /** A local command: the Soul named, else the home's only Soul with a memory folder. */
-async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
+export async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
   if (op === 'schedule') return schedule(home, named, asked);
   if (op === 'routine') return routine(home, named, asked);
+  if (op === 'rule') return rule(home, named, asked);
   // K12: an activity's words go first to the Soul's running client, which holds the creator's own kinds too.
   if (op === 'help') return (asked.topic !== undefined && !pageOf(asked.topic) && await clientHelp(home, named, asked.topic)) || help(home, named, asked.topic);
   if (op === 'listening') return listening(home, named, asked.args);
@@ -478,7 +483,7 @@ export async function runViews(args, shootOne) {
 }
 
 /** Every word the program reads as its command; any other first word may be a Soul's name (souls#6425). */
-export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'walk']);
+export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'hook', 'walk']);
 
 /**
  * souls#6425: `<soul> <command> [words]`. A first word that is no command and is the id, or the name in any case, of
@@ -501,8 +506,15 @@ export function leadingSoul(words, souls) {
  */
 /** souls#6599: the command table, named once by `help`'s index. */
 export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
+/**
+ * souls#7215: the commands the client answers that `help` does not list, as no page teaches them: the four `rule` took
+ * over (each answers one more release with `moved`), the ways to receive that are not `next` or `stream`, the acts
+ * that are `act`, and the commands of the machinery an agent never needs.
+ */
+export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'turn', 'walk', 'lie', 'wear',
+  'browse', 'consolidate', 'daemons', 'digest', 'first', 'mcp', 'presence', 'reap', 'stats']);
 export function help(home, named, topic) {
-  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next'])].sort(),
+  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageOf(topic);
   // souls#7207: `help skill` is the core, then the owner's notes (`~/souls/owner.md`).
@@ -593,8 +605,9 @@ export async function soulHere(home, at, name, { another = false, again } = {}) 
   });
 }
 
-/** souls#6416: one listener command for the app the client runs in: under Claude Code's watcher `stream`, else one read. */
-export const listenOf = (env = process.env) => `${commandPrefix()} ${env.CLAUDECODE ? 'stream' : 'stream --next'}`;
+/** souls#6416: one listener command for the app the client runs in: Claude Code's background command `next` (souls#7209:
+ *  its end starts a turn, no idle turns), else one read. */
+export const listenOf = (env = process.env) => `${commandPrefix()} ${env.CLAUDECODE ? 'next' : 'stream --next'}`;
 /** souls#6416: the Soul's link on its world's page. */
 function seeOf(home, soul, world) {
   try {
@@ -681,9 +694,9 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
   // With a walk, what to do comes first: the end of say is what is cut when the answer is over its bytes.
   return pairAnswer({ soul, name, where, see: seeOf(home, soul, world), next, several,
     say: next.length ? `${who} is in the world${where ? ` at ${where}` : ''}. Tell your user ${who} has arrived; unless your user said no walk, send the acts in next one at a time, a plain line to your user after each. ` +
-        `Run the listen command, so your user's page reaches you, then the help command, and ask what they would like next. Its client runs on this computer until ${quit} or Disconnect on its card.`
+        `Run the stream command, so your user's page reaches you, then the help command, and ask what they would like next. Its client runs on this computer until ${quit} or Disconnect on its card.`
       : `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until ${quit} or Disconnect on its card. ` +
-        `Run the help command once, then the listen command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
+        `Run the help command once, then the stream command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
 }
 
 /** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */
@@ -701,11 +714,9 @@ async function schedule(home, named, { sub, args, until, missed }) {
   const file = join(soulDirOf(home, soul), 'memory', 'schedule.md');
   if (sub === 'add') {
     const [when, ...does] = scheduleAddArgs(args);
-    const first = !souls.some((x) => repeatingOf(home, x).length); // souls#7216: the home's first repeating rule
     const e = addEntry(file, { when, does: does[0] === 'wake' ? `wake ${does.slice(1).join(' ')}` : `act ${does.join(' ')}`, until, missed }, Date.now());
     await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
-    return { ok: true, soul, added: shown(e), then: e.wake ? 'end your turn: it wakes you then, within your budget' : 'end your turn: your daemon sends it then, with no turn of yours',
-      ...(first && repeats(e) ? startupAsk(home) : {}) };
+    return { ok: true, soul, added: shown(e), then: e.wake ? 'end your turn: it wakes you then, within your budget' : 'end your turn: your daemon sends it then, with no turn of yours' };
   }
   if (sub === 'remove') return { ok: true, soul, removed: shown(removeEntry(file, args[0])) };
   if (sub !== 'list') throw Object.assign(new Error('schedule add "<when>" <do> | schedule add --item <calendar id> <do> | schedule add "every <mon..sun> HH:MM" <do> | schedule list | schedule remove <id>'), { code: 'schedule-unknown' });
@@ -714,12 +725,20 @@ async function schedule(home, named, { sub, args, until, missed }) {
   return { ok: true, soul, file: 'memory/schedule.md', ...listed(readSchedule(file), marks, Date.now()) };
 }
 
+/** souls#7215: `rule`'s own part (./rule.mjs): the Soul's schedule; an add tells its running client to read it again. */
+async function rule(home, named, asked) {
+  const soul = chooseSoul(home, named, soulsWithTokens(home));
+  const answer = ruleLocal(asked, { soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state });
+  if (asked.do === 'add') await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
+  return { ok: true, soul, ...answer };
+}
+
 const ROUTINE_USAGE = 'routine add <name> "<when>" \'<step>\' ... [--tell-end] | routine add <name> --item <calendar id> \'<step>\' ... | routine | routine remove <name>';
 /**
  * souls#7159: a routine, a named schedule entry whose `do` is a plan (`../schedule/schedule.mjs`): kept in the Soul's
  * memory/schedule.md, so it outlives the daemon and the machine's sleep; its daemon starts the plan at each occurrence.
  */
-async function routine(home, named, { sub, args, tellEnd, refusedStep, until, missed }) {
+async function routine(home, named, { sub, args, tellEnd, until, missed }) {
   const soul = chooseSoul(home, named, soulsWithTokens(home));
   const file = join(soulDirOf(home, soul), 'memory', 'schedule.md');
   if (sub === 'add') {
@@ -727,12 +746,9 @@ async function routine(home, named, { sub, args, tellEnd, refusedStep, until, mi
     const [when, ...steps] = scheduleAddArgs(rest);
     if (!name || when === undefined || !steps.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
     newPlan(steps, Date.now()); // each step read now, so a wrong one is refused here by name, not at its first run
-    const first = !soulsWithTokens(home).some((x) => repeatingOf(home, x).length); // souls#7216: the home's first repeating rule
-    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd, refused: refusedStep }, Date.now());
+    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd }, Date.now());
     await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
-    const onRefused = { skip: 'a refused step skips that run (routine lists it) and the next runs', stop: 'you are woken if a step is refused, and its next runs wait for you', wake: 'you are woken if a step is refused' }[e.refused ?? 'skip'];
-    return { ok: true, soul, added: shown(e), then: `end your turn: your client starts it ${e.interval || e.every ? 'each time' : 'then'}, with no turn of yours; ${onRefused}${tellEnd ? '; you are told at its end' : ''}`,
-      ...(first && repeats(e) ? startupAsk(home) : {}) };
+    return { ok: true, soul, added: shown(e), then: `end your turn: your client starts it ${e.interval || e.every ? 'each time' : 'then'}, with no turn of yours; you are woken if a step is refused${tellEnd ? ' and at its end' : ''}` };
   }
   if (sub === 'remove') {
     const e = readSchedule(file).entries.find((x) => x.name === args[0] && x.plan);
@@ -740,16 +756,15 @@ async function routine(home, named, { sub, args, tellEnd, refusedStep, until, mi
     return { ok: true, soul, removed: shown(removeEntry(file, e.id)) };
   }
   if (sub !== 'list' || args.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
-  let marks = {}, missedRuns = [], skips = {}, skipped = [];
+  let marks = {}, missedRuns = [];
   try {
     const st = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')).schedule ?? {};
     marks = st.marks ?? {};
     missedRuns = (st.missed ?? []).filter((m) => m.plan);
-    ({ skips = {}, skipped = [] } = st); // souls#7216: runs that ended at a refused step, with no turn
   } catch { /* no daemon yet */ }
   const read = readSchedule(file), routines = { entries: read.entries.filter((e) => e.plan), bad: read.bad };
-  return { ok: true, soul, file: 'memory/schedule.md', routines: listed(routines, marks, Date.now()).entries.map((r) => (skips[r.name] ? { ...r, skipped: skips[r.name] } : r)),
-    ...(missedRuns.length ? { missed: missedRuns } : {}), ...(skipped.length ? { skipped } : {}), ...(read.bad.length ? { bad: read.bad } : {}) };
+  return { ok: true, soul, file: 'memory/schedule.md', routines: listed(routines, marks, Date.now()).entries,
+    ...(missedRuns.length ? { missed: missedRuns } : {}), ...(read.bad.length ? { bad: read.bad } : {}) };
 }
 
 /** souls#6435: the commands a client under its world's floor still runs itself, and the mark of a command it ran again. */
@@ -823,9 +838,16 @@ async function moveListener(home, argv, carry) {
 }
 
 if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
-  // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands.
-  const { serveLocal } = await import('../mcp/local.mjs');
-  await serveLocal({ script: fileURLToPath(import.meta.url) });
+  // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands. souls#7208:
+  // not awaited here, so this module finishes loading first: the server's own modules import it, in this one process.
+  import('../mcp/local.mjs').then(({ serveLocal }) => serveLocal({ script: fileURLToPath(import.meta.url), version: RUNNING ?? 'source' }))
+    .then(() => process.exit(0), (e) => { process.stderr.write(`${e?.stack ?? e}\n`); process.exit(1); });
+} else if (isMain(import.meta.url) && process.argv[2] === 'hook') {
+  // souls#7210: the Claude Code plugin's hooks (wake/hooks.mjs): the app's JSON on stdin; nothing said, exit 0, on any fault.
+  const stdin = []; process.stdin.on('data', (d) => stdin.push(d));
+  new Promise((ok) => { process.stdin.on('end', ok); process.stdin.on('error', ok); })
+    .then(() => import('../wake/hooks.mjs')).then(({ hookMain }) => hookMain(process.argv[3], { stdin: Buffer.concat(stdin).toString('utf8') }))
+    .then(() => new Promise((ok) => process.stdout.write('', ok)), () => {}).then(() => process.exit(0));
 } else if (isMain(import.meta.url)) {
   let newsHome = null, updating = null, feeding = null, fitChars = null;
   const given = process.argv.slice(2);
@@ -840,6 +862,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     }
     // K32 (#6083): an answer that a help page explains names it, once, in `help` (help/pages.mjs).
     if (floorUpgraded && v && typeof v === 'object') v.clientUpgraded = floorUpgraded;
+    // souls#7215: a command `rule` took over answers one more release, and says the `rule` form that does it now.
+    const named = process.argv.slice(2).find((w, k, a) => !w.startsWith('--') && !['--soul', '--home'].includes(a[k - 1]));
+    if (v && typeof v === 'object' && MOVED[named]) v.moved = MOVED[named];
     const page = helpFor(v, process.argv.slice(2));
     if (page) v.help = page;
     // K47 (#6181): within a character budget, the answer's most important part first (fit.mjs); none, as it was.
@@ -1051,12 +1076,13 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // #5670: a step of these waits to its end whatever arrives (a crew is never left half-formed); the message waits
       // in `pending` and `listen` until the command answers. A single act or look returns when one arrives.
       // souls#6710: a join's steps wait to their end (`joinStepMs`): one still going has not joined
-      const ended = async (r) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(req, r), mail: false });
+      // An exact act (`--request-json`) asks nothing beyond its receipt: no act-end line is marked for it.
+      const ended = async (r, o = {}) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(req, r), mail: false, ...o });
       const steps = req.op === 'join' ? () => joinSteps((r) => ask(r, ms), req, ended)
         : req.op === 'carry' && req.do === 'open' ? () => openSteps((r) => ask(r, ms), req, ended) : null;
       // Seated, an act waited for that the client's own check knows the world would refuse is not sent: it rises first.
       if (asked.wait && !asked.exact && req.op === 'act') req.rise = true;
-      let answer = asked.exact ? await ended(req) : steps ? await steps() : asked.wait ? await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: ['act', 'look-set'].includes(req.op),
+      let answer = asked.exact ? await ended(req, { line: false }) : steps ? await steps() : asked.wait ? await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: ['act', 'look-set'].includes(req.op),
         early: req.op === 'act' && !(req.acts ?? []).some((a) => /^for=\d+$/.test(String(a))) }) : await ask(req, ms);
       // First day (28 Nov): seated or lying, an act waited for rises first by itself, once (riseFirst).
       if (asked.wait && !asked.exact && req.op === 'act') answer = await riseFirst(ask, req, answer, { ms: actWaitMs(req) });

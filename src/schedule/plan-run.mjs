@@ -15,6 +15,7 @@
 //   filter(question)             the filter's answer now (`./filter.mjs`), or null while the copy is not current
 //   handBack(item)               the item into the wake queue, for the agent's next turn (charged to the one budget)
 //   skipped(run)                 souls#7216: a routine's run that ended at a refused step, with no turn (counted, listed)
+//   served(id, state, outcome)   closes the owner's message a plan was set for (`--for`), at the plan's end
 //   log(line)
 //
 // - **Never twice.** An act's sequence is reserved and written to the file before it is sent. Started again with a
@@ -39,6 +40,8 @@ export function planRunner(file, self, deps) {
     // souls#7159: a routine's run that finished wakes no one unless its routine says `tell end`
     if (!(what === 'finished' && plan.routine && !plan.routine.tellEnd)) deps.handBack(item);
     deps.log(`plan ${plan.id}: ${what}${what === 'finished' || what === 'ended' ? '' : ` at step ${plan.step + 1}`}`);
+    // souls#7174: a plan set for an owner's message closes it at its end (an outcome is a name: the mailbox takes no spaces)
+    if (plan.for !== undefined && (what === 'finished' || what === 'ended')) deps.served?.(plan.for, what === 'finished' ? 'done' : 'failed', `plan-${what}`);
   };
   // souls#7216: a refused step. A routine's run whose routine says `refused skip` (its default) ends there, is counted
   // and listed, and wakes no one: the next repeat runs. `wake` and `stop`, and every plan the agent set, are handed back.
@@ -196,6 +199,7 @@ export function planRunner(file, self, deps) {
         if (req.routine) next.routine = req.routine;
         plan = next;
         save();
+        if (req.for !== undefined) { plan.for = req.for; save(); } // souls#7174: the owner's message it serves
         tick();
         return { ok: true, plan: stateOf(plan), ...(old ? { replaced: old } : {}) };
       }

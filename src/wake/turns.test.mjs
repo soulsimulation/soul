@@ -140,6 +140,9 @@ test('#6349 A4: a delivery of only a person\'s words is handed with the budget s
   assert.equal(unchargedWhy([called]), 'a person');
   assert.equal(unchargedWhy([{ kind: 'invite', from: 'Otto' }]), 'a person');
   assert.equal(unchargedWhy([{ kind: 'act-end' }]), 'an act\'s end');
+  // souls#7209: an activity's end (a member line with its try) is a reason; a member's other words are not.
+  assert.equal(unchargedWhy([{ kind: 'member', what: 'ended', try: 'leave a-1' }]), 'an activity\'s end');
+  assert.equal(unchargedWhy([{ kind: 'member', what: 'joined', who: 'Ada' }]), null);
   assert.equal(unchargedWhy([called, { kind: 'mail', id: 'm1' }]), 'with an owner message');
   assert.equal(unchargedWhy([{ kind: 'daemon' }, { ...called, again: true }]), null, 'nothing new for a turn');
   assert.ok(chargeTurn(home, { at: T0, cause: 'called from Otto', souls: ['s_a'], charged: false, why: unchargedWhy([called]) }, { soul: 's_a' }));
