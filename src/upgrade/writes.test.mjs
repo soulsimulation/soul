@@ -19,12 +19,14 @@ import { frozenWorld } from '../../test/compat/frozen-world.mjs';
 import { KEPT_CONFIG, readConfig, upgradeBundle } from './served.mjs';
 import { rollbackHome, upgradeHome } from './upgrade.mjs';
 import { mayRename, mayWriteBeside, mayWriteInHome } from './writes.mjs';
+import { OWNER_HEADING } from '../help/pages.mjs';
+import { STUB } from '../home/stub.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const scratch = join(resolve(here, '../..'), '.local', `writes-${randomBytes(4).toString('hex')}`);
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-const FROM = '0.155.0', TO = '0.156.0';
-const out = { [FROM]: join(scratch, `served-${FROM}`), [TO]: join(scratch, `served-${TO}`) };
+const FROM = '0.155.0', TO = '0.156.0', ALPHA = '0.5.0';
+const out = { [FROM]: join(scratch, `served-${FROM}`), [TO]: join(scratch, `served-${TO}`), [ALPHA]: join(scratch, `served-${ALPHA}`) };
 let server, site, serving = TO, corrupt = false;
 
 before(async () => {
@@ -32,7 +34,7 @@ before(async () => {
   mkdirSync(pkg, { recursive: true });
   writeFileSync(join(pkg, 'replica.js'), 'export function initSync() {}\n');
   writeFileSync(join(pkg, 'replica_bg.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
-  for (const v of [FROM, TO]) build({ out: out[v], version: v, pkg });
+  for (const v of [FROM, TO, ALPHA]) build({ out: out[v], version: v, pkg });
   server = createServer((req, res) => {
     const path = req.url.split('?')[0];
     const a = path.startsWith('/w/eden/') ? answer(out[serving], path) : null;
@@ -82,23 +84,25 @@ function ownerFiles() {
     '.souls/reports/r1.json': '{"draft":"the door sticks"}',
     'AGENTS.md': '# My project\nMy own words.\n<!-- souls:start -->\nthe guide\n<!-- souls:end -->\n',
     'notes.txt': 'not the client\'s\n',
+    // souls#7207: the owner's layer, printed after the core by `help skill`; no upgrade writes it.
+    'owner.md': '# My notes\r\nGreet people in French.\r\nAt dawn: `node ~/souls/soul.mjs Ada look`.\r\n',
   };
 }
 
 /** A home on the served 0.155.0 client, full of the owner's data; the folder's eden.mjs is that client, as pair left it. */
-function fullHome(name) {
+function fullHome(name, from = FROM) {
   const folder = join(scratch, name), home = join(folder, '.souls');
   const files = {
     ...ownerFiles(),
     '.souls/.gitignore': '*\n',
     '.souls/config.json': JSON.stringify({ worlds: { eden: { url: site, name: 'Eden' } }, default: 's_ada', activeAccount: 'me', accounts: { me: { name: 'Me' } }, device: 'laptop',
       souls: { s_ada: { id: 's_ada', world: 'eden', name: 'Ada', account: 'me' }, s_bo: { id: 's_bo', world: 'eden', name: 'Bo', account: 'me' }, c_cy: { id: 'c_cy', world: 'eden', name: 'Cy', account: 'me' } },
-      feeds: { news: true }, consolidation: { hour: 4 }, client: FROM, clientSite: site }),
-    '.souls/bin/eden.mjs': readFileSync(join(out[FROM], 'eden.mjs')),
-    '.souls/bin/skill.md': readFileSync(join(out[FROM], 'skill.md')),
-    'eden.mjs': readFileSync(join(out[FROM], 'eden.mjs')),
+      feeds: { news: true }, consolidation: { hour: 4 }, client: from, clientSite: site }),
+    '.souls/bin/eden.mjs': readFileSync(join(out[from], 'eden.mjs')),
+    '.souls/bin/skill.md': readFileSync(join(out[from], 'skill.md')),
+    'eden.mjs': readFileSync(join(out[from], 'eden.mjs')),
     'SKILL.md': skillAt('0.150.0'),
-    '.claude/skills/souls/SKILL.md': readFileSync(join(out[FROM], 'skill.md')),
+    '.claude/skills/souls/SKILL.md': readFileSync(join(out[from], 'skill.md')),
   };
   for (const [rel, body] of Object.entries(files)) { mkdirSync(dirname(join(folder, rel)), { recursive: true }); writeFileSync(join(folder, rel), body); }
   chmodSync(join(home, 'credentials.json'), 0o600);
@@ -249,6 +253,47 @@ test('#6071 escape hatch: a Soul of the earlier line takes its new id by a renam
   assert.deepEqual(Object.fromEntries(Object.keys(rest).map((p) => [p, back[p]])), rest, 'every file at its old path, byte for byte');
   assert.deepEqual(outsideList(start, back), []);
   assert.equal(JSON.parse(readFileSync(join(home, 'credentials.json'), 'utf8')).souls.s_ada.eden.token, 'sim_ada', 'the old token is back');
+});
+
+test('souls#7207: from a 0.5.0 home, `upgrade` keeps the owner\'s notes byte for byte and never writes over the stub; `help skill` prints the notes after the core', async () => {
+  serving = TO;
+  const { folder } = fullHome('alpha', ALPHA);
+  // A copy beside the home that holds the stub (a home in the person's own folder reaches the apps' folders): never written.
+  writeFileSync(join(folder, '.claude/skills/souls/SKILL.md'), STUB);
+  const start = tree(folder), notes = readFileSync(join(folder, 'owner.md'));
+  const up = await eden(folder, 'upgrade');
+  assert.deepEqual([up.ok, up.upgraded], [true, { from: ALPHA, to: TO }], JSON.stringify(up));
+  const upgraded = tree(folder);
+  assert.deepEqual(readFileSync(join(folder, 'owner.md')), notes, 'owner.md byte for byte, its CRLF endings too');
+  assert.deepEqual(owners(upgraded), owners(start));
+  assert.deepEqual(outsideList(start, upgraded), []);
+  assert.equal(readFileSync(join(folder, '.claude/skills/souls/SKILL.md'), 'utf8'), STUB, 'the stub is never upgraded');
+  assert.deepEqual(readFileSync(join(folder, 'SKILL.md')), readFileSync(join(out[TO], 'skill.md')), 'a copy of the core is');
+  // `help skill` from the upgraded home: the core it installed, then the owner's notes under their heading.
+  const text = await new Promise((ok) => {
+    const p = spawn(process.execPath, ['eden.mjs', 'help', 'skill'], { cwd: folder, env: { PATH: process.env.PATH, SOULS_HOME: join(folder, '.souls') }, stdio: ['ignore', 'pipe', 'inherit'] });
+    let o = ''; p.stdout.on('data', (d) => { o += d; }); p.on('close', () => ok(o));
+  });
+  const core = text.slice(0, text.indexOf(`\n${OWNER_HEADING}\n`));
+  assert.match(core, new RegExp(`This is skill ${TO.replaceAll('.', '\\.')}\\.`), 'the core of the client upgraded to');
+  assert.equal(text.slice(core.length), `\n${OWNER_HEADING}\n\n${notes.toString('utf8').replaceAll('\r\n', '\n')}`);
+});
+
+test('souls#7207: a skill an agent changed in place is kept whole and named by the upgrade that replaces it, never merged', async () => {
+  const { folder, home } = fullHome('edited', ALPHA);
+  serving = FROM;
+  const first = await eden(folder, 'upgrade');
+  assert.deepEqual([first.ok, first.upgraded, first.skillEdited], [true, { from: ALPHA, to: FROM }, undefined], JSON.stringify(first));
+  assert.equal(readConfig(home).skillSha256, sha(readFileSync(join(out[FROM], 'skill.md'))), 'the install knows the hash of what it shipped');
+  const edited = Buffer.concat([readFileSync(join(home, 'bin', 'skill.md')), Buffer.from('\n- Always greet in French.\n')]);
+  writeFileSync(join(home, 'bin', 'skill.md'), edited);
+  serving = TO;
+  const start = tree(folder);
+  const up = await eden(folder, 'upgrade');
+  assert.deepEqual([up.ok, up.upgraded, up.skillEdited?.file], [true, { from: FROM, to: TO }, '.souls/upgrade/skill-edited.md'], JSON.stringify(up));
+  assert.deepEqual(readFileSync(join(home, 'upgrade', 'skill-edited.md')), edited, 'kept whole');
+  assert.deepEqual(readFileSync(join(home, 'bin', 'skill.md')), readFileSync(join(out[TO], 'skill.md')), 'replaced whole: never merged');
+  assert.deepEqual(outsideList(start, tree(folder)), []);
 });
 
 test('#6071 A5: the skill\'s upgrade line says the owner\'s data is kept', () => {

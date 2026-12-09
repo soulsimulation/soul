@@ -105,7 +105,7 @@ after(async () => {
 });
 
 test('the arguments make the daemon request: act takes a ranked list, find its words, wait its seconds', () => {
-  assert.deepEqual(requestOf(['act', 'eden:sit', 'eden:lean', '--soul', 's_x']), { req: { op: 'act', acts: ['eden:sit', 'eden:lean'] }, soul: 's_x' });
+  assert.deepEqual(requestOf(['act', 'eden:sit', 'eden:lean', '--soul', 's_x']), { req: { op: 'act', acts: ['eden:sit', 'eden:lean'], endLine: true }, soul: 's_x' });
   assert.deepEqual(requestOf(['find', 'the', 'red', 'cup', '--limit', '3']).req, { op: 'find', words: 'the red cup', limit: 3 });
   assert.deepEqual(requestOf(['find', 'bench', '--in', 'orchard', '--verb', 'sit']).req, { op: 'find', words: 'bench', in: 'orchard', verb: 'sit' });
   assert.deepEqual(requestOf(['find', 'bench', '--state', 'free']).req, { op: 'find', words: 'bench', state: 'free' });
@@ -114,7 +114,7 @@ test('the arguments make the daemon request: act takes a ranked list, find its w
   // FOR-FABLE 14: `walk <x>,<z>` is `act walk:<x>,<z>`, its fallbacks and --wait as an act's.
   const walked = requestOf(['walk', '3.5,-12', '--wait']);
   assert.deepEqual([walked.req, walked.wait], [{ op: 'act', acts: ['walk:3.5,-12'] }, true]);
-  assert.deepEqual(requestOf(['walk', '3,4', 's_aaaa-1']).req, { op: 'act', acts: ['walk:3,4', 's_aaaa-1'] });
+  assert.deepEqual(requestOf(['walk', '3,4', 's_aaaa-1']).req, { op: 'act', acts: ['walk:3,4', 's_aaaa-1'], endLine: true });
   assert.equal(requestOf(['walk', 'north']).refused, 'walk-usage');
   assert.deepEqual(requestOf(['wear', 'verdelis']).req, { op: 'wear', body: 'verdelis' });
   // K08: a read takes --fresh (wait for the world first); anything else refuses it.

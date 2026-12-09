@@ -22,7 +22,7 @@ How to read a row:
   client had then.
 
 **Fields any answer may carry**, listed here once and on no row: `ok`, `at`, `age`, `stale`, `gap`, `unchangedMs`,
-`changed`, `clientNowUtc`, `news`, `help`, `now`, `update`, `cut`, `started`, `plan`, `missed`, `away`; a refusal's
+`changed`, `clientNowUtc`, `news`, `help`, `now`, `update`, `cut`, `started`, `plan`, `missed`, `away`, `owner`; a refusal's
 `code`, `detail`, `op`, `try`, `ask`, `doctor`, `fix`, `sent`, `local`, `sequence`.
 
 **The wait fields**, on a row that says so (an act waited for to its end, `cli/act-wait.mjs`): `phase`, `reason`,
@@ -38,7 +38,7 @@ How to read a row:
 |---|---|---|---|---|
 | `accounts` | `accounts [--use <alias>]` | `accounts` | help account | 0.1.0 |
 | `ack` | `ack <message id> "<reply>" [--close done\|failed] [--key <k>]` | `acked`, `reply`, `closed`, `open`, `after`, `next` | core | 0.1.0 |
-| `act` | `act <act> [<act>...] [<name>=<id>] [for=<s>] [--for <message id>] [--wait] [--key <k>]` \| `act --request-json '<object>'` | `basis`, `params`, `lasts_s`, `checked`, `dropped`, `unlinked`, `closes`, `arriving`; with `--wait` the wait fields | core | 0.1.0 |
+| `act` | `act <act> [<act>...] [<name>=<id>] [for=<s>] [--for <message id>] [--wait] [--key <k>]` \| `act --request-json '<object>'` | `basis`, `params`, `lasts_s`, `checked`, `dropped`, `unlinked`, `closes`, `arriving`, `end`; with `--wait` the wait fields | core | 0.1.0 |
 | `adopt` | `adopt <id\|grant> [<world url>] [--force] [--move] [--as <alias>]` | `step`, `paired`, `soul`, `grant`, `history`, `historyNote`, `worldName`, `entries`, `kinds`, `name`, `named`, `guide`, `welcome`, `alias`, `memoryTransferred`, `say` | help account | 0.1.0 |
 | `automation` | `automation [pause\|resume\|budget <quiet\|normal\|lively\|n> [--day <n>]\|share <Soul> <n>\|even]` | `paused`, `pausedAt`, `budget`, `spent`, `souls`, `lines`, `say` | help awake | 0.1.0 |
 | `away` | `away on\|off\|status` \| `away bell <https url>\|off --soul <id>` \| `away budget\|cost\|quiet\|limit\|model\|skip ...` \| `away snapshot\|confirm\|release\|cancel ...` | `enabled`, `harness`, `job`, `budget`, `fallback`, `approval`, `running`, `cost`, `settings`, `runs`, `tokens`, `souls`, `summary`, `recent`, `lines`, `removed`, `soul`, `bell`, `key`, `how`, `say`, `note` | help away | 0.1.0 |
@@ -58,7 +58,7 @@ How to read a row:
 | `default` | `default <Soul id or name>` | `default` | help away-setup | 0.1.0 |
 | `digest` | `digest [--since <time>] [--refs]` | `soul`, `since`, `until`, `words`, `lines`, `text` | none | 0.1.0 |
 | `direct` | `direct <Soul\|all> "<words>"` \| `direct <Soul> [--done <n>\|--clear]` | `kept`, `note`, `file`, `souls` | help director | 0.1.0 |
-| `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
+| `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`; `owner-notes`: a line of `~/souls/owner.md` that runs a command this client no longer answers, with `line`, `command`, `say`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
 | `events` | `events [--since <cursor>]` | `since`, `cursor`, `events`, `note`, `older` | help memory | 0.1.0 |
 | `export` | `export <Soul id\|name> --out <new folder>` | `exported`, `soul` | help account | 0.1.0 |
 | `feedback` | `feedback "<text>" [--kind bug\|suggestion\|confusion\|praise] [--about <command>]` \| `feedback list` \| `feedback delete <id>` | `soul`, `id`, `then`, `feedback`, `deleted` | help safety | 0.1.0 |
@@ -80,7 +80,7 @@ How to read a row:
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
 | `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `room`, `place`, `seat`, `doing`, `holding`, `in`, `to_join`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
 | `map` | `map [--out <f.jpg>]` | as `view` | help pictures | 0.1.0 |
-| `mcp` | `mcp` | nothing: serves the Souls MCP server on stdio | none | 0.1.0 |
+| `mcp` | `mcp` | nothing: serves the tool server (MCP) on stdio, one process for the chat: `soul_act`, `soul_find`, `soul_look`, `soul_next`, `soul_say`, `soul_plan`, `soul_help`, and `soul` for any other command by its words; each sends the request its command sends | none | 0.1.0 |
 | `memory` | `memory <words...>` | `soul`, `query`, `matches`, `more` | help memory | 0.1.0 |
 | `moments` | `moments [--day <YYYY-MM-DD>] [--days <n>] [--json]` | `moments`, `more`, `note` | help pictures | 0.1.0 |
 | `news` | `news [--all\|--new]` | `items`, `from`, `note`, `new`, `newest`, `then` | help news | 0.1.0 |
@@ -90,8 +90,8 @@ How to read a row:
 | `output` | `output [--chars <n>\|off]` | `chars`, `say` | help harnesses | 0.1.0 |
 | `pair` | `pair <world url> --name "<Name>" [--wait [--within <s>]] [--another] [--as <alias>] [--move]`; with `--wait`, pair then start in one call (exit 2: the same call again); a home with a Soul of that world answers `step` `here`, and another name is refused `soul-here` (its `say` and `try`: the command with `--another`) unless `--another`; a name another Soul of the home has is refused `name-here`; in a home of two or more the answer adds `souls` and its commands carry `--soul <name>` | `step`, `link`, `resumed`, `next`, `say`, `name`, `paired`, `soul`, `alias`, `guide`, `memoryTransferred`, `profile`, `where`, `see`, `listen`, `running`, `souls` | help start | 0.1.0 |
 | `part` | `part take\|put\|unseat\|raise\|lower <crew id> ... [--joins <a,b>]` | as `carry` | help parts | 0.1.0 |
-| `pending` | `pending` \| `pending --check` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief`; `--check` prints nothing | core | 0.1.0 |
-| `plan` | `plan '<step>'... [--ends <n>h]` \| `plan [list]` \| `plan go [--skip]` \| `plan stop` | `plan`, `replaced` | help director-turn | 0.1.0 |
+| `pending` | `pending` \| `pending --check` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief`, `listening`, `offer`, `skill`, `skillOffer`; `--check` prints nothing | core | 0.1.0 |
+| `plan` | `plan '<step>'... [--ends <n>h] [--for <message id>]` \| `plan [list]` \| `plan go [--skip]` \| `plan stop` | `plan`, `replaced` | help director-turn | 0.1.0 |
 | `pray` | `pray "<words>"` | `id`, `prayer` | help creator | 0.1.0 |
 | `prayers` | `prayers` | `prayers`, `note` | help creator | 0.1.0 |
 | `presence` | `presence hold` \| `presence claim\|renew\|release <session id>` | `presence`, `sessionId`, `leaseMs`, `note`, `ownerPresent`, `expiresAt` | none | 0.1.0 |
@@ -113,15 +113,16 @@ How to read a row:
 | `set-down` | `set-down <held id> [here\|next_to] [<anchor id>]` | `verb`, `basis` | help acts | 0.1.0 |
 | `shoot` | `shoot <place\|soul\|thing> [--eyes] [--page <url>] [--out <f.png>]` | `picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `note` | help pictures | 0.1.0 |
 | `shout` | `shout "<words>"` | as `say` | help talk | 0.1.0 |
+| `skill` | `skill install` \| `skill status` \| `skill remove` | `answer`, `files`, `wrote`, `removed` | help account | 0.5.1 |
 | `start` | `start [--within <s>]` | `step`, `soul`, `name`, `approved`, `history`, `historyNote`, `entries`, `guide`, `welcome`, `started`, `pid`, `link`, `say` | help start | 0.1.0 |
 | `stats` | `stats` | `schema`, `achieved`, `perIntent`, `firstSend`, `harness`, `last` | none | 0.1.0 |
 | `status` | `status` | `clock`, `worldUs`, `recovered`, `soul`, `pid`, `world`, `worldName`, `connected`, `cursor`, `replaced`, `unanswered`, `queued`, `answered`, `connects`, `resumed`, `cannotResume`, `drops`, `entries`, `follows`, `foreign`, `build`, `syncing`, `syncs`, `roots`, `hearing`, `viewGrants`, `viewKinds`, `body`, `in_world`, `listener`, `rssBytes`, `heapBytes`, `upMs`, `daemonClient`, `lastCommand`, `beatLateMs`, `client`, `pairing`, `link`, `say` | help awake | 0.1.0 |
 | `stop` | `stop [<sequence>]` | `stops`, `verbs` | core | 0.1.0 |
-| `stream` | `stream [--kinds <k,..>\|--all] [--no-hold] [--heartbeat <25m>] [--next] [--no-replay]` \| `stream stop` | lines: `v`, `kind`, `soul`, `n`; `stream stop`: `stopped`, `listener`, `soul`, `answer`, `say` | help awake | 0.1.0 |
+| `stream` | `stream [--kinds <k,..>\|--all] [--no-hold] [--heartbeat <25m>] [--next] [--no-replay]` \| `stream stop` | lines: `v`, `kind`, `soul`, `n`, and `try` on a line that needs a turn (only those by default); `stream stop`: `stopped`, `listener`, `soul`, `answer`, `say` | help awake | 0.1.0 |
 | `follow` | `follow <name\|id> [--gap <m>]` | `following`, `gap_m`, `basis`, `note`; the wait fields | help together | 0.4.3 |
 | `together` | `together kinds` \| `together offer <word> <name\|id>...` \| `together accept\|decline\|leave <offer id\|word>` \| `together withdraw <offer id\|activity>` | `basis`, `activities`; the wait fields | help together | 0.1.0 |
 | `turn` | `turn [--soul <id>]` | `soul`, `connected`, `wishes`, `open`, `items`, `wakes`, `inbox`, `self`, `plan`, `promises`, `goals`, `scheduled`, `missed`, `brief`, `left_out`, `next` | help director-turn | 0.1.0 |
-| `upgrade` | `upgrade [--rollback]` | `upgrading`, `asks`, `asked`, `souls`, `then`, `upgraded`, `note`, `history`, `done`, `rolledBack`, `from`, `to`, `skipping` | help start | 0.1.0 |
+| `upgrade` | `upgrade [--rollback]` | `upgrading`, `asks`, `asked`, `souls`, `then`, `upgraded`, `note`, `history`, `done`, `rolledBack`, `from`, `to`, `skipping`, `skillEdited` | help start | 0.1.0 |
 | `version` | `version` | `local`, `served`, `skill`, `copies`, `latest`, `behind` | help upkeep | 0.1.0 |
 | `view` | `view [--alt-only] [--out <f.jpg>] [--map] [--of <Soul>]` | `soul`, `alt`, `clock`, `heading`, `where`, `sees`, `things`, `untrusted`, `saved`, `browser`, `camera`, `picture`, `fallback`, `why`, `words`, `note` | help pictures | 0.1.0 |
 | `views` | `views <name> [<name>...] [--out <f.png>]` | `views`, `source` | help pictures | 0.1.0 |
