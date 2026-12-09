@@ -11,11 +11,10 @@
 //
 // Newline-delimited JSON-RPC 2.0 on stdin and stdout (MCP's stdio transport). Nothing else is written to stdout.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { createInterface } from 'node:readline';
 import { findHome } from '../home/home.mjs';
-import { PACKAGED_SKILL } from '../help/pages.mjs';
+import { skillText } from '../help/pages.mjs';
 import { WAIT_MOST_S } from './tools.mjs';
 import { runFast } from './door.mjs';
 
@@ -126,8 +125,8 @@ export function instructionsOf(core) {
   const end = body.indexOf('\n## ', at + 1);
   return `${body.slice(0, at)}\n## Commands\n\n${TOOL_FORM}\n${end < 0 ? '' : body.slice(end)}`;
 }
-/** The running client's core: the one beside this source (an installed client carries its own). */
-export const runningCore = () => (existsSync(PACKAGED_SKILL) ? readFileSync(PACKAGED_SKILL, 'utf8') : '');
+/** The core this home runs, as `help skill` prints it: the home's `bin/skill.md` (an installed client has no other), else the packaged one. */
+export const runningCore = (home = null) => { try { return skillText(home); } catch { return ''; } };
 
 const listed = (t) => ({ name: t.name, title: t.title, description: t.description,
   inputSchema: { type: 'object', properties: t.input, ...(t.required ? { required: t.required } : {}), additionalProperties: false },
@@ -165,7 +164,7 @@ export async function serveLocal({ script, input = process.stdin, output = proce
   const controller = new AbortController();
   const go = run ?? (async (argv) => (served ? (await runFast(argv, { home: served, env, slow, signal: controller.signal })).answer : slow(argv)));
   let core = instructions;
-  if (core === undefined) { try { core = instructionsOf(runningCore()); } catch { core = null; } }
+  if (core === undefined) { try { core = instructionsOf(runningCore(served)); } catch { core = null; } }
   const writes = [];
   for await (const line of createInterface({ input, crlfDelay: Infinity })) {
     if (!line.trim()) continue;
@@ -173,6 +172,6 @@ export async function serveLocal({ script, input = process.stdin, output = proce
     try { msg = JSON.parse(line); } catch { output.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }) + '\n'); continue; }
     writes.push(answer(msg, go, { version, instructions: core }).then((a) => { if (a) output.write(JSON.stringify(a) + '\n'); }));
   }
+  controller.abort(); // the chat is gone: a waiting `soul_next` answers now, not at its time limit
   await Promise.all(writes);
-  controller.abort();
 }

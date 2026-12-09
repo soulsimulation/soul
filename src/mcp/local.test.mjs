@@ -14,6 +14,7 @@ import { atSocket, runtimeOf } from '../home/home.mjs';
 import { readFileSync } from 'node:fs';
 import { LOCAL_TOOLS, TOOL_FORM, answer, argvFor, instructionsOf, runCommand, runningCore, serveLocal } from './local.mjs';
 import { runFast } from './door.mjs';
+import { build } from '../../served/build.mjs';
 
 const CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 const root = fileURLToPath(new URL('../../.local/5890/', import.meta.url)); mkdirSync(root, { recursive: true });
@@ -158,4 +159,21 @@ test('souls#7208: `soul.mjs mcp` itself serves: one process answers the instruct
   assert.match(lines.find((l) => l.id === 1).result.instructions, /^# Souls\n/);
   assert.deepEqual(JSON.parse(lines.find((l) => l.id === 2).result.content[0].text).got, { op: 'act', acts: ['wave'], away: { turnId: 'turn-1', generation: 'gen-1' } });
   assert.deepEqual(asked.map((q) => q.op), ['act'], 'one request on the socket, no command started');
+});
+
+test('souls#7208: an installed client (a home\'s bin/eden.mjs and bin/skill.md, no packaged skill) starts the chat with the home\'s core', async () => {
+  const { spawn } = await import('node:child_process');
+  const { copyFileSync } = await import('node:fs');
+  const at = join(dir, 'installed'), served = join(at, 'served'), own = join(at, '.souls');
+  build({ out: served, version: '2.7.0' });
+  mkdirSync(join(own, 'bin'), { recursive: true });
+  for (const f of ['eden.mjs', 'skill.md']) copyFileSync(join(served, f), join(own, 'bin', f));
+  const child = spawn(process.execPath, [join(own, 'bin', 'eden.mjs'), 'mcp'], { cwd: at, env: { PATH: process.env.PATH, SOULS_HOME: own }, stdio: ['pipe', 'pipe', 'ignore'] });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) + '\n');
+  assert.equal(await new Promise((ok) => child.on('exit', ok)), 0);
+  const said = JSON.parse(out.trim().split('\n')[0]).result.instructions;
+  assert.equal(said, instructionsOf(readFileSync(join(own, 'bin', 'skill.md'), 'utf8')), 'the home\'s core, in the tool form');
+  assert.match(said, /^# Souls\n/);
 });
