@@ -3,6 +3,7 @@
 // Through the served eden.mjs: list; default <id|name>; export <id|name> --out <new folder>; import <folder>;
 // adopt <id|grant> [world URL] [--force]; doctor. Adoption prints W2's owner approval link before waiting.
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CREDENTIALS, Refused, runtimeOf, seatIsPrivate, soulsWithTokens } from './home.mjs';
@@ -14,6 +15,7 @@ import { readAwayReview, cancelIntention } from './away-review.mjs';
 import { daemons, reap, reapable } from './daemons.mjs';
 import { feedSites, newsCommand, unread } from './news.mjs';
 import { doctorCommand } from './doctor.mjs';
+import { skillCommand } from './stub.mjs';
 
 export const HOME_COMMANDS = [
   'accounts',
@@ -35,6 +37,7 @@ export const HOME_COMMANDS = [
   'recordings',
   'retire',
   'revoke',
+  'skill',
 ];
 const ID = /^s_[A-Za-z0-9_-]+$/;
 const GRANT = /^soul-[0-9a-f]{32}-\d+$/;
@@ -459,7 +462,9 @@ export async function homeCommand(home, command, args = [], options = {}) {
     return soulRetire(home, rows[0]?.id, named, { as });
   }
   if (command === 'default') return setDefault(home, args[0]);
-  if (command === 'doctor') return doctorCommand(home, args);
+  if (command === 'doctor') return doctorCommand(home, args, options.commands ? { commands: options.commands } : {});
+  // souls#7207: the stub skill in the agent apps' skills folders, on the owner's yes.
+  if (command === 'skill') return skillCommand(home, args, { homedir: options.homedir ?? homedir() });
   if (command === 'daemons') return daemons({ home });
   if (command === 'reap') return reap({ home });
   if (command === 'import') {

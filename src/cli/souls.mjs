@@ -254,7 +254,8 @@ import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
-import { helpFor, indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
+import { helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
+import { skillOffer } from '../home/stub.mjs';
 import { harnessOf } from '../help/harness.mjs';
 import { awayCommand, awayServesOthers } from '../away/away.mjs';
 import { taggedRequest } from '../away/runner.mjs';
@@ -310,8 +311,9 @@ export function nextArgs(words) {
  * (`<soul> next`, `--soul`) is taken from whoever listens for it (souls#6438). An owner who said no or stop is not
  * listened to (4).
  */
-async function nextCommand(home, words, chars = null) {
-  const say = (v) => process.stdout.write(JSON.stringify({ v: 1, ...v }) + '\n');
+export async function nextCommand(home, words, chars = null, { write = (text) => process.stdout.write(text), signal = null } = {}) {
+  const say = (v) => write(JSON.stringify({ v: 1, ...v }) + '\n');
+  const flushed = () => (signal ? null : new Promise((ok) => process.stdout.write('', ok)));
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
   // souls#6567: a relay outside its chat is refused before anything is asked, so nothing is handed.
@@ -330,8 +332,10 @@ async function nextCommand(home, words, chars = null) {
   }
   const names = new Map(listSouls(home).map((s) => [s.id, s.name]));
   const asks = souls.filter((s) => !off.includes(s)).map((soul) => ({ soul, name: names.get(soul) ?? null, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) }));
+  // souls#7208: the tool server gives its own signal; the command line ends on the process's.
   const controller = new AbortController(), stop = () => controller.abort();
-  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+  else for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
   const opts = { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal };
   if (relay) {
     // souls#6567: lines are queued into the chat as one message, within the budget (the rest waits for the next run);
@@ -340,19 +344,19 @@ async function nextCommand(home, words, chars = null) {
     const budget = chars ?? RELAY_CHARS;
     const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget }); return { code, lines: got }; },
       (got) => send(relay.relay, relay.thread, messageOf(got, budget)), { nothing: NEXT_EXIT.nothing, signal: controller.signal });
-    for (const l of r.lines ?? []) process.stdout.write(JSON.stringify(l) + '\n');
+    for (const l of r.lines ?? []) write(JSON.stringify(l) + '\n');
     if (r.failed) say({ kind: 'error', code: 'relay-failed', exit: r.failed.exit, detail: r.failed.detail, fatal: true });
-    await new Promise((ok) => process.stdout.write('', ok));
+    await flushed();
     return r.code;
   }
   // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
   // owner's messages first; the lines are printed together (fit.mjs).
   const lines = [];
-  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'), opts);
-  if (lines.length) process.stdout.write(fitLines(lines, chars));
+  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => write(JSON.stringify(l) + '\n'), opts);
+  if (lines.length) write(fitLines(lines, chars));
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
   if (code === NEXT_EXIT.nothing) recordTurn(home, { at: Date.now(), cause: a.now ? 'next --now found nothing' : 'next reached its time limit', souls, charged: false, why: 'found nothing' });
-  await new Promise((ok) => process.stdout.write('', ok));
+  await flushed();
   return code;
 }
 
@@ -414,7 +418,7 @@ export function approvalText({ link, code }) {
 }
 
 /** A local command: the Soul named, else the home's only Soul with a memory folder. */
-async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
+export async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
   if (op === 'schedule') return schedule(home, named, asked);
   if (op === 'routine') return routine(home, named, asked);
   // K12: an activity's words go first to the Soul's running client, which holds the creator's own kinds too.
@@ -501,7 +505,8 @@ export function help(home, named, topic) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next'])].sort(),
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageOf(topic);
-  if (page) return { ok: true, topic: page, text: inShape(page === 'skill' ? skillText(home) : pageText(page)) };
+  // souls#7207: `help skill` is the core, then the owner's notes (`~/souls/owner.md`).
+  if (page) return { ok: true, topic: page, text: page === 'skill' ? withOwnerNotes(inShape(skillText(home)), home) : inShape(pageText(page)) };
   // T6 of #5269: any other word is an activity's or a kind's name, and its entry's own how-to answers it.
   const howto = activityHelp(home, topic);
   if (howto) return howto;
@@ -812,9 +817,10 @@ async function moveListener(home, argv, carry) {
 }
 
 if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
-  // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands.
-  const { serveLocal } = await import('../mcp/local.mjs');
-  await serveLocal({ script: fileURLToPath(import.meta.url) });
+  // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands. souls#7208:
+  // not awaited here, so this module finishes loading first: the server's own modules import it, in this one process.
+  import('../mcp/local.mjs').then(({ serveLocal }) => serveLocal({ script: fileURLToPath(import.meta.url), version: RUNNING ?? 'source' }))
+    .then(() => process.exit(0), (e) => { process.stderr.write(`${e?.stack ?? e}\n`); process.exit(1); });
 } else if (isMain(import.meta.url)) {
   let newsHome = null, updating = null, feeding = null, fitChars = null;
   const given = process.argv.slice(2);
@@ -855,7 +861,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     const page = pageOf(asked.topic);
     try {
       const home = page === 'skill' ? findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed }) : null;
-      process.stdout.write(inShape(page === 'skill' ? skillText(home) : pageText(page)));
+      process.stdout.write(page === 'skill' ? withOwnerNotes(inShape(skillText(home)), home) : inShape(pageText(page)));
     } catch (e) { out({ ok: false, code: e.code, detail: e.message }); process.exit(1); }
     process.exit(0);
   }
@@ -927,7 +933,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     }
     if (refused && process.argv[2] !== 'upgrade') throw Object.assign(new Error(detail), { code: refused, ...(asked.ask ? { ask: asked.ask } : {}) });
     if (asked.home) {
-      const answer = await homeCommand(home, asked.home, asked.args, { onAsk: (a) => out({ ok: true, step: 'approve', ...a }) });
+      const answer = await homeCommand(home, asked.home, asked.args, { onAsk: (a) => out({ ok: true, step: 'approve', ...a }), commands: COMMAND_WORDS });
       // #5923: retiring one Soul leaves the away job serving the others; the answer says so.
       const away = asked.home === 'retire' && answer?.soul ? awayServesOthers(home, answer.soul) : null;
       out(away ? { ...answer, away } : answer);
@@ -1061,6 +1067,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (update && answer && typeof answer === 'object') answer.update = update;
       // souls#6430: an owner not yet asked about live listening: `pending` says so, with the question to ask once.
       if (req.op === 'pending' && req.list && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
+      // souls#7207: an owner not yet asked about the stub skill (a new home, or the first `pending` after an upgrade).
+      if (req.op === 'pending' && req.list && answer && typeof answer === 'object') Object.assign(answer, skillOffer(home, homedir()));
       const awayOn = req.quit && answer && typeof answer === 'object' ? awayServesOthers(home, soul) : null;
       if (awayOn) answer.away = awayOn;
       if (req.op === 'status' && answer && typeof answer === 'object') answer.client = clientVersions(home);
