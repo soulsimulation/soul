@@ -110,9 +110,10 @@ test('souls#7405: a plan\'s end with no message to close is handed once; the nex
   }
   assert.ok(ended, 'the plan\'s end was handed');
   assert.ok(ended.try, 'it asks what comes next');
-  // The chat reads it and runs no command. The second read, a new program, is not handed it again.
-  const again = next('8s');
-  assert.deepEqual(again.lines.filter((l) => l.kind === 'plan'), [], `handed again: ${JSON.stringify(again.lines)}`);
-  assert.ok(again.waited_s >= 7, `the second read waited ${again.waited_s} s`);
+  // The chat reads it and runs no command. The second read, a new program, is handed nothing: it waits its whole
+  // window (`--within` is 10 s at the least) and ends 3, `--within` passed.
+  const again = next('12s');
+  assert.deepEqual([again.code, again.lines], [3, []], `the second read: ${JSON.stringify(again)}`);
+  assert.ok(again.waited_s >= 11, `the second read waited ${again.waited_s} s`);
   console.log(`souls#7405: the plan's end was handed once; the second next waited ${again.waited_s.toFixed(1)} s and was handed ${JSON.stringify(again.lines.map((l) => l.kind))}`);
 });
