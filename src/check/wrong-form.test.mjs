@@ -144,6 +144,9 @@ answers['practice mat'] = { found: [mat] };
 
 test('souls#7288: one match: of things the words fit equally, each somewhere else, the nearest is the one meant', () => {
   assert.equal(nearestOf(answers.windmill), mill);
+  // a typo read as the name ties more rows, some with no distance (a region by that name): passed over
+  answers.windmil = { found: [mill, farmMill, { id: id(20), name: 'region-cliff-village-windmill-west', in: 'ground 1' }], tied: 3, read: ['windmil as windmill'] };
+  assert.equal(oneMatch('walk', 'windmil', named).act, `walk:${mill.id}`);
   assert.deepEqual(oneMatch('walk', 'windmill', named), { act: `walk:${mill.id}`, resolved: { words: 'windmill', id: mill.id, name: 'eden-windmill', metres: 91, in: mill.in } });
 });
 

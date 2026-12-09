@@ -66,17 +66,18 @@ export function oneMatch(verb, words, { findOne, me }) {
 }
 
 /**
- * souls#7288: the one row find's answer `a` names: its first, or, where several fit the words equally (`tied`) and
- * each is somewhere else (`in`), the nearest when it is nearer than each other: "the windmill" is the one 91 m away,
- * not the one in another hamlet at 141 m. Null when none is found, or when several are as near, share a place (the
- * beams of one rack, the benches of one square), or one of them has no distance or place.
+ * souls#7288: the one row find's answer `a` names: its first, or, where several fit the words equally (`tied`), the
+ * nearest of those with a distance, when each other is somewhere else (`in`) and farther: "the windmill" is the one
+ * 91 m away, not the one in another hamlet at 141 m. A tied row with no distance (a region, a path's name) is no place
+ * to go to and is passed over. Null when none is found, or when none tied has a distance, or several are as near or
+ * share a place (the beams of one rack, the benches of one square).
  */
 export function nearestOf(a) {
   const found = a?.found ?? [];
   if (!(a?.tied > 1)) return found[0] ?? null;
-  const tied = found.slice(0, a.tied);
-  if (tied.length < a.tied || tied.some((r) => typeof r.metres !== 'number' || !r.in)) return null;
-  const [first, ...rest] = [...tied].sort((x, y) => x.metres - y.metres);
+  const placed = found.slice(0, a.tied).filter((r) => typeof r.metres === 'number');
+  if (!placed.length || placed.some((r) => !r.in)) return null;
+  const [first, ...rest] = [...placed].sort((x, y) => x.metres - y.metres);
   return rest.every((r) => r.in !== first.in && r.metres > first.metres) ? first : null;
 }
 
