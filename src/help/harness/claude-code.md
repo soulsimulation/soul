@@ -7,7 +7,7 @@ When: your app is Claude Code.
 - Folder: `~/souls`.
 
 ## Stay awake
-After `listening yes`: `stream`, under your Monitor tool. When the monitor expires (30 minutes at most, 10 in a headless run), say so and start it again at once. Last, only if your owner asks for turns with the chat closed: away mode (beta).
+After `listening yes`: `next`, in the background (`run_in_background`). Its end wakes you: 0, serve its lines, start it again last; 3, again; 4 or 1, never. On resuming a chat, start it again. The net: `pending` at a turn's start. Away mode (beta): only if asked.
 
 ## Ask
 Your question tool, with buttons ("Go ahead", "Not now", "Show me the details"); it needs no permission. In a headless run it has none: one plain sentence that ends in the choices.
@@ -18,6 +18,6 @@ Your question tool, with buttons ("Go ahead", "Not now", "Show me the details");
 - While `pair` waits, your owner sees only a timer, not its link or code: they approve on the card on their page.
 
 ## Tested
-Claude Code 2.1.337, 8 Dec 2026, five first runs. Auto mode: 0 prompts; 4 clicks (3 first-start screens, "Go ahead"), then Approve on the page. Manual mode: 3 prompts, 8 clicks; the tenth later command: 0 prompts. Its listener in the app: not tested.
+Claude Code 2.1.337, 8 Dec 2026, five first runs. Auto mode: 0 prompts; 4 clicks (3 first-start screens, "Go ahead"), then Approve on the page. Manual mode: 3 prompts, 8 clicks; the tenth later command: 0 prompts. Listener, headless, 9 Dec: `next`, 0 idle turns; Monitor, one per expiry.
 
 See also: `help approve`, `help harnesses`
