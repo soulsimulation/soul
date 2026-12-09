@@ -795,7 +795,11 @@ function search(rows, asked, opts = {}) {
   // souls#7237: asked for one that is free ("a free seat", `--state free`), any row the words fit will do: nearest
   // first, score and the rest of `order` only among rows as far; one the copy shows taken has no "free" and is not found
   const byNear = Boolean(metres) && (is === FREE || used.includes(FREE));
-  if (byNear) out = out.sort((a, b) => a.m - b.m);
+  // souls#7253: and a seat its own act walks to first: one whose kind has no form named for its places' posture (a
+  // piano's stool, a swing, a boat's thwart: a seat used by its own act) is sat on by the body's own move, made where
+  // the body stands, so from afar the world refuses it `out-of-reach`; it comes after every seat that walks there
+  const reached = (r) => (walksTo(kinds?.[r.row.entry ?? r.row.kind]) ? 0 : 1);
+  if (byNear) out = out.sort((a, b) => reached(a) - reached(b) || a.m - b.m);
   const found = out.slice(0, limit).map(shown);
   const said = {
     ...(unmatched.length ? { unmatched } : {}),
@@ -858,6 +862,13 @@ const WHERE_SAID = /\b(?:in|inside|at|on|of|near|by|with)\b/;
 const ACTS = 0.5;
 /** K10: the head word of a name (the word it ends on) scores this much more. */
 const HEAD = 3;
+/** souls#7253: whether entry `e`'s bare sit or lie walks to its place first: it has a form of that name for a posture
+ *  its body places take (the world runs that form, its walk then its sit); without one the bare act is the body's own
+ *  move, made where it stands. A thing with no body place reads as walked to: it is no seat. */
+export const walksTo = (e) => {
+  const postures = new Set(Object.values(e?.slots ?? {}).filter((s) => s?.admits === 'body' && s.posture).map((s) => s.posture));
+  return !postures.size || [...postures].some((p) => Boolean(e?.forms?.[p]));
+};
 /** souls#7237: the state word that asks for any one not taken (`state.mjs`: a seat with a free place). */
 const FREE = 'free';
 /** Best first; among equals more words its kind says too (souls#6903, `kindToo`), then the larger (K10: "kitchen" is the
