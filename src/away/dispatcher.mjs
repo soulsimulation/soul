@@ -87,7 +87,7 @@ export async function awayStatus(options) {
   const cost = costOf(state, log, o.now());
   const restingReason = launch?.reason ?? state.restingReason ?? cost.restingReason ?? b.restingReason;
   const view = awayView(state, { log, budget, cost, souls, loaded, running, restingReason });
-  return { ok: true, enabled: state.enabled, running, job: view.job, fallback: FALLBACK, cost: { ...cost, nextAt: cost.nextAt ? new Date(cost.nextAt).toISOString() : null },
+  return { ok: true, beta: true, enabled: state.enabled, running, job: view.job, fallback: FALLBACK, cost: { ...cost, nextAt: cost.nextAt ? new Date(cost.nextAt).toISOString() : null },
     ...(missing ? { code: 'away-job-not-loaded', say: 'Away is switched on, but its background job is not loaded, so no away turn can start. Run away on again.' }
       : launch ? { code: launch.reason, say: 'Away is switched on, but its job could not find node or the Souls client (moved or upgraded), so no away turn can start. Run away on again.' } : {}),
     restingReason, failedStarts: state.failedStarts ?? 0,
@@ -96,6 +96,8 @@ export async function awayStatus(options) {
     note: 'This computer must stay awake. A closed or sleeping computer cannot run its Souls. The local log keeps the newest 1000 rows.' };
 }
 const SCHEDULER = { darwin: 'launchd', linux: 'systemd user timer', win32: 'Task Scheduler' };
+/** souls#6432: Away is an optional beta, said in these words wherever it is named. */
+export const BETA = 'Away is a beta: slower than a live chat, each turn starts without this chat\'s memory, and nothing runs while the computer sleeps.';
 /** K30: how Away is labelled wherever it is shown (the automation contract's recipe F). */
 export const FALLBACK = 'Away is the fallback (recipe F) for when your agent app is closed: a fresh run, slower and without the chat\'s memory. With the app open, a listener in the chat (stream, help listening) answers sooner and is the better way.';
 /**
@@ -119,6 +121,7 @@ export function awayView(state, { log = [], budget, cost = costCap(state, [], 0)
   const runs = { last: started?.at ?? null, lastOutcome: ended ? `${ended.event}: ${ended.outcome ?? 'no outcome'}` : started ? 'still running or unknown' : null, next, say: nextSay };
   const where = j?.file ? ` at ${j.file}${j.service ? ` and ${j.service}` : ''}` : '';
   const summary = [
+    BETA,
     FALLBACK,
     job.installed ? `Installed: the ${job.scheduler ?? job.platform} job ${job.id}${where}, ${loaded === true ? 'loaded' : loaded === false ? 'not loaded' : 'load state unknown'}.` : 'Installed: nothing. away on installs one job.',
     `Last turn: ${runs.last ?? 'none yet'}${runs.lastOutcome ? ` (${runs.lastOutcome})` : ''}.`,

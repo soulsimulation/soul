@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { encode } from '../history/day.mjs';
-import { allFields, childrenOf, decode, posesOf, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
+import { allFields, childrenOf, decode, definedKey, posesOf, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
 
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc');
@@ -256,4 +256,42 @@ test('souls#6675: a node\'s children are read through its chunks, which are neve
   assert.equal(rows.get('73636f7065-139').parent, '73636f7065-1');
   assert.deepEqual(posesOf(copy).get('73636f7065-139').at, [129, 0, 0]);
   assert.deepEqual(childrenOf(copy, decode(held.get(place))), things);
+});
+
+// souls#6689: where a chunk ends is chosen by its children's ids, so chunks are uneven (8 to 256 hashes, the last
+// shorter) and a level above can be uneven too. The client reads them as it reads chunks of 64: any run, any depth.
+test('souls#6689: uneven chunks, at one and two levels, read as the same children', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return h; };
+  const audience = new Map([[1, 1]]), bytes = (h) => Buffer.from(h, 'hex');
+  const things = Array.from({ length: 300 }, (_, i) => put(new Map([[1, [scope, 10 + i]], [2, 'eden:chair'], [3, [scope, 1]], [10, []]])));
+  const chunk = (hs) => put(new Map([[5, audience], [10, hs.map(bytes)]]));
+  const cuts = [9, 100, 256, 300], runs = cuts.map((end, k) => chunk(things.slice(k ? cuts[k - 1] : 0, end)));
+  for (const listed of [runs, [chunk(runs.slice(0, 1)), chunk(runs.slice(1))]]) {
+    const place = put(new Map([[1, [scope, 1]], [2, 'eden:place'], [5, audience], [10, listed.map(bytes)]]));
+    const copy = { roots: () => JSON.stringify({ 0: place }), record: (h) => held.get(h) };
+    assert.deepEqual(childrenOf(copy, decode(held.get(place))), things);
+    const rows = rowsOf(copy);
+    assert.equal(rows.size, 301, 'the place and its 300 things, no chunk');
+    assert.equal(rows.get('73636f7065-1').children, 300);
+  }
+});
+
+// souls#7319: the daemon fetches the served activities again when the creator's kinds change while it is connected.
+test('the key of the creator\'s kinds changes when one is defined, and not when a body steps', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return Buffer.from(h, 'hex'); };
+  let roots = {};
+  const copy = { roots: () => JSON.stringify(roots), record: (h) => held.get(h) };
+  const kind = (n, full) => put(new Map([[1, [scope, 50 + n]], [2, 'souls:kind'], [6, new Map([[1, full]])], [10, []]]));
+  const world = (kinds, x) => {
+    const body = put(new Map([[1, [scope, 2]], [2, 'souls:body'], [7, new Map([[2, [x, 0, 0]]])], [10, []]]));
+    roots = { 0: put(new Map([[1, [scope, 1]], [2, 'eden:place'], [10, [...kinds, body]]])).toString('hex') };
+  };
+  const toast = kind(1, 'party:raise_a_toast@1220aa');
+  world([toast], 0);
+  const one = definedKey(copy);
+  assert.equal(one, 'party:raise_a_toast@1220aa');
+  world([toast], 1);
+  assert.equal(definedKey(copy), one, 'a step changes no kind');
+  world([toast, kind(2, 'party:raise_a_toast_activity@1220bb')], 2);
+  assert.notEqual(definedKey(copy), one, 'a kind defined');
 });

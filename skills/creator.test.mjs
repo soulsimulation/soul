@@ -14,7 +14,8 @@ const PAGES = Object.fromEntries(PAGE_FILES.map((f) => [f.slice(0, -3), readFile
 const GUIDE = [CORE, ...Object.values(PAGES)].join('\n');
 const SHAPE = 'node ~/souls/soul.mjs god';
 /** Back-ticked spans that start with `node ` but are not commands to run as written. */
-const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/souls/soul.mjs']);
+// souls#6931: the Start's one setup step for pictures, the client's own `recordings setup`, is the one command not `god`'s.
+const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/souls/soul.mjs', 'node ~/souls/soul.mjs recordings setup --yes']);
 /** What a command never has: each is a second program, a new approval or a home of its own. */
 const FORBIDDEN = [' | ', ' > ', '&&', 'cd ', 'SOULS_HOME=', '--home'];
 /** Where a command starts: the client, or a shell habit the guide must not teach. */
@@ -53,6 +54,13 @@ test(`every command is written \`${SHAPE} <verb> …\``, () => {
 test('no command has a cd, pipe, redirect, environment prefix or --home', () => {
   const shell = commands.filter((c) => FORBIDDEN.some((f) => c.includes(f)));
   assert.deepEqual(shell, [], 'a command with a cd, pipe, redirect, environment prefix or --home');
+});
+
+test('souls#6455: the guide never tells an agent to dump the world, redirect, pipe or run jq', () => {
+  const shell = code(GUIDE).filter((c) => COMMAND.test(c)).filter((c) => /(^|\s)jq\s/.test(c) || / > \S/.test(c) || c.includes(' | ') || /world\.json/.test(c));
+  assert.deepEqual(shell, [], 'a line that redirects, pipes or runs another program');
+  assert.doesNotMatch(GUIDE, /describe > |\bjq '/, 'the old dump paragraph');
+  for (const verb of ['search', 'who', 'names todo']) assert.ok(code(GUIDE).some((c) => c.startsWith(`${SHAPE} ${verb}`)), `${verb}: one line that writes it`);
 });
 
 test('souls#6472: the core is under 7,000 bytes, each page under 2,500', () => {

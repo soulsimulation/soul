@@ -6,7 +6,10 @@ and the client version that added it. This is contract C1, Soul commands, and th
 creator edits (soulsimulation/souls#6385, #6599).
 
 **The rule.** Add commands and fields. Never remove a command or change what a field means within a major version of
-the client. A change that adds a command or a field adds or edits its row in the same pull request.
+the client, from the first release that has ten users; before that, a command may be removed or renamed, and one
+that is answers for one more release with `moved`, the form that does it now. The skill's core teaches at most 12
+commands, and a new command names the one it replaces or the one page that teaches it (soulsimulation/souls#7215).
+A change that adds a command or a field adds or edits its row in the same pull request.
 `src/cli/commands.test.mjs` holds this page to the code: it fails when the client answers a command with no row, when
 a row names a command the client no longer answers, and, for each answer it can make with no world and no daemon,
 when the answer has a top-level field its row does not list.
@@ -17,17 +20,17 @@ How to read a row:
 - **Fields** are the top-level keys of a success answer, in backticks. A field one form alone carries is listed with
   the others. "Text", "lines" or "nothing" says the command prints no single JSON object.
 - **Help** is the one page that teaches the command: `core` is the skill's core (`help skill`), `help <page>` a help
-  page, `skills/creator.md` the creator's skill, `none` a command no page teaches yet.
+  page, `skills/creator.md` the creator's skill, `none` a command no page teaches, which `help` does not list.
 - **Added** is the first release that answers it. The repository's first release, 0.1.0, carried every command the
   client had then.
 
 **Fields any answer may carry**, listed here once and on no row: `ok`, `at`, `age`, `stale`, `gap`, `unchangedMs`,
-`changed`, `clientNowUtc`, `news`, `help`, `now`, `update`, `cut`, `started`, `plan`, `missed`, `away`; a refusal's
+`changed`, `clientNowUtc`, `news`, `help`, `now`, `update`, `cut`, `started`, `plan`, `missed`, `away`, `owner`; a refusal's
 `code`, `detail`, `op`, `try`, `ask`, `doctor`, `fix`, `sent`, `local`, `sequence`.
 
 **The wait fields**, on a row that says so (an act waited for to its end, `cli/act-wait.mjs`): `phase`, `reason`,
 `receipt`, `holding`, `held`, `away_m`, `held_off_by`, `from_afar`, `sat_in`, `aboard`, `in_place`, `why`,
-`stillRunning`, `message`, `ends_by`.
+`stillRunning`, `arrived`, `message`, `ends_by`.
 
 ## The Soul's commands
 
@@ -38,9 +41,9 @@ How to read a row:
 |---|---|---|---|---|
 | `accounts` | `accounts [--use <alias>]` | `accounts` | help account | 0.1.0 |
 | `ack` | `ack <message id> "<reply>" [--close done\|failed] [--key <k>]` | `acked`, `reply`, `closed`, `open`, `after`, `next` | core | 0.1.0 |
-| `act` | `act <act> [<act>...] [<name>=<id>] [for=<s>] [--for <message id>] [--wait] [--key <k>]` \| `act --request-json '<object>'` | `basis`, `params`, `lasts_s`, `checked`, `dropped`, `unlinked`, `closes`, `arriving`; with `--wait` the wait fields | core | 0.1.0 |
+| `act` | `act <act> [<act>...] [<name>=<id>] [for=<s>] [--for <message id>] [--wait] [--key <k>]` \| `act --request-json '<object>'` | `basis`, `params`, `lasts_s`, `checked`, `dropped`, `unlinked`, `closes`, `arriving`, `end`; with `--wait` the wait fields | core | 0.1.0 |
 | `adopt` | `adopt <id\|grant> [<world url>] [--force] [--move] [--as <alias>]` | `step`, `paired`, `soul`, `grant`, `history`, `historyNote`, `worldName`, `entries`, `kinds`, `name`, `named`, `guide`, `welcome`, `alias`, `memoryTransferred`, `say` | help account | 0.1.0 |
-| `automation` | `automation [pause\|resume\|budget <quiet\|normal\|lively\|n> [--day <n>]\|share <Soul> <n>\|even]` | `paused`, `pausedAt`, `budget`, `spent`, `souls`, `lines`, `say` | help awake | 0.1.0 |
+| `automation` | `automation [pause\|resume\|budget <quiet\|normal\|lively\|n> [--day <n>]\|share <Soul> <n>\|even\|startup yes\|no]` | `paused`, `pausedAt`, `budget`, `spent`, `startup`, `souls`, `lines`, `say`, `entry`, `removed` | help awake | 0.1.0 |
 | `away` | `away on\|off\|status` \| `away bell <https url>\|off --soul <id>` \| `away budget\|cost\|quiet\|limit\|model\|skip ...` \| `away snapshot\|confirm\|release\|cancel ...` | `enabled`, `harness`, `job`, `budget`, `fallback`, `approval`, `running`, `cost`, `settings`, `runs`, `tokens`, `souls`, `summary`, `recent`, `lines`, `removed`, `soul`, `bell`, `key`, `how`, `say`, `note` | help away | 0.1.0 |
 | `batch` | `batch '<json list of reads>' [--fresh]` | `results` | help find | 0.1.0 |
 | `browse` | `browse [<id>] [--kind <k>] [--all] [--cursor <n>] [--fresh]` | `world`, `in`, `up`, `total`, `from`, `kinds`, `rows`, `kind`, `next`, `then`, `note` | none | 0.1.0 |
@@ -58,29 +61,30 @@ How to read a row:
 | `default` | `default <Soul id or name>` | `default` | help away-setup | 0.1.0 |
 | `digest` | `digest [--since <time>] [--refs]` | `soul`, `since`, `until`, `words`, `lines`, `text` | none | 0.1.0 |
 | `direct` | `direct <Soul\|all> "<words>"` \| `direct <Soul> [--done <n>\|--clear]` | `kept`, `note`, `file`, `souls` | help director | 0.1.0 |
-| `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
-| `events` | `events [--since <cursor>]` | `since`, `cursor`, `events`, `note`, `older` | help memory | 0.1.0 |
+| `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`; `owner-notes`: a line of `~/souls/owner.md` that runs a command this client no longer answers, with `line`, `command`, `say`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
+| `events` | `events [--since <cursor>]` | `since`, `cursor`, `events`, `note`, `older` | none | 0.1.0 |
 | `export` | `export <Soul id\|name> --out <new folder>` | `exported`, `soul` | help account | 0.1.0 |
 | `feedback` | `feedback "<text>" [--kind bug\|suggestion\|confusion\|praise] [--about <command>]` \| `feedback list` \| `feedback delete <id>` | `soul`, `id`, `then`, `feedback`, `deleted` | help safety | 0.1.0 |
-| `first` | `first [--why] [--again]`: the first walk, up to three acts from the Soul's own copy (one place, one thing to use, one Soul or activity), given once | `soul`, `next`, `done`, `doneAt`, `say` | none | 0.4.0 |
+| `first` | `first [--why] [--again] [--for <message id>]`: the first walk, up to three acts from the Soul's own copy (one place, one thing to use, one Soul or activity), given once; `--for`, an owner's ask with no one end: a new list and its acts as one `plan` for that message | `soul`, `next`, `plan`, `done`, `doneAt`, `say` | core | 0.4.0 |
 | `find` | `find <words...> [--limit <n>] [--kinds] [--in <id>] [--verb <v>] [--state <s>] [--fresh]` | `found`, `note`, `tied`, `more`, `hidden` | core | 0.1.0 |
-| `give` | `give <thing id> --to <name\|id>` \| `give accept\|decline <offer id>` | `basis`; the wait fields | none | 0.1.0 |
-| `help` | `help` \| `help <page>` \| `help <activity>` | `topics`, `commands`, `note`, `activity`, `howto`; `help <page>` prints text | core | 0.1.0 |
+| `give` | `give <thing id> --to <name\|id>` \| `give accept\|decline <offer id>` | `basis`; the wait fields | help together | 0.1.0 |
+| `help` | `help` \| `help <page>` \| `help harness [<app>]` \| `help <activity>` | `topics`, `commands`, `note`, `activity`, `howto`; `help <page>` prints text; `help harness`: the page of the app it runs in | core | 0.1.0 |
 | `here` | `here [--fresh]` | as `look` | core | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>] [--as <id>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | help memory | 0.1.0 |
+| `hook` | `hook start\|prompt\|stop` (the Claude Code plugin's three hooks, run by the app, never by the agent; the app's JSON on stdin) | nothing, or the app's own form: `hookSpecificOutput` (`additionalContext`), or `decision` and `reason` | none | 0.1.0 |
 | `import` | `import <transit folder>` \| `import <folder that holds a home> [--yes]` | `imported`, `soul`; a home: `moved` (false without `--yes`: `souls`, each `will` or `skip`, `finishes`, `then`), `from`, `to`, `skipped`, `left`, `renamed`, `stays`, `say` | help upkeep | 0.1.0 |
 | `inspect` | `inspect <id> [--fresh]` | `id`, `name`, `kind`, `parent`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `in`, `card`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
 | `join` | `join <activity id> [<place>\|any]` \| `join <thing id> [<role>\|any]` | `joined`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `to_go`, `note`, `passed_over` | help together | 0.1.0 |
 | `leave` | `leave <thing id>` | `left`, `role`, `next`, `note` | help together | 0.1.0 |
 | `lie` | `lie <bed id> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |
 | `list` | `list [--account [--as <alias>]]` | `souls`, `alias` | help account | 0.1.0 |
-| `listen` | `listen [--follow]` | lines: `kind`, `id`, `text`, `serve`, `rule`, `why`, `count`, `untrusted`, `mail`, `timedOut`, `fatal` | help safety | 0.1.0 |
-| `listening` | `listening [yes\|no]` | `soul`, `answer`, `offer`, `next` | help awake | 0.1.0 |
+| `listen` | `listen [--follow]` | lines: `kind`, `id`, `text`, `serve`, `rule`, `why`, `count`, `untrusted`, `mail`, `timedOut`, `fatal` | none | 0.1.0 |
+| `listening` | `listening [yes\|no]` | `soul`, `answer`, `offer`, `next`, `startup` | help awake | 0.1.0 |
 | `login` | `login [--as <alias>] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
 | `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `room`, `place`, `seat`, `doing`, `holding`, `in`, `to_join`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
 | `map` | `map [--out <f.jpg>]` | as `view` | help pictures | 0.1.0 |
-| `mcp` | `mcp` | nothing: serves the Souls MCP server on stdio | none | 0.1.0 |
+| `mcp` | `mcp` | nothing: serves the tool server (MCP) on stdio, one process for the chat: `soul_act`, `soul_find`, `soul_look`, `soul_next`, `soul_say`, `soul_plan`, `soul_help`, and `soul` for any other command by its words; each sends the request its command sends | none | 0.1.0 |
 | `memory` | `memory <words...>` | `soul`, `query`, `matches`, `more` | help memory | 0.1.0 |
 | `moments` | `moments [--day <YYYY-MM-DD>] [--days <n>] [--json]` | `moments`, `more`, `note` | help pictures | 0.1.0 |
 | `news` | `news [--all\|--new]` | `items`, `from`, `note`, `new`, `newest`, `then` | help news | 0.1.0 |
@@ -90,8 +94,8 @@ How to read a row:
 | `output` | `output [--chars <n>\|off]` | `chars`, `say` | help harnesses | 0.1.0 |
 | `pair` | `pair <world url> --name "<Name>" [--wait [--within <s>]] [--another] [--as <alias>] [--move]`; with `--wait`, pair then start in one call (exit 2: the same call again); a home with a Soul of that world answers `step` `here`, and another name is refused `soul-here` (its `say` and `try`: the command with `--another`) unless `--another`; a name another Soul of the home has is refused `name-here`; in a home of two or more the answer adds `souls` and its commands carry `--soul <name>` | `step`, `link`, `resumed`, `next`, `say`, `name`, `paired`, `soul`, `alias`, `guide`, `memoryTransferred`, `profile`, `where`, `see`, `listen`, `running`, `souls` | help start | 0.1.0 |
 | `part` | `part take\|put\|unseat\|raise\|lower <crew id> ... [--joins <a,b>]` | as `carry` | help parts | 0.1.0 |
-| `pending` | `pending` \| `pending --check` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief`; `--check` prints nothing | core | 0.1.0 |
-| `plan` | `plan '<step>'... [--ends <n>h]` \| `plan [list]` \| `plan go [--skip]` \| `plan stop` | `plan`, `replaced` | help director-turn | 0.1.0 |
+| `pending` | `pending` \| `pending --check` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief`, `listening`, `offer`, `skill`, `skillOffer`; `--check` prints nothing | core | 0.1.0 |
+| `plan` | `plan '<step>'... [--ends <n>h] [--for <message id>]` \| `plan [list]` \| `plan go [--skip]` \| `plan stop` | `plan`, `replaced` | help director-turn | 0.1.0 |
 | `pray` | `pray "<words>"` | `id`, `prayer` | help creator | 0.1.0 |
 | `prayers` | `prayers` | `prayers`, `note` | help creator | 0.1.0 |
 | `presence` | `presence hold` \| `presence claim\|renew\|release <session id>` | `presence`, `sessionId`, `leaseMs`, `note`, `ownerPresent`, `expiresAt` | none | 0.1.0 |
@@ -99,31 +103,36 @@ How to read a row:
 | `query` | `query '<json list>' [--budget <bytes>] [--fresh]` | `answers`, `bytes`, `budget` | help find | 0.1.0 |
 | `quit` | `quit` | none of its own | help upkeep | 0.1.0 |
 | `reap` | `reap` | `stopped`, `orphanTurnsStopped`, `failed`, `say` | none | 0.1.0 |
-| `receipt` | `receipt [<sequence>]` | `receipt`, `holding`, `quoted` | help acts | 0.1.0 |
+| `receipt` | `receipt [<sequence>] [--wait]` | `receipt`, `holding`, `quoted`; with `--wait` the wait fields | help acts | 0.1.0 |
 | `recordings` | `recordings [on\|off] [--limit-mb <n>]` \| `recordings film <id>...\|--notable [--day <d>]` \| `recordings clip <id> [--seconds 10..30] [--page <url>]` \| `recordings setup [--yes [--browser]]` | `soul`, `on`, `limitBytes`, `usedBytes`, `items`, `clips`, `lastRefusal`, `note`, `made`, `record`, `moment`, `driver`, `browser`, `ready`, `next`, `installed` | help pictures | 0.1.0 |
-| `reflex` | `reflex [list]` \| `reflex add accept <kind> <soul id>... [--hours <n>] [--max <n>] --yes` \| `reflex add '<rule json>' --yes` \| `reflex remove <id>` | `added`, `removed`, `reflexes` | help awake | 0.1.0 |
+| `reflex` | `reflex [list]` \| `reflex add accept <kind> <soul id>... [--hours <n>] [--max <n>] --yes` \| `reflex add '<rule json>' --yes` \| `reflex remove <id>` | `added`, `removed`, `reflexes`, `moved` | none | 0.1.0 |
 | `remember` | `remember --person\|--place <id> "<note>"` \| `--goal <id> "<note>"` \| `--self "<line>"` \| `--person <id> --promise "<what>" [--by me\|them]` \| `--kept <promise id> --evidence <id>` | `soul`, `remembered`, `promised`, `kept`, `id`, `key`, `name`, `with`, `by`, `evidence`, `lines`, `dropped`, `merged` | help memory | 0.1.0 |
+| `resolve` | `resolve <words...> [--limit <n>] [--fresh]` (also `find --ready <words...>`) | `asked`, `found` (each with `on`, `holds`, `state`, `acts`), `note`, `near`, `unmatched`, `read`, `tied`, `more`, `hidden`, `cut`, `help` | help find | 0.6.0 |
 | `report` | `report draft --excerpt <file> --analysis "<text>" [--title <t>] [--full]` \| `report send <draft id>` \| `report list [<id>]` \| `report delete <id>` | `soul`, `draftId`, `show`, `consent`, `masked`, `expiresAt`, `then`, `id`, `keptUntil`, `reports`, `deleted` | help safety | 0.1.0 |
 | `retire` | `retire <name\|id> [--as <alias>]` \| `retire wait` | `retire`, `soul`, `page`, `next`, `retired`, `here`, `why` | help account | 0.1.0 |
 | `revoke` | `revoke <name\|id> [--as <alias>]` | `revoked`, `soul`, `account`, `here`, `next` | help account | 0.1.0 |
 | `say` | `say "<words>"` \| `say --shout "<words>"` \| `say --to <name\|id> [--gesture <g>] "<words>"` [`--key <k>`] | `verb`, `basis`, `to` | help talk | 0.1.0 |
-| `schedule` | `schedule add "<when>" <act>...\|wake "<why>" [--until <time>] [--missed drop\|tell\|late <n>m]` \| `schedule [list]` \| `schedule remove <id>` | `soul`, `file`, `entries`, `bad`, `added`, `then`, `removed` | help time | 0.1.0 |
+| `rule` | `rule [list]` \| `rule add "<when>" act <act>...\|'<step>'... [--name <name>] [--tell-end] [--refused skip\|stop\|wake]\|wake "<why>" [--every <n>m] [--until <time>] [--missed drop\|tell\|late <n>m]` \| `rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes` \| `rule try "<event>" wake "<why>"` \| `rule remove <id\|name>` | `soul`, `rules`, `bad`, `added`, `then`, `startup`, `removed`, `tried`, `missed`, `skipped`, `discarded`, `queued`, `held`, `budget`, `reflexes`, `say` | help time | 0.5.1 |
+| `routine` | `routine add <name> "<when>"\|--item <calendar id> '<step>'... [--tell-end]` \| `routine [list]` \| `routine remove <name>` | `soul`, `file`, `routines`, `missed`, `bad`, `added`, `then`, `removed`, `moved` | none | 0.5.1 |
+| `schedule` | `schedule add "<when>" <act>...\|wake "<why>" [--until <time>] [--missed drop\|tell\|late <n>m]` \| `schedule [list]` \| `schedule remove <id>` | `soul`, `file`, `entries`, `bad`, `added`, `then`, `removed`, `moved` | none | 0.1.0 |
 | `set-down` | `set-down <held id> [here\|next_to] [<anchor id>]` | `verb`, `basis` | help acts | 0.1.0 |
 | `shoot` | `shoot <place\|soul\|thing> [--eyes] [--page <url>] [--out <f.png>]` | `picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `note` | help pictures | 0.1.0 |
 | `shout` | `shout "<words>"` | as `say` | help talk | 0.1.0 |
+| `skill` | `skill install` \| `skill status` \| `skill remove` | `answer`, `files`, `wrote`, `removed` | help account | 0.5.1 |
 | `start` | `start [--within <s>]` | `step`, `soul`, `name`, `approved`, `history`, `historyNote`, `entries`, `guide`, `welcome`, `started`, `pid`, `link`, `say` | help start | 0.1.0 |
 | `stats` | `stats` | `schema`, `achieved`, `perIntent`, `firstSend`, `harness`, `last` | none | 0.1.0 |
 | `status` | `status` | `clock`, `worldUs`, `recovered`, `soul`, `pid`, `world`, `worldName`, `connected`, `cursor`, `replaced`, `unanswered`, `queued`, `answered`, `connects`, `resumed`, `cannotResume`, `drops`, `entries`, `follows`, `foreign`, `build`, `syncing`, `syncs`, `roots`, `hearing`, `viewGrants`, `viewKinds`, `body`, `in_world`, `listener`, `rssBytes`, `heapBytes`, `upMs`, `daemonClient`, `lastCommand`, `beatLateMs`, `client`, `pairing`, `link`, `say` | help awake | 0.1.0 |
 | `stop` | `stop [<sequence>]` | `stops`, `verbs` | core | 0.1.0 |
-| `stream` | `stream [--kinds <k,..>\|--all] [--no-hold] [--heartbeat <25m>] [--next] [--no-replay]` \| `stream stop` | lines: `v`, `kind`, `soul`, `n`; `stream stop`: `stopped`, `listener`, `soul`, `answer`, `say` | help awake | 0.1.0 |
+| `stream` | `stream [--kinds <k,..>\|--all] [--no-hold] [--heartbeat <25m>] [--next] [--no-replay]` \| `stream stop` | lines: `v`, `kind`, `soul`, `n`, and `try` on a line that needs a turn (only those by default); `stream stop`: `stopped`, `listener`, `soul`, `answer`, `say` | help awake | 0.1.0 |
+| `follow` | `follow <name\|id> [--gap <m>]` | `following`, `gap_m`, `basis`, `note`; the wait fields | help together | 0.4.3 |
 | `together` | `together kinds` \| `together offer <word> <name\|id>...` \| `together accept\|decline\|leave <offer id\|word>` \| `together withdraw <offer id\|activity>` | `basis`, `activities`; the wait fields | help together | 0.1.0 |
-| `turn` | `turn [--soul <id>]` | `soul`, `connected`, `wishes`, `open`, `items`, `wakes`, `inbox`, `self`, `plan`, `promises`, `goals`, `scheduled`, `missed`, `brief`, `left_out`, `next` | help director-turn | 0.1.0 |
-| `upgrade` | `upgrade [--rollback]` | `upgrading`, `asks`, `asked`, `souls`, `then`, `upgraded`, `note`, `history`, `done`, `rolledBack`, `from`, `to`, `skipping` | help start | 0.1.0 |
+| `turn` | `turn [--soul <id>]` | `soul`, `connected`, `wishes`, `open`, `items`, `wakes`, `inbox`, `self`, `plan`, `promises`, `goals`, `scheduled`, `missed`, `brief`, `left_out`, `next` | none | 0.1.0 |
+| `upgrade` | `upgrade [--rollback]` | `upgrading`, `asks`, `asked`, `souls`, `then`, `upgraded`, `note`, `history`, `done`, `rolledBack`, `from`, `to`, `skipping`, `skillEdited` | help start | 0.1.0 |
 | `version` | `version` | `local`, `served`, `skill`, `copies`, `latest`, `behind` | help upkeep | 0.1.0 |
 | `view` | `view [--alt-only] [--out <f.jpg>] [--map] [--of <Soul>]` | `soul`, `alt`, `clock`, `heading`, `where`, `sees`, `things`, `untrusted`, `saved`, `browser`, `camera`, `picture`, `fallback`, `why`, `words`, `note` | help pictures | 0.1.0 |
 | `views` | `views <name> [<name>...] [--out <f.png>]` | `views`, `source` | help pictures | 0.1.0 |
-| `wait` | `wait [<seconds>]` | `events`, `note`, `wakes`, `inbox`, `timedOut` | help time | 0.1.0 |
-| `wake` | `wake [list]` \| `wake add act-ended\|soul-arrives [<id>]\|idle <minutes>\|called\|'<rule json>'` \| `wake try '<rule json>'` \| `wake remove <id>` \| `wake budget <quiet\|normal\|lively\|n> [--day <n>]` | `added`, `removed`, `rules`, `discarded`, `queued`, `held`, `budget`, `tried`, `say` | help awake | 0.1.0 |
+| `wait` | `wait [<seconds>]` | `events`, `note`, `wakes`, `inbox`, `timedOut` | none | 0.1.0 |
+| `wake` | `wake [list]` \| `wake add act-ended\|soul-arrives [<id>]\|idle <minutes>\|called\|'<rule json>'` \| `wake try '<rule json>'` \| `wake remove <id>` \| `wake budget <quiet\|normal\|lively\|n> [--day <n>]` | `added`, `removed`, `rules`, `discarded`, `queued`, `held`, `budget`, `tried`, `say`, `moved` | none | 0.1.0 |
 | `walk` | `walk <x>,<z> [--wait]` | as `act` | none | 0.1.0 |
 | `wear` | `wear <preset> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |
 | `whatson` | `whatson [--hours <n>]` | `worldTime`, `hours`, `on`, `souls`, `calendarNote`, `next` | help time | 0.1.0 |
@@ -138,6 +147,7 @@ How to read a row:
 | `about` | `about <id> [--title '<t>'] [--alias '<a>'...] [--what '<w>']` \| `--set '<json>'` \| `--clear` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `access` | `access <id> private\|public\|none` | `names` | skills/creator.md | 0.1.0 |
 | `ack` | `ack <message id> "<reply>" [--close done\|failed]` | `acked`, `reply`, `closed`, `open`, `next`, `after` | skills/creator.md | 0.1.0 |
+| `adopt` | `adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at <x,z>\|--near <id>)]` | `kind`, `hash`, `kept`, `then`, `saved`, `measured`, `fitted`, `floors_written`, `not_written`, `tops`, `defined`, `record`, `edit`, `placed`, `limit`, `yours` | skills/creator.md | 0.1.0 |
 | `announce` | `announce <id> '<words>' [--for <minutes>]`; `place ... --announce '<words>' [--for <minutes>]` (and `batch`'s) | `names` | skills/creator.md | 0.4.3 |
 | `answer` | `answer <prayer id> "<words>"` | `prayer` | skills/creator.md | 0.1.0 |
 | `apply-batch` | `apply-batch <souls-named-batch/1 file> [--dry-run] [--terrain <file>]` | lines, then: `dryRun`, `schema`, `world`, `ops`, `counts`, `edits`, `checks` | skills/creator.md | 0.1.0 |
@@ -150,7 +160,8 @@ How to read a row:
 | `clone` | `clone <id> [--at <x,z>] [--count <n>] [--step <dx,dz>] [--yaw <r>]` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `did`, `copies` | skills/creator.md | 0.1.0 |
 | `define` | `define <record.json>` | `names`, `defines`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `define-kit` | `define-kit <kit.json> [--ns <namespace>]` | `names`, `defines`, `not_carried` | skills/creator.md | 0.1.0 |
-| `describe` | `describe [<id>]` | `nodes`, `kinds`; with an id: `id`, `kind`, `card`, `in`, `yaw`, `slot`, `fields`, `slots`, `holds`, `marks`, `text`, `hours` | skills/creator.md | 0.1.0 |
+| `define-activity` | `define-activity <activity.json> [--ns <namespace>]` | `names`, `defines` | skills/creator.md | 0.6.0 |
+| `describe` | `describe [<id>]` | `nodes`, `kinds`; with an id: `id`, `kind`, `card`, `in`, `yaw`, `slot`, `fields`, `slots`, `holds`, `marks`, `text`, `hours`, `path` | skills/creator.md | 0.1.0 |
 | `event` | `event <room or ground id> '<words>' --when <HH:MM\|µs>us [--for <minutes>] [--at <x,y,z>]` | `names` | skills/creator.md | 0.1.0 |
 | `expand` | `expand <metres>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `export` | `export [<file>]` | `file`, `nodes`, `bodies` | skills/creator.md | 0.1.0 |
@@ -168,7 +179,7 @@ How to read a row:
 | `layers` | `layers` | `zones`, `marked`, `secrets` | none | 0.1.0 |
 | `listen` | `listen [<seconds>] [--follow]` | `events`, `note`, `wakes`, `inbox`, `timedOut`; with `--follow`, lines | skills/creator.md | 0.1.0 |
 | `look` | `look <place\|thing\|soul\|id\|x,z> [--eyes] [--out <f.png\|f.jpg>] [--size <WxH>] [--page <url>]` | `picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `frame`, `version`, `note` | skills/creator.md | 0.1.0 |
-| `map` | `map` | `frame`, `extent`, `buildings`, `named`, `roads`, `zones` | skills/creator.md | 0.1.0 |
+| `map` | `map` | `frame`, `extent`, `arrives`, `buildings`, `named`, `roads`, `zones` | skills/creator.md | 0.1.0 |
 | `move` | `move <id> --at <x,y,z> [--slot <n>] [--facing ...] [--beside\|--near\|--inside\|--against\|--between ...]` \| `move <id>... --by <dx,dz> [--yaw <r>]` \| `move <id> --in <parent> [--at <x,y,z>]` | `names`, `did`, `build`, `step`, `moved`, `not_carried` | skills/creator.md | 0.1.0 |
 | `name-place` | `name-place '<name>' --around <id>... [--pad <m>]\|--here <soul> [--size <w,d>]\|--rect\|--circle\|--area [--in <b> [--level <n>]] [--alias] [--what]` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `names` | `names check [<souls-named-batch/1 file>]` | lines, then: `file`, `unresolved`, `counts`, `bytes` | skills/creator.md | 0.1.0 |
@@ -186,6 +197,7 @@ How to read a row:
 | `scene` | `scene list`, `scene place <name or file> (--at <x,z>\|--in <room or named place>) [--yaw <r>]`, `scene save <name> --around <id> [<id> ...] --what '<words>'` | `scenes`, `note`, `scene`, `at`, `yaw`, `in`, `footprint_m`, `suffix`, `placed`, `things`, `undo`, `names`, `sequence`, `nearest`, `kinds`, `blocked_by`, `file`, `saved`, `replaced`, `over_shipped`, `place` | skills/creator.md | 0.4.3 |
 | `secret` | `secret` | `secrets`; refused today, as secret.off | none | 0.1.0 |
 | `select` | `select [--kind <k>] [--name <w>] [--in <id>] [--area <x0,z0,x1,z1>] [--near <x,z> [--radius <m>]] [--remove\|--by <dx,dz> [--yaw <r>]]` | `selected`, `things`, `names`, `did` | skills/creator.md | 0.1.0 |
+| `search` | `search <words...> [--in <id or name>] [--verb <v>] [--state <s>] [--near <id>] [--limit <n>]` | as the Soul's `find`, each row with `path`, and `kinds`, `bytes` | skills/creator.md | 0.1.0 |
 | `set` | `set <id> <field name or number> <value>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `sky` | `sky --palette <name>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `start` | `start [--within <s>]` | `step`, `soul`, `name`, `named`, `history`, `entries`, `kinds`, `guide`, `welcome`, `link`, `say`, `device`, `answers` | skills/creator.md | 0.1.0 |
@@ -198,9 +210,11 @@ How to read a row:
 | `trace` | `trace [<n>]` | `kept`, `most`, `refused`, `rows` | skills/creator.md | 0.1.0 |
 | `undo` | `undo [--build <name>]` | `undone`, `build`, `steps`, `to` | skills/creator.md | 0.1.0 |
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
+| `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |
 | `weather` | `weather [--kind clear\|cloudy\|rain\|wind\|fog\|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `welcome` | `welcome '<words>'` | `world` | skills/creator.md | 0.1.0 |
 | `where` | `where <x,z\|name\|id> [--page <url>]` | `of`, `room`, `areas`, `nearest`, `from`, `version`, `t` | skills/creator.md | 0.1.0 |
+| `who` | `who [--near <id>] [--within <m>]` | `souls` | skills/creator.md | 0.1.0 |
 | `zone` | `zone <name> <residential\|commercial\|park\|farm\|civic\|industrial\|wild> --rect\|--circle\|--area ...` | `names`, `zone`, `suits` | skills/creator.md | 0.1.0 |
 | `zone-suggest` | `zone-suggest <use>` | `use`, `categories` | none | 0.1.0 |

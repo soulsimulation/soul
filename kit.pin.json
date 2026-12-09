@@ -1,5 +1,6 @@
 {
   "version": "2.2",
   "sha256": "3fbb4f57dc2f482014798dcfecc8a81570c647bc16a0422346e7b275c27cfe92",
-  "url": "https://github.com/soulsimulation/souls/releases/download/kit-2.2/souls-kit-2.2.tar.gz"
+  "url": "https://github.com/soulsimulation/souls/releases/download/kit-2.2/souls-kit-2.2.tar.gz",
+  "hold": "Client 0.6.0 ships on kit 2.2, the kit its gate was proven on; kit 2.3 is pinned in #147 for the next release."
 }

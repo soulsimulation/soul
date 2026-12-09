@@ -103,6 +103,16 @@ test('stream and next read one queue: a message is printed by one of them, once,
   assert.equal(q.claim('m2', 8, { via: 'stream', open: () => false }), false);
 });
 
+test('souls#7209: an activity this Soul joined ended (a member line with its try) wakes next; other member words do not', async () => {
+  const { lineOf } = await import('./stream-lines.mjs');
+  const q = new NextQueue();
+  assert.equal(q.add(lineOf({ kind: 'activity', what: 'joined', activity: 'a-1', who: 'Ada' }), 0), false);
+  assert.equal(q.add(lineOf({ kind: 'activity', what: 'ended', activity: 'a-1', next: 'it is over: `leave a-1`' }), 0), true);
+  q.add(called('Wren!'), 0);
+  const got = q.hand(1);
+  assert.deepEqual(got.map((l) => [l.kind, l.try ?? null]), [['member', 'leave a-1'], ['called', null]]);
+});
+
 test('kinds that never need a turn are not queued', () => {
   const q = new NextQueue();
   for (const kind of ['heard', 'daemon', 'member', 'calendar', 'wake', 'error']) assert.equal(q.add({ kind }), false);

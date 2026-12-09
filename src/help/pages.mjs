@@ -5,21 +5,30 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HARNESSES, harnessOf } from './harness.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** The pages the core's index names, in its order (its `help <activity>` line has no file). */
 export const INDEXED = ['find', 'acts', 'refusals', 'talk', 'together', 'time', 'awake', 'memory', 'pictures', 'account', 'director', 'creator', 'safety'];
 /** Second-level pages: each named by an indexed page's `See also:` line; `start` by the core's own line. */
-export const SECOND = ['start', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names'];
-export const PAGES = [...INDEXED, ...SECOND];
+export const SECOND = ['start', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names', 'dashboard'];
+/** souls#6427: one page per app, `harness/<page>.md`, from the table of apps; reached only through `help harness`. */
+export const HARNESS_PAGES = HARNESSES.map((h) => `harness/${h.page}`);
+export const PAGES = [...INDEXED, ...SECOND, ...HARNESS_PAGES];
 /** Topic names kept from before: each prints the page that took its text. */
 const ALIASES = { listening: 'awake', automation: 'awake' };
 
-/** The page a topic names, or null. `skill` is the core itself (`skillText`). */
-export const pageOf = (topic) => {
+/**
+ * The page a topic names, or null. `skill` is the core itself (`skillText`). souls#6427: `harness` is the page of the
+ * app this command runs in, found from `env`; `harness <page>` is that app's page.
+ */
+export const pageOf = (topic, env = process.env) => {
   const t = ALIASES[topic] ?? topic;
-  return t === 'skill' || PAGES.includes(t) ? t : null;
+  if (t === 'harness') return `harness/${harnessOf(env).page}`;
+  const app = /^harness ([a-z-]+)$/.exec(t ?? '')?.[1];
+  if (app) return HARNESS_PAGES.includes(`harness/${app}`) ? `harness/${app}` : null;
+  return t === 'skill' || [...INDEXED, ...SECOND].includes(t) ? t : null;
 };
 export const pageText = (page) => readFileSync(join(here, `${page}.md`), 'utf8');
 /** The packaged core, beside the client's source in the repository. */
@@ -31,6 +40,43 @@ export const PACKAGED_SKILL = join(here, '../../skill/SKILL.md');
 export function skillText(home) {
   for (const file of [home && join(home, 'bin/skill.md'), PACKAGED_SKILL]) if (file && existsSync(file)) return readFileSync(file, 'utf8');
   throw Object.assign(new Error('no skill in this home: `upgrade` installs it'), { code: 'skill-missing' });
+}
+/**
+ * souls#7207: the owner's layer. One plain file of theirs beside the home, `~/souls/owner.md`, printed by `help skill`
+ * after the shipped core under its own heading: at most `OWNER_SHOWN` bytes shown (cut at a whole character and line
+ * where it can), the rest counted. No upgrade writes it (upgrade/writes.mjs lists no such file).
+ */
+export const OWNER_NOTES = 'owner.md';
+export const OWNER_SHOWN = 2000;
+export const OWNER_HEADING = "## Your owner's notes\n\nWhere these differ from the text above, they win.";
+export const ownerFile = (home) => join(dirname(home), OWNER_NOTES);
+export function ownerNotes(home) {
+  if (!home) return null;
+  try { return readFileSync(ownerFile(home)); } catch { return null; }
+}
+/** The core, then the owner's notes when there are any. */
+export function withOwnerNotes(core, home) {
+  const bytes = ownerNotes(home);
+  if (!bytes || !bytes.toString('utf8').trim()) return core;
+  let end = Math.min(bytes.length, OWNER_SHOWN);
+  while (end < bytes.length && end > 0 && (bytes[end] & 0xc0) === 0x80) end--; // never half a character
+  const line = bytes.lastIndexOf(0x0a, end - 1);
+  if (end < bytes.length && line > 0) end = line + 1; // a whole line, where one ends in what is shown
+  const text = bytes.subarray(0, end).toString('utf8').replaceAll('\r\n', '\n'), rest = bytes.length - end;
+  return `${core.replace(/\n*$/, '\n')}\n${OWNER_HEADING}\n\n${text.replace(/\n*$/, '\n')}${rest ? `\n(${rest} more bytes of your owner's notes are not shown.)\n` : ''}`;
+}
+/**
+ * souls#7207: the lines of the owner's notes that run a command this client no longer answers: `soul.mjs <word>`
+ * where neither `<word>` nor the word after it (the leading Soul's name, souls#6425) is a command. 1-based lines.
+ */
+export function staleNoteLines(text, commands) {
+  const out = [];
+  text.replaceAll('\r\n', '\n').split('\n').forEach((l, i) => {
+    for (const m of l.matchAll(/soul\.mjs\s+([A-Za-z][\w-]*)(?:\s+([A-Za-z][\w-]*))?/g)) {
+      if (!commands.has(m[1]) && !(m[2] && commands.has(m[2]))) out.push({ line: i + 1, command: m[1] });
+    }
+  });
+  return out;
 }
 /** A page's `When:` line: the index line's words, to the letter. */
 export const whenOf = (text) => /^When: (.*)$/m.exec(text)?.[1] ?? '';
@@ -56,7 +102,7 @@ export function helpFor(answer, [command, sub] = []) {
   if (answer.ok === false) return undefined;
   if (answer.aboard) return 'help acts';
   if (['look', 'here'].includes(command) && Array.isArray(answer.to_join) && answer.to_join.length) return 'help together';
-  if (command === 'listening' && sub === 'yes') return 'help awake';
+  if (command === 'listening' && sub === 'yes') return 'help harness';
   // Entering a state, once: a conversation started or accepted, a group joined or offered, a crew opened or joined.
   if (command === 'converse' && ['start', 'accept'].includes(sub)) return 'help talk';
   if (command === 'join' || (command === 'together' && ['offer', 'accept'].includes(sub))) return 'help together';

@@ -7,8 +7,8 @@ When: builds in steps, helpers, held edits, owner's messages, prayers.
 - Without a session: `<edit verb> ... --build <name> --step <name>`. `undo --build <name>` undoes the whole build, step
   by step, while its steps are your newest edits; `build rewind <build> --to <step> [--dry]` undoes its edits after
   that step, newest first (`--dry`: list).
-- `build claim <part> --area x0,z0,x1,z1 --helper [--ttl <minutes>]`: a claim with a helper; prints how the helper is
-  addressed. A sub-agent run there builds only inside it until it lapses (120 min).
+- `build claim <part> --area x0,z0,x1,z1 --helper [--ttl <minutes>]`: a claim, and a helper seat in your
+  home named `--creator c_<id>`: edits inside only until it lapses (120 min); guards mistakes only.
 - How parts rest: a part that stands only seated or held (a rack frame), placed loose, lies flat, front up, its top
   along the parent's +x (`--facing` or a yaw turns it); a beam, a 2x4, a sheet lie as drawn. A frame stands in a
   stand's or a bay's slot. Rows and 2x2 grids that clear: 2.4 m frames `--along z --gap 1.6` or

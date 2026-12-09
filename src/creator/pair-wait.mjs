@@ -47,11 +47,23 @@ export function creatorIn(home, { world, directory }) {
   return soulsWithTokens(home).find((id) => id.startsWith('c_') && worldsOf(home, id).includes(world)) ?? null;
 }
 
-/** The first build, as the answer's `next`: one recommend line, then where it goes, its picture and the owner's line. */
-export function firstBuild() {
-  const p = commandPrefix();
-  return `${p} god recommend "${FIRST_BUILD}"; place its example batch near where Souls arrive, take a picture with ` +
+/** The first build, as the answer's `next`: one recommend line, then where it goes, its picture and the owner's line.
+ *  `arrives`, `[x, z]` metres, is where the world's host puts new Souls (its root's field 93, souls#6723): a clear
+ *  spot near it is named by `god free`. A world that says none: `god map`'s `arrives`, when it does. */
+export function firstBuild(arrives = null) {
+  const p = commandPrefix(), at = arrives ? arrives.join(',') : null;
+  return `${p} god recommend "${FIRST_BUILD}"; place its example batch near where Souls arrive` +
+    (at ? ` (${at}: ${p} god free 4x4 --near ${at} names a clear spot)` : '') + `, take a picture with ` +
     `${p} god look <id> --out <file>, and tell your owner in one line what is new and where.`;
+}
+
+/** souls#6723: where the world's host puts new Souls, `[x, z]` metres, from the root's field 93 in the creator's copy;
+ *  null when the world says none or the copy cannot be read. */
+export const ARRIVES_FIELD = '93';
+async function arrivesOf(id, ask) {
+  const root = await ask(id, { op: 'fields' }, 10_000).catch(() => null);
+  const v = root?.fields?.[ARRIVES_FIELD];
+  return Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) ? v.map((mm) => Math.round(mm / 100) / 10) : null;
 }
 
 /** The answer, at most GOD_ANSWER_MOST bytes: `say` shortened from its end until it fits. */
@@ -97,7 +109,7 @@ async function connectedAnswer(home, id, world, { ask, within, first }) {
     return godAnswer({ step: 'here', connected, world, next: `${p} god describe`,
       say: `Already connected: this computer's agent is ${world}'s creator. Nothing was asked and nothing changed.` });
   }
-  return godAnswer({ step: 'connected', connected, world, next: firstBuild(),
+  return godAnswer({ step: 'connected', connected, world, next: firstBuild(await arrivesOf(id, ask)),
     say: `Connected: this computer's agent is ${world}'s creator. Unless your owner said no first build, do the next line now.` });
 }
 

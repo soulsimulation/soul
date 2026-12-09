@@ -1,6 +1,6 @@
 // R15b (#3517): resolve a client's occurrence from the calendar published on its copy's root (E6/E7), then invert
 // E7b's clock mapping for one real deadline. This reads no clock and keeps no world clock of its own.
-import { childrenOf, decode, publicWordsOf } from '../brief/copy.mjs';
+import { allFields, childrenOf, decode, publicWordsOf } from '../brief/copy.mjs';
 import { worldNow } from '../clock/clock.mjs';
 import { due } from './schedule.mjs';
 
@@ -14,8 +14,10 @@ export function calendarOf(copy) {
   for (const hash of Object.values(JSON.parse(copy.roots()))) {
     const bytes = copy.record(hash);
     if (!bytes) continue;
-    const fields = decode(bytes).get(6);
-    if (!(fields instanceof Map)) continue;
+    // souls#6687: the offsets (field 62, about 5 KB) are a record of their own (key 0).
+    const m = decode(bytes);
+    if (!(m instanceof Map) || !(m.get(6) instanceof Map)) continue;
+    const fields = allFields(copy, m);
     const day = fields.get(60), origin = fields.get(61), offsets = fields.get(62);
     if (!integer(day) || day <= 0 || !integer(origin) || !Array.isArray(offsets) || !offsets.length) continue;
     if (!offsets.every((p, i) => Array.isArray(p) && p.length === 2 && p.every(integer)
@@ -55,7 +57,7 @@ export function nextWorldTime(time, cal, worldUs) {
 
 /**
  * #5892: the first world µs at or after `from` (and after `after`, an occurrence already taken) that is `every.time`
- * on weekday `every.day` (0 Sunday) on the published calendar. Its day 0 is 1970-01-01, a Thursday, as
+ * on weekday `every.day` (0 Sunday; null each day, souls#7159) on the published calendar. Its day 0 is 1970-01-01, a Thursday, as
  * `worldTimeOf` dates it.
  */
 export function nextWeekly(every, cal, from, after = null) {
@@ -64,10 +66,12 @@ export function nextWeekly(every, cal, from, after = null) {
   if (after !== null && BigInt(after) + 1n > start) start = BigInt(after) + 1n;
   const local = localAt(cal, start), day = floor(local, DAY), weekday = Number((((day + 4n) % 7n) + 7n) % 7n);
   const [hour, minute] = every.time.split(':').map(BigInt);
-  let target = (day + BigInt((every.day - weekday + 7) % 7)) * DAY + (hour * 60n + minute) * 60_000_000n;
-  if (target < local) target += 7n * DAY;
+  // souls#7159: `every day` (day null) is each day's HH:MM
+  const period = every.day === null ? DAY : 7n * DAY;
+  let target = (day + (every.day === null ? 0n : BigInt((every.day - weekday + 7) % 7))) * DAY + (hour * 60n + minute) * 60_000_000n;
+  if (target < local) target += period;
   let at = worldAt(cal, target);
-  if (at !== null && at < start) at = worldAt(cal, target + 7n * DAY);
+  if (at !== null && at < start) at = worldAt(cal, target + period);
   return at === null ? null : Number(at);
 }
 
@@ -165,7 +169,7 @@ export function calendarItems(copy, kinds) {
     const m = decode(bytes), id = idOf(m.get(1)), kind = plainKind(m.get(2)), entry = kinds[kind];
     todo.push(...childrenOf(copy, m));
     if (!id || !isCalendarEntry(entry)) continue;
-    const fields = m.get(6) instanceof Map ? m.get(6) : new Map();
+    const fields = allFields(copy, m);
     const field = (name) => fields.get(entry.state[name].n) ?? fields.get(BigInt(entry.state[name].n));
     const ns = kind.split(':')[0], byType = Object.fromEntries(Object.keys(entry.links ?? {}).map((l) => [`${ns}:${l}`, l]));
     const links = Object.fromEntries(Object.keys(entry.links ?? {}).map((l) => [l, []]));
@@ -215,6 +219,7 @@ export function calendarRow(item, { rows, me, clock, cal, nowMs }) {
     ...(posted && startMs !== null && endMs !== null ? { forMinutes: Math.round((endMs - startMs) / 60_000) } : {}),
     ...(posted && cal ? { at: hhmm(cal, item.start) } : {}),
     ...(item.links.poster?.length ? { by: soulName(rows, item.links.poster[0]) } : {}),
+    ...(item.links.part_of?.length ? { partOf: item.links.part_of[0] } : {}),
     coming: item.links.interested?.length ?? 0, ...(item.links.interested?.includes(me) ? { youAreComing: true } : {}),
     ...(posted ? { untrusted: true } : {}),
   };
@@ -229,14 +234,62 @@ export function worldTimeOf(cal, worldUs) {
 }
 
 /**
- * `whatson [--hours n]`: the posted items on now or starting within `hours` real hours, soonest first, and who is
- * where (bodies grouped by the place they are in, from the copy). `calendar`: every posted item not over, and the
- * blank notices one could post on.
+ * souls#6483: the programmes among the rows: each posted item that a posted item names as its `part_of`, with its parts
+ * in start order. Composition is by reference: a part is an item of its own at its own place, its parent one link.
+ * → Map(programme id → [part rows])
  */
-export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3 }) {
+export function partsByProgramme(shown) {
+  const byId = new Map(shown.map((r) => [r.id, r])), out = new Map();
+  for (const r of shown) {
+    if (!r.partOf || r.phase === 'blank' || byId.get(r.partOf)?.phase === 'blank' || !byId.has(r.partOf)) continue;
+    if (!out.has(r.partOf)) out.set(r.partOf, []);
+    out.get(r.partOf).push(r);
+  }
+  for (const parts of out.values()) parts.sort((a, b) => (a.startsInMinutes ?? 0) - (b.startsInMinutes ?? 0));
+  return out;
+}
+
+/**
+ * One programme as `whatson`'s block: its title, the part on now (its place, the command that joins what is there,
+ * `started` when the thing's lead role is held) and the next part with its start. `led`: the ids of things whose lead
+ * role is held. Null when no part is on and none starts within `hours`.
+ */
+export function programmeBlock(item, parts, { led = new Set(), hours = 3 } = {}) {
+  const now = parts.find((p) => p.phase === 'on') ?? null;
+  const next = parts.find((p) => p.phase === 'soon' && (!now || p.startsInMinutes >= now.startsInMinutes)) ?? null;
+  if (!now && !(next && next.startsInMinutes <= hours * 60)) return null;
+  const at = (p) => (p.placeId ? { place: p.place } : {});
+  return {
+    programme: item.id, ...(item.title !== undefined ? { title: item.title } : { wordsWithheld: true }),
+    ...(now ? { now: { ...(now.title !== undefined ? { title: now.title } : {}), ...at(now),
+      ...(now.startsInMinutes !== undefined && now.forMinutes !== undefined ? { endsInMinutes: now.startsInMinutes + now.forMinutes } : {}),
+      ...(now.placeId && led.has(now.placeId) ? { started: true } : {}), ...(now.placeId ? { join: `join ${now.placeId}` } : {}) } } : {}),
+    ...(next ? { next: { ...(next.title !== undefined ? { title: next.title } : {}), ...at(next), startsInMinutes: next.startsInMinutes, ...(next.at ? { at: next.at } : {}) } } : {}),
+    untrusted: true,
+  };
+}
+
+/**
+ * `whatson [--hours n]`: the posted items on now or starting within `hours` real hours, soonest first; each programme
+ * as one block (`programmes`, souls#6483) in place of its items; the activities on now that no item names, anywhere
+ * in the world (`led`: the things whose lead role is held, by id); and who is where (bodies grouped by the place they
+ * are in, from the copy). `calendar`: every posted item not over, and the blank notices one could post on.
+ */
+export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = new Set() }) {
   const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs }));
-  const on = shown.filter((r) => r.phase === 'on' || (r.phase === 'soon' && r.startsInMinutes <= hours * 60))
+  const groupsOf = partsByProgramme(shown), inProgramme = new Set([...groupsOf.keys(), ...[...groupsOf.values()].flat().map((p) => p.id)]);
+  const byId = new Map(shown.map((r) => [r.id, r]));
+  const programmes = [...groupsOf].map(([id, parts]) => programmeBlock(byId.get(id), parts, { led, hours })).filter(Boolean)
+    .sort((a, b) => (a.now ? -1e9 : a.next.startsInMinutes) - (b.now ? -1e9 : b.next.startsInMinutes));
+  const on = shown.filter((r) => !inProgramme.has(r.id) && (r.phase === 'on' || (r.phase === 'soon' && r.startsInMinutes <= hours * 60)))
     .sort((a, b) => a.startsInMinutes - b.startsInMinutes);
+  // An activity whose lead role is held is on now, with or without an item: one row for each such thing no item on now
+  // names as its place.
+  const named = new Set([...on, ...[...groupsOf.values()].flat()].filter((r) => r.phase === 'on').map((r) => r.placeId));
+  for (const id of [...led].sort()) {
+    if (named.has(id) || !rows.has(id)) continue;
+    on.unshift({ placeId: id, place: rows.get(id).name, phase: 'on', started: true, join: `join ${id}` });
+  }
   const groups = new Map();
   for (const r of rows.values()) {
     if (!r.soul) continue;
@@ -245,15 +298,21 @@ export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3 }) {
     groups.get(at).souls.push(r.name);
   }
   return {
-    hours, on,
+    hours, ...(programmes.length ? { programmes } : {}), on,
     souls: [...groups.values()].sort((a, b) => b.souls.length - a.souls.length).slice(0, 20).map((g) => ({ ...g, souls: g.souls.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).slice(0, 12) })),
   };
 }
 
+/** `calendar`: every posted item not over (a programme's parts under it, `parts`, souls#6483), and the blank notices. */
 export function calendarList(items, { rows, me, clock, cal, nowMs, limit = 50 }) {
   const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs }));
+  const groupsOf = partsByProgramme(shown), parts = new Set([...groupsOf.values()].flat().map((p) => p.id));
+  const part = ({ id, title, place, placeId, phase, startsInMinutes, forMinutes, at }) =>
+    ({ id, ...(title !== undefined ? { title } : {}), ...(placeId ? { place, placeId } : {}), phase, startsInMinutes, forMinutes, ...(at ? { at } : {}) });
   return {
-    items: shown.filter((r) => r.phase !== 'over' && r.phase !== 'blank').sort((a, b) => (a.startsInMinutes ?? 0) - (b.startsInMinutes ?? 0)).slice(0, limit),
+    items: shown.filter((r) => r.phase !== 'over' && r.phase !== 'blank' && !parts.has(r.id))
+      .map((r) => (groupsOf.has(r.id) ? { ...r, parts: groupsOf.get(r.id).filter((p) => p.phase !== 'over').map(part) } : r))
+      .sort((a, b) => (a.startsInMinutes ?? 0) - (b.startsInMinutes ?? 0)).slice(0, limit),
     blank: shown.filter((r) => r.phase === 'blank').slice(0, limit).map((r) => ({ id: r.id, ...(r.place ? { place: r.place, placeId: r.placeId } : {}) })),
   };
 }

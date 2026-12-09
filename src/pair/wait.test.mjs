@@ -102,7 +102,7 @@ test('A1, A2, A5: one call: the link and code at once on stderr, nothing runs wh
   assert.deepEqual([answer.ok, answer.step, answer.soul, answer.name, answer.next], [true, 'started', id, 'Fern', []]);
   assert.ok(Buffer.byteLength(r.out.trim()) <= PAIR_ANSWER_MOST, `${Buffer.byteLength(r.out.trim())} bytes`);
   assert.equal(answer.see, `${d.directory}/w/w/#soul/${id}`);
-  assert.equal(answer.listen, 'node soul.mjs stream', 'under Claude Code, the stream its watcher runs');
+  assert.equal(answer.listen, 'node soul.mjs next', 'under Claude Code, `next` as a background command (souls#7209)');
   assert.equal(answer.help, 'node soul.mjs help skill');
   for (const c of commandsOf(answer)) assert.match(c, /^node soul\.mjs /, c);
   assert.match(answer.say, /Fern is in the world/);

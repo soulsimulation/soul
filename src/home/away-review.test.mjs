@@ -6,6 +6,7 @@ import { createServer } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { removeDir } from '../../tools/lib/remove.mjs';
 import { atSocket, runtimeOf } from './home.mjs';
 import { readAwayReview, cancelIntention } from './away-review.mjs';
 import { startDashboard } from './dashboard.mjs';
@@ -111,7 +112,7 @@ test('served client retains browser assets and HOME_COMMANDS forwards --serve wi
   const child = spawn(process.execPath, [join(out, 'eden.mjs'), 'dashboard', '--serve'], { cwd: home, env: { PATH: process.env.PATH, SOULS_HOME: home, BRAIN_MODE: 'fake' }, stdio: ['ignore', 'pipe', 'pipe'] });
   // The served client ends before its home is removed: Windows removes no folder a running process works in (EBUSY).
   const ended = new Promise((ok) => child.once('exit', ok));
-  t.after(async () => { child.kill(); await ended; rmSync(home, { recursive: true, force: true, maxRetries: 5 }); });
+  t.after(async () => { child.kill(); await ended; await removeDir(home); });
   const line = await new Promise((ok, fail) => {
     let buf = ''; child.stdout.on('data', (d) => { buf += d; if (buf.includes('\n')) ok(JSON.parse(buf.split('\n')[0])); }); child.on('error', fail); child.on('exit', (code) => { if (!buf.includes('\n')) fail(new Error(`browser command exited ${code}`)); });
   });

@@ -15,7 +15,7 @@ import { encode } from '../history/day.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '../..');
-const ENTRIES = ['gathering/lecture', 'hall/lecture', 'construction/rack_bay', 'construction/rack_beam', 'construction/rack_upright'];
+const ENTRIES = ['together/dance_floor', 'gathering/lecture', 'hall/lecture', 'construction/rack_bay', 'construction/rack_beam', 'construction/rack_upright'];
 
 /** A home whose kinds folder holds those entries, written as the daemon writes them (`<kind, : as .>.json`). */
 function homeWithEntries() {
@@ -41,11 +41,25 @@ test('help lecture: the lecture\'s card, its how-to with the acts of its steps, 
     assert.deepEqual(l.places, ['speaker: one', 'listener: up to 120', 'lectern: where one stands']);
     assert.deepEqual(l.acts, ['act begin:<id> topic=<text>   anyone', 'act attend:<id>   anyone', 'act finish:<id>   the speaker']);
     assert.equal(l.find, 'find lecture');
-    assert.deepEqual(hall.how, ['Take the lectern, speak, then step down: that ends it. (act take_the_lectern:<id>, then act step_down:<id>)']);
+    assert.deepEqual(hall.how, ['Take the lectern, speak, then step down: that ends it. (join <id>, then leave <id>)'], 'souls#6929: its role\'s own enter and exit are the one join and leave');
     assert.ok(!hall.acts.some((a) => a.startsWith('act lapse')), 'a form only the world sends is no act of a Soul\'s');
     assert.deepEqual(help(home, null, 'hall lecture').howto.map((x) => x.kind), ['eden:hall_lecture']);
     assert.deepEqual(help(home, null, 'lectern').howto.map((x) => x.kind), ['eden:hall_lecture', 'eden:lecture'], 'by a synonym on its card');
     assert.equal(help(home, null, 'talk').topic, 'talk', 'K32: a page\'s name keeps its page');
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test('souls#6929: help dance floor names `join <id>` and `leave <id>` for its roles, never their own enter and exit acts', () => {
+  const home = homeWithEntries();
+  try {
+    const [floor] = help(home, null, 'dance floor').howto;
+    assert.equal(floor.kind, 'eden:dance_floor');
+    const all = [...floor.how, ...floor.acts].join('\n');
+    for (const own of ['play_the_deck', 'join_the_dance', 'stop_playing', 'leave_the_dance']) assert.ok(!all.includes(`act ${own}`), `${own} is not named: ${all}`);
+    assert.ok(floor.how.every((h) => h.includes('join <id>')), floor.how.join('\n'));
+    assert.ok(floor.how.every((h) => h.includes('leave <id>')), floor.how.join('\n'));
+    assert.ok(floor.acts.includes('act stop_the_music:<id>   the dj'), floor.acts.join('\n'));
+    assert.ok(floor.acts.includes('leave <id>   a member'));
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 

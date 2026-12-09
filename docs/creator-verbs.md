@@ -96,7 +96,7 @@ nothing: it checks each edit on the creator's copy as the world would. Each op's
 | `weather`, `sky`, `strike` | `weather [--kind] [--minutes]`, `sky --palette <name>`, `strike <x,z \| id>` | has |
 | `time [--speed/--pause]` | `time <HH:MM \| live>`: the hour the page shows the sky at (field 91 on the world node, display only); world time never stops or changes speed | has (speed and pause retired: parity row 97) |
 | `expand`, `furnish`, `export`, `import` | `expand <m>`, `furnish <id> [--style s]`, `export [file]`, `import <file>` | has |
-| `define`, `define-kit`, `upload` | `define <record.json>`, `define-kit <kit.json> [--ns]`, `upload <file.glb\|png\|jpg>` | has |
+| `define`, `define-kit`, `define-activity`, `upload` | `define <record.json>`, `define-kit <kit.json> [--ns]`, `define-activity <activity.json> [--ns]` (souls#7307), `upload <file.glb\|png\|jpg>` | has |
 | hide an upload; hide a world | the world's upload store hides and shows an upload, and the directory keeps a world `unlisted` (#3698) | partial: no verb of the command |
 | welcome message, visitor list | `welcome '<words>'`, `visitors` | has |
 | `hours`, `event` | `hours <id> --open ... \| --closed`, `event <room or ground id> '<words>' --when ...` | has |

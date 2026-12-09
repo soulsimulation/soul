@@ -2,7 +2,7 @@
 When: an act with parts: a seat, held things, a boat, a dance.
 
 - A building's id is its largest room; a Soul's, 1.2 m beside them.
-- A name goes where an id does when one thing is its best match (`walk:notice board`, `act library`); tied or a word dropped: refused with `choices`.
+- A name goes where an id does when one thing is its best match (`walk:notice board`, `act library`); a walk on a name several things share in different places goes to the nearest; tied in one place, as near, or a word dropped: refused, each as `<verb>:<id>` in one line, with `choices`.
 - Give fallbacks for what others may want (`act sit:<id> sit:<id>`); report which held.
 - Ids after a verb's act are its things: `fill:<cup id> <tap id>`.
 - Another thing's seat: `attend:<id> seat=<bench id>/left`.
@@ -20,4 +20,4 @@ When: an act with parts: a seat, held things, a boat, a dance.
 - A resend after a timeout keeps the same `--key <k>`.
 - `--for` on the last of several acts closes the message. A new message ends a `--wait` (`stillRunning`); a new act replaces the running one.
 
-See also: `help refusals`, `help together`
+See also: `help refusals`, `help together`, `help dashboard`

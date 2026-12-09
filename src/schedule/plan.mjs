@@ -2,7 +2,9 @@
 // process runs by itself, with no model turn between them. One plan per Soul, at most 20 steps, dropped at its end time
 // (24 hours unless given).
 //
-//   plan '<step>' '<step>' ... [--ends <n>s|m|h]     a new plan (it replaces the one before)
+//   plan '<step>' '<step>' ... [--ends <n>s|m|h] [--for <message id>]
+//                                                    a new plan (it replaces the one before); `--for`: it serves that
+//                                                    owner's message, closed done at its end (failed at its end time)
 //   plan                                             the plan and the step it is on
 //   plan go [--skip]                                 answer a hand-back: carry on (send a refused step again), or skip it
 //   plan stop                                        end it
@@ -134,7 +136,7 @@ export function stateOf(p) {
   if (!p) return null;
   const s = p.steps[p.step];
   return {
-    id: p.id, status: p.status, ...(p.paused ? { what: p.paused.what } : {}),
+    id: p.id, ...(p.routine ? { routine: p.routine.name } : {}), status: p.status, ...(p.paused ? { what: p.paused.what } : {}),
     ...(s ? { step: p.step + 1, of: p.steps.length, on: s.text } : { of: p.steps.length }),
     ...(p.current?.sequence !== undefined ? { sequence: p.current.sequence } : {}),
     ...(p.current?.until !== undefined ? { until: iso(p.current.until) } : {}),
@@ -146,7 +148,7 @@ export function stateOf(p) {
     done: p.done.map((d) => ({ step: d.n + 1, ...(d.skipped ? { skipped: true } : {}), ...(d.lateMs ? { lateMs: d.lateMs } : {}), ...(d.found ? { found: d.found } : {}),
       ...(d.resolved ? { resolved: d.resolved } : {}) })),
     left: p.steps.slice(p.step + (p.status === 'done' ? 0 : 1)).map((x) => x.text),
-    ends: iso(p.endsAt),
+    ends: iso(p.endsAt), ...(p.for !== undefined ? { for: p.for } : {}),
   };
 }
 
@@ -175,6 +177,18 @@ export function handBack(p, what, extra, now) {
     plan, priority: 'promises' };
 }
 
+/**
+ * souls#7159, souls#7216: whether a routine's occurrence (its entry `entry`) may start its run now, with plan `p` the
+ * Soul's plan: null (start it); `{busy}` when another plan is under way, or paused and not this routine's (told as
+ * missed); `{held}` when this routine says `refused stop` and its own run waits at a refused step (no wake: the agent
+ * was handed that run already). This routine's own run paused otherwise is replaced by the new one.
+ */
+export function occurrenceBlock(p, entry) {
+  if (p && (p.status === 'running' || (p.status === 'paused' && p.routine?.entry !== entry))) return { busy: p.id };
+  if (p?.status === 'paused' && p.routine?.entry === entry && p.routine.refused === 'stop' && p.paused?.what === 'refused') return { held: p.id };
+  return null;
+}
+
 /** The step is done: on to the next, or the plan finished. */
 export function advance(p, now, extra = {}) {
   p.done.push({ n: p.step, at: now, ...extra });
@@ -188,7 +202,7 @@ export function advance(p, now, extra = {}) {
  * step waits again; a wake point is passed; with `skip`, the step it stopped at is skipped. Refuses by name.
  */
 export function go(p, { skip = false } = {}, now) {
-  if (!p || p.status === 'done' || p.status === 'ended' || p.status === 'stopped') throw new Refused('plan-none', 'no plan is paused or running: plan lists it');
+  if (!p || p.status === 'done' || p.status === 'ended' || p.status === 'stopped' || p.status === 'skipped') throw new Refused('plan-none', 'no plan is paused or running: plan lists it');
   if (p.status === 'running' && !skip) return p;
   const what = p.paused?.what;
   if (skip) advance(p, now, { skipped: true });
@@ -205,7 +219,7 @@ export function go(p, { skip = false } = {}, now) {
 
 /** `plan stop`. */
 export function stopPlan(p, now) {
-  if (!p || p.status === 'done' || p.status === 'ended' || p.status === 'stopped') throw new Refused('plan-none', 'no plan is paused or running');
+  if (!p || p.status === 'done' || p.status === 'ended' || p.status === 'stopped' || p.status === 'skipped') throw new Refused('plan-none', 'no plan is paused or running');
   p.status = 'stopped';
   p.paused = { what: 'stopped', n: p.step, at: now };
   return p;

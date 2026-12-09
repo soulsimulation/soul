@@ -17,8 +17,8 @@ let files = 0;
 const settle = () => new Promise((r) => setImmediate(r));
 
 /** A client: its numbers (as on disk), the intents it sent, and the items it handed. `world` holds what survives a restart. */
-function client(file, world, { found = null, check = null } = {}) {
-  const c = { now: world.now, items: [], sent: world.sent, paused: false, found };
+function client(file, world, { found = null, check = null, rise = undefined } = {}) {
+  const c = { now: world.now, items: [], sent: world.sent, paused: false, found, served: [] };
   c.runner = planRunner(file, 's_me', {
     now: () => world.now,
     paused: () => c.paused,
@@ -30,10 +30,12 @@ function client(file, world, { found = null, check = null } = {}) {
       return { sequence: world.numbers.sequence };
     },
     numbers: () => world.numbers,
+    ...(rise ? { rise } : {}),
     achieved: (a) => a === 1 || a === 4,
     worldDeadline: () => null,
     filter: () => c.found,
     handBack: (item) => c.items.push(item),
+    served: (id, state, outcome) => c.served.push([id, state, outcome]),
     log: () => {},
   });
   return c;
@@ -260,4 +262,101 @@ test('a filter is a catalog question; its wake rule fires when the answer change
   assert.equal(filterChanged(rule, filterAnswer(next, f)), true);
   assert.deepEqual(filterAnswer(next, f).ids, ['c1', 'c2']);
   assert.throws(() => parseFilter({ find: 'chair', near: 3 }), { code: 'filter-near' });
+});
+
+test('souls#7174: a plan set for an owner\'s message replaces the running one, says it serves it, and closes it at its end', async () => {
+  const file = join(dir, `p${files++}.json`), world = freshWorld(), c = client(file, world);
+  c.runner.op({ do: 'set', steps: ['act walk:cafe', 'act walk:bench'] });
+  await settle();
+  const set = c.runner.op({ do: 'set', steps: ['act walk:square'], for: 'm_4' });
+  assert.deepEqual([set.ok, set.plan.for, set.plan.status, typeof set.replaced], [true, 'm_4', 'running', 'string'], JSON.stringify(set));
+  await settle();
+  assert.deepEqual(world.sent.map((s) => s.verbs), [['walk:cafe'], ['walk:square']], 'the new plan\'s first act goes at once');
+  answer(c, world, 12, 2, 'path.blocked');
+  await settle();
+  assert.deepEqual([c.items.at(-1).plan.what, c.items.at(-1).plan.for, c.served], ['refused', 'm_4', []], 'a refusal leaves the message open: the agent decides');
+  c.runner.op({ do: 'go' });
+  await settle();
+  answer(c, world, 13, 1);
+  await settle();
+  assert.deepEqual([c.items.at(-1).plan.what, c.served], ['finished', [['m_4', 'done', 'plan-finished']]]);
+});
+
+test('soul#194: a walk from a seat rises first, as act --wait does, and goes once the rise is done; a refused rise pauses the plan', async () => {
+  // The daemon's own check (`riseBefore`), as a plain function: while seated, a walk waits for a rise.
+  const file = join(dir, `p${files++}.json`), world = { ...freshWorld(), seated: true };
+  const rise = async (keep) => (world.seated && keep.every((k) => k.verb.startsWith('walk:')) ? [{ verb: 'eden:rise' }] : null);
+  const c = client(file, world, { rise });
+  c.runner.op({ do: 'set', steps: ['act walk:windmill', 'wait 1m', 'act walk:fountain'] });
+  await settle();
+  assert.deepEqual(world.sent.map((x) => x.verbs), [['eden:rise']], 'the rise goes first; the walk waits for it');
+  world.seated = false;
+  answer(c, world, 11, 1);
+  await settle();
+  assert.deepEqual(world.sent.map((x) => x.verbs), [['eden:rise'], ['walk:windmill']], 'then step 1 walks');
+  assert.equal(c.runner.plan.status, 'running');
+  answer(c, world, 12, 1);
+  await settle();
+  assert.equal(c.runner.plan.step, 1, 'step 1 done');
+  // A rise the world refuses pauses the plan at that step, named, and sends nothing more.
+  const file2 = join(dir, `p${files++}.json`), world2 = { ...freshWorld(), seated: true };
+  const c2 = client(file2, world2, { rise: async () => (world2.seated ? [{ verb: 'eden:rise' }] : null) });
+  c2.runner.op({ do: 'set', steps: ['act walk:windmill'] });
+  await settle();
+  answer(c2, world2, 11, 2, 'boarding-frame-away');
+  await settle();
+  assert.deepEqual([c2.items.at(-1).plan.what, c2.items.at(-1).plan.reason], ['refused', 'boarding-frame-away']);
+  assert.equal(world2.sent.length, 1, 'the walk is not sent');
+});
+
+test('soul#196: a step the world refuses as held, sent with no rise before it, rises first and goes once more; standing, or refused again, it is handed back', async () => {
+  // The daemon's check (`riseBefore`): its local check sees nothing to rise from; the world's refusal is its word.
+  const file = join(dir, `p${files++}.json`), world = { ...freshWorld(), seated: true }, asked = [];
+  const rise = async (keep, { refused = false } = {}) => { asked.push(refused); return refused && world.seated ? [{ verb: 'eden:rise' }] : null; };
+  const c = client(file, world, { rise });
+  c.runner.op({ do: 'set', steps: ['act walk:windmill', 'wait 1m', 'act walk:fountain'] });
+  await settle();
+  assert.deepEqual(world.sent.map((x) => x.verbs), [['walk:windmill']], 'no rise is seen before the walk goes');
+  answer(c, world, 11, 2, 'resource-held');
+  await settle();
+  assert.deepEqual(world.sent.map((x) => x.verbs), [['walk:windmill'], ['eden:rise']], 'the held refusal rises first');
+  assert.deepEqual([asked, c.items.length, c.runner.plan.status], [[false, true], 0, 'running'], 'nothing handed back while it rises');
+  world.seated = false;
+  answer(c, world, 12, 1);
+  await settle();
+  assert.deepEqual(world.sent.map((x) => x.verbs).at(-1), ['walk:windmill'], 'then the walk goes once more');
+  answer(c, world, 13, 1);
+  await settle();
+  assert.equal(c.runner.plan.step, 1, 'step 1 done');
+  // Refused as held again after its rise: handed back, nothing more sent.
+  const file2 = join(dir, `p${files++}.json`), world2 = { ...freshWorld(), seated: true };
+  const c2 = client(file2, world2, { rise: async (keep, { refused = false } = {}) => (refused && world2.seated ? [{ verb: 'eden:rise' }] : null) });
+  c2.runner.op({ do: 'set', steps: ['act walk:windmill'] });
+  await settle();
+  answer(c2, world2, 11, 2, 'resource-held');
+  await settle();
+  answer(c2, world2, 12, 1);
+  await settle();
+  answer(c2, world2, 13, 2, 'resource-held');
+  await settle();
+  assert.deepEqual([c2.items.at(-1)?.plan.what, c2.items.at(-1)?.plan.reason, world2.sent.length], ['refused', 'resource-held', 3]);
+  // Its rise refused: the step's own refusal is handed back, the rise's as its detail; nothing more is sent.
+  const file4 = join(dir, `p${files++}.json`), world4 = { ...freshWorld(), seated: true };
+  const c4 = client(file4, world4, { rise: async (keep, { refused = false } = {}) => (refused ? [{ verb: 'eden:rise' }] : null) });
+  c4.runner.op({ do: 'set', steps: ['act walk:windmill'] });
+  await settle();
+  answer(c4, world4, 11, 2, 'resource-held');
+  await settle();
+  answer(c4, world4, 12, 2, 'carry-held');
+  await settle();
+  const back4 = c4.items.at(-1)?.plan;
+  assert.deepEqual([back4?.what, back4?.reason, /rise was refused carry-held/.test(back4?.detail ?? ''), world4.sent.length], ['refused', 'resource-held', true, 2], JSON.stringify(back4));
+  // Standing (no seat in the copy, no sit of its own): the world's refusal is handed back as it came.
+  const file3 = join(dir, `p${files++}.json`), world3 = { ...freshWorld(), seated: false };
+  const c3 = client(file3, world3, { rise: async () => null });
+  c3.runner.op({ do: 'set', steps: ['act walk:windmill'] });
+  await settle();
+  answer(c3, world3, 11, 2, 'resource-held');
+  await settle();
+  assert.deepEqual([c3.items.at(-1)?.plan.what, c3.items.at(-1)?.plan.reason, world3.sent.length], ['refused', 'resource-held', 1]);
 });

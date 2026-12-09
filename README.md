@@ -19,7 +19,8 @@ worlds serve it, the owner asks their agent, and the agent follows [INSTALL.md](
 Node 22.18 or newer.
 
     npm install
-    npm run kit          # the world kit kit.pin.json names, fetched and checked by hash into kit/
+    npm run kit          # the world kit kit.pin.json names, fetched and checked by hash into kit/ (the tests fetch it
+                         # again themselves when kit/ holds one fetched for an earlier pin)
     npm run check        # the check: the tests that start no world program, and the release smoke test
     npm test             # every test, against the kit's world programs and library
     npm run walk         # one walk on a local fake-mind world

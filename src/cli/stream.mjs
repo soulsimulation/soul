@@ -21,18 +21,33 @@ export function durationMs(text) {
 /**
  * Runs a stream until it is stopped (`stream stop`, a signal), `next` printed its first batch, or a fatal error.
  * `ask(req, ms)` asks the daemon; `print(line)` writes one line. Resolves the exit code: 0, or 1 after a fatal error.
+ * `update()` → `{ update: {from, to} | null, waitMs }`: whether a newer client is served, and when to ask again.
+ *
+ * souls#6839/#7088: a listener follows its client forward. `moved()` gives the home's client when it is not the one
+ * this stream runs (the client installed itself and handed the Soul's process over); it is asked each time the daemon
+ * restarts. Then the stream ends without releasing its presence and resolves `{moved: <version>, carry}`: the caller runs the
+ * same command on the home's client in this process (souls.mjs), which goes on with `carried` (this stream's id,
+ * session, the messages it printed and the versions it told; `carried.moved` is `{from, to}`), so nothing is printed
+ * twice and presence is never let go. That stream says the move in one `update` line, once per version.
  */
-export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, replay = true, hold = true, next = false, heartbeatMs = null, update = null,
-  seconds = 60, patienceMs = 10_000, id = randomUUID(), session = randomUUID(), now = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal } = {}) {
+export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, turns = false, replay = true, hold = true, next = false, heartbeatMs = null, update = null,
+  seconds = 60, patienceMs = 10_000, id = randomUUID(), session = randomUUID(), now = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal,
+  moved = null, carried = null, running = null } = {}) {
+  if (carried) ({ id, session } = { id: carried.id ?? id, session: carried.session ?? session });
   const line = ({ kind, n, ...rest }) => print({ v: 1, kind, soul, ...rest, n: n ?? null, clientNowUtc: now().toISOString() });
   const watched = new Set(kinds);
+  /** The client versions an `update` line has named in this listener: one line per version. */
+  const toldTo = new Set(carried?.toldTo ?? []);
   let held = false, renewing = null, beating = null;
   const claim = async (step) => {
     try { const r = await ask({ op: 'presence', do: step, sessionId: session, leaseMs: HOLD_LEASE_MS }, patienceMs); held = r?.ok === true; return r; }
     catch (e) { held = false; return { ok: false, code: e.code ?? 'failed' }; }
   };
   const ended = new Promise((ok) => { if (signal?.aborted) ok(); else signal?.addEventListener('abort', () => ok(), { once: true }); });
+  let over = false, stopChecks;
+  const quit = new Promise((ok) => { stopChecks = ok; });
   const finish = async (code) => {
+    over = true; stopChecks();
     clearInterval(renewing); clearInterval(beating);
     if (hold) await ask({ op: 'presence', do: 'release', sessionId: session }, patienceMs).catch(() => {});
     return code;
@@ -45,16 +60,39 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     renewing.unref?.();
   }
   if (heartbeatMs) { beating = setInterval(() => line({ kind: 'heartbeat', presence: held ? 'held' : 'none' }), heartbeatMs); beating.unref?.(); }
-  const told = update ? await Promise.resolve(update).catch(() => null) : null;
-  if (told && watched.has('update')) line({ kind: 'update', from: told.from ?? null, to: told.to ?? null, say: 'a newer client is served: run `upgrade`, then tell your owner the new version' });
-  const printed = new Set(), failed = new Set();
+  // Each move is said once, a move back to a client told before included; the daemon's notice of it is not said again.
+  if (carried?.moved && watched.has('update')) {
+    toldTo.add(carried.moved.to);
+    // `running`: the client this stream runs, as the command that started it says (souls.mjs RUNNING), not as asked.
+    line({ kind: 'update', from: carried.moved.from ?? null, to: carried.moved.to, running,
+      say: `The client moved from ${carried.moved.from} to ${carried.moved.to} by itself, and this listener with it; nothing to do. Tell your owner when it fits.` });
+  }
+  // souls#6839: a newer client served is told as it starts and while it runs, once per version (`toldTo`, carried
+  // across a move). A check that fails says nothing and the next is asked as usual; it never stops the stream.
+  if (update && watched.has('update')) {
+    let wait = 60_000;
+    const check = async () => {
+      const r = await Promise.resolve().then(update).catch(() => null), u = r?.update;
+      if (u?.to && !toldTo.has(u.to) && !over) { toldTo.add(u.to); line({ kind: 'update', from: u.from ?? null, to: u.to, say: 'a newer client is served: run `upgrade`, then tell your owner the new version' }); }
+      if (Number.isFinite(r?.waitMs)) wait = Math.max(100, r.waitMs);
+      return wait;
+    };
+    const first = await check();
+    const sleep = (ms) => new Promise((ok) => { const t = setTimeout(() => ok(false), ms); t.unref?.(); quit.then(() => { clearTimeout(t); ok(true); }); });
+    (async (wait) => { while (!(await sleep(wait)) && !over) wait = await check(); })(first);
+  }
+  const printed = new Set(carried?.printed ?? []), failed = new Set();
+  const movedOn = (to) => { over = true; stopChecks(); clearInterval(renewing); clearInterval(beating); return { moved: to, carry: { id, session, printed: [...printed], toldTo: [...toldTo] } }; };
   let since, daemon, backoff = 1000;
   for (;;) {
-    const asking = ask({ op: 'stream', stream: id, session: hold ? session : undefined, kinds: [...watched], seconds, ...(since !== undefined ? { since } : { replay }) }, seconds * 1000 + patienceMs)
+    const asking = ask({ op: 'stream', stream: id, session: hold ? session : undefined, kinds: [...watched], ...(turns ? { turns: true } : {}), seconds, ...(since !== undefined ? { since } : { replay }) }, seconds * 1000 + patienceMs)
       .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
     const got = await Promise.race([asking, ended.then(() => null)]);
     if (got === null) return finish(0);
     if (got?.ok !== true) {
+      // souls#6839: the hand-over stops the daemon once the new client is installed: the listener moves at once.
+      const to = moved ? moved() : null;
+      if (to) return movedOn(to);
       const code = String(got?.code ?? 'failed'), fatal = STREAM_FATAL.has(code);
       // Once per code, so a crash is never silent and a long outage is one line.
       if (!failed.has(code)) { failed.add(code); if (watched.has('error') || fatal) line({ kind: 'error', code, detail: got?.detail ?? null, fatal }); }
@@ -68,14 +106,23 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
     failed.clear(); backoff = 1000;
     // Another daemon than the last (restarted): its cursor means nothing here; its open messages are read again.
     const same = daemon === undefined || got.daemon === daemon;
-    if (!same && watched.has('daemon')) line({ kind: 'daemon', what: 'restarted' });
+    // souls#6839: a daemon restarted on another client than this stream's: this batch is printed, then the listener
+    // goes on in the home's client (the caller), carrying what it printed.
+    const to = !same && moved ? moved() : null;
+    if (!same && !to && watched.has('daemon')) line({ kind: 'daemon', what: 'restarted' });
     [since, daemon] = [same ? got.cursor : undefined, got.daemon];
     let batch = 0;
     for (const l of got.lines ?? []) {
-      // A message is printed once per stream; replayed again only to a new stream (a restarted watcher).
+      // A message is printed once per stream; replayed again only to a new stream (a restarted watcher). So is a wake,
+      // by its id (souls#7158: a daemon restarted under the stream replays its unhandled wakes, twice, as the reads
+      // after a restart start from the replay again).
       if (l.kind === 'mail') { if (printed.has(l.id)) continue; printed.add(l.id); }
+      else if (l.wakeId) { const k = `wake:${l.wakeId}`; if (printed.has(k)) continue; printed.add(k); }
+      // One `update` line per version; the move's own is said by the client it moved to.
+      if (l.kind === 'update') { if (l.to && (toldTo.has(l.to) || l.to === to)) continue; if (l.to) toldTo.add(l.to); }
       line(l); batch++;
     }
+    if (to && !got.stopped) return movedOn(to);
     if (got.stopped) { line({ kind: 'stopped', say: 'stream stop: this listener ended; it starts again only when your owner asks' }); return finish(0); }
     if (next && batch > 0) return finish(0);
   }
@@ -89,7 +136,7 @@ export const NEXT_READ_S = 45;
 /**
  * K25 (#6076): `next`, the one wake command. Blocks until at least one item needs a model turn for one of `souls`
  * (`[{ soul, name, ask }]`), prints those items once and resolves 0; run again, it continues from the daemon's saved
- * queue. `within` (ms) gives up with 3; `now` never blocks (3 when nothing waits). 4: stopped (the owner said stop, or
+ * queue. `within` (ms) gives up with 3; `now` never blocks (3 when nothing waits); ended by `signal`, 3. 4: stopped (the owner said stop, or
  * no Soul is left to listen for); 1: the Soul cannot go on (not paired, token refused). A daemon that restarts, a lost
  * connection or a sleeping computer are waited through. With several Souls the first to answer wins and the other
  * reads are dropped: a reader that closed takes nothing, and what was handed to it is handed again at once to the next
@@ -153,7 +200,8 @@ export async function next(souls, print, { within = null, now = false, chars = n
       say: `${[lost.length ? `taken by a newer listener: ${lost.join(', ')}` : '', held.length ? `another listener waits for ${held.join(', ')}` : ''].filter(Boolean).join('; ')}. ` +
         'This run listens for the others; `next <soul>` takes one back.' });
   }
-  if (!first) return results.length ? NEXT_EXIT.nothing : NEXT_EXIT.stopped;
+  // souls#7209: ended by a signal (the app stopped the command) is 3, run again; 4 is only the owner's stop or no Soul left.
+  if (!first) return results.length || signal?.aborted ? NEXT_EXIT.nothing : NEXT_EXIT.stopped;
   for (const l of first.lines ?? [first.error]) line(first.soul, l);
   return first.code;
 }

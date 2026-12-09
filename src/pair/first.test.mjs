@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { FIRST_FAR_M, FIRST_MARK, FIRST_NEXT_BYTES, FIRST_RULES, firstCommand, firstGiven, firstNext, firstWalk } from './first.mjs';
+import { FIRST_FAR_M, FIRST_MARK, FIRST_NEXT_BYTES, FIRST_PLAN_SAY, FIRST_RULES, firstCommand, firstGiven, firstNext, firstPlan, firstWalk } from './first.mjs';
 import { PAIR_ANSWER_MOST, pairAnswer, requestOf, startedAnswer } from '../cli/souls.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { outOfShape } from '../cli/shape.test.mjs';
@@ -222,10 +222,29 @@ test('A5: first runs once; a second time it says the walk is done, and --again g
   for (const t of [one.say, two.say]) assert.deepEqual(outOfShape(t), []);
 });
 
-test('the command\'s words: first [--why] [--again], anything else refused', () => {
+test('the command\'s words: first [--why] [--again] [--for <message id>], anything else refused', () => {
   assert.deepEqual(requestOf(['first']), { local: 'first', soul: undefined, why: false, again: false });
   assert.deepEqual(requestOf(['first', '--again', '--why', '--soul', 'Wren']), { local: 'first', soul: 'Wren', why: true, again: true });
+  assert.deepEqual(requestOf(['first', '--for', 'm_1']), { local: 'first', soul: undefined, why: false, again: false, forId: 'm_1' });
   assert.equal(requestOf(['first', 'now']).refused, 'first-usage');
+  assert.equal(requestOf(['first', '--for']).refused, 'first-usage');
+  assert.equal(requestOf(['first', '--for', '--why']).refused, 'first-usage');
+});
+
+test('souls#7324, souls#7327: an owner\'s ask with no one end gets a new list, its acts as one plan for that message', async () => {
+  const soulDir = join(dir, 'souls', 's_y-0'), args = { dir: soulDir, soul: 's_y-0', name: 'Wren', ask: world('empty3').ask, prefix: PREFIX, within: 0 };
+  await firstCommand(args);   // the first walk was given at pairing: the mark is there
+  const asked = await firstCommand({ ...args, forId: 'm_ab12' });
+  assert.equal(asked.done, undefined, 'an ask is never told the walk is done');
+  assert.equal(asked.next.length, 3);
+  const acts = asked.next.filter((a) => a.act.startsWith(`${PREFIX} act `));
+  assert.ok(acts.length >= 2, 'the plan has several acts, so the message stays open past the first one\'s end');
+  assert.equal(asked.plan, `${PREFIX} plan ${acts.map((a) => `'${a.act.slice(PREFIX.length + 1).replace(/ --wait$/, '')}'`).join(' ')} --for m_ab12`);
+  assert.deepEqual(requestOf(asked.plan.slice(PREFIX.length + 1).match(/'[^']*'|\S+/g).map((w) => w.replace(/^'|'$/g, ''))).refused, undefined, 'the plan line is one the client takes');
+  assert.equal(asked.say, FIRST_PLAN_SAY);
+  assert.deepEqual(outOfShape(asked.say), []);
+  assert.equal(firstPlan([{ act: `${PREFIX} join t-1` }], 'm_1', { prefix: PREFIX }), null, 'a join is no plan step');
+  assert.equal(firstPlan([{ act: `${PREFIX} act sit:c-2 --wait --soul "Bart Q"` }], 'm_1', { prefix: PREFIX, soul: 'Bart Q', several: true }), `${PREFIX} plan 'act sit:c-2' --for m_1 --soul "Bart Q"`);
 });
 
 test('the pairing answer: the walk and the opt-out come first in say; a failing walk still answers, with no walk', async () => {
@@ -243,4 +262,22 @@ test('the pairing answer: the walk and the opt-out come first in say; a failing 
   const b = await startedAnswer(other, { soul, name: 'Wren', world: 'w', within: 1000, ask });
   assert.deepEqual([b.ok, b.step, b.next], [true, 'started', []]);
   assert.match(b.say, /ask what it should do\.$/);
+});
+
+test('souls#7326: alone, a place a thing waits on another Soul for (a chess table\'s white) is not chosen; with a Soul near it may be', async () => {
+  const table = 'cccccccccccccccccccccccccccccccc-1';
+  const chess = (others) => (req, a) => {
+    if (req.op === 'status' && !others) a.map.souls = [];
+    if (req.op === 'look') { a.here = [`chess table (${table}, 2 m)`, ...a.here]; a.to_join = []; }
+    if (req.op === 'inspect' && req.this === table) return { ok: true, id: table, name: 'chess table', kind: 'eden:chess_table', offers: [{ name: 'play_white', act: `play_white:${table}`, form: 'play_white', who: 'anyone', needs_others: ['black'] }] };
+    if (req.op === 'can' && req.acts[0] === `play_white:${table}`) return { ok: true, can: 'yes' };
+  };
+  const alone = await walk('empty3', chess(false));
+  assert.ok(!alone.some((a) => a.act.includes(table)), JSON.stringify(alone));
+  const near = await walk('eden', chess(true));
+  assert.ok(near.some((a) => a.act.includes(`play_white:${table}`)), JSON.stringify(near));
+  // a to_join line that says nobody else is near is not the one joined alone
+  const line = `the chess table (${table}, 2 m) has free places: white, black; it needs its white and black held to start: 1 more besides you, and no other Soul is near. Joining walks you to your place and you stay until you send \`leave ${table}\`: \`join ${table}\``;
+  const joined = await walk('eden', (req, a) => { if (req.op === 'status') a.map.souls = []; if (req.op === 'look') a.to_join = [line]; });
+  assert.ok(!joined.some((a) => a.act.includes(`join ${table}`)), JSON.stringify(joined));
 });

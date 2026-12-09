@@ -5,7 +5,8 @@
 //   SOULS_HOME, else the nearest .souls folder that exists upward from the working folder to the user's home folder,
 //   else the .souls beside this copy (`~/souls/soul.mjs` finds `~/souls/.souls`; a home's `.souls/bin/eden.mjs`, that
 //   home). The command it runs, or the copy it hands off to, is given that home as SOULS_HOME. A new home gets a
-//   `.gitignore` of everything.
+//   `.gitignore` of everything. A new home beside this copy in a folder named `souls` in any case that is the person's
+//   own (another name on the disk, or anything in it but the client) is refused `home-folder-taken` (souls#7061).
 // - SOULS_COMMAND is the words the agent typed before a command, and every command the client prints starts with them:
 //   `node ~/souls/soul.mjs` for the copy at `~/souls/soul.mjs`, else `node <its path from the working folder>` when it is
 //   inside it, else `node <its full path>` (souls#6415). Set by the first copy that runs and kept by what it hands off to.
@@ -18,24 +19,28 @@
 // - A folder that has its client only under an earlier name gets `soul.mjs`, the name every message gives (K37).
 // - The modules are unpacked once into `.souls/bin/client/<version>-<digest>/` and the thin command runs from there,
 //   so its daemon and its pairing start from files, as they do in the repository.
+// - souls#7088: `pair <world url>` run by a copy newer than the home's client (the start page's line run again, its
+//   fetch a later client) first upgrades the home in place, as `upgrade` does, then runs in the home's client: it never
+//   runs the copy downloaded or installs a second client; an upgrade that fails stops the command with why.
 // - `pair <world url>` (the url anywhere after `pair`) in a home with no client first installs it (`../src/upgrade/served.mjs`): the world's address
 //   becomes the home's one trusted site, and the client, the skill and the daemon's library are fetched from it, each
 //   checked by length and hash before anything is written. A command whose version has no library yet fetches it.
 //   `cast up` installs the same way from its world (`--world`, else the cast file's), souls#6841.
 // - `upgrade`: a newer client from that site (served.mjs), then R18's `main` (`../src/upgrade/upgrade.mjs`), which
-//   brings the home's Souls of today's client across; `upgrade --rollback`: R18's `main`, then the daemons hand over.
+//   brings the home's Souls of today's client across. Run by a copy over a home whose client is of another line
+//   (0.15x), it does not hand off: it moves the home to what its site serves (souls#6898); `upgrade --rollback`: R18's `main`, then the daemons hand over.
 //   `ok` is the client step's: a Soul that could not cross is reported on its own, under `home.souls`.
 //   `upgrade --from [<folder>]`: a `soul` release unpacked on this machine (this copy's folder when none is named),
 //   checked and installed into a home that has a client already, before a world serves it (served.mjs installFrom).
 // - `god <verb> ...` runs the creator's command (`../src/creator/souls-god.mjs`); `god pair <world url> --creator
 //   <grant>` in a home with no client first installs it, as `pair` does.
 // - `version` prints this copy's version and, with no daemon, served.mjs `versionReport`: `{local, served, skill,
-//   copies, latest, behind}` from the site check kept 10 minutes and the skill's copies beside the home.
+//   copies, latest, behind}` from what the site serves now (asked afresh) and the skill's copies beside the home.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const say = (v) => process.stdout.write(JSON.stringify(v) + '\n');
@@ -57,8 +62,26 @@ function findHome(argv) {
   for (let dir = start; ; dir = dirname(dir)) {
     const h = join(dir, '.souls');
     if (existsSync(h)) return h;
-    if (dir === stop || dirname(dir) === dir) return besideHome();
+    if (dir === stop || dirname(dir) === dir) { beside = true; return besideHome(); }
   }
+}
+let beside = false;
+
+// souls#7061: on a disk that ignores case (macOS's by default) `~/souls` is any folder of that name the person keeps
+// (`Souls`, a game library, a checkout). A new home beside this copy is made only in a `souls` folder that is the
+// client's: one named `souls` exactly, holding nothing but the client under its names. Any other is refused, before
+// anything is written, with the folder as the person sees it. A folder with a `.souls` already is a home and is kept.
+function theirFolder(folder) {
+  const name = basename(folder);
+  if (name.toLowerCase() !== 'souls') return null;
+  let names, inside;
+  try { names = readdirSync(dirname(folder)); inside = readdirSync(folder); } catch { return null; }
+  // its name on the disk: the entry its parent lists, `souls` itself when there is one
+  const onDisk = names.includes(name) ? name : names.find((n) => n.toLowerCase() === name.toLowerCase()) ?? name;
+  const ours = /^(?:soul|eden|souls)\.mjs$|^\.soul\.mjs\.\d+\.tmp$|^\.DS_Store$/;
+  if (onDisk === 'souls' && inside.every((n) => ours.test(n))) return null;
+  const shown = (n) => dirname(folder) === real(homedir()) ? ['~', n].join('/') : join(dirname(folder), n);
+  return { code: 'home-folder-taken', detail: `${shown(onDisk)} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into a new folder, such as ${shown('.soul-client')}, and run it from there.` };
 }
 
 const num = (v) => v.split('.').map(Number);
@@ -72,6 +95,12 @@ const at = process.argv.indexOf('--home', 2);
 if (at >= 0 && process.argv[at + 1]) process.argv.splice(at, 2);
 const args = process.argv.slice(2);
 process.env.SOULS_HOME = home;
+const taken = beside && !existsSync(home) && theirFolder(dirname(home));
+if (taken) {
+  // said whole before the exit: a pipe on macOS is written later
+  await new Promise((done) => process.stdout.write(JSON.stringify({ ok: false, ...taken }) + '\n', done));
+  process.exit(1);
+}
 if (!existsSync(home)) {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   writeFileSync(join(home, '.gitignore'), "# A Souls home: its credentials and its Souls' own files. Never committed.\n*\n");
@@ -99,7 +128,11 @@ const theirs = real(self) !== real(installed) && versionIn(installed);
 // 5 Dec: numbers are compared within a line (LINE, build.mjs): an installed client of another line is the home's
 // choice and this copy hands off to it. `upgrade --from` installs this copy's release whatever the numbers say.
 const lineIn = (file) => { try { return /^const LINE = "([a-z][a-z0-9-]*)";$/m.exec(readFileSync(file, 'utf8'))?.[1] ?? null; } catch { return null; } };
-const explicit = args[0] === 'upgrade' && args.includes('--from');
+// souls#6898: and `upgrade` run by this copy over a home whose client is of another line (a souls-tree build, 0.15x; the
+// 2.36 client is never handed to) moves the home to what its site serves: the old client's own `upgrade` compares
+// numbers and never takes a lower one. Its rollback is the home's client's, as before.
+const crossLine = args[0] === 'upgrade' && !args.includes('--rollback') && lineIn(installed) !== LINE;
+const explicit = args[0] === 'upgrade' && (args.includes('--from') || crossLine);
 // souls#6423: the hand-off runs the home's client in this process, with the words it would have been started with, so a
 // stop sent to the command reaches the command. What it does decides the exit; nothing of this copy runs after it.
 const handOff = theirs && !explicit && (lineIn(installed) !== LINE || !newer(VERSION, theirs));
@@ -198,6 +231,21 @@ else if (args[0] === 'upgrade') {
     // souls#6415: this copy is checked against what the world serves before anything is installed.
     const mine = { version: VERSION, sha256: createHash('sha256').update(readFileSync(self)).digest('hex') };
     try { got = await (await served()).firstInstall({ home, url: site, mine }); } catch (e) { await refused(e); ready = false; }
+    // souls#7088: the start page's line run again on a home that has a client (this copy, just fetched, is newer than
+    // the home's): an upgrade in place, the one `upgrade` makes (checked against the home's world), before the command;
+    // never a second install. The command then runs in the home's client, the one checked, never this downloaded copy:
+    // a failed upgrade stops here, saying why, the home on its client and no Soul's process started by this copy.
+    if (ready && got === null && theirs && lineIn(installed) === LINE && newer(VERSION, theirs)) {
+      try { await (await served()).upgradeBundle({ home, version: theirs }); } catch (e) {
+        // souls#7103: and this copy, never checked against the world, is put back with the home's checked client (what
+        // `doctor --fix` does), so no later command runs it: a newer copy never hands off.
+        const tmp = join(dirname(self), `.${basename(self)}.${process.pid}.tmp`);
+        try { writeFileSync(tmp, readFileSync(installed), { mode: 0o755 }); renameSync(tmp, self); } catch { rmSync(tmp, { force: true }); }
+        await refused({ code: 'upgrade-failed', message: `this copy of the client is ${VERSION}, newer than the home's ${theirs}; the home and this copy stay on ${theirs} and nothing was started: run the command again later. Installing ${VERSION} failed: ${String(e.message ?? e).startsWith(e.code ?? '\0') ? '' : `${e.code ?? 'failed'}: `}${String(e.message ?? e).slice(0, 240)}` });
+        ready = false;
+      }
+      if (ready && !readFileSync(installed).equals(readFileSync(self))) { await handTo(installed); ready = false; }
+    }
     // #6304: a first install of another version than this copy removes this copy's unpacked files: the home's new
     // client, the world's, runs the command instead.
     if (got && got.client !== VERSION && existsSync(installed)) { await handTo(installed); ready = false; }
@@ -209,6 +257,8 @@ else if (args[0] === 'upgrade') {
     // The command runs when it is the script named; a module's own path has its symlinks resolved (/tmp, /var).
     process.argv[1] = real(join(root, god ? 'src/creator/souls-god.mjs' : ENTRY));
     if (god) process.argv.splice(2, 1);
-    await import(pathToFileURL(process.argv[1]).href);
+    // souls#7088: a listener that moves to another client imports this file with a query of its own; the command takes
+    // it too, so a client this process ran before (a rollback, a revert) runs afresh, not from Node's module cache.
+    await import(pathToFileURL(process.argv[1]).href + new URL(import.meta.url).search);
   }
 }

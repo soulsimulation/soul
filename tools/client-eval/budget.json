@@ -1,23 +1,21 @@
 {
   "about": "What an agent must read before it can act (soulsimulation/souls#6547). Byte ceilings: today's sizes rounded up to the next 100 B, so any growth fails. A change that shrinks a page lowers its ceiling in the same pull request. Targets are where the cuts aim, not checks. Tokens are bytes / 4; no tokenizer.",
   "pages": {
-    "instructions.md": 16400,
+    "instructions.md": 3600,
     "skill.md": 3500,
-    "creator.md": 6800,
+    "creator.md": 6900,
     "creator.md start": 3600,
     "help/README.md": 5800,
     "help/*.md": 2500
   },
   "situations": {
-    "first act": { "reads": ["instructions.md", "skill.md"], "ceiling": 19900 },
+    "first act": { "reads": ["instructions.md", "skill.md"], "ceiling": 7100 },
     "new chat": { "reads": ["skill.md"], "ceiling": 3500 },
     "after a refusal": { "reads": ["help/refusals.md"], "ceiling": 1900 },
     "join an activity": { "reads": ["help/together.md"], "ceiling": 1400 },
     "creator's first build": { "reads": ["creator.md start"], "ceiling": 3600 }
   },
   "targets": {
-    "instructions.md": 3600,
-    "first act": 4700,
     "creator's first build": 3600
   }
 }

@@ -16,6 +16,8 @@
 
 import { join, resolve } from 'node:path';
 import { findPlaywright, globalNodeModules, inWords, pageOf, parseShoot, playwrightRoots, shoot, withWorld } from '../shoot/shoot.mjs';
+import { state as setupState } from '../shoot/setup.mjs';
+import { commandPrefix } from '../cli/help-text.mjs';
 
 export const USAGE = 'where <x,z|name|id>  |  clear <x,z|name|id> --size WxD  |  free WxD --near <x,z|name|id>  [--page <url>]';
 /** How far around the point things are gathered, m; how far `free` searches, m; its step, m; a solid-less thing, m. */
@@ -296,14 +298,49 @@ export function whereOf(input) {
   };
 }
 
+/** The side of a cell of the plan's index, m; a box over more cells than WIDE_CELLS is checked by every footprint. */
+const CELL_M = 4, WIDE_CELLS = 1024;
+const boxOf = (pts) => pts.reduce((b, [x, z]) => [Math.min(b[0], x), Math.min(b[1], z), Math.max(b[2], x), Math.max(b[3], z)], [Infinity, Infinity, -Infinity, -Infinity]);
+const meets = (a, b) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+const cellsOf = (b) => [Math.floor(b[0] / CELL_M), Math.floor(b[1] / CELL_M), Math.floor(b[2] / CELL_M), Math.floor(b[3] / CELL_M)];
+const indexes = new WeakMap();
+/**
+ * What fills or holds ground in a gather's answer (its fills, then its rooms, in that order), each with its box, in a
+ * grid of CELL_M by box (souls#6733): a footprint is tested only against what its box meets, so `free` costs what the
+ * ground it searches holds, not the whole world. Built once per gather's fills and rooms.
+ */
+function indexOf(input) {
+  const had = indexes.get(input.fills);
+  if (had?.rooms === input.rooms) return had;
+  const items = [...input.fills.map((f) => ({ f, box: f.poly ? boxOf(f.poly) : [f.disc[0] - THING_M, f.disc[1] - THING_M, f.disc[0] + THING_M, f.disc[1] + THING_M] })),
+    ...input.rooms.map((r) => ({ r, box: boxOf(r.outline) }))];
+  const cells = new Map(), wide = [];
+  items.forEach((it, i) => {
+    it.i = i;
+    const [x0, z0, x1, z1] = cellsOf(it.box);
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > WIDE_CELLS) { wide.push(it); return; }
+    for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) {
+      const k = `${x},${z}`;
+      if (cells.has(k)) cells.get(k).push(it); else cells.set(k, [it]);
+    }
+  });
+  const ix = { rooms: input.rooms, cells, wide };
+  indexes.set(input.fills, ix);
+  return ix;
+}
+
 /** What fills a W x D footprint centred at `p` (axis-aligned), by id, the asked-about thing aside. */
 export function blocking(input, p, sz) {
-  const rect = rectOf(p, sz), out = new Map();
-  for (const f of input.fills) {
-    if (input.named && f.id === input.named.id) continue;
-    if (f.poly ? overlap(rect, f.poly) : discHits(rect, f.disc, THING_M)) out.set(f.id, named(f));
+  const rect = rectOf(p, sz), box = boxOf(rect), ix = indexOf(input), seen = new Set(ix.wide);
+  const [x0, z0, x1, z1] = cellsOf(box);
+  for (let x = x0; x <= x1; x++) for (let z = z0; z <= z1; z++) for (const it of ix.cells.get(`${x},${z}`) ?? []) seen.add(it);
+  const out = new Map();
+  for (const { f, r } of [...seen].filter((it) => meets(box, it.box)).sort((a, b) => a.i - b.i)) {
+    if (f) {
+      if (input.named && f.id === input.named.id) continue;
+      if (f.poly ? overlap(rect, f.poly) : discHits(rect, f.disc, THING_M)) out.set(f.id, named(f));
+    } else if (overlap(rect, r.outline)) out.set(r.id, { ...named(r), room: true });
   }
-  for (const r of input.rooms) if (overlap(rect, r.outline)) out.set(r.id, { ...named(r), room: true });
   return [...out.values()];
 }
 
@@ -569,14 +606,25 @@ export async function lookInWords(o, why, ask) {
  * daemon), the same thing in words from the copy, saying why there is no picture. With no creator here it answers
  * as `shoot` does.
  */
-export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw } = {}) {
+export async function runLook(args, { home, env = {}, cwd = process.cwd(), ask = null, pw, setup = {} } = {}) {
   const o = parseShoot(args);
   try {
     const page = pageOf(o, home, env);
     return await shoot(o, { page, out: resolve(cwd, o.out), profile: join(home, 'cache', 'shoot-browser'), roots: playwrightRoots(home, env, cwd), ...(pw !== undefined ? { pw } : {}) });
   } catch (e) {
     if (!WORDS_FOR.has(e.code)) throw e;
-    if (!ask) { if (e.code !== 'no-browser') throw e; return inWords(o, e.message, null); }
-    return lookInWords(o, `${e.code}: ${e.message}`, ask);
+    const step = e.code === 'no-browser' ? pictureStep(home, { env, cwd, ...setup }) : {};
+    if (!ask) { if (e.code !== 'no-browser') throw e; return { ...(await inWords(o, e.message, null)), ...step }; }
+    return { ...(await lookInWords(o, `${e.code}: ${e.message}`, ask)), ...step };
   }
+}
+
+/**
+ * souls#6931: with no browser to draw, the one setup step that makes the next look a picture, as `next` (the owner's
+ * yes, then `recordings setup --yes`), from `recordings setup`'s own reading of this computer; nothing when that finds
+ * pictures set up (the browser failed for another reason, which `why` says). `opts` stand in for the computer in tests.
+ */
+export function pictureStep(home, opts = {}) {
+  const s = setupState(home, { ...opts, prefix: commandPrefix() });
+  return s.ready ? {} : { next: `${s.next} Then run this look again: it writes the picture.` };
 }

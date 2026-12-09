@@ -13,7 +13,15 @@
 //                                                creator's token kept), 1 refused or declined, 2 no answer yet
 //   souls-god.mjs describe                       what is there (id, kind, parent) and what each kind admits
 //   souls-god.mjs describe <id>                  one thing: its kind and card, each frame it is in, its spot, its fields
-//                                                by name, its slots and what holds each, what is in it, its marks (R8b)
+//                                                by name, its slots and what holds each, what is in it, its marks (R8b),
+//                                                its place path (souls#6455: as `search` prints it)
+//   souls-god.mjs search <words> [--in <id or name>] [--verb <v>] [--state <word>] [--near <id>] [--limit n]
+//                                                the things, places, parts and Souls of the copy a Soul's `find` finds,
+//                                                ranked as it ranks them (the same function and index), each with its
+//                                                `path`, and at most 3 library `kinds` the words match; 8 rows and
+//                                                2,000 bytes unless --limit; metres from --near (souls#6455, search.mjs)
+//   souls-god.mjs who [--near <id>] [--within <m>]   the Souls in the world: where each is, what it is on and holds,
+//                                                from the copy: what an edit would be refused for (edit.in-use)
 //   souls-god.mjs map                            the world at a glance: the extent of what stands, its buildings, named
 //                                                things, roads and zones, each with its centre and size in metres (R8d)
 //   souls-god.mjs place <kind> --in <id> [--at x,y,z] [--slot n] [--title '<name>'] [--state name=v ...] [--stocked [n]]
@@ -25,6 +33,8 @@
 //   souls-god.mjs place <kind> --path '[[x,z],...]' [--width m] | --area '[[x,z],...]' | --rect cx,cz,w,d
 //                         | --circle cx,cz,r [--in <id>] [--field n=v ...]   a road or an area laid on the open ground
 //                                                (metres), as today's place by a shape
+//   souls-god.mjs place <kind> --at x,y,z --size <w>x<d>   a thing the size of the rectangle round --at (metres): an
+//                                                activity thing (a dance floor) holds the places that fit (souls#6480)
 //   souls-god.mjs move <id> --at x,y,z [--slot n]                                     to another spot, same parent
 //   souls-god.mjs move <id> --in <parent> [--at x,y,z]   into another parent: one batch removes it and places it again
 //                                                with its kind, words, state and marks; a new id (`moved`: was, now)
@@ -73,12 +83,27 @@
 //                                                define.no-tops (no kept answer: upload it again from here)
 //   souls-god.mjs define-kit <kit.json> [--ns <namespace>]   today's kit (a name and shapes in metres) as a record
 //                                                with geometry.parts (kit.mjs), then defined; namespace `kit` unless given
+//   souls-god.mjs define-activity <activity.json> [--ns <namespace>]   souls#7307: an activity from one short file
+//                                                (`souls-activity/1`, as content/activities holds them) written out as
+//                                                its record by the same writer (tools/entry/activity.mjs, carried from
+//                                                soulsimulation/souls), checked, then defined: its roles' places, links
+//                                                and join and leave forms; --ns puts it in your namespace
 //   souls-god.mjs upload <file.glb|png|jpg>     a model or a picture, through the world's check and hold point:
 //                                                {hash, state: allowed|held}; an allowed one is served at `url`; a
 //                                                model's walkable tops at its own size (#5916) as `tops: {version,
 //                                                floors, higher}` geometry.floors rows, or `tops: {refused, detail}`;
 //                                                a model's answer is kept in the home (uploads/<hash>.json) for
 //                                                define --tops: upload, then define --tops
+//   souls-god.mjs adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at x,z | --near <id>)]
+//                                                souls#6466: a model to a usable kind in one command: checked against
+//                                                the world's limits here, uploaded, a record with its bounds, one walk
+//                                                box and its floors; --like borrows a kind's forms and fits its seats
+//                                                and surfaces to the model's own tops (adopt.mjs); the record printed,
+//                                                kept in kinds-own/ to edit and define again, defined, then placed
+//   souls-god.mjs uploads                        the world's uploads (hash, format, bytes, state) and its quota (files,
+//                                                bytes, most_files, most_bytes; over it an upload is upload.quota)
+//   souls-god.mjs uploads remove <hash>          removes one no kind uses (upload.in-use names the kind that does);
+//                                                copies already served may stay in caches for up to a year
 //   souls-god.mjs check <any of these, or batch> ...   the same, checked on the copy only; nothing is sent
 //   souls-god.mjs export [file]                  every node of the world (not its Souls) to a file, world.souls.json
 //   souls-god.mjs import <file>                  such a file's nodes into this world, as edits, parents first
@@ -145,8 +170,9 @@
 //   place, move, set, remove, batch, check ... --claim <claim>   sent under a build claim: it builds only inside it,
 //                                                and others stay out of it until it is released
 //   souls-god.mjs build claim ... --helper [--ttl <minutes>]   the claim with a helper (#3727): a scoped token for a
-//                                                sub-agent, kept in a home of its own (SOULS_HOME=<that folder>);
-//                                                it builds only under that claim, and lapses after --ttl (default 120)
+//                                                sub-agent, kept as one more seat of this home (souls#6581), named
+//                                                with --creator c_<helper id>; it builds only under that claim, and
+//                                                lapses after --ttl (default 120)
 //   souls-god.mjs build rewind <build> --to <step> [--dry]   undoes every edit of the build after that step, newest
 //                                                first, while they are this daemon's newest (today's build rewind)
 //   souls-god.mjs event <room or ground id> '<words>' --when HH:MM|<world µs>us [--for <minutes>] [--at x,y,z]
@@ -156,6 +182,10 @@
 //                                                its parent at its spot, from now for an hour (or --for): the same
 //                                                edit, so one undo takes both; `whatson` lists it (souls#6475)
 //   souls-god.mjs announce <id> '<words>' [--for <minutes>]   the same notice at a thing already there
+//   souls-god.mjs event --programme <file.json> [--into <room or ground id>]   a programme in one edit (souls#6483):
+//                                                its item, and an item for each part linked part_of it and to its place
+//                                                ({"title", "parts": [{"title", "place": <thing id or name>, "in_min",
+//                                                "for_min"}]}, real minutes from now); one unknown place refuses it all
 //   souls-god.mjs about <id> [--title '<t>'] [--alias '<a>' ...] [--use '<use>' ...] [--what '<w>']
 //                         | --set '{"title":..,"aliases":[..],"uses":[..],"what":..}' | --clear
 //                                                a place's or a thing's title, aliases, uses (field 109: what one goes
@@ -227,17 +257,20 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join, resolve as absolute } from 'node:path';
+import { basename, dirname, join, resolve as absolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_PKG, call } from '../daemon/client.mjs';
-import { findHome, makeHome, readSeat, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
+import { CREDENTIALS, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
+import { withHomeLock } from '../home/lock.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
 import { CHECK_WITHIN_MS, readConfig, servedBy, servedIsNewer, siteOf } from '../upgrade/served.mjs';
 import { kitEntry } from './kit.mjs';
+import { expand, shortErrors } from '../../tools/entry/activity.mjs';
+import { parseEntry, validateEntry } from '../../tools/entry/format.mjs';
 import { F_HOURS, hoursRows } from '../schedule/hours.mjs';
 import { parseShoot } from '../shoot/shoot.mjs';
 import { copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED } from './space.mjs';
@@ -246,12 +279,14 @@ import { describeThing } from './thing.mjs';
 import { mapOf } from './map.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { inSession, recordEdit, sessionAct } from './session.mjs';
+import { adoptOf, runAdopt } from './adopt.mjs';
 import { recolorOf, runRecolor } from './recolor.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
+import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { needsKinds, reparentOps, stateOps } from './state.mjs';
 import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
@@ -262,6 +297,7 @@ export const VERBS = [
   'about',
   'access',
   'ack',
+  'adopt',
   'announce',
   'answer',
   'apply-batch',
@@ -274,6 +310,7 @@ export const VERBS = [
   'clone',
   'define',
   'define-kit',
+  'define-activity',
   'describe',
   'event',
   'expand',
@@ -310,6 +347,7 @@ export const VERBS = [
   'scene',
   'secret',
   'select',
+  'search',
   'set',
   'sky',
   'start',
@@ -322,10 +360,12 @@ export const VERBS = [
   'trace',
   'undo',
   'upload',
+  'uploads',
   'visitors',
   'weather',
   'welcome',
   'where',
+  'who',
   'zone',
   'zone-suggest',
 ];
@@ -335,7 +375,7 @@ const withScenes = () => Object.assign(FIX, SCENE_FIX);
 export const WORLD_VERBS = ['weather', 'sky', 'strike', 'land', 'time', 'expand', 'furnish', 'clone', 'select', 'arrival'];
 /** A world verb by its words, made on the daemon's copy (#3728): a place by its shape (a road or an area, on the
  *  open ground it knows) and `move --by`; `move --at` is G1's move. */
-const SHAPES = ['--path', '--area', '--rect', '--circle'];
+const SHAPES = ['--path', '--area', '--rect', '--circle', '--size'];
 const isWorld = (verb, words) => WORLD_VERBS.includes(verb) || PLACE_VERBS.includes(verb) || PART_VERBS.includes(verb) || (verb === 'place' && words.some((w) => SHAPES.includes(w))) || (verb === 'move' && words.includes('--by'));
 /** The verbs answered from the home's library of kinds, on this machine (#3696). */
 export const LIBRARY = new Set(['catalog', 'find', 'recommend', 'taxonomy']);
@@ -347,7 +387,8 @@ export const FIX = {
   'kind-words.kind-unknown': 'name a kind as find or catalog lists it, namespace and all (eden:bench)',
   'edit.not-the-creator': 'this token is not the world\'s creator\'s: pair with --creator <its creator grant>',
   'edit.kind-unknown': 'use a kind describe lists under kinds (your own kinds too, once defined); label needs eden:part, which a world made before it lacks',
-  'kind.invalid': 'a souls-entry/1 record as content/kinds holds them: whole numbers, sections it can hold (no roles), its kind loads',
+  'kind.invalid': 'a souls-entry/1 record as content/kinds holds them: whole numbers, sections it can hold, its kind loads',
+  'activity.invalid': 'a souls-activity/1 short file as content/activities holds them: fix each path the answer names',
   'kind.too-large': 'a record is at most 64 KiB and its bounds_mm at most 1 km: fewer parts, a shorter text or smaller bounds',
   'kind.effects': 'a form creates only a kind describe lists (its full name) into a slot that admits it (a kind with solids only into a hand), and timers that start each other wait 50 ms or more',
   'kind.audience': 'define a kind for everyone (no audience)',
@@ -362,6 +403,17 @@ export const FIX = {
   'upload.external-resource': 'export the GLB self-contained: every texture inside it',
   'upload.triangle-budget': 'at most 80,000 triangles: decimate it',
   'upload.off': 'this world takes no uploads',
+  'adopt.too-large': 'a model is at most 3,000,000 bytes: compress its textures or decimate it, then adopt it again',
+  'adopt.too-many-triangles': 'a model has at most 80,000 triangles: decimate it, then adopt it again',
+  'adopt.texture-too-large': 'textures are at most 2,048 px on a side: resize them, then adopt it again',
+  'adopt.no-seat': 'the kind you borrow has a seat, and a seat\'s height comes from the model: pick a model with a flat seat 0.35 to 0.55 m up, or adopt it without --like',
+  'adopt.held': 'tell the world\'s host the model waits for their review; once it is released, adopt it again',
+  'adopt.unknown-kind': 'find <words> names the kinds this home knows: borrow one of those with --like',
+  'adopt.name': 'name the kind in your own namespace: --name mine:<name>',
+  'upload.quota': 'the world holds its most uploads: list them (souls-god uploads) and remove one no kind uses (souls-god uploads remove <hash>)',
+  'upload.in-use': 'a kind names it as its model: define that kind again without it, or keep the file',
+  'upload.unknown': 'no upload by that hash: souls-god uploads lists the hashes this world holds',
+  'upload.unchecked': 'the world did not say which kinds use it: try again in a moment',
   'define.no-solids': 'add geometry.solids_mm to the record, its own walk boxes [[cx, cz, hx, hz, yaw_mdeg, y0, y1]] in mm (a deck\'s posts, a wall): floors are stood on only with them',
   'define.no-tops': 'upload the model again from here (souls-god upload <file.glb>), name its hash as looks.model "upload:<hash>", then define <record.json> --tops',
   'kit.invalid': 'a kit is {"name", "shapes": [{"kind", "at": [x,y,z] m, ...}]}, as today\'s define-kit',
@@ -626,7 +678,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     if (!args[0]) throw usage('remove <id>');
     return [{ op: 'remove', node: node(args[0]) }];
   }
-  if (verb === 'define' || verb === 'define-kit') return [{ op: 'define', name: 1, entry: definitionOf(verb, args).entry }];
+  if (verb === 'define' || verb === 'define-kit' || verb === 'define-activity') return [{ op: 'define', name: 1, entry: definitionOf(verb, args).entry }];
   throw usage(`one of ${VERBS.join(', ')}`);
 }
 
@@ -634,14 +686,31 @@ export function opsOf(verb, words, { related = false } = {}) {
 export function definitionOf(verb, words) {
   const args = [...words];
   const ns = takeOpt(args, '--ns');
-  if (args.length !== 1) throw usage(verb === 'define' ? 'define <record.json>' : 'define-kit <kit.json> [--ns <namespace>]');
+  if (args.length !== 1) throw usage(verb === 'define' ? 'define <record.json>' : `${verb} <${verb === 'define-kit' ? 'kit' : 'activity'}.json> [--ns <namespace>]`);
   let text;
   try { text = readFileSync(args[0], 'utf8'); } catch (e) { throw Object.assign(new Error(`${args[0]}: ${e.code ?? e.message}`), { code: 'file-unreadable' }); }
   let json;
   try { json = JSON.parse(text); } catch { throw Object.assign(new Error(`${args[0]} is not JSON`), { code: verb === 'define' ? 'kind.invalid' : 'kit.invalid' }); }
   if (verb === 'define') return { entry: text };
+  if (verb === 'define-activity') return { entry: JSON.stringify(activityRecord(text, args[0], ns)) };
   const { entry, not_carried } = kitEntry(json, ns ? { ns } : {});
   return { entry: JSON.stringify(entry), ...(not_carried.length ? { not_carried } : {}) };
+}
+
+/** souls#7307: the record a short activity file is written out as (tools/entry/activity.mjs), in namespace `ns` when
+ *  given; its own errors and the record's, each by path, refused as activity.invalid. */
+export function activityRecord(text, file, ns) {
+  const { entry: short, errors } = parseEntry(text);
+  const refuse = (errs) => Object.assign(new Error(`${file}: ${errs.map((e) => `${e.path || '(top)'}: ${e.reason}`).join('; ')}`), { code: 'activity.invalid', errors: errs });
+  if (!short || errors.length) throw refuse(errors);
+  if (ns !== undefined) short.kind = `${ns}:${String(short.kind).split(':').pop()}`;
+  const own = shortErrors(short);
+  if (own.length) throw refuse(own);
+  const name = basename(file);
+  const record = expand(short, /^[a-z0-9_-]+\.json$/.test(name) ? { from: `content/activities/${name}` } : {});
+  const wrong = validateEntry(record);
+  if (wrong.length) throw refuse(wrong.map((e) => ({ path: `record: ${e.path}`, reason: e.reason })));
+  return record;
 }
 
 // ---------------------------------------------------------------- souls#6468: an uploaded model's tops as floors
@@ -708,9 +777,76 @@ export function eventOps({ into, words, start, minutes = 60, at }) {
     fields: { [ENTRY.start]: start, [ENTRY.end]: start + minutes * MINUTE_US, [ENTRY.words]: { words } } }];
 }
 
+/** souls#6483: the most parts one programme file holds. */
+export const PROGRAMME_PARTS_MOST = 12;
+
+/**
+ * souls#6483: a programme file (`{"title", "parts": [{"title", "place", "in_min", "for_min"}]}`): a title, and each
+ * part's title, its place (a thing's id or name) and when, in real minutes from when it is posted.
+ */
+export function programmeOf(json) {
+  const how = 'a programme file is {"title", "parts": [{"title", "place": "<thing id or name>", "in_min", "for_min"}]}';
+  const line = (t) => typeof t === 'string' && t.trim() && t.length <= 200;
+  if (!json || typeof json !== 'object' || !line(json.title) || !Array.isArray(json.parts) || !json.parts.length) throw usage(how);
+  if (json.parts.length > PROGRAMME_PARTS_MOST) throw usage(`a programme has at most ${PROGRAMME_PARTS_MOST} parts`);
+  const parts = json.parts.map((p, i) => {
+    if (!p || !line(p.title) || !line(p.place)) throw usage(`part ${i + 1}: ${how}`);
+    if (!Number.isInteger(p.in_min) || p.in_min < 0 || p.in_min > 7 * 24 * 60) throw usage(`part ${i + 1}: in_min is whole minutes from now, 0 to a week`);
+    if (!Number.isInteger(p.for_min) || p.for_min < 1 || p.for_min > 7 * 24 * 60) throw usage(`part ${i + 1}: for_min is whole minutes, 1 to a week`);
+    return { title: p.title.trim(), place: p.place.trim(), in: p.in_min, for: p.for_min };
+  });
+  return { title: json.title.trim(), parts };
+}
+
+/**
+ * souls#6483: each part's place as a node of the copy (`describe`'s nodes): its id, else the one thing whose own name
+ * it is (case aside). One unknown or ambiguous place refuses the whole programme. → { ok, places: [id] } or a refusal.
+ */
+export function programmePlaces(parts, nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const places = [];
+  for (const p of parts) {
+    if (byId.has(p.place)) { places.push(p.place); continue; }
+    const named = nodes.filter((n) => typeof n.name === 'string' && n.name.toLowerCase() === p.place.toLowerCase());
+    if (named.length !== 1) {
+      return { ok: false, code: named.length ? 'programme.place-ambiguous' : 'programme.unknown-place',
+        detail: `${p.place} (${p.title}) ${named.length ? `names ${named.length} things: give an id` : 'is no id or name in this copy: describe lists them'}; nothing was posted`,
+        ...(named.length ? { choices: named.map((n) => n.id) } : {}) };
+    }
+    places.push(named[0].id);
+  }
+  return { ok: true, places };
+}
+
+/**
+ * souls#6483: the one batch that posts a programme: its own calendar item (from its first part's start to its last
+ * part's end), and one item for each part, linked `part_of` the programme's and `place` to the thing where it is. All
+ * are placed in `into` (the open ground unless given). `at`: each part's [start, end] in world µs.
+ */
+export function programmeOps({ title, parts, places, at, into }) {
+  const ns = ENTRY.kind.split(':')[0], start = Math.min(...at.map((a) => a[0])), end = Math.max(...at.map((a) => a[1]));
+  const item = (name, s, e, words) => ({ op: 'place', name, kind: ENTRY.kind, in: node(into), fields: { [ENTRY.start]: s, [ENTRY.end]: e, [ENTRY.words]: { words } } });
+  const ops = [item(1, start, end, title)], links = [];
+  let n = parts.length + 1;
+  parts.forEach((p, i) => {
+    ops.push(item(i + 2, at[i][0], at[i][1], p.title));
+    links.push({ op: 'link', name: ++n, type: `${ns}:part_of`, ends: [i + 2, 1], owner: 0, bare: true });
+    links.push({ op: 'link', name: ++n, type: `${ns}:place`, ends: [i + 2, node(places[i])], owner: 0, bare: true });
+  });
+  return [...ops, ...links];
+}
+
 /** `event`'s words: where, what, when (HH:MM, or world µs as `<n>us`), how long and the spot. */
 export function eventOf(words) {
   const args = [...words];
+  const programme = takeOpt(args, '--programme');
+  if (programme !== undefined) {
+    const into = takeOpt(args, '--into');
+    if (args.length || !programme) throw usage('event --programme <file.json> [--into <room or ground id>]');
+    let json;
+    try { json = JSON.parse(readFileSync(programme, 'utf8')); } catch (e) { throw Object.assign(new Error(`${programme}: ${e.code ?? 'not JSON'}`), { code: 'file-unreadable' }); }
+    return { programme: programmeOf(json), ...(into ? { into } : {}) };
+  }
   const when = takeOpt(args, '--when'), long = takeOpt(args, '--for'), at = takeOpt(args, '--at');
   const how = "event <room or ground id> '<words>' --when HH:MM|<world µs>us [--for <minutes>] [--at x,y,z]";
   if (args.length !== 2 || !args[1].trim() || !when) throw usage(how);
@@ -870,7 +1006,7 @@ export function worldVerbOf(verb, words) {
     weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], strike: ['at'], time: ['speed'],
     land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds'],
     expand: [], furnish: ['style'],
-    place: ['path', 'width', 'area', 'rect', 'circle', 'in'],
+    place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
     move: ['by', 'yaw'],
     clone: ['at', 'count', 'step', 'yaw'],
     select: ['kind', 'name', 'in', 'area', 'near', 'radius', 'by', 'yaw'],
@@ -899,8 +1035,15 @@ export function worldVerbOf(verb, words) {
   if (verb === 'place') {
     const fields = Object.fromEntries(takeAll(args, '--field').map((f) => { const [n, v] = f.split('='); return [n, valueOf(v)]; }));
     if (Object.keys(fields).length) out.fields = fields;
-    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r [--in <id>] [--field n=v]');
+    if (args.length !== 1) throw usage('place <kind> --path \'[[x,z],...]\' [--width m] | --area \'[[x,z],...]\' | --rect cx,cz,w,d | --circle cx,cz,r | --at x,y,z --size <w>x<d> [--in <id>] [--field n=v]');
     out.kind = args.shift();
+    // souls#6480: `--at x,y,z --size <w>x<d>` (metres) is the thing's outline, the rectangle `--rect` writes round it;
+    // an activity thing's places are laid out in it, as many as fit
+    if (out.size !== undefined || out.at !== undefined) {
+      out.rect = sizedOf(out).rect;
+      delete out.at;
+      delete out.size;
+    }
   }
   if (verb === 'move') {
     if (!args.length) throw usage('move <id> [<id> ...] --by dx,dz [--yaw r]');
@@ -918,6 +1061,21 @@ export function worldVerbOf(verb, words) {
   }
   if (args.length) throw usage(`${verb}: unknown words ${args.join(' ')}`);
   return out;
+}
+
+/** The least side of a `--size`, metres: the room one standing body takes (a standard body's clearance). */
+export const SIZE_LEAST_M = 0.56;
+
+/** souls#6480: `--at x,y,z --size <w>x<d>` (metres) as the `--rect cx,cz,w,d` it writes; a size under one place's, or
+ *  either flag alone, or with another shape, is refused. */
+export function sizedOf({ at, size, path, area, rect, circle }) {
+  const how = 'place <kind> --at x,y,z --size <w>x<d> (metres, each side at least ' + SIZE_LEAST_M + ')';
+  if (at === undefined || size === undefined || [path, area, rect, circle].some((v) => v !== undefined)) throw usage(how);
+  const m = /^(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)$/.exec(String(size)), p = String(at).split(',').map(Number);
+  if (!m || p.length !== 3 || !p.every(Number.isFinite)) throw usage(how);
+  const [w, d] = [Number(m[1]), Number(m[2])];
+  if (w < SIZE_LEAST_M || d < SIZE_LEAST_M) throw usage(`a size of ${w}x${d} m holds no one: ${how}`);
+  return { rect: `${p[0]},${p[2]},${w},${d}` };
 }
 
 /** The daemon request the arguments make, and the creator named. */
@@ -965,6 +1123,9 @@ export function requestOf(argv) {
     return { start: true, within: w >= 0 ? Number(rest[w + 1]) : undefined };
   }
   if (LIBRARY.has(verb)) return { library: verb, args: rest, creator };
+  // souls#6455: the Soul's `find` on the creator's copy, with paths and library kinds; the Souls and what they use
+  if (verb === 'search') return { search: searchRequest(rest), creator };
+  if (verb === 'who') return { req: whoRequest(rest), creator };
   // A creator's look (#3699 reads; today's `look --at <ref>`): G10's shot, checked here so a usage is answered at once.
   if (verb === 'look') {
     const how = 'look <place|thing|soul|id> [--eyes] [--out f.png|.jpg] [--size WxH] [--page <url>]';
@@ -1019,9 +1180,16 @@ export function requestOf(argv) {
     if (rest.length > 1 || (verb === 'import' && !rest[0])) throw usage(`${verb} ${verb === 'import' ? '<file>' : '[file]'}`);
     return { req: { op: verb, file: absolute(rest[0] ?? 'world.souls.json') }, creator };
   }
+  if (verb === 'adopt') return { adopt: adoptOf(rest), creator };
   if (verb === 'upload') {
     if (rest.length !== 1 || !/\.(glb|png|jpe?g)$/i.test(rest[0])) throw usage('upload <file.glb|png|jpg>');
     return { req: { op: 'upload', path: absolute(rest[0]) }, creator };
+  }
+  // souls#6471: the world's uploads and its quota; one removed by hash
+  if (verb === 'uploads') {
+    if (rest.length === 0) return { req: { op: 'uploads' }, creator };
+    if (rest.length === 2 && rest[0] === 'remove' && /^1220[0-9a-f]{64}$/.test(rest[1])) return { req: { op: 'uploads', remove: rest[1] }, creator };
+    throw usage('uploads | uploads remove <hash, 1220 and 64 hex digits, as uploads lists it>');
   }
   // R8c: what happened at a place, to a thing or a Soul, from the world's public history (the daemon's R16 answer)
   if (verb === 'history') return { req: historyOf(rest), creator };
@@ -1328,14 +1496,14 @@ export async function runBuild(b, ask, mint) {
     area = areaOf(rows);
   }
   const id = `c:k${randomBytes(4).toString('hex')}`; // a name part starts with a letter
-  // A helper (#3727): minted first, so the claim names it; its token goes to its own home, never to this output.
+  // A helper (#3727): minted first, so the claim names it; its token goes to this home's seats, never to this output.
   const h = b.helper ? await mint(b.ttl, id) : null;
   const out = await set(F_CLAIMS, [...rowsIn(root.fields[F_CLAIMS]), [id, named('part', b.part), ...area, ...(h ? [`helper:h${h.helper}`] : [])]]);
   if (out.ok === false) return out;
   return {
     ...out, claim: { id, part: slug(b.part), area: area.map(metres), ...(h ? { helper: h.helper } : {}) },
-    then: h ? `give the helper SOULS_HOME=${h.home}: its souls-god sends every edit under ${id}, inside it only, for ${h.minutes} minutes` : `send its edits with --claim ${id}`,
-    ...(h ? { helper: { home: h.home, expires_in: h.expires_in } } : {}),
+    then: h ? helperLine(h, id) : `send its edits with --claim ${id}`,
+    ...(h ? { helper: { creator: h.seat, expires_at: h.expires_at, expires_in: h.expires_in } } : {}),
   };
 }
 
@@ -1362,9 +1530,46 @@ export const withFix = (out) => (out?.ok === false && FIX[out.code] ? { ...out, 
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
 
 /**
- * A helper for a claim (#3727): the gateway mints a creator-scope token that lapses after `minutes`, and it is kept in
- * a home of its own beside this one (`helpers/<claim>/`, as `.souls` is): its config, the world's kinds, the token and
- * the claim it builds under. The token is printed nowhere.
+ * souls#6581: the words for the sub-agent: the one command shape with this helper's seat, what it may do, when it
+ * lapses, and that it guards against a helper's mistakes only (the god's seat is in the same home).
+ */
+export const helperLine = (h, claim) => `give the helper this line: ${commandPrefix()} god <verb> ... --creator ${h.seat}. `
+  + `Every edit it sends with that seat goes under ${claim}, inside it only, until ${h.expires_at} (${h.minutes} minutes). `
+  + 'A guard against a helper\'s mistakes, not a lock: anything that can read this home can use the god\'s seat too.';
+
+/** souls#6581: the helpers' seats this home holds, `{c_<helper id>: {claim, creator, world, expires_at}}`. */
+export const HELPERS = 'helpers.json';
+const HELPER_SEAT = /^c_[0-9a-f]{32}-\d+$/;
+export function helpersOf(home) {
+  try { return JSON.parse(readFileSync(join(home, HELPERS), 'utf8')) ?? {}; } catch { return {}; }
+}
+
+/** credentials.json read whole: a file that does not parse is refused, never written over. */
+function credentialsOf(home) {
+  try { return JSON.parse(readFileSync(join(home, CREDENTIALS), 'utf8')); } catch (e) {
+    if (e.code === 'ENOENT') return {};
+    throw Object.assign(new Error(`${CREDENTIALS} cannot be read`), { code: 'home-unreadable' });
+  }
+}
+
+/** Written whole, mode 600, and renamed over the old one, as the pairing writes credentials.json. */
+function putPrivate(file, value) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, file);
+}
+
+/** The home's seats and helpers changed together, under the home's lock (`home/lock.mjs`). */
+function withSeats(home, fn) {
+  const done = withHomeLock(home, 'credentials', () => { fn(credentialsOf(home), helpersOf(home)); return true; });
+  if (!done) throw Object.assign(new Error('another command is changing this home\'s seats: try again'), { code: 'home-busy' });
+}
+
+/**
+ * A helper for a claim (#3727): the gateway mints a creator-scope token that lapses after `minutes`. souls#6581: it is
+ * one more seat of this home, `c_<helper id>` in credentials.json for the same world, and the claim it builds under is
+ * kept beside it in helpers.json. The token is printed nowhere.
  */
 export async function mintHelper(home, creator, minutes, claim) {
   const seat = readSeat(home, creator);
@@ -1379,18 +1584,85 @@ export async function mintHelper(home, creator, minutes, claim) {
   const r = await fetch(url, { method: 'POST', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
   const got = await r.json().catch(() => ({}));
   if (!r.ok || typeof got.token !== 'string') throw Object.assign(new Error(`the gateway refused a helper (${r.status})`), { code: got.refused ?? 'helper-refused' });
-  const at = join(home, 'helpers', bare(claim));
-  mkdirSync(join(at, 'kinds'), { recursive: true, mode: 0o700 });
-  writeFileSync(join(at, 'config.json'), JSON.stringify({ worlds: { [seat.world]: world } }));
-  writeFileSync(join(at, 'credentials.json'), JSON.stringify({ souls: { [`c_${got.helper}`]: { [seat.world]: { token: got.token } } } }), { mode: 0o600 });
-  writeFileSync(join(at, 'helper.json'), JSON.stringify({ claim, creator, expires_in: got.expires_in }));
-  try { writeFileSync(join(at, 'kinds', `${seat.world}.kinds`), readFileSync(join(home, 'kinds', `${seat.world}.kinds`))); } catch { /* no kinds kept */ }
-  return { helper: got.helper, home: at, expires_in: got.expires_in, minutes: Math.round(got.expires_in / 60) };
+  // A seat the gateway names is a new creator seat of this home: never another shape, never one this home holds.
+  const id = `c_${got.helper}`, expires_at = new Date(Date.now() + got.expires_in * 1000).toISOString();
+  if (!HELPER_SEAT.test(id)) throw Object.assign(new Error('the gateway named the helper in a shape that is not a creator seat'), { code: 'helper-seat-malformed' });
+  withSeats(home, (creds, helpers) => {
+    if (Object.hasOwn(creds.souls ?? {}, id) || Object.hasOwn(helpers, id)) throw Object.assign(new Error(`this home already holds seat ${id}`), { code: 'helper-seat-taken' });
+    putPrivate(join(home, CREDENTIALS), { ...creds, souls: { ...creds.souls, [id]: { [seat.world]: { token: got.token } } } });
+    putPrivate(join(home, HELPERS), { ...helpers, [id]: { claim, creator, world: seat.world, expires_at } });
+  });
+  return { helper: got.helper, seat: id, expires_at, expires_in: got.expires_in, minutes: Math.round(got.expires_in / 60) };
 }
 
-/** The claim a helper's home builds under (#3727), if this is one. */
-function helperClaim(home) {
+/**
+ * souls#6466: an adopted kind placed: on the open ground at `where.at` (metres), or `--near` a thing (souls#6463,
+ * resolved on the copy's plan with the new record's footprint), as `place` sends it.
+ */
+async function placeAdopted(kind, record, where, ask, home, creator) {
+  const d = await ask({ op: 'describe' }, 15_000);
+  if (d.ok === false) return d;
+  let words;
+  if (where.near !== undefined) words = ['place', kind, '--near', where.near];
+  else {
+    const ground = (d.nodes ?? []).find((n) => /:ground$/.test(String(n.kind).split('@')[0]));
+    if (!ground) return { ok: false, code: 'place.no-ground', detail: 'this world has no open ground to place it on: use --near <id>' };
+    words = ['place', kind, '--in', ground.id, '--at', `${where.at[0]},0,${where.at[1]}`];
+  }
+  const p = requestOf(words);
+  let req = p.req, chose;
+  try {
+    if (p.relation) {
+      const s = await ask({ op: 'space' }, 15_000);
+      if (s.ok === false) return s;
+      ({ chose, ...req } = resolve(p.req, p.relation, { ...d, space: s.nodes ?? [], entries: { ...kindsIn(join(home, 'kinds')), [kind]: record } }));
+    }
+  } catch (e) { return { ok: false, code: e.code ?? 'place.failed', detail: e.message, ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }; }
+  const scoped = helperClaim(home, creator);
+  if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
+  const answer = await ask(req);
+  recordEdit(home, req, answer);
+  return { ...answer, ...(chose ? { chose } : {}) };
+}
+
+/**
+ * The claim seat `creator` builds under (#3727): a helper's, from helpers.json (souls#6581). An older helper's home of
+ * its own (`helpers/<claim>/`, named by SOULS_HOME) still says it in its helper.json.
+ */
+export function helperClaim(home, creator) {
+  const kept = helpersOf(home)[creator]?.claim;
+  if (kept) return kept;
   try { return JSON.parse(readFileSync(join(home, 'helper.json'), 'utf8')).claim; } catch { return undefined; }
+}
+
+/** The god's seats: every creator seat of this home but its helpers', which only `--creator` names (souls#6581). */
+export function godSeats(home) {
+  const helpers = helpersOf(home);
+  return soulsWithTokens(home).filter((id) => id.startsWith('c_') && !Object.hasOwn(helpers, id));
+}
+
+/**
+ * souls#6581: the helpers' seats that lapsed, or, of world `world`'s helpers, those whose claim is no longer live
+ * (`live`, that world's claims' ids, when known) or was just released (`ended`), taken out of this home: their daemons
+ * stopped, their tokens and folders removed. Another world's helpers are judged by their lapse only. The ids removed.
+ */
+export async function dropHelpers(home, { world = null, live = null, ended = null, now = Date.now() } = {}) {
+  const gone = Object.entries(helpersOf(home))
+    .filter(([, h]) => !(Date.parse(h?.expires_at) > now) || (h.world === world && ((live && !live.includes(h.claim)) || h.claim === ended)))
+    .map(([id]) => id);
+  if (!gone.length) return [];
+  withSeats(home, (creds, helpers) => {
+    const souls = { ...creds.souls };
+    for (const id of gone) { delete souls[id]; delete helpers[id]; }
+    putPrivate(join(home, CREDENTIALS), { ...creds, souls });
+    putPrivate(join(home, HELPERS), helpers);
+  });
+  for (const id of gone) {
+    // A daemon answers `stop` after its last write into the home; one that is not running has nothing to stop.
+    await request(runtimeOf(home, id).socket, { op: 'stop' }, 3000).catch(() => {});
+    rmSync(join(home, 'souls', id), { recursive: true, force: true });
+  }
+  return gone;
 }
 
 /**
@@ -1537,7 +1809,7 @@ export async function runLayer(l, ask) {
 
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
-export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
+export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
 export const creatorPageText = (topic) => (CREATOR_PAGES.includes(topic) && existsSync(join(CREATOR_PAGES_DIR, `${topic}.md`)) ? readFileSync(join(CREATOR_PAGES_DIR, `${topic}.md`), 'utf8') : null);
 /** `help` with no topic: a line per page, `help <topic>: <its When: line>`. */
@@ -1596,13 +1868,14 @@ if (isMain(import.meta.url)) {
     if (asked.look || asked.space) {
       // The picture needs no creator. The words with no picture, and where, clear and free, come from the creator's
       // copy (the daemon's `space`) when the home has a creator, with no browser (#5006 finding 5).
-      const creators = soulsWithTokens(home).filter((id) => id.startsWith('c_'));
+      const creators = godSeats(home);
       const who = asked.creator ?? (creators.length === 1 ? creators[0] : null);
       const ask = who ? (r) => call(home, who, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 30_000 }) : null;
       out(asked.look ? await runLook(asked.look, { home, env: process.env, ask }) : await runSpace(asked.space, asked.args, { home, env: process.env, ask }));
       process.exit(0);
     }
-    const creators = soulsWithTokens(home).filter((id) => id.startsWith('c_'));
+    // souls#6581: with no --creator, the god's seat, never a helper's
+    const creators = godSeats(home);
     let creator = asked.creator ?? (creators.length === 1 ? creators[0] : undefined);
     if (asked.scene?.act === 'list') { out(await runScene(asked.scene, null, { mine: homeScenes(home) })); process.exit(0); }
     if (asked.library) {
@@ -1632,7 +1905,18 @@ if (isMain(import.meta.url)) {
       }
       process.exit();
     }
-    if (asked.event) {
+    if (asked.event?.programme) {
+      // souls#6483: the places by id or name on the creator's copy, each part's times on its clock, then one edit.
+      const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
+      const d = await ask({ op: 'describe' });
+      const found = d.ok === false ? d : programmePlaces(e.programme.parts, d.nodes ?? []);
+      const into = e.into ?? (d.nodes ?? []).find((n) => /:ground$/.test(String(n.kind).replace(/@.*$/, '')))?.id;
+      const when = found.ok === false ? found : !into ? { ok: false, code: 'programme.no-ground', detail: 'no open ground in this copy: give --into <room or ground id>' }
+        : await ask({ op: 'when', in: e.programme.parts.flatMap((p) => [p.in, p.in + p.for]) });
+      if (when.ok === false) { out(withFix(when)); process.exit(1); }
+      const at = e.programme.parts.map((_, i) => [when.worldUs[2 * i], when.worldUs[2 * i + 1]]);
+      asked.req = { op: 'edit', ops: programmeOps({ ...e.programme, places: found.places, at, into }) };
+    } else if (asked.event) {
       // HH:MM is its next one on the world's published calendar, read from the creator's copy.
       const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
       const when = e.start === undefined ? await ask({ op: 'when', at: e.when }) : { ok: true, worldUs: e.start };
@@ -1710,9 +1994,17 @@ if (isMain(import.meta.url)) {
     if (req?.ops) {
       try { req = { ...req, ops: withJoins(req.ops, kindsIn(join(home, 'kinds'))) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'edit.batch', detail: e.message })); process.exit(1); }
     }
-    // A helper's home sends every edit under its claim (#3727).
-    const scoped = helperClaim(home);
+    // A helper's seat sends every edit under its claim (#3727, souls#6581).
+    const scoped = helperClaim(home, creator);
     if (scoped && req && (req.op === 'edit' || req.op === 'check') && req.claim === undefined) req = { ...req, claim: scoped };
+    if (asked.adopt) {
+      // souls#6466: a model to a usable kind: uploaded, defined, then placed when asked
+      const said = await runAdopt(asked.adopt, { home, ask, library: libraryOf(home, worldsOf(home, creator)[0]), keepUpload, withTops,
+        place: (kind, record, where) => placeAdopted(kind, record, where, ask, home, creator) });
+      out(withFix(said));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
     if (asked.named) {
       // A reviewed named batch (named.mjs): each op's outcome a line, then the summary.
       const { runNamed } = await import('./named.mjs');
@@ -1743,10 +2035,19 @@ if (isMain(import.meta.url)) {
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
+    if (asked.search) {
+      // souls#6455: the daemon's `find` on this copy (never a second index), then its kinds from the home's library
+      const said = searchAnswer(asked.search, await ask(asked.search, 15_000), libraryOf(home, worldsOf(home, creator)[0]));
+      out(withFix(said));
+      if (said.ok === false) process.exitCode = 1;
+      process.exit();
+    }
     if (asked.thing !== undefined) {
       const d = await ask({ op: 'describe' }, 15_000), f = d.ok === false ? null : await ask({ op: 'fields', node: asked.thing }, 15_000);
       const said = d.ok === false ? d : f.ok === false ? f : describeThing(asked.thing, d, f.fields, kindsIn(join(home, 'kinds')));
       if (Array.isArray(said.at)) said.at = said.at.map(metres); // printed in metres, as every position (#4700)
+      // souls#6455: its place path, as `search` prints it (the copy's `find`, by its id)
+      if (said.ok !== false) { const p = (await ask({ op: 'find', words: asked.thing, path: true, limit: 1, kinds: true }, 15_000)).found?.[0]; if (p?.id === said.id && p.path) said.path = p.path; }
       out(withFix(said));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
@@ -1768,6 +2069,12 @@ if (isMain(import.meta.url)) {
     req = inSession(home, req);
     const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req);
     recordEdit(home, req, answer);
+    // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
+    const act = asked.build?.act;
+    if (req?.op === 'status' || (answer.ok !== false && (act === 'claims' || act === 'release'))) {
+      const removed = await dropHelpers(home, { world: worldsOf(home, creator)[0] ?? null, live: act === 'claims' ? answer.claims.map((c) => c.id) : null, ended: act === 'release' ? asked.build.claim : null });
+      if (removed.length) asked.say = { ...asked.say, helpers_removed: removed };
+    }
     // souls#6468: a model's answer is kept in the home by its hash, for define --tops
     if (req?.op === 'upload') asked.say = { ...asked.say, ...keepUpload(home, answer) };
     // souls#6464: a move into another parent gives the thing a new id, said plainly
@@ -1777,7 +2084,8 @@ if (isMain(import.meta.url)) {
     out(withFix({ ...answer, ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
-    out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}) }));
+    out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
+      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}) }));
     process.exitCode = 1;
   }
 }

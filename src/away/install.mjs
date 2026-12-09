@@ -10,17 +10,22 @@ import { dirname, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { area } from './state.mjs';
 import { FOLDER_COPIES } from '../upgrade/writes.mjs';
+import { HARNESSES, harnessOf } from '../help/harness.mjs';
 const execFileAsync = promisify(execFile);
 const xml = (s) => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 const unit = (s) => '"' + String(s).replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%').replaceAll('\n', '\\n') + '"';
-/** The agent harness this runs in. `unknown` (#5950, for a feedback note): 'unknown' when none is detected, no throw. */
+/** The agent harness this runs in, read from the one table of apps (../help/harness.mjs, souls#7102): the app the
+ * help pages find, by Away's name for it. `unknown` (#5950, for a feedback note): 'unknown' when Away runs no such
+ * app, no throw. */
 export function detectHarness(env = process.env, explicit, { unknown = false } = {}) {
-  if (explicit && ['claude', 'codex'].includes(explicit)) return explicit;
-  if (explicit) throw Object.assign(new Error('Supported away harnesses are claude and codex.'), { code: 'away-harness' });
-  if (env.CLAUDECODE) return 'claude';
-  if (env.CODEX_THREAD_ID || env.CODEX_SANDBOX) return 'codex';
+  const runs = HARNESSES.filter((h) => h.away), names = runs.map((h) => h.away).join(' or ');
+  if (explicit && runs.some((h) => h.away === explicit)) return explicit;
+  if (explicit) throw Object.assign(new Error(`Supported away harnesses are ${names}.`), { code: 'away-harness' });
+  const app = harnessOf(env);
+  if (app.away) return app.away;
   if (unknown) return 'unknown';
-  throw Object.assign(new Error('Cannot detect your agent harness. Run away on --harness claude or --harness codex after owner consent in chat.'), { code: 'away-harness' });
+  const seen = app.page === 'other' ? 'Cannot detect your agent harness' : `Away does not run in ${app.label} yet`;
+  throw Object.assign(new Error(`${seen}. Run away on ${runs.map((h) => `--harness ${h.away}`).join(' or ')} after owner consent in chat.`), { code: 'away-harness' });
 }
 async function command(exec, name, args, missingOkay = false) {
   try {
@@ -38,11 +43,17 @@ export function launchAgents(env = process.env) {
   if (env.NODE_TEST_CONTEXT) throw Object.assign(new Error('A test must pass agentsDir; the real LaunchAgents folder is refused under test.'), { code: 'away-test-launchagents' });
   return join(homedir(), 'Library', 'LaunchAgents');
 }
-function jobOf({ home, platform = process.platform, agentsDir }) {
-  const key = createHash('sha256').update(home).digest('hex').slice(0, 12), id = `game.soul.away.${key}`;
-  const dir = platform === 'darwin' ? agentsDir ?? launchAgents() : join(area(home), 'jobs');
-  if (!['darwin', 'linux', 'win32'].includes(platform)) throw Object.assign(new Error('Away supports macOS, Linux systemd user timers and Windows Task Scheduler.'), { code: 'away-os' });
-  return { id, platform, file: join(dir, platform === 'darwin' ? `${id}.plist` : platform === 'linux' ? `${id}.timer` : `${id}.xml`), ...(platform === 'linux' ? { service: join(dir, `${id}.service`) } : {}) };
+/** souls#7216: the start entry's folder in the home: its launcher, and on Linux and Windows its unit or task file. */
+export const startArea = (home) => join(home, 'startup');
+/** One scheduler entry of a home. `kind` 'away' is Away's job, each minute; 'start' (souls#7216) the start entry,
+ * once as the owner logs in after the computer starts. */
+function jobOf({ home, platform = process.platform, agentsDir, kind = 'away' }) {
+  const key = createHash('sha256').update(home).digest('hex').slice(0, 12), id = `game.soul.${kind}.${key}`;
+  if (!['darwin', 'linux', 'win32'].includes(platform)) throw Object.assign(new Error(kind === 'away' ? 'Away supports macOS, Linux systemd user timers and Windows Task Scheduler.' : 'Starting with the computer is for macOS (launchd), Linux (a systemd user unit) and Windows (Task Scheduler).'), { code: kind === 'away' ? 'away-os' : 'startup-os' });
+  const launch = kind === 'away' ? area(home) : startArea(home);
+  const dir = platform === 'darwin' ? agentsDir ?? launchAgents() : kind === 'away' ? join(launch, 'jobs') : launch;
+  const ext = platform === 'darwin' ? 'plist' : platform === 'linux' ? (kind === 'away' ? 'timer' : 'service') : 'xml';
+  return { id, platform, kind, launch, file: join(dir, `${id}.${ext}`), ...(platform === 'linux' && kind === 'away' ? { service: join(dir, `${id}.service`) } : {}) };
 }
 /** Why the launcher could not start the dispatcher (`away-node-missing`, `away-client-missing`), or null. */
 export const launchErrorFile = (home) => join(area(home), 'launch-error.json');
@@ -58,29 +69,29 @@ const cmd = (s) => String(s).replaceAll('%', '%%');
  * `soul.mjs` (or its earlier name, `eden.mjs` or `souls.mjs`: the served client, which hands off to the home's own).
  * When neither is found it writes the reason to `away/launch-error.json`, which `away status` shows as the resting reason; a launch that resolves both clears it.
  */
-export function writeLauncher({ home, platform = process.platform, node = process.execPath, script, path = process.env.PATH ?? '' }) {
-  mkdirSync(area(home), { recursive: true, mode: 0o700 });
-  const errorFile = launchErrorFile(home), entry = join(area(home), 'launch.mjs');
+export function writeLauncher({ home, platform = process.platform, node = process.execPath, script, path = process.env.PATH ?? '', dir = area(home), run = ['away', 'dispatch'] }) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const errorFile = join(dir, 'launch-error.json'), entry = join(dir, 'launch.mjs');
   // #5893: a served client's own unpacked file is its version's; after an upgrade the previous one is still kept, so
   // the job takes the home's installed client (`bin/eden.mjs`), which runs whichever version is current.
   const unpacked = script && clientOf(script).version !== null;
   const clients = [...new Set([unpacked ? join(home, 'bin', 'eden.mjs') : script, ...FOLDER_COPIES.map((n) => join(folderOf(home), n))].filter(Boolean))];
-  writeFileSync(entry, `// Written by away on. Finds the current client, then runs one away dispatch.
+  writeFileSync(entry, `// Written by the client's installer. Finds the current client, then runs \`${run.join(' ')}\` once.
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 const home = ${JSON.stringify(home)}, errorFile = ${JSON.stringify(errorFile)};
 const client = ${JSON.stringify(clients)}.find((f) => existsSync(f));
 if (!client) { writeFileSync(errorFile, JSON.stringify({ reason: 'away-client-missing', at: Date.now() }) + '\\n', { mode: 0o600 }); process.exit(1); }
 rmSync(errorFile, { force: true });
-process.exit(spawnSync(process.execPath, [client, '--home', home, 'away', 'dispatch'], { stdio: 'inherit' }).status ?? 1);
+process.exit(spawnSync(process.execPath, [client, '--home', home, ...${JSON.stringify(run)}], { stdio: 'inherit' }).status ?? 1);
 `, { mode: 0o600 });
   const missing = JSON.stringify({ reason: 'away-node-missing' });
   if (platform === 'win32') {
-    const file = join(area(home), 'launch.cmd');
+    const file = join(dir, 'launch.cmd');
     writeFileSync(file, `@echo off\r\nset "PATH=${cmd(path)}"\r\nset "SOULS_NODE=${cmd(node)}"\r\nif not exist "%SOULS_NODE%" set "SOULS_NODE="\r\nif not defined SOULS_NODE for %%N in (node.exe) do set "SOULS_NODE=%%~$PATH:N"\r\nif not defined SOULS_NODE (\r\n  >"${cmd(errorFile)}" echo ${missing}\r\n  exit /b 1\r\n)\r\n"%SOULS_NODE%" "${cmd(entry)}"\r\n`, { mode: 0o600 });
     return { file, program: 'cmd.exe', args: ['/d', '/s', '/c', `""${file}""`] };
   }
-  const file = join(area(home), 'launch.sh');
+  const file = join(dir, 'launch.sh');
   writeFileSync(file, `#!/bin/sh\nPATH=${sh(path)}; export PATH\nnode=${sh(node)}\n[ -x "$node" ] || node=$(command -v node) || node=\nif [ -z "$node" ]; then printf '%s\\n' ${sh(missing)} > ${sh(errorFile)}; exit 1; fi\nexec "$node" ${sh(entry)}\n`, { mode: 0o700 });
   return { file, program: '/bin/sh', args: [file] };
 }
@@ -113,9 +124,46 @@ export async function installJob({ home, platform = process.platform, exec = exe
   }
   return { ...job, approval: 'If your operating system asks permission for background work, approve this Souls job. No work can run while this computer is asleep.' };
 }
+/** souls#7216: the home's start entry, where it is or would be. */
+export const startJobOf = ({ home, platform = process.platform, agentsDir }) => jobOf({ home, platform, agentsDir, kind: 'start' });
+/**
+ * souls#7216: the start entry, written on the owner's yes. As the owner logs in after the computer starts, the OS runs
+ * the home's launcher once, which runs `automation startup run`: the Souls' background processes, and nothing else (no
+ * model, no turn). macOS: a LaunchAgent that runs at load (AbandonProcessGroup, so the processes it starts outlive it);
+ * Linux: a systemd user service wanted by the login's default target (KillMode=process, the same); Windows: a task at
+ * the owner's logon. `removeJob({ job: startJobOf(...) })` takes it away.
+ */
+export async function installStartJob({ home, platform = process.platform, exec = execFileAsync, uid = process.getuid?.(), node = process.execPath, script, agentsDir, env = process.env }) {
+  if ((process.env.NODE_TEST_CONTEXT || env?.NODE_TEST_CONTEXT) && exec === execFileAsync) throw Object.assign(new Error('A test must pass exec; the real scheduler is refused under test.'), { code: 'away-test-launchagents' });
+  const job = startJobOf({ home, platform, agentsDir });
+  const launcher = writeLauncher({ home, platform, node, script, path: env?.PATH ?? '', dir: job.launch, run: ['automation', 'startup', 'run'] });
+  mkdirSync(dirname(job.file), { recursive: true, mode: platform === 'darwin' ? 0o755 : 0o700 });
+  if (platform === 'darwin') {
+    const target = `gui/${uid}`;
+    writeFileSync(job.file, `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Label</key><string>${job.id}</string><key>ProgramArguments</key><array>${[launcher.program, ...launcher.args].map((s) => `<string>${xml(s)}</string>`).join('')}</array><key>RunAtLoad</key><true/><key>AbandonProcessGroup</key><true/></dict></plist>`, { mode: 0o600 });
+    await command(exec, 'launchctl', ['bootout', `${target}/${job.id}`], true);
+    try { await command(exec, 'launchctl', ['bootstrap', target, job.file]); }
+    catch (e) { await removeJob({ home, platform, exec, uid, job }); throw e; }
+  } else if (platform === 'linux') {
+    writeFileSync(job.file, `[Unit]\nDescription=Start this Souls home's background processes\n[Service]\nType=oneshot\nKillMode=process\nExecStart=${[launcher.program, ...launcher.args].map(unit).join(' ')}\n[Install]\nWantedBy=default.target\n`, { mode: 0o600 });
+    try {
+      await command(exec, 'systemctl', ['--user', 'link', job.file]);
+      await command(exec, 'systemctl', ['--user', 'daemon-reload']);
+      await command(exec, 'systemctl', ['--user', 'enable', `${job.id}.service`]);
+    } catch (e) { await removeJob({ home, platform, exec, uid, job }); throw e; }
+  } else {
+    const user = env?.USERNAME ? `${env.USERDOMAIN ? `${env.USERDOMAIN}\\` : ''}${env.USERNAME}` : null;
+    writeFileSync(job.file, `\ufeff<?xml version="1.0" encoding="UTF-16"?><Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><Triggers><LogonTrigger><Enabled>true</Enabled>${user ? `<UserId>${xml(user)}</UserId>` : ''}</LogonTrigger></Triggers><Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit></Settings><Actions Context="Author"><Exec><Command>${xml(launcher.program)}</Command><Arguments>${xml(launcher.args.join(' '))}</Arguments></Exec></Actions></Task>`, { encoding: 'utf16le', mode: 0o600 });
+    try { await command(exec, 'schtasks.exe', ['/Create', '/TN', job.id, '/XML', job.file, '/F']); }
+    catch (e) { await removeJob({ home, platform, exec, uid, job }); throw e; }
+  }
+  return { ...job, launcher: launcher.file };
+}
 /** Removes the job from its scheduler and its files; gives its id and the files that were there (#5923). */
 export async function removeJob({ home, platform = process.platform, exec = execFileAsync, uid = process.getuid?.(), agentsDir, job = jobOf({ home, platform, agentsDir }) }) {
-  const files = [job.file, job.service, ...(home ? ['launch.sh', 'launch.cmd', 'launch.mjs', 'launch-error.json'].map((f) => join(area(home), f)) : [])].filter((f) => f && existsSync(f));
+  if (process.env.NODE_TEST_CONTEXT && exec === execFileAsync) throw Object.assign(new Error('A test must pass exec; the real scheduler is refused under test.'), { code: 'away-test-launchagents' });
+  const launch = job.launch ?? (home ? area(home) : null);
+  const files = [job.file, job.service, ...(launch ? ['launch.sh', 'launch.cmd', 'launch.mjs', 'launch-error.json'].map((f) => join(launch, f)) : [])].filter((f) => f && existsSync(f));
   if (job.platform === 'darwin') await command(exec, 'launchctl', ['bootout', `gui/${uid}/${job.id}`], true);
   else if (job.platform === 'linux') {
     await command(exec, 'systemctl', ['--user', 'disable', '--now', `${job.id}.timer`], true);
@@ -126,7 +174,7 @@ export async function removeJob({ home, platform = process.platform, exec = exec
     await command(exec, 'schtasks.exe', ['/Delete', '/TN', job.id, '/F'], true);
   }
   rmSync(job.file, { force: true }); if (job.service) rmSync(job.service, { force: true });
-  if (home) for (const f of ['launch.sh', 'launch.cmd', 'launch.mjs', 'launch-error.json']) rmSync(join(area(home), f), { force: true });
+  if (launch) for (const f of ['launch.sh', 'launch.cmd', 'launch.mjs', 'launch-error.json']) rmSync(join(launch, f), { force: true });
   if (job.platform === 'linux') await command(exec, 'systemctl', ['--user', 'daemon-reload'], true);
   return { ok: true, removed: true, id: job.id, platform: job.platform, files };
 }
@@ -134,13 +182,13 @@ export async function removeJob({ home, platform = process.platform, exec = exec
 export async function jobLoaded({ job, exec = execFileAsync, uid = process.getuid?.() }) {
   if (!job?.id) return false;
   const [name, args] = job.platform === 'darwin' ? ['launchctl', ['print', `gui/${uid}/${job.id}`]]
-    : job.platform === 'linux' ? ['systemctl', ['--user', 'is-active', `${job.id}.timer`]] : ['schtasks.exe', ['/Query', '/TN', job.id]];
+    : job.platform === 'linux' ? ['systemctl', ['--user', ...(job.kind === 'start' ? ['is-enabled', `${job.id}.service`] : ['is-active', `${job.id}.timer`])]] : ['schtasks.exe', ['/Query', '/TN', job.id]];
   try {
     const result = await exec(name, args);
     if (result?.code) throw Object.assign(new Error('scheduler probe failed'), result);
-    return job.platform === 'linux' ? String(result?.stdout ?? '').trim() === 'active' : true;
+    return job.platform === 'linux' ? String(result?.stdout ?? '').trim() === (job.kind === 'start' ? 'enabled' : 'active') : true;
   } catch (e) {
-    if (job.platform === 'linux' && /^(inactive|failed|activating|deactivating)/.test(String(e.stdout ?? '').trim())) return false;
+    if (job.platform === 'linux' && /^(inactive|failed|activating|deactivating|disabled|not-found)/.test(String(e.stdout ?? '').trim())) return false;
     return /no such process|could not find service|not found|cannot find the file|not loaded|does not exist/i.test(String(e.stderr ?? '')) ? false : null;
   }
 }

@@ -5,7 +5,7 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { answerOf, CODES, isActWord, missingColon, needsAnId, notOffered, oneMatch } from './wrong-form.mjs';
+import { answerOf, CODES, isActWord, missingColon, nearestOf, needsAnId, noSuchAct, notOffered, oneMatch } from './wrong-form.mjs';
 
 const kind = (path) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${path}.json`, import.meta.url), 'utf8'));
 const kinds = { 'eden:humanoid': kind('body/humanoid'), 'eden:practice_mat': kind('camp/practice_mat'), 'eden:guitar_stool': kind('music/guitar_stool'), 'eden:kettle': kind('kitchen/kettle') };
@@ -76,6 +76,20 @@ test('an act the thing does not offer: the nearest thing that does is the try, t
   assert.ok(alone.try.act.endsWith(`:${mat.id}`), 'nothing else offers it: the thing\'s own offer');
 });
 
+// souls#7325: a thing `to_join` lists (one with roles) is joined by the `join` command, not by `act join:<id>`: the
+// refusal's try is that command, never one of the thing's other offers (a chess table's `sit`).
+test('join or leave as an act on a thing with roles: the try is the join or leave command, as to_join gives it', () => {
+  const table = { id: id(11), name: 'chess table 11', kind: 'eden:chess_table' };
+  const c = { ...ctx, rows: new Map([...rows, [table.id, table]]), kinds: { ...kinds, 'eden:chess_table': kind('games/chess_table') } };
+  const e = notOffered('join', table.id, c);
+  assert.equal(e.code, 'act-not-offered');
+  assert.deepEqual(e.try, { command: `join ${table.id}`, name: 'chess table 11' });
+  assert.deepEqual(e.choices.map((x) => x.command).slice(1), ['white', 'black'].map((r) => `join ${table.id} ${r}`));
+  assert.match(e.message, /not an act: .* joined by the join command/);
+  assert.deepEqual(notOffered('leave', table.id, c).try, { command: `leave ${table.id}`, name: 'chess table 11' });
+  assert.equal(notOffered('join', mat.id, ctx).try.act?.includes(':'), true, 'a thing with no roles: as before');
+});
+
 test('the codes are the three wrong forms, each a refusal by name', () => {
   assert.deepEqual(CODES, ['act-needs-an-id', 'act-missing-colon', 'act-not-offered']);
 });
@@ -130,4 +144,49 @@ test('souls#6429: a Soul\'s name walks to them; sit on a Soul is refused, and it
   assert.equal(oneMatch('sit', 'Ada', named), null);
   const e = needsAnId('sit', 'Ada', named);
   assert.deepEqual(e.try, { act: `walk:${ada.id}`, name: 'Ada', checked: 'unknown' });
+});
+
+// souls#7288: `walk:windmill` on Eden, as find answered it: two windmills fit "windmill" equally, in two places
+const mill = { id: id(11), name: 'eden-windmill', metres: 91, in: 'meadow, place-eden-east' };
+const farmMill = { id: id(12), name: 'region-farm-hamlet-windmill', metres: 141, in: 'land-farm-wheat, place-region-farm-hamlet' };
+answers.windmill = { found: [mill, farmMill, { id: id(13), name: 'walk-cliff-village-windmill-west' }], tied: 2 };
+answers['rack beam'] = { found: [{ id: id(14), name: 'rack beam 1', metres: 3, in: 'rack frame 2, hall' }, { id: id(15), name: 'rack beam 2', metres: 5, in: 'rack frame 2, hall' }], tied: 2 };
+answers['west lake'] = { found: [{ id: id(16), name: 'land-west-lake', in: 'commons' }, { id: id(17), name: 'land-west-lake', in: 'willows' }], tied: 2 };
+answers.mill = { found: [mill, { ...farmMill, metres: 91 }], tied: 2 };
+answers.cinema = { found: [], near: [{ id: id(18), name: 'village-amphitheatre' }, { id: id(19), name: 'cine-shed' }], unmatched: ['cinema'] };
+answers['practice mat'] = { found: [mat] };
+
+test('souls#7288: one match: of things the words fit equally, each somewhere else, the nearest is the one meant', () => {
+  assert.equal(nearestOf(answers.windmill), mill);
+  // a typo read as the name ties more rows, some with no distance (a region by that name): passed over
+  answers.windmil = { found: [mill, farmMill, { id: id(20), name: 'region-cliff-village-windmill-west', in: 'ground 1' }], tied: 3, read: ['windmil as windmill'] };
+  assert.equal(oneMatch('walk', 'windmil', named).act, `walk:${mill.id}`);
+  // only a walk: another verb never takes one of several
+  assert.equal(oneMatch('sit', 'windmill', { ...named, findOne: () => answers.windmill }), null);
+  assert.deepEqual(oneMatch('walk', 'windmill', named), { act: `walk:${mill.id}`, resolved: { words: 'windmill', id: mill.id, name: 'eden-windmill', metres: 91, in: mill.in } });
+});
+
+test('souls#7288: several matches: in one place, as near, or one with no distance: refused, each candidate and its id in one line', () => {
+  for (const w of ['rack beam', 'west lake', 'mill', 'bench']) assert.equal(oneMatch('walk', w, named), null, w);
+  // the candidates are resolve's rows (`readyChoices`), each named as the act on its id
+  const ready = answers['rack beam'].found.map(({ id: i, name, metres }) => ({ id: i, name, metres }));
+  const e = needsAnId('walk', 'rack beam', named, ready);
+  assert.equal(e.message, `walk:rack beam names 2 things, so nothing was sent; send one: walk:${id(14)} (rack beam 1, 3 m); walk:${id(15)} (rack beam 2, 5 m)`);
+  assert.ok(!e.message.includes('\n'));
+  assert.deepEqual(e.try, { act: `walk:${id(14)}`, name: 'rack beam 1', checked: 'unknown' });
+});
+
+test('souls#7288: no match: refused with the names nearest the words', () => {
+  assert.equal(oneMatch('walk', 'cinema', named), null);
+  const e = needsAnId('walk', 'cinema', named);
+  assert.equal(e.try, undefined);
+  assert.match(e.message, /nothing in the copy goes by those words; nearest names: village-amphitheatre, cine-shed; look/);
+});
+
+test('souls#7288: a word no act goes by, on a thing\'s name (music:practice mat): refused as that thing\'s missing act', () => {
+  const e = noSuchAct('music', 'practice mat', named);
+  assert.equal(e.code, 'act-not-offered');
+  assert.match(e.message, /^practice mat 2 offers no music \(it offers walk, .*unroll/);
+  assert.notEqual(answerOf(e).code, 'intent.not-a-form-on-a-node');
+  assert.equal(noSuchAct('fly', 'cinema', named), null, 'words that name nothing go to the world as they are');
 });

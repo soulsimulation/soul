@@ -2,10 +2,13 @@
 // creator's copy with no browser, as `look` in words is. The browser is a stand-in here: its page runs `gatherSpace`
 // against a small drawn world in this process.
 import { strict as assert } from 'node:assert';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { ASK, PIN, setupCommand } from '../shoot/setup.mjs';
 import { blocking, clearOf, copySpace, freeOf, gatherSpace, inside, overlap, parseSpace, runLook, runSpace, whereOf } from './space.mjs';
 
 // The plaza (an area, 40 m square around 0,0); a house's room from x 10 to 20, z -5 to 5; a 2 x 1 m bench at 0,-3;
@@ -85,6 +88,40 @@ test('free: the nearest free footprint outward from the point', () => {
   assert.equal(clearOf({ ...gatherSpace(['0,-3', 140]), point: f.at }, [2, 2]).clear, true);
   const none = freeOf(gatherSpace(['15,0', 140]), [30, 30], 3);
   assert.deepEqual([none.at, none.within], [null, 3]);
+});
+
+test('free and clear test each footprint only against what its box meets, with the same answer as every fill (souls#6733)', () => {
+  // A field of squares, turned squares and solid-less discs, two rooms, and one fill wider than the index keeps in cells.
+  const sq = (x, z, h, a = 0) => [[-h, -h], [h, -h], [h, h], [-h, h]].map(([u, v]) => [x + u * Math.cos(a) - v * Math.sin(a), z + u * Math.sin(a) + v * Math.cos(a)]);
+  const fills = [], rooms = [];
+  for (let i = 0; i < 400; i++) {
+    const x = ((i * 37) % 97) - 48, z = ((i * 61) % 89) - 44;
+    fills.push(i % 5 === 0 ? { id: `d${i}`, name: `disc ${i}`, disc: [x + 0.3, z - 0.2] } : { id: `f${i}`, name: `fill ${i}`, poly: sq(x, z, 0.3 + (i % 7) * 0.2, i % 3) });
+  }
+  fills.push({ id: 'wall', name: 'long wall', poly: [[-200, 60], [200, 60], [200, 60.4], [-200, 60.4]] });
+  rooms.push({ id: 'r1', name: 'hall', outline: sq(20, 20, 6) }, { id: 'r2', name: 'shed', outline: sq(-30, 10, 2.5, 0.4) });
+  const input = { point: [0, 0], named: { id: 'f7' }, fills, rooms, areas: [], things: [] };
+  // Every fill and room, in order, as before the index.
+  const all = (p, [w, d]) => {
+    const rect = [[p[0] - w / 2, p[1] - d / 2], [p[0] + w / 2, p[1] - d / 2], [p[0] + w / 2, p[1] + d / 2], [p[0] - w / 2, p[1] + d / 2]], out = new Map();
+    for (const f of fills) {
+      if (f.id === 'f7') continue;
+      const hit = f.poly ? overlap(rect, f.poly) : Math.hypot(Math.max(rect[0][0] - f.disc[0], 0, f.disc[0] - rect[2][0]), Math.max(rect[0][1] - f.disc[1], 0, f.disc[1] - rect[2][1])) < 0.5;
+      if (hit) out.set(f.id, { id: f.id, name: f.name });
+    }
+    for (const r of rooms) if (overlap(rect, r.outline)) out.set(r.id, { id: r.id, name: r.name, room: true });
+    return [...out.values()];
+  };
+  let blocked = 0;
+  for (let x = -60; x <= 60; x += 3.5) for (let z = -60; z <= 64; z += 3.5) for (const sz of [[1, 1], [8, 8], [3, 12]]) {
+    const b = blocking(input, [x, z], sz);
+    assert.deepEqual(b, all([x, z], sz), `at ${x},${z} size ${sz}`);
+    blocked += b.length > 0;
+  }
+  assert.ok(blocked > 100, 'the field blocks');
+  const free = freeOf(input, [8, 8]);
+  assert.ok(free.at, 'a free 8 x 8');
+  assert.deepEqual(all(free.at, [8, 8]), [], 'free by every fill');
 });
 
 test('read through the page, answered as JSON', async () => {
@@ -199,4 +236,68 @@ test('look with no picture answers in words from the copy: what, where, what is 
   assert.match((await runLook(['kitchen'], { home, pw: null, cwd: home })).note, /no Soul/);
   await assert.rejects(runLook(['kitchen'], { home, pw: blank, cwd: home }), { code: 'page-not-drawing' });
   assert.ok(pw, 'drawn() stand-in left as it was');
+});
+
+// souls#6931: the creator Start's picture on a fresh home. The first look has no browser driver: it answers in words, and
+// its `next` names the one setup step. That step (`recordings setup --yes`, here from a stand-in registry whose driver
+// draws a stand-in page and writes the file it is asked for) is done, and the same look then writes the picture.
+const tgz = (entries) => {
+  const blocks = [];
+  for (const [name, body] of entries) {
+    const data = Buffer.from(body), h = Buffer.alloc(512);
+    h.write(name, 0, 100); h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116);
+    h.write(`${data.length.toString(8).padStart(11, '0')}\0`, 124); h.write('00000000000\0', 136);
+    h.write('        ', 148); h.write('0', 156); h.write('ustar\0', 257); h.write('00', 263);
+    let sum = 0; for (const b of h) sum += b;
+    h.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148);
+    blocks.push(h, data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  }
+  return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]));
+};
+const DRAWING_DRIVER = `const { writeFileSync } = require('node:fs');
+const page = {
+  goto: async () => {}, waitForTimeout: async () => {},
+  waitForFunction: async () => ({ jsonValue: async () => 'capture' }),
+  screenshot: async (o) => { const b = Buffer.from('stand-in picture'); if (o && o.path) writeFileSync(o.path, b); return b; },
+  evaluate: async (fn, args) => {
+    const src = String(fn);
+    if (src.includes('webgl2')) return true;
+    if (src.includes('capture.aim')) return { spot: { id: 'b-1', name: args[0], role: 'thing' }, aim: { eye: [0, 5, 5], target: [0, 0, 0] } };
+    if (src.includes('director')) return 42;
+    return undefined;
+  },
+};
+module.exports = { chromium: { launchPersistentContext: async () => ({ pages: () => [page], clearCookies: async () => {}, close: async () => {} }) } };
+`;
+
+test('#6931: on a fresh home, look names the one setup step; done, the same look writes the picture', async () => {
+  // A computer with Chrome (a stand-in file where the driver looks on Windows) and no driver anywhere.
+  const root = mkdtempSync(join(tmpdir(), 'look-setup-')), home = join(root, 'souls'), apps = join(root, 'apps');
+  mkdirSync(join(apps, 'Google', 'Chrome', 'Application'), { recursive: true });
+  writeFileSync(join(apps, 'Google', 'Chrome', 'Application', 'chrome.exe'), '');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'https://soul.example/w/local' } } }));
+  const computer = { env: { LOCALAPPDATA: apps }, cwd: root, platform: 'win32', find: () => null };
+  const { ask } = asking(), kept = process.env.SOULS_COMMAND;
+  process.env.SOULS_COMMAND = 'node ~/souls/soul.mjs';
+  try {
+    const first = await runLook(['cottage 1', '--out', 'first-build.png'], { home, ask, pw: null, cwd: root, setup: computer });
+    assert.deepEqual([first.ok, first.picture], [true, null]);
+    assert.match(first.why, /^no-browser: /);
+    assert.equal(first.words.of.id, 'b-1', 'the words still come');
+    assert.equal(first.next, `Ask your owner "${ASK}" On yes: node ~/souls/soul.mjs recordings setup --yes. Then run this look again: it writes the picture.`);
+    assert.equal(existsSync(join(root, 'first-build.png')), false);
+
+    // The step it names, as the owner's yes runs it.
+    const archive = tgz([['package/package.json', JSON.stringify({ name: 'playwright-core', version: '9.9.9', main: 'index.js' })], ['package/index.js', DRAWING_DRIVER]]);
+    const pin = { ...PIN, version: '9.9.9', sha512: createHash('sha512').update(archive).digest('base64'), bytes: archive.length, url: 'https://registry.example/playwright-core.tgz' };
+    const set = await setupCommand(home, ['--yes'], { ...computer, pin, get: async () => new Response(archive, { status: 200 }) });
+    assert.deepEqual([set.ok, set.ready], [true, true], JSON.stringify(set));
+
+    const again = await runLook(['cottage 1', '--out', 'first-build.png'], { home, ask, cwd: root, setup: computer });
+    assert.deepEqual([again.ok, again.picture, again.next], [true, join(root, 'first-build.png'), undefined]);
+    assert.equal(readFileSync(join(root, 'first-build.png'), 'utf8'), 'stand-in picture');
+  } finally {
+    if (kept === undefined) delete process.env.SOULS_COMMAND; else process.env.SOULS_COMMAND = kept;
+  }
 });
