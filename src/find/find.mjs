@@ -556,18 +556,6 @@ function search(rows, asked, opts = {}) {
     return r;
   };
   const wordsOfRow = (row) => infoOf(row).w;
-  /** souls#7175: a thing is also known by the things on or in it, as a Soul's body is by what it holds (`holding`, 2):
-   *  their names ("the counter with the kettle on it", "the desk with the lamp"), at most HELD_READ of them; read only
-   *  for a thing its own words do not fit, kept for this find. */
-  const heldBy = new Map(), withHeld = (row, w) => {
-    if (w.soul || w.act || row.scale !== 'thing') return w;
-    let h = heldBy.get(row);
-    if (h === undefined) {
-      const held = [...kidsOf(row.id)].filter((k) => k && !k.soul && k.scale === 'thing' && !NAMELESS.test(k.name));
-      heldBy.set(row, (h = held.length && held.length <= HELD_READ ? { ...w, holding: held.flatMap((k) => tokensOf(k.name)) } : w));
-    }
-    return h;
-  };
   /** K16: the rows held by the places a word names. */
   const namedBy = (w) => (ins ? [...ins.places.values()].filter((g) => hit(w, placeWordsOf(g.row))) : []);
   let hidden = 0, missed = null;
@@ -580,8 +568,6 @@ function search(rows, asked, opts = {}) {
     if (!s) {
       hitBy.set(key, (s = rowsHit(x, w, new Set(), card)));
       for (const g of namedBy(w)) for (const id of ins.holds(g.id)) s.add(map.get(id));
-      // souls#7175: and the thing each is on or in, which holds the word by its contents (`withHeld`)
-      for (const row of [...s]) { const p = row?.parent != null ? map.get(row.parent) : null; if (p?.scale === 'thing') s.add(p); }
     }
     return s;
   };
@@ -622,8 +608,7 @@ function search(rows, asked, opts = {}) {
     if (acts) hits = hits ? [...hits].filter((row) => row?.members) : actRows();
     for (const row of hits ?? each()) {
       if (!row || (within && !within.has(row.id)) || mine(row)) continue;
-      const got = infoOf(row), own = q.length && !score(q, got.w) ? withHeld(row, got.w) : got.w, up = got.up;
-      const w = card ? { ...own, card: own.cardWords } : named ? { ...own, use: [] } : own;
+      const { w: own, up } = infoOf(row), w = card ? { ...own, card: own.cardWords } : named ? { ...own, use: [] } : own;
       if (filters.length && !filters.every((f) => f(row, w, up))) continue;
       // #6457: with a person word, an activity is answered when the words name what it is, not only where it is
       if (people && row.members && !q.some((word) => ACT.has(fieldOf(word, w)))) continue;
@@ -679,6 +664,21 @@ function search(rows, asked, opts = {}) {
     return [...best.values()];
   };
   let out = rank(q), used = q, unmatched = [], read = [], near = null, known = null, names = null;
+  // souls#7175: "X with Y" ("the counter with the kettle on it", "the desk with the lamp in the library"): the things X
+  // (and any words after Y that say where) names that hold a thing Y names, best first; they are what is meant
+  if (!parts && !people && !acts && q.length > 1) {
+    const m = WITH_SPLIT.exec(fold(words)), [y, ...where] = m ? m[2].split(WHERE_SAID) : [];
+    const a = m ? tokensOf([m[1], ...where].join(' ')).filter((w) => !SOFT.has(w)) : [], b = m ? tokensOf(y).filter((w) => !SOFT.has(w)) : [];
+    if (a.length && b.length) {
+      const holding = [];
+      for (const o of rank(a, a.at(-1))) {
+        if (o.row.scale !== 'thing' || o.w.soul || o.w.act) continue;
+        const held = [...kidsOf(o.row.id)].filter((k) => k && !k.soul && k.scale === 'thing' && b.every((w) => hit(w, tokensOf(k.name))));
+        if (held.length) holding.push({ ...o, w: { ...o.w, holding: held.flatMap((k) => tokensOf(k.name)) } });
+      }
+      if (holding.length) { out = holding; used = [...a, ...b]; unmatched = q.filter((w) => !used.includes(w)); }
+    }
+  }
   // souls#6451: the named parts of the things the words name, scored as their thing and their own words, below their thing
   if (partsAsked && kinds && q.length && !parts && !people && !acts && !does && !is) {
     // a thing and its part said with no "of" are read only when no row holds every word (a whole name standing in them is not)
@@ -759,7 +759,7 @@ function search(rows, asked, opts = {}) {
         if (d <= NEAR_BY_M) close.push({ ...o, d, n });
       }
       if (close.length) {
-        out = close.sort((x, y) => y.s - x.s || x.d - y.d);
+        out = close.sort((x, y) => x.d - y.d || y.s - x.s);
         used = a;
         unmatched = tokensOf(m[1]).filter((w) => !a.includes(w));
         read = [`near ${[...new Set(out.slice(0, limit).map((o) => o.n.row.name))].join(', ')}`];
@@ -833,8 +833,8 @@ function search(rows, asked, opts = {}) {
 /** souls#7175: "X by Y": where Y is said (`NEAR_SAID`, "next to"), how far an X may stand from a Y (m), and how many
  *  of the Ys that fit best are measured from. */
 const NEAR_SPLIT = /^(.*?)\b(?:by|beside|near|around|next\s+to)\b(.*)$/, NEAR_BY_M = 25, NEAR_ANCHORS = 8;
-/** souls#7175: a thing is searched by the names of the things on or in it only while it holds at most this many. */
-const HELD_READ = 40;
+/** souls#7175: "X with Y": the words that say a thing holds another. */
+const WITH_SPLIT = /^(.*?)\b(?:with|holding|containing)\b(.*)$/;
 /** K10: what tells tied rows apart, in the order asked: where each is, then how far. */
 const APART = ['in', 'metres'];
 /** K10: the words after which words and names say where the thing is, not what it is ("the fridge in the kitchen"). */
@@ -931,7 +931,9 @@ function otherwise(q, h, w) {
   if (at < 1 || fieldOf(h, w) !== 'what') return false;
   const before = q[at - 1];
   // K48: the name's next word is a word, not a number ("post a letter" is no "postbox 1" said otherwise)
-  return w.names.some((n) => n.some((t, i) => i + 1 < n.length && !/^\d+$/.test(n[i + 1]) && hit(before, [t]) && !hit(h, [n[i + 1]])));
+  // souls#7175: the next word is the name's own head ("swimming pond"), not a word between ("office lounge television":
+  // "the office telly" is that television)
+  return w.names.some((n) => { const last = n.filter((t) => !/^\d+$/.test(t)).at(-1); return n.some((t, i) => i + 1 < n.length && n[i + 1] === last && hit(before, [t]) && !hit(h, [n[i + 1]])); });
 }
 
 /** Every word the rows hold in `fields`, once. */

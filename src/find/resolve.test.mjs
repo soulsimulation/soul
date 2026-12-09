@@ -104,3 +104,26 @@ test('"X by Y": the Xs that stand near a Y, nearest first, when no row holds eve
   assert.deepEqual(r.read, ['near duck pond']);
   assert.deepEqual(ready('a free bench by the pond', park).found, [], 'with no positions, nothing is near');
 });
+
+test('"X with Y in Z": the X that holds a Y, even when the Y\'s own name says every word', () => {
+  const lib = [
+    { id: 'l-1', name: 'Library', kind: 'eden:room', scale: 'place', parent: null, path: ['Eden'] },
+    { id: 'l-2', name: 'library-desk', kind: 'eden:desk', scale: 'thing', parent: 'l-1', path: ['Eden', 'Library'] },
+    { id: 'l-3', name: 'library-desk-lamp', kind: 'eden:desk_lamp', scale: 'thing', parent: 'l-2', path: ['Eden', 'Library', 'library-desk'] },
+    { id: 'l-4', name: 'library-table', kind: 'eden:table', scale: 'thing', parent: 'l-1', path: ['Eden', 'Library'] },
+  ];
+  assert.equal(ready('the desk with the lamp in the library', lib).found[0]?.id, 'l-2');
+  assert.equal(ready('the lamp on the desk in the library', lib).found[0]?.id, 'l-3', 'the lamp itself, asked for');
+  assert.equal(ready('the table with the lamp', lib).found[0]?.id, undefined, 'no table holds a lamp');
+});
+
+test('a word before the one wanted that a name holds before a word between is no name said otherwise', () => {
+  const tv = { 'eden:television': { card: { synonyms: ['telly'] } }, 'eden:pond': { card: { synonyms: ['pool'] } } };
+  const list = [
+    { id: 't-1', name: 'office-lounge-television', kind: 'eden:television', scale: 'thing', parent: null, path: ['Eden'] },
+    { id: 't-2', name: 'swimming pond', kind: 'eden:pond', scale: 'thing', parent: null, path: ['Eden'] },
+  ];
+  const rows = rowsOf(list), ids = (w) => find(rows, w, { kinds: tv }).found.map((f) => f.id);
+  assert.deepEqual(ids('the office telly'), ['t-1']);
+  assert.deepEqual(ids('swimming pool'), [], 'the pond called swimming pond is still no swimming pool');
+});
