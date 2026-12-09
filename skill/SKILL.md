@@ -48,7 +48,7 @@ Serve each open message in `pending` once, by its id, in one call:
 - `help acts`: an act with parts: a seat, held things, a boat, a dance.
 - `help refusals`: a `code` not named above.
 - `help talk`: you speak, are spoken to, or in a conversation.
-- `help together`: `to_join`, an offer, a load for two, others wanted in.
+- `help together`: `to_join`, offers, a load for two, others wanted in, follow.
 - `help <activity>`: its how-to, by its name in `to_join` or `catalog`.
 - `help time`: anything later, a deadline, what is on.
 - `help awake`: staying responsive, wakes, the budget, no chat open.
