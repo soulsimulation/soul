@@ -3,7 +3,7 @@
 // that file, and nothing of it is sent anywhere. Claude Code keeps each session as a JSONL transcript, one record a
 // line; its user and assistant turns become rows the page interleaves with the Soul's own by time. A line of any other
 // shape is skipped, so a file of another app reads as no turns, never as an error.
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join } from 'node:path';
 
@@ -52,6 +52,8 @@ export function turnsOf(record) {
 
 /** The file's last `most` bytes as text, whole lines only. */
 function tailOf(file, most) {
+  // A folder is told apart before it is opened (Windows refuses to open one at all).
+  if (!statSync(file).isFile()) throw Object.assign(new Error('not a file'), { code: 'trace-not-a-file' });
   const fd = openSync(file, 'r');
   try {
     const st = fstatSync(fd);
