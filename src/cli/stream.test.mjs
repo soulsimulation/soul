@@ -186,6 +186,15 @@ test('next: --now never blocks (3), a newer listener or the owner\'s stop end it
   assert.equal(refused.code, NEXT_EXIT.cannot); assert.equal(refused.printed[0].fatal, true);
 });
 
+test('next: ended by a signal (the app stopped it) exits 3, run again, not 4 (souls#7209)', async () => {
+  const controller = new AbortController();
+  const running = nextRun([scripted('s_a', [])], { signal: controller.signal });
+  setTimeout(() => controller.abort(), 10);
+  const { code, printed } = await running;
+  assert.equal(code, NEXT_EXIT.nothing);
+  assert.deepEqual(printed, []);
+});
+
 test('next: --within gives up with 3 and asks no longer than it has left', async () => {
   const s = scripted('s_a', [new Promise((ok) => setTimeout(() => ok({ ok: true, lines: [], timedOut: true }), 30))]);
   const { code } = await nextRun([s], { within: 20 });
