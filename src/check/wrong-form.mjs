@@ -52,26 +52,66 @@ function actsOnFound(verb, words, { find, me }, only = false) {
 
 /**
  * souls#6429: `<verb>:<words>` as the one act `find` on the copy gives for them, `{act, resolved}`; null when it finds
- * none, ties several at the top (`tied`) or had to drop a word (`unmatched`): never a guess. A walk takes any placed
- * row (one with a distance), any other verb a row whose kind offers it. `resolved` says what was meant, and how a
- * forgiven word was read (`read`).
+ * none, names several (`nearestOf`) or had to drop a word (`unmatched`): never a guess. A walk takes any placed row
+ * (one with a distance), any other verb a row whose kind offers it. `resolved` says what was meant, and how a forgiven
+ * word was read (`read`).
  */
 export function oneMatch(verb, words, { findOne, me }) {
   const form = String(verb).replace(/-/g, '_');
-  const a = String(words ?? '').trim() ? findOne?.(words, form === 'walk' ? null : form) : null, row = a?.found?.[0];
-  if (!row || a.tied || a.unmatched?.length || !ID.test(String(row.id)) || row.id === me?.id) return null;
+  const a = String(words ?? '').trim() ? findOne?.(words, form === 'walk' ? null : form) : null, row = nearestOf(a);
+  if (!row || a.unmatched?.length || !ID.test(String(row.id)) || row.id === me?.id) return null;
   if (form === 'walk' && row.metres === undefined) return null;
   return { act: `${verb}:${row.id}`, resolved: { words, id: row.id, name: row.name, ...(row.metres !== undefined ? { metres: row.metres } : {}),
     ...(row.in ? { in: row.in } : {}), ...(a.read?.length ? { read: a.read } : {}) } };
 }
 
-const said = (acts) => (acts.length ? `: try ${acts[0].act} (${acts[0].name})` : ': nothing in the copy goes by those words; look, or find it by other words');
+/**
+ * souls#7288: the one row find's answer `a` names: its first, or, where several fit the words equally (`tied`) and
+ * each is somewhere else (`in`), the nearest when it is nearer than each other: "the windmill" is the one 91 m away,
+ * not the one in another hamlet at 141 m. Null when none is found, or when several are as near, share a place (the
+ * beams of one rack, the benches of one square), or one of them has no distance or place.
+ */
+export function nearestOf(a) {
+  const found = a?.found ?? [];
+  if (!(a?.tied > 1)) return found[0] ?? null;
+  const tied = found.slice(0, a.tied);
+  if (tied.length < a.tied || tied.some((r) => typeof r.metres !== 'number' || !r.in)) return null;
+  const [first, ...rest] = [...tied].sort((x, y) => x.metres - y.metres);
+  return rest.every((r) => r.in !== first.in && r.metres > first.metres) ? first : null;
+}
 
-/** `<verb>:<words>` where the words are not an id. The world refuses it as sent: a verb on no node. */
-export function needsAnId(verb, words, ctx) {
-  const acts = words ? actsOnFound(verb, words, ctx) : [];
+/** The candidates in one line, nearest first as found: `walk:<id> (name, 91 m)`. */
+const line = (acts) => acts.map((a) => `${a.act} (${a.name}${typeof a.metres === 'number' ? `, ${a.metres} m` : ''})`).join('; ');
+const said = (acts, near = [], several = false) => (several && acts.length > 1 ? `: ${acts.length} things go by those words, send one: ${line(acts)}`
+  : acts.length ? `: try ${acts[0].act} (${acts[0].name})`
+    : `: nothing in the copy goes by those words${near.length ? `; nearest names: ${near.join(', ')}` : ''}; look, or find it by other words`);
+
+/**
+ * `<verb>:<words>` where the words are not an id. The world refuses it as sent: a verb on no node. `ready` (souls#7288):
+ * the things `resolve` gives for the words, when it gives any (`{id, name, metres}`), which the refusal names, each as
+ * the act on its id, in one line; with none, the names nearest the words.
+ */
+export function needsAnId(verb, words, ctx, ready = []) {
+  const acts = !words ? [] : ready.length ? ready.slice(0, CHOICES_MOST).map((r) => ({ act: `${verb}:${r.id}`, name: r.name, metres: r.metres })) : actsOnFound(verb, words, ctx);
+  const near = words && !acts.length ? nearNames(words, ctx) : [];
   const after = words ? `not the words "${words}"` : 'and none came after it';
-  return helped('act-needs-an-id', `${verb}:${words} is not an act: ${verb} takes an id after the colon, ${after}${said(acts)}`, acts, 'intent.not-a-form-on-a-node');
+  return helped('act-needs-an-id', `${verb}:${words} is not an act: ${verb} takes an id after the colon, ${after}${said(acts, near, true)}`, acts, 'intent.not-a-form-on-a-node');
+}
+
+/** The names `find` gives as nearest to words that name nothing in the copy (its `near`), at most CHOICES_MOST. */
+function nearNames(words, { findOne }) {
+  try { return [...new Set((findOne?.(words, null)?.near ?? []).map((r) => r.name).filter(Boolean))].slice(0, CHOICES_MOST); } catch { return []; }
+}
+
+/**
+ * souls#7288: `<verb>:<words>` where the verb is no act here (`music:bandstand`, `fly:windmill`) and the words name a
+ * thing in the copy: refused as that thing's missing act (`notOffered`), naming what it does offer. Null when the words
+ * name nothing here (the act goes to the world as it is).
+ */
+export function noSuchAct(verb, words, ctx) {
+  const a = ctx.findOne?.(words, null), row = nearestOf(a) ?? a?.found?.[0];
+  if (!row || !ID.test(String(row.id)) || row.id === ctx.me?.id || !ctx.rows.get(row.id)) return null;
+  return notOffered(String(verb).replace(/-/g, '_'), row.id, ctx);
 }
 
 /** A bare act word and then a thing (`walk pond`, `sit <id>`): `<verb>:<id>` is one word. Null when `rest` (the words

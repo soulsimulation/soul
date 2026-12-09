@@ -9,7 +9,7 @@ import { BARE, bareAct } from '../check/bare.mjs';
 import { sitByKind } from '../check/by-kind.mjs';
 import { isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
-import { CODES as WRONG, isActWord, missingColon, needsAnId, notOffered, oneMatch } from '../check/wrong-form.mjs';
+import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch } from '../check/wrong-form.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
@@ -172,13 +172,25 @@ export function actsOf(words, { resolve = false } = {}) {
     // K49: an act's word and then words that are not an id (`walk:pond`, `sit:the bench near the pond`): the one thing
     // they name (souls#6429), else refused with the choices
     else if (w.indexOf(':') > 0 && !ID.test(w.slice(w.indexOf(':') + 1).trim()) && isActWord(w.slice(0, w.indexOf(':')), wrongCtx())) {
+      // souls#7288: a name of several words not quoted (`act walk:tea house`) comes as several words: they are one name
+      const more = nameGoesOn(list, i);
+      if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
       const verb = w.slice(0, w.indexOf(':')), said = w.slice(w.indexOf(':') + 1).trim(), act = said && named(verb, said);
       if (act) { list.splice(i, 1, act); i--; continue; }
-      const e = needsAnId(verb, said, wrongCtx());
-      // souls#7175: the things meant, ready, each with its act (`meant`'s shape), when the copy names any
+      // souls#7175, souls#7288: the things meant, ready, each with its act (`meant`'s shape), when the copy names any;
+      // the refusal names each as the act on its id, in one line
       const ready = said ? readyChoices?.(verb, said) ?? [] : [];
+      const e = needsAnId(verb, said, wrongCtx(), ready);
       if (ready.length) e.choices = ready;
       throw said ? resolvable(e) : e;
+    } else if (/^[a-z][a-z_-]*:[^:]+$/i.test(w) && !ID.test(tail) && !isNamespace(w.slice(0, k))) {
+      // souls#7288: a word no act here goes by, on a thing's name (`music:bandstand`, `fly:windmill`): refused as
+      // that thing's missing act, with what it offers; words that name nothing here go to the world as they are
+      const more = nameGoesOn(list, i);
+      if (more) { list.splice(i, 1 + more, list.slice(i, i + 1 + more).join(' ')); i--; continue; }
+      const e = noSuchAct(w.slice(0, k), tail.trim(), wrongCtx());
+      if (e) throw resolvable(e);
+      out.push({ verb: w });
     } else if (k > 0 && ID.test(tail) && CARRIER.test(w.slice(0, k))) out.push({ verb: w.slice(0, k), this: tail, carrier: true });
     else if (k > 0 && ID.test(tail)) {
       const verb = w.slice(0, k), form = verb.replace(/^.*:/, '');
@@ -224,6 +236,21 @@ export function actsOf(words, { resolve = false } = {}) {
   attach();
   return out;
 }
+
+/**
+ * souls#7288: how many of the words after `list[i]` (`<verb>:<name>`) go on its name: plain words, up to the next act,
+ * id, argument (`<name>=<value>`) or flag. `act walk:tea house` comes as `walk:tea` and `house`.
+ */
+function nameGoesOn(list, i) {
+  let n = 0;
+  for (const w of list.slice(i + 1)) {
+    if (!/^[\p{L}\p{N}'’.-]+$/u.test(w) || w.startsWith('-') || ID.test(w) || isActWord(w, wrongCtx())) break;
+    n++;
+  }
+  return n;
+}
+/** Whether `ns` is a namespace of the world's verbs (`eden:walk`), not an act word on a name. */
+const isNamespace = (ns) => ns === NS || ns === 'carrier' || Object.keys(heldKinds()).some((k) => k.startsWith(`${ns}:`));
 
 /**
  * K49: for receipt `r` the world refused with a code and no detail, the help `actsOf` gives the same act as words
