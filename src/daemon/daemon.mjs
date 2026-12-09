@@ -185,7 +185,7 @@ import { NextQueue, cutToFit } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { rankedArgs, receivedParams } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
-import { FOLLOW_AGAIN_MS, FRESH_MS, ageOf, followsAgain } from './age.mjs';
+import { FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, followsAgain } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter } from './moves.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query } from './reads.mjs';
 import { browse } from './browse.mjs';
@@ -1128,10 +1128,12 @@ function syncAnswer(sock, n, refused, bytes) {
   syncing = null;
   hearing();
   turnsSeen();
-  const behind = (done.kind === 'refresh' || done.kind === 'follow') && followsAgain({ at: atNow(), owed, again });
+  // APPLY: the entries at or after the version the hashes are at were applied again (`replayAfter`), so a follow is
+  // behind only when one of them was not, or this Soul's own change is not held yet (its entry still to come).
+  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (applyBroken || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST : followsAgain({ at: atNow(), owed, again }));
   // A waiter is owed the version the newest entry or receipt named when it asked (`need`), not one named since: in a
   // busy world `owed` moves on during every follow, and chasing it held each command until its refresh gave up.
-  for (const w of waiters) { if (behind && sequenceOf(copyVersion) < w.need) carried.push(w); else w(true); }
+  for (const w of waiters) { if (behind && (APPLY ? applyBroken || !holds(w.need) : sequenceOf(copyVersion) < w.need)) carried.push(w); else w(true); }
   // A refresh (R7) brings the copy current for an answer, and a follow for an entry (R9b); the stream's cursor stays
   // the last frame it was given.
   if (done.kind === 'refresh' || done.kind === 'follow') {
