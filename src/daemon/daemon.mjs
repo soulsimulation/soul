@@ -507,15 +507,48 @@ const note = (e) => {
   events.push(e);
   if (events.length > EVENTS_KEPT) events.shift();
   // #3705 (today's `events --since`): every event, numbered, kept for reading again; a read takes nothing.
-  if (e.kind !== 'synced') { logged.push({ n: ++eventN, ...e }); if (logged.length > LOGGED_KEPT) logged.shift(); }
+  // souls#7173: and when it came, for the owner's log page (`log`), beside the event, not in it.
+  if (e.kind !== 'synced') { logged.push({ n: ++eventN, ...e }); loggedAt.set(eventN, Date.now()); if (logged.length > LOGGED_KEPT) loggedAt.delete(logged.shift().n); }
   if (e.kind === 'answer' && e.sequence !== null) { receiptAnswered(e); plans.answered(e); }
   if (e.kind === 'mail') plans.owner(); // K28: the owner's word comes before the plan
   if (e.kind !== 'synced') queueForNext(e);
   if (e.kind !== 'synced') for (const w of wakers.splice(0)) w();
 };
 // #3705: the events since this daemon started, numbered (`n`, the cursor `events --since` takes), the newest kept.
-const logged = [], LOGGED_KEPT = 500;
+const logged = [], LOGGED_KEPT = 500, loggedAt = new Map();
 let eventN = 0;
+// souls#7173: the commands this daemon answered, newest kept, for the owner's log page (`log`): when, how long, what was
+// asked and the start of what came back. In memory only, read over this Soul's own socket; nothing sends it anywhere.
+const commandsSeen = [], COMMANDS_KEPT = 300, ASK_MOST = 300, SAID_MOST = 400, daemonStartedAt = Date.now();
+let commandN = 0;
+/** A request as the page shows it: its fields but the op and the daemon's own bookkeeping; a bell's (its key) is not kept. */
+function askOf(req) {
+  if (!req || req.op === 'bell') return null;
+  const { op: _op, away: _away, part: _part, key: _key, ...rest } = req, text = JSON.stringify(rest);
+  return text === '{}' ? null : text.slice(0, ASK_MOST);
+}
+function seenCommand(op, req, said, ms, code) {
+  commandsSeen.push({ n: ++commandN, at: Date.now(), op, ms, bytes: Buffer.byteLength(said), ...(code ? { code } : {}), ...(req?.part === true ? { part: true } : {}), ask: askOf(req), said: said.slice(0, SAID_MOST) });
+  if (commandsSeen.length > COMMANDS_KEPT) commandsSeen.shift();
+}
+/**
+ * souls#7173: `log`, the owner's log page's read (`../home/log-data.mjs`): the events after `since` with when each came
+ * and the stream line it makes, the commands after `commands`, and where the Soul's client stands. It takes nothing,
+ * syncs nothing and is not traced: the page is not the agent.
+ */
+function logOf(req) {
+  const after = Math.max(Number(req.since ?? 0) || 0, 0), afterCommand = Math.max(Number(req.commands ?? 0) || 0, 0), ctx = lineCtx(), now = Date.now();
+  const detail = (e) => { const { kind: _k, n: _n, ...rest } = e, text = JSON.stringify(rest); return text === '{}' ? null : text.slice(0, SAID_MOST); };
+  return {
+    ok: true, soul, startedAt: new Date(daemonStartedAt).toISOString(), connected: signedIn, cursor: eventN, commandCursor: commandN,
+    events: logged.filter((e) => e.n > after).map((e) => ({ n: e.n, at: loggedAt.get(e.n) ?? null, kind: e.kind, ...(typeof e.name === 'string' ? { name: e.name.slice(0, 80) } : {}), line: lineOf(e, ctx), detail: detail(e) })),
+    commands: commandsSeen.filter((c) => c.n > afterCommand),
+    copy: { nodes: rowsOf(copy).size, cursor: state.cursor, syncs: syncs.length },
+    wakes: { rules: wakes.rules.length, budget: wakes.budget, queued: wakes.queue.length, held: wakes.held.length,
+      deliveredLastHour: wakes.delivered.filter((t) => now - t < 3_600_000).length, deliveredLastDay: wakes.delivered.filter((t) => now - t < 86_400_000).length },
+    sequence: state.sequence, unanswered: state.unanswered.length, going: going.length, listener: listenerOf(), ...ageNow(),
+  };
+}
 // #3705 (today's `receipt`): each intent this daemon sent, by sequence, with every answer it had, the newest kept;
 // and the acts still going, newest last, that `stop` ends (an order stays until cancelled).
 const receipts = new Map(), RECEIPTS_KEPT = 200, going = [], entriesAt = new Map();
@@ -1786,6 +1819,7 @@ const OPS = new Set([
   'listen',
   'look',
   'look-set',
+  'log',
   'names',
   'next',
   'now',
@@ -1830,7 +1864,7 @@ const NS_MOST = 32;
 const NS = /^[A-Za-z0-9_.\-/@]+$/.test(seat.world) && seat.world.length <= NS_MOST && seat.world !== 'souls' ? seat.world : 'world';
 
 /** What does not take the Soul back from another client: waiting, reading what came, the daemon's own state, stopping. */
-const PASSIVE = new Set(['away', 'presence', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
+const PASSIVE = new Set(['away', 'presence', 'log', 'wait', 'status', 'pending', 'listen', 'stream', 'next', 'read', 'events', 'stats', 'trace', 'receipt', 'act-end-line', 'stop']);
 /** Another client of this Soul took it (`REPLACED`): this one's agent asked for something, so it signs in again. */
 function takeBack() {
   if (replacedAt === null || stopping) return;
@@ -1896,6 +1930,7 @@ async function answer(req, conn = null) {
   }
   if (req.op === 'bell') return bellOp(req);
   if (req.op === 'presence') return awayControl.presence(req);
+  if (req.op === 'log') return logOf(req);
   if (req.op !== 'status') lastAsked = { op: String(req.op), at: new Date().toISOString() };
   if (req.away && ['pending', 'listen', 'wait'].includes(req.op)) {
     const age = await ageAfter();
@@ -2616,12 +2651,13 @@ const server = createServer((c) => {
       const line = buf.slice(0, k);
       buf = buf.slice(k + 1);
       let op = 'unread', asked = null;
+      const askedAt = performance.now();
       Promise.resolve().then(() => {
         const req = JSON.parse(line);
         asked = req;
         // souls#6351: a command from the agent while a drop's retry waits dials now; the owner never waits out a
         // back-off. Not `status` or `stop`, nor what Away asks for itself (its checks, its leases, its bell).
-        if (dropRetry && !ws && !stopping && !['status', 'stop', 'away', 'presence', 'bell'].includes(req.op) && !req.away) connect();
+        if (dropRetry && !ws && !stopping && !['status', 'stop', 'away', 'presence', 'bell', 'log'].includes(req.op) && !req.away) connect();
         // souls#6544: under the world's floor, status and every act say so; only Away's own checks and `stop` go on.
         if (tooOld && !['stop', 'away', 'presence', 'bell'].includes(req.op) && !req.away) {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
@@ -2634,7 +2670,8 @@ const server = createServer((c) => {
         .then((out) => {
           // R20: a scheduler's check is not the agent: it takes nothing an answer to the agent would carry.
           // #6110: the owner's dashboard reads `status` with `peek`: a page, not the agent, so it takes nothing either.
-          const check = op === 'pending' || op === 'away' || op === 'presence' || !!asked?.away || (op === 'status' && asked?.peek === true);
+          // souls#7173: nor the log page's `log`.
+          const check = op === 'pending' || op === 'away' || op === 'presence' || op === 'log' || !!asked?.away || (op === 'status' && asked?.peek === true);
           saveWakesIfChanged();
           // R9: the reflexes that fired since the answer before, in this one's `changed`.
           const fired = check ? [] : reflexes.changed();
@@ -2660,7 +2697,9 @@ const server = createServer((c) => {
           // command the agent ran (`part`: a wait's last read, a rise first) is traced as part of it: its bytes, no command.
           const said = JSON.stringify('age' in out ? out : { ...out, ...ageNow() }) + '\n';
           const polled = op === 'receipt' && asked?.quiet === true;
-          if (op !== 'stats' && !check && !polled) trace.write({ k: 'cmd', op, bytes: Buffer.byteLength(said), ...(asked?.part === true ? { part: true } : {}), ...(out?.ok === false && typeof out.code === 'string' ? { code: out.code.slice(0, 60) } : {}) });
+          // souls#7173: with how long it took (`ms`), and kept for the owner's log page with what was asked.
+          const ms = Math.round(performance.now() - askedAt), code = out?.ok === false && typeof out.code === 'string' ? out.code.slice(0, 60) : null;
+          if (op !== 'stats' && !check && !polled) { trace.write({ k: 'cmd', op, bytes: Buffer.byteLength(said), ms, ...(asked?.part === true ? { part: true } : {}), ...(code ? { code } : {}) }); seenCommand(op, asked, said, ms, code); }
           if (creatorTrace && asked && !UNTRACED.has(asked.op)) creatorTrace.add(rowOf(asked, out));
           if (op === 'stop') stop(c, said, asked?.quit === true);
           else if (!c.destroyed) c.write(said);
