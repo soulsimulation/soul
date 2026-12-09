@@ -37,6 +37,11 @@ test('catalog: the kinds in the copy, most first, with offers from this machine\
   assert.deepEqual(c.kinds[0], { kind: 'eden:chair', count: 2, offers: ['tidy'], slots: ['seat'] });
   assert.equal(c.nodes, 7);
   assert.equal(c.entries, 1);
+  // a kind whose things borrow another entry (the world map's `entry`) offers that entry's forms, as inspect does
+  const [, box] = row('w-90', 'planter box 1', 'eden:planter_box', 'w-1', ['Eden']);
+  const borrowed = new Map([...rows, ['w-90', { ...box, entry: 'eden:planter' }]]);
+  const p = catalog(borrowed, { 'eden:planter': { forms: { sow: {}, water: {} } } }).kinds.find((k) => k.kind === 'eden:planter_box');
+  assert.deepEqual(p, { kind: 'eden:planter_box', count: 1, entry: 'eden:planter', offers: ['sow', 'water'] });
 });
 
 test('context: named targets by words, their text quoted as data, paged', () => {
