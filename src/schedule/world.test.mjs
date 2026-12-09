@@ -33,6 +33,18 @@ test('world times use the published calendar, with rising-line rounding and offs
   assert.equal(nextWorldTime('08:00', null, 0), null, 'no calendar means no invented local time');
 });
 
+test('souls#6687: the calendar and the clock are read where the root holds them, its offsets in a record of their own', () => {
+  const apart = new Uint8Array(34).fill(7), hex = Buffer.from(apart).toString('hex');
+  const offsets = [[0, -HOUR], [12 * HOUR, 0]];
+  const root = encode(new Map([[0, [[62, apart]]], [1, ['scope', 0]], [6, new Map([[60, 43_200], [61, 0], [66, 100], [67, 1000], [68, [3, 2]]])]]));
+  const own = encode(new Map([[1, ['scope', 0]], [6, new Map([[62, offsets]])]]));
+  const copy = { roots: () => '{"root":"root"}', record: (h) => (h === 'root' ? root : h === hex ? own : null) };
+  assert.equal(nextWorldTime('08:00', calendarOf(copy), 3 * HOUR), 4.5 * HOUR, 'the offsets read from their own record');
+  assert.deepEqual(clockOf(copy), { world: 100, real: 1000, rate: [3, 2] }, 'the clock from the root record itself');
+  const without = { ...copy, record: (h) => (h === 'root' ? root : null) };
+  assert.equal(calendarOf(without), null, 'offsets not held: no calendar, never one without them');
+});
+
 test('a world occurrence persists across rates, is once-only, and retains R15 missed/until rules', () => {
   const entries = [
     parseLine('- s1 · world 10000000us · act x'),
