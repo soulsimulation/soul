@@ -971,10 +971,15 @@ function heard(e) {
 }
 function audit(at) {
   const text = (v) => String(JSON.stringify(plainOf(v))).slice(0, 160);
+  const rows = asideOf.length ? rowsOf(copy) : null;
+  const where = (r) => (r ? `${r.parent}${r.pos ? ` ${r.pos.map((x) => (x / 1e6).toFixed(1)).join(',')}` : ''}` : '?');
+  const mine = rows && [...rows.values()].find((r) => r.soul === ME);
   for (const w of asideOf.splice(0)) {
-    if ((heardOf.get(w.id) ?? []).some((s) => s > w.from && s < w.to)) applied.late++;
-    else if (w.sample) applied.unsent++;
-    else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to}: ${w.why}`); }
+    if ((heardOf.get(w.id) ?? []).some((s) => s > w.from && s < w.to)) { applied.late++; continue; }
+    // A stream can be slower than one compare: wait up to three before counting it.
+    if (w.tries < 3) { w.tries++; asideOf.push(w); continue; }
+    if (w.sample) applied.unsent++;
+    else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to} (now ${at}; heard ${(heardOf.get(w.id) ?? []).slice(-4).join(',')}; it at ${where(rows.get(w.id))}, me at ${where(mine)}): ${w.why}`); }
   }
   for (const [id, { bytes: mine, seq }] of appliedNodes) {
     if (seq >= at) continue;
@@ -984,7 +989,7 @@ function audit(at) {
     const a = decode(mine), b = world ? decode(world) : new Map();
     const keys = [...new Set([...a.keys(), ...b.keys()])].filter((k) => text(a.get(k)) !== text(b.get(k)));
     const when = (m) => (m.get(8) instanceof Map ? BigInt(m.get(8).get(2)) : -1n);
-    asideOf.push({ id, from: seq, to: at, sample: when(b) > when(a), why: `${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${text(a.get(k))} / ${text(b.get(k))}`).join('; ')}` });
+    asideOf.push({ id, from: seq, to: at, tries: 0, sample: when(b) > when(a), why: `${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${text(a.get(k))} / ${text(b.get(k))}`).join('; ')}` });
   }
 }
 const plainOf = (v) => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : Array.isArray(v) ? v.map(plainOf) : v instanceof Map ? [...v].map(([k, x]) => [String(k), plainOf(x)]) : typeof v === 'bigint' ? String(v) : v);
