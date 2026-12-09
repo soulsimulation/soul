@@ -70,3 +70,9 @@ test('D2: the owner\'s answer is kept in the Soul\'s folder, private, and change
   assert.equal(setListening(dir, 'maybe'), null);
   assert.equal(JSON.parse(readFileSync(join(dir, 'listening.json'), 'utf8')).answer, 'no', 'an answer that is not one leaves it');
 });
+
+test('souls#7175: a mail line carries what its words name, ready to send', () => {
+  const meant = [{ id: 'b-1', name: 'bench', act: 'act sit:b-1 --for m_2 --wait' }];
+  assert.deepEqual(mailLine({ id: 'm_2', text: 'sit on the bench', at: 5, meant }).meant, meant);
+  assert.equal('meant' in mailLine({ id: 'm_3', text: 'hello', at: 6, meant: [] }), false);
+});

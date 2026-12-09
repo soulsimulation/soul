@@ -48,6 +48,7 @@ export const OPS = [
   'quit',
   'receipt',
   'reflex',
+  'resolve',
   'say',
   'set-down',
   'shout',
@@ -66,7 +67,7 @@ export const OPS = [
 // 0.134 T1: a touch is offered as a give is, to one body on the open ground; the daemon's give handler sends it.
 const RENAMED = { stop: 'halt', quit: 'stop', conversations: 'converse', here: 'look', together: 'give', part: 'carry' };
 /** K08: the reads that answer from the copy at once and take `--fresh` (wait for the world first, at most 2 s). */
-export const FRESH_READS = ['look', 'here', 'find', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch'];
+export const FRESH_READS = ['look', 'here', 'find', 'resolve', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch'];
 const CALENDAR_USAGE = 'calendar | calendar add "<title>" --place <placeId> --in <minutes> --for <minutes> ["description"] | calendar interest|not-coming <id>';
 /** Commands that read the Soul's own memory in the home and never reach the daemon or a world. */
 export const LOCAL = [
@@ -142,6 +143,8 @@ export function requestOf(argv, env = process.env) {
     return { soul, req: { op: 'away', do: argv[1], ...(argv[1] === 'snapshot' ? {} : { turnId: env.SOULS_AWAY_TURN_ID, generation: env.SOULS_AWAY_GENERATION, wakeIds: args, ...evidence }) } };
   }
   if (argv[0] === 'away') return { local: 'away', args: argv.slice(1) };
+  // souls#7175: `find --ready <words>` is `resolve <words>`: each thing meant with its place, state and acts
+  if (argv[0] === 'find' && argv.includes('--ready')) return requestOf(['resolve', ...argv.slice(1).filter((w) => w !== '--ready')], env);
   // K29: everything automatic in one view, one budget, and one pause.
   if (argv[0] === 'automation') return { local: 'automation', args: argv.slice(1) };
   // An exact act never adds preparation, fallback, status writes or join choreography.
@@ -289,6 +292,8 @@ export function requestOf(argv, env = process.env) {
   // souls#6452: `--path` gives each answer its place path ("Eden / Commons / Cafe / counter")
   if (op === 'find' && rest.includes('--path')) { req.path = true; rest.splice(rest.indexOf('--path'), 1); }
   if (op === 'context') { req.words = rest.join(' '); if (opts.cursor !== undefined) req.cursor = Number(opts.cursor); }
+  // souls#7175: `resolve <words>` (`find --ready`): the things meant, each ready to act on
+  if (op === 'resolve') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); }
   if (op === 'find') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); if (opts.in) req.in = opts.in; if (opts.verb) req.verb = opts.verb; if (opts.state) req.state = opts.state; }
   if (op === 'act' || op === 'can') req.acts = rest.map(forSeconds);
   if ((op === 'act' || op === 'object') && opts.for !== undefined) req.for = opts.for;
