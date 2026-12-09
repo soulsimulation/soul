@@ -1316,7 +1316,7 @@ function connect() {
           owe(v);
           setTimeout(() => {
             if (holds(v)) return;
-            if (APPLY_AUDIT) log(`apply audit: own ${s} kind ${c} at ${v} not held; copy ${sequenceOf(copyVersion)}, applied to ${appliedTo}, last ${[...appliedSeqs].slice(-6).join(',')}, heard ${applyLog.slice(-6).map((e) => `${e.get(1)}${idText(e.get(4)?.get?.(2) ?? []) === ME ? '*' : ''}`).join(',')}`);
+            if (APPLY_AUDIT) log(`apply audit: own ${s} kind ${c} at ${v} not held; copy ${sequenceOf(copyVersion)}, applied to ${appliedTo}, last ${[...appliedSeqs].slice(-6).join(',')}, heard ${applyLog.slice(-6).map((e) => { const a = e.get(4); return `${e.get(1)}${a instanceof Map && Array.isArray(a.get(2)) && idText(a.get(2)) === ME ? '*' : ''}`; }).join(',')}`);
             followWanted = true; followWhy = 'own'; follow();
           }, APPLY_OWN_MS).unref();
         } else if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
