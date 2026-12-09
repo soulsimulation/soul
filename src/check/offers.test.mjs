@@ -146,3 +146,11 @@ test('#6062: inspect takes a node\'s id, or a Soul\'s id for its body, as memory
   assert.equal(rowOfId(rows, 'ab-7'), undefined);
   assert.equal(rowOfId(rows, ''), undefined);
 });
+
+test('souls#7326: a form that takes a role the thing cannot start without names the other such roles (needs_others)', () => {
+  const chess = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/games/chess_table.json', import.meta.url), 'utf8'));
+  const offers = offersOf('t1', chess);
+  assert.deepEqual(offerNamed(offers, 'play_white').needs_others, ['black']);
+  assert.deepEqual(offerNamed(offers, 'play_black').needs_others, ['white']);
+  assert.equal(offerNamed(offers, 'begin').needs_others, undefined);
+});

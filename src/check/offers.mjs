@@ -13,9 +13,11 @@
 //            `carrier:steer`, `carrier:stop` and `carrier:land` for a rider seated in it. steer takes the point to row
 //            toward, `x=<m> z=<m>` in the world's metres; land rows home, and a point given must be by its home.
 // Each carries `act`, its word for `act`, and `usage`, the whole command with each parameter as `<name>=<...>`; a form
-// with preconditions also carries `needs`, each in plain words from the entry (K12: "empty hands", "its on is false").
+// with preconditions also carries `needs`, each in plain words from the entry (K12: "empty hands", "its on is false"),
+// and one that takes a role the thing cannot start without, `needs_others`: the other such roles (souls#7326).
 
 import { askable, find } from '../find/find.mjs';
+import { rolesOf } from '../together/join.mjs';
 
 /** Verbs that are the world's own moves when sent with no form arguments (`daemon.mjs` `MOVES`). */
 const MOVE_NAMES = new Set(['walk', 'sit', 'lie', 'rise']);
@@ -127,6 +129,10 @@ export function needsOf(entry, f) {
 export function offersOf(id, entry, { moving = false, part = false } = {}) {
   const out = [{ name: 'walk', act: `walk:${id}`, usage: `act ${id}` }];
   const forms = entry?.forms ?? {};
+  // souls#7326: a form that takes one of the thing's roles it cannot start without (`need: required`) names the
+  // others, which other Souls must hold before it starts (`needs_others`: a chess table's white waits for a black)
+  const roles = rolesOf(entry), required = roles.filter((r) => r.need === 'required').map((r) => r.role);
+  const othersOf = (form) => { const r = roles.find((x) => x.enter === form); return r?.need === 'required' ? required.filter((x) => x !== r.role) : []; };
   for (const posture of part ? [] : ['sit', 'lie']) {
     const slots = Object.entries(entry?.slots ?? {}).filter(([, s]) => s?.posture === posture).map(([n]) => n);
     if (slots.length && !forms[posture]) out.push({ name: posture, act: `${posture}:${id}`, slots, usage: `act ${posture}:${id}` });
@@ -153,8 +159,8 @@ export function offersOf(id, entry, { moving = false, part = false } = {}) {
       return [n, p];
     }));
     const words = Object.entries(params).map(([n, t]) => (t.optional || t.default !== undefined ? `[${n}=<${placeholder(t)}>]` : `${n}=<${placeholder(t)}>`));
-    const needs = needsOf(entry, f);
-    out.push({ name, act: `${name}:${id}`, form: name, who: f?.who ?? 'anyone', ...(Object.keys(params).length ? { params } : {}), usage: ['act', `${name}:${id}`, ...words].join(' '), ...(lasts ? { lasts } : {}), ...(needs ? { needs } : {}) });
+    const needs = needsOf(entry, f), others = othersOf(name);
+    out.push({ name, act: `${name}:${id}`, form: name, who: f?.who ?? 'anyone', ...(Object.keys(params).length ? { params } : {}), usage: ['act', `${name}:${id}`, ...words].join(' '), ...(lasts ? { lasts } : {}), ...(needs ? { needs } : {}), ...(others.length ? { needs_others: others } : {}) });
   }
   if (moving && slotNames(entry, 'sit').length) out.push(...carrierOffers(id));
   return out;
