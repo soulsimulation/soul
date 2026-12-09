@@ -90,7 +90,7 @@ export function notStartedSinceBoot(home, souls, { now = Date.now(), bootAt } = 
   const out = [];
   for (const soul of souls) {
     const rules = repeatingOf(home, soul);
-    if (!rules.length) continue;
+    if (!rules.length || existsSync(runtimeOf(home, soul).quit)) continue; // one its owner quit is left quit
     // A sandboxed agent app may refuse the machine's uptime: then nothing is said, never a guess.
     if (bootAt === undefined) { try { bootAt = now - uptime() * 1000; } catch { return out; } }
     let at = null;

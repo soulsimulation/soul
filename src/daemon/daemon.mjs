@@ -216,7 +216,7 @@ import { JOIN_NEAR_M, busyIn, crewLoad, freeText, memberNext, openNear, toJoinLi
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
-import { planFile } from '../schedule/plan.mjs';
+import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
@@ -2851,13 +2851,12 @@ async function fireEntry(e, now, late, moment = false) {
  */
 function startRoutine(e, now, late) {
   const s = state.schedule, p = plans.plan;
-  const busy = p && (p.status === 'running' || (p.status === 'paused' && p.routine?.entry !== e.id)) ? p.id : null;
-  // souls#7216: a routine that says `refused stop` waits while its own run is paused at a refused step: each repeat is
-  // held (counted, no wake: the agent was handed the run already) until the agent goes on or stops it.
-  if (!busy && p?.status === 'paused' && p.routine?.entry === e.id && p.routine.refused === 'stop' && p.paused?.what === 'refused') {
-    s.marks[e.key] = { at: now, held: p.id };
+  const block = occurrenceBlock(p, e.id), busy = block?.busy ?? null;
+  // souls#7216: a routine that says `refused stop` waits while its own run is paused at a refused step.
+  if (block?.held) {
+    s.marks[e.key] = { at: now, held: block.held };
     save();
-    log(`schedule: routine ${e.name ?? e.id} held: its run ${p.id} waits at a refused step`);
+    log(`schedule: routine ${e.name ?? e.id} held: its run ${block.held} waits at a refused step`);
     return;
   }
   if (busy) {

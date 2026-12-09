@@ -111,16 +111,21 @@ test('the start starts each Soul with work of its own: a schedule entry, or list
 });
 
 test('doctor\'s reading: a repeating rule whose client has not run since the computer started', () => {
-  const home = newHome(['s_old', 's_new', 's_never', 's_once']);
+  const home = newHome(['s_old', 's_new', 's_never', 's_once', 's_quit']);
   const now = Date.now(), bootAt = now - 3_600_000;
-  for (const s of ['s_old', 's_new', 's_never']) addEntry(scheduleOf(home, s), { when: 'every 5m', does: 'plan ["act wave"]', name: 'walk' }, now);
+  writeFileSync(runtimeOf(home, 's_quit').quit, '{}');
+  for (const s of ['s_old', 's_new', 's_never', 's_quit']) addEntry(scheduleOf(home, s), { when: 'every 5m', does: 'plan ["act wave"]', name: 'walk' }, now);
   addEntry(scheduleOf(home, 's_once'), { when: 'in 5m', does: 'act wave' }, now);
   for (const [s, t] of [['s_old', bootAt - 60_000], ['s_new', bootAt + 60_000], ['s_once', bootAt - 60_000]]) {
     writeFileSync(runtimeOf(home, s).state, '{}');
     utimesSync(runtimeOf(home, s).state, t / 1000, t / 1000);
   }
-  const found = notStartedSinceBoot(home, ['s_old', 's_new', 's_never', 's_once'], { now, bootAt });
+  const found = notStartedSinceBoot(home, ['s_old', 's_new', 's_never', 's_once', 's_quit'], { now, bootAt });
   assert.deepEqual(found.map((f) => [f.soul, f.rules, f.lastRan === null]), [['s_old', ['walk'], false], ['s_never', ['walk'], true]]);
+});
+
+test('under test, the real scheduler is refused', async () => {
+  await assert.rejects(installStartJob({ home: newHome(), platform: 'linux', env: { NODE_TEST_CONTEXT: 'child' } }), { code: 'away-test-launchagents' });
 });
 
 test('the launcher the entry names runs on this system as the OS runs it: the client\'s start, with no model and no turn', async () => {

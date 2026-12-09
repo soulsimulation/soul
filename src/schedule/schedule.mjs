@@ -23,7 +23,7 @@
 // wakes the agent only when its plan hands back (a wake point, an overdue step), and at its end with `tell end`.
 // souls#7216: a refused step does what its `refused skip|stop|wake` says. `skip` (the default, not written): that run
 // ends, is counted and listed, and the next repeat runs, with no turn. `wake`: the run pauses and asks for a turn.
-// `stop`: the same, and the routine's next repeats wait (held, counted) until the agent goes on or stops the run.
+// `stop`: the same, and the routine's next repeats wait (held) until the agent goes on or stops the run.
 //
 // Any other line (a heading, a note) is left alone. A list line that does not parse is named in `schedule list` and
 // is inert. Entries are one-off, each firing at most once, except `every`, which fires once per occurrence.

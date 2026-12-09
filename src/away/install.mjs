@@ -134,6 +134,7 @@ export const startJobOf = ({ home, platform = process.platform, agentsDir }) => 
  * the owner's logon. `removeJob({ job: startJobOf(...) })` takes it away.
  */
 export async function installStartJob({ home, platform = process.platform, exec = execFileAsync, uid = process.getuid?.(), node = process.execPath, script, agentsDir, env = process.env }) {
+  if (env?.NODE_TEST_CONTEXT && exec === execFileAsync) throw Object.assign(new Error('A test must pass exec; the real scheduler is refused under test.'), { code: 'away-test-launchagents' });
   const job = startJobOf({ home, platform, agentsDir });
   const launcher = writeLauncher({ home, platform, node, script, path: env?.PATH ?? '', dir: job.launch, run: ['automation', 'startup', 'run'] });
   mkdirSync(dirname(job.file), { recursive: true, mode: platform === 'darwin' ? 0o755 : 0o700 });

@@ -11,6 +11,7 @@ import { requestOf } from '../cli/request.mjs';
 import { scheduleAddArgs } from '../cli/souls.mjs';
 import { addEntry, due, listed, markOf, nextOccurrence, parseLine, pruneOccurrences, readSchedule, removeEntry, shown } from './schedule.mjs';
 import { planRunner } from './plan-run.mjs';
+import { occurrenceBlock } from './plan.mjs';
 import { nextWeekly } from './world.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-7159-'));
@@ -151,4 +152,29 @@ test('wake add on a calendar item is a schedule entry on it; routine parses its 
   const r = requestOf(['routine', 'add', 'morning', 'every day 08:00', 'act walk:cafe', '--tell-end']);
   assert.deepEqual([r.local, r.sub, r.args, r.tellEnd], ['routine', 'add', ['morning', 'every day 08:00', 'act walk:cafe'], true]);
   assert.deepEqual([requestOf(['routine']).sub, requestOf(['routine', 'remove', 'morning']).args], ['list', ['morning']]);
+});
+
+test('souls#7216: with refused stop, a run paused at a refused step holds the routine\'s next repeats until the agent goes on or stops it', async () => {
+  const world = { now: T0, sequence: 10 }, items = [];
+  const runner = planRunner(join(dir, 'plan-stop.json'), 's_me', {
+    now: () => world.now, paused: () => false,
+    check: async (acts) => ({ keep: acts.filter((a) => !a.startsWith('bad:')).map((a) => ({ verb: a })), dropped: acts.filter((a) => a.startsWith('bad:')).map((a) => ({ reason: 'not here' })) }),
+    send: () => ({ sequence: ++world.sequence }), numbers: () => ({ sequence: world.sequence, sent: world.sequence, unanswered: [] }),
+    achieved: (a) => a === 1, worldDeadline: () => null, filter: () => null, handBack: (item) => items.push(item), log: () => {}, skipped: () => assert.fail('not skipped'),
+  });
+  const settle = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); };
+  assert.equal(occurrenceBlock(null, 's1'), null, 'no plan: it starts');
+  runner.op({ do: 'set', steps: ['act bad:cup'], routine: { name: 'r', entry: 's1', refused: 'stop' } });
+  await settle();
+  const id = runner.plan.id;
+  assert.deepEqual([runner.plan.status, items.length], ['paused', 1], 'handed back, a turn');
+  assert.deepEqual(occurrenceBlock(runner.plan, 's1'), { held: id }, 'its next repeat is held');
+  assert.deepEqual(occurrenceBlock(runner.plan, 's2'), { busy: id }, 'another routine is busy, as before');
+  const wake = { ...runner.plan, routine: { ...runner.plan.routine, refused: 'wake' } };
+  assert.equal(occurrenceBlock(wake, 's1'), null, 'with wake the next repeat replaces it');
+  runner.op({ do: 'stop' });
+  assert.equal(occurrenceBlock(runner.plan, 's1'), null, 'stopped by the agent: the following repeat starts');
+  const e = parseLine(`- s1 · every 5m · plan ["act wave"] · set ${new Date(T0).toISOString()} · name r · refused stop`);
+  const [held] = listed({ entries: [e], bad: [] }, { [`${e.key}#${T0 + 5 * M}`]: { at: T0 + 5 * M, held: id } }, T0 + 5 * M).entries;
+  assert.deepEqual([held.status, held.held], ['held', id], 'routine lists it held');
 });

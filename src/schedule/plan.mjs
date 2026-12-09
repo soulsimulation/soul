@@ -175,6 +175,18 @@ export function handBack(p, what, extra, now) {
     plan, priority: 'promises' };
 }
 
+/**
+ * souls#7159, souls#7216: whether a routine's occurrence (its entry `entry`) may start its run now, with plan `p` the
+ * Soul's plan: null (start it); `{busy}` when another plan is under way, or paused and not this routine's (told as
+ * missed); `{held}` when this routine says `refused stop` and its own run waits at a refused step (no wake: the agent
+ * was handed that run already). This routine's own run paused otherwise is replaced by the new one.
+ */
+export function occurrenceBlock(p, entry) {
+  if (p && (p.status === 'running' || (p.status === 'paused' && p.routine?.entry !== entry))) return { busy: p.id };
+  if (p?.status === 'paused' && p.routine?.entry === entry && p.routine.refused === 'stop' && p.paused?.what === 'refused') return { held: p.id };
+  return null;
+}
+
 /** The step is done: on to the next, or the plan finished. */
 export function advance(p, now, extra = {}) {
   p.done.push({ n: p.step, at: now, ...extra });
