@@ -224,20 +224,21 @@ test('souls#6433 A2: `wake try` answers a count and its turns under the budget a
   assert.throws(() => w.op({ do: 'try', rule: { when: {} } }, T0), { code: 'when-event-not-a-name' });
 });
 
-test('souls#6433 A5: help wakes: eight wishes, each with its rule and cooldown or "not yet"; its rules are ones `wake add` takes', async () => {
+test('souls#6433 A5, souls#7215: help wakes: eight wishes, each with its rule and cooldown or "not yet"; its rules are ones `rule` takes', async () => {
   const { pageText } = await import('../help/pages.mjs');
-  const { wakeOf } = await import('../cli/souls.mjs');
+  const { ruleOf } = await import('../cli/rule.mjs');
   const page = pageText('wakes');
   assert.ok(Buffer.byteLength(page) <= 2500, `${Buffer.byteLength(page)} bytes`);
   const wishes = page.split('\n').filter((l) => /^\d\. /.test(l));
   assert.equal(wishes.length, 8, wishes.join('\n'));
-  for (const l of wishes) assert.match(l, /`wake add [^`]+`|not yet|no rule/, l);
-  const rules = [...page.matchAll(/`wake (add|try) ([^`]+)`/g)].map((m) => [m[1], m[2].replaceAll('<soul id>', ADA).replaceAll('<words>', 'bench').replaceAll('<minutes>', '30').replaceAll('<thing id>', LAMP)]);
+  for (const l of wishes) assert.match(l, /`rule (add|try) [^`]+`|not yet|no rule/, l);
+  const words = (t) => [...t.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+  const rules = [...page.matchAll(/`rule ((?:add|try) [^`]+)`/g)].map((m) => words(m[1].replaceAll('<soul id>', ADA).replaceAll('<words>', 'bench').replaceAll('<minutes>', '30').replaceAll('<thing id>', LAMP).replaceAll('<calendar id>', 'c1')));
   assert.ok(rules.length >= 6);
-  for (const [what, words] of rules) {
-    const req = wakeOf([what, ...(words.startsWith("'") ? [words.slice(1, -1)] : words.split(' '))]);
-    assert.equal(req.refused, undefined, `${what} ${words}: ${req.detail}`);
-    if (what === 'add' && !('item' in req.rule)) new Wakes(ME, { thingsOf: () => [LAMP] }).add(req.rule, T0); // souls#7159: a calendar item's rule is a schedule entry
+  for (const args of rules) {
+    const r = ruleOf(args, {}, {});
+    assert.equal(r.refused, undefined, `${args.join(' ')}: ${r.detail}`);
+    if (args[0] === 'add' && r.req?.rule) new Wakes(ME, { thingsOf: () => [LAMP] }).add(r.req.rule, T0); // souls#7159: a calendar item's rule is a schedule entry
   }
 });
 

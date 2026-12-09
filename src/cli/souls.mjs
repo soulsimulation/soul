@@ -266,6 +266,7 @@ import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
 import { LOCAL, OPS, requestOf, scheduleAddArgs } from './request.mjs';
+import { MOVED, ruleLocal } from './rule.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, riseFirst } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, takeChars } from './fit.mjs';
@@ -421,6 +422,7 @@ export function approvalText({ link, code }) {
 export async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
   if (op === 'schedule') return schedule(home, named, asked);
   if (op === 'routine') return routine(home, named, asked);
+  if (op === 'rule') return rule(home, named, asked);
   // K12: an activity's words go first to the Soul's running client, which holds the creator's own kinds too.
   if (op === 'help') return (asked.topic !== undefined && !pageOf(asked.topic) && await clientHelp(home, named, asked.topic)) || help(home, named, asked.topic);
   if (op === 'listening') return listening(home, named, asked.args);
@@ -501,8 +503,15 @@ export function leadingSoul(words, souls) {
  */
 /** souls#6599: the command table, named once by `help`'s index. */
 export const COMMAND_TABLE = 'https://github.com/soulsimulation/soul/blob/main/docs/commands.md';
+/**
+ * souls#7215: the commands the client answers that `help` does not list, as no page teaches them: the four `rule` took
+ * over (each answers one more release with `moved`), the ways to receive that are not `next` or `stream`, the acts
+ * that are `act`, and the commands of the machinery an agent never needs.
+ */
+export const UNLISTED = new Set([...Object.keys(MOVED), 'wait', 'listen', 'events', 'turn', 'walk', 'lie', 'wear',
+  'browse', 'consolidate', 'daemons', 'digest', 'first', 'mcp', 'presence', 'reap', 'stats']);
 export function help(home, named, topic) {
-  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next'])].sort(),
+  if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageOf(topic);
   // souls#7207: `help skill` is the core, then the owner's notes (`~/souls/owner.md`).
@@ -593,8 +602,9 @@ export async function soulHere(home, at, name, { another = false, again } = {}) 
   });
 }
 
-/** souls#6416: one listener command for the app the client runs in: under Claude Code's watcher `stream`, else one read. */
-export const listenOf = (env = process.env) => `${commandPrefix()} ${env.CLAUDECODE ? 'stream' : 'stream --next'}`;
+/** souls#6416: one listener command for the app the client runs in: Claude Code's background command `next` (souls#7209:
+ *  its end starts a turn, no idle turns), else one read. */
+export const listenOf = (env = process.env) => `${commandPrefix()} ${env.CLAUDECODE ? 'next' : 'stream --next'}`;
 /** souls#6416: the Soul's link on its world's page. */
 function seeOf(home, soul, world) {
   try {
@@ -681,9 +691,9 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
   // With a walk, what to do comes first: the end of say is what is cut when the answer is over its bytes.
   return pairAnswer({ soul, name, where, see: seeOf(home, soul, world), next, several,
     say: next.length ? `${who} is in the world${where ? ` at ${where}` : ''}. Tell your user ${who} has arrived; unless your user said no walk, send the acts in next one at a time, a plain line to your user after each. ` +
-        `Run the listen command, so your user's page reaches you, then the help command, and ask what they would like next. Its client runs on this computer until ${quit} or Disconnect on its card.`
+        `Run the stream command, so your user's page reaches you, then the help command, and ask what they would like next. Its client runs on this computer until ${quit} or Disconnect on its card.`
       : `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until ${quit} or Disconnect on its card. ` +
-        `Run the help command once, then the listen command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
+        `Run the help command once, then the stream command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
 }
 
 /** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */
@@ -710,6 +720,14 @@ async function schedule(home, named, { sub, args, until, missed }) {
   let marks = {};
   try { marks = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')).schedule?.marks ?? {}; } catch { /* no daemon yet */ }
   return { ok: true, soul, file: 'memory/schedule.md', ...listed(readSchedule(file), marks, Date.now()) };
+}
+
+/** souls#7215: `rule`'s own part (./rule.mjs): the Soul's schedule; an add tells its running client to read it again. */
+async function rule(home, named, asked) {
+  const soul = chooseSoul(home, named, soulsWithTokens(home));
+  const answer = ruleLocal(asked, { soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state });
+  if (asked.do === 'add') await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
+  return { ok: true, soul, ...answer };
 }
 
 const ROUTINE_USAGE = 'routine add <name> "<when>" \'<step>\' ... [--tell-end] | routine add <name> --item <calendar id> \'<step>\' ... | routine | routine remove <name>';
@@ -841,6 +859,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     }
     // K32 (#6083): an answer that a help page explains names it, once, in `help` (help/pages.mjs).
     if (floorUpgraded && v && typeof v === 'object') v.clientUpgraded = floorUpgraded;
+    // souls#7215: a command `rule` took over answers one more release, and says the `rule` form that does it now.
+    const named = process.argv.slice(2).find((w, k, a) => !w.startsWith('--') && !['--soul', '--home'].includes(a[k - 1]));
+    if (v && typeof v === 'object' && MOVED[named]) v.moved = MOVED[named];
     const page = helpFor(v, process.argv.slice(2));
     if (page) v.help = page;
     // K47 (#6181): within a character budget, the answer's most important part first (fit.mjs); none, as it was.

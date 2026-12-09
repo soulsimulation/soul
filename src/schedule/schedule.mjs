@@ -54,7 +54,7 @@ export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const DURATION = /^(\d{1,6})(s|m|h)$/;
 const UNIT = { s: 1000, m: 60_000, h: 3_600_000 };
 const HEADER = '# Schedule\n\nEach entry: `- <id> · <when> · <do> [· until <time>] [· missed drop|tell|late <n>m]`. '
-  + 'Written by `souls.mjs schedule add`; yours to edit.\n\n';
+  + 'Written by `soul.mjs rule add`; yours to edit.\n\n';
 
 const realTime = (text, code) => {
   if (!ISO.test(text) || Number.isNaN(Date.parse(text))) throw new Refused(code, `${text.slice(0, 40)}: an ISO time with its zone`);
@@ -183,7 +183,7 @@ export function addEntry(file, { when, does, until, missed, name, tellEnd }, now
   if (name !== undefined) line += `${SEP}name ${name}`;
   if (tellEnd) line += `${SEP}tell end`;
   const e = parseLine(line);
-  if (e.name && readSchedule(file).entries.some((x) => x.name === e.name)) throw new Refused('routine-name-taken', `${e.name}: a routine has that name (routine remove ${e.name} first)`);
+  if (e.name && readSchedule(file).entries.some((x) => x.name === e.name)) throw new Refused('routine-name-taken', `${e.name}: a rule has that name (rule remove ${e.name} first)`);
   if (e.real !== undefined && e.real < now - 1000) throw new Refused('when-passed', `${w} has passed: a passed time never fires`);
   const marked = old.replace(/^# Next intention number: \d+\n?/m, '');
   writeAtomic(file, `# Next intention number: ${next + 1}\n${marked}${marked.endsWith('\n') || marked === '' ? '' : '\n'}${line}\n`);
@@ -194,7 +194,7 @@ export function addEntry(file, { when, does, until, missed, name, tellEnd }, now
 export function removeEntry(file, id) {
   const { entries } = readSchedule(file);
   const e = entries.find((x) => x.id === id || (x.name !== undefined && x.name === id));
-  if (!e) throw new Refused('entry-not-found', `no entry ${String(id).slice(0, 20)}: schedule list shows them`);
+  if (!e) throw new Refused('entry-not-found', `no entry ${String(id).slice(0, 20)}: rule lists them`);
   const lines = readFileSync(file, 'utf8').split('\n');
   const next = Math.max(Number(/^# Next intention number: (\d+)$/m.exec(lines.join('\n'))?.[1] ?? 1), ...entries.map(x => Number(x.id.slice(1)) + 1));
   writeAtomic(file, `# Next intention number: ${next}\n` + lines.filter((l) => l.trimEnd() !== e.line && !/^# Next intention number: \d+$/.test(l)).join('\n'));

@@ -209,6 +209,8 @@ function keepSkill(h) {
 
 /** The listener the pairing answer names, started as the agent's app starts it. */
 async function listen(h, soul, line) {
+  // A stream, which runs on across builds; Claude Code's answer names `next` since souls#7209, the same command's one read.
+  line = line.replace(/ next\b/, ' stream');
   assert.match(line, / stream\b/, 'the listener is the stream');
   // The owner's turn budget (`quiet`, 4 deliveries an hour, until they choose) is raised so each move can ring once.
   const budget = await h.p.sh(`${h.cmd} wake budget 30 --soul ${soul}`, { cwd: h.cwd });
