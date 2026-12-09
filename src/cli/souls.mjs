@@ -255,7 +255,7 @@ import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
 import { helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
-import { SKILL_OFFER, stubAnswer } from '../home/stub.mjs';
+import { skillOffer } from '../home/stub.mjs';
 import { harnessOf } from '../help/harness.mjs';
 import { awayCommand, awayServesOthers } from '../away/away.mjs';
 import { taggedRequest } from '../away/runner.mjs';
@@ -1064,7 +1064,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // souls#6430: an owner not yet asked about live listening: `pending` says so, with the question to ask once.
       if (req.op === 'pending' && req.list && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
       // souls#7207: an owner not yet asked about the stub skill (a new home, or the first `pending` after an upgrade).
-      if (req.op === 'pending' && req.list && answer && typeof answer === 'object' && stubAnswer(home) === null) Object.assign(answer, { skill: null, skillOffer: SKILL_OFFER });
+      if (req.op === 'pending' && req.list && answer && typeof answer === 'object') Object.assign(answer, skillOffer(home, homedir()));
       const awayOn = req.quit && answer && typeof answer === 'object' ? awayServesOthers(home, soul) : null;
       if (awayOn) answer.away = awayOn;
       if (req.op === 'status' && answer && typeof answer === 'object') answer.client = clientVersions(home);

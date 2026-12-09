@@ -47,8 +47,14 @@ function status(home, homedir) {
 }
 
 /** The stub names `~/souls/soul.mjs`: it is written only by the home that client runs, `~/souls/.souls`. */
+const isTheHome = (home, homedir) => resolve(home) === resolve(homedir, 'souls', '.souls');
+/**
+ * What `pending` adds while the owner has not answered: the offer, only in the home `skill install` writes from. A home
+ * in another folder is never offered it, so its owner is not asked at every `pending` for what would be refused.
+ */
+export const skillOffer = (home, homedir) => (stubAnswer(home) === null && isTheHome(home, homedir) ? { skill: null, skillOffer: SKILL_OFFER } : {});
 function mustBeTheHome(home, homedir) {
-  if (resolve(home) !== resolve(homedir, 'souls', '.souls')) {
+  if (!isTheHome(home, homedir)) {
     throw new Refused('skill-not-this-home', 'the skill names ~/souls/soul.mjs and this home is in another folder: `doctor` says how to move its Souls into ~/souls');
   }
 }

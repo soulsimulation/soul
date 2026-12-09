@@ -12,7 +12,7 @@ import { COMMAND_WORDS, help } from '../cli/souls.mjs';
 import { OWNER_HEADING, OWNER_SHOWN, skillText, staleNoteLines } from '../help/pages.mjs';
 import { homeCommand } from './commands.mjs';
 import { doctorCommand } from './doctor.mjs';
-import { SKILL_OFFER, STUB, STUB_PLACES, holdsStub, skillCommand, stubAnswer } from './stub.mjs';
+import { SKILL_OFFER, STUB, STUB_PLACES, holdsStub, skillCommand, skillOffer, stubAnswer } from './stub.mjs';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'souls-7207-')));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -63,6 +63,17 @@ test('`skill install` writes the stub into both folders; a second run changes no
   assert.ok(existsSync(join(me, '.claude', 'skills')), 'the app\'s own skills folder stays');
   assert.equal(stubAnswer(home), 'no');
   assert.deepEqual(skillCommand(home, ['remove'], { homedir: me }).removed, [], 'again: nothing to remove');
+});
+
+test('`pending` offers the stub only where `skill install` would write it, and only until the owner answers', () => {
+  const { me, home } = person();
+  assert.deepEqual(skillOffer(home, me), { skill: null, skillOffer: SKILL_OFFER }, '~/souls/.souls, not asked yet: offered');
+  const elsewhere = join(me, 'projects', '.souls');
+  mkdirSync(elsewhere, { recursive: true });
+  assert.throws(() => skillCommand(elsewhere, ['install'], { homedir: me }), { code: 'skill-not-this-home' });
+  assert.deepEqual(skillOffer(elsewhere, me), {}, 'a home install refuses is never offered it, so never asked again and again');
+  skillCommand(home, ['remove'], { homedir: me });
+  assert.deepEqual(skillOffer(home, me), {}, 'answered: never asked again');
 });
 
 test('`skill install` replaces an older full copy of the skill there; a home in another folder is refused', () => {
