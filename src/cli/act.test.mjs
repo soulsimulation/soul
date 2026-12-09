@@ -141,6 +141,51 @@ test('first run: before approval, look and status say plainly where the pairing 
   rmSync(home, { recursive: true, force: true });
 });
 
+test('souls#7289: --wait follows a walk still getting nearer past 60 s, and a stalled one answers not arrived yet', async () => {
+  const sent = { ok: true, sequence: 7, sent: true };
+  let t = 0;
+  const clock = { ms: 60_000, now: () => t, sleep: async (ms) => { t += ms; } };
+  // A walk of 90 s: 1.2 m a second nearer from 108 m, then done. Its daemon says where the body is and how near.
+  const walk = (stallAt = Infinity) => async (r) => {
+    const s = Math.min(t, stallAt) / 1000, near = Math.max(0, 108 - 1.2 * s);
+    const answers = t >= 90_000 && stallAt === Infinity ? [{ answer: 'accepted' }, { answer: 'receipt' }] : [{ answer: 'accepted' }];
+    return { ok: true, receipt: { sequence: 7, answers }, ...(r.quiet ? { near_m: Math.round(near * 10) / 10, at_m: [near, 0] } : {}) };
+  };
+  const done = await actEnd(walk(), sent, clock);
+  assert.deepEqual([done.phase, done.stillRunning], ['done', undefined], 'a walk of more than 60 s is waited for to its end');
+  assert.ok(t >= 90_000 && t < 91_000, String(t));
+  // The same walk stuck at 40 s: no nearer for 30 s, so it answers at 70 s that it has not arrived.
+  t = 0;
+  const stuck = await actEnd(walk(40_000), sent, clock);
+  assert.deepEqual([stuck.phase, stuck.stillRunning, stuck.arrived], ['running', true, false]);
+  assert.ok(t >= 69_000 && t <= 71_000, String(t));
+  assert.match(stuck.detail, /^not arrived yet: don't report this done\. It got no nearer in the last 30 s \(60 m from it\); wait on it again with `receipt 7 --wait`/);
+  // Stuck at 10 s, inside its window: waited for the whole 60 s as before, then not arrived.
+  t = 0;
+  const early = await actEnd(walk(10_000), sent, clock);
+  assert.ok(t >= 60_000 && t < 61_000, String(t));
+  assert.match(early.detail, /^not arrived yet: don't report this done\. It got no nearer in the last 30 s/);
+  // Still getting nearer at 300 s (a walk of 600 s): the longest wait ends it, not arrived.
+  t = 0;
+  const slow = async (r) => ({ ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted' }] }, ...(r.quiet ? { near_m: Math.round((900 - 1.2 * t / 1000) * 10) / 10 } : {}) });
+  const capped = await actEnd(slow, sent, clock);
+  assert.ok(t >= 300_000 && t < 301_000, String(t));
+  assert.match(capped.detail, /^not arrived yet: don't report this done\. Still on its way after 300 s/);
+  // A walk to a place with no distance: moving is progress. Here it moves for 75 s, then ends.
+  t = 0;
+  const moving = await actEnd(async (r) => ({ ok: true, receipt: { sequence: 7, answers: t >= 75_000 ? [{ answer: 'receipt' }] : [{ answer: 'accepted' }] }, ...(r.quiet ? { at_m: [t / 1000, 0] } : {}) }), sent, clock);
+  assert.equal(moving.phase, 'done');
+  // An act that does not move (a long read): its 60 s, as before.
+  t = 0;
+  const still = await actEnd(async (r) => ({ ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted' }] }, ...(r.quiet ? { near_m: 0.4, at_m: [3, 4] } : {}) }), sent, clock);
+  assert.equal(still.arrived, undefined);
+  assert.match(still.detail, /^still running after 60 s, not done yet/);
+  assert.ok(t >= 60_000 && t < 61_000, String(t));
+  // `receipt 7 --wait`: the receipt read is waited on as the act's own --wait.
+  t = 0;
+  assert.equal((await actEnd(walk(), { ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted' }] } }, clock)).phase, 'done');
+});
+
 test('D1: act --wait returns the final phase, the refusal, or after its window a still-running line with how to check', async () => {
   const sent = { ok: true, sequence: 7, sent: true };
   const daemon = (answers) => async (r) => ({ ok: true, receipt: { sequence: r.sequence, answers: answers() }, ...(r.quiet ? {} : { at: 'v9', changed: { n: 1 } }) });
@@ -160,7 +205,7 @@ test('D1: act --wait returns the final phase, the refusal, or after its window a
   let t = 0;
   const still = await actEnd(daemon(() => [{ answer: 'accepted' }]), sent, { ms: 60_000, now: () => t, sleep: async (ms) => { t += ms; } });
   assert.deepEqual([still.ok, still.stillRunning, still.phase], [true, true, 'running']);
-  assert.match(still.detail, /still running after 60 s: check with `receipt 7`/);
+  assert.match(still.detail, /still running after 60 s, not done yet: don't report this done; wait on it again with `receipt 7 --wait`/);
   const notSent = { ok: false, code: 'stopped-locally', sent: false };
   assert.equal(await actEnd(async () => assert.fail('nothing asked'), notSent), notSent, 'a local refusal is returned as it is');
 });

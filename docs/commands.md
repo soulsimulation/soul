@@ -30,7 +30,7 @@ How to read a row:
 
 **The wait fields**, on a row that says so (an act waited for to its end, `cli/act-wait.mjs`): `phase`, `reason`,
 `receipt`, `holding`, `held`, `away_m`, `held_off_by`, `from_afar`, `sat_in`, `aboard`, `in_place`, `why`,
-`stillRunning`, `message`, `ends_by`.
+`stillRunning`, `arrived`, `message`, `ends_by`.
 
 ## The Soul's commands
 
@@ -103,7 +103,7 @@ How to read a row:
 | `query` | `query '<json list>' [--budget <bytes>] [--fresh]` | `answers`, `bytes`, `budget` | help find | 0.1.0 |
 | `quit` | `quit` | none of its own | help upkeep | 0.1.0 |
 | `reap` | `reap` | `stopped`, `orphanTurnsStopped`, `failed`, `say` | none | 0.1.0 |
-| `receipt` | `receipt [<sequence>]` | `receipt`, `holding`, `quoted` | help acts | 0.1.0 |
+| `receipt` | `receipt [<sequence>] [--wait]` | `receipt`, `holding`, `quoted`; with `--wait` the wait fields | help acts | 0.1.0 |
 | `recordings` | `recordings [on\|off] [--limit-mb <n>]` \| `recordings film <id>...\|--notable [--day <d>]` \| `recordings clip <id> [--seconds 10..30] [--page <url>]` \| `recordings setup [--yes [--browser]]` | `soul`, `on`, `limitBytes`, `usedBytes`, `items`, `clips`, `lastRefusal`, `note`, `made`, `record`, `moment`, `driver`, `browser`, `ready`, `next`, `installed` | help pictures | 0.1.0 |
 | `reflex` | `reflex [list]` \| `reflex add accept <kind> <soul id>... [--hours <n>] [--max <n>] --yes` \| `reflex add '<rule json>' --yes` \| `reflex remove <id>` | `added`, `removed`, `reflexes`, `moved` | none | 0.1.0 |
 | `remember` | `remember --person\|--place <id> "<note>"` \| `--goal <id> "<note>"` \| `--self "<line>"` \| `--person <id> --promise "<what>" [--by me\|them]` \| `--kept <promise id> --evidence <id>` | `soul`, `remembered`, `promised`, `kept`, `id`, `key`, `name`, `with`, `by`, `evidence`, `lines`, `dropped`, `merged` | help memory | 0.1.0 |
