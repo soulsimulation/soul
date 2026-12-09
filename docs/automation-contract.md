@@ -76,11 +76,22 @@ to exit. `next` waits through them.
 | Item (`kind`) | When | Charged to the budget |
 |---|---|---|
 | `mail` | the owner wrote to the Soul | no |
-| `act-end` | an act sent for an owner's message ended while that message is still open; or a long act (over 20 s left) that `act --wait` answered at once because a listener was attached ended (`for: null`) | no |
+| `act-end` | an act the agent did not wait for ended: one sent with no `--wait` (`for`: the message it serves, or null), one sent for an owner's message while that message is still open, or one `act --wait` answered while it still ran (a long act with a listener attached, a new owner's message, the wait run out) | no |
 | `wake` | a wake rule the owner or the agent set has fired, or a scheduled `wake` came due | yes |
 | `plan` | a plan reached a wake point, had a step refused or overdue, or finished | yes |
 | `invite` | another Soul offers something that waits for an answer (a conversation, a carry, a give, a joint act) | no: a person addressing the Soul; listed |
 | `called` | words whispered to the Soul or saying its name, or the world's creator answering its prayer | no: a person addressing the Soul; listed |
+
+A line that needs a turn carries `try`, the one command to send (souls#7174): an owner's message no act or plan serves
+yet, an invitation, a `called` line, an act of the agent's that the world refused or left unachieved (not one its own
+newer move or `stop` ended), a `member` line saying an activity it is in ended (`leave <id>` when the world names it), a
+`wake` and a `plan` hand-back. A default `stream` prints only those, of every kind, and a fatal error;
+news (an act that ended done, the connection, words heard) comes with `--all` or `--kinds`, and in the next answer.
+An agent is never interrupted mid-step, so the owner's words also ride in band: while a message is unserved (no act
+or plan `--for` it, no `ack`), every answer to a command carries `owner` (the oldest two, with id, text and time; the
+rest counted in `more`), and a waiting command (`act --wait`, `wait`, `next`) ends when one arrives. An owner's new ask
+replaces the running plan in one command, `plan '<step>' ... --for <message id>`; the plan's end closes the message
+(`done` when it finished, `failed` at its end time).
 
 Everything that waits when a turn is given is handed together, as one delivery: the owner's messages first, then
 people, then plans and promises, then events. A delivery that holds an owner's message is free, whatever else rides

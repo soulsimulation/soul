@@ -100,7 +100,9 @@ test('the arguments: pair takes a world url, can and act take act words; a world
   assert.deepEqual(requestOf(['events', '--since', '4']).req, { op: 'events', since: 4 });
   assert.equal(requestOf(['events', '--since', 'c_4']).refused, 'events-since');
   assert.deepEqual(requestOf(['conversations']).req, { op: 'converse', do: 'list' });
-  assert.deepEqual(requestOf(['act', 'sit:ab-1', 'walk:ab-2']).req, { op: 'act', acts: ['sit:ab-1', 'walk:ab-2'] });
+  // souls#7174: an act not waited for asks that its end come as a line; one waited for reads its end itself
+  assert.deepEqual(requestOf(['act', 'sit:ab-1', 'walk:ab-2']).req, { op: 'act', acts: ['sit:ab-1', 'walk:ab-2'], endLine: true });
+  assert.equal(requestOf(['act', 'sit:ab-1', '--wait']).req.endLine, undefined);
   assert.deepEqual(requestOf(['can', 'fill:ab-1', 'ab-2']).req, { op: 'can', acts: ['fill:ab-1', 'ab-2'] });
   // G3: look set takes a preset's name or a params file, and waits for the receipt.
   const set = requestOf(['look', 'set', 'punk']);
@@ -187,7 +189,9 @@ test('#5670: a new owner message ends a waited act within one round, the act sti
   assert.deepEqual([early.ok, early.phase, early.stillRunning, early.sequence, early.at], [true, 'running', true, 7, 'v9']);
   assert.deepEqual(early.message, { id: 'm2', text: 'run!', at: 2 });
   assert.match(early.detail, /goes on .*`stop 7`/);
-  assert.ok(d.asked.every((op) => op === 'receipt-quiet' || op === 'receipt'), `only the act's receipt is read, nothing is taken: ${d.asked}`);
+  // souls#7174: and the act left running is marked, so its end comes as a line
+  assert.ok(d.asked.every((op) => ['receipt-quiet', 'receipt', 'act-end-line'].includes(op)), `only the act's receipt is read, nothing is taken: ${d.asked}`);
+  assert.equal(early.end, 'comes as an act-end line');
   // The message the act serves, even one first listed after the act was sent, never ends its own wait.
   const own = daemon((n) => (n < 2 ? [old] : [old, { ...served, id: 'm3' }]));
   t = 0;
@@ -602,7 +606,8 @@ test('souls#6441: a long act with a listener answers at once, its end left to an
   const alone = daemon({ answers: () => walking(100), listener: false });
   const still = await actEnd(alone.ask, sent, { ms: 60_000, early: true, ...clock });
   assert.match(still.detail, /still running after 60 s/);
-  assert.ok(!alone.asked.includes('act-end-line'));
+  // souls#7174: left running, it is marked at the end of the wait: its end comes to the next listener as a line
+  assert.deepEqual([alone.asked.filter((a) => a === 'act-end-line').length, still.end], [1, 'comes as an act-end line']);
 
   // 10 s left, a listener: waited for, and its end is the answer (no mark, so no line).
   t = 0;
@@ -614,7 +619,7 @@ test('souls#6441: a long act with a listener answers at once, its end left to an
   t = 0;
   const declared = daemon({ answers: () => walking(100) });
   assert.match((await actEnd(declared.ask, sent, { ms: 60_000, ...clock })).detail, /still running after 60 s/);
-  assert.ok(!declared.asked.includes('act-end-line'));
+  assert.deepEqual(declared.asked.slice(-2), ['last', 'act-end-line'], 'marked only once the wait is over');
 
   // An older background process refuses the mark (`unknown-op`): it asks once, then waits as before.
   t = 0;
