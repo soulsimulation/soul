@@ -37,9 +37,9 @@ export function planRunner(file, self, deps) {
     const item = handBack(plan, what, extra, now);
     save();
     deps.handBack(item);
+    deps.log(`plan ${plan.id}: ${what}${what === 'finished' || what === 'ended' ? '' : ` at step ${plan.step + 1}`}`);
     // souls#7174: a plan set for an owner's message closes it at its end (an outcome is a name: the mailbox takes no spaces)
     if (plan.for !== undefined && (what === 'finished' || what === 'ended')) deps.served?.(plan.for, what === 'finished' ? 'done' : 'failed', `plan-${what}`);
-    deps.log(`plan ${plan.id}: ${what}${what === 'finished' || what === 'ended' ? '' : ` at step ${plan.step + 1}`}`);
   };
 
   /** One step's work; true when the plan moved on and the next step may start now. */
