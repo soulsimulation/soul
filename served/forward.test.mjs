@@ -255,7 +255,7 @@ async function settle(h, version, label, act, { skill, served = false } = {}) {
     return processesAt !== null && listenerAt !== null;
   }, (WITHIN_S + 30) * 1000, `${label}: processes and listener on ${version}`).catch((e) => {
     const rec = (() => { try { return readFileSync(join(h.home, 'upgrade', 'auto.json'), 'utf8').trim(); } catch { return 'none'; } })();
-    throw new Error(`${e.message} (processes ${processesAt !== null}, listener ${listenerAt !== null}; asked ${JSON.stringify((asked[h.p.world] ?? []).slice(from).map((r) => `${r.name}@${r.served}`))}; record ${rec}; listener said ${h.listener.stdout.slice(-800)}${h.listener.stderr.slice(-400)})`);
+    throw new Error(`${e.message} (processes ${processesAt !== null}, listener ${listenerAt !== null}; its world asked ${JSON.stringify([...new Set((asked[h.p.world] ?? []).slice(from).map((r) => `${r.name}@${r.served}`))])}; record ${rec}; listener said ${h.listener.stdout.slice(-800)}${h.listener.stderr.slice(-400)})`);
   });
   const took = { processes: (processesAt - t0) / 1000, listener: (listenerAt - t0) / 1000 };
   // The bound from the default check: seen within its check and look, then installed and handed over as measured here
