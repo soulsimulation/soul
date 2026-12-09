@@ -59,7 +59,8 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
   // souls#7289: the daemon says, while the act goes, where the body is (`at_m`) and how near its target (`near_m`). An
   // act that has made progress (nearer by STEP_M, or moved that far where no distance is known) is waited for past
   // `ms` while it keeps making it; one that made none in STALL_MS answers that it has not arrived.
-  let best = Infinity, near = null, mark = null, gained = now(), moving = false;
+  const started = now();
+  let best = Infinity, near = null, mark = null, gained = started, moving = false;
   // An activity whose moves keep up longer than this wait (`lasts_s`, the daemon's: a dance held until the next act,
   // an hour at most, or a long `for=`) is said once the world has it under way, with when the world ends it at the
   // latest. Any other act (a walk, a sit, whose deadline may be long) is waited for as before.
@@ -99,7 +100,8 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     }
     const stalled = moving && now() - gained >= STALL_MS;
     const outlasts = outlastsWait && last?.answer === 'accepted';
-    const over = (now() >= until && (!moving || stalled)) || stalled || outlasts;
+    // Within its window an act is waited for as before; past it, while it makes progress, at most ACT_WAIT_LONGEST_MS.
+    const over = (now() >= until && (!moving || stalled || now() >= started + Math.max(ms, ACT_WAIT_LONGEST_MS))) || outlasts;
     if (ENDED(last) || over || message) {
       // The last read closes the answer as any command does: the copy's version and what changed since the act.
       const r = await ask({ op: 'receipt', sequence: sent.sequence, part: true }, DAEMON_PATIENCE_MS);
@@ -153,7 +155,7 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       // souls#7289: an act left running is not done, and the answer says so plainly: an agent read "still running" as done.
       const again = `wait on it again with \`receipt ${sent.sequence} --wait\`, or \`stop ${sent.sequence}\` to end it`;
       return { ...sent, ...(r?.ok ? r : {}), phase: end ? 'running' : 'sent', stillRunning: true, ...line, ...(moving ? { arrived: false } : {}),
-        detail: moving ? `not arrived yet: don't report this done. It got no nearer in the last ${Math.round(STALL_MS / 1000)} s${near !== null ? ` (${near} m from it)` : ''}; ${again}`
+        detail: moving ? `not arrived yet: don't report this done. ${stalled ? `It got no nearer in the last ${Math.round(STALL_MS / 1000)} s` : `Still on its way after ${Math.round((now() - started) / 1000)} s`}${near !== null ? ` (${near} m from it)` : ''}; ${again}`
           : `still running after ${Math.round(ms / 1000)} s, not done yet: don't report this done; ${again}` };
     }
     await sleep(every);

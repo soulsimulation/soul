@@ -474,6 +474,7 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   if (going.receipt.going) assert.ok(Array.isArray(going.at_m) && typeof going.near_m === 'number', `a going walk says where and how near: ${JSON.stringify(going)}`);
   const followed = await actEnd(walkAsk, walk.sent, { ms: 1000, every: 100, mail: false, line: false });
   assert.equal(followed.phase, 'done', `a walk longer than its wait is followed to its end: ${JSON.stringify(followed)}`);
+  assert.ok(Date.now() - walkFrom > 1000, `the walk outlasted the 1 s wait: ${Date.now() - walkFrom} ms`);
   console.log(`souls#7289: A's walk to the bench was followed ${Date.now() - walkFrom} ms with a 1 s wait; read while going: ${going.receipt.going ? `${going.near_m} m from it` : 'it had ended'}`);
   await ended(A, walk, "A's walk to the bench");
   // 0.133 Q1: its receipt says how far from the bench it ended, from that walk's own end entry (found by sequence)
