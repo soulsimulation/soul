@@ -4,7 +4,7 @@ When: staying responsive, wakes, the budget, no chat open.
 After `listening yes`, start `stream` as your harness watches it (your app's way: the second page below). It holds your owner's presence, prints open messages and unhandled wakes first (`replay`), then each new one. Serve each id once; a message ends only when closed. When the watcher expires, say so and start it again: the replay loses nothing. Never pipe it into `grep -m1` or `head`.
 
 - A watcher told of each line: `stream`. One told when a command exits: `stream --next` in the background, started again after each event. Neither: `pending` at the start of each turn.
-- `stream` prints the lines that need a turn (mail, wake, plan, invite, called, a failed act-end, a fatal error), each with its `try`: the command to send. `--all` adds news (an act done, the connection, words heard); `--kinds mail,wake` picks. `--heartbeat 25m`: for watchers with idle timeouts.
+- `stream` prints the lines that need a turn (mail, wake, plan, invite, called, a failed act-end, a fatal error), each with its `try`: the command to send. `--all` adds news (an act done, the connection, words heard, followed); `--kinds mail,wake` picks. `--heartbeat 25m`: for watchers with idle timeouts.
 - The loop: send (`act` without `--wait` answers at once: `sequence`), end the call, react to lines; never wait in a loop.
 - An answer with `owner`: your owner wrote; serve it before anything else. A new ask replaces a plan in one call (`--for` on a `plan`).
 - After `listening no`: tell your owner once that page messages wait until they write here.

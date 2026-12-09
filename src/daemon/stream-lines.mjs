@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { achievedOf } from '../stats/trace.mjs';
 import { saysName } from '../wake/wake.mjs';
 
-/** What a stream watches unless told otherwise; `--all` adds every word heard, activity members and the calendar. */
+/** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
 export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error'];
-export const STREAM_ALL = [...STREAM_KINDS, 'heard', 'member', 'calendar'];
+export const STREAM_ALL = [...STREAM_KINDS, 'heard', 'member', 'calendar', 'followed'];
 /**
  * Codes that end a stream: nothing it can do brings the Soul back by itself (`unknown-op`: a daemon of an older
  * client, which `quit` then any command replaces).
@@ -31,9 +31,9 @@ const TRY = (t) => ({ try: t });
 /** Whether a line needs a turn: it has a command to send, or it is a fatal error or the client's update note. */
 export const needsTurn = (l) => l.try !== undefined || (l.kind === 'error' && l.fatal === true) || l.kind === 'update';
 
-/** An owner's message as a line: `serving` when an act already serves it. */
+/** An owner's message as a line: `serving` when an act already serves it; `meant`, what its words name (souls#7175). */
 export function mailLine(m, { serving = false, replay = false } = {}) {
-  return { kind: 'mail', id: m.id, text: String(m.text), at: m.at, serving, serve: serveOf(m.id), ...(serving ? {} : TRY(serveOf(m.id))), ...(replay ? { replay: true } : {}) };
+  return { kind: 'mail', id: m.id, text: String(m.text), at: m.at, serving, serve: serveOf(m.id), ...(m.meant?.length ? { meant: m.meant } : {}), ...(serving ? {} : TRY(serveOf(m.id))), ...(replay ? { replay: true } : {}) };
 }
 
 /** What a plan's hand-back asks of the agent, by why it stopped. */
@@ -81,6 +81,8 @@ export function lineOf(e, ctx = {}) {
     case 'replaced': return { kind: 'daemon', what: 'replaced', detail: e.detail };
     case 'token-refused': return { kind: 'error', code: 'token-refused', detail: 'the world refused this token: it moved to another device (the owner approved one), or was retired or revoked; `status` says more', fatal: true };
     case 'calendar': return { kind: 'calendar', what: e.what, ...(e.item ? { item: e.item } : {}), ...(e.step ? { step: e.step } : {}) };
+    // souls#7183: another body began or stopped following this Soul (`who`), or this Soul's own follow ended (`whom`, `why`).
+    case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
     case 'activity': return { kind: 'member', what: e.what, activity: e.activity, ...(e.who ? { who: e.who } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
     default:
       if (!OFFERS.has(e.kind)) return null;

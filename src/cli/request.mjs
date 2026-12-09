@@ -7,6 +7,7 @@ import { goTime } from '../carry/carry.mjs';
 import { kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
+import { followArgs } from '../together/follow.mjs';
 
 export const OPS = [
   'ack',
@@ -25,6 +26,7 @@ export const OPS = [
   'give',
   'together',
   'find',
+  'follow',
   'history',
   'inspect',
   'join',
@@ -45,6 +47,7 @@ export const OPS = [
   'quit',
   'receipt',
   'reflex',
+  'resolve',
   'say',
   'set-down',
   'shout',
@@ -63,7 +66,7 @@ export const OPS = [
 // 0.134 T1: a touch is offered as a give is, to one body on the open ground; the daemon's give handler sends it.
 const RENAMED = { stop: 'halt', quit: 'stop', conversations: 'converse', here: 'look', together: 'give', part: 'carry' };
 /** K08: the reads that answer from the copy at once and take `--fresh` (wait for the world first, at most 2 s). */
-export const FRESH_READS = ['look', 'here', 'find', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch'];
+export const FRESH_READS = ['look', 'here', 'find', 'resolve', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch'];
 const CALENDAR_USAGE = 'calendar | calendar add "<title>" --place <placeId> --in <minutes> --for <minutes> ["description"] | calendar interest|not-coming <id>';
 /** Commands that read the Soul's own memory in the home and never reach the daemon or a world. */
 export const LOCAL = [
@@ -89,6 +92,7 @@ const OWN_FLAGS = {
   conversations: ['--private'],
   converse: ['--private'],
   find: ['--kinds', '--path'],
+  follow: ['--gap'],
   listen: ['--follow'],
   now: ['--clear'],
   pair: ['--name', '--within', '--another', '--move'],
@@ -137,6 +141,8 @@ export function requestOf(argv, env = process.env) {
     return { soul, req: { op: 'away', do: argv[1], ...(argv[1] === 'snapshot' ? {} : { turnId: env.SOULS_AWAY_TURN_ID, generation: env.SOULS_AWAY_GENERATION, wakeIds: args, ...evidence }) } };
   }
   if (argv[0] === 'away') return { local: 'away', args: argv.slice(1) };
+  // souls#7175: `find --ready <words>` is `resolve <words>`: each thing meant with its place, state and acts
+  if (argv[0] === 'find' && argv.includes('--ready')) return requestOf(['resolve', ...argv.slice(1).filter((w) => w !== '--ready')], env);
   // K29: everything automatic in one view, one budget, and one pause.
   if (argv[0] === 'automation') return { local: 'automation', args: argv.slice(1) };
   // An exact act never adds preparation, fallback, status writes or join choreography.
@@ -205,7 +211,7 @@ export function requestOf(argv, env = process.env) {
   // D1: `act ... --wait` sends the act, then waits for its receipt's final phase (actEnd). A carry's or a part's step
   // always waits: the next step needs its end (0.135 C, A).
   const waits = (args[0] === 'act' && args.includes('--wait')) || (['carry', 'part'].includes(args[0]) && args[1] !== 'list')
-    || (['together', 'give'].includes(args[0]) && args[1] !== 'kinds');
+    || (['together', 'give'].includes(args[0]) && args[1] !== 'kinds') || args[0] === 'follow';
   // souls#6416: `pair ... --wait` is pair then start in one process.
   const pairWait = args[0] === 'pair' && args.includes('--wait');
   if (args.includes('--wait')) args.splice(args.indexOf('--wait'), 1);
@@ -277,6 +283,8 @@ export function requestOf(argv, env = process.env) {
   // souls#6452: `--path` gives each answer its place path ("Eden / Commons / Cafe / counter")
   if (op === 'find' && rest.includes('--path')) { req.path = true; rest.splice(rest.indexOf('--path'), 1); }
   if (op === 'context') { req.words = rest.join(' '); if (opts.cursor !== undefined) req.cursor = Number(opts.cursor); }
+  // souls#7175: `resolve <words>` (`find --ready`): the things meant, each ready to act on
+  if (op === 'resolve') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); }
   if (op === 'find') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); if (opts.in) req.in = opts.in; if (opts.verb) req.verb = opts.verb; if (opts.state) req.state = opts.state; }
   if (op === 'act' || op === 'can') req.acts = rest.map(forSeconds);
   if ((op === 'act' || op === 'object') && opts.for !== undefined) req.for = opts.for;
@@ -404,6 +412,12 @@ export function requestOf(argv, env = process.env) {
   if (op === 'leave') {
     if (rest.length > 1) return { refused: 'leave-usage', detail: 'leave [<id>]: what you joined; none: the one thing you are in (`look` shows it)' };
     Object.assign(req, { op: 'join', ...(rest[0] !== undefined ? { activity: rest[0] } : {}), leave: true });
+  }
+  // souls#7183: follow <name or body id> [--gap <m>], the world's own standing follow.
+  if (op === 'follow') {
+    const f = followArgs(rest);
+    if (f.refused) return f;
+    Object.assign(req, f);
   }
   if (op === 'together') {
     // 0.134 T1: together offer <touch> <body id>, or together accept|decline <offer id>.

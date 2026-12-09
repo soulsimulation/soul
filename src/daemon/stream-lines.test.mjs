@@ -96,3 +96,10 @@ test('souls#7174: a line that needs a turn carries its command (`try`); news car
   assert.equal(needsTurn(lineOf({ kind: 'reconnected', gap_ms: 10 })), false);
   assert.equal(needsTurn(lineOf({ kind: 'token-refused' })), true, 'a fatal error');
 });
+
+test('souls#7175: a mail line carries what its words name, ready to send', () => {
+  const meant = [{ id: 'b-1', name: 'bench', act: 'act sit:b-1 --for m_2 --wait' }];
+  assert.deepEqual(mailLine({ id: 'm_2', text: 'sit on the bench', at: 5, meant }).meant, meant);
+  assert.equal('meant' in mailLine({ id: 'm_3', text: 'hello', at: 6, meant: [] }), false);
+  assert.equal(mailLine({ id: 'm_2', text: 'sit on the bench', at: 5, meant }).try, 'act <act> --for m_2, or ack m_2 "<reply>" --close done|failed', 'still its command (souls#7174)');
+});

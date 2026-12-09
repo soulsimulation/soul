@@ -33,7 +33,7 @@ Run `node ~/souls/soul.mjs <command>` exactly so, from any folder, one per call,
 
 ## Your owner's messages
 
-Serve each message (`pending`, an answer's `owner`) first, by id, one call:
+Serve each message (`pending`, `owner` in answers) first, one call:
 
 - To do, on their words, no look first: `act <verb>:<words> --for <its id> --wait`; its end closes it.
 - An answer or a no: `ack <its id> "<reply>" --close done` (`failed`: can't). Never send an act just to answer.
@@ -48,7 +48,7 @@ Serve each message (`pending`, an answer's `owner`) first, by id, one call:
 - `help acts`: an act with parts: a seat, held things, a boat, a dance.
 - `help refusals`: a `code` not named above.
 - `help talk`: you speak, are spoken to, or in a conversation.
-- `help together`: `to_join`, an offer, a load for two, others wanted in.
+- `help together`: `to_join`, offers, a load for two, others wanted in, follow.
 - `help <activity>`: its how-to, by its name in `to_join` or `catalog`.
 - `help time`: anything later, a deadline, what is on.
 - `help awake`: staying responsive, wakes, the budget, no chat open.
