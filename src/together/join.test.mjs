@@ -505,6 +505,41 @@ test('#5430: a role on the thing\'s own named standing places is offered; join t
   assert.deepEqual(lost.asked.filter((r) => r.op === 'act').map((r) => r.acts[1]), ['spot=on_the_floor']);
 });
 
+// souls#6714: the DJ's exit form (`stop_playing`) needs the music off; its own `stop_the_music` sets it. Leave while the
+// music plays sends that first, then the exit, so the DJ's leave is taken; with the music off, the exit alone. A
+// dancer's leave needs nothing and is sent alone.
+test('souls#6714: a DJ\'s leave while the music plays stops the music first, then leaves the deck', async () => {
+  const FLOOR = entryAt('together/dance_floor.json'), fk = { [FLOOR.kind]: FLOOR }, floor = id(50);
+  assert.deepEqual(rolesOf(FLOOR).map((r) => [r.role, r.ready ?? null]),
+    [['dj', [{ field: 'playing', is: false, form: 'stop_the_music' }]], ['dancer', null]]);
+  const at = (playing, linked) => {
+    const row = Object.defineProperty({ id: floor, name: 'dance-floor', kind: FLOOR.kind, parent: ground, pos: [0, 0, 4e6] }, 'linked', { value: linked });
+    Object.defineProperty(row, 'fields', { value: new Map([[FLOOR.state.playing.n, playing ? 1 : 0]]) });
+    const rows = rowsOf([[floor, row]]);
+    for (const [who, slot] of [[me, 1], [bo, 2]]) Object.defineProperty(rows.get(who), 'slot', { value: slot }).parent = floor;
+    return rows;
+  };
+  const fe = (r) => (r ? fk[r.entry ?? r.kind] : null);
+  const ctx = (rows) => ({ served, kinds: fk, mine, me, metres: metresOf(rows), entryOf: fe, at: placer(rows, (k) => rows.get(k)?.slot ?? null, fe) });
+  const dj = { 'eden:dj': [me], 'eden:dancer': [bo] };
+  const on = at(true, dj), off = at(false, dj);
+  assert.deepEqual(joinPlan(on, { activity: floor, leave: true }, ctx(on)),
+    { thing: floor, word: 'dance floor', role: 'dj', form: 'stop_playing', act: [`stop_playing:${floor}`], first: [`stop_the_music:${floor}`] });
+  assert.equal(joinPlan(off, { activity: floor, leave: true }, ctx(off)).first, undefined, 'the music off: the exit alone');
+  const dancer = at(true, { 'eden:dj': [bo], 'eden:dancer': [me] });
+  assert.deepEqual(joinPlan(dancer, { activity: floor, leave: true }, ctx(dancer)).act, [`leave_the_dance:${floor}`]);
+  assert.equal(joinPlan(dancer, { activity: floor, leave: true }, ctx(dancer)).first, undefined);
+  // Sent in order: the music off, then the deck left; the leave is taken.
+  const out = recorder((r) => (r.op === 'join' ? { ok: true, ...joinPlan(on, r, ctx(on)) } : { ok: true }));
+  assert.deepEqual(await joinSteps(out.ask, { activity: floor, leave: true }, out.end), { ok: true, left: floor, role: 'dj', next: 'you are free: `look`' });
+  assert.deepEqual(out.asked.filter((r) => r.op === 'act').map((r) => r.acts), [[`stop_the_music:${floor}`], [`stop_playing:${floor}`]]);
+  // The first form refused: not left, and the exit is not sent.
+  const no = recorder((r) => (r.op === 'join' ? { ok: true, ...joinPlan(on, r, ctx(on)) } : { ok: false, code: 'refused' }));
+  const r = await joinSteps(no.ask, { activity: floor, leave: true }, no.end);
+  assert.equal(r.left, false);
+  assert.deepEqual(no.asked.filter((x) => x.op === 'act').map((x) => x.acts), [[`stop_the_music:${floor}`]]);
+});
+
 // #5883: a role's seats come from the activity's room or place, at any distance, never from the room next door;
 // outdoors only, the role's radius (12 m), and only seats outdoors too.
 test('#5883: a lecture in a large hall fills the hall\'s seats beyond 12 m and never takes a seat in the room next door', () => {
