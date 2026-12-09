@@ -60,6 +60,15 @@ function tests(dir = ROOT) {
 }
 const startsWorld = (f) => /\.world\.test\.mjs$/.test(f) || WORLD.test(readFileSync(join(ROOT, f), 'utf8'));
 
+// souls#7299: the client runs on the Node its package.json names. On an older one (Node 20) ten tests fail, each with
+// an error that does not say why (a `.ts` import refused, a daemon that ends as it starts), so it is said once, here.
+const least = /^>=\s*(\d+)\.(\d+)/.exec(JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).engines?.node ?? '');
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (least && (major < Number(least[1]) || (major === Number(least[1]) && minor < Number(least[2])))) {
+  console.error(`node ${process.versions.node}: the client and its tests need node ${least[0].slice(2).trim()} or later (package.json's engines)`);
+  process.exit(1);
+}
+
 const args = process.argv.slice(2);
 const walk = args.includes('--walk'), noWorld = args.includes('--no-world');
 const named = args.filter((a) => !a.startsWith('--'));

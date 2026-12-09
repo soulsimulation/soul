@@ -49,7 +49,7 @@ function cli(home, args, onLine = () => {}) {
     p.on('close', (status) => ok({ status, lines: out.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)), err, pid: p.pid }));
   });
 }
-const running = (home) => spawnSync('ps', ['-Ao', 'command='], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l.includes(home));
+const running = (home) => spawnSync('ps', ['-Ao', 'command='], { encoding: 'utf8', maxBuffer: 256 << 20 }).stdout.split('\n').filter((l) => l.includes(home));
 
 test('pair asks and returns at once, nothing running; start waits for the answer, then starts the client', async () => {
   const d = await directory(), home = join(dir, 'approved', '.souls');
