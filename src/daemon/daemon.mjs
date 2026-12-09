@@ -1000,6 +1000,7 @@ function heard(e) {
     if (!l) heardOf.set(t, (l = []));
     l.push(seq);
     if (l.length > 64) l.shift();
+    for (const w of asideOf) if (w.id === t && seq > w.from && seq < w.to) w.late = true;
   }
 }
 function audit(at) {
@@ -1008,7 +1009,7 @@ function audit(at) {
   const where = (r) => (r ? `${r.parent}${r.pos ? ` ${r.pos.map((x) => (x / 1e6).toFixed(1)).join(',')}` : ''}` : '?');
   const mine = rows && [...rows.values()].find((r) => r.soul === ME);
   for (const w of asideOf.splice(0)) {
-    if ((heardOf.get(w.id) ?? []).some((s) => s > w.from && s < w.to)) { applied.late++; continue; }
+    if (w.late || (heardOf.get(w.id) ?? []).some((s) => s > w.from && s < w.to)) { applied.late++; continue; }
     // A stream can be slower than one compare: wait up to three before counting it.
     if (w.tries < 3) { w.tries++; asideOf.push(w); continue; }
     if (awayOf.has(w.id) || (leftAt.get(w.id) ?? -1) >= w.from) applied.away++;
