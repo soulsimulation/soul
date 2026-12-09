@@ -41,6 +41,43 @@ export function skillText(home) {
   for (const file of [home && join(home, 'bin/skill.md'), PACKAGED_SKILL]) if (file && existsSync(file)) return readFileSync(file, 'utf8');
   throw Object.assign(new Error('no skill in this home: `upgrade` installs it'), { code: 'skill-missing' });
 }
+/**
+ * souls#7207: the owner's layer. One plain file of theirs beside the home, `~/souls/owner.md`, printed by `help skill`
+ * after the shipped core under its own heading: at most `OWNER_SHOWN` bytes shown (cut at a whole character and line
+ * where it can), the rest counted. No upgrade writes it (upgrade/writes.mjs lists no such file).
+ */
+export const OWNER_NOTES = 'owner.md';
+export const OWNER_SHOWN = 2000;
+export const OWNER_HEADING = "## Your owner's notes\n\nWhere these differ from the text above, they win.";
+export const ownerFile = (home) => join(dirname(home), OWNER_NOTES);
+export function ownerNotes(home) {
+  if (!home) return null;
+  try { return readFileSync(ownerFile(home)); } catch { return null; }
+}
+/** The core, then the owner's notes when there are any. */
+export function withOwnerNotes(core, home) {
+  const bytes = ownerNotes(home);
+  if (!bytes || !bytes.toString('utf8').trim()) return core;
+  let end = Math.min(bytes.length, OWNER_SHOWN);
+  while (end < bytes.length && end > 0 && (bytes[end] & 0xc0) === 0x80) end--; // never half a character
+  const line = bytes.lastIndexOf(0x0a, end - 1);
+  if (end < bytes.length && line > 0) end = line + 1; // a whole line, where one ends in what is shown
+  const text = bytes.subarray(0, end).toString('utf8').replaceAll('\r\n', '\n'), rest = bytes.length - end;
+  return `${core.replace(/\n*$/, '\n')}\n${OWNER_HEADING}\n\n${text.replace(/\n*$/, '\n')}${rest ? `\n(${rest} more bytes of your owner's notes are not shown.)\n` : ''}`;
+}
+/**
+ * souls#7207: the lines of the owner's notes that run a command this client no longer answers: `soul.mjs <word>`
+ * where neither `<word>` nor the word after it (the leading Soul's name, souls#6425) is a command. 1-based lines.
+ */
+export function staleNoteLines(text, commands) {
+  const out = [];
+  text.replaceAll('\r\n', '\n').split('\n').forEach((l, i) => {
+    for (const m of l.matchAll(/soul\.mjs\s+([A-Za-z][\w-]*)(?:\s+([A-Za-z][\w-]*))?/g)) {
+      if (!commands.has(m[1]) && !(m[2] && commands.has(m[2]))) out.push({ line: i + 1, command: m[1] });
+    }
+  });
+  return out;
+}
 /** A page's `When:` line: the index line's words, to the letter. */
 export const whenOf = (text) => /^When: (.*)$/m.exec(text)?.[1] ?? '';
 /** `help` with no topic: one line per indexed page, `help <topic>: <when>`. */

@@ -249,12 +249,13 @@ import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
 import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
-import { clientUpdate, clientVersions, keptStanding, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
-import { behindHome, claimNotice } from '../upgrade/auto.mjs';
+import { clientUpdate, clientVersions, keptStanding, listenerCheck, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
+import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
-import { helpFor, indexLines, pageOf, pageText, skillText } from '../help/pages.mjs';
+import { helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
+import { skillOffer } from '../home/stub.mjs';
 import { harnessOf } from '../help/harness.mjs';
 import { awayCommand, awayServesOthers } from '../away/away.mjs';
 import { taggedRequest } from '../away/runner.mjs';
@@ -501,7 +502,8 @@ export function help(home, named, topic) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next'])].sort(),
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageOf(topic);
-  if (page) return { ok: true, topic: page, text: inShape(page === 'skill' ? skillText(home) : pageText(page)) };
+  // souls#7207: `help skill` is the core, then the owner's notes (`~/souls/owner.md`).
+  if (page) return { ok: true, topic: page, text: page === 'skill' ? withOwnerNotes(inShape(skillText(home)), home) : inShape(pageText(page)) };
   // T6 of #5269: any other word is an activity's or a kind's name, and its entry's own how-to answers it.
   const howto = activityHelp(home, topic);
   if (howto) return howto;
@@ -855,7 +857,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     const page = pageOf(asked.topic);
     try {
       const home = page === 'skill' ? findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed }) : null;
-      process.stdout.write(inShape(page === 'skill' ? skillText(home) : pageText(page)));
+      process.stdout.write(page === 'skill' ? withOwnerNotes(inShape(skillText(home)), home) : inShape(pageText(page)));
     } catch (e) { out({ ok: false, code: e.code, detail: e.message }); process.exit(1); }
     process.exit(0);
   }
@@ -927,7 +929,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     }
     if (refused && process.argv[2] !== 'upgrade') throw Object.assign(new Error(detail), { code: refused, ...(asked.ask ? { ask: asked.ask } : {}) });
     if (asked.home) {
-      const answer = await homeCommand(home, asked.home, asked.args, { onAsk: (a) => out({ ok: true, step: 'approve', ...a }) });
+      const answer = await homeCommand(home, asked.home, asked.args, { onAsk: (a) => out({ ok: true, step: 'approve', ...a }), commands: COMMAND_WORDS });
       // #5923: retiring one Soul leaves the away job serving the others; the answer says so.
       const away = asked.home === 'retire' && answer?.soul ? awayServesOthers(home, answer.soul) : null;
       out(away ? { ...answer, away } : answer);
@@ -1028,7 +1030,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         delete globalThis[STREAM_CARRY];
         if (carried?.moved) { try { claimNotice(home); } catch { /* the daemon tells it */ } }
         const code = await stream(ask, (l) => process.stdout.write(JSON.stringify(l) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
-          update: req.stream.kinds.includes('update') ? clientUpdate({ home }).catch(() => null) : null,
+          update: req.stream.kinds.includes('update') ? () => listenerCheck({ home }).then((r) => ({ ...r, update: r.update && gaveUp(home, r.update.to) ? r.update : null })) : null,
           moved: () => (RUNNING ? behindHome(home, RUNNING) : null), carried, running: RUNNING });
         if (typeof code === 'object' && code?.moved) {
           for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.removeListener(s, stop);
@@ -1062,6 +1064,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (update && answer && typeof answer === 'object') answer.update = update;
       // souls#6430: an owner not yet asked about live listening: `pending` says so, with the question to ask once.
       if (req.op === 'pending' && req.list && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
+      // souls#7207: an owner not yet asked about the stub skill (a new home, or the first `pending` after an upgrade).
+      if (req.op === 'pending' && req.list && answer && typeof answer === 'object') Object.assign(answer, skillOffer(home, homedir()));
       const awayOn = req.quit && answer && typeof answer === 'object' ? awayServesOthers(home, soul) : null;
       if (awayOn) answer.away = awayOn;
       if (req.op === 'status' && answer && typeof answer === 'object') answer.client = clientVersions(home);

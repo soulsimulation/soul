@@ -8,7 +8,6 @@ import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -69,7 +68,6 @@ async function answerOf(rt, sequence) {
   return end;
 }
 
-const freePort = () => new Promise((ok) => { const s = netServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
 let world, gateway, named;
 before(async () => {
@@ -522,9 +520,12 @@ test('A1: pair <world url> prints the link and code and returns; once the owner 
     '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'),
     '--gateway-tokens', tokensFile], /listening on (\S+)\n/);
   const directory = `http://${m[1]}`;
-  const gwPort = await freePort();
+  // soulsimulation/souls#7229: the gateway binds a port of its own and says which, before the pairing names it (a port
+  // found free and let go could be taken by another test's program before the gateway bound it, after the approval).
+  const { m: listening } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
+  const gwAt = listening[1];
   const home = join(dir, 'paired', '.souls');
-  const asked = souls(home, ['pair', `${directory}/local?gateway=ws://127.0.0.1:${gwPort}/v2/ws`]);
+  const asked = souls(home, ['pair', `${directory}/local?gateway=ws://${gwAt}/v2/ws`]);
   assert.equal(asked.ok, true, JSON.stringify(asked));
   assert.equal(asked.step, 'approve');
   assert.match(asked.code, /^[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}$/);
@@ -534,7 +535,6 @@ test('A1: pair <world url> prints the link and code and returns; once the owner 
   // The owner approves once, signed in; `start` (N13) waits for that answer, keeps the token and starts the client.
   const approve = await fetch(new URL('/v1/pair/approve', directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: asked.code, confirm: true, test_person: 'owner' }) });
   assert.equal(approve.status, 200);
-  await run(bin('gatewayd'), ['--listen', `127.0.0.1:${gwPort}`, '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
   const started = souls(home, ['start']);
   assert.deepEqual([started.ok, started.step, started.approved, started.started], [true, 'started', true, true], JSON.stringify(started));
   assert.match(started.say, /runs in the background on this computer.*`node soul.mjs quit`/);
@@ -562,7 +562,7 @@ test('A1: pair <world url> prints the link and code and returns; once the owner 
   const files = (root) => { const out = {}; const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const f = join(d, e.name); if (e.isDirectory()) walk(f); else out[f] = createHash('sha256').update(readFileSync(f)).digest('hex'); } }; walk(root); return out; };
   const before = files(join(parent, '.souls'));
   const inChild = { cwd: child, env: { PATH: process.env.PATH, HOME: parent, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' };
-  const r = spawnSync(process.execPath, [CLI, 'pair', `${directory}/local?gateway=ws://127.0.0.1:${gwPort}/v2/ws`], inChild);
+  const r = spawnSync(process.execPath, [CLI, 'pair', `${directory}/local?gateway=ws://${gwAt}/v2/ws`], inChild);
   const own = JSON.parse(r.stdout.trim().split('\n').at(-1));
   assert.equal(own.step, 'approve', JSON.stringify(own));
   const approved = await fetch(new URL('/v1/pair/approve', directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: own.code, confirm: true, test_person: 'owner' }) });
