@@ -11,6 +11,8 @@
 // other line is cut to its kind, Soul and id, and the agent reads the rest with `look`. A queued message reads as the
 // person's own words in the chat, so nothing another Soul said is ever put there.
 import { execFile } from 'node:child_process';
+import { isAbsolute } from 'node:path';
+import { harnessCommand } from '../away/runner.mjs';
 import { fitLines } from '../cli/fit.mjs';
 
 export const RELAYS = {
@@ -48,11 +50,26 @@ export function messageOf(lines, chars = RELAY_CHARS) {
   return head + fitLines(lines.map(carried), chars ? Math.max(chars - head.length, 1) : null).replace(/\n$/, '');
 }
 
+/** The program a relay row names, found on `env`'s PATH as Away finds its harness (`harnessCommand`): on Windows npm's
+ *  `codex.cmd` shim is run as its JS entry through this Node, never through a shell (souls#6641). → `{ file, prefix }`,
+ *  or null when it is not on the PATH. A path is taken as it is. */
+export function programOf(program, env = process.env) {
+  if (isAbsolute(program)) return { file: program, prefix: [] };
+  try {
+    const c = harnessCommand(program, env);
+    return typeof c === 'string' ? { file: c, prefix: [] } : c;
+  } catch {
+    return null;
+  }
+}
+
 /** Queues `text` into `thread` with the app's own command (its output is not passed through). → `{ ok: true }`, or
  *  `{ ok: false, exit, detail }` (`exit` the program's exit code, null when it did not start or ran over its time). */
-export function send(relay, thread, text, { timeoutMs = RELAY_SEND_MS } = {}) {
+export function send(relay, thread, text, { timeoutMs = RELAY_SEND_MS, env = process.env } = {}) {
   return new Promise((ok) => {
-    execFile(relay.program, relay.args(thread, text), { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20 }, (e, _out, err) => {
+    const p = programOf(relay.program, env);
+    if (!p) return ok({ ok: false, exit: null, detail: `${relay.program} was not found` });
+    execFile(p.file, [...p.prefix, ...relay.args(thread, text)], { timeout: timeoutMs, windowsHide: true, maxBuffer: 1 << 20, env }, (e, _out, err) => {
       if (!e) return ok({ ok: true });
       const exit = typeof e.code === 'number' ? e.code : null;
       const why = e.code === 'ENOENT' ? `${relay.program} was not found` : e.killed ? `${relay.program} took over ${timeoutMs / 1000} s` : `${relay.program} exited ${exit ?? e.signal}`;
