@@ -52,7 +52,8 @@ export const QUEUE_MOST = 50;
 export const HELD_MS = 600_000;
 /** souls#6433: a rule's cooldown when it gives none (and a rule saved before `every` reads as this). */
 export const EVERY_DEFAULT_MS = 600_000;
-/** The events kept for `wake try`: the last day of them, at most this many. In memory: a restart starts again. */
+/** The events kept for `wake try`: the last day of them, at most this many. In memory: a restart starts again, and
+ *  `wake try` says how much of the day it saw (souls#6643). */
 export const KEPT_MOST = 10_000;
 const HOUR_MS = 3_600_000, DAY_MS = 86_400_000;
 const WHY = /^[^\n]{1,200}$/;
@@ -286,12 +287,16 @@ export class Wakes {
     this.merge([wake]);
   }
 
-  /** souls#6433: an event kept for `wake try`, the last day of them. */
+  /** souls#6433: an event kept for `wake try`, the last day of them. souls#6643: `keptFrom` is when what is kept
+   *  starts: this client's first event, or the oldest kept once KEPT_MOST let older ones go. */
   keep(event, now) {
+    this.keptFrom ??= now;
     this.kept.push({ at: now, event });
     let drop = 0;
-    while (drop < this.kept.length && (now - this.kept[drop].at >= DAY_MS || this.kept.length - drop > KEPT_MOST)) drop++;
-    if (drop) this.kept.splice(0, drop);
+    while (drop < this.kept.length && now - this.kept[drop].at >= DAY_MS) drop++;
+    const over = Math.max(0, this.kept.length - drop - KEPT_MOST);
+    if (over) { this.keptFrom = this.kept[drop + over].at; this.keptCapped = true; }
+    if (drop + over) this.kept.splice(0, drop + over);
   }
 
   /** When rule `id`'s cooldown ends, if it is cooling now; else null (and for what no rule of the owner's queued). A
@@ -323,10 +328,23 @@ export class Wakes {
     const old = this.held.filter((g) => now - g.at >= HELD_MS);
     if (!old.length) return;
     this.held = this.held.filter((g) => !old.includes(g));
+    this.putBack(old.flatMap((g) => g.wakes));
+  }
+
+  /** Wakes handed and not taken go back to the queue, before what queued since (so its why stands), marked `back`:
+   *  they never wait on their rule's cooldown. */
+  putBack(wakes) {
     const since = this.queue;
     this.queue = [];
-    this.merge(old.flatMap((g) => g.wakes).map((w) => ({ ...w, back: true })));
+    this.merge(wakes.map((w) => ({ ...w, back: true })));
     this.merge(since);
+  }
+
+  /** souls#6643: wakes handed to a reader, or claimed by an Away turn: their rules' cooldowns start now, and a charged
+   *  hand-over is a turn each of those rules caused. */
+  handed(wakes, now, { charge = true } = {}) {
+    for (const w of wakes) delete w.back;
+    for (const r of this.rules) if (wakes.some((w) => w.rule === r.id)) { r.handedAt = now; if (charge) tally(r, now, 2); }
   }
 
   /** Whether a charged delivery must wait: over the budget, (the home's) automation paused, or (K59) giving way to
@@ -355,11 +373,10 @@ export class Wakes {
     if (this.turns && !this.turns.charge(now, { cause: wakes.map((w) => `${w.why}${w.count > 1 ? ` (${w.count}x)` : ''}`).join('; '), charged: charge,
       ...(charge ? {} : { why: 'with an owner message' }) })) return [];
     this.queue = this.queue.filter((w) => !wakes.includes(w));
-    for (const w of wakes) delete w.back;
     this.held.push({ at: now, wakes });
     this.turns?.want(0); // K59: handed, so it waits no more
     if (charge) this.delivered.push(now);
-    for (const r of this.rules) if (wakes.some((w) => w.rule === r.id)) { r.handedAt = now; if (charge) tally(r, now, 2); }
+    this.handed(wakes, now, { charge });
     return wakes;
   }
 
@@ -405,10 +422,7 @@ export class Wakes {
     if (!back.length) return 0;
     for (const g of this.held) g.wakes = g.wakes.filter((w) => !back.includes(w));
     this.held = this.held.filter((g) => g.wakes.length);
-    const since = this.queue;
-    this.queue = [];
-    this.merge(back.map((w) => ({ ...w, back: true })));
-    this.merge(since);
+    this.putBack(back);
     return back.length;
   }
 
@@ -465,10 +479,12 @@ export class Wakes {
     if (r.filter) throw new Refused('wake-try-unknown', 'a filter rule fires when what it finds changes; the kept events cannot replay that');
     if (r.when.event.includes('client:idle')) throw new Refused('wake-try-unknown', 'an idle rule fires on your agent\'s quiet spells; the kept events hold only those of idle rules already set');
     const b = this.turns ? this.turns.budget(now) : { hour: this.perHour(now), day: this.budget.day };
-    const from = this.kept.find(({ at }) => now - at < DAY_MS)?.at ?? null;
     const got = replay(r, this.kept, { self: this.self, name: this.nameOf(), hour: b.hour, day: b.day, now });
-    const hours = from === null ? 0 : Math.round((now - from) / 360_000) / 10;
-    return { ...got, every: everyText(everyOf(r)), budget: { hour: b.hour, day: b.day }, kept: { events: this.kept.length, hours },
-      say: `Over the last ${hours} h of events kept here, it fired ${got.fired} time${got.fired === 1 ? '' : 's'}: ${got.turns} turn${got.turns === 1 ? '' : 's'} of the day's ${b.day ?? 'unlimited'} with a cooldown of ${everyText(everyOf(r))}; ${got.held} firing${got.held === 1 ? '' : 's'} waited. Nothing was added.` };
+    // souls#6643: how much of the day it saw: events are kept in memory from this client's start, so after a restart
+    // the day is short, and the answer says so.
+    const seen = this.keptFrom == null ? 0 : Math.min(DAY_MS, now - this.keptFrom), hours = Math.round(seen / 360_000) / 10;
+    const short = seen < DAY_MS ? ` That is ${hours} h of the day's 24: ${this.keptCapped ? `at most ${KEPT_MOST} events are kept` : 'events are kept from when this Soul\'s client started'}, so ask again later for a fuller day.` : '';
+    return { ...got, every: everyText(everyOf(r)), budget: { hour: b.hour, day: b.day }, kept: { events: this.kept.length, hours, wholeDay: seen >= DAY_MS },
+      say: `Over the last ${hours} h of events kept here, it fired ${got.fired} time${got.fired === 1 ? '' : 's'}: ${got.turns} turn${got.turns === 1 ? '' : 's'} of the day's ${b.day ?? 'unlimited'} with a cooldown of ${everyText(everyOf(r))}; ${got.held} firing${got.held === 1 ? '' : 's'} waited. Nothing was added.${short}` };
   }
 }

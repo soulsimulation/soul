@@ -133,3 +133,37 @@ test('K29: an owner reader is charged whether or not away is on; with an owner m
   assert.equal(a.ownerWakes().length, 1);
   assert.equal(wakes.delivered.length, 0, 'a delivery while an owner message is open is free');
 });
+
+test('souls#6643: Away\'s claim honours a rule\'s cooldown: a firing in it is not eligible nor claimed, and is claimed at its end', () => {
+  const MIN = 60_000;
+  let t = 1000;
+  const state = {}, wakes = new Wakes('me');
+  const a = new Away({ state, wakes, save: () => {}, barrier: () => ({ enabled: true, generation: 'g1' }), mail: () => [], now: () => t });
+  const r = wakes.add({ when: { event: 'eden:wave' }, every: '30m' }, t);
+  const fire = () => wakes.merge([{ rule: r.id, why: 'a wave', count: 1, at: t }]);
+  const turn = (turnId) => {
+    const pending = a.op({ do: 'snapshot' }).pending;
+    return { pending, got: a.op({ do: 'claim', generation: 'g1', turnId, wakeIds: pending.map(x => x.wakeId) }).pending };
+  };
+  fire();
+  assert.equal(turn('t1').got.length, 1);
+  a.op({ do: 'confirm', generation: 'g1', turnId: 't1', wakeIds: a.data.claims.t1.wakes.map(w => w.wakeId) });
+  a.op({ do: 'release', generation: 'g1', turnId: 't1' });
+  assert.equal(r.handedAt, 1000);
+  // Fired again 5 minutes on: listed, not eligible, and a claim naming it takes nothing and charges nothing.
+  t += 5 * MIN; fire();
+  const cooling = turn('t2');
+  assert.deepEqual(cooling.pending.map(w => w.eligible), [false]);
+  assert.deepEqual(cooling.got, []);
+  assert.equal(wakes.delivered.length, 1);
+  assert.equal(a.op({ do: 'snapshot' }).nextAt, 1000 + 30 * MIN);
+  // At the cooldown's end it is claimed, as one entry.
+  t = 1000 + 30 * MIN;
+  const ended = turn('t3');
+  assert.deepEqual(ended.pending.map(w => w.eligible), [true]);
+  assert.equal(ended.got.length, 1);
+  assert.equal(wakes.delivered.length, 2);
+  // A claim released unhandled is not taken: its wake is eligible again at once, not after another cooldown.
+  a.op({ do: 'release', generation: 'g1', turnId: 't3' });
+  assert.equal(turn('t4').got.length, 1);
+});

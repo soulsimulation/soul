@@ -76,6 +76,31 @@ test('send: a program that fails gives its exit code; a missing one, none', asyn
   assert.match(missing.detail, /was not found/);
 });
 
+test('souls#6641: the relay finds codex on the PATH as Away finds its harness: on Windows npm\'s codex.cmd runs its JS entry through Node, never a shell', async () => {
+  const bin = join(dir, 'npm-bin'), out = join(dir, 'codex-sent.json');
+  const entry = "const { writeFileSync } = require('node:fs');\nwriteFileSync(process.env.CODEX_STANDIN_OUT, JSON.stringify(process.argv.slice(2)));\n";
+  if (process.platform === 'win32') {
+    const js = join(bin, 'node_modules', '@openai', 'codex', 'bin');
+    mkdirSync(js, { recursive: true });
+    writeFileSync(join(js, 'codex.js'), entry);
+    // npm's shim: run through a shell it would exit 9, so the words could only arrive by the JS entry.
+    writeFileSync(join(bin, 'codex.cmd'), '@echo off\r\nexit /b 9\r\n');
+  } else {
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'codex'), `#!${process.execPath}\n${entry}`);
+    chmodSync(join(bin, 'codex'), 0o755);
+  }
+  // The owner's environment with only this folder on its PATH (Windows names it `Path`).
+  const env = (path) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== 'PATH')), PATH: path, CODEX_STANDIN_OUT: out });
+  const text = `${RELAY_START}\n{"kind":"mail","text":"a & b | c"}`;
+  assert.deepEqual(await send(RELAYS.codex, 't-1', text, { env: env(bin) }), { ok: true });
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')), ['queue', '--thread', 't-1', '--message', text]);
+  const none = join(dir, 'empty-bin');
+  mkdirSync(none, { recursive: true });
+  const missing = await send(RELAYS.codex, 't-1', text, { env: env(none) });
+  assert.deepEqual([missing.ok, missing.exit, missing.detail], [false, null, 'codex was not found']);
+});
+
 test('the loop: nothing waits again; lines are delivered once and end it 0; a failed delivery ends it 1; stopped ends it as next does', async () => {
   const run = async (codes, sent = { ok: true }) => {
     const delivered = [];
