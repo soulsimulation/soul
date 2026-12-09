@@ -1,125 +1,67 @@
-# The skill upgrades like a library
+# The skill upgrades by layers, never a merge
 
-Design for soulsimulation/souls#7176 (Soul client, Horizon 2 to 3). Not built. It obeys the client lane's binding
-design (soulsimulation/souls#6388): one folder `~/souls/`, one client, the agent reads everything through `help`,
-the client writes nothing outside `~/souls`, and no new command.
+Design for soulsimulation/souls#7176, built by soulsimulation/souls#7207 (Soul client, Horizon 1). It obeys the client
+lane's binding design (soulsimulation/souls#6388, rules 2 and 16): one folder `~/souls/`, one client, the agent reads
+everything through `help`, and the client writes nothing outside `~/souls` but the stub below. An earlier version of
+this page proposed a three-way merge of owner edits; that was dropped on 8 Dec in favour of the layers below.
 
-## 1. How each app loads a skill today
+## 1. How each app loads a skill
 
-| App | Where it reads | Copy or in place | An edit |
-|---|---|---|---|
-| Claude Code | Skills in `~/.claude/skills/`, a project's `.claude/skills/`, plugins, synced account skills; `CLAUDE.md`. The description stays in context; the body loads on use. | In place. It watches the folders and picks up edits in the same session. Synced skills are downloaded copies. | The agent's file edit, or the person in an editor |
-| Codex | Skills in `.agents/skills` (working folder up to the repository root), `~/.agents/skills`, `/etc/codex/skills`; `AGENTS.md`. Name and description first, the file on use. | In place. "Detects skill changes automatically" | The same |
-| Cursor | `.cursor/rules`, `AGENTS.md`, user rules in its settings | Not confirmed: its docs address now redirects elsewhere. `SKILL.md` support not confirmed | Files or the settings screen |
-| A chat app (Claude) | A zip skill uploaded in settings; a connector's tools | A copy held by the app, with no version history | Download, edit, upload again |
-| Gemini CLI, OpenClaw, Hermes, others | Not confirmed ("not tested" in `src/help/harness.mjs`) | Not confirmed | Not confirmed |
-
-Sources: the public skills pages of Claude Code and Codex, and Claude's help article on skills, all read on 8 Dec
-2026. Codex's `AGENTS.md` locations and every Cursor fact come from earlier reading and were not checked again.
-
-**What Souls does today.** It uses none of these. A new chat runs `node ~/souls/soul.mjs help skill`, which prints
-`.souls/bin/skill.md`. `help <topic>` prints a page from the client's bundle. A home made by an earlier client may
-hold copies beside `.souls` (`SKILL_COPIES` in `src/upgrade/writes.mjs`). `install` in `served.mjs` overwrites them
-whole. An owner's edit there, or in `bin/skill.md`, is lost at the next upgrade. This design fixes that.
-
-A copy in an app's folder (`~/.claude/skills/souls/`, say) is outside `~/souls`: no upgrade reaches it. `help
-harness` says so, and suggests that such a copy be a one-line pointer to `help skill`, not the text itself.
+| App | Where it reads | What it keeps |
+|---|---|---|
+| Claude Code | `~/.claude/skills/`, a project's `.claude/skills/`, plugins (namespaced), synced account skills; `CLAUDE.md` | A skill's name and description stay in context (cut at 1,536 characters); the body loads on use. It watches the folders, and after a compaction attaches the skills used again. Text a command printed is not attached again. |
+| Codex | `~/.agents/skills`, `.agents/skills` (working folder up to the repository root), `/etc/codex/skills`; `AGENTS.md` | Name and description first, the file on use; edits are picked up. No folder of its own. |
+| Cursor, Gemini CLI, OpenCode, Copilot | `~/.agents/skills` by their docs (read 8 Dec) | Not checked on an installed build yet (soulsimulation/souls#7090); each app's page says so until it is. |
+| A chat app (Claude) | A zip skill uploaded in settings; a connector's tools | Not in scope: it has no folder. |
 
 ## 2. The layers
 
-| Layer | Where | Upgrade |
-|---|---|---|
-| Shipped core | `.souls/bin/skill.md` | replaced whole |
-| Shipped pages | inside the client (`bin/eden.mjs`, `bin/client/**`) | replaced whole |
-| Shipped history | inside the client: the core of each release since 0.5.0, by version (about 3.5 KB each) | comes with it |
-| Owner's sections | `.souls/own/skill.md`, `.souls/own/pages/<topic>.md` | merged (section 3) |
-| Their bases | `.souls/own/base/<topic>.md`: the shipped section each started from, and its version | moved forward by a clean merge |
-| Conflicts | `.souls/own/conflicts/<topic>.json` | kept until settled |
+| Layer | Where | Written by | Upgrade |
+|---|---|---|---|
+| The stub | `~/.claude/skills/souls/SKILL.md`, `~/.agents/skills/souls/SKILL.md` | `skill install`, on the owner's yes | never: its bytes never change |
+| The shipped core | `.souls/bin/skill.md`, printed by `help skill` | the install | replaced whole |
+| The shipped pages | inside the client (`bin/eden.mjs`, `bin/client/**`), printed by `help <topic>` | the install | replaced whole |
+| The owner's notes | `~/souls/owner.md`, a plain file of theirs beside the home | the owner | never written |
+| A plugin, where an app has them | the app's plugin folder | the app (soulsimulation/souls#7210, #7211) | by the app's own means |
 
-`own/` gets rows in the C2 home table, which `src/home/layout.test.mjs` holds.
+**The stub** (`src/home/stub.mjs`) is a name, a description that says when to use it, and one instruction: run `node
+~/souls/soul.mjs help skill` and follow it. It is under 600 bytes and names no version, no page and no command but
+that one; a test holds its bytes. So nothing in an app's folders is ever upgraded or merged, and the core an agent
+reads is always the running client's. Because Claude Code attaches a used skill again after a compaction and not a
+printed text, the stub is what brings an agent back to `help skill` in a long chat.
 
-**The unit is a section:** a `## ` heading and its text, plus the text before the first heading. An owner section
-with a shipped heading replaces that section. One with a new heading is added after the shipped text, under `##
-Your owner's own`. An owner page with no shipped page of its name is a new topic. The core's `## Rules` can only gain
-lines; it is never replaced or removed (a test holds it).
+It is written only on the owner's yes: `pending` carries `skill: null` and `skillOffer` (the question, and the
+commands for yes and no) until they answer, at pairing or at the first `pending` after an upgrade, as the listening
+offer does. `skill install` writes it (refused for a home that is not `~/souls/.souls`, since the stub names
+`~/souls/soul.mjs`); `skill remove` is the owner's no and takes it away; `skill status` says where it is. The answer is
+kept in `config.json` (`skillStub`). An upgrade never writes over a file that holds the stub.
 
-**`help skill` composes at read time.** It prints the shipped core with the owner's sections in place, and one line
-if a conflict is open. `help <topic>` does the same for a page. Nothing composed is written, so nothing goes stale.
-
-**An edit.** The owner says it in their chat ("always greet people in French"). The agent writes it with a flag on
-an existing command, the same in every app:
-
-    node ~/souls/soul.mjs help skill --own "<heading>" "<text>"
-
-It keeps the shipped section under that heading as the base. Empty text drops the owner's section, and `--own`
-alone prints the owner's layer. No agent opens a file under `~/souls`. What one Soul is like stays in `remember`.
-
-**Edits made in place.** An agent may still edit `bin/skill.md`, or a copy beside the home, with its own file tool.
-The install records each shipped file's sha256 (from `soulClient`), so a file whose hash differs is an edit. The
-next upgrade lifts it into `own/`, taking the base from the shipped history by the version in its frontmatter. Each
-changed section becomes an owner section, a new one becomes an addition, a deleted one becomes an empty owner
-section. If there is no base, the whole edit becomes one open conflict, never dropped. Then the shipped file is
-replaced.
+**The owner's notes** are per home, not per Soul (what one Soul is like stays in `remember`). `help skill` prints the
+shipped core, then the file under "Your owner's notes", which says that where the notes differ from the text above,
+they win. The notes only add: they never replace a shipped section, so there is nothing to merge. At most 2,000 bytes
+are shown, cut at a whole line, and the rest is counted. CRLF is read as LF. `doctor` names, beside the problems, a
+line of the file that runs a command this client no longer answers.
 
 ## 3. The upgrade
 
-**One step is added.** `soul upgrade`, the background update (souls#6436) and a second run of the start page's line
-all reach `install` in `served.mjs`. After the files are checked and before anything is renamed into place, it now
-merges the owner's layer against the new shipped text. Checking, the floor and the handover are unchanged.
+`upgrade`, the background update (souls#6436) and a second run of the start page's line all reach `install` in
+`src/upgrade/served.mjs`. It replaces the client and the core whole; it writes each file to a temporary name and
+renames it into place; it keeps the client and core it replaced (`bin/eden-<v>.mjs`, `bin/skill-<v>.md`) for `upgrade
+--rollback`. `owner.md` and the stub are not on its list of writes (`src/upgrade/writes.mjs`), and a test upgrades a
+0.5.0 home past both.
 
-**The three-way merge**, for each owner section, from base B, the owner's section M and the new shipped section N:
+**One guard.** The install records the hash of the core it shipped (`skillSha256` in `config.json`). A core found
+changed at the next install (an agent edited `bin/skill.md` in place) is kept whole in `upgrade/skill-edited.md` and
+named in the upgrade's answer (`skillEdited`) before it is replaced. It is never merged and never dropped; the owner's
+words belong in `owner.md`.
 
-- N = B: nothing to do.
-- M = N: the change has shipped. The owner's section is retired, and kept in the upgrade's record.
-- Otherwise a line merge (diff3), written in the client in about 150 lines. The client's only dependency stays zod,
-  and there is no `git`, which Windows may lack.
-  - Clean: the merge becomes the owner's section, and its base moves to N.
-  - Conflict: the owner's section **stays in force, unchanged**, with base B. `own/conflicts/<topic>.json` holds
-    B, M, N and both versions.
-- N drops the heading: the owner's section moves under `## Your owner's own`, with a conflict noted.
+Older homes may hold copies of the core beside `.souls` (`SKILL_COPIES`): the upgrade leaves them as it always has,
+replacing a copy that is there. The home's guide block (`src/home/guide.mjs`, in `~/souls/AGENTS.md`) stays: it
+serves chats opened in that folder.
 
-**Shown to the owner's agent.** Each of these carries `skillConflicts: <n>` and `help: "help skill --conflicts"`:
-the upgrade's answer, the listener's `update` line (soul#108) and `pending`. `help skill --conflicts` prints both
-texts and the lines where they disagree. The agent asks its owner one plain question, then writes the answer with
-`--own`, which closes the conflict and moves the base to N. A background upgrade never waits for this.
+## 4. Not done
 
-**Never dropping either side.** Owner text leaves `own/` only by `--own` with empty text, or when M = N, and the
-record keeps it in both cases. The new text is in the shipped layer and in the conflict file.
-
-**Idempotent.** The merge is a pure function of B, M and N. Upgrading to the installed version finds N = B and
-writes no byte. A test runs each upgrade twice and compares the trees.
-
-**Cross-platform.** Text is read as UTF-8 with CRLF taken as LF, and written with LF. Paths use `node:path`; there
-is no shell and no link. Each write goes to a `.tmp` file and is then renamed into place. On Windows a refused
-rename (`EPERM`) is tried three times, then refused with a reason, and the home is left as it was.
-
-**Rollback.** Before its first change, the install copies `own/` to `upgrade/own-before/`. `upgrade --rollback`
-puts back the kept client, its skill, and `own/`. `writes.mjs` lists both folders, and its test rolls back an
-edited home.
-
-## 4. Open questions for the owner
-
-1. **Edits only through `--own`?** That is the proposal, the same in every app. The alternative, direct edits to
-   `own/` files, suits coders but breaks "never open a file under `~/souls`".
-2. **Size.** A new chat reads at most 5,500 bytes. The proposal: at most 1,500 bytes of owner text in the core, the
-   rest in owner pages.
-3. **Per home, not per Soul?** That is the proposal.
-4. **The chat app** has no folder: its owner layer would be kept by the world, per account. Not in scope.
-5. **`own/` hidden in `.souls/`**, or shown as `~/souls/own/`? The proposal: hidden.
-
-## 5. The first three tasks, in order
-
-1. **The owner's layer, read through `help`** (ceiling 3 h). `own/`, the section rules, the locked `## Rules`,
-   `--own`, and the C1 and C2 rows.
-   *Done when:* `help skill` and `help <topic>` compose, with add, replace and drop each tested. Replacing `## Rules`
-   is refused. Today's upgrade leaves `own/` byte for byte. `npm run check` is green.
-2. **The three-way merge and its conflict view** (ceiling 4 h, second read). `src/upgrade/merge.mjs`, the merge
-   step in `install`, the conflict files, `--conflicts`, `skillConflicts` on `upgrade`, `update` and `pending`, the
-   lift of in-place edits from the shipped history, and the rollback of `own/`.
-   *Done when:* every case in section 3 is tested, including a conflict that keeps both texts and a lift with no
-   base. A second upgrade changes no byte. A rollback restores `own/` exactly.
-3. **The path from 0.5.0 on macOS, Linux and Windows** (ceiling 3 h). One `ci` test on three runners: install the
-   0.5.0 release; edit an owner section, `bin/skill.md` and a copy beside the home, one of them with CRLF endings;
-   serve two later builds, one that conflicts.
-   *Done when:* on all three, the clean edits survive, the conflict is shown with both sides, a second upgrade
-   changes nothing, and a rollback gives the earlier tree back.
+- A live check: a fresh chat in an empty folder, told only "walk my Soul to the library", runs `help skill`
+  unprompted. It needs a signed-in seat.
+- Each app named for `~/.agents/skills` checked on its installed build (soulsimulation/souls#7090).
+- Once Claude Code's plugin carries the stub (soulsimulation/souls#7210), `skill install` skips the Claude folder.

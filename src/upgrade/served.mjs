@@ -27,6 +27,7 @@ import { dirname, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { Refused, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { SKILL_COPIES } from './writes.mjs';
+import { holdsStub } from '../home/stub.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 
 export const LIB = ['replica.js', 'replica_bg.wasm'];
@@ -198,7 +199,8 @@ export function readConfig(home) {
     throw new Refused('home-unreadable', 'config.json cannot be read');
   }
 }
-function updateConfig(home, f) {
+/** Reads config.json, lets `f` change it, and writes it whole (souls#7207: the owner's answer to the skill's offer too). */
+export function updateConfig(home, f) {
   const cfg = readConfig(home);
   f(cfg);
   makeHome(home);
@@ -227,9 +229,13 @@ function putLib(home, got) {
   return lib;
 }
 
+/** souls#7207: the answer names the skill an agent had edited in place, kept where it is said. */
+const edits = (cfg) => (cfg.skillEdited ? { skillEdited: { file: `.souls/${cfg.skillEdited}`, say: `The home's skill had been changed in place; it is kept whole in .souls/${cfg.skillEdited}, and the new one replaced it. Notes of the owner's belong in ~/souls/owner.md, which no upgrade writes.` } } : {});
 /** config.json as it was before the last install changed anything (#6071). */
 export const KEPT_CONFIG = join('upgrade', 'config-last.json');
 const KEPT_FILE = /^(eden|skill)-[0-9.]+\.(mjs|md)$/;
+/** souls#7207: the home's skill as an agent had changed it in place, kept whole by the install that replaced it. */
+export const SKILL_EDITED = join('upgrade', 'skill-edited.md');
 
 /**
  * #6071: every file `install` may change or add, as it is now (its bytes, or null where there is none), so a failed
@@ -237,7 +243,7 @@ const KEPT_FILE = /^(eden|skill)-[0-9.]+\.(mjs|md)$/;
  */
 function saved(home) {
   const bin = join(home, 'bin'), at = (d) => { try { return readdirSync(d); } catch { return []; } };
-  const files = [join(home, '.gitignore'), join(home, 'config.json'), join(home, 'config.json.tmp'), join(home, KEPT_CONFIG), join(home, `${KEPT_CONFIG}.tmp`), join(bin, 'eden.mjs'), join(bin, 'skill.md'),
+  const files = [join(home, '.gitignore'), join(home, 'config.json'), join(home, 'config.json.tmp'), join(home, KEPT_CONFIG), join(home, `${KEPT_CONFIG}.tmp`), join(home, SKILL_EDITED), join(bin, 'eden.mjs'), join(bin, 'skill.md'),
     join(bin, '.eden.mjs.next'), join(bin, '.skill.md.next'), ...at(bin).filter((f) => KEPT_FILE.test(f)).map((f) => join(bin, f)),
     ...SKILL_COPIES.map((rel) => join(dirname(home), rel))];
   // A path that is a folder is not one of these files: it is left alone, and writing over it fails the install.
@@ -286,6 +292,10 @@ function installing(home, site, c, got) {
   const keep = !!prior;
   if (keep) renameSync(inUse, join(bin, `eden-${prior}.mjs`));
   const skill = join(bin, 'skill.md'), keptSkill = keep && existsSync(skill) ? skillVersion(readFileSync(skill, 'utf8')) : null;
+  // souls#7207: the install knows the hash of the skill it shipped. One changed in place since (an agent's edit of
+  // bin/skill.md) is kept whole and named in the answer before it is replaced: never merged, never dropped.
+  const edited = existsSync(skill) && was.skillSha256 && sha256(readFileSync(skill)) !== was.skillSha256;
+  if (edited) { mkdirSync(join(home, 'upgrade'), { recursive: true, mode: 0o700 }); writeFileSync(join(home, SKILL_EDITED), readFileSync(skill)); }
   if (keptSkill) renameSync(skill, join(bin, `skill-${keptSkill}.md`));
   for (const n of ['eden.mjs', 'skill.md']) renameSync(join(bin, `.${n}.next`), join(bin, n));
   const cfg = updateConfig(home, (x) => {
@@ -294,9 +304,12 @@ function installing(home, site, c, got) {
     if (keptSkill) x.previousSkill = keptSkill; else delete x.previousSkill;
     delete x.skippedClient;
     x.clientSite = site;
+    x.skillSha256 = sha256(got['skill.md']);
+    if (edited) x.skillEdited = SKILL_EDITED.split('\\').join('/'); else delete x.skillEdited;
     x.clientLib = Object.fromEntries(Object.entries({ ...x.clientLib, [c.version]: lib }).filter(([v]) => v === c.version || v === x.previousClient));
   });
-  for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f)) writeFileSync(f, got['skill.md']); }
+  // souls#7207: a copy that holds the stub (a home in the person's own folder) is never written: it never changes.
+  for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, got['skill.md']); }
   try { prune(home, cfg); } catch { /* the client's own files: removed by the next install */ }
   return cfg;
 }
@@ -466,7 +479,7 @@ async function bundleStep({ home, version, within, still = null }) {
     return { current: true, version: have, served, ...back, ...held, ...(refreshed.length ? { refreshed } : {}) };
   }
   const now = install(home, site, c, await fetchChecked(w.from, c));
-  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...held, handedOver: await handOver(home, { still }) };
+  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...edits(now), ...held, handedOver: await handOver(home, { still }) };
 }
 
 // An agent starting a session runs `upgrade` itself (4 Dec, the skill's first rule; until then it asked its owner
@@ -476,7 +489,8 @@ async function bundleStep({ home, version, within, still = null }) {
 // souls#6839/#7088: the site's answer is kept 40 s, so a home asks its site at most once in 40 s, however many Souls and
 // commands it has; each running process looks at the kept answer every CHECK_TICK_MS (a file read, no request), so a
 // newer client is seen within CHECK_EVERY_MS + CHECK_TICK_MS of being served (45 s) and installed and handed over a few
-// seconds later: the running client and its listener are on it within 60 s (served/forward.test.mjs asserts it).
+// seconds later: the running client and its listener are on it within 60 s (served/forward.test.mjs checks what drives
+// it; its measured run on a quiet machine, SOULS_FORWARD_MEASURED=1, the seconds).
 export const CHECK_EVERY_MS = Math.max(Number(process.env.SOULS_CLIENT_CHECK_MS) || 40_000, 1000), CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
 export const CHECK_TICK_MS = Math.min(5000, Math.max(250, Math.floor(CHECK_EVERY_MS / 4)));
 /** #6436: what the running client's own install did last (auto.mjs). */
@@ -520,7 +534,7 @@ export function dropInstallLock(home, pid = process.pid) {
 }
 
 /** #6644: the config fields `install` writes; a revert puts back only these, so a change made since (a pair) stays. */
-const INSTALL_FIELDS = ['client', 'previousClient', 'previousSkill', 'skippedClient', 'clientSite', 'clientLib'];
+const INSTALL_FIELDS = ['client', 'previousClient', 'previousSkill', 'skippedClient', 'clientSite', 'clientLib', 'skillSha256', 'skillEdited'];
 
 /**
  * #6436: the running client's own install put back, when a Soul's new process did not answer: the client kept back
@@ -537,7 +551,7 @@ export async function revertServed(home, { from, to, still = null }) {
   const skill = cfg.previousSkill ? join(bin, `skill-${cfg.previousSkill}.md`) : null;
   if (skill && existsSync(skill)) {
     const bytes = readFileSync(skill);
-    for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f)) writeFileSync(f, bytes); }
+    for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, bytes); }
     renameSync(skill, join(bin, 'skill.md'));
   }
   // The client the install found kept back is gone (one version is kept): the record names none then.
@@ -617,6 +631,25 @@ export function keptStanding(home, { have = null, haveLine } = {}) {
     have: judged, heldBy: w.heldBy ? worldNamed(cfg, w.heldBy) : null, unmet: w.unmet.map((u) => ({ world: worldNamed(cfg, u.site), floor: u.floor })) };
 }
 
+/** souls#6839: how old the answer kept for the home may be before a running listener has the site asked again: the
+ * home's own check (#7088), so a listener asks no more often than the running client does. */
+export const LISTEN_CHECK_MS = CHECK_EVERY_MS;
+const checkedAt = (home) => { try { const { at } = JSON.parse(readFileSync(join(home, CHECKED), 'utf8')); return Number.isFinite(at) ? at : null; } catch { return null; } };
+
+/**
+ * souls#6839: a running listener's check (`stream`): the answer kept for the home while it is younger than `every`, else
+ * the site's (`clientUpdate`, kept again). However many listen, a home asks the site at most once in `every`, and a
+ * newer client is seen within `every` of its being served (the last answer kept was asked before it). → `{ update,
+ * waitMs }`: `update` as `clientUpdate`, `waitMs` until the answer kept is `every` old.
+ */
+export async function listenerCheck({ home, now = Date.now(), every = LISTEN_CHECK_MS, ask = clientUpdate }) {
+  const at = checkedAt(home), due = at === null || now < at || now - at >= every;
+  const update = await ask({ home, now, fresh: due }).catch(() => null);
+  // An answer that could not be kept (an unwritable home) still waits a whole `every`.
+  const from = Math.max(checkedAt(home) ?? 0, due ? now : at);
+  return { update, waitMs: Math.max(1000, from + every - now) };
+}
+
 /**
  * `upgrade --from <folder>`: a `soul` release unpacked on this machine (`soul-client-<x.y.z>.tar`), installed into a
  * home that already has a client, before any world serves that release. The folder's `soul-client.json` describes its
@@ -646,7 +679,7 @@ export async function installFrom({ home, dir }) {
     got[name] = b;
   }
   const now = install(home, site, c, got);
-  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, handedOver: await handOver(home) };
+  return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...edits(now), handedOver: await handOver(home) };
 }
 
 /**
