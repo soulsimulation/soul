@@ -30,7 +30,7 @@ export function durationMs(text) {
  * session, the messages it printed and the versions it told; `carried.moved` is `{from, to}`), so nothing is printed
  * twice and presence is never let go. That stream says the move in one `update` line, once per version.
  */
-export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, replay = true, hold = true, next = false, heartbeatMs = null, update = null,
+export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, turns = false, replay = true, hold = true, next = false, heartbeatMs = null, update = null,
   seconds = 60, patienceMs = 10_000, id = randomUUID(), session = randomUUID(), now = () => new Date(), pause = (ms) => new Promise((ok) => setTimeout(ok, ms)), signal,
   moved = null, carried = null, running = null } = {}) {
   if (carried) ({ id, session } = { id: carried.id ?? id, session: carried.session ?? session });
@@ -85,7 +85,7 @@ export async function stream(ask, print, { soul = null, kinds = STREAM_KINDS, re
   const movedOn = (to) => { over = true; stopChecks(); clearInterval(renewing); clearInterval(beating); return { moved: to, carry: { id, session, printed: [...printed], toldTo: [...toldTo] } }; };
   let since, daemon, backoff = 1000;
   for (;;) {
-    const asking = ask({ op: 'stream', stream: id, session: hold ? session : undefined, kinds: [...watched], seconds, ...(since !== undefined ? { since } : { replay }) }, seconds * 1000 + patienceMs)
+    const asking = ask({ op: 'stream', stream: id, session: hold ? session : undefined, kinds: [...watched], ...(turns ? { turns: true } : {}), seconds, ...(since !== undefined ? { since } : { replay }) }, seconds * 1000 + patienceMs)
       .catch((e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
     const got = await Promise.race([asking, ended.then(() => null)]);
     if (got === null) return finish(0);

@@ -311,8 +311,9 @@ export function nextArgs(words) {
  * (`<soul> next`, `--soul`) is taken from whoever listens for it (souls#6438). An owner who said no or stop is not
  * listened to (4).
  */
-async function nextCommand(home, words, chars = null) {
-  const say = (v) => process.stdout.write(JSON.stringify({ v: 1, ...v }) + '\n');
+export async function nextCommand(home, words, chars = null, { write = (text) => process.stdout.write(text), signal = null } = {}) {
+  const say = (v) => write(JSON.stringify({ v: 1, ...v }) + '\n');
+  const flushed = () => (signal ? null : new Promise((ok) => process.stdout.write('', ok)));
   const a = nextArgs(words);
   if (a.refused) { say({ kind: 'error', code: 'next-usage', detail: a.refused, fatal: true }); return NEXT_EXIT.usage; }
   // souls#6567: a relay outside its chat is refused before anything is asked, so nothing is handed.
@@ -331,8 +332,10 @@ async function nextCommand(home, words, chars = null) {
   }
   const names = new Map(listSouls(home).map((s) => [s.id, s.name]));
   const asks = souls.filter((s) => !off.includes(s)).map((soul) => ({ soul, name: names.get(soul) ?? null, ask: (r, within) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }) }));
+  // souls#7208: the tool server gives its own signal; the command line ends on the process's.
   const controller = new AbortController(), stop = () => controller.abort();
-  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
+  if (signal) signal.addEventListener('abort', stop, { once: true });
+  else for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
   const opts = { within: a.within, now: a.now, chars, take: a.souls.length > 0, patienceMs: DAEMON_PATIENCE_MS, signal: controller.signal };
   if (relay) {
     // souls#6567: lines are queued into the chat as one message, within the budget (the rest waits for the next run);
@@ -341,19 +344,19 @@ async function nextCommand(home, words, chars = null) {
     const budget = chars ?? RELAY_CHARS;
     const r = await relayed(async () => { const got = []; const code = await next(asks, (l) => got.push(l), { ...opts, chars: budget }); return { code, lines: got }; },
       (got) => send(relay.relay, relay.thread, messageOf(got, budget)), { nothing: NEXT_EXIT.nothing, signal: controller.signal });
-    for (const l of r.lines ?? []) process.stdout.write(JSON.stringify(l) + '\n');
+    for (const l of r.lines ?? []) write(JSON.stringify(l) + '\n');
     if (r.failed) say({ kind: 'error', code: 'relay-failed', exit: r.failed.exit, detail: r.failed.detail, fatal: true });
-    await new Promise((ok) => process.stdout.write('', ok));
+    await flushed();
     return r.code;
   }
   // K47 (#6181): within a character budget, the daemon hands only what fits (the rest waits for the next run), the
   // owner's messages first; the lines are printed together (fit.mjs).
   const lines = [];
-  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => process.stdout.write(JSON.stringify(l) + '\n'), opts);
-  if (lines.length) process.stdout.write(fitLines(lines, chars));
+  const code = await next(asks, chars ? (l) => lines.push(l) : (l) => write(JSON.stringify(l) + '\n'), opts);
+  if (lines.length) write(fitLines(lines, chars));
   // K29: a run that found nothing is a turn the harness may spend: counted on the home's list, never charged.
   if (code === NEXT_EXIT.nothing) recordTurn(home, { at: Date.now(), cause: a.now ? 'next --now found nothing' : 'next reached its time limit', souls, charged: false, why: 'found nothing' });
-  await new Promise((ok) => process.stdout.write('', ok));
+  await flushed();
   return code;
 }
 
@@ -415,7 +418,7 @@ export function approvalText({ link, code }) {
 }
 
 /** A local command: the Soul named, else the home's only Soul with a memory folder. */
-async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
+export async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
   if (op === 'schedule') return schedule(home, named, asked);
   if (op === 'routine') return routine(home, named, asked);
   // K12: an activity's words go first to the Soul's running client, which holds the creator's own kinds too.
@@ -815,9 +818,10 @@ async function moveListener(home, argv, carry) {
 }
 
 if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
-  // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands.
-  const { serveLocal } = await import('../mcp/local.mjs');
-  await serveLocal({ script: fileURLToPath(import.meta.url) });
+  // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands. souls#7208:
+  // not awaited here, so this module finishes loading first: the server's own modules import it, in this one process.
+  import('../mcp/local.mjs').then(({ serveLocal }) => serveLocal({ script: fileURLToPath(import.meta.url), version: RUNNING ?? 'source' }))
+    .then(() => process.exit(0), (e) => { process.stderr.write(`${e?.stack ?? e}\n`); process.exit(1); });
 } else if (isMain(import.meta.url)) {
   let newsHome = null, updating = null, feeding = null, fitChars = null;
   const given = process.argv.slice(2);
@@ -1043,12 +1047,13 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // #5670: a step of these waits to its end whatever arrives (a crew is never left half-formed); the message waits
       // in `pending` and `listen` until the command answers. A single act or look returns when one arrives.
       // souls#6710: a join's steps wait to their end (`joinStepMs`): one still going has not joined
-      const ended = async (r) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(req, r), mail: false });
+      // An exact act (`--request-json`) asks nothing beyond its receipt: no act-end line is marked for it.
+      const ended = async (r, o = {}) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(req, r), mail: false, ...o });
       const steps = req.op === 'join' ? () => joinSteps((r) => ask(r, ms), req, ended)
         : req.op === 'carry' && req.do === 'open' ? () => openSteps((r) => ask(r, ms), req, ended) : null;
       // Seated, an act waited for that the client's own check knows the world would refuse is not sent: it rises first.
       if (asked.wait && !asked.exact && req.op === 'act') req.rise = true;
-      let answer = asked.exact ? await ended(req) : steps ? await steps() : asked.wait ? await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: ['act', 'look-set'].includes(req.op),
+      let answer = asked.exact ? await ended(req, { line: false }) : steps ? await steps() : asked.wait ? await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: ['act', 'look-set'].includes(req.op),
         early: req.op === 'act' && !(req.acts ?? []).some((a) => /^for=\d+$/.test(String(a))) }) : await ask(req, ms);
       // First day (28 Nov): seated or lying, an act waited for rises first by itself, once (riseFirst).
       if (asked.wait && !asked.exact && req.op === 'act') answer = await riseFirst(ask, req, answer, { ms: actWaitMs(req) });

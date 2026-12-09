@@ -44,9 +44,9 @@ const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
  * souls#6441 (`early`: a plain act that declares no `for=`): one the world expects to take more than EARLY_OVER_S while
  * a listener (`stream` or `next`) is attached answers at once, running, with when it ends; the daemon then prints its
  * end to that listener as an `act-end` line (`for: null`). A daemon that does not know the mark (an older client's) is
- * waited on as before.
+ * waited on as before. souls#7174 (`line`, unless false): any act this answer leaves running ends as an act-end line.
  */
-export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
+export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, line: marks = true, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
   if (!sent || sent.ok !== true || sent.sequence === undefined) return sent;
   const until = now() + ms;
   // An activity whose moves keep up longer than this wait (`lasts_s`, the daemon's: a dance held until the next act,
@@ -75,6 +75,7 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           detail: `on its way, about ${left_s} s left: your listener gets its end as an act-end line (sequence ${sent.sequence}); tell your owner, end the turn, or \`stop ${sent.sequence}\`` };
       }
       if (marked?.ended) continue;   // it ended before the mark: the next read answers with its end
+      if (marked?.ok !== true) marks = false;   // an older daemon: no mark asked again
     }
     const outlasts = outlastsWait && last?.answer === 'accepted';
     const over = now() >= until || outlasts;
@@ -82,6 +83,14 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       // The last read closes the answer as any command does: the copy's version and what changed since the act.
       const r = await ask({ op: 'receipt', sequence: sent.sequence, part: true }, DAEMON_PATIENCE_MS);
       const end = r?.ok ? r.receipt.answers.at(-1) : last;
+      // souls#7174: an act this answer leaves running (a message came, it outlasts the wait, the wait ran out) ends as
+      // an `act-end` line to the listener, as one sent without --wait; one that ended meanwhile is read again.
+      let line = {};
+      if (marks && !ENDED(end)) {
+        const marked = await ask({ op: 'act-end-line', sequence: sent.sequence }, DAEMON_PATIENCE_MS).catch(() => null);
+        if (marked?.ended) continue;
+        if (marked?.ok === true) line = { end: 'comes as an act-end line' };
+      }
       if (ENDED(end)) {
         const phase = end.answer === 'receipt' ? 'done' : end.answer;
         return { ...sent, ...r, ok: phase !== 'refused' && phase !== 'unread', phase, ...(end.reason ? { reason: end.reason } : {}),
@@ -112,15 +121,15 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           ...(phase === 'refused' && r?.receipt?.stop === true ? { stop: true } : {}) };
       }
       if (message) {
-        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, message: { id: message.id, text: String(message.text), at: message.at },
+        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line, message: { id: message.id, text: String(message.text), at: message.at },
           detail: `a new message from your owner came while this act runs: the act goes on unless your next act replaces it or \`stop ${sent.sequence}\` ends it; serve the message with \`act <act> --for ${message.id}\`` };
       }
       if (outlasts) {
         const held = sent.lasts_s >= FOR_MOST_S;
-        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...(last.ends_by ? { ends_by: last.ends_by } : {}),
+        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line, ...(last.ends_by ? { ends_by: last.ends_by } : {}),
           detail: `running: ${held ? 'it goes on until your next act' : `it goes on ${sent.lasts_s} s, or until your next act`} or \`stop ${sent.sequence}\`${last.ends_by ? `; the world ends it by ${last.ends_by} at the latest` : ''}` };
       }
-      return { ...sent, ...(r?.ok ? r : {}), phase: end ? 'running' : 'sent', stillRunning: true,
+      return { ...sent, ...(r?.ok ? r : {}), phase: end ? 'running' : 'sent', stillRunning: true, ...line,
         detail: `still running after ${Math.round(ms / 1000)} s: check with \`receipt ${sent.sequence}\`, or \`stop ${sent.sequence}\` to end it` };
     }
     await sleep(every);

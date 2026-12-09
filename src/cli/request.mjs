@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { HOME_COMMANDS } from '../home/commands.mjs';
 import { goTime } from '../carry/carry.mjs';
-import { kindsOf } from '../daemon/stream-lines.mjs';
+import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
 import { followArgs } from '../together/follow.mjs';
@@ -288,6 +288,8 @@ export function requestOf(argv, env = process.env) {
   if (op === 'find') { req.words = rest.join(' '); if (opts.limit) req.limit = Number(opts.limit); if (opts.in) req.in = opts.in; if (opts.verb) req.verb = opts.verb; if (opts.state) req.state = opts.state; }
   if (op === 'act' || op === 'can') req.acts = rest.map(forSeconds);
   if ((op === 'act' || op === 'object') && opts.for !== undefined) req.for = opts.for;
+  // souls#7174: an act not waited for answers at once with its sequence; its end comes to the listener as a line.
+  if (op === 'act' && !waits) req.endLine = true;
   if (op === 'inspect') req.this = rest[0];
   // K11: `browse [<id>]` and `catalog`, a page from --cursor.
   if (op === 'browse') {
@@ -373,7 +375,9 @@ export function requestOf(argv, env = process.env) {
     if (first === undefined || first === 'list') return { req: { op: 'plan', do: 'list' }, soul: opts.soul };
     if (first === 'go' && words.length === (skip ? 2 : 1)) return { req: { op: 'plan', do: 'go', skip }, soul: opts.soul };
     if (first === 'stop' && words.length === 1) return { req: { op: 'plan', do: 'stop' }, soul: opts.soul };
-    return { req: { op: 'plan', do: 'set', steps: words, ...(ends ? { endsMs: ends } : {}) }, soul: opts.soul };
+    // souls#7174: `--for <message id>`: the plan serves that message (an owner's new ask replaces the plan in one
+    // command); its end closes it.
+    return { req: { op: 'plan', do: 'set', steps: words, ...(ends ? { endsMs: ends } : {}), ...(opts.for !== undefined ? { for: opts.for } : {}) }, soul: opts.soul };
   }
   // K30: the Soul's reflexes; an add needs the owner's yes and is refused with the question to ask.
   if (op === 'reflex') {
@@ -560,7 +564,9 @@ export function streamRequest(rest, soul) {
   if (k.refused) return k;
   const heartbeatMs = beat === undefined ? null : durationMs(beat);
   if (beat !== undefined && heartbeatMs === null) return { refused: 'stream-heartbeat', detail: '--heartbeat <duration>: 10s to 24h, as 90s, 25m or 1h' };
-  return { req: { op: 'stream', stream: { kinds: k.kinds, hold: !noHold, next, replay: !noReplay, heartbeatMs } }, soul };
+  // souls#7174: with no --kinds and no --all, only the lines that need a turn (those with a `try`), of every kind
+  const turns = !all && kindsWords === undefined;
+  return { req: { op: 'stream', stream: { kinds: turns ? STREAM_ALL : k.kinds, hold: !noHold, next, replay: !noReplay, heartbeatMs, ...(turns ? { turns } : {}) } }, soul };
 }
 
 /**
