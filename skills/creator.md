@@ -92,10 +92,11 @@ of the index below: you may stop reading here and come back for what a task need
 
 ## Pages
 
-`node ~/souls/soul.mjs god help <topic>`; `node ~/souls/soul.mjs god help` lists them.
+`node ~/souls/soul.mjs god help <topic>`; `god help` alone lists them.
 
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
-- `kinds`: kinds of your own (a kit, a record); finding the library's.
+- `kinds`: kinds of your own (a kit, a record); the library's.
+- `activities`: an activity from a short file.
 - `scenes`: working places in one verb, saving your own, staged hours, events.
 - `assets`: your own models and pictures, tints.
 - `export`: a world to a file and back; a reviewed batch; a naming pass.

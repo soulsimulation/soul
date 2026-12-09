@@ -160,6 +160,7 @@ How to read a row:
 | `clone` | `clone <id> [--at <x,z>] [--count <n>] [--step <dx,dz>] [--yaw <r>]` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought`, `did`, `copies` | skills/creator.md | 0.1.0 |
 | `define` | `define <record.json>` | `names`, `defines`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `define-kit` | `define-kit <kit.json> [--ns <namespace>]` | `names`, `defines`, `not_carried` | skills/creator.md | 0.1.0 |
+| `define-activity` | `define-activity <activity.json> [--ns <namespace>]` | `names`, `defines` | skills/creator.md | 0.6.0 |
 | `describe` | `describe [<id>]` | `nodes`, `kinds`; with an id: `id`, `kind`, `card`, `in`, `yaw`, `slot`, `fields`, `slots`, `holds`, `marks`, `text`, `hours`, `path` | skills/creator.md | 0.1.0 |
 | `event` | `event <room or ground id> '<words>' --when <HH:MM\|µs>us [--for <minutes>] [--at <x,y,z>]` | `names` | skills/creator.md | 0.1.0 |
 | `expand` | `expand <metres>` | `names`, `did` | skills/creator.md | 0.1.0 |
