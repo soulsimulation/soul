@@ -257,3 +257,21 @@ test('souls#6675: a node\'s children are read through its chunks, which are neve
   assert.deepEqual(posesOf(copy).get('73636f7065-139').at, [129, 0, 0]);
   assert.deepEqual(childrenOf(copy, decode(held.get(place))), things);
 });
+
+// souls#6689: where a chunk ends is chosen by its children's ids, so chunks are uneven (8 to 256 hashes, the last
+// shorter) and a level above can be uneven too. The client reads them as it reads chunks of 64: any run, any depth.
+test('souls#6689: uneven chunks, at one and two levels, read as the same children', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return h; };
+  const audience = new Map([[1, 1]]), bytes = (h) => Buffer.from(h, 'hex');
+  const things = Array.from({ length: 300 }, (_, i) => put(new Map([[1, [scope, 10 + i]], [2, 'eden:chair'], [3, [scope, 1]], [10, []]])));
+  const chunk = (hs) => put(new Map([[5, audience], [10, hs.map(bytes)]]));
+  const cuts = [9, 100, 256, 300], runs = cuts.map((end, k) => chunk(things.slice(k ? cuts[k - 1] : 0, end)));
+  for (const listed of [runs, [chunk(runs.slice(0, 1)), chunk(runs.slice(1))]]) {
+    const place = put(new Map([[1, [scope, 1]], [2, 'eden:place'], [5, audience], [10, listed.map(bytes)]]));
+    const copy = { roots: () => JSON.stringify({ 0: place }), record: (h) => held.get(h) };
+    assert.deepEqual(childrenOf(copy, decode(held.get(place))), things);
+    const rows = rowsOf(copy);
+    assert.equal(rows.size, 301, 'the place and its 300 things, no chunk');
+    assert.equal(rows.get('73636f7065-1').children, 300);
+  }
+});
