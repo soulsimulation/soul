@@ -118,7 +118,8 @@ test('a routine whose first step is refused skips that run with no turn, and its
   assert.equal(listed.routines.find((r) => r.name === 'skipper').skipped, 2, JSON.stringify(listed));
   assert.deepEqual(listed.skipped.map((s) => [s.routine, s.plan, s.step]), [['skipper', run1.id, 1], ['skipper', run2.id, 1]]);
   const s = await ask({ op: 'status' });
-  assert.equal(s.sequence, before.sequence, 'nothing was sent: the refused step ended each run');
+  assert.equal(s.sequence - before.sequence, 2, 'each run sent its first act, which the world refused; the step after it never went');
+  assert.deepEqual(s.unanswered, []);
   const w = await ask({ op: 'wait', seconds: 0 });
   assert.equal((w.wakes ?? []).filter((x) => x.plan).length, 0, `no turn for a skipped run: ${JSON.stringify(w.wakes)}`);
   assert.equal((await soul('routine', 'remove', 'skipper')).removed.name, 'skipper');
