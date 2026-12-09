@@ -163,7 +163,7 @@ const stopAll = (ps) => Promise.all(ps.map((p) => new Promise((done) => {
 
 /** The engine's programs and replica's package: V2_BIN / V2_REPLICA_PKG, else the machine's shared build, as the
  *  engine-build tool's `--env` answer names them. */
-async function engine() {
+export async function engine() {
   if (process.env.V2_BIN && process.env.V2_REPLICA_PKG) return { bin: process.env.V2_BIN, pkg: process.env.V2_REPLICA_PKG };
   const built = await run(process.execPath, [join(v2, 'tools/dev/engine-build.mjs'), '--env'], null, { cwd: souls, env: { ...process.env } });
   const env = Object.fromEntries(built.out.split('\n').map((l) => /^(V2_BIN|V2_REPLICA_PKG)=(.+)$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2]]));

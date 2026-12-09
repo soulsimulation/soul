@@ -198,6 +198,7 @@ export const BATCH_READS = new Set([
   'prayers',
   'query',
   'receipt',
+  'resolve',
   'stats',
   'status',
 ]);

@@ -26,6 +26,8 @@
 //   within 1 s, holding its own writes, is current already; a copy nothing confirmed for 3 to 5 s is compared unasked):
 //     {"op":"look"}                       the brief (`../brief/brief.mjs`)
 //     {"op":"find","words":"..."}         one search over the copy (`../find/find.mjs`)
+//     {"op":"resolve","words":"..."}      souls#7175: the find, each answer ready to act on: its place, contents, state and
+//                                         acts as commands (`../find/resolve.mjs`), in one call
 //     {"op":"act","verbs":["a","b"]}      a ranked list: the first is the act, the rest its fallbacks, each on `target`
 //     {"op":"wait","seconds":30}          returns when something addressed to this Soul happened, or at the timeout
 //   and C4's (#3368), each sent once as `act` is, its answer arriving as an event (`answer` 1 is a receipt):
@@ -173,6 +175,7 @@ import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
 import { changedBetween, decode, forgetTaken, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
+import { RESOLVE_LIMIT, RESOLVE_MOST, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
@@ -1799,6 +1802,7 @@ const OPS = new Set([
   'receipt',
   'act-end-line',
   'redo',
+  'resolve',
   'reflex',
   'say',
   'space',
@@ -2074,6 +2078,21 @@ async function answer(req, conn = null) {
         // #6457: an activity's free places and its join command, as `look`'s `to_join` gives them
         return find(rowsWithPlaces(namedRows(rows), heldKinds()), req.words, { limit, kindRows: req.kinds === true, in: req.in, verb: req.verb, self: ME, state: req.state, path: req.path === true,
           metres, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true });
+      }, { age });
+    }
+    case 'resolve': {
+      // souls#7175: an owner's words to the things meant, ready to act on, from the copy as `find` reads it
+      const limit = req.limit == null ? RESOLVE_LIMIT : Number.isInteger(req.limit) && req.limit >= 1 && req.limit <= RESOLVE_MOST ? req.limit : null;
+      if (limit === null) return { ok: false, code: 'resolve.limit', detail: `limit is 1 to ${RESOLVE_MOST}` };
+      if (!String(req.words ?? '').trim()) return { ok: false, code: 'resolve.words', detail: 'resolve "<your owner\'s words>"' };
+      const age = await readAge(req);
+      if (!age.stale && ws) publicNames.hydrate(ws, performance.now() + SYNC_WITHIN).catch((e) => log(`public names: ${String(e.message ?? e).slice(0, 160)}`));
+      return closing({ ok: true }, (rows) => {
+        const metres = metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined, kinds = heldKinds();
+        const all = rowsWithPlaces(namedRows(rows), kinds), kids = new Map();
+        for (const r of rows.values()) if (r.parent != null) (kids.get(r.parent) ?? kids.set(r.parent, []).get(r.parent)).push(r);
+        const answer = find(all, req.words, { limit, self: ME, path: true, metres, kinds, spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true });
+        return { asked: String(req.words).slice(0, 200), ...resolved(answer, { rows: all, kinds, kids: (id) => kids.get(id) ?? [], self: ME }) };
       }, { age });
     }
     case 'wait': {
