@@ -170,18 +170,38 @@ export function markFirst(dir, acts, at = Date.now()) {
 /** What the agent does with the list, in one line. */
 export const FIRST_SAY = 'Send these one at a time, each to its end; after each, tell your user in one plain line what happened. Then read `help skill` and ask your user what they would like next. If your user said no walk, send none.';
 
+/** souls#7324: what the agent does with `plan`, in one line. */
+export const FIRST_PLAN_SAY = 'Send plan as it is, one call: the Soul does each act in turn, and its end closes your owner\'s message. Tell your owner what it will do, and end your turn; its end wakes you.';
+
+/** `first --for` with no act to plan (nothing near, or only an activity to join): how the message is still served. */
+export const firstNoPlanSay = (forId, any) => `${any ? 'Nothing here to plan: join what next lists, if it serves the ask, then' : 'Nothing near to do yet:'} answer with \`ack ${forId} "<reply>" --close done\`.`;
+
 /**
- * `first [--why] [--again]`: the first walk once, its mark after; `--again` a new list whatever the mark says; `--why`
- * the rule behind each act. `dir`: the Soul's folder; the rest as `firstWalk`'s.
+ * souls#7324, souls#7327: the acts of a list as one `plan` for an owner's message (`--for <id>`): each `act` line a
+ * step, in order; a line that is no act (`join`) stays in `next` only. → the plan's command line, or null.
  */
-export async function firstCommand({ dir, soul, name = null, several = false, why = false, again = false, ask, prefix = commandPrefix(), ...opts }) {
+export function firstPlan(acts, forId, { prefix = commandPrefix(), soul = null, several = false } = {}) {
+  // `<prefix> act <act> --wait [--soul <name>]` → `act <act>`: a plan's step waits for each act's end itself
+  const step = (line) => (line.startsWith(`${prefix} act `) ? line.slice(prefix.length + 1).replace(/ --soul (?:"[^"]*"|\S+)$/, '').replace(/ --wait$/, '') : null);
+  const steps = acts.map((a) => step(a.act)).filter(Boolean);
+  if (!steps.length) return null;
+  return `${prefix} plan ${steps.map((s) => `'${s}'`).join(' ')} --for ${word(String(forId))}${several && soul ? ` --soul ${word(String(soul))}` : ''}`;
+}
+
+/**
+ * `first [--why] [--again] [--for <id>]`: the first walk once, its mark after; `--again` a new list whatever the mark
+ * says; `--why` the rule behind each act; `--for`, an owner's ask with no one end (explore, settle in, something to
+ * do): a new list, and its acts as one `plan` for that message. `dir`: the Soul's folder; the rest as `firstWalk`'s.
+ */
+export async function firstCommand({ dir, soul, name = null, several = false, why = false, again = false, forId = null, ask, prefix = commandPrefix(), ...opts }) {
   const given = firstGiven(dir);
-  if (given && !again) {
+  if (given && !again && !forId) {
     const asked = `${prefix} first --again${several ? ` --soul ${word(String(name ?? soul))}` : ''}`;
     return { ok: true, soul, done: true, doneAt: given.at ?? null, say: `The first walk is done${given.at ? ` (${String(given.at).slice(0, 10)})` : ''}: \`${asked}\` gives a new list.` };
   }
   const acts = await firstWalk({ ask, soul: name ?? soul, several, prefix, ...opts });
   if (acts.length) markFirst(dir, acts);
-  return { ok: true, soul, next: acts.map(({ act, why: w, rule }) => ({ act, why: w, ...(why ? { rule } : {}) })),
-    say: acts.length ? FIRST_SAY : 'The copy holds nothing yet to make a walk from: `look`, then `first` again.' };
+  const plan = forId ? firstPlan(acts, forId, { prefix, soul: name ?? soul, several }) : null;
+  return { ok: true, soul, next: acts.map(({ act, why: w, rule }) => ({ act, why: w, ...(why ? { rule } : {}) })), ...(plan ? { plan } : {}),
+    say: plan ? FIRST_PLAN_SAY : forId ? firstNoPlanSay(forId, acts.length > 0) : acts.length ? FIRST_SAY : 'The copy holds nothing yet to make a walk from: `look`, then `first` again.' };
 }
