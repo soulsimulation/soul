@@ -228,7 +228,8 @@ import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
-import { converse, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
+import { converse, followSoul, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
+import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
@@ -1383,6 +1384,8 @@ const MOVE_ENDED = 'souls:move-ended', awayEnded = [];
 const afarEnded = [];
 /** #5152 follow-up: my sits by kind's ends from the open ground, naming the place of the seat, newest last ({sequence, words}). */
 const satEnded = [];
+/** souls#7183: the follows seen open, by their order's intent ({ who, whom }), so their ends are told. */
+const follows = new Map();
 /** 0.133: the newest entry sequence this daemon has seen, and the receipts waiting for an entry. */
 let entrySeq = -1;
 const entryWaiters = [];
@@ -1409,6 +1412,11 @@ function onEntry(e) {
     if (sat) { satEnded.push({ sequence: Number(e.sequence), words: sat }); if (satEnded.length > 20) satEnded.shift(); }
   }
   for (const w of entryWaiters.splice(0)) w();
+  // souls#7183: who began or stopped following this Soul, and the end of its own follow, for the stream.
+  if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended')) {
+    const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
+    for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...n, sequence: e.sequence });
+  }
   // A walk of mine the world's ladder ended (N1): what it waited for, for that walk's receipt (stuck.mjs).
   for (const ev of events) {
     const s = ev.name === ORDER_ENDED ? stuckOf(ev, [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean)) : null;
@@ -2482,6 +2490,7 @@ async function answer(req, conn = null) {
     case 'give': return give(req);
     case 'carry': return carry(req);
     case 'join': return joinActivity(req);
+    case 'follow': return followSoul(req);
     case 'look-set': {
       // G3: the Soul's own look on its default body (`life:look`, G2): its params' bytes as T8's words shape.
       const params = String(req.params ?? '');
