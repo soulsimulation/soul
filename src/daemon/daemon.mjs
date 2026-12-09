@@ -173,7 +173,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
-import { changedBetween, decode, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
+import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
@@ -216,7 +216,7 @@ import { JOIN_NEAR_M, busyIn, crewLoad, freeText, memberNext, openNear, toJoinLi
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
-import { planFile } from '../schedule/plan.mjs';
+import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
@@ -1194,6 +1194,7 @@ function syncAnswer(sock, n, refused, bytes) {
   if (syncing.version !== copyVersion) changedAt = t;
   copyVersion = syncing.version;
   confirmedAt = t;
+  if (done.changed > 0) definitionsSeen();
   // A replay that throws leaves the copy the sync's, and one more follow wanted: never the sync itself refused.
   if (APPLY) { lastHashes = syncing.hashes; comparedAt = t; try { replayAfter(done); } catch (err) { breakAt(atNow()); followWanted = true; followWhy = 'replay'; log(`apply: replay: ${String(err?.message ?? err).slice(0, 120)}`); } }
   cutAt = null;
@@ -1273,6 +1274,22 @@ function arrival() {
 let pageNamesHeld = null;
 const pageNames = () => (pageNamesHeld ??= pageNamesOf(seat.gateway, { log }));
 const namedRows = (rows) => { pageNames().load().catch(() => {}); return withPageNames(rows, pageNames().now()); };
+/** souls#7319: when the world's creator kinds change while this Soul is connected (a god defines, revises or undoes
+ *  one), its entries and served activities are fetched again, as at a sign-in: a new activity is listed (`together
+ *  kinds`) and offered by its word without pairing again. A second after the last change seen, so the world has
+ *  served it (it writes its activities as it defines the activity's pin, the next tick); the first key a start sees is
+ *  fetched for too (a copy loaded from disk may predate a definition), and an unchanged world answers 304. */
+let definedHeld = null, definedTimer = null;
+function definitionsSeen() {
+  const key = definedKey(copy);
+  if (key === definedHeld) return;
+  definedHeld = key;
+  clearTimeout(definedTimer);
+  definedTimer = setTimeout(() => { definedTimer = null; if (!stopping) refreshKinds(); }, DEFINED_WAIT_MS);
+  definedTimer.unref?.();
+}
+const DEFINED_WAIT_MS = 1000;
+
 function refreshKinds() {
   pageNames().load().catch(() => {});
   refreshEntries({ home, world: seat.world, gateway: seat.gateway, token: seat.token })
@@ -3007,6 +3024,8 @@ const server = createServer((c) => {
 // --- The Soul's own schedule (R15, #2757) ------------------------------------------------------------------------
 const SCHEDULE = join(soulDirOf(home, soul), 'memory', 'schedule.md');
 const BEAT_MS = 1000, BEAT_SAVED_MS = 10_000, GAP_MS = 15_000;
+/** souls#7216: how many skipped runs `rule` lists (the count per rule is kept whole). */
+const SKIPPED_KEPT = 20;
 const MISSED_NOTE = 'not sent: their moment passed while this daemon was off or asleep. Tell your owner; send what still matters yourself.';
 state.schedule = { marks: {}, targets: {}, beat: null, missed: [], dropped: 0, ...(state.schedule ?? {}) };
 // A world moment's copy is brought current this long before it, so the check made then (`ready`, by entry key, for
@@ -3118,7 +3137,14 @@ async function fireEntry(e, now, late, moment = false) {
  */
 function startRoutine(e, now, late) {
   const s = state.schedule, p = plans.plan;
-  const busy = p && (p.status === 'running' || (p.status === 'paused' && p.routine?.entry !== e.id)) ? p.id : null;
+  const block = occurrenceBlock(p, e.id), busy = block?.busy ?? null;
+  // souls#7216: a routine that says `refused stop` waits while its own run is paused at a refused step.
+  if (block?.held) {
+    s.marks[e.key] = { at: now, held: block.held };
+    save();
+    log(`schedule: routine ${e.name ?? e.id} held: its run ${block.held} waits at a refused step`);
+    return;
+  }
   if (busy) {
     s.marks[e.key] = { at: now, busy };
     const missed = { ...shownEntry(e), busy, say: `not started: plan ${busy} was under way` };
@@ -3133,7 +3159,7 @@ function startRoutine(e, now, late) {
   s.marks[e.key] = { at: now, plan: null, late };
   save();
   try {
-    const r = plans.op({ do: 'set', steps: e.plan, routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}) } });
+    const r = plans.op({ do: 'set', steps: e.plan, routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}), refused: e.refused ?? 'skip' } });
     s.marks[e.key].plan = r.plan.id;
     log(`schedule: routine ${e.name ?? e.id} started as plan ${r.plan.id} (${late} ms after its moment)`);
   } catch (err) {
@@ -3359,6 +3385,13 @@ const plans = planRunner(planFile(home, soul), soul, {
   filter: filterNow,
   // A plan's newest hand-back stands for it: one still waiting in the queue is replaced, never stacked.
   handBack: (item) => { wakes.queue = wakes.queue.filter((w) => w.rule !== item.rule); wakes.merge([item]); saveWakes(); for (const w of wakers.splice(0)) w(); },
+  // souls#7216: a rule's run skipped at a refused step: counted by its rule (name, else id) and listed (`rule`), no wake.
+  skipped: (run) => {
+    const s = state.schedule;
+    s.skips = { ...(s.skips ?? {}), [run.routine]: (s.skips?.[run.routine] ?? 0) + 1 };
+    s.skipped = [...(s.skipped ?? []), run].slice(-SKIPPED_KEPT);
+    save();
+  },
   served: (id, state, outcome) => { if (mail.has(id)) closeMail(id, state, outcome); },
   log,
 });
@@ -3375,6 +3408,7 @@ function stop(c, said, quit = false) {
     if (quit) writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
     log(quit ? 'stopping: the owner quit' : 'stopping');
     clearInterval(beating);
+    clearTimeout(definedTimer);
     ws?.close();
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save

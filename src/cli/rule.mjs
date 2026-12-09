@@ -18,20 +18,21 @@
 // event's acts or steps) is the Soul's `memory/schedule.md` (../schedule/schedule.mjs), ids `s<n>`; an event's wake is
 // a wake rule (../wake/wake.mjs), ids `w<n>`; an accept is a reflex (../reflex/reflex.mjs), ids `r<n>`.
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
+import { REFUSED, addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
+import { repeats, repeatingOf, startupAsk } from '../home/startup.mjs';
 import { newPlan } from '../schedule/plan.mjs';
 import { everyOf, everyText, todayOf } from '../wake/wake.mjs';
 import { reflexRequest } from './reflex.mjs';
 
-export const RULE_USAGE = 'rule | rule add "<when>" act <act>... | rule add "<when>" \'<step>\'... [--name <name>] [--tell-end] | '
+export const RULE_USAGE = 'rule | rule add "<when>" act <act>... | rule add "<when>" \'<step>\'... [--name <name>] [--tell-end] [--refused skip|stop|wake] | '
   + 'rule add "<when>" wake "<why>" [--every <n>m] | rule add "offer from <soul id>" accept <kind> [--hours <n>] [--max <n>] --yes | '
   + 'rule try "<event>" wake "<why>" | rule remove <id>';
 /** What each kind of rule costs, as `rule` lists it. */
 export const COSTS = {
   acts: 'no turn: your client sends them when due',
-  plan: 'no turn: your client runs the steps; you are woken if one is refused',
+  plan: 'no turn: your client runs the steps; a refused one skips that run unless the rule says --refused wake or stop',
   wake: 'a turn of your budget each time it fires',
   accept: 'no turn: your client accepts by itself, on your owner\'s yes',
 };
@@ -116,11 +117,13 @@ export function ruleOf(args, { until, missed } = {}, env = process.env) {
   const flags = [...rest];
   const tellEnd = flags.includes('--tell-end');
   if (tellEnd) flags.splice(flags.indexOf('--tell-end'), 1);
-  const name = take(flags, '--name'), every = take(flags, '--every');
+  const name = take(flags, '--name'), every = take(flags, '--every'), onRefused = take(flags, '--refused');
+  // souls#7216: what a refused step of the steps does: skip (the default) that run, stop, or wake
+  if (onRefused !== undefined && !REFUSED.includes(onRefused)) return refused('rule-usage', `--refused ${REFUSED.join('|')}: what a refused step does (skip, the default: that run ends and the next runs)`);
   const [whenText, verb, ...does] = flags;
   if (whenText === undefined || verb === undefined) return refused('rule-usage', RULE_USAGE);
   const stray = verb !== 'accept' && [verb, ...does].find((w) => /^--[a-z][a-z0-9-]*$/.test(w));
-  if (stray) return refused('unknown-flag', `${stray}: not a flag of rule; its own: --name, --tell-end, --every, and for accept --hours, --max, --yes`);
+  if (stray) return refused('unknown-flag', `${stray}: not a flag of rule; its own: --name, --tell-end, --refused, --every, and for accept --hours, --max, --yes`);
   const when = whenOf(whenText);
   if (when.refused) return when;
   const timeOnly = (what) => refused('rule-when-do', `${what} takes a time or a calendar item as its <when>`);
@@ -129,7 +132,7 @@ export function ruleOf(args, { until, missed } = {}, env = process.env) {
     if (!when.offer) return refused('rule-when-do', 'accept <kind> takes "offer from <soul id>..." as its <when>');
     if (sub === 'try') return refused('rule-usage', 'rule try is for a wake on an event');
     const [kind, ...more] = does;
-    if (!kind || kind.startsWith('--') || name !== undefined || every !== undefined || tellEnd) return refused('rule-usage', 'rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes');
+    if (!kind || kind.startsWith('--') || name !== undefined || every !== undefined || tellEnd || onRefused !== undefined) return refused('rule-usage', 'rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes');
     try { return { req: reflexRequest(['add', 'accept', kind, ...when.offer, ...more], env) }; } catch (e) { return { refused: e.code ?? 'rule-usage', detail: e.message, ...(e.ask ? { ask: e.ask } : {}) }; }
   }
   if (when.offer) return refused('rule-when-do', '"offer from <soul id>" is the <when> of accept <kind>');
@@ -137,7 +140,7 @@ export function ruleOf(args, { until, missed } = {}, env = process.env) {
   if (verb === 'wake') {
     const why = does.join(' ').trim();
     if (!why) return refused('rule-usage', 'wake "<why>": one line your next turn reads');
-    if (name !== undefined || tellEnd) return refused('rule-usage', '--name and --tell-end are for steps');
+    if (name !== undefined || tellEnd || onRefused !== undefined) return refused('rule-usage', '--name, --tell-end and --refused are for steps');
     if (when.time !== undefined) {
       if (sub === 'try') return refused('rule-usage', 'rule try is for an event: a time fires when it says');
       if (every !== undefined) return refused('rule-usage', '--every is an event\'s cooldown; a time says its own repeat (every <n>m)');
@@ -156,11 +159,11 @@ export function ruleOf(args, { until, missed } = {}, env = process.env) {
   const at = when.time ?? JSON.stringify(when.rule.when);
   if (verb === 'act') {
     if (!does.length) return refused('rule-usage', 'act <act> [<act>...]: as `act` takes them, best first');
-    if (name !== undefined || tellEnd) return refused('rule-usage', '--name and --tell-end are for steps');
+    if (name !== undefined || tellEnd || onRefused !== undefined) return refused('rule-usage', '--name, --tell-end and --refused are for steps');
     return { local: 'rule', do: 'add', when: at, does: `act ${does.join(' ')}`, until, missed };
   }
   const steps = [verb, ...does];
-  return { local: 'rule', do: 'add', when: at, steps, ...(name !== undefined ? { name } : {}), ...(tellEnd ? { tellEnd } : {}), until, missed };
+  return { local: 'rule', do: 'add', when: at, steps, ...(name !== undefined ? { name } : {}), ...(tellEnd ? { tellEnd } : {}), ...(onRefused !== undefined ? { refused: onRefused } : {}), until, missed };
 }
 
 /** A schedule entry as `rule` lists it. */
@@ -179,6 +182,9 @@ export function rulesOf(soulDir, state, now) {
   return { rules: [...schedule.entries.map(fromSchedule), ...wakes, ...reflexes], bad: schedule.bad ?? read.bad };
 }
 
+/** The Souls of a home by their folders (`souls/<id>/`). */
+const homeSouls = (home) => { try { return readdirSync(join(home, 'souls')); } catch { return []; } };
+
 /** The client's saved state (`<runtime>/state.json`), or none. */
 export function savedState(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; }
@@ -192,16 +198,21 @@ export function ruleLocal(asked, { soulDir, stateFile, now = Date.now() }) {
   const file = join(soulDir, 'memory', 'schedule.md');
   if (asked.do === 'list') {
     const { rules, bad } = rulesOf(soulDir, savedState(stateFile), now);
-    const missed = savedState(stateFile).schedule?.missed ?? [];
-    return { rules, ...(bad?.length ? { bad } : {}), ...(missed.length ? { missed } : {}),
+    const { missed = [], skips = {}, skipped = [] } = savedState(stateFile).schedule ?? {};
+    // souls#7216: each steps rule's runs skipped at a refused step (counted), and the latest of them
+    return { rules: rules.map((r) => (skips[r.name ?? r.id] ? { ...r, skipped: skips[r.name ?? r.id] } : r)), ...(bad?.length ? { bad } : {}), ...(missed.length ? { missed } : {}), ...(skipped.length ? { skipped } : {}),
       ...(rules.length ? {} : { say: 'No rules. rule add "<when>" <do> adds one: acts or steps cost no turn; a wake costs one.' }) };
   }
   if (asked.do === 'remove') return { removed: shown(removeEntry(file, asked.id)) };
   if (asked.steps) newPlan(asked.steps, now); // each step read now, so a wrong one is refused here by name, not when due
+  // souls#7216: the home's first repeating rule asks whether its Souls start with the computer
+  const home = join(soulDir, '..', '..'), first = !homeSouls(home).some((x) => repeatingOf(home, x).length);
   const e = addEntry(file, { when: asked.when, does: asked.steps ? `plan ${JSON.stringify(asked.steps)}` : asked.does,
-    until: asked.until, missed: asked.missed, name: asked.name, tellEnd: asked.tellEnd }, now);
+    until: asked.until, missed: asked.missed, name: asked.name, tellEnd: asked.tellEnd, refused: asked.refused }, now);
   const added = fromSchedule(shown(e));
   const each = e.interval || e.every ? 'each time' : 'when it is due';
+  const onRefused = { skip: 'a refused step skips that run and the next runs (rule lists it)', stop: 'you are woken if a step is refused, and its next runs wait for you', wake: 'you are woken if a step is refused' }[e.refused ?? REFUSED[0]];
   return { added, then: added.do === 'wake' ? `end your turn: it wakes you ${each}, within your budget`
-    : `end your turn: your client ${added.do === 'steps' ? 'runs the steps' : 'sends the acts'} ${each}, with no turn of yours${added.do === 'steps' ? '; you are woken if a step is refused' : ''}` };
+    : `end your turn: your client ${added.do === 'steps' ? 'runs the steps' : 'sends the acts'} ${each}, with no turn of yours${added.do === 'steps' ? `; ${onRefused}` : ''}`,
+    ...(first && repeats(e) ? startupAsk(home) : {}) };
 }

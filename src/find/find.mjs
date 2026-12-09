@@ -61,7 +61,8 @@
 // souls#6903: a name's head word is the last before a word that says where ("chair by the sofa" is a chair), and not a
 // plural one for one asked for ("a shower" is no "Showers"); what a row is in is hit by whole words only; among rows
 // that score the same, more words its kind says too, then one in another, come first (`kindToo`, `heldFirst`): an
-// order only, so rows that fit equally stay tied (souls#6429: an act never takes one of them as the one match).
+// order only, so rows that fit equally stay tied (souls#6429: an act never takes one of them as the one match, save a
+// walk to the nearest of rows in different places, souls#7288 `nearestOf`).
 //
 // souls#7237: asked for one that is free (the word "free", or `--state free`), any row the words fit will do: the
 // nearest to the asker comes first, whatever it is called, and only rows as far are ranked by score (`FREE`).
@@ -763,7 +764,7 @@ function search(rows, asked, opts = {}) {
       if (anchors.length) for (const o of rank(a, a.at(-1))) {
         const p = !anchors.some((n) => n.row === o.row) && spot(o.row.id);
         if (!p) continue;
-        const [d, n] = anchors.map((n) => [Math.hypot(p[0] - n.at[0], p[2] - n.at[2]) / 1e6, n]).sort((x, y) => x[0] - y[0])[0];
+        const [d, n] = anchors.map((n) => [fromSpot(p, n.at) / 1e6, n]).sort((x, y) => x[0] - y[0])[0];
         if (d <= NEAR_BY_M) close.push({ ...o, d, n });
       }
       if (close.length) {
@@ -849,6 +850,22 @@ function search(rows, asked, opts = {}) {
   return { found, ...said, ...(out.length > limit ? { more: out.length - limit } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
 }
 
+/** souls#7175: how far point `p` (µm) is from spot `at`: from an area's outline (`at.ring`, x and z), 0 inside it and
+ *  else to its nearest edge, so a bench at the edge of a wide pond is by it; from any other spot, straight. */
+export function fromSpot(p, at) {
+  const ring = at.ring;
+  if (!Array.isArray(ring) || ring.length < 3) return Math.hypot(p[0] - at[0], p[2] - at[2]);
+  const [x, z] = [p[0], p[2]];
+  let inside = false, best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[j], [bx, bz] = ring[i];
+    if ((bz > z) !== (az > z) && x < ((ax - bx) * (z - bz)) / (az - bz) + bx) inside = !inside;
+    const dx = bx - ax, dz = bz - az, len = dx * dx + dz * dz;
+    const t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len)) : 0;
+    best = Math.min(best, Math.hypot(x - (ax + t * dx), z - (az + t * dz)));
+  }
+  return inside ? 0 : best;
+}
 /** souls#7175: "X by Y": where Y is said (`NEAR_SAID`, "next to"), how far an X may stand from a Y (m), and how many
  *  of the Ys that fit best are measured from. */
 const NEAR_SPLIT = /^(.*?)\b(?:by|beside|near|around|next\s+to)\b(.*)$/, NEAR_BY_M = 25, NEAR_ANCHORS = 8;

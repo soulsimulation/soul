@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { encode } from '../history/day.mjs';
-import { allFields, childrenOf, decode, posesOf, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
+import { allFields, childrenOf, decode, definedKey, posesOf, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
 
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc');
@@ -274,4 +274,24 @@ test('souls#6689: uneven chunks, at one and two levels, read as the same childre
     assert.equal(rows.size, 301, 'the place and its 300 things, no chunk');
     assert.equal(rows.get('73636f7065-1').children, 300);
   }
+});
+
+// souls#7319: the daemon fetches the served activities again when the creator's kinds change while it is connected.
+test('the key of the creator\'s kinds changes when one is defined, and not when a body steps', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return Buffer.from(h, 'hex'); };
+  let roots = {};
+  const copy = { roots: () => JSON.stringify(roots), record: (h) => held.get(h) };
+  const kind = (n, full) => put(new Map([[1, [scope, 50 + n]], [2, 'souls:kind'], [6, new Map([[1, full]])], [10, []]]));
+  const world = (kinds, x) => {
+    const body = put(new Map([[1, [scope, 2]], [2, 'souls:body'], [7, new Map([[2, [x, 0, 0]]])], [10, []]]));
+    roots = { 0: put(new Map([[1, [scope, 1]], [2, 'eden:place'], [10, [...kinds, body]]])).toString('hex') };
+  };
+  const toast = kind(1, 'party:raise_a_toast@1220aa');
+  world([toast], 0);
+  const one = definedKey(copy);
+  assert.equal(one, 'party:raise_a_toast@1220aa');
+  world([toast], 1);
+  assert.equal(definedKey(copy), one, 'a step changes no kind');
+  world([toast, kind(2, 'party:raise_a_toast_activity@1220bb')], 2);
+  assert.notEqual(definedKey(copy), one, 'a kind defined');
 });
