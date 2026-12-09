@@ -533,7 +533,7 @@ export function dropInstallLock(home, pid = process.pid) {
 }
 
 /** #6644: the config fields `install` writes; a revert puts back only these, so a change made since (a pair) stays. */
-const INSTALL_FIELDS = ['client', 'previousClient', 'previousSkill', 'skippedClient', 'clientSite', 'clientLib'];
+const INSTALL_FIELDS = ['client', 'previousClient', 'previousSkill', 'skippedClient', 'clientSite', 'clientLib', 'skillSha256', 'skillEdited'];
 
 /**
  * #6436: the running client's own install put back, when a Soul's new process did not answer: the client kept back
