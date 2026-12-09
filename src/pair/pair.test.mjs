@@ -83,8 +83,11 @@ test('A1, A2, A3: from an empty folder the owner approves once, the daemon acts,
   mkdirSync(folder);
   assert.deepEqual(readdirSync(folder), []);
   const home = join(folder, '.souls');
-  const gwPort = await freePort();
-  const gateway = `ws://127.0.0.1:${gwPort}/v2/ws`;
+  // soulsimulation/souls#7229: the gateway binds a port of its own (0) and says which, before the pairing names its
+  // address. A port found free and let go (`freePort`) was taken by another test's program before the gateway bound
+  // it, late in this test. The gateway reads the tokens file again when it changes, so the token approved below works.
+  const { p: gw, m: listening } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
+  const gateway = `ws://${listening[1]}/v2/ws`;
 
   // The daemon asks: a link and a code, and it polls.
   const asking = run(process.execPath, [join(v2, 'src/pair/pair.mjs'), '--directory', directory, '--world', 'local',
@@ -118,7 +121,6 @@ test('A1, A2, A3: from an empty folder the owner approves once, the daemon acts,
   assert.equal(said.grant, approved.body.soul);
 
   // The gateway checks the token by the hash the directory wrote, and an act sent with it is accepted.
-  const { p: gw } = await run(bin('gatewayd'), ['--listen', `127.0.0.1:${gwPort}`, '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
   const rt = runtimeOf(home, said.soul);
   try {
     const act = await call(home, said.soul, { op: 'act', verb: 'eden:wave' }, { pkg: PKG });

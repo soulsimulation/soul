@@ -84,8 +84,15 @@ test('two chats in one home, each listening for its own Souls: neither ends the 
   assert.equal(director.ended(), false, 'the first is untouched');
 
   // A3: Juniper's own chat names it, as the first word: it takes Juniper; the director keeps the other two.
+  // souls#7229: until Juniper's own chat waits, not the director: the director's read on Juniper already waited, so a
+  // check of `waiting` alone passed at once, and the cast below raced this chat's start and its taking Juniper over.
+  const director1 = (await status(JUNIPER)).listener.next.id;
   const juniper = chat('Juniper', 'next', '--within', '10s');
-  for (const until = Date.now() + 15_000; (await status(JUNIPER))?.listener?.next?.waiting !== true || juniper.ended(); await sleep(50)) assert.ok(Date.now() < until && !juniper.ended(), 'juniper next listens');
+  for (const until = Date.now() + 15_000; ; await sleep(50)) {
+    const n = (await status(JUNIPER))?.listener?.next;
+    if (n?.waiting === true && n.id !== director1) break;
+    assert.ok(Date.now() < until && !juniper.ended(), `juniper next listens: ${JSON.stringify(n)}`);
+  }
   await sleep(300);
   assert.equal(director.ended(), false, 'the director keeps listening for Mira and Bo');
   await waiting([MIRA, BO]);
@@ -94,7 +101,7 @@ test('two chats in one home, each listening for its own Souls: neither ends the 
   const cast = now('cast', '--json');
   const listenerOf = (id) => cast.lines[0].souls.find((s) => s.id === id).listener;
   for (const id of Object.keys(SOULS)) {
-    assert.deepEqual([listenerOf(id).attached, listenerOf(id).by], [true, 'next'], id);
+    assert.deepEqual([listenerOf(id).attached, listenerOf(id).by], [true, 'next'], JSON.stringify(cast.lines[0].souls.find((s) => s.id === id)));
     assert.ok(Date.parse(listenerOf(id).since) <= Date.now(), id);
   }
 
