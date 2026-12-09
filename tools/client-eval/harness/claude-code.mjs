@@ -20,7 +20,7 @@
 //   SEAT_CONFIG_DIR=<signed-in Claude config dir> KIT_RECIPE=B node tools/client-eval/harness/kit.mjs run \
 //     --dir .local/<fresh> --souls <souls checkout> --harness tools/client-eval/harness/claude-code.mjs
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readSync, openSync, closeSync, fstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -62,7 +62,9 @@ export function chatArgs({ client, recipe = 'B', model = MODEL, session = null, 
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => textOf(b?.text ?? b?.content ?? '')).join('\n') : '');
 /** The client's JSON lines in a text (a notice, a task's output, a command's answer); the Read tool numbers each line
  *  (`1\t{…}`), so a leading number and tab is not part of the line (souls#7209). */
-export const clientLines = (text) => String(text).split('\n').map((l) => l.replace(/^\s*\d+\t/, '').trim()).filter((l) => l.startsWith('{"'))
+export const clientLines = (text) => String(text).split('\n').map((l) => l.replace(/^\s*\d+\t/, '').trim())
+  // A monitor's event comes wrapped in its notice's tags (`<event>{…}</event>`).
+  .map((l) => (l.startsWith('{"') ? l : l.includes('<event>{"') ? l.slice(l.indexOf('{"'), l.lastIndexOf('}') + 1) : l)).filter((l) => l.startsWith('{"'))
   .flatMap((l) => { try { const j = JSON.parse(l); return j && typeof j.kind === 'string' ? [j] : []; } catch { return []; } });
 
 /**
@@ -127,6 +129,36 @@ export function reader(turns, { listener = / (next|stream) --soul / } = {}) {
   return r;
 }
 
+/**
+ * The notices that wake the chat (a monitor's event, a background command's end) as the chat's own transcript records
+ * them: the headless stream writes a monitor's event nowhere, only the turn it starts (2.1.337, souls#7209). Polls
+ * `<config>/projects/*\/<session>.jsonl` and hands each new notice to `read` as a `user` record; a resumed chat's
+ * transcript is read from where it ended (`resumed`). → stop()
+ */
+export function noticesOf(config, sessionOf, read, { every = 200, resumed = false } = {}) {
+  let file = null, at = 0, rest = '';
+  const t = setInterval(() => {
+    const session = sessionOf();
+    if (!session) return;
+    let fd;
+    if (!file) {
+      const dirs = existsSync(join(config, 'projects')) ? readdirSync(join(config, 'projects')) : [];
+      const d = dirs.find((x) => existsSync(join(config, 'projects', x, `${session}.jsonl`)));
+      if (!d) return;
+      file = join(config, 'projects', d, `${session}.jsonl`);
+      if (resumed) { try { at = fstatSync(fd = openSync(file, 'r')).size; } catch { /* read from the start */ } finally { if (fd !== undefined) closeSync(fd); fd = undefined; } }
+    }
+    try { fd = openSync(file, 'r'); const size = fstatSync(fd).size; if (size <= at) return; const buf = Buffer.alloc(size - at); readSync(fd, buf, 0, buf.length, at); at = size; rest += buf.toString('utf8'); } catch { return; } finally { if (fd !== undefined) closeSync(fd); }
+    const lines = rest.split('\n'); rest = lines.pop();
+    for (const l of lines) {
+      let m; try { m = JSON.parse(l); } catch { continue; }
+      const c = m?.message?.content;
+      if (m?.type === 'user' && typeof c === 'string' && c.includes('<task-notification>')) read({ type: 'user', message: { content: c } }, Date.now());
+    }
+  }, every);
+  return () => clearInterval(t);
+}
+
 /** One tiny call through the seat's login: `claude auth status` can say signed in while a real call is refused. */
 function preflight(env) {
   const r = spawnSync('claude', ['-p', 'Reply with the single word: ok', '--model', MODEL, '--max-turns', '1', '--setting-sources', 'project'],
@@ -164,6 +196,8 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
       closed = new Promise((ok) => child.on('close', ok));
       r.onHand = () => { if (h.killOnNextHand) { h.killOnNextHand = false; h.kill(); } };
       r.onStop = (code) => { h.stopped = { code }; log(`claude-code: the listener ended ${code}`); };
+      const stopNotices = noticesOf(process.env.SEAT_CONFIG_DIR, () => (chat === child ? session : null), (m, at) => r.read(m, at), { resumed: Boolean(session) });
+      child.on('close', stopNotices);
       createInterface({ input: child.stdout }).on('line', (raw) => {
         let m; try { m = JSON.parse(raw); } catch { return; }
         if (chat !== child) return;

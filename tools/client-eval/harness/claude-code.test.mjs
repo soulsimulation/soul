@@ -3,7 +3,10 @@
 // Code's own model is `kit.mjs run --harness claude-code.mjs`, with SEAT_CONFIG_DIR).
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { chatArgs, clientLines, MONITOR_MS, orders, reader } from './claude-code.mjs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chatArgs, clientLines, MONITOR_MS, noticesOf, orders, reader } from './claude-code.mjs';
 
 const client = 'node soul.mjs';
 
@@ -89,4 +92,23 @@ test('a monitor\'s event lines in a notice are the turn\'s lines; a failed ack c
   assert.equal(turns[0].at, 10);
   assert.deepEqual(turns[0].lines.map((l) => l.id), ['m2']);
   assert.deepEqual(turns[0].closed, []);
+});
+
+test('a monitor\'s event, which the headless stream does not write, is read from the chat\'s transcript (souls#7209)', async () => {
+  const config = mkdtempSync(join(tmpdir(), 'cc-notices-'));
+  try {
+    mkdirSync(join(config, 'projects', '-seat'), { recursive: true });
+    const file = join(config, 'projects', '-seat', 'sess-1.jsonl');
+    const notice = (id) => JSON.stringify({ type: 'user', message: { role: 'user', content: `<task-notification>\n<task-id>b1</task-id>\n<summary>Monitor event: "mail stream"</summary>\n<event>{"v":1,"kind":"mail","id":"${id}","text":"hi"}</event>\n</task-notification>` } }) + '\n';
+    writeFileSync(file, notice('m_old'));
+    const turns = [], r = reader(turns), got = [];
+    const stop = noticesOf(config, () => 'sess-1', (m, at) => { got.push(m); r.read(m, at); }, { every: 5, resumed: true });
+    await new Promise((ok) => setTimeout(ok, 30));
+    appendFileSync(file, JSON.stringify({ type: 'assistant', message: { content: [] } }) + '\n' + notice('m_new'));
+    await new Promise((ok) => setTimeout(ok, 30));
+    stop();
+    assert.equal(got.length, 1, 'only the notice written after a resumed chat started');
+    r.read({ type: 'assistant', message: { content: [{ type: 'text', text: 'ok' }] } }, 50);
+    assert.deepEqual(turns[0].lines.map((l) => l.id), ['m_new']);
+  } finally { rmSync(config, { recursive: true, force: true }); }
 });
