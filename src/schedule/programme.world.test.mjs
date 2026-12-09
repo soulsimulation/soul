@@ -153,3 +153,20 @@ test('souls#6483: one programme file posts one block whatson shows; an activity 
   const under = await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.placeId === ids.s), 60_000);
   assert.deepEqual(under, { placeId: ids.s, place: 'South lectern', phase: 'on', started: true, join: `join ${ids.s}` });
 });
+
+test('souls#7159: a calendar item followed as a wake rule wakes the Soul at its start, through the wake queue', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
+  const { worldUs } = await request(daemons[0].socket, { op: 'status' });
+  const start = worldUs + 20_000_000; // 20 s on (this world's clock runs at real speed)
+  const posted = cli(GOD, godHome, ['event', ground.id, 'A talk on routines', '--when', `${start}us`, '--for', '5']);
+  assert.equal(posted.ok, true, JSON.stringify(posted));
+  const item = await waitFor(() => cli(SOULS, soulHome, ['calendar']).items.find((i) => i.title === 'A talk on routines'), 20_000);
+  const added = cli(SOULS, soulHome, ['wake', 'add', JSON.stringify({ item: item.id, why: 'the talk on routines starts' })]);
+  assert.equal(added.ok, true, JSON.stringify(added));
+  assert.deepEqual([added.added.item, added.added.wake], [item.id, 'the talk on routines starts']);
+  const woke = await waitFor(async () => (await request(daemons[0].socket, { op: 'wait', seconds: 2 }, 5000)).wakes?.find((w) => w.why === 'the talk on routines starts'), 60_000);
+  const { worldUs: at } = await request(daemons[0].socket, { op: 'status' });
+  assert.ok(at >= start, `woken at world ${at}, its start ${start}`);
+  assert.ok(at - start < 10_000_000, `within 10 s of its start: ${(at - start) / 1e6} s`);
+  assert.equal(woke.intentionId, added.added.id);
+});
