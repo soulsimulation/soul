@@ -5,7 +5,8 @@
 //
 //   {"t":...,"k":"cmd","op":"act","bytes":96,"code":"act-walk-point-first"}   a refused command's code, too
 //
-//   {"t":<wall ms>,"k":"cmd","op":"look","bytes":812}            a command's answer, and the bytes it printed
+//   {"t":<wall ms>,"k":"cmd","op":"look","bytes":812,"ms":40}    a command's answer, the bytes it printed and how long
+//                                                                it took (souls#7173: the owner's log page shows it)
 //   {"t":...,"k":"send","seq":7,"ranked":2,"verbs":["souls:sit","souls:lie"]}   an intent sent: its ranked verbs' names
 //   {"t":...,"k":"answer","seq":7,"cause":"accepted-first","achieved":true}  a refusal adds its "code"
 //   (#6201: the dashboard lists an owner's acts from these two, from the first act on)
