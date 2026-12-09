@@ -5,8 +5,9 @@
 // An offer is one act word the thin command's `act` takes (`daemon.mjs` `actsOf`), named by what it does:
 //   walk     every thing: walk to it (`<id>` alone, or `walk:<id>`)
 //   sit, lie a thing whose kind has a slot of that posture and no form of that name (the world picks the free slot)
-//   <form>   each of the kind's forms, with `who` may start it and the parameters it `takes` (their schema as the
-//            entry writes it: `field`/`value` with `of`, `thing`, `slot`, `part`, `count`, `duration`, `text`, ...).
+//   <form>   each of the kind's forms a Soul may ask for (none only the world starts, souls#7191), with `who` may
+//            start it and the parameters it `takes` (their schema as the entry writes it: `field`/`value` with `of`,
+//            `thing`, `slot`, `part`, `count`, `duration`, `text`, ...).
 //            A parameter with a `select` is chosen by the world when it is left out.
 //   steer, stop, land   a thing that moves on a course (a punt, #3603) with seats for bodies: the engine's own verbs
 //            `carrier:steer`, `carrier:stop` and `carrier:land` for a rider seated in it. steer takes the point to row
@@ -14,7 +15,7 @@
 // Each carries `act`, its word for `act`, and `usage`, the whole command with each parameter as `<name>=<...>`; a form
 // with preconditions also carries `needs`, each in plain words from the entry (K12: "empty hands", "its on is false").
 
-import { find } from '../find/find.mjs';
+import { askable, find } from '../find/find.mjs';
 
 /** Verbs that are the world's own moves when sent with no form arguments (`daemon.mjs` `MOVES`). */
 const MOVE_NAMES = new Set(['walk', 'sit', 'lie', 'rise']);
@@ -110,6 +111,8 @@ export function offersOf(id, entry, { moving = false, part = false } = {}) {
     if (slots.length && !forms[posture]) out.push({ name: posture, act: `${posture}:${id}`, slots, usage: `act ${posture}:${id}` });
   }
   for (const [name, f] of Object.entries(forms)) {
+    // souls#7191: a form only the world starts (a restock's timer) is no offer: the world refuses it to every Soul.
+    if (!askable(f)) continue;
     const takes = f?.takes ?? {};
     // A form named as a move (`sit` on a picnic table) is that form only when it is given its arguments; bare, the
     // word is the move, which does not walk there first. So its slot is not left to the world: the first is named.
