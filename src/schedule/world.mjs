@@ -14,7 +14,7 @@ export function calendarOf(copy) {
   for (const hash of Object.values(JSON.parse(copy.roots()))) {
     const bytes = copy.record(hash);
     if (!bytes) continue;
-    // souls#6687: the offsets (field 62, about 5 KB) are a record of their own on a root with children (key 0).
+    // souls#6687: the offsets (field 62, about 5 KB) are a record of their own (key 0).
     const m = decode(bytes);
     if (!(m instanceof Map) || !(m.get(6) instanceof Map)) continue;
     const fields = allFields(copy, m);

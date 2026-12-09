@@ -31,7 +31,7 @@ export function clockOf(copy) {
     const bytes = copy.record(hash);
     if (!bytes) continue;
     const m = decode(bytes);
-    // souls#6687: a parent's larger fields may be records of their own (key 0); read through them.
+    // souls#6687: a node's larger fields may be records of their own (key 0); read through them.
     const c = clockOfFields(m instanceof Map ? allFields(copy, m) : null);
     if (c) return c;
   }
