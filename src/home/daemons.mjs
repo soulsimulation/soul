@@ -32,6 +32,9 @@ export function daemonOf(args) {
   return m ? { home: m[2], soul: m[3], client: clientOf(m[1]) } : null;
 }
 
+/** souls#7299: the process table's text can pass the 1 MB execFileSync keeps by default on a busy machine (ENOBUFS). */
+const PS_MOST = 256 << 20;
+
 /**
  * This user's Souls daemons from the process table: `{pid, home, soul, client, rssBytes, upS}`. `exec` and `platform`
  * stand in for a test's; Windows is asked through PowerShell, which hands back daemons' command lines alone.
@@ -47,7 +50,7 @@ export function processes({ platform = process.platform, exec = execFileSync, ui
       return d ? [{ pid: Number(r.ProcessId), ...d, rssBytes: Number(r.WorkingSetSize) || null, upS: Number.isFinite(r.Up) ? r.Up : null }] : [];
     });
   }
-  const text = String(exec('ps', ['-U', String(uid), '-o', 'pid=,rss=,etime=,args='], { encoding: 'utf8' }));
+  const text = String(exec('ps', ['-U', String(uid), '-o', 'pid=,rss=,etime=,args='], { encoding: 'utf8', maxBuffer: PS_MOST }));
   return text.split('\n').flatMap((line) => {
     const m = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line), d = m && daemonOf(m[4]);
     return d ? [{ pid: Number(m[1]), ...d, rssBytes: Number(m[2]) * 1024, upS: elapsed(m[3]) }] : [];

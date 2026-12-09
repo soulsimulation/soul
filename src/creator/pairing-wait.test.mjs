@@ -21,7 +21,7 @@ const god = (home, ...args) => new Promise((ok) => {
   execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home } }, (e, stdout, stderr) =>
     ok({ ...JSON.parse(stdout.trim().split('\n').at(-1) || '{}'), status: e?.code ?? 0, stderr }));
 });
-const running = (home) => spawnSync('ps', ['-Ao', 'command='], { encoding: 'utf8' }).stdout.split('\n').filter((l) => l.includes(home));
+const running = (home) => spawnSync('ps', ['-Ao', 'command='], { encoding: 'utf8', maxBuffer: 256 << 20 }).stdout.split('\n').filter((l) => l.includes(home));
 
 /** A directory whose next poll answer is `state.answer` ('pending', 'approved' or a refusal name). */
 async function directory() {
