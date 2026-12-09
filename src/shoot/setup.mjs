@@ -77,13 +77,15 @@ export function homeDriver(home) {
  * What pictures need here, as `{driver, browser, ready, next}`: nothing about the computer but these. Reads only: no
  * file is written and nothing is fetched. `find` is the driver lookup (`findPlaywright` over the usual folders).
  */
-export function state(home, { env = process.env, cwd = process.cwd(), platform = process.platform, exists = existsSync, pin = PIN, find = (roots) => findPlaywright([...roots, globalNodeModules()]) } = {}) {
+export function state(home, { env = process.env, cwd = process.cwd(), platform = process.platform, exists = existsSync, pin = PIN, find = (roots) => findPlaywright([...roots, globalNodeModules()]), prefix = '' } = {}) {
   const driver = homeDriver(home) || find(playwrightRoots(home, env, cwd)) ? 'found' : 'missing';
   const browser = browserOf(home, { env, platform, exists, pin }), ready = driver === 'found' && browser !== 'none';
-  const next = ready ? (homeDriver(home) && homeDriver(home) !== pin.version ? `Pictures are set up. A newer helper is pinned: ask your owner "${ASK}", and on yes run recordings setup --yes.` : 'Pictures are set up.')
+  // souls#6931: `prefix` names the client in the command (`node ~/souls/soul.mjs`), for an answer read outside `recordings`.
+  const setup = `${prefix ? `${prefix} ` : ''}recordings setup --yes`;
+  const next = ready ? (homeDriver(home) && homeDriver(home) !== pin.version ? `Pictures are set up. A newer helper is pinned: ask your owner "${ASK}", and on yes run ${setup}.` : 'Pictures are set up.')
     : browser === 'none'
-      ? `Pictures need their own browser, about 150 MB, as this computer has no Chrome or Edge. Ask your owner "${driver === 'missing' ? ASK_BROWSER : ASK_BROWSER_ONLY}" On yes: recordings setup --yes --browser.`
-      : `Ask your owner "${ASK}" On yes: recordings setup --yes.`;
+      ? `Pictures need their own browser, about 150 MB, as this computer has no Chrome or Edge. Ask your owner "${driver === 'missing' ? ASK_BROWSER : ASK_BROWSER_ONLY}" On yes: ${setup} --browser.`
+      : `Ask your owner "${ASK}" On yes: ${setup}.`;
   return { driver, browser, ready, next };
 }
 

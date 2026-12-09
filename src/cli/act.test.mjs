@@ -8,7 +8,6 @@ import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { createServer as netServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -69,7 +68,6 @@ async function answerOf(rt, sequence) {
   return end;
 }
 
-const freePort = () => new Promise((ok) => { const s = netServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
 let world, gateway, named;
 before(async () => {
@@ -102,7 +100,9 @@ test('the arguments: pair takes a world url, can and act take act words; a world
   assert.deepEqual(requestOf(['events', '--since', '4']).req, { op: 'events', since: 4 });
   assert.equal(requestOf(['events', '--since', 'c_4']).refused, 'events-since');
   assert.deepEqual(requestOf(['conversations']).req, { op: 'converse', do: 'list' });
-  assert.deepEqual(requestOf(['act', 'sit:ab-1', 'walk:ab-2']).req, { op: 'act', acts: ['sit:ab-1', 'walk:ab-2'] });
+  // souls#7174: an act not waited for asks that its end come as a line; one waited for reads its end itself
+  assert.deepEqual(requestOf(['act', 'sit:ab-1', 'walk:ab-2']).req, { op: 'act', acts: ['sit:ab-1', 'walk:ab-2'], endLine: true });
+  assert.equal(requestOf(['act', 'sit:ab-1', '--wait']).req.endLine, undefined);
   assert.deepEqual(requestOf(['can', 'fill:ab-1', 'ab-2']).req, { op: 'can', acts: ['fill:ab-1', 'ab-2'] });
   // G3: look set takes a preset's name or a params file, and waits for the receipt.
   const set = requestOf(['look', 'set', 'punk']);
@@ -141,6 +141,51 @@ test('first run: before approval, look and status say plainly where the pairing 
   rmSync(home, { recursive: true, force: true });
 });
 
+test('souls#7289: --wait follows a walk still getting nearer past 60 s, and a stalled one answers not arrived yet', async () => {
+  const sent = { ok: true, sequence: 7, sent: true };
+  let t = 0;
+  const clock = { ms: 60_000, now: () => t, sleep: async (ms) => { t += ms; } };
+  // A walk of 90 s: 1.2 m a second nearer from 108 m, then done. Its daemon says where the body is and how near.
+  const walk = (stallAt = Infinity) => async (r) => {
+    const s = Math.min(t, stallAt) / 1000, near = Math.max(0, 108 - 1.2 * s);
+    const answers = t >= 90_000 && stallAt === Infinity ? [{ answer: 'accepted' }, { answer: 'receipt' }] : [{ answer: 'accepted' }];
+    return { ok: true, receipt: { sequence: 7, answers }, ...(r.quiet ? { near_m: Math.round(near * 10) / 10, at_m: [near, 0] } : {}) };
+  };
+  const done = await actEnd(walk(), sent, clock);
+  assert.deepEqual([done.phase, done.stillRunning], ['done', undefined], 'a walk of more than 60 s is waited for to its end');
+  assert.ok(t >= 90_000 && t < 91_000, String(t));
+  // The same walk stuck at 40 s: no nearer for 30 s, so it answers at 70 s that it has not arrived.
+  t = 0;
+  const stuck = await actEnd(walk(40_000), sent, clock);
+  assert.deepEqual([stuck.phase, stuck.stillRunning, stuck.arrived], ['running', true, false]);
+  assert.ok(t >= 69_000 && t <= 71_000, String(t));
+  assert.match(stuck.detail, /^not arrived yet: don't report this done\. It got no nearer in the last 30 s \(60 m from it\); wait on it again with `receipt 7 --wait`/);
+  // Stuck at 10 s, inside its window: waited for the whole 60 s as before, then not arrived.
+  t = 0;
+  const early = await actEnd(walk(10_000), sent, clock);
+  assert.ok(t >= 60_000 && t < 61_000, String(t));
+  assert.match(early.detail, /^not arrived yet: don't report this done\. It got no nearer in the last 30 s/);
+  // Still getting nearer at 300 s (a walk of 600 s): the longest wait ends it, not arrived.
+  t = 0;
+  const slow = async (r) => ({ ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted' }] }, ...(r.quiet ? { near_m: Math.round((900 - 1.2 * t / 1000) * 10) / 10 } : {}) });
+  const capped = await actEnd(slow, sent, clock);
+  assert.ok(t >= 300_000 && t < 301_000, String(t));
+  assert.match(capped.detail, /^not arrived yet: don't report this done\. Still on its way after 300 s/);
+  // A walk to a place with no distance: moving is progress. Here it moves for 75 s, then ends.
+  t = 0;
+  const moving = await actEnd(async (r) => ({ ok: true, receipt: { sequence: 7, answers: t >= 75_000 ? [{ answer: 'receipt' }] : [{ answer: 'accepted' }] }, ...(r.quiet ? { at_m: [t / 1000, 0] } : {}) }), sent, clock);
+  assert.equal(moving.phase, 'done');
+  // An act that does not move (a long read): its 60 s, as before.
+  t = 0;
+  const still = await actEnd(async (r) => ({ ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted' }] }, ...(r.quiet ? { near_m: 0.4, at_m: [3, 4] } : {}) }), sent, clock);
+  assert.equal(still.arrived, undefined);
+  assert.match(still.detail, /^still running after 60 s, not done yet/);
+  assert.ok(t >= 60_000 && t < 61_000, String(t));
+  // `receipt 7 --wait`: the receipt read is waited on as the act's own --wait.
+  t = 0;
+  assert.equal((await actEnd(walk(), { ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted' }] } }, clock)).phase, 'done');
+});
+
 test('D1: act --wait returns the final phase, the refusal, or after its window a still-running line with how to check', async () => {
   const sent = { ok: true, sequence: 7, sent: true };
   const daemon = (answers) => async (r) => ({ ok: true, receipt: { sequence: r.sequence, answers: answers() }, ...(r.quiet ? {} : { at: 'v9', changed: { n: 1 } }) });
@@ -160,7 +205,7 @@ test('D1: act --wait returns the final phase, the refusal, or after its window a
   let t = 0;
   const still = await actEnd(daemon(() => [{ answer: 'accepted' }]), sent, { ms: 60_000, now: () => t, sleep: async (ms) => { t += ms; } });
   assert.deepEqual([still.ok, still.stillRunning, still.phase], [true, true, 'running']);
-  assert.match(still.detail, /still running after 60 s: check with `receipt 7`/);
+  assert.match(still.detail, /still running after 60 s, not done yet: don't report this done; wait on it again with `receipt 7 --wait`/);
   const notSent = { ok: false, code: 'stopped-locally', sent: false };
   assert.equal(await actEnd(async () => assert.fail('nothing asked'), notSent), notSent, 'a local refusal is returned as it is');
 });
@@ -189,7 +234,9 @@ test('#5670: a new owner message ends a waited act within one round, the act sti
   assert.deepEqual([early.ok, early.phase, early.stillRunning, early.sequence, early.at], [true, 'running', true, 7, 'v9']);
   assert.deepEqual(early.message, { id: 'm2', text: 'run!', at: 2 });
   assert.match(early.detail, /goes on .*`stop 7`/);
-  assert.ok(d.asked.every((op) => op === 'receipt-quiet' || op === 'receipt'), `only the act's receipt is read, nothing is taken: ${d.asked}`);
+  // souls#7174: and the act left running is marked, so its end comes as a line
+  assert.ok(d.asked.every((op) => ['receipt-quiet', 'receipt', 'act-end-line'].includes(op)), `only the act's receipt is read, nothing is taken: ${d.asked}`);
+  assert.equal(early.end, 'comes as an act-end line');
   // The message the act serves, even one first listed after the act was sent, never ends its own wait.
   const own = daemon((n) => (n < 2 ? [old] : [old, { ...served, id: 'm3' }]));
   t = 0;
@@ -518,9 +565,12 @@ test('A1: pair <world url> prints the link and code and returns; once the owner 
     '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'),
     '--gateway-tokens', tokensFile], /listening on (\S+)\n/);
   const directory = `http://${m[1]}`;
-  const gwPort = await freePort();
+  // soulsimulation/souls#7229: the gateway binds a port of its own and says which, before the pairing names it (a port
+  // found free and let go could be taken by another test's program before the gateway bound it, after the approval).
+  const { m: listening } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
+  const gwAt = listening[1];
   const home = join(dir, 'paired', '.souls');
-  const asked = souls(home, ['pair', `${directory}/local?gateway=ws://127.0.0.1:${gwPort}/v2/ws`]);
+  const asked = souls(home, ['pair', `${directory}/local?gateway=ws://${gwAt}/v2/ws`]);
   assert.equal(asked.ok, true, JSON.stringify(asked));
   assert.equal(asked.step, 'approve');
   assert.match(asked.code, /^[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}$/);
@@ -530,7 +580,6 @@ test('A1: pair <world url> prints the link and code and returns; once the owner 
   // The owner approves once, signed in; `start` (N13) waits for that answer, keeps the token and starts the client.
   const approve = await fetch(new URL('/v1/pair/approve', directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: asked.code, confirm: true, test_person: 'owner' }) });
   assert.equal(approve.status, 200);
-  await run(bin('gatewayd'), ['--listen', `127.0.0.1:${gwPort}`, '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
   const started = souls(home, ['start']);
   assert.deepEqual([started.ok, started.step, started.approved, started.started], [true, 'started', true, true], JSON.stringify(started));
   assert.match(started.say, /runs in the background on this computer.*`node soul.mjs quit`/);
@@ -558,7 +607,7 @@ test('A1: pair <world url> prints the link and code and returns; once the owner 
   const files = (root) => { const out = {}; const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const f = join(d, e.name); if (e.isDirectory()) walk(f); else out[f] = createHash('sha256').update(readFileSync(f)).digest('hex'); } }; walk(root); return out; };
   const before = files(join(parent, '.souls'));
   const inChild = { cwd: child, env: { PATH: process.env.PATH, HOME: parent, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' };
-  const r = spawnSync(process.execPath, [CLI, 'pair', `${directory}/local?gateway=ws://127.0.0.1:${gwPort}/v2/ws`], inChild);
+  const r = spawnSync(process.execPath, [CLI, 'pair', `${directory}/local?gateway=ws://${gwAt}/v2/ws`], inChild);
   const own = JSON.parse(r.stdout.trim().split('\n').at(-1));
   assert.equal(own.step, 'approve', JSON.stringify(own));
   const approved = await fetch(new URL('/v1/pair/approve', directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: own.code, confirm: true, test_person: 'owner' }) });
@@ -602,7 +651,8 @@ test('souls#6441: a long act with a listener answers at once, its end left to an
   const alone = daemon({ answers: () => walking(100), listener: false });
   const still = await actEnd(alone.ask, sent, { ms: 60_000, early: true, ...clock });
   assert.match(still.detail, /still running after 60 s/);
-  assert.ok(!alone.asked.includes('act-end-line'));
+  // souls#7174: left running, it is marked at the end of the wait: its end comes to the next listener as a line
+  assert.deepEqual([alone.asked.filter((a) => a === 'act-end-line').length, still.end], [1, 'comes as an act-end line']);
 
   // 10 s left, a listener: waited for, and its end is the answer (no mark, so no line).
   t = 0;
@@ -614,7 +664,7 @@ test('souls#6441: a long act with a listener answers at once, its end left to an
   t = 0;
   const declared = daemon({ answers: () => walking(100) });
   assert.match((await actEnd(declared.ask, sent, { ms: 60_000, ...clock })).detail, /still running after 60 s/);
-  assert.ok(!declared.asked.includes('act-end-line'));
+  assert.deepEqual(declared.asked.slice(-2), ['last', 'act-end-line'], 'marked only once the wait is over');
 
   // An older background process refuses the mark (`unknown-op`): it asks once, then waits as before.
   t = 0;

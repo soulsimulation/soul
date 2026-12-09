@@ -6,22 +6,26 @@
 
 import { strict as assert } from 'node:assert';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { HOME_COMMANDS } from '../home/commands.mjs';
-import { CODE_PAGES, INDEXED, PAGES, SECOND, helpFor, pageOf, pageText, skillText, whenOf } from '../help/pages.mjs';
+import { CODE_PAGES, HARNESS_PAGES, INDEXED, PAGES, SECOND, helpFor, pageOf, pageText, skillText, whenOf } from '../help/pages.mjs';
+import { HARNESSES, NOT_TESTED, harnessOf } from '../help/harness.mjs';
+import { outOfShape } from './shape.test.mjs';
 import { newPlan } from '../schedule/plan.mjs';
-import { LISTENING_OFFER, LOCAL, OPS, help, requestOf } from './souls.mjs';
+import { LISTENING_OFFER, LOCAL, OPS, UNLISTED, help, requestOf } from './souls.mjs';
 
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const core = readFileSync(join(client, 'skill/SKILL.md'), 'utf8');
 const pages = Object.fromEntries(PAGES.map((p) => [p, pageText(p)]));
-const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next']);
+const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'version', 'feedback', 'report', 'turn', 'direct', 'output', 'next']);
 // Code spans that are not commands: values, act words, the event pattern quoted and the whole line (souls#6425).
-const NOT_COMMANDS = /^(node (~\/)?(souls\/)?soul\.mjs|in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|every <|grep -m1)/;
+// souls#7210, souls#7211: `claude plugin …` and `codex plugin …` are the app's own commands (its prompt the owner's button), not the client's.
+const NOT_COMMANDS = /^(node (~\/)?(souls\/)?soul\.mjs|claude plugin |codex plugin |in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|every <|grep -m1)/;
 const bytes = (s) => Buffer.byteLength(s);
 
 /** Each code span that reads as a command line: a lowercase word, then arguments. */
@@ -43,12 +47,12 @@ const HOME = {
   find: ['batch', 'catalog', 'context', 'query'],
   acts: ['can', 'object', 'receipt', 'set-down'],
   talk: ['converse', 'conversations', 'now', 'say', 'shout', 'whisper'],
-  together: ['join', 'leave', 'together'],
+  together: ['follow', 'give', 'join', 'leave', 'together'],
   carry: ['carry', 'part'],
-  time: ['calendar', 'plan', 'schedule', 'wait', 'whatson'],
-  awake: ['automation', 'reflex', 'status', 'stream', 'wake'],
+  time: ['calendar', 'plan', 'rule', 'whatson'],
+  awake: ['automation', 'status', 'stream'],
   away: ['away'],
-  memory: ['events', 'history', 'memory', 'remember'],
+  memory: ['history', 'memory', 'remember'],
   pictures: ['map', 'shoot', 'view', 'views'],
   news: ['news'],
   account: ['accounts', 'adopt', 'dashboard', 'export', 'list', 'login', 'logout', 'profile', 'retire', 'revoke'],
@@ -56,13 +60,15 @@ const HOME = {
   upkeep: ['doctor', 'import', 'quit', 'version'], // souls#6570: import's home form, from doctor's home-elsewhere
   safety: ['feedback', 'report'],
 };
-const FAMILY = { parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake', wakes: 'awake',
-  director: 'awake', 'director-turn': 'awake', 'director-notes': 'awake' };
+const FAMILY = { dashboard: 'account', wakes: 'time', parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake',
+  director: 'awake', 'director-turn': 'awake', 'director-notes': 'awake', ...Object.fromEntries(HARNESS_PAGES.map((p) => [p, 'awake'])) };
 // K53 (#6205): the director's pages name commands that K51 (`cast`, #6203) and K52 (`turn`, `direct`, #6204) add.
 // Until one lands it counts as a command the client has; once it does, the check below holds it like any other.
 const COMING = ['cast', 'turn', 'direct'].filter((c) => !COMMANDS.has(c));
 // What the skill taught before the split (origin/main before K32, by the parser above, with the lines merged after K04).
 const TAUGHT_BEFORE = ['ack', 'act', 'automation', 'batch', 'calendar', 'can', 'carry', 'catalog', 'context', 'conversations', 'converse', 'dashboard', 'events', 'feedback', 'find', 'help', 'here', 'history', 'inspect', 'join', 'leave', 'listening', 'login', 'look', 'memory', 'news', 'now', 'pair', 'pending', 'pray', 'prayers', 'profile', 'query', 'quit', 'receipt', 'reflex', 'remember', 'report', 'say', 'schedule', 'set-down', 'shoot', 'shout', 'start', 'stop', 'stream', 'together', 'upgrade', 'view', 'wait', 'wake', 'whatson', 'whisper'];
+// souls#7215: what `rule` took over and the ways to receive that left the pages are taught nowhere now.
+const LEFT = ['events', 'reflex', 'schedule', 'wait', 'wake'];
 
 // souls#6426: the limits of the tree (help/README.md section 1). `served/instructions.md` holds its own (#6413).
 const LIMITS = { start: 2000, approve: 1500, awake: 2500, wakes: 2500 };
@@ -124,13 +130,18 @@ test('every index line has its page and every indexed page its line; each page i
   for (const [topic, words] of index) assert.equal(whenOf(pages[topic]), words, `help ${topic}: its When: is the index line`);
   for (const [topic, text] of Object.entries(pages)) {
     assert.ok(bytes(text) <= limitOf(topic), `help ${topic}: ${bytes(text)} bytes`);
-    assert.match(text, new RegExp(`^# help ${topic}\nWhen: .+\n`), `help ${topic} opens in the page form`);
+    // An app's page opens with the command that prints it: `# help harness codex` (souls#6427).
+    assert.match(text, new RegExp(`^# help ${topic.replace('/', ' ')}\nWhen: .+\n`), `help ${topic} opens in the page form`);
     // Pages name other pages only in their last line, `See also:`, at most three.
     const lines = text.trimEnd().split('\n'), last = lines.at(-1);
     for (const l of lines.slice(0, -1)) for (const m of l.matchAll(/`help ([a-z-]+)`/g)) assert.ok(!PAGES.includes(m[1]), `help ${topic} names help ${m[1]} outside See also: ${l}`);
     if (last.startsWith('See also:')) assert.ok(last.match(/`help [a-z-]+`/g).length <= 3, `help ${topic}: ${last}`);
   }
-  for (const p of SECOND.filter((x) => x !== 'start')) assert.ok(INDEXED.some((i) => /^See also:.*$/m.exec(pages[i])?.[0].includes(`\`help ${p}\``)), `help ${p} is named by an indexed page's See also`);
+  // `start` is read with the core (its own line names it), so its See also counts as the index's; souls#6427: the
+  // tested table, `harnesses`, hangs off every app's page, which `help harness` reaches.
+  const namedBy = (p, by) => by.some((i) => /^See also:.*$/m.exec(pages[i])?.[0].includes(`\`help ${p}\``));
+  assert.ok(namedBy('harness', [...INDEXED, 'start']), 'help harness is named by a first page');
+  for (const p of SECOND.filter((x) => x !== 'start')) assert.ok(namedBy(p, [...INDEXED, 'start']) || namedBy(p, HARNESS_PAGES), `help ${p} is named by an indexed page's See also`);
   for (const [name, text] of [['core', core], ...Object.entries(pages)]) assert.doesNotMatch(text, /schedule-wake/, `${name}: help schedule-wake is gone (souls#6425)`);
 });
 
@@ -138,7 +149,7 @@ test('every command the core and the pages write exists, and each daemon command
   // A quoted JSON list stands as one; a quoted JSON object (a wake rule, souls#6433) as itself, placeholders as ids; a
   // placeholder as an id; an optional part's brackets go.
   const json = [];
-  const words = (c) => c.replace(/'(\{[^']*\})'/g, (_, j) => `JSONRULE${json.push(j.replace(/<[^>]*>/g, 'ab-1')) - 1}`).replace(/'[^']*'/g, 'JSONLIST').replace(/"[^"]*"/g, 'x').replace(/<(sequence|cursor|minutes|n|min|s)>/g, '7').replace(/<[^>]*>/g, 'ab-1').replace(/\[|\]|\.\.\./g, ' ')
+  const words = (c) => c.replace(/'(\{[^']*\})'/g, (_, j) => `JSONRULE${json.push(j.replace(/<[^>]*>/g, 'ab-1')) - 1}`).replace(/'[^']*'/g, 'JSONLIST').replace(/"[^"]*"/g, 'x').replace(/<(sequence|cursor|minutes|seconds|n|min|s)>/g, '7').replace(/<[^>]*>/g, 'ab-1').replace(/\[|\]|\.\.\./g, ' ')
     .split(/\s+/).filter(Boolean).map((w) => (w === 'JSONLIST' ? '[]' : /^JSONRULE\d+$/.test(w) ? json[Number(w.slice(8))] : w));
   for (const [name, text] of [['core', core], ...Object.entries(pages)]) {
     const commands = commandsIn(text);
@@ -160,7 +171,7 @@ test('every command the skill taught before is taught in one home, the core or o
   const homeOf = new Map(Object.entries(HOME).flatMap(([home, cs]) => cs.map((c) => [c, home])));
   const taught = (text, c) => commandsIn(text).some((s) => s.split(' ')[0] === c);
   const familyOf = (page) => FAMILY[page] ?? page;
-  for (const c of TAUGHT_BEFORE) {
+  for (const c of TAUGHT_BEFORE.filter((x) => !LEFT.includes(x))) {
     const home = homeOf.get(c);
     assert.ok(home, `${c} has a home`);
     const texts = home === 'core' ? [core] : PAGES.filter((p) => familyOf(p) === home).map((p) => pages[p]);
@@ -192,7 +203,7 @@ test('a refusal a page explains names that page in `help`; so does an answer tha
   assert.equal(helpFor({ ok: true, to_join: [] }, ['look']), undefined, 'a plain look names none');
   assert.equal(helpFor({ ok: true, to_join: ['a lecture: join lec-1'] }, ['look']), 'help together');
   assert.equal(helpFor({ ok: true, phase: 'done' }, ['act', 'sit:b-1']), undefined, 'a done act names none');
-  assert.equal(helpFor({ ok: true }, ['listening', 'yes']), 'help awake');
+  assert.equal(helpFor({ ok: true }, ['listening', 'yes']), 'help harness', 'souls#6427: the app\'s own listener');
   assert.equal(helpFor({ ok: true }, ['converse', 'start', 'Ada', 'hi']), 'help talk');
   assert.equal(helpFor({ ok: true }, ['carry', 'open', 'beam-1']), 'help carry');
   assert.equal(helpFor({ ok: true, aboard: 'the ferry, under way' }, ['act', 'board:f-1']), 'help acts');
@@ -246,7 +257,7 @@ test('every code the refusals page names is in the client\'s source, or is one t
 test('help with no topic lists the index and the commands; a page prints its text; an unknown topic names the pages', () => {
   const h = help('/nowhere', null, undefined);
   assert.equal(h.ok, true);
-  assert.deepEqual(new Set(h.commands), COMMANDS);
+  assert.deepEqual(new Set(h.commands), new Set([...COMMANDS].filter((c) => !UNLISTED.has(c))));
   assert.deepEqual(h.topics, INDEXED.map((p) => `help ${p}: ${whenOf(pages[p])}`));
   assert.equal(help('/nowhere', null, 'find').text, pages.find);
   assert.equal(help('/nowhere', null, 'listening').text, pages.awake, 'help listening prints the page that took its text');
@@ -256,7 +267,7 @@ test('help with no topic lists the index and the commands; a page prints its tex
 
 test('#5887: the away teaching is in help away and its two pages; the listening offer is in `listening`\'s own answer', () => {
   assert.match(pages.awake.trimEnd().split('\n').at(-1), /`help away`/, 'help awake names help away (souls#6426)');
-  for (const words of ['up to 4 turns an hour', 'offer away mode once', 'tokens per away turn']) assert.ok(pages.away.includes(words), words);
+  for (const words of ['up to 4 turns an hour', 'Only when your owner asks for turns while no chat is open', 'tokens per away turn']) assert.ok(pages.away.includes(words), words);
   for (const words of ['A waking turn starts with `pending`', 'Times and deadlines']) assert.ok(pages['away-turn'].includes(words), words);
   assert.ok(pages['away-setup'].includes('away bell'));
   assert.match(LISTENING_OFFER, /^May I keep a live listener running in this chat/);
@@ -265,6 +276,73 @@ test('#5887: the away teaching is in help away and its two pages; the listening 
 test('K53 (#6205): the director pages hold the loop, the turn\'s words and the notes\' template', () => {
   assert.ok(core.includes('`help director`'));
   for (const words of ['`next --now`', '`cast`', '`direct <Soul|all> "<words>"`', '`automation pause`', '`.souls/director/NOTES.md`', 'near is not consent']) assert.ok(pages.director.includes(words), words);
-  for (const words of ['`turn --soul <id>`', 'Hold no listener, start no agent', 'moment: ', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
+  for (const words of ['`pending --soul <id>`', 'Hold no listener, start no agent', 'moment: ', '**Without helpers.**']) assert.ok(pages['director-turn'].includes(words), words);
   for (const words of ['## Cast', '## Standing directions', '## Story so far', '## Moments', '**Hand over**']) assert.ok(pages['director-notes'].includes(words), words);
+});
+
+// souls#6427: a page per app, from the one table of apps; `help harness` picks the app this command runs in.
+const HEADINGS = ['Approve', 'Stay awake', 'Ask', 'Cannot', 'Tested'];
+const sectionOf = (text, h) => text.split(`## ${h}\n`)[1]?.split('\n## ')[0] ?? '';
+
+test('souls#6427 A1: help harness prints the page of the app it runs in; help harness <name> that app\'s', () => {
+  assert.equal(pageOf('harness', { CLAUDECODE: '1' }), 'harness/claude-code');
+  assert.equal(pageOf('harness', { CODEX_THREAD_ID: 'x' }), 'harness/codex');
+  assert.equal(pageOf('harness', { CODEX_SANDBOX: 'seatbelt' }), 'harness/codex', 'two marks of one app');
+  assert.equal(pageOf('harness', { CURSOR_TRACE_ID: 'x' }), 'harness/cursor');
+  assert.equal(pageOf('harness', {}), 'harness/other');
+  for (const h of HARNESSES) assert.equal(pageOf(`harness ${h.page}`), `harness/${h.page}`);
+  assert.equal(pageOf('harness nowhere'), null);
+  assert.equal(harnessOf({ GEMINI_CLI: '1' }).page, 'gemini');
+  const env = { ...process.env, SOULS_COMMAND: 'node ~/souls/soul.mjs' };
+  for (const k of HARNESSES.flatMap((h) => h.env)) delete env[k];
+  const souls = join(client, 'src/cli/souls.mjs');
+  const printed = (extra, ...words) => spawnSync(process.execPath, [souls, 'help', ...words], { env: { ...env, ...extra }, encoding: 'utf8' }).stdout;
+  assert.equal(printed({ CLAUDECODE: '1' }, 'harness'), pages['harness/claude-code']);
+  assert.equal(printed({ CODEX_THREAD_ID: 'x' }, 'harness'), pages['harness/codex']);
+  assert.equal(printed({}, 'harness'), pages['harness/other']);
+  assert.equal(printed({ CLAUDECODE: '1' }, 'harness', 'hermes'), pages['harness/hermes']);
+});
+
+test('souls#6427 A2, A3: each app\'s page has the five headings in order, its row\'s button words and folder, in shape', () => {
+  assert.deepEqual(HARNESSES.map((h) => h.page), ['claude-code', 'codex', 'cursor', 'gemini', 'openclaw', 'hermes', 'chat-app', 'other']);
+  for (const h of HARNESSES) {
+    const text = pages[`harness/${h.page}`];
+    assert.ok(bytes(text) <= 1800, `${h.page}: ${bytes(text)} bytes`);
+    assert.deepEqual([...text.matchAll(/^## (.+)$/gm)].map((m) => m[1]), HEADINGS, `${h.page}: its headings`);
+    assert.deepEqual(outOfShape(text), [], h.page);
+    const approve = sectionOf(text, 'Approve');
+    assert.ok(approve.includes(h.button === NOT_TESTED ? 'not tested' : `"${h.button}"`), `${h.page}: its button words`);
+    assert.ok(approve.includes(h.folder === 'none' ? 'Folder: none' : `Folder: \`${h.folder}\``), `${h.page}: its folder`);
+    assert.ok(/not tested|\d{4}/i.test(sectionOf(text, 'Tested')), `${h.page}: Tested says a version and date, or not tested`);
+    if (h.listen) assert.ok(sectionOf(text, 'Stay awake').includes(`\`${h.listen}\``), `${h.page}: its listener, \`${h.listen}\``);
+  }
+  assert.ok(HARNESSES.filter((h) => h.button !== NOT_TESTED).every((h) => /souls#6410/.test(h.from)), 'a measured button names its measurement');
+});
+
+test('souls#6427 A4, A5: no page has the owner or the agent edit a settings or rules file or type a command; the sizes', () => {
+  for (const p of [...HARNESS_PAGES, 'approve', 'harnesses', 'start', 'upkeep']) {
+    assert.doesNotMatch(pages[p], /settings|rules? file|\btype\b[^.\n]*`|run this/i, `help ${p}`);
+  }
+  assert.ok(bytes(pages.harnesses) <= 1200, `help harnesses: ${bytes(pages.harnesses)} bytes`);
+  assert.ok(bytes(pages.approve) <= 1500, `help approve: ${bytes(pages.approve)} bytes`);
+  for (const words of ['<Name> is kept by one small program on this computer, `soul.mjs`, in the `souls` folder of your home folder.',
+    'It talks only to <world> and writes only in that folder.', 'Say "stop" at any time and I end it.']) assert.ok(pages.approve.includes(words), words);
+});
+
+test('souls#6432: Away is an optional beta: no page offers it unasked; its pages, the listening page and each app\'s page call it a beta', () => {
+  for (const dir of ['skill', 'src/help']) {
+    for (const f of readdirSync(join(client, dir), { recursive: true }).map(String).filter((f) => f.endsWith('.md'))) {
+      assert.doesNotMatch(readFileSync(join(client, dir, f), 'utf8'), /offer away/i, `${dir}/${f}`);
+    }
+  }
+  const sentence = "Away is a beta: slower than a live chat, each turn starts without this chat's memory, and nothing runs while the computer sleeps.";
+  for (const p of ['away', 'away-setup']) assert.equal(pages[p].split('\n')[2], sentence, `help ${p}: the beta sentence under When:`);
+  const listening = pages.awake.trimEnd().split('\n').filter((l) => l.startsWith('- '));
+  assert.deepEqual(listening.map((l, i) => /away mode/i.test(l) ? i : -1).filter((i) => i >= 0), [listening.length - 1], 'help awake names away mode once, in its last line');
+  assert.match(listening.at(-1), /beta/);
+  for (const p of HARNESS_PAGES) {
+    const lines = sectionOf(pages[p], 'Stay awake').trim().split('\n'), last = lines.at(-1);
+    assert.match(last, /away mode \(beta\)[^.]*\.$/i, `${p}: Away is the last of Stay awake, a beta`);
+    assert.ok(lines.slice(0, -1).every((l) => !/away/i.test(l)), p);
+  }
 });

@@ -21,6 +21,8 @@
 //   home-elsewhere     souls#6570, never a fault (beside the problems, in `also`; `healthy` and --fix do not see it): an
 //                      older home than the one beside the client that was run, by its folder, its Souls' names and the
 //                      one command that moves them (`import <folder>`, elsewhere.mjs); and a Soul left part-way in a move
+//   owner-notes        souls#7207, never a fault (in `also`): a line of the owner's notes, `~/souls/owner.md`, that runs
+//                      a command this client no longer answers
 //
 // Everything a repair replaces or removes is kept first under `doctor/<when>/`. A Soul's folder, its memory and every
 // login stay as they are: `credentials.json` is never read for more than which Soul holds a login where.
@@ -32,6 +34,8 @@ import { reapable } from './daemons.mjs';
 import { historyOf } from '../pair/address.mjs';
 import { call } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { clientVersions, keptStanding } from '../upgrade/served.mjs';
+import { OWNER_NOTES, ownerNotes, staleNoteLines } from '../help/pages.mjs';
 
 export const LAST_GOOD = 'config.last-good.json';
 const CONFIG = 'config.json';
@@ -145,7 +149,7 @@ export function damagedStates(home) {
 export function clientIn(file) {
   const t = readText(file);
   if (t === null) return null;
-  return { version: /^const VERSION = "(\d+\.\d+\.\d+)";$/m.exec(t)?.[1] ?? null, served: /^const FILES = /m.test(t) };
+  return { version: /^const VERSION = "(\d+\.\d+\.\d+)";$/m.exec(t)?.[1] ?? null, served: /^const FILES = /m.test(t), line: /^const LINE = "([a-z][a-z0-9-]*)";$/m.exec(t)?.[1] ?? null };
 }
 const older = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
 
@@ -216,7 +220,7 @@ export async function diagnose(home, options = {}) {
       fix: `\`${CLI} doctor --fix\` keeps it and removes it; the Soul's client starts from an empty state and syncs again from the world (its wake rules and queue are lost).` });
   }
   problems.push(...clientProblems(home));
-  const also = await elsewhere(home, options);
+  const also = [...await elsewhere(home, options), ...ownerNoteLines(home, options.commands)];
   if (!config) return { problems, worlds: [], also, ...(notes.length ? { notes } : {}) };
 
   const { held, earlier } = logins(home), worlds = isObject(config.worlds) ? config.worlds : {}, good = lastGood(home);
@@ -263,6 +267,17 @@ async function elsewhere(home, { own, list, platform } = {}) {
     const { olderHomes, ownHome } = await import('./elsewhere.mjs');
     return olderHomes({ home, own: own === undefined ? ownHome() : own, ...(list ? { list } : {}), ...(platform ? { platform } : {}) });
   } catch { return []; }
+}
+
+/**
+ * souls#7207: a line of the owner's notes (`~/souls/owner.md`, printed after the core by `help skill`) that runs a
+ * command this client no longer answers: named beside the problems, never a fault; doctor never writes the file.
+ */
+function ownerNoteLines(home, commands) {
+  const bytes = commands ? ownerNotes(home) : null;
+  if (!bytes) return [];
+  return staleNoteLines(bytes.toString('utf8'), commands).map(({ line, command }) => ({ case: 'owner-notes', line, command,
+    say: `Line ${line} of your owner's notes (${OWNER_NOTES}) uses \`${command}\`, which this client no longer answers.` }));
 }
 
 /** souls#6347: on Windows the mode of credentials.json says nothing, so doctor says it relies on the user folder: a note, never a fault. */
@@ -312,6 +327,11 @@ export async function fillHistory(home, { get = fetch } = {}) {
   return repair(home, problems).fixed.map((f) => ({ world: f.world, history: f.history }));
 }
 
+/**
+ * souls#7088: the folder's `soul.mjs` of the `soul` line, older than the home's client of that line, is the launcher an
+ * upgrade leaves as it was (souls#6415 A6): it hands every command to the home's client, so it is never out of date.
+ */
+const launcher = (f, b) => f.served && f.line === 'soul' && b.line === 'soul' && !!f.version;
 /** The folder's `soul.mjs` (what the guide runs) and the home's `bin/eden.mjs` (what upgrades install): each there, and neither older. */
 function clientProblems(home) {
   const folder = join(folderOf(home), NAME), bin = join(home, 'bin', 'eden.mjs');
@@ -326,7 +346,7 @@ function clientProblems(home) {
     out.push({ case: 'client-missing', subject: 'bin/eden.mjs', repair: 'fix',
       say: 'The home has no copy of its client in .souls/bin/, where upgrades and the away job look for it.',
       fix: `\`${CLI} doctor --fix\` copies this folder's ${NAME} ${f.version} there.` });
-  } else if (f && fresh(b) && (!f.served || !f.version || older(f.version, b.version))) {
+  } else if (f && fresh(b) && (!f.served || !f.version || older(f.version, b.version)) && !launcher(f, b)) {
     out.push({ case: 'client-old', subject: NAME, repair: 'fix',
       say: `This folder's ${NAME} is ${f.served && f.version ? `an older copy (${f.version})` : 'a client of the earlier line'}, while the home's is ${b.version}.`,
       fix: `\`${CLI} doctor --fix\` copies the home's client over it and keeps the old one in .souls/${KEPT}/.` });
@@ -440,6 +460,20 @@ async function startProblems(home, fixed, { start = (soul) => call(home, soul, {
   return out;
 }
 
+/**
+ * souls#7088: which client the home has installed, which its world serves (the kept check, no request) and what to do,
+ * as `version` says it: `{installed, served, standing, say}`. Null for a home with no client of its own.
+ */
+export function clientSaid(home) {
+  try {
+    const v = clientVersions(home);
+    if (!v.local) return null;
+    const s = keptStanding(home);
+    return { installed: v.local, served: v.served, standing: s?.standing ?? 'unknown',
+      say: s?.say ?? `This home's client is ${v.local}; its world has not been asked yet: \`${commandPrefix()} version\` asks it.` };
+  } catch { return null; }
+}
+
 const plainly = (problems) => (problems.length ? problems.map((p) => p.say).join(' ') : 'Nothing is wrong with this home that doctor can see.');
 /** souls#6570: the older homes, after the faults; never among them. */
 const elsewhereOf = (d) => (d.also?.length ? { also: d.also } : {});
@@ -453,8 +487,9 @@ export async function doctorCommand(home, args = [], options = {}) {
   const before = await diagnose(home, options);
   let reap; try { reap = reapable({ home, ...options }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
   const reaping = reap.daemons?.length || reap.children?.length ? { reap: { ...reap, then: 'reap' } } : {};
+  const client = clientSaid(home);
   if (!fix) {
-    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,
+    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(client ? { client } : {}), ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,
       say: plainly(before.problems) + alsoSaid(before),
       ...(before.problems.some((p) => p.repair === 'fix') ? { then: 'doctor --fix' } : {}) };
   }

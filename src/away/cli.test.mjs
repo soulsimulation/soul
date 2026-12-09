@@ -48,7 +48,8 @@ test('#5672 message interruption still returns from a running act without consum
   };
   const result = await actEnd(ask, { ok: true, sequence: 7 }, { now: () => clock, sleep: async (ms) => { clock += ms; } });
   assert.equal(result.message.id, 'm_new'); assert.equal(result.stillRunning, true); assert.equal(polls, 2);
-  assert.ok(seen.every((r) => r.op === 'receipt' && r.away.turnId === 't'));
+  // souls#7174: the act left running is marked so its end comes as a line; that read is the turn's too
+  assert.ok(seen.every((r) => ['receipt', 'act-end-line'].includes(r.op) && r.away.turnId === 't'));
 });
 test('cancellation routes to owner-only daemon operation and confirmation passes verifiable receipt evidence', () => {
   assert.deepEqual(requestOf(['away', 'cancel', 'schedule_meet', '--soul', 's_cli']), { soul: 's_cli', req: { op: 'away', do: 'cancel', intentionId: 'schedule_meet' } });

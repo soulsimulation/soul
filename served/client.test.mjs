@@ -131,15 +131,17 @@ test('A1: the one line, in an empty folder, ends with a running client', async (
   // The one line: curl -fsSO <world>/eden.mjs && node eden.mjs pair <world>
   const got = await ran('curl', ['-fsSO', `${site}/eden.mjs`], { cwd: folder });
   assert.equal(got.status, 0, got.stderr);
-  const gwPort = await freePort();
-  const asked = await eden('pair', `${site}?gateway=ws://127.0.0.1:${gwPort}/v2/ws`);
+  // soulsimulation/souls#7229: the gateway binds a port of its own and says which, before the pairing names it (a port
+  // found free and let go could be taken by another test's program before the gateway bound it, after the approval).
+  let listening;
+  ({ p: gw, m: listening } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/));
+  const asked = await eden('pair', `${site}?gateway=ws://${listening[1]}/v2/ws`);
   assert.equal(asked.step, 'approve', JSON.stringify(asked));
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).clientSite, site, 'the world\'s address is the home\'s one site');
   assert.deepEqual(readFileSync(join(home, 'bin/eden.mjs')), readFileSync(join(served.v1, 'eden.mjs')));
 
   const approve = await fetch(`${directory}/v1/pair/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: asked.code, confirm: true, test_person: 'owner' }) });
   assert.equal(approve.status, 200);
-  ({ p: gw } = await run(bin('gatewayd'), ['--listen', `127.0.0.1:${gwPort}`, '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/));
   // N13: nothing runs until the agent's `start`, which waits for the approval, keeps the token and starts the client.
   const started = await eden('start');
   assert.deepEqual([started.step, started.approved, started.started], ['started', true, true], JSON.stringify(started));
@@ -175,7 +177,13 @@ test('A3, A4: upgrade hands over with no intent sent twice; --rollback restores 
   const lines = arrived();
   assert.equal(lines.length, 3, `three acts, three arrivals: ${lines.join(' | ')}`);
   assert.equal(new Set(lines).size, 3, 'no intent arrived twice');
-  assert.deepEqual((await request(rt.socket, { op: 'status' })).unanswered, [], 'nothing waits to be sent again');
+  // The answer to the last act can still be on its way back (soulsimulation/souls#6989): wait for nothing to be
+  // unanswered, then check.
+  const unanswered = await waitFor(async () => {
+    const u = (await request(rt.socket, { op: 'status' })).unanswered;
+    return u.length === 0 && u;
+  }, 10_000).catch(async () => (await request(rt.socket, { op: 'status' })).unanswered);
+  assert.deepEqual(unanswered, [], 'nothing waits to be sent again, 10 s after the third arrival');
   console.log(`A4: arrivals ${JSON.stringify(lines.map((l) => l.split(' ')[1]))}`);
 
   const back = await eden('upgrade', '--rollback');

@@ -6,7 +6,7 @@
 // owner said yes, the size limit, one row per picture) and one JPEG per moment. Off until the owner says yes; over the
 // limit, the oldest made go first. The pictures are the client's, made again on request; the index's `on` and `limitBytes`
 // are the owner's. K57 (souls#6209): `clips`, one WebM per moment (`clip.mjs`), kept beside the stills under the same
-// yes and the same limit; a still and a clip of one moment are two files.
+// yes and the same limit; a still and a clip of one moment are two files, and so is a clip from each camera (souls#6306).
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,7 +16,7 @@ export const RECORDINGS = 'recordings', INDEX = 'index.json', VERSION = 'souls-r
 export const LIMIT_BYTES = 20 * 1024 * 1024, LIMIT_LEAST = 1024 * 1024, LIMIT_MOST = 500 * 1024 * 1024;
 /** At most this many moments are filmed for one request of the digest's notable moments. */
 export const NOTABLE_MOST = 3;
-const FILE = /^[0-9a-f]{16}\.jpg$/, CLIP_FILE = /^[0-9a-f]{16}\.webm$/;
+const FILE = /^[0-9a-f]{16}\.jpg$/, CLIP_FILE = /^[0-9a-f]{16}(\.(follow|wide|broadcast))?\.webm$/;
 
 const fail = (code, detail) => Object.assign(new Error(detail), { code });
 export const recordingsDir = (soulDir) => join(soulDir, RECORDINGS);
@@ -101,8 +101,9 @@ export function pageFor(home, world, { page = null, env = {} } = {}) {
 
 /** A moment's picture file: from the record id, so one moment has one file. */
 export const fileOf = (record) => `${createHash('sha256').update(String(record)).digest('hex').slice(0, 16)}.jpg`;
-/** A moment's clip file (K57): from the record id, so one moment has one clip, never the still's name. */
-export const clipFileOf = (record) => `${createHash('sha256').update(`clip ${record}`).digest('hex').slice(0, 16)}.webm`;
+/** A moment's clip file (K57): from the record id, so one moment has one clip, never the still's name. A clip from a
+ *  camera asked by name (souls#6306) carries it, `<id>.<camera>.webm`, beside the fixed camera's `<id>.webm`. */
+export const clipFileOf = (record, camera = null) => `${createHash('sha256').update(`clip ${record}`).digest('hex').slice(0, 16)}${camera ? `.${camera}` : ''}.webm`;
 
 /**
  * Removes the oldest made pictures and clips until the rest fit the limit; `keep` (the record or the file just made) is
@@ -129,7 +130,7 @@ export function summaryOf(index, soulDir = null) {
   return {
     on: index.on, limitBytes: index.limitBytes, usedBytes: [...items, ...clips].reduce((n, r) => n + r.bytes, 0),
     items: items.map(({ record, at, place, name, made, bytes, drawnUs }) => ({ record, at, place, name: name ?? null, made, bytes, drawnUs: drawnUs ?? null })),
-    ...(clips.length ? { clips: clips.map(({ record, at, place, name, made, bytes, drawnUs, seconds, fps, size, file }) => ({ record, at, place, name: name ?? null, made, bytes, drawnUs: drawnUs ?? null, seconds, fps, size, file })) } : {}),
+    ...(clips.length ? { clips: clips.map(({ record, at, place, name, made, bytes, drawnUs, seconds, fps, size, file, camera, asked }) => ({ record, at, place, name: name ?? null, made, bytes, drawnUs: drawnUs ?? null, seconds, fps, size, file, camera: camera ?? 'fixed', ...(asked ? { asked } : {}) })) } : {}),
     ...(index.lastRefusal ? { lastRefusal: index.lastRefusal } : {}), ...(index.unreadable ? { unreadable: true } : {}),
   };
 }

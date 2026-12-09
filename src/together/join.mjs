@@ -280,10 +280,16 @@ export function rolesOf(entry) {
     const enter = forms.find(([, f]) => f?.who !== 'world' && f?.starts !== 'timer' && !holder(f) && does(f, 'link'));
     const exit = forms.find(([, f]) => holder(f) === role && does(f, 'unlink'));
     if (!enter || !exit) continue;
+    // souls#6714: each need of the exit form on the thing's own state that another of the role's own forms, needing
+    // nothing, sets (a DJ's `stop_the_music` before its `stop_playing`): leave sends that one first.
+    const sets = (f, n) => (f?.effects ?? []).some((e) => e?.change === 'set' && e.field === n.field && e.to === n.is);
+    const ready = (exit[1].needs ?? []).filter((n) => n?.need === 'state' && typeof n.field === 'string')
+      .map((n) => ({ field: n.field, is: n.is, form: forms.find(([k, f]) => k !== exit[0] && holder(f) === role && !(f.needs ?? []).length && sets(f, n))?.[0] }))
+      .filter((r) => r.form);
     const slotArg = (own) => Object.entries(enter[1].takes ?? {}).find(([, t]) => t?.type === 'slot' && (t.select?.in === 'this') === own)?.[0] ?? null;
     out.push({ role, most: Number.isInteger(l?.most) && l.most > 0 ? l.most : 1, need: r?.need ?? null,
       ...(typeof r?.open === 'boolean' ? { open: r.open } : {}), ...(partOf(r) ? { part: partOf(r) } : {}),
-      enter: enter[0], exit: exit[0], seat: slotArg(false), own: slotArg(true), slots: ownSlotsOf(r) });
+      enter: enter[0], exit: exit[0], seat: slotArg(false), own: slotArg(true), slots: ownSlotsOf(r), ...(ready.length ? { ready } : {}) });
   }
   return out;
 }
@@ -298,6 +304,13 @@ function partOf(r) {
 
 /** The bodies that hold `role` of a thing: its links of that name in the copy (`../brief/copy.mjs` `linked`). */
 const holdersOf = (row, role) => Object.entries(row?.linked ?? {}).filter(([k]) => local(k) === role).flatMap(([, v]) => v);
+
+/** souls#6483: a thing's lead role (the first role it cannot run without: `required`, or `replaceable`) and who holds
+ *  it, or null when its entry has no such role. Held, the activity there has started. */
+export function leadOf(row, entry) {
+  const lead = rolesOf(entry).find((r) => r.need === 'required' || r.need === 'replaceable');
+  return lead ? { role: lead.role, held: holdersOf(row, lead.role) } : null;
+}
 
 /**
  * The space a node is in (#5883): the room that holds it (its own room, or on a floor the room whose outline holds it,
@@ -383,6 +396,21 @@ export function floorLink(entry) {
   return typeof f === 'string' && entry.links?.[f] && !entry.roles[f] ? f : null;
 }
 
+/** A field the copy holds by number, or by number as a big integer. */
+const fieldAt = (fields, n) => (fields instanceof Map ? fields.get(n) ?? fields.get(BigInt(n)) : undefined);
+
+/**
+ * soulsimulation/souls#6490: a thing with a stage (its entry's `roles.now.stage`) also says each count everyone sees
+ * whose name ends in `_score` (a side's count), in the entry's order, as its record holds it (a field never written is
+ * its default): `13 (side_a_score)`. Its stage and winner are enums, said with the rest of its state. `[]` otherwise.
+ */
+export function scoresOf(row, entry) {
+  if (typeof entry?.roles?.now?.stage !== 'string') return [];
+  return Object.entries(entry.state ?? {})
+    .filter(([k, d]) => d?.type === 'int' && k.endsWith('_score') && Number.isInteger(d.n) && (d.audience?.rule ?? 'everyone') === 'everyone')
+    .map(([k, d]) => `${Number(fieldAt(row?.fields, d.n) ?? d.default ?? 0)} (${k})`);
+}
+
 /** The free places of a thing's roles as the agent names them: `listener (4)`. */
 const roleFree = (roles) => roles.filter((r) => r.free > 0).map((r) => (r.most > 1 ? `${r.role} (${r.free})` : r.role)).join(', ');
 
@@ -391,7 +419,7 @@ const roleFree = (roles) => roles.filter((r) => r.free > 0).map((r) => (r.most >
  * free places, the role this Soul holds (`mine`), within `within` metres; for a thing whose entry's floor is a link of
  * its own (`floorLink`), who holds it (`floor`: the others' bodies, and whether this Soul does); and its public state
  * as `find` words it (`state`, souls#6867: a band's `playing` and its `tune`), the facts its entry publishes to all,
- * but an enum at its `none` default.
+ * but an enum at its `none` default, then a staged thing's counts (`scoresOf`, souls#6490).
  * → [{id, thing: true, word, roles, mine, m, state, floor?: {by, mine}}]
  */
 /** The enum value that means the field holds nothing (souls#6867: a band's `tune` once it stops). */
@@ -408,7 +436,7 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     // souls#6867: an enum whose entry names `none` as its default says nothing while it holds it (a band with no tune)
     const fields = stateDefsOf(entryOf(r)).fields, st = stateOf(r, { fields });
     for (const [name, d] of fields) if (d.type === 'enum' && d.default === NONE && st[name] === NONE) delete st[name];
-    const state = stateWordsOf(st).map((w) => w.said);
+    const state = [...stateWordsOf(st).map((w) => w.said), ...scoresOf(r, entryOf(r))];
     out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state,
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
@@ -446,7 +474,10 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   const held = roles.find((r) => r.held.some((b) => mine.includes(b)));
   if (req.leave) {
     if (!held) return no('not-joined', `you hold no place at the ${word} (${id}): \`look\``);
-    return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`] };
+    // souls#6714: the role's leave is always taken: an exit need on the thing's state the role's own form meets (the
+    // music off) is read at send time, as a part's `while` is, and that form is sent first when it does not hold.
+    const ready = (held.ready ?? []).map((r) => ({ field: r.field, is: r.is, act: `${r.form}:${id}` }));
+    return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`], ...(ready.length ? { ready } : {}) };
   }
   if (held) return no('already-joined', `you are the ${held.role} at the ${word} (${id}) already: to go, \`leave ${id}\``);
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
@@ -515,6 +546,14 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
   const asked = { op: 'join', step: 'plan', activity: req.activity, ...(req.place !== undefined ? { place: req.place } : {}), ...(req.leave ? { leave: true } : {}) };
   plan ??= await ask(asked);
   const skip = [], passed = [];
+  // souls#6714: a leave whose exit form needs the thing's state that the role's own form sets (the music off): read
+  // now, and when it does not hold, that form first, then the exit
+  for (const r of req.leave && plan?.ok === true ? plan.ready ?? [] : []) {
+    const now = await ask({ op: 'join', step: 'part', activity: plan.thing, field: r.field, is: r.is });
+    if (now?.ok === true && now.holds) continue;
+    const done = await end({ op: 'act', acts: [r.act] });
+    if (done?.ok !== true || done.stillRunning) return { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.thing}) is as it was; ${r.act.split(':')[0]}, sent first, did not end` };
+  }
   for (let races = 0; ;) {
     if (plan?.ok !== true) return plan;
     let done = await end({ op: 'act', acts: plan.act });

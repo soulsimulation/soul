@@ -8,7 +8,9 @@
 //
 // Search scores as today's (apps/server/src/god/assets.ts `searchDefs`): the whole query as the kind's name, or as
 // one of its synonyms, 100; per word (and its singular), a name 100 alone or 40 in a phrase, a name token 40, a
-// synonym 45, a tag 16, a name substring 14, a category 10, a card word 4, a tag prefix 6, a card substring 1.
+// synonym 45 (one word of a longer synonym 20), a form of that name 30 (what Souls use it for: `sit`, souls#6723;
+// below a whole synonym, so a kind's own other name wins: `make` is the workbench, not the bed one makes), a tag 16,
+// a name substring 14, a category 10, a card word 4, a tag prefix 6, a card substring 1.
 // Every word must match something, unless no kind matches them all. Ties: the shorter name first.
 //
 // souls#6580: `recommend` answers a scene first (`scene`: the shipped and the home's saved ones, a saved one over a
@@ -110,6 +112,7 @@ function ranked(entries, q, { category, has }) {
   const scored = pool.map((e) => {
     const row = rowOf(e), name = row.name, ntoks = name.split(/[-._]+/);
     const syns = (e.card?.synonyms ?? []).flatMap((s) => [s, said(e, s)]).map((s) => s.toLowerCase().replace(/[\s-]+/g, '_'));
+    const does = Object.keys(e.forms ?? {}).map((f) => f.toLowerCase());
     const tags = (e.looks?.shape?.tags ?? e.looks?.tags ?? []).map((t) => String(t).toLowerCase());
     const cat = e.card?.category ? [e.card.category, said(e, e.card.category)].map((c) => c.toLowerCase()) : [];
     const card = row.card.toLowerCase(), cwords = new Set(words(card).map(singular));
@@ -122,7 +125,10 @@ function ranked(entries, q, { category, has }) {
         const cand = [];
         if (name === v) cand.push([qw.length > 1 ? 40 : 100, `name=${v}`]);
         if (ntoks.includes(v)) cand.push([40, `name~${v}`]); else if (v.length >= 3 && name.includes(v)) cand.push([14, `name*${v}`]);
-        if (syns.includes(v) || syns.some((s) => s.split('_').includes(v))) cand.push([45, `aka=${v}`]);
+        // souls#6723: a whole synonym is the kind's own other name; one word of a longer one (`sit` of `sit_to_stand`)
+        // says less, and a form of that name (`sit`) is what Souls use the kind for, below the kind's own other name
+        if (syns.includes(v)) cand.push([45, `aka=${v}`]); else if (syns.some((s) => s.split('_').includes(v))) cand.push([20, `aka~${v}`]);
+        if (does.includes(v)) cand.push([30, `does=${v}`]);
         if (tags.includes(v)) cand.push([16, `tag=${v}`]); else if (v.length >= 4 && tags.some((t) => t.startsWith(v))) cand.push([6, `tag*${v}`]);
         if (cat.includes(v)) cand.push([10, `cat=${v}`]);
         if (cwords.has(v)) cand.push([4, `card=${v}`]); else if (v.length >= 4 && card.includes(v)) cand.push([1, `card*${v}`]);

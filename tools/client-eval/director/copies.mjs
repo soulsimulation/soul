@@ -5,13 +5,15 @@
 // home's Souls of one world should share one copy (docs/design/multi-soul-director.md, section 3, in soulsimulation/souls).
 //
 //   node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout>
-//        [--template worlds/templates/eden-district.json] [--counts 1,5,10] [--repeats 2] [--minute 60] [--out result.json]
+//        [--template worlds/templates/eden-district.json] [--counts 1,5,10] [--repeats 2] [--minute 60] [--idle <s>] [--busy <k>] [--out result.json]
 //
 // For each repeat and each count n: every background process of the home is stopped; n are started at once by a `look`
 // each (start: from the command to its answer, the copy current); a quiet minute with no command (idle); a minute where
 // each of the n walks back and forth and speaks every few seconds (busy). Per process: resident memory (`ps`), CPU
-// seconds in the minute (`ps`), TCP connections (`lsof`), bytes in and out over TCP in the minute (`nettop`, macOS:
-// the gateway's socket and any fetch). Everything stays under --dir; loopback only; the world is the souls checkout's
+// seconds in the minute (`ps`), TCP connections (`lsof`), bytes in and out over TCP in the minute (`nettop`, macOS, or
+// `ss`, Linux: the gateway's socket and any fetch). SOULS_APPLY_ENTRIES=1 runs every daemon with the copy kept by
+// applying entries (soulsimulation/souls#7239); each busy row then carries the daemon's sync counts (`sync`). With --busy k, only the first k of the n are busy in the busy minute and the rest
+// stay idle in it (uneven load, soulsimulation/souls#6687: what an idle Soul pays beside busy ones). Everything stays under --dir; loopback only; the world is the souls checkout's
 // (`run.sh`, its engine build), as the director kit's is. Pairing and joining are the kit's (`home.mjs`).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -35,11 +37,26 @@ export function psOf(pid) {
   return { mb: Math.round(Number(rss) / 1024), cpuS: Number(d) * 86400 + Number(h) * 3600 + Number(min) * 60 + Number(s) };
 }
 
-/** Bytes in and out so far over each of one process's TCP connections, from one `nettop` sample (macOS):
- *  Map(connection → {in, out}). */
+/** Bytes in and out so far over each of one process's TCP connections, from one `nettop` sample (macOS) or `ss`
+ *  (Linux): Map(connection → {in, out}). */
 export function netOf(pid) {
+  if (process.platform === 'linux') return ssOf(sh('ss', ['-tinpH']), pid);
   const rows = sh('nettop', ['-L', '1', '-x', '-n', '-t', 'external', '-t', 'loopback', '-J', 'bytes_in,bytes_out', '-p', String(pid)]).split('\n');
   return new Map(rows.filter((l) => /^tcp/.test(l)).map((l) => { const [c, i, o] = l.split(','); return [c, { in: Number(i) || 0, out: Number(o) || 0 }]; }));
+}
+
+/** `ss -tinpH`'s sockets of one process: each socket's line (state, queues, local and peer address, its users), then
+ *  its TCP info, indented, with `bytes_received` and `bytes_sent` (`bytes_acked` on older kernels). */
+export function ssOf(text, pid) {
+  const out = new Map();
+  let conn = null;
+  for (const l of text.split('\n')) {
+    if (/^\S/.test(l)) { conn = l.includes(`pid=${pid},`) ? l.trim().split(/\s+/).slice(3, 5).join(' ') : null; continue; }
+    if (!conn) continue;
+    const sent = /\bbytes_sent:(\d+)/.exec(l) ?? /\bbytes_acked:(\d+)/.exec(l), got = /\bbytes_received:(\d+)/.exec(l);
+    if (sent || got) out.set(conn, { in: Number(got?.[1] ?? 0), out: Number(sent?.[1] ?? 0) });
+  }
+  return out;
 }
 
 /** Bytes moved between two samples: each connection open at the end, less what it had at the start (a connection that
@@ -51,7 +68,7 @@ export function netDelta(a, b) {
 }
 
 /** The TCP connections one process holds open (`lsof`). */
-export const connsOf = (pid) => sh('lsof', ['-a', '-n', '-P', '-p', String(pid), '-iTCP', '-sTCP:ESTABLISHED']).split('\n').filter((l) => l.includes('TCP')).length;
+export const connsOf = (pid) => process.platform === 'linux' ? netOf(pid).size : sh('lsof', ['-a', '-n', '-P', '-p', String(pid), '-iTCP', '-sTCP:ESTABLISHED']).split('\n').filter((l) => l.includes('TCP')).length;
 
 /** The pid of a Soul's background process, from its lock; null when it is not running. */
 const pidOf = (h, id) => { try { return JSON.parse(readFileSync(runtimeOf(h.home, id).lock, 'utf8')).pid ?? null; } catch { return null; } };
@@ -68,30 +85,75 @@ async function minute(pids, ms, during = null) {
   });
 }
 
-/** One busy Soul: walks between two points two metres apart and speaks, while `going()`. */
+/** The loose thing a busy Soul carries (soulsimulation/souls#6689): COPIES_CARRY (its id or name) with
+ *  COPIES_ERRAND=carry, else none (it only walks and speaks). */
+function carried() {
+  if (process.env.COPIES_ERRAND !== 'carry') return null;
+  if (!process.env.COPIES_CARRY) throw new Error('COPIES_ERRAND=carry needs COPIES_CARRY (a thing\'s id or name)');
+  return process.env.COPIES_CARRY;
+}
+
+/** Before a busy minute, a Soul that carries holds its thing where it stands: it fetches it (its pick-up walks there)
+ *  and walks back, so the minute's set-downs fall where it stood (the open ground). */
+async function fetchCarried(h, id) {
+  const thing = carried();
+  if (!thing) return;
+  const st = await request(runtimeOf(h.home, id).socket, { op: 'status', peek: true, map: true }).catch(() => null);
+  await command(h, ['act', 'pick_up', thing, '--wait', '--soul', id]);
+  const at = st?.map?.me?.at;
+  if (at) await command(h, ['walk', `${Math.round(at[0] * 10) / 10},${Math.round(at[1] * 10) / 10}`, '--wait', '--soul', id]);
+}
+
+/** One busy Soul: walks between two points two metres apart and speaks, while `going()`. Carrying (`carried`), it
+ *  sets its thing down at the end of each walk and picks it up again: each set-down puts the thing into its parent's
+ *  child list mid-list and each pick-up takes it out, what a world's chunk cuts cost a follower. */
 async function busy(h, id, k, going) {
   const st = await request(runtimeOf(h.home, id).socket, { op: 'status', peek: true, map: true }).catch(() => null);
   const [mx, mz] = st?.map?.me?.at ?? [k * 2, 0];
+  const thing = carried();
   for (let i = 0; going(); i++) {
     const [x, z] = [mx + (i % 2 ? 2 : -2), mz];
-    await command(h, ['walk', `${Math.round(x * 10) / 10},${Math.round(z * 10) / 10}`, '--soul', id]);
+    // Carrying, the walk ends before the thing is set down there.
+    await command(h, ['walk', `${Math.round(x * 10) / 10},${Math.round(z * 10) / 10}`, ...(thing ? ['--wait'] : []), '--soul', id]);
+    if (thing) {
+      await command(h, ['set-down', thing, 'here', '--soul', id]);
+      await command(h, ['act', 'pick_up', thing, '--wait', '--soul', id]);
+    }
     await command(h, ['say', `line ${i} from soul ${k}`, '--soul', id]);
     await sleep(2000);
   }
 }
 
+/** What a counter object `b` counted since `a`: numbers less their earlier value, an object of counts likewise. */
+export function delta(a, b) {
+  const out = {};
+  for (const [k, v] of Object.entries(b)) {
+    if (typeof v === 'number') out[k] = v - (typeof a[k] === 'number' ? a[k] : 0);
+    else if (v && typeof v === 'object') out[k] = delta(a[k] ?? {}, v);
+    else out[k] = v;
+  }
+  return out;
+}
+
 /** One sample: n processes started at once, an idle minute, a busy minute. */
-async function sample(h, ids, n, ms, log) {
+async function sample(h, ids, n, ms, log, busyMost = Infinity, idleMs = null) {
   for (const id of ids) await command(h, ['quit', '--soul', id]);
   const some = ids.slice(0, n), t0 = Date.now();
   const starts = await Promise.all(some.map((id) => command(h, ['look', '--soul', id]).then((r) => ({ ms: r.ms, ok: r.code === 0, why: r.code === 0 ? null : `${r.code} ${r.out.slice(-200)} ${r.err.slice(-200)}` }))));
   for (const x of starts) if (!x.ok) log(`start failed: ${x.why}`);
   const allMs = Date.now() - t0;
   const pids = some.map((id) => pidOf(h, id));
+  for (const id of some) await fetchCarried(h, id);
   // Whether the n copies are of one and the same scope: the roots their copies hold (one shared copy could serve all).
   const roots = await Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => JSON.stringify(st?.roots ?? null), () => null)));
-  const idle = await minute(pids, ms);
-  const busyRows = await minute(pids, ms, (going) => Promise.all(some.map((id, k) => busy(h, id, k, going))));
+  const idle = await minute(pids, idleMs ?? ms);
+  // soulsimulation/souls#7239: each daemon's sync counts across the busy minute (entries applied with
+  // SOULS_APPLY_ENTRIES=1, why the rest were not, what each compare had to fetch; follows and entries either way).
+  const syncOf = () => Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => ({ follows: st?.follows, entries: st?.entries, ...(st?.apply ?? {}) }), () => ({}))));
+  const sync0 = await syncOf();
+  const busyRows = await minute(pids, ms, (going) => Promise.all(some.map((id, k) => (k < busyMost ? busy(h, id, k, going) : null))));
+  const sync1 = await syncOf();
+  busyRows.forEach((r, k) => { r.busy = k < busyMost; r.sync = delta(sync0[k] ?? {}, sync1[k] ?? {}); });
   // The JS heap's share of each process's memory (the rest: Node itself, the copy's WASM memory, buffers).
   await Promise.all(some.map((id, k) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => { busyRows[k].heapMb = st?.heapBytes ? Math.round(st.heapBytes / 1048576) : null; }, () => {})));
   const s = { n, startMs: spread(starts.map((x) => x.ms)), startAllMs: allMs, startFailed: starts.filter((x) => !x.ok).length, sameRoots: new Set(roots).size === 1 && roots[0] !== 'null', idle, busy: busyRows };
@@ -115,7 +177,7 @@ export function table(r) {
     '|---|---|---|---|---|---|---|---|---|', ...rows].join('\n');
 }
 
-export async function run({ dir, souls, template = 'worlds/templates/eden-district.json', counts = [1, 5, 10], repeats = 2, minuteMs = 60_000, log = console.log }) {
+export async function run({ dir, souls, template = 'worlds/templates/eden-district.json', counts = [1, 5, 10], repeats = 2, minuteMs = 60_000, idleMs = null, busyMost = Infinity, log = console.log }) {
   dir = resolve(dir);
   mkdirSync(dir, { recursive: true });
   const W = await import(pathToFileURL(join(souls, 'tools/playtest/arena/new-engine/world.mjs')).href);
@@ -129,8 +191,8 @@ export async function run({ dir, souls, template = 'worlds/templates/eden-distri
     for (const id of ids) await command(h, ['act', 'life:join', '--wait', '--soul', id]);
     log(`${ids.length} Souls in one home`);
     const samples = [];
-    for (let r = 0; r < repeats; r++) for (const n of counts) samples.push({ repeat: r + 1, ...(await sample(h, ids, n, minuteMs, log)) });
-    return { date: new Date().toISOString().slice(0, 10), template, counts, repeats, minuteMs, runMs: Date.now() - t0,
+    for (let r = 0; r < repeats; r++) for (const n of counts) samples.push({ repeat: r + 1, ...(await sample(h, ids, n, minuteMs, log, busyMost, idleMs)) });
+    return { date: new Date().toISOString().slice(0, 10), template, counts, repeats, minuteMs, apply: process.env.SOULS_APPLY_ENTRIES === '1', busyMost: Number.isFinite(busyMost) ? busyMost : null, runMs: Date.now() - t0,
       note: 'laptop not quiet (other lanes running): compared back to back', samples };
   } finally {
     for (const id of ids) await command(h, ['quit', '--soul', id]).catch(() => {});
@@ -143,11 +205,13 @@ if (isMain(import.meta.url)) {
   const souls = opt('souls') ?? process.env.SOULS_CHECKOUT;
   if (argv[0] === 'table' && argv[1]) { console.log(table(JSON.parse(readFileSync(argv[1], 'utf8')))); process.exit(0); }
   if (argv[0] !== 'run' || !opt('dir') || !souls) {
-    console.error('usage: node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout> [--template <json>] [--counts 1,5,10] [--repeats 2] [--minute 60] [--out <result.json>]');
+    console.error('usage: node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout> [--template <json>] [--counts 1,5,10] [--repeats 2] [--minute 60] [--idle <s>] [--busy <k>] [--out <result.json>]');
     process.exit(2);
   }
   const result = await run({ dir: opt('dir'), souls: resolve(souls), template: opt('template'), counts: opt('counts')?.split(',').map(Number),
-    repeats: opt('repeats') ? Number(opt('repeats')) : undefined, minuteMs: opt('minute') ? Number(opt('minute')) * 1000 : undefined });
+    repeats: opt('repeats') ? Number(opt('repeats')) : undefined, minuteMs: opt('minute') ? Number(opt('minute')) * 1000 : undefined,
+    idleMs: opt('idle') ? Number(opt('idle')) * 1000 : undefined,
+    busyMost: opt('busy') ? Number(opt('busy')) : undefined });
   console.log(table(result));
   if (opt('out')) writeFileSync(opt('out'), JSON.stringify(result, null, 2) + '\n');
 }

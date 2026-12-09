@@ -28,7 +28,7 @@ export class Away {
     const c = this.data.claims[turnId];
     if (!c) return;
     for (const w of c.wakes) this.record(w, turnId, event, 'Unhandled work returned to the queue');
-    this.wakes.merge(c.wakes);
+    this.wakes.putBack(c.wakes); // not taken: it never waits on its rule's cooldown
     delete this.data.claims[turnId];
     this.data.finished = [...this.data.finished, turnId].slice(-1000);
     delete this.data.acts[turnId];
@@ -127,9 +127,9 @@ export class Away {
   messages() { return this.mail().map(m => ({ ...m, wakeId: m.id, kind: 'message', happenedAt: m.at * 1000, reason: 'owner message', eligible: true })); }
   snapshot() {
     this.refresh(); this.wakes.expire(this.now());
-    const eligible = !this.wakes.over(this.now());
+    const eligible = !this.wakes.over(this.now()), cooled = w => this.wakes.coolsUntil(w.rule, this.now(), w) === null;
     const queue = [...this.wakes.queue].sort((a, b) => (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2));
-    const pending = [...this.messages(), ...queue.map(w => this.shown(w, eligible)),
+    const pending = [...this.messages(), ...queue.map(w => this.shown(w, eligible && cooled(w))),
       ...Object.values(this.data.claims).flatMap(c => c.wakes.map(w => this.shown(w, false)))];
     const budget = this.wakes.view(this.now()).budget, nextAt = this.wakes.nextFree(this.now());
     return { ok: true, ownerPresent: this.present(), pending, budget: { ...budget, nextAt }, ownerBudget: this.ownerBudget(), nextAt, discardedWakes: this.wakes.discarded,
@@ -181,12 +181,14 @@ export class Away {
       if (old) return { ok: true, generation: req.generation, pending: [...old.wakes.map(w => this.shown(w)), ...this.messages().filter(m => old.messages.includes(m.wakeId))] };
       if (Object.keys(this.data.claims).length) fail('away-turn-running');
       if (!Array.isArray(req.wakeIds) || req.wakeIds.some(x => !id(x))) fail('away-wake-ids');
-      const ids = new Set(req.wakeIds), wakes = this.wakes.over(this.now()) ? [] : this.wakes.queue.filter(w => ids.has(w.wakeId)).sort((a, b) => (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2));
+      // souls#6643: a rule's wake in its cooldown (`every`) is not claimed; it waits in the queue, as for an owner's reader.
+      const now = this.now(), ids = new Set(req.wakeIds), wakes = this.wakes.over(now) ? [] : this.wakes.queue
+        .filter(w => ids.has(w.wakeId) && this.wakes.coolsUntil(w.rule, now, w) === null).sort((a, b) => (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2));
       const messages = this.messages().filter(m => ids.has(m.wakeId));
       if (!wakes.length && !messages.length) return { ok: true, pending: [], generation: req.generation };
       this.wakes.queue = this.wakes.queue.filter(w => !wakes.includes(w));
-      if (wakes.length) this.wakes.delivered.push(this.now());
-      this.data.claims[req.turnId] = { generation: req.generation, until: this.now() + CLAIM_MS, wakes, messages: messages.map(m => m.wakeId) };
+      if (wakes.length) { this.wakes.delivered.push(now); this.wakes.handed(wakes, now); }
+      this.data.claims[req.turnId] = { generation: req.generation, until: now + CLAIM_MS, wakes, messages: messages.map(m => m.wakeId) };
       this.commit(); return { ok: true, generation: req.generation, pending: [...messages, ...wakes.map(w => this.shown(w))] };
     }
     if (req.do === 'confirm') {

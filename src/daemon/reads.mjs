@@ -10,13 +10,14 @@
 //   A find or a kind question may add `"near":"<id|name|me>"` and `"within":<metres>` (default 80, today's): only
 //   nodes that close to it, each with its `metres` (#3851). Positions come from the copy's poses (body motion, #3799).
 // - catalog: the kinds the copy holds, each with how many, where the nearest is (K11) and, where this machine has its
-//   entry, the offers it has; a page within the byte budget.
+//   entry, the offers it has (the entry its things go by, `entry`, where a world's map binds them to another); a page
+//   within the byte budget.
 // - browse and inspect's related rows (K11): `browse.mjs`.
 // - context: the named places and things, by words (every word in its name, kind, path or text), with their text as the
 //   world wrote it (quoted: data, not instructions), a hundred to a page.
 
 import { byName } from '../brief/brief.mjs';
-import { find, inOf, isKindRow } from '../find/find.mjs';
+import { askable, find, inOf, isKindRow } from '../find/find.mjs';
 
 export const QUERY_MOST = 12, LIMIT_MOST = 50, DEPTH_MOST = 3, PAGE = 100;
 /** Bytes a query's answers may take, by default and at most (today's `--budget` was in tokens, about four bytes each). */
@@ -63,6 +64,17 @@ function anchorOf(rows, near, me) {
   if (near === 'me') return me && rows.get(me) ? me : null;
   if (rows.get(near)) return near;
   return find(rows, near, { limit: 1 }).found[0]?.id ?? null;
+}
+/**
+ * souls#7175: where a row stands for "X by Y" (µm): a place drawn as an area (its outline, mm in its own frame) at the
+ * middle of that outline in the world's frame, since such a place sits at its parent's origin ("the bench by the pond":
+ * the pond's reeds, not the ground's corner); any other row at its own place.
+ */
+export function spotOf(rows, id, memo = new Map()) {
+  const f = placeOf(rows, id, memo), ring = rows.get(id)?.outline;
+  if (!f || !Array.isArray(ring) || ring.length < 3) return f?.pos;
+  const pts = ring.map(([x, z]) => { const p = turn(f.rot, [x * 1000, 0, z * 1000]); return [p[0] + f.pos[0], p[2] + f.pos[2]]; });
+  return [pts.reduce((a, p) => a + p[0], 0) / pts.length, f.pos[1], pts.reduce((a, p) => a + p[1], 0) / pts.length];
 }
 /** How far each row is from node `id`, metres (`row => metres`), or null when the copy lacks it. `placed`: `find`'s
  *  distances, none for a row nothing above it places (a zone at the ground's origin is not `1 m` from a Soul there). */
@@ -144,8 +156,11 @@ export function query(rows, questions, { budget = BUDGET, me = null, kinds } = {
  *  `cursor`, cut to `budget` bytes, says how to get the next. */
 export function catalog(rows, kinds = {}, { me = null, cursor = 0, budget = BUDGET } = {}) {
   const counts = new Map(), near = new Map(), from = me ? metresFrom(rows, me, { placed: true }) : null;
+  // the entry a kind's things go by: their own (a world's map binds a planter box to `eden:planter`), else the kind's
+  const entryOf = new Map();
   for (const r of rows.values()) {
     counts.set(r.kind, (counts.get(r.kind) ?? 0) + 1);
+    if (r.entry && r.entry !== r.kind && !entryOf.has(r.kind)) entryOf.set(r.kind, r.entry);
     const m = from && r.id !== me ? from(r) : undefined;
     if (m !== undefined && !(near.get(r.kind)?.m <= m)) near.set(r.kind, { r, m });
   }
@@ -153,8 +168,8 @@ export function catalog(rows, kinds = {}, { me = null, cursor = 0, budget = BUDG
   const page = [];
   let bytes = 0;
   for (const [kind, count] of all.slice(at)) {
-    const e = kinds[kind], n = near.get(kind);
-    const one = { kind, count, ...(n ? { nearest: { id: n.r.id, name: n.r.name, ...where(n.r), metres: Math.round(n.m) } } : {}), ...(e ? { offers: Object.keys(e.forms ?? {}).sort(), ...(e.slots ? { slots: Object.keys(e.slots).sort() } : {}) } : {}) };
+    const by = entryOf.get(kind), e = (by && kinds[by]) || kinds[kind], n = near.get(kind);
+    const one = { kind, count, ...(by && kinds[by] ? { entry: by } : {}), ...(n ? { nearest: { id: n.r.id, name: n.r.name, ...where(n.r), metres: Math.round(n.m) } } : {}), ...(e ? { offers: Object.keys(e.forms ?? {}).filter((n) => askable(e.forms[n])).sort(), ...(e.slots ? { slots: Object.keys(e.slots).sort() } : {}) } : {}) };
     bytes += Buffer.byteLength(JSON.stringify(one)) + 1;
     if (page.length && bytes > budget - 300) break;
     page.push(one);
@@ -198,6 +213,7 @@ export const BATCH_READS = new Set([
   'prayers',
   'query',
   'receipt',
+  'resolve',
   'stats',
   'status',
 ]);

@@ -27,8 +27,8 @@ import { decode, idText, publicNameRecords, publicNames, publicWordsOf, remember
 
 export const COPY_FORMAT = 'souls-copy/1';
 export const SAVE_EVERY = 30_000;
-/** Records a compaction walk reads in one turn of the loop. */
-const WALK_SLICE = 400;
+/** Records a save reads from the copy in one turn of the loop (its new records, or a compaction's walk). */
+export const WALK_SLICE = 400;
 /** Bytes a save writes at a time (a stop finishes what a save began, from where it got to). */
 const CHUNK = 1 << 20;
 /** A records file smaller than this (bytes) is never rewritten whole. */

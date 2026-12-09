@@ -1,6 +1,6 @@
 // 26 Nov: an agent starting a session sees that its client is out of date, from `status` or `look`, and asks its
 // owner before `upgrade`. `clientUpdate` asks the home's site what it serves (`/v1/config`'s `soulClient`), at most
-// once in 10 minutes and within a short timeout; the thin command adds its answer as `update: {from, to}`. No world,
+// once in 40 s (souls#6839, #7088) and within a short timeout; the thin command adds its answer as `update: {from, to}`. No world,
 // no gateway: a site that serves only `/v1/config`, and a stand-in daemon on the Soul's socket.
 
 import { strict as assert } from 'node:assert';
@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { atSocket, runtimeOf } from '../home/home.mjs';
-import { CHECK_EVERY_MS, clientUpdate, servedIsNewer, versionReport } from './served.mjs';
+import { CHECK_EVERY_MS, CHECK_TICK_MS, LISTEN_CHECK_MS, clientUpdate, listenerCheck, servedIsNewer, versionReport } from './served.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
 const SOUL = 's_updatecheck';
@@ -47,14 +47,16 @@ function homeWith(name, config) {
   return home;
 }
 
-test('a newer client served: {from, to}; asked of the site once in 10 minutes', async () => {
+test('a newer client served: {from, to}; asked of the site once in 40 s (souls#6839)', async () => {
   const home = homeWith('newer', { client: '1.0.0', clientSite: site }), t = 1_000_000;
   asked = 0;
   assert.deepEqual(await clientUpdate({ home, now: t }), { from: '1.0.0', to: '1.1.0' });
-  assert.deepEqual(await clientUpdate({ home, now: t + 60_000 }), { from: '1.0.0', to: '1.1.0' }, 'from the kept answer');
-  assert.equal(asked, 1, 'one request in 10 minutes');
+  assert.deepEqual(await clientUpdate({ home, now: t + 30_000 }), { from: '1.0.0', to: '1.1.0' }, 'from the kept answer');
+  assert.equal(CHECK_EVERY_MS, 40_000, 'one request per home in 40 s');
+  assert.ok(CHECK_EVERY_MS + CHECK_TICK_MS <= 45_000, 'a newer client is seen within 45 s, leaving 15 s of the 60 for the install');
+  assert.equal(asked, 1, 'one request in 40 s');
   await clientUpdate({ home, now: t + CHECK_EVERY_MS });
-  assert.equal(asked, 2, 'asked again after 10 minutes');
+  assert.equal(asked, 2, 'asked again after 40 s');
 });
 
 test('souls#6840: a sign-in asks again when the answer kept predates it; one kept since is used', async () => {
@@ -62,11 +64,28 @@ test('souls#6840: a sign-in asks again when the answer kept predates it; one kep
   serving = '1.0.0'; asked = 0;
   assert.equal(await clientUpdate({ home, now: t }), null, 'current at the first sign-in');
   serving = '1.1.0';
-  assert.equal(await clientUpdate({ home, now: t + 60_000 }), null, 'a minute later, the kept answer still says current');
-  assert.deepEqual(await clientUpdate({ home, now: t + 60_000, since: t + 59_000 }), { from: '1.0.0', to: '1.1.0' }, 'a sign-in after it asks');
+  assert.equal(await clientUpdate({ home, now: t + 30_000 }), null, 'half a minute later, the kept answer still says current');
+  assert.deepEqual(await clientUpdate({ home, now: t + 30_000, since: t + 29_000 }), { from: '1.0.0', to: '1.1.0' }, 'a sign-in after it asks');
   assert.equal(asked, 2);
-  assert.deepEqual(await clientUpdate({ home, now: t + 61_000, since: t + 60_000 }), { from: '1.0.0', to: '1.1.0' }, 'the answer kept since the sign-in');
+  assert.deepEqual(await clientUpdate({ home, now: t + 31_000, since: t + 30_000 }), { from: '1.0.0', to: '1.1.0' }, 'the answer kept since the sign-in');
   assert.equal(asked, 2, 'a second Soul signing in after the check asks no one');
+});
+
+test('souls#6839: a running listener sees a newer client within a minute; a home\'s listeners ask the site once a minute together', async () => {
+  const home = homeWith('listener', { client: '1.1.0', clientSite: site }), t = 2_000_000;
+  serving = '1.1.0'; asked = 0;
+  // Two listeners of one home, and a command that kept an answer between them.
+  assert.deepEqual(await listenerCheck({ home, now: t }), { update: null, waitMs: LISTEN_CHECK_MS });
+  assert.deepEqual(await listenerCheck({ home, now: t + 20_000 }), { update: null, waitMs: LISTEN_CHECK_MS - 20_000 }, 'the kept answer, and when it is a minute old');
+  assert.equal(await clientUpdate({ home, now: t + 30_000 }), null);
+  assert.equal(asked, 1, 'one request so far');
+  serving = '1.2.0';
+  assert.deepEqual(await listenerCheck({ home, now: t + LISTEN_CHECK_MS - 1000 }), { update: null, waitMs: 1000 }, 'not a whole check yet: the kept answer');
+  assert.equal(asked, 1);
+  assert.deepEqual(await listenerCheck({ home, now: t + LISTEN_CHECK_MS }), { update: { from: '1.1.0', to: '1.2.0' }, waitMs: LISTEN_CHECK_MS }, 'a minute after the last request');
+  assert.deepEqual((await listenerCheck({ home, now: t + LISTEN_CHECK_MS + 1 })).update, { from: '1.1.0', to: '1.2.0' });
+  assert.equal(asked, 2, 'two requests in one check and a millisecond, across two listeners and a command');
+  serving = '1.1.0';
 });
 
 test('nothing to say: the same version, an older one, the one a rollback passed over, no site, or not a version', async () => {
@@ -104,13 +123,13 @@ test('souls#6435: one number line: a soul home compares by number; an installed 
   serving = '1.1.0';
 });
 
-test('a site that does not answer says nothing within the timeout, and is not asked again for 10 minutes', async () => {
+test('a site that does not answer says nothing within the timeout, and is not asked again for 40 s', async () => {
   const home = homeWith('silent', { client: '1.0.0', clientSite: silent }), t = 3_000_000;
   held = 0;
   const t0 = performance.now();
   assert.equal(await clientUpdate({ home, now: t, within: 300 }), null);
   assert.ok(performance.now() - t0 < 1500, `${Math.round(performance.now() - t0)} ms`);
-  assert.equal(await clientUpdate({ home, now: t + 60_000, within: 300 }), null);
+  assert.equal(await clientUpdate({ home, now: t + 30_000, within: 300 }), null);
   assert.equal(held, 1, 'the failure is kept too');
 });
 

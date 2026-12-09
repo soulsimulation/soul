@@ -160,11 +160,12 @@ export const SPOT_UM = 50_000;
  * souls#6453: the one node an `about` names: the node of its `id` when that node is of its `kind` (an id alone, when
  * it gives none); else the one node of `kind` within SPOT_UM of `at` (metres, the world's frame), so a pass written on
  * one world applies on another born from the same template, whose ids differ; else its `node`, a template name
- * (`resolveName`). None or several: `unresolved` or `ambiguous`, never guessed.
+ * (`resolveName`). None or several: `unresolved` or `ambiguous`, never guessed. A thing a Soul holds, which the copy's
+ * export leaves out, is found by its id among the world's rows (`ix.heldIds`, `heldIdsOf`; souls#6905).
  */
 export function aboutNode(ix, op) {
   if (op.id !== undefined) {
-    const n = ix.byId.get(String(op.id));
+    const n = ix.byId.get(String(op.id)) ?? ix.heldIds?.get(String(op.id));
     if (n && (op.kind === undefined || sameKind(n.kind, op.kind))) return { node: n };
   }
   if (op.kind !== undefined && op.at !== undefined) {
@@ -464,9 +465,9 @@ function onGround(ix, n, atUm, q, name) {
 
 /** The file's ops planned on the copy, in order: `[{ i, op, node, status, id?, ops, with?, detail? }]`; an op whose
  *  thing an earlier op places again goes `with` that op. `held`: names of things the copy's export leaves out (a
- *  Soul holds them), each `{ id, kind }` (`heldOf`). */
-export function planOf(batch, world, lift, kinds = {}, held = new Map()) {
-  const ix = { ...indexOf(world), words: world.words ?? {}, replaced: new Map(), placing: new Map(), kinds, held, current: 0 };
+ *  Soul holds them), each `{ id, kind }` (`heldOf`); `heldIds`: such things by id, for an about (`heldIdsOf`). */
+export function planOf(batch, world, lift, kinds = {}, held = new Map(), heldIds = new Map()) {
+  const ix = { ...indexOf(world), words: world.words ?? {}, replaced: new Map(), placing: new Map(), kinds, held, heldIds, current: 0 };
   return batch.ops.map((op, i) => { ix.current = i; return { i, op: op.op, node: op.node ?? op.name, ...planOp(ix, op, lift) }; });
 }
 
@@ -578,6 +579,14 @@ export function heldOf(rows, names, ix) {
   return out;
 }
 
+/** Of `ids`, those a row of the world (`space`'s nodes) carries and the copy's export (`ix`) lacks, as what a Soul
+ *  holds is left out of it: id → `{ id, kind, parent }`, a node with no fields (souls#6905). */
+export function heldIdsOf(rows, ids, ix) {
+  const want = new Set(ids.map(String)), out = new Map();
+  for (const r of rows) if (want.has(String(r.id)) && !ix.byId.has(r.id)) out.set(String(r.id), { id: r.id, kind: r.kind, parent: r.parent });
+  return out;
+}
+
 export async function runNamed({ file, dry, terrain: terrainFile = null }, ask, print) {
   let batch;
   try { batch = JSON.parse(readFileSync(file, 'utf8')); } catch (e) { return { ok: false, code: 'named.file', detail: `${file}: ${e.code ?? e.message}` }; }
@@ -600,15 +609,18 @@ export async function runNamed({ file, dry, terrain: terrainFile = null }, ask, 
     kinds = d.kinds ?? {};
   }
   // A place whose name the copy's export lacks may be held by a Soul: the world's rows (`space`) hold what bodies do
-  let held = new Map();
+  // and an about by id the export lacks may name a thing a Soul holds (souls#6905)
+  let held = new Map(), heldIds = new Map();
   const ix = indexOf(world);
   const missing = batch.ops.filter((o) => o?.op === 'place' && typeof o.name === 'string' && resolveName(ix, o.name.trim()).status === 'unresolved').map((o) => o.name.trim());
-  if (missing.length) {
+  const unseen = batch.ops.filter((o) => o?.op === 'about' && o.id !== undefined && aboutNode(ix, o).status === 'unresolved').map((o) => String(o.id));
+  if (missing.length || unseen.length) {
     const s = await ask({ op: 'space' });
     if (s.ok === false) return s;
     held = heldOf(s.nodes ?? [], missing, ix);
+    heldIds = heldIdsOf(s.nodes ?? [], unseen, ix);
   }
-  const plan = planOf(batch, world, lift, kinds, held);
+  const plan = planOf(batch, world, lift, kinds, held, heldIds);
   // A dry run sends nothing: each edit is checked on the copy, as the world would check it
   const edits = await sendPlan(plan, ask, dry ? 'check' : 'edit');
   for (const e of plan) print(lineOf(e));

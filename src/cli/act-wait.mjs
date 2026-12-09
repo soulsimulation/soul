@@ -15,6 +15,11 @@ export const ACT_WAIT_MARGIN_MS = 15_000;
 export const FOR_MOST_S = 3600;
 /** The longest `act --wait` waits, however long the act: past it, the answer says when the act ends and returns. */
 export const ACT_WAIT_LONGEST_MS = 300_000;
+/** souls#7289: an act still getting there (its body nearer its target, or moving where the target has no distance) is
+ *  followed past its wait until it ends, or until this long passes with no progress. */
+export const STALL_MS = 30_000;
+/** How much nearer, or how far moved, metres, counts as progress. */
+const STEP_M = 0.5;
 
 /** How long `act --wait` waits for `req`: ACT_WAIT_MS, or an act's declared `for=<seconds>` and a margin when longer,
  *  at most ACT_WAIT_LONGEST_MS. */
@@ -44,11 +49,18 @@ const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
  * souls#6441 (`early`: a plain act that declares no `for=`): one the world expects to take more than EARLY_OVER_S while
  * a listener (`stream` or `next`) is attached answers at once, running, with when it ends; the daemon then prints its
  * end to that listener as an `act-end` line (`for: null`). A daemon that does not know the mark (an older client's) is
- * waited on as before.
+ * waited on as before. souls#7174 (`line`, unless false): any act this answer leaves running ends as an act-end line.
  */
-export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
+export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, line: marks = true, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
+  // souls#7289: `receipt <sequence> --wait` waits on an act already sent, as its own `--wait` would have.
+  if (sent?.ok === true && sent.sequence === undefined && Number.isInteger(sent.receipt?.sequence)) sent = { ok: true, sequence: sent.receipt.sequence };
   if (!sent || sent.ok !== true || sent.sequence === undefined) return sent;
   const until = now() + ms;
+  // souls#7289: the daemon says, while the act goes, where the body is (`at_m`) and how near its target (`near_m`). An
+  // act that has made progress (nearer by STEP_M, or moved that far where no distance is known) is waited for past
+  // `ms` while it keeps making it; one that made none in STALL_MS answers that it has not arrived.
+  const started = now();
+  let best = Infinity, near = null, mark = null, gained = started, moving = false;
   // An activity whose moves keep up longer than this wait (`lasts_s`, the daemon's: a dance held until the next act,
   // an hour at most, or a long `for=`) is said once the world has it under way, with when the world ends it at the
   // latest. Any other act (a walk, a sit, whose deadline may be long) is waited for as before.
@@ -75,13 +87,33 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           detail: `on its way, about ${left_s} s left: your listener gets its end as an act-end line (sequence ${sent.sequence}); tell your owner, end the turn, or \`stop ${sent.sequence}\`` };
       }
       if (marked?.ended) continue;   // it ended before the mark: the next read answers with its end
+      if (marked?.ok !== true) marks = false;   // an older daemon: no mark asked again
     }
+    if (last?.answer === 'accepted') {
+      const n = polled.near_m, at = polled.at_m;
+      const nearer = typeof n === 'number' && n <= best - STEP_M, moved = typeof n !== 'number' && Array.isArray(at) && (!mark || Math.hypot(at[0] - mark[0], at[1] - mark[1]) >= STEP_M);
+      // Progress is measured from where the last progress was: nearer than then, or moved from there.
+      if (nearer || moved) { if (best !== Infinity || mark) moving = true; gained = now(); }
+      if (nearer) best = n;
+      if (typeof n === 'number') near = n;
+      if (moved) mark = at;
+    }
+    const stalled = moving && now() - gained >= STALL_MS;
     const outlasts = outlastsWait && last?.answer === 'accepted';
-    const over = now() >= until || outlasts;
+    // Within its window an act is waited for as before; past it, while it makes progress, at most ACT_WAIT_LONGEST_MS.
+    const over = (now() >= until && (!moving || stalled || now() >= started + Math.max(ms, ACT_WAIT_LONGEST_MS))) || outlasts;
     if (ENDED(last) || over || message) {
       // The last read closes the answer as any command does: the copy's version and what changed since the act.
       const r = await ask({ op: 'receipt', sequence: sent.sequence, part: true }, DAEMON_PATIENCE_MS);
       const end = r?.ok ? r.receipt.answers.at(-1) : last;
+      // souls#7174: an act this answer leaves running (a message came, it outlasts the wait, the wait ran out) ends as
+      // an `act-end` line to the listener, as one sent without --wait; one that ended meanwhile is read again.
+      let line = {};
+      if (marks && !ENDED(end)) {
+        const marked = await ask({ op: 'act-end-line', sequence: sent.sequence }, DAEMON_PATIENCE_MS).catch(() => null);
+        if (marked?.ended) continue;
+        if (marked?.ok === true) line = { end: 'comes as an act-end line' };
+      }
       if (ENDED(end)) {
         const phase = end.answer === 'receipt' ? 'done' : end.answer;
         return { ...sent, ...r, ok: phase !== 'refused' && phase !== 'unread', phase, ...(end.reason ? { reason: end.reason } : {}),
@@ -112,16 +144,19 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           ...(phase === 'refused' && r?.receipt?.stop === true ? { stop: true } : {}) };
       }
       if (message) {
-        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, message: { id: message.id, text: String(message.text), at: message.at },
+        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line, message: { id: message.id, text: String(message.text), at: message.at },
           detail: `a new message from your owner came while this act runs: the act goes on unless your next act replaces it or \`stop ${sent.sequence}\` ends it; serve the message with \`act <act> --for ${message.id}\`` };
       }
       if (outlasts) {
         const held = sent.lasts_s >= FOR_MOST_S;
-        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...(last.ends_by ? { ends_by: last.ends_by } : {}),
+        return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line, ...(last.ends_by ? { ends_by: last.ends_by } : {}),
           detail: `running: ${held ? 'it goes on until your next act' : `it goes on ${sent.lasts_s} s, or until your next act`} or \`stop ${sent.sequence}\`${last.ends_by ? `; the world ends it by ${last.ends_by} at the latest` : ''}` };
       }
-      return { ...sent, ...(r?.ok ? r : {}), phase: end ? 'running' : 'sent', stillRunning: true,
-        detail: `still running after ${Math.round(ms / 1000)} s: check with \`receipt ${sent.sequence}\`, or \`stop ${sent.sequence}\` to end it` };
+      // souls#7289: an act left running is not done, and the answer says so plainly: an agent read "still running" as done.
+      const again = `wait on it again with \`receipt ${sent.sequence} --wait\`, or \`stop ${sent.sequence}\` to end it`;
+      return { ...sent, ...(r?.ok ? r : {}), phase: end ? 'running' : 'sent', stillRunning: true, ...line, ...(moving ? { arrived: false } : {}),
+        detail: moving ? `not arrived yet: don't report this done. ${stalled ? `It got no nearer in the last ${Math.round(STALL_MS / 1000)} s` : `Still on its way after ${Math.round((now() - started) / 1000)} s`}${near !== null ? ` (${near} m from it)` : ''}; ${again}`
+          : `still running after ${Math.round(ms / 1000)} s, not done yet: don't report this done; ${again}` };
     }
     await sleep(every);
   }

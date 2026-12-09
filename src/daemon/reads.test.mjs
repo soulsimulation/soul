@@ -1,7 +1,7 @@
 // #3704: query, catalog and context on a copy's rows, and the CLI's request for each, with batch and views.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { BUDGET, NEAR_METRES, catalog, context, metresFrom, placeOf, query } from './reads.mjs';
+import { BUDGET, NEAR_METRES, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { requestOf, runViews } from '../cli/souls.mjs';
 
 const row = (id, name, kind, parent, path, children = 0, text) => [id, { id, name, kind, parent, path, children, ...(text ? { text } : {}) }];
@@ -37,6 +37,11 @@ test('catalog: the kinds in the copy, most first, with offers from this machine\
   assert.deepEqual(c.kinds[0], { kind: 'eden:chair', count: 2, offers: ['tidy'], slots: ['seat'] });
   assert.equal(c.nodes, 7);
   assert.equal(c.entries, 1);
+  // a kind whose things borrow another entry (the world map's `entry`) offers that entry's forms, as inspect does
+  const [, box] = row('w-90', 'planter box 1', 'eden:planter_box', 'w-1', ['Eden']);
+  const borrowed = new Map([...rows, ['w-90', { ...box, entry: 'eden:planter' }]]);
+  const p = catalog(borrowed, { 'eden:planter': { forms: { sow: {}, water: {} } } }).kinds.find((k) => k.kind === 'eden:planter_box');
+  assert.deepEqual(p, { kind: 'eden:planter_box', count: 1, entry: 'eden:planter', offers: ['sow', 'water'] });
 });
 
 test('context: named targets by words, their text quoted as data, paged', () => {
@@ -131,4 +136,16 @@ test('K12: a query\'s find uses the kinds\' synonyms, as find does', () => {
   const [found, near] = query(rows, [{ find: 'spring' }, { find: 'spring', near: 'the square', within: 500 }], { kinds }).answers;
   assert.deepEqual(found.found.map((f) => f.id), ['w-7'], 'the fountain, by its card\'s synonym');
   assert.deepEqual(near.found.map((f) => f.id), ['w-7'], 'and near a place too');
+});
+
+test('souls#7175: a place drawn as an area stands at its outline\'s middle for "X by Y"; a thing at its own place', () => {
+  const rows = new Map([
+    ['g', { id: 'g', kind: 'eden:ground' }],
+    // a place at the ground's origin, its outline (mm) a 20 m square whose middle is 40 m east, 10 m south
+    ['reeds', { id: 'reeds', kind: 'eden:place', parent: 'g', outline: [[30_000, 0], [50_000, 0], [50_000, 20_000], [30_000, 20_000]] }],
+    ['bench', { id: 'bench', kind: 'eden:bench', parent: 'g', pos: [42_000_000, 0, 12_000_000] }],
+  ]);
+  assert.deepEqual(spotOf(rows, 'reeds'), [40_000_000, 0, 10_000_000]);
+  assert.deepEqual(spotOf(rows, 'bench'), [42_000_000, 0, 12_000_000]);
+  assert.equal(spotOf(rows, 'nothing'), undefined);
 });

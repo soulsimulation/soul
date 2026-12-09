@@ -1,0 +1,178 @@
+// soulsimulation/souls#6466: adopt an asset. Models built here from boxes (test/boxes-glb.mjs): a chair (a seat
+// 0.45 m up and a back), a table (a top 0.75 m up on two legs), a lamp (a thin post on a small foot). The limits are
+// held here before anything is sent; `--like` fits a kind's seats and surfaces to the model's own tops.
+
+import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { after, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { boxesGlb } from '../../test/boxes-glb.mjs';
+import { LIMITS, adoptOf, fitRecord, glbFacts, overLimit, ownRecord, runAdopt } from './adopt.mjs';
+import { keepUpload, withTops } from './souls-god.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const GOD = join(here, 'souls-god.mjs');
+const KINDS = join(here, '../../kit/share/content/kinds');
+const kindOf = (rel) => JSON.parse(readFileSync(join(KINDS, rel), 'utf8'));
+const dir = mkdtempSync(join(tmpdir(), 'souls-adopt-'));
+after(() => rmSync(dir, { recursive: true, force: true }));
+
+export const CHAIR = [[-0.22, 0, -0.2, 0.22, 0.45, 0.22], [-0.22, 0.45, -0.22, 0.22, 0.9, -0.18]];
+export const TABLE = [[-0.6, 0.7, -0.4, 0.6, 0.75, 0.4], [-0.55, 0, -0.35, -0.5, 0.7, -0.3], [0.5, 0, 0.3, 0.55, 0.7, 0.35]];
+export const LAMP = [[-0.15, 0, -0.15, 0.15, 0.03, 0.15], [-0.02, 0.03, -0.02, 0.02, 1.5, 0.02]];
+const HASH = `1220${'ab'.repeat(32)}`;
+
+/** A GLB whose JSON says `triangles` triangles in one indexed primitive, and an image of `side` px. */
+function sayingGlb({ triangles = 12, side = 0 } = {}) {
+  const png = Buffer.alloc(24);
+  png.writeUInt32BE(0x89504e47, 0); png.writeUInt32BE(side, 16); png.writeUInt32BE(side, 20);
+  const bin = Buffer.concat([Buffer.alloc(36), png]);
+  let text = JSON.stringify({ asset: { version: '2.0' }, buffers: [{ byteLength: bin.length }],
+    bufferViews: [{ buffer: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 24 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 1] }, { bufferView: 0, componentType: 5125, count: triangles * 3, type: 'SCALAR' }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }], nodes: [{ mesh: 0 }], scenes: [{ nodes: [0] }],
+    ...(side ? { images: [{ bufferView: 1, mimeType: 'image/png' }] } : {}) });
+  while (text.length % 4) text += ' ';
+  const json = Buffer.from(text), head = Buffer.alloc(20), bh = Buffer.alloc(8);
+  head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(20 + json.length + 8 + bin.length, 8); head.writeUInt32LE(json.length, 12); head.write('JSON', 16);
+  bh.writeUInt32LE(bin.length, 0); bh.write('BIN\0', 4);
+  return Buffer.concat([head, json, bh, bin]);
+}
+
+test('the model is read here: its box, its triangles as the world counts them, its flat tops base-centred', () => {
+  const chair = glbFacts(boxesGlb(CHAIR));
+  assert.deepEqual(chair.bounds_mm, [440, 900, 440]);
+  assert.equal(chair.triangles, 24);
+  assert.deepEqual(chair.tops.map((t) => [t.top_mm, t.size_mm, t.at_mm]), [[450, [440, 420], [0, 10]]], 'the seat; the back\'s thin top is too small to be one');
+  const table = glbFacts(boxesGlb(TABLE));
+  assert.deepEqual([table.bounds_mm, table.tops.map((t) => t.top_mm)], [[1200, 750, 800], [750]]);
+  // Moved and lifted in its scene: still measured from its own base and middle.
+  const moved = glbFacts(boxesGlb(CHAIR.map(([a, b, c, d, e, f]) => [a + 3, b + 1, c - 2, d + 3, e + 1, f - 2])));
+  assert.deepEqual([moved.bounds_mm, moved.tops[0].top_mm, moved.tops[0].at_mm], [[440, 900, 440], 450, [0, 10]]);
+  assert.throws(() => glbFacts(Buffer.from('not a model at all')), { code: 'adopt.not-a-model' });
+});
+
+test('A2: over a limit is refused here, with the limit and the file\'s own number', () => {
+  const tri = overLimit(glbFacts(sayingGlb({ triangles: 80_001 })));
+  assert.equal(tri.code, 'adopt.too-many-triangles');
+  assert.deepEqual([tri.limit, tri.yours], [80_000, 80_001]);
+  assert.match(tri.message, /80,001 triangles; a world takes at most 80,000/);
+  const tex = overLimit(glbFacts(sayingGlb({ side: 4096 })));
+  assert.deepEqual([tex.code, tex.limit, tex.yours], ['adopt.texture-too-large', 2048, 4096]);
+  const big = Buffer.concat([boxesGlb(CHAIR), Buffer.alloc(LIMITS.bytes)]);
+  const size = overLimit(glbFacts(big));
+  assert.deepEqual([size.code, size.limit, size.yours], ['adopt.too-large', 3_000_000, big.length]);
+  assert.equal(overLimit(glbFacts(boxesGlb(CHAIR))), null);
+  assert.equal(overLimit(glbFacts(sayingGlb({ triangles: 80_000, side: 2048 }))), null, 'at the limit is within it');
+});
+
+test('without --like: solid scenery with a card, its box the model\'s', () => {
+  const { record } = fitRecord({ kind: 'mine:post', facts: glbFacts(boxesGlb(LAMP)) });
+  assert.deepEqual(record.geometry, { bounds_mm: [300, 1500, 300], solids_mm: [[0, 0, 150, 150, 0, 0, 1500]] });
+  assert.equal(record.card.text, 'card');
+  assert.match(record.text.card, /post/);
+  assert.equal(record.forms, undefined);
+});
+
+test('--like a chair: its forms and state, the seat at the model\'s own height, its stand point out in front', () => {
+  const like = kindOf('seating/chair.json');
+  const { record, fitted } = fitRecord({ kind: 'mine:chair', facts: glbFacts(boxesGlb(CHAIR)), like });
+  assert.deepEqual(record.slots.seat.at_mm, [0, 450, 10], 'the seat\'s height is the model\'s, not the borrowed 470');
+  assert.deepEqual(record.points.front.at_mm, [0, 0, 470], 'out of the model\'s front, and a body\'s room beyond it');
+  assert.equal(record.points.front.yaw_mdeg, 180000);
+  assert.deepEqual(Object.keys(record.forms), Object.keys(like.forms));
+  assert.deepEqual([record.state, record.text, record.card], [like.state, like.text, like.card]);
+  assert.equal(fitted.seat.top_mm, 450);
+  assert.ok(record.points.back.at_mm[1] < 900, 'the grip scaled into the model');
+  // A bench's two seats, spread along the model's seat.
+  const bench = fitRecord({ kind: 'mine:bench', facts: glbFacts(boxesGlb([[-0.9, 0, -0.2, 0.9, 0.46, 0.2]])), like: kindOf('seating/bench.json') }).record;
+  assert.deepEqual([bench.slots.left.at_mm, bench.slots.right.at_mm], [[-450, 460, 0], [450, 460, 0]]);
+  assert.deepEqual([bench.points.front_left.at_mm, bench.points.front_right.at_mm], [[-450, 0, 450], [450, 0, 450]]);
+  // A bed's sides stay at its sides: each stand point out the way the borrowed one was.
+  const bed = fitRecord({ kind: 'mine:bed', facts: glbFacts(boxesGlb([[-0.75, 0, -1, 0.75, 0.5, 1]])), like: kindOf('rest/bed.json') }).record;
+  assert.equal(bed.slots.left.at_mm[1], 500);
+  assert.ok(bed.points.left_side.at_mm[0] < -750 && bed.points.right_side.at_mm[0] > 750, JSON.stringify(bed.points));
+  assert.deepEqual(bed.links, kindOf('rest/bed.json').links, 'the links its forms name');
+});
+
+test('--like a table, a shelf, a lamp: surfaces on the measured tops, points scaled, nothing to sit on asked for', () => {
+  const table = fitRecord({ kind: 'mine:table', facts: glbFacts(boxesGlb(TABLE)), like: kindOf('furniture/table.json') }).record;
+  assert.deepEqual(table.geometry.solids_mm, [[0, 0, 600, 400, 0, 0, 750]], 'its walk box, whose top a thing is set down on');
+  assert.ok(Math.abs(table.points.top.at_mm[1] - 750) <= 20, JSON.stringify(table.points.top));
+  assert.ok(table.points.side.at_mm[2] > 400, 'the side to stand at is outside the table');
+  const desk = fitRecord({ kind: 'mine:desk', facts: glbFacts(boxesGlb(TABLE)), like: kindOf('furniture/school_desk.json') }).record;
+  assert.equal(desk.slots.top.at_mm[1], 750, 'a slot a thing rests in, on the model\'s top');
+  const lamp = fitRecord({ kind: 'mine:lamp', facts: glbFacts(boxesGlb(LAMP)), like: kindOf('lights/floor_lamp.json') }).record;
+  assert.deepEqual(Object.keys(lamp.forms), ['switch_on', 'switch_off', 'dim', 'brighten']);
+  assert.ok(lamp.points.switch.at_mm[1] > 1000, 'the switch scaled up the post');
+});
+
+test('A3: --like a seat on a model with no seat-high top is refused adopt.no-seat', () => {
+  assert.throws(() => fitRecord({ kind: 'mine:chair', facts: glbFacts(boxesGlb(TABLE)), like: kindOf('seating/chair.json') }),
+    (e) => e.code === 'adopt.no-seat' && /350 to 550 mm/.test(e.message) && /750 mm/.test(e.message) && /nothing was defined/.test(e.message));
+});
+
+test('the words: a name in the god\'s own namespace, --place with --at or --near', () => {
+  assert.deepEqual(adoptOf(['m.glb', '--name', 'mine:chair', '--like', 'eden:chair', '--place', '--at', '3,4']).place, { at: [3, 4] });
+  assert.deepEqual(adoptOf(['m.glb', '--name', 'mine:chair', '--place', '--near', '17']).place, { near: '17' });
+  for (const bad of [['m.glb'], ['m.png', '--name', 'mine:x'], ['m.glb', '--name', 'chair'], ['m.glb', '--name', 'mine:x', '--at', '1,2'], ['m.glb', '--name', 'mine:x', '--place']]) {
+    assert.throws(() => adoptOf(bad), (e) => ['usage', 'adopt.name'].includes(e.code), bad.join(' '));
+  }
+  for (const ns of ['eden', 'souls']) assert.throws(() => adoptOf(['m.glb', '--name', `${ns}:chair`]), { code: 'adopt.name' });
+});
+
+/** A creator's daemon that answers upload and define as the world does, and counts what it was asked. */
+function standIn(upload) {
+  const asked = [];
+  return { asked, ask: async (r) => { asked.push(r); return r.op === 'upload' ? upload : r.op === 'edit' ? { ok: true, names: {} } : { ok: false, code: 'unexpected' }; } };
+}
+
+test('A4: the record is printed and saved in kinds-own, as defined; a held upload defines nothing', async () => {
+  const home = join(dir, 'a4', '.souls'), file = join(dir, 'chair.glb');
+  mkdirSync(home, { recursive: true });
+  writeFileSync(file, boxesGlb(CHAIR));
+  const allowed = { ok: true, hash: HASH, state: 'allowed', format: 'glb', tops: { version: 1, floors: [], higher: [] } };
+  const d = standIn(allowed);
+  const said = await runAdopt({ file, kind: 'mine:chair', like: 'eden:chair' }, { home, ask: d.ask, library: [kindOf('seating/chair.json')], keepUpload, withTops });
+  assert.equal(said.ok, true, JSON.stringify(said));
+  assert.deepEqual(d.asked.map((r) => r.op), ['upload', 'edit']);
+  const saved = JSON.parse(readFileSync(ownRecord(home, 'mine:chair'), 'utf8'));
+  assert.deepEqual(saved, said.record, 'what is printed is what is saved');
+  assert.deepEqual(JSON.parse(d.asked[1].ops[0].entry), saved, 'and what is defined');
+  assert.equal(saved.looks.model, `upload:${HASH}`);
+  assert.equal(said.saved, 'kinds-own/mine.chair.json');
+
+  const held = standIn({ ...allowed, state: 'held', reason: 'held for the owner\'s review' });
+  const h = await runAdopt({ file, kind: 'mine:held', like: 'eden:chair' }, { home, ask: held.ask, library: [kindOf('seating/chair.json')], keepUpload, withTops });
+  assert.deepEqual([h.ok, h.code, h.hash], [false, 'adopt.held', HASH]);
+  assert.match(h.detail, /host/);
+  assert.deepEqual(held.asked.map((r) => r.op), ['upload'], 'nothing defined');
+  assert.equal(existsSync(ownRecord(home, 'mine:held')), false);
+});
+
+/** souls-god in a home with a paired creator and no world: what reaches a daemon would fail otherwise. */
+function god(home, ...args) {
+  const r = spawnSync(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home }, encoding: 'utf8', timeout: 30_000 });
+  return JSON.parse(r.stdout.trim().split('\n').at(-1));
+}
+
+test('A2, A3 at the command: refused before anything is sent or saved', () => {
+  const home = join(dir, 'cmd', '.souls');
+  mkdirSync(join(home, 'kinds'), { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1:9/' } } }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { c_x: { local: { token: 'creator-x' } } } }), { mode: 0o600 });
+  writeFileSync(join(home, 'kinds', 'eden.chair.json'), readFileSync(join(KINDS, 'seating/chair.json')));
+  const many = join(dir, 'many.glb'), table = join(dir, 'table.glb');
+  writeFileSync(many, sayingGlb({ triangles: 90_000 }));
+  writeFileSync(table, boxesGlb(TABLE));
+  const t = god(home, 'adopt', many, '--name', 'mine:many');
+  assert.deepEqual([t.ok, t.code, t.limit, t.yours], [false, 'adopt.too-many-triangles', 80_000, 90_000], JSON.stringify(t));
+  assert.match(t.fix, /decimate/);
+  const s = god(home, 'adopt', table, '--name', 'mine:seat', '--like', 'eden:chair');
+  assert.deepEqual([s.ok, s.code], [false, 'adopt.no-seat'], JSON.stringify(s));
+  assert.equal(existsSync(join(home, 'kinds-own')), false, 'nothing saved');
+  assert.equal(existsSync(join(home, 'uploads')), false, 'nothing uploaded');
+});

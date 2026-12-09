@@ -1,7 +1,8 @@
 // K57 (soulsimulation/souls#6209), on a real local world with fake minds: two Souls of one home meet and speak at the
 // commons pavilion; once the owner says yes, `recordings clip <row id>` writes one uncut clip of that moment, played by
 // the world's own page from its public history at the world's own speed, 1280x720 at a stated frame rate, in the Soul's
-// recordings.
+// recordings. souls#6306: then the same moment from the page's own cameras (`--camera follow`, `--camera wide`;
+// K57_CAMERAS names others), one file each.
 //
 // The world is as in moments.world.test.mjs: SOULS_CHECKOUT names a souls checkout with its engine build (V2_BIN,
 // V2_REPLICA_PKG), a built apps/web and the people's character set (SOULS_MARS_WEB); the clip needs Playwright's Chromium
@@ -103,4 +104,24 @@ test('two Souls meet and speak: `recordings clip <row id>` writes one uncut 720p
   // Asked again: the kept clip, not a second one.
   const again = await last(['recordings', 'clip', row.id, '--seconds', String(SECONDS)]);
   assert.equal(again.already, true, JSON.stringify(again));
+
+  // souls#6306: the same moment from the page's own cameras, Follow on the row's Soul and the wide of its place: a file
+  // each beside the fixed one, each a clip of the stated length, each answer naming the camera the page used.
+  // Each take is about 15 MB: room for all of them (the default limit keeps one, the oldest made going first).
+  await last(['recordings', '--limit-mb', '100', '--soul', row.film.soul]);
+  const kept = { [files[0]]: true };
+  for (const camera of (process.env.K57_CAMERAS ?? 'follow,wide').split(',')) {
+    const r = await last(['recordings', 'clip', row.id, '--seconds', String(SECONDS), '--camera', camera]);
+    log('clip', camera, JSON.stringify({ ...r, path: undefined }));
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.asked, camera);
+    // A Follow the page could not draw in the past (a Soul in a look) is a wide, and says so (souls#6957's finding).
+    assert.ok(r.camera === camera || (camera === 'follow' && r.camera === 'wide' && /filmed a wide/.test(r.note)), `${camera}: used ${r.camera} (${r.shot})`);
+    assert.ok(Math.abs(r.seconds - SECONDS) < 1, `${r.seconds} s recorded`);
+    assert.ok(r.fps >= FPS_LEAST, `${r.fps} frames a second`);
+    assert.ok(r.clip.file.endsWith(`.${camera}.webm`), r.clip.file);
+    kept[r.clip.file] = true;
+  }
+  const all = readdirSync(recordingsDir(soulDir)).filter((f) => f.endsWith('.webm')).sort();
+  assert.deepEqual(all, Object.keys(kept).sort(), 'one file a camera, the fixed one kept');
 });

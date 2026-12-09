@@ -18,7 +18,7 @@ const settle = () => new Promise((r) => setImmediate(r));
 
 /** A client: its numbers (as on disk), the intents it sent, and the items it handed. `world` holds what survives a restart. */
 function client(file, world, { found = null, check = null } = {}) {
-  const c = { now: world.now, items: [], sent: world.sent, paused: false, found };
+  const c = { now: world.now, items: [], sent: world.sent, paused: false, found, served: [] };
   c.runner = planRunner(file, 's_me', {
     now: () => world.now,
     paused: () => c.paused,
@@ -34,6 +34,7 @@ function client(file, world, { found = null, check = null } = {}) {
     worldDeadline: () => null,
     filter: () => c.found,
     handBack: (item) => c.items.push(item),
+    served: (id, state, outcome) => c.served.push([id, state, outcome]),
     log: () => {},
   });
   return c;
@@ -260,4 +261,22 @@ test('a filter is a catalog question; its wake rule fires when the answer change
   assert.equal(filterChanged(rule, filterAnswer(next, f)), true);
   assert.deepEqual(filterAnswer(next, f).ids, ['c1', 'c2']);
   assert.throws(() => parseFilter({ find: 'chair', near: 3 }), { code: 'filter-near' });
+});
+
+test('souls#7174: a plan set for an owner\'s message replaces the running one, says it serves it, and closes it at its end', async () => {
+  const file = join(dir, `p${files++}.json`), world = freshWorld(), c = client(file, world);
+  c.runner.op({ do: 'set', steps: ['act walk:cafe', 'act walk:bench'] });
+  await settle();
+  const set = c.runner.op({ do: 'set', steps: ['act walk:square'], for: 'm_4' });
+  assert.deepEqual([set.ok, set.plan.for, set.plan.status, typeof set.replaced], [true, 'm_4', 'running', 'string'], JSON.stringify(set));
+  await settle();
+  assert.deepEqual(world.sent.map((s) => s.verbs), [['walk:cafe'], ['walk:square']], 'the new plan\'s first act goes at once');
+  answer(c, world, 12, 2, 'path.blocked');
+  await settle();
+  assert.deepEqual([c.items.at(-1).plan.what, c.items.at(-1).plan.for, c.served], ['refused', 'm_4', []], 'a refusal leaves the message open: the agent decides');
+  c.runner.op({ do: 'go' });
+  await settle();
+  answer(c, world, 13, 1);
+  await settle();
+  assert.deepEqual([c.items.at(-1).plan.what, c.served], ['finished', [['m_4', 'done', 'plan-finished']]]);
 });
