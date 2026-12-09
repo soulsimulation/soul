@@ -60,8 +60,9 @@ export function chatArgs({ client, recipe = 'B', model = MODEL, session = null, 
 }
 
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => textOf(b?.text ?? b?.content ?? '')).join('\n') : '');
-/** The client's JSON lines in a text (a notice, a task's output, a command's answer). */
-export const clientLines = (text) => String(text).split('\n').map((l) => l.trim()).filter((l) => l.startsWith('{"'))
+/** The client's JSON lines in a text (a notice, a task's output, a command's answer); the Read tool numbers each line
+ *  (`1\t{…}`), so a leading number and tab is not part of the line (souls#7209). */
+export const clientLines = (text) => String(text).split('\n').map((l) => l.replace(/^\s*\d+\t/, '').trim()).filter((l) => l.startsWith('{"'))
   .flatMap((l) => { try { const j = JSON.parse(l); return j && typeof j.kind === 'string' ? [j] : []; } catch { return []; } });
 
 /**
@@ -85,7 +86,9 @@ export function reader(turns, { listener = / (next|stream) --soul / } = {}) {
       if (m.type === 'system' && m.subtype === 'task_notification') {
         wokeAt ??= at;
         const code = /exit code (\d+)/.exec(m.summary ?? '')?.[1];
-        if (code && ['1', '2', '4'].includes(code) && listener.test(m.description ?? m.summary ?? '')) r.onStop(Number(code));
+        // The notice names the command by the model's own description; its tool use names the command (souls#7209).
+        const what = uses.get(m.tool_use_id) ?? m.description ?? m.summary ?? '';
+        if (code && ['1', '2', '4'].includes(code) && listener.test(what)) r.onStop(Number(code));
         take(clientLines(m.summary ?? ''));
         return;
       }
