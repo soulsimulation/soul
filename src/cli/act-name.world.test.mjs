@@ -117,9 +117,10 @@ test('souls#6429: a name in an act is sent when the copy holds exactly one match
   const bare = wren.cli('act', 'rack frame 2', '--wait');
   assert.deepEqual([bare.ok, bare.phase, bare.resolved?.name], [true, 'done', 'rack frame 2'], JSON.stringify(bare));
 
-  // souls#7288: a name of several words not quoted comes as several words, and is one name
-  const split = wren.cli('act', 'walk:frame', 'stand', '--wait');
-  assert.deepEqual([split.ok, split.phase, split.resolved?.words, split.resolved?.id], [true, 'done', 'frame stand', stand.found[0].id], JSON.stringify(split));
+  // souls#7288: a name of several words not quoted comes as several words, and is one name (up to a word that is an
+  // act's, as `stand` is)
+  const split = wren.cli('act', 'walk:rack', 'frame', '2', '--wait');
+  assert.deepEqual([split.ok, split.phase, split.resolved?.words, split.resolved?.id], [true, 'done', 'rack frame 2', bare.resolved?.id], JSON.stringify(split));
   // no match: refused, nothing sent
   const none = wren.cli('act', 'walk:lighthouse');
   assert.deepEqual([none.ok, none.wrong, none.sent, none.try], [false, 'act-needs-an-id', false, undefined], JSON.stringify(none));
