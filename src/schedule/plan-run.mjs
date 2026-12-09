@@ -119,7 +119,10 @@ export function planRunner(file, self, deps) {
       return false;
     }
     if (cur.rise && !cur.rise.answer.ok) {
-      refused({ reason: cur.rise.answer.reason ?? cur.rise.answer.answer, rise: true, ...(cur.rise.answer.detail ? { detail: cur.rise.answer.detail } : {}) }, now);
+      const r = cur.rise.answer;
+      // soul#196: a rise sent for the world's own refusal of the step: that refusal is handed back, the rise's as detail
+      if (cur.held) refused({ reason: cur.held.reason, rise: true, detail: `${cur.held.detail ? `${cur.held.detail}; ` : ''}the rise was refused ${r.reason ?? r.answer}${r.detail ? `: ${r.detail}` : ''}`.slice(0, 300) }, now);
+      else refused({ reason: r.reason ?? r.answer, rise: true, ...(r.detail ? { detail: r.detail } : {}) }, now);
       return false;
     }
     // souls#6651: a step that names its thing is read as `act` reads it; one it cannot read (two at the top, nothing

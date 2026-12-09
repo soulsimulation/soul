@@ -340,6 +340,17 @@ test('soul#196: a step the world refuses as held, sent with no rise before it, r
   answer(c2, world2, 13, 2, 'resource-held');
   await settle();
   assert.deepEqual([c2.items.at(-1)?.plan.what, c2.items.at(-1)?.plan.reason, world2.sent.length], ['refused', 'resource-held', 3]);
+  // Its rise refused: the step's own refusal is handed back, the rise's as its detail; nothing more is sent.
+  const file4 = join(dir, `p${files++}.json`), world4 = { ...freshWorld(), seated: true };
+  const c4 = client(file4, world4, { rise: async (keep, { refused = false } = {}) => (refused ? [{ verb: 'eden:rise' }] : null) });
+  c4.runner.op({ do: 'set', steps: ['act walk:windmill'] });
+  await settle();
+  answer(c4, world4, 11, 2, 'resource-held');
+  await settle();
+  answer(c4, world4, 12, 2, 'carry-held');
+  await settle();
+  const back4 = c4.items.at(-1)?.plan;
+  assert.deepEqual([back4?.what, back4?.reason, /rise was refused carry-held/.test(back4?.detail ?? ''), world4.sent.length], ['refused', 'resource-held', true, 2], JSON.stringify(back4));
   // Standing (no seat in the copy, no sit of its own): the world's refusal is handed back as it came.
   const file3 = join(dir, `p${files++}.json`), world3 = { ...freshWorld(), seated: false };
   const c3 = client(file3, world3, { rise: async () => null });

@@ -186,7 +186,7 @@ import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { rankedArgs, receivedParams } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, followsAgain } from './age.mjs';
-import { moveForm, moveVerdict, seatedAfter } from './moves.mjs';
+import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { browse } from './browse.mjs';
 import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from '../view/ways.mjs';
@@ -673,6 +673,8 @@ const creatorTrace = seat.grant.actor === 'creator' ? openCreatorTrace(rt.dir) :
 const UNTRACED = new Set(['trace', 'stats', 'pending', 'status', 'stop']);
 const rankedOf = new Map(); // sequence → how many verbs it ranked, until answered
 const editsWaiting = new Map(); // G7: an edit's sequence → what its answer is handed to
+/** soul#196: the most a plan step refused as held waits for this Soul's own sit or lie still under way to end. */
+const SIT_END_MS = 60_000;
 const movesOf = new Map(); // sequence → its move's form (C14), until answered: a receipt says whether the body sits
 const joinsOf = new Set(); // own join sequences: only a successful receipt requests a post-birth copy
 
@@ -2941,9 +2943,8 @@ function riseBefore(candidates, { refused = false } = {}) {
   const rows = rowsOf(copy), body = [...rows.values()].find((x) => x.soul === ME), on = body?.parent ? rows.get(body.parent) : null;
   if (!inBodySlot(rows) && !(refused && state.seated === true)) return null;
   const nodes = heldState(heldKinds()).nodes;
-  const held = (c) => (refused ? moveForm(c.verb) !== 'rise' : ['walk', 'sit', 'lie'].includes(moveForm(c.verb))) && c.this !== on?.id
-    && (refused || ['resource-held', 'place-already-held'].includes(moveVerdict(wire.move_check, c, { nodes, seated: true }).reason));
-  if (!candidates.every(held)) return null;
+  const verdict = (c) => moveVerdict(wire.move_check, c, { nodes, seated: true });
+  if (!waitsForRise(candidates, { onId: on?.id ?? null, refused, verdict })) return null;
   const c = candidates[0], verb = moveForm(c.verb) ?? String(c.verb).replace(/^.*:/, '');
   return { act: `${NS}:rise`, name: 'rise', checked: 'unknown', then: verb === 'walk' && c.this ? c.this : `${verb}:${c.this ?? ''}`,
     why: on ? `${body.name} is in ${on.name}` : `${body?.name ?? 'this Soul'} sits or lies`, from: on?.name ?? null };
@@ -3383,8 +3384,11 @@ const plans = planRunner(planFile(home, soul), soul, {
     return sendIntent(keep.map((c) => c.verb), { target: keep.map((c) => c.this ?? '').join(' '), args, params, basis: state.cursor, automatic: true });
   },
   // soul#194: the rise `act --wait` waits for (`riseBefore`), on a copy brought current
-  // soul#196: after the world refused the step as held, the rise goes on its word, the copy current or not
+  // soul#196: after the world refused the step as held, the rise goes on its word, the copy current or not. A sit or a
+  // lie of this Soul's own still under way (`act sit:… --wait` can answer before the body is in the seat) holds the
+  // body until it ends: the rise waits for that end (at most SIT_END_MS), then this Soul's own move says it sits.
   rise: async (keep, { refused = false } = {}) => {
+    for (const until = Date.now() + SIT_END_MS; refused && [...movesOf.values()].some((f) => f === 'sit' || f === 'lie') && Date.now() < until;) await sleep(100);
     const first = isCurrent(await ageAfter(), CURRENT_MS) || refused ? riseBefore(keep, { refused }) : null;
     return first ? [candidateOf(first.act)] : null;
   },
