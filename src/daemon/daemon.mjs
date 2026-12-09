@@ -222,6 +222,7 @@ import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
+import { appliedSince, applyEntry } from '../sync/apply.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -350,7 +351,14 @@ const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
 const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view stream may use
-const counts = { sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
+// soulsimulation/souls#7239: with SOULS_APPLY_ENTRIES=1 the copy is kept by applying the stream's entries
+// (`sync/apply.mjs`), and compared with the world's hashes every APPLY_COMPARE_MS as the check, instead of following by
+// hash after each entry. `apply` counts what was applied, why the rest was not, and what each compare had to fetch.
+const APPLY = process.env.SOULS_APPLY_ENTRIES === '1';
+const APPLY_COMPARE_MS = 10_000, APPLY_OWN_MS = 500;
+// `asked` compares begun and `compares` finished: a divergence a compare found is repaired once it finishes.
+const applied = { on: APPLY, entries: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, compares: 0, comparesClean: 0, repaired: 0 };
+const counts = { apply: applied, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
 // Bounded transport diagnostics: item kinds only, never tokens, words or encoded frames.
 const viewKinds = [];
 let viewGrants = 0;
@@ -853,6 +861,47 @@ let ownOwed = 0;
 // so an answer after this Soul's own write or edit shows it, not the seal before it.
 let carried = [];
 const owe = (sequence) => { if (sequence > owed) { owed = sequence; again = 0; } };
+// souls#7239 (APPLY): the world's last hashes answer the copy took (its scope's ids and version), the version after
+// the last entry applied since (0: none, or one was not applied), when a sync last compared the copy, and the entries
+// heard lately: applied again after a sync whose hashes are at an older version than theirs (a seal lags the stream).
+let lastHashes = null, appliedTo = 0, applyBroken = false, comparedAt = null;
+const applyLog = [], APPLY_LOG_MOST = 4096;
+/** The version the copy holds: the last sync's, or past it the last entry applied since, every one before it applied
+ *  (for what the stream covers: bodies near this Soul). */
+const atNow = () => Math.max(sequenceOf(copyVersion), APPLY && !applyBroken ? appliedTo : 0);
+/** One entry's changes applied to the copy; false (counted by why) when they are not, and the copy must follow. */
+function applyIt(e) {
+  const r = applyEntry(copy, e, lastHashes);
+  if (!r.ok) { applied.notApplied[r.why] = (applied.notApplied[r.why] ?? 0) + 1; applyBroken = true; return false; }
+  applied.records += r.records;
+  for (const [ask, answer] of r.frames) copySaver.took(ask, answer); // K07: the saved copy holds what it names
+  appliedTo = Math.max(appliedTo, Number(e.get(1)) + 1);
+  return true;
+}
+/** APPLY: an entry with changes is applied now, or after the sync under way (`replayAfter`); false when the copy must
+ *  follow by hash as it does without the flag. */
+function applyOrHold(e) {
+  if (!(e instanceof Map)) return false;
+  applyLog.push(e);
+  if (applyLog.length > APPLY_LOG_MOST) applyLog.shift();
+  if (syncing) return true;
+  if (copy.empty() || !lastHashes || joinsOf.size) return false;
+  if (!applyIt(e)) return false;
+  applied.entries++;
+  confirmedAt = performance.now(); // the stream's word on what is near; the compare checks the rest
+  return true;
+}
+/** APPLY, as a sync ends at the version its hashes are at: the entries heard at or after it are applied again. */
+function replayAfter(done) {
+  const at = sequenceOf(copyVersion);
+  appliedTo = 0;
+  applyBroken = false;
+  appliedSince(copy);
+  if (done.kind === 'follow' || done.kind === 'refresh') { applied.compares++; if (done.fetched === 0) applied.comparesClean++; else applied.repaired += done.fetched; }
+  const later = applyLog.filter((e) => Number(e.get(1)) >= at).sort((a, b) => Number(a.get(1)) - Number(b.get(1)));
+  applyLog.splice(0, applyLog.length, ...later);
+  for (const e of later) if (applyIt(e)) applied.replayed++;
+}
 function follow() {
   if (!followWanted || syncing || !ws || !signedIn || ws.granting) return;
   followWanted = false;
@@ -919,6 +968,7 @@ function closeMail(id, state, outcome) {
 /** Compare and descend through the gateway (R5b): the scope's hashes, then the records not held, level by level. */
 function startSync(sock, kind) {
   // settledAt: once what was on its way when the sync began has been heard (`awaitAnswer`).
+  if (APPLY && (kind === 'follow' || kind === 'refresh')) applied.asked++;
   syncing = { n: ++asked, step: 'hashes', out: new Map(), kind, t0: performance.now(), settledAt: Infinity, version: null, waiters: carried.splice(0) };
   forgetTaken(copy); // records an earlier sync took and never finished
   if (cutAt !== null && cutWhy !== 'behind') cutWhy = 'syncing'; // #4979: behind says why until it is current
@@ -992,6 +1042,7 @@ function syncAnswer(sock, n, refused, bytes) {
   if (syncing.version !== copyVersion) changedAt = t;
   copyVersion = syncing.version;
   confirmedAt = t;
+  if (APPLY) { lastHashes = syncing.hashes; comparedAt = t; replayAfter(done); }
   cutAt = null;
   if (laggingAt !== null) log(`caught up: the sync answered ${Math.round(t - laggingAt)} ms after it was found behind`);
   else if (t - syncing.t0 < SYNC_WITHIN) slowLink = false; // a whole sync in time, never behind: the link keeps up
@@ -1000,7 +1051,7 @@ function syncAnswer(sock, n, refused, bytes) {
   syncing = null;
   hearing();
   turnsSeen();
-  const behind = (done.kind === 'refresh' || done.kind === 'follow') && followsAgain({ at: sequenceOf(copyVersion), owed, again });
+  const behind = (done.kind === 'refresh' || done.kind === 'follow') && followsAgain({ at: atNow(), owed, again });
   // A waiter is owed the version the newest entry or receipt named when it asked (`need`), not one named since: in a
   // busy world `owed` moves on during every follow, and chasing it held each command until its refresh gave up.
   for (const w of waiters) { if (behind && sequenceOf(copyVersion) < w.need) carried.push(w); else w(true); }
@@ -1178,7 +1229,12 @@ function connect() {
           // read the authoritative body link and renew hearing through the usual sync completion path.
           if (Number(c) === 1) changed = true;
         }
-        if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
+        if (changed && APPLY && b !== '-' && !copy.empty()) {
+          // souls#7239: its own entry brings the change; the copy follows only if that entry is not applied soon.
+          const v = sequenceOf(b);
+          owe(v);
+          setTimeout(() => { if (atNow() < v) { followWanted = true; follow(); } }, APPLY_OWN_MS).unref();
+        } else if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
         if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); }
@@ -1307,7 +1363,7 @@ function onItem(bytes) {
   viewKinds.push(kind);
   if (viewKinds.length > 32) viewKinds.shift();
   const entry = wire.wireEntry(bytes);
-  if (entry) { onEntry(JSON.parse(entry)); return; }
+  if (entry) { onEntry(JSON.parse(entry), APPLY ? entryOf(item) : null); return; }
   const line = wire.wireHeard(bytes);
   if (!line) return;
   const [, sequence, at, from, audience, words] = line.split(' ');
@@ -1389,11 +1445,17 @@ const follows = new Map();
 /** 0.133: the newest entry sequence this daemon has seen, and the receipts waiting for an entry. */
 let entrySeq = -1;
 const entryWaiters = [];
-function onEntry(e) {
+/** A view item's entry, decoded (an addressed notification carries it as bytes), or null. */
+function entryOf(item) {
+  const e = item.get(2);
+  try { return e instanceof Uint8Array ? decode(e) : e instanceof Map ? e : null; } catch { return null; }
+}
+
+function onEntry(e, raw = null) {
   counts.entries++;
   entrySeq = Math.max(entrySeq, Number(e.sequence));
-  // The version after an entry is its sequence and one (`replica::apply`).
-  if (e.changes > 0) { owe(e.sequence + 1); followWanted = true; follow(); }
+  // The version after an entry is its sequence and one (`replica::apply`). APPLY: its changes applied instead.
+  if (e.changes > 0) { owe(e.sequence + 1); if (!APPLY || !applyOrHold(raw)) { followWanted = true; follow(); } }
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
   for (const ev of events) fire({ name: ev.name, fields: ev.fields, actor, toMe: Object.values(ev.fields).includes(ME), sequence: e.sequence });
@@ -1505,7 +1567,7 @@ function refresh() {
   // it held each command up to a second, past the command's 5 s under machine load (#4700's audit: a world whose
   // ground record is 8 MB fetches it again whenever a body on the ground moves). A creator's edit is planned at the
   // world's version, so a creator's daemon always asks.
-  const at = sequenceOf(copyVersion);
+  const at = atNow();
   if (seat.grant.actor !== 'creator' && signedIn && confirmedAt !== null && performance.now() - confirmedAt < RECENT_MS && at >= ownOwed && (syncing || at >= owed)) return Promise.resolve(true);
   if (!syncing && (!ws || !signedIn)) return Promise.resolve(false);
   if (!syncing) startSync(ws, 'refresh');
@@ -2905,6 +2967,8 @@ function beat() {
   idleCheck(now);
   // Nothing confirmed the copy or was sent for about CONFIRM_EVERY_MS (a sent intent's receipt brings its own follow).
   if (signedIn && !syncing && confirmedAt !== null && performance.now() - Math.max(confirmedAt, sentAt) > confirmAfter) { confirmAfter = confirmWait(); refresh(); }
+  // souls#7239 (APPLY): the check on a copy kept by applying entries, every APPLY_COMPARE_MS.
+  if (APPLY && signedIn && !syncing && comparedAt !== null && performance.now() - comparedAt > APPLY_COMPARE_MS) { followWanted = true; follow(); }
   const off = s.beat !== null && now - s.beat > GAP_MS ? [s.beat, now] : null;
   if (off) log(`schedule: no beat for ${Math.round((now - s.beat) / 1000)} s`);
   s.beat = now;
@@ -3186,6 +3250,7 @@ let copySaver;
       const l = loadInto(copy, saved);
       loaded = saved;
       copyVersion = l.version;
+      lastHashes = Buffer.from(saved.head.hashes, 'hex');
       // K08: its rows are known, not new (the first look lists what changed since the stop, not every row), and it is
       // as old as its last confirmation before the stop; `loaded` until the world confirms it.
       shown = rowsOf(copy);
