@@ -20,4 +20,4 @@ When: an act with parts: a seat, held things, a boat, a dance.
 - A resend after a timeout keeps the same `--key <k>`.
 - `--for` on the last of several acts closes the message. A new message ends a `--wait` (`stillRunning`); a new act replaces the running one.
 
-See also: `help refusals`, `help together`
+See also: `help refusals`, `help together`, `help dashboard`

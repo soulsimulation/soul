@@ -186,6 +186,8 @@
 //   souls.mjs dashboard [--json]              a local page of the home (its address printed; --json: the facts as text):
 //                                             each Soul's world and state, its daemon, accounts and unread news; read
 //                                             here, asks no world (#3708, #6084)
+//   souls.mjs dashboard --trace <file>        the same, its Log page (`log`) showing the owner's agent session file
+//                                             beside the timeline, read here only (souls#7173, ../home/log-data.mjs)
 //   souls.mjs cast [--json]                   every Soul of the home, one line each (place, doing, plan, wake, waiting,
 //                                             last turn, copy age) and the budget, listener and pause once; starts no
 //                                             client, sends nothing to a world (K51, ../home/cast.mjs)
