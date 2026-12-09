@@ -147,7 +147,7 @@ test('stream\'s words: stop, kinds, all, hold, heartbeat, next and replay; anyth
   assert.deepEqual(streamRequest(['stop'], 's_x'), { req: { op: 'stream-stop' }, soul: 's_x' });
   assert.deepEqual(streamRequest(['--kinds', 'mail,wake', '--no-hold', '--next', '--no-replay', '--heartbeat', '25m']).req.stream,
     { kinds: ['mail', 'wake'], hold: false, next: true, replay: false, heartbeatMs: 1_500_000 });
-  assert.equal(streamRequest(['--all']).req.stream.kinds.length, 11);
+  assert.equal(streamRequest(['--all']).req.stream.kinds.length, 12);
   assert.equal(streamRequest(['--all', '--kinds', 'mail']).refused, 'stream-usage');
   assert.equal(streamRequest(['--hold', '--no-hold']).refused, 'stream-usage');
   assert.equal(streamRequest(['stop', 'now']).refused, 'stream-usage');
