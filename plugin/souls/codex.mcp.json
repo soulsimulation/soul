@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "souls": {
+      "command": "sh",
+      "args": [
+        "-c",
+        "exec node ~/souls/soul.mjs mcp"
+      ]
+    }
+  }
+}

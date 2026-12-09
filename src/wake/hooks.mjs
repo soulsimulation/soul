@@ -1,5 +1,5 @@
-// souls#7210: `hook start | prompt | stop`, what the Souls plugin for Claude Code (`plugin/souls/`) runs at three moments
-// of a chat. The app hands each a JSON line on stdin (`transcript_path` among it) and shows the agent what it prints.
+// souls#7210: `hook start | prompt | stop`, what the Souls plugin (`plugin/souls/`) runs at three moments of a chat, in
+// Claude Code and (souls#7211) in Codex, which hands and reads the same JSON. The app hands each a JSON line on stdin (`transcript_path` among it) and shows the agent what it prints.
 //
 //   start    a chat begins: the `pending` read of each Soul that has something waiting, and any update notice, as context
 //   prompt   the owner sends a prompt: their unserved words and the lines kept for a listener since the last turn, at
@@ -18,6 +18,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { LISTENING_OFFER } from '../cli/help-text.mjs';
+import { harnessOf } from '../help/harness.mjs';
 import { findHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { listSouls } from '../home/commands.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
@@ -151,10 +152,10 @@ function writeAtomic(file, text) {
 }
 
 /** The chat's session file, as the app named it: kept for the dashboard's agent trace, which reads it only when shown. */
-export function keepSession(home, input, now = Date.now()) {
+export function keepSession(home, input, now = Date.now(), app = 'claude-code') {
   const file = input?.transcript_path;
   if (typeof file !== 'string' || !isAbsolute(file) || file.length > 2048) return;
-  try { writeAtomic(join(home, SESSION_FILE), line({ file, app: 'claude-code', at: new Date(now).toISOString() }) + '\n'); } catch { /* the trace is not named: no harm */ }
+  try { writeAtomic(join(home, SESSION_FILE), line({ file, app, at: new Date(now).toISOString() }) + '\n'); } catch { /* the trace is not named: no harm */ }
 }
 /** The session file the last hook was handed, or null. */
 export function keptSession(home) {
@@ -173,7 +174,7 @@ export async function hookMain(event, { stdin = '', env = process.env, cwd = pro
       .map((s) => ({ id: s.id, name: s.name, listening: listeningOf(soulDirOf(home, s.id))?.answer ?? null }))
       .filter((s) => s.listening !== 'no');
     if (!souls.length) return 0;
-    keepSession(home, input);
+    keepSession(home, input, Date.now(), harnessOf(env).page);
     const client = env.SOULS_COMMAND ?? 'node ~/souls/soul.mjs';
     const notice = event === 'start' ? quietSync(() => claimNotice(home)) : null;
     const answer = await hookAnswer(event, { souls, ask: residentAsk(home), paused: readAutomation(home).paused, notice, stops: stopCounts(home), client });

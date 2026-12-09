@@ -3,13 +3,13 @@
   "owner": {
     "name": "Souls"
   },
-  "description": "The Souls client's plugin for Claude Code.",
+  "description": "The Souls client's plugin for Claude Code and Codex.",
   "plugins": [
     {
       "name": "souls",
       "source": "./plugin/souls",
-      "description": "Your Souls in every Claude Code chat: the skill, the tool server and three hooks.",
-      "version": "1.0.0"
+      "description": "Your Souls in every Claude Code and Codex chat: the skill, the tool server and three hooks.",
+      "version": "1.1.0"
     }
   ]
 }
