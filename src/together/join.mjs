@@ -540,8 +540,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     for (let k = 1; k < RESERVED_TRIES && done?.code === 'thing-reserved'; k++) { await sleep(RESERVED_WAIT_MS); done = await end({ op: 'act', acts: plan.act }); }
     const as = `the ${plan.word} (${plan.thing})`, also = passed.length ? { passed_over: passed } : {};
     // souls#6710: a form still going when the wait ended has not joined (or left) yet: the world writes the role's link
-    // when the enter form ends (and takes it down when the exit form ends). Never said joined, and no part act is
-    // sent, which would end the enter form on its way and leave this Soul with no place.
+    // when the enter form ends (and takes it down when the exit form ends). Never said joined.
     if (done?.ok === true && done.stillRunning) {
       const seq = done.sequence, doing = req.leave ? `leaving the ${plan.role} place` : `on its way to the ${plan.role} place`;
       return { ...done, ok: false, code: 'still-going', ...(req.leave ? { left: false } : { joined: false }),
@@ -550,7 +549,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     if (done?.ok === true) {
       if (req.leave) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
       const joined = { ok: true, joined: plan.thing, word: plan.word, role: plan.role, ...(plan.seat ? { seat: plan.seat } : {}), ...also, next: roleNext(plan.role), to_go: `leave ${plan.thing}` };
-      return plan.part ? { ...joined, ...(await partSteps(ask, end, plan)) } : joined;
+      return plan.part ? { ...joined, ...(await partSteps(ask, plan)) } : joined;
     }
     const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);
     if (!req.leave && place && (raced || (plan.seat && code === WAY_TAKEN))) {
@@ -571,20 +570,19 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
 }
 
 /**
- * The role's part (souls#6477), once its enter form has ended: its body act, sent once when its `while` holds on the
- * thing now (asked of the daemon, `step: 'part'`) or it has none. A stand-in until the world keeps a member's part
- * running (#6482); never repeated. → `{part: {act, sent}, next?}`: not sent, `next` names the act and when.
+ * The role's part (souls#6477), once its enter form has ended. The world keeps a member doing it while its `while`
+ * holds and ends it when that turns false or the member leaves (souls#6482), so the client sends no act of its own
+ * for it (souls#7120): an act it sent would be its own command, and would go on after the music stops. It only reads
+ * the thing's field now (asked of the daemon, `step: 'part'`) to say whether the world has it under way.
+ * → `{part: {act, by: 'the world', while?, now?}, next}`.
  */
-async function partSteps(ask, end, plan) {
+async function partSteps(ask, plan) {
   const { act, while: when } = plan.part;
-  const holds = !when || (await ask({ op: 'join', step: 'part', activity: plan.thing, field: when.field, is: when.is }))?.holds === true;
-  const cond = when ? `${when.field} is ${JSON.stringify(when.is)} at the ${plan.word}` : '';
-  if (!holds) return { part: { act, sent: false, while: cond }, next: `you are the ${plan.role}: once ${cond}, \`act ${act}\`; until then hold \`wait\` as long as you stay` };
-  const a = await end({ op: 'act', acts: [act] });
-  // A body act that repeats answers `running` once the world has it under way: that is its success (act-wait `outlasts`)
-  const sent = a?.ok === true || a?.phase === 'running';
-  return sent ? { part: { act, sent: true, ...(a.sequence !== undefined ? { sequence: a.sequence } : {}) } }
-    : { part: { act, sent: false, code: a?.code ?? 'refused' }, next: `you are the ${plan.role}: \`act ${act}\` was refused (${a?.code ?? 'no answer'}); send it again, or hold \`wait\` as long as you stay` };
+  const keeps = `you are the ${plan.role}: the world keeps you doing ${act}`, after = 'an act of yours pauses it, and it goes on after: hold `wait` as long as you stay';
+  if (!when) return { part: { act, by: 'the world' }, next: `${keeps} while you stay; ${after}` };
+  const holds = (await ask({ op: 'join', step: 'part', activity: plan.thing, field: when.field, is: when.is }))?.holds === true;
+  const cond = `${when.field} is ${JSON.stringify(when.is)} at the ${plan.word}`;
+  return { part: { act, by: 'the world', while: cond, now: holds }, next: `${keeps} while ${cond}${holds ? '' : ' (not now)'}, and stops it when not; ${after}` };
 }
 
 /** Whether a thing's field, as the copy holds it, is the value a role's `while` names: a bool field is held as 1 or 0. */
