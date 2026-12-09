@@ -1,0 +1,15 @@
+{
+  "name": "souls",
+  "owner": {
+    "name": "Souls"
+  },
+  "description": "The Souls client's plugin for Claude Code.",
+  "plugins": [
+    {
+      "name": "souls",
+      "source": "./plugin/souls",
+      "description": "Your Souls in every Claude Code chat: the skill, the tool server and three hooks.",
+      "version": "1.0.0"
+    }
+  ]
+}

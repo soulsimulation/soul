@@ -68,6 +68,7 @@ How to read a row:
 | `help` | `help` \| `help <page>` \| `help harness [<app>]` \| `help <activity>` | `topics`, `commands`, `note`, `activity`, `howto`; `help <page>` prints text; `help harness`: the page of the app it runs in | core | 0.1.0 |
 | `here` | `here [--fresh]` | as `look` | core | 0.1.0 |
 | `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>] [--as <id>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | help memory | 0.1.0 |
+| `hook` | `hook start\|prompt\|stop` (the Claude Code plugin's three hooks, run by the app, never by the agent; the app's JSON on stdin) | nothing, or the app's own form: `hookSpecificOutput` (`additionalContext`), or `decision` and `reason` | none | 0.1.0 |
 | `import` | `import <transit folder>` \| `import <folder that holds a home> [--yes]` | `imported`, `soul`; a home: `moved` (false without `--yes`: `souls`, each `will` or `skip`, `finishes`, `then`), `from`, `to`, `skipped`, `left`, `renamed`, `stays`, `say` | help upkeep | 0.1.0 |
 | `inspect` | `inspect <id> [--fresh]` | `id`, `name`, `kind`, `parent`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `in`, `card`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
 | `join` | `join <activity id> [<place>\|any]` \| `join <thing id> [<role>\|any]` | `joined`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `to_go`, `note`, `passed_over` | help together | 0.1.0 |

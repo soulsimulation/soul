@@ -17,12 +17,17 @@
 // kit's own message) to its `result` record. A turn's lines are the client's JSON lines that reach the chat in it (a
 // notice, a task's output, a command's answer); its closes are the `ack <id> … --close` commands that succeeded in it.
 //
+// KIT_PLUGIN=1 (souls#7210): the chat also loads the Souls plugin for the run (`--plugin-dir`), written for the seat's
+// own client (tools/plugin.mjs): its hooks bring the owner's words into each turn and keep a turn going while one is
+// unserved. No settings file is written for it either.
+//
 //   SEAT_CONFIG_DIR=<signed-in Claude config dir> KIT_RECIPE=B node tools/client-eval/harness/kit.mjs run \
 //     --dir .local/<fresh> --souls <souls checkout> --harness tools/client-eval/harness/claude-code.mjs
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { writePlugin } from '../../plugin.mjs';
 
 export const MODEL = 'haiku';
 /** Monitor's longest watch under `-p` (Claude Code 2.1.337: 10 minutes; 30 in the terminal app). */
@@ -52,11 +57,11 @@ export function orders(client, soul, recipe = 'B') {
 }
 
 /** The command line of the chat (after `claude`). */
-export function chatArgs({ client, recipe = 'B', model = MODEL, session = null, soul }) {
+export function chatArgs({ client, recipe = 'B', model = MODEL, session = null, soul, plugin = null }) {
   const allowed = [`Bash(${client} *)`, ...(recipe === 'A' ? ['Monitor'] : [])];
   return ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', model,
     '--setting-sources', 'project', '--strict-mcp-config', '--permission-mode', 'default', '--allowedTools', ...allowed,
-    '--append-system-prompt', orders(client, soul, recipe), ...(session ? ['--resume', session] : [])];
+    '--append-system-prompt', orders(client, soul, recipe), ...(plugin ? ['--plugin-dir', plugin] : []), ...(session ? ['--resume', session] : [])];
 }
 
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => textOf(b?.text ?? b?.content ?? '')).join('\n') : '');
@@ -142,10 +147,11 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
   const env = { ...seat.env, HOME: home, CLAUDE_CONFIG_DIR: process.env.SEAT_CONFIG_DIR, LANG: 'en_US.UTF-8', TERM: 'dumb' };
   const version = execFileSync('claude', ['--version'], { encoding: 'utf8', env }).trim().replace(/ \(Claude Code\)$/, '');
   preflight(env);
+  const plugin = process.env.KIT_PLUGIN === '1' ? writePlugin(join(seat.folder, 'plugin'), { node: process.execPath, script: seat.cliPath }) : null;
   let chat = null, closed = null, session = null;
   const r = reader(turns);
   const h = {
-    name: 'Claude Code', version: `${version}, -p, ${MODEL}`, recipe, killed: false, stopped: null, killOnNextHand: false,
+    name: 'Claude Code', version: `${version}, -p, ${MODEL}${plugin ? ', Souls plugin' : ''}`, recipe, killed: false, stopped: null, killOnNextHand: false,
     /** A: one turn per monitor expiry. B: none. */
     idleTurns: (ms) => (recipe === 'A' ? Math.floor(ms / MONITOR_MS) : 0),
     get modelTurns() { return r.modelTurns; },
@@ -156,7 +162,7 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
       Object.assign(h, { killed: false, stopped: null });
       r.lastCost = 0; // a new process counts its cost from 0
       // Its own process group, so kill() ends the chat and every command it started, as the app's own exit would.
-      const child = spawn('claude', chatArgs({ client, recipe, session, soul: seat.soul }), { cwd: seat.folder, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      const child = spawn('claude', chatArgs({ client, recipe, session, soul: seat.soul, plugin }), { cwd: seat.folder, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
       chat = child;
       closed = new Promise((ok) => child.on('close', ok));
       r.onHand = () => { if (h.killOnNextHand) { h.killOnNextHand = false; h.kill(); } };

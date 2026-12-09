@@ -109,7 +109,8 @@ function souls() {
 function traceState() {
   const a = data.agent, el = document.querySelector('#trace-state');
   if (!a) return;
-  el.textContent = a.code ? `${a.name}: could not be read (${a.code}).` : `${a.name}: ${a.turns} turns shown beside the log${a.cut ? ' (its newest part)' : ''}${a.skipped ? `; ${a.skipped} lines were not turns` : ''}. Read on this computer only.`;
+  const whose = a.from === 'plugin' ? ' (the chat the Souls plugin last saw; its form is the app\'s own and may change, so lines it does not know are skipped)' : '';
+  el.textContent = a.code ? `${a.name}${whose}: could not be read (${a.code}).` : `${a.name}${whose}: ${a.turns} turns shown beside the log${a.cut ? ' (its newest part)' : ''}${a.skipped ? `; ${a.skipped} lines were not turns` : ''}. Read on this computer only.`;
 }
 
 function draw() {

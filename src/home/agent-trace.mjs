@@ -89,25 +89,31 @@ export function readAgentTrace(file, { most = TRACE_READ_MOST, kept = TURNS_KEPT
 
 /**
  * The page's one named session file: `set(typed)` names it (null forgets it) and reads it once to say whether it
- * reads; `read()` reads it again when it changed since, else gives what it read last. Nothing is read before `set`.
+ * reads; `read()` reads it again when it changed since, else gives what it read last. Nothing is read before `set`,
+ * except (souls#7210) the file `handed()` names: the session file the Souls plugin's hook was last handed by the app,
+ * read until the owner names another or forgets it. Its form is the app's own and may change, so it is read loosely.
  */
-export function agentTrace(initial = null) {
-  let file = null, last = null, stamp = null;
+export function agentTrace(initial = null, { handed = () => null } = {}) {
+  let file = null, last = null, stamp = null, named = false, forgot = false;
   const read = () => {
+    if (!named && !forgot) {
+      let h = null; try { h = handed(); } catch { /* none kept */ }
+      if (h !== file) { file = h; last = null; stamp = null; }
+    }
     if (!file) return null;
     let mtime = null;
     try { mtime = fstatSafe(file); } catch { /* read reports it */ }
     if (last && mtime !== null && mtime === stamp) return last;
-    stamp = mtime; last = readAgentTrace(file);
+    stamp = mtime; last = { ...readAgentTrace(file), from: named ? 'named' : 'plugin' };
     return last;
   };
   const set = (typed) => {
-    if (typed === null || typed === '') { file = null; last = null; stamp = null; return { ok: true, cleared: true }; }
+    if (typed === null || typed === '') { file = null; last = null; stamp = null; named = false; forgot = true; return { ok: true, cleared: true }; }
     const p = tracePath(typed);
     if (!p) return { ok: false, code: 'trace-path', detail: 'name the session file by its full path (or from ~/)' };
-    file = p; last = null; stamp = null;
+    file = p; last = null; stamp = null; named = true; forgot = false;
     const got = read();
-    if (!got.ok) { file = null; last = null; }
+    if (!got.ok) { file = null; last = null; named = false; }
     return got.ok ? { ok: true, name: got.name, turns: got.turns.length } : got;
   };
   if (initial) set(initial);

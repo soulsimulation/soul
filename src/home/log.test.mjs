@@ -106,6 +106,20 @@ test('no file is read before the owner names one; a relative path is refused; fo
   assert.equal(a.read(), null);
 });
 
+test('souls#7210: with no file named, the session file the plugin\'s hook was handed; a named file wins, forgetting ends both', () => {
+  let handed = null;
+  const a = agentTrace(null, { handed: () => handed });
+  assert.equal(a.read(), null, 'no hook has run');
+  handed = FIXTURE;
+  assert.deepEqual([a.read().from, a.read().turns.length], ['plugin', 7]);
+  handed = join(tmpdir(), 'no-such-session.jsonl');
+  assert.equal(a.read().code, 'trace-unreadable', 'a newer chat\'s file, read as it is');
+  a.set(FIXTURE);
+  assert.equal(a.read().from, 'named');
+  a.set(null);
+  assert.equal(a.read(), null);
+});
+
 test('a Soul\'s timeline: commands with what was asked and how long, acts and receipts, and each lane of what reached it', () => {
   const t0 = Date.parse('2026-12-01T10:00:00Z');
   const live = {
@@ -150,7 +164,7 @@ test('the whole read interleaves the agent\'s turns with the Soul\'s rows by tim
     '00:00 agent agent was told', '00:02 agent agent said', '00:02 agent agent ran Bash', '00:03 agent tool result',
     '00:04 act sent 1', '00:05 agent agent ran Bash', '00:09 agent tool result · error', '00:11 agent agent said',
   ]);
-  assert.deepEqual(got.agent, { name: 'claude-code-session.jsonl', turns: 7, lines: 9, skipped: 3, cut: false, dropped: 0 });
+  assert.deepEqual(got.agent, { name: 'claude-code-session.jsonl', from: 'named', turns: 7, lines: 9, skipped: 3, cut: false, dropped: 0 });
   assert.ok(asked.includes('log'));
   assert.ok(!asked.includes('status'), `every status read peeks: ${asked}`);
 });
