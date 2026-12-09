@@ -2,10 +2,12 @@
 // with no `--wait` and has the walk's sequence at once; its owner writes mid-walk: the stand-in's next command of any
 // kind (a `find`) carries `owner`, and its default `stream` prints the message with the command that serves it (`try`);
 // one command (`plan ... --for <message id>`) replaces the course; the first walk's end (ended by the newer move: news,
-// printed by `stream --all`, not by the default one) and the plan's end come as lines, and the plan's end closes the
-// message. The world is the kit's test world (`worldd gateway-link --testworld`: a square, its chairs)
-// behind the real gateway (`gatewayd --mailbox`) and the real directory (`directoryd`, its mailbox); WORLDD, GATEWAYD,
-// DIRECTORYD and SOULS_REPLICA_PKG name the kit's (`node tools/test.mjs` sets them). Its timings are printed.
+// printed by a stream that asks for act-end lines, not by the default one) and the plan's end come as lines, and the
+// plan's end closes the message. The news watcher asks for act-end lines alone (`stream --kinds act-end`): an owner's
+// message and a wake go to one reader only, so a second stream that watched them too would race the default one for
+// the message and the plan's end. The world is the kit's test world (`worldd gateway-link --testworld`: a square, its
+// chairs) behind the real gateway (`gatewayd --mailbox`) and the real directory (`directoryd`, its mailbox); WORLDD,
+// GATEWAYD, DIRECTORYD and SOULS_REPLICA_PKG name the kit's (`node tools/test.mjs` sets them). Its timings are printed.
 
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
@@ -115,7 +117,7 @@ test('souls#7174: a walk answers at once, the owner\'s words mid-walk ride on th
   const start = souls('act', `walk:${named['the chair in the square']}`, '--wait').answer;
   assert.deepEqual([start.ok, start.phase], [true, 'done'], JSON.stringify(start));
 
-  const w = watcher(), all = watcher('--all');
+  const w = watcher(), news = watcher('--kinds', 'act-end');
   await waitFor(async () => (await status())?.listener?.streams > 1, 15_000, 'the streams to attach');
 
   // 1. The walk, with no --wait: its sequence at once, and where its end will come.
@@ -144,8 +146,8 @@ test('souls#7174: a walk answers at once, the owner\'s words mid-walk ride on th
   assert.ok(plan.held_s < 2, `the plan held the chat ${plan.held_s} s`);
   assert.equal(plan.answer.owner, undefined, 'served: no longer in the answers');
 
-  // 4. The first walk's end comes as a line: ended by the newer move, so news (no `try`), printed with `--all` only.
-  const ended = await all.line((l) => l.kind === 'act-end' && l.sequence === seq, 30_000, 'the first walk\'s end as a line');
+  // 4. The first walk's end comes as a line: ended by the newer move, so news (no `try`), printed only when asked for.
+  const ended = await news.line((l) => l.kind === 'act-end' && l.sequence === seq, 30_000, 'the first walk\'s end as a line');
   assert.notEqual(ended.phase, 'done', JSON.stringify(ended));
   assert.equal(ended.try, undefined, `a walk the agent replaced needs no turn: ${JSON.stringify(ended)}`);
 
