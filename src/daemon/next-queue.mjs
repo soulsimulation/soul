@@ -126,7 +126,8 @@ export class NextQueue {
   /** Counts by state, for `status`. */
   view() {
     const c = { waiting: 0, handed: 0, taken: 0 };
-    for (const i of this.items) c[i.state]++;
+    // souls#7405: a line with no message to close was taken when handed; it is not counted as handed.
+    for (const i of this.items) if (i.kind === 'mail' || i.state === 'waiting') c[i.state]++;
     return c;
   }
 }

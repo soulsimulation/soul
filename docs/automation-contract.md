@@ -133,9 +133,12 @@ outlives the client's process and the harness. An item is in one of three states
 
 The rules that follow from it:
 
-- **Handed until taken.** An item handed and not taken within 10 minutes (the harness died, the model forgot) goes
-  back to waiting and is handed again with `again: true`. A listener that starts while handed items exist is given
-  them at once, so a restarted harness loses nothing.
+- **A message is handed until taken.** An owner's message handed and not taken within 10 minutes (the harness died,
+  the model forgot) goes back to waiting and is handed again with `again: true`. A listener that starts while one is
+  handed is given it at once, so a restarted harness loses no message.
+- **Anything else is handed once** (souls#7405). A line with no message to close (a wake, a plan's end, an act's
+  end, an invitation, a name called) is taken as it is handed. The trade: a harness killed between a hand and its
+  turn loses that line; a chat that reads a notice and leaves it is never woken by it again.
 - **Taken is never handed again.** A message an act is serving is not printed again; its `act-end` is the next
   item. This is what stops a harness that runs `next` in a loop from waking itself.
 - **Not for ever.** A message taken but neither served nor closed is handed once more after 10 minutes, and at most

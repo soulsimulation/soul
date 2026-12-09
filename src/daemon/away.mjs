@@ -116,9 +116,10 @@ export class Away {
   // Every command of the owner's turn confirms; with nothing held it changes nothing, so it writes nothing. A write is
   // flushed to disk on the daemon's one loop, and a read waiting on it is not answered at once (K08, souls#6642).
   ownerConfirm() {
-    if (!this.ownerCanRead() || this.wakes.held.length === 0) return;
+    // souls#7405: a wake `next` handed is no longer held, but the kept-inbox words it carried wait for this command.
+    if (!this.ownerCanRead() || (this.wakes.held.length === 0 && !this.wakes.inboxTaken?.length)) return;
     const held = this.wakes.held.flatMap(g => g.wakes);
-    this.inbox?.handled(held.flatMap(w => w.inboxIds ?? []), false);
+    this.inbox?.handled([...held.flatMap(w => w.inboxIds ?? []), ...(this.wakes.inboxTaken ?? [])], false);
     this.wakes.confirm(); this.commit();
   }
   shown(w, eligible = true) {

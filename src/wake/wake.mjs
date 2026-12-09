@@ -429,12 +429,16 @@ export class Wakes {
   /** A command from the model's turn: what was handed was taken. */
   confirm() {
     this.held = [];
+    this.inboxTaken = [];
   }
 
   /** souls#7405: wakes `next` handed (by `wakeId`) are taken as they are handed: a wake has no message to close, so
    *  a turn that reads one and leaves it is not handed it again. Returns how many. */
   taken(ids) {
     const before = this.held.reduce((n, g) => n + g.wakes.length, 0);
+    // A kept-inbox wake's words are still read by the turn (`pending`): they are marked handled at its next command.
+    const inbox = this.held.flatMap((g) => g.wakes).filter((w) => ids.includes(w.wakeId)).flatMap((w) => w.inboxIds ?? []);
+    if (inbox.length) this.inboxTaken = [...(this.inboxTaken ?? []), ...inbox];
     for (const g of this.held) g.wakes = g.wakes.filter((w) => !ids.includes(w.wakeId));
     this.held = this.held.filter((g) => g.wakes.length);
     return before - this.held.reduce((n, g) => n + g.wakes.length, 0);
