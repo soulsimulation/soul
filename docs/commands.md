@@ -80,7 +80,7 @@ How to read a row:
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
 | `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `room`, `place`, `seat`, `doing`, `holding`, `in`, `to_join`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
 | `map` | `map [--out <f.jpg>]` | as `view` | help pictures | 0.1.0 |
-| `mcp` | `mcp` | nothing: serves the Souls MCP server on stdio | none | 0.1.0 |
+| `mcp` | `mcp` | nothing: serves the tool server (MCP) on stdio, one process for the chat: `soul_act`, `soul_find`, `soul_look`, `soul_next`, `soul_say`, `soul_plan`, `soul_help`, and `soul` for any other command by its words; each sends the request its command sends | none | 0.1.0 |
 | `memory` | `memory <words...>` | `soul`, `query`, `matches`, `more` | help memory | 0.1.0 |
 | `moments` | `moments [--day <YYYY-MM-DD>] [--days <n>] [--json]` | `moments`, `more`, `note` | help pictures | 0.1.0 |
 | `news` | `news [--all\|--new]` | `items`, `from`, `note`, `new`, `newest`, `then` | help news | 0.1.0 |
