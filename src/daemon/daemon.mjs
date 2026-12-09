@@ -26,6 +26,8 @@
 //   within 1 s, holding its own writes, is current already; a copy nothing confirmed for 3 to 5 s is compared unasked):
 //     {"op":"look"}                       the brief (`../brief/brief.mjs`)
 //     {"op":"find","words":"..."}         one search over the copy (`../find/find.mjs`)
+//     {"op":"resolve","words":"..."}      souls#7175: the find, each answer ready to act on: its place, contents, state and
+//                                         acts as commands (`../find/resolve.mjs`), in one call
 //     {"op":"act","verbs":["a","b"]}      a ranked list: the first is the act, the rest its fallbacks, each on `target`
 //     {"op":"wait","seconds":30}          returns when something addressed to this Soul happened, or at the timeout
 //   and C4's (#3368), each sent once as `act` is, its answer arriving as an event (`answer` 1 is a receipt):
@@ -173,6 +175,7 @@ import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
 import { changedBetween, decode, forgetTaken, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
+import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
@@ -889,7 +892,7 @@ function onText(text, sock) {
   mail.set(m.id, m);
   mailGot.set(m.id, Date.now());
   log(`message ${m.id}`); // never its words
-  note({ kind: 'mail', id: m.id, text: String(m.text), at: m.at });
+  note({ kind: 'mail', id: m.id, text: String(m.text), at: m.at, ...meantFor(m) });
 }
 
 /**
@@ -1844,6 +1847,7 @@ const OPS = new Set([
   'receipt',
   'act-end-line',
   'redo',
+  'resolve',
   'reflex',
   'say',
   'space',
@@ -1984,7 +1988,7 @@ async function answer(req, conn = null) {
       if (handed.length) saveWakes();
       const got = events.splice(0), served = new Set(serving.values());
       heardSince.length = 0;
-      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}) }));
+      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       markRead(open.map((m) => m.id));
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
       return closing({ ok: true, connected: signedIn, open, events: got, inbox: inbox.view(), ...said, ...(handed.length ? { wakes: handed, inbox: inbox.view() } : {}),
@@ -2009,7 +2013,7 @@ async function answer(req, conn = null) {
       while (signedIn && mail.size === 0 && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < until) await sleep(50);
       const now = Date.now(), queued = nextQueue.hand(now, queueOpts({ start: true, via: 'next' })), woke = handWakes();
       const served = new Set(serving.values());
-      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}) }));
+      const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       // Taken, as R13 takes for any other command of the turn.
       awayControl.ownerConfirm(); lastCommand = now;
       markRead([...handedMail, ...open.map((m) => m.id)]);
@@ -2122,6 +2126,15 @@ async function answer(req, conn = null) {
           metres, kinds: heldKinds(), spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true });
       }, { age });
     }
+    case 'resolve': {
+      // souls#7175: an owner's words to the things meant, ready to act on, from the copy as `find` reads it
+      const limit = req.limit == null ? RESOLVE_LIMIT : Number.isInteger(req.limit) && req.limit >= 1 && req.limit <= RESOLVE_MOST ? req.limit : null;
+      if (limit === null) return { ok: false, code: 'resolve.limit', detail: `limit is 1 to ${RESOLVE_MOST}` };
+      if (!String(req.words ?? '').trim()) return { ok: false, code: 'resolve.words', detail: 'resolve "<your owner\'s words>"' };
+      const age = await readAge(req);
+      if (!age.stale && ws) publicNames.hydrate(ws, performance.now() + SYNC_WITHIN).catch((e) => log(`public names: ${String(e.message ?? e).slice(0, 160)}`));
+      return closing({ ok: true }, (rows) => ({ asked: String(req.words).slice(0, 200), ...readyIn(rows, req.words, { limit }) }), { age });
+    }
     case 'wait': {
       const ms = Math.min(Math.max(Number(req.seconds ?? 30), 0), WAIT_MOST_S) * 1000, until = Date.now() + ms;
       // R13: the queued wakes are handed as one delivery when the budget allows; over it, they wait for it to.
@@ -2155,7 +2168,7 @@ async function answer(req, conn = null) {
       // A cursor past this daemon's newest is a former daemon's (a restart): read from the open messages again.
       const from = req.since === undefined || Number(req.since) > eventN ? undefined : Math.max(Number(req.since) || 0, 0);
       const since = from ?? eventN;
-      let got = from === undefined ? [...mail.values()].map((m) => ({ kind: 'mail', id: m.id, text: String(m.text), at: m.at })) : fresh(since);
+      let got = from === undefined ? [...mail.values()].map((m) => ({ kind: 'mail', id: m.id, text: String(m.text), at: m.at, ...meantFor(m) })) : fresh(since);
       // R5: the wakes the owner's rules queued are handed here too, as `wait` hands them, within the budget.
       const gone = () => conn?.destroyed === true;
       let handed = gone() ? [] : handWakes();
@@ -2192,7 +2205,7 @@ async function answer(req, conn = null) {
       if (replay && req.replay !== false) {
         const served = new Set(serving.values());
         // K25: the messages the queue gives a new stream: not those taken, nor those `next` handed and not yet taken.
-        if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine(m, { serving: served.has(m.id), replay: true })), true));
+        if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine({ ...m, ...meantFor(m) }, { serving: served.has(m.id), replay: true })), true));
         if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
       } else if (!replay) lines = streamClaims(streamLines(since, kinds), false);
       const gone = () => conn?.destroyed === true;
@@ -3113,9 +3126,35 @@ const daemon = {
 // (`tied`, `unmatched`, `read`), never this Soul's own body, for an act that names its thing.
 const findIn = (words, verb, self) => { const rows = rowsOf(copy); return find(rowsWithPlaces(namedRows(rows), heldKinds()), words, { verb, kinds: heldKinds(), self,
   metres: metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined }); };
+/**
+ * souls#7175: `words` as the copy's things meant, made ready (`find/resolve.mjs`): find's answer, each with its place,
+ * what it is on and holds, its state and its acts. `verb`: only things that offer it (`find`'s own).
+ */
+function readyIn(rows, words, { limit = RESOLVE_LIMIT, verb = null } = {}) {
+  const metres = metresFrom(rows, [...rows.values()].find((r) => r.soul === ME)?.id, { placed: true }) ?? undefined, kinds = heldKinds();
+  const all = rowsWithPlaces(namedRows(rows), kinds), kids = new Map();
+  for (const r of rows.values()) if (r.parent != null) (kids.get(r.parent) ?? kids.set(r.parent, []).get(r.parent)).push(r);
+  const answer = find(all, words, { limit, self: ME, path: true, metres, kinds, spot: (id) => placeOf(rows, id)?.pos, joins: findJoins(rows, metres), parts: true,
+    ...(verb ? { verb } : {}) });
+  return resolved(answer, { rows: all, kinds, kids: (id) => kids.get(id) ?? [], self: ME });
+}
+/** souls#7175: what an owner's message `m` means in the copy now (`meant`), each row with the act to send for it; none
+ *  when its words name nothing here. Never stops the message: a search that throws is logged and gives none. */
+function meantFor(m) {
+  try {
+    const rows = rowsOf(copy);
+    if (!rows.size || !String(m.text ?? '').trim()) return {};
+    const meant = meantOf(readyIn(rows, String(m.text).slice(0, 500), { limit: MEANT_MOST }).found, m.text, { forId: m.id });
+    return meant.length ? { meant } : {};
+  } catch (e) { log(`meant: ${String(e.message ?? e).slice(0, 160)}`); return {}; }
+}
+/** souls#7175: `<verb>:<words>` refused (several, or a word dropped): the things meant that offer it, ready, as `choices`. */
+const readyChoices = (verb, words) => {
+  try { return meantOf(readyIn(rowsOf(copy), words, { limit: MEANT_MOST, verb: String(verb).replace(/-/g, '_') }).found, `${verb} ${words}`); } catch { return []; }
+};
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
-bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
+bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
   requestAuthority, save, scope, seat, send, state, unhex, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
