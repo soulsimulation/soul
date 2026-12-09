@@ -228,7 +228,7 @@ A wake rule (`wake add '<rule json>'`) has these keys; `help wakes` maps an owne
 
 | Key | Meaning |
 |---|---|
-| `when` | the event pattern it fires on (the matcher's), or `filter`: a catalog filter, firing when what it finds changes |
+| `when` | the event pattern it fires on (the matcher's), or `filter`: a catalog filter, firing when what it finds changes. Or (souls#7157) a thing's state, `{"thing": <id> \| [<id>, ...] \| <find question>, "state": "<word>" \| "contents": "empty"\|"full"\|"changed"}`: it fires when the words the thing's state reads (`find --state`'s) or what it holds change; with `state` when the thing comes to read that word; with `contents` when what it holds (its entry's stock counts and the things in its slots that take things) comes to none, to its entry's most (the stock counts' `max` and the slots' `most`, summed), or changes. The client reads the state the world publishes in its copy, once a version, and keeps each change as its own `client:state-changed` event (fields 1 the thing, 2 its words now, 3 before, 4 its name, 5 and 6 what it holds now and before, 7 its most), so `wake try` answers for it. A change seen while the Soul's own act on the thing goes, or within 5 s of its answer, is the Soul's own and wakes nothing. A find question names the things it finds when the rule is added |
 | `why` | one line handed with the wake |
 | `expires` | seconds until the rule is dropped; none, kept |
 | `called` | words heard fire it only when they say the Soul's name |

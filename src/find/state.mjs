@@ -142,3 +142,39 @@ export function slotStateOf(def, held, nameOf = (r) => r.name) {
   const most = Number.isInteger(def?.most) && def.most > 0 ? def.most : 1;
   return { state: held.length < most ? 'free' : 'taken', ...(held.length ? { by: held.map(nameOf).join(', ') } : {}) };
 }
+
+/** souls#7157: the words a thing's state reads now (`stateWordsOf`, as `find --state` reads them), sorted and joined by
+ *  a space ("" for none), its kind's entry read from `kinds`; `defs` keeps each entry's `stateDefsOf`. A wake rule on
+ *  a thing's state compares these between two versions of the copy. */
+export function thingStateWords(row, kinds, rows = null, defs = new WeakMap()) {
+  const e = kinds?.[row.entry ?? row.kind];
+  let d = e && typeof e === 'object' ? defs.get(e) : null;
+  if (e && typeof e === 'object' && !d) defs.set(e, (d = stateDefsOf(e)));
+  return [...new Set(stateWordsOf(stateOf(row, d ?? null, rows)).map((t) => t.word))].sort().join(' ');
+}
+
+const HOLDS = new WeakMap();
+/** souls#7157: what a kind's entry says a thing holds, kept once per entry: its stock counts (`stock`'s `count` fields,
+ *  each with its default and its `max`) and whether its slots take things, with the sum of their `most`; null for a
+ *  kind that holds nothing. */
+function holdsOf(entry) {
+  const stock = Object.values(entry?.stock ?? {}).map((s) => entry?.state?.[s?.count]).filter((d) => d?.type === 'int' && Number.isInteger(d.n));
+  const slots = Object.values(entry?.slots ?? {}).filter((s) => s && s.admits !== 'body');
+  if (!stock.length && !slots.length) return null;
+  const mosts = [...stock.map((d) => d.max), ...slots.map((s) => s.most)];
+  return { stock, slots: slots.length > 0, most: mosts.every((m) => Number.isInteger(m) && m >= 0) ? mosts.reduce((a, b) => a + b, 0) : null };
+}
+
+/** souls#7157: what a thing holds now, `{count, most}` (`most` null when its entry states none), from its kind's entry in
+ *  `kinds`: its stock counts as its record holds them (else their defaults) and, when its slots take things, the things
+ *  in it (its children that are not bodies). Null for a thing whose kind holds nothing. */
+export function thingContents(row, kinds) {
+  const e = kinds?.[row.entry ?? row.kind];
+  if (!e || typeof e !== 'object') return null;
+  let h = HOLDS.get(e);
+  if (h === undefined) HOLDS.set(e, (h = holdsOf(e)));
+  if (!h) return null;
+  let count = h.slots ? Math.max((row.children ?? 0) - (row.seated ?? 0), 0) : 0;
+  for (const d of h.stock) { const v = fieldAt(row.fields, d.n) ?? d.default ?? 0; count += Math.max(Number(v) || 0, 0); }
+  return { count, most: h.most };
+}
