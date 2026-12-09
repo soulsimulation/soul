@@ -195,7 +195,8 @@ export function appliedSince(copy) {
 /**
  * Applies one entry (its decoded map: 1 sequence, 7 changes) to `copy`, whose last hashes answer from the world was
  * `hashes` (its bytes: the scope's ids and the version, in the order the copy took them). Gives `{ ok: true, records,
- * frames }` (the records put in, and each `[request, answer]` given to the copy, for the saved copy), `{ ok: true,
+ * frames, hashes }` (the records put in, each `[request, answer]` given to the copy, and the hashes answer it took:
+ * the copy's own now, at the world's last version, for the saved copy and the next apply), `{ ok: true,
  * records: 0 }` when the entry changes nothing held as it stands, or `{ ok: false, why }` when it is not applied (the
  * copy is then as it was, or mid-sync when the library refused a record: the next sync's `onHashes` lets that go).
  */
@@ -245,7 +246,8 @@ export function applyEntry(copy, e, hashes) {
   const last = decode(hashes), ids = last.get(25), was = last.get(21);
   const now = ids.map((id, k) => { const r = roots[hex(encode(id))]; return r ? Uint8Array.from(Buffer.from(r, 'hex')) : was[k]; });
   const records = new Map([...fresh.values()].map((f) => [f.h, f.bytes]));
-  copy.onHashes(encode(new Map([[1, last.get(1)], [21, now], [25, ids]])));
+  const answer0 = encode(new Map([[1, last.get(1)], [21, now], [25, ids]]));
+  copy.onHashes(answer0);
   const frames = [];
   for (let n = 1; ; n++) {
     const ask = copy.next(BigInt(n));
@@ -256,10 +258,10 @@ export function applyEntry(copy, e, hashes) {
     copy.onRecords(answer);
     frames.push([ask, answer]);
   }
-  copy.finish();
+  const done = JSON.parse(copy.finish());
   for (const t of p.nodes.keys()) ix.order.set(t, p.seq);
   // The index follows: the new records' ids and namers, without reading them again.
   for (const f of fresh.values()) ix.info.set(f.h, { id: f.m.has(1) && f.m.has(2) ? idText(f.m.get(1)) : null, below: belowOf(f.m) });
   ix.fresh();
-  return { ok: true, records: records.size, frames, nodes: [...p.nodes.keys()].map((id) => [id, fresh.get(p.nodes.get(id).h).bytes]) };
+  return { ok: true, records: records.size, frames, hashes: answer0, held: done.held, heldBytes: done.heldBytes, nodes: [...p.nodes.keys()].map((id) => [id, fresh.get(p.nodes.get(id).h).bytes]) };
 }

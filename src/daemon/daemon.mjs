@@ -873,24 +873,46 @@ const applyLog = [], APPLY_LOG_MOST = 4096;
 /** The version the copy holds: the last sync's, or past it the last entry applied since, every one before it applied
  *  (for what the stream covers: bodies near this Soul). */
 const atNow = () => Math.max(sequenceOf(copyVersion), APPLY && !applyBroken ? appliedTo : 0);
+// The sequences of the entries applied since the last sync: this Soul's own change is held once its own entry is
+// (`holds`), not because a later entry was.
+const appliedSeqs = new Set();
+/** Whether the copy holds the change at version `v` (the entry of sequence v − 1). */
+const holds = (v) => sequenceOf(copyVersion) >= v || (APPLY && appliedSeqs.has(v - 1));
 /** One entry's changes applied to the copy; false (counted by why) when they are not, and the copy must follow. */
 function applyIt(e) {
-  const r = applyEntry(copy, e, lastHashes);
+  let r;
+  try { r = applyEntry(copy, e, lastHashes); } catch (err) { r = { ok: false, why: 'threw' }; log(`apply: ${String(err?.message ?? err).slice(0, 120)}`); }
   if (!r.ok) { applied.notApplied[r.why] = (applied.notApplied[r.why] ?? 0) + 1; applyBroken = true; return false; }
   applied.records += r.records;
   if (APPLY_AUDIT) for (const [id, bytes] of r.nodes ?? []) appliedNodes.set(id, bytes);
-  for (const [ask, answer] of r.frames) copySaver.took(ask, answer); // K07: the saved copy holds what it names
+  if (r.records) {
+    // K07: the saved copy holds what the copy now names, under the hashes answer the copy took for it.
+    for (const [ask, answer] of r.frames) copySaver.took(ask, answer);
+    lastHashes = r.hashes;
+    copySaver.synced({ hashes: r.hashes, version: copyVersion, cursor: state.cursor, changed: true, held: r.held, heldBytes: r.heldBytes });
+  }
   appliedTo = Math.max(appliedTo, Number(e.get(1)) + 1);
+  appliedSeqs.add(Number(e.get(1)));
   return true;
+}
+/** APPLY, at each sign-in: nothing is applied until a sync on the new socket has compared the copy (one loaded from
+ *  disk, or from before a world's restart, is not the world's), and nothing heard on an earlier socket is replayed. */
+function applyAnew() {
+  comparedAt = null;
+  applyLog.length = 0;
+  appliedSeqs.clear();
+  appliedSince(copy);
 }
 /** APPLY: an entry with changes is applied now, or after the sync under way (`replayAfter`); false when the copy must
  *  follow by hash as it does without the flag. */
 function applyOrHold(e) {
   if (!(e instanceof Map)) return false;
+  // The last sync's version holds every entry before it (a notification can come after the stream's own).
+  if (Number(e.get(1)) < sequenceOf(copyVersion)) return true;
   applyLog.push(e);
-  if (applyLog.length > APPLY_LOG_MOST) applyLog.shift();
+  if (applyLog.length > APPLY_LOG_MOST) { applyLog.shift(); applyBroken = true; } // one dropped: never taken as held
   if (syncing) return true;
-  if (copy.empty() || !lastHashes || joinsOf.size) return false;
+  if (copy.empty() || !lastHashes || comparedAt === null || joinsOf.size) return false;
   if (!applyIt(e)) return false;
   applied.applied++;
   confirmedAt = performance.now(); // the stream's word on what is near; the compare checks the rest
@@ -914,6 +936,7 @@ function replayAfter(done) {
   const at = sequenceOf(copyVersion);
   appliedTo = 0;
   applyBroken = false;
+  appliedSeqs.clear();
   appliedSince(copy);
   if (APPLY_AUDIT) audit();
   if (done.kind === 'follow' || done.kind === 'refresh') { applied.compares++; if (done.fetched === 0) applied.comparesClean++; else applied.repaired += done.fetched; }
@@ -1205,6 +1228,7 @@ function connect() {
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
         numberAfter(decode(bytes).get(5));
         owed = ownOwed = 0; // versions named on an earlier socket may be another epoch's
+        if (APPLY) applyAnew();
         again = 0;
         refreshKinds();
         step = 'stream';
@@ -1252,7 +1276,7 @@ function connect() {
           // souls#7239: its own entry brings the change; the copy follows only if that entry is not applied soon.
           const v = sequenceOf(b);
           owe(v);
-          setTimeout(() => { if (atNow() < v) { followWanted = true; follow(); } }, APPLY_OWN_MS).unref();
+          setTimeout(() => { if (!holds(v)) { followWanted = true; follow(); } }, APPLY_OWN_MS).unref();
         } else if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
@@ -1587,7 +1611,7 @@ function refresh() {
   // ground record is 8 MB fetches it again whenever a body on the ground moves). A creator's edit is planned at the
   // world's version, so a creator's daemon always asks.
   const at = atNow();
-  if (seat.grant.actor !== 'creator' && signedIn && confirmedAt !== null && performance.now() - confirmedAt < RECENT_MS && at >= ownOwed && (syncing || at >= owed)) return Promise.resolve(true);
+  if (seat.grant.actor !== 'creator' && signedIn && confirmedAt !== null && performance.now() - confirmedAt < RECENT_MS && holds(ownOwed) && (syncing || at >= owed)) return Promise.resolve(true);
   if (!syncing && (!ws || !signedIn)) return Promise.resolve(false);
   if (!syncing) startSync(ws, 'refresh');
   // It waits for the version owed when it asked (`syncAnswer`), not for one an entry names while it waits.

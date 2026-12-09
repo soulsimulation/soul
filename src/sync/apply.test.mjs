@@ -3,12 +3,14 @@
 // what it does not apply leaves the copy as it was.
 
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { decode } from '../brief/copy.mjs';
 import { DEFAULT_PKG } from '../daemon/client.mjs';
+import { CopySaver, loadInto, readSaved } from '../daemon/saved-copy.mjs';
 import { applyEntry, encode, hashOf } from './apply.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -99,6 +101,35 @@ test('a move to another slot of the same parent stands the node still there', ()
   assert.equal(rootOf(copy), hex(sealed(3, (k) => (k === 0 ? { x: 70, f: 0, moving: false, slot: 3 } : st(k))).root));
   const away = new Map([[1, 3], [2, [SOUL, 101]], [3, [[S, 2]]], [4, pose([[S, 9]], 70)]]);
   assert.deepEqual(applyEntry(copy, entry(41, [away]), w.answer).why, 'crosses-nodes');
+});
+
+test('a copy saved after an entry was applied loads (K07): the saver is given the hashes answer the copy took', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'souls-apply-'));
+  try {
+    const paths = { copy: join(dir, 'copy.records'), copyHead: join(dir, 'copy.json') }, identity = { world: 'w' };
+    const w = sealed(3, (k) => ({ x: k, f: k, moving: false })), copy = new wire.Copy();
+    const saver = new CopySaver({ paths, identity, copy, every: 0 });
+    copy.onHashes(w.answer);
+    for (let n = 1; ; n++) {
+      const ask = copy.next(BigInt(n));
+      if (ask.length === 0) break;
+      const answer = encode(new Map([[20, n], [22, decode(ask).get(22).map((h) => w.records.get(hex(h)))]]));
+      copy.onRecords(answer);
+      saver.took(ask, answer);
+    }
+    const done = JSON.parse(copy.finish());
+    saver.synced({ hashes: w.answer, version: 'v', cursor: 'c', changed: true, held: done.held, heldBytes: done.heldBytes });
+    const r = applyEntry(copy, entry(40, [set(1, 20, 99)]), w.answer);
+    assert.equal(r.ok, true, r.why);
+    for (const [ask, answer] of r.frames) saver.took(ask, answer);
+    saver.synced({ hashes: r.hashes, version: 'v', cursor: 'c', changed: true, held: r.held, heldBytes: r.heldBytes });
+    clearTimeout(saver.timer);
+    saver.timer = null;
+    await saver.save();
+    const loaded = new wire.Copy();
+    loadInto(loaded, readSaved(paths, identity));
+    assert.equal(rootOf(loaded), rootOf(copy));
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('what is not applied leaves the copy as it was, and says why', () => {
