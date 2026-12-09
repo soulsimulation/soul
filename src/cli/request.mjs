@@ -8,6 +8,7 @@ import { kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
 import { followArgs } from '../together/follow.mjs';
+import { REFUSED } from '../schedule/schedule.mjs';
 
 export const OPS = [
   'ack',
@@ -225,12 +226,15 @@ export function requestOf(argv, env = process.env) {
     const [sub = 'list', ...more] = rest;
     return { local: op, soul: opts.soul, sub, args: more, until: opts.until, missed: opts.missed };
   }
-  // souls#7159: `routine add <name> "<when>" '<step>' ... [--item <calendar id>] [--tell-end]`, `routine`, `routine remove <name>`
+  // souls#7159: `routine add <name> "<when>" '<step>' ... [--item <calendar id>] [--tell-end] [--refused skip|stop|wake]`
+  // (souls#7216), `routine`, `routine remove <name>`
   if (op === 'routine') {
     const words = [...rest], tellEnd = words.includes('--tell-end');
     if (tellEnd) words.splice(words.indexOf('--tell-end'), 1);
+    const r = words.indexOf('--refused'), refused = r >= 0 ? words.splice(r, 2)[1] : undefined;
+    if (r >= 0 && !REFUSED.includes(refused)) return { refused: 'routine-usage', detail: `--refused ${REFUSED.join('|')}: what a refused step does (skip, the default: that run ends and the next runs)` };
     const [sub = 'list', ...more] = words;
-    return { local: op, soul: opts.soul, sub, args: more, tellEnd, until: opts.until, missed: opts.missed };
+    return { local: op, soul: opts.soul, sub, args: more, tellEnd, ...(refused ? { refusedStep: refused } : {}), until: opts.until, missed: opts.missed };
   }
   if (op === 'help') return { local: op, soul: opts.soul, topic: rest.length ? rest.join(' ') : undefined };
   if (op === 'memory' || op === 'remember' || op === 'listening') return { local: op, soul: opts.soul, args: rest };

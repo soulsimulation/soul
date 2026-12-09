@@ -33,6 +33,7 @@ import { historyOf } from '../pair/address.mjs';
 import { call } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { clientVersions, keptStanding } from '../upgrade/served.mjs';
+import { notStartedSinceBoot, startupOf } from './startup.mjs';
 
 export const LAST_GOOD = 'config.last-good.json';
 const CONFIG = 'config.json';
@@ -255,6 +256,14 @@ export async function diagnose(home, options = {}) {
       fix: `Once your owner says yes, \`${CLI} doctor --fix --drop ${w.world}\` takes it out of the settings (a copy is kept).` });
   }
   notes.push(...histories.notes);
+  // souls#7216: a repeating rule whose client has not run since the computer started does not run until something
+  // starts it: a chat's next command, or the start entry (on the owner's yes).
+  for (const n of notStartedSinceBoot(home, Object.keys(held), options.boot ?? {})) {
+    const yes = startupOf(home)?.answer === 'yes';
+    problems.push({ case: 'routine-not-started', subject: n.soul, repair: 'owner', rules: n.rules, lastRan: n.lastRan,
+      say: `${nameOf(config, n.soul)}'s client has not run since this computer started, so its repeating ${n.rules.length === 1 ? 'rule' : 'rules'} (${n.rules.join(', ')}) ${n.rules.length === 1 ? 'does' : 'do'} not run.`,
+      fix: `\`${CLI} status\` starts it now. ${yes ? 'The start entry should have started it: `automation` shows whether the computer holds it; `automation startup yes` writes it again.' : 'For it to start with the computer, ask your owner once: `automation startup yes` on their yes.'}` });
+  }
   return { problems, worlds: checked, also, ...(notes.length ? { notes } : {}) };
 }
 

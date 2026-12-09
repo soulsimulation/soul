@@ -245,6 +245,7 @@ import { reportCommand } from '../feedback/report.mjs';
 import { consolidateIn, digestOf, rememberIn, searchIn, soulDirOf } from '../memory/memory.mjs';
 import { addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
 import { newPlan } from '../schedule/plan.mjs';
+import { repeatingOf, repeats, startupAsk } from '../home/startup.mjs';
 import { runShoot } from '../shoot/shoot.mjs';
 import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
@@ -454,7 +455,9 @@ function listening(home, named, args) {
   if (args.length === 0) return { ok: true, soul, answer: listeningOf(dir)?.answer ?? null, at: listeningOf(dir)?.at ?? null, offer: LISTENING_OFFER };
   if (args.length !== 1 || !['yes', 'no'].includes(args[0])) throw Object.assign(new Error('listening | listening yes | listening no: what your owner answered'), { code: 'listening-usage' });
   const kept = setListening(dir, args[0]);
-  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start your app\'s listener, as `help harness` says' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn' };
+  // souls#7216: on yes, the question of starting with the computer, while the owner has not answered it.
+  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start your app\'s listener, as `help harness` says' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn',
+    ...(kept.answer === 'yes' ? startupAsk(home) : {}) };
 }
 
 /**
@@ -712,7 +715,7 @@ const ROUTINE_USAGE = 'routine add <name> "<when>" \'<step>\' ... [--tell-end] |
  * souls#7159: a routine, a named schedule entry whose `do` is a plan (`../schedule/schedule.mjs`): kept in the Soul's
  * memory/schedule.md, so it outlives the daemon and the machine's sleep; its daemon starts the plan at each occurrence.
  */
-async function routine(home, named, { sub, args, tellEnd, until, missed }) {
+async function routine(home, named, { sub, args, tellEnd, refusedStep, until, missed }) {
   const soul = chooseSoul(home, named, soulsWithTokens(home));
   const file = join(soulDirOf(home, soul), 'memory', 'schedule.md');
   if (sub === 'add') {
@@ -720,9 +723,12 @@ async function routine(home, named, { sub, args, tellEnd, until, missed }) {
     const [when, ...steps] = scheduleAddArgs(rest);
     if (!name || when === undefined || !steps.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
     newPlan(steps, Date.now()); // each step read now, so a wrong one is refused here by name, not at its first run
-    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd }, Date.now());
+    const first = !soulsWithTokens(home).some((x) => repeatingOf(home, x).length); // souls#7216: the home's first repeating rule
+    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd, refused: refusedStep }, Date.now());
     await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
-    return { ok: true, soul, added: shown(e), then: `end your turn: your client starts it ${e.interval || e.every ? 'each time' : 'then'}, with no turn of yours; you are woken if a step is refused${tellEnd ? ' and at its end' : ''}` };
+    const onRefused = { skip: 'a refused step skips that run (routine lists it) and the next runs', stop: 'you are woken if a step is refused, and its next runs wait for you', wake: 'you are woken if a step is refused' }[e.refused ?? 'skip'];
+    return { ok: true, soul, added: shown(e), then: `end your turn: your client starts it ${e.interval || e.every ? 'each time' : 'then'}, with no turn of yours; ${onRefused}${tellEnd ? '; you are told at its end' : ''}`,
+      ...(first && repeats(e) ? startupAsk(home) : {}) };
   }
   if (sub === 'remove') {
     const e = readSchedule(file).entries.find((x) => x.name === args[0] && x.plan);
@@ -730,15 +736,16 @@ async function routine(home, named, { sub, args, tellEnd, until, missed }) {
     return { ok: true, soul, removed: shown(removeEntry(file, e.id)) };
   }
   if (sub !== 'list' || args.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
-  let marks = {}, missedRuns = [];
+  let marks = {}, missedRuns = [], skips = {}, skipped = [];
   try {
     const st = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')).schedule ?? {};
     marks = st.marks ?? {};
     missedRuns = (st.missed ?? []).filter((m) => m.plan);
+    ({ skips = {}, skipped = [] } = st); // souls#7216: runs that ended at a refused step, with no turn
   } catch { /* no daemon yet */ }
   const read = readSchedule(file), routines = { entries: read.entries.filter((e) => e.plan), bad: read.bad };
-  return { ok: true, soul, file: 'memory/schedule.md', routines: listed(routines, marks, Date.now()).entries,
-    ...(missedRuns.length ? { missed: missedRuns } : {}), ...(read.bad.length ? { bad: read.bad } : {}) };
+  return { ok: true, soul, file: 'memory/schedule.md', routines: listed(routines, marks, Date.now()).entries.map((r) => (skips[r.name] ? { ...r, skipped: skips[r.name] } : r)),
+    ...(missedRuns.length ? { missed: missedRuns } : {}), ...(skipped.length ? { skipped } : {}), ...(read.bad.length ? { bad: read.bad } : {}) };
 }
 
 /** souls#6435: the commands a client under its world's floor still runs itself, and the mark of a command it ran again. */

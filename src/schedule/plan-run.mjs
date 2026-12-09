@@ -14,6 +14,7 @@
 //   worldDeadline('HH:MM')       the real ms of the next such world time on the published calendar, or null
 //   filter(question)             the filter's answer now (`./filter.mjs`), or null while the copy is not current
 //   handBack(item)               the item into the wake queue, for the agent's next turn (charged to the one budget)
+//   skipped(run)                 souls#7216: a routine's run that ended at a refused step, with no turn (counted, listed)
 //   log(line)
 //
 // - **Never twice.** An act's sequence is reserved and written to the file before it is sent. Started again with a
@@ -38,6 +39,16 @@ export function planRunner(file, self, deps) {
     // souls#7159: a routine's run that finished wakes no one unless its routine says `tell end`
     if (!(what === 'finished' && plan.routine && !plan.routine.tellEnd)) deps.handBack(item);
     deps.log(`plan ${plan.id}: ${what}${what === 'finished' || what === 'ended' ? '' : ` at step ${plan.step + 1}`}`);
+  };
+  // souls#7216: a refused step. A routine's run whose routine says `refused skip` (its default) ends there, is counted
+  // and listed, and wakes no one: the next repeat runs. `wake` and `stop`, and every plan the agent set, are handed back.
+  const refused = (extra, now) => {
+    if (!plan.routine || (plan.routine.refused ?? 'skip') !== 'skip') { back('refused', extra, now); return; }
+    handBack(plan, 'refused', extra, now);
+    plan.status = 'skipped';
+    save();
+    deps.skipped?.({ routine: plan.routine.name, entry: plan.routine.entry, plan: plan.id, step: plan.step + 1, ...extra, at: new Date(now).toISOString() });
+    deps.log(`plan ${plan.id}: refused at step ${plan.step + 1}; routine ${plan.routine.name} skips this run`);
   };
 
   /** One step's work; true when the plan moved on and the next step may start now. */
@@ -78,7 +89,7 @@ export function planRunner(file, self, deps) {
     // An act.
     if (cur.answer) {
       if (cur.answer.ok) { advance(p, now, cur.resolved ? { resolved: cur.resolved } : {}); save(); return true; }
-      back('refused', { reason: cur.answer.reason ?? cur.answer.answer, ...(cur.answer.detail ? { detail: cur.answer.detail } : {}) }, now);
+      refused({ reason: cur.answer.reason ?? cur.answer.answer, ...(cur.answer.detail ? { detail: cur.answer.detail } : {}) }, now);
       return false;
     }
     if (cur.sequence !== undefined) {
@@ -91,12 +102,12 @@ export function planRunner(file, self, deps) {
     try { checked = await deps.check(s.acts); } catch (e) { if (!e?.code) throw e; wrong = e; }
     if (plan !== p || p.status !== 'running' || p.current !== cur || cur.sequence !== undefined) return false; // changed while checked
     if (wrong) {
-      back('refused', { reason: wrong.code, detail: String(wrong.message).slice(0, 300), ...(wrong.try ? { try: wrong.try } : {}), ...(wrong.choices ? { choices: wrong.choices } : {}) }, now);
+      refused({ reason: wrong.code, detail: String(wrong.message).slice(0, 300), ...(wrong.try ? { try: wrong.try } : {}), ...(wrong.choices ? { choices: wrong.choices } : {}) }, now);
       return false;
     }
     const { keep, dropped, resolved } = checked;
     if (resolved?.length) cur.resolved = resolved.length === 1 ? resolved[0] : resolved;
-    if (!keep.length) { back('refused', { reason: 'stopped-locally', detail: dropped.map((d) => d.reason).join('; ').slice(0, 300) }, now); return false; }
+    if (!keep.length) { refused({ reason: 'stopped-locally', detail: dropped.map((d) => d.reason).join('; ').slice(0, 300) }, now); return false; }
     if (deps.paused()) return false;
     // Reserved and written before it goes: a crash after this never sends it twice.
     cur.sequence = deps.numbers().sequence + 1;
@@ -109,7 +120,7 @@ export function planRunner(file, self, deps) {
       deps.log(`plan ${p.id}: step ${p.step + 1} sent as ${sequence}`);
     } catch (err) {
       delete cur.sequence;
-      back('refused', { reason: err.code ?? 'refused' }, now);
+      refused({ reason: err.code ?? 'refused' }, now);
     }
     return false;
   }

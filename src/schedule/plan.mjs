@@ -188,7 +188,7 @@ export function advance(p, now, extra = {}) {
  * step waits again; a wake point is passed; with `skip`, the step it stopped at is skipped. Refuses by name.
  */
 export function go(p, { skip = false } = {}, now) {
-  if (!p || p.status === 'done' || p.status === 'ended' || p.status === 'stopped') throw new Refused('plan-none', 'no plan is paused or running: plan lists it');
+  if (!p || p.status === 'done' || p.status === 'ended' || p.status === 'stopped' || p.status === 'skipped') throw new Refused('plan-none', 'no plan is paused or running: plan lists it');
   if (p.status === 'running' && !skip) return p;
   const what = p.paused?.what;
   if (skip) advance(p, now, { skipped: true });
@@ -205,7 +205,7 @@ export function go(p, { skip = false } = {}, now) {
 
 /** `plan stop`. */
 export function stopPlan(p, now) {
-  if (!p || p.status === 'done' || p.status === 'ended' || p.status === 'stopped') throw new Refused('plan-none', 'no plan is paused or running');
+  if (!p || p.status === 'done' || p.status === 'ended' || p.status === 'stopped' || p.status === 'skipped') throw new Refused('plan-none', 'no plan is paused or running');
   p.status = 'stopped';
   p.paused = { what: 'stopped', n: p.step, at: now };
   return p;
