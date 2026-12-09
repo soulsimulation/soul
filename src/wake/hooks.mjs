@@ -31,21 +31,24 @@ export const PROMPT_MOST = 1500, START_MOST = 9000;
 export const STOPS_MOST = 2;
 /** A Soul's count of the turns its messages kept going, and the home's record of the chat's session file. */
 export const STOPS_FILE = 'hook-stops.json', SESSION_FILE = 'agent-session.json';
-const ASK_MS = 4000, STOPS_KEPT = 50;
+/** The hooks' whole time (ms), well under the app's wait for each (plugin.mjs HOOKS: 15 s, 10 s, 10 s). A request that
+ *  takes what it hands (`pending` listing, `turn`) is sent only with TAKE_MS left, so its answer is never cut off. */
+export const BUDGET_MS = { start: 11_000, prompt: 6000, stop: 6000 };
+const ASK_MS = 4000, TAKE_MS = 2500, STOPS_KEPT = 50;
 
 const bytes = (s) => Buffer.byteLength(s);
 const line = (v) => JSON.stringify(v);
 const quiet = async (p) => { try { return await p; } catch { return null; } };
 
 /** A request to a Soul's running client only: null when none runs (a hook never starts one). */
-export const residentAsk = (home) => (soul, req) => quiet(request(runtimeOf(home, soul).socket, req, ASK_MS));
+export const residentAsk = (home) => (soul, req, ms = ASK_MS) => quiet(request(runtimeOf(home, soul).socket, req, ms));
 
 /** The lines of `rows` that fit in `most` bytes, joined; the rest counted in one last line. */
-export function fit(head, rows, most) {
+export function fit(head, rows, most, rest = '`pending`') {
   let text = head;
   for (let k = 0; k < rows.length; k++) {
-    const more = rows.length - k - 1, next = `${text}\n${rows[k]}`, tail = more ? `\n(${more} more: \`pending\`)` : '';
-    if (bytes(next + tail) > most) return `${text}\n(${rows.length - k} more: \`pending\`)`;
+    const more = rows.length - k - 1, next = `${text}\n${rows[k]}`, tail = more ? `\n(${more} more: ${rest})` : '';
+    if (bytes(next + tail) > most) return `${text}\n(${rows.length - k} more: ${rest})`;
     text = next;
   }
   return text;
@@ -58,23 +61,27 @@ const unserved = (a) => (Array.isArray(a?.owner?.messages) ? a.owner.messages : 
  * What one event gives the chat: `{context}`, `{block}` (stop's reason) or null for nothing. `souls`: `{id, name,
  * listening}` of the paired Souls that are not no; `ask(soul, req)` the running client's answer or null.
  */
-export async function hookAnswer(event, { souls, ask, paused = false, notice = null, stops = null, client = 'node ~/souls/soul.mjs' }) {
+export async function hookAnswer(event, { souls, ask: asked, paused = false, notice = null, stops = null, client = 'node ~/souls/soul.mjs', now = Date.now, budgetMs = BUDGET_MS[event] ?? 6000 }) {
+  // One deadline for the whole hook: a read is sent only while time is left, and a taking one only with TAKE_MS left.
+  const end = now() + budgetMs, left = () => end - now();
+  const ask = (soul, req, takes = false) => (left() < (takes ? TAKE_MS : 200) ? null : asked(soul, req, takes ? left() : Math.min(ASK_MS, left())));
   if (event === 'start') {
     const rows = [];
     for (const s of souls) {
       const check = await ask(s.id, { op: 'pending', within: 1000 }); // a check: it takes nothing
-      if (!check?.due && !(check?.mail > 0)) continue;
-      const a = await ask(s.id, { op: 'pending', list: true });
+      if (!check?.connected || (!check.due && !(check.mail > 0))) continue;
+      const a = await ask(s.id, { op: 'pending', list: true, within: 1000 }, true);
       if (!a || a.ok === false) continue;
       rows.push({ soul: s.name ?? s.id, ...a, ...(s.listening === null ? { listening: null, offer: LISTENING_OFFER } : {}) });
     }
     if (!rows.length && !notice) return null;
     const head = `Souls, as this chat starts (the Souls plugin ran \`${client} pending\` for you): what waits for your owner's Souls. Serve an open message before anything else.`;
     const all = [...(notice ? [line(notice)] : []), ...rows.map(line)];
-    // A large read gives up its brief first (`look` shows it), then is cut.
-    const shorter = [...(notice ? [line(notice)] : []), ...rows.map(({ brief, ...r }) => line(r))];
     const text = [head, ...all].join('\n');
-    return { context: text.length <= START_MOST ? text : [head, ...shorter].join('\n').slice(0, START_MOST) };
+    if (text.length <= START_MOST) return { context: text };
+    // A large read gives up its brief first (`look` shows it), then whole Souls' reads (their open messages stay open).
+    const shorter = [...(notice ? [line(notice)] : []), ...rows.map(({ brief, ...r }) => line({ ...r, brief: 'cut: `look` shows it' }))];
+    return { context: fit(head, shorter, START_MOST, 'Souls\' reads cut; their open messages are in `pending`') };
   }
   if (event === 'prompt') {
     const rows = [];
@@ -82,35 +89,40 @@ export async function hookAnswer(event, { souls, ask, paused = false, notice = n
       const st = await ask(s.id, { op: 'status', cast: true }); // `cast`: a read, no arrival
       if (!st || st.ok === false) continue;
       const waits = (st.waiting?.items ?? 0) + (st.waiting?.wakes ?? 0);
-      let words = unserved(st), lines = [];
-      if (waits) {
-        // the lines kept for a listener and the wakes let through, handed and taken (as any command of the turn takes)
-        const t = await ask(s.id, { op: 'turn' });
-        if (t && t.ok !== false) { words = unserved(t).length ? unserved(t) : words; lines = [...(t.items ?? []), ...(t.wakes ?? [])]; }
+      let words = unserved(st), lines = [], t = null;
+      // the lines kept for a listener and the wakes let through, handed and taken (as any command of the turn takes);
+      // only from a client signed in, so `turn` answers at once and never takes what the chat does not get
+      if (waits && st.connected === true) t = await ask(s.id, { op: 'turn' }, true);
+      if (t && t.ok !== false) {
+        words = unserved(t).length ? unserved(t) : words;
+        lines = [...(t.items ?? []), ...(t.wakes ?? [])];
+        if (Array.isArray(t.brief?.heard) && t.brief.heard.length) lines.push({ heard: t.brief.heard });
       }
       const name = s.name ?? s.id;
       rows.push(...words.map((m) => line({ soul: name, kind: 'mail', id: m.id, text: m.text, at: m.at })));
       rows.push(...lines.map((l) => line({ soul: name, ...l })));
-      for (const k of ['missed', 'changed']) if (st[k]) rows.push(line({ soul: name, [k]: st[k] }));
+      // what each read handed once (a reflex fired, a schedule missed, a restart recovered): said here, not lost
+      for (const a of [st, t]) for (const k of ['missed', 'changed', 'recovered']) if (a?.[k]) rows.push(line({ soul: name, [k]: a[k] }));
     }
     if (!rows.length) return null;
     return { context: fit(`Souls: your owner's words wait unserved, and lines came for their Souls since your last turn. Serve each message first: an act with --for its id, or \`${client} ack <id> "<reply>" --close done\`.`, rows, PROMPT_MOST) };
   }
   if (event === 'stop') {
     if (paused) return null;
-    const open = [];
+    const open = [], also = [];
     for (const s of souls.filter((x) => x.listening === 'yes')) {
       const check = await ask(s.id, { op: 'pending', within: 1000 });
       if (!(check?.mail > 0)) continue;
       const st = await ask(s.id, { op: 'status', cast: true });
       for (const m of unserved(st)) open.push({ soul: s, m, try: st.owner?.try ?? null });
+      for (const k of ['missed', 'changed', 'recovered']) if (st?.[k]) also.push(line({ soul: s.name ?? s.id, [k]: st[k] }));
     }
     const kept = open.filter(({ soul, m }) => (stops?.count(soul.id, m.id) ?? 0) < STOPS_MOST);
     if (!kept.length) return null;
     for (const { soul, m } of kept) stops?.add(soul.id, m.id);
     const said = kept.map(({ soul, m }) => `${soul.name ?? soul.id}: "${String(m.text).slice(0, 300)}" (message ${m.id})`).join('; ');
     const how = kept[0].try ?? `serve it: an act with --for ${kept[0].m.id}, or ack ${kept[0].m.id} "<reply>" --close done|failed`;
-    return { block: `Your owner's message is not served yet. ${said}. ${how}. Then end the turn.` };
+    return { block: `Your owner's message is not served yet. ${said}. ${how}. Then end the turn.${also.length ? `\nAlso: ${also.join('\n')}`.slice(0, 2000) : ''}` };
   }
   return null;
 }

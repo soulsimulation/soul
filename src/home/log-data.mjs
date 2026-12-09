@@ -106,6 +106,6 @@ export async function homeLog(home, souls, { agent = null, within = 1500, ask = 
   const rows = [...each.flatMap((e) => e.rows), ...agentRows(read)].sort((a, b) => a.at - b.at);
   return {
     ok: true, lanes: LANES, kinds: KINDS, souls: each.map((e) => e.soul), automation, rows,
-    agent: read ? (read.ok ? { name: read.name, from: read.from ?? 'named', turns: read.turns.length, lines: read.lines, skipped: read.skipped, cut: read.cut, dropped: read.dropped } : { name: read.name, code: read.code }) : null,
+    agent: read ? (read.ok ? { name: read.name, from: read.from ?? 'named', turns: read.turns.length, lines: read.lines, skipped: read.skipped, cut: read.cut, dropped: read.dropped } : { name: read.name, from: read.from ?? 'named', code: read.code }) : null,
   };
 }

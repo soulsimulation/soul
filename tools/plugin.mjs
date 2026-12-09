@@ -26,12 +26,14 @@ export const HOOKS = [['SessionStart', 'start', 15], ['UserPromptSubmit', 'promp
 
 const json = (v) => JSON.stringify(v, null, 2) + '\n';
 
+/** What reaches the app from a hook: only the hook's own answer, so a client older than `hook`, or missing, says nothing. */
+export const ONLY_ANSWERS = `grep -E '^[{]"(hookSpecificOutput|decision)"'`;
 /**
- * The plugin's files, `{path: text}`, for the client at `script` run by `node`. A missing client says nothing and
- * fails nothing (`2>/dev/null || true`): the hooks run in every chat of the person's, about Souls or not.
+ * The plugin's files, `{path: text}`, for the client at `script` run by `node`. A missing or older client says nothing
+ * and fails nothing: the hooks run in every chat of the person's, about Souls or not.
  */
 export function pluginFiles({ node = 'node', script = '~/souls/soul.mjs' } = {}) {
-  const command = (word) => `${node} ${script} hook ${word} 2>/dev/null || true`;
+  const command = (word) => `${node} ${script} hook ${word} 2>/dev/null | ${ONLY_ANSWERS} || true`;
   return {
     '.claude-plugin/plugin.json': json({
       name: PLUGIN_NAME, version: PLUGIN_VERSION,

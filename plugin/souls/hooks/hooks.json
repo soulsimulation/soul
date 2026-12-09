@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ~/souls/soul.mjs hook start 2>/dev/null || true",
+            "command": "node ~/souls/soul.mjs hook start 2>/dev/null | grep -E '^[{]\"(hookSpecificOutput|decision)\"' || true",
             "timeout": 15
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ~/souls/soul.mjs hook prompt 2>/dev/null || true",
+            "command": "node ~/souls/soul.mjs hook prompt 2>/dev/null | grep -E '^[{]\"(hookSpecificOutput|decision)\"' || true",
             "timeout": 10
           }
         ]
@@ -27,7 +27,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ~/souls/soul.mjs hook stop 2>/dev/null || true",
+            "command": "node ~/souls/soul.mjs hook stop 2>/dev/null | grep -E '^[{]\"(hookSpecificOutput|decision)\"' || true",
             "timeout": 10
           }
         ]
