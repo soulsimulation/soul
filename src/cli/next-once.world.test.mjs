@@ -1,0 +1,119 @@
+// souls#7405, on a real local world with fake minds: a line `next` hands out with no message to close is handed once.
+// A plan made without `--for` (its message, if any, already closed) runs to its end; the first `next` is handed the
+// plan's end, the chat reads it and runs no command, and the second `next`, a new program as a harness runs it, waits
+// for something new instead of being handed the same notice again. Before, each `next` handed it back at once: a chat
+// that left it was woken 218 times in eight minutes (souls#7213). The world is the kit's test world behind the real
+// gateway and directory, as async.world.test.mjs starts it.
+
+import { strict as assert } from 'node:assert';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_PKG, request } from '../daemon/client.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
+const CLI = join(root, 'src/cli/souls.mjs');
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const dir = mkdtempSync(join(tmpdir(), 'souls-7405-'));
+const home = join(dir, '.souls');
+const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+const procs = [], chats = [];
+let named, soul, grant, directory;
+
+function run(path, args, ready, stdout = null) {
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+  procs.push(p);
+  return new Promise((ok, fail) => {
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; stdout?.(out); const m = ready?.exec(out); if (m) ok(m); });
+    p.stderr.on('data', (d) => { out += d; });
+    p.on('exit', (c) => fail(new Error(`${path} ended (${c}): ${out}`)));
+    if (!ready) ok(null);
+  });
+}
+async function waitFor(f, ms, what) {
+  for (const until = Date.now() + ms; ;) {
+    const v = await f();
+    if (v) return v;
+    if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
+    await sleep(50);
+  }
+}
+const lines = (text) => text.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
+const status = () => request(runtimeOf(home, soul).socket, { op: 'status' }, 3000).catch(() => null);
+const mailbox = (path, body) => fetch(`http://${directory}/v1/mailbox/${path}`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json());
+/** One command, as a harness runs it: its last line and how long it held the chat, s. */
+function souls(...args) {
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, env, encoding: 'utf8' });
+  return { answer: lines(r.stdout).at(-1), held_s: (Date.now() - t0) / 1000 };
+}
+before(async () => {
+  const world = join(dir, 'w.sock'), tokens = join(dir, 'tokens.txt'), key = join(dir, 'mailbox.key');
+  writeFileSync(key, randomBytes(32).toString('hex'), { mode: 0o600 });
+  let out = '';
+  await run(bin('worldd'), ['gateway-link', '--socket', world, '--lineage', randomBytes(16).toString('hex'), '--epoch', '1',
+    '--rooms', '1', '--bodies', '1', '--testworld'], null, (o) => { out = o; });
+  await waitFor(() => { try { return statSync(world).isSocket(); } catch { return false; } }, 10_000, 'the world socket');
+  named = await waitFor(() => {
+    const n = Object.fromEntries(out.trim().split('\n').map((l) => l.split(' ')).filter((p) => p[0] === 'testworld').map(([, id, ...name]) => [name.join(' '), id]));
+    return n.soul && n['the west chair'] && n['the chair in the square'] && n['the square'] && n;
+  }, 10_000, 'the test world\'s names');
+  grant = `soul-${named.soul}`;
+  const token = `${grant}.${randomBytes(32).toString('hex')}`;
+  soul = `s_${named.soul}`;
+  writeFileSync(tokens, `${grant} ${createHash('sha256').update(token).digest('hex')}\n`);
+  [, directory] = await run(bin('directoryd'), ['--listen', '127.0.0.1:0', '--public-url', 'http://127.0.0.1:1',
+    '--store', join(dir, 'accounts.db'), '--test-sign-in', '--mailbox-key', key], /listening on (\S+)\n/);
+  const [, gateway] = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokens,
+    '--build', `1220${'ab'.repeat(32)}`, '--mailbox', directory, '--mailbox-key', key], /listening (\S+)\n/);
+  mkdirSync(home);
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } },
+    souls: { [soul]: { name: 'Wren', world: 'local' } } }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token } } } }), { mode: 0o600 });
+  chmodSync(join(home, 'credentials.json'), 0o600);
+  souls('status');
+  await waitFor(async () => { const s = await status(); return s?.connected && !s.syncing; }, 30_000, 'the Soul to sign in');
+  souls('look');
+});
+
+after(async () => {
+  for (const c of chats) if (c.exitCode === null) c.kill('SIGKILL');
+  await request(runtimeOf(home, soul).socket, { op: 'stop' }, 2000).catch(() => {});
+  await stopThenRemove(procs, dir);
+});
+
+/** One `next` read, as a harness runs it: its own program, its exit code and lines, and how long it waited, s. */
+function next(within) {
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [CLI, 'next', '--within', within], { cwd: dir, env, encoding: 'utf8', timeout: 120_000 });
+  return { code: r.status, lines: lines(r.stdout), waited_s: (Date.now() - t0) / 1000 };
+}
+
+test('souls#7405: a plan\'s end with no message to close is handed once; the next read waits for something new', { timeout: 240_000 }, async () => {
+  const plan = souls('plan', `act walk:${named['the west chair']}`).answer;
+  assert.deepEqual([plan.ok, plan.plan?.status, plan.plan?.for ?? null], [true, 'running', null], JSON.stringify(plan));
+  // The first read is handed the plan's end (an act-end news line may come first: read until the plan's).
+  let ended = null;
+  for (let k = 0; k < 6 && !ended; k++) {
+    const r = next('60s');
+    ended = r.lines.find((l) => l.kind === 'plan' && l.plan?.id === plan.plan.id && l.plan.status === 'done') ?? null;
+  }
+  assert.ok(ended, 'the plan\'s end was handed');
+  assert.ok(ended.try, 'it asks what comes next');
+  // The chat reads it and runs no command. The second read, a new program, is handed nothing: it waits its whole
+  // window (`--within` is 10 s at the least) and ends 3, `--within` passed.
+  const again = next('12s');
+  assert.deepEqual([again.code, again.lines], [3, []], `the second read: ${JSON.stringify(again)}`);
+  assert.ok(again.waited_s >= 11, `the second read waited ${again.waited_s} s`);
+  console.log(`souls#7405: the plan's end was handed once; the second next waited ${again.waited_s.toFixed(1)} s and was handed ${JSON.stringify(again.lines.map((l) => l.kind))}`);
+});

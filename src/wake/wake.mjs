@@ -229,18 +229,19 @@ export class Wakes {
     this.next = 1;
     this.queue = []; // one entry per rule: { rule, why, count, at, untrusted? }
     this.held = []; // { at, wakes }
+    this.inboxTaken = []; // souls#7405: kept-inbox ids of wakes `next` handed, handled at the turn's next command
     this.delivered = []; // when each delivery was made, the last 24 hours
     this.budget = { hour: 'quiet', day: 24 };
     this.nextWake = 1; this.discarded = 0;
     this.kept = []; // souls#6433: the last day of events seen, `{at, event}`, for `wake try`; in memory only
     this.turns = home ? new HomeTurns(home, self) : null; // K29: the home's one budget and its pause
-    if (saved) for (const key of ['rules', 'next', 'queue', 'held', 'delivered', 'budget', 'nextWake', 'discarded']) {
+    if (saved) for (const key of ['rules', 'next', 'queue', 'held', 'inboxTaken', 'delivered', 'budget', 'nextWake', 'discarded']) {
       if (saved[key] !== undefined) this[key] = structuredClone(saved[key]);
     }
   }
 
   snapshot() {
-    return structuredClone(Object.fromEntries(['rules', 'next', 'queue', 'held', 'delivered', 'budget', 'nextWake', 'discarded'].map(k => [k, this[k]])));
+    return structuredClone(Object.fromEntries(['rules', 'next', 'queue', 'held', 'inboxTaken', 'delivered', 'budget', 'nextWake', 'discarded'].map(k => [k, this[k]])));
   }
 
   perHour(now = Date.now()) {
@@ -429,6 +430,19 @@ export class Wakes {
   /** A command from the model's turn: what was handed was taken. */
   confirm() {
     this.held = [];
+    this.inboxTaken = [];
+  }
+
+  /** souls#7405: wakes `next` handed (by `wakeId`) are taken as they are handed: a wake has no message to close, so
+   *  a turn that reads one and leaves it is not handed it again. Returns how many. */
+  taken(ids) {
+    const before = this.held.reduce((n, g) => n + g.wakes.length, 0);
+    // A kept-inbox wake's words are still read by the turn (`pending`): they are marked handled at its next command.
+    const inbox = this.held.flatMap((g) => g.wakes).filter((w) => ids.includes(w.wakeId)).flatMap((w) => w.inboxIds ?? []);
+    if (inbox.length) this.inboxTaken = [...(this.inboxTaken ?? []), ...inbox];
+    for (const g of this.held) g.wakes = g.wakes.filter((w) => !ids.includes(w.wakeId));
+    this.held = this.held.filter((g) => g.wakes.length);
+    return before - this.held.reduce((n, g) => n + g.wakes.length, 0);
   }
 
   view(now) {

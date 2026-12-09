@@ -359,3 +359,18 @@ test('souls#6643: wake try says how much of the day it saw when the client has k
   assert.equal(day.kept.wholeDay, true);
   assert.doesNotMatch(day.say, /of the day's 24:/);
 });
+
+test('souls#7405: a wake `next` hands is taken as it is handed: never held, never put back, never handed again', () => {
+  const w = new Wakes(ME);
+  // A plan's hand-back, as a plan's end queues it: no rule of the owner's, no message to close.
+  w.merge([{ why: 'the plan ended', count: 1, at: T0, priority: 'promises', plan: { id: 'p1', status: 'done' } }]);
+  const handed = w.deliver(T0);
+  assert.equal(handed.length, 1);
+  assert.equal(w.taken(handed.map((x) => x.wakeId)), 1);
+  assert.equal(w.view(T0).held, 0, 'nothing held for a command to confirm');
+  // No command of the turn confirms it; ten minutes and more pass: it is not put back or handed again.
+  assert.deepEqual(w.deliver(T0 + HELD_MS + MIN), []);
+  assert.equal(w.queue.length, 0);
+  // An id it never handed takes nothing.
+  assert.equal(w.taken(['wake-none']), 0);
+});

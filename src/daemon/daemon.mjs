@@ -2504,8 +2504,10 @@ async function answer(req, conn = null) {
     }
     case 'next': {
       // K25 (#6076): one read of `next` (v2/docs/automation-contract.md section 2). Hands what the queue has due (a new
-      // listener is given at once what was handed and not taken, `again`), the wakes the budget lets through and, at a
-      // listener's start, the wakes handed and not taken; returns at the first or empty at the timeout (`now`: at once).
+      // listener is given at once a message handed and not taken, `again`) and the wakes the budget lets through;
+      // returns at the first or empty at the timeout (`now`: at once). souls#7405: a wake, a plan's hand-back included,
+      // and any other line with no message to close is handed once and taken as it is handed: a turn that reads it and
+      // leaves it is not woken by it again.
       const id = String(req.listener ?? '');
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, code: 'next-listener', detail: 'a listener names itself: 1 to 64 letters, digits, - or _' };
       // The newest listener wins; one this daemon has not seen (it restarted) is taken as the newest. `--now` is a
@@ -2533,13 +2535,10 @@ async function answer(req, conn = null) {
         try { awayControl.presence({ do: 'claim', sessionId: NEXT_PRESENCE, leaseMs: NEXT_LEASE_MS }); } catch { /* presence is a courtesy here */ }
         listened();
       }
-      let held = [];
-      if (req.start === true && awayControl.ownerCanRead()) { wakes.expire(Date.now()); held = wakes.held.flatMap((g) => g.wakes).map((w) => ({ ...wakeLine(w), again: true })); }
       let wokeHanded = 0, charged = false; // charged: the wake budget wrote this delivery's row
       const collect = () => {
         if (over()) return [];
-        const got = [...held, ...nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next' }))];
-        held = [];
+        const got = nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next' }));
         const handed = handWakes();
         wokeHanded += handed.length;
         if (handed.length) charged = true;
@@ -2568,6 +2567,8 @@ async function answer(req, conn = null) {
         ({ lines, left } = fit);
         if (fit.wakesBack) wokeHanded += fit.wakesBack;
       }
+      // souls#7405: the wakes this read hands are taken now; one cut to fit went back to the queue above.
+      if (wakes.taken(lines.map((l) => l.wakeId).filter(Boolean))) wokeHanded++;
       if (lines.length) {
         saveNext();
         if (wokeHanded) saveWakes();
