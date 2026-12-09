@@ -36,7 +36,8 @@ export function planRunner(file, self, deps) {
   const back = (what, extra, now) => {
     const item = handBack(plan, what, extra, now);
     save();
-    deps.handBack(item);
+    // souls#7159: a routine's run that finished wakes no one unless its routine says `tell end`
+    if (!(what === 'finished' && plan.routine && !plan.routine.tellEnd)) deps.handBack(item);
     deps.log(`plan ${plan.id}: ${what}${what === 'finished' || what === 'ended' ? '' : ` at step ${plan.step + 1}`}`);
     // souls#7174: a plan set for an owner's message closes it at its end (an outcome is a name: the mailbox takes no spaces)
     if (plan.for !== undefined && (what === 'finished' || what === 'ended')) deps.served?.(plan.for, what === 'finished' ? 'done' : 'failed', `plan-${what}`);
@@ -178,12 +179,14 @@ export function planRunner(file, self, deps) {
       save();
       return { ...stateOf(plan), say: 'your plan is paused by your own act: plan go carries on, plan stop ends it' };
     },
-    /** The daemon's `{"op":"plan"}`: `do` set (with `steps`), go (with `skip`), stop, or list. */
+    /** The daemon's `{"op":"plan"}`: `do` set (with `steps`; `routine`, a routine's run), go (with `skip`), stop, or list. */
     op(req) {
       const now = deps.now();
       if (req.do === 'set') {
         const old = plan && (plan.status === 'running' || plan.status === 'paused') ? plan.id : null;
-        plan = newPlan(req.steps, now, req.endsMs ? { endsMs: req.endsMs } : {});
+        const next = newPlan(req.steps, now, req.endsMs ? { endsMs: req.endsMs } : {});
+        if (req.routine) next.routine = req.routine;
+        plan = next;
         save();
         if (req.for !== undefined) { plan.for = req.for; save(); } // souls#7174: the owner's message it serves
         tick();
