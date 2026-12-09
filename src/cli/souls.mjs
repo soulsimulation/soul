@@ -480,7 +480,7 @@ export async function runViews(args, shootOne) {
 }
 
 /** Every word the program reads as its command; any other first word may be a Soul's name (souls#6425). */
-export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'walk']);
+export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next', 'turn', 'direct', 'version', 'output', 'shoot', 'view', 'views', 'map', 'upgrade', 'feedback', 'report', 'mcp', 'hook', 'walk']);
 
 /**
  * souls#6425: `<soul> <command> [words]`. A first word that is no command and is the id, or the name in any case, of
@@ -839,6 +839,12 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   // not awaited here, so this module finishes loading first: the server's own modules import it, in this one process.
   import('../mcp/local.mjs').then(({ serveLocal }) => serveLocal({ script: fileURLToPath(import.meta.url), version: RUNNING ?? 'source' }))
     .then(() => process.exit(0), (e) => { process.stderr.write(`${e?.stack ?? e}\n`); process.exit(1); });
+} else if (isMain(import.meta.url) && process.argv[2] === 'hook') {
+  // souls#7210: the Claude Code plugin's hooks (wake/hooks.mjs): the app's JSON on stdin; nothing said, exit 0, on any fault.
+  const stdin = []; process.stdin.on('data', (d) => stdin.push(d));
+  new Promise((ok) => { process.stdin.on('end', ok); process.stdin.on('error', ok); })
+    .then(() => import('../wake/hooks.mjs')).then(({ hookMain }) => hookMain(process.argv[3], { stdin: Buffer.concat(stdin).toString('utf8') }))
+    .then(() => new Promise((ok) => process.stdout.write('', ok)), () => {}).then(() => process.exit(0));
 } else if (isMain(import.meta.url)) {
   let newsHome = null, updating = null, feeding = null, fitChars = null;
   const given = process.argv.slice(2);

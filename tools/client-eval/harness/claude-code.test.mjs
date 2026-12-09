@@ -40,6 +40,10 @@ test('the chat: headless stream mode, the cheapest model, the licence by flag fo
   assert.ok(!b.some((a) => /dangerously|bypassPermissions|--settings$/.test(a)));
   assert.ok(chatArgs({ client, soul: 's_w', recipe: 'A' }).includes('Monitor'));
   assert.deepEqual(chatArgs({ client, soul: 's_w', session: 'abc' }).slice(-2), ['--resume', 'abc']);
+  // souls#7210: KIT_PLUGIN=1 loads the Souls plugin for this run only, by the app's own flag
+  const p = chatArgs({ client, soul: 's_w', plugin: '/seat/plugin' });
+  assert.equal(p[p.indexOf('--plugin-dir') + 1], '/seat/plugin');
+  assert.ok(!b.includes('--plugin-dir'));
 });
 
 test('only the client\'s own JSON lines are taken from a text', () => {
