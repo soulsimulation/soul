@@ -1,5 +1,5 @@
 // K25 (#6076): the queue `next` reads (v2/docs/automation-contract.md section 2). Each item that needs a model turn
-// (an owner's message, an act's end for an open one, an invitation, a name called) waits here, saved with the Soul's
+// (an owner's message, an act's end for an open one, an activity this Soul is in ended, an invitation, a name called) waits here, saved with the Soul's
 // automation state, so nothing is lost between two runs of `next` or across a restart of the client's background
 // process. An item is waiting, handed (written to a listener) or taken (a command of the turn showed it has it):
 //
@@ -18,7 +18,7 @@ import { pickLines } from '../cli/fit.mjs';
 
 export const HAND_AGAIN_MS = 600_000, HANDS_MOST = 3, MOST = 50;
 /** The order a delivery is handed in: the owner first, then people, then events. */
-const ORDER = ['mail', 'act-end', 'invite', 'called'];
+const ORDER = ['mail', 'act-end', 'member', 'invite', 'called'];
 
 export class NextQueue {
   /** `saved`: a former `snapshot()`, or nothing. */
@@ -28,10 +28,11 @@ export class NextQueue {
   }
   snapshot() { return { items: this.items, n: this.n }; }
 
-  /** Queues a line (a `stream` line: mail, act-end, invite, called). A message already here (any state) is not added
-   *  again: the world gives open messages again at each sign-in. Returns whether it was added. */
+  /** Queues a line (a `stream` line: mail, act-end, invite, called; a member line only with its `try`, an activity this
+   *  Soul is in ended, souls#7209). A message already here (any state) is not added again: the world gives open
+   *  messages again at each sign-in. Returns whether it was added. */
   add(line, now = Date.now()) {
-    if (!ORDER.includes(line?.kind)) return false;
+    if (!ORDER.includes(line?.kind) || (line.kind === 'member' && line.try === undefined)) return false;
     const id = line.kind === 'mail' ? line.id : `${line.kind}-${++this.n}`;
     if (this.items.some((i) => i.id === id)) return false;
     const { n: _n, replay: _r, ...rest } = line;
