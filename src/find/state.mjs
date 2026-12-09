@@ -142,3 +142,13 @@ export function slotStateOf(def, held, nameOf = (r) => r.name) {
   const most = Number.isInteger(def?.most) && def.most > 0 ? def.most : 1;
   return { state: held.length < most ? 'free' : 'taken', ...(held.length ? { by: held.map(nameOf).join(', ') } : {}) };
 }
+
+/** souls#7157: the words a thing's state reads now (`stateWordsOf`, as `find --state` reads them), sorted and joined by
+ *  a space ("" for none), its kind's entry read from `kinds`; `defs` keeps each entry's `stateDefsOf`. A wake rule on
+ *  a thing's state compares these between two versions of the copy. */
+export function thingStateWords(row, kinds, rows = null, defs = new WeakMap()) {
+  const e = kinds?.[row.entry ?? row.kind];
+  let d = e && typeof e === 'object' ? defs.get(e) : null;
+  if (e && typeof e === 'object' && !d) defs.set(e, (d = stateDefsOf(e)));
+  return [...new Set(stateWordsOf(stateOf(row, d ?? null, rows)).map((t) => t.word))].sort().join(' ');
+}

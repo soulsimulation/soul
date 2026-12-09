@@ -9,6 +9,13 @@
 //                                here, and the turns that is under the budget and its cooldown. Adds nothing.
 //   "called": true in a rule (`wake add called`, T6 of #5269): words heard (`souls:said`) match only when they say
 //                                the Soul's own name, as a whole word, in any case; other events as the pattern says
+//   "when": {"thing": <id> | [<id>, ...] | <find question>, "state": "<word>"}   souls#7157: a thing's state: fires when
+//                                the words its state reads (`find --state`'s: lit, open, free, taken, an enum's value)
+//                                change, or with `state` only when it comes to read that word. It matches the client's
+//                                own `client:state-changed` events, which the daemon makes when a version of its copy
+//                                changes a thing's state words, so `wake try` replays it from the kept events. A find
+//                                question (`{"find":"kettle","near":"me","within":20}`, as a filter takes it) names the
+//                                things it finds when the rule is added or tried.
 //   wake                         the rules, the queue and the budget
 //   wake remove <id>
 //   wake budget quiet|normal|lively|<n per hour> [--day <n>]   the home's one turn budget (./turns.mjs, K29)
@@ -47,12 +54,64 @@ export const KEPT_MOST = 10_000;
 const HOUR_MS = 3_600_000, DAY_MS = 86_400_000;
 const WHY = /^[^\n]{1,200}$/;
 
+/** souls#7157: the client's event for a thing whose state words changed between two versions of its copy (the
+ *  daemon's `stateWakes`): fields 1 the thing's id, 2 the words its state reads now and 3 those it read before (each
+ *  `thingStateWords`: sorted, one space between), 4 its name. Its actor is the world (null): the copy does not say who
+ *  changed it, so a change this Soul's own act made wakes it too (the kettle it put on, boiled). */
+export const STATE_CHANGED = 'client:state-changed';
+/** A node's id as the world writes it. */
+const THING = /^[0-9a-f]{32}-\d+$/;
+/** A state word as `find --state` reads one ("lit", "free", "quiet_piano"). */
+const STATE_WORD = /^[\p{Ll}\p{N}_]{1,40}$/u;
+const THINGS_MOST = 50;
+
+/** souls#7157: a rule's `when` on a thing's state, in one form: `{event: [STATE_CHANGED], thing: [ids], state?, find?}`.
+ *  A find question is answered by `thingsOf(question)` (the daemon's copy): the ids it finds, or null while it cannot
+ *  say. Refuses by name. */
+export function parseThingWhen(when, thingsOf = null) {
+  for (const k of Object.keys(when)) if (!['thing', 'state'].includes(k)) throw new Refused('when-unknown-key', `${String(k).slice(0, 20)}: a thing's rule takes thing and state`);
+  let thing = when.thing, find = null;
+  if (thing && typeof thing === 'object' && !Array.isArray(thing)) {
+    find = parseFilter(thing);
+    const ids = thingsOf?.(find) ?? null;
+    if (ids === null) throw new Refused('wake-thing-not-now', 'the copy cannot answer the find now: try again in a moment, or name the thing by its id');
+    if (!ids.length) throw new Refused('wake-thing-not-found', `nothing found for ${JSON.stringify(find).slice(0, 80)}: find it first, or name it by its id`);
+    thing = ids.slice(0, THINGS_MOST);
+  }
+  const ids = Array.isArray(thing) ? thing : [thing];
+  if (!ids.length || ids.length > THINGS_MOST || !ids.every((id) => typeof id === 'string' && THING.test(id))) {
+    throw new Refused('wake-thing-not-an-id', 'thing is a thing\'s id (from find), a list of them, or a find question: {"find":"<words>"}');
+  }
+  let state = null;
+  if ('state' in when) {
+    state = typeof when.state === 'string' ? when.state.trim().toLowerCase().replace(/\s+/g, '_') : '';
+    if (!STATE_WORD.test(state)) throw new Refused('wake-state-not-a-word', 'state is one word its state reads, as find --state takes it: lit, open, free, taken');
+  }
+  return { event: [STATE_CHANGED], thing: [...new Set(ids)], ...(state ? { state } : {}), ...(find ? { find } : {}) };
+}
+
+const wordsIn = (v) => (typeof v === 'string' && v ? v.split(' ') : []);
+/** Whether `event` matches the parsed `when` `p` for the Soul `self`: R9's matcher, or (souls#7157) a thing's state
+ *  rule: a `STATE_CHANGED` of one of its things, and with a state, one that comes to read it. */
+export function hits(p, event, self) {
+  if (!p.thing) return matches(p, event, self);
+  if (event.name !== STATE_CHANGED || !p.thing.includes(event.fields?.[1])) return false;
+  return !p.state || (wordsIn(event.fields?.[2]).includes(p.state) && !wordsIn(event.fields?.[3]).includes(p.state));
+}
+/** A thing's state wake's why when its rule gives none: `lamp 3: now lit`, `bench 3: now taken, no longer free`. */
+function stateWhy(f) {
+  const now = wordsIn(f?.[2]), was = wordsIn(f?.[3]), came = now.filter((w) => !was.includes(w)), gone = was.filter((w) => !now.includes(w));
+  return `${f?.[4] ?? f?.[1]}: ${[came.length ? `now ${came.join(', ')}` : '', gone.length ? `no longer ${gone.join(', ')}` : ''].filter(Boolean).join(', ') || 'changed'}`;
+}
+
 /** Checks a rule as `wake add` takes it; gives it in one form, with no id. Refuses by name. */
-export function parseWake(rule, now) {
+export function parseWake(rule, now, thingsOf = null) {
   if (!rule || typeof rule !== 'object' || Array.isArray(rule)) throw new Refused('wake-not-a-rule', 'a rule is an object');
   for (const k of Object.keys(rule)) if (!['when', 'filter', 'why', 'expires', 'called', 'every'].includes(k)) throw new Refused('wake-unknown-key', k);
   // K28: a rule on a catalog filter (../schedule/filter.mjs) fires when its answer changes; the daemon looks.
-  const filter = 'filter' in rule ? parseFilter(rule.filter) : null, when = filter ? null : parseWhen(rule.when);
+  // souls#7157: a `when` naming a thing is a rule on its state
+  const thing = rule.when && typeof rule.when === 'object' && !Array.isArray(rule.when) && 'thing' in rule.when;
+  const filter = 'filter' in rule ? parseFilter(rule.filter) : null, when = filter ? null : thing ? parseThingWhen(rule.when, thingsOf) : parseWhen(rule.when);
   if ('why' in rule && !(typeof rule.why === 'string' && WHY.test(rule.why))) throw new Refused('wake-why-not-a-line', 'why is one line of text');
   if ('expires' in rule && !(Number.isSafeInteger(rule.expires) && rule.expires >= 1)) throw new Refused('expires-not-a-count', 'expires is whole seconds');
   if ('called' in rule && rule.called !== true) throw new Refused('wake-called-not-true', 'called is true or left out');
@@ -88,7 +147,7 @@ function tally(r, now, k) {
  * firings that wait merge into one. Answers `{fired, turns, held, waiting}`; reads and writes nothing.
  */
 export function replay(rule, kept, { self, name = null, hour, day, now }) {
-  const fires = kept.filter(({ at, event }) => at <= now && now - at < DAY_MS && matches(rule.when, event, self)
+  const fires = kept.filter(({ at, event }) => at <= now && now - at < DAY_MS && hits(rule.when, event, self)
     && !(rule.called && event.name === 'souls:said' && !saysName(event.fields?.[1], name))).map(({ at }) => at);
   const every = everyOf(rule), handed = [];
   let waitingSince = null, last = -Infinity, turns = 0, held = 0;
@@ -141,11 +200,13 @@ export function saysName(words, name) {
   return false;
 }
 
-/** One Soul's wake rules, queue, held wakes and deliveries. `nameOf()`: the Soul's own name now, or null. */
+/** One Soul's wake rules, queue, held wakes and deliveries. `nameOf()`: the Soul's own name now, or null.
+ *  `thingsOf(question)`: the ids a find question finds in the copy now, or null while it cannot say (souls#7157). */
 export class Wakes {
-  constructor(self, { nameOf = () => null, saved, home } = {}) {
+  constructor(self, { nameOf = () => null, thingsOf = () => null, saved, home } = {}) {
     this.self = self;
     this.nameOf = nameOf;
+    this.thingsOf = thingsOf;
     this.rules = [];
     this.next = 1;
     this.queue = []; // one entry per rule: { rule, why, count, at, untrusted? }
@@ -171,7 +232,7 @@ export class Wakes {
   }
 
   add(rule, now) {
-    const r = { id: `w${this.next++}`, ...parseWake(rule, now), fired: 0, setAt: now };
+    const r = { id: `w${this.next++}`, ...parseWake(rule, now, this.thingsOf), fired: 0, setAt: now };
     this.rules.push(r);
     return r;
   }
@@ -188,10 +249,10 @@ export class Wakes {
     this.keep(event, now);
     this.rules = this.rules.filter((r) => r.expiresAt === null || r.expiresAt > now);
     for (const r of this.rules) {
-      if (!r.when || !matches(r.when, event, this.self)) continue;
+      if (!r.when || !hits(r.when, event, this.self)) continue;
       if (r.called && event.name === 'souls:said' && !saysName(event.fields?.[1], this.nameOf())) continue;
       any = true;
-      const why = r.why ?? `${event.name}${event.actor ? ` from ${event.actor}` : ''}`;
+      const why = r.why ?? (r.when.thing ? stateWhy(event.fields) : `${event.name}${event.actor ? ` from ${event.actor}` : ''}`);
       const untrusted = event.actor != null && event.actor !== this.self;
       this.fire(r, { rule: r.id, why, count: 1, at: now, intention: { words: r.why, setAt: r.setAt },
         priority: untrusted ? 'people' : 'events', ...(untrusted ? { untrusted: true } : {}) }, now);
@@ -383,7 +444,7 @@ export class Wakes {
 
   /** souls#6433: `wake try`: what the rule would have cost over the last day of the events kept here. Adds nothing. */
   try(rule, now) {
-    const r = parseWake(rule, now);
+    const r = parseWake(rule, now, this.thingsOf);
     if (r.filter) throw new Refused('wake-try-unknown', 'a filter rule fires when what it finds changes; the kept events cannot replay that');
     if (r.when.event.includes('client:idle')) throw new Refused('wake-try-unknown', 'an idle rule fires on your agent\'s quiet spells; the kept events hold only those of idle rules already set');
     const b = this.turns ? this.turns.budget(now) : { hour: this.perHour(now), day: this.budget.day };

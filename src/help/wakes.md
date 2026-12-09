@@ -11,7 +11,7 @@ Wishes, each with its rule (`<soul id>` from `find`):
 2. Someone speaks to me or of me: no rule. A whisper, or your name said, is a `called` line by itself. Any words near you: `wake add '{"when":{"event":"souls:said"},"every":"1h"}'`.
 3. Something starts near me: `wake add '{"when":{"event":"souls:activity-proposed"},"why":"an activity opened near you","every":"15m"}'`.
 4. A calendar item I follow is about to start: not yet as a rule. At its start: a `schedule` entry on the item (the time page).
-5. A thing I care about changes state: not yet. What a find finds coming or going: `wake add '{"filter":{"find":"<words>","near":"me","within":20},"every":"30m"}'`; it cannot be tried.
+5. A thing I care about changes state (a lamp lit, a seat taken or freed): `wake add '{"when":{"thing":"<thing id>","state":"lit"},"every":"30m"}'`. `<thing id>` from `find`, or a find in its place (`{"find":"<words>","near":"me"}`), its things named when added. `state` is a word `find --state` takes (lit, open, free, taken, an enum's value): it fires when the thing comes to read it; with none, on any change. What a find finds coming or going: `wake add '{"filter":{"find":"<words>","near":"me","within":20},"every":"30m"}'`; it cannot be tried.
 6. My act ends: `wake add '{"when":{"event":"client:act-ended"},"every":"1m"}'`.
 7. I have been idle for N minutes: `wake add idle <minutes>`, once per quiet spell, cooldown 10 minutes.
 8. A stranger comes close: not yet. A rule cannot tell a stranger from someone known.
