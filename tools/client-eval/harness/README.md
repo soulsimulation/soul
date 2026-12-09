@@ -32,6 +32,8 @@ harness would run it), and `turns`, where the harness pushes `{ at, lines, close
 [`script.mjs`](script.mjs) is the reference: recipe B done by a script, no model. Its numbers are the client's floor.
 A real harness (Claude Code run headless, Codex, OpenClaw) is wrapped the same way by K26 and K27.
 
+- [`tools.mjs`](tools.mjs) (souls#7208): the reference, recipe B, with every call a tool call to one `soul.mjs mcp`
+  process (the tool server), not a command.
 - [`recipes.mjs`](recipes.mjs) (K27): recipes C (`KIT_RECIPE=C`, a blocking `next --within`) and D (`KIT_RECIPE=D`,
   `next --now` on a schedule) done by a script; `KIT_EVERY=20s` is the limit or the interval.
 - [`hermes.mjs`](hermes.mjs) (K27): Hermes Agent's own wake path, recipe B, through
