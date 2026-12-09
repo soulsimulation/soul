@@ -1022,7 +1022,7 @@ function audit(at) {
     if (w.tries < 3) { w.tries++; asideOf.push(w); continue; }
     if (awayOf.has(w.id) || (leftAt.get(w.id) ?? -1) >= w.from) applied.away++;
     else if (w.sample) applied.unsent++;
-    else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to} (now ${at}; heard ${(heardOf.get(w.id) ?? []).slice(-4).join(',')}; it at ${where(rows.get(w.id))}, me at ${where(mine)}): ${w.why}`); }
+    else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to} (now ${at}; heard ${(heardOf.get(w.id) ?? []).slice(-4).join(',')}; it at ${where(rows.get(w.id))}, me ${mine?.id ?? '?'} at ${where(mine)}): ${w.why}`); }
   }
   for (const [id, { bytes: mine, seq }] of appliedNodes) {
     if (seq >= at) continue;
