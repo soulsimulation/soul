@@ -405,7 +405,15 @@ export async function libFor(home, version) {
  * gives each Soul handed over. #6644: `still(soul)`, when given (the client's own install, auto.mjs), is awaited right
  * before that Soul's process is stopped: true once it has no act going; false leaves the process running as it is
  * (`{soul, behind: true}`), handed over at a later check. `souls` limits the hand-over to those Souls.
+ * `within` bounds the wait for each stopped process to let go of its lock.
+ * souls#7231: the next process is started by the home's client's own `status`, and judged by that start's own word
+ * (`call` in ../daemon/client.mjs: its `ready`, or that it ended, with the patience every start has on a loaded
+ * machine), never cut at a fixed time. Cut at 10 s, a start that took 15 s on a loaded machine left its Soul with no
+ * process, and the installer put a good install back.
  */
+/** The process a daemon's lock names, or null (gone, or not written yet). */
+const lockHolder = (lock) => { try { return JSON.parse(readFileSync(lock, 'utf8')).pid ?? null; } catch { return null; } };
+
 export async function handOver(home, { within = 10_000, still = null, souls = null } = {}) {
   const moved = [], start = isServedClient(join(home, 'bin', 'eden.mjs'));
   for (const soul of soulsWithTokens(home)) {
@@ -413,12 +421,16 @@ export async function handOver(home, { within = 10_000, still = null, souls = nu
     const rt = runtimeOf(home, soul);
     if (!existsSync(rt.lock)) continue;
     if (still && !(await still(soul))) { moved.push({ soul, behind: true }); continue; }
+    const holder = lockHolder(rt.lock);
     try { await request(rt.socket, { op: 'stop' }); } catch { continue; }   // a lock left by a process that ended
-    for (const until = Date.now() + within; existsSync(rt.lock) && Date.now() < until;) await new Promise((r) => setTimeout(r, 25));
+    // souls#7231: until the stopped process lets go of its lock. A lock that names another process is the next one
+    // (a listener that moved with the home started it at once), not this one still ending: it is not waited out.
+    const ending = () => existsSync(rt.lock) && (holder === null || [holder, null].includes(lockHolder(rt.lock)));
+    for (const until = Date.now() + within; ending() && Date.now() < until;) await new Promise((r) => setTimeout(r, 25));
     if (!start) { moved.push({ soul, started: false, ok: true }); continue; }
     const env = { ...process.env, SOULS_HOME: home };
     delete env.SOULS_REPLICA_PKG;
-    const r = spawnSync(process.execPath, [join(home, 'bin', 'eden.mjs'), 'status', '--soul', soul], { encoding: 'utf8', env, timeout: within });
+    const r = spawnSync(process.execPath, [join(home, 'bin', 'eden.mjs'), 'status', '--soul', soul], { encoding: 'utf8', env });
     let status = null;
     try { status = JSON.parse(r.stdout.trim().split('\n').at(-1)); } catch { /* said nothing */ }
     moved.push({ soul, started: status?.started === true, ok: status?.ok !== false });
