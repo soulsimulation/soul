@@ -177,6 +177,9 @@ export function inScore(q, fields) {
   return best;
 }
 
+/** souls#7175: whether a name (its words) stands whole in the words: one word among them, or two or more in a row. */
+const nameStands = (q, name) => (name.length === 1 ? q.includes(name[0]) : nameIn(q, name) > 0);
+
 /** catalog.mjs `nameIn`: the length of a name of two words or more standing whole in the words, or 0. */
 export function nameIn(q, name) {
   const n = name.length;
@@ -553,6 +556,18 @@ function search(rows, asked, opts = {}) {
     return r;
   };
   const wordsOfRow = (row) => infoOf(row).w;
+  /** souls#7175: a thing is also known by the things on or in it, as a Soul's body is by what it holds (`holding`, 2):
+   *  their names ("the counter with the kettle on it", "the desk with the lamp"), at most HELD_READ of them; read only
+   *  for a thing its own words do not fit, kept for this find. */
+  const heldBy = new Map(), withHeld = (row, w) => {
+    if (w.soul || w.act || row.scale !== 'thing') return w;
+    let h = heldBy.get(row);
+    if (h === undefined) {
+      const held = [...kidsOf(row.id)].filter((k) => k && !k.soul && k.scale === 'thing' && !NAMELESS.test(k.name));
+      heldBy.set(row, (h = held.length && held.length <= HELD_READ ? { ...w, holding: held.flatMap((k) => tokensOf(k.name)) } : w));
+    }
+    return h;
+  };
   /** K16: the rows held by the places a word names. */
   const namedBy = (w) => (ins ? [...ins.places.values()].filter((g) => hit(w, placeWordsOf(g.row))) : []);
   let hidden = 0, missed = null;
@@ -565,6 +580,8 @@ function search(rows, asked, opts = {}) {
     if (!s) {
       hitBy.set(key, (s = rowsHit(x, w, new Set(), card)));
       for (const g of namedBy(w)) for (const id of ins.holds(g.id)) s.add(map.get(id));
+      // souls#7175: and the thing each is on or in, which holds the word by its contents (`withHeld`)
+      for (const row of [...s]) { const p = row?.parent != null ? map.get(row.parent) : null; if (p?.scale === 'thing') s.add(p); }
     }
     return s;
   };
@@ -605,7 +622,8 @@ function search(rows, asked, opts = {}) {
     if (acts) hits = hits ? [...hits].filter((row) => row?.members) : actRows();
     for (const row of hits ?? each()) {
       if (!row || (within && !within.has(row.id)) || mine(row)) continue;
-      const { w: own, up } = infoOf(row), w = card ? { ...own, card: own.cardWords } : named ? { ...own, use: [] } : own;
+      const got = infoOf(row), own = q.length && !score(q, got.w) ? withHeld(row, got.w) : got.w, up = got.up;
+      const w = card ? { ...own, card: own.cardWords } : named ? { ...own, use: [] } : own;
       if (filters.length && !filters.every((f) => f(row, w, up))) continue;
       // #6457: with a person word, an activity is answered when the words name what it is, not only where it is
       if (people && row.members && !q.some((word) => ACT.has(fieldOf(word, w)))) continue;
@@ -717,6 +735,16 @@ function search(rows, asked, opts = {}) {
     }
     if (!done) byCard();
   }
+  // souls#7175: a Soul named whole among words that fit it no other way ("sit with Ana", "go and find Ned"): that Soul,
+  // the other words being what to do with it (`unmatched`)
+  if (!out.length && q.length > 1 && !parts && !acts && (x || !(rows instanceof Map))) {
+    const souls = soulRows().filter((r) => !mine(r) && wordsOfRow(r).name.length && nameStands(q, wordsOfRow(r).name));
+    const said = new Set(souls.flatMap((r) => wordsOfRow(r).name)), rest = q.filter((w) => !said.has(w));
+    if (souls.length && rest.length) {
+      out = rank(q.filter((w) => said.has(w))).filter((o) => souls.includes(o.row)).sort(order);
+      if (out.length) { used = q.filter((w) => said.has(w)); unmatched = [...unmatched.filter((w) => !said.has(w)), ...rest.filter((w) => !unmatched.includes(w))]; }
+    }
+  }
   const shown = (r) => {
     if (r.part) return partShown(r);
     const { row, w, up, m } = r, at = inOf(row, up), why = whyOf(used, w, up, inside, does, is);
@@ -781,6 +809,8 @@ function search(rows, asked, opts = {}) {
   return { found, ...said, ...(out.length > limit ? { more: out.length - limit } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
 }
 
+/** souls#7175: a thing is searched by the names of the things on or in it only while it holds at most this many. */
+const HELD_READ = 40;
 /** K10: what tells tied rows apart, in the order asked: where each is, then how far. */
 const APART = ['in', 'metres'];
 /** K10: the words after which words and names say where the thing is, not what it is ("the fridge in the kitchen"). */

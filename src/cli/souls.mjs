@@ -38,6 +38,8 @@
 //                                             `help awake` (or `help listening`): the stop and each harness's way
 //   souls.mjs find <words...> [--limit n] [--kinds] [--path]   one search over the copy (--kinds: kind records too;
 //                                             --path: each answer's place path; words with " / " are one)
+//   souls.mjs resolve <words...> [--limit n]  souls#7175: an owner's words to the things meant, from the copy in one call:
+//                                             each with its path, what it is on and holds, its state and its acts as commands
 //   souls.mjs pair <world url> --name "<Name>"   asks the world's directory for a Soul: prints a link and a code for
 //                                             the owner, keeps the request and returns (N13); nothing is left running
 //   souls.mjs pair <world url> --name "<Name>" --wait [--within <s>] [--another]   souls#6416: pair, then start, in one

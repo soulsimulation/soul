@@ -85,6 +85,8 @@ async function main(argv) {
     process.on('SIGINT', end); process.on('SIGTERM', end);
     return new Promise(() => {});
   }
+  // `--only before|after`: one way (the before on a client that has no `resolve`, its tree as main left it)
+  const only = opt('--only') ? [opt('--only')] : ['before', 'after'];
   const load = { start: round(loadavg()[0]), cores: cpus().length }, results = [];
   try {
     const lost = [];
@@ -95,7 +97,7 @@ async function main(argv) {
     if (lost.length) throw new Error(`not in the copy:\n  ${lost.join('\n  ')}`);
     for (const p of SET.phrases) {
       const row = { p };
-      for (const way of ['before', 'after']) {
+      for (const way of only) {
         const r = await timed(way, p, w.ask);
         if (r.answer.ok === false) throw new Error(`${p.id} ${way}: ${JSON.stringify(r.answer).slice(0, 300)}`);
         row[way] = { ids: r.ids, calls: r.calls, ms: r.ms, outcome: judge(p, r.ids), ...(way === 'after' ? { answer: r.answer } : {}) };
@@ -107,17 +109,17 @@ async function main(argv) {
     if (!argv.includes('--keep')) rmSync(dir, { recursive: true, force: true });
   }
   load.end = round(loadavg()[0]);
-  const m = { before: measures(results.map((r) => r.before)), after: measures(results.map((r) => r.after)) };
+  const m = Object.fromEntries(only.map((k) => [k, measures(results.map((r) => r[k]))]));
   console.log(`resolve set ${SET.schema}: ${results.length} phrases on Eden; load ${load.start} to ${load.end} on ${load.cores} cores`);
   console.log('| | top-1 | top-3 | median ms | calls per ask |\n|---|---|---|---|---|');
-  for (const k of ['before', 'after']) console.log(`| ${k} | ${m[k].top1} of ${m[k].n} | ${m[k].top3} of ${m[k].n} | ${m[k].medianMs} | ${m[k].calls} |`);
-  for (const r of results) if (!r.after.outcome.top1 || !r.before.outcome.top1) {
-    const show = (ids) => ids.slice(0, 3).map((id) => `${id.replace(/^[0-9a-f]{32}-/, '')}`).join(', ') || '(none)';
-    console.log(`${r.p.id} ${r.p.class} "${r.p.q}": before ${r.before.outcome.top1 ? 'ok' : show(r.before.ids)}; after ${r.after.outcome.top1 ? 'ok' : show(r.after.ids)}; want ${r.p.accept.map((a) => a.name).join(' | ') || '(none)'}`);
+  for (const k of only) console.log(`| ${k} | ${m[k].top1} of ${m[k].n} | ${m[k].top3} of ${m[k].n} | ${m[k].medianMs} | ${m[k].calls} |`);
+  const show = (ids) => ids.slice(0, 3).map((id) => `${id.replace(/^[0-9a-f]{32}-/, '')}`).join(', ') || '(none)';
+  for (const r of results) if (only.some((k) => !r[k].outcome.top1)) {
+    console.log(`${r.p.id} ${r.p.class} "${r.p.q}": ${only.map((k) => `${k} ${r[k].outcome.top1 ? 'ok' : show(r[k].ids)}`).join('; ')}; want ${r.p.accept.map((a) => a.name).join(' | ') || '(none)'}`);
   }
   const out = opt('--write');
   if (out) writeFileSync(resolve(out), JSON.stringify({ schema: 'souls-resolve-results/1', set: SET.schema, load, measures: m,
-    phrases: results.map((r) => ({ id: r.p.id, q: r.p.q, before: { top1: r.before.outcome.top1, top3: r.before.outcome.top3, ms: round(r.before.ms), first: r.before.ids[0] ?? null }, after: { top1: r.after.outcome.top1, top3: r.after.outcome.top3, ms: round(r.after.ms), first: r.after.ids[0] ?? null } })) }, null, 1) + '\n');
+    phrases: results.map((r) => ({ id: r.p.id, q: r.p.q, ...Object.fromEntries(only.map((k) => [k, { top1: r[k].outcome.top1, top3: r[k].outcome.top3, ms: round(r[k].ms), calls: r[k].calls, first: r[k].ids[0] ?? null }])) })) }, null, 1) + '\n');
 }
 
 if (isMain(import.meta.url)) main(process.argv.slice(2)).catch((e) => { console.error(String(e?.stack ?? e)); process.exit(1); });

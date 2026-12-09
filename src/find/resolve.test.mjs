@@ -1,0 +1,91 @@
+// souls#7175: `resolve` is `find` with each answer ready to act on: its place, what it is on and holds, its state and
+// its acts as commands. On a small copy: a cafe with a counter holding a kettle, a bench with two seats, a Soul and a
+// conversation.
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { find } from './find.mjs';
+import { ACTS_SHOWN, HOLDS_SHOWN, resolved } from './resolve.mjs';
+
+const kinds = {
+  'eden:counter': { forms: {} },
+  'eden:kettle': { forms: { switch_on: { takes: {} }, pour: { takes: { into: { type: 'thing', select: { held: true } } } } } },
+  'eden:bench': { slots: { left: { posture: 'sit', admits: 'body' }, right: { posture: 'sit', admits: 'body' } }, forms: {} },
+};
+const rowsOf = (list) => new Map(list.map((r) => [r.id, r]));
+const cafe = [
+  { id: 'c-1', name: 'Cafe', kind: 'eden:room', scale: 'place', parent: null, path: ['Eden'] },
+  { id: 'c-2', name: 'cafe-counter-1', kind: 'eden:counter', scale: 'thing', parent: 'c-1', path: ['Eden', 'Cafe'], children: 1 },
+  { id: 'c-3', name: 'cafe-kettle', kind: 'eden:kettle', scale: 'thing', parent: 'c-2', path: ['Eden', 'Cafe', 'cafe-counter-1'] },
+  { id: 'c-4', name: 'window bench', kind: 'eden:bench', scale: 'thing', parent: 'c-1', path: ['Eden', 'Cafe'] },
+  { id: 'c-5', name: 'Ana', kind: 'souls:body', scale: 'soul', soul: 's_ana', parent: 'c-1', path: ['Eden', 'Cafe'] },
+];
+const ready = (words, list = cafe, opts = {}) => {
+  const rows = rowsOf(list), kids = (id) => list.filter((r) => r.parent === id);
+  return resolved(find(rows, words, { kinds, path: true, parts: true, limit: 3, ...opts }), { rows, kinds, kids });
+};
+
+test('a thing on a thing: its path, the thing it is on, and its acts as commands, walking first', () => {
+  const [k] = ready('the kettle on the cafe counter').found;
+  assert.equal(k.id, 'c-3');
+  assert.deepEqual(k.on, { id: 'c-2', name: 'cafe-counter-1' });
+  assert.equal(k.path, 'Eden / Cafe / cafe-counter-1 / cafe-kettle');
+  assert.deepEqual(k.acts, ['act c-3', 'act switch_on:c-3', 'act pour:c-3 [into=<id>]']);
+});
+
+test('a thing that holds things names them by id; a room is on nothing', () => {
+  const [c] = ready('cafe counter').found;
+  assert.equal(c.id, 'c-2');
+  assert.deepEqual(c.holds, { things: [{ id: 'c-3', name: 'cafe-kettle' }] });
+  assert.equal(c.on, undefined, 'a room is where it stands, not a thing it is on');
+});
+
+test('a seat is a ready sit, and its state says how many places are free', () => {
+  const [b] = ready('window bench').found;
+  assert.ok(b.acts.includes('act sit:c-4'), b.acts.join(', '));
+  assert.ok(b.state?.some((s) => /^free/.test(s)), JSON.stringify(b.state));
+});
+
+test('a named part: its state and the act that uses it', () => {
+  const [p] = ready('the left seat of the window bench').found;
+  assert.equal(p.id, 'c-4/left');
+  assert.equal(p.scale, 'part');
+  assert.equal(p.acts.length, 1);
+  assert.match(p.acts[0], /^act (sit|walk):c-4/);
+  assert.deepEqual(p.state, ['free']);
+});
+
+test('a Soul by name: the commands to go to it and talk with it, never its body\'s own acts', () => {
+  const [a] = ready('Ana').found;
+  assert.equal(a.id, 'c-5');
+  assert.equal(a.scale, 'soul');
+  assert.deepEqual(a.acts, ['act walk:c-5', 'converse start Ana "<words>"', 'say --to Ana "<words>"']);
+});
+
+test('nothing meant: the note and the nearest names, as find gives them', () => {
+  const r = ready('the swimming pool');
+  assert.deepEqual(r.found, []);
+  assert.match(r.note, /Nothing here/);
+});
+
+test('contents and acts are capped, the rest counted or left to inspect', () => {
+  const many = [...cafe, ...Array.from({ length: HOLDS_SHOWN + 2 }, (_, i) => ({ id: `m-${i}`, name: `cup-${i}`, kind: 'eden:cup', scale: 'thing', parent: 'c-2', path: ['Eden', 'Cafe', 'cafe-counter-1'] }))];
+  const [c] = ready('cafe counter', many).found;
+  assert.equal(c.holds.things.length, HOLDS_SHOWN);
+  assert.equal(c.holds.more, 3);
+  const busy = { ...kinds, 'eden:counter': { forms: Object.fromEntries(Array.from({ length: ACTS_SHOWN + 2 }, (_, i) => [`f${i}`, { takes: {} }])) } };
+  const rows = rowsOf(cafe), r = resolved(find(rows, 'cafe counter', { kinds: busy, path: true }), { rows, kinds: busy, kids: () => [] });
+  assert.equal(r.found[0].acts.length, ACTS_SHOWN);
+  assert.equal(r.found[0].more_acts, 'inspect c-2');
+});
+
+test('a Soul named whole among words that say what to do with it is that Soul, the rest unmatched', () => {
+  const r = ready('sit with Ana');
+  assert.equal(r.found[0]?.id, 'c-5');
+  assert.deepEqual(r.unmatched, ['sit', 'with']);
+  assert.deepEqual(ready('sit with Bo').found, [], 'no Soul of that name: nothing');
+});
+
+test('a thing is found by the things on it: the counter with the kettle', () => {
+  assert.equal(ready('the counter with the kettle on it').found[0]?.id, 'c-2');
+  assert.equal(ready('the kettle on the counter').found[0]?.id, 'c-3', 'the word wanted still decides');
+});
