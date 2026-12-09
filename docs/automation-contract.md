@@ -82,12 +82,15 @@ to exit. `next` waits through them.
 | `invite` | another Soul offers something that waits for an answer (a conversation, a carry, a give, a joint act) | no: a person addressing the Soul; listed |
 | `called` | words whispered to the Soul or saying its name, or the world's creator answering its prayer | no: a person addressing the Soul; listed |
 
-A line that should interrupt the agent's current course is marked `urgent: true`, with what to do in `try`
-(souls#7174): an owner's message no act or plan serves yet, a `called` line, an act of the agent's that the world
-refused or left unachieved (not one its own newer move or `stop` ended), a `wake`, and a `plan` stopped for the agent
-(a step refused, overdue or unconfirmed, or a wake point). Any other line has no `urgent`: it is news. An owner's new
-ask replaces the running plan in one command, `plan '<step>' ... --for <message id>`; the plan's end closes the
-message (`done` when it finished, `failed` at its end time).
+A line that needs a turn carries `try`, the one command to send (souls#7174): an owner's message no act or plan serves
+yet, an invitation, a `called` line, an act of the agent's that the world refused or left unachieved (not one its own
+newer move or `stop` ended), a `wake` and a `plan` hand-back. A default `stream` prints only those, and a fatal error;
+news (an act that ended done, the connection, words heard) comes with `--all` or `--kinds`, and in the next answer.
+An agent is never interrupted mid-step, so the owner's words also ride in band: while a message is unserved (no act
+or plan `--for` it, no `ack`), every answer to a command carries `owner` (the oldest two, with id, text and time; the
+rest counted in `more`), and a waiting command (`act --wait`, `wait`, `next`) ends when one arrives. An owner's new ask
+replaces the running plan in one command, `plan '<step>' ... --for <message id>`; the plan's end closes the message
+(`done` when it finished, `failed` at its end time).
 
 Everything that waits when a turn is given is handed together, as one delivery: the owner's messages first, then
 people, then plans and promises, then events. A delivery that holds an owner's message is free, whatever else rides

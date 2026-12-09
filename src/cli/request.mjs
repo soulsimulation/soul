@@ -550,7 +550,9 @@ export function streamRequest(rest, soul) {
   if (k.refused) return k;
   const heartbeatMs = beat === undefined ? null : durationMs(beat);
   if (beat !== undefined && heartbeatMs === null) return { refused: 'stream-heartbeat', detail: '--heartbeat <duration>: 10s to 24h, as 90s, 25m or 1h' };
-  return { req: { op: 'stream', stream: { kinds: k.kinds, hold: !noHold, next, replay: !noReplay, heartbeatMs } }, soul };
+  // souls#7174: with no --kinds and no --all, only the lines that need a turn (those with a `try`)
+  const turns = !all && kindsWords === undefined;
+  return { req: { op: 'stream', stream: { kinds: k.kinds, hold: !noHold, next, replay: !noReplay, heartbeatMs, ...(turns ? { turns } : {}) } }, soul };
 }
 
 /**

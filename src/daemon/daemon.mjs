@@ -177,7 +177,7 @@ import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
-import { STREAM_KINDS, lineOf, listeningOf, mailLine, setListening, wakeLine } from './stream-lines.mjs';
+import { STREAM_KINDS, lineOf, listeningOf, mailLine, needsTurn, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { NextQueue, cutToFit } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { rankedArgs, receivedParams } from './ranked.mjs';
@@ -461,10 +461,11 @@ function endLine(req, sequence) {
 // souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
 const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
 const lineCtx = () => ({ name: givenName(), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded });
-/** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number. */
-function streamLines(since, kinds) {
+/** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
+ *  `turns` (souls#7174: a default stream) only those that need a turn. */
+function streamLines(since, kinds, turns = false) {
   const ctx = lineCtx();
-  return logged.filter((e) => e.n > since).flatMap((e) => { const l = lineOf(e, ctx); return l && kinds.has(l.kind) ? [{ ...l, n: e.n }] : []; });
+  return logged.filter((e) => e.n > since).flatMap((e) => { const l = lineOf(e, ctx); return l && kinds.has(l.kind) && (!turns || needsTurn(l)) ? [{ ...l, n: e.n }] : []; });
 }
 // K25 (#6076): the queue `next` hands from, saved with the Soul's state (next-queue.mjs). The newest `next` listener
 // wins: an older one still waiting ends at its read (`superseded`). A delivery keeps the owner's presence for its turn.
@@ -490,6 +491,15 @@ function listDelivery(lines) {
 }
 /** The queue's view of this daemon's messages: which are open here, and which an act serves. */
 const queueOpts = (o) => ({ ...o, open: (m) => mail.has(m), serving: (m) => servedNow().has(m) });
+/** souls#7174: the owner's messages no act or plan serves and no note answered, for every answer's `owner`: the oldest
+ *  two with id, text and time, the rest counted, and the command that serves one. Null when none. */
+const notedMail = new Set(); // messages an interim `ack` (no --close) answered
+function ownerOf() {
+  const served = servedNow(), open = [...mail.values()].filter((m) => !served.has(m.id) && !notedMail.has(m.id));
+  if (!open.length) return null;
+  const first = open.slice(0, 2).map((m) => ({ id: m.id, text: String(m.text).slice(0, 500), at: m.at }));
+  return { messages: first, ...(open.length > 2 ? { more: open.length - 2 } : {}), try: `serve it before anything else: ${serveOf(first[0].id)}` };
+}
 /** The owner's messages served now: by an act, or by the plan set for one (souls#7174) while it runs or waits. */
 function servedNow() {
   const out = new Set(serving.values()), p = plans.plan;
@@ -917,6 +927,7 @@ function closeMail(id, state, outcome) {
   readMail.delete(id);
   toldRead.delete(id);
   replyOf.delete(id);
+  notedMail.delete(id);
   closedMail.set(id, state);
   if (closedMail.size > 200) closedMail.delete(closedMail.keys().next().value);
   if (nextQueue.closed(id)) saveNext(); // K25: closed once, never handed again
@@ -2056,6 +2067,7 @@ async function answer(req, conn = null) {
         // later `act --for` or `ack --close` closes it. It goes to the owner's view sockets alone, never the directory.
         const line = JSON.stringify({ note: { id, reply } });
         if (ws && signedIn) ws.send(line); else closes.push(line);
+        notedMail.add(id); // souls#7174: answered for now: no longer in every answer's `owner`
         return { ok: true, acked: id, reply, open: true, sent: signedIn,
           next: `still open: act <act> --for ${id}, or ack ${id} "<reply>" --close done|failed`, ...ageNow() };
       }
@@ -2200,7 +2212,7 @@ async function answer(req, conn = null) {
         // K25: the messages the queue gives a new stream: not those taken, nor those `next` handed and not yet taken.
         if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine(m, { serving: served.has(m.id), replay: true })), true));
         if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
-      } else if (!replay) lines = streamClaims(streamLines(since, kinds), false);
+      } else if (!replay) lines = streamClaims(streamLines(since, kinds, req.turns === true), false);
       const gone = () => conn?.destroyed === true;
       let handed = gone() || !kinds.has('wake') ? [] : handWakes();
       readerOpened();
@@ -2209,7 +2221,7 @@ async function answer(req, conn = null) {
           let w;
           await new Promise((ok) => { const t = setTimeout(ok, Math.max(until - Date.now(), 0)); w = () => { clearTimeout(t); ok(); }; wakers.push(w); streamStops.push(w); });
           streamStops = streamStops.filter((x) => x !== w);
-          lines = streamClaims(streamLines(since, kinds), false);
+          lines = streamClaims(streamLines(since, kinds, req.turns === true), false);
           handed = gone() || !kinds.has('wake') ? [] : handWakes();
         }
       } finally { readerClosed(); listened(); }
@@ -2712,6 +2724,11 @@ const server = createServer((c) => {
             const { changed } = out; delete out.changed;
             out.clientNowUtc = new Date().toISOString();
             if (changed !== undefined) out.changed = changed;
+          }
+          // souls#7174: the owner's words ride in band: while a message is unserved, every answer to the agent says so
+          if (!check && !['stream', 'next', 'stop'].includes(op) && !asked?.quiet && out && typeof out === 'object') {
+            const owner = ownerOf();
+            if (owner) { const { changed } = out; delete out.changed; out.owner = owner; if (changed !== undefined) out.changed = changed; }
           }
 
           // Every answer carries its age (R10); each but stats's is traced with the bytes it prints, and a refusal's
