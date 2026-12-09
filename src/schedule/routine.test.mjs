@@ -11,6 +11,7 @@ import { requestOf } from '../cli/request.mjs';
 import { scheduleAddArgs } from '../cli/souls.mjs';
 import { addEntry, due, listed, markOf, nextOccurrence, parseLine, pruneOccurrences, readSchedule, removeEntry, shown } from './schedule.mjs';
 import { planRunner } from './plan-run.mjs';
+import { occurrenceBlock } from './plan.mjs';
 import { nextWeekly } from './world.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-7159-'));
@@ -28,7 +29,7 @@ test('a routine is one schedule line: a name, a repeating when and a plan; remov
   assert.match(readFileSync(file, 'utf8'), /^- s1 · every day 08:00 · plan \["act walk:cafe","wait 20m","act 'walk:reading room'"\] · set \S+ · name morning$/m);
   const often = addEntry(file, { when: 'every 2m', does: 'plan ["act wave"]', name: 'often', tellEnd: true }, T0);
   assert.equal(often.interval, 2 * M);
-  assert.deepEqual(shown(often), { setAt: new Date(T0).toISOString(), id: 's2', every: '2m', name: 'often', plan: ['act wave'], tellEnd: true, missed: 'tell' });
+  assert.deepEqual(shown(often), { setAt: new Date(T0).toISOString(), id: 's2', every: '2m', name: 'often', plan: ['act wave'], tellEnd: true, refused: 'skip', missed: 'tell' });
   assert.equal(shown(r).every, 'day 08:00');
   assert.throws(() => addEntry(file, { when: 'every 1h', does: 'plan ["act wave"]', name: 'morning' }, T0), { code: 'routine-name-taken' });
   assert.throws(() => addEntry(file, { when: 'every 1h', does: 'plan []', name: 'x' }, T0), { code: 'do-plan-steps' });
@@ -80,15 +81,16 @@ test('every day HH:MM is the next such moment on the published calendar, a day a
   assert.equal(nextWeekly(daily, cal, 0, 8 * H), DAY + 8 * H, 'after the one taken: a day on');
 });
 
-test('a routine\'s run wakes no one at its end unless it asks; a refused step is handed back, naming the routine', async () => {
+test('a routine\'s run wakes no one at its end unless it asks; a refused step skips the run, or with refused wake is handed back', async () => {
   const world = { now: T0, sequence: 10 };
-  const items = [];
+  const items = [], skipped = [];
   const runner = planRunner(join(dir, 'plan.json'), 's_me', {
     now: () => world.now, paused: () => false,
     check: async (acts) => ({ keep: acts.filter((a) => !a.startsWith('bad:')).map((a) => ({ verb: a })), dropped: acts.filter((a) => a.startsWith('bad:')).map((a) => ({ reason: `${a} is not here` })) }),
     send: () => ({ sequence: ++world.sequence }),
     numbers: () => ({ sequence: world.sequence, sent: world.sequence, unanswered: [] }),
     achieved: (a) => a === 1, worldDeadline: () => null, filter: () => null, handBack: (item) => items.push(item), log: () => {},
+    skipped: (r) => skipped.push(r),
   });
   const settle = () => new Promise((r) => setImmediate(r));
   const run = async (routine, steps) => {
@@ -108,8 +110,39 @@ test('a routine\'s run wakes no one at its end unless it asks; a refused step is
   await settle(); await settle();
   assert.deepEqual(items.map((i) => [i.plan.routine, i.plan.status]), [['told', 'done']]);
   world.now += M;
-  await run({ name: 'quiet', entry: 's1' }, ['act bad:cup']);
-  assert.deepEqual(items.slice(1).map((i) => [i.plan.routine, i.plan.status, i.plan.reason]), [['quiet', 'paused', 'stopped-locally']]);
+  // souls#7216: refused, by default the run is skipped: counted and listed, no hand-back, and the next run starts
+  world.now += M;
+  const skippedId = await run({ name: 'quiet', entry: 's1' }, ['act bad:cup', 'act wave']);
+  assert.equal(runner.plan.status, 'skipped');
+  assert.deepEqual(items.length, 1, 'no turn for a skipped run');
+  assert.deepEqual(skipped.map((r) => [r.routine, r.plan, r.step, r.reason]), [['quiet', skippedId, 1, 'stopped-locally']]);
+  assert.throws(() => runner.op({ do: 'go' }), { code: 'plan-none' }, 'a skipped run is over');
+  world.now += M;
+  await run({ name: 'quiet', entry: 's1', refused: 'skip' }, ['act wave']);
+  runner.answered({ sequence: world.sequence, answer: 1 });
+  await settle(); await settle();
+  assert.equal(runner.plan.status, 'done', 'the next repeat runs');
+  // with refused wake (or stop), the run pauses and is handed back, naming the routine, as before
+  world.now += M;
+  await run({ name: 'loud', entry: 's3', refused: 'wake' }, ['act bad:cup']);
+  assert.deepEqual(items.slice(1).map((i) => [i.plan.routine, i.plan.status, i.plan.reason]), [['loud', 'paused', 'stopped-locally']]);
+  assert.equal(skipped.length, 1);
+});
+
+test('souls#7216: refused skip|stop|wake is a routine\'s option, written only when not the default', () => {
+  const file = fileOf();
+  const a = addEntry(file, { when: 'every 5m', does: 'plan ["act wave"]', name: 'a' }, T0);
+  const b = addEntry(file, { when: 'every 5m', does: 'plan ["act wave"]', name: 'b', refused: 'stop' }, T0);
+  assert.deepEqual([a.refused, shown(a).refused, b.refused, shown(b).refused], [undefined, 'skip', 'stop', 'stop']);
+  assert.doesNotMatch(a.line, /refused/);
+  assert.match(b.line, / · refused stop$/);
+  assert.throws(() => parseLine(`${b.line.replace('refused stop', 'refused later')}`), { code: 'entry-refused' });
+  assert.throws(() => addEntry(file, { when: 'every 5m', does: 'act wave', refused: 'wake' }, T0), { code: 'entry-option' });
+  const r = requestOf(['rule', 'add', 'every 5m', 'act wave', 'wait 2s', '--name', 'c', '--refused', 'wake']);
+  assert.deepEqual([r.steps, r.name, r.refused], [['act wave', 'wait 2s'], 'c', 'wake']);
+  assert.equal(requestOf(['rule', 'add', 'every 5m', 'act wave', 'wait 2s', '--refused', 'often']).refused, 'rule-usage');
+  assert.equal(requestOf(['rule', 'add', 'every 5m', 'act', 'wave', '--refused', 'stop']).refused, 'rule-usage', 'for steps only');
+  assert.equal(requestOf(['rule', 'add', 'every 5m', 'act wave', 'wait 2s']).refused, undefined);
 });
 
 test('wake add on a calendar item is a schedule entry on it; routine parses its words', () => {
@@ -120,4 +153,29 @@ test('wake add on a calendar item is a schedule entry on it; routine parses its 
   const r = requestOf(['routine', 'add', 'morning', 'every day 08:00', 'act walk:cafe', '--tell-end']);
   assert.deepEqual([r.local, r.sub, r.args, r.tellEnd], ['routine', 'add', ['morning', 'every day 08:00', 'act walk:cafe'], true]);
   assert.deepEqual([requestOf(['routine']).sub, requestOf(['routine', 'remove', 'morning']).args], ['list', ['morning']]);
+});
+
+test('souls#7216: with refused stop, a run paused at a refused step holds the routine\'s next repeats until the agent goes on or stops it', async () => {
+  const world = { now: T0, sequence: 10 }, items = [];
+  const runner = planRunner(join(dir, 'plan-stop.json'), 's_me', {
+    now: () => world.now, paused: () => false,
+    check: async (acts) => ({ keep: acts.filter((a) => !a.startsWith('bad:')).map((a) => ({ verb: a })), dropped: acts.filter((a) => a.startsWith('bad:')).map((a) => ({ reason: 'not here' })) }),
+    send: () => ({ sequence: ++world.sequence }), numbers: () => ({ sequence: world.sequence, sent: world.sequence, unanswered: [] }),
+    achieved: (a) => a === 1, worldDeadline: () => null, filter: () => null, handBack: (item) => items.push(item), log: () => {}, skipped: () => assert.fail('not skipped'),
+  });
+  const settle = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); };
+  assert.equal(occurrenceBlock(null, 's1'), null, 'no plan: it starts');
+  runner.op({ do: 'set', steps: ['act bad:cup'], routine: { name: 'r', entry: 's1', refused: 'stop' } });
+  await settle();
+  const id = runner.plan.id;
+  assert.deepEqual([runner.plan.status, items.length], ['paused', 1], 'handed back, a turn');
+  assert.deepEqual(occurrenceBlock(runner.plan, 's1'), { held: id }, 'its next repeat is held');
+  assert.deepEqual(occurrenceBlock(runner.plan, 's2'), { busy: id }, 'another routine is busy, as before');
+  const wake = { ...runner.plan, routine: { ...runner.plan.routine, refused: 'wake' } };
+  assert.equal(occurrenceBlock(wake, 's1'), null, 'with wake the next repeat replaces it');
+  runner.op({ do: 'stop' });
+  assert.equal(occurrenceBlock(runner.plan, 's1'), null, 'stopped by the agent: the following repeat starts');
+  const e = parseLine(`- s1 · every 5m · plan ["act wave"] · set ${new Date(T0).toISOString()} · name r · refused stop`);
+  const [held] = listed({ entries: [e], bad: [] }, { [`${e.key}#${T0 + 5 * M}`]: { at: T0 + 5 * M, held: id } }, T0 + 5 * M).entries;
+  assert.deepEqual([held.status, held.held], ['held', id], 'routine lists it held');
 });
