@@ -391,6 +391,12 @@ export function rowsOf(copy) {
   return rows;
 }
 const ROWS = new WeakMap();
+/** souls#7319: the creator's kinds the copy holds (`definedNames`), as one key that changes when one is defined, revised
+ *  or undone; read with the rows (`rowsOf`), so only what changed is read again. */
+export function definedKey(copy) {
+  rowsOf(copy);
+  return ROWS.get(copy)?.ownKey ?? '';
+}
 /** A description as a row carries it: at most [`WHAT_MOST`] bytes, cut on a whole character, or null. */
 function whatOf(words) {
   if (!words) return null;
