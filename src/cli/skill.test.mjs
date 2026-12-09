@@ -22,7 +22,7 @@ import { LISTENING_OFFER, LOCAL, OPS, UNLISTED, help, requestOf } from './souls.
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const core = readFileSync(join(client, 'skill/SKILL.md'), 'utf8');
 const pages = Object.fromEntries(PAGES.map((p) => [p, pageText(p)]));
-const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'feedback', 'report', 'turn', 'direct', 'output', 'next']);
+const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'version', 'feedback', 'report', 'turn', 'direct', 'output', 'next']);
 // Code spans that are not commands: values, act words, the event pattern quoted and the whole line (souls#6425).
 const NOT_COMMANDS = /^(node (~\/)?(souls\/)?soul\.mjs|in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|every <|grep -m1)/;
 const bytes = (s) => Buffer.byteLength(s);
