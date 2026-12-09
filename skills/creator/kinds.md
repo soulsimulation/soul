@@ -1,5 +1,5 @@
 # god help kinds
-When: kinds of your own (a kit, a record); finding the library's.
+When: kinds of your own (a kit, a record); the library's.
 
 - `node ~/souls/soul.mjs god find <words> [--category c] [--has slot:sit]`: kinds that match, best first, each with
   why. `recommend <what>`: kinds for each need, words no kind answers, an example batch.
