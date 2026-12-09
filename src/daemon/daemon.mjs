@@ -227,7 +227,7 @@ import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
 import { converse, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
-import { CHECK_EVERY_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
+import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice } from '../upgrade/auto.mjs';
 export { nowLine } from './ops-prayers.mjs';
 
@@ -1724,7 +1724,7 @@ const confirmWait = () => CONFIRM_EVERY_MS - CONFIRM_SPREAD_MS / 2 + Math.random
 let confirmAfter = confirmWait();
 
 /**
- * #6436: a running client keeps itself current. At each sign-in and every CHECK_EVERY_MS / 2, the home's site is asked what
+ * #6436: a running client keeps itself current. At each sign-in and every CHECK_TICK_MS, the home's site is asked what
  * it serves (the answer kept for the whole home, served.mjs `clientUpdate`; at a sign-in, an answer kept from before it
  * is asked again, souls#6840: a world restarted on a newer client is heard of at once); a newer client is installed by one
  * detached process per home (auto.mjs), never inside this one. A check that fails says nothing. A client run from
@@ -1736,8 +1736,9 @@ function updateCheck(since = null) {
   // has it handed over once none is.
   clientUpdate({ home, version: CLIENT.version, since }).then((u) => { if (!stopping) afterCheck(home, CLIENT.version, u?.to ?? null, { idle: !going.length }); }, () => {});
 }
-// At half the interval the check kept is asked again: a world's new client is seen within CHECK_EVERY_MS * 1.5.
-setInterval(() => updateCheck(), CHECK_EVERY_MS / 2).unref();
+// souls#6839: the kept check is looked at every CHECK_TICK_MS and asked again once older than CHECK_EVERY_MS (40 s):
+// a world's new client is seen within CHECK_EVERY_MS + CHECK_TICK_MS, with one request per home in that time.
+setInterval(() => updateCheck(), CHECK_TICK_MS).unref();
 /** #6436: what the client's own install did, told once per home on the first delivery after it: never a delivery alone. */
 function told(lines) { try { const l = claimNotice(home); if (l) lines.push(l); } catch { /* told by the next */ } }
 

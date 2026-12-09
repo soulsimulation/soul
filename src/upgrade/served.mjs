@@ -90,9 +90,16 @@ export function standingOf({ have, haveLine, soulClient, world, kitProtocol = KI
   if (to && known && (haveLine !== undefined && haveLine !== 'soul' ? to !== have : newer(to, have))) {
     return { standing: 'behind', say: `This world recommends client ${to}: run ${run} to take it (your Souls and memory are kept).`, to, ...(floor ? { floor } : {}) };
   }
+  // souls#7088: a client never goes back by itself; one newer than its world serves stays, and says so.
+  if (to && known && (haveLine === undefined || haveLine === 'soul') && newer(have, to)) {
+    return { standing: 'ahead', say: olderServed(have, to), to, ...(floor ? { floor } : {}) };
+  }
   if (!to && !floor) return { standing: 'unknown', say: 'This client has not heard from its world: run `version` again when the world answers.' };
   return { standing: 'current', say: 'This client is the one its world recommends: nothing to do.', ...(floor ? { floor } : {}) };
 }
+
+/** souls#7088: the one line that says why a served client older than the one in use is not installed. */
+export const olderServed = (have, served) => `This home's client ${have} is newer than the ${served} its world serves, so ${served} is not installed: a client never goes back by itself. Nothing to do; \`${commandPrefix()} upgrade --rollback\` goes back only if the owner asks.`;
 
 /**
  * souls#6435: whether the home installs a client from `site`: https or this machine (as auto.mjs's `trustedSite`), and
@@ -324,7 +331,7 @@ export function clientVersions(home) {
 
 /**
  * `version`, with no daemon: `clientVersions` after asking the site what it serves now (#6190: never the kept check,
- * which said an old version for up to 10 minutes, after an upgrade too; the answer is kept for `status`), and `behind`
+ * which could say an old version for as long as it was kept, after an upgrade too; the answer is kept for `status`), and `behind`
  * when the site serves a client newer than the one in use. `version` is the running copy's. souls#6435: and where the
  * client stands (`standing`, `say`: `standingOf`), and `heldBy`, the world that keeps the home on an older client.
  */
@@ -453,8 +460,10 @@ async function bundleStep({ home, version, within, still = null }) {
   // the version the owner passed over (`skippedClient`) is taken all the same.
   if (!c || !servedIsNewer(home, c.version, have) || (c.version === cfg.skippedClient && !under)) {
     await libFor(home, have).catch(() => null);
-    const refreshed = refreshCopies(home);
-    return { current: true, version: have, served: c?.version ?? answers[0].soulClient.version, ...held, ...(refreshed.length ? { refreshed } : {}) };
+    const refreshed = refreshCopies(home), served = c?.version ?? answers[0].soulClient.version;
+    // souls#7088: a served client older than the one in use (same line) is refused, with the line saying why.
+    const back = X_Y_Z.test(served ?? '') && X_Y_Z.test(have ?? '') && !offLine(home) && newer(have, served) ? { refused: 'upgrade.older-served', say: olderServed(have, served) } : {};
+    return { current: true, version: have, served, ...back, ...held, ...(refreshed.length ? { refreshed } : {}) };
   }
   const now = install(home, site, c, await fetchChecked(w.from, c));
   return { upgraded: { from: have, to: now.client }, kept: now.previousClient ?? null, ...held, handedOver: await handOver(home, { still }) };
@@ -464,7 +473,12 @@ async function bundleStep({ home, version, within, still = null }) {
 // first). `status` and `look` say `update` too: they ask the home's site what it serves (souls.mjs), not the platform
 // feed, which is read every 6 h.
 // #6436: SOULS_CLIENT_CHECK_MS is a test's shorter interval (at least 1 s), nothing else.
-export const CHECK_EVERY_MS = Math.max(Number(process.env.SOULS_CLIENT_CHECK_MS) || 10 * 60_000, 1000), CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
+// souls#6839/#7088: the site's answer is kept 40 s, so a home asks its site at most once in 40 s, however many Souls and
+// commands it has; each running process looks at the kept answer every CHECK_TICK_MS (a file read, no request), so a
+// newer client is seen within CHECK_EVERY_MS + CHECK_TICK_MS of being served (45 s) and installed and handed over a few
+// seconds later: the running client and its listener are on it within 60 s (served/forward.test.mjs asserts it).
+export const CHECK_EVERY_MS = Math.max(Number(process.env.SOULS_CLIENT_CHECK_MS) || 40_000, 1000), CHECK_WITHIN_MS = 1500, UPGRADE_ASK_WITHIN_MS = 5000;
+export const CHECK_TICK_MS = Math.min(5000, Math.max(250, Math.floor(CHECK_EVERY_MS / 4)));
 /** #6436: what the running client's own install did last (auto.mjs). */
 export const AUTO_RECORD = join('upgrade', 'auto.json');
 
@@ -537,7 +551,7 @@ export async function revertServed(home, { from, to, still = null }) {
 
 /**
  * `{from, to}` when the home's site serves a newer client than the one in use, the one `upgrade` would install; else
- * null. The site's answer, or that it gave none, is kept in `.client-check.json` for 10 minutes, so a session costs one
+ * null. The site's answer, or that it gave none, is kept in `.client-check.json` for CHECK_EVERY_MS (40 s), so a session costs one
  * small request; a check that fails, or takes longer than `within`, says nothing. `fresh` asks the site whatever is kept;
  * `since` asks it when the answer kept is older than that time (souls#6840: a sign-in, so a process started under a world
  * that serves a newer client since the last check hears of it at once, not up to 15 minutes later).

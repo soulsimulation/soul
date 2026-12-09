@@ -230,7 +230,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_PKG, call as daemonCall, request as daemonRequest } from '../daemon/client.mjs';
 import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { worldOf } from '../pair/address.mjs';
@@ -245,6 +245,7 @@ import { runView } from '../view/view.mjs';
 import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
 import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
 import { clientUpdate, clientVersions, keptStanding, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
+import { behindHome, claimNotice } from '../upgrade/auto.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
 import { joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
@@ -748,6 +749,28 @@ async function keepToFloor(home, argv, named) {
   return new Promise((ok) => child.on('close', (code) => ok(code ?? 1)));
 }
 
+/** souls#6839: what a listener hands the client it moves to, in this process (the stream's id, session, printed mail). */
+const STREAM_CARRY = Symbol.for('souls.stream.carry'), STREAM_MOVES = Symbol.for('souls.stream.moves');
+/**
+ * souls#6839/#7088: the listener moves to the home's client in this process: the same command line runs from the home's
+ * `bin/eden.mjs` (its loader unpacks it and imports its own command), with what this stream carries. One process, no
+ * child: the app that started the listener keeps reading the same output, and each later client moves it again.
+ */
+async function moveListener(home, argv, carry) {
+  globalThis[STREAM_CARRY] = carry;
+  // The library this client's loader chose is its own; the new client's loader chooses its own.
+  if (process.env.SOULS_REPLICA_PKG?.startsWith(join(home, 'bin', 'lib'))) delete process.env.SOULS_REPLICA_PKG;
+  const file = join(home, 'bin', 'eden.mjs');
+  process.argv.splice(1, Infinity, file, ...argv);
+  // A fresh module each move (a revert can move it back to a client this process ran before).
+  const n = globalThis[STREAM_MOVES] = (globalThis[STREAM_MOVES] ?? 0) + 1;
+  await import(`${pathToFileURL(file).href}?moved=${encodeURIComponent(carry.moved.to)}-${n}`);
+  // The moved stream ends the process itself; one that never started (the home's client could not run it) says so.
+  process.stdout.write(JSON.stringify({ v: 1, kind: 'error', code: 'listener-not-moved', fatal: true, soul: null,
+    detail: `the home's client ${carry.moved.to} did not take this listener over: run the listen command again` }) + '\n');
+  process.exit(1);
+}
+
 if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands.
   const { serveLocal } = await import('../mcp/local.mjs');
@@ -840,7 +863,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (answer.step === 'approve-login') process.stderr.write(`Approve one login for this computer, for the whole cast: open this link signed in, and check it shows the code ${answer.code}:\n${answer.link}\n`);
       out(answer); process.exit(exit);
     }
-    // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 10 min.
+    // A session's first commands say when the home's site serves a newer client: asked beside the daemon, kept 40 s.
     // A failing answer (daemon-not-started) carries it too. souls#6430: `pending` is a chat's one first command, so it
     // asks too (never `pending --check`, which prints nothing); `run` names the command that installs it.
     const asksSite = ['status', 'look'].includes(req?.op) || (req?.op === 'pending' && req.list);
@@ -960,9 +983,18 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const controller = new AbortController(), stop = () => controller.abort();
         for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.once(s, stop);
         process.stdout.on('error', stop); // EPIPE: whoever read the stream has gone
+        // souls#6839/#7088: a listener the home's client handed on (`moveListener`) goes on where it left off.
+        const carried = globalThis[STREAM_CARRY] ?? null;
+        delete globalThis[STREAM_CARRY];
+        if (carried?.moved) { try { claimNotice(home); } catch { /* the daemon tells it */ } }
         const code = await stream(ask, (l) => process.stdout.write(JSON.stringify(l) + '\n'), { ...req.stream, soul, signal: controller.signal, patienceMs: DAEMON_PATIENCE_MS,
-          update: req.stream.kinds.includes('update') ? clientUpdate({ home }).catch(() => null) : null });
-        process.exit(code);
+          update: req.stream.kinds.includes('update') ? clientUpdate({ home }).catch(() => null) : null,
+          moved: () => (RUNNING ? behindHome(home, RUNNING) : null), carried, running: RUNNING });
+        if (typeof code === 'object' && code?.moved) {
+          for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.removeListener(s, stop);
+          process.stdout.removeListener('error', stop);
+          if (!controller.signal.aborted) await moveListener(home, given, { ...code.carry, moved: { from: RUNNING, to: code.moved } });
+        } else process.exit(code);
       }
       // #5375: `join` and `carry open` are several steps, each waited for to its end, in one call.
       // #5670: a step of these waits to its end whatever arrives (a crew is never left half-formed); the message waits
