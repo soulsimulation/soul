@@ -776,32 +776,37 @@ test('souls#6477 A4: leave with no id leaves a dance floor, an offered dance, a 
   assert.equal((await joinSteps(no.ask, { activity: crew, leave: true }, no.end)).note, `not left: the carry (${crew}) is as it was`);
 });
 
-test('souls#6477 A6: a role\'s part is sent once after the join when its while holds; not sent, next names it and when; none, nothing more', async () => {
+test('souls#7120: after a join the client sends no act of its own for the role\'s part; the answer says the world keeps it, and when', async () => {
   const FLOOR = structuredClone(entryAt('together/dance_floor.json'));
   FLOOR.roles.dancer.part = { act: 'dance', while: { field: 'playing', is: true }, on_beat: true };
   assert.deepEqual(rolesOf(FLOOR).find((r) => r.role === 'dancer').part, { act: 'dance', while: { field: 'playing', is: true } });
   const floor = id(50), plan = { ok: true, thing: floor, word: 'dance floor', role: 'dancer', place: 'dancer', form: 'join_the_dance', act: [`join_the_dance:${floor}`, 'spot=on_the_floor'], part: { act: 'dance', while: { field: 'playing', is: true } } };
-  const run = async (holds, act = { ok: true, phase: 'done', sequence: 4 }, p = plan) => {
-    const d = recorder((r) => (r.step === 'plan' ? p : r.step === 'part' ? { ok: true, holds } : r.acts?.[0] === 'dance' ? act : { ok: true, phase: 'done', sequence: 3 }));
+  const run = async (holds, p = plan) => {
+    const d = recorder((r) => (r.step === 'plan' ? p : r.step === 'part' ? { ok: true, holds } : { ok: true, phase: 'done', sequence: 3 }));
     return { a: await joinSteps(d.ask, { activity: floor }, d.end), asked: d.asked };
   };
-  const on = await run(true, { ok: true, phase: 'running', stillRunning: true, sequence: 4 });
-  assert.deepEqual(on.a.part, { act: 'dance', sent: true, sequence: 4 }, 'a dance that runs on is sent');
+  // the join's one act, then only a read of the floor's field: no act after it, music on or off
+  const on = await run(true);
+  assert.deepEqual([on.a.ok, on.a.joined, on.a.to_go], [true, floor, `leave ${floor}`]);
+  assert.deepEqual(on.a.part, { act: 'dance', by: 'the world', while: 'playing is true at the dance floor', now: true });
   assert.deepEqual(on.asked.slice(1), [{ op: 'act', acts: [`join_the_dance:${floor}`, 'spot=on_the_floor'] },
-    { op: 'join', step: 'part', activity: floor, field: 'playing', is: true }, { op: 'act', acts: ['dance'] }], 'once, after the join');
+    { op: 'join', step: 'part', activity: floor, field: 'playing', is: true }], 'the join, then no act');
   assert.equal(commandIn(on.a.next), 'wait');
+  assert.match(on.a.next, /the world keeps you doing dance while playing is true at the dance floor, and stops it when not/);
   const off = await run(false);
-  assert.deepEqual(off.a.part, { act: 'dance', sent: false, while: 'playing is true at the dance floor' });
-  assert.match(off.a.next, /once playing is true at the dance floor, `act dance`; until then hold `wait`/);
-  assert.equal(off.asked.filter((r) => r.acts?.[0] === 'dance').length, 0, 'never sent while the music is off');
-  const none = await run(true, undefined, { ...plan, part: undefined });
+  assert.deepEqual(off.a.part, { act: 'dance', by: 'the world', while: 'playing is true at the dance floor', now: false });
+  assert.match(off.a.next, /while playing is true at the dance floor \(not now\)/);
+  assert.equal(commandIn(off.a.next), 'wait');
+  // a part with no while: still the world's, nothing read, nothing sent
+  const always = await run(false, { ...plan, part: { act: 'dance' } });
+  assert.deepEqual(always.a.part, { act: 'dance', by: 'the world' });
+  assert.equal(always.asked.length, 2, 'the plan and the join only');
+  const none = await run(true, { ...plan, part: undefined });
   assert.equal(none.a.part, undefined);
   assert.equal(none.asked.length, 2, 'the plan and the join only');
+  for (const r of [on, off, always, none]) assert.equal(r.asked.filter((q) => q.op === 'act' && !String(q.acts?.[0]).startsWith('join_the_dance:')).length, 0, 'no client-sent act after the join');
   // the copy holds a bool field as 1 or 0 (a local Eden's dance hall: `playing` 1 once its DJ plays)
   assert.deepEqual([fieldIs(1, true), fieldIs(0, false), fieldIs(true, true), fieldIs(0, true), fieldIs(undefined, true), fieldIs('on', 'on')], [true, true, true, false, false, true]);
-  // a part with no while is sent; a refused act is said, the join stands
-  const always = await run(false, { ok: false, code: 'resource-held' }, { ...plan, part: { act: 'dance' } });
-  assert.deepEqual([always.a.ok, always.a.part], [true, { act: 'dance', sent: false, code: 'resource-held' }]);
 });
 
 test('souls#6710: an enter form still going when the wait ends has not joined: no joined, no part act; a leave still going has not left', async () => {
