@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { HTML, CSS } from './dashboard-assets.mjs';
 import { AUTOMATION_HTML } from './automation.mjs';
+import { LOG_CSS, LOG_HTML } from './log-page.mjs';
 const asset = (name) => readFileSync(new URL(name, import.meta.url));
 // #6084: `idleMs`, when given, closes the page that long after its last request, so one left in the background ends.
 // #6110: `map(soul)`, when given, answers `/api/map?soul=<id>` (./map-read.mjs); the page's map script is always served.
@@ -11,7 +12,10 @@ const asset = (name) => readFileSync(new URL(name, import.meta.url));
 // a moment picked to film (`POST /api/film`) and a kept picture (`/api/recording?soul=&record=`, read by the page as a blob).
 // souls#6440: and, with `clip` and `clipOf`, a clip of a row of `moments` (`POST /api/clip`, one at a time: another asked
 // while one is being made answers `busy`) and a kept clip (`/api/clip?soul=&row=`, a WebM read by the page as a blob).
-export async function startDashboard({ read, cancel, automation = null, idleMs = null, map = null, recordings = null }) {
+// souls#7173: `log`, when given ({read, trace}), serves the Log page (`/log`): `GET /api/log` is `read()`
+// (./log-data.mjs), and `POST /api/trace` names the owner's agent session file to show beside it (`trace.set(path)`,
+// ./agent-trace.mjs; null forgets it). The page and the trace file are read on this machine only.
+export async function startDashboard({ read, cancel, automation = null, idleMs = null, map = null, recordings = null, log = null }) {
   const token = randomBytes(32).toString('hex');
   let origin, idle = null, clipping = false;
   const rest = () => { if (!idleMs) return; clearTimeout(idle); idle = setTimeout(() => { server.close(); server.closeAllConnections(); }, idleMs); idle.unref(); };
@@ -30,12 +34,20 @@ export async function startDashboard({ read, cancel, automation = null, idleMs =
     if (req.method === 'GET' && path === '/map-app.mjs') return send(200, asset('map-app.mjs'), 'text/javascript');
     // K29: the Automation page, drawn from the same reader as `automation` (./automation.mjs).
     if (automation && req.method === 'GET' && ['/automation', '/automation-page.mjs'].includes(path)) return send(200, path === '/automation' ? AUTOMATION_HTML : asset('automation-page.mjs'), path === '/automation' ? 'text/html' : 'text/javascript');
+    if (log && req.method === 'GET' && ['/log', '/log-app.mjs', '/log.css'].includes(path)) return send(200, path === '/log' ? LOG_HTML : path === '/log.css' ? LOG_CSS : asset('log-app.mjs'), path === '/log' ? 'text/html' : path === '/log.css' ? 'text/css' : 'text/javascript');
     if (req.method === 'GET' && ['/', '/app.mjs', '/inbox-review.mjs', '/soul-day-app.mjs', '/style.css'].includes(path)) return send(200, path === '/' ? HTML : path === '/style.css' ? CSS : asset(path === '/app.mjs' ? 'dashboard-app.mjs' : path.slice(1)), path === '/' ? 'text/html' : path.endsWith('.mjs') ? 'text/javascript' : 'text/css');
     const supplied = req.headers['x-souls-dashboard'];
     if (typeof supplied !== 'string' || !/^[a-f0-9]{64}$/.test(supplied) || !timingSafeEqual(Buffer.from(supplied), Buffer.from(token))) return send(403, { ok: false, code: 'dashboard-capability' });
     try {
       if (req.method === 'GET' && path === '/api/review') return send(200, await read());
       if (automation && req.method === 'GET' && path === '/api/automation') return send(200, await automation());
+      if (log && req.method === 'GET' && path === '/api/log') return send(200, await log.read());
+      if (log && req.method === 'POST' && path === '/api/trace') {
+        const { refused, input } = await posted();
+        if (refused) return;
+        if (input?.path !== null && typeof input?.path !== 'string') return send(400, { ok: false, code: 'path-required' });
+        return send(200, log.trace.set(input.path));
+      }
       if (map && req.method === 'GET' && path.startsWith('/api/map?')) return send(200, await map(new URLSearchParams(path.slice('/api/map?'.length)).get('soul')));
       if (req.method === 'POST' && path === '/api/cancel') {
         const { refused, input } = await posted();
@@ -76,5 +88,5 @@ export async function startDashboard({ read, cancel, automation = null, idleMs =
   await new Promise((ok, fail) => { server.once('error', fail); server.listen(0, '127.0.0.1', ok); });
   origin = `http://127.0.0.1:${server.address().port}`;
   rest();
-  return { server, url: `${origin}/#${token}`, ...(automation ? { automation: `${origin}/automation#${token}` } : {}) };
+  return { server, url: `${origin}/#${token}`, ...(automation ? { automation: `${origin}/automation#${token}` } : {}), ...(log ? { log: `${origin}/log#${token}` } : {}) };
 }
