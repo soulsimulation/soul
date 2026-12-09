@@ -95,6 +95,10 @@ test('souls#7174: a line that needs a turn carries its command (`try`); news car
   assert.equal(needsTurn(lineOf({ kind: 'conversation', what: 'declined', conversation: 'c_2', who: 'Bo' })), false);
   assert.equal(needsTurn(lineOf({ kind: 'reconnected', gap_ms: 10 })), false);
   assert.equal(needsTurn(lineOf({ kind: 'token-refused' })), true, 'a fatal error');
+  // An activity this Soul joined ended: its turn, the world's `leave` when it names one; another's join is news.
+  assert.equal(lineOf({ kind: 'activity', what: 'ended', activity: 'a-1', next: 'it is over: `leave a-1`' }).try, 'leave a-1');
+  assert.equal(needsTurn(lineOf({ kind: 'activity', what: 'ended', activity: 'a-1' })), true);
+  assert.equal(needsTurn(lineOf({ kind: 'activity', what: 'joined', activity: 'a-1', who: 'b' })), false);
 });
 
 test('souls#7175: a mail line carries what its words name, ready to send', () => {

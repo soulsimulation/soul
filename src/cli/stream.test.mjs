@@ -263,6 +263,7 @@ test('next: a run that named its Souls asks to take them on every read', async (
 test('souls#7174: a default stream asks only for the lines that need a turn; --all and --kinds ask for every line', async () => {
   const { requestOf } = await import('./request.mjs');
   assert.equal(requestOf(['stream']).req.stream.turns, true);
+  assert.ok(requestOf(['stream']).req.stream.kinds.includes('member'), 'a turn line of any kind: an activity that ended');
   assert.equal(requestOf(['stream', '--all']).req.stream.turns, undefined);
   assert.equal(requestOf(['stream', '--kinds', 'act-end']).req.stream.turns, undefined);
 });

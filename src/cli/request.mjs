@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { HOME_COMMANDS } from '../home/commands.mjs';
 import { goTime } from '../carry/carry.mjs';
-import { kindsOf } from '../daemon/stream-lines.mjs';
+import { STREAM_ALL, kindsOf } from '../daemon/stream-lines.mjs';
 import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
 import { followArgs } from '../together/follow.mjs';
@@ -564,9 +564,9 @@ export function streamRequest(rest, soul) {
   if (k.refused) return k;
   const heartbeatMs = beat === undefined ? null : durationMs(beat);
   if (beat !== undefined && heartbeatMs === null) return { refused: 'stream-heartbeat', detail: '--heartbeat <duration>: 10s to 24h, as 90s, 25m or 1h' };
-  // souls#7174: with no --kinds and no --all, only the lines that need a turn (those with a `try`)
+  // souls#7174: with no --kinds and no --all, only the lines that need a turn (those with a `try`), of every kind
   const turns = !all && kindsWords === undefined;
-  return { req: { op: 'stream', stream: { kinds: k.kinds, hold: !noHold, next, replay: !noReplay, heartbeatMs, ...(turns ? { turns } : {}) } }, soul };
+  return { req: { op: 'stream', stream: { kinds: turns ? STREAM_ALL : k.kinds, hold: !noHold, next, replay: !noReplay, heartbeatMs, ...(turns ? { turns } : {}) } }, soul };
 }
 
 /**

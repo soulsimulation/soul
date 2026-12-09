@@ -84,7 +84,8 @@ to exit. `next` waits through them.
 
 A line that needs a turn carries `try`, the one command to send (souls#7174): an owner's message no act or plan serves
 yet, an invitation, a `called` line, an act of the agent's that the world refused or left unachieved (not one its own
-newer move or `stop` ended), a `wake` and a `plan` hand-back. A default `stream` prints only those, and a fatal error;
+newer move or `stop` ended), a `member` line saying an activity it is in ended (`leave <id>` when the world names it), a
+`wake` and a `plan` hand-back. A default `stream` prints only those, of every kind, and a fatal error;
 news (an act that ended done, the connection, words heard) comes with `--all` or `--kinds`, and in the next answer.
 An agent is never interrupted mid-step, so the owner's words also ride in band: while a message is unserved (no act
 or plan `--for` it, no `ack`), every answer to a command carries `owner` (the oldest two, with id, text and time; the
