@@ -67,7 +67,8 @@ function anchorOf(rows, near, me) {
 }
 /**
  * souls#7175: where a row stands for "X by Y" (µm): a place drawn as an area (its outline, mm in its own frame) at the
- * middle of that outline in the world's frame, with the outline as `ring` (not enumerable) to measure to its edge, since such a place sits at its parent's origin ("the bench by the pond":
+ * middle of that outline in the world's frame, with the outline as `ring` (not enumerable) to measure to its edge,
+ * since such a place sits at its parent's origin ("the bench by the pond":
  * the pond's reeds, not the ground's corner); any other row at its own place.
  */
 export function spotOf(rows, id, memo = new Map()) {

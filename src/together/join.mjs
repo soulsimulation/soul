@@ -280,10 +280,16 @@ export function rolesOf(entry) {
     const enter = forms.find(([, f]) => f?.who !== 'world' && f?.starts !== 'timer' && !holder(f) && does(f, 'link'));
     const exit = forms.find(([, f]) => holder(f) === role && does(f, 'unlink'));
     if (!enter || !exit) continue;
+    // souls#6714: each need of the exit form on the thing's own state that another of the role's own forms, needing
+    // nothing, sets (a DJ's `stop_the_music` before its `stop_playing`): leave sends that one first.
+    const sets = (f, n) => (f?.effects ?? []).some((e) => e?.change === 'set' && e.field === n.field && e.to === n.is);
+    const ready = (exit[1].needs ?? []).filter((n) => n?.need === 'state' && typeof n.field === 'string')
+      .map((n) => ({ field: n.field, is: n.is, form: forms.find(([k, f]) => k !== exit[0] && holder(f) === role && !(f.needs ?? []).length && sets(f, n))?.[0] }))
+      .filter((r) => r.form);
     const slotArg = (own) => Object.entries(enter[1].takes ?? {}).find(([, t]) => t?.type === 'slot' && (t.select?.in === 'this') === own)?.[0] ?? null;
     out.push({ role, most: Number.isInteger(l?.most) && l.most > 0 ? l.most : 1, need: r?.need ?? null,
       ...(typeof r?.open === 'boolean' ? { open: r.open } : {}), ...(partOf(r) ? { part: partOf(r) } : {}),
-      enter: enter[0], exit: exit[0], seat: slotArg(false), own: slotArg(true), slots: ownSlotsOf(r) });
+      enter: enter[0], exit: exit[0], seat: slotArg(false), own: slotArg(true), slots: ownSlotsOf(r), ...(ready.length ? { ready } : {}) });
   }
   return out;
 }
@@ -465,7 +471,10 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   const held = roles.find((r) => r.held.some((b) => mine.includes(b)));
   if (req.leave) {
     if (!held) return no('not-joined', `you hold no place at the ${word} (${id}): \`look\``);
-    return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`] };
+    // souls#6714: the role's leave is always taken: an exit need on the thing's state the role's own form meets (the
+    // music off) is read at send time, as a part's `while` is, and that form is sent first when it does not hold.
+    const ready = (held.ready ?? []).map((r) => ({ field: r.field, is: r.is, act: `${r.form}:${id}` }));
+    return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`], ...(ready.length ? { ready } : {}) };
   }
   if (held) return no('already-joined', `you are the ${held.role} at the ${word} (${id}) already: to go, \`leave ${id}\``);
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
@@ -534,6 +543,14 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
   const asked = { op: 'join', step: 'plan', activity: req.activity, ...(req.place !== undefined ? { place: req.place } : {}), ...(req.leave ? { leave: true } : {}) };
   plan ??= await ask(asked);
   const skip = [], passed = [];
+  // souls#6714: a leave whose exit form needs the thing's state that the role's own form sets (the music off): read
+  // now, and when it does not hold, that form first, then the exit
+  for (const r of req.leave && plan?.ok === true ? plan.ready ?? [] : []) {
+    const now = await ask({ op: 'join', step: 'part', activity: plan.thing, field: r.field, is: r.is });
+    if (now?.ok === true && now.holds) continue;
+    const done = await end({ op: 'act', acts: [r.act] });
+    if (done?.ok !== true || done.stillRunning) return { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.thing}) is as it was; ${r.act.split(':')[0]}, sent first, did not end` };
+  }
   for (let races = 0; ;) {
     if (plan?.ok !== true) return plan;
     let done = await end({ op: 'act', acts: plan.act });

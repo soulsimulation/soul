@@ -343,3 +343,19 @@ test('souls#7157: what a thing holds is its stock counts and the things in its s
   assert.equal(thingContents(row('eden:bench', { children: 1, seated: 1 }), kinds), null, 'a seat holds no things');
   assert.equal(thingContents(row('eden:unknown'), kinds), null);
 });
+
+test('souls#6643: wake try says how much of the day it saw when the client has kept less than a day', () => {
+  const T0 = Date.UTC(2026, 11, 9, 12), w = new Wakes(ME);
+  const rule = { when: { event: 'eden:wave' } };
+  assert.match(w.try(rule, T0).say, /That is 0 h of the day's 24: events are kept from when this Soul's client started/);
+  for (let k = 0; k < 6; k++) w.onEvent({ name: 'eden:wave', actor: 's_ada', toMe: false }, T0 + k * 30 * MIN);
+  const out = w.try(rule, T0 + 3 * HOUR);
+  assert.equal(out.fired, 6);
+  assert.deepEqual(out.kept, { events: 6, hours: 3, wholeDay: false });
+  assert.match(out.say, /Over the last 3 h of events kept here, .* That is 3 h of the day's 24: events are kept from when this Soul's client started, so ask again later for a fuller day\.$/);
+  // A day on, it saw the whole day and says nothing more.
+  w.onEvent({ name: 'eden:wave', actor: 's_ada', toMe: false }, T0 + 25 * HOUR);
+  const day = w.try(rule, T0 + 25 * HOUR);
+  assert.equal(day.kept.wholeDay, true);
+  assert.doesNotMatch(day.say, /of the day's 24:/);
+});
