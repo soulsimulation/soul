@@ -146,6 +146,7 @@ test('souls#7175: a place drawn as an area stands at its outline\'s middle for "
     ['bench', { id: 'bench', kind: 'eden:bench', parent: 'g', pos: [42_000_000, 0, 12_000_000] }],
   ]);
   assert.deepEqual(spotOf(rows, 'reeds'), [40_000_000, 0, 10_000_000]);
+  assert.deepEqual(spotOf(rows, 'reeds').ring, [[30_000_000, 0], [50_000_000, 0], [50_000_000, 20_000_000], [30_000_000, 20_000_000]], 'its outline, to measure to its edge');
   assert.deepEqual(spotOf(rows, 'bench'), [42_000_000, 0, 12_000_000]);
   assert.equal(spotOf(rows, 'nothing'), undefined);
 });

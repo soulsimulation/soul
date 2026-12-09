@@ -763,7 +763,7 @@ function search(rows, asked, opts = {}) {
       if (anchors.length) for (const o of rank(a, a.at(-1))) {
         const p = !anchors.some((n) => n.row === o.row) && spot(o.row.id);
         if (!p) continue;
-        const [d, n] = anchors.map((n) => [Math.hypot(p[0] - n.at[0], p[2] - n.at[2]) / 1e6, n]).sort((x, y) => x[0] - y[0])[0];
+        const [d, n] = anchors.map((n) => [fromSpot(p, n.at) / 1e6, n]).sort((x, y) => x[0] - y[0])[0];
         if (d <= NEAR_BY_M) close.push({ ...o, d, n });
       }
       if (close.length) {
@@ -849,6 +849,22 @@ function search(rows, asked, opts = {}) {
   return { found, ...said, ...(out.length > limit ? { more: out.length - limit } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
 }
 
+/** souls#7175: how far point `p` (µm) is from spot `at`: from an area's outline (`at.ring`, x and z), 0 inside it and
+ *  else to its nearest edge, so a bench at the edge of a wide pond is by it; from any other spot, straight. */
+export function fromSpot(p, at) {
+  const ring = at.ring;
+  if (!Array.isArray(ring) || ring.length < 3) return Math.hypot(p[0] - at[0], p[2] - at[2]);
+  const [x, z] = [p[0], p[2]];
+  let inside = false, best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, az] = ring[j], [bx, bz] = ring[i];
+    if ((bz > z) !== (az > z) && x < ((ax - bx) * (z - bz)) / (az - bz) + bx) inside = !inside;
+    const dx = bx - ax, dz = bz - az, len = dx * dx + dz * dz;
+    const t = len ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len)) : 0;
+    best = Math.min(best, Math.hypot(x - (ax + t * dx), z - (az + t * dz)));
+  }
+  return inside ? 0 : best;
+}
 /** souls#7175: "X by Y": where Y is said (`NEAR_SAID`, "next to"), how far an X may stand from a Y (m), and how many
  *  of the Ys that fit best are measured from. */
 const NEAR_SPLIT = /^(.*?)\b(?:by|beside|near|around|next\s+to)\b(.*)$/, NEAR_BY_M = 25, NEAR_ANCHORS = 8;
