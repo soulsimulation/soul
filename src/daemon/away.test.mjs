@@ -167,3 +167,19 @@ test('souls#6643: Away\'s claim honours a rule\'s cooldown: a firing in it is no
   a.op({ do: 'release', generation: 'g1', turnId: 't3' });
   assert.equal(turn('t4').got.length, 1);
 });
+
+test('souls#7405: a kept-inbox wake next handed is taken at once, and its words are handled at the turn\'s next command', async () => {
+  const { KeptInbox } = await import('./inbox.mjs');
+  const state = {}, wakes = new Wakes('me');
+  const save = () => { state.wake = wakes.snapshot(); };
+  const inbox = new KeptInbox({ state, save, now: () => 5000, wake: inboxIds => wakes.merge([{ rule: 'kept-inbox', why: 'words', at: 1000, count: 1, inboxIds, priority: 'people' }]) });
+  const a = new Away({ state, wakes, save, inbox, barrier: () => ({ enabled: false }), mail: () => [], now: () => 5000 });
+  inbox.receive({ version: 1, items: [{ id: 'one', speaker: 'Ada', kind: 'whisper', words: 'hello', saidAt: 1000, untrusted: true }], losses: { overflow: 0, expired: 0 }, lossId: 'zero', coverage: { complete: false } }, () => {});
+  const handed = a.ownerWakes();
+  assert.equal(handed.length, 1);
+  assert.equal(wakes.taken(handed.map(w => w.wakeId)), 1);
+  assert.equal(wakes.held.length, 0);
+  assert.deepEqual(inbox.view().items.map(i => i.id), ['one'], 'the turn still reads the words');
+  a.ownerConfirm();
+  assert.deepEqual(inbox.view().items, []);
+});

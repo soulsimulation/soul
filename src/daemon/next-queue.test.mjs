@@ -30,16 +30,35 @@ test('taken is never handed again: a message an act serves, a hundred runs later
   assert.deepEqual(q.view(), { waiting: 0, handed: 0, taken: 0 });
 });
 
-test('handed until taken: a new listener is given it at once, again; else after ten minutes; at most three hands', () => {
+test('a message is handed until taken: a new listener is given it at once, again; else after ten minutes; at most three hands', () => {
   const q = new NextQueue();
-  q.add(called('Wren?'), 0);
+  q.add(mail('m1'), 0);
   assert.equal(q.hand(0).length, 1);
   assert.deepEqual(q.hand(1000), []); // the same listener's next read: not due yet
   const again = q.hand(2000, { start: true }); // the harness restarted
   assert.equal(again.length, 1); assert.equal(again[0].again, true);
   assert.equal(q.hand(2000 + HAND_AGAIN_MS).length, 1); // third hand, after ten minutes
-  assert.deepEqual(q.hand(2000 + 2 * HAND_AGAIN_MS, { start: true }), []); // let go
-  assert.equal(q.items.length, 0);
+  assert.deepEqual(q.hand(2000 + 2 * HAND_AGAIN_MS, { start: true }), []); // left to automation
+});
+
+test('souls#7405: a line with no message to close is handed once, to no new listener and never after ten minutes', () => {
+  const q = new NextQueue();
+  q.add(called('Wren?'), 0);
+  q.add(invite, 0);
+  assert.equal(q.hand(0).length, 2);
+  // The chat read them and ran no command: each new `next` (a new listener) and every later read is handed nothing.
+  for (let k = 1; k <= 200; k++) assert.deepEqual(q.hand(k * 2300, { start: true }), [], `read ${k}`);
+  assert.deepEqual(q.hand(10 * HAND_AGAIN_MS, { start: true }), []);
+  assert.equal(q.items.length, 0, 'taken as handed');
+});
+
+test('souls#7405: a line cut to fit a reader is not taken: the next read hands it', () => {
+  const q = new NextQueue();
+  q.add(called('Wren?'), 0);
+  const [line] = q.hand(0);
+  assert.equal(q.unhand([line.item]), 1);
+  assert.equal(q.hand(1).length, 1);
+  assert.deepEqual(q.hand(2, { start: true }), []);
 });
 
 test('a message the world has not given this process yet is kept back, not dropped', () => {
@@ -51,13 +70,13 @@ test('a message the world has not given this process yet is kept back, not dropp
 
 test('the queue outlives the process: a snapshot restores waiting and handed items and the numbering', () => {
   const q = new NextQueue();
-  q.add(invite, 0); q.add(called('Wren'), 0);
+  q.add(mail('m1'), 0); q.add(called('Wren'), 0);
   q.hand(1);
   q.add(called('Wren again'), 2);
   const r = new NextQueue(JSON.parse(JSON.stringify(q.snapshot())));
   const got = r.hand(3, { start: true });
-  assert.equal(got.length, 3);
-  assert.deepEqual(got.map((l) => Boolean(l.again)), [true, true, false]);
+  // The message handed and not taken is given to the new listener again; the name called was taken as handed.
+  assert.deepEqual(got.map((l) => [l.kind, Boolean(l.again)]), [['mail', true], ['called', false]]);
   r.add(called('Wren, third'), 4);
   assert.equal(new Set(r.items.map((i) => i.id)).size, r.items.length);
 });
