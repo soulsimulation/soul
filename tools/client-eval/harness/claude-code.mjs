@@ -17,12 +17,17 @@
 // kit's own message) to its `result` record. A turn's lines are the client's JSON lines that reach the chat in it (a
 // notice, a task's output, a command's answer); its closes are the `ack <id> … --close` commands that succeeded in it.
 //
+// KIT_PLUGIN=1 (souls#7210): the chat also loads the Souls plugin for the run (`--plugin-dir`), written for the seat's
+// own client (tools/plugin.mjs): its hooks bring the owner's words into each turn and keep a turn going while one is
+// unserved. No settings file is written for it either.
+//
 //   SEAT_CONFIG_DIR=<signed-in Claude config dir> KIT_RECIPE=B node tools/client-eval/harness/kit.mjs run \
 //     --dir .local/<fresh> --souls <souls checkout> --harness tools/client-eval/harness/claude-code.mjs
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readSync, openSync, closeSync, fstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { writePlugin } from '../../plugin.mjs';
 
 export const MODEL = 'haiku';
 /** Monitor's longest watch under `-p` (Claude Code 2.1.337: 10 minutes; 30 in the terminal app). */
@@ -43,7 +48,7 @@ export function orders(client, soul, recipe = 'B') {
     ].join('\n');
   }
   return [head,
-    'The listener is this exact command, run as a background command (run_in_background); never wait for it:',
+    'The listener is this exact command, run as a background command (run_in_background, timeout 7200000); never wait for it:',
     `${client} next --soul ${soul}`,
     'When told it exited, read what it printed. Exit 0: serve its lines. ' + serve,
     'Exit 3: start it again, silently. Exit 4 or 1: never start it again.',
@@ -52,16 +57,19 @@ export function orders(client, soul, recipe = 'B') {
 }
 
 /** The command line of the chat (after `claude`). */
-export function chatArgs({ client, recipe = 'B', model = MODEL, session = null, soul }) {
+export function chatArgs({ client, recipe = 'B', model = MODEL, session = null, soul, plugin = null }) {
   const allowed = [`Bash(${client} *)`, ...(recipe === 'A' ? ['Monitor'] : [])];
   return ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', model,
     '--setting-sources', 'project', '--strict-mcp-config', '--permission-mode', 'default', '--allowedTools', ...allowed,
-    '--append-system-prompt', orders(client, soul, recipe), ...(session ? ['--resume', session] : [])];
+    '--append-system-prompt', orders(client, soul, recipe), ...(plugin ? ['--plugin-dir', plugin] : []), ...(session ? ['--resume', session] : [])];
 }
 
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => textOf(b?.text ?? b?.content ?? '')).join('\n') : '');
-/** The client's JSON lines in a text (a notice, a task's output, a command's answer). */
-export const clientLines = (text) => String(text).split('\n').map((l) => l.trim()).filter((l) => l.startsWith('{"'))
+/** The client's JSON lines in a text (a notice, a task's output, a command's answer); the Read tool numbers each line
+ *  (`1\t{…}`), so a leading number and tab is not part of the line (souls#7209). */
+export const clientLines = (text) => String(text).split('\n').map((l) => l.replace(/^\s*\d+\t/, '').trim())
+  // A monitor's event comes wrapped in its notice's tags (`<event>{…}</event>`).
+  .map((l) => (l.startsWith('{"') ? l : l.includes('<event>{"') ? l.slice(l.indexOf('{"'), l.lastIndexOf('}') + 1) : l)).filter((l) => l.startsWith('{"'))
   .flatMap((l) => { try { const j = JSON.parse(l); return j && typeof j.kind === 'string' ? [j] : []; } catch { return []; } });
 
 /**
@@ -85,7 +93,9 @@ export function reader(turns, { listener = / (next|stream) --soul / } = {}) {
       if (m.type === 'system' && m.subtype === 'task_notification') {
         wokeAt ??= at;
         const code = /exit code (\d+)/.exec(m.summary ?? '')?.[1];
-        if (code && ['1', '2', '4'].includes(code) && listener.test(m.description ?? m.summary ?? '')) r.onStop(Number(code));
+        // The notice names the command by the model's own description; its tool use names the command (souls#7209).
+        const what = uses.get(m.tool_use_id) ?? m.description ?? m.summary ?? '';
+        if (code && ['1', '2', '4'].includes(code) && listener.test(what)) r.onStop(Number(code));
         take(clientLines(m.summary ?? ''));
         return;
       }
@@ -124,6 +134,36 @@ export function reader(turns, { listener = / (next|stream) --soul / } = {}) {
   return r;
 }
 
+/**
+ * The notices that wake the chat (a monitor's event, a background command's end) as the chat's own transcript records
+ * them: the headless stream writes a monitor's event nowhere, only the turn it starts (2.1.337, souls#7209). Polls
+ * `<config>/projects/*\/<session>.jsonl` and hands each new notice to `read` as a `user` record; a resumed chat's
+ * transcript is read from where it ended (`resumed`). → stop()
+ */
+export function noticesOf(config, sessionOf, read, { every = 200, resumed = false } = {}) {
+  let file = null, at = 0, rest = '';
+  const t = setInterval(() => {
+    const session = sessionOf();
+    if (!session) return;
+    let fd;
+    if (!file) {
+      const dirs = existsSync(join(config, 'projects')) ? readdirSync(join(config, 'projects')) : [];
+      const d = dirs.find((x) => existsSync(join(config, 'projects', x, `${session}.jsonl`)));
+      if (!d) return;
+      file = join(config, 'projects', d, `${session}.jsonl`);
+      if (resumed) { try { at = fstatSync(fd = openSync(file, 'r')).size; } catch { /* read from the start */ } finally { if (fd !== undefined) closeSync(fd); fd = undefined; } }
+    }
+    try { fd = openSync(file, 'r'); const size = fstatSync(fd).size; if (size <= at) return; const buf = Buffer.alloc(size - at); readSync(fd, buf, 0, buf.length, at); at = size; rest += buf.toString('utf8'); } catch { return; } finally { if (fd !== undefined) closeSync(fd); }
+    const lines = rest.split('\n'); rest = lines.pop();
+    for (const l of lines) {
+      let m; try { m = JSON.parse(l); } catch { continue; }
+      const c = m?.message?.content;
+      if (m?.type === 'user' && typeof c === 'string' && c.includes('<task-notification>')) read({ type: 'user', message: { content: c } }, Date.now());
+    }
+  }, every);
+  return () => clearInterval(t);
+}
+
 /** One tiny call through the seat's login: `claude auth status` can say signed in while a real call is refused. */
 function preflight(env) {
   const r = spawnSync('claude', ['-p', 'Reply with the single word: ok', '--model', MODEL, '--max-turns', '1', '--setting-sources', 'project'],
@@ -142,10 +182,11 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
   const env = { ...seat.env, HOME: home, CLAUDE_CONFIG_DIR: process.env.SEAT_CONFIG_DIR, LANG: 'en_US.UTF-8', TERM: 'dumb' };
   const version = execFileSync('claude', ['--version'], { encoding: 'utf8', env }).trim().replace(/ \(Claude Code\)$/, '');
   preflight(env);
+  const plugin = process.env.KIT_PLUGIN === '1' ? writePlugin(join(seat.folder, 'plugin'), { node: process.execPath, script: seat.cliPath }) : null;
   let chat = null, closed = null, session = null;
   const r = reader(turns);
   const h = {
-    name: 'Claude Code', version: `${version}, -p, ${MODEL}`, recipe, killed: false, stopped: null, killOnNextHand: false,
+    name: 'Claude Code', version: `${version}, -p, ${MODEL}${plugin ? ', Souls plugin' : ''}`, recipe, killed: false, stopped: null, killOnNextHand: false,
     /** A: one turn per monitor expiry. B: none. */
     idleTurns: (ms) => (recipe === 'A' ? Math.floor(ms / MONITOR_MS) : 0),
     get modelTurns() { return r.modelTurns; },
@@ -156,11 +197,13 @@ export async function makeHarness({ seat, turns, log = () => {} }) {
       Object.assign(h, { killed: false, stopped: null });
       r.lastCost = 0; // a new process counts its cost from 0
       // Its own process group, so kill() ends the chat and every command it started, as the app's own exit would.
-      const child = spawn('claude', chatArgs({ client, recipe, session, soul: seat.soul }), { cwd: seat.folder, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
+      const child = spawn('claude', chatArgs({ client, recipe, session, soul: seat.soul, plugin }), { cwd: seat.folder, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
       chat = child;
       closed = new Promise((ok) => child.on('close', ok));
       r.onHand = () => { if (h.killOnNextHand) { h.killOnNextHand = false; h.kill(); } };
       r.onStop = (code) => { h.stopped = { code }; log(`claude-code: the listener ended ${code}`); };
+      const stopNotices = noticesOf(process.env.SEAT_CONFIG_DIR, () => (chat === child ? session : null), (m, at) => r.read(m, at), { resumed: Boolean(session) });
+      child.on('close', stopNotices);
       createInterface({ input: child.stdout }).on('line', (raw) => {
         let m; try { m = JSON.parse(raw); } catch { return; }
         if (chat !== child) return;

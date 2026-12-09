@@ -154,7 +154,8 @@ export function chargeTurn(home, row, { soul } = {}) {
  *  first, then a person (`called`, `invite`), then an act's end; null when it handed none of these. */
 export function unchargedWhy(lines) {
   const kinds = new Set(lines.filter((l) => !l.again).map((l) => l.kind));
-  return kinds.has('mail') ? 'with an owner message' : kinds.has('called') || kinds.has('invite') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : null;
+  const ended = lines.some((l) => !l.again && l.kind === 'member' && l.try !== undefined);
+  return kinds.has('mail') ? 'with an owner message' : kinds.has('called') || kinds.has('invite') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : ended ? 'an activity\'s end' : null;
 }
 
 /**

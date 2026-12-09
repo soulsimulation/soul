@@ -256,7 +256,7 @@ export class Wakes {
 
   remove(id) {
     const k = this.rules.findIndex((r) => r.id === id);
-    if (k < 0) throw new Refused('wake-not-found', `no wake rule ${String(id).slice(0, 40)}: wake lists them`);
+    if (k < 0) throw new Refused('wake-not-found', `no wake rule ${String(id).slice(0, 40)}: rule lists them`);
     return this.rules.splice(k, 1)[0];
   }
 

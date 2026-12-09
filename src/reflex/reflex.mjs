@@ -96,7 +96,7 @@ export class Table {
 
   remove(id) {
     const k = this.rules.findIndex((r) => r.id === id);
-    if (k < 0) throw new Refused('reflex-not-found', `no reflex ${String(id).slice(0, 40)}: reflex lists them`);
+    if (k < 0) throw new Refused('reflex-not-found', `no reflex ${String(id).slice(0, 40)}: rule lists them`);
     return this.rules.splice(k, 1)[0];
   }
 

@@ -1,0 +1,207 @@
+// souls#7215: `rule`, the one verb for what happens later: a trigger and what to do. It is a front for the stores that
+// already run them, and changes none of how they run: every act is sent by the Soul's client on the owner's machine
+// when it is due; no order waits in the world (Gene, 8 Dec).
+//
+//   rule                                              every rule, with what it does and what it costs
+//   rule add "<when>" act <act> [<act>...]            acts, sent by the client when due: no turn
+//   rule add "<when>" '<step>' ['<step>'...] [--name <name>] [--tell-end]
+//                                                     a plan's steps (`help time`), run by the client: no turn
+//   rule add "<when>" wake "<why>" [--every <n>m]     a turn of the budget, with the why
+//   rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes
+//                                                     accept that kind of offer by itself (a reflex), on the owner's yes
+//   rule try "<event>" wake "<why>"                   what an event's wake would have cost over the last day; adds nothing
+//   rule remove <id | name>
+//
+// `<when>` is a time (`2026-12-09T08:00:00Z`, `world 20:00`, `every mon 09:00`, `every day 07:30`, `every 30m`), a
+// calendar item (`item <calendar id>`), an event (`act-ended`, `called`, `soul-arrives [<soul id>]`, `idle <minutes>`,
+// or R9's pattern as JSON), or a thing's state (`{"thing":"<id>","state":"free"}`). The stores: a time's (and an
+// event's acts or steps) is the Soul's `memory/schedule.md` (../schedule/schedule.mjs), ids `s<n>`; an event's wake is
+// a wake rule (../wake/wake.mjs), ids `w<n>`; an accept is a reflex (../reflex/reflex.mjs), ids `r<n>`.
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
+import { newPlan } from '../schedule/plan.mjs';
+import { everyOf, everyText, todayOf } from '../wake/wake.mjs';
+import { reflexRequest } from './reflex.mjs';
+
+export const RULE_USAGE = 'rule | rule add "<when>" act <act>... | rule add "<when>" \'<step>\'... [--name <name>] [--tell-end] | '
+  + 'rule add "<when>" wake "<why>" [--every <n>m] | rule add "offer from <soul id>" accept <kind> [--hours <n>] [--max <n>] --yes | '
+  + 'rule try "<event>" wake "<why>" | rule remove <id>';
+/** What each kind of rule costs, as `rule` lists it. */
+export const COSTS = {
+  acts: 'no turn: your client sends them when due',
+  plan: 'no turn: your client runs the steps; you are woken if one is refused',
+  wake: 'a turn of your budget each time it fires',
+  accept: 'no turn: your client accepts by itself, on your owner\'s yes',
+};
+/** The commands `rule` took over, answered one more release with `moved`: the `rule` form that does what they did. */
+export const MOVED = {
+  schedule: 'rule add "<when>" act <act>... | rule add "<when>" wake "<why>" | rule | rule remove <id>',
+  routine: 'rule add "<when>" \'<step>\'... --name <name> | rule | rule remove <name>',
+  wake: 'rule add "<event>" wake "<why>" | rule try "<event>" wake "<why>" | rule remove <id>; its budget: automation budget',
+  reflex: 'rule add "offer from <soul id>" accept <kind> --yes | rule remove <id>',
+};
+
+/** The named events a wake rule knows (the request's WAKES), and what each matches. */
+const NAMED = {
+  'act-ended': () => ({ when: { event: 'client:act-ended' } }),
+  called: () => ({ when: { event: ['souls:activity-proposed', 'souls:said'] }, called: true }),
+  'soul-arrives': (who) => ({ when: { event: 'souls:move-ended', ...(who ? { from: [who] } : {}) } }),
+  idle: (minutes) => ({ when: { event: 'client:idle', fields: { 1: Number(minutes) * 60 } } }),
+};
+const SOUL = /^s_[A-Za-z0-9_-]{1,80}$/;
+const refused = (code, detail) => ({ refused: code, detail });
+
+/**
+ * A `<when>` read: `{time}` (a time or a calendar item, the schedule's own words), `{event, rule}` (a wake rule's
+ * `when`, or its `filter`), `{state, rule}` (a thing's state), `{offer: [soul ids]}`, or a refusal.
+ */
+export function whenOf(text) {
+  const t = String(text ?? '').trim();
+  if (!t) return refused('rule-when', 'a <when>: a time, a calendar item, an event, a thing\'s state or "offer from <soul id>"');
+  const words = t.split(/\s+/);
+  if (words[0] === 'offer' && words[1] === 'from') {
+    const from = words.slice(2);
+    if (!from.length || !from.every((s) => SOUL.test(s))) return refused('rule-when', 'offer from <soul id, s_...> [<soul id>...]');
+    return { offer: from };
+  }
+  if (words[0] === 'act-ended' && words.length === 1) return { event: true, rule: NAMED['act-ended']() };
+  if (words[0] === 'called' && words.length === 1) return { event: true, rule: NAMED.called() };
+  if (words[0] === 'soul-arrives' && words.length <= 2) {
+    if (words[1] !== undefined && !SOUL.test(words[1])) return refused('rule-when', 'soul-arrives [<soul id, s_...>]');
+    return { event: true, rule: NAMED['soul-arrives'](words[1]) };
+  }
+  if (words[0] === 'idle') {
+    if (words.length !== 2 || !/^\d{1,4}$/.test(words[1]) || Number(words[1]) < 1) return refused('rule-when', 'idle <whole minutes, at least 1>');
+    return { event: true, rule: NAMED.idle(words[1]) };
+  }
+  if (t.startsWith('{')) {
+    let o;
+    try { o = JSON.parse(t); } catch { return refused('rule-when', 'an event or a thing\'s state is one JSON object'); }
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return refused('rule-when', 'an event or a thing\'s state is one JSON object');
+    if ('thing' in o) return { state: true, rule: { when: o } };
+    if ('filter' in o && Object.keys(o).length === 1) return { state: true, rule: { filter: o.filter } };
+    return { event: true, rule: { when: o } };
+  }
+  return { time: t };
+}
+
+/** Takes `--flag <value>` out of `words`; undefined when it is not there. */
+const take = (words, flag) => {
+  const k = words.indexOf(flag);
+  if (k < 0) return undefined;
+  const v = words[k + 1];
+  words.splice(k, 2);
+  return v ?? '';
+};
+
+/**
+ * `rule` words (after the command, `--soul` and the other common flags taken out) as what to do: `{local: 'rule', ...}`
+ * for the Soul's schedule, `{req}` for its client (a wake rule or a reflex), or `{refused, detail}`.
+ * `opts.until` and `opts.missed` are the schedule's own flags, read before.
+ */
+export function ruleOf(args, { until, missed } = {}, env = process.env) {
+  const words = [...args];
+  const [sub = 'list', ...rest] = words;
+  if (sub === 'list') return rest.length ? refused('rule-usage', RULE_USAGE) : { local: 'rule', do: 'list' };
+  if (sub === 'remove') {
+    if (rest.length !== 1 || !rest[0]) return refused('rule-usage', RULE_USAGE);
+    const id = rest[0];
+    if (/^w\d+$/.test(id)) return { req: { op: 'wake', do: 'remove', id } };
+    if (/^r\d+$/.test(id)) return { req: { op: 'reflex', do: 'remove', id } };
+    return { local: 'rule', do: 'remove', id };
+  }
+  if (sub !== 'add' && sub !== 'try') return refused('rule-usage', RULE_USAGE);
+  const flags = [...rest];
+  const tellEnd = flags.includes('--tell-end');
+  if (tellEnd) flags.splice(flags.indexOf('--tell-end'), 1);
+  const name = take(flags, '--name'), every = take(flags, '--every');
+  const [whenText, verb, ...does] = flags;
+  if (whenText === undefined || verb === undefined) return refused('rule-usage', RULE_USAGE);
+  const stray = verb !== 'accept' && [verb, ...does].find((w) => /^--[a-z][a-z0-9-]*$/.test(w));
+  if (stray) return refused('unknown-flag', `${stray}: not a flag of rule; its own: --name, --tell-end, --every, and for accept --hours, --max, --yes`);
+  const when = whenOf(whenText);
+  if (when.refused) return when;
+  const timeOnly = (what) => refused('rule-when-do', `${what} takes a time or a calendar item as its <when>`);
+  // An accept: a reflex, kept by the Soul's client; reflex.mjs asks for the owner's yes.
+  if (verb === 'accept') {
+    if (!when.offer) return refused('rule-when-do', 'accept <kind> takes "offer from <soul id>..." as its <when>');
+    if (sub === 'try') return refused('rule-usage', 'rule try is for a wake on an event');
+    const [kind, ...more] = does;
+    if (!kind || kind.startsWith('--') || name !== undefined || every !== undefined || tellEnd) return refused('rule-usage', 'rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes');
+    try { return { req: reflexRequest(['add', 'accept', kind, ...when.offer, ...more], env) }; } catch (e) { return { refused: e.code ?? 'rule-usage', detail: e.message, ...(e.ask ? { ask: e.ask } : {}) }; }
+  }
+  if (when.offer) return refused('rule-when-do', '"offer from <soul id>" is the <when> of accept <kind>');
+  // A wake: on an event or a thing's state, a wake rule with its budget and cooldown; at a time, a schedule entry.
+  if (verb === 'wake') {
+    const why = does.join(' ').trim();
+    if (!why) return refused('rule-usage', 'wake "<why>": one line your next turn reads');
+    if (name !== undefined || tellEnd) return refused('rule-usage', '--name and --tell-end are for steps');
+    if (when.time !== undefined) {
+      if (sub === 'try') return refused('rule-usage', 'rule try is for an event: a time fires when it says');
+      if (every !== undefined) return refused('rule-usage', '--every is an event\'s cooldown; a time says its own repeat (every <n>m)');
+      return { local: 'rule', do: 'add', when: when.time, does: `wake ${why}`, until, missed };
+    }
+    const rule = { ...when.rule, why, ...(every !== undefined ? { every } : {}) };
+    return { req: { op: 'wake', do: sub, rule } };
+  }
+  if (sub === 'try') return refused('rule-usage', 'rule try "<event>" wake "<why>": what its wakes would have cost; acts and steps cost no turn');
+  if (every !== undefined) return refused('rule-usage', '--every is a wake\'s cooldown');
+  if (when.state) return refused('rule-when-do', 'a thing\'s state wakes you (wake "<why>"); a step waits for one: \'wait until <filter>\'');
+  if (when.rule?.called) return refused('rule-when-do', 'called wakes you (wake "<why>")');
+  // Of the events, only words heard reach the schedule's entries; any other event wakes you, and acts follow in your turn.
+  if (when.time === undefined && when.rule?.when?.event !== 'souls:said') return refused('rule-when-do', 'this event wakes you (wake "<why>"); acts and steps take a time, a calendar item or \'{"event":"souls:said"}\'');
+  // Acts or steps: the schedule's entry, at a time or on an event (once), sent by the client with no turn.
+  const at = when.time ?? JSON.stringify(when.rule.when);
+  if (verb === 'act') {
+    if (!does.length) return refused('rule-usage', 'act <act> [<act>...]: as `act` takes them, best first');
+    if (name !== undefined || tellEnd) return refused('rule-usage', '--name and --tell-end are for steps');
+    return { local: 'rule', do: 'add', when: at, does: `act ${does.join(' ')}`, until, missed };
+  }
+  const steps = [verb, ...does];
+  return { local: 'rule', do: 'add', when: at, steps, ...(name !== undefined ? { name } : {}), ...(tellEnd ? { tellEnd } : {}), until, missed };
+}
+
+/** A schedule entry as `rule` lists it. */
+const fromSchedule = (e) => ({ ...e, do: e.acts ? 'acts' : e.plan ? 'steps' : 'wake', costs: e.acts ? COSTS.acts : e.plan ? COSTS.plan : COSTS.wake });
+
+/** Every rule of a Soul, from its schedule file and its client's saved state (as `automation` reads them). */
+export function rulesOf(soulDir, state, now) {
+  const read = readSchedule(join(soulDir, 'memory', 'schedule.md'));
+  const schedule = listed(read, state.schedule?.marks ?? {}, now);
+  const wakes = (state.wake?.rules ?? []).filter((r) => r.expiresAt === null || r.expiresAt > now)
+    .map((r) => ({ id: r.id, when: r.filter ? { filter: r.filter } : r.when, do: 'wake', why: r.why, ...(r.called ? { called: true } : {}),
+      every: everyText(everyOf(r)), today: todayOf(r, now), costs: COSTS.wake,
+      ...(r.expiresAt !== null && r.expiresAt !== undefined ? { expiresAt: new Date(r.expiresAt).toISOString() } : {}) }));
+  const reflexes = (state.reflex?.rules ?? []).filter((r) => r.expiresAt > now && r.fired < r.max)
+    .map((r) => ({ id: r.id, when: r.when, do: 'accept', send: r.send, fired: r.fired, max: r.max, expiresAt: new Date(r.expiresAt).toISOString(), costs: COSTS.accept }));
+  return { rules: [...schedule.entries.map(fromSchedule), ...wakes, ...reflexes], bad: schedule.bad ?? read.bad };
+}
+
+/** The client's saved state (`<runtime>/state.json`), or none. */
+export function savedState(file) {
+  try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; }
+}
+
+/**
+ * The Soul's own part of `rule`: list, add to its schedule, remove from it. `soulDir` is the Soul's folder,
+ * `stateFile` its client's saved state.
+ */
+export function ruleLocal(asked, { soulDir, stateFile, now = Date.now() }) {
+  const file = join(soulDir, 'memory', 'schedule.md');
+  if (asked.do === 'list') {
+    const { rules, bad } = rulesOf(soulDir, savedState(stateFile), now);
+    const missed = savedState(stateFile).schedule?.missed ?? [];
+    return { rules, ...(bad?.length ? { bad } : {}), ...(missed.length ? { missed } : {}),
+      ...(rules.length ? {} : { say: 'No rules. rule add "<when>" <do> adds one: acts or steps cost no turn; a wake costs one.' }) };
+  }
+  if (asked.do === 'remove') return { removed: shown(removeEntry(file, asked.id)) };
+  if (asked.steps) newPlan(asked.steps, now); // each step read now, so a wrong one is refused here by name, not when due
+  const e = addEntry(file, { when: asked.when, does: asked.steps ? `plan ${JSON.stringify(asked.steps)}` : asked.does,
+    until: asked.until, missed: asked.missed, name: asked.name, tellEnd: asked.tellEnd }, now);
+  const added = fromSchedule(shown(e));
+  const each = e.interval || e.every ? 'each time' : 'when it is due';
+  return { added, then: added.do === 'wake' ? `end your turn: it wakes you ${each}, within your budget`
+    : `end your turn: your client ${added.do === 'steps' ? 'runs the steps' : 'sends the acts'} ${each}, with no turn of yours${added.do === 'steps' ? '; you are woken if a step is refused' : ''}` };
+}
