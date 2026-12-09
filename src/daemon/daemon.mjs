@@ -364,6 +364,7 @@ const APPLY_AUDIT = APPLY && process.env.SOULS_APPLY_AUDIT === '1';
 const appliedNodes = new Map(); // node id → its record as last applied, and the entry's sequence (APPLY_AUDIT)
 let streamFull = true; // APPLY: the view stream's grant is `sampled` or `full`
 const awayOf = new Set(); // APPLY: bodies that left this Soul's interest set (their entries no longer come)
+const leftAt = new Map(); // APPLY_AUDIT: the stream's sequence when each body last left the set
 const applied = { on: APPLY, gaps: 0, lowered: 0, came: 0, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, compares: 0, comparesClean: 0, repaired: 0 };
 const heardOf = new Map(); // node → the sequences of the last entries heard that name it
 const asideOf = []; // [{ id, from, to, sample }] differences waiting for the stream to catch up
@@ -947,7 +948,7 @@ function streamSaid(kind, item) {
     applyBroken = true; followWanted = true; followWhy = 'gap'; follow();
   } else if (kind === 2) {
     const ids = (v) => (Array.isArray(v) ? v.filter(Array.isArray).map((id) => idText(id)) : []);
-    for (const t of ids(item.get(3))) awayOf.add(t);
+    for (const t of ids(item.get(3))) { awayOf.add(t); leftAt.set(t, atNow()); }
     const came = ids(item.get(2));
     for (const t of came) awayOf.delete(t);
     if (came.length && comparedAt !== null) { applied.came++; applyBroken = true; followWanted = true; followWhy = 'came'; follow(); }
@@ -965,6 +966,7 @@ function applyAnew() {
   heardOf.clear();
   asideOf.length = 0;
   awayOf.clear();
+  leftAt.clear();
   streamFull = true;
   appliedSince(copy);
 }
@@ -1009,7 +1011,7 @@ function audit(at) {
     if ((heardOf.get(w.id) ?? []).some((s) => s > w.from && s < w.to)) { applied.late++; continue; }
     // A stream can be slower than one compare: wait up to three before counting it.
     if (w.tries < 3) { w.tries++; asideOf.push(w); continue; }
-    if (awayOf.has(w.id)) applied.away++;
+    if (awayOf.has(w.id) || (leftAt.get(w.id) ?? -1) >= w.from) applied.away++;
     else if (w.sample) applied.unsent++;
     else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to} (now ${at}; heard ${(heardOf.get(w.id) ?? []).slice(-4).join(',')}; it at ${where(rows.get(w.id))}, me at ${where(mine)}): ${w.why}`); }
   }
