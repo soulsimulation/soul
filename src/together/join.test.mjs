@@ -906,3 +906,31 @@ test('souls#6490 A2, A3: look reads a game\'s stage, its winner and each side\'s
   const court = thingAt(opened(entryAt('play/tennis_court.json')), id(85));
   assert.doesNotMatch(toJoinLines(openNear(court.rows, court.ctx()), [], { nameOf: (k) => k })[0], /phase|_score/);
 });
+
+// souls#7326: a lone Soul at a two-player table. Its roles both `need: required`, so the table waits until both are
+// held: alone, `look` says one more is needed besides it and nobody is near, the join's answer says what it waits for
+// and that its end is the leave, and a Soul who holds white sees the same wait.
+test('souls#7326: alone at the chess table, look and join say it needs another Soul to start and none is near', async () => {
+  const chess = opened(entryAt('games/chess_table.json')), table = id(83);
+  const lone = thingAt(chess, table);
+  for (const k of [ada, bo, cy]) lone.rows.delete(k);
+  const nameOf = (k) => lone.rows.get(k)?.name ?? k;
+  const line = toJoinLines(openNear(lone.rows, lone.ctx()), [], { nameOf })[0];
+  assert.match(line, new RegExp(`has free places: white, black; it needs its white and black held to start: 1 more besides you, and no other Soul is near\\. .*\`join ${table}\`$`));
+  const plan = joinPlan(lone.rows, { activity: table }, lone.ctx());
+  assert.deepEqual([plan.form, plan.waits_for, plan.others_near], ['play_white', ['black'], 0]);
+  const ended = { ok: true, phase: 'done' };
+  const d = recorder((r) => (r.step === 'plan' ? { ok: true, ...plan } : ended));
+  const a = await joinSteps(d.ask, { activity: table }, async () => ended);
+  assert.deepEqual([a.ok, a.joined, a.waits_for, a.others_near, a.to_go], [true, table, ['black'], 0, `leave ${table}`]);
+  assert.equal(a.next, `you are the white, waiting: it starts only when its black is held too, and no other Soul is near, so nothing starts until another Soul comes and joins: \`leave ${table}\` and do something you can do alone`);
+  // holding white, alone: look's line says the wait and its leave
+  const held = thingAt(chess, table, { linked: { 'eden:white': [me] }, standing: [[me, 1]] });
+  for (const k of [ada, bo, cy]) held.rows.delete(k);
+  assert.equal(toJoinLines(openNear(held.rows, held.ctx()), [], { nameOf })[0],
+    `you are the white at the chess table (${table}, white (turn), waiting (phase)), waiting: it starts only when its black is held too, and no other Soul is near; to go: \`leave ${table}\``);
+  // another Soul near: no wait said; the join is as before
+  const two = thingAt(chess, table);
+  assert.doesNotMatch(toJoinLines(openNear(two.rows, two.ctx()), [], { nameOf })[0], /no other Soul is near/);
+  assert.equal(joinPlan(two.rows, { activity: table }, two.ctx()).waits_for, undefined);
+});

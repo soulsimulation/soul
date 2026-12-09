@@ -25,7 +25,7 @@ const LOOKED_AT = 12;
 /** The rule behind each kind of choice, as `first --why` prints it. */
 export const FIRST_RULES = {
   place: `one place to see: the nearest named place the Soul does not stand in, within ${FIRST_FAR_M} m, that its copy does not say it cannot reach`,
-  thing: `one thing to use: the nearest thing within ${FIRST_FAR_M} m whose own kind offers a sit or a use that anyone may take now, with a place on it free; never scenery, a body or a taken seat, and a kind and a name not chosen before`,
+  thing: `one thing to use: the nearest thing within ${FIRST_FAR_M} m whose own kind offers a sit or a use that anyone may take now, with a place on it free; never scenery, a body or a taken seat, a kind and a name not chosen before, nor, with no other Soul near, a place the thing waits on another Soul for`,
   soul: `one Soul to greet: the nearest other Soul within ${FIRST_SOUL_M} m; the act walks to beside it, and what to say is the agent's`,
   activity: 'one open activity to join: the nearest the Soul\'s look lists with free places',
   walk: `the world holds nothing to use near the Soul: one walk of ${FIRST_WALK_M} m onto open ground`,
@@ -95,9 +95,11 @@ export async function firstWalk({ ask, soul = null, several = false, prefix = co
     const m = /^(.*) \(([^,()\s]+), ([\d.]+) m\)$/.exec(String(h));
     if (m) add(m[2], Number(m[3]), m[1]);
   }
+  // One other Soul near, or none: alone, nothing is chosen that waits for another to start (souls#7326).
+  const other = (map?.souls ?? []).filter((s) => s.id !== self && ID.test(s.id ?? '') && typeof s.m === 'number' && s.m <= FIRST_SOUL_M).sort((a, b) => a.m - b.m)[0];
   const uses = [];
   for (const t of [...things.values()].sort((a, b) => a.m - b.m).slice(0, LOOKED_AT)) {
-    const use = await useOf(t, { read, can });
+    const use = await useOf(t, { read, can, alone: !other });
     if (use) uses.push(use);
   }
   const takeUse = () => {
@@ -110,8 +112,8 @@ export async function firstWalk({ ask, soul = null, several = false, prefix = co
   takeUse();
 
   // One Soul to greet, else one open activity to join; alone, another thing to use.
-  const other = (map?.souls ?? []).filter((s) => s.id !== self && ID.test(s.id ?? '') && typeof s.m === 'number' && s.m <= FIRST_SOUL_M).sort((a, b) => a.m - b.m)[0];
-  const open = (look?.to_join ?? []).map((l) => /^(.*?) \(([^,()\s]+), ([\d.]+) m[^)]*\) has free places: .*`join (\S+)`$/.exec(String(l))).find((m) => m && Number(m[3]) <= FIRST_FAR_M);
+  // souls#7326: never one whose line says it waits on more Souls than are near
+  const open = (look?.to_join ?? []).filter((l) => !/no other Soul is near/.test(String(l))).map((l) => /^(.*?) \(([^,()\s]+), ([\d.]+) m[^)]*\) has free places: .*`join (\S+)`$/.exec(String(l))).find((m) => m && Number(m[3]) <= FIRST_FAR_M);
   if (other) picks.push({ act: line(`act ${other.id} --wait`), why: `greet ${short(other.name)}, ${round(other.m)} m`, rule: FIRST_RULES.soul });
   else if (open) picks.push({ act: line(`join ${open[4]}`), why: `join ${short(open[1])}, ${round(Number(open[3]))} m`, rule: FIRST_RULES.activity });
   while (picks.length < FIRST_MOST && takeUse());
@@ -129,12 +131,13 @@ export async function firstWalk({ ask, soul = null, several = false, prefix = co
 }
 
 /** The offer of thing `t` the first walk may send, `{act, verb, kind, name, m}`, or null: a sit first, else a use. */
-async function useOf(t, { read, can }) {
+async function useOf(t, { read, can, alone = false }) {
   const r = await read({ op: 'inspect', this: t.id });
   if (!r?.offers || BODY.test(String(r.kind ?? ''))) return null;
   // the bodies the copy holds on it (a seat's sitters are its parts)
   const on = (r.related?.parts?.rows ?? []).filter((x) => x.scale === 'soul' || BODY.test(String(x.kind ?? ''))).length;
-  const offers = r.offers.filter((o) => o.form && o.name !== 'walk' && o.who === 'anyone' && !String(o.act ?? '').startsWith('carrier:')
+  // souls#7326: alone, never a place the thing waits on another Soul for (`needs_others`: a chess table's white)
+  const offers = r.offers.filter((o) => o.form && o.name !== 'walk' && o.who === 'anyone' && !String(o.act ?? '').startsWith('carrier:') && !(alone && o.needs_others?.length)
     && !Object.values(o.params ?? {}).some((p) => !p.optional && p.default === undefined))
     .sort((a, b) => (b.form === 'sit') - (a.form === 'sit'));
   for (const o of offers) {

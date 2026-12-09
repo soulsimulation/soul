@@ -244,3 +244,21 @@ test('the pairing answer: the walk and the opt-out come first in say; a failing 
   assert.deepEqual([b.ok, b.step, b.next], [true, 'started', []]);
   assert.match(b.say, /ask what it should do\.$/);
 });
+
+test('souls#7326: alone, a place a thing waits on another Soul for (a chess table\'s white) is not chosen; with a Soul near it may be', async () => {
+  const table = 'cccccccccccccccccccccccccccccccc-1';
+  const chess = (others) => (req, a) => {
+    if (req.op === 'status' && !others) a.map.souls = [];
+    if (req.op === 'look') { a.here = [`chess table (${table}, 2 m)`, ...a.here]; a.to_join = []; }
+    if (req.op === 'inspect' && req.this === table) return { ok: true, id: table, name: 'chess table', kind: 'eden:chess_table', offers: [{ name: 'play_white', act: `play_white:${table}`, form: 'play_white', who: 'anyone', needs_others: ['black'] }] };
+    if (req.op === 'can' && req.acts[0] === `play_white:${table}`) return { ok: true, can: 'yes' };
+  };
+  const alone = await walk('empty3', chess(false));
+  assert.ok(!alone.some((a) => a.act.includes(table)), JSON.stringify(alone));
+  const near = await walk('eden', chess(true));
+  assert.ok(near.some((a) => a.act.includes(`play_white:${table}`)), JSON.stringify(near));
+  // a to_join line that says nobody else is near is not the one joined alone
+  const line = `the chess table (${table}, 2 m) has free places: white, black; it needs its white and black held to start: 1 more besides you, and no other Soul is near. Joining walks you to your place and you stay until you send \`leave ${table}\`: \`join ${table}\``;
+  const joined = await walk('eden', (req, a) => { if (req.op === 'status') a.map.souls = []; if (req.op === 'look') a.to_join = [line]; });
+  assert.ok(!joined.some((a) => a.act.includes(`join ${table}`)), JSON.stringify(joined));
+});
