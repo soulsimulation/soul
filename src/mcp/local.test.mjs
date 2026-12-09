@@ -143,3 +143,19 @@ test('souls#7208: from the call to the request on the socket, the tool server ag
   console.log(`command to sent, ms (stand-in daemon): tool server median ${door.median.toFixed(1)} worst ${door.worst.toFixed(1)}; command line median ${line.median.toFixed(1)} worst ${line.worst.toFixed(1)}`);
   assert.ok(door.median < line.median, 'the tool server is faster than the command line');
 });
+
+test('souls#7208: `soul.mjs mcp` itself serves: one process answers the instructions and a tool call over the socket', async () => {
+  const { spawn } = await import('node:child_process');
+  const child = spawn(process.execPath, [CLI, 'mcp'], { env, stdio: ['pipe', 'pipe', 'ignore'] });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  asked = [];
+  child.stdin.end([JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+    JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'soul_act', arguments: { acts: ['wave'] } } })].join('\n') + '\n');
+  const code = await new Promise((ok) => child.on('exit', ok));
+  const lines = out.trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(code, 0, 'it ends when its input ends');
+  assert.match(lines.find((l) => l.id === 1).result.instructions, /^# Souls\n/);
+  assert.deepEqual(JSON.parse(lines.find((l) => l.id === 2).result.content[0].text).got, { op: 'act', acts: ['wave'], away: { turnId: 'turn-1', generation: 'gen-1' } });
+  assert.deepEqual(asked.map((q) => q.op), ['act'], 'one request on the socket, no command started');
+});

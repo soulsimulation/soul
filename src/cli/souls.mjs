@@ -815,9 +815,10 @@ async function moveListener(home, argv, carry) {
 }
 
 if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
-  // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands.
-  const { serveLocal } = await import('../mcp/local.mjs');
-  await serveLocal({ script: fileURLToPath(import.meta.url) });
+  // #5890: the Souls MCP server for the owner's own harness, on stdio; each tool runs one of these commands. souls#7208:
+  // not awaited here, so this module finishes loading first: the server's own modules import it, in this one process.
+  import('../mcp/local.mjs').then(({ serveLocal }) => serveLocal({ script: fileURLToPath(import.meta.url), version: RUNNING ?? 'source' }))
+    .then(() => process.exit(0), (e) => { process.stderr.write(`${e?.stack ?? e}\n`); process.exit(1); });
 } else if (isMain(import.meta.url)) {
   let newsHome = null, updating = null, feeding = null, fitChars = null;
   const given = process.argv.slice(2);

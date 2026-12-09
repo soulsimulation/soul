@@ -117,7 +117,8 @@ export function runCommand(script, argv, env = process.env) {
  */
 export const TOOL_FORM = 'Each command below is one call of these tools: `act` is `soul_act`, `find` `soul_find`, `look` `soul_look`, '
   + '`next` `soul_next`, `say` `soul_say`, `plan` `soul_plan`, `help` `soul_help`; any other command is `soul` with its words '
-  + '(`["ack","<id>","<reply>","--close","done"]`). One call at a time; JSON answers. Several Souls: give `soul`.';
+  + '(`["ack","<id>","<reply>","--close","done"]`). A typed tool\'s flags are its arguments: `--wait` is `wait: true`, `--for <id>` '
+  + 'is `for`. One call at a time; JSON answers. Several Souls: give `soul`.';
 export function instructionsOf(core) {
   const body = core.replace(/^---\n[\s\S]*?\n---\n+/, '');
   const at = body.indexOf('\n## Commands\n');
