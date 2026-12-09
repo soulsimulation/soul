@@ -173,7 +173,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
 import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
-import { changedBetween, decode, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
+import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
 import { publicNameHydration } from '../find/public-names.mjs';
@@ -1194,6 +1194,7 @@ function syncAnswer(sock, n, refused, bytes) {
   if (syncing.version !== copyVersion) changedAt = t;
   copyVersion = syncing.version;
   confirmedAt = t;
+  if (done.changed > 0) definitionsSeen();
   // A replay that throws leaves the copy the sync's, and one more follow wanted: never the sync itself refused.
   if (APPLY) { lastHashes = syncing.hashes; comparedAt = t; try { replayAfter(done); } catch (err) { breakAt(atNow()); followWanted = true; followWhy = 'replay'; log(`apply: replay: ${String(err?.message ?? err).slice(0, 120)}`); } }
   cutAt = null;
@@ -1273,6 +1274,22 @@ function arrival() {
 let pageNamesHeld = null;
 const pageNames = () => (pageNamesHeld ??= pageNamesOf(seat.gateway, { log }));
 const namedRows = (rows) => { pageNames().load().catch(() => {}); return withPageNames(rows, pageNames().now()); };
+/** souls#7319: when the world's creator kinds change while this Soul is connected (a god defines, revises or undoes
+ *  one), its entries and served activities are fetched again, as at a sign-in: a new activity is listed (`together
+ *  kinds`) and offered by its word without pairing again. A second after the last change seen, so the world has
+ *  served it (it writes its activities as it defines the activity's pin, the next tick); the first key a start sees is
+ *  fetched for too (a copy loaded from disk may predate a definition), and an unchanged world answers 304. */
+let definedHeld = null, definedTimer = null;
+function definitionsSeen() {
+  const key = definedKey(copy);
+  if (key === definedHeld) return;
+  definedHeld = key;
+  clearTimeout(definedTimer);
+  definedTimer = setTimeout(() => { definedTimer = null; if (!stopping) refreshKinds(); }, DEFINED_WAIT_MS);
+  definedTimer.unref?.();
+}
+const DEFINED_WAIT_MS = 1000;
+
 function refreshKinds() {
   pageNames().load().catch(() => {});
   refreshEntries({ home, world: seat.world, gateway: seat.gateway, token: seat.token })
@@ -3391,6 +3408,7 @@ function stop(c, said, quit = false) {
     if (quit) writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
     log(quit ? 'stopping: the owner quit' : 'stopping');
     clearInterval(beating);
+    clearTimeout(definedTimer);
     ws?.close();
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save
