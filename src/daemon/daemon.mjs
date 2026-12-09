@@ -365,7 +365,7 @@ const appliedNodes = new Map(); // node id → its record as last applied, and t
 let streamFull = true; // APPLY: the view stream's grant is `sampled` or `full`
 const awayOf = new Set(); // APPLY: bodies that left this Soul's interest set (their entries no longer come)
 const leftAt = new Map(); // APPLY_AUDIT: the stream's sequence when each body last left the set
-const applied = { on: APPLY, gaps: 0, lowered: 0, came: 0, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, compares: 0, comparesClean: 0, repaired: 0 };
+const applied = { on: APPLY, addressed: 0, gaps: 0, lowered: 0, came: 0, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, compares: 0, comparesClean: 0, repaired: 0 };
 const heardOf = new Map(); // node → the sequences of the last entries heard that name it
 const asideOf = []; // [{ id, from, to, sample }] differences waiting for the stream to catch up
 const counts = { apply: applied, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
@@ -1514,6 +1514,7 @@ function onItem(bytes) {
   if (viewKinds.length > 32) viewKinds.shift();
   const entry = wire.wireEntry(bytes);
   if (entry) { onEntry(JSON.parse(entry), APPLY ? entryOf(item) : null); return; }
+  if (APPLY && kind === 9) addressed(entryOf(item));
   const line = wire.wireHeard(bytes);
   if (!line) return;
   const [, sequence, at, from, audience, words] = line.split(' ');
@@ -1596,6 +1597,17 @@ const follows = new Map();
 let entrySeq = -1;
 const entryWaiters = [];
 /** A view item's entry, decoded (an addressed notification carries it as bytes), or null. */
+/**
+ * APPLY: an entry addressed to this Soul (an activity's news to its members, an utterance) comes on its own queue, and
+ * not as an entry when its body is outside the interest set: its changes are applied as any entry's, or followed.
+ */
+function addressed(e) {
+  if (!(e instanceof Map) || !Array.isArray(e.get(7)) || !e.get(7).length || e.get(1) === undefined) return;
+  if (APPLY_AUDIT) heard(e);
+  applied.addressed++;
+  owe(Number(e.get(1)) + 1);
+  if (!applyOrHold(e)) { followWanted = true; followWhy = 'addressed'; follow(); }
+}
 function entryOf(item) {
   const e = item.get(2);
   try { return e instanceof Uint8Array ? decode(e) : e instanceof Map ? e : null; } catch { return null; }
