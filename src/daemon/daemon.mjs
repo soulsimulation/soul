@@ -1617,6 +1617,14 @@ function refresh() {
   // ground record is 8 MB fetches it again whenever a body on the ground moves). A creator's edit is planned at the
   // world's version, so a creator's daemon always asks.
   const at = atNow();
+  // souls#7239 (APPLY): a copy the stream keeps, every entry with changes applied since a compare on this socket,
+  // answers at once: the stream is the world's word on what is near, and the compare every APPLY_COMPARE_MS brings the
+  // rest (bodies further than the stream covers, at most that old). An entry not applied, or this Soul's own change
+  // not yet held, asks the world as without the flag.
+  if (APPLY && seat.grant.actor !== 'creator' && signedIn && comparedAt !== null && !applyBroken && holds(ownOwed) && (syncing || at >= owed)) {
+    confirmedAt = performance.now();
+    return Promise.resolve(true);
+  }
   if (seat.grant.actor !== 'creator' && signedIn && confirmedAt !== null && performance.now() - confirmedAt < RECENT_MS && holds(ownOwed) && (syncing || at >= owed)) return Promise.resolve(true);
   if (!syncing && (!ws || !signedIn)) return Promise.resolve(false);
   if (!syncing) startSync(ws, 'refresh');
