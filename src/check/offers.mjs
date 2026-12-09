@@ -26,6 +26,27 @@ function slotNames(entry, form) {
   return (of.length ? of : all).map(([n]) => n);
 }
 
+/** Whether `v` (a step's `point` or `at`, or an effect's `to`) is argument `n` (`{"arg": n}`). */
+const isArg = (v, n) => v?.arg === n;
+
+/**
+ * soulsimulation/souls#7195: the names form `form`'s `part` argument `n` takes, from the entry alone: a place the kind
+ * declares where its steps go by it (the world's `form_runner::point`: an area, a point, or a slot with its own place),
+ * areas first; and where an effect sets an enum field to it (a dresser's `open` to the drawer opened), only those of
+ * the field's values. Empty when the entry declares none.
+ */
+function partNames(entry, f, n) {
+  const steps = [f, ...(Array.isArray(f?.stages) ? f.stages : [])].flatMap((x) => (Array.isArray(x?.steps) ? x.steps : []));
+  if (!steps.some((s) => isArg(s?.point, n) || isArg(s?.at, n))) return [];
+  const placed = (section) => Object.entries(entry?.[section] ?? {}).filter(([, x]) => Array.isArray(x?.at_mm) || (section === 'slots' && entry?.points?.[x?.stand])).map(([k]) => k);
+  let names = [...new Set([...placed('areas'), ...placed('points'), ...placed('slots')])];
+  for (const e of Array.isArray(f?.effects) ? f.effects : []) {
+    const values = e?.change === 'set' && isArg(e.to, n) ? entry?.state?.[e.field]?.values : null;
+    if (Array.isArray(values)) names = names.filter((x) => values.includes(x));
+  }
+  return names;
+}
+
 /** A parameter's placeholder in `usage`: its choices when the entry lists them, else its type. */
 const placeholder = (t) => (Array.isArray(t?.of) ? t.of.join('|') : t?.type === 'thing' ? 'id' : String(t?.type ?? 'value'));
 
@@ -117,7 +138,8 @@ export function offersOf(id, entry, { moving = false, part = false } = {}) {
     let lasts = null;
     const params = Object.fromEntries(Object.entries(takes).map(([n, t]) => {
       const slots = t?.type === 'slot' && !Array.isArray(t.of) ? slotNames(entry, name) : null;
-      const p = { ...t, ...(slots?.length ? { of: slots } : {}) };
+      const parts = t?.type === 'part' && !Array.isArray(t.of) ? partNames(entry, f, n) : null;
+      const p = { ...t, ...(slots?.length ? { of: slots } : {}), ...(parts?.length ? { of: parts } : {}) };
       // 0.135: a repeated move's length (`for_s: {"arg": n, "default": s}`, a dance's `for`), whole seconds. Left out,
       // the step's default: an hour is held until the next act or `stop`; none is the move done once.
       const repeats = (f?.steps ?? []).filter((st) => st?.for_s?.arg === n), repeat = repeats[0]?.for_s;
