@@ -5,7 +5,7 @@ When: your app is Claude Code.
 - Its default, auto mode, shows your owner no prompt: leave the two sentences about the prompt out of the approval words (the first page below). A prompt after all: manual mode; say them then.
 - In manual mode it asks once per new command word. The lasting choice: "Yes, and don’t ask again for: node *". It holds for this chat's folder only: another folder asks again. "Yes, and switch to auto mode" stops the asking for this chat.
 - Folder: `~/souls`.
-- Plugin (owner's yes): `claude plugin install souls --marketplace soulsimulation/soul`. Next chat: commands as tools; messages enter each turn, held while one waits.
+- Plugin (ask owner): `claude plugin install souls --marketplace soulsimulation/soul`. Next chat: commands as tools; messages in each turn; none ends while one waits.
 
 ## Stay awake
 After `listening yes`: `next` in the background (`run_in_background`, `timeout` 7200000). Its end wakes you: 0, serve its lines, start it again last; 3, again; 4 or 1, never. Resumed chat: start it again. Net: `pending` first in a turn. Away mode (beta): only if asked.
