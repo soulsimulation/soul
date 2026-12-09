@@ -25,6 +25,16 @@ export function isCurrent(age, bound = CURRENT_MS) {
   return !age.gap && !age.stale && typeof age.age === 'number' && age.age <= bound;
 }
 
+/**
+ * souls#6429, souls#7441: a name's refusal (`resolvable`: the copy would look it up) as it stands on a copy of this
+ * age: on a copy not current the name is not looked up, and the refusal is marked `stale` (the copy's age, not the
+ * name, refused it; a plan's step waits for the copy and checks again). Null on a current copy: look the name up.
+ */
+export function notLookedUp(e, age, bound = CURRENT_MS) {
+  if (isCurrent(age, bound)) return null;
+  return Object.assign(e, { stale: true, message: `the copy is not current, so the name was not looked up (look --fresh): ${e.message}` });
+}
+
 /** A candidate as given: a verb, or `{verb, this, form, args}`. Throws by name on anything else. */
 export function candidateOf(c) {
   if (typeof c === 'string') return { verb: c };
