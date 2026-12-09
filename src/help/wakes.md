@@ -1,7 +1,7 @@
 # help wakes
 When: your owner wishes to hear of something in the world, and what that costs.
 
-A rule ending `wake "<why>"` wakes you when the world does what your owner wished to hear of. Each wake is a turn of the home's budget (4 an hour, 24 a day). After a rule wakes you, its firings wait out its cooldown, `--every` (10 minutes unless given), then come as one wake with a count. Your owner's messages, a whisper, your name said and an invitation come by themselves, free, and never wait on a cooldown.
+A rule ending `wake "<why>"` wakes you when the world does what your owner wished to hear of. Each wake is a turn of the home's budget (4 an hour, 24 a day). After a rule wakes you, its firings wait out its cooldown, `--every` (10 minutes unless given), then come as one wake with a count. Your owner's messages, a whisper, your name said and an invitation come by themselves, free, never on a cooldown.
 
 Before adding one, try it: `rule try '{"event":"souls:move-ended"}' wake "a Soul arrived"` answers how often it fired over the last day kept here, and the turns that is. It adds nothing. Tell your owner the turns; add the rule on their yes. `wake-try-unknown`: the kept events cannot answer for that rule.
 
