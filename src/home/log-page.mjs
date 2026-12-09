@@ -1,0 +1,23 @@
+// souls#7173: the dashboard's Log page (served by ./dashboard.mjs; its script is ./log-app.mjs, its data ./log-data.mjs).
+// It uses the home page's style sheet and adds its own, both served from this origin (the page's policy allows no
+// inline style or script).
+export const LOG_HTML = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Souls · Log</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/log.css"><script type="module" src="/log-app.mjs"></script></head>
+<body class="log"><header><p class="eyebrow">SOULS / YOUR HOME / LOG</p><h1>The whole log</h1><p class="intro">Everything your Souls' clients were asked and answered, every word and wake that reached them, and what runs by itself, live. Your agent's own session can sit beside it.</p>
+<div class="toolbar"><span id="live">Reading…</span><span class="filters"><label>Soul <select id="soul"><option value="">Every Soul</option></select></label><button id="pause" type="button">Pause</button></span></div>
+<form id="trace" class="trace"><label for="trace-path">Your agent's session file</label><span class="row"><input id="trace-path" type="text" autocomplete="off" spellcheck="false" placeholder="Full path of a session transcript (.jsonl), e.g. one of Claude Code's"><button type="submit">Show beside the log</button><button id="trace-forget" type="button">Forget</button></span><span id="trace-state" class="muted">Not shown. The file is read on this computer only when you name it here, and nothing of it is sent anywhere.</span></form>
+<p class="local">On this machine only. It reads this home's files and each Soul's own running client here; it starts no client and no turn, and the page's reads take nothing your agent would be handed.</p></header>
+<main><p id="notice" role="status" aria-live="polite"></p><section id="state"></section><section id="lanes-box"><h2>Lanes</h2><p class="muted">What reached each Soul, by lane, newest first.</p><div id="lanes" class="lanes"></div></section>
+<section id="timeline-box"><h2>Timeline</h2><fieldset id="kinds" class="kinds"><legend>Show</legend></fieldset><ol id="timeline" class="tl"></ol><p id="more" class="muted"></p></section></main></body></html>
+`;
+
+export const LOG_CSS = `body.log{max-width:1400px}.filters{display:flex;gap:12px;align-items:center}select,input[type=text]{font:inherit;border:1px solid #a3b0a3;background:#fffef9;color:#25372e;border-radius:6px;padding:9px 10px}
+.trace{display:flex;flex-direction:column;gap:6px;margin-top:22px}.trace label{font-weight:600;font-size:14px}.trace .row{display:flex;gap:8px;flex-wrap:wrap}.trace input{flex:1 1 380px;min-width:0;font-family:ui-monospace,monospace;font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}.card{border:1px solid #e0e4da;border-radius:8px;padding:12px 14px;background:#fbfaf5}.card h3{margin:0 0 6px}.card p{margin:3px 0;font-size:14px}.card .rule{margin-left:0}
+.ok{color:#38634b}.bad{color:#9a4438}
+.lanes{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}.lane{border:1px solid #e0e4da;border-radius:8px;padding:8px 10px;background:#fbfaf5;min-width:0}.lane h4{margin:2px 0 6px;font-size:14px}.lane ol{list-style:none;padding:0;margin:0;max-height:260px;overflow:auto}.lane li{font-size:13px;padding:4px 0;border-top:1px solid #eef0e9;overflow-wrap:anywhere}.lane .at{font-size:11px;color:#687466;display:block}
+.kinds{border:0;padding:0;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px}.kinds legend{font-weight:600;margin-bottom:6px}.kinds label{white-space:nowrap}
+.tl{list-style:none;padding:0;margin:0;font-size:13px}.tl li{display:grid;grid-template-columns:92px 110px 86px minmax(0,1fr) 64px;gap:10px;padding:6px 4px;border-top:1px solid #eef0e9;align-items:baseline}.tl .t{font-family:ui-monospace,monospace;font-size:12px;color:#687466}.tl .k{font-size:11px;font-weight:650;letter-spacing:.6px;text-transform:uppercase;color:#4d5d52}.tl .ms{text-align:right;font-family:ui-monospace,monospace;font-size:12px;color:#687466}.tl .w{min-width:0;overflow-wrap:anywhere}.tl .w b{font-weight:600}.tl .said{display:block;font-family:ui-monospace,monospace;font-size:11px;color:#5c685e;margin-top:3px}.tl .code{color:#9a4438;margin-left:6px}
+.tl li.agent{background:#eef1f6;border-left:3px solid #6f7fa0}.tl li.untrusted .w q{font-style:italic}.tl li.command .k{color:#38634b}.tl li.receipt .k,.tl li.act .k{color:#6a5a2f}
+@media(max-width:700px){.tl li{grid-template-columns:70px minmax(0,1fr) 54px}.tl .s,.tl .k{display:none}}
+`;
