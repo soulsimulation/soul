@@ -63,14 +63,17 @@ export function replyAfterClose(ends, id, reply, now) {
 }
 
 /**
- * What the end of an act serving message `id` does to it (#5920). Ended `claim-taken` or `left` with a `replacer`
+ * What the end of an act serving message `id` does to it (#5920). souls#7290: an act refused before it ran (`ran`
+ * false: no accepted answer came first; a malformed act word, a seat taken at its start) leaves the message open, so
+ * the agent's next act or `ack` serves it; only the end of an act that ran, or one done at once, closes it. Ended `claim-taken` or `left` with a `replacer`
  * (the agent's own newer move, `noteReplaced`), the owner's request goes on in that move: `{hand: replacer}`, so the
  * message closes with the replacer's own final outcome; nothing, when the replacer serves this same message already;
  * closed `failed`, `replaced-by-a-newer-request`, when it serves another; with its end, when that came first
  * (`ended`, `{kind, reason}`). Any other end, and a claim taken with no replacer (a crew's form, a reflex): closed
  * with that end (`servedClose`). `serves` is the message the replacer serves, if any.
  */
-export function servedEnd(id, kind, reason, replacer, { serves, ended } = {}) {
+export function servedEnd(id, kind, reason, replacer, { serves, ended, ran = true } = {}) {
+  if (!ran && !achievedOf(kind, reason)) return {};
   if (!((kind === 2 || kind === 4) && (reason === 'claim-taken' || reason === 'left') && replacer !== undefined)) return { close: servedClose(kind, reason) };
   if (serves === id) return {};
   if (serves !== undefined) return { close: { state: 'failed', outcome: REPLACED } };

@@ -754,7 +754,8 @@ function refusedHere(sequence, reason, world) {
   if (k >= 0) { state.unanswered.splice(k, 1); counts.answered++; }
   trace.write({ k: 'answer', seq: sequence, cause: causeOf(2, reason, rankedOf.get(sequence)), achieved: false, code: String(reason).slice(0, 60) });
   rankedOf.delete(sequence); movesOf.delete(sequence); joinsOf.delete(sequence);
-  if (serving.has(sequence)) closeMail(serving.get(sequence), 'failed', reason);
+  // souls#7290: it never reached the world, so it never ran: its message stays open for the agent's next act or ack
+  if (serving.has(sequence)) { serving.delete(sequence); replacedBy.delete(sequence); }
   save();
   const answered = { kind: 'answer', sequence, version: null, answer: 2, reason };
   note(answered);
@@ -1402,7 +1403,9 @@ function connect() {
           // #5670, #5920: replaced by the agent's own newer move, the request goes on there and closes with that move's
           // own end; replaced by a move for another message, it closes failed, saying so (served.mjs)
           const id = serving.get(s), by = replacedBy.get(s);
-          const end = servedEnd(id, Number(c), d, by, { serves: serving.get(by), ended: endedOf.get(by) });
+          // souls#7290: whether it ran: an accepted answer came before this end (the receipt holds the earlier answers)
+          const ran = receipts.get(s)?.answers.some((x) => x.answer === 'accepted') ?? true;
+          const end = servedEnd(id, Number(c), d, by, { serves: serving.get(by), ended: endedOf.get(by), ran });
           serving.delete(s); replacedBy.delete(s);
           if (end.hand !== undefined) serving.set(end.hand, id);
           if (end.close) closeMail(id, end.close.state, end.close.outcome);

@@ -1,7 +1,8 @@
 // A bare word given to `act` (`act rise`, `act exercise`): the one act the Soul's world offers by that word, read from
 // the copy's rows and the kinds held on this machine (`offers.mjs`), never a list kept here. `daemon.mjs` `actsOf`
-// asks this only for a word its own body's forms do not name. A word that names several acts, or none, is refused
-// with the choices or the nearest offers named; the world is asked nothing.
+// asks this only for a word its own body's forms do not name. A word several things offer goes to the world with no
+// thing, and the world takes the nearest that offers it and names it (souls#7290). A word nothing offers is refused
+// with the nearest offers named; the world is asked nothing.
 
 import { actWords, nearestOffers, offersOf } from './offers.mjs';
 
@@ -9,8 +10,6 @@ import { actWords, nearestOffers, offersOf } from './offers.mjs';
 const UNTARGETED = new Set(['rise']);
 /** A bare word: a verb's plain name, no namespace, no id. */
 export const BARE = /^[A-Za-z][A-Za-z0-9_-]*$/;
-/** The most choices a refusal names. */
-const CHOICES_MOST = 6;
 
 const refusal = (code, detail, extra) => Object.assign(new Error(detail), { code, ...extra });
 
@@ -35,12 +34,8 @@ export function bareAct(w, { rows, kinds, me, ns }) {
     }
   }
   if (found.length === 1) return { words: actWords(found[0].offer) };
-  if (found.length > 1) {
-    found.sort((a, b) => a.row.name.localeCompare(b.row.name, 'en', { numeric: true }));
-    const choices = found.slice(0, CHOICES_MOST).map(({ offer, row }) => ({ act: offer.act, name: row.name }));
-    const list = choices.map((c) => `${c.act} (${c.name})`).join(', ');
-    throw refusal('act-word-ambiguous', `${word}: ${found.length} things here offer it; name one: act ${list}`, { choices });
-  }
+  // souls#7290: several offer it: the world's own choice, the nearest that offers it, named at the act's end
+  if (found.length > 1) return { verb: `${ns}:${snake}` };
   // The body or its kind is not on this machine yet (a first act before the copy or the kinds came): the body's act
   // by that word, which the world judges.
   if (!mine) return { verb: `${ns}:${snake}`, ...(me ? { this: me.id } : {}) };
