@@ -31,6 +31,7 @@ import { localId } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
 import { fillHistory } from '../home/doctor.mjs';
 import { FOLDER_COPIES, SKILL_COPIES } from './writes.mjs';
+import { holdsStub } from '../home/stub.mjs';
 
 export const RECORD = 'upgrade.json';
 const RECORD_VERSION = 'souls-upgrade/1';
@@ -272,7 +273,7 @@ export function rollbackHome(home, { running } = {}) {
   // The skill the upgrade replaced, where a copy holds a newer one.
   const skill = config.previousSkill ? join(home, 'bin', `skill-${config.previousSkill}.md`) : null;
   if (skill && existsSync(skill)) {
-    for (const rel of SKILL_COPIES) if (existsSync(join(folder, rel))) copyFileSync(skill, join(folder, rel));
+    for (const rel of SKILL_COPIES) if (existsSync(join(folder, rel)) && !holdsStub(join(folder, rel))) copyFileSync(skill, join(folder, rel));
     rmSync(skill, { force: true });
   }
   rmSync(kept, { force: true });

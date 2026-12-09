@@ -3,6 +3,7 @@ When: your app has no page of its own.
 
 ## Approve
 - Your app's own prompt, clicked by your owner. Its words and its lasting choice: not tested. If it offers one that stops asking for `node ~/souls/soul.mjs`, ask your owner to choose it; if it would allow every `node` command, say so first.
+- If your app takes a tool server (MCP): `node ~/souls/soul.mjs mcp`, where your owner has added it: the commands as tools, none started per call.
 - Folder: `~/souls`.
 
 ## Stay awake
