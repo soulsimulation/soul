@@ -250,11 +250,16 @@ const wordsOf = (row) => {
   return w;
 };
 
+/** soulsimulation/souls#7191: whether a Soul may ask for form `f`: not one only the world starts (`who: world`, or a
+ *  `starts` other than `act`, such as a restock's `timer`), which the world refuses to every Soul. */
+export const askable = (f) => f?.who !== 'world' && (f?.starts ?? 'act') === 'act';
+
 /** K09a: the act words a kind entry offers (`check/offers.mjs` `offersOf`; kept once per kind, never on a row):
- *  `walk`, `sit` and `lie` where it has a slot of that posture and no form of that name, and its forms' names. */
+ *  `walk`, `sit` and `lie` where it has a slot of that posture and no form of that name, and its forms' names, but
+ *  for those only the world starts (`askable`). */
 export function verbsOf(e) {
-  const forms = Object.keys(e?.forms ?? {}), slots = Object.values(e?.slots ?? {});
-  return ['walk', ...['sit', 'lie'].filter((p) => !forms.includes(p) && slots.some((s) => s?.posture === p)), ...forms];
+  const forms = e?.forms ?? {}, slots = Object.values(e?.slots ?? {});
+  return ['walk', ...['sit', 'lie'].filter((p) => !forms[p] && slots.some((s) => s?.posture === p)), ...Object.keys(forms).filter((n) => askable(forms[n]))];
 }
 /** A row's words with its kind's: its words for what it is (`kindWordsOf`) and its verbs, kept per kind in `cache`;
  *  and K09b, its state's (`state.mjs`), read from the row and its kind's fields, `rows` naming who holds it. #6456: a
@@ -1108,6 +1113,7 @@ export function partAct(id, e, p) {
   const def = p.slot ? e?.slots?.[p.at] : null;
   if (def) {
     for (const [form, f] of Object.entries(e.forms ?? {})) {
+      if (!askable(f)) continue;
       const takes = Object.entries(f?.takes ?? {}), slot = takes.find(([, t]) => t?.type === 'slot' && (!t.select || t.select.in === 'this'));
       const things = takes.filter(([, t]) => t?.type === 'thing' && !t.select);
       if (slot && (def.admits === 'thing') === (things.length > 0)) return [`${form}:${id}`, ...things.map(([n]) => `${n}=<id>`), `${slot[0]}=${id}/${p.at}`].join(' ');
