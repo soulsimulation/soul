@@ -14,7 +14,7 @@ exporter writes, how many rows a Soul's copy held, and the id scope.
 
 | World | Template | Rows | Queries |
 | --- | --- | --- | --- |
-| `eden` | `worlds/templates/eden-2026.json` | 10,126 | 159 |
+| `eden` | `worlds/templates/eden-2026.json` | 10,375 | 159 |
 | `mars` | `worlds/templates/mars-two.json` (the Mars campus: Chiba, Mimos, the kitchen, the camps) | 210 | 162 |
 | `hamlet` | `worlds/templates/hello-hamlet.json` (the small world: a cottage, three halls, a pond) | 66 | 97 |
 
@@ -28,6 +28,11 @@ worldd seed --facts <facts.json> --dir <new folder> --souls 0 --at 0,0 --entries
 Then serve it and pair one test Soul, as `v2/client/served/e2e/world.test.mjs` does. The answers were taken from
 such a Soul's copy on 5 December 2026: every named row, through the client's own read. No id is invented. A second
 export and seed of the hamlet gave the same hash, ids and names.
+
+Eden's template changed after the set was written (10,126 rows then, 10,375 now) and renumbered its rows. On 10
+December 2026 (souls#7596) each of the set's Eden ids was moved to today's row with the same import origin (field 1,
+unique to every node but the root), and its facts hash and row count re-pinned. Today's run names every accepted row
+as the set does.
 
 **Before scoring, a runner checks the world is the one the set was written for:** the facts file's hash, and that
 every accepted id still names the row the file says (`name`). A world that differs is not scored; the set is updated

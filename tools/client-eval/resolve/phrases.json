@@ -5,8 +5,8 @@
  "world": {
   "template": "worlds/templates/eden-2026.json",
   "map": "content/worlds/eden/map.json",
-  "factsSha256": "42182253f152c20738a4d03a6b849f225510754d873d63950818be8a69e14db1",
-  "rows": 10126,
+  "factsSha256": "4e476fd9818de1c279e13484ce48850ee50f6bc00d424214f47672f905c6ced0",
+  "rows": 10375,
   "scope": "cd5ce79e0e0cf90b312c5ba60b941f58",
   "cast": [
    {
