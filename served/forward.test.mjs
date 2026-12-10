@@ -109,11 +109,19 @@ after(async () => {
 });
 
 /** A person's computer: their home folder, the world their client came from. Commands run as an agent runs them. */
+/**
+ * souls#7567: on Windows a person's commands run with the session's own variables (SystemRoot, PSModulePath,
+ * LOCALAPPDATA, TEMP, ...), as on any real Windows machine. With PATH and the home alone, each process listing
+ * (PowerShell) took about 44 s on the Windows runner; with the session's, under a second. The home is the person's
+ * own, and nothing of the tester's Souls or minds is passed.
+ */
+const session = () => (process.platform !== 'win32' ? {} : Object.fromEntries(Object.entries(process.env)
+  .filter(([k]) => !/^(SOULS_|BRAIN_|CLAUDE|ANTHROPIC|OPENAI|CODEX|GH_|GITHUB_TOKEN$|HOME$|USERPROFILE$|HOMEDRIVE$|HOMEPATH$)/i.test(k))));
+
 function person(name, world, { checkMs = CHECK_MS } = {}) {
   const home = join(dir, name);
   mkdirSync(home, { recursive: true });
-  // souls#7567: SYSTEMROOT as every Windows session has it; without it each process listing (PowerShell) took about 44 s.
-  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', CLAUDECODE: '1', ...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}), ...(checkMs ? { SOULS_CLIENT_CHECK_MS: String(checkMs) } : {}) };
+  const env = { ...session(), PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', CLAUDECODE: '1', ...(checkMs ? { SOULS_CLIENT_CHECK_MS: String(checkMs) } : {}) };
   /** A command line as the page writes it: `~/` is the person's home; only node and curl, never through a shell. */
   const sh = (line, { cwd = home, wait = true } = {}) => {
     const [program, ...args] = [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]).map((w) => (w.startsWith('~/') ? join(home, w.slice(2)) : w));
