@@ -20,7 +20,7 @@ function adopt(home, record, started) {
 }
 function windowsTree(home, record, exec) {
   // Only process relationships and start times are read, never command lines, accounts or environment variables.
-  const query = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,@{n=\'Started\';e={if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }}} | ConvertTo-Json -Compress';
+  const query = 'Import-Module CimCmdlets, Microsoft.PowerShell.Utility; Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,@{n=\'Started\';e={if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }}} | ConvertTo-Json -Compress';
   const raw = JSON.parse(String(exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', windowsHide: true }) || '[]'));
   const rows = (Array.isArray(raw) ? raw : [raw]).map((r) => ({ pid: Number(r?.ProcessId), parent: Number(r?.ParentProcessId), started: r?.Started == null ? NaN : Number(r.Started) }));
   const leader = rows.find((r) => r.pid === record.pid), legacy = !Number.isFinite(record.started);

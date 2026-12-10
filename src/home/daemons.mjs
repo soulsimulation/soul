@@ -41,7 +41,9 @@ const PS_MOST = 256 << 20;
  */
 export function processes({ platform = process.platform, exec = execFileSync, uid = process.getuid?.() } = {}) {
   if (platform === 'win32') {
-    const script = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'daemon.mjs.+--home.+--soul' } | " +
+    // souls#7567: the two modules are named, so PowerShell never searches every installed module for its commands
+    // (it does when it has no cache of them, as with no LOCALAPPDATA).
+    const script = "Import-Module CimCmdlets, Microsoft.PowerShell.Utility; Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'daemon.mjs.+--home.+--soul' } | " +
       "Select-Object ProcessId,WorkingSetSize,@{n='Up';e={[int]((Get-Date)-$_.CreationDate).TotalSeconds}},CommandLine | ConvertTo-Json -Compress";
     const text = String(exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true }) || '[]');
     const rows = JSON.parse(text.trim() || '[]');
