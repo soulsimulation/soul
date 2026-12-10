@@ -5,6 +5,7 @@
 // refused with the choices named. A word nothing offers is refused with the nearest offers named.
 
 import { actWords, nearestOffers, offersOf } from './offers.mjs';
+import { unreachedForms } from './no-reach.mjs';
 
 /** The world's own moves that take no thing (`daemon.mjs` `MOVES`): sent as `<ns>:<move>` as they are. */
 const UNTARGETED = new Set(['rise']);
@@ -18,9 +19,10 @@ const refusal = (code, detail, extra) => Object.assign(new Error(detail), { code
 /**
  * Word `w` as act words to send in its place (`{ words }`), or as an untargeted move (`{ verb }`); throws a refusal by
  * name (`act-word-ambiguous` with `choices`, `act-word-unknown` with `did_you_mean`). `rows` are the copy's rows by
- * id, `kinds` the held entries by kind, `me` this Soul's body row (or null), `ns` the world's namespace.
+ * id, `kinds` the held entries by kind, `me` this Soul's body row (or null), `ns` the world's namespace, `unreached` the
+ * world's no-reach fact (`no-reach.mjs` `unreachedOf`): a form it lists is no one's offer.
  */
-export function bareAct(w, { rows, kinds, me, ns }) {
+export function bareAct(w, { rows, kinds, me, ns, unreached = null }) {
   const word = String(w), snake = word.replace(/-/g, '_');
   if (UNTARGETED.has(snake)) return { verb: `${ns}:${snake}` };
   const mine = me ? kinds[me.entry ?? me.kind] : null;
@@ -30,7 +32,7 @@ export function bareAct(w, { rows, kinds, me, ns }) {
     if (r === me || r.soul !== undefined || (me && r.kind === me.kind)) continue;
     const entry = kinds[r.entry ?? r.kind];
     if (!entry) continue;
-    for (const o of offersOf(r.id, entry, { moving: Boolean(r.moving), part: String(r.kind).split('@')[0] === 'eden:part' })) {
+    for (const o of offersOf(r.id, entry, { moving: Boolean(r.moving), part: String(r.kind).split('@')[0] === 'eden:part', unreached: unreachedForms(unreached, r.id) })) {
       names.add(o.name);
       if (o.name === snake || o.name === word) found.push({ offer: o, row: r });
     }

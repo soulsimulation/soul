@@ -14,10 +14,10 @@ import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffer
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
 let ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
-  requestAuthority, save, scope, seat, send, state, unhex, wire, daemon;
+  requestAuthority, save, scope, seat, send, state, unhex, unreachedNow, wire, daemon;
 export function bind(d) {
   ({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
-    requestAuthority, save, scope, seat, send, state, unhex, wire, daemon } = d);
+    requestAuthority, save, scope, seat, send, state, unhex, unreachedNow, wire, daemon } = d);
 }
 
 const WORDS_MOST = 1000; // characters a say or a whisper carries
@@ -88,7 +88,7 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 
 /** K49 (#6191, `check/wrong-form.mjs`): the act words no kind names, and what a wrong form's help reads. */
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
-const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA }; };
+const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA }; };
 
 /**
  * C10 (#3414): the thin command's act words as candidates, best first. A word is an offered act, `<verb>:<id>` (a
@@ -216,7 +216,7 @@ export function actsOf(words, { resolve = false } = {}) {
         // its place with its defaults (`check/bare.mjs`); several or none are refused with the choices named
         let b;
         // K49: refused as a word alone and followed by a thing (`walk pond`, `sit <id>`): a missing `:`
-        try { b = bareAct(w, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row, ns: NS }); } catch (e) {
+        try { b = bareAct(w, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row, ns: NS, unreached: unreachedNow?.() }); } catch (e) {
           const m = isActWord(w, wrongCtx()) ? missingColon(w, list.slice(i + 1), wrongCtx()) : null;
           if (m) throw Object.assign(m, { was: e.code ?? 'refused' });
           // souls#6429: a bare name no act goes by walks to the one thing it names (`act library`)
