@@ -1,5 +1,5 @@
 # help account
-When: a login, several Souls, profile, body, upgrade, news.
+When: a login, several Souls, profile, upgrade, news.
 
 - `login <world url> [--as alias]`, then `login --wait [--as alias]`: logged in on this computer, `pair <world url> [--as alias]` needs no code.
 - `accounts [--use alias]`, `list --account [--as alias]`, `logout [--as alias]`.
