@@ -378,6 +378,8 @@ export async function creatorOp(req) {
       const rows = creatorTrace.last(n);
       return { ok: true, kept: creatorTrace.size, most: TRACE_MOST, refused: rows.filter((r) => !r.ok).length, rows };
     }
+    // souls#7503: `now` (a `check`'s relation, resolved on the copy as it is) answers with no sync, so a check sends
+    // nothing to the world (A4); without it the copy is brought current first
     case 'describe': return closing({ ok: true }, (rows) => {
       // Where each stands in its parent, mm, for placing by relation (#3694).
       const poses = posesOf(copy);
@@ -386,7 +388,7 @@ export async function creatorOp(req) {
       nodes: [...rows.values()].map((r) => ({ id: r.id, kind: r.kind, parent: r.parent, ...(r.titled ? { name: r.name } : {}), ...poses.get(r.id), ...(r.text ? { text: r.text } : {}), ...(r.hours ? { hours: r.hours } : {}), ...marksOf(r) })),
       kinds: Object.fromEntries(Object.entries(pinned()).map(([n, k]) => [n, { admits: k.admits, ...(Object.keys(k.slots).length ? { slots: k.slots } : {}) }])),
       };
-    });
+    }, { now: req.now === true });
     // souls#6454: the naming convention held against the copy's rows, a file's rows over them (`names check`); read
     // only, so nothing goes to the world; souls#6453: `names todo`, what lacks names
     case 'names': {
@@ -404,7 +406,7 @@ export async function creatorOp(req) {
       // #5006 finding 5: the plan facts a creator's where, clear, free and words-look read, with no browser.
       const shapes = shapesOf(copy);
       return { nodes: [...rows.values()].map((r) => ({ id: r.id, name: r.name, kind: r.kind, parent: r.parent, ...(r.pos ? { pos: r.pos } : {}), ...(r.rot ? { rot: r.rot } : {}), ...(r.soul ? { soul: r.soul } : {}), ...(r.aliases ? { aliases: r.aliases } : {}), ...shapes.get(r.id) })) };
-    });
+    }, { now: req.now === true });
     case 'export': {
       // #3728: every node of the copy, brought current first, to the file the creator named (absolute).
       if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };

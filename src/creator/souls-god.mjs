@@ -1947,7 +1947,9 @@ if (isMain(import.meta.url)) {
     let req = asked.req;
     if (asked.relation) {
       // souls#6463: near, inside, against, along and between choose a spot on the copy's plan (`space`) too
-      const d = await ask({ op: 'describe' }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) ? await ask({ op: 'space' }, 15_000) : null;
+      // a check resolves it on the copy as it is: nothing goes to the world (souls#7503 made `check place --in` one)
+      const now = asked.req.op === 'check' ? { now: true } : {};
+      const d = await ask({ op: 'describe', ...now }, 15_000), s = SOLVED.some((k) => asked.relation[k] !== undefined) ? await ask({ op: 'space', ...now }, 15_000) : null;
       const no = [d, s].find((a) => a?.ok === false);
       if (no) { out(withFix(no)); process.exit(1); }
       const { chose, ...sent } = resolve(asked.req, asked.relation, { ...d, ...(s ? { space: s.nodes ?? [], entries: kindsIn(join(home, 'kinds')) } : {}) });
