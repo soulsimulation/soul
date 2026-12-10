@@ -133,10 +133,44 @@ class Index {
     }
     Object.assign(this, { roots: missed ? null : roots, info, byId, up });
   }
+
+  /** After an apply (souls#7611): each record encoded again, old hash → `{ h, m }`, takes its old hash's place, and
+   *  `roots` are the copy's now, without walking the whole tree again (an apply a busy minute walked it each time). */
+  moved(fresh, roots) {
+    const to = (h) => fresh.get(h)?.h ?? h;
+    for (const [h, f] of fresh) {
+      if (f.h === h) continue;
+      const id = f.m.has(1) && f.m.has(2) ? idText(f.m.get(1)) : null;
+      this.info.delete(h);
+      this.info.set(f.h, { id, below: belowOf(f.m) });
+      if (id) this.byId.set(id, f.h);
+      const namers = this.up.get(h);
+      this.up.delete(h);
+      if (namers) this.up.set(f.h, namers.map(to));
+    }
+    // What a moved record names below it: its namers name the new hash (one moved itself took them mapped above).
+    for (const [h, f] of fresh) {
+      if (f.h === h) continue;
+      for (const c of this.info.get(f.h).below) {
+        const l = this.up.get(c.h);
+        if (l) for (let k = 0; k < l.length; k++) if (l[k] === h) l[k] = f.h;
+      }
+    }
+    this.roots = roots;
+  }
 }
 
 const INDEX = new WeakMap();
 const indexOf = (copy) => { if (!INDEX.has(copy)) INDEX.set(copy, new Index(copy)); return INDEX.get(copy); };
+
+/** Whether `copy`'s index, as applies left it, is the one a walk from its roots gives (a check for tests). */
+export function indexAgrees(copy) {
+  const a = indexOf(copy), b = new Index(copy);
+  b.fresh();
+  const ups = (ix) => JSON.stringify([...ix.up].map(([h, l]) => [h, [...l].sort()]).sort());
+  const ids = (ix) => JSON.stringify([...ix.byId].sort());
+  return a.roots === b.roots && ids(a) === ids(b) && ups(a) === ups(b);
+}
 
 /** Why an entry is not applied, or null when every change in it can be. */
 function plan(ix, e, read) {
@@ -273,8 +307,7 @@ export function applyEntry(copy, e, hashes) {
   }
   const done = JSON.parse(copy.finish());
   for (const t of p.nodes.keys()) ix.order.set(t, p.seq);
-  // The index follows: the new records' ids and namers, without reading them again.
-  for (const f of fresh.values()) ix.info.set(f.h, { id: f.m.has(1) && f.m.has(2) ? idText(f.m.get(1)) : null, below: belowOf(f.m) });
-  ix.fresh();
+  // The index follows: the new records' ids and namers, without reading them again or walking the tree.
+  ix.moved(fresh, copy.roots());
   return { ok: true, records: records.size, frames, hashes: answer0, held: done.held, heldBytes: done.heldBytes, nodes: [...p.nodes.keys()].map((id) => [id, fresh.get(p.nodes.get(id).h).bytes]) };
 }

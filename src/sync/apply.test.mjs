@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { decode } from '../brief/copy.mjs';
 import { DEFAULT_PKG } from '../daemon/client.mjs';
 import { CopySaver, loadInto, readSaved } from '../daemon/saved-copy.mjs';
-import { applyEntry, encode, hashOf } from './apply.mjs';
+import { applyEntry, encode, hashOf, indexAgrees } from './apply.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
@@ -91,6 +91,21 @@ for (const n of [3, 150]) {
     assert.equal(rootOf(copy), hex(again.root));
   });
 }
+
+test('applies to bodies in different chunks, one after another, keep the index the tree walk gives (souls#7611)', () => {
+  const before = (k) => ({ x: k * 1000, f: k, moving: false });
+  const copy = synced(sealed(150, before));
+  const w = sealed(150, before);
+  const f = new Map();
+  for (const [seq, k] of [[40, 1], [41, 100], [42, 1], [43, 149], [44, 70], [45, 100]]) {
+    f.set(k, seq);
+    const r = applyEntry(copy, entry(seq, [set(k, 20, seq)]), w.answer);
+    assert.equal(r.ok, true, r.why);
+    assert.ok(indexAgrees(copy), `the index after entry ${seq}`);
+  }
+  const after = sealed(150, (k) => (f.has(k) ? { ...before(k), f: f.get(k) } : before(k)));
+  assert.equal(rootOf(copy), hex(after.root));
+});
 
 test('a move to another slot of the same parent stands the node still there', () => {
   const st = (k) => ({ x: k, f: k, moving: k === 0, at: 5 });
