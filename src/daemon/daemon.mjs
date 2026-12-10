@@ -1932,7 +1932,7 @@ function toJoinOf(rows, metres) {
 /** The open activities `to_join` lists (`openNear`), `within` metres (`find`: anywhere). #5377: a crew whose goal slot
  *  has been filled since (another crew seated its part) wants no hands. */
 function openOf(rows, { served, kinds, mine, from, entryOf, at, poses, within = JOIN_NEAR_M }) {
-  return openNear(rows, { served, kinds, mine, metres: from, entryOf, at, within }).filter((a) => (!a.slot || ![...rows.values()].some((r) => r.parent === a.slot.bay && poses.get(r.id)?.slot === a.slot.n)) && !doneCrew(rows, rows.get(a.id), poses));
+  return openNear(rows, { served, kinds, mine, metres: from, entryOf, at, within, slotOf: (id) => poses.get(id)?.slot ?? null }).filter((a) => (!a.slot || ![...rows.values()].some((r) => r.parent === a.slot.bay && poses.get(r.id)?.slot === a.slot.n)) && !doneCrew(rows, rows.get(a.id), poses));
 }
 /** #6457: `find`'s activity rows: `(row) => {free, join}` for an open activity at any distance, its free places and the
  *  command `look`'s `to_join` line ends in (`toJoinLines`), or null; while this Soul is in an activity, `to_join` lists
