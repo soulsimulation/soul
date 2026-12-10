@@ -7,7 +7,8 @@ import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
 import { fieldIs, fillsLast, joinPlan, requiredRoles, servedOf } from '../together/join.mjs';
-import { activitiesServed } from '../pair/pair.mjs';
+import { activitiesServed, noReachServed } from '../pair/pair.mjs';
+import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { stateOf } from '../check/state.mjs';
 import { ID, sendIntent, soulNamed } from './intents.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
@@ -129,7 +130,9 @@ export async function give(req) {
 export async function joinActivity(req) {
   const age = await ageAfter();
   const rows = rowsOf(copy), kinds = heldKinds(), served = activitiesServed(home, seat.world), poses = posesOf(copy), mine = mineIn(rows);
-  const entryOf = (r) => (r ? kinds[r.entry ?? r.kind] : null), at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
+  // souls#7462: a thing's entry without the forms the world's no-reach fact lists for it, so no role is joined by one
+  const unreached = unreachedOf(noReachServed(home, seat.world));
+  const entryOf = (r) => (r ? reachableEntry(kinds[r.entry ?? r.kind], unreached, r.id) : null), at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
   const me = [...rows.values()].find((r) => r.soul === ME)?.id ?? null, row = rows.get(req.activity);
   const refused = (code, detail) => closing({ ok: false, code, detail }, null, { age });
   if (req.step === 'plan' || req.step === undefined) {

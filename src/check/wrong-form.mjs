@@ -9,6 +9,7 @@
 // world's moves, the hands' words).
 
 import { offersOf } from './offers.mjs';
+import { unreachedForms } from './no-reach.mjs';
 import { rolesOf } from '../together/join.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -145,7 +146,7 @@ export function notOffered(form, id, ctx) {
     return Object.assign(new Error(`${form}:${id} is not an act: ${name} is ${form === 'join' ? 'joined' : 'left'} by the ${form} command, not \`act\`: try \`${cmds[0]}\``), {
       code: 'act-not-offered', reason: 'bad_input', try: { command: cmds[0], name }, ...(acts.length > 1 ? { choices: acts } : {}) });
   }
-  const own = offersOf(id, entry).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
+  const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
   const elsewhere = actsOnFound(form, '', ctx, true).filter((a) => !a.act.endsWith(`:${id}`));
   const acts = [...elsewhere, ...own.map((o) => ({ act: o.act, name }))].slice(0, CHOICES_MOST);
   return helped('act-not-offered', `${name} offers no ${form} (it offers walk${own.map((o) => `, ${o.name}`).join('')})${said(acts)}`, acts, 'bad_input');
