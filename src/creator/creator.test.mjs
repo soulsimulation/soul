@@ -684,6 +684,33 @@ test('boot-body admission is shared by describe and local checks without revisin
   assert.deepEqual(JSON.parse(wire.editKinds(KINDS)), original, 'absent-annotation behavior is unchanged');
 });
 
+test('souls#7412: a thing placed at a kind revision older than the build\'s is checked on the copy, and listed once', async () => {
+  await connected();
+  const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(PKG, 'replica_bg.wasm')) });
+  const held = Object.keys(JSON.parse(wire.editKinds(KINDS))).find((n) => n.startsWith('souls:place@'));
+  // The build's revision of souls:place admits items too: another line, so another pin. The world took it at its own,
+  // the pin its place (and the copy's) still holds; the kinds text it hands a creator says so in one line.
+  const revised = KINDS.replace('{1: "souls:place", 2: "place", 11: ["souls:room"]}', '{1: "souls:place", 2: "place", 11: ["souls:room", "souls:item"]}');
+  const built = Object.keys(JSON.parse(wire.editKinds(revised))).find((n) => n.startsWith('souls:place@'));
+  assert.notEqual(built, held);
+  const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
+  assert.ok(place);
+  const file = join(home, 'kinds', 'local.kinds');
+  writeFileSync(file, revised);
+  try {
+    assert.equal((await god('check', 'place', 'souls:item', '--in', place.id)).code, 'edit.kind-unknown', 'the build\'s pin alone: the place is unknown');
+    writeFileSync(file, revised + `# souls-kind-taken ${held} ${built}\n`);
+    const described = await god('describe');
+    assert.deepEqual(Object.keys(described.kinds).filter((n) => n.startsWith('souls:place@')), [held], 'one pin, the world\'s');
+    assert.ok(['souls:room', 'souls:item'].every((a) => described.kinds[held].admits.includes(a)), 'under the build\'s rules');
+    const checked = await god('check', 'place', 'souls:item', '--in', place.id);
+    assert.equal(checked.ok, true, JSON.stringify(checked));
+  } finally {
+    writeFileSync(file, KINDS);
+  }
+});
+
 test('runtime activity projection shares exact pins and boot admissions across describe and checks', async () => {
   await connected();
   const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);

@@ -18,6 +18,7 @@ import { checkRows, todoRows } from '../creator/names.mjs';
 import { metresFrom, placeOf } from './reads.mjs';
 import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
+import { worldPins } from '../creator/taken.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -85,7 +86,8 @@ const kindsText = () => { try { return readFileSync(join(home, 'kinds', `${seat.
 /** The pinned kinds by full name, with what each admits; {} without a kinds text. */
 const pinned = () => {
   const t = kindsText();
-  const boot = t.trim() ? JSON.parse(wire.editKinds(t)) : {};
+  // souls#7412: a kind the world took at its own revision is the world's pin alone, so a plain name means it
+  const boot = t.trim() ? worldPins(JSON.parse(wire.editKinds(t)), t) : {};
   // #3697: and the creator's own kinds, each a `souls:kind` node of the copy.
   let own = {};
   try { if (copy) own = JSON.parse(wire.definedKinds(copy)); } catch { /* no copy yet */ }
