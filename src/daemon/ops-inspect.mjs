@@ -8,6 +8,7 @@ import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
 import { climbOffers, rowsWithPlaces, waysOf } from '../view/ways.mjs';
 import { related } from './browse.mjs';
 import { nearestIds, offersOf, rowOfId } from '../check/offers.mjs';
+import { unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
@@ -17,9 +18,9 @@ import { thingParts } from '../find/find.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion).
-let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, verdicts, daemon;
+let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon;
 export function bind(d) {
-  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, verdicts, daemon } = d);
+  ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon } = d);
 }
 
 /**
@@ -82,7 +83,7 @@ export function thingOf(id) {
   const kinds = heldKinds(), entry = kinds[row.entry ?? row.kind];
   // A part's ways (`../view/ways.mjs`): its places that exist now, the ways up to them, and a climb to each standing place.
   const ways = waysOf(rows, row, entry, undefined, kinds);
-  return { ok: true, row, entry, ways, offers: [...offersOf(row.id, entry, { moving: Boolean(row.moving), part: String(row.kind).split('@')[0] === 'eden:part' }), ...climbOffers(ways)], fields: heldState(kinds).nodes[row.id]?.fields };
+  return { ok: true, row, entry, ways, offers: [...offersOf(row.id, entry, { moving: Boolean(row.moving), part: String(row.kind).split('@')[0] === 'eden:part', unreached: unreachedForms(unreachedNow?.(), row.id) }), ...climbOffers(ways)], fields: heldState(kinds).nodes[row.id]?.fields };
 }
 
 /** `inspect <id>`: what the thing is, where, its state as the copy holds it, and its own offers with their parameters. */

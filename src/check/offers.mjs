@@ -125,8 +125,9 @@ export function needsOf(entry, f) {
  * The offers of thing `id` from kind entry `entry` (absent when none is held). `moving`: the copy holds a course on
  * it, so a body seated in it may steer it (#3603). `part`: it is a labelled part (`eden:part`, K15), whose entry may
  * be one it borrows: it has no model, so no seat or bed, and never `sit` or `lie` (the catalog design, section 4).
+ * `unreached`: the forms of this thing the world's no-reach fact lists (a Set, `no-reach.mjs` `unreachedForms`), left out.
  */
-export function offersOf(id, entry, { moving = false, part = false } = {}) {
+export function offersOf(id, entry, { moving = false, part = false, unreached = null } = {}) {
   const out = [{ name: 'walk', act: `walk:${id}`, usage: `act ${id}` }];
   const forms = entry?.forms ?? {};
   // souls#7326: a form that takes one of the thing's roles it cannot start without (`need: required`) names the
@@ -140,6 +141,8 @@ export function offersOf(id, entry, { moving = false, part = false } = {}) {
   for (const [name, f] of Object.entries(forms)) {
     // souls#7191: a form only the world starts (a restock's timer) is no offer: the world refuses it to every Soul.
     if (!askable(f)) continue;
+    // souls#7462: nor is one whose walk point the world says no body reaches (`no-reach.mjs`): it would be refused.
+    if (unreached?.has(name)) continue;
     const takes = f?.takes ?? {};
     // A form named as a move (`sit` on a picnic table) is that form only when it is given its arguments; bare, the
     // word is the move, which does not walk there first. So its slot is not left to the world: the first is named.

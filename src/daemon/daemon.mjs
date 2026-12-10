@@ -219,7 +219,8 @@ import { calendarItems, calendarOf, itemStarts, markKey, nextWorldTime, realDead
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
-import { activitiesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
+import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
+import { noReachVerdict, unreachedOf } from '../check/no-reach.mjs';
 import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
 import { appliedSince, applyEntry, encode, nodesIn, recordOf } from '../sync/apply.mjs';
@@ -2036,10 +2037,20 @@ let verdictsTook = null; // G-late: the last verdicts' parts, ms, for the act ch
 /** R2's verdict on each candidate, on the copy as it is now (R8). */
 function verdicts(candidates) {
   const t0 = performance.now(), kinds = heldKinds(), t1 = performance.now(), state = heldState(kinds), t2 = performance.now();
-  const out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] } }));
+  const unreached = unreachedNow();
+  const out = candidates.map((c) => noReachVerdict(unreached, c) ?? judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] } }));
   verdictsTook = { kinds: Math.round(t1 - t0), state: Math.round(t2 - t1), nodes: Object.keys(state.nodes).length, decide: Math.round(performance.now() - t2) };
   return out;
 }
+
+/** souls#7462: the world's no-reach fact as kept beside its entries (`check/no-reach.mjs`), by thing and form. */
+const unreachedNow = () => unreachedOf(noReachServed(home, seat.world));
+/** The verdicts a check sifts by: every one on a current copy, else only the world's no-reach fact's (`fixed`). */
+const verdictsAt = (candidates, current) => {
+  if (current) return verdicts(candidates);
+  const unreached = unreachedNow();
+  return candidates.map((c) => noReachVerdict(unreached, c));
+};
 
 /** The age fields of an answer that does not ask the gateway first (status, read, stats, stop, a refusal). */
 const ageNow = () => ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: false });
@@ -2644,7 +2655,7 @@ async function answer(req, conn = null) {
         const t0 = performance.now();
         age = named ?? await ageAfter();
         const t1 = performance.now(), current = isCurrent(age, CURRENT_MS);
-        ({ keep, dropped } = sift(candidates, current ? verdicts(candidates) : [], current));
+        ({ keep, dropped } = sift(candidates, verdictsAt(candidates, current), current));
         // G-late (0.132): where a form act's own check spends its time before the act goes, for the release check.
         log(`act check: copy ${Math.round(t1 - t0)} ms (${current ? 'current' : 'stale'}), ${current ? candidates.length : 0} verdicts ${Math.round(performance.now() - t1)} ms ${current ? JSON.stringify(verdictsTook) : ''}`);
       }
@@ -3064,7 +3075,7 @@ function scheduleNow() {
 /** An entry's acts sifted by R8's check on the copy as it is; `current` says whether that copy may refuse. */
 function checkOf(e, current, candidates = actsOf(e.acts)) {
   if (!candidates.some((c) => c.form)) return { keep: candidates, dropped: [] };
-  return sift(candidates, current ? verdicts(candidates) : [], current);
+  return sift(candidates, verdictsAt(candidates, current), current);
 }
 
 /**
@@ -3460,7 +3471,7 @@ function readyIn(rows, words, { limit = RESOLVE_LIMIT, verb = null } = {}) {
   for (const r of rows.values()) if (r.parent != null) (kids.get(r.parent) ?? kids.set(r.parent, []).get(r.parent)).push(r);
   const answer = find(all, words, { limit, self: ME, path: true, metres, kinds, spot: (id) => spotOf(rows, id), joins: findJoins(rows, metres), parts: true,
     ...(verb ? { verb } : {}) });
-  return resolved(answer, { rows: all, kinds, kids: (id) => kids.get(id) ?? [], self: ME });
+  return resolved(answer, { rows: all, kinds, kids: (id) => kids.get(id) ?? [], self: ME, unreached: unreachedNow() });
 }
 /** souls#7175: what an owner's message `m` means in the copy now (`meant`), each row with the act to send for it; none
  *  when its words name nothing here. Never stops the message: a search that throws is logged and gives none. */
@@ -3479,12 +3490,12 @@ const readyChoices = (verb, words) => {
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
 bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
-  requestAuthority, save, scope, seat, send, state, unhex, wire, daemon });
+  requestAuthority, save, scope, seat, send, state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
 bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,
-  verdicts, daemon });
+  unreachedNow, verdicts, daemon });
 bindCalendar({ answer, closing, copy, home, ME, note, receipts, refresh, sleep });
 bindTogether({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, seat, state,
   daemon });

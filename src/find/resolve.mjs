@@ -6,6 +6,7 @@
 // Pure: the daemon gives the rows, the kind entries and the find answer; nothing is asked of the world.
 
 import { offersOf } from '../check/offers.mjs';
+import { unreachedForms } from '../check/no-reach.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
 
 /** The answers `resolve` gives, by default and at most: each carries its place, contents, state and acts. */
@@ -27,15 +28,16 @@ const named = (r) => Boolean(r?.name) && !/^[a-z_]+ \d+$/.test(r.name);
  * The find answer `answer` (its `found` given with `path`) made ready: each found row with `on` (the thing it is on or
  * in, when its parent is a thing), `holds` (its contents, by name and id, the rest counted), `state` (the words its
  * state reads, `state.mjs`) and `acts` (ready commands: `offersOf`'s usage lines, walking first). `rows` is the copy's
- * Map by id, `kinds` the kind entries, `kids(id)` a row's children, `self` the asking Soul.
+ * Map by id, `kinds` the kind entries, `kids(id)` a row's children, `self` the asking Soul, `unreached` the world's
+ * no-reach fact (`check/no-reach.mjs` `unreachedOf`): a form it lists is not among the acts.
  */
-export function resolved(answer, { rows, kinds = {}, kids, self = null }) {
-  const found = (answer.found ?? []).map((f) => readied(f, { rows, kinds, kids, self }));
+export function resolved(answer, { rows, kinds = {}, kids, self = null, unreached = null }) {
+  const found = (answer.found ?? []).map((f) => readied(f, { rows, kinds, kids, self, unreached }));
   const { found: _f, ...rest } = answer;
   return { found, ...rest };
 }
 
-function readied(f, { rows, kinds, kids, self }) {
+function readied(f, { rows, kinds, kids, self, unreached }) {
   // a named part: its thing's place, its state and the act that uses it
   if (f.scale === 'part') {
     return { id: f.id, name: f.name, scale: 'part', of: f.of, ...(f.path ? { path: f.path } : {}), ...(f.in ? { in: f.in } : {}),
@@ -61,7 +63,7 @@ function readied(f, { rows, kinds, kids, self }) {
   const inside = [...(kids?.(row.id) ?? [])].filter((r) => !r.soul && named(r) && !/(^|:)kind$/.test(plain(r.kind)));
   const holds = inside.length ? { things: inside.slice(0, HOLDS_SHOWN).map((r) => ({ id: r.id, name: r.name })), ...(inside.length > HOLDS_SHOWN ? { more: inside.length - HOLDS_SHOWN } : {}) } : null;
   const state = [...new Set(stateWordsOf(stateOf(row, stateDefsOf(entry), rows)).map((s) => s.said))];
-  const offers = offersOf(row.id, entry, { moving: Boolean(row.moving), part: plain(row.kind) === 'eden:part' }).filter((o) => !o.act.startsWith('carrier:'));
+  const offers = offersOf(row.id, entry, { moving: Boolean(row.moving), part: plain(row.kind) === 'eden:part', unreached: unreachedForms(unreached, row.id) }).filter((o) => !o.act.startsWith('carrier:'));
   const acts = [...new Set(offers.map((o) => o.usage ?? `act ${o.act}`))];
   return { ...base, ...(on ? { on } : {}), ...(holds ? { holds } : {}), ...(state.length ? { state } : {}),
     acts: acts.slice(0, ACTS_SHOWN), ...(acts.length > ACTS_SHOWN ? { more_acts: `inspect ${row.id}` } : {}) };

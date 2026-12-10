@@ -31,6 +31,7 @@ import { writeGuide } from '../home/guide.mjs';
 import { historyOf, worldNameOf } from './address.mjs';
 import { CREDENTIALS, Refused, findHome, makeHome } from '../home/home.mjs';
 import { withHomeLock } from '../home/lock.mjs';
+import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
 import { metSite } from '../home/news.mjs';
 
 const SLOW_DOWN = 5;
@@ -77,6 +78,8 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   // The served activities are in the same answer: a mark from before they were kept (no `activities`), or one whose
   // activities file is gone, is fetched again whole, not revalidated by its tag.
   if (held.activities === undefined || (held.activities && !existsSync(activitiesFile(home, world)))) held = { files: held.files };
+  // souls#7462: so is a mark from before the world's no-reach fact was kept (no `noReach`), or one whose file is gone.
+  if (held.noReach === undefined || (held.noReach && !existsSync(noReachFile(home, world)))) held = { files: held.files };
   const r = await fetch(entriesOf(gateway), {
     headers: { authorization: `Bearer ${token}`, ...(held.etag ? { 'if-none-match': held.etag } : {}) },
     signal: AbortSignal.timeout(within),
@@ -100,6 +103,10 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   // its token was kept may write the same world's kinds at once, and a shared `.tmp` was renamed from under the other.
   const tmp = `.${process.pid}-${++writes}.tmp`;
   if (activities) { await writeFile(`${served}${tmp}`, JSON.stringify(activities)); await renameOver(`${served}${tmp}`, served); } else await rm(served, { force: true });
+  // souls#7462: the forms of things whose walk point no body reaches, as the world worked them out at its start
+  // (`souls-no-reach/1`, souls#7365), kept beside the activities; removed when the world sends none.
+  const noReach = list.find((e) => e?.format === NO_REACH_FORMAT && Array.isArray(e.uses)), unreached = noReachFile(home, world);
+  if (noReach) { await writeFile(`${unreached}${tmp}`, JSON.stringify(noReach)); await renameOver(`${unreached}${tmp}`, unreached); } else await rm(unreached, { force: true });
   for (const e of list) {
     if (e?.format !== 'souls-entry/1' || typeof e.kind !== 'string' || !/^[\w.:@-]+$/.test(e.kind)) continue;
     const f = `${e.kind.replaceAll(':', '.')}.json`, text = JSON.stringify(e);
@@ -111,7 +118,7 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   }
   const now = new Set(files);
   for (const f of held.files ?? []) if (!now.has(f) && /^[\w.@-]+\.json$/.test(f)) await rm(join(dir, f), { force: true });
-  await writeFile(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities) }) + '\n');
+  await writeFile(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities), noReach: Boolean(noReach) }) + '\n');
   await renameOver(`${mark}${tmp}`, mark);
   return { entries: files.length, changed: true, written };
 }
@@ -136,6 +143,14 @@ const activitiesFile = (home, world) => join(home, 'kinds', `.activities-${encod
 /** The world's activities as it serves them (`refreshEntries`), `{format, activities}`; null when none are kept. */
 export function activitiesServed(home, world) {
   try { return JSON.parse(readFileSync(activitiesFile(home, world), 'utf8')); } catch { return null; }
+}
+
+const noReachFile = (home, world) => join(home, 'kinds', `.no-reach-${encodeURIComponent(world)}.json`);
+
+/** souls#7462: the world's no-reach fact as it serves it (`refreshEntries`), `{format, body, uses}`; null when none is
+ *  kept (a world from before it, souls#7365). `check/no-reach.mjs` reads it. */
+export function noReachServed(home, world) {
+  try { return JSON.parse(readFileSync(noReachFile(home, world), 'utf8')); } catch { return null; }
 }
 
 /**
