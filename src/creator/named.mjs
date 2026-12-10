@@ -60,6 +60,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { batchValue, depthOf, OPS_MOST, PLACE_DEPTH } from './genesis.mjs';
 import { ALIASES_MOST, USES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
+import { freeSlot, noFreeSlot } from './free-slot.mjs';
 
 export const SCHEMA = 'souls-named-batch/1';
 /** import-eden's field numbers: origin, def, name, walked surfaces, params, tile size, tiles, a place's source. */
@@ -358,13 +359,10 @@ function placePlan(ix, op, lift) {
   // on: the parent's first slot a thing may take and nothing holds, as `place --on` picks it
   let slot = op.slot;
   if (op.on !== undefined && slot === undefined) {
-    const entry = Object.entries(ix.kinds ?? {}).find(([k]) => sameKind(k, parentKind))?.[1];
-    const held = new Set((parentNode ? ix.kids.get(parentNode.id) ?? [] : []).map((c) => c.pose?.slot).filter((s) => s !== undefined).map(Number));
-    // describe gives each slot as what it admits (`["thing"]`, kinds by name); a kind's entry as `{admits, posture}`
-    const takes = (s) => (Array.isArray(s) ? s.some((a) => a === 'thing' || sameKind(a, op.kind)) : s?.admits !== 'body' && !s?.posture);
-    const free = Object.entries(entry?.slots ?? {}).find(([k, s]) => takes(s) && !held.has(Number(k)));
-    if (!free) return out({ status: 'no-free-slot', detail: `${where} (${parentKind}) has no free slot for a thing${entry ? '' : ' known here'}`, ops: [] });
-    slot = Number(free[0]);
+    const held = (parentNode ? ix.kids.get(parentNode.id) ?? [] : []).map((c) => c.pose?.slot).filter((s) => s !== undefined);
+    const got = freeSlot(ix.kinds, parentKind, held, op.kind);
+    if (got.slot === undefined) return out({ status: 'no-free-slot', detail: got.tried ? noFreeSlot(where, parentKind, got.tried).message : `${where} (${parentKind}) has no slot for a thing known here`, ...(got.tried ? { tried: got.tried } : {}), ops: [] });
+    slot = got.slot;
   }
   const aliases = [name, ...(op.aliases ?? []).map((t) => t.trim()).filter((t) => t !== name)];
   const fields = {

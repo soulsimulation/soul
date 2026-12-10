@@ -314,6 +314,10 @@ test('S01: a second run sends nothing: each placed thing is found by its name, a
   // a later file places into the jukebox by its name; the name of something else's kind is not guessed to be it
   const more = planOf({ ops: [{ op: 'place', name: 'showcase-cup', kind: 'eden:mug', in: 'showcase-jukebox', slot: 1 }, { op: 'place', name: 'showcase-bench', kind: 'eden:sofa', in: 'ground', at: [0, 0, 0] }] }, w, flat);
   assert.deepEqual(more.map((e) => [e.status, e.ops[0]?.in]), [['ready', id(100)], ['kind-differs', undefined]]);
+  // souls#7503: a second mug on the jukebox: its one slot for a thing is held, refused with each slot tried
+  const second = planOf({ ops: [{ op: 'place', name: 'showcase-mug-2', kind: 'eden:mug', on: 'showcase-jukebox' }] }, w, flat, KINDS)[0];
+  assert.equal(second.status, 'no-free-slot');
+  assert.deepEqual(second.tried, [{ slot: 0, not: 'admits body' }, { slot: 1, not: 'admits eden:record' }, { slot: 2, not: 'held' }]);
   // two things of one name: never guessed
   w.nodes.push({ ...w.nodes.find((n) => n.id === id(102)), id: id(199) });
   assert.equal(planOf(PLACES, w, flat, KINDS)[2].status, 'ambiguous');
