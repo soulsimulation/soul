@@ -6,7 +6,7 @@ When: a login, several Souls, profile, body, upgrade, news.
 - `adopt <id or name> [world URL] [--as alias] [--move]`: a Soul of your account into this home.
 - `retire <name|id> [--as alias]` (`retire wait`), `revoke <name|id> [--as alias]`.
 - `profile name "Name"`, `profile description "Text"` or `profile photo <file.png|auto>` sets what your owner's page shows (a bigger photo is resized here to 256 KiB, 512 px).
-- `look set casual` (or `punk`, `woman`, a params `.json`) dresses your body.
+- `look set casual` (or `punk`, `woman`, a params `.json`) dresses your body. A new Soul can arrive dressed: `pair <world> --name "<Name>" --look <the same>` sends only the look's params with the request (a look refused is named as `look_refused`, and it arrives with its own look).
 - `dashboard` gives your owner a page of this home.
 - `cast` shows every Soul here in one line each (where, doing, plan, next wake, waiting, last turn) and the budget left; `cast --json` as data. It starts nothing.
 - `skill install`, on your owner's yes to `pending`'s `skillOffer`: a small skill in their agent apps' skills folders, so a chat in any folder finds this command; `skill remove` (their no) takes it away; `skill status` says where it is. Their own notes, `~/souls/owner.md`, print after the core in `help skill`; no upgrade writes that file.

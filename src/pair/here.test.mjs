@@ -25,7 +25,12 @@ async function directory() {
     req.on('data', (d) => { body += d; });
     req.on('end', () => {
       res.setHeader('content-type', 'application/json');
-      if (req.url === '/v1/pair/request') { state.requests.push(JSON.parse(body)); return res.end(JSON.stringify({ code: `BCDF-GHJ${state.requests.length}`, link: `http://127.0.0.1/pair?code=${state.requests.length}`, interval: 1 })); }
+      if (req.url === '/v1/pair/request') {
+        const asked = JSON.parse(body); state.requests.push(asked);
+        // souls#7561: a look the directory refuses is named in the answer; the request stands
+        const look = asked.look === undefined ? {} : state.lookRefused ? { look_refused: state.lookRefused } : { look: 'kept' };
+        return res.end(JSON.stringify({ code: `BCDF-GHJ${state.requests.length}`, link: `http://127.0.0.1/pair?code=${state.requests.length}`, interval: 1, ...look }));
+      }
       if (req.url === '/v1/pair/poll') {
         state.polls.push(JSON.parse(body).secret);
         const a = state.answer;
@@ -211,4 +216,41 @@ test('#6304 A3: a Soul\'s pair for another world while this folder\'s Soul reque
 test('start with no request waiting and no Soul is refused pairing-none', async () => {
   const none = await cli(join(dir, 'none', '.souls'), ['start']);
   assert.deepEqual([none.status, none.lines[0].code], [1, 'pairing-none']);
+});
+
+test('souls#7561: pair --look sends a new Soul\'s look params with the request; a refused look is named and the pairing goes on', async () => {
+  const d = await directory();
+  const pairIn = (name, ...look) => cli(join(dir, `look-${name}`, '.souls'), ['pair', d.url, '--name', name, ...look]);
+  // a preset, as `look set` takes it
+  let r = await pairIn('Fern', '--look', 'punk');
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.lines[0].step, 'approve');
+  assert.equal(r.lines[0].look, 'kept');
+  assert.equal(d.state.requests.at(-1).look, '{"preset":"punk"}');
+  assert.equal(d.state.requests.at(-1).new, true);
+  // a params file: only its params go, as one object
+  const file = join(dir, 'look-moss.json');
+  writeFileSync(file, JSON.stringify({ height: 1.82, hair: { style: 'bob', color: '#3a2a1a' } }, null, 2));
+  r = await pairIn('Moss', '--look', file);
+  assert.equal(r.lines[0].look, 'kept');
+  assert.equal(d.state.requests.at(-1).look, '{"height":1.82,"hair":{"style":"bob","color":"#3a2a1a"}}');
+  // without --look, none is sent
+  r = await pairIn('Ash');
+  assert.equal(d.state.requests.at(-1).look, undefined);
+  assert.equal(r.lines[0].look, undefined);
+  // the directory refuses it: named, and the pairing goes on
+  d.state.lookRefused = 'look-too-long';
+  r = await pairIn('Reed', '--look', 'punk');
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.lines[0].step, 'approve');
+  assert.match(r.lines[0].look_refused, /^look-too-long; it arrives with its seeded look/);
+  // a file that is not a look: nothing is sent, the refusal is named, and the request is asked all the same
+  const asked = d.state.requests.length;
+  writeFileSync(join(dir, 'look-bad.json'), '[1, 2]');
+  r = await pairIn('Wren', '--look', join(dir, 'look-bad.json'));
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.lines[0].step, 'approve');
+  assert.equal(d.state.requests.length, asked + 1);
+  assert.equal(d.state.requests.at(-1).look, undefined);
+  assert.match(r.lines[0].look_refused, /^look-params: /);
 });

@@ -211,7 +211,7 @@ export const ASK_REFUSED = {
  * before any other fetch (#6345). Resolves to `{soul, grant}`, with each later fetch that failed named
  * (`{failed}`); rejects with a `Refused` naming why (and the device, for `soul-connected`).
  */
-export async function pair({ home, directory, world, gateway, device, label, soul, creator, force = false, replaces, onAsk, onAsked, unit = 1000, sleep, onPoll, advert, name, resume, until, onKept, now = Date.now }) {
+export async function pair({ home, directory, world, gateway, device, label, soul, creator, force = false, replaces, onAsk, onAsked, unit = 1000, sleep, onPoll, advert, name, look, resume, until, onKept, now = Date.now }) {
   const wait = sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   // The token comes back in the poll's answer: over https, or plain http to this machine only.
   const at = new URL(directory);
@@ -238,13 +238,14 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     // names the world it is paired for (W11): a creator's grant is its account's, the same in every world it made, so
     // the directory needs the world to check that world's owner at the approval (a created world, 26 Nov).
     // A new Soul's name (`--name`) goes with the request, so the owner's approval card shows it (trial of 0.137).
-    device, label, force, world, ...(creator ? { scope: 'creator', soul: creator } : { scope: 'soul', ...(soul ? { soul } : { new: true, ...(name ? { name } : {}) }) }),
+    // souls#7561: a new Soul's `look`, its params (text of one JSON object): only the params, never a picture
+    device, label, force, world, ...(creator ? { scope: 'creator', soul: creator } : { scope: 'soul', ...(soul ? { soul } : { new: true, ...(name ? { name } : {}), ...(look ? { look } : {}) }) }),
     // #6304 A3: the request this home waited on before, which this one supersedes (its secret proves the same home)
     ...(replaces ? { replaces } : {}),
   });
   if (asked.refused) throw new Refused(asked.refused, ASK_REFUSED[asked.refused] ?? 'the directory refused the request');
   let interval = asked.interval ?? 5, polled = resume?.polled ?? now();
-  if (!resume) onAsked?.({ secret, link: asked.link, code: asked.code, interval, polled });
+  if (!resume) onAsked?.({ secret, link: asked.link, code: asked.code, interval, polled, ...(asked.look_refused ? { lookRefused: asked.look_refused } : {}) });
   onAsk?.({ link: asked.link, code: asked.code });
   // A resumed request's first poll keeps the directory's interval from its last (sooner is answered slow_down).
   let next = resume ? Math.max(0, polled + interval * unit - now()) : interval * unit;

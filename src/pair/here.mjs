@@ -137,13 +137,13 @@ export const CREATOR_WORDS = {
  * `say(line)` prints the JSON line for the agent. Resolves to the answer: `{ok, step: 'approve', link, code, say}`.
  * A world creator's `god pair <url> --creator <grant>` is the same with `creator` (its grant) and CREATOR_WORDS.
  */
-export async function pairAsk({ home, url, name, label, creator, force = false, words = SOUL_WORDS, say = () => {}, now = Date.now }) {
+export async function pairAsk({ home, url, name, label, creator, force = false, look, words = SOUL_WORDS, say = () => {}, now = Date.now }) {
   const address = await pairAddress(url);
   // #6304 G4: a world creator's request is kept per world, so asking godmode in Eden and then Mars keeps both
   const file = creator ? godFile(address.world) : FILE;
   // souls#6415: one home serves every chat on the machine, so two pairs at once ask in turn, never both
   const release = asking(home, file);
-  try { return await asked1({ home, address, url, file, name, label, creator, force, words, say, now }); } finally { release(); }
+  try { return await asked1({ home, address, url, file, name, label, creator, force, look, words, say, now }); } finally { release(); }
 }
 
 /**
@@ -177,7 +177,7 @@ function asking(home, file) {
   }
 }
 
-async function asked1({ home, address, url, file, name, label, creator, force, words, say, now }) {
+async function asked1({ home, address, url, file, name, label, creator, force, look, words, say, now }) {
   let held = waitingIn(home, file);
   busy(held);
   const same = held?.secret && held.world === address.world && held.directory === address.directory;
@@ -205,12 +205,13 @@ async function asked1({ home, address, url, file, name, label, creator, force, w
   if (held) { say(answer(held.link, held.code)); return answer(held.link, held.code); }
   let asked;
   await pair({
-    home, ...address, device: hostname().slice(0, 64), label, name: name || undefined, ...(creator ? { creator } : {}), force: !!force, replaces, now, until: now(),
-    onAsked: ({ secret, link, code, interval, polled }) => {
+    home, ...address, device: hostname().slice(0, 64), label, name: name || undefined, ...(creator ? { creator } : {}), ...(look ? { look } : {}), force: !!force, replaces, now, until: now(),
+    onAsked: ({ secret, link, code, interval, polled, lookRefused }) => {
       keep(home, { ...address, url, label, name: name ?? null, ...(creator ? { creator } : {}), ...(force ? { force: true } : {}), secret, link, code, interval, polled, asked: polled, pid: null }, file);
       writeFileSync(join(home, LOG), '', { mode: 0o600 });
       log(home, { ok: true, step: 'approve', link, code });
-      asked = answer(link, code);
+      // souls#7561: the directory kept the look for the Soul's birth, or named why not (the pairing goes on)
+      asked = { ...answer(link, code), ...(look ? (lookRefused ? { look_refused: lookRefused } : { look: 'kept' }) : {}) };
       say(asked);
     },
   });
