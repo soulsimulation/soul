@@ -8,6 +8,7 @@
 // Reaped: a daemon whose home, Soul folder or token is gone, or whose Soul is retired (stopped as the owner's `quit`
 // stops it, so Away does not start it again); one running a client older than its home's (stopped; its next command
 // or Away's next dispatch starts the home's); and an Away turn's process group left running with no dispatcher.
+import { appendFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -43,7 +44,9 @@ export function processes({ platform = process.platform, exec = execFileSync, ui
   if (platform === 'win32') {
     const script = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'daemon.mjs.+--home.+--soul' } | " +
       "Select-Object ProcessId,WorkingSetSize,@{n='Up';e={[int]((Get-Date)-$_.CreationDate).TotalSeconds}},CommandLine | ConvertTo-Json -Compress";
+    const t0K = Date.now();
     const text = String(exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true }) || '[]');
+    if (process.env.SOULS_TRACE_PS) appendFileSync(process.env.SOULS_TRACE_PS, `daemons ${Date.now() - t0K}\n`);
     const rows = JSON.parse(text.trim() || '[]');
     return (Array.isArray(rows) ? rows : [rows]).flatMap((r) => {
       const d = daemonOf(r.CommandLine ?? '');

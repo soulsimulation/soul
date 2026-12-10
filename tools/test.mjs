@@ -44,10 +44,6 @@ export const AWAY = {
  * everywhere else (soulsimulation/souls#6671).
  */
 export const WINDOWS = {
-  'src/daemon/stop.test.mjs': 'asserts a stopped client\'s home is removed the moment its process ends; on Windows its '
-    + 'files can stay held for seconds after that process is gone, by no process of the client\'s (souls#6671)',
-  'served/forward.test.mjs': 'passes on Windows (its process counts read PowerShell\'s table there, souls#6616), but its four '
-    + 'installs and upgrades take over 8 minutes on the Windows runner, the whole step\'s limit; the ubuntu check runs it (souls#7088)',
 };
 const aside = (f) => AWAY[f] ?? (process.platform === 'win32' ? WINDOWS[f] : undefined);
 
