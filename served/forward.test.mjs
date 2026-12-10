@@ -29,10 +29,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { after, afterEach, before, test } from 'node:test';
+import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { request } from '../src/daemon/client.mjs';
-import { processes as processesK } from '../src/home/daemons.mjs';
+import { processes } from '../src/home/daemons.mjs';
 import { runtimeOf, soulsWithTokens } from '../src/home/home.mjs';
 import { CHECK_EVERY_MS as DEFAULT_CHECK_MS, CHECK_TICK_MS as DEFAULT_TICK_MS } from '../src/upgrade/served.mjs';
 import { build } from './build.mjs';
@@ -44,25 +44,13 @@ const V = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0'], OLDER = '0.9.0', BAD = 
 const dir = mkdtempSync(join(tmpdir(), 'soul-7088-'));
 const builds = {}, serving = {}, asked = {}, pairs = { requests: [], polls: new Map() }, summary = { checkMs: CHECK_MS, homes: {} };
 const started = [];
-const K7567 = { cmds: {}, before: 0, test: 0, own: [0, 0] };
-const processes = (...a) => { const t0 = Date.now(); try { return processesK(...a); } finally { K7567.own[0]++; K7567.own[1] += Date.now() - t0; } };
-afterEach((t) => {
-  let ps = [];
-  try { ps = readFileSync(join(dir, 'ps-trace.txt'), 'utf8').trim().split('\n').filter((l) => l.startsWith('daemons ')).map((l) => Number(l.split(' ')[1])); } catch {}
-  const top = Object.entries(K7567.cmds).sort((a, b) => b[1][1] - a[1][1]).slice(0, 6).map(([k, [n, ms]]) => `${k} ${n}x ${ms} ms`).join('; ');
-  t.diagnostic(`K7567 so far: before ${K7567.before} ms; test processes() ${K7567.own[0]}x ${K7567.own[1]} ms; children() ${K7567.children ?? 0} ms; client powershell ${ps.length}x ${ps.reduce((a, b) => a + b, 0)} ms; cmds: ${top}`);
-});
 let server, origin;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
 before(async () => {
   if (skip) return;
-  const t0K = Date.now(); process.on('exit', () => {});
-  setImmediate(() => {});
-  K7567.t0 = t0K;
   for (const v of [...V, OLDER, BAD]) build({ out: builds[v] = join(dir, `served-${v}`), version: v, pkg: LIB });
-  K7567.before = Date.now() - K7567.t0;
   // BAD: its client changed by one byte under the world's description (`eden.mjs`, what an install fetches); the copy
   // the start page fetches (`soul.mjs`) is whole.
   const b = readFileSync(join(builds[BAD], 'eden.mjs'));
@@ -117,22 +105,21 @@ after(async () => {
   server?.close();
   await sleep(1000);
   if (process.env.SOULS_FORWARD_OUT) writeFileSync(process.env.SOULS_FORWARD_OUT, JSON.stringify(summary.result ?? summary, null, 2) + '\n');
-  try { require; } catch {} ; if (process.env.K7567_KEEP) writeFileSync(process.env.K7567_KEEP, readFileSync(join(dir, 'ps-trace.txt'))); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 /** A person's computer: their home folder, the world their client came from. Commands run as an agent runs them. */
 function person(name, world, { checkMs = CHECK_MS } = {}) {
   const home = join(dir, name);
   mkdirSync(home, { recursive: true });
-  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', CLAUDECODE: '1', SOULS_TRACE_PS: join(dir, 'ps-trace.txt'), ...(checkMs ? { SOULS_CLIENT_CHECK_MS: String(checkMs) } : {}) };
+  // souls#7567: SYSTEMROOT as every Windows session has it; without it each process listing (PowerShell) took about 44 s.
+  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', CLAUDECODE: '1', ...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}), ...(checkMs ? { SOULS_CLIENT_CHECK_MS: String(checkMs) } : {}) };
   /** A command line as the page writes it: `~/` is the person's home; only node and curl, never through a shell. */
   const sh = (line, { cwd = home, wait = true } = {}) => {
     const [program, ...args] = [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]).map((w) => (w.startsWith('~/') ? join(home, w.slice(2)) : w));
     assert.ok(['node', 'curl'].includes(program), program);
     const p = spawn(program === 'node' ? process.execPath : 'curl', args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
     const out = { p, line, stdout: '', stderr: '', code: null };
-    const t0K = Date.now(), keyK = line.replace(/https?:\S+/g, 'URL').split(' ').slice(0, 4).join(' ');
-    p.on('close', () => { const k = (K7567.cmds[keyK] ??= [0, 0]); k[0]++; k[1] += Date.now() - t0K; });
     p.stdout.on('data', (d) => { out.stdout += d; });
     p.stderr.on('data', (d) => { out.stderr += d; });
     out.done = new Promise((ok) => p.on('close', (code) => { out.code = code; ok(out); }));
@@ -214,10 +201,6 @@ const children = (pid) => parents().filter(([ppid, args]) => ppid === pid && !/d
 /** Every live process's parent and command line: `ps` where there is one; on Windows, PowerShell's process table, as
  *  daemons.mjs `processes` asks it (souls#6616). */
 function parents() {
-  const t0K = Date.now();
-  try { return parentsK(); } finally { K7567.children = (K7567.children ?? 0) + Date.now() - t0K; }
-}
-function parentsK() {
   if (process.platform === 'win32') {
     const script = 'Get-CimInstance Win32_Process | Select-Object ParentProcessId,CommandLine | ConvertTo-Json -Compress';
     const rows = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 << 20 }).trim() || '[]');
@@ -493,11 +476,4 @@ test('D4: a home of the old 0.15x client moved to the soul line by one command, 
   for (const v of V.slice(1, 4)) await forward(h, v, `D4 ${V[0]}+ to ${v}`);
   summary.result = { checkMs: CHECK_MS, withinS: WITHIN_S, measured: MEASURED, served: Object.keys(builds).filter((v) => v !== '0.155.0'),
     homes: Object.fromEntries(Object.entries(summary.homes).map(([k, x]) => [k, x.steps])) };
-});
-
-test('K7567 timings (temporary)', { skip }, (t) => {
-  let ps = [];
-  try { ps = readFileSync(join(dir, 'ps-trace.txt'), 'utf8').trim().split('\n').map((l) => Number(l.split(' ')[1])); } catch {}
-  t.diagnostic(`K7567 before (7 builds) ${K7567.before} ms; children() ${K7567.children ?? 0} ms; powershell listings in clients: ${ps.length} taking ${ps.reduce((a, b) => a + b, 0)} ms (max ${Math.max(0, ...ps)})`);
-  for (const [k, [n, ms]] of Object.entries(K7567.cmds).sort((a, b) => b[1][1] - a[1][1])) t.diagnostic(`K7567 cmd ${n}x ${ms} ms: ${k}`);
 });
