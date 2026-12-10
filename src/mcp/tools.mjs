@@ -68,6 +68,19 @@ export const TOOLS = Object.freeze([
  */
 export const CHAT_TOOLS = Object.freeze([
   {
+    // soul#209: words are said as they are, a sentence with its spaces, as the local server's soul_say says them; an
+    // act's verbs stay one word each.
+    op: 'say', name: 'eden_say', title: 'Say',
+    description: 'Say words aloud in the world, a sentence as it is. `to`: to one Soul by name or id; `shout`: heard further.',
+    input: {
+      words: { type: 'string', minLength: 1, maxLength: 500, description: 'The words.' },
+      to: { type: 'string', minLength: 1, maxLength: 100, description: 'A Soul\'s name or id.' },
+      shout: { type: 'boolean', description: 'Shout them.' },
+    },
+    required: ['words'], readOnly: false,
+    argv: ({ words, to, shout }) => ['say', ...(shout ? ['--shout'] : []), ...(to === undefined ? [] : ['--to', to]), words],
+  },
+  {
     op: 'pending', name: 'eden_messages', title: 'Messages',
     description: 'Your owner\'s open messages, and what arrived since you last read (words heard, answers, invitations), with the brief. Serve each message with eden_act and its id as `for`, or answer it with eden_reply.',
     input: {}, readOnly: false, argv: () => ['pending'],
@@ -110,6 +123,8 @@ function check(name, v, s) {
     if (typeof v !=='string' || v.length < s.minLength || v.length > s.maxLength) return `${name}: a string of ${s.minLength} to ${s.maxLength} characters`;
   } else if (s.type === 'integer') {
     if (!Number.isInteger(v) || v < s.minimum || v > s.maximum) return `${name}: a whole number from ${s.minimum} to ${s.maximum}`;
+  } else if (s.type === 'boolean') {
+    if (typeof v !== 'boolean') return `${name}: true or false`;
   } else if (s.type === 'array') {
     if (!Array.isArray(v) || v.length < s.minItems || v.length > s.maxItems) return `${name}: ${s.minItems} to ${s.maxItems} items`;
     for (const x of v) { const e = check(`${name}[]`, x, s.items); if (e) return e; }
@@ -134,6 +149,8 @@ export function requestFor(name, args = {}) {
   if (t.op === 'act' && args.for !== undefined && !WORD.test(args.for)) return { refused: 'for: a message id, one word' };
   if (t.op === 'ack' && !WORD.test(args.id)) return { refused: 'id: a message id, one word' };
   if (t.op === 'ack' && args.reply.trim().startsWith('--')) return { refused: 'reply: may not start with --' };
+  if (t.op === 'say' && args.words.trim().startsWith('--')) return { refused: 'words: may not start with --' };
+  if (t.op === 'say' && args.to !== undefined && args.to.trim().startsWith('--')) return { refused: 'to: may not start with --' };
   // News is the home's, not the daemon's: the endpoint reads it for the session (sessions.mjs `news`).
   if (t.op === 'news') return { home: 'news', op: t.op };
   const { req, refused } = requestOf(t.argv(args));
