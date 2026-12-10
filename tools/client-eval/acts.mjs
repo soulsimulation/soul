@@ -22,6 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isMain } from '../lib/is-main.mjs';
+import { atEnd, signalGroup } from './ends.mjs';
 
 export const TEMPLATE = 'worlds/templates/eden-district.json';
 /** The house the errands happen in and around (short walks keep the battery under ten minutes). */
@@ -206,6 +207,7 @@ export async function run({ dir, log = console.log }) {
   mkdirSync(dir, { recursive: true });
   const t0 = Date.now();
   const world = await startWorld({ template: TEMPLATE, dir: join(dir, 'world') });
+  const off = atEnd(() => stopWorld(world), signalGroup(world.pid));
   const seats = [];
   try {
     const wren = await pairSeat({ world, dir: join(dir, 'seats'), label: 'wren', name: 'Wren' });
@@ -280,6 +282,7 @@ export async function run({ dir, log = console.log }) {
   } finally {
     for (const seat of seats) await seat.stop();
     await stopWorld(world);
+    off();
   }
 }
 

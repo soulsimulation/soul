@@ -28,6 +28,7 @@ import { rowsOf } from '../../../src/brief/copy.mjs';
 import { loadInto, readSaved } from '../../../src/daemon/saved-copy.mjs';
 import { isMain } from '../../lib/is-main.mjs';
 import { served } from '../search/run.mjs';
+import { atEnd } from '../ends.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -213,9 +214,7 @@ async function main(argv) {
     console.log(`up: SOULS_HOME=${w.creatorHome} SOULS_REPLICA_PKG=${eng.pkg} node src/creator/souls-god.mjs describe`);
     console.log(`    SOULS_HOME=${w.soulHome} SOULS_REPLICA_PKG=${eng.pkg} node src/cli/souls.mjs find <words> --soul ${w.soul}`);
     console.log('Ctrl-C stops it and removes the folder');
-    const end = async () => { await w.stop(); rmSync(dir, { recursive: true, force: true }); process.exit(0); };
-    process.on('SIGINT', end);
-    process.on('SIGTERM', end);
+    atEnd(async () => { await w.stop(); rmSync(dir, { recursive: true, force: true }); });
     await new Promise(() => {});
   }
   const names = (opt('--world') ?? Object.keys(SET.worlds).join(',')).split(',').filter(Boolean);

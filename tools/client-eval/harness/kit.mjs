@@ -26,6 +26,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
+import { atEnd, signalGroup } from '../ends.mjs';
 
 export const TEMPLATE = 'worlds/templates/eden-district.json';
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -86,6 +87,7 @@ export async function run({ dir, souls, idleMs = 120_000, makeHarness = null, lo
   dir = resolve(dir);
   mkdirSync(dir, { recursive: true });
   const world = await startWorld({ template: TEMPLATE, dir: join(dir, 'world'), checkout: souls });
+  const off = atEnd(() => stopWorld(world), signalGroup(world.pid));
   const seats = [], rows = [];
   let harness = null;
   try {
@@ -257,6 +259,7 @@ export async function run({ dir, souls, idleMs = 120_000, makeHarness = null, lo
     await harness?.kill().catch(() => {});
     for (const seat of seats) await seat.stop();
     await stopWorld(world);
+    off();
   }
 }
 
