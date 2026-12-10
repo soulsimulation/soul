@@ -1224,8 +1224,10 @@ function syncAnswer(sock, n, refused, bytes) {
   hearing();
   turnsSeen();
   // APPLY: the entries at or after the version the hashes are at were applied again (`replayAfter`), so a follow is
-  // behind only when one of them was not, or this Soul's own change is not held yet (its entry still to come).
-  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (applyBroken || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST : followsAgain({ at: atNow(), owed, again }));
+  // behind only when one of them was not, or this Soul's own change is not held yet (its entry still to come). It is
+  // followed again only for a command that waits on it (souls#7611: chasing a lagging seal every 250 ms for each own
+  // change was most of a busy Soul's compares); otherwise the next compare, within APPLY_COMPARE_MS, brings it.
+  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (applyBroken || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST && waiters.length > 0 : followsAgain({ at: atNow(), owed, again }));
   // A waiter is owed the version the newest entry or receipt named when it asked (`need`), not one named since: in a
   // busy world `owed` moves on during every follow, and chasing it held each command until its refresh gave up.
   for (const w of waiters) { if (behind && (APPLY ? applyBroken || !holds(w.need) : sequenceOf(copyVersion) < w.need)) carried.push(w); else w(true); }
