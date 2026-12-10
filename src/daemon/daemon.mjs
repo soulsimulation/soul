@@ -220,7 +220,7 @@ import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
-import { noReachVerdict, unreachedOf } from '../check/no-reach.mjs';
+import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
 import { appliedSince, applyEntry, encode, nodesIn, recordOf } from '../sync/apply.mjs';
@@ -1913,7 +1913,9 @@ function toJoinOf(rows, metres) {
       .map((r) => Math.sign(entry(site).slots[names[poses.get(r.id).slot - 1]]?.at_mm?.[0] ?? 0)).filter(Boolean));
     return names.length && sides.size === 2 ? [`${site.name ?? 'the structure'} (${site.id}) has parts seated on its left and its right that join its frames, so ${part.name ?? "the part"} your crew holds stands by itself: let go: \`leave ${busy.id}\``] : [];
   }
-  const entryOf = (r) => (r ? kinds[r.entry ?? r.kind] : null), from = (id) => (rows.get(id) ? metres(rows.get(id)) : undefined);
+  // souls#7462: a thing's entry without the forms the world's no-reach fact lists for it, so no role is opened by one
+  const unreached = unreachedNow();
+  const entryOf = (r) => (r ? reachableEntry(kinds[r.entry ?? r.kind], unreached, r.id) : null), from = (id) => (rows.get(id) ? metres(rows.get(id)) : undefined);
   const at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf);
   const open = openOf(rows, { served, kinds, mine, from, entryOf, at, poses });
   // The structures near that the world states waits for (sim `structure::F_WAITS`, #5374), each read as `inspect` does.
@@ -2037,20 +2039,13 @@ let verdictsTook = null; // G-late: the last verdicts' parts, ms, for the act ch
 /** R2's verdict on each candidate, on the copy as it is now (R8). */
 function verdicts(candidates) {
   const t0 = performance.now(), kinds = heldKinds(), t1 = performance.now(), state = heldState(kinds), t2 = performance.now();
-  const unreached = unreachedNow();
-  const out = candidates.map((c) => noReachVerdict(unreached, c) ?? judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] } }));
+  const out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] } }));
   verdictsTook = { kinds: Math.round(t1 - t0), state: Math.round(t2 - t1), nodes: Object.keys(state.nodes).length, decide: Math.round(performance.now() - t2) };
   return out;
 }
 
 /** souls#7462: the world's no-reach fact as kept beside its entries (`check/no-reach.mjs`), by thing and form. */
 const unreachedNow = () => unreachedOf(noReachServed(home, seat.world));
-/** The verdicts a check sifts by: every one on a current copy, else only the world's no-reach fact's (`fixed`). */
-const verdictsAt = (candidates, current) => {
-  if (current) return verdicts(candidates);
-  const unreached = unreachedNow();
-  return candidates.map((c) => noReachVerdict(unreached, c));
-};
 
 /** The age fields of an answer that does not ask the gateway first (status, read, stats, stop, a refusal). */
 const ageNow = () => ageOf({ now: performance.now(), startedAt: heldSince, confirmedAt, changedAt, cutAt, why: gapWhy(), asked: false });
@@ -2655,7 +2650,7 @@ async function answer(req, conn = null) {
         const t0 = performance.now();
         age = named ?? await ageAfter();
         const t1 = performance.now(), current = isCurrent(age, CURRENT_MS);
-        ({ keep, dropped } = sift(candidates, verdictsAt(candidates, current), current));
+        ({ keep, dropped } = sift(candidates, current ? verdicts(candidates) : [], current));
         // G-late (0.132): where a form act's own check spends its time before the act goes, for the release check.
         log(`act check: copy ${Math.round(t1 - t0)} ms (${current ? 'current' : 'stale'}), ${current ? candidates.length : 0} verdicts ${Math.round(performance.now() - t1)} ms ${current ? JSON.stringify(verdictsTook) : ''}`);
       }
@@ -3075,7 +3070,7 @@ function scheduleNow() {
 /** An entry's acts sifted by R8's check on the copy as it is; `current` says whether that copy may refuse. */
 function checkOf(e, current, candidates = actsOf(e.acts)) {
   if (!candidates.some((c) => c.form)) return { keep: candidates, dropped: [] };
-  return sift(candidates, verdictsAt(candidates, current), current);
+  return sift(candidates, current ? verdicts(candidates) : [], current);
 }
 
 /**

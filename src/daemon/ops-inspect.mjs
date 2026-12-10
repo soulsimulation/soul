@@ -8,7 +8,7 @@ import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
 import { climbOffers, rowsWithPlaces, waysOf } from '../view/ways.mjs';
 import { related } from './browse.mjs';
 import { nearestIds, offersOf, rowOfId } from '../check/offers.mjs';
-import { unreachedForms } from '../check/no-reach.mjs';
+import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
@@ -83,7 +83,10 @@ export function thingOf(id) {
   const kinds = heldKinds(), entry = kinds[row.entry ?? row.kind];
   // A part's ways (`../view/ways.mjs`): its places that exist now, the ways up to them, and a climb to each standing place.
   const ways = waysOf(rows, row, entry, undefined, kinds);
-  return { ok: true, row, entry, ways, offers: [...offersOf(row.id, entry, { moving: Boolean(row.moving), part: String(row.kind).split('@')[0] === 'eden:part', unreached: unreachedForms(unreachedNow?.(), row.id) }), ...climbOffers(ways)], fields: heldState(kinds).nodes[row.id]?.fields };
+  // souls#7462: the forms the world says no body reaches are not offers; each is named with the world's reason and words
+  const unreached = unreachedNow?.(), gone = [...unreachedForms(unreached, row.id)].map((form) => ({ form, ...noReachOf(unreached, row.id, form) }));
+  return { ok: true, row, entry, ways, offers: [...offersOf(row.id, entry, { moving: Boolean(row.moving), part: String(row.kind).split('@')[0] === 'eden:part', unreached: unreachedForms(unreached, row.id) }), ...climbOffers(ways)],
+    ...(gone.length ? { not_reached: gone } : {}), fields: heldState(kinds).nodes[row.id]?.fields };
 }
 
 /** `inspect <id>`: what the thing is, where, its state as the copy holds it, and its own offers with their parameters. */
@@ -93,7 +96,7 @@ export async function inspect(req) {
   // says to look again before choosing.
   const age = await readAge(req), seen = thingOf(req.this);
   if (!seen.ok) return closing(seen, null, { age });
-  const { row, entry, offers, fields, ways } = seen;
+  const { row, entry, offers, fields, ways, not_reached } = seen;
   const rows = rowsOf(copy), poses = posesOf(copy);
   const activity = activityCard(rows, row, mineIn(rows)), slots = slotsCard(rows, row, entry, (id) => poses.get(id)?.slot ?? null, (k) => heldKinds()[k]);
   const shown = fields ? shownState(row, entry, fields, rows) : null;
@@ -110,6 +113,7 @@ export async function inspect(req) {
     ...(ways?.places.length ? { places: ways.places.map((p) => ({ id: p.id, name: p.name, walk: `act ${p.id}` })) } : {}),
     ...(parts.length ? { parts: parts.map((p) => ({ id: p.id, name: p.name, ...(p.state ? { state: p.state } : {}), ...(p.by ? { by: p.by } : {}), act: p.act })) } : {}),
     ...(ways?.ways.length ? { ways_up: ways.ways.map((w) => ({ name: w.name, to: w.to })) } : {}), offers,
+    ...(not_reached ? { not_reached } : {}), // souls#7462: the world's no-reach fact, by its reason and words
     related: related(rowsWithPlaces(namedRows(rows), heldKinds()), row.id), // K11
     ...(entry || activity ? {} : { note: 'its kind\'s entry is not on this machine: walking to it is all that is known here' }),
   }, null, { age });

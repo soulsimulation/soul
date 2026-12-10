@@ -88,7 +88,7 @@ const HANDS = { take: 'pick_up', pick: 'pick_up', grab: 'pick_up', pickup: 'pick
 
 /** K49 (#6191, `check/wrong-form.mjs`): the act words no kind names, and what a wrong form's help reads. */
 const EXTRA = new Set([...MOVES, ...Object.keys(HANDS)]);
-const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA }; };
+const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKinds(), unreached: unreachedNow?.(), me: [...rows.values()].find((r) => r.soul === ME) ?? rows.get(ME) ?? null, find: findRows, findOne, extra: EXTRA }; };
 
 /**
  * C10 (#3414): the thin command's act words as candidates, best first. A word is an offered act, `<verb>:<id>` (a

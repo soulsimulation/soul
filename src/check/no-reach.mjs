@@ -1,9 +1,10 @@
 // The world's no-reach fact (soulsimulation/souls#7462, after souls#7365): the forms of the world's things whose walk
 // point no body reaches, as the world worked them out at its start and serves them after its entries
 // (`souls-no-reach/1`: `{format, body, uses: [{thing, form, point, why}]}`, kept by `pair/pair.mjs` `noReachServed`).
-// A listed form is never offered (`offers.mjs` `offersOf`'s `unreached`) and an act on one is stopped here, before it
-// is sent, by the world's own reason (`no-place-to-stand`, `not-reached`) in the world's own words. The fact is the
-// world's for a standard body; this client takes it as said for its own.
+// A listed form is never offered or planned (`offers.mjs` `offersOf`'s `unreached`, `reachableEntry` for a role's
+// forms); `inspect` names each with the world's reason and words (`noReachOf`). An act on one is still sent: the world judged the fact for a standard body on the world as it started, and
+// refuses only while that holds (a thing moved since, or a body of another size, is accepted), so its refusal, by the
+// same reason (`no-place-to-stand`, `not-reached`) and words (`noReachOf`), is the answer.
 
 export const NO_REACH_FORMAT = 'souls-no-reach/1';
 
@@ -38,11 +39,11 @@ export function noReachOf(unreached, thing, form) {
 }
 
 /**
- * The verdict on candidate `c` (`check.mjs`'s `{verb, this, form}`) from the fact alone: a definite `no` by the
- * world's reason, `fixed` (it is the world's start, not the copy's state, so it stands on a copy of any age), or null.
+ * Entry `entry` of thing `id` without the forms the fact lists for it (a copy; the same entry when it lists none), so
+ * what reads a thing's forms from its entry (a role's enter form, `together/join.mjs` `rolesOf`) never takes one.
  */
-export function noReachVerdict(unreached, c) {
-  if (!c?.form || c.this == null) return null;
-  const r = noReachOf(unreached, c.this, c.form);
-  return r ? { verdict: 'no', ...r, fixed: true } : null;
+export function reachableEntry(entry, unreached, id) {
+  const gone = unreachedForms(unreached, id);
+  if (!entry?.forms || !gone.size) return entry;
+  return { ...entry, forms: Object.fromEntries(Object.entries(entry.forms).filter(([name]) => !gone.has(name))) };
 }

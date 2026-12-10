@@ -1,6 +1,7 @@
 // soulsimulation/souls#7462: the world's no-reach fact, served after its entries by a fake gateway, is kept; a form it
-// lists is never offered (inspect's offers, a bare act word, resolve's acts) and an act on one is stopped before it is
-// sent, by the world's reason in the world's words, on a copy of any age.
+// lists is never offered or planned (inspect's offers, a bare act word, resolve's acts, the offers a refusal names, a
+// role it would open) and is named by the world's reason in the world's words. An act on one is still sent: the world
+// refuses it only while the fact holds (a thing moved since, a body of another size), by those same words.
 import { strict as assert } from 'node:assert';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -9,8 +10,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { noReachServed, refreshEntries } from '../pair/pair.mjs';
 import { bareAct } from './bare.mjs';
-import { sift } from './check.mjs';
-import { NO_REACH_FORMAT, noReachOf, noReachVerdict, unreachedForms, unreachedOf } from './no-reach.mjs';
+import { notOffered } from './wrong-form.mjs';
+import { rolesOf } from '../together/join.mjs';
+import { NO_REACH_FORMAT, noReachOf, reachableEntry, unreachedForms, unreachedOf } from './no-reach.mjs';
 import { offersOf } from './offers.mjs';
 import { resolved } from '../find/resolve.mjs';
 
@@ -44,7 +46,7 @@ test('the fact is kept beside the entries, and gone when the world sends none', 
   } finally { server.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
-test('a listed form is never offered, and an act on it is stopped by the world\'s reason in its words', async () => {
+test('a listed form is never offered or planned, and is named by the world\'s reason in its words', async () => {
   const { server, gateway } = await fakeWorld([window, lamp, fact]);
   const home = mkdtempSync(join(tmpdir(), 'no-reach-'));
   try {
@@ -66,23 +68,29 @@ test('a listed form is never offered, and an act on it is stopped by the world\'
     assert.ok(!ready.found[0].acts.some((a) => a.includes(`open:${WINDOW}`)), JSON.stringify(ready.found[0].acts));
     assert.ok(ready.found[0].acts.some((a) => a.includes(`look_out:${WINDOW}`)));
 
-    // an act on it: dropped before it is sent, on a stale copy too, by the world's reason and words
+    // a refusal's own offers (`act lock:<window>`, which it does not offer) name only what can be done
+    const ctx = { rows, kinds, me: null, find: () => [], findOne: () => null, extra: [], unreached };
+    const e = notOffered('lock', WINDOW, ctx);
+    assert.ok(/it offers walk, look_out\)/.test(e.message), e.message);
+
+    // the world's reason in its words, as `inspect` names it (`not_reached`) and its act refuses it
     const words = `open walks to sill of ${WINDOW}: no place a body may stand is within reach of it (for a standard body)`;
     assert.deepEqual(noReachOf(unreached, WINDOW, 'open'), { reason: 'no-place-to-stand', detail: words });
-    const candidates = [{ verb: 'eden:open', this: WINDOW, form: 'open' }, { verb: 'eden:open', this: LAMP, form: 'open' }];
-    for (const current of [true, false]) {
-      const { keep, dropped } = sift(candidates, candidates.map((c) => noReachVerdict(unreached, c)), current);
-      assert.deepEqual(keep, [candidates[1]], `copy current: ${current}`);
-      assert.deepEqual(dropped, [{ verb: 'eden:open', this: WINDOW, form: 'open', reason: 'no-place-to-stand', detail: words, fix: null }]);
-    }
+    assert.equal(noReachOf(unreached, LAMP, 'open'), null);
   } finally { server.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
-test('a world from before the fact, or another format, lists nothing', () => {
+test('a role whose enter form is listed is not opened by it; a world from before the fact lists nothing', () => {
+  // a thing with a role, entered by a form whose walk point no body reaches: its entry as read has no such role
+  const bench = { format: 'souls-entry/1', kind: 'eden:bench', owner: 'thing', roles: { sitter: {} }, links: { sitter: {} },
+    forms: { take_seat: { who: 'anyone', steps: [{ step: 'walk_to', point: 'end' }], effects: [{ change: 'link', link: 'sitter', from: 'actor' }] },
+      get_up: { who: { link: 'sitter' }, effects: [{ change: 'unlink', link: 'sitter', from: 'actor' }] } } };
+  assert.deepEqual(rolesOf(bench).map((r) => r.role), ['sitter']);
+  const listed = unreachedOf({ ...fact, uses: [{ thing: WINDOW, form: 'take_seat', point: 'end', why: 'not-reached' }] });
+  assert.deepEqual(rolesOf(reachableEntry(bench, listed, WINDOW)), []);
+  assert.equal(reachableEntry(bench, listed, LAMP), bench, 'another thing of the kind keeps its entry');
   assert.equal(unreachedOf(null).size, 0);
   assert.equal(unreachedOf({ format: 'souls-no-reach/2', uses: fact.uses }).size, 0);
-  assert.equal(noReachVerdict(unreachedOf(null), { verb: 'eden:open', this: WINDOW, form: 'open' }), null);
-  assert.equal(noReachVerdict(unreachedOf(fact), { verb: 'walk' }), null, 'a bare verb names no form');
   assert.equal(noReachOf(unreachedOf({ ...fact, uses: [{ ...fact.uses[0], why: 'not-reached' }] }), WINDOW, 'open').detail,
     `open walks to sill of ${WINDOW}: no place within reach of it is joined to the main ground (for a standard body)`);
 });

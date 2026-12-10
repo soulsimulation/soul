@@ -75,8 +75,7 @@ export function sift(candidates, verdicts, current) {
   const keep = [], dropped = [];
   candidates.forEach((c, k) => {
     const v = verdicts[k];
-    // souls#7462: a `fixed` no (the world's no-reach fact, `no-reach.mjs`) stands on a copy of any age
-    if ((current || v?.fixed) && v?.verdict === 'no') dropped.push({ verb: c.verb, this: c.this, form: c.form, reason: v.reason, detail: v.detail, fix: v.fix ?? null });
+    if (current && v?.verdict === 'no') dropped.push({ verb: c.verb, this: c.this, form: c.form, reason: v.reason, detail: v.detail, fix: v.fix ?? null });
     else keep.push(c);
   });
   return { keep, dropped };
