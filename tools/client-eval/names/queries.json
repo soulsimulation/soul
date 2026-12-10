@@ -6,7 +6,7 @@
   "eden": {
    "template": "worlds/templates/eden-2026.json",
    "map": "content/worlds/eden/map.json",
-   "factsSha256": "4e476fd9818de1c279e13484ce48850ee50f6bc00d424214f47672f905c6ced0",
+   "factsSha256": "a357022c606c15027ce59dbf562e43dee86464c034129d353a041a3bcebb3e94",
    "rows": 10375,
    "steps": [
     {
