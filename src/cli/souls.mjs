@@ -13,6 +13,8 @@
 //   souls.mjs look set <preset | params file> puts a humanoid look on your default body (`life:look`, G3): a preset
 //                                             (casual, punk, woman) or a core/humanoid@2 params JSON file; prints
 //                                             the receipt
+//   souls.mjs look ladder [<name>] [--out f]  souls#7545: a reference picture of generated looks, each rung labelled
+//                                             with its setting (help/ladders.mjs); no daemon
 //   souls.mjs listen [--follow]               the owner's messages: those open now, else the next to arrive; with
 //                                             --follow, one line for each as it arrives, until stopped; a failure is
 //                                             a line, once per code, and a fatal one ends it (#5921)
@@ -894,6 +896,11 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       process.stdout.write(page === 'skill' ? withOwnerNotes(inShape(skillText(home)), home) : inShape(pageText(page)));
     } catch (e) { out({ ok: false, code: e.code, detail: e.message }); process.exit(1); }
     process.exit(0);
+  }
+  // souls#7545: `look ladder`, the reference pictures `help looks` names, written here; no home, Soul or world needed.
+  if (process.argv[2] === 'look' && process.argv[3] === 'ladder') {
+    const answer = (await import('../help/ladders.mjs')).ladderCommand(process.argv.slice(4));
+    out(answer); process.exit(answer.ok === false ? 1 : 0);
   }
   try {
     const castUp = process.argv[2] === 'cast' && process.argv[3] === 'up';

@@ -25,9 +25,35 @@ export const CAMERAS = {
   aimed: 'a camera put on the named Soul, place or thing from outside it',
   page: "the page's own camera (nothing aimed): this page has no capture hook, so the name could not be aimed at",
 };
-export const USAGE = 'shoot <place|soul|thing> [--eyes] [--page <url>] [--out file.png|.jpg] [--size WxH]  |  shoot picture <file> --world <name> --directory <url> --as <test name>';
+export const USAGE = 'shoot <place|soul|thing> [--eyes | --face] [--page <url>] [--out file.png|.jpg] [--size WxH]  |  shoot picture <file> --world <name> --directory <url> --as <test name>';
 /** Page parameters that would sign the browser in; a shot is anonymous, so they never reach it. */
 export const SIGN_IN_PARAMS = ['directory', 'gateway', 'as', 'token'];
+/**
+ * souls#7545: `--face`, the Soul's head and shoulders, to check a look against its description. The page is asked to
+ * frame the face (`aim`'s third word, 'face'; a page that does answers `frame: 'face'`); a page that does not gives the whole Soul,
+ * drawn at FACE_DRAWN px square, and the picture is cut to the band FACE_BAND metres above its feet, found by
+ * projecting through the page's camera: the eye and target `aim` answers, the vertical field of view PAGE_FOV of the
+ * page's live camera (souls apps/web LiveWorld.tsx). The band holds a head from 1.5 to 2.0 m tall.
+ */
+export const FACE_DRAWN = 1920, FACE_BAND = [1.0, 2.15], PAGE_FOV = 45, SOUL_AIM_UP = 1.3;
+const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+const unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+/** The square of the picture, px, holding the face band of a Soul shot with `aim` ({eye, target}) at `[w, h]`; null
+ *  when the band is not in front of the camera. */
+export function faceClip(aim, [w, h], fov = PAGE_FOV) {
+  const { eye, target } = aim ?? {};
+  if (!Array.isArray(eye) || !Array.isArray(target)) return null;
+  const f = unit(sub(target, eye)), r = unit(cross(f, [0, 1, 0])), u = cross(r, f), t = Math.tan((fov * Math.PI) / 360);
+  const px = (p) => { const v = sub(p, eye), z = dot(v, f); return z <= 0.1 ? null : [(1 + dot(v, r) / (z * t * (w / h))) * w / 2, (1 - dot(v, u) / (z * t)) * h / 2]; };
+  const feet = [target[0], target[1] - SOUL_AIM_UP, target[2]];
+  const top = px([feet[0], feet[1] + FACE_BAND[1], feet[2]]), low = px([feet[0], feet[1] + FACE_BAND[0], feet[2]]);
+  if (!top || !low) return null;
+  const side = Math.min(Math.round(low[1] - top[1]), w, h), x = Math.round((top[0] + low[0]) / 2 - side / 2);
+  return side < 32 ? null : { x: Math.max(0, Math.min(w - side, x)), y: Math.max(0, Math.min(h - side, Math.round(top[1]))), width: side, height: side };
+}
+
 /** A shot waits at most this long for the page's first drawn frame, ms. */
 const READY_MS = 20_000;
 
@@ -35,11 +61,12 @@ const fail = (code, detail) => Object.assign(new Error(detail), { code });
 
 /** The arguments as a shot, or `picture`'s upload. Throws the usage on anything it does not know. */
 export function parseShoot(args) {
-  const o = { name: null, eyes: false, page: null, out: null, size: [1280, 720], picture: null, world: null, directory: null, as: null };
+  const o = { name: null, eyes: false, face: false, page: null, out: null, size: [1280, 720], picture: null, world: null, directory: null, as: null };
   const need = (i) => { const v = args[i + 1]; if (v === undefined || v.startsWith('--')) throw fail('usage', `${args[i]} needs a value. ${USAGE}`); return v; };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '--eyes') o.eyes = true;
+    else if (a === '--face') o.face = true;
     else if (['--page', '--out', '--world', '--directory', '--as'].includes(a)) o[a.slice(2)] = need(i), i++;
     else if (a === '--size') {
       const m = /^(\d{2,4})x(\d{2,4})$/.exec(need(i)); i++;
@@ -56,6 +83,9 @@ export function parseShoot(args) {
     return o;
   }
   if (!o.name) throw fail('usage', USAGE);
+  if (o.eyes && o.face) throw fail('usage', `--eyes is what a Soul sees, --face is its head from outside: one of them. ${USAGE}`);
+  // souls#7545: a face is cut from a large picture of the whole Soul, unless the page frames it itself
+  if (o.face && !args.includes('--size')) o.size = [FACE_DRAWN, FACE_DRAWN];
   o.out ??= `shot-${o.name.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 40)}.png`;
   if (!['.png', '.jpg', '.jpeg'].includes(extname(o.out).toLowerCase())) throw fail('usage', 'a shot is written as .png or .jpg');
   return o;
@@ -147,35 +177,41 @@ export async function shoot(o, { page: address, out, profile, roots = [], pw = f
   return withWorld({ address, profile, size: o.size, pw, fallback: true }, async (page, drawn) => {
     // #5934: a page with no capture hook is drawn with its own camera, and the answer says so; eyes need the hook.
     if (!drawn.capture) {
+      if (o.face) throw fail('face-needs-capture', `this page has no capture hook, so it cannot find ${o.name}'s face; shoot without --face draws it with the page's own camera`);
       if (o.eyes) throw fail('eyes-need-capture', `this page has no capture hook, so it cannot show ${o.name}'s own eyes; shoot without --eyes draws it with the page's own camera`);
       await settle(page);
       const at = await picture(page, out);
       return { ok: true, picture: out, spot: null, camera: { mode: 'page', is: CAMERAS.page }, fallback: drawn.why, at, eyes: false, browser: drawn.browser, ms: Date.now() - started };
     }
-    const aimed = await page.evaluate(([n, e]) => globalThis.v2.capture.aim(n, e), [o.name, o.eyes]);
+    const frame = o.face ? 'face' : undefined;
+    const aimed = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
     if (!aimed) {
       const known = await page.evaluate(() => globalThis.v2.capture.where().slice(0, 12).map((s) => s.name));
       throw fail('nothing-by-that-name', `no Soul, place or thing called "${o.name}" in the page; some there: ${known.join(', ')}`);
     }
     if (o.eyes && aimed.spot.role !== 'soul') throw fail('eyes-are-a-souls', `${aimed.spot.name} is a ${aimed.spot.role}: --eyes takes a Soul`);
+    if (o.face && aimed.spot.role !== 'soul') throw fail('face-is-a-souls', `${aimed.spot.name} is a ${aimed.spot.role}: --face takes a Soul`);
     // A few frames for the camera's move to draw, then the camera again (a body moves) and the picture.
     await settle(page);
-    const again = await page.evaluate(([n, e]) => globalThis.v2.capture.aim(n, e), [o.name, o.eyes]);
-    const at = await picture(page, out);
+    const again = await page.evaluate(([n, e, f]) => globalThis.v2.capture.aim(n, e, f), [o.name, o.eyes, frame]);
+    const aim = (again ?? aimed).aim, framed = (again ?? aimed).frame === 'face', clip = o.face && !framed ? faceClip(aim, o.size) : null;
+    const at = await picture(page, out, clip);
     const mode = o.eyes ? 'eyes' : 'aimed';
-    return { ok: true, picture: out, spot: aimed.spot, camera: { mode, is: CAMERAS[mode], ...(again ?? aimed).aim }, at, eyes: o.eyes, browser: drawn.browser, ms: Date.now() - started };
+    const face = o.face ? { face: framed ? { framed: 'page' } : clip ? { framed: 'cut', clip } : { framed: 'whole', why: 'the face was not in the picture: the whole picture is kept' } } : {};
+    return { ok: true, picture: out, spot: aimed.spot, camera: { mode, is: CAMERAS[mode], ...aim }, at, eyes: o.eyes, ...face, browser: drawn.browser, ms: Date.now() - started };
   });
 }
 
 /** A few frames and a moment, for a camera's move to draw. */
 export const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 400)))));
 
-/** One more frame, then the page as `out` (.png, or .jpg at quality 85); answers the world time drawn. */
-export async function picture(page, out) {
+/** One more frame, then the page as `out` (.png, or .jpg at quality 85), cut to `clip` when given; answers the world
+ *  time drawn. */
+export async function picture(page, out, clip = null) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const at = await page.evaluate(() => globalThis.v2?.director?.t ?? null);
   const jpeg = /\.jpe?g$/i.test(out);
-  await page.screenshot({ path: out, type: jpeg ? 'jpeg' : 'png', ...(jpeg ? { quality: 85 } : {}) });
+  await page.screenshot({ path: out, type: jpeg ? 'jpeg' : 'png', ...(jpeg ? { quality: 85 } : {}), ...(clip ? { clip } : {}) });
   return at;
 }
 

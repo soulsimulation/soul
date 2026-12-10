@@ -5,7 +5,8 @@
     "skill.md": 3500,
     "creator.md": 6900,
     "creator.md start": 3600,
-    "help/README.md": 5800,
+    "help/README.md": 6000,
+    "help/looks.md": 10700,
     "help/*.md": 2500
   },
   "situations": {

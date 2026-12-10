@@ -16,6 +16,7 @@ read when it is needed. The **index** is the core's list of pages.
 | `help start` | 2,000 bytes; with the core, at most 5,500 |
 | `help approve` | 1,500 bytes |
 | An app's page, `harness/<name>.md` (#6427) | 1,800 bytes |
+| `help looks` (souls#7428): its procedure, outside the generated catalogue's markers | 2,500 bytes; with the catalogue, 16,000 |
 | Any other page (`awake`, `wakes` among them) | 2,500 bytes |
 | Index line | one line, at most 100 bytes |
 | Lines in the index | at most 14 |
@@ -50,7 +51,7 @@ Soul, a harness) is in a page.
 5. **Pages do not repeat the core.** A page assumes the loop, `--wait`, fallbacks, `age` and the three core refusals.
 6. **One level deep. Pages name other pages only in their last line**, `See also:`, at most three. A page that is
    not in the index (a second-level page) must be named by an indexed page's `See also:`: `carry`, `build` and
-   `parts` by `together`; `news` and `upkeep` by `account`; `away` by `awake`; `away-turn`,
+   `parts` by `together`; `looks`, `news` and `upkeep` by `account`; `away` by `awake`; `away-turn`,
    `away-setup` and `wakes` by `time`; `director-turn` and `director-notes` by `director`. `start` (the core's own line)
    counts as indexed: it names `approve`. An app's page (#6427, from `harness.mjs`) is one level
    further, via `help harness`; each names `harnesses`.
