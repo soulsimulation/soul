@@ -934,3 +934,53 @@ test('souls#7326: alone at the chess table, look and join say it needs another S
   assert.doesNotMatch(toJoinLines(openNear(two.rows, two.ctx()), [], { nameOf })[0], /no other Soul is near/);
   assert.equal(joinPlan(two.rows, { activity: table }, two.ctx()).waits_for, undefined);
 });
+
+// souls#6498: an activity the world runs (its entry's `state.member_steps`), joined with one `activity:join`
+const runs = (how) => ({ ...kinds, 'mars:carry': { ...kinds['mars:carry'], state: { ...kinds['mars:carry'].state, member_steps: { default: how } } } });
+const buildRow = (members = [], parent = bay, pos = undefined) => [crew, { id: crew, name: 'carry 10', kind: 'mars:carry_activity', parent, started: false, members, ...(pos ? { pos } : {}) }];
+
+test('souls#6498 A1: an assembly\'s build the world runs is listed with no member, its filled places and its one join', () => {
+  const rows = rowsOf([buildRow()]), metres = metresOf(rows), wk = runs('assembly');
+  const ek = (r) => (r ? wk[r.entry ?? r.kind] : null);
+  const open = openNear(rows, { served, kinds: wk, mine, metres, entryOf: ek, slotOf: () => null });
+  assert.deepEqual(open.map((a) => a.id), [crew]);
+  assert.deepEqual(toJoinLines(open, [], { nameOf: (k) => rows.get(k)?.name ?? k }),
+    [`rack bay's carry (${crew}, 11 m, 0 members, not started yet, 0 of 6 places filled) has free places: front, back, side (4): \`join ${crew}\``]);
+  // the plan is one join at the world's first free place: no walk, no start
+  assert.deepEqual(joinPlan(rows, { activity: crew }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek }),
+    { activity: crew, word: 'carry', role: 'souls:any', place: 'any', world_run: true });
+  assert.equal(joinPlan(rows, { activity: crew, place: 'back' }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek }).role, 'mars:back');
+  // without the entry's fact, a crew with no member is not listed, and one under a structure is refused as today
+  assert.deepEqual(openNear(rows, { served, kinds, mine, metres, entryOf }), []);
+  assert.equal(joinPlan(rows, { activity: crew }, { served, kinds, mine, me, at: atOf(rows), entryOf }).code, 'carry-holding');
+});
+
+test('souls#6498 A1: an activity whose entry says moves is listed with no member wherever it is', () => {
+  const rows = rowsOf([buildRow([], ground, [8e6, 0, 0])]), wk = runs('moves'), ek = (r) => (r ? wk[r.entry ?? r.kind] : null);
+  const lines = toJoinLines(openNear(rows, { served, kinds: wk, mine, metres: metresOf(rows), entryOf: ek }), [], { nameOf: (k) => k });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], new RegExp(`^carry \\(${crew}, .*0 members, not started yet\\) has free places: .*: \`join ${crew}\`$`));
+});
+
+test('souls#6498 A2: join on an activity the world runs sends one join, waited for to its end, and no walk or start', async () => {
+  const plan = { ok: true, activity: crew, word: 'carry', role: 'souls:any', place: 'any', world_run: true };
+  const d = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'done', sequence: 8 }));
+  const a = await joinSteps(d.ask, { activity: crew }, d.end);
+  assert.deepEqual(d.asked, [{ op: 'join', step: 'plan', activity: crew }, { op: 'join', step: 'take', activity: crew, role: 'souls:any' }]);
+  assert.equal(a.joined, crew);
+  const no = recorder((r) => (r.step === 'plan' ? plan : { ok: false, code: 'activity-full', detail: 'full' }));
+  assert.deepEqual(await joinSteps(no.ask, { activity: crew }, no.end), { ok: false, code: 'activity-full', detail: 'full', joined: false, note: `not joined: carry (${crew}) is as it was` });
+  assert.equal(no.asked.length, 2, 'refused: no retry');
+});
+
+test('souls#6498 A3: a carry on the open ground whose entry says assembly is not run by the world', () => {
+  const wk = runs('assembly'), ek = (r) => (r ? wk[r.entry ?? r.kind] : null);
+  // with no member it is not listed; with its opener it is the carry crew it always was, walk and all
+  const empty = rowsOf([buildRow([], ground, [8e6, 0, 0])]);
+  assert.deepEqual(openNear(empty, { served, kinds: wk, mine, metres: metresOf(empty), entryOf: ek }), []);
+  const rows = rowsOf([buildRow([{ role: 'mars:front', body: ada, soul: id(102) }], ground)]);
+  const open = openNear(rows, { served, kinds: wk, mine, metres: metresOf(rows), entryOf: ek });
+  assert.equal(open.length, 1); assert.equal(open[0].build, undefined); assert.equal(open[0].crew, true);
+  const plan = joinPlan(rows, { activity: crew }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek });
+  assert.equal(plan.world_run, undefined); assert.equal(plan.crew, true); assert.equal(plan.role, 'mars:back');
+});
