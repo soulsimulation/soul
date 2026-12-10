@@ -542,7 +542,7 @@ const LOOK_MOST = 2048;
  * JSON object of core/humanoid@2 params, at most 2 KiB. A refusal by name otherwise, before anything is sent.
  */
 export function lookParams(arg, read = (f) => readFileSync(f, 'utf8')) {
-  const usage = { refused: 'look-set-usage', detail: `look set <${LOOK_PRESETS.join('|')} | a params .json file>` };
+  const usage = { refused: 'look-set-usage', detail: `look set <${LOOK_PRESETS.join('|')} | a params .json file>; to make a look from words or a photo: \`help looks\`` };
   if (!arg) return usage;
   if (LOOK_PRESETS.includes(arg)) return { params: JSON.stringify({ preset: arg }) };
   let text;

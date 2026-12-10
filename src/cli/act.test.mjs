@@ -111,6 +111,7 @@ test('the arguments: pair takes a world url, can and act take act words; a world
   assert.deepEqual([set.req, set.wait], [{ op: 'look-set', params: '{"preset":"punk"}' }, true]);
   assert.deepEqual(requestOf(['look']).req, { op: 'look' }, 'look alone is the brief');
   assert.equal(requestOf(['look', 'set']).refused, 'look-set-usage');
+  assert.match(requestOf(['look', 'set']).detail, /`help looks`/, 'souls#7784: the usage line points to help looks');
   const files = { 'mine.json': '{"frame":"fem","hair":"bob"}', 'list.json': '[1]', 'big.json': JSON.stringify({ hair: 'x'.repeat(2100) }) };
   const read = (f) => { if (!(f in files)) throw new Error('no file'); return files[f]; };
   assert.deepEqual(lookParams('mine.json', read), { params: '{"frame":"fem","hair":"bob"}' });
