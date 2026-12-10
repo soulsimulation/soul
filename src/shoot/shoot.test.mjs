@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { help } from '../cli/souls.mjs';
-import { NO_BROWSER, anonymous, drawnOf, pageOf, parseShoot, runShoot, setListPicture, shoot } from './shoot.mjs';
+import { FACE_DRAWN, NO_BROWSER, anonymous, drawnOf, faceClip, pageOf, parseShoot, runShoot, setListPicture, shoot } from './shoot.mjs';
 
 test('the arguments: a name, --eyes, the output, the size; picture needs its world, directory and person', () => {
   const o = parseShoot(['the', 'west', 'chair', '--out', 'c.jpg', '--size', '640x360']);
@@ -66,7 +66,7 @@ test('picture: the shot goes to the directory as base64url, signed in as the cre
 /** #5934: a stand-in for Playwright: a page that is ready by `how` ('capture', 'shot-ready' or neither), whose
  *  screenshots are `shotBytes` long, and whose full Chromium is missing when `noFull`. */
 const RUNNER = `${'np'}x`;
-function fakePw({ how, shotBytes = 1000, missing = [], shots = [] }) {
+function fakePw({ how, shotBytes = 1000, missing = [], shots = [], aim = { eye: [1, 2, 3], target: [0, 0, 0] }, frame, asked = [] }) {
   const page = {
     goto: async () => {},
     waitForTimeout: async () => {},
@@ -80,7 +80,7 @@ function fakePw({ how, shotBytes = 1000, missing = [], shots = [] }) {
     evaluate: async (fn, args) => {
       const src = String(fn);
       if (src.includes('webgl2')) return true;
-      if (src.includes('capture.aim')) return { spot: { id: 'n-1', name: args[0], role: args[0] === 'Oriel' ? 'soul' : 'thing' }, aim: { eye: [1, 2, 3], target: [0, 0, 0] } };
+      if (src.includes('capture.aim')) { asked.push(args); return { spot: { id: 'n-1', name: args[0], role: args[0] === 'Oriel' ? 'soul' : 'thing' }, aim, ...(frame ? { frame } : {}) }; }
       if (src.includes('director')) return 1_000_000;
       return undefined;
     },
@@ -133,4 +133,33 @@ test('#5934 A3, souls#6569: the computer\'s Chrome, else Edge, else Playwright\'
   assert.match(pictures, /this computer's Chrome or Edge, driven by a small helper program; with none, the answer gives words and says why\./);
   assert.ok(pictures.includes('`recordings setup`') && pictures.includes('On yes, `recordings setup --yes`.'));
   for (const camera of ['eyes', 'aimed', 'page']) assert.ok(pictures.includes(`("${camera}")`), camera);
+});
+
+// souls#7545: `--face`, a Soul's head and shoulders, to check a look against its description.
+test('--face: a Soul\'s head and shoulders, drawn large and cut to its face band unless the page frames it', async () => {
+  const f = parseShoot(['Oriel', '--face']);
+  assert.deepEqual([f.face, f.eyes, f.size], [true, false, [FACE_DRAWN, FACE_DRAWN]]);
+  assert.deepEqual(parseShoot(['Oriel', '--face', '--size', '800x800']).size, [800, 800]);
+  assert.throws(() => parseShoot(['Oriel', '--face', '--eyes']), { code: 'usage' });
+
+  // The page's Soul camera: 1.3 m above the feet, looked at from 3.5 m out and 2.5 m up (capture.ts aimOnThing).
+  const target = [10, 1.3, -4], aim = { eye: [13.5, 3.8, -0.5], target }, size = [FACE_DRAWN, FACE_DRAWN];
+  const clip = faceClip(aim, size);
+  assert.equal(clip.width, clip.height, 'a square');
+  assert.ok(clip.x >= 0 && clip.y >= 0 && clip.x + clip.width <= size[0] && clip.y + clip.height <= size[1], 'inside the picture');
+  assert.ok(clip.y < size[1] / 2 && clip.y + clip.height > size[1] / 2, 'the aim point (1.3 m, the chest) is in the band');
+  assert.ok(Math.abs(clip.x + clip.width / 2 - size[0] / 2) < 2, 'centred on the Soul');
+  assert.ok(clip.width < size[0] / 3, `a head and shoulders, not the whole Soul: ${clip.width} px`);
+  assert.equal(faceClip(undefined, size), null, 'no camera: no cut');
+
+  const home = mkdtempSync(join(tmpdir(), 'face-')), out = join(home, 'me.png'), page = 'https://soul.example/v2/';
+  const shots = [], asked = [];
+  const cut = await shoot(f, { page, out, profile: join(home, 'p'), pw: fakePw({ how: 'capture', shots, aim, asked }) });
+  assert.deepEqual([cut.face.framed, cut.face.clip, shots.at(-1).clip], ['cut', clip, clip]);
+  assert.deepEqual(asked[0], ['Oriel', false, 'face'], 'the page is asked to frame the face');
+  const framedShots = [];
+  const framed = await shoot(f, { page, out, profile: join(home, 'p'), pw: fakePw({ how: 'capture', shots: framedShots, frame: 'face' }) });
+  assert.deepEqual([framed.face.framed, framedShots.at(-1).clip], ['page', undefined], 'a page that frames the face is taken whole');
+  await assert.rejects(shoot(parseShoot(['lamp', '--face']), { page, out, profile: join(home, 'p'), pw: fakePw({ how: 'capture' }) }), { code: 'face-is-a-souls' });
+  await assert.rejects(shoot(f, { page, out, profile: join(home, 'p'), pw: fakePw({ how: 'shot-ready' }) }), { code: 'face-needs-capture' });
 });
