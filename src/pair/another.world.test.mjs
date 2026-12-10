@@ -5,6 +5,7 @@
 // The world, directory and gateway as turn.world.test.mjs starts them (WORLDD, GATEWAYD, DIRECTORYD, TESTWORLD and
 // SOULS_REPLICA_PKG from the kit, as tools/test.mjs sets them).
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -52,7 +53,7 @@ async function waitFor(f, ms = 30_000) {
 const freePort = () => new Promise((ok) => { const s = netServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 /** The client from `cwd`, as a chat runs it: its stderr as it comes, and `done`: exit code, last JSON line, stdout. */
 function souls(args, cwd) {
-  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { err += d; });

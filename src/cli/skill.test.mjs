@@ -4,6 +4,7 @@
 // daemon command parses with its flags; every command the skill taught before the split is taught in exactly one
 // home; a refusal a page explains names it. No world, no daemon.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -302,7 +303,7 @@ test('souls#6427 A1: help harness prints the page of the app it runs in; help ha
   for (const h of HARNESSES) assert.equal(pageOf(`harness ${h.page}`), `harness/${h.page}`);
   assert.equal(pageOf('harness nowhere'), null);
   assert.equal(harnessOf({ GEMINI_CLI: '1' }).page, 'gemini');
-  const env = { ...process.env, SOULS_COMMAND: 'node ~/souls/soul.mjs' };
+  const env = { ...process.env, HOME: TEST_HOME, SOULS_COMMAND: 'node ~/souls/soul.mjs' };
   for (const k of HARNESSES.flatMap((h) => h.env)) delete env[k];
   const souls = join(client, 'src/cli/souls.mjs');
   const printed = (extra, ...words) => spawnSync(process.execPath, [souls, 'help', ...words], { env: { ...env, ...extra }, encoding: 'utf8' }).stdout;

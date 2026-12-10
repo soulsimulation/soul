@@ -8,6 +8,7 @@
 // The world can be another facts file: C3_FACTS, C3_ENTRIES (a folder of `souls-entry/1` files), C3_AT ("x,z" m),
 // C3_FIND (the words that find the thing), C3_VERBS (its verbs, comma-separated, each an act in turn).
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -109,7 +110,7 @@ test('A1 to A4: paired while the gateway runs, the Soul joins, acts and leaves, 
   const home = join(folder, '.souls');
   const asking = run(process.execPath, [join(v2, 'src/pair/pair.mjs'), '--directory', directory, '--world', 'local',
     '--gateway', gateway, '--device', 'test machine', '--label', 'test agent'],
-  null, { cwd: folder, env: { PATH: process.env.PATH, SOULS_HOME: home } });
+  null, { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } });
   const asked = await waitFor(() => outputs.map((o) => o.split('\n')).flat().map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((j) => j?.step === 'approve'));
   const approve = await fetch(new URL('/v1/pair/approve', directory), { method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code: asked.code, confirm: true, test_person: 'owner' }) });

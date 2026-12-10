@@ -26,6 +26,7 @@
 //
 // Local only: loopback ports, its own folders, fake minds; never a production world or its data.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { spawn } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
@@ -45,7 +46,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const procs = new Set();
 
 function run(path, args, { ready, log } = {}) {
-  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
   procs.add(p);
   let out = '';
   const done = new Promise((ok, fail) => {

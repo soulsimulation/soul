@@ -6,6 +6,7 @@
 //    installed) starts it again, and the routine's next repeat runs.
 // WORLDD, GATEWAYD and SOULS_REPLICA_PKG name a build.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -45,7 +46,7 @@ const procs = [];
 let rt;
 
 const cmd = (path, h, args) => new Promise((ok) => {
-  execFile(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: h, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => ok(JSON.parse(stdout.trim().split('\n').at(-1))));
+  execFile(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: h, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => ok(JSON.parse(stdout.trim().split('\n').at(-1))));
 });
 const god = (...args) => cmd(GOD, godHome, args);
 const soul = (...args) => cmd(SOULS, home, args);
@@ -136,7 +137,7 @@ test('stopped as a restart stops it, the client comes back through the start ent
   // The owner's yes, with a scheduler that records and installs nothing.
   const calls = [], exec = async (...c) => { calls.push(c); return { code: 0 }; };
   const platform = process.platform === 'win32' ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux';
-  const yes = await setStartup(home, 'yes', { exec, uid: 501, platform, agentsDir: join(dir, 'LaunchAgents'), script: SOULS, env: { PATH: process.env.PATH ?? '' } });
+  const yes = await setStartup(home, 'yes', { exec, uid: 501, platform, agentsDir: join(dir, 'LaunchAgents'), script: SOULS, env: { PATH: process.env.PATH ?? '', HOME: TEST_HOME } });
   assert.equal(yes.ok, true);
   const first = await current();
   await ask({ op: 'stop' }).catch(() => {});
@@ -146,7 +147,7 @@ test('stopped as a restart stops it, the client comes back through the start ent
   const launcher = /([^"<>]*launch\.(?:sh|cmd))/.exec(entry)?.[1];
   assert.ok(launcher && existsSync(launcher), entry);
   const r = spawnSync(platform === 'win32' ? 'cmd.exe' : '/bin/sh', platform === 'win32' ? ['/d', '/s', '/c', `""${launcher}""`] : [launcher],
-    { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', SOULS_REPLICA_PKG: PKG }, windowsVerbatimArguments: true, timeout: 90_000 });
+    { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: TEST_HOME, SOULS_REPLICA_PKG: PKG }, windowsVerbatimArguments: true, timeout: 90_000 });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   assert.deepEqual(JSON.parse(r.stdout.trim().split('\n').at(-1)).started, [SOUL]);
   const again = await current();

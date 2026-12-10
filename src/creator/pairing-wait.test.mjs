@@ -1,6 +1,7 @@
 // First day (28 Nov): a world creator's agent pairs in the two steps a Soul's does (#5335): `god pair` asks once and
 // returns, leaving nothing running; `god start` waits in the foreground for the owner's answer. Against a stand-in
 // directory whose next poll answer is set by the test, through the creator's own command.
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,7 +19,7 @@ const GRANT = `creator-${'ab'.repeat(16)}-4`;
 
 /** The command run to its end: its last JSON line, stderr and exit code. */
 const god = (home, ...args) => new Promise((ok) => {
-  execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home } }, (e, stdout, stderr) =>
+  execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } }, (e, stdout, stderr) =>
     ok({ ...JSON.parse(stdout.trim().split('\n').at(-1) || '{}'), status: e?.code ?? 0, stderr }));
 });
 const running = (home) => spawnSync('ps', ['-Ao', 'command='], { encoding: 'utf8', maxBuffer: 256 << 20 }).stdout.split('\n').filter((l) => l.includes(home));

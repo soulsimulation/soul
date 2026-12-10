@@ -5,6 +5,7 @@
 // seed`), served behind the real gateway. WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG name the kit's (`node
 // tools/test.mjs` sets them). Its own folder under the OS temp dir.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -29,7 +30,7 @@ const procs = [], seats = [];
 let gateway = null;
 
 function run(path, args, ready) {
-  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
   procs.push(p);
   return new Promise((ok, fail) => {
     let out = '';
@@ -55,7 +56,7 @@ function seat(name, token, url) {
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   const cli = (...args) => {
-    const r = spawnSync(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
     const last = r.stdout.trim().split('\n').at(-1);
     console.log(`$ ${name}: souls ${args.join(' ')}\n${String(last).slice(0, 700)}`);
     return JSON.parse(last);

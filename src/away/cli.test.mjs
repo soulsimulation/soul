@@ -1,3 +1,4 @@
+import { TEST_HOME } from '../../test/home.mjs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +12,7 @@ const root = fileURLToPath(new URL('../../.local/5749/', import.meta.url)); mkdi
 const cli = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 function invoke(home, args, env = {}) {
   return new Promise((ok) => {
-    const p = spawn(process.execPath, [cli, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [cli, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = ''; p.stdout.on('data', (s) => { out += s; }); p.stderr.on('data', (s) => { err += s; }); p.on('exit', (code) => ok({ code, out, err }));
   });
 }

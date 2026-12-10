@@ -4,6 +4,7 @@
 // (`directoryd`, its mailbox), as listen.test.mjs runs them; WORLDD, GATEWAYD, DIRECTORYD and SOULS_REPLICA_PKG name
 // the kit's (`node tools/test.mjs` sets them). The same rules without a world: next-many.test.mjs.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -29,7 +30,7 @@ const CAST = [['Juniper', 2], ['Mira', 4], ['Bo', 6]].map(([name, n]) => ({
 }));
 const dir = mkdtempSync(join(tmpdir(), 'souls-6438-a2-'));
 const home = join(dir, '.souls');
-const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
 const procs = [], chats = [];
 let directory;
 

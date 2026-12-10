@@ -3,6 +3,7 @@
 // once in 40 s (souls#6839, #7088) and within a short timeout; the thin command adds its answer as `update: {from, to}`. No world,
 // no gateway: a site that serves only `/v1/config`, and a stand-in daemon on the Soul's socket.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -138,7 +139,7 @@ test('a site that does not answer says nothing within the timeout, and is not as
 /** The thin command, run as an agent runs it, against a stand-in daemon that answers every request `{ok: true}`. */
 function souls(home, ...args) {
   return new Promise((ok) => {
-    const p = spawn(process.execPath, [CLI, ...args, '--soul', SOUL], { env: { PATH: process.env.PATH, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [CLI, ...args, '--soul', SOUL], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.on('close', () => ok(JSON.parse(out.trim().split('\n').at(-1))));
@@ -235,7 +236,7 @@ async function pendingHome(name, clientSite) {
 function run(home, ...args) {
   return new Promise((ok) => {
     const t0 = performance.now();
-    const p = spawn(process.execPath, [CLI, ...args, '--soul', SOUL], { env: { PATH: process.env.PATH, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [CLI, ...args, '--soul', SOUL], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.on('close', (code) => ok({ code, out, ms: performance.now() - t0 }));

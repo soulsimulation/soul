@@ -6,6 +6,7 @@
 //   cargo build -p gatewayd -p worldd -p testworld --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // E7B_REPORT=1 prints each check, for the PR.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -30,7 +31,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-e7b-'));
 const home = join(dir, '.souls'), world = join(dir, 'w'), socket = join(dir, 'w.sock');
-const env = { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
 const procs = [];
 
 async function waitFor(f, ms = 20_000) {

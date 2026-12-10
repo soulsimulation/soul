@@ -5,6 +5,7 @@
 // that changed anywhere in the folder is one writes.mjs lists. A failed upgrade leaves the folder as it was. The home is
 // under the repository's ignored .local/.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -128,7 +129,7 @@ const ownerConfig = (home) => { const c = readConfig(home); return Object.fromEn
 /** `node eden.mjs <args>` in the folder, as an agent runs it; its last line. */
 function eden(folder, ...args) {
   return new Promise((ok) => {
-    const p = spawn(process.execPath, ['eden.mjs', ...args], { cwd: folder, env: { PATH: process.env.PATH, SOULS_HOME: join(folder, '.souls') }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, ['eden.mjs', ...args], { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: join(folder, '.souls') }, stdio: ['ignore', 'pipe', 'pipe'] });
     let o = '', err = '';
     p.stdout.on('data', (d) => { o += d; }); p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code) => { try { ok(JSON.parse(o.trim().split('\n').at(-1))); } catch { ok({ unparsed: o + err, code }); } });
@@ -271,7 +272,7 @@ test('souls#7207: from a 0.5.0 home, `upgrade` keeps the owner\'s notes byte for
   assert.deepEqual(readFileSync(join(folder, 'SKILL.md')), readFileSync(join(out[TO], 'skill.md')), 'a copy of the core is');
   // `help skill` from the upgraded home: the core it installed, then the owner's notes under their heading.
   const text = await new Promise((ok) => {
-    const p = spawn(process.execPath, ['eden.mjs', 'help', 'skill'], { cwd: folder, env: { PATH: process.env.PATH, SOULS_HOME: join(folder, '.souls') }, stdio: ['ignore', 'pipe', 'inherit'] });
+    const p = spawn(process.execPath, ['eden.mjs', 'help', 'skill'], { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: join(folder, '.souls') }, stdio: ['ignore', 'pipe', 'inherit'] });
     let o = ''; p.stdout.on('data', (d) => { o += d; }); p.on('close', () => ok(o));
   });
   const core = text.slice(0, text.indexOf(`\n${OWNER_HEADING}\n`));

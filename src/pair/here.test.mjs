@@ -2,6 +2,7 @@
 // only then starts the Soul's client; a second pair or start while one waits, and a start with nothing, are refused. Against a
 // stand-in directory (the real one's poll rules: interval from the request, slow_down sooner), the client's own CLI.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
@@ -42,7 +43,7 @@ async function directory() {
 /** The CLI run to its end: its JSON lines, stderr and exit code; `onLine` sees each line as it comes. */
 function cli(home, args, onLine = () => {}) {
   return new Promise((ok) => {
-    const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home, ...(process.env.SOULS_REPLICA_PKG ? { SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, ...(process.env.SOULS_REPLICA_PKG ? { SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; for (const l of String(d).split('\n')) if (l.startsWith('{')) onLine(JSON.parse(l)); });
     p.stderr.on('data', (d) => { err += d; });
@@ -69,8 +70,13 @@ test('pair asks and returns at once, nothing running; start waits for the answer
   assert.match((await cli(home, ['look'])).lines[0].say, /waiting for your owner to approve.*BCDF-GHJ1.*`node soul.mjs start`/);
 
   // start waits here for the answer; a pair or a second start meanwhile is refused by name.
-  const waiting = cli(home, ['start', '--within', '30']);
-  await new Promise((ok) => setTimeout(ok, 700));
+  let pending = true;
+  const waiting = cli(home, ['start', '--within', '30']).then((r) => { pending = false; return r; });
+  // Busy once start has written its pid into pairing.json (here.mjs `startWait`), not after a fixed sleep: a slow
+  // start under a full run's load was still before that write at 700 ms.
+  const holder = () => { try { return JSON.parse(readFileSync(join(home, 'pairing.json'), 'utf8')).pid; } catch { return undefined; } };
+  while (pending && !Number.isInteger(holder())) await new Promise((ok) => setTimeout(ok, 20));
+  assert.ok(pending, 'start is still waiting for the answer');
   assert.deepEqual((await cli(home, ['start'])).lines[0].code, 'pairing-busy');
   assert.deepEqual((await cli(home, ['pair', d.url, '--name', 'Fern'])).lines[0].code, 'pairing-busy');
   d.state.answer = 'approved';
@@ -161,7 +167,7 @@ test('declined on the page, start ends at once: step declined, exit 1, and the a
 const GOD = resolve(dirname(fileURLToPath(import.meta.url)), '../creator/souls-god.mjs');
 const creator = `creator-${'cd'.repeat(16)}-1`;
 const god = (home, args) => new Promise((ok) => {
-  const p = spawn(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
   p.on('close', (status) => ok({ status, line: JSON.parse(out.trim().split('\n').at(-1) || 'null'), err }));

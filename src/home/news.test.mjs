@@ -1,5 +1,6 @@
 // #3708: `news` and `dashboard` through the thin command, against the new system's site (tools/origin, O23) serving
 // the platform feed from its news.jsonl.
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -20,7 +21,7 @@ const line = (o) => `${JSON.stringify(o)}\n`;
 const news = join(dir, 'data', 'news.jsonl');
 
 function souls(home, ...args) {
-  return new Promise((ok, fail) => execFile(process.execPath, [CLI, ...args], { cwd: dir, env: { PATH: process.env.PATH, SOULS_HOME: home } },
+  return new Promise((ok, fail) => execFile(process.execPath, [CLI, ...args], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } },
     (e, out, err) => { try { ok(JSON.parse(out.trim().split('\n').at(-1))); } catch { fail(e ?? new Error(err)); } }));
 }
 function homeOn(name, worlds) {

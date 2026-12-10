@@ -1,5 +1,6 @@
 // souls#6400: a release records the walk's first-try acceptance and stops without it, and stops when a newer kit of
 // its protocol is published and the pin holds no reason. No world: the walk's answer is a file here.
+import { TEST_HOME } from '../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,7 +13,7 @@ import { KIT, newerKits, ROOT } from './kit.mjs';
 const dir = mkdtempSync(join(tmpdir(), 'soul-release-walk-'));
 after(() => rmSync(dir, { recursive: true, force: true }));   // this test's own temporary folder
 const release = (...args) => spawnSync(process.execPath, [join(ROOT, 'tools/release.mjs'), 'build', '--version', '9.9.9', '--out', join(dir, 'out'), ...args],
-  { encoding: 'utf8', timeout: 120_000, env: { PATH: process.env.PATH } });
+  { encoding: 'utf8', timeout: 120_000, env: { PATH: process.env.PATH, HOME: TEST_HOME } });
 
 test('a newer kit is one of the pinned protocol with a higher number; another protocol never is', () => {
   assert.deepEqual(newerKits('2.1', ['kit-2.1', 'v0.2.0', 'kit-2.3', 'kit-3.0', 'kit-2.2', 'kit-1.9']), ['2.3', '2.2']);

@@ -3,6 +3,7 @@
 // mail.test.mjs runs them. Run from v2/ after `cargo build -p gatewayd -p worldd -p directoryd --locked`, with
 // replica's wasm-bindgen package in target/wasm-load/pkg. R20_REPORT=1 prints the timings, for the PR.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -60,7 +61,7 @@ const ask = (req, ms = 5000) => request(rt.socket, req, ms);
 /** The thin command as a scheduler runs it: its exit code, what it printed, and how long it took. */
 const souls = (...args) => {
   const t0 = performance.now();
-  const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   return { code: r.status, out: r.stdout, err: r.stderr, ms: performance.now() - t0 };
 };
 const sent = () => JSON.parse(readFileSync(rt.state, 'utf8')).sequence;

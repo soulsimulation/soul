@@ -1,6 +1,7 @@
 // souls#7210: the Claude Code plugin's three hooks (hooks.mjs). What each gives the chat is built from a Soul's running
 // client's answers (a stand-in here, as each of them is shaped); the command itself runs against a stand-in client on
 // the Soul's own socket, in a new temporary home. No world, no model.
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -135,7 +136,7 @@ async function homeWithClient(t, answers) {
 /** `hook <event>` as the app runs it: its JSON on stdin. */
 function runHook(event, { home, stdin = '', cwd }) {
   return new Promise((ok) => {
-    const child = spawn(process.execPath, [CLI, 'hook', event], { cwd, env: { ...process.env, SOULS_HOME: home, BRAIN_MODE: 'fake' } });
+    const child = spawn(process.execPath, [CLI, 'hook', event], { cwd, env: { ...process.env, HOME: TEST_HOME, SOULS_HOME: home, BRAIN_MODE: 'fake' } });
     let out = '', err = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });

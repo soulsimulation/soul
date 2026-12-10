@@ -6,6 +6,7 @@
 // new creator; then the new creator archives it, which queues the stop and deletes nothing. Run from v2/ after
 // `cargo build -p gatewayd -p worldd -p directoryd --bins --locked`.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -83,7 +84,7 @@ const listed = async () => ((await (await fetch(`http://${directory}/v1/worlds`)
 const grantOf = (principal) => `creator-${principal.replace(':', '-')}`;
 
 before(async () => {
-  const env = { PATH: process.env.PATH };
+  const env = { PATH: process.env.PATH, HOME: TEST_HOME };
   const accounts = ['--store', join(dir, 'accounts.db'), '--pairing', join(dir, 'pairing.db'), '--test-sign-in', '--public-url', 'http://127.0.0.1:1'];
   // The two people, signed in once, as run.sh makes its creator: the directory picks each principal on first sign-in.
   const first = await run(bin('directoryd'), ['--listen', '127.0.0.1:0', ...accounts], /listening on (\S+)\n/, env);
