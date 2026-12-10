@@ -224,6 +224,7 @@ import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
 import { appliedSince, applyEntry, encode, nodesIn, recordOf } from '../sync/apply.mjs';
+import { Heard } from '../sync/heard.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
@@ -367,7 +368,7 @@ let streamFull = true; // APPLY: the view stream's grant is `sampled` or `full`
 const awayOf = new Set(); // APPLY: bodies that left this Soul's interest set (their entries no longer come)
 const leftAt = new Map(); // APPLY_AUDIT: the stream's sequence when each body last left the set
 const applied = { on: APPLY, addressed: 0, gaps: 0, lowered: 0, came: 0, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, compares: 0, comparesClean: 0, repaired: 0 };
-const heardOf = new Map(); // node → the sequences of the last entries heard that name it
+const heardOf = new Heard(); // node → the entries heard that name it, back to the oldest it waits on (souls#7278)
 const asideOf = []; // [{ id, from, to, sample }] differences waiting for the stream to catch up
 const counts = { apply: applied, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
 // Bounded transport diagnostics: item kinds only, never tokens, words or encoded frames.
@@ -1005,13 +1006,16 @@ function applyOrHold(e, stream = true) {
 // entry for it after the compare (`late`: the copy was a stream's delay behind), the world holds a later motion
 // sample the stream never brought (`unsent`: the `sampled` level thins steady motion), or neither (`differ`: the same
 // entries applied gave other bytes, a defect).
+/** APPLY_AUDIT: the oldest entry node `id` waits on: applied and not yet audited, or set aside; undefined for none. */
+function floorOf(id) {
+  let f = appliedNodes.get(id)?.seq;
+  for (const w of asideOf) if (w.id === id && (f === undefined || w.from < f)) f = w.from;
+  return f;
+}
 function heard(e) {
   const seq = Number(e.get(1));
   for (const t of nodesIn(e)) {
-    let l = heardOf.get(t);
-    if (!l) heardOf.set(t, (l = []));
-    l.push(seq);
-    if (l.length > 64) l.shift();
+    heardOf.hear(t, seq, floorOf(t));
     for (const w of asideOf) if (w.id === t && seq > w.from && seq < w.to) w.late = true;
   }
 }
@@ -1021,12 +1025,12 @@ function audit(at) {
   const where = (r) => (r ? `${r.parent}${r.pos ? ` ${r.pos.map((x) => (x / 1e6).toFixed(1)).join(',')}` : ''}` : '?');
   const mine = rows && [...rows.values()].find((r) => r.soul === ME);
   for (const w of asideOf.splice(0)) {
-    if (w.late || (heardOf.get(w.id) ?? []).some((s) => s > w.from && s < w.to)) { applied.late++; continue; }
+    if (w.late || heardOf.between(w.id, w.from, w.to)) { applied.late++; continue; }
     // A stream can be slower than one compare: wait up to three before counting it.
     if (w.tries < 3) { w.tries++; asideOf.push(w); continue; }
     if (awayOf.has(w.id) || (leftAt.get(w.id) ?? -1) >= w.from) applied.away++;
     else if (w.sample) applied.unsent++;
-    else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to} (now ${at}; heard ${(heardOf.get(w.id) ?? []).slice(-4).join(',')}; it at ${where(rows.get(w.id))}, me ${mine?.id ?? '?'} at ${where(mine)}): ${w.why}`); }
+    else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to} (now ${at}; heard ${heardOf.last(w.id, 4).join(',')}; it at ${where(rows.get(w.id))}, me ${mine?.id ?? '?'} at ${where(mine)}): ${w.why}`); }
   }
   for (const [id, { bytes: mine, seq }] of appliedNodes) {
     if (seq >= at) continue;
@@ -1038,6 +1042,7 @@ function audit(at) {
     const when = (m) => (m.get(8) instanceof Map ? BigInt(m.get(8).get(2)) : -1n);
     asideOf.push({ id, from: seq, to: at, tries: 0, sample: when(b) > when(a), why: `${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${text(a.get(k))} / ${text(b.get(k))}`).join('; ')}` });
   }
+  heardOf.trim(floorOf);
 }
 const plainOf = (v) => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : Array.isArray(v) ? v.map(plainOf) : v instanceof Map ? [...v].map(([k, x]) => [String(k), plainOf(x)]) : typeof v === 'bigint' ? String(v) : v);
 /** APPLY, as a sync ends at the version its hashes are at: the entries heard at or after it are applied again. */
