@@ -125,7 +125,7 @@ test('A1: a host given the URL and a token lists the tools and uses each on the 
   const note = await http({ jsonrpc: '2.0', method: 'notifications/initialized' });
   assert.equal(note.status, 202);
   const { tools } = await rpc('tools/list');
-  assert.deepEqual(tools.map((t) => t.name), ['eden_status', 'eden_look', 'eden_find', 'eden_act', 'eden_wait', 'eden_stop', 'eden_messages', 'eden_reply', 'eden_news']);
+  assert.deepEqual(tools.map((t) => t.name), ['eden_status', 'eden_look', 'eden_find', 'eden_act', 'eden_wait', 'eden_stop', 'eden_say', 'eden_messages', 'eden_reply', 'eden_news']);
   const status = await tool('eden_status');
   assert.equal(status.ok, true);
   assert.equal(status.connected, true);
@@ -136,6 +136,11 @@ test('A1: a host given the URL and a token lists the tools and uses each on the 
   const act = await tool('eden_act', { verbs: ['eden:sit', 'eden:lean'] });
   assert.equal(act.ok, true);
   assert.equal(act.sent, true);
+  // soul#209: a sentence, spaces and all, said by the Soul's body; the world takes it.
+  const said = await tool('eden_say', { words: 'Hello from a host, in a whole sentence.' });
+  assert.equal(said.ok, true, JSON.stringify(said));
+  const receipt = await waitFor(async () => { const r = await request(session().rt.socket, { op: 'receipt', sequence: said.sequence }); return r.receipt?.answers?.length ? r.receipt : null; });
+  assert.ok(receipt.answers.every((a) => a.answer !== 'refused'), JSON.stringify(receipt));
   const wait = await tool('eden_wait', { seconds: 2 });
   assert.equal(wait.ok, true);
   assert.ok(Array.isArray(wait.events));

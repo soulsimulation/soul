@@ -9,7 +9,7 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -218,6 +218,29 @@ test('K31-1: one address and one approval in the browser: the chat app looks, fi
   assert.equal(answered.answer.ok, true, JSON.stringify(answered.answer));
   await waitFor(async () => (await tool(chat.token, 'eden_look')).waiting?.messages === 0, 30_000);
   if (process.env.K31_REPORT) console.log(JSON.stringify(transcript, null, 1));
+});
+
+test('soul#209: a chat app says a sentence, spaces and all, with eden_say; an act\'s verbs stay one word each', async () => {
+  const { tools } = await rpc(chat.token, 'tools/list');
+  assert.deepEqual(tools.find((t) => t.name === 'eden_say')?.inputSchema.required, ['words']);
+  const words = 'Hello from a chat app, in a whole sentence.';
+  const said = await tool(chat.token, 'eden_say', { words });
+  assert.equal(said.answer.ok, true, JSON.stringify(said.answer));
+  assert.equal(said.answer.sent, true);
+  assert.match(said.answer.verb, /:say$/);
+  // The world's answer to it, read from the session's own client: one say intent, the sentence whole. This world's
+  // connector Soul has no body, so the world refuses it for that (A1 in mcp.test.mjs sees one with a body said).
+  const [name] = readdirSync(root).filter((f) => /^[0-9a-f]{16}-\d+$/.test(f)).sort((x, y) => y.split('-')[1] - x.split('-')[1]);
+  const rt = runtimeOf(join(root, name), `s_${name.split('-')[0]}`);
+  const receipt = await waitFor(async () => { const r = await request(rt.socket, { op: 'receipt', sequence: said.answer.sequence }); return r.receipt?.answers?.length ? r.receipt : null; });
+  assert.deepEqual(receipt.verbs, ['local:say']);
+  assert.deepEqual(receipt.answers.map((a) => a.reason), ['intent.no-body'], JSON.stringify(receipt));
+  // The verb check is as it was: a sentence is no verb.
+  const r = await fetch(`${base}/w/local/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${chat.token}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: ++rpcId, method: 'tools/call', params: { name: 'eden_act', arguments: { verbs: [`say:${words}`] } } }) });
+  const refused = await r.json();
+  assert.equal(refused.error?.code, -32602, JSON.stringify(refused));
+  assert.match(refused.error.message, /no spaces/);
 });
 
 test('K31-2: the copy stays current server-side for the session: one session, answers fast after the first', async () => {
