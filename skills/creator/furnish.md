@@ -14,7 +14,7 @@ When: buildings, furnishing, and placing beside, on, along, in rows.
   `clear <x,z or name> --size WxD` (free of things and buildings? `blocked_by`), `free WxD --near <x,z or name>`
   (the nearest free one). A name two things share: `name-ambiguous`, ids in `choices`.
 - `place <kind>` and `move`, by relation (answer: `chose`): `--beside <id> [--dir n|ne|e|...] [--dist m]` (1 m, east;
-  north is -z); `--on <id>` (its first free slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
+  north is -z); `--on <id>` or `--in` alone (first free slot); `--near <id> [--dist m]`, `--inside <building|room|place>`,
   `--against <id>` (a seat faces it), `--between <id> <id>`; `--facing <id|n|e|s|w>` turns it.
 - Many at once, one batch, all or none: `--along <path|id> --count <n> [--step m]`;
   `--in <id> --at x,y,z --row <n> --gap <m> [--along x|z]` (`names` 1..n west to east); `--grid <C>x<R> --gap <m>[,<m>]` (C along x, R along z, at

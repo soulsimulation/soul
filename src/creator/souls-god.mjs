@@ -129,6 +129,8 @@
 //   souls-god.mjs help [<topic>]                 the Soul command's help pages, as text
 //   place <kind> --in <id> --beside <id> [--dir n|ne|e|se|s|sw|w|nw] [--dist m]   beside another (default e, 1 m)
 //   place <kind> --on <id>                       in or on another: its first free slot for a thing, if it has one
+//                                                (so is --in <id> with no --at or --slot); slots, none free for it:
+//                                                place.no-free-slot, each slot tried (souls#7503)
 //   place|move ... --facing <id|n|e|s|w>         turned to face another, or a compass point
 //   place|move ... --near <id> [--dist m]        the nearest free spot within dist (1.5 m) of it, in its parent
 //   place|move ... --inside <building|room|place>  a free spot inside its outline (a room's, or the ground's)
@@ -276,6 +278,7 @@ import { parseShoot } from '../shoot/shoot.mjs';
 import { copySpace, parseSpace, relationSpots, runLook, runSpace, SOLVED } from './space.mjs';
 import { TRACE_MOST } from './trace.mjs';
 import { describeThing } from './thing.mjs';
+import { freeSlot, noFreeSlot } from './free-slot.mjs';
 import { mapOf } from './map.mjs';
 import { kindsIn } from '../check/state.mjs';
 import { inSession, recordEdit, sessionAct } from './session.mjs';
@@ -454,6 +457,7 @@ export const FIX = {
   'move.has-contents': 'move or remove what is in it first (the detail names each), then move it',
   'no-library': `pair with the world first (${commandPrefix()} god pair <world url> --creator <grant>): the pairing keeps its kinds`,
   'relation-unknown': 'describe, and name an id it lists with an `at`',
+  'place.no-free-slot': 'each slot it tried is held or admits another sort: name one with --slot, give --at to stand it there, or take out what holds one',
   'place.no-room': 'no free spot there on your copy, so nothing was sent: `nearest` is the nearest free spot the finder saw (x, z metres in the world); place there with --at, or name another thing or a larger --dist',
   'edit.no-copy': 'the daemon has no copy yet: run status until connected is true',
   'edit.weather-level': 'levels are 0 to 1',
@@ -1221,13 +1225,16 @@ export function requestOf(argv) {
   const [v, words] = verb === 'check' ? [rest[0], rest.slice(1)] : [verb, rest];
   // souls#6475: a notice at the placed thing, made in the same edit once the world's time is read
   const announce = v === 'place' || v === 'batch' ? announceOf(words) : null;
-  const relation = v === 'place' || v === 'move' ? relationOf(words, spacing) : null;
+  let relation = v === 'place' || v === 'move' ? relationOf(words, spacing) : null;
   let plain = relation ? withoutRelation(words) : words;
+  // souls#7503: in a thing with neither --at nor --slot (nor a row or grid), its first free slot that admits it
+  const has = (k) => words.includes(k), placed = !relation || [relation.on, relation.beside, ...SOLVED.map((k) => relation[k])].every((x) => x === undefined);
+  if (v === 'place' && placed && has('--in') && !['--at', '--slot', '--row', '--grid', '--gap', '--along'].some(has)) relation = { ...(relation ?? {}), fill: words[words.indexOf('--in') + 1] };
   // Beside another, in the same parent (or near, against, along or between it, or inside it): the parent is filled
   // in from describe.
   const other = relation && [relation.beside, relation.near, relation.against, relation.along, relation.between?.[0], relation.inside].find((x) => x !== undefined);
   if (v === 'place' && other !== undefined && !plain.includes('--in')) plain = [...plain, '--in', other];
-  const ops = opsOf(v, plain, { related: !!relation });
+  const ops = opsOf(v, plain, { related: !!relation && relation.fill === undefined });
   const req = verb === 'check' ? { op: 'check', ops, ...under } : { op: 'edit', ops, ...named, ...under, ...clear };
   return { req, creator, ...(relation ? { relation } : {}), ...(announce ? { announce } : {}), ...(tops ? { tops: true } : {}) };
 }
@@ -1309,14 +1316,16 @@ export function resolve(req, relation, world) {
     op.at = [Math.round(other.at[0] + (dx / k) * dist), other.at[1], Math.round(other.at[2] + (dz / k) * dist)];
     if (op.op === 'place') op.in = /^\d+$/.test(String(other.parent)) ? Number(other.parent) : other.parent;
   }
-  if (relation.on !== undefined && op.op === 'place') {
-    const other = known(relation.on);
-    const kind = Object.entries(world.kinds ?? {}).find(([name]) => name.split('@')[0] === other.kind || name === other.kind)?.[1];
-    const held = new Set(world.nodes.filter((n) => n.parent === other.id && n.slot !== undefined).map((n) => n.slot));
-    const free = Object.entries(kind?.slots ?? {}).find(([n, s]) => s?.admits !== 'body' && !s?.posture && !held.has(Number(n)));
-    if (free && op.slot === undefined) op.slot = Number(free[0]);
-    op.at ??= [0, 0, 0];
+  // on, or in with neither --at nor --slot (souls#7503): the other's first free slot that admits the thing; a thing
+  // with slots, none of them free for it, is refused by name with each slot tried; one with no slots keeps its origin
+  const into = relation.on ?? relation.fill;
+  const other = into === undefined || op.op !== 'place' ? null : relation.on !== undefined ? known(relation.on) : nodes.get(String(into));
+  if (other && op.slot === undefined) {
+    const got = freeSlot(world.kinds, other.kind, world.nodes.filter((n) => n.parent === other.id && n.slot !== undefined).map((n) => n.slot), op.kind);
+    if (got.tried) throw noFreeSlot(other.id, other.kind, got.tried);
+    if (got.slot !== undefined) op.slot = got.slot;
   }
+  if (relation.on !== undefined && op.op === 'place') op.at ??= [0, 0, 0];
   const solved = SOLVED.some((k) => relation[k] !== undefined);
   let turned = [op];
   if (solved) {
@@ -2085,7 +2094,7 @@ if (isMain(import.meta.url)) {
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
-      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}) }));
+      ...(e.limit !== undefined ? { limit: e.limit, yours: e.yours } : {}), ...(e.tops ? { tops: e.tops } : {}), ...(e.tried ? { tried: e.tried } : {}) }));
     process.exitCode = 1;
   }
 }
