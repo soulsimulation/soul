@@ -32,7 +32,6 @@ export const AWAY = {
   'src/check/offers.test.mjs': 'reads v2/crates/replica/cases/kinds/cup.json (souls)',
   'src/home/layout.test.mjs': 'reads v2/docs/home-layout.md (souls)',
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
-  'src/creator/forsake.test.mjs': 'directoryd asks the machine\'s host agent to archive (souls#6591), and the kit carries no host agent; souls\' v2/tools/ops/tests/forsake.test.mjs runs it (soulsimulation/souls#6612)',
   'src/together/part.world.test.mjs': 'kit 2.2\'s worldd does not keep a role\'s part yet; it runs with WORLDD, GATEWAYD and TESTWORLD naming a souls build with #6482 (soulsimulation/souls#7120)',
   'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/souls#6468)',
   'src/creator/define-activity.world.test.mjs': 'kit 2.2 predates a creator\'s kind holding roles; it runs with WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build (soulsimulation/souls#7307); its souls#7319 test needs a world that makes a defined activity as it runs (soulsimulation/souls#7309)',
