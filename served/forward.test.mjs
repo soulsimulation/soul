@@ -196,8 +196,18 @@ async function waitFor(f, ms, what) {
  * Live processes whose parent is `pid`, but a Soul's background process (detached, its own session, counted with the
  * others): a listener that moved runs in its own process, with no child running the listener again.
  */
-const children = (pid) => execFileSync('ps', ['-A', '-o', 'ppid=,args='], { encoding: 'utf8', maxBuffer: 256 << 20 }).trim().split('\n')
-  .map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m) => m && Number(m[1]) === pid && !/daemon[\\/]daemon\.mjs/.test(m[2])).length;
+const children = (pid) => parents().filter(([ppid, args]) => ppid === pid && !/daemon[\\/]daemon\.mjs/.test(args)).length;
+/** Every live process's parent and command line: `ps` where there is one; on Windows, PowerShell's process table, as
+ *  daemons.mjs `processes` asks it (souls#6616). */
+function parents() {
+  if (process.platform === 'win32') {
+    const script = 'Get-CimInstance Win32_Process | Select-Object ParentProcessId,CommandLine | ConvertTo-Json -Compress';
+    const rows = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 << 20 }).trim() || '[]');
+    return (Array.isArray(rows) ? rows : [rows]).map((r) => [Number(r.ParentProcessId), r.CommandLine ?? '']);
+  }
+  return execFileSync('ps', ['-A', '-o', 'ppid=,args='], { encoding: 'utf8', maxBuffer: 256 << 20 }).trim().split('\n')
+    .map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean).map((m) => [Number(m[1]), m[2]]);
+}
 
 /** The skill where each agent app keeps it, beside the home, as an agent puts it once (the upgrade replaces each in place). */
 function keepSkill(h) {
