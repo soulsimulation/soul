@@ -7,8 +7,8 @@
 //                                    (on Windows, also the WINDOWS files)
 // Each test starts the world programs it needs from the kit, in its own temporary folder.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { availableParallelism, homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { current, fetchKit, KIT, pin, programs, ROOT } from './kit.mjs';
 
@@ -97,5 +97,18 @@ for (const p of PROGRAMS) {
   env[p.toUpperCase().replaceAll('-', '_')] = at;   // ASSETS_CHECK
 }
 const jobs = Number(process.env.TEST_CONCURRENCY) || Math.min(4, availableParallelism());
+// No test touches the person's own Souls home (`~/souls/.souls`): each gives the client it starts a HOME of its own
+// (test/home.mjs). Its entries' names, sizes and times are compared before and after the run, never what they hold.
+const REAL = join(homedir(), 'souls', '.souls');
+const look = () => {
+  try { return new Map(readdirSync(REAL).map((n) => { const s = lstatSync(join(REAL, n)); return [n, `${s.size} ${s.mtimeMs}`]; })); } catch { return null; }
+};
+const was = look();
 const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${jobs}`, ...files], { cwd: ROOT, env, stdio: 'inherit' });
 process.exitCode = r.status ?? 1;
+const now = look();
+const moved = !was !== !now ? ['.souls itself'] : was ? [...new Set([...was.keys(), ...now.keys()])].filter((n) => was.get(n) !== now.get(n)) : [];
+if (moved.length) {
+  console.error(`the run changed the real home's ~/souls/.souls (${moved.join(', ')}): a test started the client without a HOME of its own (test/home.mjs)`);
+  process.exitCode = 1;
+}

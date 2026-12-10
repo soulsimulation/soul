@@ -4,6 +4,7 @@
 // the owner's own lines do not (A5). The home is under the repository's ignored .local/; its credentials file holds a
 // made-up token, only so the home knows which world the Soul is in. R19_REPORT=1 prints the timings, for the PR.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -53,7 +54,7 @@ const logLines = () => readFileSync(join(soulDir, 'memory/log/memory-events.json
 const reopen = () => openMemoryFolder(soulDir, { logs: join('memory', 'log'), personFiles: false });
 const cli = (...args) => {
   const t = performance.now();
-  const r = spawnSync(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, encoding: 'utf8' });
   return { ...JSON.parse(r.stdout.trim().split('\n').at(-1)), ms: performance.now() - t, code: r.status };
 };
 

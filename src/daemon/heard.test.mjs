@@ -6,6 +6,7 @@
 //   cargo build -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // C6_REPORT=1 prints the lag of each sentence, for the PR.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -38,7 +39,7 @@ const dir = realpathSync(mkdtempSync(join(tmpdir(), 'souls-c6-')));   // memory 
 const home = join(dir, '.souls');
 const procs = [];
 const seats = [A, B, C].map((soul, k) => ({ soul, grant: `soul-${body(k)}`, token: `soul-${body(k)}.${randomBytes(32).toString('hex')}` }));
-const env = { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
 
 function run(bin, args, ready) {
   const p = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });

@@ -1,6 +1,7 @@
 // souls#7216: the start entry. Its file is checked on macOS, Linux and Windows (a fake scheduler, a temporary
 // LaunchAgents folder: nothing is installed); the launcher it names is run on the system the test runs on, as the OS
 // runs it at login, and starts the client's `automation startup run`. startup.world.test.mjs runs it on a real world.
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -130,9 +131,9 @@ test('under test, the real scheduler is refused', async () => {
 
 test('the launcher the entry names runs on this system as the OS runs it: the client\'s start, with no model and no turn', async () => {
   const home = newHome(), calls = [];
-  const job = await installStartJob({ home, platform: process.platform === 'win32' ? 'win32' : 'linux', exec: fakeExec(calls), node: process.execPath, script: SOULS, env: { PATH: process.env.PATH ?? '' } });
+  const job = await installStartJob({ home, platform: process.platform === 'win32' ? 'win32' : 'linux', exec: fakeExec(calls), node: process.execPath, script: SOULS, env: { PATH: process.env.PATH ?? '', HOME: TEST_HOME } });
   const launcher = process.platform === 'win32' ? ['cmd.exe', ['/d', '/s', '/c', `""${job.launcher}""`]] : ['/bin/sh', [job.launcher]];
-  const r = spawnSync(launcher[0], launcher[1], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '' }, windowsVerbatimArguments: true, timeout: 60_000 });
+  const r = spawnSync(launcher[0], launcher[1], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '', HOME: TEST_HOME }, windowsVerbatimArguments: true, timeout: 60_000 });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const answer = JSON.parse(r.stdout.trim().split('\n').at(-1));
   assert.deepEqual([answer.ok, answer.started], [true, []], 'no Soul with work of its own: nothing to start');

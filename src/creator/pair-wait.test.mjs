@@ -3,6 +3,7 @@
 // changed; no answer in the bound (exit 2, the same request next time); a decline. Against a stand-in directory (as
 // pairing-wait.test.mjs's, handing the token over once as directoryd does). The creator's client is a stand-in `ask`
 // in the function's tests; the command's own tests end before any client starts.
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -48,7 +49,7 @@ async function directory() {
 
 /** The command run to its end: its last JSON line, stderr and exit code. */
 const god = (home, ...args) => new Promise((ok) => {
-  execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home } }, (e, stdout, stderr) =>
+  execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } }, (e, stdout, stderr) =>
     ok({ ...JSON.parse(stdout.trim().split('\n').at(-1) || '{}'), status: e?.code ?? 0, stderr, bytes: Buffer.byteLength(stdout.trim().split('\n').at(-1) ?? '') }));
 });
 

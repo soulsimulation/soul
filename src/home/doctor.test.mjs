@@ -1,5 +1,6 @@
 // #6073 (K22): `doctor` and `doctor --fix`, each case from a deliberately broken home. Fabricated homes, tokens and
 // worlds only; a world that "does not answer" is a closed port on this machine or a stand-in fetch.
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -39,7 +40,7 @@ function fixture(t, { worlds = { eden: EDEN }, souls = { [A]: { name: 'Mira', wo
 const ownerData = (home, ids = [A]) => [bytes(join(home, 'credentials.json')), ...ids.flatMap((id) => [bytes(join(home, 'souls', id, 'MEMORY.md')), bytes(join(home, 'souls', id, 'memory', 'people', 'friend.md'))])];
 
 async function cli(home, args) {
-  const child = spawn(process.execPath, [CLI, ...args], { cwd: dirname(home), env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home } });
+  const child = spawn(process.execPath, [CLI, ...args], { cwd: dirname(home), env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home } });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.resume();

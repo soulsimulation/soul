@@ -4,6 +4,7 @@
 //   cargo build -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // R7_REPORT=1 prints the timings and the brief's size, for the PR.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -71,7 +72,7 @@ async function waitFor(f, ms = 30_000) {
 /** The thin command, as a harness runs it: its whole run timed, its answer parsed. */
 function souls(args, { soul = A, env = {}, node = [] } = {}) {
   const t0 = performance.now();
-  const r = spawnSync(process.execPath, [...node, CLI, ...args, '--soul', soul], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, ...env }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [...node, CLI, ...args, '--soul', soul], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, ...env }, encoding: 'utf8' });
   const ms = performance.now() - t0;
   assert.equal(r.status, 0, r.stdout + r.stderr);
   times[args[0]]?.push(ms);
@@ -240,7 +241,7 @@ test('C4 A1: say and whisper send T8 words through the daemon; the world keeps t
   }
   // Refused by name before anything is sent: no words, a whisper to no one, a lie on nothing.
   const refused = (args) => {
-    const r = spawnSync(process.execPath, [CLI, ...args, '--soul', A], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [CLI, ...args, '--soul', A], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
     return JSON.parse(r.stdout).code;
   };
   assert.equal(refused(['say']), 'words-empty-or-long');
@@ -274,7 +275,7 @@ test('R16: history by thing, place and Soul through the daemon, each named from 
   assert.deepEqual(requestOf(['history', '--at', ROOM]).req, { op: 'history', at: ROOM });
   // Run without blocking: the history files are served from this process.
   const ask = (args, status = 0) => new Promise((ok) => {
-    const p = spawn(process.execPath, [CLI, 'history', ...args, '--as', A], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
+    const p = spawn(process.execPath, [CLI, 'history', ...args, '--as', A], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.on('exit', (code) => {

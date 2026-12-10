@@ -5,6 +5,7 @@
 // moved --inside its own room it stays there; a name that is no room is refused. Run as places.world.test.mjs is run.
 // Fake minds; its own folder under the OS temp dir.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -32,7 +33,7 @@ const creator = `${randomBytes(16).toString('hex')}-1`;
 const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['furniture-table.json', 'furniture/table.json']];
 
 function run(path, args, ready) {
-  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
   procs.push(p);
   return new Promise((ok, fail) => {
     let out = '';
@@ -51,7 +52,7 @@ async function waitFor(f, ms = 30_000) {
   }
 }
 const cli = (path, home, args) => {
-  const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   const last = r.stdout.trim().split('\n').at(-1);
   console.log(`$ ${path === GOD ? 'souls-god' : 'souls'} ${args.join(' ')}\n${last.slice(0, 600)}`);
   return JSON.parse(last);

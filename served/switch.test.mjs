@@ -4,6 +4,7 @@
 // them (build.mjs, then a tar of the served set), fetched from a stand-in release host; no GitHub. A home on the client
 // the machine served before upgrades to each switched release with `node eden.mjs upgrade`. Scratch under .local/.
 
+import { TEST_HOME } from '../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -37,7 +38,7 @@ before(async () => {
   for (const v of [R1, R2]) {
     const set = join(scratch, `set-${v}`), tar = join(releases, `soul-client-${v}.tar`);
     build({ out: set, version: v, pkg, commit: v === R1 ? 'a'.repeat(40) : 'b'.repeat(40) });
-    const t = spawnSync('tar', ['-cf', tar, '-C', set, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+    const t = spawnSync('tar', ['-cf', tar, '-C', set, '.'], { env: { ...process.env, HOME: TEST_HOME, COPYFILE_DISABLE: '1' } });
     assert.equal(t.status, 0, String(t.stderr));
     const bytes = readFileSync(tar);
     pins[v] = { version: v, sha256: sha(bytes), bytes: bytes.length };
@@ -83,7 +84,7 @@ function home() {
 /** `node eden.mjs <args>` in the folder, as an agent runs it; its last line. */
 function eden(folder, ...args) {
   return new Promise((ok) => {
-    const p = spawn(process.execPath, ['eden.mjs', ...args], { cwd: folder, env: { PATH: process.env.PATH, SOULS_HOME: join(folder, '.souls') }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, ['eden.mjs', ...args], { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: join(folder, '.souls') }, stdio: ['ignore', 'pipe', 'pipe'] });
     let o = '', err = '';
     p.stdout.on('data', (d) => { o += d; }); p.stderr.on('data', (d) => { err += d; });
     p.on('close', (code) => { try { ok(JSON.parse(o.trim().split('\n').at(-1))); } catch { ok({ unparsed: o + err, code }); } });
@@ -198,7 +199,7 @@ test('K43: a release holding a file soul-client.json does not list, or a link in
     const set = join(scratch, `set-${name}`), tar = join(scratch, `${name}.tar`);
     build({ out: set, version: R2, pkg });
     change(set);
-    assert.equal(spawnSync('tar', ['-cf', tar, '-C', set, '.'], { env: { ...process.env, COPYFILE_DISABLE: '1' } }).status, 0);
+    assert.equal(spawnSync('tar', ['-cf', tar, '-C', set, '.'], { env: { ...process.env, HOME: TEST_HOME, COPYFILE_DISABLE: '1' } }).status, 0);
     return { from: tar, pin: { version: R2, sha256: sha(readFileSync(tar)) } };
   };
   const extra = release('extra', (set) => writeFileSync(join(set, 'extra.sh'), 'echo hi\n'));

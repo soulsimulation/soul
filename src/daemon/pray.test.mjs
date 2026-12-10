@@ -7,6 +7,7 @@
 // #5006 row 15: the creator's agent lists and answers through its own daemon too (`souls-god prayers`, `answer`),
 // beside the creator's socket (the page's), each answered on its own.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -71,7 +72,7 @@ async function waitFor(f, ms = 5000) {
 const ask = (req, ms = 5000) => request(rt.socket, req, ms);
 /** The Soul's agent: one command of the thin CLI, its JSON answer. */
 async function soulSays(...args) {
-  const { stdout } = await promisify(execFile)(process.execPath, [CLI, ...args], { env: { ...process.env, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
+  const { stdout } = await promisify(execFile)(process.execPath, [CLI, ...args], { env: { ...process.env, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
   const out = JSON.parse(stdout);
   report.soul.push({ command: args.map((a) => (a.length > 60 ? `${a.slice(0, 20)}…(${a.length})` : a)).join(' '), answer: out });
   return out;
@@ -79,7 +80,7 @@ async function soulSays(...args) {
 
 /** The creator's agent: one command of souls-god.mjs from the creator's home, its JSON answer (the last line). */
 async function godSays(...args) {
-  const { stdout } = await promisify(execFile)(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: godHome, SOULS_REPLICA_PKG: PKG } }).catch((e) => e);
+  const { stdout } = await promisify(execFile)(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: godHome, SOULS_REPLICA_PKG: PKG } }).catch((e) => e);
   const out = JSON.parse(stdout.trim().split('\n').at(-1));
   report.agent.push({ command: args.join(' '), answer: out });
   return out;

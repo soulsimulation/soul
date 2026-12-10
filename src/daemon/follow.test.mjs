@@ -7,6 +7,7 @@
 //   cargo build -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // R9B_SECONDS sets how long A and C act for A1 (default 15; the PR's run is 600). R9B_REPORT=1 prints the counts.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -44,7 +45,7 @@ const home = join(dir, '.souls');
 const procs = [];
 const token = (k) => `soul-${body(k)}.${randomBytes(32).toString('hex')}`;
 const tokens = [0, 1, 2].map(token); // A is body 0, B body 1, C body 2
-const env = { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
 let relay, roots, arrivals, gateway, rt;
 const children = [];
 

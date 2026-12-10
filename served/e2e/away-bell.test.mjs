@@ -7,6 +7,7 @@
 //
 // Not in ci.sh: run by hand after building, as client/served/e2e/world.test.mjs is:
 //   cargo build -p directoryd -p gatewayd -p worldd -p testworld && node --test client/served/e2e/away-bell.test.mjs
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHmac } from 'node:crypto';
@@ -41,7 +42,7 @@ async function waitFor(what, f, ms = 30_000) {
 }
 const freePort = () => new Promise((ok) => { const s = netServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 function run(path, args, ready, opts = {}) {
-  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', ...opts.env } });
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', ...opts.env } });
   procs.push(p);
   let out = '';
   const done = new Promise((ok, fail) => {
@@ -54,7 +55,7 @@ function run(path, args, ready, opts = {}) {
 }
 /** The thin command, as an owner's agent runs it. */
 const souls = (home, ...args) => new Promise((ok) => {
-  const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
+  const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
   let out = '';
   p.stdout.on('data', (d) => { out += d; });
   p.on('exit', () => ok(JSON.parse(out.trim().split('\n').at(-1))));

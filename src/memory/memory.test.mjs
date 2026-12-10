@@ -3,6 +3,7 @@
 // and `consolidate` (A3), with a fixture alias table (A4). The home is under the repository's ignored .local/; nothing
 // here reads a credentials file. R14_REPORT=1 prints the hashes and the hour's records, for the PR.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -142,7 +143,7 @@ test('A3: digest and consolidate run on that home', () => {
   assert.match(d.text, /I went to Cafe and Pier\./);
   assert.match(d.text, /Maya said, in their own words: "Oriel, you came back!"/);
   // The commands, on the home by SOULS_HOME: no daemon, no world, no credentials file.
-  const env = { ...process.env, SOULS_HOME: home, BRAIN_MODE: 'fake' };
+  const env = { ...process.env, HOME: TEST_HOME, SOULS_HOME: home, BRAIN_MODE: 'fake' };
   const run = (...args) => {
     const r = spawnSync(process.execPath, [CLI, ...args], { env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stdout + r.stderr);

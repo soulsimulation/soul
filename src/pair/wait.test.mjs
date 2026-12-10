@@ -3,6 +3,7 @@
 // hands a token over once as directoryd does), the client's own CLI; the Soul's client is started from the kit's
 // library where tools/test.mjs names it (SOULS_REPLICA_PKG).
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
@@ -64,7 +65,7 @@ async function directory() {
 
 /** The CLI from `cwd`: `p`, and `done`, its JSON lines, stderr, exit code and signal. */
 function cli(home, args, { cwd = dir, env = {} } = {}) {
-  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, SOULS_HOME: home, ...(library ? { SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG } : {}), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, ...(library ? { SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG } : {}), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { err += d; });

@@ -1,5 +1,6 @@
 // #6085 (K34): a Soul's day from its memory log: notable entries, each with its records; others' words kept apart as theirs.
 process.env.TZ = 'UTC';   // days are this computer's calendar days; the test fixes the computer's zone
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -100,7 +101,7 @@ test('the page serves its day from this home only, with the day view script, and
   await new Promise((r) => world.listen(0, '127.0.0.1', r)); t.after(() => new Promise((r) => world.close(r)));
   const dir = home(t);
   put(join(dir, 'config.json'), { souls: { [A]: { name: 'Mira' }, [B]: { name: 'Say' } }, worlds: { garden: { url: `http://127.0.0.1:${world.address().port}/w/garden/` } } });
-  const page = await new Promise((ok, fail) => execFile(process.execPath, [CLI, 'dashboard'], { env: { PATH: process.env.PATH, SOULS_HOME: dir, TZ: 'UTC' } },
+  const page = await new Promise((ok, fail) => execFile(process.execPath, [CLI, 'dashboard'], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: dir, TZ: 'UTC' } },
     (e, out, err) => { try { ok(JSON.parse(out.trim().split('\n').at(-1))); } catch { fail(e ?? new Error(err)); } }));
   t.after(() => { try { process.kill(page.pid); } catch { /* closed already */ } });
   const u = new URL(page.url), token = u.hash.slice(1), origin = u.origin;

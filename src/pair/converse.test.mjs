@@ -8,6 +8,7 @@
 // The world can be another facts file: C30_FACTS, C30_ENTRIES (a folder of `souls-entry/1` files, one with two
 // roles), C30_AT ("x,z" m, where bodies are born) and C30_GAME (that entry's kind).
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -156,7 +157,7 @@ test('A1 to A3: two joined Souls converse, a bystander hears no private turn, an
     const mark = outputs.length;
     const asking = run(process.execPath, [join(v2, 'src/pair/pair.mjs'), '--directory', directory, '--world', 'local',
       '--gateway', gateway, '--device', 'test machine', '--label', label],
-    null, { cwd: folder, env: { PATH: process.env.PATH, SOULS_HOME: home } });
+    null, { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } });
     const asked = await waitFor(() => outputs.slice(mark).map((o) => o.split('\n')).flat().map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((j) => j?.step === 'approve'));
     const approve = await fetch(new URL('/v1/pair/approve', directory), { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ code: asked.code, confirm: true, test_person: 'owner' }) });

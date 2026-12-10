@@ -12,6 +12,7 @@
 // Run from v2/ after `cargo build -p directoryd -p gatewayd -p worldd -p testworld --locked` and replica's wasm-bindgen
 // package in target/wasm-load/pkg. Fake minds; isolated folders under the OS temp dir.
 
+import { TEST_HOME } from '../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -38,7 +39,7 @@ for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('d
 const dir = mkdtempSync(join(tmpdir(), 'souls-calendar-'));
 const procs = [], daemons = [];
 function run(path, args, ready, opts = {}) {
-  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', ...opts.env } });
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', ...opts.env } });
   procs.push(p);
   let out = '';
   const done = new Promise((ok, fail) => {
@@ -65,7 +66,7 @@ after(async () => {
 });
 function souls(home, ...args) {
   return new Promise((ok) => {
-    const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
+    const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.on('exit', () => ok(JSON.parse(out.trim().split('\n').at(-1))));
