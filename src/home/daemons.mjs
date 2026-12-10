@@ -41,6 +41,7 @@ const PS_MOST = 256 << 20;
  * stand in for a test's; Windows is asked through PowerShell, which hands back daemons' command lines alone.
  */
 export function processes({ platform = process.platform, exec = execFileSync, uid = process.getuid?.() } = {}) {
+  if (process.env.SOULS_TRACE_PS) appendFileSync(process.env.SOULS_TRACE_PS, `call ${process.argv.slice(2, 4).join(' ')} ${new Error().stack.split('\n').slice(2, 5).map((l) => l.trim().replace(/.*\//, '')).join(' < ')}\n`);
   if (platform === 'win32') {
     const script = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'daemon.mjs.+--home.+--soul' } | " +
       "Select-Object ProcessId,WorkingSetSize,@{n='Up';e={[int]((Get-Date)-$_.CreationDate).TotalSeconds}},CommandLine | ConvertTo-Json -Compress";

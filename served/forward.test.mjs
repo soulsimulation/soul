@@ -29,10 +29,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { request } from '../src/daemon/client.mjs';
-import { processes } from '../src/home/daemons.mjs';
+import { processes as processesK } from '../src/home/daemons.mjs';
 import { runtimeOf, soulsWithTokens } from '../src/home/home.mjs';
 import { CHECK_EVERY_MS as DEFAULT_CHECK_MS, CHECK_TICK_MS as DEFAULT_TICK_MS } from '../src/upgrade/served.mjs';
 import { build } from './build.mjs';
@@ -44,7 +44,14 @@ const V = ['1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0'], OLDER = '0.9.0', BAD = 
 const dir = mkdtempSync(join(tmpdir(), 'soul-7088-'));
 const builds = {}, serving = {}, asked = {}, pairs = { requests: [], polls: new Map() }, summary = { checkMs: CHECK_MS, homes: {} };
 const started = [];
-const K7567 = { cmds: {}, before: 0, test: 0 };
+const K7567 = { cmds: {}, before: 0, test: 0, own: [0, 0] };
+const processes = (...a) => { const t0 = Date.now(); try { return processesK(...a); } finally { K7567.own[0]++; K7567.own[1] += Date.now() - t0; } };
+afterEach((t) => {
+  let ps = [];
+  try { ps = readFileSync(join(dir, 'ps-trace.txt'), 'utf8').trim().split('\n').filter((l) => l.startsWith('daemons ')).map((l) => Number(l.split(' ')[1])); } catch {}
+  const top = Object.entries(K7567.cmds).sort((a, b) => b[1][1] - a[1][1]).slice(0, 6).map(([k, [n, ms]]) => `${k} ${n}x ${ms} ms`).join('; ');
+  t.diagnostic(`K7567 so far: before ${K7567.before} ms; test processes() ${K7567.own[0]}x ${K7567.own[1]} ms; children() ${K7567.children ?? 0} ms; client powershell ${ps.length}x ${ps.reduce((a, b) => a + b, 0)} ms; cmds: ${top}`);
+});
 let server, origin;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const sha = (b) => createHash('sha256').update(b).digest('hex');
@@ -110,7 +117,7 @@ after(async () => {
   server?.close();
   await sleep(1000);
   if (process.env.SOULS_FORWARD_OUT) writeFileSync(process.env.SOULS_FORWARD_OUT, JSON.stringify(summary.result ?? summary, null, 2) + '\n');
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  try { require; } catch {} ; if (process.env.K7567_KEEP) writeFileSync(process.env.K7567_KEEP, readFileSync(join(dir, 'ps-trace.txt'))); rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 /** A person's computer: their home folder, the world their client came from. Commands run as an agent runs them. */
