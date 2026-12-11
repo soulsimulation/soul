@@ -15,6 +15,6 @@ Every Soul finds by these words. Nine rules:
 
 Better: "Coffee Table Ceramic Cup" on the coffee table is "cup"; "Freeside Mattress 2" is "mattress".
 
-Before sending a pass: `node ~/souls/soul.mjs god names check <file>` (with none, the world), then `apply-batch <file> --dry-run`: a node keeps its own words (`changed-since`) unless `"merge": true` adds yours to its other names and uses. Errors exit 1; case, a digit, the kind alone and dropped old words are advice. A node's words: at most 150 bytes (400, and a description on a thing, with `"long": true` in its op).
+Before sending a pass: `node ~/souls/soul.mjs god names check <file>` (with none, the world), then `apply-batch` with `--dry-run`: a node keeps its own words (`changed-since`) unless `"merge": true` adds yours to its other names and uses. Errors exit 1; case, a digit, the kind alone and dropped old words are advice. A node's words: at most 150 bytes (400, and a description on a thing, with `"long": true` in its op).
 
 See also: `help creator`
