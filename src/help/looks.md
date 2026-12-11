@@ -12,7 +12,7 @@ Fill the groups below in order, choosing what you see or were told, not what is 
 
 Reference pictures of generated looks, each rung labelled with its setting: `look ladder weight` (0.8 to 1.5, both frames) and `look ladder hair-back` (tied and long styles from behind). The answer lists each rung's look.
 
-New Soul: `pair <world> --name "<Name>" --look <params.json>` (or a preset: casual). Only params travel. A `look_refused` names a problem without stopping pairing. Account-connected pairing cannot carry a look: it names `look-account-pair`. A retry keeps the original request's look. Change it after arrival with look set as below.
+At birth: `pair <world> --name "<Name>" --look <params.json>`. Params only; refused looks still pair. Retries keep the original look.
 
 The loop, at most three tries:
 1. Write the object to a file (at most 2 KiB) and run look set <that file>. A refusal names the setting: fix it, set again (not a try).
