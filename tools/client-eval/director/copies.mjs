@@ -23,7 +23,7 @@ import { isMain } from '../../lib/is-main.mjs';
 import { request } from '../../../src/daemon/client.mjs';
 import { runtimeOf } from '../../../src/home/home.mjs';
 import { command, makeHome, pairInto } from './home.mjs';
-import { atEnd, signalGroup } from '../ends.mjs';
+import { startOwnedWorld } from '../ends.mjs';
 
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const sh = (cmd, args) => { try { return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { return String(e.stdout ?? ''); } };
@@ -183,8 +183,7 @@ export async function run({ dir, souls, template = 'worlds/templates/eden-distri
   mkdirSync(dir, { recursive: true });
   const W = await import(pathToFileURL(join(souls, 'tools/playtest/arena/new-engine/world.mjs')).href);
   const facts = W.exportFacts(template, join(dir, 'facts', 'genesis.facts.json'), null, { checkout: souls });
-  const t0 = Date.now(), world = await W.startWorld({ facts, dir: join(dir, 'world'), checkout: souls });
-  const off = atEnd(() => W.stopWorld(world), signalGroup(world.pid));
+  const t0 = Date.now(), { world, stop: stopOwned } = await startOwnedWorld(W.startWorld, { facts, dir: join(dir, 'world'), checkout: souls });
   const h = makeHome(dir, process.env.SOULS_REPLICA_PKG ?? join(souls, 'v2/target/wasm-load/pkg'));
   const ids = [];
   try {
@@ -198,8 +197,7 @@ export async function run({ dir, souls, template = 'worlds/templates/eden-distri
       note: 'laptop not quiet (other lanes running): compared back to back', samples };
   } finally {
     for (const id of ids) await command(h, ['quit', '--soul', id]).catch(() => {});
-    await W.stopWorld(world);
-    off();
+    await stopOwned();
   }
 }
 

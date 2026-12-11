@@ -26,7 +26,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
-import { atEnd, signalGroup } from '../ends.mjs';
+import { startOwnedWorld } from '../ends.mjs';
 
 export const TEMPLATE = 'worlds/templates/eden-district.json';
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -80,14 +80,13 @@ export async function run({ dir, souls, idleMs = 120_000, makeHarness = null, lo
   // The seats run this checkout's client (seat.mjs reads SOUL_CLIENT_SRC when it is first imported).
   process.env.SOUL_CLIENT_SRC ??= resolve(dirname(fileURLToPath(import.meta.url)), '../../../src');
   const from = (f) => import(pathToFileURL(join(souls, 'tools/playtest/arena/new-engine', f)).href);
-  const { startWorld, stopWorld } = await from('world.mjs');
+  const { startWorld } = await from('world.mjs');
   const { pairSeat, CLI } = await from('seat.mjs');
   const { mailboxSoul } = await from('director.mjs');
   makeHarness ??= (await import('./script.mjs')).makeHarness;
   dir = resolve(dir);
   mkdirSync(dir, { recursive: true });
-  const world = await startWorld({ template: TEMPLATE, dir: join(dir, 'world'), checkout: souls });
-  const off = atEnd(() => stopWorld(world), signalGroup(world.pid));
+  const { world, stop: stopOwned } = await startOwnedWorld(startWorld, { template: TEMPLATE, dir: join(dir, 'world'), checkout: souls });
   const seats = [], rows = [];
   let harness = null;
   try {
@@ -258,8 +257,7 @@ export async function run({ dir, souls, idleMs = 120_000, makeHarness = null, lo
   } finally {
     await harness?.kill().catch(() => {});
     for (const seat of seats) await seat.stop();
-    await stopWorld(world);
-    off();
+    await stopOwned();
   }
 }
 

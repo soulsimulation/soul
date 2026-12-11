@@ -1,7 +1,7 @@
 // A runner stops its world on handled signals and JS exits (`ends.mjs`), and waits on a creator's copy's own ready
 // signal (`search/run.mjs` `creatorCopyReady`), failing by name when the world kit is missing (`kitMissing`).
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,6 +66,35 @@ for (const [name, command, code] of [
   });
 }
 
+test('world startup cleanup follows the original child lifetime, including transient startup children', () => {
+  const ENDS = new URL('./ends.mjs', import.meta.url).href;
+  for (const phase of ['live', 'exited', 'already-exited']) for (const mode of ['exit', 'signal', 'normal']) {
+    const code = `import { EventEmitter } from 'node:events'; import { startOwnedWorld } from ${JSON.stringify(ENDS)};
+const calls = [], child = Object.assign(new EventEmitter(), { pid: 4242, exitCode: null, signalCode: null });
+const leave = c => { c.exitCode = 0; c.emit('exit', 0, null); };
+process.kill = (pid, sig) => { calls.push([pid, sig]); leave(child); return true; };
+child.kill = sig => { calls.push([child.pid, sig]); leave(child); return true; };
+process.on('exit', () => { console.log(JSON.stringify(calls)); });
+const owned = await startOwnedWorld(async ({ onSpawn }) => {
+  const transient = Object.assign(new EventEmitter(), { pid: 4343, exitCode: null, signalCode: null });
+  onSpawn(transient, { transient: true, processGroup: true }); leave(transient);
+  if (${JSON.stringify(phase)} === 'already-exited') child.exitCode = 0;
+  onSpawn(child, { processGroup: true });
+  if (${JSON.stringify(phase)} === 'exited') leave(child);
+  // Exit before readiness resolves: registration must already exist here.
+  if (${JSON.stringify(mode)} === 'exit') process.exit(23);
+  if (${JSON.stringify(mode)} === 'signal') { process.emit('SIGTERM', 'SIGTERM'); await new Promise(() => {}); }
+  return { child, pid: child.pid };
+}, {});
+await owned.stop();`;
+    const program = code.replace("process.on('exit', () => { console.log(JSON.stringify(calls)); });", '')
+      .replace("  onSpawn(child, { processGroup: true });", "  onSpawn(child, { processGroup: true }); process.on('exit', () => console.log(JSON.stringify(calls)));");
+    const got = spawnSync(process.execPath, ['--input-type=module', '-e', program], { encoding: 'utf8', timeout: 5000 });
+    assert.equal(got.status, { exit: 23, signal: 143, normal: 0 }[mode], `${phase}/${mode}: ${got.stderr}`);
+    assert.deepEqual(JSON.parse(got.stdout.trim()), phase === 'live' ? [[-4242, 'SIGTERM']] : [], `${phase}/${mode}`);
+  }
+});
+
 // A detached, independently listening fake daemon; no world, credentials or models. A one-shot launcher is gone
 // before cleanup is asked, matching the creator CLI lifecycle rather than the directly owned `run()` child.
 for (const mode of ['return', 'readiness-failed', 'exit', 'uncaught', 'SIGTERM', 'SIGINT']) {
@@ -79,7 +108,7 @@ for (const mode of ['return', 'readiness-failed', 'exit', 'uncaught', 'SIGTERM',
 const server = createServer(c => { let text = ''; c.on('data', d => { text += d; if (!text.includes('\\n')) return;
   if (JSON.parse(text).op === 'stop') { c.end('{"ok":true}\\n', () => server.close()); } }); });
 atSocket(${JSON.stringify(socket)}, p => server.listen(p, () => console.log(process.pid)));`;
-    const code = `import { spawn } from 'node:child_process';
+    const code = `import { spawn, spawnSync } from 'node:child_process';
 import { withCreatorCleanup, creatorCopyReady } from ${JSON.stringify(RUNNER)};
 await withCreatorCleanup(${JSON.stringify(home)}, 'fixture', async () => {
   const d = spawn(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(daemon)}], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
@@ -107,9 +136,17 @@ test("a creator's copy is waited for by its ready signal, however long its sync,
   const answers = (list) => { let k = 0; return async () => list[Math.min(k++, list.length - 1)]; };
   // Still syncing over many answers (a big world): waited for, not timed out.
   const syncing = { ok: true, connected: true, syncing: true, syncs: [] };
-  const ready = { ok: true, connected: true, syncing: false, syncs: [{ kind: 'scope' }] };
+  const ready = { ok: true, connected: true, syncing: false, syncs: [{ kind: 'scope' }], age: 0 };
   const got = await creatorCopyReady('eden', answers([{ ok: true, connected: false }, ...Array(20).fill(syncing), ready]), { every: 1 });
   assert.deepEqual(got, ready);
+  const resumed = { ...ready, syncs: [], resumed: 1 };
+  assert.deepEqual(await creatorCopyReady('saved', answers([
+    { ...resumed, stale: true, gap: { ms: 1, why: 'loaded' } },
+    { ...resumed, syncing: true, stale: true, gap: { ms: 1, why: 'syncing' } },
+    resumed,
+  ]), { every: 1 }), resumed, 'a loaded copy waits for confirmation; a confirmed resume needs no snapshot');
+  await assert.rejects(creatorCopyReady('stale', answers([{ ...ready, stale: true, gap: { why: 'unconfirmed' } }]), { every: 1, backstopMs: 30 }), /not ready after/);
+
   // A copy connected but not yet synced once is not ready.
   await assert.rejects(creatorCopyReady('eden', answers([{ ok: true, connected: true, syncing: false, syncs: [] }]), { every: 1, backstopMs: 30 }), /eden: not ready after/);
   // A daemon that ends as it starts: at once, with its reason.

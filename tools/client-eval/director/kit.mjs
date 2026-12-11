@@ -34,7 +34,7 @@ import { isMain } from '../../lib/is-main.mjs';
 import { runtimeOf } from '../../../src/home/home.mjs';
 import { readTurns as readTurnRows } from '../../../src/wake/turns.mjs';
 import { CLI, command, makeHome } from './home.mjs';
-import { atEnd, signalGroup } from '../ends.mjs';
+import { startOwnedWorld } from '../ends.mjs';
 
 export const TEMPLATE = 'worlds/templates/eden-district.json';
 export const CAST = ['Mira', 'Bo', 'Cass', 'Dov', 'Eli'];
@@ -77,9 +77,8 @@ async function startBoardWorld(souls, dir) {
   const W = await import(pathToFileURL(join(souls, 'tools/playtest/arena/new-engine/world.mjs')).href);
   const facts = W.exportFacts(TEMPLATE, join(dir, 'facts', 'genesis.facts.json'), null, { checkout: souls });
   writeFileSync(facts, JSON.stringify(placeBoard(JSON.parse(readFileSync(facts, 'utf8')), { name: 'commons notice board', at: [6, 6] })));
-  const world = await W.startWorld({ facts, dir: join(dir, 'world'), checkout: souls });
-  const off = atEnd(() => W.stopWorld(world), signalGroup(world.pid));
-  return { world, stop: async () => { await W.stopWorld(world); off(); } };
+  const { world, stop: stopOwned } = await startOwnedWorld(W.startWorld, { facts, dir: join(dir, 'world'), checkout: souls });
+  return { world, stop: stopOwned };
 }
 
 /** An item's identity across hands: its id, or (words of others and wakes have none) its Soul, kind and content. */

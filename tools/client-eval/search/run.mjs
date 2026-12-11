@@ -170,16 +170,17 @@ async function godStatus(god, opts) {
   try { return JSON.parse(r.out.trim().split('\n').at(-1)); } catch { return { ok: false, code: 'status-unreadable', detail: r.out.slice(-300) }; }
 }
 
-/** Waits on a creator's copy's own ready signal, as `status` gives it: connected, no sync under way, at least one sync
- *  done. A daemon that cannot start fails at once with its reason; a copy still syncing is waited for, however big the
- *  world, up to `backstopMs` as the last net. `status()` gives one status answer. */
+/** Waits on a creator's copy's own ready signal: connected, no sync under way, and age confirms a current copy.
+ *  This includes a confirmed saved-copy resume, which intentionally records no snapshot in `syncs`. A daemon that
+ *  cannot start fails at once with its reason; a copy still syncing is waited for, however big the world, up to
+ *  `backstopMs` as the last net. `status()` gives one status answer. */
 export async function creatorCopyReady(what, status, { backstopMs = 900_000, every = 250 } = {}) {
   let last = null;
   for (const until = Date.now() + backstopMs; ;) {
     const s = await status();
     last = s;
     if (s?.ok === false && s.code === 'daemon-not-started') throw new Error(`${what}: the creator's daemon did not start: ${s.detail ?? s.code}`);
-    if (s?.connected === true && !s.syncing && s.syncs?.length !== 0) return s;
+    if (s?.connected === true && s.syncing === false && Number.isFinite(s.age) && !s.stale && s.gap == null) return s;
     if (Date.now() > until) throw new Error(`${what}: not ready after ${Math.round(backstopMs / 1000)} s (last status: ${JSON.stringify(last).slice(0, 300)})`);
     await pause(every);
   }

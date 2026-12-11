@@ -39,5 +39,39 @@ export function atEnd(stop, quick = null) {
   return () => { const i = ends.indexOf(e); if (i >= 0) ends.splice(i, 1); };
 }
 
-/** A process group's quick stop (a world started detached, as `run.sh` is): SIGTERM to the group, else the process. */
-export const signalGroup = (pid) => () => { try { process.kill(-pid, 'SIGTERM'); } catch { try { process.kill(pid, 'SIGTERM'); } catch { /* gone */ } } };
+/** Register each child before startup waits. Ownership ends with that ChildProcess, never with a reusable PID. */
+export async function startOwnedWorld(startWorld, options = {}) {
+  const stops = new Set();
+  const stop = async () => { for (const end of [...stops].reverse()) await end(); };
+  try {
+    const world = await startWorld({ ...options, onSpawn(child, metadata = {}) {
+      const { processGroup = false } = metadata;
+      let active = true;
+      const live = () => active && child.exitCode === null && child.signalCode === null;
+      const signal = (name) => {
+        if (!live()) return;
+        if (processGroup) { try { process.kill(-child.pid, name); return; } catch { /* try the original child */ } }
+        try { child.kill(name); } catch { /* gone */ }
+      };
+      const end = async () => {
+        if (!live()) return;
+        await new Promise((done) => {
+          let afterKill;
+          const finished = () => { clearTimeout(hard); clearTimeout(afterKill); child.off('exit', finished); done(); };
+          // The shared starter's existing 15 s grace and 300 ms after SIGKILL; no longer wait is introduced.
+          const hard = setTimeout(() => { signal('SIGKILL'); afterKill = setTimeout(finished, 300); }, 15_000);
+          child.once('exit', finished);
+          signal('SIGTERM');
+        });
+      };
+      const off = atEnd(end, () => signal('SIGTERM'));
+      const ended = () => { active = false; stops.delete(end); off(); };
+      stops.add(end);
+      child.once('exit', ended);
+      child.once('error', () => { if (!child.pid) ended(); });
+      if (!live()) ended();
+      options.onSpawn?.(child, metadata);
+    } });
+    return { world, stop };
+  } catch (error) { await stop(); throw error; }
+}
