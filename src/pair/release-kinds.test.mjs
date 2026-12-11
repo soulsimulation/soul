@@ -63,8 +63,9 @@ async function fixture(status = 200) {
       }
     });
   });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const directory = `http://127.0.0.1:${server.address().port}`;
+  await new Promise((r) => server.listen(0, 'localhost', r));
+  const { address, port } = server.address();
+  const directory = `http://${address.includes(':') ? `[${address}]` : address}:${port}`;
   return { home, asked, sockets, text, server, args: { home, directory, gateway: directory.replace('http:', 'ws:') + '/v2/ws', world: 'eden', device: 'fixture', label: 'fixture', unit: 1, sleep: async () => {} },
     async close(soul) { if (soul) await stopClient(runtimeOf(home, soul)); for (const s of sockets) s.destroy(); server.closeAllConnections(); await new Promise((r) => server.close(r)); await removeDir(home); } };
 }
