@@ -177,14 +177,15 @@ export function checkRows(rows, kinds = {}, ops = null, { spot = null } = {}) {
       if (bytes(op.what) > WHAT_BYTES) error(r, 6, `a description is at most ${WHAT_BYTES} bytes: ${bytes(op.what)}`);
       if (!place && !op.long) error(r, 6, 'a description only for a place, a building or a landmark ("long": true)');
     }
-    // Rule 9: a title that replaces a name keeps the old name's words, as other names or in its description. Which
+    // Rule 9: a title that replaces a name keeps the old name's words among its other names (find reads a description
+    // last: souls#6904, "MIMOS sign" in a room's description was not found by it). Which
     // words name something is the writer's to judge, so the dropped ones are advice: not a level above it (rule 2),
     // not a number, not the kind's own name (find has it)
     const was = op.id !== undefined ? base.get(op.id) : null;
     if (op.title !== undefined && was?.name && !NAMELESS.test(was.name) && !same(op.title, was.name)) {
-      const kept = new Set([op.title, ...(r.aliases ?? []), r.what ?? '', kind, ...up.filter(named).map((a) => a.name)].flatMap(tokensOf).map(stem));
+      const kept = new Set([op.title, ...(r.aliases ?? []), kind, ...up.filter(named).map((a) => a.name)].flatMap(tokensOf).map(stem));
       const dropped = [...new Set(tokensOf(was.name).filter((w) => !/^\d+$/.test(w) && !kept.has(stem(w))))];
-      if (dropped.length) advice(r, 9, `the old name "${was.name}" loses ${dropped.join(', ')}: keep each that names something as another name or in its description`);
+      if (dropped.length) advice(r, 9, `the old name "${was.name}" loses ${dropped.join(', ')}: keep each that names something among its other names`);
     }
     const n = bytes(op.title ?? '') + others.reduce((s, a) => s + bytes(a), 0) + uses.reduce((s, u) => s + bytes(u), 0) + bytes(op.what ?? '');
     added += n;
