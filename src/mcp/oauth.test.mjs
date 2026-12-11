@@ -50,9 +50,9 @@ const askFields = (client, verifier, extra = {}) => ({ response_type: 'code', cl
 const ask = (client, verifier, source, extra) => fetch(`${base}/w/eden/oauth/authorize`, { ...form(askFields(client, verifier, extra)), headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': source } });
 
 /** A whole sign-in from `source`, approved: the token answer. */
-async function signInFrom(source, { client, verifier = b64(randomBytes(32)) } = {}) {
+async function signInFrom(source, { client, verifier = b64(randomBytes(32)), ...extra } = {}) {
   client ??= await register();
-  const posted = await ask(client, verifier, source);
+  const posted = await ask(client, verifier, source, extra);
   assert.equal(posted.status, 303, await posted.text());
   approve = true;
   clock += 6000;
@@ -238,4 +238,43 @@ test('revoking the connector forgets it and its Soul token alone: nothing is sen
   assert.equal((await fetch(`${base}/w/eden/oauth/revoke`, form({ token: keep.refresh_token }))).status, 200);
   assert.equal(signIn.soulTokenFor('eden', keep.access_token).error, 'invalid_token');
   assert.equal((await fetch(`${base}/w/eden/oauth/revoke`, form({ token: 'nothing' }))).status, 200);
+});
+
+
+test('soul#229: the new Soul name survives restart and refresh until the first session opens', async () => {
+  const got = await signInFrom('192.0.2.91', { name: '  Ada   Rose  ' });
+  assert.equal(signIn.initialNameFor('eden', got.access_token), 'Ada Rose');
+  assert.equal(signIn.initialNameFor('other', got.access_token), undefined);
+  assert.equal(signIn.initialNameFor('eden', SOUL_TOKEN), undefined);
+  signIn = make(); // a failed open did not acknowledge the handoff
+  assert.equal(signIn.initialNameFor('eden', got.access_token), 'Ada Rose');
+  const renewed = await (await refresh(got.refresh_token, { client_id: got.client })).json();
+  assert.equal(signIn.initialNameFor('eden', renewed.access_token), 'Ada Rose');
+  signIn.sessionOpened('eden', renewed.access_token);
+  signIn.sessionOpened('eden', renewed.access_token); // concurrent initial requests are harmless
+  signIn = make();
+  assert.equal(signIn.initialNameFor('eden', renewed.access_token), undefined, 'idle or restarted sessions cannot join again');
+  assert.deepEqual(signIn.soulTokenFor('eden', renewed.access_token), { token: SOUL_TOKEN });
+  const again = await (await refresh(renewed.refresh_token, { client_id: got.client })).json();
+  assert.equal(signIn.initialNameFor('eden', again.access_token), undefined);
+});
+
+test('soul#229: authorizing an existing Soul or an unnamed new one carries no arrival name', async () => {
+  for (const extra of [{ name: 'ignored', soul: `s_${'ab'.repeat(16)}-0` }, { name: '' }]) {
+    const got = await signInFrom('192.0.2.92', extra);
+    assert.equal(signIn.initialNameFor('eden', got.access_token), undefined);
+  }
+});
+
+test('souls#7750: both authorization pages direct approval to the pairing page', async () => {
+  const client = await register(), verifier = b64(randomBytes(32));
+  const initial = await (await fetch(`${base}/w/eden/oauth/authorize?${new URLSearchParams(askFields(client, verifier))}`)).text();
+  assert.match(initial, /pairing page \(\/pair\)/);
+  assert.match(initial, /world's page does not show this request/);
+  assert.match(initial, /Nothing happens between your turns/);
+  const posted = await ask(client, verifier, '192.0.2.93');
+  const wait = new URL(posted.headers.get('location'));
+  const waiting = await (await fetch(`${base}${wait.pathname}${wait.search}`)).text();
+  assert.match(waiting, /pairing page \(\/pair\), not on the world's page/);
+  assert.match(waiting, />Open the pairing page<\/a>/);
 });

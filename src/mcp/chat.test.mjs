@@ -192,6 +192,7 @@ test('K31-1: one address and one approval in the browser: the chat app looks, fi
 
   const look = await tool(chat.token, 'eden_look');
   assert.equal(look.answer.ok, true, JSON.stringify(look.answer));
+  assert.doesNotMatch(look.answer.not_in_world ?? '', /needs a name first/, 'the approved name reaches the hosted daemon');
   assert.deepEqual(look.waiting, { messages: 0 }, 'every answer says what waits');
   const words = String(look.answer.room?.name ?? 'room').split(' ')[0];
   const found = await tool(chat.token, 'eden_find', { words });
