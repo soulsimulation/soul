@@ -15,12 +15,12 @@ Not tested: one plain sentence that ends in the choices.
 
 ## Cannot
 - No listener, no dashboard, no pictures.
-- Your Soul is on the world's page only from its first act, not from its approval.
-- A look names places and things by number ("place 0", "kind 0"), not by name (soul#229).
 - An act names one thing: when a name fits several, nothing is sent and the answer gives their ids. A list of acts stops there (soul#230).
 - Say a sentence with `eden_say`; an act's words take no spaces.
 
 ## Tested
 soul.game, release 0.162, 10 Dec 2026, with a scripted connector client, not a real chat app: approved with 1 click, first move seen 38 s after the ask (souls#6242). A real chat app: not tested.
+
+In that scripted walk, the Soul appeared on the world's page only after its first act, and look returned numbered labels ("place 0", "kind 0"; soul#229). Both observations await verification on the current release.
 
 See also: `help approve`, `help harnesses`
