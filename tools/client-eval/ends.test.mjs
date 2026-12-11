@@ -14,9 +14,9 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 const until = async (f, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { if (f()) return true; await new Promise((r) => setTimeout(r, 50)); } return f(); };
 
 /** A native Node child reports its native PID. A shell's $$ can be an MSYS PID on Windows. */
-function runner(t, then) {
+function runner(t, then, start = null) {
   const program = 'console.log(process.pid); setInterval(() => {}, 1000);';
-  const code = `import { run } from ${JSON.stringify(RUNNER)};
+  const code = start ?? `import { run } from ${JSON.stringify(RUNNER)};
 const { m } = await run(process.execPath, ['-e', ${JSON.stringify(program)}], /^(\\d+)\\r?\\n/);
 console.log('kid', m[1]);
 ${then}`;
@@ -63,6 +63,43 @@ for (const [name, command, code] of [
     const end = await r.ended;
     assert.equal(end.code, code, r.out());
     assert.ok(await until(() => !alive(kid), 5_000), 'the program it started is stopped');
+  });
+}
+
+// A detached, independently listening fake daemon; no world, credentials or models. A one-shot launcher is gone
+// before cleanup is asked, matching the creator CLI lifecycle rather than the directly owned `run()` child.
+for (const mode of ['return', 'readiness-failed', 'exit', 'uncaught', 'SIGTERM', 'SIGINT']) {
+  test(`the detached creator stops on ${mode}${process.platform === 'win32' && mode.startsWith('SIG') ? ' (IPC handler only)' : ''}`, async (t) => {
+    const home = mkdtempSync(join(tmpdir(), 'souls-creator-end-'));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const socket = join(home, 'souls', 'c_fixture', 'runtime', 'daemon.sock');
+    mkdirSync(join(home, 'souls', 'c_fixture', 'runtime'), { recursive: true });
+    const HOME = new URL('../../src/home/home.mjs', import.meta.url).href;
+    const daemon = `import { createServer } from 'node:net'; import { atSocket } from ${JSON.stringify(HOME)};
+const server = createServer(c => { let text = ''; c.on('data', d => { text += d; if (!text.includes('\\n')) return;
+  if (JSON.parse(text).op === 'stop') { c.end('{"ok":true}\\n', () => server.close()); } }); });
+atSocket(${JSON.stringify(socket)}, p => server.listen(p, () => console.log(process.pid)));`;
+    const code = `import { spawn } from 'node:child_process';
+import { withCreatorCleanup, creatorCopyReady } from ${JSON.stringify(RUNNER)};
+await withCreatorCleanup(${JSON.stringify(home)}, 'fixture', async () => {
+  const d = spawn(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(daemon)}], { detached: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  const pid = await new Promise(ok => d.stdout.once('data', b => ok(String(b).trim())));
+  d.stdout.destroy(); d.unref(); console.log('kid', pid);
+  const mode = await new Promise(ok => process.once('message', ok));
+  if (mode === 'readiness-failed') await creatorCopyReady('fixture', async () => ({ ok: false, code: 'daemon-not-started' }));
+  if (mode === 'exit') process.exit(23);
+  if (mode === 'uncaught') { queueMicrotask(() => { throw new Error('fixture'); }); await new Promise(() => {}); }
+  if (mode.startsWith('SIG')) { process.emit(mode, mode); await new Promise(() => {}); }
+});
+process.disconnect();`;
+    const r = runner(t, null, code);
+    const kid = await childOf(r);
+    assert.ok(kid && alive(kid), `detached daemon is running: ${r.out()}`);
+    if (mode.startsWith('SIG') && process.platform !== 'win32') r.p.kill(mode);
+    else r.p.send(mode);
+    const end = await r.ended;
+    assert.equal(end.code, { return: 0, 'readiness-failed': 1, exit: 23, uncaught: 1, SIGTERM: 143, SIGINT: 130 }[mode], r.out());
+    assert.ok(await until(() => !alive(kid), 5000), 'the detached creator stopped');
   });
 }
 
