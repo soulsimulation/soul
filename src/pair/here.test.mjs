@@ -20,7 +20,7 @@ const grant = `soul-${'ab'.repeat(16)}-0`;
 
 /** A directory whose next poll answer is `state.answer` ('pending', 'approved' or a refusal name). */
 async function directory() {
-  const state = { answer: 'pending', requests: [], polls: [] };
+  const state = { answer: 'pending', requests: [], polls: [], accountPairs: [] };
   const server = createServer((req, res) => {
     let body = '';
     req.on('data', (d) => { body += d; });
@@ -29,8 +29,15 @@ async function directory() {
       if (req.url === '/v1/pair/request') {
         const asked = JSON.parse(body); state.requests.push(asked);
         // souls#7561: a look the directory refuses is named in the answer; the request stands
-        const look = asked.look === undefined ? {} : state.lookRefused ? { look_refused: state.lookRefused } : { look: 'kept' };
+        const look = asked.look === undefined || state.ignoreLook ? {} : state.lookRefused ? { look_refused: state.lookRefused } : { look: 'kept' };
         return res.end(JSON.stringify({ code: `BCDF-GHJ${state.requests.length}`, link: `http://127.0.0.1/pair?code=${state.requests.length}`, interval: 1, ...look }));
+      }
+      if (req.url === '/v1/agent/account/login') return res.end(JSON.stringify({ request: { id: 'aq_test', confirm: 'ABCD' }, approvalURL: `http://127.0.0.1:${server.address().port}/pair?request=aq_test`, intervalSeconds: 1 }));
+      if (req.url === '/v1/agent/account/requests/poll') return res.end(JSON.stringify({ request: { status: 'ready' }, token: `sacct_${'a'.repeat(43)}`, account: { id: 'acct_test' } }));
+      if (req.url === '/v1/agent/account') return res.end(JSON.stringify({ account: { id: 'acct_test' }, souls: [] }));
+      if (req.url === '/v1/agent/account/pair') {
+        state.accountPairs.push(JSON.parse(body));
+        return res.end(JSON.stringify({ grant, token: `${grant}.${'cd'.repeat(32)}` }));
       }
       if (req.url === '/v1/pair/poll') {
         state.polls.push(JSON.parse(body).secret);
@@ -236,10 +243,10 @@ test('souls#7561: pair --look sends a new Soul\'s look params with the request; 
   assert.equal(d.state.requests.at(-1).new, true);
   // a params file: only its params go, as one object
   const file = join(dir, 'look-moss.json');
-  writeFileSync(file, JSON.stringify({ height: 1.82, hair: { style: 'bob', color: '#3a2a1a' } }, null, 2));
+  writeFileSync(file, JSON.stringify({ height: 1.82, hair: 'bob', hair1: '#3a2a1a' }, null, 2));
   r = await pairIn('Moss', '--look', file);
   assert.equal(r.lines[0].look, 'kept');
-  assert.equal(d.state.requests.at(-1).look, '{"height":1.82,"hair":{"style":"bob","color":"#3a2a1a"}}');
+  assert.equal(d.state.requests.at(-1).look, '{"height":1.82,"hair":"bob","hair1":"#3a2a1a"}');
   // without --look, none is sent
   r = await pairIn('Ash');
   assert.equal(d.state.requests.at(-1).look, undefined);
@@ -259,4 +266,55 @@ test('souls#7561: pair --look sends a new Soul\'s look params with the request; 
   assert.equal(d.state.requests.length, asked + 1);
   assert.equal(d.state.requests.at(-1).look, undefined);
   assert.match(r.lines[0].look_refused, /^look-params: /);
+});
+
+
+test('souls#7561: resumed pairing keeps its original kept or refused look receipt and asks only once', async () => {
+  for (const mode of ['kept', 'refused', 'local', 'unacknowledged']) {
+    const d = await directory(), home = join(dir, `resume-look-${mode}`, '.souls');
+    d.state.lookRefused = mode === 'refused' ? 'look-field' : undefined;
+    d.state.ignoreLook = mode === 'unacknowledged';
+    const file = join(dir, `resume-${mode}.json`);
+    writeFileSync(file, mode === 'local' ? '[]' : '{"height":1.82}');
+    const first = await cli(home, ['pair', d.url, '--name', 'Fern', '--look', file]);
+    assert.equal(first.status, 0, first.err);
+    writeFileSync(file, '{"height":1.6}');
+    const again = await cli(home, ['pair', d.url, '--name', 'Fern', '--look', file]);
+    assert.equal(again.status, 0, again.err);
+    assert.equal(again.lines[0].resumed, true);
+    assert.equal(again.lines[0].code, first.lines[0].code);
+    assert.equal(d.state.requests.length, 1, 'a changed file does not replace the waiting request');
+    if (mode === 'kept') assert.equal(again.lines[0].look, 'kept');
+    else {
+      assert.equal(again.lines[0].look, undefined);
+      assert.equal(again.lines[0].look_refused, first.lines[0].look_refused);
+      assert.match(again.lines[0].look_refused, new RegExp(`^${mode === 'local' ? 'look-params' : mode === 'refused' ? 'look-field' : 'look-not-kept'}`));
+    }
+  }
+});
+
+test('souls#7561: pair --wait reports a refused look and retains the look in its retry command', async () => {
+  const d = await directory(), home = join(dir, 'wait-look', '.souls');
+  d.state.lookRefused = 'look-field';
+  const r = await cli(home, ['pair', d.url, '--name', 'Fern', '--look', 'punk', '--wait', '--within', '0']);
+  assert.equal(r.status, 2, r.err);
+  assert.match(r.err, /"look_refused":"look-field;/);
+  assert.match(r.lines.at(-1).try, /--look punk/);
+  assert.equal(d.state.requests.length, 1);
+});
+
+test('souls#7561: account-connected pair names the unsupported look and still pairs', async () => {
+  const d = await directory(), home = join(dir, 'account-look', '.souls');
+  const login = await cli(home, ['login', d.url]);
+  assert.equal(login.status, 0, JSON.stringify(login.lines));
+  const connected = await cli(home, ['login', '--wait']);
+  assert.equal(connected.status, 0, JSON.stringify(connected.lines));
+  const r = await cli(home, ['pair', d.url, '--look', 'punk']);
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.lines[0].paired, true);
+  assert.match(r.lines[0].look_refused, /^look-account-pair:/);
+  assert.equal(d.state.accountPairs.length, 1);
+  assert.equal(d.state.accountPairs[0].new, true);
+  assert.equal(d.state.accountPairs[0].look, undefined);
+  assert.equal(d.state.requests.length, 0);
 });

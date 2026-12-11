@@ -118,7 +118,7 @@ export async function accountList(home, explicit, io = {}) {
   if (b.account?.id !== a.meta.accountId) fail('account-mismatch', 'this account connection no longer matches');
   return { ok: true, alias: a.alias, souls: b.souls };
 }
-export async function accountPair(home, named, url, { as, move = false, fresh = false, send = fetch, get = fetch } = {}) {
+export async function accountPair(home, named, url, { as, move = false, fresh = false, look, send = fetch, get = fetch } = {}) {
   const c = read(home, 'config.json');
   const tag = Object.values(c.souls ?? {}).find((s) => s.id === named || s.name?.toLowerCase() === named?.toLowerCase())?.account;
   if (tag && as && tag !== as) fail('account-mismatch', 'this Soul belongs to a different connected account');
@@ -152,7 +152,8 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
   config.souls = { ...config.souls, [soul]: { ...config.souls?.[soul], id: soul, account: a.alias, world: address.world, ...(row?.name ? { name: row.name } : {}) } }; put(home, 'config.json', config);
   privateState = read(home, CREDENTIALS); if (privateState.pendingAccountPair?.idempotencyKey === pending.idempotencyKey) delete privateState.pendingAccountPair; put(home, CREDENTIALS, privateState);
   let guide; try { guide = writeGuide(home); } catch { guide = { failed: 'guide unavailable; credentials are paired' }; }
-  return { ok: true, paired: true, soul, alias: a.alias, guide, memoryTransferred: false, say: 'Credentials are on this computer. Existing memory here is unchanged; use export/import to move memory from another computer.' };
+  return { ok: true, paired: true, soul, alias: a.alias, guide, memoryTransferred: false,
+    ...(fresh && look !== undefined ? { look_refused: 'look-account-pair: account-connected pairing does not support a birth look; it arrives with its seeded look (`look set` changes it later)' } : {}), say: 'Credentials are on this computer. Existing memory here is unchanged; use export/import to move memory from another computer.' };
 }
 export const hasAccount = (home) => connectedAccounts(home).accounts.length > 0;
 

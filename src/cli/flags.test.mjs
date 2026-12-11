@@ -26,7 +26,7 @@ test('an unknown flag on any daemon command is refused unknown-flag by name, nev
 test('the flags each command does read still parse, and those every command takes', () => {
   const ok = [
     ['find', 'bench', '--kinds', '--path'], ['context', 'x', '--kinds'], ['browse', '--all'], ['pending', '--check'],
-    ['pair', 'https://example.test', '--name', 'Ada', '--wait', '--within', '30', '--another'], ['start', '--within', '30'],
+    ['pair', 'https://example.test', '--name', 'Ada', '--look', 'punk', '--wait', '--within', '30', '--another'], ['start', '--within', '30'],
     ['say', 'hi', '--shout', '--to', 'Ada', '--gesture', 'wave'], ['now', '--clear'], ['plan', 'go', '--skip'],
     ['plan', 'act walk:library', '--ends', '5m'], ['converse', 'list', '--private'], ['listen', '--follow'],
     ['stream', '--next', '--no-replay', '--heartbeat', '25m'], ['wake', 'budget', '3', '--day', '20'],

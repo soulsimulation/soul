@@ -396,10 +396,9 @@ async function pairing(home, url, { name, words, look } = {}) {
   // pairing goes on (the Soul arrives with its seeded look)
   const asked = look === undefined ? {} : lookParams(look);
   // souls#6416: under --wait the answer's line goes to stderr with the link and code (first-day readers look for it).
-  const answer = await pairAsk({ home, url, name, label: agentLabel(), ...(words ? { words } : {}), ...(asked.params ? { look: asked.params } : {}),
+  const answer = await pairAsk({ home, url, name, label: agentLabel(), ...(words ? { words } : {}), ...(asked.params ? { look: asked.params } : {}), ...(asked.refused ? { lookRefused: `${asked.refused}: ${asked.detail}` } : {}),
     say: (v) => process.stderr.write(approvalText(v) + (words ? `${JSON.stringify({ ok: v.ok, step: v.step, link: v.link, code: v.code, ...(v.resumed ? { resumed: true } : {}), say: v.say })}\n` : '')) });
   if (!name && !answer.resumed) answer.name = 'none given: ask your owner what to call this Soul (or choose one), then run: profile name "<Name>". It is not born without one.';
-  if (asked.refused) answer.look_refused = `${asked.refused}: ${asked.detail}`;
   // under --wait this answer is not printed: a refused look is said on stderr beside the link and code
   if (answer.look_refused) {
     answer.look_refused += '; it arrives with its seeded look (`look set` changes it later)';
@@ -643,7 +642,7 @@ function seeOf(home, soul, world) {
 function sameCommand(req) {
   const word = (w) => (/^[\w@%+=:,./~-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`);
   return [commandPrefix(), 'pair', ...(req.url ? [word(req.url)] : []), ...(req.name ? ['--name', JSON.stringify(req.name)] : []), '--wait',
-    ...(req.within !== undefined ? ['--within', String(req.within)] : []), ...(req.another ? ['--another'] : [])].join(' ');
+    ...(req.within !== undefined ? ['--within', String(req.within)] : []), ...(req.look !== undefined ? ['--look', word(req.look)] : []), ...(req.another ? ['--another'] : [])].join(' ');
 }
 
 /** souls#6416: at most this many bytes in `pair --wait`'s answer, which replaces look, listening and the skill's read. */
@@ -1021,7 +1020,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         if (here) { const { exit, ...answer } = await hereAnswer(home, here, req); out(answer); process.exit(exit); }
       }
       if (req.as || hasAccount(home)) {
-        const paired = await accountPair(home, null, req.url, { as: req.as, move: req.move, fresh: true });
+        const paired = await accountPair(home, null, req.url, { as: req.as, move: req.move, fresh: true, look: req.look });
+        if (req.wait && paired?.look_refused) process.stderr.write(`${JSON.stringify({ look_refused: paired.look_refused })}\n`);
         // Paired at once by the account: its name now, so its first join carries it.
         if (paired?.paired && paired.soul && req.name) paired.profile = await soulProfile(home, paired.soul, ['name', req.name]).then((p) => p.profile, (e) => ({ failed: e.code ?? 'profile' }));
         if (!req.wait || !paired?.paired) { out(paired); process.exit(0); }

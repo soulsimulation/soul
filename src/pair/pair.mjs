@@ -250,7 +250,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
   });
   if (asked.refused) throw new Refused(asked.refused, ASK_REFUSED[asked.refused] ?? 'the directory refused the request');
   let interval = asked.interval ?? 5, polled = resume?.polled ?? now();
-  if (!resume) onAsked?.({ secret, link: asked.link, code: asked.code, interval, polled, ...(asked.look_refused ? { lookRefused: asked.look_refused } : {}) });
+  if (!resume) onAsked?.({ secret, link: asked.link, code: asked.code, interval, polled, ...(asked.look_refused ? { lookRefused: asked.look_refused } : {}), ...(asked.look === 'kept' ? { lookKept: true } : {}) });
   onAsk?.({ link: asked.link, code: asked.code });
   // A resumed request's first poll keeps the directory's interval from its last (sooner is answered slow_down).
   let next = resume ? Math.max(0, polled + interval * unit - now()) : interval * unit;
