@@ -28,6 +28,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
 import { engine, served, stopStarted } from '../search/run.mjs';
+import { atEnd } from '../ends.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const SET = JSON.parse(readFileSync(join(here, 'phrases.json'), 'utf8'));
@@ -96,8 +97,7 @@ async function main(argv) {
   const w = await up(dir).catch(async (e) => { await stopStarted(); try { rmSync(dir, { recursive: true, force: true }); } catch { /* a process still ending */ } throw e; });
   if (argv.includes('--serve')) {
     console.log(JSON.stringify({ rows: w.rows.size, soulHome: join(dir, 'eden', 'searcher', '.souls'), dir }));
-    const end = async () => { await w.stop(); rmSync(dir, { recursive: true, force: true }); process.exit(0); };
-    process.on('SIGINT', end); process.on('SIGTERM', end);
+    atEnd(async () => { await w.stop(); rmSync(dir, { recursive: true, force: true }); });
     return new Promise(() => {});
   }
   // `--only before|after`: one way (the before on a client that has no `resolve`, its tree as main left it)
