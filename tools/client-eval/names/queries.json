@@ -6,7 +6,7 @@
   "eden": {
    "template": "worlds/templates/eden-2026.json",
    "map": "content/worlds/eden/map.json",
-   "factsSha256": "4e476fd9818de1c279e13484ce48850ee50f6bc00d424214f47672f905c6ced0",
+   "factsSha256": "369da2cd5963a7193e4c2b9b898b69a56ca45e54ad88e4bf676add234e818926",
    "rows": 10375,
    "steps": [
     {
@@ -114,7 +114,7 @@
    "q": "the amphitheatre",
    "accept": [
     { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10122", "name": "Village Amphitheatre" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-11243", "name": "place-eden-amphitheatre" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-11243", "name": "Village Amphitheatre" }
    ]
   },
   {
