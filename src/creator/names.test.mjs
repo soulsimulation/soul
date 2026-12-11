@@ -147,7 +147,7 @@ test('rule 9: a new title that drops words of the old name is advised with each 
   assert.deepEqual(kept.breaks.filter((b) => b.rule === 9), []);
   // a description is read last by find: words kept only there are still advised
   const described = checkRows(rows, kinds, [{ i: 0, id: 'r-2', title: 'Entrance Hall', aliases: ['notice board', 'coat hooks'], what: 'Raised, with a study table.' }]);
-  assert.match(described.breaks.find((b) => b.rule === 9).advice, /loses raised, study, table: keep each that names something among its other names/);
+  assert.match(described.breaks.find((b) => b.rule === 9).advice, /loses raised, study, table: keep each that names something with no row of its own among its other names/);
   // an import name kept among the other names keeps its words; its number and the kind's own name are not words lost
   assert.deepEqual(checkRows(rows, kinds, [{ i: 0, id: 'k-1', import: 'kitchen-fridge-2', title: 'tall fridge', aliases: ['kitchen-fridge-2'] }]).breaks.filter((b) => b.rule === 9), []);
   assert.match(checkRows(rows, kinds, [{ i: 0, id: 'k-1', title: 'tall fridge' }]).breaks.find((b) => b.rule === 9).advice, /loses kitchen$|loses kitchen:/);
@@ -158,7 +158,7 @@ test('rule 9: a new title that drops words of the old name is advised with each 
 test('help names says the two rules of souls#6904', () => {
   const page = pageText('names');
   assert.match(page, /common words for it/);
-  assert.match(page, /a title that replaces a name keeps every word of the old name that names something among its other names/);
+  assert.match(page, /a title that replaces a name keeps every word of the old name that names something with no row of its own among its other names/);
   assert.match(page, /"merge": true/);
   assert.match(page, /changed-since/);
 });

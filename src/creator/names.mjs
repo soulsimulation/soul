@@ -185,7 +185,7 @@ export function checkRows(rows, kinds = {}, ops = null, { spot = null } = {}) {
     if (op.title !== undefined && was?.name && !NAMELESS.test(was.name) && !same(op.title, was.name)) {
       const kept = new Set([op.title, ...(r.aliases ?? []), kind, ...up.filter(named).map((a) => a.name)].flatMap(tokensOf).map(stem));
       const dropped = [...new Set(tokensOf(was.name).filter((w) => !/^\d+$/.test(w) && !kept.has(stem(w))))];
-      if (dropped.length) advice(r, 9, `the old name "${was.name}" loses ${dropped.join(', ')}: keep each that names something among its other names`);
+      if (dropped.length) advice(r, 9, `the old name "${was.name}" loses ${dropped.join(', ')}: keep each that names something with no row of its own among its other names`);
     }
     const n = bytes(op.title ?? '') + others.reduce((s, a) => s + bytes(a), 0) + uses.reduce((s, u) => s + bytes(u), 0) + bytes(op.what ?? '');
     added += n;
