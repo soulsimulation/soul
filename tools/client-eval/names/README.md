@@ -61,9 +61,11 @@ renumbered: today's Soul's copy has 10,375 rows. The set's accepted Eden rows we
 row's import origin (field 1: every row of the world the set was written for is in today's, under a new id where it
 moved), and its facts hash and row count re-pinned. Today's run, the set's own steps (souls main `d50e328`, client main `0360ed1`, local
 Eden, fake minds): **35 of 40** (name 10, use 8, place 8, incidental 9), with no accepted row's name differing.
-Re-pinned again the same day at souls main `7befb54`: its export of Eden is a new facts hash (`a357022c…`; the
-arcade shops' titles of souls#7619 and the exporter's own changes) with the same 10,375 rows, every accepted row under
-the same id and name. Same score, **35 of 40** (name 10, use 8, place 8, incidental 9).
+Re-pinned again on 11 December at souls main `cb8e8b3`: its export of Eden is a new facts hash (`369da2cd…`; the
+arcade shops' titles of souls#7619, the showcase and library kinds of souls#6217, and the exporter's own changes) with
+the same 10,375 rows, every accepted row under the same id. One accepted name moved: the amphitheatre's area
+(`…-11243`, import origin `e_fdaae2c1.area`) now reads as its zone's title, "Village Amphitheatre", since place paths
+use the live title (#234). Same score, **35 of 40** (name 10, use 8, place 8, incidental 9), client at this change.
 
 Measured 7 December 2026: client main `a209954`; world side souls `37a68ea` (its engine build; main's next commit adds
 world fields 109 and 110, which neither world uses yet). Two runs per world, both alike in every query. Times are from
