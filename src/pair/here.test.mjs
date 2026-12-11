@@ -266,6 +266,13 @@ test('souls#7561: pair --look sends a new Soul\'s look params with the request; 
   assert.equal(d.state.requests.length, asked + 1);
   assert.equal(d.state.requests.at(-1).look, undefined);
   assert.match(r.lines[0].look_refused, /^look-params: /);
+  // A missing look value leaves the next pairing control intact and refuses only the look.
+  r = await pairIn('Willow', '--look', '--another');
+  assert.equal(r.status, 0, r.err);
+  assert.equal(r.lines[0].step, 'approve');
+  assert.equal(d.state.requests.length, asked + 2);
+  assert.equal(d.state.requests.at(-1).look, undefined);
+  assert.match(r.lines[0].look_refused, /^look-set-usage:/);
 });
 
 test('souls#7561: resumed pairing keeps its original kept or refused look receipt and asks only once', async () => {

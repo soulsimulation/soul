@@ -47,3 +47,15 @@ test('wait takes a number of seconds or nothing: anything else is refused wait-u
     assert.match(r.detail, /^wait \[<seconds>\]: .*30 s.*600\)$/);
   }
 });
+
+test('pair with a missing look preserves its wait limit', () => {
+  const r = requestOf(['pair', 'https://example.test', '--look', '--within', '0', '--wait']);
+  assert.equal(r.refused, undefined);
+  assert.deepEqual(r.req, { op: 'pair', look: '', within: 0, wait: true, url: 'https://example.test' });
+});
+
+test('pair with a missing look preserves the request for another Soul', () => {
+  const r = requestOf(['pair', 'https://example.test', '--look', '--another']);
+  assert.equal(r.refused, undefined);
+  assert.deepEqual(r.req, { op: 'pair', look: '', another: true, url: 'https://example.test' });
+});
