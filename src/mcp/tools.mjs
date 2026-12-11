@@ -40,7 +40,7 @@ export const TOOLS = Object.freeze([
   },
   {
     op: 'act', title: 'Act',
-    description: 'Do one thing: a ranked list of verbs, best first; the first that can be done is done, the rest are its fallbacks. Sent once, even if you retry the call.',
+    description: 'Do one thing: a ranked list of verbs, best first; the first that can be done is done, the rest are its fallbacks. An ambiguous name refuses the whole list: nothing is sent and no fallback is tried. Choose an id from the answer and send it. Sent once, even if you retry the call.',
     input: {
       verbs: { type: 'array', minItems: 1, maxItems: 5, items: { type: 'string', minLength: 1, maxLength: 100 }, description: 'One to five verbs, best first.' },
       for: { type: 'string', minLength: 1, maxLength: 100, description: 'The id of your owner\'s message this act serves: the act\'s end closes that message.' },
