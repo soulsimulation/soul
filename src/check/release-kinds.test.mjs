@@ -6,13 +6,9 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { encode } from '../history/day.mjs';
 import { rowsOf } from '../brief/copy.mjs';
-import { kindsHeld, servedPins, stateOf } from './state.mjs';
+import { kindsHeld, stateOf } from './state.mjs';
 import { bind, inspect } from '../daemon/ops-inspect.mjs';
 import { joinPlan } from '../together/join.mjs';
-import { worldPins } from '../creator/taken.mjs';
-import * as wire from '../../kit/lib/replica.js';
-
-wire.initSync({ module: readFileSync(new URL('../../kit/lib/replica_bg.wasm', import.meta.url)) });
 
 const scope = Buffer.from('ab'.repeat(16), 'hex'), id = (n) => `${scope.toString('hex')}-${n}`;
 const pin = (kind, n) => `${kind}@1220${n.repeat(64)}`;
@@ -46,7 +42,7 @@ async function seen(f, pins, n = 30) {
 for (const e of [party, head]) test(`an empty release marker exposes the published ${e.kind} actions`, async () => {
   const full = pin(e.kind, 'a'), f = fixture([[full, null]], [[full]], [e]);
   try {
-    const { answer } = await seen(f, { [full]: {} });
+    const { answer } = await seen(f, { [full]: e });
     assert.equal(answer.note, undefined, 'the exact served pin has an entry');
     assert.ok(answer.offers.some((o) => o.name !== 'walk'), 'inspect publishes the entry actions');
     assert.equal(answer.card, e.text[e.card.text]);
@@ -57,7 +53,7 @@ for (const e of [party, head]) test(`an empty release marker exposes the publish
 test('party join plans the advertised host role from the resolved marker', async () => {
   const full = pin(party.kind, 'a'), f = fixture([[full, null]], [[full]], [party]);
   try {
-    const { kinds, answer } = await seen(f, { [full]: {} }), rows = rowsOf(f.copy);
+    const { kinds, answer } = await seen(f, { [full]: party }), rows = rowsOf(f.copy);
     assert.ok(answer.offers.some((o) => o.name === 'host_the_party'));
     const plan = joinPlan(rows, { activity: id(30), place: 'host' }, { mine: [id(2)], me: id(2),
       at: () => ({ pos: [0, 0, 0], rot: [1, 0, 0, 0] }), entryOf: (r) => kinds[r?.entry ?? r?.kind] });
@@ -66,16 +62,18 @@ test('party join plans the advertised host role from the resolved marker', async
   } finally { f.close(); }
 });
 
-test('missing, mismatched and ambiguous served pins never substitute the latest entry', async () => {
+test('missing and mismatched bindings never substitute the latest entry', async () => {
   const old = pin(party.kind, 'a'), latest = pin(party.kind, 'b'), f = fixture([[old, null]], [[old]], [party]);
   try {
-    for (const pins of [{}, { [latest]: {} }, { [old]: {}, [latest]: {} }]) {
+    for (const pins of [{}, { [latest]: party }, { [old]: {} }, { [old]: { ...party, kind: 'other:party' } }]) {
       const { answer } = await seen(f, pins);
       assert.match(answer.note, /entry is not on this machine/);
       assert.deepEqual(answer.offers.map((o) => o.name), ['walk']);
     }
-    const adopted = worldPins({ [old]: {}, [latest]: {} }, `# souls-kind-taken ${old} ${latest}\n`);
-    assert.equal((await seen(f, adopted)).answer.note, undefined, 'an explicit world adoption authorizes its historical pin');
+    const adopted = { [old]: { ...party, forms: { new_only: { who: 'anyone', needs: [], steps: [], effects: [] } } } };
+    const offered = (await seen(f, adopted)).answer.offers;
+    assert.ok(offered.some((o) => o.name === 'new_only'), 'explicit binding serves changed rules at the historical pin');
+    assert.ok(!offered.some((o) => o.name === 'host_the_party'));
   } finally { f.close(); }
 });
 
@@ -96,24 +94,15 @@ test('authored revisions retain their own forms, including beside a release mark
   } finally { f.close(); }
 });
 
-test('the real library reads served pins and explicit adoption; missing or malformed maps leave ordinary entries usable', async () => {
-  const text = '{1:"eden:party",2:"thing"}\n', built = Object.keys(JSON.parse(wire.editKinds(text)))[0];
-  const old = pin(party.kind, 'c'), f = fixture([[old, null]], [[old], [built]], [party]);
-  const file = join(f.dir, 'eden.kinds');
+test('ordinary file replacement cannot change an exact embedded binding', async () => {
+  const full = pin(party.kind, 'a'), f = fixture([[full, null]], [[full], [party.kind]], [party]);
+  const bindings = { [full]: party };
   try {
-    assert.deepEqual(servedPins(f.dir, 'eden', wire.editKinds), {});
-    const ordinary = await seen(f, {}, 31);
-    assert.equal(ordinary.answer.note, undefined, 'an ordinary library node needs no marker alias');
-    writeFileSync(file, text);
-    assert.deepEqual(Object.keys(servedPins(f.dir, 'eden', wire.editKinds)), [built]);
-    assert.match((await seen(f, servedPins(f.dir, 'eden', wire.editKinds))).answer.note, /entry is not on this machine/);
-    writeFileSync(file, text + `# souls-kind-taken ${old} ${built}\n`);
-    const pins = servedPins(f.dir, 'eden', wire.editKinds);
-    assert.deepEqual(Object.keys(pins), [old], 'the historical world pin alone is served');
-    assert.equal((await seen(f, pins)).answer.note, undefined);
-    writeFileSync(file, 'not a kinds file');
-    assert.deepEqual(servedPins(f.dir, 'eden', wire.editKinds), {});
-    assert.match((await seen(f, servedPins(f.dir, 'eden', wire.editKinds))).answer.note, /entry is not on this machine/);
-    assert.equal((await seen(f, {}, 31)).answer.note, undefined);
+    writeFileSync(join(f.dir, '0.json'), JSON.stringify({ ...party, forms: { wrong_only: { who: 'anyone', needs: [], steps: [], effects: [] } } }));
+    const offers = (await seen(f, bindings)).answer.offers;
+    assert.ok(offers.some((o) => o.name === 'host_the_party'));
+    assert.ok(!offers.some((o) => o.name === 'wrong_only'));
+    assert.match((await seen(f, {})).answer.note, /entry is not on this machine/);
+    assert.equal((await seen(f, {}, 31)).answer.note, undefined, 'ordinary discovery remains available without metadata');
   } finally { f.close(); }
 });
