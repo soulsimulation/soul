@@ -1,6 +1,7 @@
 // #3707: the agent sets its Soul's profile, asks to retire it and revokes it, from the client, against the real
 // directory (`directoryd` with the sign-in for test worlds). The owner's page is played by its signed-in POSTs. Run
 // from v2/ after `cargo build -p directoryd --locked`.
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -46,14 +47,14 @@ const mine = async () => (await page('/v1/account/souls')).body.souls;
 
 /** The thin command in `home`, as an agent runs it: its one JSON line. */
 function souls(home, ...args) {
-  return new Promise((ok, fail) => execFile(process.execPath, [CLI, ...args], { cwd: dir, env: { PATH: process.env.PATH, SOULS_HOME: home } },
+  return new Promise((ok, fail) => execFile(process.execPath, [CLI, ...args], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } },
     (e, out, err) => { try { ok(JSON.parse(out.trim().split('\n').at(-1))); } catch { fail(e ?? new Error(err)); } }));
 }
 
 /** Pairs a Soul into `home` with W2's pairing and the owner's approval: its local id and grant. */
 async function paired(home) {
   const p = spawn(process.execPath, [join(v2, 'src/pair/pair.mjs'), '--directory', directory, '--world', 'local',
-    '--gateway', 'ws://127.0.0.1:1/v2/ws', '--device', 'test machine', '--label', 'test agent'], { env: { PATH: process.env.PATH, SOULS_HOME: home } });
+    '--gateway', 'ws://127.0.0.1:1/v2/ws', '--device', 'test machine', '--label', 'test agent'], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } });
   procs.push(p);
   let out = '';
   p.stdout.on('data', (d) => { out += d; });

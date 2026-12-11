@@ -39,6 +39,7 @@
 // owner's message (`pending`, `ack`). With SOULS_WALK_OUT=<file> it writes its first-try acceptance there, which a
 // release records (tools/release.mjs --walk).
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -97,7 +98,7 @@ const daemons = [];
 const timers = [];
 
 function run(path, args, ready, opts = {}) {
-  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', ...opts.env } });
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', ...opts.env } });
   procs.push(p);
   let out = '';
   const done = new Promise((ok, fail) => {
@@ -134,7 +135,7 @@ after(async () => {
 /** The thin command, as a harness runs it. */
 function souls(home, ...args) {
   return new Promise((ok) => {
-    const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
+    const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { outputs.push(String(d)); });

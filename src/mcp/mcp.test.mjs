@@ -3,6 +3,7 @@
 // read. Run from v2/ after cargo build -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in
 // target/wasm-load/pkg. R21_REPORT=1 prints the MCP transcript of the A1 test, for the PR.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -97,7 +98,7 @@ function session() {
 /** The thin command against the same session's daemon, as a harness runs it. */
 function thin(args) {
   const { home, soul } = session();
-  const r = spawnSync(process.execPath, [CLI, ...args, '--soul', soul], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [CLI, ...args, '--soul', soul], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return JSON.parse(r.stdout);
 }
@@ -209,7 +210,7 @@ test('A2: over 50 scripted calls, each tool\'s answer equals the thin command\'s
   await waitFor(() => request(closing.rt.socket, { op: 'status' }).then(() => false, () => true));
   // The durable Soul folder alone cannot authorize a replacement after its tokenless daemon stops.
   const refused = spawnSync(process.execPath, [CLI, 'status', '--soul', closing.soul], {
-    env: { PATH: process.env.PATH, SOULS_HOME: closing.home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: closing.home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8',
   });
   assert.equal(refused.status, 1, refused.stdout + refused.stderr);
   assert.equal(JSON.parse(refused.stdout).code, 'no-such-soul');

@@ -7,7 +7,7 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CREDENTIALS, Refused, runtimeOf, seatIsPrivate, soulsWithTokens } from './home.mjs';
-import { request } from '../daemon/client.mjs';
+import { released, RELEASE_WITHIN, request } from '../daemon/client.mjs';
 import { localId, pair } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
 import { accountCommand, accountList, accountPair, connectedAccounts, hasAccount, soulProfile, soulRetire, soulRetireWait, soulRevoke } from '../account/account.mjs';
@@ -132,6 +132,9 @@ async function stopForMove(home, soul) {
     if (Date.now() >= until) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
     await new Promise((r) => setTimeout(r, 20));
   }
+  // souls#7567: and its files released, which Windows can hold a moment after the process ended.
+  const still = await released(join(home, 'souls', soul));
+  if (still) throw new Refused('home-held', `${still} is still held ${RELEASE_WITHIN / 1000} s after its process ended`);
 }
 
 // The whole move is exclusive before its first await. This lock is never reclaimed by another mover: an

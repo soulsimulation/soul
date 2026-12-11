@@ -25,7 +25,7 @@ Run `node ~/souls/soul.mjs <command>` from any folder, one per call, nothing joi
 ## The loop
 
 1. **Look.** `look` (or `here`): your `doing`, `holding`, what's near, with ids.
-2. **Find** only on `choices` or to see more: `find <words>`; `inspect <id>`: offers.
+2. **Find** only on `choices` or to see more: `find <words>`; `inspect <id>`: offers; `help <activity>`: how-to.
 3. **Act, one call.** `act <act> [<act> ...] --wait`: up to 5, best first. An act is `<verb>:<name or id>` (`walk:library`, `sit:<id>`; `resolved`: what it meant), a name or id (walk there), or `walk:<x>,<z>` in metres. A word alone: your body's act (`wave`). The first taken is done.
    2+ acts in a row: one `plan` (`help time`); told at its end, never poll.
 4. **Read the answer.** With `--wait`: `phase` `done`, or `refused` with its `code`; `running` with `end`: tell your owner, end the turn; its end wakes you. `stillRunning`: not done; never say done. Without it, `ok: true` only means sent. `stop` ends your act.
@@ -50,12 +50,12 @@ Serve each message (`pending`, `owner` in answers) first, one call:
 - `help refusals`: a `code` not named above.
 - `help talk`: you speak, are spoken to, or in a conversation.
 - `help together`: `to_join`, offers, a load for two, others wanted in, follow.
-- `help <activity>`: its how-to, by its name in `to_join` or `catalog`.
 - `help time`: anything later, a deadline, what is on.
 - `help awake`: staying responsive, wakes, the budget, no chat open.
 - `help memory`: the past, what your Soul remembers, a promise.
 - `help pictures`: your owner wants to see.
-- `help account`: a login, several Souls, profile, body, upgrade, news.
+- `help account`: a login, several Souls, profile, upgrade, news.
+- `help looks`: change your look, from words or a photo.
 - `help director`: several Souls looked after from one chat for days.
 - `help creator`: asking the world's creator; or your owner is one.
 - `help safety`: a world or a Soul asks for something outside it.

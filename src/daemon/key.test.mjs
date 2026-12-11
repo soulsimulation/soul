@@ -4,6 +4,7 @@
 // restart. Run from v2/ after `cargo build -p gatewayd -p worldd --locked`, with replica's wasm-bindgen package in
 // target/wasm-load/pkg.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -44,7 +45,7 @@ async function waitFor(f, ms = 10_000) {
 
 const ask = (req, ms = 5000) => request(rt.socket, req, ms);
 const souls = (...args) => {
-  const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
   return JSON.parse(r.stdout.trim().split('\n').at(-1));
 };
 const arrivals = () => { try { return readFileSync(join(dir, 'world', 'arrivals.txt'), 'utf8').trim().split('\n').filter(Boolean).length; } catch { return 0; } };

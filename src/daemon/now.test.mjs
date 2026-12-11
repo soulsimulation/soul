@@ -4,6 +4,7 @@
 // owner's page do. Run from v2/ after `cargo build -p gatewayd -p worldd -p directoryd --locked`, with replica's
 // wasm-bindgen package in target/wasm-load/pkg. C14_REPORT=1 prints the transcript, for the PR.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -58,7 +59,7 @@ async function waitFor(f, ms = 5000) {
 const ask = (req, ms = 5000) => request(rt.socket, req, ms);
 /** The Soul's agent: one command of the thin CLI, its JSON answer. */
 async function soulSays(...args) {
-  const { stdout } = await promisify(execFile)(process.execPath, [CLI, ...args], { env: { ...process.env, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
+  const { stdout } = await promisify(execFile)(process.execPath, [CLI, ...args], { env: { ...process.env, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
   const out = JSON.parse(stdout);
   report.push({ command: args.map((a) => (a.length > 60 ? `${a.slice(0, 20)}…(${a.length})` : a)).join(' '), answer: out });
   return out;

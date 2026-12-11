@@ -3,6 +3,7 @@
 // of the same version (the folder copy and the home's client, as on a person's machine). No world: the Soul's daemon
 // runs with a refused connection, as in src/cli/next-many.test.mjs. Every Node process a command starts writes its pid
 // on its first line (NODE_OPTIONS --import), so the count does not race a fast command.
+import { TEST_HOME } from '../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -41,7 +42,7 @@ after(async () => {
 
 /** `node soul.mjs <words>` in the folder; `pids` lists every Node process it started. */
 function run(words, pids) {
-  const env = { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, PIDS: pids, NODE_OPTIONS: `--import=${pathToFileURL(counter).href}` };
+  const env = { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, PIDS: pids, NODE_OPTIONS: `--import=${pathToFileURL(counter).href}` };
   const p = spawn(process.execPath, [soul, ...words], { cwd: folder, env, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; });
@@ -56,7 +57,7 @@ test('A2: help through the folder copy starts one Node process and prints what t
   assert.equal(r.code, 0, r.err);
   assert.equal(started(pids).length, 1, `Node processes started: ${started(pids).length}`);
   const direct = await new Promise((ok) => {
-    const p = spawn(process.execPath, [join(home, 'bin', 'eden.mjs'), 'help'], { cwd: folder, env: { PATH: process.env.PATH, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'ignore'] });
+    const p = spawn(process.execPath, [join(home, 'bin', 'eden.mjs'), 'help'], { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'ignore'] });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.on('exit', () => ok(out));
@@ -92,7 +93,7 @@ test('a half-written home client is refused in one plain line, not a module trac
   const text = readFileSync(soul, 'utf8');
   writeFileSync(join(otherHome, 'bin', 'eden.mjs'), text.slice(0, text.indexOf('const FILES = ') + 200));
   const r = await new Promise((ok) => {
-    const p = spawn(process.execPath, [soul, 'help'], { cwd: other, env: { PATH: process.env.PATH, SOULS_HOME: otherHome }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [soul, 'help'], { cwd: other, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: otherHome }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err += d; });

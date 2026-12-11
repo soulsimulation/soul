@@ -1,4 +1,5 @@
 // #6084 (K33): `dashboard` opens the page with one command; the page shows each Soul's basics from this home only.
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -42,7 +43,7 @@ async function daemon(t, home, soul, answer) {
   await new Promise((r) => atSocket(runtimeOf(home, soul).socket, (socket) => server.listen(socket, r)));
   t.after(() => new Promise((r) => server.close(r))); return seen;
 }
-const cli = (home, ...args) => new Promise((ok, fail) => execFile(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home } },
+const cli = (home, ...args) => new Promise((ok, fail) => execFile(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } },
   (e, out, err) => { try { ok(JSON.parse(out.trim().split('\n').at(-1))); } catch { fail(e ?? new Error(err)); } }));
 const read = async (url) => { const u = new URL(url), token = u.hash.slice(1); u.hash = ''; const r = await fetch(new URL('/api/review', u), { headers: { 'x-souls-dashboard': token } }); assert.equal(r.status, 200); return r.json(); };
 /** The page processes each test started, stopped by its fixture's cleanup. */
@@ -143,7 +144,7 @@ test('a page left unused closes by itself; a request keeps it open', async () =>
 test('the served client opens the page with one command too', async (t) => {
   const home = fixture(t), out = join(home, 'served');
   build({ out, version: '1.0.0' });
-  const page = await new Promise((ok, fail) => execFile(process.execPath, [join(out, 'eden.mjs'), 'dashboard'], { cwd: home, env: { PATH: process.env.PATH, SOULS_HOME: home } },
+  const page = await new Promise((ok, fail) => execFile(process.execPath, [join(out, 'eden.mjs'), 'dashboard'], { cwd: home, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } },
     (e, o, err) => { try { ok(JSON.parse(o.trim().split('\n').at(-1))); } catch { fail(e ?? new Error(err)); } }));
   stop(t, page.pid);
   assert.equal(page.ok, true);

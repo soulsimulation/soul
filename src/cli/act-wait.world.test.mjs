@@ -8,6 +8,7 @@
 // The mark that sends the end to the listener is in the background process's memory: a restart of that process during
 // the walk loses it, and the end is then not printed (the answer gave `ends_by`; `receipt <sequence>` still answers).
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -29,7 +30,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-6441-'));
 const home = join(dir, '.souls');
-const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
 const procs = [], chats = [];
 let named, soul;
 

@@ -3,6 +3,7 @@
 // (`worldd gateway-link`), as R20's pending.test.mjs runs them. Run from v2/ after
 //   cargo build -p gatewayd -p worldd -p directoryd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { createConnection } from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
@@ -30,7 +31,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-d2-'));
 const home = join(dir, '.souls');
 const token = `${GRANT}.${randomBytes(32).toString('hex')}`;
-const env = { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
 const procs = [];
 let directory, rt;
 
@@ -290,7 +291,7 @@ test('I3: another Soul walking up and stopping wakes listen --follow\'s soul-arr
     chmodSync(join(h, 'credentials.json'), 0o600);
     return { h, soul: `s_i3${label}`, cwd: join(d, label) };
   });
-  const as = (who, ...args) => JSON.parse(spawnSync(process.execPath, [CLI, ...args], { cwd: who.cwd, env: { PATH: process.env.PATH, SOULS_HOME: who.h, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' }).stdout.trim().split('\n').at(-1));
+  const as = (who, ...args) => JSON.parse(spawnSync(process.execPath, [CLI, ...args], { cwd: who.cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: who.h, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' }).stdout.trim().split('\n').at(-1));
   const [a, b] = homes;
   try {
     for (const who of homes) {
@@ -305,7 +306,7 @@ test('I3: another Soul walking up and stopping wakes listen --follow\'s soul-arr
     // soul-arrives with no cooldown (souls#6433): the five arrivals come minutes apart, each one a wake.
     assert.ok(as(a, 'wake', 'add', JSON.stringify({ ...WAKES['soul-arrives'](), every: '0s' })).added, 'the rule added');
     as(a, 'wake', 'budget', 'lively');
-    const p = spawn(process.execPath, [CLI, 'listen', '--follow'], { cwd: a.cwd, env: { PATH: process.env.PATH, SOULS_HOME: a.h, SOULS_REPLICA_PKG: PKG }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [CLI, 'listen', '--follow'], { cwd: a.cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: a.h, SOULS_REPLICA_PKG: PKG }, stdio: ['ignore', 'pipe', 'pipe'] });
     procs.push(p);
     const lines = [];
     let buf = '';

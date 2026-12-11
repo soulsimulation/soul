@@ -9,12 +9,12 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { closeSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync, readSync, renameSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { takeHomeLock } from '../home/lock.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -39,6 +39,54 @@ export function request(socket, req, ms = 5000) {
 }
 
 /** How long a daemon just started may take to listen: its library loaded and its state read, on a machine under load. */
+/** How long a stopped Soul's folder may stay held after its process has ended before `stop` says so (souls#7567). */
+export const RELEASE_WITHIN = 10_000;
+
+/** Whether `folder` can be moved now: moved aside and back. Windows refuses the move while a file in it is held. */
+export function movable(folder) {
+  const aside = `${folder}.free-${process.pid}`;
+  try { renameSync(folder, aside); } catch (e) {
+    if (e.code === 'ENOENT') return true;
+    if (['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) return false;
+    throw e;
+  }
+  renameSync(aside, folder);
+  return true;
+}
+
+/**
+ * souls#7567: waits until a stopped Soul's `folder` is free, as removing or moving it needs. On Windows a file its ended
+ * process wrote can stay held for a moment after the process is gone. Gives the folder if it is still held after
+ * `within` ms, else null.
+ */
+export async function released(folder, { within = RELEASE_WITHIN, probe = movable } = {}) {
+  for (const until = Date.now() + within; !probe(folder);) {
+    if (Date.now() >= until) return folder;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return null;
+}
+
+/**
+ * Stops Soul `soul`'s background process in `home` and returns once its folder is free (souls#7567): the stop answered
+ * (after its last write), the process ended, and its files released. A folder still held is refused `home-held`, by
+ * name, never a return as if it were free.
+ */
+export async function stopSoul(home, soul, { within = RELEASE_WITHIN, probe = movable, ask = request, isAlive = alive } = {}) {
+  const rt = runtimeOf(home, soul);
+  const pid = (await ask(rt.socket, { op: 'status' }, 1000).catch(() => null))?.pid ?? null;
+  const said = await ask(rt.socket, { op: 'stop' });
+  if (said?.ok !== true) throw new Refused('daemon-not-stopped', `the Soul has not stopped: ${JSON.stringify(said)}`);
+  for (const until = Date.now() + 5000; pid !== null && isAlive(pid);) {
+    if (Date.now() >= until) throw new Refused('daemon-not-stopped', 'the Soul has not stopped');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  const held = await released(join(home, 'souls', soul), { within, probe });
+  if (held) throw new Refused('home-held', `${held} is still held ${within / 1000} s after its process ended; nothing of this client's holds it`);
+  return said;
+}
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+
 export const READY_WITHIN = 60_000;
 
 // SOULS_REPLACED_RETRY_MS: a test's shorter wait between a replaced daemon's asks whether the Soul is free;

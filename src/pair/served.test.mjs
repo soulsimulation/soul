@@ -5,6 +5,7 @@
 // `history --at <place>` answers from the world's archive with no hand edit. Run from v2/ after
 //   cargo build -p gatewayd -p worldd -p testworld --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, statSync } from 'node:fs';
@@ -54,7 +55,7 @@ async function waitFor(f, ms = 30_000) {
 /** The thin command, as a harness runs it, without blocking: this process serves the origin. */
 function souls(home, args) {
   return new Promise((ok) => {
-    const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
+    const p = spawn(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.on('exit', () => ok(JSON.parse(out.trim().split('\n').at(-1))));

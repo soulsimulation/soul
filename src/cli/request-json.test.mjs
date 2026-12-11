@@ -1,4 +1,5 @@
 // #5853: the public process sends one exact act and only reads that intent afterward.
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'node:net';
@@ -33,7 +34,7 @@ async function fixture(t, respond) {
   t.after(async () => { await new Promise(resolve => server.close(resolve)); rmSync(home, { recursive: true, force: true }); });
   return { seen, run: (args, extra = {}) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, ...args, '--soul', 's_exact'], {
-      cwd: home, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, DATA_DIR: join(home, 'data'), TMPDIR: home, ...extra },
+      cwd: home, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, DATA_DIR: join(home, 'data'), TMPDIR: home, ...extra },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '', err = '';

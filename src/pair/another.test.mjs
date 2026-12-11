@@ -5,6 +5,7 @@
 // no Soul is refused, never guessed, and the pairing's answer names both and carries `--soul` on its commands. Against
 // a stand-in directory that hands each request its own Soul; the client's own CLI.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -71,7 +72,7 @@ async function directory() {
 
 /** The CLI from `cwd`: its last JSON line, every JSON line, and its exit code. */
 function cli(home, args, { cwd = dir } = {}) {
-  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, SOULS_HOME: home, ...(library ? { SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, ...(library ? { SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.resume();

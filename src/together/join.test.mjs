@@ -290,9 +290,9 @@ test('#5673: look offers the lecture\'s roles with their free places and the exa
   // Ada speaking and one seat taken: the line says so; a Soul that holds a role is told how to go.
   const busy = hall({ 'eden:speaker': [ada], 'eden:listener': [bo] }, [[bo, benchL, 1]]);
   assert.equal(toJoinLines(openNear(busy, roleCtx(busy)), [], { nameOf: (k) => busy.get(k)?.name ?? k })[0],
-    `the hall lecture (${talk}, 7.2 m, announced (phase), speaker Ada) has free places: listener (3). Joining walks you to your place and you stay until you send \`leave ${talk}\`: \`join ${talk}\``);
+    `the hall lecture (${talk}, 7.2 m, announced (phase), speaker Ada, listener Bo) has free places: listener (3). Joining walks you to your place and you stay until you send \`leave ${talk}\`: \`join ${talk}\``);
   const bos = roleCtx(busy, bo, [id(103), bo]);
-  assert.equal(toJoinLines(openNear(busy, bos), [], { nameOf })[0], `you are the listener at the hall lecture (${talk}, announced (phase)): stay as long as you like; to go: \`leave ${talk}\``);
+  assert.equal(toJoinLines(openNear(busy, bos), [], { nameOf })[0], `you are the listener at the hall lecture (${talk}, announced (phase), speaker Ada, listener Bo): stay as long as you like; to go: \`leave ${talk}\``);
 });
 
 // souls#6867: a band's `look` line names what its record publishes to everyone, as `find` words it: the tune it holds
@@ -313,13 +313,13 @@ test('#6867: a member\'s and a bystander\'s look name the band\'s tune while it 
   };
   // the leader called night_train and counted in: the record holds the tune (field 28) and playing (29)
   const playing = bandOf({ 28: 'eden:night_train', 29: true });
-  assert.equal(playing.member, `you are the player at the band (${band}, night_train (tune), playing): stay as long as you like; to go: \`leave ${band}\``);
-  assert.match(playing.bystander, new RegExp(`^the band \\(${band}, 3 m, night_train \\(tune\\), playing, leader Ada\\) has free places: `));
+  assert.equal(playing.member, `you are the player at the band (${band}, night_train (tune), playing, leader Ada, player Bo): stay as long as you like; to go: \`leave ${band}\``);
+  assert.match(playing.bystander, new RegExp(`^the band \\(${band}, 3 m, night_train \\(tune\\), playing, leader Ada, player Bo\\) has free places: `));
   // the tune ended: the world sets playing false and the tune back to its default, `none` (souls#6878): neither line
   // says playing or names a tune
   const stopped = bandOf({ 28: 'eden:none', 29: false });
   for (const line of [stopped.member, stopped.bystander]) assert.doesNotMatch(line, /playing|tune|none/, line);
-  assert.equal(stopped.member, `you are the player at the band (${band}): stay as long as you like; to go: \`leave ${band}\``);
+  assert.equal(stopped.member, `you are the player at the band (${band}, leader Ada, player Bo): stay as long as you like; to go: \`leave ${band}\``);
   // an enum at another default is still named (the lecture's `announced (phase)` above)
 });
 
@@ -489,7 +489,7 @@ test('#5430: a role on the thing\'s own named standing places is offered; join t
   // Ada at the deck (slot 1) and Bo on the floor (slot 2): the next dancer takes the floor too; 119 places are free.
   const busy = at({ 'eden:dj': [ada], 'eden:dancer': [bo] }, [[ada, 1], [bo, 2]]);
   assert.deepEqual(joinPlan(busy, { activity: floor }, ctx(busy)).act, onFloor);
-  assert.match(toJoinLines(openNear(busy, ctx(busy)), [], { nameOf: (k) => busy.get(k)?.name ?? k })[0], /, dj Ada\) has free places: dancer \(119\)\./);
+  assert.match(toJoinLines(openNear(busy, ctx(busy)), [], { nameOf: (k) => busy.get(k)?.name ?? k })[0], /, dj Ada, dancer Bo\) has free places: dancer \(119\)\./);
   // 119 on the floor: one place left. 120: refused by name; a plain join never takes the DJ's place.
   const most = at({}, dancers.slice(1).map((d) => [d, 2]));
   assert.deepEqual(joinPlan(most, { activity: floor }, ctx(most)).act, onFloor);
@@ -632,11 +632,11 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
   // 2.1, 2.3: two speakers at their own places, Bo with the floor, Cy moderating, Frame listening
   const linked = { 'eden:speaker': [ada, bo], 'eden:floor': [bo], 'eden:moderator': [cy], 'eden:listener': [frame] };
   const two = panelOf(PANEL, linked, [[ada, 1], [bo, 2]], [[cy, benchL, 1], [frame, benchL, 2]]);
-  assert.equal(lineOf(two), `the hall panel (${panel}, 7.2 m, announced (phase), speakers Ada and Bo, moderator Cy, Bo has the floor) has free places: speaker (2), listener (2). ${stays}: \`join ${panel} speaker\` or \`join ${panel}\``);
+  assert.equal(lineOf(two), `the hall panel (${panel}, 7.2 m, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy, Bo has the floor) has free places: speaker (2), listener (2). ${stays}: \`join ${panel} speaker\` or \`join ${panel}\``);
   assert.deepEqual(joinPlan(two.rows, { activity: panel, place: 'speaker' }, two.ctx()).act, [`take_a_place:${panel}`, 'place=place_3'], 'a third speaker gets the next free place');
   // each speaker's own line says who has the floor
-  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, announced (phase)), you have the floor: stay as long as you like; to go: \`leave ${panel}\``);
-  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, announced (phase)), Bo has the floor: stay as long as you like; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), you have the floor: stay as long as you like; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), Bo has the floor: stay as long as you like; to go: \`leave ${panel}\``);
   // four speakers: the place is refused naming each of them
   const four = panelOf(PANEL, { 'eden:speaker': [ada, bo, cy, frame2] }, [[ada, 1], [bo, 2], [cy, 3], [frame2, 4]]);
   assert.match(lineOf(four), new RegExp(`, speakers Ada, Bo, Cy and rack frame 2, the floor is open\\) has free places: listener \\(4\\), moderator\\.`));
@@ -894,13 +894,13 @@ test('souls#6490 A2, A3: look reads a game\'s stage, its winner and each side\'s
     const over = [[28, 'eden:over'], [29, 'eden:side_a'], [30n, BigInt(target)], [31n, 9n % BigInt(target)]];
     const said = `over (phase), side_a (winner), ${target} (side_a_score), ${9 % target} (side_b_score)`;
     const seen = at(over);
-    assert.ok(seen.startsWith(`the ${word} (${tid}, `) && seen.includes(` m, ${said}) has free places: side_a (${most - 1}), side_b (${most - 1}). `) && seen.endsWith(`\`join ${tid}\``), seen);
-    assert.equal(at(over, ada), `you are the side_a at the ${word} (${tid}, ${said}): stay as long as you like; to go: \`leave ${tid}\``);
+    assert.ok(seen.startsWith(`the ${word} (${tid}, `) && seen.includes(` m, ${said}, side_a Ada, side_b Bo) has free places: side_a (${most - 1}), side_b (${most - 1}). `) && seen.endsWith(`\`join ${tid}\``), seen);
+    assert.equal(at(over, ada), `you are the side_a at the ${word} (${tid}, ${said}, side_a Ada, side_b Bo): stay as long as you like; to go: \`leave ${tid}\``);
     // A new game: every field at its default again (a field never written reads as its default); a winner of `none`
     // says nothing, as any enum at its `none` default (souls#6867)
     const fresh = 'playing \\(phase\\), 0 \\(side_a_score\\), 0 \\(side_b_score\\)';
-    assert.match(at([[28, 'eden:playing'], [29, 'eden:none'], [30, 0], [31, 0]]), new RegExp(`, ${fresh}\\) has free places`));
-    assert.match(at([]), new RegExp(`, ${fresh}\\) has free places`));
+    assert.match(at([[28, 'eden:playing'], [29, 'eden:none'], [30, 0], [31, 0]]), new RegExp(`, ${fresh}, side_a Ada, side_b Bo\\) has free places`));
+    assert.match(at([]), new RegExp(`, ${fresh}, side_a Ada, side_b Bo\\) has free places`));
   }
   // No stage, nothing said: the tennis court's line is as it was
   const court = thingAt(opened(entryAt('play/tennis_court.json')), id(85));
@@ -928,9 +928,59 @@ test('souls#7326: alone at the chess table, look and join say it needs another S
   const held = thingAt(chess, table, { linked: { 'eden:white': [me] }, standing: [[me, 1]] });
   for (const k of [ada, bo, cy]) held.rows.delete(k);
   assert.equal(toJoinLines(openNear(held.rows, held.ctx()), [], { nameOf })[0],
-    `you are the white at the chess table (${table}, white (turn), waiting (phase)), waiting: it starts only when its black is held too, and no other Soul is near; to go: \`leave ${table}\``);
+    `you are the white at the chess table (${table}, white (turn), waiting (phase), white Me), waiting: it starts only when its black is held too, and no other Soul is near; to go: \`leave ${table}\``);
   // another Soul near: no wait said; the join is as before
   const two = thingAt(chess, table);
   assert.doesNotMatch(toJoinLines(openNear(two.rows, two.ctx()), [], { nameOf })[0], /no other Soul is near/);
   assert.equal(joinPlan(two.rows, { activity: table }, two.ctx()).waits_for, undefined);
+});
+
+// souls#6498: an activity the world runs (its entry's `state.member_steps`), joined with one `activity:join`
+const runs = (how) => ({ ...kinds, 'mars:carry': { ...kinds['mars:carry'], state: { ...kinds['mars:carry'].state, member_steps: { default: how } } } });
+const buildRow = (members = [], parent = bay, pos = undefined) => [crew, { id: crew, name: 'carry 10', kind: 'mars:carry_activity', parent, started: false, members, ...(pos ? { pos } : {}) }];
+
+test('souls#6498 A1: an assembly\'s build the world runs is listed with no member, its filled places and its one join', () => {
+  const rows = rowsOf([buildRow()]), metres = metresOf(rows), wk = runs('assembly');
+  const ek = (r) => (r ? wk[r.entry ?? r.kind] : null);
+  const open = openNear(rows, { served, kinds: wk, mine, metres, entryOf: ek, slotOf: () => null });
+  assert.deepEqual(open.map((a) => a.id), [crew]);
+  assert.deepEqual(toJoinLines(open, [], { nameOf: (k) => rows.get(k)?.name ?? k }),
+    [`rack bay's carry (${crew}, 11 m, 0 members, not started yet, 0 of 6 places filled) has free places: front, back, side (4): \`join ${crew}\``]);
+  // the plan is one join at the world's first free place: no walk, no start
+  assert.deepEqual(joinPlan(rows, { activity: crew }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek }),
+    { activity: crew, word: 'carry', role: 'souls:any', place: 'any', world_run: true });
+  assert.equal(joinPlan(rows, { activity: crew, place: 'back' }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek }).role, 'mars:back');
+  // without the entry's fact, a crew with no member is not listed, and one under a structure is refused as today
+  assert.deepEqual(openNear(rows, { served, kinds, mine, metres, entryOf }), []);
+  assert.equal(joinPlan(rows, { activity: crew }, { served, kinds, mine, me, at: atOf(rows), entryOf }).code, 'carry-holding');
+});
+
+test('souls#6498 A1: an activity whose entry says moves is listed with no member wherever it is', () => {
+  const rows = rowsOf([buildRow([], ground, [8e6, 0, 0])]), wk = runs('moves'), ek = (r) => (r ? wk[r.entry ?? r.kind] : null);
+  const lines = toJoinLines(openNear(rows, { served, kinds: wk, mine, metres: metresOf(rows), entryOf: ek }), [], { nameOf: (k) => k });
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], new RegExp(`^carry \\(${crew}, .*0 members, not started yet\\) has free places: .*: \`join ${crew}\`$`));
+});
+
+test('souls#6498 A2: join on an activity the world runs sends one join, waited for to its end, and no walk or start', async () => {
+  const plan = { ok: true, activity: crew, word: 'carry', role: 'souls:any', place: 'any', world_run: true };
+  const d = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'done', sequence: 8 }));
+  const a = await joinSteps(d.ask, { activity: crew }, d.end);
+  assert.deepEqual(d.asked, [{ op: 'join', step: 'plan', activity: crew }, { op: 'join', step: 'take', activity: crew, role: 'souls:any' }]);
+  assert.equal(a.joined, crew);
+  const no = recorder((r) => (r.step === 'plan' ? plan : { ok: false, code: 'activity-full', detail: 'full' }));
+  assert.deepEqual(await joinSteps(no.ask, { activity: crew }, no.end), { ok: false, code: 'activity-full', detail: 'full', joined: false, note: `not joined: carry (${crew}) is as it was` });
+  assert.equal(no.asked.length, 2, 'refused: no retry');
+});
+
+test('souls#6498 A3: a carry on the open ground whose entry says assembly is not run by the world', () => {
+  const wk = runs('assembly'), ek = (r) => (r ? wk[r.entry ?? r.kind] : null);
+  // with no member it is not listed; with its opener it is the carry crew it always was, walk and all
+  const empty = rowsOf([buildRow([], ground, [8e6, 0, 0])]);
+  assert.deepEqual(openNear(empty, { served, kinds: wk, mine, metres: metresOf(empty), entryOf: ek }), []);
+  const rows = rowsOf([buildRow([{ role: 'mars:front', body: ada, soul: id(102) }], ground)]);
+  const open = openNear(rows, { served, kinds: wk, mine, metres: metresOf(rows), entryOf: ek });
+  assert.equal(open.length, 1); assert.equal(open[0].build, undefined); assert.equal(open[0].crew, true);
+  const plan = joinPlan(rows, { activity: crew }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek });
+  assert.equal(plan.world_run, undefined); assert.equal(plan.crew, true); assert.equal(plan.role, 'mars:back');
 });

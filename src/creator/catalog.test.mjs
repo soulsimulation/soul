@@ -1,6 +1,7 @@
 // The library of kinds searched on this machine (#3696): catalog, find, recommend and taxonomy answer from the kind
 // entries in the home, with no daemon and no server, as today's eden-god's four verbs do.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -63,7 +64,7 @@ test('souls-god answers the four verbs from the home with no daemon, and only th
   writeFileSync(join(dir, '.souls', 'config.json'), '{}');
   for (const e of ENTRIES) writeFileSync(join(kinds, `${e.kind.replace(':', '.')}.json`), JSON.stringify(e));
   writeFileSync(join(kinds, 'other.piano.json'), JSON.stringify(entry('other:piano', 'music', 'A piano.')));
-  const run = (...args) => new Promise((ok) => execFile(process.execPath, [GOD, ...args], { cwd: dir, env: { PATH: process.env.PATH } }, (e, stdout) => ok({ code: e?.code ?? 0, stdout })));
+  const run = (...args) => new Promise((ok) => execFile(process.execPath, [GOD, ...args], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME } }, (e, stdout) => ok({ code: e?.code ?? 0, stdout })));
   const found = JSON.parse((await run('find', 'chair')).stdout);
   assert.equal(found.ok, true);
   assert.equal(found.matches[0].kind, 'eden:camp_chair');

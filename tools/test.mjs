@@ -7,8 +7,8 @@
 //                                    (on Windows, also the WINDOWS files)
 // Each test starts the world programs it needs from the kit, in its own temporary folder.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { availableParallelism, homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { current, fetchKit, KIT, pin, programs, ROOT } from './kit.mjs';
 
@@ -32,7 +32,6 @@ export const AWAY = {
   'src/check/offers.test.mjs': 'reads v2/crates/replica/cases/kinds/cup.json (souls)',
   'src/home/layout.test.mjs': 'reads v2/docs/home-layout.md (souls)',
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
-  'src/creator/forsake.test.mjs': 'directoryd asks the machine\'s host agent to archive (souls#6591), and the kit carries no host agent; souls\' v2/tools/ops/tests/forsake.test.mjs runs it (soulsimulation/souls#6612)',
   'src/together/part.world.test.mjs': 'kit 2.2\'s worldd does not keep a role\'s part yet; it runs with WORLDD, GATEWAYD and TESTWORLD naming a souls build with #6482 (soulsimulation/souls#7120)',
   'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/souls#6468)',
   'src/creator/define-activity.world.test.mjs': 'kit 2.2 predates a creator\'s kind holding roles; it runs with WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build (soulsimulation/souls#7307); its souls#7319 test needs a world that makes a defined activity as it runs (soulsimulation/souls#7309)',
@@ -44,10 +43,6 @@ export const AWAY = {
  * everywhere else (soulsimulation/souls#6671).
  */
 export const WINDOWS = {
-  'src/daemon/stop.test.mjs': 'asserts a stopped client\'s home is removed the moment its process ends; on Windows its '
-    + 'files can stay held for seconds after that process is gone, by no process of the client\'s (souls#6671)',
-  'served/forward.test.mjs': 'counts each Soul\'s background process and the listener\'s children from `ps`, which Windows '
-    + 'does not have; the ubuntu check runs it (souls#7088)',
 };
 const aside = (f) => AWAY[f] ?? (process.platform === 'win32' ? WINDOWS[f] : undefined);
 
@@ -102,5 +97,18 @@ for (const p of PROGRAMS) {
   env[p.toUpperCase().replaceAll('-', '_')] = at;   // ASSETS_CHECK
 }
 const jobs = Number(process.env.TEST_CONCURRENCY) || Math.min(4, availableParallelism());
+// No test touches the person's own Souls home (`~/souls/.souls`): each gives the client it starts a HOME of its own
+// (test/home.mjs). Its entries' names, sizes and times are compared before and after the run, never what they hold.
+const REAL = join(homedir(), 'souls', '.souls');
+const look = () => {
+  try { return new Map(readdirSync(REAL).map((n) => { const s = lstatSync(join(REAL, n)); return [n, `${s.size} ${s.mtimeMs}`]; })); } catch { return null; }
+};
+const was = look();
 const r = spawnSync(process.execPath, ['--test', `--test-concurrency=${jobs}`, ...files], { cwd: ROOT, env, stdio: 'inherit' });
 process.exitCode = r.status ?? 1;
+const now = look();
+const moved = !was !== !now ? ['.souls itself'] : was ? [...new Set([...was.keys(), ...now.keys()])].filter((n) => was.get(n) !== now.get(n)) : [];
+if (moved.length) {
+  console.error(`the run changed the real home's ~/souls/.souls (${moved.join(', ')}): a test started the client without a HOME of its own (test/home.mjs)`);
+  process.exitCode = 1;
+}

@@ -3,6 +3,7 @@
 // --creator`). Run from v2/ after `cargo build -p gatewayd -p worldd -p directoryd --locked`, with replica's
 // wasm-bindgen package in target/wasm-load/pkg.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -56,7 +57,7 @@ async function waitFor(f, ms = 10_000) {
 
 /** One run of the creator's command: every line it printed, as JSON. */
 const godLines = (...args) => new Promise((ok) => {
-  execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => {
+  execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => {
     ok(stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)));
   });
 });
@@ -133,7 +134,7 @@ test('the owner\'s message reaches the creator by listen and pending, and ack an
 });
 
 test('listen --follow prints a line when a message arrives and none while it waits', async () => {
-  const p = spawn(process.execPath, [GOD, 'listen', '1', '--follow'], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
+  const p = spawn(process.execPath, [GOD, 'listen', '1', '--follow'], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } });
   let out = '';
   p.stdout.on('data', (d) => { out += d; });
   try {

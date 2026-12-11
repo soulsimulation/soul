@@ -2,6 +2,7 @@
 // 0.45 m up and a back), a table (a top 0.75 m up on two legs), a lamp (a thin post on a small foot). The limits are
 // held here before anything is sent; `--like` fits a kind's seats and surfaces to the model's own tops.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -155,7 +156,7 @@ test('A4: the record is printed and saved in kinds-own, as defined; a held uploa
 
 /** souls-god in a home with a paired creator and no world: what reaches a daemon would fail otherwise. */
 function god(home, ...args) {
-  const r = spawnSync(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home }, encoding: 'utf8', timeout: 30_000 });
+  const r = spawnSync(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, encoding: 'utf8', timeout: 30_000 });
   return JSON.parse(r.stdout.trim().split('\n').at(-1));
 }
 

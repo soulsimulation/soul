@@ -1,5 +1,6 @@
 // K47 (#6181): an answer within an agent app's output window. Hermes Agent hands its turn the last 2,000 characters of a
 // command's output; these checks read the output as Hermes would (its tail) and find the Soul's situation whole.
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -146,7 +147,7 @@ const CLI = join(dirname(fileURLToPath(import.meta.url)), 'souls.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-6181-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 const cli = (home, ...args) => {
-  const r = spawnSync(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [CLI, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, encoding: 'utf8' });
   return { code: r.status, v: JSON.parse(r.stdout.trim().split('\n').at(-1)) };
 };
 

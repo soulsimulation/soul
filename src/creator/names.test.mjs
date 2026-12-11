@@ -1,6 +1,7 @@
 // souls#6454: `names check`, the naming convention held against a pass (a file's rows) and the world (names.mjs);
 // `help names` printed by both commands. Examples from the two batches the issue names: Mars's about batch
 // (`worlds/patches/mars-about-20261205`) and Eden's (`eden-2026-about-20261205`), on fixture rows.
+import { TEST_HOME } from '../../test/home.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -249,7 +250,7 @@ test('help names prints the page, under 2,500 bytes, from the Soul command and t
   assert.equal(pageOf('names'), 'names');
   const page = pageText('names');
   assert.ok(Buffer.byteLength(page) <= 2500, `${Buffer.byteLength(page)} bytes`);
-  const env = { ...process.env, SOULS_COMMAND: 'node ~/souls/soul.mjs', SOULS_HOME: join(here, 'no-home-here') };
+  const env = { ...process.env, HOME: TEST_HOME, SOULS_COMMAND: 'node ~/souls/soul.mjs', SOULS_HOME: join(here, 'no-home-here') };
   for (const cli of ['../cli/souls.mjs', './souls-god.mjs']) {
     const r = spawnSync(process.execPath, [join(here, cli), 'help', 'names'], { encoding: 'utf8', env });
     assert.equal(r.status, 0, r.stderr);

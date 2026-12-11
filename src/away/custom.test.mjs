@@ -13,9 +13,6 @@ import { readState } from './state.mjs';
 
 const root = fileURLToPath(new URL('../../.local/5890/', import.meta.url)); mkdirSync(root, { recursive: true });
 const dir = (t) => { const d = mkdtempSync(join(root, 'custom-')); t.after(() => rmSync(d, { recursive: true, force: true })); return d; };
-/** Windows runs only an .exe as a custom program (custom.mjs `resolveProgram`), and the stand-in is a node script with a
- *  `#!` line, which Windows cannot start: the tests that run it are skipped there. */
-const SCRIPT_AGENT = process.platform === 'win32' && 'Windows cannot start the stand-in agent, a node script with a #! line; a custom program there is an .exe';
 /** A stand-in agent program: writes its arguments and the environment it was given, then sleeps `SLEEP` ms. */
 function program(d, sleepMs = 0) {
   const file = join(d, 'my-agent');
@@ -23,6 +20,9 @@ function program(d, sleepMs = 0) {
   chmodSync(file, 0o755);
   return file;
 }
+/** The stand-in as a turn runs it. Windows starts only an .exe (custom.mjs `resolveProgram`), never a `#!` script, so
+ *  there the program is node's own .exe with the stand-in script its first argument (souls#6616). */
+const runnable = (file) => (process.platform === 'win32' ? { file: process.execPath, prefix: [file] } : file);
 
 test('a template is refused by name: no prompt, no allowed way to the Souls, a shell, an unknown placeholder', () => {
   assert.deepEqual(parseTemplate('agent run --prompt {prompt} --allow {cli}'), { program: 'agent', args: ['run', '--prompt', '{prompt}', '--allow', '{cli}'] });
@@ -46,12 +46,12 @@ test('away on --harness custom keeps the program and template; claude or codex n
   assert.deepEqual([readState(home).harness, readState(home).template], ['claude', undefined]);
 });
 
-test('a custom turn gets its prompt as one argument, its one command, its MCP server and the cleaned environment', { skip: SCRIPT_AGENT }, async (t) => {
+test('a custom turn gets its prompt as one argument, its one command, its MCP server and the cleaned environment', async (t) => {
   const d = dir(t), home = join(d, '.souls'), file = program(d);
   mkdirSync(join(home, 'away'), { recursive: true });
   writeFileSync(join(home, 'away', 'state.json'), JSON.stringify({ enabled: true, generation: 'g-1', path: d }));
   const turn = { turnId: 't-1', generation: 'g-1', souls: [{ soul: 's_a', pending: [{ wakeId: 'w-1' }] }], signal: new AbortController().signal };
-  const result = await runAgent({ home, script: '/client/souls.mjs', command: file, harness: 'custom', template: ['--prompt', '{prompt}', '--allow', '{cli}', '--mcp', '{mcp}'], turn, env: { PATH: d, SECRET_TOKEN: 'never' } });
+  const result = await runAgent({ home, script: '/client/souls.mjs', command: runnable(file), harness: 'custom', template: ['--prompt', '{prompt}', '--allow', '{cli}', '--mcp', '{mcp}'], turn, env: { PATH: d, SECRET_TOKEN: 'never' } });
   assert.equal(result.ok, true);
   const ran = JSON.parse(readFileSync(join(d, 'ran.json'), 'utf8'));
   assert.equal(ran.argv.length, 6); assert.match(ran.argv[1], /^Serve this owner's Souls in one turn\..*"w-1"/s);
@@ -62,11 +62,11 @@ test('a custom turn gets its prompt as one argument, its one command, its MCP se
   assert.deepEqual([ran.env.SOULS_AWAY_TURN_ID, ran.env.SOULS_HOME], ['t-1', home]);
 });
 
-test('a custom turn is stopped at the same turn time limit', { skip: SCRIPT_AGENT }, async (t) => {
+test('a custom turn is stopped at the same turn time limit', async (t) => {
   const d = dir(t), home = join(d, '.souls'), file = program(d, 60_000);
   mkdirSync(join(home, 'away'), { recursive: true });
   writeFileSync(join(home, 'away', 'state.json'), JSON.stringify({ enabled: true, generation: 'g-1', path: d }));
   const turn = { turnId: 't-2', generation: 'g-1', souls: [], signal: new AbortController().signal };
-  const result = await runAgent({ home, script: '/client/souls.mjs', command: file, harness: 'custom', template: ['{prompt}', '{cli}'], turn, env: { PATH: d }, limitMs: 300 });
+  const result = await runAgent({ home, script: '/client/souls.mjs', command: runnable(file), harness: 'custom', template: ['{prompt}', '{cli}'], turn, env: { PATH: d }, limitMs: 300 });
   assert.deepEqual([result.ok, result.code], [false, 'away-turn-time-limit']);
 });
