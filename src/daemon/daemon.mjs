@@ -354,6 +354,10 @@ const events = []; // what happened since the last read
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
 const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view stream may use
 const APPLY_HEARING_BUDGET = 32_000; // APPLY: the same, at `full` (a ceiling the world grants below, not a spend)
+// souls#7611: the level an applied copy hears at. `sampled` (the default) thins a steady walk to a sample a world second,
+// so a walking body's applied record is up to a second behind the world's and the next compare fetches it; `full`
+// (SOULS_APPLY_LEVEL=full, measuring only) sends every sample, at several times the stream's bytes.
+const APPLY_LEVEL = process.env.SOULS_APPLY_LEVEL === 'full' ? 1 : 2;
 // soulsimulation/souls#7239: with SOULS_APPLY_ENTRIES=1 the copy is kept by applying the stream's entries
 // (`sync/apply.mjs`), and compared with the world's hashes every APPLY_COMPARE_MS as the check, instead of following by
 // hash after each entry. `apply` counts what was applied, why the rest was not, and what each compare had to fetch.
@@ -366,6 +370,7 @@ const APPLY_AUDIT = APPLY && process.env.SOULS_APPLY_AUDIT === '1';
 const appliedNodes = new Map(); // node id → its record as last applied, and the entry's sequence (APPLY_AUDIT)
 let streamFull = true; // APPLY: the view stream's grant is `sampled` or `full`
 const awayOf = new Set(); // APPLY: bodies that left this Soul's interest set (their entries no longer come)
+const cameOf = new Set(); // APPLY: bodies that came near since the last compare (stale until it, as while away)
 const leftAt = new Map(); // APPLY_AUDIT: the stream's sequence when each body last left the set
 const applied = { on: APPLY, addressed: 0, gaps: 0, lowered: 0, came: 0, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, compares: 0, comparesClean: 0, repaired: 0 };
 const heardOf = new Heard(); // node → the entries heard that name it, back to the oldest it waits on (souls#7278)
@@ -867,10 +872,9 @@ function hearing() {
   const body = [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id ?? ME;
   if (ws.hearing === body) return;
   const [s, n] = body.split('-');
-  // APPLY: at `full`, every entry of a body near, so an applied copy holds the world's own last motion sample (at
-  // `sampled` a steady walk sends one a world second, and the copy names an older sample than the world's record).
+  // APPLY: at APPLY_LEVEL (souls#7611: `sampled`, whose thinned samples the compare brings current).
   ws.send(APPLY
-    ? encode(new Map([[30, new Map([[1, [new Map([[2, [unhex(s), BigInt(n)]]])]], [2, 1], [3, BigInt(APPLY_HEARING_BUDGET)]])]]))
+    ? encode(new Map([[30, new Map([[1, [new Map([[2, [unhex(s), BigInt(n)]]])]], [2, APPLY_LEVEL], [3, BigInt(APPLY_LEVEL === 1 ? APPLY_HEARING_BUDGET : HEARING_BUDGET)]])]]))
     : wire.wireSubscribe(unhex(s), BigInt(n), BigInt(HEARING_BUDGET)));
   ws.hearing = body;
   // A socket's first subscription: items reach it only once the world's view tier has it, which its grant says, and a
@@ -951,7 +955,7 @@ function streamSaid(kind, item) {
   if (kind === 5) {
     const level = Number(item.get(2)?.get?.(1) ?? 0);
     streamFull = level === 1 || level === 2;
-    if (level !== 1) applied.lowered++;
+    if (level !== APPLY_LEVEL) applied.lowered++;
     if (!streamFull) { breakAt(null); followWanted = true; followWhy = 'lowered'; follow(); }
   } else if (kind === 8) {
     applied.gaps++;
@@ -961,7 +965,11 @@ function streamSaid(kind, item) {
     for (const t of ids(item.get(3))) { awayOf.add(t); leftAt.set(t, atNow()); }
     const came = ids(item.get(2));
     for (const t of came) awayOf.delete(t);
-    if (came.length && comparedAt !== null) { applied.came++; breakAt(null); followWanted = true; followWhy = 'came'; follow(); }
+    // souls#7611: a body come near is no staler than it was while away, which the copy already answers with until
+    // the next compare: that compare (within APPLY_COMPARE_MS) brings it current, not one of its own (60 % of all
+    // compares with ten busy Souls, each from the roots).
+    for (const t of came) cameOf.add(t);
+    if (came.length) applied.came++;
   }
 }
 /** APPLY, at each sign-in: nothing is applied until a sync on the new socket has compared the copy (one loaded from
@@ -978,6 +986,7 @@ function applyAnew() {
   heardOf.clear();
   asideOf.length = 0;
   awayOf.clear();
+  cameOf.clear();
   leftAt.clear();
   streamFull = true;
   appliedSince(copy);
@@ -1028,7 +1037,7 @@ function audit(at) {
     if (w.late || heardOf.between(w.id, w.from, w.to)) { applied.late++; continue; }
     // A stream can be slower than one compare: wait up to three before counting it.
     if (w.tries < 3) { w.tries++; asideOf.push(w); continue; }
-    if (awayOf.has(w.id) || (leftAt.get(w.id) ?? -1) >= w.from) applied.away++;
+    if (w.came || awayOf.has(w.id) || (leftAt.get(w.id) ?? -1) >= w.from) applied.away++;
     else if (w.sample) applied.unsent++;
     else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to} (now ${at}; heard ${heardOf.last(w.id, 4).join(',')}; it at ${where(rows.get(w.id))}, me ${mine?.id ?? '?'} at ${where(mine)}): ${w.why}`); }
   }
@@ -1040,7 +1049,7 @@ function audit(at) {
     const a = decode(mine), b = world ? decode(world) : new Map();
     const keys = [...new Set([...a.keys(), ...b.keys()])].filter((k) => text(a.get(k)) !== text(b.get(k)));
     const when = (m) => (m.get(8) instanceof Map ? BigInt(m.get(8).get(2)) : -1n);
-    asideOf.push({ id, from: seq, to: at, tries: 0, sample: when(b) > when(a), why: `${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${text(a.get(k))} / ${text(b.get(k))}`).join('; ')}` });
+    asideOf.push({ id, from: seq, to: at, tries: 0, came: cameOf.has(id), sample: when(b) > when(a), why: `${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${text(a.get(k))} / ${text(b.get(k))}`).join('; ')}` });
   }
   heardOf.trim(floorOf);
 }
@@ -1053,6 +1062,7 @@ function replayAfter(done) {
   appliedSeqs.clear();
   appliedSince(copy);
   if (APPLY_AUDIT) try { audit(at); } catch (err) { log(`apply audit: ${String(err?.message ?? err).slice(0, 120)}`); }
+  cameOf.clear(); // this compare brought them current
   if (done.kind === 'follow' || done.kind === 'refresh') { applied.compares++; if (done.fetched === 0) applied.comparesClean++; else applied.repaired += done.fetched; }
   const later = applyLog.filter((e) => Number(e.get(1)) >= at).sort((a, b) => Number(a.get(1)) - Number(b.get(1)));
   applyLog.splice(0, applyLog.length, ...later);
@@ -1214,8 +1224,10 @@ function syncAnswer(sock, n, refused, bytes) {
   hearing();
   turnsSeen();
   // APPLY: the entries at or after the version the hashes are at were applied again (`replayAfter`), so a follow is
-  // behind only when one of them was not, or this Soul's own change is not held yet (its entry still to come).
-  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (applyBroken || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST : followsAgain({ at: atNow(), owed, again }));
+  // behind only when one of them was not, or this Soul's own change is not held yet (its entry still to come). It is
+  // followed again only for a command that waits on it (souls#7611: chasing a lagging seal every 250 ms for each own
+  // change was most of a busy Soul's compares); otherwise the next compare, within APPLY_COMPARE_MS, brings it.
+  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (applyBroken || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST && waiters.length > 0 : followsAgain({ at: atNow(), owed, again }));
   // A waiter is owed the version the newest entry or receipt named when it asked (`need`), not one named since: in a
   // busy world `owed` moves on during every follow, and chasing it held each command until its refresh gave up.
   for (const w of waiters) { if (behind && (APPLY ? applyBroken || !holds(w.need) : sequenceOf(copyVersion) < w.need)) carried.push(w); else w(true); }
