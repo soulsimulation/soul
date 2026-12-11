@@ -1,7 +1,9 @@
-// Every client-eval runner that starts a world stops it however the run ends: on SIGINT or SIGTERM (Ctrl-C, a killed
+// Client-eval runners stop their worlds on handled signals and JS exits: on SIGINT or SIGTERM (Ctrl-C, an interrupted
 // run) each stop registered here runs, newest first, and the process then exits 130 or 143; on any other exit (an
 // uncaught error, `process.exit`) each one's quick stop, a signal sent at once, still reaches what it started. Without
-// this a run killed half way left its worldd and gatewayd running.
+// this a run interrupted half way left its worldd and gatewayd running.
+// In-process handlers cannot clean up after forcible termination: SIGKILL, or Node's external kill on Windows.
+// Windows signal-handler coverage does not establish cleanup after such an external termination.
 //
 //   const off = atEnd(stop, quick)   stop: async, the full stop; quick: sync, a signal to the same processes
 //   off()                            once the runner has stopped them itself

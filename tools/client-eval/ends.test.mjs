@@ -1,11 +1,11 @@
-// A runner that starts a world stops it however the run ends (`ends.mjs`), and waits on a creator's copy's own ready
+// A runner stops its world on handled signals and JS exits (`ends.mjs`), and waits on a creator's copy's own ready
 // signal (`search/run.mjs` `creatorCopyReady`), failing by name when the world kit is missing (`kitMissing`).
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, test } from 'node:test';
+import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { creatorCopyReady, kitMissing } from './search/run.mjs';
 
@@ -13,19 +13,19 @@ const RUNNER = pathToFileURL(join(import.meta.dirname, 'search/run.mjs')).href;
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const until = async (f, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { if (f()) return true; await new Promise((r) => setTimeout(r, 50)); } return f(); };
 
-/** A runner in a child process: it starts a long program as a world's are started (`run`), prints its pid
- *  (`kid <pid>`), then `then`. */
-function runner(then) {
+/** A native Node child reports its native PID. A shell's $$ can be an MSYS PID on Windows. */
+function runner(t, then) {
+  const program = 'console.log(process.pid); setInterval(() => {}, 1000);';
   const code = `import { run } from ${JSON.stringify(RUNNER)};
-const { m } = await run('sh', ['-c', 'echo $$; exec sleep 300'], /^(\\d+)\\n/);
+const { m } = await run(process.execPath, ['-e', ${JSON.stringify(program)}], /^(\\d+)\\r?\\n/);
 console.log('kid', m[1]);
 ${then}`;
-  const p = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
   let out = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { out += d; });
   const ended = new Promise((ok) => p.on('exit', (c, s) => ok({ code: c, signal: s })));
-  after(() => { const k = Number(/kid (\d+)/.exec(out)?.[1]); if (k) try { process.kill(k, 'SIGKILL'); } catch { /* gone */ } p.kill('SIGKILL'); });
+  t.after(() => { const k = Number(/kid (\d+)/.exec(out)?.[1]); if (k) try { process.kill(k, 'SIGKILL'); } catch { /* gone */ } p.kill('SIGKILL'); });
   return { p, ended, out: () => out };
 }
 
@@ -35,24 +35,36 @@ async function childOf(r) {
   return Number(/kid (\d+)/.exec(r.out())?.[1]);
 }
 
-test('a runner killed half way (SIGTERM) stops what it started, then exits 143', async () => {
-  const r = runner(`await new Promise(() => {});`);
-  const kid = await childOf(r);
-  assert.ok(kid && alive(kid), `the runner's program runs: ${r.out()}`);
-  r.p.kill('SIGTERM');
-  const end = await r.ended;
-  assert.equal(end.code, 143, `exits as a SIGTERM does: ${JSON.stringify(end)} ${r.out()}`);
-  assert.ok(await until(() => !alive(kid), 5_000), 'the program it started is stopped');
-});
+// Node on Windows force-terminates a target of subprocess.kill(SIGTERM/SIGINT), without JS handlers.
+// IPC here tests only the registered handler there; POSIX exercises the actual external signal as before.
+// A forcible Windows kill (or POSIX SIGKILL) is outside this helper's in-process cleanup guarantee.
+for (const [signal, code] of [['SIGTERM', 143], ['SIGINT', 130]]) {
+  test(`${signal} ${process.platform === 'win32' ? 'handler (IPC delivery only)' : 'from outside the runner'} stops its program, then exits ${code}`, async (t) => {
+    const r = runner(t, `process.on('message', (signal) => process.emit(signal, signal));`);
+    const kid = await childOf(r);
+    assert.ok(kid && alive(kid), `the runner's native program runs: ${r.out()}`);
+    if (process.platform === 'win32') r.p.send(signal);
+    else r.p.kill(signal);
+    const end = await r.ended;
+    assert.equal(end.code, code, `handler's exit: ${JSON.stringify(end)} ${r.out()}`);
+    assert.ok(await until(() => !alive(kid), 5_000), 'the program it started is stopped');
+  });
+}
 
-test('a runner that ends on an error still stops what it started', async () => {
-  const r = runner(`setTimeout(() => { throw new Error('half way'); }, 300); await new Promise(() => {});`);
-  const kid = await childOf(r);
-  assert.ok(kid && alive(kid), r.out());
-  const end = await r.ended;
-  assert.equal(end.code, 1, r.out());
-  assert.ok(await until(() => !alive(kid), 5_000), 'the program it started is stopped');
-});
+for (const [name, command, code] of [
+  ['an uncaught error', "throw new Error('half way')", 1],
+  ['process.exit', 'process.exit(23)', 23],
+]) {
+  test(`a runner ending through ${name} stops its native program`, async (t) => {
+    const r = runner(t, `process.on('message', () => { ${command}; });`);
+    const kid = await childOf(r);
+    assert.ok(kid && alive(kid), r.out());
+    r.p.send('end'); // only after the parent has observed the live program; no timing race
+    const end = await r.ended;
+    assert.equal(end.code, code, r.out());
+    assert.ok(await until(() => !alive(kid), 5_000), 'the program it started is stopped');
+  });
+}
 
 test("a creator's copy is waited for by its ready signal, however long its sync, and a daemon that cannot start fails by name", async () => {
   const answers = (list) => { let k = 0; return async () => list[Math.min(k++, list.length - 1)]; };

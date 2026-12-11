@@ -129,7 +129,7 @@ export function failure(r) {
 // ---- The world -----------------------------------------------------------------------------------------------------
 
 const procs = [];
-/** Starts a program the run owns: stopped with the run however it ends (`../ends.mjs`). */
+/** Starts a program the run owns: stopped on the handled signals and exits documented in `../ends.mjs`. */
 export function run(path, args, ready, opts = {}) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', ...opts.env } });
   procs.push(p);
