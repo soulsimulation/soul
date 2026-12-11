@@ -9,6 +9,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { allFields, childrenOf, decode, entryKind, idText, plainKind } from '../brief/copy.mjs';
+import { worldPins } from '../creator/taken.mjs';
 
 /**
  * The `souls-entry/1` entries in `dir`, by kind name; none if the folder is missing. Unreadable files are skipped.
@@ -35,10 +36,16 @@ export function kindsIn(dir, body) {
  * `souls:kind` node at a root; field 2 the record's bytes, `souls-entry/1`), as the world's loader reads them
  * (`replica::kinds::defined`). A thing's row names its creator kind by that full name (`rowsOf`'s `entry`), so two
  * revisions of one kind never lend each other their forms or state. The plain name also finds a record while only one
- * revision of it is defined.
+ * revision of it is defined. Empty release markers borrow a served entry only under the exact pin the world's
+ * kinds text authorizes (`pins`); they never count as authored records or make another plain-name alias.
  */
-export function definedIn(copy) {
+export function definedIn(copy, entries = {}, pins = {}) {
   const kinds = {}, plains = {};
+  const served = new Map();
+  for (const full of Object.keys(pins)) {
+    const name = plainKind(full);
+    served.set(name, served.has(name) ? null : full);
+  }
   if (!copy) return kinds;
   for (const h of Object.values(JSON.parse(copy.roots()))) {
     const root = copy.record(h);
@@ -50,6 +57,14 @@ export function definedIn(copy) {
       if (plainKind(m.get(2)) !== 'souls:kind') continue;
       const f = allFields(copy, m), b = f.get(2) ?? f.get(2n), full = f.get(1) ?? f.get(1n);
       if (!(b instanceof Uint8Array) || typeof full !== 'string') continue;
+      // #7848: a release-added pin has no authored bytes. Its rules live in the world's served entries, but only
+      // the world's exact current pin (including an explicit adopted pin) authorizes that association. An unknown
+      // historical marker never borrows the newest entry merely because its plain name matches.
+      if (b.length === 0) {
+        const name = plainKind(full), e = entries[name];
+        if (served.get(name) === full && e?.kind === name) kinds[full] = e;
+        continue;
+      }
       try {
         const e = JSON.parse(Buffer.from(b).toString('utf8'));
         if (e?.format !== 'souls-entry/1' || typeof e.kind !== 'string' || plainKind(full) !== e.kind) continue;
@@ -63,8 +78,18 @@ export function definedIn(copy) {
 }
 
 /** Every kind entry this Soul holds: the world's, from `dir`, and the creator's own from the copy (`definedIn`). */
-export function kindsHeld(dir, copy, body) {
-  return { ...definedIn(copy), ...kindsIn(dir, body) };
+export function kindsHeld(dir, copy, body, pins = {}) {
+  const entries = kindsIn(dir, body);
+  return { ...definedIn(copy, entries, pins), ...entries };
+}
+
+/** Exact pins published by this world, parsed by its library; absent or unreadable text authorizes no aliases. */
+export function servedPins(dir, world, readKinds) {
+  if (!/^[\w-][\w.-]*$/.test(world ?? '')) return {};
+  try {
+    const text = readFileSync(join(dir, `${world}.kinds`), 'utf8');
+    return worldPins(JSON.parse(readKinds(text)), text);
+  } catch { return {}; }
 }
 
 const plain = (v) => (typeof v === 'bigint' ? Number(v) : v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);

@@ -8,8 +8,8 @@
 // and the pairing still succeeds.
 // Then it fetches the world's kind entries into `<home>/kinds/` from the gateway (#3760, `refreshEntries`), which
 // the daemon does again at each sign-in, so a restarted or changed world's kinds reach the client's own checks. A
-// world's creator also gets the world's kinds text, `<home>/kinds/<world>.kinds` (`refreshKindsText`, #1960), which
-// its edits are checked against: without it every library kind is `edit.kind-unknown`.
+// paired client also gets the world's kinds text, `<home>/kinds/<world>.kinds` (`refreshKindsText`, #1960, #7848):
+// creators check edits against it, and Souls use its exact pins to resolve release-added kind markers.
 //
 //   node v2/client/src/pair/pair.mjs --directory <origin> --world <key> --gateway <ws url> --device <name>
 //        --label <agent label> [--soul <grant> | --creator <creator grant>] [--force] [--advert <url of world.json>]
@@ -154,7 +154,7 @@ export function noReachServed(home, world) {
 }
 
 /**
- * The world's kinds text for its creator (#1960): the gateway's `GET /v2/kinds` (the world's `world.kinds`, written at
+ * The world's kinds text (#1960, #7848): the gateway's `GET /v2/kinds` (the world's `world.kinds`, written at
  * each start) into `<home>/kinds/<world>.kinds`, where the creator's checks read it (`daemon.mjs` `kindsText`), sent
  * with the tag of the copy kept (`<home>/kinds/.kinds-<world>.json`), so an unchanged world sends nothing. Resolves to
  * `{changed}`; rejects on a refusal.
@@ -301,14 +301,14 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       if (!r.ok && r.status !== 404) failed[what] = `${what}-${r.status}`;
       return r;
     };
-    // #3760: the world's kinds, so the client's own checks know them; #1960: a creator's edits are checked against
-    // the world's kinds text. A daemon started the moment the token was kept may fetch the same kinds at its sign-in
+    // #3760: the world's entries; #1960/#7848: its exact pins, for creator checks and release-added Soul actions.
+    // A daemon started the moment the token was kept may fetch the same kinds at its sign-in
     // (first run, 0.135): each writer renames through its own temporary names, so neither trips the other.
     const [history, worldName, fetched, text, profile] = await Promise.allSettled([
       historyOf({ gateway, directory, world, advert, get: watched('history') }),
       worldNameOf(directory, world, { get: watched('world-name') }),
       refreshEntries({ home, world, gateway, token: got.token }),
-      got.grant.startsWith('creator-') ? refreshKindsText({ home, world, gateway, token: got.token }) : null,
+      refreshKindsText({ home, world, gateway, token: got.token }),
       // The Soul's name on its owner's page; the Soul is paired whether or not the directory took it.
       name ? post('/v1/pair/profile', { token: got.token, name }) : null,
     ]);
@@ -317,7 +317,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     // A timed-out fetch's DOMException has a numeric code: only a refusal's name is passed on.
     const why = (e, what) => typeof e?.code === 'string' ? e.code : `${what}-${e?.name === 'TimeoutError' ? 'timeout' : 'unreachable'}`;
     const entries = fetched.status === 'fulfilled' ? fetched.value.entries : { failed: why(fetched.reason, 'entries') };
-    const kinds = !got.grant.startsWith('creator-') ? undefined : text.status === 'fulfilled' ? 'kept' : { failed: why(text.reason, 'kinds') };
+    const kinds = text.status === 'fulfilled' ? 'kept' : { failed: why(text.reason, 'kinds') };
     const named = !name ? undefined : profile.status === 'rejected' ? { failed: 'profile-unreachable' }
       : profile.value?.profile?.name ? 'kept' : { failed: profile.value?.refused ?? 'profile' };
     // R19: the folder's guide names who lives here now. The Soul is paired whether or not the guide could be written.

@@ -198,7 +198,7 @@ import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../che
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
 import { afarFor, afarOf, satInOf } from './afar.mjs';
-import { definedIn, kindsHeld, stateOf } from '../check/state.mjs';
+import { definedIn, kindsHeld, servedPins, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
 import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
 import { actWords, nearestOffers, offerNamed } from '../check/offers.mjs';
@@ -1303,7 +1303,7 @@ function refreshKinds() {
   refreshEntries({ home, world: seat.world, gateway: seat.gateway, token: seat.token })
     .then((r) => { if (r.changed) log(`kinds: ${r.entries} entries from the world, ${r.written} changed`); })
     .catch((e) => log(`kinds: not fetched (${e.code ?? 'unreachable'}: ${String(e.message ?? e).slice(0, 160)})`));
-  if (seat.grant.actor !== 'creator') return;
+  // #7848: Souls also need the world's exact pins to resolve release-added kind markers.
   refreshKindsText({ home, world: seat.world, gateway: seat.gateway, token: seat.token })
     .then((r) => { if (r.changed) log('kinds: the world\'s kinds text'); })
     .catch((e) => log(`kinds text: not fetched (${e.code ?? 'unreachable'})`));
@@ -2025,7 +2025,9 @@ function heldKinds() {
     const rows = [...rowsOf(copy).values()], me = rows.find((r) => r.id === ME || r.soul === ME);
     // #6449: the world's own words for its kinds (the root's field 110), read by `find` as each kind's card synonyms
     const said = rows.find((r) => r.parent === null && r.kindWords)?.kindWords ?? null;
-    const kinds = { ...definedIn(copy), ...folderKinds(dir, me?.kind) };
+    const entries = folderKinds(dir, me?.kind);
+    const pins = pinsKept.get([dir, stamp, seat.world], () => servedPins(dir, seat.world, wire.editKinds));
+    const kinds = { ...definedIn(copy, entries, pins), ...entries };
     // The same entries (the folder's files, the body's kind, and the creator kinds by their full names, which name their
     // bytes) give the same object back, so the state's memo of records holds across a changed copy; and so do the same
     // world's words for them, so `find`'s index (kept per kinds object) is not built again.
@@ -2035,7 +2037,7 @@ function heldKinds() {
   });
 }
 const kindsSame = { sig: null, kinds: null }, worldWords = keptWorldWords();
-const kindsKept = keptOne(), stateKept = keptOne(), stateMemo = {}, folderKinds = keptKinds();
+const kindsKept = keptOne(), pinsKept = keptOne(), stateKept = keptOne(), stateMemo = {}, folderKinds = keptKinds();
 /** The rules' state of the copy for this Soul (`stateOf`), kept while the copy's roots and the kinds are the same; when
  *  a sync changed the copy, only the records it changed are read again (`stateMemo`). */
 const heldState = (kinds) => stateKept.get([copy.roots(), kinds], () => stateOf(copy, kinds, ME, stateMemo));
