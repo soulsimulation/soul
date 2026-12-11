@@ -97,7 +97,7 @@ const OWN_FLAGS = {
   follow: ['--gap'],
   listen: ['--follow'],
   now: ['--clear'],
-  pair: ['--name', '--within', '--another', '--move'],
+  pair: ['--name', '--within', '--another', '--move', '--look'],
   part: ['--on', '--from', '--out', '--go', '--joins', '--via'],
   pending: ['--check'],
   plan: ['--ends', '--skip'],
@@ -338,6 +338,13 @@ export function requestOf(argv, env = process.env) {
   if (op === 'pair') {
     const n = rest.indexOf('--name');
     if (n >= 0) { req.name = rest[n + 1]; rest.splice(n, 2); }
+    // souls#7561: the look a new Soul is born wearing (a preset or a params file, as `look set` takes it)
+    const l = rest.indexOf('--look');
+    if (l >= 0) {
+      const value = rest[l + 1], missing = value === undefined || value.startsWith('--');
+      req.look = missing ? '' : value;
+      rest.splice(l, missing ? 1 : 2);
+    }
     // souls#6416: `--wait` waits here for the answer (`--within`, as start takes it) and starts the Soul; `--another`
     // asks for one more Soul in a world where this home has one already.
     const w = rest.indexOf('--within');
