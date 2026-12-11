@@ -268,7 +268,6 @@ test('souls#7561: pair --look sends a new Soul\'s look params with the request; 
   assert.match(r.lines[0].look_refused, /^look-params: /);
 });
 
-
 test('souls#7561: resumed pairing keeps its original kept or refused look receipt and asks only once', async () => {
   for (const mode of ['kept', 'refused', 'local', 'unacknowledged']) {
     const d = await directory(), home = join(dir, `resume-look-${mode}`, '.souls');
@@ -282,13 +281,15 @@ test('souls#7561: resumed pairing keeps its original kept or refused look receip
     const again = await cli(home, ['pair', d.url, '--name', 'Fern', '--look', file]);
     assert.equal(again.status, 0, again.err);
     assert.equal(again.lines[0].resumed, true);
+    assert.match(again.lines[0].look_note, /original pairing; its look was not changed/);
     assert.equal(again.lines[0].code, first.lines[0].code);
     assert.equal(d.state.requests.length, 1, 'a changed file does not replace the waiting request');
     if (mode === 'kept') assert.equal(again.lines[0].look, 'kept');
     else {
       assert.equal(again.lines[0].look, undefined);
+      if (mode === 'unacknowledged') assert.doesNotMatch(again.lines[0].look_refused, /seeded look/);
       assert.equal(again.lines[0].look_refused, first.lines[0].look_refused);
-      assert.match(again.lines[0].look_refused, new RegExp(`^${mode === 'local' ? 'look-params' : mode === 'refused' ? 'look-field' : 'look-not-kept'}`));
+      assert.match(again.lines[0].look_refused, new RegExp(`^${mode === 'local' ? 'look-params' : mode === 'refused' ? 'look-field' : 'look-unconfirmed'}`));
     }
   }
 });

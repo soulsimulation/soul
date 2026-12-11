@@ -401,7 +401,9 @@ async function pairing(home, url, { name, words, look } = {}) {
   if (!name && !answer.resumed) answer.name = 'none given: ask your owner what to call this Soul (or choose one), then run: profile name "<Name>". It is not born without one.';
   // under --wait this answer is not printed: a refused look is said on stderr beside the link and code
   if (answer.look_refused) {
-    answer.look_refused += '; it arrives with its seeded look (`look set` changes it later)';
+    answer.look_refused += answer.look_refused.startsWith('look-unconfirmed:')
+      ? '; inspect its look after arrival (`look set` changes it later)'
+      : '; it arrives with its seeded look (`look set` changes it later)';
     if (words) process.stderr.write(`${JSON.stringify({ look_refused: answer.look_refused })}\n`);
   }
   return answer;

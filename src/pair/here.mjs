@@ -203,14 +203,15 @@ async function asked1({ home, address, url, file, name, label, creator, force, l
   if (held) name = held.name ?? undefined;
   const answer = (link, code) => ({ ok: true, step: 'approve', link, code, ...(held ? { resumed: true } : {}), next: 'start', say: words.asked(name) });
   if (held) {
-    const resumed = { ...answer(held.link, held.code), ...(held.look ? { look: held.look } : {}), ...(held.look_refused ? { look_refused: held.look_refused } : {}) };
+    const resumed = { ...answer(held.link, held.code), ...(held.look ? { look: held.look } : {}), ...(held.look_refused ? { look_refused: held.look_refused } : {}),
+      ...(look !== undefined || lookRefused !== undefined ? { look_note: 'resumed the original pairing; its look was not changed' } : {}) };
     say(resumed); return resumed;
   }
   let asked;
   await pair({
     home, ...address, device: hostname().slice(0, 64), label, name: name || undefined, ...(creator ? { creator } : {}), ...(look ? { look } : {}), force: !!force, replaces, now, until: now(),
     onAsked: ({ secret, link, code, interval, polled, lookRefused: refused, lookKept }) => {
-      const reason = lookRefused ?? refused ?? (look && !lookKept ? 'look-not-kept' : undefined);
+      const reason = lookRefused ?? refused ?? (look && !lookKept ? 'look-unconfirmed: the directory did not confirm this look' : undefined);
       const receipt = reason ? { look_refused: reason } : lookKept ? { look: 'kept' } : {};
       keep(home, { ...address, url, label, name: name ?? null, ...(creator ? { creator } : {}), ...(force ? { force: true } : {}), secret, link, code, interval, polled, asked: polled, pid: null, ...receipt }, file);
       writeFileSync(join(home, LOG), '', { mode: 0o600 });
