@@ -25,6 +25,7 @@
 // - worlds by URL/empty-home guide: import world collision refuses below; home guide creation is R17, unchanged.
 // - #1137 memory gitignore: not applicable to these commands; they do not initialize or repair gitignore.
 // - #1137 owner gitignore bytes: not applicable; these commands never write gitignore.
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -61,7 +62,7 @@ function fixture(t, ids = [A, B]) {
   return { dir, home };
 }
 async function cli(home, args, { cwd = dirname(home), entry = CLI, extra = {} } = {}) {
-  const child = spawn(process.execPath, [entry, ...args], { cwd, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, ...extra } });
+  const child = spawn(process.execPath, [entry, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, ...extra } });
   let out = '', err = '';
   child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { err += d; });
   const code = await new Promise((ok) => child.on('close', ok));
@@ -215,7 +216,7 @@ fs.writeFileSync = (file, ...args) => {
 syncBuiltinESMExports();\n`);
   const launch = (role, out) => {
     const stage = join(dir, `${role}.stage`), release = join(dir, `${role}.release`);
-    const child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, CLI, 'export', A, '--out', out], { env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, MOVE_ROLE: role, MOVE_OUT: out, MOVE_STAGE: stage, MOVE_RELEASE: release } });
+    const child = spawn(process.execPath, ['--import', pathToFileURL(preload).href, CLI, 'export', A, '--out', out], { env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, MOVE_ROLE: role, MOVE_OUT: out, MOVE_STAGE: stage, MOVE_RELEASE: release } });
     let stdout = '', stderr = '';
     child.stdout.on('data', (d) => { stdout += d; }); child.stderr.on('data', (d) => { stderr += d; });
     const job = { stage, release, child, ended: false };

@@ -4,6 +4,7 @@
 // daemon command parses with its flags; every command the skill taught before the split is taught in exactly one
 // home; a refusal a page explains names it. No world, no daemon.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -60,7 +61,7 @@ const HOME = {
   upkeep: ['doctor', 'import', 'quit', 'version'], // souls#6570: import's home form, from doctor's home-elsewhere
   safety: ['feedback', 'report'],
 };
-const FAMILY = { dashboard: 'account', wakes: 'time', parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake',
+const FAMILY = { dashboard: 'account', looks: 'account', wakes: 'time', parts: 'carry', build: 'carry', 'away-turn': 'away', 'away-setup': 'away', harnesses: 'awake',
   director: 'awake', 'director-turn': 'awake', 'director-notes': 'awake', ...Object.fromEntries(HARNESS_PAGES.map((p) => [p, 'awake'])) };
 // K53 (#6205): the director's pages name commands that K51 (`cast`, #6203) and K52 (`turn`, `direct`, #6204) add.
 // Until one lands it counts as a command the client has; once it does, the check below holds it like any other.
@@ -71,7 +72,7 @@ const TAUGHT_BEFORE = ['ack', 'act', 'automation', 'batch', 'calendar', 'can', '
 const LEFT = ['events', 'reflex', 'schedule', 'wait', 'wake'];
 
 // souls#6426: the limits of the tree (help/README.md section 1). `served/instructions.md` holds its own (#6413).
-const LIMITS = { start: 2000, approve: 1500, awake: 2500, wakes: 2500 };
+const LIMITS = { start: 2000, approve: 1500, awake: 2500, wakes: 2500, looks: 16000 };
 const limitOf = (page) => LIMITS[page] ?? (page.startsWith('harness/') ? 1800 : 2500);
 
 test('the core is at most 3,500 bytes; its index at most 14 lines of at most 100 bytes; with help start, at most 5,500', () => {
@@ -143,6 +144,15 @@ test('every index line has its page and every indexed page its line; each page i
   assert.ok(namedBy('harness', [...INDEXED, 'start']), 'help harness is named by a first page');
   for (const p of SECOND.filter((x) => x !== 'start')) assert.ok(namedBy(p, [...INDEXED, 'start']) || namedBy(p, HARNESS_PAGES), `help ${p} is named by an indexed page's See also`);
   for (const [name, text] of [['core', core], ...Object.entries(pages)]) assert.doesNotMatch(text, /schedule-wake/, `${name}: help schedule-wake is gone (souls#6425)`);
+});
+
+// souls#7428: `help looks` is a short procedure and the look catalogue, generated in soulsimulation/souls by
+// `tools/humanoid/look-catalogue.mjs --write` between its markers; the procedure holds the ordinary page limit.
+test('help looks: its procedure at most 2,500 bytes, the generated catalogue between its markers', () => {
+  const text = pages.looks, a = text.indexOf('<!-- catalogue:start -->'), b = text.indexOf('<!-- catalogue:end -->');
+  assert.ok(a > 0 && b > a, 'both markers, in order');
+  assert.ok(bytes(text.slice(0, a) + text.slice(b)) <= 2500, `procedure: ${bytes(text.slice(0, a) + text.slice(b))} bytes`);
+  assert.match(text.slice(a, b), /## Settings[\s\S]*## Colour names/, 'the catalogue is in it');
 });
 
 test('every command the core and the pages write exists, and each daemon command parses with its flags', () => {
@@ -293,7 +303,7 @@ test('souls#6427 A1: help harness prints the page of the app it runs in; help ha
   for (const h of HARNESSES) assert.equal(pageOf(`harness ${h.page}`), `harness/${h.page}`);
   assert.equal(pageOf('harness nowhere'), null);
   assert.equal(harnessOf({ GEMINI_CLI: '1' }).page, 'gemini');
-  const env = { ...process.env, SOULS_COMMAND: 'node ~/souls/soul.mjs' };
+  const env = { ...process.env, HOME: TEST_HOME, SOULS_COMMAND: 'node ~/souls/soul.mjs' };
   for (const k of HARNESSES.flatMap((h) => h.env)) delete env[k];
   const souls = join(client, 'src/cli/souls.mjs');
   const printed = (extra, ...words) => spawnSync(process.execPath, [souls, 'help', ...words], { env: { ...env, ...extra }, encoding: 'utf8' }).stdout;

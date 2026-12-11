@@ -5,6 +5,7 @@
 // failing operation and a fix. No command's output, the daemon's log or its trace holds the token (A5). Run from v2/
 // after `cargo build -p gatewayd -p worldd --locked`, with replica's wasm-bindgen package in target/wasm-load/pkg.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -87,7 +88,7 @@ function run(bin, args, ready) {
 /** One run of the creator's command; its answer. Asynchronous: the relay runs in this process. */
 function god(...args) {
   return new Promise((ok) => {
-    execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => {
+    execFile(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => {
       printed.push(stdout);
       ok(JSON.parse(stdout.trim().split('\n').at(-1)));
     });
@@ -97,7 +98,7 @@ function god(...args) {
 /** One run of the Soul's thin command (`souls.mjs`) in the Soul's home; its answer. */
 function soul(...args) {
   return new Promise((ok) => {
-    execFile(process.execPath, [SOULS, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: soulHome, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => {
+    execFile(process.execPath, [SOULS, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: soulHome, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => {
       printed.push(stdout);
       ok(JSON.parse(stdout.trim().split('\n').at(-1)));
     });

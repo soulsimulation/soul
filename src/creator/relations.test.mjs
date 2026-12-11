@@ -179,3 +179,31 @@ test('souls#6804: --inside a room of a building of two storeys: in that room, th
   // a name that is no room or place: refused, nothing placed
   assert.throws(() => upstairs('place', 'eden:lamp_post', '--inside', 't-27'), (e) => e.code === 'relation-unknown');
 });
+
+test('place --in a thing with neither --at nor --slot takes its first free slot that admits it, or is refused by name (souls#7503)', () => {
+  const world = {
+    nodes: [
+      { id: 'a-1', kind: 'souls:room', parent: 'a-0', at: [0, 0, 0] },
+      { id: 'a-3', kind: 'r2:table', parent: 'a-1', at: [0, 0, 0] },
+      { id: 'a-4', kind: 'souls:item', parent: 'a-3', slot: 0 },
+      { id: 'a-5', kind: 'r2:rack', parent: 'a-1', at: [2000, 0, 0] },
+    ],
+    kinds: { 'r2:table@00': { slots: { 0: ['thing'], 1: ['body'], 2: ['lamp'], 3: ['thing'] } }, 'r2:rack@00': { slots: { 0: ['body'], 1: ['books'] } } },
+  };
+  const of = (...a) => { const r = requestOf(a); return r.relation ? resolve(r.req, r.relation, world).ops[0] : r.req.ops[0]; };
+  assert.deepEqual(of('place', 'lamp', '--in', 'a-3'), { op: 'place', name: 1, kind: 'lamp', in: 'a-3', slot: 2 }, 'slot 0 held, 1 a body\'s: 2 admits a lamp');
+  assert.equal(of('place', 'cup', '--in', 'a-3').slot, 3, 'a cup: 2 admits lamps only');
+  assert.deepEqual(of('place', 'lamp', '--in', 'a-1'), { op: 'place', name: 1, kind: 'lamp', in: 'a-1' }, 'a room has no slots: its origin, as before');
+  assert.deepEqual(of('place', 'lamp', '--in', 'a-9'), { op: 'place', name: 1, kind: 'lamp', in: 'a-9' }, 'not on the copy: sent as asked, for the world to answer');
+  assert.deepEqual(of('place', 'lamp', '--in', 'a-3', '--at', '1,0,0'), { op: 'place', name: 1, kind: 'lamp', in: 'a-3', at: [1000, 0, 0] }, '--at: no slot chosen');
+  assert.equal(of('place', 'lamp', '--in', 'a-3', '--slot', '1').slot, 1, '--slot as asked');
+  const refused = (...a) => { try { of(...a); } catch (e) { return e; } assert.fail('not refused'); };
+  for (const words of [['--in', 'a-5'], ['--on', 'a-5']]) {
+    const e = refused('place', 'cup', ...words);
+    assert.equal(e.code, 'place.no-free-slot');
+    assert.deepEqual(e.tried, [{ slot: 0, not: 'admits body' }, { slot: 1, not: 'admits books' }]);
+    assert.match(e.message, /a-5 \(r2:rack\) has no free slot for it: 0 admits body; 1 admits books/);
+  }
+  world.nodes.push({ id: 'a-6', kind: 'souls:item', parent: 'a-3', slot: 2 }, { id: 'a-7', kind: 'souls:item', parent: 'a-3', slot: 3 });
+  assert.deepEqual(refused('place', 'lamp', '--in', 'a-3').tried.map((t) => t.not), ['held', 'admits body', 'held', 'held']);
+});

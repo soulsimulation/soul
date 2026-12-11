@@ -109,10 +109,19 @@ after(async () => {
 });
 
 /** A person's computer: their home folder, the world their client came from. Commands run as an agent runs them. */
+/**
+ * souls#7567: on Windows a person's commands run with the session's own variables (SystemRoot, PSModulePath,
+ * LOCALAPPDATA, TEMP, ...), as on any real Windows machine. With PATH and the home alone, each process listing
+ * (PowerShell) took about 44 s on the Windows runner; with the session's, under a second. The home is the person's
+ * own, and nothing of the tester's Souls or minds is passed.
+ */
+const session = () => (process.platform !== 'win32' ? {} : Object.fromEntries(Object.entries(process.env)
+  .filter(([k]) => !/^(SOULS_|BRAIN_|CLAUDE|ANTHROPIC|OPENAI|CODEX|GH_|GITHUB_TOKEN$|HOME$|USERPROFILE$|HOMEDRIVE$|HOMEPATH$)/i.test(k))));
+
 function person(name, world, { checkMs = CHECK_MS } = {}) {
   const home = join(dir, name);
   mkdirSync(home, { recursive: true });
-  const env = { PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', CLAUDECODE: '1', ...(checkMs ? { SOULS_CLIENT_CHECK_MS: String(checkMs) } : {}) };
+  const env = { ...session(), PATH: process.env.PATH, HOME: home, USERPROFILE: home, BRAIN_MODE: 'fake', CLAUDECODE: '1', ...(checkMs ? { SOULS_CLIENT_CHECK_MS: String(checkMs) } : {}) };
   /** A command line as the page writes it: `~/` is the person's home; only node and curl, never through a shell. */
   const sh = (line, { cwd = home, wait = true } = {}) => {
     const [program, ...args] = [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]).map((w) => (w.startsWith('~/') ? join(home, w.slice(2)) : w));
@@ -196,8 +205,18 @@ async function waitFor(f, ms, what) {
  * Live processes whose parent is `pid`, but a Soul's background process (detached, its own session, counted with the
  * others): a listener that moved runs in its own process, with no child running the listener again.
  */
-const children = (pid) => execFileSync('ps', ['-A', '-o', 'ppid=,args='], { encoding: 'utf8', maxBuffer: 256 << 20 }).trim().split('\n')
-  .map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter((m) => m && Number(m[1]) === pid && !/daemon[\\/]daemon\.mjs/.test(m[2])).length;
+const children = (pid) => parents().filter(([ppid, args]) => ppid === pid && !/daemon[\\/]daemon\.mjs/.test(args)).length;
+/** Every live process's parent and command line: `ps` where there is one; on Windows, PowerShell's process table, as
+ *  daemons.mjs `processes` asks it (souls#6616). */
+function parents() {
+  if (process.platform === 'win32') {
+    const script = 'Get-CimInstance Win32_Process | Select-Object ParentProcessId,CommandLine | ConvertTo-Json -Compress';
+    const rows = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 << 20 }).trim() || '[]');
+    return (Array.isArray(rows) ? rows : [rows]).map((r) => [Number(r.ParentProcessId), r.CommandLine ?? '']);
+  }
+  return execFileSync('ps', ['-A', '-o', 'ppid=,args='], { encoding: 'utf8', maxBuffer: 256 << 20 }).trim().split('\n')
+    .map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean).map((m) => [Number(m[1]), m[2]]);
+}
 
 /** The skill where each agent app keeps it, beside the home, as an agent puts it once (the upgrade replaces each in place). */
 function keepSkill(h) {

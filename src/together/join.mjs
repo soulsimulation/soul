@@ -20,7 +20,7 @@
 
 import { roomOnFloor } from '../brief/brief.mjs';
 import { crewNeeds, isCrew, loadOf, slotPoint } from '../carry/carry.mjs';
-import { assemblyLines } from './assembly.mjs';
+import { assemblyLines, assemblyLook } from './assembly.mjs';
 import { activityWord, nameIn } from './members.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 
@@ -93,25 +93,48 @@ function goalSlot(rows, crew, entryOf) {
 }
 
 /**
+ * souls#6498: whether the world runs an activity's members' steps, by the world's own two conditions from entries: the
+ * activity's entry says `state.member_steps.default` is `moves`; or it says `assembly` and the activity's parent is an
+ * assembly (its entry has a slot that admits a thing). Such an activity is joined with one `activity:join` and
+ * nothing else, also with no member yet. A carry on the open ground whose entry says `assembly` is not one.
+ * → {assembly: the parent row, or null} or null
+ */
+export function worldRunOf(rows, row, { kinds = {}, entryOf }) {
+  if (!row?.members || !/_activity$/.test(plainKind(row.kind))) return null;
+  const steps = kinds[plainKind(row.kind).replace(/_activity$/, '')]?.state?.member_steps?.default;
+  const parent = rows.get(row.parent) ?? null;
+  const assembly = parent && Object.values(entryOf(parent)?.slots ?? {}).some((s) => s?.admits === 'thing') ? parent : null;
+  if (steps === 'moves') return { assembly };
+  return steps === 'assembly' && assembly ? { assembly } : null;
+}
+
+/**
  * The open activities near this Soul that it is not in: each activity node of a kind the world serves, with a member
  * (its opener), a free place, within `within` metres; a crew only while it holds no load (none joins a lifted load,
  * `carry-lifted`), stands on the open ground (a crew under a part holds it seated or standing: the review of #5494) and
  * has fewer than its load takes (more is refused at its take, `carry-crew-too-large`). `mine`: this
- * Soul's ids; `metres(id)`: from this Soul (undefined unplaced); `entryOf(row)`: a row's kind entry.
- * → [{id, word, crew, lead, members, places, started, m, need?, slot?}], nearest first
+ * Soul's ids; `metres(id)`: from this Soul (undefined unplaced); `entryOf(row)`: a row's kind entry. souls#6498: an
+ * activity the world runs (`worldRunOf`) is listed also with no member, as a build (`build`: its assembly and how many
+ * of its places are filled); `slotOf(id)`: a node's place number in its parent (from 1).
+ * → [{id, word, crew, lead, members, places, started, m, need?, slot?, build?}], nearest first
  */
-export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at = null, within = JOIN_NEAR_M }) {
+export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at = null, within = JOIN_NEAR_M, slotOf = () => null }) {
   const out = [];
   for (const r of rows.values()) {
-    if (!r.members?.length || !/_activity$/.test(plainKind(r.kind))) continue;
+    if (!r.members || !/_activity$/.test(plainKind(r.kind))) continue;
+    const run = worldRunOf(rows, r, { kinds, entryOf });
+    if (!run && !r.members.length) continue;
     if (r.members.some((m) => mine.includes(m.body) || mine.includes(m.soul))) continue;
     const record = servedOf(served, r.kind), places = placesOf(r, record);
     if (!places.some((p) => p.free > 0)) continue;
-    const m = Math.min(metres(r.id) ?? Infinity, ...r.members.map((x) => metres(x.body) ?? Infinity));
+    const m = Math.min(metres(r.id) ?? Infinity, run?.assembly ? metres(run.assembly.id) ?? Infinity : Infinity, ...r.members.map((x) => metres(x.body) ?? Infinity));
     if (!(m <= within)) continue;
     const crew = isCrew(r.kind);
     const a = { id: r.id, word: activityWord(r.kind) ?? local(record.kind), crew, lead: r.members[0], members: r.members, places, started: Boolean(r.started), m };
-    if (crew) {
+    if (run) {
+      const look = run.assembly && assemblyLook(rows, run.assembly, entryOf(run.assembly), { slotOf, kinds });
+      a.build = { assembly: run.assembly, filled: look?.filled ?? null };
+    } else if (crew) {
       if (childrenOf(rows, r.id).length || !onGround(rows, r)) continue;
       const need = handsOf(rows, r, { kinds, entryOf, at });
       if (need !== null && r.members.length >= need) continue;
@@ -133,7 +156,13 @@ export function toJoinLines(open, wanted, { nameOf, most = TO_JOIN_MOST }) {
   // #5673: a talk's line comes after every activity, crew and wanted step, so it never pushes one out
   const talks = open.filter((a) => a.thing).map((a) => roleLine(a, { nameOf }));
   const lines = open.filter((a) => !a.thing).map((a) => {
-    const who = nameOf(a.lead.body), free = freeText(a.places);
+    const free = freeText(a.places);
+    // souls#6498: an activity the world runs: its members, its filled places and its one join, also with no member
+    if (a.build) {
+      const what = a.build.assembly ? `${a.build.assembly.name ?? 'an assembly'}'s ${a.word}` : a.word, n = a.members.length;
+      return `${what} (${a.id}, ${metresText(a.m)}, ${n} ${n === 1 ? 'member' : 'members'}, ${a.started ? 'started' : 'not started yet'}${a.build.filled ? `, ${a.build.filled}` : ''}) has free places: ${free}: \`join ${a.id}\``;
+    }
+    const who = nameOf(a.lead.body);
     if (a.crew) {
       const what = a.slot ? ` to bring a ${a.slot.kinds.map((k) => local(k).replace(/_/g, ' ')).join(' or ')} to ${a.slot.bayName ?? a.slot.bay}, slot ${a.slot.name}` : '';
       const hands = a.need ? `, ${a.members.length} of ${a.need} hands` : '';
@@ -172,6 +201,8 @@ export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {} 
     const by = row.members.filter((m) => m.role === p.role).map((m) => nameIn(rows, m.body, mine)).join(', ');
     return no('role-taken', `${p.place} by ${by}; free: ${freeText(places) || 'none'}`);
   }
+  // souls#6498: the world runs this one's steps: one `activity:join`, no walk, no start (the world chooses a place `any`)
+  if (worldRunOf(rows, row, { kinds, entryOf })) return { activity: id, word, role: asked === null ? ANY : p.role, place: asked === null ? 'any' : p.place, world_run: true };
   const crew = isCrew(row.kind), out = { activity: id, word, role: p.role, place: p.place, crew };
   if (crew) {
     if (childrenOf(rows, id).length) return no('carry-lifted', `${id} holds its load: nobody joins a lifted load; join it at a set-down`);
@@ -439,7 +470,8 @@ function waitWords(waits, others) {
 }
 
 /**
- * The things with roles near this Soul (#5673), for `look`'s `to_join`: each with its roles, who holds each and the
+ * The things with roles near this Soul (#5673), for `look`'s `to_join`: each with its roles, who holds each (and
+ * `gear`, what each holder is at or holds, souls#7032) and the
  * free places, the role this Soul holds (`mine`), within `within` metres; for a thing whose entry's floor is a link of
  * its own (`floorLink`), who holds it (`floor`: the others' bodies, and whether this Soul does); and its public state
  * as `find` words it (`state`, souls#6867: a band's `playing` and its `tune`), the facts its entry publishes to all,
@@ -448,6 +480,39 @@ function waitWords(waits, others) {
  */
 /** The enum value that means the field holds nothing (souls#6867: a band's `tune` once it stops). */
 const NONE = 'none';
+/** souls#7032: the most holders of one role a line names; the rest are counted. */
+export const HOLDERS_NAMED = 6;
+
+/**
+ * souls#7032: what each holder of a thing's roles is at or holds, as the copy says it: the thing its body sits or
+ * stands in (its parent, when that is a thing or a part and not the thing itself: a player's piano) and the things in
+ * its hands (its children that are things: a guitar). By body id: `{at?: name, holding?: [names]}`.
+ */
+function gearOf(rows, thing, bodies) {
+  const want = new Set(bodies), out = {};
+  if (!want.size) return out;
+  for (const b of want) {
+    const p = rows.get(rows.get(b)?.parent);
+    if (p && p.id !== thing.id && (p.scale === 'thing' || p.scale === 'part')) (out[b] ??= {}).at = p.name;
+  }
+  for (const r of rows.values()) {
+    if (want.has(r.parent) && (r.scale === 'thing' || r.scale === 'part') && !r.members) ((out[r.parent] ??= {}).holding ??= []).push(r.name);
+  }
+  return out;
+}
+
+/** souls#7032: each role's holders as one phrase: `players you at drum 4, Bo at piano 2 and Cy holding guitar 1`, at
+ *  most HOLDERS_NAMED by name, the rest counted; a role nobody holds says nothing. */
+export function holdersText(t, nameOf) {
+  return (t.roles ?? []).filter((r) => r.held.length).map((r) => {
+    const named = r.held.slice(0, HOLDERS_NAMED).map((b) => {
+      const g = t.gear?.[b] ?? {}, what = [g.at && `at ${g.at}`, g.holding && `holding ${andList(g.holding)}`].filter(Boolean).join(' ');
+      return what ? `${nameOf(b)} ${what}` : nameOf(b);
+    });
+    const more = r.held.length - named.length;
+    return `${r.role}${r.held.length > 1 ? 's' : ''} ${more ? `${named.join(', ')} and ${more} more` : andList(named)}`;
+  });
+}
 
 export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, within = JOIN_NEAR_M }) {
   const out = [], from = me ? at(me)?.pos : undefined;
@@ -462,7 +527,7 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     for (const [name, d] of fields) if (d.type === 'enum' && d.default === NONE && st[name] === NONE) delete st[name];
     const state = [...stateWordsOf(st).map((w) => w.said), ...scoresOf(r, entryOf(r))];
     out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state,
-      waits: waitsFor(roles, held), others: othersNear(rows, r.id, { mine, at, within }),
+      waits: waitsFor(roles, held), others: othersNear(rows, r.id, { mine, at, within }), gear: gearOf(rows, r, roles.flatMap((x) => x.held)),
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
   return out.sort((x, y) => x.m - y.m);
@@ -474,14 +539,14 @@ export function roleLine(t, { nameOf }) {
   // #6090: who has the floor, for a thing whose floor is a link of its own (several speakers); none for the lecture's
   const by = t.floor ? [...(t.floor.mine ? ['you'] : []), ...t.floor.by.map(nameOf)] : [];
   const floor = !t.floor ? null : by.length ? `${andList(by)} ${by.length === 1 && !t.floor.mine ? 'has' : 'have'} the floor` : 'the floor is open';
-  // souls#6867: the thing's public state, as `find` words it (a band: `playing, night_train (tune)`)
-  const state = (t.state ?? []).map((x) => `, ${x}`).join('');
+  // souls#6867: the thing's public state, as `find` words it (a band: `playing, night_train (tune)`); souls#7032: then
+  // who holds each role and what each is at or holds (a band's players, each at its instrument)
+  const state = [...(t.state ?? []), ...holdersText(t, nameOf)].map((x) => `, ${x}`).join('');
   // souls#7326: a thing that waits on more required roles than there are other Souls near to take them says so
   if (t.mine && t.waits?.length > (t.others ?? 0)) return `you are the ${t.mine} at the ${t.word} (${t.id}${state}), waiting: ${waitWords(t.waits, t.others ?? 0)}; to go: \`leave ${t.id}\``;
   if (t.mine) return `you are the ${t.mine} at the ${t.word} (${t.id}${state})${floor ? `, ${floor}` : ''}: stay as long as you like; to go: \`leave ${t.id}\``;
-  // every holder of a role but an open one (#6090: the speakers of a panel, each by name; never a hall of listeners)
-  const held = t.roles.filter((r) => r.held.length && (r.most === 1 || !plainTakes(r))).map((r) => `${r.role}${r.held.length > 1 ? 's' : ''} ${andList(r.held.map(nameOf))}`);
-  const said = state + [...held, ...(floor ? [floor] : [])].map((x) => `, ${x}`).join('');
+  // every role's holders are in `state` (souls#7032), a hall of listeners named only up to HOLDERS_NAMED and counted
+  const said = state + (floor ? `, ${floor}` : '');
   const free = roleFree(t.roles), leads = t.roles.filter((r) => r.free > 0 && !plainTakes(r)), any = t.roles.find((r) => r.free > 0 && plainTakes(r));
   if (!free) return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has no free place`;
   const cmds = [...leads.map((r) => `\`join ${t.id} ${r.role}\``), any && `\`join ${t.id}\``].filter(Boolean).join(' or ');
@@ -682,6 +747,9 @@ export function memberNext(rows, id, what, { mine, opened = () => null, entryOf,
   return load && rows.has(load) ? `every hand is in: take it: \`part take ${id} ${load}\`` : null;
 }
 
+/** What a member of an activity the world runs does next: the world walks it to its place and runs its steps. */
+export const WORLD_RUN_NEXT = 'the world walks you to your place and runs the steps: hold `wait`';
+
 /**
  * `join`'s steps, each waited for to its end (`end(request)`: the daemon's answer once its intent ended, as `act
  * --wait`'s): the plan, the walk to the place, the join, and the start when this join fills the last required place.
@@ -692,6 +760,12 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
   const asked = { op: 'join', step: 'plan', activity: req.activity, ...(req.place !== undefined ? { place: req.place } : {}), ...(req.leave ? { leave: true } : {}) };
   let plan = await ask(asked), short = null;
   if (plan?.ok === true && plan.form) return roleSteps(ask, req, end, plan, { sleep }); // #5673: a thing with roles
+  // souls#6498: an activity the world runs: exactly one `activity:join`, waited for to its end; no walk, retry or start
+  if (plan?.ok === true && plan.world_run) {
+    const j = await end({ op: 'join', step: 'take', activity: plan.activity, role: plan.role });
+    return j?.ok === true ? { ok: true, joined: plan.activity, word: plan.word, place: plan.place, next: WORLD_RUN_NEXT }
+      : { ...j, ok: false, joined: false, note: `not joined: ${plan.word} (${plan.activity}) is as it was` };
+  }
   // souls#6477: a leave of an activity, a crew, a conversation or an offer: its own command's leave, always taken
   if (plan?.ok === true && plan.send) {
     const done = await end(plan.send);

@@ -3,6 +3,7 @@
 // geometry.floors (withTops), lists a top over two steps as walk.top-too-high unless a way up is declared, and refuses
 // define.no-solids and define.no-tops before anything is sent. Without the flag, define sends the file's bytes.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -87,7 +88,7 @@ test('define --tops is refused define.no-solids and define.no-tops by the comman
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token: `creator-${'ef'.repeat(16)}-1.${'0'.repeat(64)}` } } } }), { mode: 0o600 });
   chmodSync(join(home, 'credentials.json'), 0o600);
   const god = (...args) => {
-    const r = spawnSync(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: home }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [GOD, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, encoding: 'utf8' });
     return JSON.parse(r.stdout.trim().split('\n').at(-1));
   };
   const noSolids = record(); delete noSolids.geometry.solids_mm;

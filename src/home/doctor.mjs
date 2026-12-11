@@ -30,7 +30,7 @@
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CREDENTIALS, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
-import { reapable } from './daemons.mjs';
+import { processes, reapable } from './daemons.mjs';
 import { historyOf } from '../pair/address.mjs';
 import { call } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
@@ -488,13 +488,26 @@ const plainly = (problems) => (problems.length ? problems.map((p) => p.say).join
 const elsewhereOf = (d) => (d.also?.length ? { also: d.also } : {});
 const alsoSaid = (d) => (d.also?.length ? ` Also: ${d.also.map((a) => a.say).join(' ')}` : '');
 
+/** `list`, read once: its rows (or its error) again on each later call. */
+function once(list) {
+  let got;
+  return (options) => {
+    got ??= (() => { try { return { rows: list(options) }; } catch (e) { return { error: e }; } })();
+    if (got.error) throw got.error;
+    return got.rows;
+  };
+}
+
 /** `doctor [--fix [--drop <world> ...]]`. */
 export async function doctorCommand(home, args = [], options = {}) {
   const fix = args.includes('--fix'), at = args.indexOf('--drop');
   const drop = at < 0 ? [] : args.slice(at + 1).filter((a) => !a.startsWith('--')).flatMap((a) => a.split(',')).filter(Boolean);
   if (drop.length && !fix) return { ok: false, code: 'doctor-usage', detail: 'doctor --fix --drop <world> ...: dropping a world is a repair' };
-  const before = await diagnose(home, options);
-  let reap; try { reap = reapable({ home, ...options }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
+  // souls#7567: one look at the process table for the older homes and what reap would stop (on Windows each look starts
+  // a PowerShell); an unreadable table is said by each, as before.
+  const list = once(options.list ?? processes);
+  const before = await diagnose(home, { ...options, list });
+  let reap; try { reap = reapable({ home, ...options, list }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
   const reaping = reap.daemons?.length || reap.children?.length ? { reap: { ...reap, then: 'reap' } } : {};
   const client = clientSaid(home);
   if (!fix) {

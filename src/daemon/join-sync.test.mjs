@@ -1,6 +1,7 @@
 // R21 (#3594): a real joined Soul must renew hearing even when a pre-birth hash answer reaches it after its receipt.
 // The relay holds just that answer, not the receipt; no discovery command follows the receipt. Run with matching
 // worldd/gatewayd/testworld binaries and replica WASM, as the other daemon integration tests do.
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -195,7 +196,7 @@ test('R21: a held pre-birth sync cannot satisfy the successful join refresh; unr
       .replaceAll(/\/(?:Users|home|private|tmp|var)\/[^\s"'\\]*/g, '<path>');
   };
   const run = (name, args, ready) => new Promise((ok, fail) => {
-    const env = ['worldd', 'gatewayd'].includes(name) ? { ...process.env, SOULS_JOIN_DELIVERY_TRACE: '1' } : process.env;
+    const env = ['worldd', 'gatewayd'].includes(name) ? { ...process.env, HOME: TEST_HOME, SOULS_JOIN_DELIVERY_TRACE: '1' } : process.env;
     const p = spawn(bin(name), args, { stdio: ['ignore', 'pipe', 'pipe'], env }); procs.push(p);
     const child = { name, exit: null, stdout: '', stderr: '', delivery: '' }; children.push(child);
     let out = '';

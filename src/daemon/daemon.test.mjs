@@ -3,6 +3,7 @@
 //   cargo build -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // R6_REPORT=1 prints each drop's time and the memory, for the PR.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -139,7 +140,7 @@ after(async () => {
 
 test('A1: the first command starts it, and it outlives the command that started it', async () => {
   const cli = join(v2, 'src/daemon/client.mjs');
-  const first = spawnSync(process.execPath, [cli, 'status'], { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, SOULS_REPLACED_RETRY_MS: process.env.SOULS_REPLACED_RETRY_MS }, encoding: 'utf8' });
+  const first = spawnSync(process.execPath, [cli, 'status'], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, SOULS_REPLACED_RETRY_MS: process.env.SOULS_REPLACED_RETRY_MS }, encoding: 'utf8' });
   outputs.push(first.stdout, first.stderr);
   const said = JSON.parse(first.stdout);
   assert.equal(said.started, true, first.stdout);

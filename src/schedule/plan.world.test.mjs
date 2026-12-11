@@ -6,6 +6,7 @@
 // `cargo build -p gatewayd -p worldd --locked`, with replica's wasm-bindgen package in target/wasm-load/pkg (or WORLDD,
 // GATEWAYD and SOULS_REPLICA_PKG naming a build).
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -44,7 +45,7 @@ const procs = [];
 let rt;
 
 const cmd = (path, h, args) => new Promise((ok) => {
-  execFile(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: h, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => ok(JSON.parse(stdout.trim().split('\n').at(-1))));
+  execFile(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: h, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => ok(JSON.parse(stdout.trim().split('\n').at(-1))));
 });
 const god = (...args) => cmd(GOD, godHome, args);
 const soul = (...args) => cmd(SOULS, home, args);

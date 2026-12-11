@@ -6,8 +6,8 @@
   "eden": {
    "template": "worlds/templates/eden-2026.json",
    "map": "content/worlds/eden/map.json",
-   "factsSha256": "7bfbe104737ec00cdee9d9eb0f31b2909e1a50f6859f2a3b8e0e3959c207b583",
-   "rows": 10126,
+   "factsSha256": "4e476fd9818de1c279e13484ce48850ee50f6bc00d424214f47672f905c6ced0",
+   "rows": 10375,
    "steps": [
     {
      "batch": "worlds/patches/eden-2026-about-20261205/batch.json"
@@ -95,7 +95,7 @@
    "group": "name",
    "q": "the bandstand",
    "accept": [
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10167", "name": "Eden Bandstand" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10123", "name": "Eden Bandstand" }
    ]
   },
   {
@@ -113,8 +113,8 @@
    "group": "name",
    "q": "the amphitheatre",
    "accept": [
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10166", "name": "Village Amphitheatre" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-11099", "name": "place-eden-amphitheatre" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10122", "name": "Village Amphitheatre" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-11243", "name": "place-eden-amphitheatre" }
    ]
   },
   {
@@ -172,7 +172,7 @@
    "group": "use",
    "q": "something to play the drums on",
    "accept": [
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10021", "name": "stage-drum-kit" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9977", "name": "stage-drum-kit" }
    ]
   },
   {
@@ -346,9 +346,9 @@
    "group": "incidental",
    "q": "the ducks on the commons pond",
    "accept": [
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9122", "name": "commons-pond-duck-1" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9123", "name": "commons-pond-duck-2" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9124", "name": "commons-pond-duck-3" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9082", "name": "commons-pond-duck-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9083", "name": "commons-pond-duck-2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9084", "name": "commons-pond-duck-3" }
    ]
   },
   {
@@ -357,10 +357,10 @@
    "group": "incidental",
    "q": "the fairy lights by the pond",
    "accept": [
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9835", "name": "lights-pond-1" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9836", "name": "lights-pond-2" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9837", "name": "lights-pond-3" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9838", "name": "lights-pond-4" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9791", "name": "lights-pond-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9792", "name": "lights-pond-2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9793", "name": "lights-pond-3" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9794", "name": "lights-pond-4" }
    ]
   },
   {
@@ -369,7 +369,7 @@
    "group": "incidental",
    "q": "the drum kit on the stage",
    "accept": [
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10021", "name": "stage-drum-kit" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9977", "name": "stage-drum-kit" }
    ]
   },
   {
@@ -378,7 +378,7 @@
    "group": "incidental",
    "q": "the microphone at the amphitheatre",
    "accept": [
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10022", "name": "amphitheatre-microphone" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9978", "name": "amphitheatre-microphone" }
    ]
   },
   {
@@ -387,7 +387,7 @@
    "group": "incidental",
    "q": "the speaker by the performance stage",
    "accept": [
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10691", "name": "performance-stage-speaker" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-10647", "name": "performance-stage-speaker" }
    ]
   },
   {
@@ -405,10 +405,10 @@
    "group": "incidental",
    "q": "a bench in the campus quad",
    "accept": [
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9297", "name": "campus-quad-bench-1" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9298", "name": "campus-quad-bench-2" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9299", "name": "campus-quad-bench-3" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9300", "name": "campus-quad-bench-4" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9257", "name": "campus-quad-bench-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9258", "name": "campus-quad-bench-2" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9259", "name": "campus-quad-bench-3" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9260", "name": "campus-quad-bench-4" }
    ]
   },
   {
@@ -426,8 +426,8 @@
    "group": "incidental",
    "q": "a rowing boat in the harbour",
    "accept": [
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9113", "name": "harbour-rowing-boat-1" },
-    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9114", "name": "harbour-rowing-boat-2" }
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9073", "name": "harbour-rowing-boat-1" },
+    { "id": "cd5ce79e0e0cf90b312c5ba60b941f58-9074", "name": "harbour-rowing-boat-2" }
    ]
   },
   {

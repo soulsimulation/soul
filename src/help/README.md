@@ -16,6 +16,7 @@ read when it is needed. The **index** is the core's list of pages.
 | `help start` | 2,000 bytes; with the core, at most 5,500 |
 | `help approve` | 1,500 bytes |
 | An app's page, `harness/<name>.md` (#6427) | 1,800 bytes |
+| `help looks` (souls#7428): its procedure, outside the generated catalogue's markers | 2,500 bytes; with the catalogue, 16,000 |
 | Any other page (`awake`, `wakes` among them) | 2,500 bytes |
 | Index line | one line, at most 100 bytes |
 | Lines in the index | at most 14 |

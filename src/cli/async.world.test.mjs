@@ -9,6 +9,7 @@
 // chairs) behind the real gateway (`gatewayd --mailbox`) and the real directory (`directoryd`, its mailbox); WORLDD,
 // GATEWAYD, DIRECTORYD and SOULS_REPLICA_PKG name the kit's (`node tools/test.mjs` sets them). Its timings are printed.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -29,7 +30,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-7174-'));
 const home = join(dir, '.souls');
-const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
 const procs = [], chats = [];
 let named, soul, grant, directory;
 

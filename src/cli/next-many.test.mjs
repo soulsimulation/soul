@@ -3,6 +3,7 @@
 // chat, as an agent's harness runs them. A plain `next` never takes a Soul another chat waits for; a `next` that names
 // a Soul takes it, and the listener that lost it keeps waiting for the rest; only a listener left with no Soul ends (4).
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -34,7 +35,7 @@ after(async () => {
   await removeDir(dir);
 });
 
-const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
 const lines = (text) => text.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
 /** One chat's `next`, running: `done` resolves with its exit code and its lines. */
 function chat(...args) {

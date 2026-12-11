@@ -4,6 +4,7 @@
 // it away. The world is `worldd gateway-link --creator` (G1b, its toggles world: a lamp beside the body) behind the real
 // gateway (`gatewayd`, I1), as plan.world.test.mjs has it. WORLDD, GATEWAYD and SOULS_REPLICA_PKG name a build.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -42,7 +43,7 @@ const procs = [];
 let rt;
 
 const cmd = (path, h, args) => new Promise((ok) => {
-  execFile(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, SOULS_HOME: h, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => ok(JSON.parse(stdout.trim().split('\n').at(-1))));
+  execFile(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: h, SOULS_REPLICA_PKG: PKG } }, (_, stdout) => ok(JSON.parse(stdout.trim().split('\n').at(-1))));
 });
 const god = (...args) => cmd(GOD, godHome, args);
 const soul = (...args) => cmd(SOULS, home, args);

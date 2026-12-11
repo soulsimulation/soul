@@ -56,6 +56,12 @@ The engine's programs come from `V2_BIN` and `V2_REPLICA_PKG`, else the checkout
 
 ## Where names stand
 
+**Eden re-pinned, 10 December 2026 (souls#7596).** Eden's template changed after 8 December and its rows were
+renumbered: today's Soul's copy has 10,375 rows. The set's accepted Eden rows were moved to today's rows by each
+row's import origin (field 1: every row of the world the set was written for is in today's, under a new id where it
+moved), and its facts hash and row count re-pinned. Today's run, the set's own steps (souls main `d50e328`, client main `0360ed1`, local
+Eden, fake minds): **35 of 40** (name 10, use 8, place 8, incidental 9), with no accepted row's name differing.
+
 Measured 7 December 2026: client main `a209954`; world side souls `37a68ea` (its engine build; main's next commit adds
 world fields 109 and 110, which neither world uses yet). Two runs per world, both alike in every query. Times are from
 a busy laptop (load 9 to 18 on 16 cores): read them as an upper bound.

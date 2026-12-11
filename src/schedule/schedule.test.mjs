@@ -3,6 +3,7 @@
 // gatewayd -p worldd --locked`, with replica's wasm-bindgen package in target/wasm-load/pkg. R15_REPORT=1 prints the
 // delays, for the PR. World-time entries (R15b, #3517) wait for the copy's world clock and are not run here.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -53,7 +54,7 @@ const connected = () => waitFor(async () => (await ask({ op: 'status' }, 30_000)
 const marks = () => JSON.parse(readFileSync(rt.state, 'utf8')).schedule?.marks ?? {};
 const arrivals = () => readFileSync(join(dir, 'world', 'arrivals.txt'), 'utf8').trim().split('\n').filter(Boolean).length;
 const souls = (...args) => promisify(execFile)(process.execPath, [join(here, '../cli/souls.mjs'), ...args],
-  { env: { PATH: process.env.PATH, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } }).then((r) => JSON.parse(r.stdout));
+  { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG } }).then((r) => JSON.parse(r.stdout));
 
 /** Ends the daemon as a crash would: SIGKILL, no clean-up. */
 async function kill() {

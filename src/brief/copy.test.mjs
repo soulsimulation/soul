@@ -8,7 +8,9 @@ import { test } from 'node:test';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { encode } from '../history/day.mjs';
-import { allFields, childrenOf, decode, definedKey, posesOf, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
+import { allFields, childrenOf, decode, definedKey, posesOf, rememberPublicNames, rememberPublicWords, rowsOf, shapesOf, takeRecords, wordsOf } from './copy.mjs';
+import { brief } from './brief.mjs';
+import { find } from '../find/find.mjs';
 
 setFlagsFromString('--expose-gc');
 const gc = runInNewContext('gc');
@@ -294,4 +296,40 @@ test('the key of the creator\'s kinds changes when one is defined, and not when 
   assert.equal(definedKey(copy), one, 'a step changes no kind');
   world([toast, kind(2, 'party:raise_a_toast_activity@1220bb')], 2);
   assert.notEqual(definedKey(copy), one, 'a kind defined');
+});
+
+// souls#7822 A1: an importer gave a region's zone and its area one import name; a names batch titled the zone and kept
+// the import name among its other names. The area, still named only by the import name, goes by the live title in
+// every place path `find` and `look` give, and is still found by the import name.
+test('souls#7822: a node named only by its import name goes by the live title of its titled twin', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return { raw, h, b: Buffer.from(h, 'hex') }; };
+  const ref = (n) => new Map([[21, [scope, n]]]), pub = [5, new Map([[1, 1]])], IMPORT = 'place-region-canal-quarter';
+  const digest = (s) => createHash('sha256').update(s).digest();
+  const bench = put(new Map([[1, [scope, 6]], [2, 'eden:bench'], [3, [scope, 3]], pub, [6, new Map([[4, ref(61)]])], [10, []]]));
+  const body = put(new Map([[1, [scope, 7]], [2, 'souls:body'], [3, [scope, 3]], pub, [6, new Map([[30, ref(71)]])], [10, []]]));
+  const zone = put(new Map([[1, [scope, 2]], [2, 'eden:zone'], [3, [scope, 1]], pub, [6, new Map([[4, ref(21)], [101, ref(22)]])], [10, []]]));
+  const area = put(new Map([[1, [scope, 3]], [2, 'eden:place'], [3, [scope, 1]], pub, [6, new Map([[4, digest(IMPORT)]])], [10, [bench.b, body.b]]]));
+  const ground = put(new Map([[1, [scope, 1]], [2, 'eden:ground'], [10, [zone.b, area.b]]]));
+  const copy = { roots: () => JSON.stringify({ 0: ground.h }), record: (h) => held.get(h) };
+  const raws = [bench.raw, body.raw, zone.raw, area.raw];
+  rememberPublicNames(copy, encode(new Map([[22, raws], [26, [[digest(IMPORT), Buffer.from(IMPORT)]]]])));
+  const words = (title) => rememberPublicWords(copy, encode(new Map([[22, raws], [27, [[61, 'garden bench'], [71, 'Wren'], [21, title], [22, `canal district\n${IMPORT}`]]
+    .map(([n, w]) => [[scope, n], Buffer.from(w)])]])));
+  words('Canal Quarter');
+  let rows = rowsOf(copy);
+  const a = rows.get('73636f7065-3');
+  assert.equal(a.name, 'Canal Quarter', 'the area by the title');
+  assert.ok(a.aliases.includes(IMPORT), 'and still by its import name among its other names');
+  assert.deepEqual(rows.get('73636f7065-6').up.map((u) => u.name), ['Canal Quarter']);
+  const found = find(rows.values(), 'garden bench', { path: true }).found;
+  assert.equal(found[0].path, 'Canal Quarter / garden bench', 'find: the title in its place path');
+  const byImport = find(rows.values(), IMPORT).found.map((r) => r.id);
+  assert.ok(byImport.includes('73636f7065-2') && byImport.includes('73636f7065-3'), 'the import name still finds both');
+  const look = JSON.stringify(brief(rows, { me: '73636f7065-7' }));
+  assert.match(look, /Canal Quarter/, 'look: the room by the title');
+  assert.doesNotMatch(look, /place-region/, 'look: never the import name');
+  words('Canal Basin');
+  rows = rowsOf(copy);
+  assert.equal(rows.get('73636f7065-3').name, 'Canal Basin', 'the title changed: so does its twin');
+  assert.equal(find(rows.values(), 'garden bench', { path: true }).found[0].path, 'Canal Basin / garden bench');
 });

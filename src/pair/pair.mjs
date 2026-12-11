@@ -80,11 +80,12 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   if (held.activities === undefined || (held.activities && !existsSync(activitiesFile(home, world)))) held = { files: held.files };
   // souls#7462: so is a mark from before the world's no-reach fact was kept (no `noReach`), or one whose file is gone.
   if (held.noReach === undefined || (held.noReach && !existsSync(noReachFile(home, world)))) held = { files: held.files };
+  if (held.bindings === undefined) held = { files: held.files }; // pre-binding caches must fetch one complete response
   const r = await fetch(entriesOf(gateway), {
     headers: { authorization: `Bearer ${token}`, ...(held.etag ? { 'if-none-match': held.etag } : {}) },
     signal: AbortSignal.timeout(within),
   });
-  if (r.status === 304) return { entries: held.files?.length ?? 0, changed: false };
+  if (r.status === 304) return { entries: held.files?.length ?? 0, changed: false, ...(held.bindings ? { bindings: held.bindings } : {}) };
   if (!r.ok) {
     let code = `entries-${r.status}`;
     try { const b = await r.json(); code = b.refused ?? b.code ?? code; } catch { /* not JSON */ }
@@ -97,6 +98,10 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   // written and renamed one by one, synchronously, held a new daemon's clock, sync and answers for 6 to 18 s on its
   // first sign-in, right after its pairing had written the same files (first run, 0.135).
   const files = [], served = activitiesFile(home, world);
+  // One response-owned record, kept with its ETag. Never reconstruct aliases from shared plain-name files.
+  const records = list.filter((e) => e?.format === 'souls-kind-bindings/1');
+  const bindings = records.length === 1 && records[0].bindings && typeof records[0].bindings === 'object'
+    && !Array.isArray(records[0].bindings) ? records[0].bindings : null;
   let written = 0;
   const activities = list.find((e) => e?.format === 'souls-activities/1' && Array.isArray(e.activities));
   // #6345: each file goes through a temporary name of this process's own: a pairing and a daemon started the moment
@@ -118,9 +123,9 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   }
   const now = new Set(files);
   for (const f of held.files ?? []) if (!now.has(f) && /^[\w.@-]+\.json$/.test(f)) await rm(join(dir, f), { force: true });
-  await writeFile(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities), noReach: Boolean(noReach) }) + '\n');
+  await writeFile(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities), noReach: Boolean(noReach), bindings }) + '\n');
   await renameOver(`${mark}${tmp}`, mark);
-  return { entries: files.length, changed: true, written };
+  return { entries: files.length, changed: true, written, ...(bindings ? { bindings } : {}) };
 }
 
 /** Kinds written by this process so far: with its pid, the temporary names no other writer shares (#6345). */
@@ -154,7 +159,7 @@ export function noReachServed(home, world) {
 }
 
 /**
- * The world's kinds text for its creator (#1960): the gateway's `GET /v2/kinds` (the world's `world.kinds`, written at
+ * The world's kinds text (#1960): the gateway's `GET /v2/kinds` (the world's `world.kinds`, written at
  * each start) into `<home>/kinds/<world>.kinds`, where the creator's checks read it (`daemon.mjs` `kindsText`), sent
  * with the tag of the copy kept (`<home>/kinds/.kinds-<world>.json`), so an unchanged world sends nothing. Resolves to
  * `{changed}`; rejects on a refusal.
@@ -302,8 +307,8 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       if (!r.ok && r.status !== 404) failed[what] = `${what}-${r.status}`;
       return r;
     };
-    // #3760: the world's kinds, so the client's own checks know them; #1960: a creator's edits are checked against
-    // the world's kinds text. A daemon started the moment the token was kept may fetch the same kinds at its sign-in
+    // #3760/#7848: entries and exact embedded bindings; #1960: the creator's kinds text.
+    // A daemon started the moment the token was kept may fetch the same kinds at its sign-in
     // (first run, 0.135): each writer renames through its own temporary names, so neither trips the other.
     const [history, worldName, fetched, text, profile] = await Promise.allSettled([
       historyOf({ gateway, directory, world, advert, get: watched('history') }),

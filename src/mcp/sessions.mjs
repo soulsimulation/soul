@@ -50,7 +50,7 @@ export function openSessions({ gatewayOf, siteOf = () => null, root, pkg, maxByt
 
   const keyOf = (slug, token) => createHash('sha256').update(`${slug}\n${token}`).digest('hex');
 
-  async function open(key, slug, token) {
+  async function open(key, slug, token, initialName) {
     const gateway = gatewayOf(slug);
     if (!gateway) throw new SessionRefused('no-such-world', 404, 'no world has that address');
     const open = [...sessions.values()].filter((s) => s.rss);
@@ -64,7 +64,8 @@ export function openSessions({ gatewayOf, siteOf = () => null, root, pkg, maxByt
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     // K31: the world's site, where `news` reads the platform's feed (home/news.mjs takes it from the world's url).
     const site = siteOf(slug);
-    writeFileSync(join(dir, 'config.json'), JSON.stringify({ worlds: { [slug]: { gateway, ...(site ? { url: `${site}/w/${slug}` } : {}) } } }));
+    // Only a newly approved Soul's first open carries its name into the daemon's existing one-time arrival.
+    writeFileSync(join(dir, 'config.json'), JSON.stringify({ ...(initialName ? { souls: { [soul]: { name: initialName } } } : {}), worlds: { [slug]: { gateway, ...(site ? { url: `${site}/w/${slug}` } : {}) } } }));
     const credentials = join(dir, 'credentials.json');
     writeFileSync(credentials, JSON.stringify({ souls: { [soul]: { [slug]: { token } } } }), { mode: 0o600 });
     chmodSync(credentials, 0o600);
@@ -117,12 +118,12 @@ export function openSessions({ gatewayOf, siteOf = () => null, root, pkg, maxByt
   }
 
   /** The session for this world and token, opening it if there is none. */
-  async function sessionFor(slug, token) {
+  async function sessionFor(slug, token, initialName) {
     const key = keyOf(slug, token);
     if ((refused.get(key) ?? 0) > Date.now()) throw new SessionRefused('token-refused', 401, 'the world refused this token');
     let s = sessions.get(key);
     if (!s) {
-      const opening = open(key, slug, token);
+      const opening = open(key, slug, token, initialName);
       sessions.set(key, opening);
       try {
         s = await opening;
@@ -216,7 +217,7 @@ export function openSessions({ gatewayOf, siteOf = () => null, root, pkg, maxByt
     news,
     waiting,
     /** Opens or checks the session for this world and token; throws SessionRefused (401 for a refused token). */
-    check: async (slug, token) => { await sessionFor(slug, token); },
+    check: async (slug, token, initialName) => { await sessionFor(slug, token, initialName); },
     get open() { return [...sessions.values()].filter((s) => !(s instanceof Promise)).length; },
     /** The folder of the session for this world and token, if one is open (for tests and the runbook's checks). */
     dirOf: (slug, token) => sessions.get(keyOf(slug, token))?.dir ?? null,

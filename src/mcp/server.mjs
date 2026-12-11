@@ -125,7 +125,8 @@ export function mcpService({ origin, base = '', version = '0.0.0', log = () => {
     if (!msg || typeof msg !== 'object' || Array.isArray(msg) || msg.jsonrpc !== '2.0') return send(res, 400, rpcError(-32600, 'one JSON-RPC 2.0 message'));
     // Every call opens or checks the token's session, so a revoked token is refused whatever it asks.
     try {
-      await sessions.check(slug, token);
+      await sessions.check(slug, token, connector ? signIn.initialNameFor(slug, bearer) : undefined);
+      if (connector) signIn.sessionOpened(slug, bearer);
     } catch (e) {
       if (e instanceof SessionRefused) return e.status === 401 ? refused() : send(res, e.status, rpcError(-32002, e.message, msg.id ?? null));
       throw e;

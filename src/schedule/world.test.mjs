@@ -1,5 +1,6 @@
 // R15b (#3517): the literal pub at 08:00 and an opening read from E7's published hours, on real worldd serve.
 // Only the isolated seed's calendar/shop facts are set up; worldd owns its real clock, mapping, rate and ticks.
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { lookup } from 'node:dns/promises';
@@ -166,7 +167,7 @@ async function snapshot(wire, gateway, token) {
 test('A1/A2: the pub at 08:00 and published shop opening fire within one world tick across a served rate change', { timeout: 120_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'r15b-')), home = join(dir, 'h'), world = join(dir, 'w'), socket = join(dir, 'w.sock');
   const SOUL = 's_r15b', procs = [], output = [], timing = {};
-  const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home };
+  const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home };
   const rt = runtimeOf(home, SOUL);
   const run = (name, args) => {
     const p = spawn(bin(name), args, { env, stdio: ['ignore', 'pipe', 'pipe'] });

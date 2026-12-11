@@ -5,7 +5,7 @@ Read the file and show it.
 
 - `view`: your sight as words; `view --out <file.jpg>` adds a picture, from this Soul's own eyes ("eyes"); `view --map`: overhead.
 - `map [--out <file.jpg>]`: straight down over this Soul ("overhead").
-- `shoot <name> --out <file.png>`: a camera aimed at a place, Soul or thing from outside ("aimed"); `--eyes`: what that Soul sees, from its head ("eyes").
+- `shoot <name> --out <file.png>`: a camera aimed at a place, Soul or thing from outside ("aimed"); `--eyes`: what that Soul sees, from its head ("eyes"); `--face`: a Soul's head and shoulders, to check a look (`face.framed` says how).
 - `views <name> [<name> ...] [--out <file.png>]`: one picture each, up to six.
 - `moments [--day YYYY-MM-DD] [--days n] [--json]`: the shot list of every Soul of this home, newest first: when, the place, who was there, what happened, the page's link to that moment, whether a still exists and whether the world still serves it. Events at one place within two minutes are one row.
 - `recordings film <row id>`: a still of that row, from the world's history, once the owner said `recordings on` for the Soul that remembers it.
