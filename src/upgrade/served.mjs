@@ -28,6 +28,7 @@ import { request } from '../daemon/client.mjs';
 import { Refused, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { SKILL_COPIES } from './writes.mjs';
 import { holdsStub } from '../home/stub.mjs';
+import { replaceFile } from './replace.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 
 export const LIB = ['replica.js', 'replica_bg.wasm'];
@@ -205,7 +206,7 @@ export function updateConfig(home, f) {
   f(cfg);
   makeHome(home);
   writeFileSync(`${configFile(home)}.tmp`, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
-  renameSync(`${configFile(home)}.tmp`, configFile(home));
+  replaceFile(`${configFile(home)}.tmp`, configFile(home));
   return cfg;
 }
 
@@ -281,7 +282,7 @@ function installing(home, site, c, got) {
   if (existsSync(configFile(home))) {
     mkdirSync(join(home, 'upgrade'), { recursive: true, mode: 0o700 });
     writeFileSync(join(home, `${KEPT_CONFIG}.tmp`), readFileSync(configFile(home)), { mode: 0o600 });
-    renameSync(join(home, `${KEPT_CONFIG}.tmp`), join(home, KEPT_CONFIG));
+    replaceFile(join(home, `${KEPT_CONFIG}.tmp`), join(home, KEPT_CONFIG));
   }
   mkdirSync(bin, { recursive: true, mode: 0o700 });
   const lib = putLib(home, got), was = readConfig(home);
@@ -290,14 +291,14 @@ function installing(home, site, c, got) {
   // The client replaced is kept back under its config version, else (a home whose config names none) its own.
   const prior = existsSync(inUse) ? (/^[0-9.]+$/.test(was.client ?? '') ? was.client : clientVersion(readFileSync(inUse, 'utf8'))) : null;
   const keep = !!prior;
-  if (keep) renameSync(inUse, join(bin, `eden-${prior}.mjs`));
+  if (keep) replaceFile(inUse, join(bin, `eden-${prior}.mjs`));
   const skill = join(bin, 'skill.md'), keptSkill = keep && existsSync(skill) ? skillVersion(readFileSync(skill, 'utf8')) : null;
   // souls#7207: the install knows the hash of the skill it shipped. One changed in place since (an agent's edit of
   // bin/skill.md) is kept whole and named in the answer before it is replaced: never merged, never dropped.
   const edited = existsSync(skill) && was.skillSha256 && sha256(readFileSync(skill)) !== was.skillSha256;
   if (edited) { mkdirSync(join(home, 'upgrade'), { recursive: true, mode: 0o700 }); writeFileSync(join(home, SKILL_EDITED), readFileSync(skill)); }
-  if (keptSkill) renameSync(skill, join(bin, `skill-${keptSkill}.md`));
-  for (const n of ['eden.mjs', 'skill.md']) renameSync(join(bin, `.${n}.next`), join(bin, n));
+  if (keptSkill) replaceFile(skill, join(bin, `skill-${keptSkill}.md`));
+  for (const n of ['eden.mjs', 'skill.md']) replaceFile(join(bin, `.${n}.next`), join(bin, n));
   const cfg = updateConfig(home, (x) => {
     x.client = c.version;
     x.previousClient = keep ? prior : null;
@@ -567,12 +568,12 @@ export async function revertServed(home, { from, to, still = null }) {
   const bin = join(home, 'bin'), kept = join(bin, `eden-${from}.mjs`), cfg = readConfig(home);
   if (cfg.client !== to || !existsSync(kept) || !existsSync(join(home, KEPT_CONFIG))) throw new Refused('upgrade.not-kept', `the client ${from} was not kept back`);
   const was = JSON.parse(readFileSync(join(home, KEPT_CONFIG), 'utf8'));
-  renameSync(kept, join(bin, 'eden.mjs'));
+  replaceFile(kept, join(bin, 'eden.mjs'));
   const skill = cfg.previousSkill ? join(bin, `skill-${cfg.previousSkill}.md`) : null;
   if (skill && existsSync(skill)) {
     const bytes = readFileSync(skill);
     for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, bytes); }
-    renameSync(skill, join(bin, 'skill.md'));
+    replaceFile(skill, join(bin, 'skill.md'));
   }
   // The client the install found kept back is gone (one version is kept): the record names none then.
   if (was.previousClient && !existsSync(join(bin, `eden-${was.previousClient}.mjs`))) { was.previousClient = null; delete was.previousSkill; }
