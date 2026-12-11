@@ -3,6 +3,7 @@
 // of it (`worldd gateway-link`). Run from v2/ after
 //   cargo build -p directoryd -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 
+import { TEST_HOME } from '../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -96,7 +97,7 @@ after(async () => {
 });
 
 const folder = join(dir, 'empty'), home = join(folder, '.souls');
-const env = { PATH: process.env.PATH, SOULS_HOME: home };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home };
 /** A program run to its end, without blocking this process (which serves the world's address). */
 function ran(cmd, args, opts) {
   return new Promise((ok) => {

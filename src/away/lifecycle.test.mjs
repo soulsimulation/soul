@@ -1,3 +1,4 @@
+import { TEST_HOME } from '../../test/home.mjs';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -157,7 +158,7 @@ ask: async (_,r) => r.do==='snapshot' ? {ok:true,pending:[{wakeId:'w',kind:'wake
 run: async () => { console.log('started'); await new Promise(r=>process.stdin.once('data',r)); return {ok:true}; } });
 console.log(JSON.stringify(result));`;
   const script = join(h, 'dispatch.mjs'); writeFileSync(script, code);
-  const start = () => spawn(process.execPath, [script], { env: { PATH: process.env.PATH, SOULS_HOME: h }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const start = () => spawn(process.execPath, [script], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: h }, stdio: ['pipe', 'pipe', 'pipe'] });
   const first = start(); t.after(() => first.kill());
   await new Promise((ok) => first.stdout.once('data', ok));
   const second = start(); let out = ''; second.stdout.on('data', (s) => { out += s; });

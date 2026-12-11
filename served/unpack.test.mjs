@@ -1,6 +1,7 @@
 // souls#6344: the loader unpacks the client into `.souls/bin/client/<version>-<digest>/` the first time a command runs.
 // Commands started together on a home with no unpacked client each unpack, and none removes a whole tree another is
 // running from. Through the built soul.mjs, as served/client.test.mjs does: the loader does not run on its own.
+import { TEST_HOME } from '../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -15,7 +16,7 @@ before(() => { build({ out: join(dir, 'served'), version: '2.5.0' }); soul = joi
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 const run = (cwd, words) => new Promise((ok) => {
-  const p = spawn(process.execPath, [soul, ...words], { cwd, env: { PATH: process.env.PATH, SOULS_HOME: join(cwd, '.souls') }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [soul, ...words], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: join(cwd, '.souls') }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { err += d; });

@@ -5,6 +5,7 @@
 // (help/README.md), and the folder's note for one Soul and for three. With several Souls the Soul's name is the first
 // word (`node ~/souls/soul.mjs <soul> <command>`), so no page teaches a form the client refuses. No world, no daemon.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -104,7 +105,7 @@ test('A2: through the program, in a home with two Souls, the name first answers 
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { eden: { url: 'https://directory.example/eden' } }, souls: { [MIRA]: { name: 'Mira', world: 'eden' }, [JUNIPER]: { name: 'Juniper', world: 'eden' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: Object.fromEntries([MIRA, JUNIPER].map((id) => [id, { eden: { token: `soul-${id.slice(2)}.${'cd'.repeat(32)}` } }])) }), { mode: 0o600 });
   const run = (...args) => {
-    const r = spawnSync(process.execPath, [join(client, 'src/cli/souls.mjs'), ...args], { cwd: dir, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [join(client, 'src/cli/souls.mjs'), ...args], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home }, encoding: 'utf8' });
     return JSON.parse(r.stdout.trim().split('\n').at(-1));
   };
   assert.equal(run('juniper', 'listening').soul, JUNIPER);
@@ -122,7 +123,7 @@ test('A2: through the program, in a home with two Souls, the name first answers 
 });
 
 test('A4: a chat with another prefix reads its own in a printed page, never ~/souls', () => {
-  const r = spawnSync(process.execPath, [join(client, 'src/cli/souls.mjs'), 'help', 'director-turn'], { env: { PATH: process.env.PATH, SOULS_COMMAND: 'node souls/soul.mjs' }, encoding: 'utf8' });
+  const r = spawnSync(process.execPath, [join(client, 'src/cli/souls.mjs'), 'help', 'director-turn'], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_COMMAND: 'node souls/soul.mjs' }, encoding: 'utf8' });
   assert.match(r.stdout, /`node souls\/soul\.mjs <soul> <command>`/);
   assert.doesNotMatch(r.stdout, /~\/souls/);
 });
@@ -152,7 +153,7 @@ test('souls#6415 A5: every line the client builds with its prefix is in the shap
       const [god, here, doctor, home] = await Promise.all(['src/creator/souls-god.mjs', 'src/pair/here.mjs', 'src/home/doctor.mjs', 'src/soul/home.mjs'].map((f) => import(new URL(f, ${JSON.stringify(pathToFileURL(join(client, '/')).href)}))));
       const all = [...Object.values(god.FIX), here.startNote('Fern'), doctor.DOCTOR_LINE, home.guideHomeHead([], [])];
       for (const w of [here.SOUL_WORDS, here.CREATOR_WORDS]) for (const v of Object.values(w)) all.push(typeof v === 'function' ? v(7) : v);
-      process.stdout.write(JSON.stringify(all.filter((t) => t.includes(${JSON.stringify(prefix)}))));`], { cwd: client, env: { PATH: process.env.PATH, SOULS_COMMAND: prefix }, encoding: 'utf8' });
+      process.stdout.write(JSON.stringify(all.filter((t) => t.includes(${JSON.stringify(prefix)}))));`], { cwd: client, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_COMMAND: prefix }, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     return JSON.parse(r.stdout);
   };

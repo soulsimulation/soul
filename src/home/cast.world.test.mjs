@@ -6,6 +6,7 @@
 // sends one of them a message: `cast` says that Soul is unattended, and still says so across a restart of its client.
 // WORLDD, GATEWAYD, DIRECTORYD and SOULS_REPLICA_PKG name a build (the kit's, or a souls checkout's engine build).
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -39,7 +40,7 @@ const TEN = Array.from({ length: 10 }, (_, k) => ({ name: `Ten${k}`, id: `s_ten$
 const dir = mkdtempSync(join(tmpdir(), 'souls-k51-'));
 const home = join(dir, 'home', '.souls'), home10 = join(dir, 'ten', '.souls');
 const procs = [], chats = [];
-const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
 let directory;
 const mailbox = (path, body) => fetch(`http://${directory}/v1/mailbox/${path}`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json());
 

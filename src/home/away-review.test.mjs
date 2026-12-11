@@ -1,3 +1,4 @@
+import { TEST_HOME } from '../../test/home.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { build, payloadFiles } from '../../served/build.mjs';
 import assert from 'node:assert/strict';
@@ -109,7 +110,7 @@ test('served client retains browser assets and HOME_COMMANDS forwards --serve wi
   assert.ok(payloadFiles().includes('src/home/dashboard-app.mjs'));
   assert.ok(payloadFiles().includes('src/home/inbox-review.mjs'));
   build({ out, version: '1.0.0' });
-  const child = spawn(process.execPath, [join(out, 'eden.mjs'), 'dashboard', '--serve'], { cwd: home, env: { PATH: process.env.PATH, SOULS_HOME: home, BRAIN_MODE: 'fake' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [join(out, 'eden.mjs'), 'dashboard', '--serve'], { cwd: home, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, BRAIN_MODE: 'fake' }, stdio: ['ignore', 'pipe', 'pipe'] });
   // The served client ends before its home is removed: Windows removes no folder a running process works in (EBUSY).
   const ended = new Promise((ok) => child.once('exit', ok));
   t.after(async () => { child.kill(); await ended; await removeDir(home); });

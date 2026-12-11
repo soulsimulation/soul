@@ -23,13 +23,15 @@
 // folder under the OS temp folder that is removed at the end (`--keep` keeps it), nothing on the network but the local world.
 // Failures print for the tuning set; the held-out third prints its measures only (`--show-held` prints its failures).
 import { createHash, randomBytes } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer as netServer } from 'node:net';
 import { cpus, loadavg, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { request as daemonRequest } from '../../../src/daemon/client.mjs';
 import { isMain } from '../../lib/is-main.mjs';
+import { atEnd } from '../ends.mjs';
 import { command, makeHome, pairInto } from '../director/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -128,9 +130,12 @@ export function failure(r) {
 // ---- The world -----------------------------------------------------------------------------------------------------
 
 const procs = [];
-function run(path, args, ready, opts = {}) {
+/** Starts a program the run owns: stopped on the handled signals and exits documented in `../ends.mjs`. */
+export function run(path, args, ready, opts = {}) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake', ...opts.env } });
   procs.push(p);
+  const off = atEnd(() => stopAll([p]), () => p.kill('SIGTERM'));
+  p.once('exit', off);
   let out = '';
   const done = new Promise((ok, fail) => {
     const take = (d) => { out += d; const m = ready?.exec(out); if (m) ok({ p, m }); };
@@ -149,6 +154,35 @@ async function waitFor(what, f, ms) {
     if (v) return v;
     if (Date.now() > until) throw new Error(`timed out waiting for ${what}`);
     await pause(100);
+  }
+}
+
+/** Why this client checkout cannot run a Soul or a creator, or null: the world kit it borrows (`kit/`, souls#6400) must
+ *  be unpacked first, or each daemon ends as it starts and a run only times out. */
+export function kitMissing(checkout) {
+  return existsSync(join(checkout, 'kit', 'kit.json')) && existsSync(join(checkout, 'kit', 'share'))
+    ? null : `no world kit in ${checkout} (kit/kit.json, kit/share): run \`node tools/kit.mjs fetch\` there first`;
+}
+
+/** A creator's `souls-god status`, its last line as JSON (or `{ok: false, code: 'status-unreadable'}`). */
+async function godStatus(god, opts) {
+  const r = await run(process.execPath, [god, 'status'], null, opts);
+  try { return JSON.parse(r.out.trim().split('\n').at(-1)); } catch { return { ok: false, code: 'status-unreadable', detail: r.out.slice(-300) }; }
+}
+
+/** Waits on a creator's copy's own ready signal: connected, no sync under way, and age confirms a current copy.
+ *  This includes a confirmed saved-copy resume, which intentionally records no snapshot in `syncs`. A daemon that
+ *  cannot start fails at once with its reason; a copy still syncing is waited for, however big the world, up to
+ *  `backstopMs` as the last net. `status()` gives one status answer. */
+export async function creatorCopyReady(what, status, { backstopMs = 900_000, every = 250 } = {}) {
+  let last = null;
+  for (const until = Date.now() + backstopMs; ;) {
+    const s = await status();
+    last = s;
+    if (s?.ok === false && s.code === 'daemon-not-started') throw new Error(`${what}: the creator's daemon did not start: ${s.detail ?? s.code}`);
+    if (s?.connected === true && s.syncing === false && Number.isFinite(s.age) && !s.stale && s.gap == null) return s;
+    if (Date.now() > until) throw new Error(`${what}: not ready after ${Math.round(backstopMs / 1000)} s (last status: ${JSON.stringify(last).slice(0, 300)})`);
+    await pause(every);
   }
 }
 
@@ -190,6 +224,21 @@ function request(socket, req, ms) {
   });
 }
 
+/** Owns only this run's fresh creator home. The detached daemon outlives its CLI, so it needs its own cleanup.
+ * The exit callback sends the same stop request from a bounded child: async work cannot run in an exit handler.
+ * It never starts a daemon or reads a pid that might since have been reused. An unresponsive daemon is not covered. */
+export async function withCreatorCleanup(home, creator, work) {
+  const socket = join(home, 'souls', `c_${creator}`, 'runtime', 'daemon.sock');
+  const stop = () => daemonRequest(socket, { op: 'stop' }, 5000).catch(() => {});
+  const client = new URL('../../../src/daemon/client.mjs', import.meta.url).href;
+  const quick = () => spawnSync(process.execPath, ['--input-type=module', '-e',
+    `import { request } from ${JSON.stringify(client)}; await request(process.argv[1], { op: 'stop' }, 5000).catch(() => {});`, socket],
+    { stdio: 'ignore', timeout: 5000, env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+  const off = atEnd(stop, quick);
+  try { return await work(); }
+  finally { try { await stop(); } finally { off(); } }
+}
+
 /** How a world's creator runs its script (`script`, else the world's `labels.script`; a path in the souls checkout),
  *  or null if it has none: from the souls checkout, in the creator's home, with this tree's `souls-god`. */
 export function creatorScript(world, { script = world.labels?.script } = {}, { home, pkg, checkout = souls } = {}) {
@@ -225,6 +274,8 @@ export function passSaid(out) {
  *  `batches`), the world is seeded with a creator, who runs the script and then applies the batches before the Soul is
  *  paired (`creatorScript`, `creatorBatches`). */
 export async function served(name, world, dir, { bin, pkg }, options = {}) {
+  const noKit = kitMissing(repo);
+  if (noKit) throw new Error(`${name}: ${noKit}`);
   mkdirSync(dir, { recursive: true });
   const facts = join(dir, 'facts.json');
   const exported = await run(process.execPath, [join(v2, 'tools/import-eden/export/export.ts'), '--template', world.template, '--map', world.map, '--out', facts], null, { cwd: souls });
@@ -244,8 +295,7 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
   writeFileSync(mailKey, randomBytes(32).toString('hex'), { mode: 0o600 });
   await run(join(bin, 'gatewayd'), ['--listen', `127.0.0.1:${gw}`, '--world', join(w, 'gateway.sock'), '--tokens', join(w, 'tokens'),
     '--build', `1220${'ab'.repeat(32)}`, '--entries', join(w, 'entries'), '--mailbox', `127.0.0.1:${dirPort}`, '--mailbox-key', mailKey], /listening (\S+)\n/);
-  const stopCreator = () => creator ? request(join(godHome, 'souls', `c_${creator}`, 'runtime', 'daemon.sock'), { op: 'stop' }, 5000).catch(() => {}) : Promise.resolve();
-  if (creator) {
+  if (creator) await withCreatorCleanup(godHome, creator, async () => {
     mkdirSync(godHome, { recursive: true });
     writeFileSync(join(godHome, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://127.0.0.1:${gw}/v2/ws` } } }));
     writeFileSync(join(godHome, 'credentials.json'), JSON.stringify({ souls: { [`c_${creator}`]: { local: { token: godToken } } } }), { mode: 0o600 });
@@ -253,14 +303,12 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     const applied = [];
     // The creator's daemon starts with its first command: its copy must be current before a batch names things on it.
     const god = batches[0] && [join(repo, 'src/creator/souls-god.mjs'), batches[0].opts];
-    const connected = async () => { const r = await run(process.execPath, [god[0], 'status'], null, god[1]); try { return JSON.parse(r.out.trim().split('\n').at(-1)).connected === true; } catch { return false; } };
-    if (labelled.code === 0 && god) await waitFor(`${name}'s creator's copy`, connected, 60_000);
+    if (labelled.code === 0 && god) await creatorCopyReady(`${name}'s creator's copy`, () => godStatus(god[0], god[1]));
     if (labelled.code === 0) for (const b of batches) { const a = await run(process.execPath, b.args, null, b.opts); applied.push({ ...b, ...a }); if (a.code !== 0) break; }
-    await stopCreator();
     if (labelled.code !== 0) throw new Error(`${name}: the creator's script failed: ${labelled.out.slice(-1500)}`);
     const failed = applied.find((a) => a.code !== 0);
     if (failed) throw new Error(`${name}: the creator's batch ${failed.file} failed: ${failed.out.slice(-1500)}`);
-  }
+  });
   const { m } = await run(join(bin, 'directoryd'), ['--listen', `127.0.0.1:${dirPort}`, '--public-url', 'http://127.0.0.1:1',
     '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'), '--gateway-tokens', join(w, 'tokens'), '--mailbox-key', mailKey], /listening on (\S+)\n/);
   const directory = `http://${m[1]}`;
@@ -327,14 +375,15 @@ export async function served(name, world, dir, { bin, pkg }, options = {}) {
     const p = creatorPass(file, { home: godHome, pkg }), batch = JSON.parse(readFileSync(join(repo, file), 'utf8')), titles = passTitles(batch);
     // The creator's seat was given back after the pairing (above); its daemon, started again by its first command, is
     // connected before the pass names things on it.
-    const connected = async () => { const r = await run(process.execPath, [p.args[0], 'status'], null, p.opts); try { return JSON.parse(r.out.trim().split('\n').at(-1)).connected === true; } catch { return false; } };
     const t0 = performance.now();
-    await waitFor(`${name}'s creator's copy`, connected, 60_000);
-    const applied = await run(process.execPath, p.args, null, p.opts);
-    // The world's time once the pass has landed, as the creator's copy has it: the test Soul's copy has the pass when
-    // its own clock is there too
-    const landed = await run(process.execPath, [p.args[0], 'status'], null, p.opts).then((r) => JSON.parse(r.out.trim().split('\n').at(-1)).clock?.world ?? null).catch(() => null);
-    await stopCreator();
+    const { applied, landed } = await withCreatorCleanup(godHome, creator, async () => {
+      await creatorCopyReady(`${name}'s creator's copy`, () => godStatus(p.args[0], p.opts));
+      const applied = await run(process.execPath, p.args, null, p.opts);
+      // The world's time once the pass has landed, as the creator's copy has it: the test Soul's copy has the pass when
+      // its own clock is there too
+      const landed = await run(process.execPath, [p.args[0], 'status'], null, p.opts).then((r) => JSON.parse(r.out.trim().split('\n').at(-1)).clock?.world ?? null).catch(() => null);
+      return { applied, landed };
+    });
     // What the world said of each op: applied, already, or the creator's own words kept (`changed-since`); a thing a
     // cast member is using is refused (`edit.in-use`, BUILDSAFE), and one it holds is not in the creator's export
     // (`unresolved`): both are reported; anything else fails the run.
@@ -556,9 +605,7 @@ async function serve(name) {
   console.log(JSON.stringify({ world: name, rows: w.rows.size, creatorHome, soulHome, replicaPkg: eng.pkg }));
   console.log(`up: SOULS_HOME=${creatorHome} SOULS_REPLICA_PKG=${eng.pkg} node src/creator/souls-god.mjs names todo`);
   console.log('Ctrl-C stops it and removes the folder');
-  const end = async () => { await w.stop(); rmSync(dir, { recursive: true, force: true }); process.exit(0); };
-  process.on('SIGINT', end);
-  process.on('SIGTERM', end);
+  atEnd(async () => { await w.stop(); rmSync(dir, { recursive: true, force: true }); });
   await new Promise(() => {});
 }
 

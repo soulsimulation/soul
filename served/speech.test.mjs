@@ -1,5 +1,6 @@
 // #3572: actual served speech, three ordinary C3 joins and the receiving clients' copies.
 // SPEECH_FACTS selects a hash-bound Eden export for the declared reproduction; CI uses N2's generated fixture.
+import { TEST_HOME } from '../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
@@ -33,7 +34,7 @@ test('served speech: joined nearby Souls hear say once and whisper stays with it
   const healthy=()=>assert.deepEqual(deaths,[],'every owned fixture child/socket stays live');
   const until=async(f,ms=10_000)=>{const end=performance.now()+ms;for(;;){healthy();const value=await f();if(value)return value;if(performance.now()>=end)throw Error('bounded served-speech phase timed out');await pause(50);}};
   const run=(path,args,ready=null,{cwd=base,env={}}={})=>new Promise((ok,fail)=>{
-    const p=spawn(path,args,{cwd,env:{...process.env,...env,BRAIN_MODE:'fake'},stdio:['ignore','pipe','pipe']});children.push(p);
+    const p=spawn(path,args,{cwd,env:{...process.env, HOME: TEST_HOME,...env,BRAIN_MODE:'fake'},stdio:['ignore','pipe','pipe']});children.push(p);
     const log=join(base,`child-${children.length}.log`);let text='';const take=b=>{writeFileSync(log,b,{flag:'a',mode:0o600});text+=b;if(text.length>512*1024)text=text.slice(-512*1024);const m=ready instanceof RegExp?ready.exec(text):null;if(m)ok({p,m});};
     p.stdout.on('data',take);p.stderr.on('data',take);
     p.once('error',e=>{deaths.push({pid:p.pid,error:e.code});fail(Error('owned fixture child failed to start'));});

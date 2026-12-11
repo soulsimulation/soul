@@ -1,5 +1,6 @@
 // #3706 (today's #3380): one safety page for agents, the text today's client ships, reachable two ways on Engine v2:
 // `help safety` prints it and a world serves it at /safety.md (build.mjs puts it in the served set; serve.mjs answers).
+import { TEST_HOME } from '../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -19,7 +20,7 @@ const today = readFileSync(join(REPO, 'src/help/safety.md'), 'utf8');
 test('#3706 A2: help safety prints today\'s safety text, and a world serves the same bytes at /safety.md', () => {
   const dir = mkdtempSync(join(tmpdir(), 'souls-safety-'));
   try {
-    const help = spawnSync(process.execPath, [join(here, '../src/cli/souls.mjs'), 'help', 'safety'], { cwd: dir, env: { PATH: process.env.PATH, SOULS_HOME: join(dir, '.souls') }, encoding: 'utf8' });
+    const help = spawnSync(process.execPath, [join(here, '../src/cli/souls.mjs'), 'help', 'safety'], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: join(dir, '.souls') }, encoding: 'utf8' });
     assert.equal(help.status, 0, help.stderr);
     assert.equal(help.stdout, today, 'help safety prints today\'s text, byte for byte');
     const out = join(dir, 'served'), client = build({ out, version: '2.5.0' });

@@ -2,6 +2,7 @@
 // one-second beat re-arms the world deadline; during a sync it used to clear that deadline and arm nothing, so the
 // moment waited for the sync's last answer. A relay holds one sync answer across a beat and the moment, on real
 // worldd serve and gatewayd; the act must be sent before the held answer is released.
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -76,7 +77,7 @@ async function relay(port, wire) {
 test('a world moment is sent at its moment while a sync is held across a beat', { timeout: 120_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'moment-sync-')), home = join(dir, 'h'), world = join(dir, 'w'), socket = join(dir, 'w.sock');
   const SOUL = 's_moment', procs = [];
-  const env = { PATH: process.env.PATH, BRAIN_MODE: 'fake', SOULS_HOME: home };
+  const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home };
   const rt = runtimeOf(home, SOUL);
   const run = (name, args) => {
     const p = spawn(bin(name), args, { env, stdio: ['ignore', 'pipe', 'pipe'] });

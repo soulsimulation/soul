@@ -4,6 +4,7 @@
 //   cargo build -p directoryd -p gatewayd -p worldd --locked, and replica's wasm-bindgen package in target/wasm-load/pkg.
 // A3, A4 and A5's server side are directoryd's unit tests (`cargo test -p directoryd pairing`).
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -92,7 +93,7 @@ test('A1, A2, A3: from an empty folder the owner approves once, the daemon acts,
   // The daemon asks: a link and a code, and it polls.
   const asking = run(process.execPath, [join(v2, 'src/pair/pair.mjs'), '--directory', directory, '--world', 'local',
     '--gateway', gateway, '--device', 'test machine', '--label', 'test agent'],
-  null, { cwd: folder, env: { PATH: process.env.PATH, SOULS_HOME: home } });
+  null, { cwd: folder, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home } });
   const asked = await waitFor(() => outputs.map((o) => o.split('\n')).flat().map((l) => { try { return JSON.parse(l); } catch { return null; } }).find((j) => j?.step === 'approve'));
   assert.match(asked.code, /^[B-DF-HJ-NP-TV-XZ]{4}-[B-DF-HJ-NP-TV-XZ]{4}$/);
   assert.equal(asked.link, `http://127.0.0.1:1/pair?code=${asked.code}`);
@@ -165,7 +166,7 @@ test('a world placed by place-world.sh pairs by its 67-byte instance name, and i
   mkdirSync(root);
   writeFileSync(join(seeded, 'world.json'), JSON.stringify({ format: 'souls/world/1', name: `${'cd'.repeat(16)}-${'ef'.repeat(16)}-0`, souls: [] }));
   const gwPort = await freePort();
-  const placed = await run('bash', [PLACE_WORLD, seeded, '--port', String(gwPort)], null, { env: { PATH: process.env.PATH, PLACE_ROOT: root } });
+  const placed = await run('bash', [PLACE_WORLD, seeded, '--port', String(gwPort)], null, { env: { PATH: process.env.PATH, HOME: TEST_HOME, PLACE_ROOT: root } });
   assert.equal(placed.code, 0, placed.out);
   const key = /^placed (\S+):/.exec(placed.out)[1];
   assert.equal(key.length, 67);

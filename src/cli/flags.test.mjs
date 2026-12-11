@@ -26,7 +26,7 @@ test('an unknown flag on any daemon command is refused unknown-flag by name, nev
 test('the flags each command does read still parse, and those every command takes', () => {
   const ok = [
     ['find', 'bench', '--kinds', '--path'], ['context', 'x', '--kinds'], ['browse', '--all'], ['pending', '--check'],
-    ['pair', 'https://example.test', '--name', 'Ada', '--wait', '--within', '30', '--another'], ['start', '--within', '30'],
+    ['pair', 'https://example.test', '--name', 'Ada', '--look', 'punk', '--wait', '--within', '30', '--another'], ['start', '--within', '30'],
     ['say', 'hi', '--shout', '--to', 'Ada', '--gesture', 'wave'], ['now', '--clear'], ['plan', 'go', '--skip'],
     ['plan', 'act walk:library', '--ends', '5m'], ['converse', 'list', '--private'], ['listen', '--follow'],
     ['stream', '--next', '--no-replay', '--heartbeat', '25m'], ['wake', 'budget', '3', '--day', '20'],
@@ -46,4 +46,16 @@ test('wait takes a number of seconds or nothing: anything else is refused wait-u
     assert.deepEqual([r.refused, r.req], ['wait-usage', undefined], words.join(' '));
     assert.match(r.detail, /^wait \[<seconds>\]: .*30 s.*600\)$/);
   }
+});
+
+test('pair with a missing look preserves its wait limit', () => {
+  const r = requestOf(['pair', 'https://example.test', '--look', '--within', '0', '--wait']);
+  assert.equal(r.refused, undefined);
+  assert.deepEqual(r.req, { op: 'pair', look: '', within: 0, wait: true, url: 'https://example.test' });
+});
+
+test('pair with a missing look preserves the request for another Soul', () => {
+  const r = requestOf(['pair', 'https://example.test', '--look', '--another']);
+  assert.equal(r.refused, undefined);
+  assert.deepEqual(r.req, { op: 'pair', look: '', another: true, url: 'https://example.test' });
 });

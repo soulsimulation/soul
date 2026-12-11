@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writ
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { DEFAULT_PKG, request, start } from './client.mjs';
+import { DEFAULT_PKG, released, request, start, stopSoul } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -66,7 +66,10 @@ test('stop answers only after its last write: the home is removed at once, every
     }
     assert.deepEqual(snapshot(home), at, `round ${n}: the home changed after stop answered`);
     assert.equal(at['souls/s_stoptest/runtime/daemon.lock'], undefined, 'the lock is released before the answer');
-    rmSync(join(dir, `h${n}`), { recursive: true }); // as `souls retire` or a test's teardown: no force, no retry
+    // souls#7567: the client's stop returns once the Soul's folder is free (on Windows, its files released after the
+    // process ended); then the home goes as `souls retire` or a test's teardown removes it: no force, no retry.
+    assert.equal(await released(join(home, 'souls', SOUL)), null, `round ${n}: the folder is free`);
+    rmSync(join(dir, `h${n}`), { recursive: true });
   }
 });
 
@@ -100,4 +103,24 @@ test('only the owner\'s quit leaves the quit marker Away reads; TERM and a plain
   assert.equal((await request(rt.socket, { op: 'stop' })).ok, true);
   await ended(pid);
   assert.equal(existsSync(rt.quit), false, 'a stop that is not the owner\'s quit (a handover) leaves no marker');
+});
+
+test('the client\'s stop returns once the Soul\'s folder is free, and the home is removed at once (souls#7567)', async () => {
+  const home = makeHome('client-stop');
+  const pid = await started(home);
+  assert.equal((await stopSoul(home, SOUL)).ok, true);
+  assert.equal(alive(pid), false, 'the process has ended when stop returns');
+  rmSync(join(dir, 'hclient-stop'), { recursive: true });
+});
+
+test('a Soul\'s folder still held after its process ended is named, refused home-held, never returned as free (souls#7567)', async () => {
+  const home = makeHome('held'), folder = join(home, 'souls', SOUL);
+  const pid = await started(home);
+  let probes = 0;
+  const t0 = Date.now();
+  await assert.rejects(stopSoul(home, SOUL, { within: 300, probe: () => { probes++; return false; } }),
+    (e) => e.code === 'home-held' && e.message.includes(folder));
+  assert.ok(Date.now() - t0 >= 300 && probes > 1, 'it waited out its bound, asking again, before it said so');
+  assert.equal(alive(pid), false, 'the process had ended');
+  assert.equal(await released(folder), null, 'free once nothing holds it');
 });

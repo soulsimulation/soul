@@ -129,6 +129,18 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
     if (signed.exp * 1000 <= now()) return { error: 'invalid_token', expired: true };
     try { return { token: unseal(c.sealed, signed.id) }; } catch { return { error: 'invalid_token' }; }
   }
+  /** The approved name of a NEW Soul, pending its first hosted session only. */
+  function initialNameFor(slug, accessToken) {
+    if (!soulTokenFor(slug, accessToken).token) return undefined;
+    return store[accessOf(slug, accessToken).id].initialName;
+  }
+  /** Consume only after opening succeeds; a failed open can retry, an idle reopen cannot rejoin. */
+  function sessionOpened(slug, accessToken) {
+    const signed = accessOf(slug, accessToken), c = signed && store[signed.id];
+    if (c?.slug !== slug || c.initialName === undefined) return;
+    delete c.initialName;
+    save();
+  }
   /** An access token's connector and expiry, when it is ours and signed for this world (expired or not). */
   function accessOf(slug, accessToken) {
     const m = /^sc1\.([A-Za-z0-9_-]{22})\.(\d{1,12})\.([A-Za-z0-9_-]{32})$/.exec(String(accessToken));
@@ -223,8 +235,8 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
   function waitingPage(res, origin, slug, id, a) {
     const self = `${issuerOf(origin, slug)}/oauth/authorize?wait=${id}`;
     page(res, 200, 'Approve your Soul', `<p>${esc(appName(a))} asks to run a Soul in <b>${esc(slug)}</b>.</p>
-<p>Open this link while signed in, check that the code matches, and approve:</p>
-<p><a class="button" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">Approve on ${esc(new URL(a.link).host)}</a></p>
+<p>Approve this chat app on the pairing page (/pair), not on the world's page. Open the link while signed in and check that the code matches:</p>
+<p><a class="button" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">Open the pairing page</a></p>
 <p class="code">${esc(a.code)}</p>
 <p>This page goes on by itself once you have approved. <a href="${esc(self)}">Check now</a></p>
 <p><small>The chat app gets a key for this world's connector alone. You can disconnect it from the chat app at any time.</small></p>`, `${Math.max(POLL_FLOOR_S, a.interval)};url=${self}`);
@@ -264,7 +276,7 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
         } else if (!got?.pending && typeof got?.token === 'string') {
           asks.delete(wait);
           const code = b64(randomBytes(32));
-          codes.set(b64(sha(code)), { token: got.token, clientId: a.clientId, redirect: a.redirect, challenge: a.challenge, slug, resource: a.resource, until: now() + CODE_LIVES_MS });
+          codes.set(b64(sha(code)), { token: got.token, initialName: a.initialName, clientId: a.clientId, redirect: a.redirect, challenge: a.challenge, slug, resource: a.resource, until: now() + CODE_LIVES_MS });
           log('sign-in approved');
           res.writeHead(302, { location: back(a, { code }), 'cache-control': 'no-store' });
           return res.end();
@@ -286,7 +298,7 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
 <p><label>A name for a new Soul<br><input name="name" maxlength="40" autocomplete="off"></label></p>
 <p><label>Or the id of a Soul you have (s_...); it leaves the agent it is with now<br><input name="soul" maxlength="90" autocomplete="off"></label></p>
 <button type="submit">Ask for my Soul</button></form>
-<p><small>Next you approve it on your Souls page, signed in, as when you pair an agent. Nothing happens between your turns in the chat.</small></p>`);
+<p><small>Next, sign in on the pairing page (/pair) to approve this chat app. The world's page does not show this request. Nothing happens between your turns in the chat.</small></p>`);
     }
     const name = String(p.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
     const soulId = String(p.soul ?? '').trim();
@@ -313,7 +325,7 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
       log(`sign-in not asked: ${String(asked?.refused ?? 'directory').slice(0, 40)}`);
       return page(res, 502, 'The world did not take the request', `<p>${esc(asked?.refused ?? 'Its directory did not answer.')} Try again from the chat app.</p>`);
     }
-    const a ={ ...ask, source, directory, secret, code: asked.code, link: new URL(asked.link, directory).href, interval: Math.max(POLL_FLOOR_S, asked.interval ?? POLL_FLOOR_S), polled: now(), until: now() + ASK_LIVES_MS };
+    const a ={ ...ask, ...(!m && name ? { initialName: name } : {}), source, directory, secret, code: asked.code, link: new URL(asked.link, directory).href, interval: Math.max(POLL_FLOOR_S, asked.interval ?? POLL_FLOOR_S), polled: now(), until: now() + ASK_LIVES_MS };
     asks.set(id, a);
     log('sign-in asked');
     res.writeHead(303, { location: `${issuerOf(origin, slug)}/oauth/authorize?wait=${id}`, 'cache-control': 'no-store' });
@@ -365,7 +377,7 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
     if (!c || c.slug !== slug || c.clientId !== p.client_id || c.redirect !== p.redirect_uri) return oauthError(res, 400, 'invalid_grant', 'unknown, used or expired code');
     if (b64(sha(String(p.code_verifier ?? ''))) !== c.challenge) return oauthError(res, 400, 'invalid_grant', 'the PKCE verifier does not match');
     const id = b64(randomBytes(16));
-    store[id] = { slug, resource: c.resource, clientId: c.clientId, sealed: seal(c.token, id), at: now() };
+    store[id] = { slug, resource: c.resource, clientId: c.clientId, sealed: seal(c.token, id), ...(c.initialName ? { initialName: c.initialName } : {}), at: now() };
     log('connector made');
     return json(res, 200, grant(id), { pragma: 'no-cache' });
   }
@@ -431,7 +443,7 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
   }
 
   return {
-    handle, resourceMetadataUrl, soulTokenFor, soulRefused, isConnectorToken,
+    handle, resourceMetadataUrl, soulTokenFor, initialNameFor, sessionOpened, soulRefused, isConnectorToken,
     get asking() { sweep(); return asks.size; },
     get connectors() { return Object.keys(store).length; },
   };

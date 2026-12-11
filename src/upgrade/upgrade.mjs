@@ -20,6 +20,7 @@
 // memory file is written either way. A token never reaches an argument, a log line, an error or any file but credentials.json.
 
 import { isMain } from '../../tools/lib/is-main.mjs';
+import { replaceFile } from './replace.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -64,7 +65,7 @@ function put(file, bytes, mode) {
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, bytes, { mode });
   chmodSync(tmp, mode);
-  renameSync(tmp, file);
+  replaceFile(tmp, file);
 }
 const putJson = (file, value, mode = 0o600) => put(file, JSON.stringify(value, null, 2) + '\n', mode);
 const credentialsOf = (home) => ({ souls: {}, ...readJson(join(home, CREDENTIALS)) });

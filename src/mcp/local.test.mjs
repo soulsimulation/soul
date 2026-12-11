@@ -3,6 +3,7 @@
 // turn's ids in the environment, against a stand-in daemon that answers every request with the request itself: the
 // same request, and the same answer, or the parity fails. And the time from the call to the request on the socket,
 // the tool server against the command line.
+import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,7 +21,7 @@ const CLI = fileURLToPath(new URL('../cli/souls.mjs', import.meta.url));
 const root = fileURLToPath(new URL('../../.local/5890/', import.meta.url)); mkdirSync(root, { recursive: true });
 const SOUL = 's_mcp1';
 const dir = mkdtempSync(join(root, 'mcp-')), home = join(dir, '.souls');
-const env = { PATH: process.env.PATH, SOULS_HOME: home, SOULS_AWAY_TURN_ID: 'turn-1', SOULS_AWAY_GENERATION: 'gen-1' };
+const env = { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_AWAY_TURN_ID: 'turn-1', SOULS_AWAY_GENERATION: 'gen-1' };
 let server, asked = [], seenAt = [];
 
 before(async () => {
@@ -180,7 +181,7 @@ test('souls#7208: an installed client (a home\'s bin/eden.mjs and bin/skill.md, 
   build({ out: served, version: '2.7.0' });
   mkdirSync(join(own, 'bin'), { recursive: true });
   for (const f of ['eden.mjs', 'skill.md']) copyFileSync(join(served, f), join(own, 'bin', f));
-  const child = spawn(process.execPath, [join(own, 'bin', 'eden.mjs'), 'mcp'], { cwd: at, env: { PATH: process.env.PATH, SOULS_HOME: own }, stdio: ['pipe', 'pipe', 'ignore'] });
+  const child = spawn(process.execPath, [join(own, 'bin', 'eden.mjs'), 'mcp'], { cwd: at, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: own }, stdio: ['pipe', 'pipe', 'ignore'] });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }) + '\n');

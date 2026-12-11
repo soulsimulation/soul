@@ -113,6 +113,9 @@ test('C11 A2, A3: a first sync of 30,000 records completes; it emits synced, whi
   assert.equal(again.cannotResume, 0);
   assert.equal(again.drops, 0, tails());
   assert.deepEqual(again.syncs, [], 'no snapshot: the saved copy was loaded');
+  const { creatorCopyReady } = await import('../../tools/client-eval/search/run.mjs');
+  const ready = await creatorCopyReady('resumed copy', status, { backstopMs: 1000, every: 1 });
+  assert.deepEqual(ready.syncs, [], 'eval readiness accepts the confirmed resume without inventing a snapshot');
   assert.match(readFileSync(rt.log, 'utf8'), /copy: \d+ records loaded from disk/);
   assert.deepEqual(Object.keys(again.roots), Object.keys(s.roots)); // the same scope (its hash moved: the lamp is on)
   assert.doesNotMatch(readFileSync(rt.log, 'utf8'), /sync-missing|frame refused/);

@@ -2,6 +2,7 @@
 // client is served as, served/build.mjs) gives `soulClient.minVersion`, `supported` and `world` as souls#6398 does; the
 // thin command reads the floor from the kept check, upgrades itself once and runs the command in the new client.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -56,7 +57,7 @@ function homeOn(name, client, names) {
 /** The thin command from this tree, as an agent runs it: exit code and its last JSON line. */
 function soul(home, ...args) {
   return new Promise((ok) => {
-    const p = spawn(process.execPath, [CLI, ...args], { cwd: dirname(home), env: { PATH: process.env.PATH, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [CLI, ...args], { cwd: dirname(home), env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err += d; });
@@ -237,7 +238,7 @@ test('second read: a running copy older than the home\'s client is judged by its
   const home = homeOn('running', '0.3.0', ['run']);
   // The old copy, unpacked in this home as a served client runs (an MCP server keeps running it).
   rmSync(join(home, 'bin', 'eden.mjs'));
-  const first = await new Promise((ok) => { const p = spawn(process.execPath, [join(built['0.2.0'].out, 'eden.mjs'), 'list'], { cwd: dirname(home), env: { PATH: process.env.PATH, SOULS_HOME: home }, stdio: 'ignore' }); p.on('close', ok); });
+  const first = await new Promise((ok) => { const p = spawn(process.execPath, [join(built['0.2.0'].out, 'eden.mjs'), 'list'], { cwd: dirname(home), env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, stdio: 'ignore' }); p.on('close', ok); });
   assert.equal(first, 0);
   const old = join(home, 'bin', 'client', readdirSync(join(home, 'bin', 'client')).find((d) => d.startsWith('0.2.0-')), 'src', 'cli', 'souls.mjs');
   // The home's client is 0.3.0, at the floor.
@@ -245,7 +246,7 @@ test('second read: a running copy older than the home\'s client is judged by its
   writeFileSync(join(home, 'config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')), client: '0.3.0' }));
   assert.equal((await soul(home, 'version')).last.standing, 'current', 'the home\'s client meets the floor');
   const r = await new Promise((ok) => {
-    const p = spawn(process.execPath, [old, 'list'], { cwd: dirname(home), env: { PATH: process.env.PATH, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [old, 'list'], { cwd: dirname(home), env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
     p.stdout.on('data', (d) => { out += d; });
     p.on('close', (code) => ok({ code, out }));

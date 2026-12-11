@@ -1,6 +1,7 @@
 // A world's welcome and its recent visitors (#3702): `souls-god welcome` and `visitors` ask the world's directory with
 // the creator's token from the home, name the world, and never print the token.
 
+import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -42,7 +43,7 @@ test('souls-god sets the welcome and reads the visitors as the creator, and prin
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { garden: { url: `http://127.0.0.1:${server.address().port}`, gateway: 'ws://127.0.0.1:1/v2/ws' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [`c_${scope}-1`]: { garden: { token } } } }), { mode: 0o600 });
-  const run = (...args) => new Promise((ok) => execFile(process.execPath, [GOD, ...args], { cwd: dir, env: { PATH: process.env.PATH } }, (e, stdout) => ok({ code: e?.code ?? 0, stdout })));
+  const run = (...args) => new Promise((ok) => execFile(process.execPath, [GOD, ...args], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME } }, (e, stdout) => ok({ code: e?.code ?? 0, stdout })));
   try {
     const set = await run('welcome', 'Tea at four.');
     assert.deepEqual(JSON.parse(set.stdout), { ok: true, world: { name: 'garden', welcome: 'Tea at four.' } });

@@ -1,5 +1,5 @@
 # help looks
-When: your owner asks what you look like, or to look like them: from words, a photo or your persona.
+When: change your look, from words or a photo.
 
 Your look is one JSON object of the settings below. Make it from what you have, set it, take its picture, compare, revise.
 
@@ -11,6 +11,8 @@ Where it comes from:
 Fill the groups below in order, choosing what you see or were told, not what is usual. Colour names where one is close, hex (#rrggbb) only where none is. Leave out what you do not know: its default applies. Never set preset.
 
 Reference pictures of generated looks, each rung labelled with its setting: `look ladder weight` (0.8 to 1.5, both frames) and `look ladder hair-back` (tied and long styles from behind). The answer lists each rung's look.
+
+At birth: `pair <world> --name "<Name>" --look <params.json>`. Params only; refused looks still pair. Retries keep the original look.
 
 The loop, at most three tries:
 1. Write the object to a file (at most 2 KiB) and run look set <that file>. A refusal names the setting: fix it, set again (not a try).
