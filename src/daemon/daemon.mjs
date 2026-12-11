@@ -198,7 +198,7 @@ import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../che
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
 import { afarFor, afarOf, satInOf } from './afar.mjs';
-import { definedIn, kindsHeld, stateOf } from '../check/state.mjs';
+import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
 import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
 import { actWords, nearestOffers, offerNamed } from '../check/offers.mjs';
@@ -1298,9 +1298,10 @@ function definitionsSeen() {
 }
 const DEFINED_WAIT_MS = 1000;
 
+const markerBindings = confirmedBindings();
 function refreshKinds() {
   pageNames().load().catch(() => {});
-  refreshEntries({ home, world: seat.world, gateway: seat.gateway, token: seat.token })
+  markerBindings.refresh(() => refreshEntries({ home, world: seat.world, gateway: seat.gateway, token: seat.token }))
     .then((r) => { if (r.changed) log(`kinds: ${r.entries} entries from the world, ${r.written} changed`); })
     .catch((e) => log(`kinds: not fetched (${e.code ?? 'unreachable'}: ${String(e.message ?? e).slice(0, 160)})`));
   if (seat.grant.actor !== 'creator') return;
@@ -2021,15 +2022,16 @@ function heldKinds() {
   // Kept while the copy's roots and the folder are the same (G-late): a form act read them all each time. A changed
   // copy reads the folder's entries again only if the folder changed too (`keptKinds`).
   const dir = join(home, 'kinds'), stamp = folderStamp(dir);
-  return kindsKept.get([copy.roots(), stamp], () => {
+  return kindsKept.get([copy.roots(), stamp, markerBindings.revision], () => {
     const rows = [...rowsOf(copy).values()], me = rows.find((r) => r.id === ME || r.soul === ME);
     // #6449: the world's own words for its kinds (the root's field 110), read by `find` as each kind's card synonyms
     const said = rows.find((r) => r.parent === null && r.kindWords)?.kindWords ?? null;
-    const kinds = { ...definedIn(copy), ...folderKinds(dir, me?.kind) };
+    const entries = folderKinds(dir, me?.kind);
+    const kinds = { ...definedIn(copy, markerBindings.value), ...entries };
     // The same entries (the folder's files, the body's kind, and the creator kinds by their full names, which name their
     // bytes) give the same object back, so the state's memo of records holds across a changed copy; and so do the same
     // world's words for them, so `find`'s index (kept per kinds object) is not built again.
-    const sig = `${stamp}\n${me?.kind}\n${Object.keys(kinds).sort().join(' ')}`;
+    const sig = `${stamp}\n${markerBindings.revision}\n${me?.kind}\n${Object.keys(kinds).sort().join(' ')}`;
     if (sig !== kindsSame.sig) Object.assign(kindsSame, { sig, kinds });
     return worldWords(kindsSame.kinds, said);
   });

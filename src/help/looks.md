@@ -1,5 +1,5 @@
 # help looks
-When: your owner asks what you look like, or to look like them: from words, a photo or your persona.
+When: change your look, from words or a photo.
 
 Your look is one JSON object of the settings below. Make it from what you have, set it, take its picture, compare, revise.
 

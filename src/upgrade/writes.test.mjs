@@ -11,13 +11,15 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join, resolve, sep } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build, stampSkill } from '../../served/build.mjs';
 import { answer } from '../../kit/share/v2/client/served/serve.mjs';
 import { frozenWorld } from '../../test/compat/frozen-world.mjs';
-import { KEPT_CONFIG, readConfig, upgradeBundle } from './served.mjs';
+import { KEPT_CONFIG, readConfig, revertServed, upgradeBundle } from './served.mjs';
 import { rollbackHome, upgradeHome } from './upgrade.mjs';
 import { mayRename, mayWriteBeside, mayWriteInHome } from './writes.mjs';
 import { OWNER_HEADING } from '../help/pages.mjs';
@@ -301,4 +303,52 @@ test('#6071 A5: the skill\'s upgrade line says the owner\'s data is kept', () =>
   // K32 (#6083), souls#6426: the upgrade rule is in `help start`; souls#6430: run when `pending` says `update`.
   const line = readFileSync(join(here, '../help/start.md'), 'utf8').split('\n').find((l) => l.includes('`upgrade`'));
   assert.match(line, /`upgrade`[^\n]*data is kept/);
+});
+
+// The served installer uses the same atomic file replacements as a home upgrade. A reader may hold either file
+// on Windows; exercise the real installer, including restoration on an enduring hold, without a timing race.
+test('served install retries temporary Windows file sharing errors and preserves a home on an enduring hold', async (t) => {
+  serving = TO;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform'), rename = fs.renameSync;
+  let target = '', remaining = 0, calls = 0;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (String(to).split('\\').join('/').endsWith(target)) {
+      calls++;
+      if (remaining-- > 0) throw Object.assign(new Error('reader holds the file'), { code: 'EPERM' });
+    }
+    return rename(from, to);
+  });
+  syncBuiltinESMExports();
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  try {
+    for (const [i, suffix] of ['upgrade/config-last.json', `bin/eden-${FROM}.mjs`, `bin/skill-${FROM}.md`, 'bin/eden.mjs', 'bin/skill.md', '/config.json'].entries()) {
+      const { folder, home } = fullHome(`sharing-${i}`), before = tree(folder), cfg = ownerConfig(home);
+      target = suffix; remaining = 1; calls = 0;
+      const result = await upgradeBundle({ home, version: FROM });
+      assert.deepEqual(result.upgraded, { from: FROM, to: TO });
+      assert.equal(calls, 2, `${suffix}: the same atomic rename retried once`);
+      assert.deepEqual(owners(tree(folder)), owners(before));
+      assert.deepEqual(ownerConfig(home), cfg);
+    }
+    for (const [i, suffix] of ['bin/eden.mjs', 'bin/skill.md', '/config.json'].entries()) {
+      const { folder, home } = fullHome(`sharing-revert-${i}`), before = tree(folder), cfg = ownerConfig(home);
+      target = 'no matching file';
+      await upgradeBundle({ home, version: FROM });
+      target = suffix; remaining = 1; calls = 0;
+      assert.equal((await revertServed(home, { from: FROM, to: TO })).revertedTo, FROM);
+      assert.equal(calls, 2, `${suffix}: rollback retries the atomic rename once`);
+      assert.equal(readConfig(home).client, FROM);
+      assert.deepEqual(owners(tree(folder)), owners(before));
+      assert.deepEqual(ownerConfig(home), cfg);
+    }
+    const { folder, home } = fullHome('sharing-held'), before = tree(folder);
+    target = 'bin/eden.mjs'; remaining = Infinity; calls = 0;
+    await assert.rejects(upgradeBundle({ home, version: FROM }), { code: 'upgrade.failed', message: /EPERM; the home is as it was/ });
+    assert.equal(calls, 20, 'the existing retry bound is unchanged');
+    assert.deepEqual(tree(folder), before, 'every file is restored after the bounded refusal');
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
 });

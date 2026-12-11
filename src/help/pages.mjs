@@ -10,9 +10,9 @@ import { HARNESSES, harnessOf } from './harness.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 
 /** The pages the core's index names, in its order (its `help <activity>` line has no file). */
-export const INDEXED = ['find', 'acts', 'refusals', 'talk', 'together', 'time', 'awake', 'memory', 'pictures', 'account', 'director', 'creator', 'safety'];
+export const INDEXED = ['find', 'acts', 'refusals', 'talk', 'together', 'time', 'awake', 'memory', 'pictures', 'account', 'looks', 'director', 'creator', 'safety'];
 /** Second-level pages: each named by an indexed page's `See also:` line; `start` by the core's own line. */
-export const SECOND = ['start', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names', 'dashboard', 'looks'];
+export const SECOND = ['start', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names', 'dashboard'];
 /** souls#6427: one page per app, `harness/<page>.md`, from the table of apps; reached only through `help harness`. */
 export const HARNESS_PAGES = HARNESSES.map((h) => `harness/${h.page}`);
 export const PAGES = [...INDEXED, ...SECOND, ...HARNESS_PAGES];

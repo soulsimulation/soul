@@ -35,9 +35,10 @@ export function kindsIn(dir, body) {
  * `souls:kind` node at a root; field 2 the record's bytes, `souls-entry/1`), as the world's loader reads them
  * (`replica::kinds::defined`). A thing's row names its creator kind by that full name (`rowsOf`'s `entry`), so two
  * revisions of one kind never lend each other their forms or state. The plain name also finds a record while only one
- * revision of it is defined.
+ * revision of it is defined. Empty release markers borrow a served entry only under the exact pin the world's
+ * binding record supplies; they never count as authored records or make another plain-name alias.
  */
-export function definedIn(copy) {
+export function definedIn(copy, bindings = {}) {
   const kinds = {}, plains = {};
   if (!copy) return kinds;
   for (const h of Object.values(JSON.parse(copy.roots()))) {
@@ -50,6 +51,13 @@ export function definedIn(copy) {
       if (plainKind(m.get(2)) !== 'souls:kind') continue;
       const f = allFields(copy, m), b = f.get(2) ?? f.get(2n), full = f.get(1) ?? f.get(1n);
       if (!(b instanceof Uint8Array) || typeof full !== 'string') continue;
+      // #7848: only an atomic world binding supplies the entry for an empty release marker. Shared plain-name
+      // cache files and independently fetched pin maps cannot establish which entry bytes the runtime uses.
+      if (b.length === 0) {
+        const e = bindings[full];
+        if (e?.format === 'souls-entry/1' && e.kind === plainKind(full)) kinds[full] = e;
+        continue;
+      }
       try {
         const e = JSON.parse(Buffer.from(b).toString('utf8'));
         if (e?.format !== 'souls-entry/1' || typeof e.kind !== 'string' || plainKind(full) !== e.kind) continue;
@@ -63,8 +71,25 @@ export function definedIn(copy) {
 }
 
 /** Every kind entry this Soul holds: the world's, from `dir`, and the creator's own from the copy (`definedIn`). */
-export function kindsHeld(dir, copy, body) {
-  return { ...definedIn(copy), ...kindsIn(dir, body) };
+export function kindsHeld(dir, copy, body, bindings = {}) {
+  const entries = kindsIn(dir, body);
+  return { ...definedIn(copy, bindings), ...entries };
+}
+
+/** One daemon's confirmed world response. A failed, pending or superseded refresh supplies no new aliases. */
+export function confirmedBindings() {
+  let revision = 0, bindings = {};
+  return {
+    get revision() { return revision; },
+    get value() { return bindings; },
+    async refresh(read) {
+      const requested = ++revision;
+      bindings = {};
+      const result = await read();
+      if (requested === revision) { bindings = result.bindings ?? {}; ++revision; }
+      return result;
+    },
+  };
 }
 
 const plain = (v) => (typeof v === 'bigint' ? Number(v) : v instanceof Uint8Array ? Buffer.from(v).toString('hex') : v);

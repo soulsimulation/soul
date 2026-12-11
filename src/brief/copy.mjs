@@ -369,27 +369,56 @@ export function rowsOf(copy) {
     return d;
   };
   const own = definedNames(copy, (h) => read(h)?.m ?? null), ownKey = [...own].sort().join(' ');
-  const prev = was && was.gen === gen && was.ownKey === ownKey ? was.nodes : null;
-  const rows = new Map(), nodes = new Map(), decoded = new Map();
-  const todo = Object.values(JSON.parse(roots)).map((h) => [h, TOP]);
-  while (todo.length) {
-    const [hash, at] = todo.pop();
-    let n = prev?.get(hash);
-    if (!n || !sameAt(n.at, at)) {
-      const d = read(hash);
-      if (!d) continue;
-      n = nodeOf(copy, d, at, own, (h) => read(h)?.m.get(2), (h) => { const c = read(h)?.m; return c ? isBodyRecord(c) : false; }, (h) => read(h)?.m ?? null);
+  const walk = (renames, prev) => {
+    const rows = new Map(), nodes = new Map(), decoded = new Map();
+    const todo = Object.values(JSON.parse(roots)).map((h) => [h, TOP]);
+    while (todo.length) {
+      const [hash, at] = todo.pop();
+      let n = prev?.get(hash);
+      if (!n || !sameAt(n.at, at)) {
+        const d = read(hash);
+        if (!d) continue;
+        n = nodeOf(copy, d, at, own, (h) => read(h)?.m.get(2), (h) => { const c = read(h)?.m; return c ? isBodyRecord(c) : false; }, (h) => read(h)?.m ?? null, renames);
+      }
+      nodes.set(hash, n);
+      decoded.set(hash, n.d);
+      rows.set(n.row.id, n.row);
+      for (const c of n.children) todo.push([c, n.under]);
     }
-    taken?.delete(hash);
-    nodes.set(hash, n);
-    decoded.set(hash, n.d);
-    rows.set(n.row.id, n.row);
-    for (const c of n.children) todo.push([c, n.under]);
-  }
-  DECODED.set(copy, decoded);
-  ROWS.set(copy, { roots, gen, ownKey, nodes, rows });
-  return rows;
+    return { rows, nodes, decoded };
+  };
+  // souls#7822: walked with the import names' titles the last read found; when they changed, walked once more with them
+  // (a title applied or undone), so every row and every path below a renamed node reads the title.
+  let renames = was?.renames ?? NO_RENAMES;
+  let out = walk(renames, was && was.gen === gen && was.ownKey === ownKey ? was.nodes : null);
+  const found = renamesOf(out.rows);
+  if (!sameRenames(found, renames)) out = walk((renames = found), null);
+  for (const hash of out.nodes.keys()) taken?.delete(hash);
+  DECODED.set(copy, out.decoded);
+  ROWS.set(copy, { roots, gen, ownKey, renames, nodes: out.nodes, rows: out.rows });
+  return out.rows;
 }
+const NO_RENAMES = new Map();
+/** An import name: lower-case words joined by hyphens (`place-region-canal-quarter`), as an importer gives them. */
+const IMPORT_NAME = /^[a-z0-9_]+(-[a-z0-9_]+)+$/;
+/**
+ * souls#7822: the live titles of import names. A names batch titles one node and keeps its import name among its other
+ * names (field 101), but an importer may have given the same import name to more than one node (a region's zone and
+ * its area): each of those that has only the import name goes by the title. An import name kept by two nodes of
+ * different titles names neither.
+ */
+function renamesOf(rows) {
+  const out = new Map(), torn = new Set();
+  for (const r of rows.values()) {
+    if (!r.ownTitle || !r.aliases) continue;
+    for (const a of r.aliases) {
+      if (!IMPORT_NAME.test(a) || torn.has(a)) continue;
+      if (out.has(a) && out.get(a) !== r.name) { out.delete(a); torn.add(a); } else out.set(a, r.name);
+    }
+  }
+  return out.size ? out : NO_RENAMES;
+}
+const sameRenames = (a, b) => a === b || (a.size === b.size && [...a].every(([k, v]) => b.get(k) === v));
 const ROWS = new WeakMap();
 /** souls#7319: the creator's kinds the copy holds (`definedNames`), as one key that changes when one is defined, revised
  *  or undone; read with the rows (`rowsOf`), so only what changed is read again. */
@@ -431,7 +460,7 @@ const isBodyRecord = (m) => plainKind(m.get(2)) === 'souls:body' || (m.get(9) ??
 /** One node's row from its decoded record (`d`) and what is above it (`at`: names, named rows, storey), with its
  *  children's hashes and what is above them. `kindOf(hash)` is a child's kind, for a building's floor; `bodyAt(hash)`
  *  whether a child is a Soul's body, for the bodies sitting or lying in it (K09b). */
-function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefined) {
+function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefined, renames = NO_RENAMES) {
   const path = at.path;
   const { m } = d, id = idText(m.get(1)), kind = plainKind(m.get(2));
   // souls#6687: a node's larger fields (a room's outline, the root's calendar) may be records of their own (key 0).
@@ -446,9 +475,14 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   // thing by its field 30 words (a screen's title, a calendar entry's words) when they read as a name, never by a
   // page of text there (a book's first page, #4837: a held book is named by its title, `brief.mjs` `holdingOf`).
   const body = of || kind === 'souls:body', at30 = wordsAt(copy, fields, F_BODY_NAME), ref = publicRef(m);
-  const given = namesOf(copy).get(ref) ?? wordsAt(copy, fields, F_TITLE) ?? (body ? at30 : asName(at30));
+  // souls#7822: a node named only by its import name goes by the live title of the titled node that keeps that import
+  // name among its other names (`renamesOf`), and keeps the import name as one of its own.
+  const imported = namesOf(copy).get(ref), title = imported == null ? wordsAt(copy, fields, F_TITLE) : null;
+  const renamed = imported != null ? renames.get(imported) : undefined;
+  const given = renamed ?? imported ?? title ?? (body ? at30 : asName(at30));
   const name = given ?? `${kind.replace(/^.*:/, '')} ${m.get(1)[1]}`;
   const aliases = wordsAt(copy, fields, F_ALIASES)?.split('\n').map((a) => a.trim()).filter(Boolean) ?? [];
+  if (renamed !== undefined && !aliases.includes(imported)) aliases.push(imported);
   // K17 (#6068): its description, a creator's words on any node (field 106), else a body's own line (field 31)
   const what = whatOf(wordsAt(copy, fields, F_WHAT) ?? (body ? wordsAt(copy, fields, F_BODY_LINE) : null));
   const uses = wordsAt(copy, fields, F_USES)?.split('\n').map((u) => u.trim()).filter(Boolean) ?? [];
@@ -508,6 +542,8 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   if (!m.has(3) && said?.[F_KIND_WORDS]) Object.defineProperty(row, 'kindWords', { value: kindWordsIn(said[F_KIND_WORDS]) });
   // #5006 row 17: the name is the thing's own (a title, a name given it), not its kind and counter (not enumerable)
   if (given != null) Object.defineProperty(row, 'titled', { value: true });
+  // souls#7822: named by its creator's title (field 4's words), for `renamesOf` (not enumerable: never printed)
+  if (title != null) Object.defineProperty(row, 'ownTitle', { value: true });
   // A part's ways (`../view/ways.mjs`): a floor's level (5) and surfaces (14, mm in its thing's frame), a node's slot
   // (record key 4), its boxes (12, mm), its slots (13: [n, x, y, z, yaw mdeg, ...] mm) and the other ends of the links it owns (key 9) (not enumerable: never printed)
   const num = (n) => fields.get(n) ?? fields.get(BigInt(n)), nums = (v) => (Array.isArray(v) ? v.map(nums) : Number(v));

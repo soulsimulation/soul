@@ -607,9 +607,18 @@ export async function soulHere(home, at, name, { another = false, again } = {}) 
   });
 }
 
-/** souls#6416: one listener command for the app the client runs in: Claude Code's background command `next` (souls#7209:
- *  its end starts a turn, no idle turns), else one read. */
-export const listenOf = (env = process.env) => `${commandPrefix()} ${env.CLAUDECODE ? 'next' : 'stream --next'}`;
+/** souls#7845: pairing uses the existing Codex relay only with the identity that relay accepts. */
+function pairListening(env) {
+  const harness = harnessOf(env);
+  if (harness.page === 'codex') {
+    if (relayOf('codex', env).refused) return { command: 'pending',
+      say: 'No valid Codex thread identity: live relay unavailable. Run listen at the start of each turn; page messages wait for your next turn. ' };
+    return { command: harness.listen,
+      say: 'Run listen in a background terminal. After serving its lines, re-arm it at the end of the turn; exit 1 or 4: stop. See help harness codex. ' };
+  }
+  return { command: env.CLAUDECODE ? 'next' : 'stream --next', say: '' };
+}
+export const listenOf = (env = process.env) => `${commandPrefix()} ${pairListening(env).command}`;
 /** souls#6416: the Soul's link on its world's page. */
 function seeOf(home, soul, world) {
   try {
@@ -631,11 +640,11 @@ export const PAIR_ANSWER_MOST = 1024;
  * PAIR_ANSWER_MOST bytes: `say` is shortened to fit, never a field dropped. `where` is the place's name from a first
  * look; `listening yes` is kept unless an answer is kept already.
  */
-export function pairAnswer({ step = 'started', soul, name, where = null, see = null, say, next = [], listen = listenOf(), extra = {}, several = null }) {
+export function pairAnswer({ step = 'started', soul, name, where = null, see = null, say, next = [], env = process.env, listen = listenOf(env), extra = {}, several = null }) {
   // souls#6418: in a home of two or more, every printed command names this Soul, and say starts with why
   const tail = several ? ` --soul ${several.word}` : '';
   const answer = { ok: true, step, soul, name: name ?? null, ...(several ? { souls: several.names } : {}), ...extra, where, see,
-    say: several ? `${severalLine(several, name)} ${say}` : say, next, listen: `${listen}${tail}`, help: `${commandPrefix()} help skill${tail}` };
+    say: pairListening(env).say + (several ? `${severalLine(several, name)} ${say}` : say), next, listen: `${listen}${tail}`, help: `${commandPrefix()} help skill${tail}` };
   // shortened from its end until the bytes fit: by at least a quarter of what is over (a character is at most 4 bytes)
   const over = () => Buffer.byteLength(JSON.stringify(answer)) - PAIR_ANSWER_MOST;
   for (let text = answer.say; over() > 0 && text;) { text = text.slice(0, -Math.max(1, Math.ceil(over() / 4))); answer.say = text ? `${text}…` : ''; }
@@ -693,12 +702,13 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
     if (next.length) markFirst(dir, next);
   } catch { next = []; }
   const who = name || 'your Soul', quit = `\`${commandPrefix()} quit${several ? ` --soul ${several.word}` : ''}\``;
+  const codex = harnessOf().page === 'codex';
   // With a walk, what to do comes first: the end of say is what is cut when the answer is over its bytes.
   return pairAnswer({ soul, name, where, see: seeOf(home, soul, world), next, several,
     say: next.length ? `${who} is in the world${where ? ` at ${where}` : ''}. Tell your user ${who} has arrived; unless your user said no walk, send the acts in next one at a time, a plain line to your user after each. ` +
-        `Run the stream command, so your user's page reaches you, then the help command, and ask what they would like next. Its client runs on this computer until ${quit} or Disconnect on its card.`
+        (codex ? 'Follow the listen guidance above, then the help command, and ask what they would like next. ' : `Run the stream command, so your user's page reaches you, then the help command, and ask what they would like next. `) + `Its client runs on this computer until ${quit} or Disconnect on its card.`
       : `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until ${quit} or Disconnect on its card. ` +
-        `Run the help command once, then the stream command, so messages from your user's page reach you; tell your user ${who} has arrived and ask what it should do.` });
+        (codex ? 'Run the help command once and follow the listen guidance above; ' : `Run the help command once, then the stream command, so messages from your user's page reach you; `) + `tell your user ${who} has arrived and ask what it should do.` });
 }
 
 /** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */
