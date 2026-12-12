@@ -205,7 +205,9 @@ async function waitFor(f, ms, what) {
  * Live processes whose parent is `pid`, but a Soul's background process (detached, its own session, counted with the
  * others): a listener that moved runs in its own process, with no child running the listener again.
  */
-const children = (pid) => parents().filter(([ppid, args]) => ppid === pid && !/daemon[\\/]daemon\.mjs/.test(args)).length;
+const children = (pid) => parents().filter(([ppid, args]) => ppid === pid && !/daemon[\\/]daemon\.mjs/.test(args));
+/** The longest a child of the listener (a `status` starting a Soul's process) is waited for: a start's own patience. */
+const LISTENER_CHILD_MS = 30_000;
 /** Every live process's parent and command line: `ps` where there is one; on Windows, PowerShell's process table, as
  *  daemons.mjs `processes` asks it (souls#6616). */
 function parents() {
@@ -292,7 +294,13 @@ async function settle(h, version, label, act, { skill, served = false } = {}) {
   }
   assert.equal(h.listener.code, null, `the listener runs on: ${h.listener.stderr}`);
   assert.equal(h.listener.p.pid, pid);
-  assert.equal(children(pid), 0, 'the listener moved in its own process: no child');
+  // The listener moved in its own process: no child runs the listener again. A short-lived child it may still have (a
+  // `status` that starts a stopped Soul's process with the home's client, daemon/client.mjs `startHomes`) is waited out
+  // by its exit, never counted: on a loaded machine it can outlive the hand-over's lines.
+  let kids = [];
+  await waitFor(() => { kids = children(pid); return kids.length === 0 || kids.some(([, args]) => /\b(stream|next)\b/.test(args)); },
+    LISTENER_CHILD_MS, `${label}: the listener's own children ended`).catch((e) => { throw new Error(`${e.message}: ${JSON.stringify(kids)}`); });
+  assert.deepEqual(kids, [], 'the listener moved in its own process: no child runs it again');
   const said = lines(h.listener).slice(before).filter((l) => l.kind === 'update');
   assert.deepEqual(said.map((l) => l.to), [version], `one update line for ${version}: ${JSON.stringify(said)}`);
   await deliver(h, label);
