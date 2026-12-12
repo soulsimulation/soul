@@ -835,11 +835,61 @@ export function joinOfAct(req, answer) {
  *  others there and use what is there when there are any (the answer's `yours`, `talk` and `use` carry their
  *  commands), else hold `wait` for whoever comes; `wait` is one choice, never the only one. Its one command stays `wait`, and never the leave, which the answer names apart
  *  (`to_go`), so a policy that runs each `next` does not join and leave in a loop. */
-export function roleNext(role, { own = false, talk = false, use = false } = {}) {
+export function roleNext(role, { own = false, talk = false, use = false, step = null } = {}) {
   // souls#6488: the acts only its role sends there (a speaker's slides, a player's moves) come first
   const may = [own && 'send what is yours to send (the commands are in yours)', talk && 'talk with the others here (the command is in talk)', use && 'use what is here (each command is in use)'].filter(Boolean);
   if (!may.length) return `you are the ${role}: hold \`wait\` for whoever comes, then talk with them: look names them and says how`;
-  return `you are the ${role}: while you stay you may ${andList(may)}, or hold \`wait\` for what comes`;
+  // souls#7916: the answer ends in one plain step, its last command: an agent that stops at the answer reads it last
+  const now = step && step.step !== 'wait' ? `; your next step: \`${step.command}\`` : '';
+  return `you are the ${role}: while you stay you may ${andList(may)}, or hold \`wait\` for what comes${now}`;
+}
+
+/** A name as one word of a command: quoted when it has a space; a double quote in it is dropped. */
+const wordOf = (name) => { const n = String(name).replaceAll('"', ''); return /\s/.test(n) ? `"${n}"` : n; };
+
+/**
+ * souls#7916: the one plain next step at a gathering, in this order: with other Souls there (`talk`, their names),
+ * greeting them (`say --to <Name>` for one, a `say` all there hear for several, its words filled in as an example
+ * from `me`, this Soul's name); else with a thing to use there (`uses`), the first one's command; else `wait`.
+ * → `{step: 'talk'|'use'|'wait', command}`. The other choices stay in the answer's own fields.
+ */
+export function gatheringStep({ talk = [], uses = [], me = null } = {}) {
+  const self = me ? `, I'm ${String(me).replaceAll('"', '')}` : '';
+  if (talk?.length === 1) { const to = String(talk[0]).replaceAll('"', ''); return { step: 'talk', command: `say --to ${wordOf(to)} "Hello ${to}${self}"` }; }
+  if (talk?.length > 1) return { step: 'talk', command: `say "Hello${self}"` };
+  if (uses?.length && uses[0].act) return { step: 'use', command: uses[0].act };
+  return { step: 'wait', command: 'wait' };
+}
+
+/** souls#7916: how near a gathering a Soul's walk must end for its answer to name the gathering's next step, metres. */
+export const ARRIVE_M = 8;
+
+/**
+ * souls#7916: a walk's answer that ended at a gathering (a thing with roles within ARRIVE_M of this Soul, `here`: the
+ * daemon's `join here` answer) ends in one plain step: its `join` while this Soul holds no place there; once it does,
+ * the same step as the join's answer (`gatheringStep`). → `{next, step}`, or null with no gathering near.
+ */
+export function arrivedNext(here, { me = null } = {}) {
+  const g = here?.near;
+  if (!g?.id) return null;
+  if (!g.mine) {
+    if (!g.join) return null;
+    return { next: `you are at the ${g.word} (${g.id}) and not in it: ${g.free ? `free places: ${g.free}; ` : ''}join it: \`${g.join}\``, step: 'join' };
+  }
+  const step = gatheringStep({ talk: g.talk, uses: g.uses, me });
+  const then = step.step === 'wait' ? 'hold `wait` for whoever comes' : `your next step: \`${step.command}\``;
+  return { next: `you are the ${g.mine} at the ${g.word} (${g.id}): ${then}`, step: step.step };
+}
+
+/** souls#7916: the gathering nearest this Soul within `within` metres (`roleThingsNear`'s rows, nearest first), for
+ *  `join here`: `{id, word, m, mine, free, join, talk?, uses?}` or null. `join` is the command its `to_join` line ends
+ *  in (a plain join where one takes a place, else the first role's). */
+export function gatheringHere(things, { within = ARRIVE_M } = {}) {
+  const t = things.find((x) => x.m <= within);
+  if (!t) return null;
+  const any = t.roles.find((r) => r.free > 0 && plainTakes(r)), lead = t.roles.find((r) => r.free > 0);
+  const join = any ? `join ${t.id}` : lead ? `join ${t.id} ${lead.role}` : null;
+  return { id: t.id, word: t.word, m: t.m, mine: t.mine ?? null, free: roleFree(t.roles) || null, join, ...(t.talk ? { talk: t.talk } : {}), ...(t.uses ? { uses: t.uses } : {}) };
 }
 
 /**
@@ -915,13 +965,15 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     if (done?.ok === true) {
       if (req.leave) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
       const talk = talkText(plan.talk), use = usesText(plan.uses), yours = actsText(plan.acts, plan.thing);
+      // souls#7916: and one plain step, its command last in `next` (`step` says which kind)
+      const step = gatheringStep({ talk: plan.talk, uses: plan.uses, me: req.me ?? null });
       const joined = { ok: true, joined: plan.thing, word: plan.word, role: plan.role, ...(plan.seat ? { seat: plan.seat } : {}), ...also,
-        next: roleNext(plan.role, { own: Boolean(yours), talk: Boolean(talk), use: Boolean(use) }), to_go: `leave ${plan.thing}`, ...(yours ? { yours } : {}), ...(talk ? { talk } : {}), ...(use ? { use } : {}) };
+        next: roleNext(plan.role, { own: Boolean(yours), talk: Boolean(talk), use: Boolean(use), step }), step: step.step, to_go: `leave ${plan.thing}`, ...(yours ? { yours } : {}), ...(talk ? { talk } : {}), ...(use ? { use } : {}) };
       // souls#7326: a place that waits on others: what for, and its end, the leave; never a wait with no end in sight
       if (plan.waits_for?.length) {
         // souls#7912: what is there to use meanwhile is one choice too
         const meanwhile = use ? 'use what is here meanwhile (each command is in use), ' : '';
-        Object.assign(joined, { waits_for: plan.waits_for, others_near: plan.others_near ?? 0,
+        Object.assign(joined, { waits_for: plan.waits_for, others_near: plan.others_near ?? 0, step: 'wait',
           next: plan.others_near ? `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, plan.others_near)}: ${meanwhile}hold \`wait\` while one may come, or \`leave ${plan.thing}\` to do something else`
             : `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, 0)}, so nothing starts until another Soul comes and joins: ${meanwhile}${meanwhile ? 'or ' : ''}\`leave ${plan.thing}\` and do something you can do alone` });
       }
@@ -935,9 +987,12 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
           // every side held and nobody's turn: this joiner begins it, as the join that fills an activity's last place starts it
           else if (t.held === true && !t.now?.length && begin) joined.next = `you are the ${plan.role}: every side is held and the game has not begun: begin it now, \`act ${begin}:${plan.thing}\`; then you are woken when your turn comes`;
           else if (!plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is not your turn: end your turn with your listener running (it wakes you with "your turn"), or talk meanwhile`;
+          // souls#7916: a turn's own step replaces the gathering's one
+          if (!plan.waits_for?.length) joined.step = 'turn';
         }
       }
-      return plan.part ? { ...joined, ...(await partSteps(ask, plan)) } : joined;
+      // a role's part (the world keeps its act going) says its own next step
+      return plan.part ? { ...joined, ...(await partSteps(ask, plan)), step: 'part' } : joined;
     }
     const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);
     if (!req.leave && place && (raced || (plan.seat && code === WAY_TAKEN))) {

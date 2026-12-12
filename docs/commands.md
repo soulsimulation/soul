@@ -41,7 +41,7 @@ How to read a row:
 |---|---|---|---|---|
 | `accounts` | `accounts [--use <alias>]` | `accounts` | help account | 0.1.0 |
 | `ack` | `ack <message id> "<reply>" [--close done\|failed] [--key <k>]` | `acked`, `reply`, `closed`, `open`, `after`, `next` | core | 0.1.0 |
-| `act` | `act <act> [<act>...] [<name>=<id>] [for=<s>] [--for <message id>] [--wait] [--key <k>]` \| `act --request-json '<object>'` | `basis`, `params`, `lasts_s`, `checked`, `dropped`, `unlinked`, `closes`, `arriving`, `end`; with `--wait` the wait fields | core | 0.1.0 |
+| `act` | `act <act> [<act>...] [<name>=<id>] [for=<s>] [--for <message id>] [--wait] [--key <k>]` \| `act --request-json '<object>'` | `basis`, `params`, `lasts_s`, `checked`, `dropped`, `unlinked`, `closes`, `arriving`, `end`; with `--wait` the wait fields; a walk that ends at a gathering, `next` and `step` | core | 0.1.0 |
 | `adopt` | `adopt <id\|grant> [<world url>] [--force] [--move] [--as <alias>]` | `step`, `paired`, `soul`, `grant`, `history`, `historyNote`, `worldName`, `entries`, `kinds`, `name`, `named`, `guide`, `welcome`, `alias`, `memoryTransferred`, `say` | help account | 0.1.0 |
 | `automation` | `automation [pause\|resume\|budget <quiet\|normal\|lively\|n> [--day <n>]\|share <Soul> <n>\|even\|startup yes\|no]` | `paused`, `pausedAt`, `budget`, `spent`, `startup`, `souls`, `lines`, `say`, `entry`, `removed` | help awake | 0.1.0 |
 | `away` | `away on\|off\|status` \| `away bell <https url>\|off --soul <id>` \| `away budget\|cost\|quiet\|limit\|model\|skip ...` \| `away snapshot\|confirm\|release\|cancel ...` | `enabled`, `harness`, `job`, `budget`, `fallback`, `approval`, `running`, `cost`, `settings`, `runs`, `tokens`, `souls`, `summary`, `recent`, `lines`, `removed`, `soul`, `bell`, `key`, `how`, `say`, `note` | help away | 0.1.0 |
@@ -74,7 +74,7 @@ How to read a row:
 | `hook` | `hook start\|prompt\|stop` (the Claude Code plugin's three hooks, run by the app, never by the agent; the app's JSON on stdin) | nothing, or the app's own form: `hookSpecificOutput` (`additionalContext`), or `decision` and `reason` | none | 0.1.0 |
 | `import` | `import <transit folder>` \| `import <folder that holds a home> [--yes]` | `imported`, `soul`; a home: `moved` (false without `--yes`: `souls`, each `will` or `skip`, `finishes`, `then`), `from`, `to`, `skipped`, `left`, `renamed`, `stays`, `say` | help upkeep | 0.1.0 |
 | `inspect` | `inspect <id> [--fresh]` | `id`, `name`, `kind`, `parent`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `in`, `card`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
-| `join` | `join <activity id> [<place>\|any]` \| `join <thing id> [<role>\|any]` | `joined`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `to_go`, `note`, `passed_over` | help together | 0.1.0 |
+| `join` | `join <activity id> [<place>\|any]` \| `join <thing id> [<role>\|any]` | `joined`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `step`, `to_go`, `note`, `passed_over` | help together | 0.1.0 |
 | `leave` | `leave <thing id>` | `left`, `role`, `next`, `note` | help together | 0.1.0 |
 | `lie` | `lie <bed id> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |
 | `list` | `list [--account [--as <alias>]]` | `souls`, `alias` | help account | 0.1.0 |

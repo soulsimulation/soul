@@ -7,7 +7,7 @@ import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
-import { fieldIs, fillsLast, joinPlan, requiredRoles, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
+import { ARRIVE_M, fieldIs, fillsLast, gatheringHere, joinPlan, requiredRoles, roleThingsNear, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { stateOf } from '../check/state.mjs';
@@ -200,6 +200,12 @@ export async function joinActivity(req) {
   if (req.step === 'turn') {
     const now = row ? turnsNow(row, entryOf(row)) : [];
     return closing({ ok: true, mine: now.some((t) => t.role === req.role && t.held.some((b) => mine.includes(b))), now: now.map((t) => t.role), ...(row && sidesHeld(row, entryOf(row)) ? { held: true } : {}) }, null, { age });
+  }
+  // souls#7916: the gathering nearest this Soul within ARRIVE_M (a walk's answer names its next step from it), or null
+  if (req.step === 'here') {
+    const from = me ? at(me)?.pos : undefined;
+    const metres = (id) => { const p = at(id)?.pos; return from && p ? Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 : undefined; };
+    return closing({ ok: true, near: from ? gatheringHere(roleThingsNear(rows, { mine, metres, entryOf, at, me, within: ARRIVE_M }).sort((x, y) => x.m - y.m)) : null }, null, { age });
   }
   if (!row?.members) return refused('activity-missing', `no activity ${req.activity} in the copy: \`look\` lists the open ones near (to_join)`);
   const roles = servedOf(served, row.kind)?.roles?.map((r) => r.role) ?? [];

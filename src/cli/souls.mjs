@@ -262,7 +262,7 @@ import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
 import { clientUpdate, clientVersions, keptStanding, listenerCheck, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
 import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
-import { awakeText, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
+import { arrivedNext, awakeText, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
 import { helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
@@ -456,6 +456,9 @@ export async function local({ local: op, soul: named, since, refs, force, ...ask
   if (op === 'digest') return { ok: true, soul, ...digestOf(soulDirOf(home, soul), { since, refs }) };
   return { ok: true, soul, ...(await consolidateIn(home, soulDirOf(home, soul), { force })) };
 }
+
+/** souls#7916: an act that is a walk: `act walk:<id>`, or a bare target (`act <id>`, which walks to it). */
+export const walkOf = (req) => (req?.acts ?? []).length > 0 && /^(walk:\S|[a-z0-9]+-\d+$)/.test(String(req.acts[0]));
 
 /** souls#6417: the Soul's name for its command lines when the home holds several Souls (its id if another shares it). */
 function lineName(home, soul) {
@@ -1126,6 +1129,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // souls#6710: a join's steps wait to their end (`joinStepMs`): one still going has not joined
       // An exact act (`--request-json`) asks nothing beyond its receipt: no act-end line is marked for it.
       const ended = async (r, o = {}) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(req, r), mail: false, ...o });
+      // souls#7916: a join's answer greets those there by this Soul's name (`gatheringStep`)
+      const me = listSouls(home).find((x) => x.id === soul)?.name ?? null;
+      if (req.op === 'join') req.me = me;
       const steps = req.op === 'join' ? () => joinSteps((r) => ask(r, ms), req, ended)
         : req.op === 'carry' && req.do === 'open' ? () => openSteps((r) => ask(r, ms), req, ended) : null;
       // Seated, an act waited for that the client's own check knows the world would refuse is not sent: it rises first.
@@ -1138,8 +1144,14 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // place; the answer names the command it ran (`as`)
       const asJoin = asked.exact ? null : joinOfAct(req, answer);
       if (asJoin) {
-        const j = await joinSteps((r) => ask(r, ms), asJoin, async (r, o = {}) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(asJoin, r), mail: false, ...o }));
+        const j = await joinSteps((r) => ask(r, ms), { ...asJoin, me }, async (r, o = {}) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(asJoin, r), mail: false, ...o }));
         answer = j && typeof j === 'object' ? { ...j, as: answer.try.command } : j;
+      }
+      // souls#7916: a walk waited for that ended at a gathering ends in one plain step: its join, or once in it, the
+      // join's own step (greet those there, else use what is there)
+      if (asked.wait && !asked.exact && req.op === 'act' && !asJoin && answer?.ok === true && answer.phase === 'done' && !answer.next && walkOf(req)) {
+        const arrived = arrivedNext(await ask({ op: 'join', step: 'here' }, ms).catch(() => null), { me });
+        if (arrived) Object.assign(answer, arrived);
       }
       // souls#7912: a member with nothing listening for it is told once, here, how it stays awake while it stays
       if (answer?.ok === true && typeof answer.joined === 'string' && (req.op === 'join' || asJoin)) {
