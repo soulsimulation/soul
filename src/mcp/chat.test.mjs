@@ -88,10 +88,8 @@ async function chatApp(address, approve, { name = 'Ada', redirect = 'http://127.
   const ask = new URL(meta.authorization_endpoint);
   for (const [k, v] of Object.entries({ response_type: 'code', client_id: client.client_id, redirect_uri: redirect, code_challenge: b64(createHash('sha256').update(verifier).digest()),
     code_challenge_method: 'S256', state, scope: 'soul', resource: address })) ask.searchParams.set(k, v);
-  const form = await fetch(ask);
-  assert.equal(form.status, 200);
-  const html = await form.text();
-  const fields = Object.fromEntries([...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map(([, k, v]) => [k, unescape(v)]));
+  // The form's POST (a script's way in; a browser's GET goes to the one screen, souls#7891: the test below)
+  const fields = Object.fromEntries(ask.searchParams);
   const posted = await fetch(ask.origin + ask.pathname, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ ...fields, name, soul: '' }).toString() });
   assert.equal(posted.status, 303, await posted.text());
@@ -326,6 +324,35 @@ test('K31-4: the sign-in refuses what it must: a wrong verifier, a used code, an
     assert.equal(r.status, 200, await r.text());
   };
   await assert.rejects(chatApp(`${base}/w/local/mcp`, decline), (e) => e.code === 'access_denied');
+});
+
+test('souls#7891: a browser\'s GET goes to /pair at once, marked as the browser that asked; one approval there, and the app has its code', async () => {
+  const redirect = 'http://127.0.0.1:9/callback', verifier = b64(randomBytes(32)), state = b64(randomBytes(8));
+  const meta = chat.meta;
+  const reg = await (await fetch(meta.registration_endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'One screen', redirect_uris: [redirect] }) })).json();
+  const ask = new URL(meta.authorization_endpoint);
+  for (const [k, v] of Object.entries({ response_type: 'code', client_id: reg.client_id, redirect_uri: redirect, code_challenge: b64(createHash('sha256').update(verifier).digest()),
+    code_challenge_method: 'S256', state, scope: 'soul', resource: `${base}/w/local/mcp` })) ask.searchParams.set(k, v);
+  const opened = await fetch(ask, { redirect: 'manual' });
+  assert.equal(opened.status, 303);
+  const pair = new URL(opened.headers.get('location'));
+  assert.equal(pair.pathname, '/pair');
+  const code = pair.searchParams.get('code'), back = new URL(pair.searchParams.get('return'));
+  assert.match(opened.headers.get('set-cookie'), new RegExp(`^souls-pair-${code}=1; Path=/;`), 'this browser is marked for this code');
+  assert.equal(back.pathname, '/w/local/oauth/authorize');
+  // The owner adds it on /pair: the directory's approval, signed in.
+  await approveAs('owner')(pair.href, code);
+  back.searchParams.set('done', '1');
+  const landed = await waitFor(async () => {
+    const r = await fetch(back, { redirect: 'manual' });
+    return r.status === 302 ? new URL(r.headers.get('location')) : null;
+  }, 30_000);
+  assert.equal(landed.origin + landed.pathname, redirect);
+  assert.equal(landed.searchParams.get('state'), state);
+  const token = await fetch(meta.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code: landed.searchParams.get('code'), redirect_uri: redirect, client_id: reg.client_id, code_verifier: verifier }).toString() });
+  assert.equal(token.status, 200);
+  assert.match((await token.json()).access_token, /^sc1\./);
 });
 
 test('K31-6: the chat app\'s connector, revoked on its own, stops at once; a refresh renews it until then', async () => {
