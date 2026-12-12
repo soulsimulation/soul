@@ -305,6 +305,22 @@ test('souls#7061: a ~/souls that is a folder of the person\'s own (named Souls, 
   assert.deepEqual(readdirSync(join(home, name)), ['my-notes.txt']);
 });
 
+test('souls#8052: a fresh ~/souls holding the client and the check file the world serves beside it pairs; any other file still refuses', async () => {
+  const home = machine('hash'), any = folder(dir, 'hash-anywhere'), client = fetchClient(join(home, 'souls', 'soul.mjs'));
+  writeFileSync(join(home, 'souls', 'soul.mjs.sha256'), `${'0'.repeat(64)}  soul.mjs\n`);
+  const paired = await run(home, client, any, 'pair', world(), '--name', 'Fern');
+  assert.equal(paired.last.step, 'approve', paired.text);
+  assert.ok(existsSync(join(home, 'souls', '.souls', 'config.json')));
+
+  const other = machine('hash-other'), theirs = fetchClient(join(other, 'souls', 'soul.mjs'));
+  writeFileSync(join(other, 'souls', 'soul.mjs.sha256'), `${'0'.repeat(64)}  soul.mjs\n`);
+  writeFileSync(join(other, 'souls', 'soul.mjs.sha256.txt'), 'mine');
+  const r = await run(other, theirs, any, 'pair', world(), '--name', 'Fern');
+  assert.equal(r.status, 1, r.text);
+  assert.deepEqual([r.last.ok, r.last.code], [false, 'home-folder-taken'], r.text);
+  assert.deepEqual(readdirSync(join(other, 'souls')).sort(), ['soul.mjs', 'soul.mjs.sha256', 'soul.mjs.sha256.txt'], 'nothing written');
+});
+
 test('souls#7061: a ~/souls that is already a home keeps working, whatever else it holds', async () => {
   const home = machine('kept'), any = folder(dir, 'kept-anywhere'), client = fetchClient(join(home, 'souls', 'soul.mjs'));
   assert.equal((await run(home, client, any, 'pair', world(), '--name', 'Fern')).last.step, 'approve');
