@@ -730,12 +730,13 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
   const codex = harnessOf().page === 'codex';
   // With a walk, what to do comes first: the end of say is what is cut when the answer is over its bytes.
   // souls#7892: `you` says where the Soul is, so say does not again
+  // souls#7916: the listener is started in the background, and again before each turn ends (the core's "Your part")
   const first = `Tell your user the line in you, as it is: ${who} is in the world`;
   return pairAnswer({ soul, name, you, where, see, next, several,
     say: next.length ? `${first}. Unless your user said no walk, send the acts in next one at a time, a plain line to your user after each. ` +
-        (codex ? 'Follow the listen guidance above, then the help command, and ask what they would like next. ' : `Run the stream command, so your user's page reaches you, then the help command, and ask what they would like next. `) + `Its client runs on this computer until ${quit} or Disconnect on its card.`
+        (codex ? 'Follow the listen guidance above, then the help command, and ask what they would like next. ' : `Start the listen command in the background now, and again before each turn ends; then the help command, and ask what they would like next. `) + `Its client runs on this computer until ${quit} or Disconnect on its card.`
       : `${first}, and its client runs on this computer until ${quit} or Disconnect on its card. ` +
-        (codex ? 'Run the help command once and follow the listen guidance above; ' : `Run the help command once, then the stream command, so messages from your user's page reach you; `) + `then ask your user what ${who} should do.` });
+        (codex ? 'Run the help command once and follow the listen guidance above; ' : `Run the help command once, then start the listen command in the background, and again before each turn ends; `) + `then ask your user what ${who} should do.` });
 }
 
 /** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */

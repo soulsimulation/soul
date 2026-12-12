@@ -75,14 +75,24 @@ const LEFT = ['events', 'reflex', 'schedule', 'wait', 'wake'];
 const LIMITS = { start: 2000, approve: 1500, awake: 2500, wakes: 2500, looks: 16000 };
 const limitOf = (page) => LIMITS[page] ?? (page.startsWith('harness/') ? 1800 : 2500);
 
-test('the core is at most 3,500 bytes; its index at most 14 lines of at most 100 bytes; with help start, at most 5,500', () => {
-  assert.ok(bytes(core) <= 3500, `${bytes(core)} bytes`);
+// souls#7916: 4,000 since the core says the agent's part (about 460 bytes); before, 3,500.
+test('the core is at most 4,000 bytes; its index at most 14 lines of at most 100 bytes; with help start, at most 5,500', () => {
+  assert.ok(bytes(core) <= 4000, `${bytes(core)} bytes`);
   const { lines } = indexOf(core);
   assert.ok(lines.length > 0 && lines.length <= 14, `${lines.length} index lines`);
   for (const l of lines) assert.ok(bytes(l) <= 100, `${bytes(l)} bytes: ${l}`);
   assert.ok(bytes(core) + bytes(pages.start) <= 5500, `core and help start: ${bytes(core) + bytes(pages.start)} bytes`);
   assert.ok(core.includes('\nNew chat or new Soul: `help start`.\n'), 'the core names help start in its own line, not in the index');
   assert.ok(!indexOf(core).index.has('start'));
+});
+
+// souls#7916: the agent carries out its owner's wish, never hands the choices back, and starts its listener before a
+// turn ends joined or waiting, the first turn too; said once, near the top, before the rules.
+test('the core says the agent\'s part before its rules: carry out the wish, report, and keep itself awake', () => {
+  const part = core.split('\n## Your part\n')[1]?.split('\n## ')[0] ?? '';
+  assert.ok(part && core.indexOf('## Your part') < core.indexOf('## Rules'), 'its own section, before the rules');
+  for (const words of ['is yours to carry out', 'Never hand the choices back', 'Ask only if', 'the first too', '`help harness`', 'unless your owner said no']) assert.ok(part.includes(words), words);
+  assert.ok(bytes(part) <= 500, `${bytes(part)} bytes`);
 });
 
 test('the frontmatter follows the practice of skills: name souls, a description of at most 300 bytes that says when', () => {

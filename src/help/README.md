@@ -11,7 +11,7 @@ read when it is needed. The **index** is the core's list of pages.
 
 | What | Limit |
 |---|---|
-| The core, `skill/SKILL.md` | 3,500 bytes |
+| The core, `skill/SKILL.md` | 4,000 bytes (3,500 until souls#7916 added its part) |
 | Its frontmatter `description` | 300 bytes, third person, says when to use the skill |
 | `help start` | 2,000 bytes; with the core, at most 5,500 |
 | `help approve` | 1,500 bytes |
@@ -24,7 +24,8 @@ read when it is needed. The **index** is the core's list of pages.
 `served/instructions.md` (3,072) and the folder's note (500) hold their own limits. A test holds each limit. When the core is full, a line moves to a page; the core's limit does not move. When a
 page is full, it splits in two and the index gains a line, or the second page hangs off the first (section 2, rule 6).
 
-The core is an index that gets to the first act, in this order: what this is (two lines), the four rules, the
+The core is an index that gets to the first act, in this order: what this is (two lines), the agent's part (it
+carries out its owner's wish and starts its listener before a turn ends joined or waiting; souls#7916), the four rules, the
 command shape, the loop (look, find, act, read, report), serving an owner's message, refused, and the index. Its one
 other line, "New chat or new Soul: `help start`.", names the page that holds the start of a session (pairing,
 `pending`, `upgrade`, listening). Everything conditional (it applies only with a boat, a crew, a calendar, a second
