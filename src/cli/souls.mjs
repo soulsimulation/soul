@@ -457,8 +457,13 @@ export async function local({ local: op, soul: named, since, refs, force, ...ask
   return { ok: true, soul, ...(await consolidateIn(home, soulDirOf(home, soul), { force })) };
 }
 
-/** souls#7916: an act that is a walk: `act walk:<id>`, or a bare target (`act <id>`, which walks to it). */
-export const walkOf = (req) => (req?.acts ?? []).length > 0 && /^(walk:\S|[a-z0-9]+-\d+$)/.test(String(req.acts[0]));
+/** souls#7916: an act that arrives somewhere: `act walk:<id>`, `act sit:<id>`, a bare target (`act <id>`, which walks
+ *  to it), or (`at`, a gathering's id) any act on that gathering itself (its own enter form). A use of a thing there
+ *  (a vote) is not one, so a step to use it never names itself again. */
+export const arrivesBy = (req, at = null) => {
+  const first = String(req?.acts?.[0] ?? '');
+  return /^(walk:\S|sit:\S|[a-z0-9]+-\d+$)/.test(first) || (at !== null && first.endsWith(`:${at}`));
+};
 
 /** souls#6417: the Soul's name for its command lines when the home holds several Souls (its id if another shares it). */
 function lineName(home, soul) {
@@ -1147,10 +1152,11 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const j = await joinSteps((r) => ask(r, ms), { ...asJoin, me }, async (r, o = {}) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(asJoin, r), mail: false, ...o }));
         answer = j && typeof j === 'object' ? { ...j, as: answer.try.command } : j;
       }
-      // souls#7916: a walk waited for that ended at a gathering ends in one plain step: its join, or once in it, the
+      // souls#7916: a walk (or a sit, or an act on the gathering) waited for that ended at a gathering ends in one plain step: its join, or once in it, the
       // join's own step (greet those there, else use what is there)
-      if (asked.wait && !asked.exact && req.op === 'act' && !asJoin && answer?.ok === true && answer.phase === 'done' && !answer.next && walkOf(req)) {
-        const arrived = arrivedNext(await ask({ op: 'join', step: 'here' }, ms).catch(() => null), { me });
+      if (asked.wait && !asked.exact && req.op === 'act' && !asJoin && answer?.ok === true && answer.phase === 'done' && !answer.next) {
+        const here = await ask({ op: 'join', step: 'here' }, ms).catch(() => null);
+        const arrived = here?.near && arrivesBy(req, here.near.id) ? arrivedNext(here, { me }) : null;
         if (arrived) Object.assign(answer, arrived);
       }
       // souls#7912: a member with nothing listening for it is told once, here, how it stays awake while it stays
