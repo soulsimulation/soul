@@ -33,6 +33,7 @@ test('the flags each command does read still parse, and those every command take
     ['carry', 'grip', 'ab-1', 'front', '--from', 'ab-2', '--out', 'ab-3'], ['carry', 'to', 'c-1', 'ab-1', 's-1', '--via', 'ab-2'],
     ['part', 'put', 'c-1', 'ab-1', 's-1', '--joins', 'a,b'], ['act', 'sit:ab-1', '--for', 'm1', '--wait'],
     ['look', '--fresh', '--soul', 'Ada', '--now', 'resting'], ['whatson', '--hours', '2'], ['ack', 'm1', 'done', '--close', 'done', '--key', 'k1'],
+    ['join', 'ab-1', '--told'], ['join', 'ab-1', 'dj', '--told'],
   ];
   for (const words of ok) assert.equal(requestOf(words).refused, undefined, `${words.join(' ')}: ${requestOf(words).detail}`);
 });
@@ -58,4 +59,11 @@ test('pair with a missing look preserves the request for another Soul', () => {
   const r = requestOf(['pair', 'https://example.test', '--look', '--another']);
   assert.equal(r.refused, undefined);
   assert.deepEqual(r.req, { op: 'pair', look: '', another: true, url: 'https://example.test' });
+});
+
+test('souls#7922: join <id> --told asks the plain join of a Soul its owner told to go and do it; the flag is no place', () => {
+  assert.deepEqual(requestOf(['join', 'ab-1', '--told']).req, { op: 'join', activity: 'ab-1', told: true });
+  assert.deepEqual(requestOf(['join', '--told', 'ab-1', 'dj']).req, { op: 'join', activity: 'ab-1', place: 'dj', told: true });
+  assert.deepEqual(requestOf(['join', 'ab-1']).req, { op: 'join', activity: 'ab-1' });
+  assert.equal(requestOf(['join', '--told']).refused, 'join-usage');
 });

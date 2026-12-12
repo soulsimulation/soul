@@ -693,7 +693,7 @@ test('souls#6488: a dancer\'s look line says the dance is not under way and who 
   const fe = (r) => (r ? fk[r.entry ?? r.kind] : null);
   const line = (rows) => toJoinLines(openNear(rows, { served, kinds: fk, mine, me, metres: metresOf(rows), entryOf: fe, at: placer(rows, (k) => rows.get(k)?.slot ?? null, fe) }), [], { nameOf: (k) => rows.get(k)?.name ?? k })[0];
   const alone = line(at(false, { 'eden:dancer': [me] }, [[me, 2]]));
-  assert.match(alone, new RegExp(`^you are the dancer at the dance floor .*: stay as long as you like; dance is not under way: the dj starts it \\(taking that place sets playing true\\); nobody holds it: \`join ${floor} dj\` takes it, or ask a Soul near; to go: \`leave ${floor}\`$`));
+  assert.match(alone, new RegExp(`^you are the dancer at the dance floor .*: stay as long as you like; dance is not under way: the dj starts it \\(taking that place sets playing true\\); nobody holds it: \`leave ${floor}\`, then \`join ${floor} dj\` takes it, or ask a Soul near; to go: \`leave ${floor}\`$`));
   const dj = at(false, { 'eden:dj': [ada], 'eden:dancer': [me] }, [[ada, 1], [me, 2]]);
   assert.match(line(dj), /dance is not under way: the dj starts it \(taking that place sets playing true\); Ada holds it/);
   assert.doesNotMatch(line(at(true, { 'eden:dj': [ada], 'eden:dancer': [me] }, [[ada, 1], [me, 2]])), /not under way/);
@@ -1036,7 +1036,7 @@ test('souls#7120: after a join the client sends no act of its own for the role\'
   // the rehearsal for souls#6488: a dancer on a floor with no DJ was told only "(not now)" and waited out its run;
   // with the starter role in the plan, the answer says who starts it and, nobody holding it, the command that does
   const lone = await run(false, { ...plan, part: { ...plan.part, starter: 'dj', starter_by: [] } });
-  assert.equal(lone.a.starts, `the dj starts it (taking that place sets playing true); nobody holds it: \`join ${floor} dj\` takes it, or ask a Soul near`);
+  assert.equal(lone.a.starts, `the dj starts it (taking that place sets playing true); nobody holds it: \`leave ${floor}\`, then \`join ${floor} dj\` takes it, or ask a Soul near`);
   assert.equal(commandIn(lone.a.next), 'wait', 'next stays the one command');
   const held = await run(false, { ...plan, part: { ...plan.part, starter: 'dj', starter_by: ['Ada'] } });
   assert.equal(held.a.starts, 'the dj starts it (taking that place sets playing true); Ada holds it');
@@ -1388,4 +1388,81 @@ test('souls#7921: an act of the other side, or of anyone while a side is still n
     const watching = boardAt(g, { phase: 'playing', turn: one, holders: { [one]: bo, [two]: ada } });
     assert.equal(turnPeers(watching.rows, { mine, entryOf: watching.ctx().entryOf }).size, 0);
   }
+});
+
+// souls#7922: an empty lead role. A dancer, a band's player and a lecture's listener who joined with nobody at the deck,
+// the stand or the lectern heard only a wait. An entry's role says what it leads (`leads`, as the world's entries do;
+// this kit's copies do not carry it yet); a member is told the lead nobody holds and how to take it, and a plain join
+// by a Soul its owner told to go and do it (`--told`) takes that lead when anyone may.
+const withLeads = (e, leads) => ({ ...e, roles: Object.fromEntries(Object.entries(e.roles).map(([k, v]) => [k, leads[k] ? { ...v, leads: leads[k] } : v])) });
+const LEADS_7922 = [
+  { entry: () => withLeads(entryAt('together/dance_floor.json'), { dj: ['dancer'] }), lead: 'dj', member: 'dancer', at: 2 },
+  { entry: () => withLeads(BAND, { leader: ['player', 'listener'] }), lead: 'leader', member: 'player' },
+  { entry: () => withLeads(entryAt('hall/lecture.json'), { speaker: ['listener'] }), lead: 'speaker', member: 'listener', seats: true },
+];
+/** The thing of `g` with its roles' holders, as `thingAt` sets one; a lecture's listeners sit on the hall's benches. */
+const leadAt = (g, tid, { linked = {}, standing = [] } = {}) => {
+  const e = g.entry();
+  if (!g.seats) return thingAt(e, tid, { linked, standing });
+  const ek = { [e.kind]: e, [BENCH.kind]: BENCH }, ee = (r) => (r ? ek[r.entry ?? r.kind] : null);
+  const rows = rowsOf([[tid, Object.defineProperty({ id: tid, name: 'lecture', kind: e.kind, parent: ground, pos: [0, 0, 4e6] }, 'linked', { value: linked })],
+    [benchL, { id: benchL, name: 'audience-left', kind: BENCH.kind, parent: ground, pos: [-1.4e6, 0, 0] }]]);
+  for (const [who, slot] of standing) Object.defineProperty(rows.get(who), 'slot', { value: slot }).parent = tid;
+  return { rows, ctx: (as = me, ids = mine) => ({ served, kinds: ek, mine: ids, me: as, metres: metresOf(rows), entryOf: ee, at: placer(rows, (k) => rows.get(k)?.slot ?? null, ee) }) };
+};
+
+test('souls#7922: a dancer, a player and a listener with their lead empty are told the lead and the join that takes it', async () => {
+  const { leadText } = await import('./join.mjs');
+  for (const g of LEADS_7922) {
+    const e = g.entry(), tid = id(91), roles = rolesOf(e);
+    assert.deepEqual(roles.find((r) => r.role === g.member).led, [g.lead], e.kind);
+    assert.equal(roles.find((r) => r.role === g.lead).anyone, true, `${e.kind}: anyone may take the ${g.lead}`);
+    const take = `\`leave ${tid}\`, then \`join ${tid} ${g.lead}\``;
+    // a member, the lead empty: its look line names the lead and the commands (the dancer's by who starts its dance)
+    const alone = leadAt(g, tid, { linked: { [`eden:${g.member}`]: [me] }, standing: g.at ? [[me, g.at]] : [] });
+    const nameOf = (k) => alone.rows.get(k)?.name ?? k;
+    const line = toJoinLines(openNear(alone.rows, alone.ctx()), [], { nameOf }).find((l) => l.startsWith(`you are the ${g.member}`));
+    assert.ok(line?.includes(take), `${e.kind}: ${line}`);
+    assert.ok(line.includes(`nobody holds ${g.member === 'dancer' ? 'it' : `the ${g.lead}`}`), line);
+    // the lead held: nothing of it is said
+    const held = leadAt(g, tid, { linked: { [`eden:${g.member}`]: [me], [`eden:${g.lead}`]: [ada] }, standing: g.at ? [[me, g.at], [ada, 1]] : [] });
+    const heldLine = toJoinLines(openNear(held.rows, held.ctx()), [], { nameOf }).find((l) => l.startsWith(`you are the ${g.member}`));
+    assert.ok(!heldLine.includes(take), heldLine);
+    // the join answer, the lead empty: as a member it is told the lead (the dancer by `starts`, its part's starter)
+    const free = leadAt(g, tid);
+    const plan = joinPlan(free.rows, { activity: tid, place: g.member }, free.ctx());
+    assert.equal(plan.role, g.member, JSON.stringify(plan));
+    const d = recorder((r) => (r.step === 'plan' ? { ok: true, ...plan } : r.step === 'part' ? { ok: true, holds: false } : { ok: true, phase: 'done' }));
+    const a = await joinSteps(d.ask, { activity: tid, place: g.member }, async () => ({ ok: true, phase: 'done' }));
+    assert.equal(a.joined, tid);
+    const told = g.member === 'dancer' ? a.starts : a.lead;
+    assert.ok(told?.includes(take), `${e.kind}: ${JSON.stringify(a)}`);
+    if (g.member !== 'dancer') assert.equal(a.lead, leadText([{ role: g.lead }], tid));
+    if (g.member === 'dancer') assert.equal(a.lead, undefined, 'said once, by starts');
+    // the lead is its own field; next keeps its one plain step (souls#7916)
+    assert.doesNotMatch(a.next, /lead/);
+    // a Soul its owner told to go, joined in another place (asked by name): taking the lead is its step, its command last
+    const tp = joinPlan(free.rows, { activity: tid, place: g.member, told: true }, free.ctx());
+    const td = recorder((r) => (r.step === 'plan' ? { ok: true, ...tp } : r.step === 'part' ? { ok: true, holds: false } : { ok: true, phase: 'done' }));
+    const t = await joinSteps(td.ask, { activity: tid, place: g.member, told: true }, async () => ({ ok: true, phase: 'done' }));
+    assert.equal(t.step, 'lead', JSON.stringify(t));
+    assert.ok(t.next.endsWith(`\`leave ${tid}\`, then \`join ${tid} --told\``), t.next);
+  }
+});
+
+test('souls#7922: a plain join told by its owner to go and do it takes the lead nobody holds; otherwise the plain choice', () => {
+  for (const g of LEADS_7922) {
+    const e = g.entry(), tid = id(92), free = leadAt(g, tid);
+    assert.equal(joinPlan(free.rows, { activity: tid, told: true }, free.ctx()).role, g.lead, `${e.kind}: told, the ${g.lead}`);
+    assert.equal(joinPlan(free.rows, { activity: tid }, free.ctx()).role, g.member, `${e.kind}: not told, never the lead unasked`);
+    // the lead held by another: told takes the plain choice
+    const held = leadAt(g, tid, { linked: { [`eden:${g.lead}`]: [ada] }, standing: g.at ? [[ada, 1]] : [] });
+    assert.equal(joinPlan(held.rows, { activity: tid, told: true }, held.ctx()).role, g.member, `${e.kind}: the lead is Ada's`);
+    // a role asked by name is taken as asked
+    assert.equal(joinPlan(free.rows, { activity: tid, place: g.member, told: true }, free.ctx()).role, g.member);
+  }
+  // a lead whose join only its holder's link may send is not open to anyone: told takes the plain choice
+  const e = withLeads(entryAt('hall/lecture.json'), { speaker: ['listener'] });
+  const closed = { ...e, forms: { ...e.forms, take_the_lectern: { ...e.forms.take_the_lectern, who: { link: 'listener' } } } }, free = thingAt(closed, id(93));
+  assert.notEqual(joinPlan(free.rows, { activity: id(93), told: true }, free.ctx()).role, 'speaker');
 });
