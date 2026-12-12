@@ -415,6 +415,12 @@ export function turnsNow(row, entry) {
     .map((r) => ({ role: r.role, held: holdersOf(row, r.role), acts: r.acts ?? [] }));
 }
 
+/** souls#7921: whether every role of a thing that has a turn is held in the copy (each side of a game is someone's). */
+export function sidesHeld(row, entry) {
+  const sides = rolesOf(entry).filter((r) => r.turn);
+  return sides.length > 0 && sides.every((r) => holdersOf(row, r.role).length > 0);
+}
+
 /**
  * souls#7921: the things whose turn this Soul holds now, by a role's `turn`: id → {role, acts}. `mine`: this Soul's ids.
  */
@@ -924,7 +930,10 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
         const t = await ask({ op: 'join', step: 'turn', activity: plan.thing, role: plan.role });
         if (t?.ok === true) {
           joined.turn = turnText({ mine: t.mine === true, now: t.now ?? [], acts: plan.acts, begins: plan.turn.begins }, plan.thing);
+          const begin = plan.turn.begins?.[0];
           if (t.mine === true && !plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is your turn: send one of yours (the commands are in yours); after it, the others move and you are woken when your turn comes again`;
+          // every side held and nobody's turn: this joiner begins it, as the join that fills an activity's last place starts it
+          else if (t.held === true && !t.now?.length && begin) joined.next = `you are the ${plan.role}: every side is held and the game has not begun: begin it now, \`act ${begin}:${plan.thing}\`; then you are woken when your turn comes`;
           else if (!plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is not your turn: end your turn with your listener running (it wakes you with "your turn"), or talk meanwhile`;
         }
       }

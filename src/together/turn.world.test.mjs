@@ -150,6 +150,8 @@ for (const g of [
       assert.match(j.yours, new RegExp(`move_${side.get(s)}`), 'the join answer names its own acts');
       // nobody's turn before the game begins: its moves need it under way
       assert.match(j.turn, new RegExp(`^it is not your turn yet; nobody's turn until \`act begin:${table}\` is sent`), JSON.stringify(j));
+      // the join that holds the last side is told to begin the game
+      if (s === b) assert.match(j.next, new RegExp(`every side is held and the game has not begun: begin it now, \`act begin:${table}\``), JSON.stringify(j));
     }
     for (const s of [a, b]) await drain(s);
 

@@ -1288,6 +1288,10 @@ test('souls#7921: the join answer says whose turn it is, from the world\'s field
     const [one, two] = g.sides, { table, rows, ctx } = boardAt(g, { phase: 'waiting', turn: one });
     // nobody's turn yet: the answer names the act that begins the turns
     const none = recorder((r) => (r.step === 'plan' ? { ok: true, ...joinPlan(rows, { activity: table, place: two }, ctx()) } : r.step === 'turn' ? { ok: true, mine: false, now: [] } : { ok: true, phase: 'done' }));
+    // every side held now (the other joined first) and nobody's turn: this joiner begins the game
+    const last = recorder((r) => (r.step === 'plan' ? { ok: true, ...joinPlan(rows, { activity: table, place: two }, ctx()) } : r.step === 'turn' ? { ok: true, mine: false, now: [], held: true } : { ok: true, phase: 'done' }));
+    assert.equal((await joinSteps(last.ask, { activity: table, place: two }, async () => ({ ok: true, phase: 'done' }))).next,
+      `you are the ${two}: every side is held and the game has not begun: begin it now, \`act begin:${table}\`; then you are woken when your turn comes`);
     assert.equal((await joinSteps(none.ask, { activity: table, place: two }, async () => ({ ok: true, phase: 'done' }))).turn,
       `it is not your turn yet; nobody's turn until \`act begin:${table}\` is sent, by any player once every side is held: your client wakes you and says "your turn" when it comes; meanwhile hold \`wait\` or talk`);
     const plan = joinPlan(rows, { activity: table, place: two }, ctx());
@@ -1305,7 +1309,7 @@ test('souls#7921: the join answer says whose turn it is, from the world\'s field
 });
 
 test('souls#7921: an act of the other side, or of anyone while a side is still nobody\'s in the copy, may pass the turn: those are the turn\'s peers', async () => {
-  const { turnPeers, ANYONE } = await import('./join.mjs');
+  const { turnPeers, ANYONE, sidesHeld } = await import('./join.mjs');
   for (const g of GAMES_7921) {
     const [one, two] = g.sides;
     const both = boardAt(g, { phase: 'playing', turn: two, holders: { [one]: me, [two]: ada } });
@@ -1314,6 +1318,8 @@ test('souls#7921: an act of the other side, or of anyone while a side is still n
     assert.ok(!peers.has(me) && !peers.has(ANYONE));
     const alone = boardAt(g, { phase: 'waiting', turn: one, holders: { [one]: me } });
     assert.ok(turnPeers(alone.rows, { mine, entryOf: alone.ctx().entryOf }).has(ANYONE));
+    assert.equal(sidesHeld(alone.rows.get(alone.table), g.entry()), false);
+    assert.equal(sidesHeld(both.rows.get(both.table), g.entry()), true);
     // a Soul at no side of it has no peers there
     const watching = boardAt(g, { phase: 'playing', turn: one, holders: { [one]: bo, [two]: ada } });
     assert.equal(turnPeers(watching.rows, { mine, entryOf: watching.ctx().entryOf }).size, 0);
