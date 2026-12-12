@@ -181,7 +181,7 @@ import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, needsTurn, serveOf, setListening, wakeLine } from './stream-lines.mjs';
-import { NextQueue, cutToFit } from './next-queue.mjs';
+import { GATHERING_WAKE_MS, NextQueue, cutToFit } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
@@ -212,6 +212,7 @@ import { feederFor } from '../memory/feeder.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
+import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
@@ -486,13 +487,20 @@ function endLine(req, sequence) {
 }
 // souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
 const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
-const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded });
+const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded });
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
   const ctx = lineCtx();
   return logged.filter((e) => e.n > since).flatMap((e) => { const l = lineOf(e, ctx); return l && kinds.has(l.kind) && (!turns || needsTurn(l)) ? [{ ...l, n: e.n }] : []; });
 }
+/** souls#8006: a stream's lines, when all of them were said in a gathering this Soul is in, wait as `next`'s do: until
+ *  GATHERING_WAKE_MS after the first of them came (`gatheredAt`), so a burst wakes its reader once, with every line. */
+function gatheredAt(lines) {
+  if (!lines.length || lines.some((l) => !(l.kind === 'heard' && l.gathering))) return null;
+  return (loggedAt.get(lines[0].n) ?? 0) + GATHERING_WAKE_MS;
+}
+const gatheredHeld = (lines) => ((gatheredAt(lines) ?? 0) > Date.now() ? [] : lines);
 // K25 (#6076): the queue `next` hands from, saved with the Soul's state (next-queue.mjs). The newest `next` listener
 // wins: an older one still waiting ends at its read (`superseded`). A delivery keeps the owner's presence for its turn.
 const nextQueue = new NextQueue(state.next);
@@ -1723,6 +1731,8 @@ function onEntry(e, raw = null) {
 let myTurns = new Set(), turnsVersion = null, turnsDue = null, peers = new Set();
 /** souls#7976: the things this Soul holds a role at but not the lead (`leadsWatched`), as `turnsSeen` last read them. */
 let myLeads = new Map();
+/** souls#8006: the others in this Soul's gatherings (`gatheringsOf`), as `turnsSeen` last read them: a line one of them says wakes it. */
+let myGatherings = new Map();
 function turnsSeen() {
   turnsVersion = copyVersion;
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
@@ -1736,6 +1746,7 @@ function turnsSeen() {
   const leads = leadsWatched(rows, { mine, entryOf });
   for (const n of leadNotes(rows, myLeads, leads)) note(n);
   myLeads = leads;
+  myGatherings = gatheringsOf(rows, { mine, entryOf });
 }
 /** souls#7921: a change the stream applied to the copy is read for turns a moment after it, once for a burst of them. */
 function turnsSoon() {
@@ -2385,7 +2396,7 @@ async function answer(req, conn = null) {
       const until = Date.now() + 4000;
       while (!signedIn && Date.now() < until) await sleep(50);
       while (signedIn && mail.size === 0 && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < until) await sleep(50);
-      const now = Date.now(), queued = nextQueue.hand(now, queueOpts({ start: true, via: 'next' })), woke = handWakes();
+      const now = Date.now(), queued = nextQueue.hand(now, queueOpts({ start: true, via: 'next', all: true })), woke = handWakes();
       const served = servedNow();
       const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       // Taken, as R13 takes for any other command of the turn.
@@ -2587,16 +2598,18 @@ async function answer(req, conn = null) {
         // K25: the messages the queue gives a new stream: not those taken, nor those `next` handed and not yet taken.
         if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine({ ...m, ...meantFor(m) }, { serving: served.has(m.id), replay: true })), true));
         if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
-      } else if (!replay) lines = streamClaims(streamLines(since, kinds, req.turns === true), false);
+      } else if (!replay) lines = streamClaims(gatheredHeld(streamLines(since, kinds, req.turns === true)), false);
       const gone = () => conn?.destroyed === true;
       let handed = gone() || !kinds.has('wake') ? [] : handWakes();
       readerOpened();
       try {
         while (lines.length === 0 && handed.length === 0 && !gone() && !stopped() && Date.now() < until) {
           let w;
-          await new Promise((ok) => { const t = setTimeout(ok, Math.max(until - Date.now(), 0)); w = () => { clearTimeout(t); ok(); }; wakers.push(w); streamStops.push(w); });
+          // souls#8006: or until the lines said in a gathering, held a moment for more, are due
+          const left = Math.min(until, gatheredAt(streamLines(since, kinds, req.turns === true)) ?? until) - Date.now();
+          await new Promise((ok) => { const t = setTimeout(ok, Math.max(left, 0)); w = () => { clearTimeout(t); ok(); }; wakers.push(w); streamStops.push(w); });
           streamStops = streamStops.filter((x) => x !== w);
-          lines = streamClaims(streamLines(since, kinds, req.turns === true), false);
+          lines = streamClaims(gatheredHeld(streamLines(since, kinds, req.turns === true)), false);
           handed = gone() || !kinds.has('wake') ? [] : handWakes();
         }
       } finally { readerClosed(); listened(); }
@@ -2642,7 +2655,8 @@ async function answer(req, conn = null) {
       let wokeHanded = 0, charged = false; // charged: the wake budget wrote this delivery's row
       const collect = () => {
         if (over()) return [];
-        const got = nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next' }));
+        // souls#8006: a look (`--now`) is handed the lines said in a gathering at once; a listener, once they are due
+        const got = nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', all: req.now === true }));
         const handed = handWakes();
         wokeHanded += handed.length;
         if (handed.length) charged = true;
@@ -2655,7 +2669,8 @@ async function answer(req, conn = null) {
       try {
         while (lines.length === 0 && !over() && !req.now && Date.now() < until) {
           const free = wakes.nextFree(Date.now());
-          const left = Math.min(until, free ?? until) - Date.now();
+          // souls#8006: or until the lines said in a gathering, held a moment for more, are due
+          const left = Math.min(until, free ?? until, nextQueue.wakeAt(Date.now()) ?? until) - Date.now();
           let w;
           // A caller that died (a killed harness) ends its read at once, so it stops counting as a listener.
           await new Promise((ok) => { const t = setTimeout(ok, Math.max(left, 0)); w = () => { clearTimeout(t); ok(); }; wakers.push(w); nextStops.push(w); conn?.once?.('close', w); });
