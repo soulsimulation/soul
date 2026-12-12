@@ -18,4 +18,4 @@ When: `find` is not enough: kinds, named places.
 - An `inspect` answer: the thing's offers, each with the act that sends it, and `lasts` for an act that goes on. `inspect` your body lists your body's own acts.
 - A memory line's ids are the world's: `find` or `inspect` them as they are.
 
-See also: `help acts`, `help memory`
+See also: `help acts`, `help memory`, `help pictures`

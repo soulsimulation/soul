@@ -24,7 +24,7 @@ read when it is needed. The **index** is the core's list of pages.
 `served/instructions.md` (3,072) and the folder's note (500) hold their own limits. A test holds each limit. When the core is full, a line moves to a page; the core's limit does not move. When a
 page is full, it splits in two and the index gains a line, or the second page hangs off the first (section 2, rule 6).
 
-The core is an index that gets to the first act, in this order: what this is, the agent's part, the four
+The core is an index that gets to the first act, in this order: what this is, the agent's part, four
 rules, the command shape, the loop (look, find, act, read, report), serving an owner's message, refused, and the index. Its one
 other line, "New chat or new Soul: `help start`.", names the page that holds the start of a session (pairing,
 `pending`, `upgrade`, listening). Everything conditional (it applies only with a boat, a crew, a calendar, a second
@@ -51,10 +51,8 @@ Soul, a harness) is in a page.
 5. **Pages do not repeat the core.** A page assumes the loop, `--wait`, fallbacks, `age` and the three core refusals.
 6. **One level deep. Pages name other pages only in their last line**, `See also:`, at most three. A page that is
    not in the index (a second-level page) must be named by an indexed page's `See also:`: `carry`, `build` and
-   `parts` by `together`; `news`, `upkeep`, `looks` by `account`; `refusals` by `acts`; `creator`, `names`
-   by `talk`; `away` by `awake`; `away-turn`,
-   `away-setup` and `wakes` by `time`; `director-turn` and `director-notes` by `director`. `start` (the core's own line)
-   counts as indexed: it names `approve`, `pictures`. An app's page (#6427, from `harness.mjs`) is one level
+   `parts` by `together`; `news`, `upkeep`, `looks` by `account`; `refusals` by `acts`; `pictures` by `find`; `creator`, `names` by `talk`; `away` by `awake`; `away-turn`, `away-setup` and `wakes` by `time`; `director-turn` and `director-notes` by `director`. `start` (the core's own line)
+   counts as indexed: it names `approve`. An app's page (#6427, from `harness.mjs`) is one level
    further, via `help harness`; each names `harnesses`.
    `help automation` and `help listening` are other names of `awake`.
 7. **World text never names a page.** `help <activity>` prints a kind's own how-to, which is the world's words: it is

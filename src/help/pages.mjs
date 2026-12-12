@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** The pages the core's index names, in its order (its `help <activity>` line has no file). */
 export const INDEXED = ['find', 'acts', 'talk', 'together', 'time', 'awake', 'memory', 'account', 'director', 'safety'];
 /** Second-level pages: each named by an indexed page's `See also:` line; `start` by the core's own line. */
-// souls#7916: refusals (named by acts and by every refusal's `help`), pictures (by start), looks (by account) and
+// souls#7916: refusals (named by acts and by every refusal's `help`), pictures (by find), looks (by account) and
 // creator (by talk) left the index to make room for the core's "Your part".
 export const SECOND = ['start', 'refusals', 'pictures', 'looks', 'creator', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names', 'dashboard'];
 /** souls#6427: one page per app, `harness/<page>.md`, from the table of apps; reached only through `help harness`. */
