@@ -20,6 +20,20 @@ export const SEEN_ALL = new Set(['field_differs', 'slot_taken', 'not_linked', 'a
 /** What the daemon's copy holds today: fields only (`state.mjs`). */
 export const SEEN_FIELDS = new Set(['field_differs']);
 
+/**
+ * souls#8005: what a member is offered to use is judged on the copy's fields and on the links a thing's row holds
+ * (`linked`: the ends of the links it owns, as the copy has them): a link the copy holds is there, so an `unlinked`
+ * need it fails is a definite no (`already_linked`: a notice tied to its place is not posted on again); a link the
+ * copy lacks may be one it was not told, so `not_linked` stays unknown.
+ */
+export const SEEN_OFFERED = new Set(['field_differs', 'already_linked']);
+/** souls#8005: `state` with node `id`'s links from its row's `linked` (by link name, its namespace dropped). */
+export function withLinks(state, id, linked) {
+  if (!linked || !state.nodes?.[id]) return state;
+  const links = Object.fromEntries(Object.entries(linked).map(([k, v]) => [k.replace(/^[^:]*:/, ''), v]));
+  return { ...state, nodes: { ...state.nodes, [id]: { ...state.nodes[id], links } } };
+}
+
 /** Whether a copy of this age may refuse locally. */
 export function isCurrent(age, bound = CURRENT_MS) {
   return !age.gap && !age.stale && typeof age.age === 'number' && age.age <= bound;

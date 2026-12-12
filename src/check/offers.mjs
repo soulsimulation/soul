@@ -50,6 +50,25 @@ function partNames(entry, f, n) {
   return names;
 }
 
+/**
+ * souls#8005: the value argument `n` of form `f` stands for when it is left out, from the entry alone: an argument
+ * whose only use is to `set` one of the thing's own fields, and that field's state declares a default (a notice's
+ * `start` and `end`, 0), takes that default: left out, the field holds what it holds untouched. Undefined for any
+ * other argument (one a need, a step or another effect reads, or a field with no default: a notice's `words`).
+ */
+export function argDefault(entry, f, n) {
+  const sets = (Array.isArray(f?.effects) ? f.effects : []).filter((e) => e?.change === 'set' && isArg(e.to, n) && typeof e.field === 'string');
+  if (sets.length !== 1 || argUses(f, n) !== 1) return undefined;
+  const d = entry?.state?.[sets[0].field]?.default;
+  return typeof d === 'number' || (typeof d === 'string' && d) ? d : undefined;
+}
+/** How many times form `f` reads argument `n` (`{"arg": n}` anywhere in it). */
+const argUses = (f, n) => JSON.stringify(f ?? {}).split(JSON.stringify({ arg: n })).length - 1;
+/** souls#8005: the defaults of form `f`'s arguments left out (`argDefault`), by name. */
+export function argDefaults(entry, f) {
+  return Object.fromEntries(Object.keys(f?.takes ?? {}).map((n) => [n, argDefault(entry, f, n)]).filter(([, d]) => d !== undefined));
+}
+
 /** A parameter's placeholder in `usage`: its choices when the entry lists them, else its type. */
 const placeholder = (t) => (Array.isArray(t?.of) ? t.of.join('|') : t?.type === 'thing' ? 'id' : String(t?.type ?? 'value'));
 
@@ -159,6 +178,7 @@ export function offersOf(id, entry, { moving = false, part = false, unreached = 
       if (moveNamed && slots?.length) p.default = slots[0];
       else if (repeat) p.optional = true;
       else if (t?.select) p.optional = true;
+      else if (argDefault(entry, f, n) !== undefined) p.default = argDefault(entry, f, n);
       return [n, p];
     }));
     const words = Object.entries(params).map(([n, t]) => (t.optional || t.default !== undefined ? `[${n}=<${placeholder(t)}>]` : `${n}=<${placeholder(t)}>`));
@@ -188,6 +208,13 @@ export function repeatsOf(f, args = {}) {
     const n = Number(typeof r === 'number' ? r : args?.[r?.arg] ?? r?.default ?? 0);
     return sum + (Number.isFinite(n) ? n : 0);
   }, 0);
+}
+
+/** souls#8005: an offer's command as a guest is offered it: `act <form>:<id>` and only the parameters it must give,
+ *  none that is optional or has a default (`act post:<id> words=<text>`, not its `start` and `end`). */
+export function useCommand(offer) {
+  const must = Object.entries(offer.params ?? {}).filter(([, t]) => !t.optional && t.default === undefined);
+  return ['act', offer.act, ...must.map(([n, t]) => `${n}=<${placeholder(t)}>`)].join(' ');
 }
 
 /** The offer's words for `act`: given arguments, then each parameter's `default` the arguments leave out. */

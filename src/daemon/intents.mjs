@@ -7,7 +7,7 @@ import { otherSlot } from '../check/other-slot.mjs';
 import { risesFromSeat } from '../check/stand.mjs';
 import { BARE, bareAct } from '../check/bare.mjs';
 import { sitByKind } from '../check/by-kind.mjs';
-import { isGesture, repeatsOf } from '../check/offers.mjs';
+import { argDefaults, isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
 import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch } from '../check/wrong-form.mjs';
 
@@ -241,6 +241,13 @@ export function actsOf(words, { resolve = false } = {}) {
     }
   }
   attach();
+  // souls#8005: an argument left out that only sets a field with a default (a notice's `start`) is sent as that default
+  for (const c of out) {
+    if (!c.form || !c.this || c.carrier) continue;
+    kinds ??= heldKinds(); rows ??= rowsOf(copy);
+    const e = kinds[rows.get(c.this)?.entry ?? rows.get(c.this)?.kind], d = argDefaults(e, e?.forms?.[c.form]);
+    for (const [n, v] of Object.entries(d)) if (!(n in (c.args ?? {}))) (c.args ??= {})[n] = v;
+  }
   return out;
 }
 

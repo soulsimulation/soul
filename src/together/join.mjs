@@ -23,7 +23,7 @@ import { crewNeeds, isCrew, loadOf, slotPoint } from '../carry/carry.mjs';
 import { assemblyLines, assemblyLook } from './assembly.mjs';
 import { activityWord, nameIn } from './members.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
-import { offersOf } from '../check/offers.mjs';
+import { offersOf, useCommand } from '../check/offers.mjs';
 
 export { wantedNear } from './assembly.mjs';
 
@@ -157,7 +157,7 @@ export function worldRunLine(rows, run, { mine, filled = null, leaving = null })
  * of its places are filled); `slotOf(id)`: a node's place number in its parent (from 1).
  * → [{id, word, crew, lead, members, places, started, m, need?, slot?, build?}], nearest first
  */
-export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at = null, within = JOIN_NEAR_M, slotOf = () => null }) {
+export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at = null, within = JOIN_NEAR_M, slotOf = () => null, applies }) {
   const out = [];
   for (const r of rows.values()) {
     if (!r.members || !/_activity$/.test(plainKind(r.kind))) continue;
@@ -182,7 +182,7 @@ export function openNear(rows, { served, kinds = {}, mine, metres, entryOf, at =
     out.push(a);
   }
   // #5673: each thing with roles near, also when nobody has opened anything (needs `at`, where things stand)
-  if (at) out.push(...roleThingsNear(rows, { mine, metres, entryOf, at, within }));
+  if (at) out.push(...roleThingsNear(rows, { mine, metres, entryOf, at, within, applies }));
   return out.sort((x, y) => x.m - y.m);
 }
 
@@ -219,12 +219,12 @@ export function toJoinLines(open, wanted, { nameOf, most = TO_JOIN_MOST }) {
  * A refusal by name (the world's own codes where it would answer the same) when the copy shows it cannot be joined.
  * `at(id)`: a node's place ({pos}); `me`: this Soul's body id.
  */
-export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {} }) {
+export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {}, applies }) {
   if (req.leave && req.activity === undefined) return leaveOne(rows, { mine, entryOf, kinds });
   const id = req.activity, row = rows.get(id);
   if (!ID.test(String(id ?? ''))) return req.leave ? no('leave-usage', LEAVE_USAGE) : no('join-usage', 'join <activity id> [<place> | any]: `look` lists the open ones near (to_join), each with its command');
   // #5673: a thing with roles: its own forms join and leave it
-  if (row && !row.members && rolesOf(entryOf(row)).length) return rolePlan(rows, { ...req, skip: undefined }, { mine, me, at, entryOf, skip: Array.isArray(req.skip) ? req.skip : [] });
+  if (row && !row.members && rolesOf(entryOf(row)).length) return rolePlan(rows, { ...req, skip: undefined }, { mine, me, at, entryOf, applies, skip: Array.isArray(req.skip) ? req.skip : [] });
   if (req.leave) return leavePlan(rows, row, id, mine, { kinds, entryOf });
   if (!row?.members) return no('activity-missing', `no activity ${id} in the copy: \`look\` lists the open ones near (to_join)`);
   if (row.members.some((m) => mine.includes(m.body) || mine.includes(m.soul))) return no('already-member', `you are in ${id} already`);
@@ -620,8 +620,14 @@ const NO_USE = new Set(['walk', 'sit', 'lie', 'rise']);
  * option's vote, a record player's play), nearest first, at most `most`, each `{id, name, act}`: its first such offer's
  * whole command. Never the thing itself (its roles' lines say what it holds), what holds it (its room's building), a
  * Soul's body, an activity, or a place to sit or lie (a chair's pull_out is no use of the party).
+ *
+ * souls#8005: only a form whose needs hold now: `applies(id, form)` is the rules' verdict on the copy (false: a
+ * definite no now, as lights already on refuse `switch_on`; anything else, the client cannot tell, and it is
+ * offered), so the first form that may apply is the one named (`switch_off`), and a thing none of whose forms
+ * applies is not named. The thing goes by its title, else by what it is (`thingName`), and the command names only
+ * the parameters it must be given (`useCommand`).
  */
-export function usesNear(rows, id, { mine, at, entryOf, within = USE_NEAR_M, most = USES_NAMED }) {
+export function usesNear(rows, id, { mine, at, entryOf, within = USE_NEAR_M, most = USES_NAMED, applies = () => null }) {
   const c = at(id)?.pos;
   if (!c) return [];
   // what holds the thing (its room, its building) is where it is, not a thing to use there
@@ -638,10 +644,22 @@ export function usesNear(rows, id, { mine, at, entryOf, within = USE_NEAR_M, mos
     const offers = offersOf(r.id, entry);
     // a place to sit or lie (a chair, a bench) is where a member is, not a thing it uses there (its pull_out)
     if (offers.some((x) => x.name === 'sit' || x.name === 'lie')) continue;
-    const o = offers.find((x) => x.form && !NO_USE.has(x.form) && x.who === 'anyone' && !ways.has(x.form));
-    if (o) out.push({ id: r.id, name: nameIn(rows, r.id, mine), act: o.usage, m });
+    const o = offers.find((x) => x.form && !NO_USE.has(x.form) && x.who === 'anyone' && !ways.has(x.form) && applies(r.id, x.form) !== false);
+    if (o) out.push({ id: r.id, name: thingName(rows, r), act: useCommand(o), m });
   }
   return out.sort((a, b) => a.m - b.m).slice(0, most).map(({ m, ...u }) => u);
+}
+
+/**
+ * souls#8005: a thing as a member is told of it: its title or the name given it, else what it is, its kind in words
+ * (the world's own words for the kind first: field 110), never its kind's name and counter (`calendar_entry 13697`).
+ */
+export function thingName(rows, r) {
+  const k = local(plainKind(r?.kind));
+  if (r?.name && (r.titled || r.name !== `${k} ${String(r.id ?? '').replace(/^.*-/, '')}`)) return r.name;
+  let said = null;
+  for (const x of rows.values()) if (x.parent === null && x.kindWords) { said = x.kindWords; break; }
+  return said?.get(plainKind(r?.kind))?.[0] ?? said?.get(k)?.[0] ?? k.replace(/_/g, ' ');
 }
 
 /** souls#7912: those things as one phrase: `here to use: Baking bread: \`act vote:<id>\`, …`; null with none. */
@@ -752,7 +770,7 @@ export function holdersText(t, nameOf) {
   });
 }
 
-export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, within = JOIN_NEAR_M }) {
+export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, within = JOIN_NEAR_M, applies }) {
   const out = [], from = me ? at(me)?.pos : undefined;
   for (const r of rows.values()) {
     if (r.members || !rolesOf(entryOf(r)).length) continue;
@@ -771,7 +789,7 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     const leads = held ? emptyLeads(roles, held, idle ? idle.starter : null) : [];
     out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state, ...(idle ? { idle } : {}), ...(turn ? { turn } : {}), ...(leads.length ? { leads } : {}),
       waits: waitsFor(roles, held), others: othersNear(rows, r.id, { mine, at, within }), gear: gearOf(rows, r, roles.flatMap((x) => x.held)),
-      ...(held ? { talk: talkersAt(rows, roles, { mine, nameOf: (b) => nameIn(rows, b, mine) }), present: presentAt(rows, r.id, roles, { mine, at, nameOf: (b) => nameIn(rows, b, mine) }), uses: usesNear(rows, r.id, { mine, at, entryOf, within: useReach(entryOf(r), held.role) }) } : {}),
+      ...(held ? { talk: talkersAt(rows, roles, { mine, nameOf: (b) => nameIn(rows, b, mine) }), present: presentAt(rows, r.id, roles, { mine, at, nameOf: (b) => nameIn(rows, b, mine) }), uses: usesNear(rows, r.id, { mine, at, entryOf, applies, within: useReach(entryOf(r), held.role) }) } : {}),
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
   return out.sort((x, y) => x.m - y.m);
@@ -816,7 +834,7 @@ export function roleLine(t, { nameOf }) {
  * closed role: it never makes this Soul the one the thing depends on unasked (the speaker), nor its one moderator
  * (#6090); those are asked for by name. The plan carries the role's `part`, for `roleSteps`.
  */
-export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k) => nameIn(rows, k, mine), skip = [] }) {
+export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k) => nameIn(rows, k, mine), skip = [], applies }) {
   const id = req.activity, row = rows.get(id), word = local(plainKind(row.kind)).replace(/_/g, ' ');
   const roles = rolePlaces(rows, row, { entryOf, at, from: me ? at(me)?.pos : undefined, slotOf });
   const held = roles.find((r) => r.held.some((b) => mine.includes(b)));
@@ -829,7 +847,7 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   }
   // souls#7977: what a member is told (`member`: asked after an act on its role's own enter form made it one), as the
   // join that took that place would have told it (`joinedAnswer`)
-  if (held && req.member) return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf }), form: held.enter, member: true };
+  if (held && req.member) return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf, applies }), form: held.enter, member: true };
   if (held) return no('already-joined', `you are the ${held.role} at the ${word} (${id}) already: to go, \`leave ${id}\``);
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
   // souls#6477: among the open roles with a free place, the one with the fewest holders, then the entry's order (chess
@@ -861,19 +879,19 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   // #5873: a place another took on the way (in `skip`) is passed over, as a seat is
   const own = !r.own ? null : r.places ? r.places.find((p) => !skip.includes(p)) : ownSlots.find(([, s], k) => s?.admits === 'body' && !taken.has(k + 1))?.[0];
   if (r.own && r.places && !own) return no('role-taken', `${r.role} has no free place on the ${word}; ${other(r)}`);
-  return { ...memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, told: req.told }), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}) };
+  return { ...memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, applies, told: req.told }), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}) };
 }
 
 /** What the holder of role `r` at `row` is told, as the plan carries it for `joinedAnswer`: the others there, what it
  *  may use and send, its part, its turn, the leads nobody holds and what it still waits for. */
-function memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, told = false }) {
+function memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, told = false, applies }) {
   const id = row.id, word = local(plainKind(row.kind)).replace(/_/g, ' ');
   // souls#7326: the required roles still nobody's once this one is taken, when fewer other Souls are near than that
   const waits = waitsFor(roles, r), others = waits.length ? othersNear(rows, id, { mine, at }) : 0;
   // souls#7903: the other Souls there already, whom the answer names as ones to talk to
   const talk = talkersAt(rows, roles, { mine, nameOf }), present = presentAt(rows, id, roles, { mine, at, nameOf });
   // souls#7912: and what there it may use
-  const uses = usesNear(rows, id, { mine, at, entryOf, within: useReach(entryOf(row), r.role) });
+  const uses = usesNear(rows, id, { mine, at, entryOf, applies, within: useReach(entryOf(row), r.role) });
   return { thing: id, word, role: r.role, ...(talk.length ? { talk } : {}), ...(present.length ? { present } : {}), ...(uses.length ? { uses } : {}), ...(r.part ? { part: partWith(r.part, roles, nameOf) } : {}), ...(r.acts ? { acts: r.acts } : {}), ...(r.turn ? { turn: r.turn } : {}),
     ...((l) => (l.length ? { leads: l } : {}))(emptyLeads(roles, r, r.part?.starter && r.part.while ? r.part.starter : null)),
     // souls#7922: the first lead nobody holds that anyone may take, the starter of its part too: a told Soul's step

@@ -1,9 +1,12 @@
 // #5375 (T5 of #5269): `look`'s `to_join`, `join <id> [place|any]` and `carry open <load> --to <bay> <slot>`, read from
 // copy rows and the kind entries as the daemon holds them, and their steps driven against a recorded daemon.
 import { strict as assert } from 'node:assert';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { SEEN_OFFERED, judge, withLinks } from '../check/check.mjs';
+import { actWords, argDefault, argDefaults, offersOf, useCommand } from '../check/offers.mjs';
 import { arrivesBy, requestOf } from '../cli/souls.mjs';
 import { ACT_WAIT_LONGEST_MS, ACT_WAIT_MS, joinStepMs } from '../cli/act-wait.mjs';
 import { carryIntents, nextStep, placer } from '../carry/carry.mjs';
@@ -433,6 +436,71 @@ test('souls#7912: a member is told what there it may use, nearest first, never a
   // nothing near to use: no `use`, and none named
   const bare = new Map([...rows].filter(([k]) => k !== vote1 && k !== vote2));
   assert.equal(joinPlan(bare, { activity: party }, partyCtx(bare)).uses, undefined);
+});
+
+// souls#8005: a party's guests were offered `switch_on` for lights already on, and a notice as "calendar_entry 13697"
+// with its start and end. What is offered is what may be done now, by the rules on the copy (the world's own needs,
+// replica's WASM build in the kit), the thing by its title or what it is, and only the parameters it must be given.
+const LIGHTS = entryAt('lights/string_lights.json'), NOTICE = entryAt('calendar/entry.json');
+const lk = { ...pk, [LIGHTS.kind]: LIGHTS, [NOTICE.kind]: NOTICE };
+let decide = null;
+{
+  const lib = join(import.meta.dirname, '../../kit/lib');
+  if (existsSync(join(lib, 'replica_bg.wasm'))) {
+    const r = await import(pathToFileURL(join(lib, 'replica.js')).href);
+    r.initSync({ module: readFileSync(join(lib, 'replica_bg.wasm')) });
+    decide = r.rules_decide;
+  }
+}
+test('souls#8005: a guest is offered what applies now: lights on offer switch_off, a notice offers a note with only its words', { skip: decide ? false : 'replica WASM not in the kit' }, async () => {
+  const [lights, notice] = [70, 71].map(id);
+  const rows = new Map([...partyRows()].filter(([k]) => k !== vote1 && k !== vote2));
+  rows.set(lights, { id: lights, name: 'String lights', kind: LIGHTS.kind, parent: ground, pos: [2e6, 0, 4e6] });
+  rows.set(notice, { id: notice, name: 'calendar_entry 71', kind: NOTICE.kind, parent: ground, pos: [0, 0, 5e6] });
+  const entryOf = (r) => (r ? lk[r.entry ?? r.kind] : null);
+  const ctx = { ...partyCtx(rows), kinds: lk, entryOf, at: placer(rows, (k) => rows.get(k)?.slot ?? null, entryOf) };
+  // the rules' verdict on the copy's state, as the daemon's `appliesNow` asks it: false only on a definite no
+  const appliesOn = (on, at = rows) => (thing, form) => {
+    const state = { actor: me, nodes: { [me]: {}, [lights]: { kind: LIGHTS.kind, fields: { on } }, [notice]: { kind: NOTICE.kind, fields: {} } } };
+    return judge(decide, { verb: form, this: thing, form }, { kinds: lk, state: withLinks(state, thing, at.get(thing)?.linked), asker: { sees: [] }, seen: SEEN_OFFERED }).verdict === 'no' ? false : null;
+  };
+  const lit = usesNear(rows, party, { ...ctx, applies: appliesOn(true) });
+  assert.deepEqual(lit, [
+    { id: notice, name: 'calendar entry', act: `act post:${notice} words=<text>` },
+    { id: lights, name: 'String lights', act: `act switch_off:${lights}` }]);
+  assert.equal(usesText(lit), `here to use: calendar entry: \`act post:${notice} words=<text>\`, String lights: \`act switch_off:${lights}\``);
+  assert.doesNotMatch(usesText(lit), /switch_on|start=|end=|calendar_entry 71/);
+  // lights off: switch_on is the one offered
+  assert.equal(usesNear(rows, party, { ...ctx, applies: appliesOn(false) }).find((u) => u.id === lights).act, `act switch_on:${lights}`);
+  // a client that cannot tell (no verdict) offers as before: the first form
+  assert.equal(usesNear(rows, party, ctx).find((u) => u.id === lights).act, `act switch_on:${lights}`);
+  // the world's own words for a kind name an untitled thing first (field 110, on the root)
+  const said = new Map([...rows].map(([k, r]) => [k, k === ground ? Object.defineProperty({ ...r }, 'kindWords', { value: new Map([['eden:calendar_entry', ['notice']]]) }) : r]));
+  assert.equal(usesNear(said, party, { ...ctx, applies: appliesOn(true) })[0].name, 'notice');
+  // a notice tied to its place (an event's, the copy holds its `place` link) is not posted on again: its next form is
+  const tied = new Map([...rows].map(([k, r]) => [k, k === notice ? Object.defineProperty({ ...r }, 'linked', { value: { 'eden:place': [party] } }) : r]));
+  assert.equal(usesNear(tied, party, { ...ctx, applies: appliesOn(true, tied) })[0].act, `act show_interest:${notice}`);
+  // the join's own answer says the same
+  const plan = joinPlan(rows, { activity: party }, { ...ctx, applies: appliesOn(true) });
+  const d = recorder((r) => (r.op === 'join' ? { ok: true, ...plan } : { ok: true, phase: 'done', sequence: 7 }));
+  const j = await joinSteps(d.ask, { activity: party, me: 'Cy' }, d.end);
+  assert.match(j.use, new RegExp(`String lights: \`act switch_off:${lights}\``));
+  assert.doesNotMatch(j.use, /switch_on/);
+  // and `look`'s line for a member
+  const held = new Map([...rows].map(([k, r]) => [k, k === party ? Object.defineProperty({ ...r }, 'linked', { value: { 'eden:guest': [me] } }) : r]));
+  const hctx = { ...ctx, at: placer(held, (k) => held.get(k)?.slot ?? null, entryOf) };
+  const line = roleThingsNear(held, { ...hctx, applies: appliesOn(true) }).find((t) => t.id === party);
+  assert.deepEqual(line.uses.map((u) => u.act), [`act post:${notice} words=<text>`, `act switch_off:${lights}`]);
+});
+test('souls#8005: an argument that only sets a field with a default is left out of the offer and sent as that default', () => {
+  const post = NOTICE.forms.post;
+  assert.deepEqual(argDefaults(NOTICE, post), { start: 0, end: 0 });
+  const o = offersOf(id(71), NOTICE).find((x) => x.name === 'post');
+  assert.equal(o.usage, `act post:${id(71)} words=<text> [start=<duration>] [end=<duration>]`);
+  assert.equal(useCommand(o), `act post:${id(71)} words=<text>`);
+  assert.deepEqual(actWords(o, ['words=hello']), [`post:${id(71)}`, 'words=hello', 'start=0', 'end=0']);
+  // a field with no default (the words) is never filled
+  assert.equal(argDefault(NOTICE, post, 'words'), undefined);
 });
 
 // souls#7943: the world keeps a member whose role's places are near the thing (no slot of its own) while it stays
