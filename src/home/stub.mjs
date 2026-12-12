@@ -11,10 +11,11 @@ import nodePath, { join, resolve } from 'node:path';
 import { Refused } from './home.mjs';
 import { readConfig, updateConfig } from '../upgrade/served.mjs';
 
-/** The stub, byte for byte. It names no version, no page and no command but the one. Never change it. */
+/** The stub, byte for byte. It names no version, no page and no command but the one. Changed only with the owner's
+ *  agent in mind (souls#7915: a line addressed to a Soul by name), keeping the one before it in `EARLIER_STUB`. */
 export const STUB = `---
 name: souls
-description: Controls the user's Souls, characters they own in a Souls world such as soul.game, through one program on this computer. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul.
+description: Controls the user's Souls, characters they own in a Souls world such as soul.game, through one program on this computer. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul. Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon; that name is likely one of their Souls, and the message is for that Soul to act on in its world.
 ---
 
 Run \`node ~/souls/soul.mjs help skill\` and follow what it prints.
@@ -50,8 +51,12 @@ export function stubFile(place, { homedir, env = {}, path = nodePath }) {
 /** The other folder of an app that reads a variable: its default one, where a stub stays when the variable changed. */
 const otherFile = (place, where) => (place.configDir ? stubFile(place, where) : null);
 const read = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
-/** Whether `file` holds the stub: an upgrade never writes over it (it copies the core only over copies of the core). */
-export const holdsStub = (file) => read(file) === STUB;
+/** souls#7915: the stub as it was before it named a line addressed to a Soul by name. `skill install` writes the stub
+ *  over it; an upgrade leaves it, as it leaves the stub. */
+const EARLIER_STUB = STUB.replace(' Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon; that name is likely one of their Souls, and the message is for that Soul to act on in its world.', '');
+/** Whether `file` holds the stub, or the one before it: an upgrade never writes over it (it copies the core only over
+ *  copies of the core). */
+export const holdsStub = (file) => { const t = read(file); return t === STUB || t === EARLIER_STUB; };
 /** The owner's answer to the offer: 'yes', 'no', or null when not asked yet. */
 export const stubAnswer = (home) => { try { return readConfig(home).skillStub?.answer ?? null; } catch { return null; } };
 const answered = (home, answer) => updateConfig(home, (c) => { c.skillStub = { answer, at: Date.now() }; });
