@@ -20,6 +20,9 @@ export const MEMBER_EVENTS = Object.freeze({
   'souls:activity-ready': 'ready',
   // #5378: a member whose client was away two minutes, taken out by the world (field 3 its Soul).
   'souls:member-gone': 'gone',
+  // souls#7911: a member the world could not let out at an entry's end (field 2 why: the exit's refusal, or
+  // `souls:still-held`); it keeps its place.
+  'souls:not-released': 'not-released',
 });
 const ID = /^[0-9a-f]{32}-\d+$/;
 const local = (v) => String(v).replace(/^[^:]*:/, '');
@@ -59,7 +62,7 @@ export function memberNotes(entry, mine) {
     const who = what === 'gone' ? (f[3] ?? null) : (entry.actor ?? null);
     if (what === 'joined' && mine.includes(who)) continue;
     if (what === 'left' && entry.removed?.includes(activity)) what = 'ended';
-    const why = what === 'set-down' ? f[3] : what === 'ended' ? f[2] : undefined;
+    const why = what === 'set-down' ? f[3] : what === 'ended' || what === 'not-released' ? f[2] : undefined;
     out.push({
       kind: 'activity', what, activity,
       ...(who && (what === 'joined' || what === 'left' || what === 'gone') ? { who } : {}),

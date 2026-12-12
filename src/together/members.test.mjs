@@ -46,6 +46,9 @@ test('a carry set down tells each carrier why, the load by name; a decline is na
   const over = memberNotes(entry('souls:activity-ended', { 1: dance, 2: 'eden:the_music_stopped', 3: 'souls:leave' }, { actor: bo, node: meBody }), mine);
   assert.deepEqual(over, [{ kind: 'activity', what: 'ended', activity: dance, why: 'the_music_stopped', next: `it is over: \`leave ${dance}\`` }]);
   assert.equal(memberNotes(entry('souls:activity-ended', { 1: dance, 2: 'souls:thing-gone' }, { node: meBody }), mine)[0].next, undefined, 'no command named, none said');
+  // souls#7911: an entry's end the world could not let a member out at names why, the exit's refusal.
+  assert.deepEqual(memberNotes(entry('souls:not-released', { 1: dance, 2: 'souls:need-unmet', 5: crew }, { actor: null, node: meBody }), mine),
+    [{ kind: 'activity', what: 'not-released', activity: dance, why: 'need-unmet' }]);
   // Who declined comes as the event's list (field 3), CBOR in hex as `wireEntry` gives a list: here [[scope, 4]].
   const list = Buffer.concat([Buffer.from([0x81, 0x82, 0x50]), Buffer.from('ab'.repeat(16), 'hex'), Buffer.from([0x04])]).toString('hex');
   const declined = { kind: 'conversation', what: 'declined', conversation: dance, who: list };

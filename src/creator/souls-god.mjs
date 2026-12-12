@@ -178,8 +178,11 @@
 //   souls-god.mjs build rewind <build> --to <step> [--dry]   undoes every edit of the build after that step, newest
 //                                                first, while they are this daemon's newest (today's build rewind)
 //   souls-god.mjs event <room or ground id> '<words>' --when HH:MM|<world µs>us [--for <minutes>] [--at x,y,z]
-//                                                a calendar entry there (eden:calendar_entry), its words kept by the
-//                                                world for everyone; HH:MM is its next one on the world's calendar
+//                       [--place <thing id>]     a calendar entry there (eden:calendar_entry), its words kept by the
+//                                                world for everyone; HH:MM is its next one on the world's calendar;
+//                                                --place ties it to that thing (its place link, souls#7911): when its
+//                                                time ends, the world ends what is held there (a party table's guests
+//                                                stand and go)
 //   souls-god.mjs place|batch ... --announce '<words>' [--for <minutes>]   and a notice at the (first) placed thing, in
 //                                                its parent at its spot, from now for an hour (or --for): the same
 //                                                edit, so one undo takes both; `whatson` lists it (souls#6475)
@@ -775,10 +778,13 @@ export function withKeptTops(op, home) {
 export const ENTRY = { kind: 'eden:calendar_entry', start: 28, end: 29, words: 30 };
 const MINUTE_US = 60_000_000;
 
-/** The batch that posts one event: a calendar entry placed in `into`, from `start` for `minutes`, with its words. */
-export function eventOps({ into, words, start, minutes = 60, at }) {
+/** The batch that posts one event: a calendar entry placed in `into`, from `start` for `minutes`, with its words;
+ *  with `place`, linked `place` to that thing (souls#7911: what is held there ends when its time does). */
+export function eventOps({ into, words, start, minutes = 60, at, place }) {
+  const ns = ENTRY.kind.split(':')[0];
   return [{ op: 'place', name: 1, kind: ENTRY.kind, in: node(into), ...(at ? { at } : {}),
-    fields: { [ENTRY.start]: start, [ENTRY.end]: start + minutes * MINUTE_US, [ENTRY.words]: { words } } }];
+    fields: { [ENTRY.start]: start, [ENTRY.end]: start + minutes * MINUTE_US, [ENTRY.words]: { words } } },
+  ...(place ? [{ op: 'link', name: 2, type: `${ns}:place`, ends: [1, node(place)], owner: 0, bare: true }] : [])];
 }
 
 /** souls#6483: the most parts one programme file holds. */
@@ -851,13 +857,15 @@ export function eventOf(words) {
     try { json = JSON.parse(readFileSync(programme, 'utf8')); } catch (e) { throw Object.assign(new Error(`${programme}: ${e.code ?? 'not JSON'}`), { code: 'file-unreadable' }); }
     return { programme: programmeOf(json), ...(into ? { into } : {}) };
   }
-  const when = takeOpt(args, '--when'), long = takeOpt(args, '--for'), at = takeOpt(args, '--at');
-  const how = "event <room or ground id> '<words>' --when HH:MM|<world µs>us [--for <minutes>] [--at x,y,z]";
+  const named = args.includes('--place');
+  const when = takeOpt(args, '--when'), long = takeOpt(args, '--for'), at = takeOpt(args, '--at'), place = takeOpt(args, '--place');
+  const how = "event <room or ground id> '<words>' --when HH:MM|<world µs>us [--for <minutes>] [--at x,y,z] [--place <thing id>]";
+  if (named && (!place || place.startsWith('--'))) throw usage(how);
   if (args.length !== 2 || !args[1].trim() || !when) throw usage(how);
   const minutes = minutesOf(long);
   const us = /^(\d+)us$/.exec(when), hm = /^([01]\d|2[0-3]):[0-5]\d$/.test(when);
   if (!us && !hm) throw usage(how);
-  return { into: args[0], words: args[1].trim(), ...(us ? { start: Number(us[1]) } : { when }), minutes, ...(at ? { at: xyz(at) } : {}) };
+  return { into: args[0], words: args[1].trim(), ...(us ? { start: Number(us[1]) } : { when }), minutes, ...(at ? { at: xyz(at) } : {}), ...(place ? { place } : {}) };
 }
 
 /** `--for <minutes>`: whole minutes, 1 to a week; 60 when not given. */
