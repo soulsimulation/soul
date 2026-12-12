@@ -800,7 +800,7 @@ function search(rows, asked, opts = {}) {
   // piano's stool, a swing, a boat's thwart: a seat used by its own act) is sat on by the body's own move, made where
   // the body stands, so from afar the world refuses it `out-of-reach`; it comes after every seat that walks there
   const reached = (r) => (walksTo(kinds?.[r.row.entry ?? r.row.kind]) ? 0 : 1);
-  if (byNear) out = out.sort((a, b) => reached(a) - reached(b) || a.m - b.m);
+  if (byNear) out = spreadNear(out.sort((a, b) => reached(a) - reached(b) || a.m - b.m), self, reached);
   const found = out.slice(0, limit).map(shown);
   const said = {
     ...(unmatched.length ? { unmatched } : {}),
@@ -848,6 +848,37 @@ function search(rows, asked, opts = {}) {
     said.tied = tied;
   }
   return { found, ...said, ...(out.length > limit ? { more: out.length - limit } : {}), ...(hidden ? { hidden: { kinds: hidden, show: '--kinds' } } : {}) };
+}
+
+/** souls#7205: how much further than the nearest free row a row may be and still count as about as near: the nearest's
+ *  own distance again, and at least this many metres. */
+export const SPREAD_MIN_M = 5;
+/** souls#7205: a 32-bit hash of a string (FNV-1a, mixed): the same for the same asker and row on every machine and every ask. */
+export function spreadHash(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  // mixed at the end (murmur3's finaliser), so ids that differ only in their last characters still spread evenly
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+/**
+ * souls#7205: a hundred Souls arriving together asked for a free seat from the same spot, and each was given the same
+ * nearest seat first: all but its places were refused, and each asked again and was given the same next one. Among the
+ * free rows about as near as the nearest (at most twice its distance, or `SPREAD_MIN_M` more), each asker gets its own
+ * order, by a hash of its id and the row's (rendezvous): askers arriving together are spread over the near seats, one
+ * asker gets the same order at every ask, and a row taken drops out without moving the rest. Farther rows keep their
+ * order by distance. With no asker, or one row near, the order is by distance as before. `out` is sorted by `key` then
+ * nearness; only the leading rows of the nearest's `key` are spread.
+ */
+export function spreadNear(out, self, key = () => 0) {
+  if (self == null || out.length < 2 || !Number.isFinite(out[0].m)) return out;
+  const most = out[0].m + Math.max(SPREAD_MIN_M, out[0].m), k0 = key(out[0]);
+  let n = 1;
+  while (n < out.length && key(out[n]) === k0 && out[n].m <= most) n++;
+  if (n < 2) return out;
+  const h = (r) => spreadHash(`${self}\u0000${r.row.id}`);
+  return [...out.slice(0, n).sort((a, b) => h(a) - h(b) || a.m - b.m), ...out.slice(n)];
 }
 
 /** souls#7175: how far point `p` (µm) is from spot `at`: from an area's outline (`at.ring`, x and z), 0 inside it and
