@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { guideText } from '../home/guide.mjs';
 import { FIRST_MESSAGE } from './help-text.mjs';
-import { leadingSoul, requestOf } from './souls.mjs';
+import { leadingSoul, requestOf, soulFlagFirst } from './souls.mjs';
 import { creatorStart } from '../../served/build.mjs';
 
 export const SHAPE = 'node ~/souls/soul.mjs';
@@ -98,6 +98,14 @@ test('A2: the first word names one Soul by its id or its name in any case; --sou
   assert.deepEqual([h.soul, h.req], [MIRA, { op: 'history', soul: 'Juniper' }]);
 });
 
+test('souls#7975: `--soul <soul>` in front is the same as after the command, `next` and `stream` included', () => {
+  assert.deepEqual(soulFlagFirst(['--soul', 'Juniper', 'next', '--within', '9m']), ['next', '--within', '9m', '--soul', 'Juniper']);
+  assert.deepEqual(soulFlagFirst(['--soul', 'Juniper', 'stream', '--next']), ['stream', '--next', '--soul', 'Juniper']);
+  assert.deepEqual(requestOf(soulFlagFirst(['--soul', 'Mira', 'look'])), { req: { op: 'look' }, soul: 'Mira' });
+  assert.deepEqual(requestOf(soulFlagFirst(['--soul', MIRA, 'history', '--soul', 'Juniper'])), { req: { op: 'history', soul: 'Juniper' }, soul: MIRA }, 'history\'s --soul is its question');
+  for (const as of [['next', '--soul', 'Mira'], ['--soul', 'Mira'], ['--soul', '--now', 'next'], ['--soul', 'Mira', '--now']]) assert.deepEqual(soulFlagFirst(as), as);
+});
+
 test('A2: through the program, in a home with two Souls, the name first answers for that Soul', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'shape-')), home = join(dir, '.souls');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -111,6 +119,7 @@ test('A2: through the program, in a home with two Souls, the name first answers 
   assert.equal(run('juniper', 'listening').soul, JUNIPER);
   assert.equal(run('MIRA', 'listening').soul, MIRA);
   assert.equal(run('listening', '--soul', 'Juniper').soul, JUNIPER);
+  assert.equal(run('--soul', 'Juniper', 'listening').soul, JUNIPER, 'souls#7975: --soul in front');
   assert.equal(run('listening').code, 'which-soul', 'no name: which Soul, as today');
   assert.equal(run('bob', 'listening').code, 'unknown-command');
   // souls#6438: which Soul teaches the shape: the command as given, once with each Soul's name first.
