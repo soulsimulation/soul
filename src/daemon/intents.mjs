@@ -11,6 +11,10 @@ import { isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
 import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch } from '../check/wrong-form.mjs';
 
+/** souls#7903: the client's commands an agent may send through `act` by mistake, each refused by name with itself as
+ *  the `try`, never read as a thing's name. */
+const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'next', 'listen', 'status', 'converse', 'say']);
+
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
 let ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
@@ -219,6 +223,9 @@ export function actsOf(words, { resolve = false } = {}) {
         try { b = bareAct(w, { rows: rows ??= rowsOf(copy), kinds: kinds ??= heldKinds(), me: own().row, ns: NS, unreached: unreachedNow?.() }); } catch (e) {
           const m = isActWord(w, wrongCtx()) ? missingColon(w, list.slice(i + 1), wrongCtx()) : null;
           if (m) throw Object.assign(m, { was: e.code ?? 'refused' });
+          // souls#7903: one of this client's own commands sent as an act (`act wait`) is that command, never a walk to
+          // a thing its word happens to name (a member walked out of a party to the chess table)
+          if (e.code === 'act-word-unknown' && COMMANDS.has(w)) throw Object.assign(new Error(`${w} is a command, not an act: send \`${w}\` alone, not through act`), { code: 'act-is-a-command', try: { command: w } });
           // souls#6429: a bare name no act goes by walks to the one thing it names (`act library`)
           const act = e.code === 'act-word-unknown' ? named('walk', w) : null;
           if (act) { list.splice(i, 1, act); i--; continue; }

@@ -129,6 +129,10 @@ test('souls#6429: a name in an act is sent when the copy holds exactly one match
   const music = wren.cli('act', 'music:frame stand');
   assert.deepEqual([music.ok, music.wrong, music.sent], [false, 'act-not-offered', false], JSON.stringify(music));
   assert.match(music.detail, /offers no music \(it offers walk/, JSON.stringify(music));
+  // souls#7903: one of this client's commands sent through act (`act wait`) is refused by name with the command as its
+  // try, never read as a thing's name and walked to (a party guest walked out to a chess table)
+  const waited = wren.cli('act', 'wait', '--wait');
+  assert.deepEqual([waited.ok, waited.code, waited.try?.command, waited.sent], [false, 'act-is-a-command', 'wait', undefined], JSON.stringify(waited));
 
   // A3: another Soul's name: walked to, beside them
   const met = wren.cli('act', 'walk:Otto', '--wait');
