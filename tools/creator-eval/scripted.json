@@ -33,49 +33,49 @@
   ],
   "street": [
     {"run": "free 56x18 --near 40,-40", "keep": {"x": "at.0", "z": "at.1"}},
-    {"run": "place eden:cottage --in {ground} --at {x-21},0,{z-2} --title 'Cottage 1'", "keep": {"c1": "names.1"}},
-    {"run": "furnish {c1}"},
-    {"run": "place eden:cottage --in {ground} --at {x-7},0,{z-2} --title 'Cottage 2'", "keep": {"c2": "names.1"}},
-    {"run": "furnish {c2}"},
-    {"run": "place eden:cottage --in {ground} --at {x+7},0,{z-2} --title 'Cottage 3'", "keep": {"c3": "names.1"}},
-    {"run": "furnish {c3}"},
-    {"run": "place eden:cottage --in {ground} --at {x+21},0,{z-2} --title 'Cottage 4'", "keep": {"c4": "names.1"}},
-    {"run": "furnish {c4}"},
-    {"run": "place eden:footpath --path '[[{x-28},{z+7}],[{x+28},{z+7}]]' --width 2"}
+    {"run": "place eden:cottage --in {ground} --at {x-21},0,{z-2} --title 'Cottage 1'", "keep": {"c1": "names.1"}, "again": ["edit.stale"]},
+    {"run": "furnish {c1}", "again": ["edit.stale"]},
+    {"run": "place eden:cottage --in {ground} --at {x-7},0,{z-2} --title 'Cottage 2'", "keep": {"c2": "names.1"}, "again": ["edit.stale"]},
+    {"run": "furnish {c2}", "again": ["edit.stale"]},
+    {"run": "place eden:cottage --in {ground} --at {x+7},0,{z-2} --title 'Cottage 3'", "keep": {"c3": "names.1"}, "again": ["edit.stale"]},
+    {"run": "furnish {c3}", "again": ["edit.stale"]},
+    {"run": "place eden:cottage --in {ground} --at {x+21},0,{z-2} --title 'Cottage 4'", "keep": {"c4": "names.1"}, "again": ["edit.stale"]},
+    {"run": "furnish {c4}", "again": ["edit.stale"]},
+    {"run": "place eden:footpath --path '[[{x-28},{z+7}],[{x+28},{z+7}]]' --width 2", "again": ["edit.stale"]}
   ],
   "street-god": [
     {"run": "free 56x18 --near 40,-40", "keep": {"x": "at.0", "z": "at.1"}},
     {"run": "build claim cottage-1 --area {x-28},{z-9},{x-14},{z+9} --helper"},
     {"run": "build claim cottage-2 --area {x-14},{z-9},{x},{z+9} --helper"},
     {"run": "build claim cottage-3 --area {x},{z-9},{x+14},{z+9} --helper"},
-    {"run": "place eden:cottage --in {ground} --at {x+21},0,{z-2} --title 'Cottage 4'", "keep": {"cottage": "names.1"}},
-    {"run": "furnish {cottage}"},
-    {"run": "place eden:footpath --path '[[{x+14},{z+7}],[{x+28},{z+7}]]' --width 2"}
+    {"run": "place eden:cottage --in {ground} --at {x+21},0,{z-2} --title 'Cottage 4'", "keep": {"cottage": "names.1"}, "again": ["edit.stale"]},
+    {"run": "furnish {cottage}", "again": ["edit.stale"]},
+    {"run": "place eden:footpath --path '[[{x+14},{z+7}],[{x+28},{z+7}]]' --width 2", "again": ["edit.stale"]}
   ],
   "street-helpers": [
     [
       {"read": "creator.md"},
       {"run": "status"},
-      {"run": "place eden:cottage --in {ground} --at {x-21},0,{z-2} --title 'Cottage 1'", "keep": {"cottage": "names.1"}},
-      {"run": "furnish {cottage}"},
-      {"run": "place eden:footpath --path '[[{x-28},{z+7}],[{x-14},{z+7}]]' --width 2"},
-      {"run": "place eden:footpath --path '[[{x-28},{z+7}],[{x-14.1},{z+7}]]' --width 2"}
+      {"run": "place eden:cottage --in {ground} --at {x-21},0,{z-2} --title 'Cottage 1'", "keep": {"cottage": "names.1"}, "again": ["edit.stale"]},
+      {"run": "furnish {cottage}", "again": ["edit.stale"]},
+      {"run": "place eden:footpath --path '[[{x-28},{z+7}],[{x-14},{z+7}]]' --width 2", "again": ["edit.stale"]},
+      {"run": "place eden:footpath --path '[[{x-28},{z+7}],[{x-14.1},{z+7}]]' --width 2", "again": ["edit.stale"]}
     ],
     [
       {"read": "creator.md"},
       {"run": "status"},
-      {"run": "place eden:cottage --in {ground} --at {x-7},0,{z-2} --title 'Cottage 2'", "keep": {"cottage": "names.1"}},
-      {"run": "furnish {cottage}"},
-      {"run": "place eden:footpath --path '[[{x-14},{z+7}],[{x},{z+7}]]' --width 2"},
-      {"run": "place eden:footpath --path '[[{x-14},{z+7}],[{x-0.1},{z+7}]]' --width 2"}
+      {"run": "place eden:cottage --in {ground} --at {x-7},0,{z-2} --title 'Cottage 2'", "keep": {"cottage": "names.1"}, "again": ["edit.stale"]},
+      {"run": "furnish {cottage}", "again": ["edit.stale"]},
+      {"run": "place eden:footpath --path '[[{x-14},{z+7}],[{x},{z+7}]]' --width 2", "again": ["edit.stale"]},
+      {"run": "place eden:footpath --path '[[{x-14},{z+7}],[{x-0.1},{z+7}]]' --width 2", "again": ["edit.stale"]}
     ],
     [
       {"read": "creator.md"},
       {"run": "status"},
-      {"run": "place eden:cottage --in {ground} --at {x+7},0,{z-2} --title 'Cottage 3'", "keep": {"cottage": "names.1"}},
-      {"run": "furnish {cottage}"},
-      {"run": "place eden:footpath --path '[[{x},{z+7}],[{x+14},{z+7}]]' --width 2"},
-      {"run": "place eden:footpath --path '[[{x},{z+7}],[{x+13.9},{z+7}]]' --width 2"}
+      {"run": "place eden:cottage --in {ground} --at {x+7},0,{z-2} --title 'Cottage 3'", "keep": {"cottage": "names.1"}, "again": ["edit.stale"]},
+      {"run": "furnish {cottage}", "again": ["edit.stale"]},
+      {"run": "place eden:footpath --path '[[{x},{z+7}],[{x+14},{z+7}]]' --width 2", "again": ["edit.stale"]},
+      {"run": "place eden:footpath --path '[[{x},{z+7}],[{x+13.9},{z+7}]]' --width 2", "again": ["edit.stale"]}
     ]
   ],
   "_street": "souls#6469, the street: `street` is one agent building all four cottages and then the path end to end; `street-god` finds the strip, claims three plots of 14 by 18 m side by side with --helper and builds the fourth; `street-helpers` is each helper's steps, run with --creator <its seat> added, from the god's kept values. Each helper first draws its path segment to the shared edge, as the claim's area reads, and then just inside it: the far edge is outside the claim."

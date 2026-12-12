@@ -103,10 +103,20 @@ export async function scripted(manifest, steps, { kept = {}, suffix = '' } = {})
         continue;
       }
       const command = `${manifest.command} ${fill(step.run, kept)}${suffix}`;
-      const r = await shell(command, manifest.folder, manifest.environment);
-      say({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } });
-      say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: r.stdout || r.stderr }] } });
-      const answer = lastJson(r.stdout);
+      let r, answer;
+      // `again`: refusal codes the guide answers with `describe, then send again` (souls#6469: a helper's fresh copy
+      // is `edit.stale`); the agent's way, at most five times
+      for (let n = 0; ; n++) {
+        const call = n ? `${id}_${n}` : id;
+        r = await shell(command, manifest.folder, manifest.environment);
+        say({ type: 'assistant', message: { content: [{ type: 'tool_use', id: call, name: 'Bash', input: { command } }] } });
+        say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: call, content: r.stdout || r.stderr }] } });
+        answer = lastJson(r.stdout);
+        if (n >= 5 || answer?.ok !== false || !(step.again ?? []).includes(answer.code)) break;
+        const look = `${manifest.command} describe${suffix}`, d = await shell(look, manifest.folder, manifest.environment);
+        say({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `${call}_d`, name: 'Bash', input: { command: look } }] } });
+        say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `${call}_d`, content: `(${Buffer.byteLength(d.stdout)} bytes of describe)` }] } });
+      }
       for (const [name, path] of Object.entries(step.keep ?? {})) {
         const v = pick(answer, path);
         if (v === undefined) throw new Error(`scripted step ${k} (${step.run.slice(0, 60)}) kept no ${name}: ${String(r.stdout).slice(0, 300)}`);
@@ -317,7 +327,7 @@ async function runStreet(brief, repeat, arm, { out, facts, soulMjs, driver, mode
   const dir = join(out, `${brief.id}-${arm}-${repeat}`);
   const run = await setUp(dir, facts, soulMjs);
   const helped = arm === 'helpers', sessions = [], godKept = {};
-  let seat = null, watch = null;
+  let seat = null, watch = null, godFailed = null;
   try {
     seat = await soulSeat(dir, run.w);
     const text = task(helped ? `${brief.task} ${HELPED(brief.helpers)}` : brief.task), from = new Date();
@@ -325,17 +335,20 @@ async function runStreet(brief, repeat, arm, { out, facts, soulMjs, driver, mode
     const helperSession = async (helperSeat, claim, k) => {
       const hdir = join(dir, `helper-${k + 1}`), t0 = performance.now();
       mkdirSync(hdir, { recursive: true });
-      let transcript;
-      if (driver === 'live') {
-        const area = ((await god(run.f.home, 'build', 'claims'))?.claims ?? []).find((c) => c.id === claim)?.area ?? [];
-        transcript = await agent(run.f.at, { model, maxTurns, text: helperTask(helperSeat, claim, area) });
-      } else {
-        const manifest = { folder: join(run.f.at, 'souls'), command: COMMAND, environment: agentEnv(run.f.at), transcript: join(hdir, 'transcript.jsonl'), complete: join(hdir, 'complete') };
-        await scripted(manifest, SCRIPTED[`${brief.id}-helpers`][k] ?? [], { kept: { ...godKept }, suffix: ` --creator ${helperSeat}` });
-        transcript = readFileSync(manifest.transcript, 'utf8');
-      }
-      writeFileSync(join(hdir, 'transcript.jsonl'), transcript);
-      sessions.push({ who: `helper-${k + 1}`, seat: helperSeat, claim, transcript, startS: round((t0 - started) / 1000), wallS: round((performance.now() - t0) / 1000) });
+      let transcript = '', failed = null;
+      try {
+        if (driver === 'live') {
+          const area = ((await god(run.f.home, 'build', 'claims'))?.claims ?? []).find((c) => c.id === claim)?.area ?? [];
+          transcript = await agent(run.f.at, { model, maxTurns, text: helperTask(helperSeat, claim, area) });
+        } else {
+          const manifest = { folder: join(run.f.at, 'souls'), command: COMMAND, environment: agentEnv(run.f.at), transcript: join(hdir, 'transcript.jsonl'), complete: join(hdir, 'complete') };
+          await scripted(manifest, SCRIPTED[`${brief.id}-helpers`][k] ?? [], { kept: { ...godKept }, suffix: ` --creator ${helperSeat}` });
+        }
+      } catch (e) { failed = String(e.message).slice(0, 300); }
+      // a helper that stopped short is measured as far as it got, never the end of the run
+      if (driver !== 'live') try { transcript = readFileSync(join(hdir, 'transcript.jsonl'), 'utf8'); } catch { /* none */ }
+      else writeFileSync(join(hdir, 'transcript.jsonl'), transcript);
+      sessions.push({ who: `helper-${k + 1}`, seat: helperSeat, claim, transcript, failed, startS: round((t0 - started) / 1000), wallS: round((performance.now() - t0) / 1000) });
     };
     if (helped) watch = watchHelpers(run.f.home, helperSession);
     let transcript;
@@ -345,7 +358,7 @@ async function runStreet(brief, repeat, arm, { out, facts, soulMjs, driver, mode
       if (driver === 'scripted') {
         const manifest = JSON.parse(readFileSync(join(dir, 'ready.json'), 'utf8'));
         const steps = [...SCRIPTED.open, ...SCRIPTED[helped ? `${brief.id}-god` : brief.id]];
-        await scripted(manifest, steps, { kept: godKept }).catch((e) => { writeFileSync(join(dir, 'complete'), 'failed\n'); throw e; });
+        await scripted(manifest, steps, { kept: godKept }).catch((e) => { godFailed = String(e.message).slice(0, 300); writeFileSync(join(dir, 'complete'), 'failed\n'); });
       }
       transcript = await pending;
     }
@@ -353,7 +366,7 @@ async function runStreet(brief, repeat, arm, { out, facts, soulMjs, driver, mode
     if (watch) await watch.stop();
     const wallS = round((performance.now() - started) / 1000);
     writeFileSync(join(dir, 'transcript.jsonl'), transcript);
-    const all = [{ who: 'god', transcript }, ...sessions].map((s) => ({ ...s, m: measure(s.transcript) }));
+    const all = [{ who: 'god', transcript, failed: godFailed }, ...sessions].map((s) => ({ ...s, m: measure(s.transcript) }));
     const after = await built(run.f.home, run.before.ids);
     const traceOf = async (s) => ((await god(run.f.home, 'trace', '200', ...(s.seat ? ['--creator', s.seat] : [])))?.rows ?? []).filter((r) => r.at >= from.toISOString()).reverse();
     for (const s of all) s.rows = await traceOf(s);
@@ -366,7 +379,7 @@ async function runStreet(brief, repeat, arm, { out, facts, soulMjs, driver, mode
       tokens: driver === 'live' ? { input: sum((m) => m.tokens.input + m.tokens.cacheRead + m.tokens.cacheWrite), output: sum((m) => m.tokens.output) } : null,
       instructionBytes: sum((m) => m.instructionBytes), editsSent: sent.length, opsPerEdit: edits.length ? round(edits.reduce((n, x) => n + x, 0) / edits.length) : null,
       editMs: sent.map((r) => r.ms).filter((x) => x != null), refusedBy: countCodes(rows), use, added: after.added.length,
-      sessions: all.map((s) => ({ who: s.who, claim: s.claim ?? null, startS: s.startS ?? 0, wallS: s.wallS ?? godS, calls: s.m.calls, editsSent: s.rows.filter((r) => r.sequence !== undefined && !r.local).length, refusedBy: countCodes(s.rows) })),
+      sessions: all.map((s) => ({ who: s.who, claim: s.claim ?? null, startS: s.startS ?? 0, wallS: s.wallS ?? godS, calls: s.m.calls, ...(s.failed ? { failed: s.failed } : {}), editsSent: s.rows.filter((r) => r.sequence !== undefined && !r.local).length, refusedBy: countCodes(s.rows) })),
       parts: partsOf(placedOf(after), claims), split: [] };
     writeFileSync(join(dir, 'result.json'), JSON.stringify(record, null, 2) + '\n');
     console.log(JSON.stringify({ brief: brief.id, arm, repeat, ...streetRowOf(record) }));
