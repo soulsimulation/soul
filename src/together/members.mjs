@@ -91,9 +91,10 @@ export function turnsHeld(rows, { mine, entryOf }) {
   return out;
 }
 
-/** The `your turn` notes for `wait` (souls#6485): one for each thing whose turn this Soul holds now and did not before. */
-export function turnNotes(rows, before, now) {
-  return [...now].filter((id) => !before.has(id)).map((id) => ({ kind: 'turn', what: 'your-turn', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}), note: 'your turn' }));
+/** The `your turn` notes for `wait` (souls#6485): one for each thing whose turn this Soul holds now and did not before.
+ *  `info`: id → more of the note (souls#7921: the `role` whose turn it is and `yours`, its own acts there). */
+export function turnNotes(rows, before, now, info = new Map()) {
+  return [...now].filter((id) => !before.has(id)).map((id) => ({ kind: 'turn', what: 'your-turn', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}), ...info.get(id), note: 'your turn' }));
 }
 
 /** A Soul's or a thing's name in the copy: `you` for this Soul; a Soul by its body's name; else the id itself. */

@@ -7,7 +7,7 @@ import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
-import { fieldIs, fillsLast, joinPlan, requiredRoles, servedOf } from '../together/join.mjs';
+import { fieldIs, fillsLast, joinPlan, requiredRoles, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { stateOf } from '../check/state.mjs';
@@ -195,6 +195,11 @@ export async function joinActivity(req) {
   if (req.step === 'part') {
     const now = row ? stateOf(copy, kinds, ME).nodes[req.activity]?.fields?.[req.field] : undefined;
     return closing({ ok: true, holds: fieldIs(now, req.is), ...(now !== undefined ? { now } : {}) }, null, { age });
+  }
+  // souls#7921: whether it is this Soul's role's turn at a thing now, and whose turn it is (`turnsNow`)
+  if (req.step === 'turn') {
+    const now = row ? turnsNow(row, entryOf(row)) : [];
+    return closing({ ok: true, mine: now.some((t) => t.role === req.role && t.held.some((b) => mine.includes(b))), now: now.map((t) => t.role), ...(row && sidesHeld(row, entryOf(row)) ? { held: true } : {}) }, null, { age });
   }
   if (!row?.members) return refused('activity-missing', `no activity ${req.activity} in the copy: \`look\` lists the open ones near (to_join)`);
   const roles = servedOf(served, row.kind)?.roles?.map((r) => r.role) ?? [];

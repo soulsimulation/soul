@@ -360,9 +360,17 @@ export function rolesOf(entry) {
       .filter((r) => r.form);
     const slotArg = (own) => Object.entries(enter[1].takes ?? {}).find(([, t]) => t?.type === 'slot' && (t.select?.in === 'this') === own)?.[0] ?? null;
     out.push({ role, most: Number.isInteger(l?.most) && l.most > 0 ? l.most : 1, need: r?.need ?? null,
-      ...(typeof r?.open === 'boolean' ? { open: r.open } : {}), ...(partOf(r) ? { part: partOf(r) } : {}),
+      ...(typeof r?.open === 'boolean' ? { open: r.open } : {}), ...(partOf(r) ? { part: partOf(r) } : {}), ...(turnOf(r, role) ? { turn: turnOf(r, role) } : {}),
       enter: enter[0], exit: exit[0], seat: slotArg(false), own: slotArg(true), slots: ownSlotsOf(r), ...(ready.length ? { ready } : {}),
       ...((acts) => (acts.length ? { acts } : {}))(forms.filter(([k, f]) => k !== exit[0] && holder(f) === role && f?.starts !== 'timer').map(([k]) => k)) });
+  }
+  // souls#7921: what begins the turns of a role with a turn: a form anyone sends (no role's own) that sets a field to the
+  // value one of the role's own acts needs (a game's `begin`, which sets its phase to playing)
+  for (const o of out) {
+    if (!o.turn) continue;
+    const asks = (o.acts ?? []).flatMap((k) => (entry.forms[k]?.needs ?? []).filter((n) => n?.need === 'state' && 'is' in n));
+    const begins = forms.filter(([, f]) => f?.who === 'anyone' && f?.starts !== 'timer' && (f.effects ?? []).some((e) => e?.change === 'set' && asks.some((n) => n.field === e.field && n.is === e.to))).map(([k]) => k);
+    if (begins.length) o.turn = { ...o.turn, begins };
   }
   // A part that runs only while a field holds (a dancer's, while the music plays): the other role whose enter form
   // sets that field so (the deck's player), the one whose holder starts it (`part.starter`).
@@ -381,6 +389,85 @@ function partOf(r) {
   const p = r?.part, w = p?.while;
   if (typeof p?.act !== 'string' || !p.act) return null;
   return { act: p.act, ...(w && typeof w.field === 'string' ? { while: { field: w.field, is: w.is } } : {}) };
+}
+
+/** souls#7921: when it is a role's turn, as its entry says (`roles.<role>.turn`): the thing's field and the value it holds
+ *  then (`{field}` alone: the role's own name, a chess side's), or null. */
+function turnOf(r, role) {
+  const t = r?.turn;
+  return typeof t?.field === 'string' ? { field: t.field, is: t.is === undefined ? role : t.is } : null;
+}
+
+/**
+ * souls#7921: the roles of a thing whose turn it is now, read from the copy: the role's `turn` field holds its value,
+ * and one of the role's own acts can be sent there now (each of its needs on the thing's state holds: a side's moves
+ * wait for the game to begin). Nothing here is a rule of a game; the entry says which field, the world publishes it.
+ * → [{role, held, acts}]
+ */
+export function turnsNow(row, entry) {
+  const roles = rolesOf(entry).filter((r) => r.turn);
+  if (!roles.length || !row) return [];
+  const st = stateOf(row, { fields: stateDefsOf(entry).fields });
+  // a need on a field the copy does not read (an int) is not held against it: the world's answer to the act says
+  const holds = (n) => (st[n.field] === undefined ? true : 'is' in n ? fieldIs(st[n.field], n.is) : 'not' in n ? !fieldIs(st[n.field], n.not) : true);
+  const can = (k) => (entry.forms?.[k]?.needs ?? []).filter((n) => n?.need === 'state' && typeof n.field === 'string').every(holds);
+  return roles.filter((r) => st[r.turn.field] !== undefined && fieldIs(st[r.turn.field], r.turn.is) && (!r.acts?.length || r.acts.some(can)))
+    .map((r) => ({ role: r.role, held: holdersOf(row, r.role), acts: r.acts ?? [] }));
+}
+
+/** souls#7921: whether every role of a thing that has a turn is held in the copy (each side of a game is someone's). */
+export function sidesHeld(row, entry) {
+  const sides = rolesOf(entry).filter((r) => r.turn);
+  return sides.length > 0 && sides.every((r) => holdersOf(row, r.role).length > 0);
+}
+
+/**
+ * souls#7921: the things whose turn this Soul holds now, by a role's `turn`: id → {role, acts}. `mine`: this Soul's ids.
+ */
+export function roleTurnsHeld(rows, { mine, entryOf }) {
+  const out = new Map();
+  for (const r of rows.values()) {
+    if (!r.linked || r.members) continue;
+    const e = entryOf(r);
+    if (!e?.roles || !Object.values(e.roles).some((x) => x?.turn)) continue;
+    const t = turnsNow(r, e).find((x) => x.held.some((b) => mine.includes(b)));
+    if (t) out.set(r.id, { role: t.role, acts: t.acts });
+  }
+  return out;
+}
+
+/**
+ * souls#7921: the other holders of the things where this Soul holds a role with a turn (their ids as the links say them,
+ * and each one's body or Soul beside): an act of one of them that ended may have passed the turn, so the copy is read
+ * again for it. A thing the world changes with no body's step (a game begun) is not in the entries a Soul hears.
+ * `ANYONE` among them: one of its roles has no holder in the copy yet, so any other Soul's act may be the one.
+ */
+export const ANYONE = '*';
+export function turnPeers(rows, { mine, entryOf }) {
+  const out = new Set();
+  for (const r of rows.values()) {
+    if (!r.linked || r.members) continue;
+    const e = entryOf(r), withTurn = rolesOf(e).filter((x) => x.turn);
+    if (!withTurn.length || !withTurn.some((x) => holdersOf(r, x.role).some((b) => mine.includes(b)))) continue;
+    // a role nobody holds in the copy yet (another Soul is on its way to it): any other Soul's act may be that one's
+    for (const x of rolesOf(e)) { const held = holdersOf(r, x.role); if (!held.length) out.add(ANYONE); for (const b of held) if (!mine.includes(b)) out.add(b); }
+  }
+  for (const r of rows.values()) {
+    if (r.soul && out.has(r.soul)) out.add(r.id);
+    else if (r.soul && out.has(r.id)) out.add(r.soul);
+  }
+  return out;
+}
+
+/** souls#7921: a member's turn in words, for the join answer and look: `your turn` with its acts (`yours` says how to
+ *  send each), or whose it is. */
+export function turnText(t, thing) {
+  if (!t) return null;
+  if (t.mine) return `your turn: send one of yours now${t.acts?.length ? ` (${t.acts.join(', ')})` : ''}`;
+  const whose = t.now?.length ? `it is the ${andList(t.now)}'s turn` : 'it is not your turn yet';
+  // nobody's turn: what begins them, when the entry has one (any member sends it once every side is held)
+  const begin = !t.now?.length && t.begins?.length ? `; nobody's turn until ${t.begins.map((k) => `\`act ${k}:${thing}\``).join(' or ')} is sent, by any player once every side is held` : '';
+  return `${whose}${begin}: your client wakes you and says "your turn" when it comes; meanwhile hold \`wait\` or talk`;
 }
 
 /** The bodies that hold `role` of a thing: its links of that name in the copy (`../brief/copy.mjs` `linked`). */
@@ -636,7 +723,9 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     const state = [...stateWordsOf(st).map((w) => w.said), ...scoresOf(r, entryOf(r))];
     const w = held?.part?.while, now = w && held.part.starter ? st[w.field] : undefined;
     const idle = now !== undefined && !fieldIs(now, w.is) ? partWith(held.part, roles, (b) => nameIn(rows, b, mine)) : null;
-    out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state, ...(idle ? { idle } : {}),
+    // souls#7921: a member of a role with a turn: whether it is its turn now, else whose
+    const turns = held?.turn ? turnsNow(r, entryOf(r)) : null, turn = turns ? { mine: turns.some((x) => x.role === held.role), now: turns.map((x) => x.role), acts: held.acts, begins: held.turn.begins } : null;
+    out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state, ...(idle ? { idle } : {}), ...(turn ? { turn } : {}),
       waits: waitsFor(roles, held), others: othersNear(rows, r.id, { mine, at, within }), gear: gearOf(rows, r, roles.flatMap((x) => x.held)),
       ...(held ? { talk: talkersAt(rows, roles, { mine, nameOf: (b) => nameIn(rows, b, mine) }), uses: usesNear(rows, r.id, { mine, at, entryOf }) } : {}),
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
@@ -660,7 +749,9 @@ export function roleLine(t, { nameOf }) {
   if (t.mine && t.waits?.length > (t.others ?? 0)) return `you are the ${t.mine} at the ${t.word} (${t.id}${state}), waiting: ${waitWords(t.waits, t.others ?? 0)}${talk}; to go: \`leave ${t.id}\``;
   const starts = t.mine && t.idle ? `; ${t.idle.act} is not under way: ${starterText(t.idle, t.id)}` : '';
   const own = t.mine ? actsText(t.roles.find((r) => r.role === t.mine)?.acts, t.id) : '', acts = own ? `; ${own}` : '';
-  if (t.mine) return `you are the ${t.mine} at the ${t.word} (${t.id}${state})${floor ? `, ${floor}` : ''}: stay as long as you like${starts}${acts}${talk}; to go: \`leave ${t.id}\``;
+  // souls#7921: a role with a turn says first whether it is this Soul's now
+  const turn = t.mine && t.turn ? `; ${turnText(t.turn, t.id)}` : '';
+  if (t.mine) return `you are the ${t.mine} at the ${t.word} (${t.id}${state})${floor ? `, ${floor}` : ''}: stay as long as you like${turn}${starts}${acts}${talk}; to go: \`leave ${t.id}\``;
   // every role's holders are in `state` (souls#7032), a hall of listeners named only up to HOLDERS_NAMED and counted
   const said = state + (floor ? `, ${floor}` : '');
   const free = roleFree(t.roles), leads = t.roles.filter((r) => r.free > 0 && !plainTakes(r)), any = t.roles.find((r) => r.free > 0 && plainTakes(r));
@@ -724,7 +815,7 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   const talk = talkersAt(rows, roles, { mine, nameOf });
   // souls#7912: and what there it may use
   const uses = usesNear(rows, id, { mine, at, entryOf });
-  return { thing: id, word, role: r.role, ...(talk.length ? { talk } : {}), ...(uses.length ? { uses } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}), ...(r.part ? { part: partWith(r.part, roles, nameOf) } : {}), ...(r.acts ? { acts: r.acts } : {}),
+  return { thing: id, word, role: r.role, ...(talk.length ? { talk } : {}), ...(uses.length ? { uses } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}), ...(r.part ? { part: partWith(r.part, roles, nameOf) } : {}), ...(r.acts ? { acts: r.acts } : {}), ...(r.turn ? { turn: r.turn } : {}),
     ...(waits.length > others ? { waits_for: waits, others_near: others } : {}) };
 }
 
@@ -833,6 +924,18 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
         Object.assign(joined, { waits_for: plan.waits_for, others_near: plan.others_near ?? 0,
           next: plan.others_near ? `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, plan.others_near)}: ${meanwhile}hold \`wait\` while one may come, or \`leave ${plan.thing}\` to do something else`
             : `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, 0)}, so nothing starts until another Soul comes and joins: ${meanwhile}${meanwhile ? 'or ' : ''}\`leave ${plan.thing}\` and do something you can do alone` });
+      }
+      // souls#7921: a role with a turn: whether it is this Soul's now (then its acts are its next step), else whose
+      if (plan.turn) {
+        const t = await ask({ op: 'join', step: 'turn', activity: plan.thing, role: plan.role });
+        if (t?.ok === true) {
+          joined.turn = turnText({ mine: t.mine === true, now: t.now ?? [], acts: plan.acts, begins: plan.turn.begins }, plan.thing);
+          const begin = plan.turn.begins?.[0];
+          if (t.mine === true && !plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is your turn: send one of yours (the commands are in yours); after it, the others move and you are woken when your turn comes again`;
+          // every side held and nobody's turn: this joiner begins it, as the join that fills an activity's last place starts it
+          else if (t.held === true && !t.now?.length && begin) joined.next = `you are the ${plan.role}: every side is held and the game has not begun: begin it now, \`act ${begin}:${plan.thing}\`; then you are woken when your turn comes`;
+          else if (!plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is not your turn: end your turn with your listener running (it wakes you with "your turn"), or talk meanwhile`;
+        }
       }
       return plan.part ? { ...joined, ...(await partSteps(ask, plan)) } : joined;
     }

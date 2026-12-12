@@ -1228,3 +1228,100 @@ test('souls#6498: a join the world has not answered yet is not said joined', asy
   assert.equal(a.joined, false); assert.equal(a.pending, true);
   assert.match(a.note, /not in carry .* yet: `receipt 8 --wait`/);
 });
+
+// souls#7921: a game whose sides take turns says each side's turn in its entry (`roles.<role>.turn`, a field and its
+// value, the shape of a part's `while`); the client reads it from the copy and wakes the side whose turn it is. Chess
+// says it by the field alone (its values are the sides' names); checkers by field and value, as the world's entries do.
+const withTurn = (e, turns) => ({ ...e, roles: Object.fromEntries(Object.entries(e.roles).map(([k, v]) => [k, turns[k] ? { ...v, open: true, turn: turns[k] } : v])) });
+const chessTurns = () => withTurn(entryAt('games/chess_table.json'), { white: { field: 'turn' }, black: { field: 'turn' } });
+const checkersTurns = () => {
+  const e = entryAt('games/checkers_table.json'), leave = (side) => ({ who: { link: side }, starts: 'act', needs: [], steps: [],
+    effects: [{ change: 'unlink', link: side, from: 'actor', event: `left_${side}` }, { change: 'set', field: 'phase', to: 'waiting', event: 'game_over' }] });
+  const place = { in: 'here', within_mm: 1500 };
+  return { ...e, forms: { ...e.forms, leave_dark: leave('dark'), leave_light: leave('light') },
+    roles: { dark: { need: 'required', open: true, turn: { field: 'turn', is: 'dark' }, places: place }, light: { need: 'required', open: true, turn: { field: 'turn', is: 'light' }, places: place } } };
+};
+/** Two sides of a board with the game's phase and turn as the copy holds them (an enum by its name, `eden:<value>`). */
+const GAMES_7921 = [
+  { entry: chessTurns, sides: ['white', 'black'], phase: [29, 'playing', 'waiting'], turn: 28 },
+  { entry: checkersTurns, sides: ['dark', 'light'], phase: [28, 'playing', 'waiting'], turn: 29 },
+];
+const boardAt = (g, { phase, turn, holders = {} }) => {
+  const e = g.entry(), table = id(90), { rows, ctx } = thingAt(e, table, { linked: Object.fromEntries(Object.entries(holders).map(([s, b]) => [`eden:${s}`, [b]])) });
+  rows.get(table).fields = new Map([[g.phase[0], `eden:${phase}`], [g.turn, `eden:${turn}`]]);
+  return { e, table, rows, ctx };
+};
+
+test('souls#7921: each side of chess and of checkers has its turn from the entry, and it is its turn only once the game is under way', async () => {
+  const { turnsNow, roleTurnsHeld, turnText } = await import('./join.mjs');
+  for (const g of GAMES_7921) {
+    const [one, two] = g.sides, e = g.entry();
+    assert.deepEqual(rolesOf(e).map((r) => [r.role, r.turn]), [[one, { field: 'turn', is: one, begins: ['begin'] }], [two, { field: 'turn', is: two, begins: ['begin'] }]], e.kind);
+    const holders = { [one]: me, [two]: ada };
+    // waiting: the first side's value is the field's default, but none of its moves can be sent: no one's turn
+    const waiting = boardAt(g, { phase: 'waiting', turn: one, holders });
+    assert.deepEqual(turnsNow(waiting.rows.get(waiting.table), e), [], `${e.kind}: nobody's turn before the game begins`);
+    assert.equal(roleTurnsHeld(waiting.rows, { mine, entryOf: waiting.ctx().entryOf }).size, 0);
+    // under way, the first side's turn: this Soul holds it, and its own acts are named
+    const mineNow = boardAt(g, { phase: 'playing', turn: one, holders });
+    assert.deepEqual(turnsNow(mineNow.rows.get(mineNow.table), e).map((t) => [t.role, t.held]), [[one, [me]]], e.kind);
+    const held = roleTurnsHeld(mineNow.rows, { mine, entryOf: mineNow.ctx().entryOf });
+    assert.deepEqual([...held.keys()], [mineNow.table]);
+    assert.equal(held.get(mineNow.table).role, one);
+    assert.ok(held.get(mineNow.table).acts.includes(`move_${one}`), JSON.stringify(held.get(mineNow.table)));
+    // the other side's turn: not this Soul's; the other side holds it
+    const theirs = boardAt(g, { phase: 'playing', turn: two, holders });
+    assert.deepEqual(turnsNow(theirs.rows.get(theirs.table), e).map((t) => [t.role, t.held]), [[two, [ada]]]);
+    assert.equal(roleTurnsHeld(theirs.rows, { mine, entryOf: theirs.ctx().entryOf }).size, 0, `${e.kind}: the other side's turn wakes nobody here`);
+    // look's member line says it first
+    const nameOf = (k) => mineNow.rows.get(k)?.name ?? k;
+    const mineLine = toJoinLines(openNear(mineNow.rows, mineNow.ctx()), [], { nameOf }).find((l) => l.startsWith(`you are the ${one}`));
+    assert.match(mineLine, new RegExp(`: stay as long as you like; your turn: send one of yours now \\(move_${one}[^)]*\\); yours to send here: `));
+    const theirLine = toJoinLines(openNear(theirs.rows, theirs.ctx()), [], { nameOf }).find((l) => l.startsWith(`you are the ${one}`));
+    assert.match(theirLine, new RegExp(`; it is the ${two}'s turn: your client wakes you and says "your turn" when it comes`));
+    assert.equal(turnText(null, mineNow.table), null);
+  }
+});
+
+test('souls#7921: the join answer says whose turn it is, from the world\'s field, with the role\'s own acts', async () => {
+  for (const g of GAMES_7921) {
+    const [one, two] = g.sides, { table, rows, ctx } = boardAt(g, { phase: 'waiting', turn: one });
+    // nobody's turn yet: the answer names the act that begins the turns
+    const none = recorder((r) => (r.step === 'plan' ? { ok: true, ...joinPlan(rows, { activity: table, place: two }, ctx()) } : r.step === 'turn' ? { ok: true, mine: false, now: [] } : { ok: true, phase: 'done' }));
+    // every side held now (the other joined first) and nobody's turn: this joiner begins the game
+    const last = recorder((r) => (r.step === 'plan' ? { ok: true, ...joinPlan(rows, { activity: table, place: two }, ctx()) } : r.step === 'turn' ? { ok: true, mine: false, now: [], held: true } : { ok: true, phase: 'done' }));
+    assert.equal((await joinSteps(last.ask, { activity: table, place: two }, async () => ({ ok: true, phase: 'done' }))).next,
+      `you are the ${two}: every side is held and the game has not begun: begin it now, \`act begin:${table}\`; then you are woken when your turn comes`);
+    assert.equal((await joinSteps(none.ask, { activity: table, place: two }, async () => ({ ok: true, phase: 'done' }))).turn,
+      `it is not your turn yet; nobody's turn until \`act begin:${table}\` is sent, by any player once every side is held: your client wakes you and says "your turn" when it comes; meanwhile hold \`wait\` or talk`);
+    const plan = joinPlan(rows, { activity: table, place: two }, ctx());
+    assert.deepEqual(plan.turn, { field: 'turn', is: two, begins: ['begin'] });
+    for (const mineTurn of [true, false]) {
+      const d = recorder((r) => (r.step === 'plan' ? { ok: true, ...plan } : r.step === 'turn' ? { ok: true, mine: mineTurn, now: mineTurn ? [two] : [one] } : { ok: true, phase: 'done' }));
+      const a = await joinSteps(d.ask, { activity: table, place: two }, async () => ({ ok: true, phase: 'done' }));
+      assert.deepEqual(d.asked.at(-1), { op: 'join', step: 'turn', activity: table, role: two });
+      assert.equal(a.joined, table);
+      assert.match(a.yours, new RegExp(`move_${two}`));
+      if (mineTurn) { assert.match(a.turn, /^your turn: send one of yours now/); assert.match(a.next, /it is your turn: send one of yours/); }
+      else assert.equal(a.turn, `it is the ${one}'s turn: your client wakes you and says "your turn" when it comes; meanwhile hold \`wait\` or talk`);
+    }
+  }
+});
+
+test('souls#7921: an act of the other side, or of anyone while a side is still nobody\'s in the copy, may pass the turn: those are the turn\'s peers', async () => {
+  const { turnPeers, ANYONE, sidesHeld } = await import('./join.mjs');
+  for (const g of GAMES_7921) {
+    const [one, two] = g.sides;
+    const both = boardAt(g, { phase: 'playing', turn: two, holders: { [one]: me, [two]: ada } });
+    const peers = turnPeers(both.rows, { mine, entryOf: both.ctx().entryOf });
+    assert.ok(peers.has(ada) && peers.has(id(102)), `${g.sides}: the other side, by its body and its Soul: ${[...peers]}`);
+    assert.ok(!peers.has(me) && !peers.has(ANYONE));
+    const alone = boardAt(g, { phase: 'waiting', turn: one, holders: { [one]: me } });
+    assert.ok(turnPeers(alone.rows, { mine, entryOf: alone.ctx().entryOf }).has(ANYONE));
+    assert.equal(sidesHeld(alone.rows.get(alone.table), g.entry()), false);
+    assert.equal(sidesHeld(both.rows.get(both.table), g.entry()), true);
+    // a Soul at no side of it has no peers there
+    const watching = boardAt(g, { phase: 'playing', turn: one, holders: { [one]: bo, [two]: ada } });
+    assert.equal(turnPeers(watching.rows, { mine, entryOf: watching.ctx().entryOf }).size, 0);
+  }
+});

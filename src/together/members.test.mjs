@@ -189,4 +189,7 @@ test('souls#6485: the Soul a turn passes to gets one `your turn` note with the t
   assert.deepEqual(turnNotes(myTurn, held(boTurn, [bo]), held(myTurn, [bo])), []);
   // a body's turn (a link from the body) is this Soul's too
   assert.deepEqual([...held(at([meBody]), mine)], [table]);
+  // souls#7921: a role's turn says the role and its own acts beside
+  assert.deepEqual(turnNotes(myTurn, new Set(), new Set([table]), new Map([[table, { role: 'black', yours: 'yours to send here: move_black' }]])),
+    [{ kind: 'turn', what: 'your-turn', thing: table, name: 'card table 1', role: 'black', yours: 'yours to send here: move_black', note: 'your turn' }]);
 });
