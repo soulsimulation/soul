@@ -25,6 +25,23 @@ export function rankedArgs(candidates, keep) {
   return { gait: gaits[0] };
 }
 
+/** The move form of verb `v` (`walk`, `sit`, `lie` or `rise`, in any namespace but `souls`), as the world's move check
+ *  reads it (replica `move_check::form`), or null when it is no move. */
+export const moveFormOf = (v) => /^(?!souls:)[^:]+:(walk|sit|lie|rise)$/.exec(String(v ?? ''))?.[1] ?? null;
+
+/**
+ * souls#7920: a ranked list whose first act is a move takes only moves of that form as its fallbacks (the world's
+ * `move.fallback-not-alike`). Such a list given with another act after the move (`act walk:<floor> dance`) is meant as
+ * steps, not fallbacks: refused here by name before anything is sent, saying how to send steps. Null when it is alike.
+ */
+export function unlikeFallbacks(candidates) {
+  const form = moveFormOf(candidates[0]?.verb);
+  const other = form ? candidates.slice(1).find((c) => moveFormOf(c.verb) !== form) : null;
+  if (!other) return null;
+  const said = (c) => `${c.form ?? String(c.verb).replace(/^.*:/, '')}${c.point ? `:${c.point.map((v) => v / 1e6).join(',')}` : c.this && !c.form ? `:${c.this}` : ''}`;
+  return { code: 'act-fallback-not-alike', detail: `the acts after the first are its fallbacks, other ${form}s tried in order if the first cannot be done, never next steps: ${said(other)} is not a ${form}. To do one thing and then another, send one call per act (act ${said(candidates[0])}, then act ${said(other)}). To take part in an activity, join <id> takes the Soul to its place` };
+}
+
 /** What an act's answer says the world received (`params`): its targets in order, the gait, the first act's arguments. */
 export function receivedParams(targets, gait, args) {
   const named = Object.entries(args ?? {});

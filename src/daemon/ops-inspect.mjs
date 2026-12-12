@@ -12,7 +12,7 @@ import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
-import { activityTry } from './refusal.mjs';
+import { activityTry, moveRoles } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 
@@ -29,7 +29,8 @@ export function bind(d) {
  * cannot judge here (`unknown`, a move such as a sit); never one they refuse, one needing arguments it has no default
  * or choice for, nor the verb that was refused. Walking there comes last. Null when there is none. A refusal no other
  * offer can answer gives the refused act again, with what to do first: `not_held` (pick it up), `resource-held` (rise),
- * `thing-reserved` (wait until it is free) and `place-taken` (send it with no place named).
+ * `thing-reserved` (wait until it is free) and `place-taken` (send it with no place named). A refused move on a thing
+ * with roles (souls#7920) gives `join <id>` when this Soul holds none, and never names a role's act it does not hold.
  */
 export function suggestionFor(r) {
   const target = String(r.target ?? '').split(' ')[0];
@@ -54,9 +55,13 @@ export function suggestionFor(r) {
   // with no seat named, and the world gives the first free one.
   if (r.answers.at(-1)?.reason === 'thing-reserved') return { act: again, name: verb, checked: 'unknown', why: 'held by another Soul\'s act: wait until it is free, then send it again' };
   if (r.answers.at(-1)?.reason === 'place-taken') return { act: again, name: verb, checked: 'unknown', why: 'that place is taken: send it with no place named and the world gives a free one' };
+  // souls#7920: a refused move on a thing with roles suggests the join when this Soul holds none of them, and never
+  // an act of a role it does not hold (a dancer's walk to the floor is not pointed at the deck)
+  const roles = moveRoles(r, t.row, t.entry, { mine: mineIn(rowsOf(copy)) });
+  if (roles?.join) return roles.join;
   const refused = new Set(r.verbs.map((v) => String(v).replace(/^.*:/, '')));
   const free = (o) => !Object.values(o.params ?? {}).some((p) => !p.optional && p.default === undefined);
-  const offers = t.offers.filter((o) => !refused.has(o.name) && !o.act.startsWith('carrier:') && free(o));
+  const offers = t.offers.filter((o) => !refused.has(o.name) && !roles?.foreign.has(o.form) && !o.act.startsWith('carrier:') && free(o));
   offers.sort((a, b) => (a.name === 'walk') - (b.name === 'walk'));
   let unknown = null;
   for (const o of offers) {

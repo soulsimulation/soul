@@ -548,6 +548,10 @@ test('A1, A2: can answers from the local check; a walk to a named thing and a si
   assert.deepEqual([late.ok, late.phase, late.params?.gait, late.params?.targets], [true, 'done', 'jog', [chair, square]], JSON.stringify(late));
   const twice = souls(home, ['act', chair, 'gait=jog', square, 'gait=run']);
   assert.deepEqual([twice.ok, twice.code, twice.sent], [false, 'act-gait-twice', false], JSON.stringify(twice));
+  // souls#7920: a move's fallbacks are moves of its form: a walk with a sit after it is steps, refused with nothing sent.
+  const steps = souls(home, ['act', chair, `sit:${square}`]);
+  assert.deepEqual([steps.ok, steps.code, steps.sent], [false, 'act-fallback-not-alike', false], JSON.stringify(steps));
+  assert.match(steps.detail, /one call per act/);
 
   // D1: act --wait returns once the receipt has its final phase, or the world's refusal by name.
   const walk = souls(home, ['act', chair, '--wait']);
