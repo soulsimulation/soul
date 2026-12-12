@@ -197,7 +197,8 @@ test('K31-1: one address and one approval in the browser: the chat app looks, fi
   assert.equal(look.answer.ok, true, JSON.stringify(look.answer));
   // souls#7892: the first answer starts with one plain line: which Soul is the owner's, where, in which world, its link
   const page = `/w/local/#soul/s_${chat.grant.slice('soul-'.length)}`;
-  assert.match(look.line ?? '', new RegExp(`^You are Ada, .*in local: http://127\\.0\\.0\\.1:\\d+${page.replace(/[/#.]/g, '\\$&')}$`), look.line);
+  assert.match(look.line ?? '', /^You are Ada, .*in local: http:\/\/127\.0\.0\.1:\d+\/w\/local\/#soul\/s_[0-9a-f]{32}-\d+$/, look.line);
+  assert.ok(look.line.endsWith(page), look.line);
   assert.doesNotMatch(look.answer.not_in_world ?? '', /needs a name first/, 'the approved name reaches the hosted daemon');
   assert.deepEqual(look.waiting, { messages: 0 }, 'every answer says what waits');
   const words = String(look.answer.room?.name ?? 'room').split(' ')[0];
