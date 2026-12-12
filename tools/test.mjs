@@ -35,6 +35,7 @@ export const AWAY = {
   'src/together/part.world.test.mjs': 'kit 2.2\'s worldd does not keep a role\'s part yet; it runs with WORLDD, GATEWAYD and TESTWORLD naming a souls build with #6482 (soulsimulation/souls#7120)',
   'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/souls#6468)',
   'src/creator/define-activity.world.test.mjs': 'kit 2.2 predates a creator\'s kind holding roles; it runs with WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build (soulsimulation/souls#7307); its souls#7319 test needs a world that makes a defined activity as it runs (soulsimulation/souls#7309)',
+  'src/together/use-keeps-place.world.test.mjs': 'kit 2.29\'s worldd ends a near role\'s place when its member stands (E14b before souls#7943); it runs with WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build with souls#7943, until a kit carries it',
   'src/creator/kind-words.world.test.mjs': 'kit 2.1 predates the cards\' named parts and the world\'s field 110; it runs with SOULS_KINDS and a souls build (soulsimulation/souls#6449)',
 };
 

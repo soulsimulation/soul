@@ -15,7 +15,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
-import { ARRIVE_M, HOLD_WAIT, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, talkText, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { ARRIVE_M, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, talkText, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -433,6 +433,19 @@ test('souls#7912: a member is told what there it may use, nearest first, never a
   // nothing near to use: no `use`, and none named
   const bare = new Map([...rows].filter(([k]) => k !== vote1 && k !== vote2));
   assert.equal(joinPlan(bare, { activity: party }, partyCtx(bare)).uses, undefined);
+});
+
+// souls#7943: the world keeps a member whose role's places are near the thing (no slot of its own) while it stays
+// within that reach, so it may stand to use a thing there; one whose place is a slot gives it up by walking off.
+test('souls#7943: a member is offered only what it may use and keep its place: within its role\'s reach, none for a slot role', () => {
+  assert.equal(useReach(PARTY, 'guest'), 6, 'a guest about the table: its 6 m');
+  assert.equal(useReach(entryAt('hall/lecture.json'), 'listener'), 8, 'never farther than USE_NEAR_M');
+  assert.equal(useReach(PARTY, 'host'), 0, 'the host stands at the cake: nothing to walk off to');
+  assert.equal(useReach(entryAt('games/chess_table.json'), 'white'), 0, 'a player in its seat');
+  // a poll option 7 m off the table is beyond a guest's 6 m: not offered
+  const rows = partyRows();
+  rows.set(vote2, { ...rows.get(vote2), pos: [7e6, 0, 4e6] });
+  assert.deepEqual(joinPlan(rows, { activity: party }, partyCtx(rows)).uses.map((u) => u.id), [vote1]);
 });
 
 test('souls#7912: a guest\'s look line names what it may use, before the leave', () => {
