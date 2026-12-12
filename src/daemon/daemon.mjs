@@ -2018,7 +2018,7 @@ function calendarOnAt(rows, kinds) {
 /** The open activities `to_join` lists (`openNear`), `within` metres (`find`: anywhere). #5377: a crew whose goal slot
  *  has been filled since (another crew seated its part) wants no hands. */
 function openOf(rows, { served, kinds, mine, from, entryOf, at, poses, within = JOIN_NEAR_M }) {
-  return openNear(rows, { served, kinds, mine, metres: from, entryOf, at, within, slotOf: (id) => poses.get(id)?.slot ?? null }).filter((a) => (!a.slot || ![...rows.values()].some((r) => r.parent === a.slot.bay && poses.get(r.id)?.slot === a.slot.n)) && !doneCrew(rows, rows.get(a.id), poses));
+  return openNear(rows, { served, kinds, mine, metres: from, entryOf, at, within, slotOf: (id) => poses.get(id)?.slot ?? null, applies: appliesNow() }).filter((a) => (!a.slot || ![...rows.values()].some((r) => r.parent === a.slot.bay && poses.get(r.id)?.slot === a.slot.n)) && !doneCrew(rows, rows.get(a.id), poses));
 }
 /** #6457: `find`'s activity rows: `(row) => {free, join}` for an open activity at any distance, its free places and the
  *  command `look`'s `to_join` line ends in (`toJoinLines`), or null; while this Soul is in an activity, `to_join` lists
@@ -2135,6 +2135,22 @@ function verdicts(candidates) {
   const out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] } }));
   verdictsTook = { kinds: Math.round(t1 - t0), state: Math.round(t2 - t1), nodes: Object.keys(state.nodes).length, decide: Math.round(performance.now() - t2) };
   return out;
+}
+
+/**
+ * souls#8005: whether form `form` on thing `id` may apply now, for what a member is offered to use: false only on the
+ * rules' definite `no` on a copy that is followed (no gap, not stale), as `act`'s own check would stop it (lights on
+ * refuse `switch_on`); null when the client cannot tell. Each verdict once per call.
+ */
+function appliesNow() {
+  const age = ageNow();
+  if (age.gap || age.stale) return () => null;
+  const kinds = heldKinds(), state = heldState(kinds), seen = new Map();
+  return (id, form) => {
+    const k = `${id} ${form}`;
+    if (!seen.has(k)) seen.set(k, judge(wire.rules_decide, { verb: form, this: id, form }, { kinds, state, asker: { sees: [] } }).verdict === 'no' ? false : null);
+    return seen.get(k);
+  };
 }
 
 /** souls#7462: the world's no-reach fact as kept beside its entries (`check/no-reach.mjs`), by thing and form. */
@@ -3600,7 +3616,7 @@ bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,
   unreachedNow, verdicts, daemon });
 bindCalendar({ answer, closing, copy, home, ME, note, receipts, refresh, sleep });
-bindTogether({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
+bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,
   soulsAround, state, daemon });

@@ -17,9 +17,9 @@ import { USAGE as FOLLOW_USAGE, followIntent } from '../together/follow.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
-let ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon;
+let ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon;
 export function bind(d) {
-  ({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon } = d);
+  ({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon } = d);
 }
 
 /**
@@ -188,7 +188,7 @@ export async function joinActivity(req) {
   const me = [...rows.values()].find((r) => r.soul === ME)?.id ?? null, row = rows.get(req.activity);
   const refused = (code, detail) => closing({ ok: false, code, detail }, null, { age });
   if (req.step === 'plan' || req.step === undefined) {
-    const plan = joinPlan(rows, req, { served, mine, me, at, entryOf, kinds });
+    const plan = joinPlan(rows, req, { served, mine, me, at, entryOf, kinds, applies: appliesNow() });
     return plan.code ? refused(plan.code, plan.detail) : closing({ ok: true, ...plan }, null, { age });
   }
   // souls#6477: whether a role's part holds now: the thing's field, as the copy holds it, is the value its role names
