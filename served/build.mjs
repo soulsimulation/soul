@@ -19,7 +19,7 @@
 //   soul-client.json  `soulClient` as `/v1/config` gives it: {contract, version, line, bytes, sha256, minVersion, skill,
 //                     files: [{name, version, bytes, sha256}], commit?, source}, every served file but itself
 //
-//   node v2/client/served/build.mjs --out <dir> --version <x.y.z> [--min <x.y.z>] [--pkg <wasm-bindgen pkg dir>]
+//   node served/build.mjs (--out <dir> | --install <rehearsal home>) --version <x.y.z> [--min <x.y.z>] [--pkg <dir>]
 //        [--commit <40 hex>]   the commit the release builds (release.sh bundle passes it); without it, the source is main
 //
 // The version is stamped at release (docs/process/versioning.md), never in a pull request.
@@ -27,11 +27,13 @@
 import { isMain } from '../tools/lib/is-main.mjs';
 import { FIRST_MESSAGE } from '../src/cli/help-text.mjs';
 import { CARRIED } from '../tools/carry.mjs';
+import { fetchKit, KIT } from '../tools/kit.mjs';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(here, '..');
@@ -187,12 +189,30 @@ export function creatorStart(text) {
 }
 
 if (isMain(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const opt = (n) => { const k = args.indexOf(n); return k >= 0 ? args[k + 1] : undefined; };
-  if (!opt('--out') || !opt('--version')) {
-    process.stderr.write('usage: build.mjs --out <dir> --version <x.y.z> [--min <x.y.z>] [--pkg <dir>]\n');
+  const { values } = parseArgs({ options: {
+    out: { type: 'string' }, install: { type: 'string' }, version: { type: 'string' },
+    min: { type: 'string' }, pkg: { type: 'string' }, commit: { type: 'string' },
+  } });
+  const { out, install, version, min, pkg, commit } = values;
+  if (Boolean(out) === Boolean(install) || !VERSION.test(version ?? '')) {
+    process.stderr.write('usage: build.mjs (--out <dir> | --install <rehearsal home>) --version <x.y.z> [--min <x.y.z>] [--pkg <dir>]\n');
     process.exit(2);
   }
-  const c = build({ out: resolve(opt('--out')), version: opt('--version'), min: opt('--min'), pkg: opt('--pkg') && resolve(opt('--pkg')), commit: opt('--commit'), strict: true });
-  for (const f of c.files) console.log(`served: ${f.name.padEnd(16)} ${f.version}  ${f.bytes} bytes  ${f.sha256}`);
+  if (!pkg) await fetchKit();
+  const options = { version, min, pkg: pkg ? resolve(pkg) : join(KIT, 'lib'), commit, strict: true };
+  if (install) {
+    const home = resolve(install), scratch = join(REPO, '.local');
+    mkdirSync(scratch, { recursive: true });
+    const dir = mkdtempSync(join(scratch, 'rehearsal-client-'));
+    try {
+      build({ ...options, out: join(dir, 'client') });
+      const { installFrom } = await import('../src/upgrade/served.mjs');
+      console.log(JSON.stringify(await installFrom({ home, dir: join(dir, 'client') })));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  } else {
+    const c = build({ ...options, out: resolve(out) });
+    for (const f of c.files) console.log(`served: ${f.name.padEnd(16)} ${f.version}  ${f.bytes} bytes  ${f.sha256}`);
+  }
 }

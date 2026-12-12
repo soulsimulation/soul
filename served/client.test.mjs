@@ -125,7 +125,7 @@ const daemonPid = (soul) => JSON.parse(readFileSync(runtimeOf(home, soul).lock, 
 const commandOf = (pid) => spawnSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout;
 const arrived = () => { try { return readFileSync(arrivals, 'utf8').trim().split('\n').filter(Boolean); } catch { return []; } };
 
-let soul, rt, gw;
+let soul, rt, gw, gateway;
 
 test('A1: the one line, in an empty folder, ends with a running client', async () => {
   mkdirSync(folder);
@@ -136,7 +136,8 @@ test('A1: the one line, in an empty folder, ends with a running client', async (
   // found free and let go could be taken by another test's program before the gateway bound it, after the approval).
   let listening;
   ({ p: gw, m: listening } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/));
-  const asked = await eden('pair', `${site}?gateway=ws://${listening[1]}/v2/ws`);
+  gateway = `ws://${listening[1]}/v2/ws`;
+  const asked = await eden('pair', `${site}?gateway=${gateway}`);
   assert.equal(asked.step, 'approve', JSON.stringify(asked));
   assert.deepEqual(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).clientSite, site, 'the world\'s address is the home\'s one site');
   assert.deepEqual(readFileSync(join(home, 'bin/eden.mjs')), readFileSync(join(served.v1, 'eden.mjs')));
@@ -197,6 +198,41 @@ test('A3, A4: upgrade hands over with no intent sent twice; --rollback restores 
   assert.equal((await eden('upgrade', '--rollback')).code, 'nothing-to-roll-back', 'one version kept back, rolled back once');
   await waitFor(async () => (await request(rt.socket, { op: 'status' })).connected);
   assert.equal(arrived().length, 3, 'a second hand-over sent nothing');
+});
+
+test('souls#8038: a branch build installs its pinned replica and starts a newly paired Soul', async () => {
+  const rehearsal = join(dir, 'rehearsal'), rehearsalHome = join(rehearsal, '.souls');
+  mkdirSync(rehearsal);
+  const options = { cwd: rehearsal, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: rehearsalHome, BRAIN_MODE: 'fake' } };
+  const pair = await ran(process.execPath, [join(served.v2, 'eden.mjs'), 'pair', `${site}?gateway=${gateway}`], options);
+  assert.equal(pair.status, 0, pair.stderr + pair.stdout);
+  const asked = JSON.parse(pair.stdout.trim().split('\n').at(-1));
+  assert.equal(asked.step, 'approve');
+  const approved = await fetch(`${directory}/v1/pair/approve`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: asked.code, confirm: true, test_person: 'rehearsal' }) });
+  assert.equal(approved.status, 200);
+
+  // Reproduce the rehearsal home missing its replica. Nothing from pairing can satisfy the install check.
+  rmSync(join(rehearsalHome, 'bin', 'lib'), { recursive: true });
+  const version = '99.0.1', installer = join(v2, 'served', 'build.mjs');
+  const installed = await ran(process.execPath, [installer, '--version', version, '--install', rehearsalHome], options);
+  assert.equal(installed.status, 0, installed.stderr + installed.stdout);
+  const cfg = JSON.parse(readFileSync(join(rehearsalHome, 'config.json'), 'utf8'));
+  assert.equal(cfg.client, version);
+  const lib = join(rehearsalHome, 'bin', 'lib', cfg.clientLib[version]);
+  for (const file of ['replica.js', 'replica_bg.wasm']) {
+    assert.equal(sha(readFileSync(join(lib, file))), sha(readFileSync(join(v2, 'kit', 'lib', file))));
+  }
+
+  const start = await ran(process.execPath, [join(rehearsalHome, 'bin', 'eden.mjs'), 'start'], options);
+  assert.equal(start.status, 0, start.stderr + start.stdout);
+  const started = JSON.parse(start.stdout.trim().split('\n').at(-1));
+  assert.deepEqual([started.step, started.approved, started.started], ['started', true, true], start.stdout);
+  const runtime = runtimeOf(rehearsalHome, started.soul);
+  try {
+    await waitFor(async () => (await request(runtime.socket, { op: 'status' })).connected);
+  } finally {
+    await request(runtime.socket, { op: 'stop' }).catch(() => {});
+  }
 });
 
 test('A3: a changed bundle, or a redirect, writes nothing', async () => {
