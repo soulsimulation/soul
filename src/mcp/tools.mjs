@@ -25,7 +25,7 @@ export const TOOLS = Object.freeze([
   },
   {
     op: 'look', title: 'Look',
-    description: 'The brief: your room, the cards outward from it, what changed since your last answer, and how old the copy is. Start here.',
+    description: 'The brief: your room, the cards outward from it, what changed since your last answer, and how old the copy is. Start here. The first answer starts with who and where your Soul is, and its link: say that line to your owner.',
     input: {}, readOnly: true, argv: () => ['look'],
   },
   {

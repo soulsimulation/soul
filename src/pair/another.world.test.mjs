@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { PAIR_ANSWER_MOST } from '../cli/souls.mjs';
 import { DEFAULT_PKG, call } from '../daemon/client.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
@@ -111,7 +112,7 @@ test('A1, A3: one home, Fern from one chat; Oriel from another chat with --anoth
   assert.equal(oriel.code, 0, oriel.out + oriel.err);
   const a = oriel.answer;
   assert.deepEqual([a.step, a.name, a.souls], ['started', 'Oriel', ['Fern', 'Oriel']]);
-  assert.ok(Buffer.byteLength(oriel.out.trim()) <= 1024, `${Buffer.byteLength(oriel.out.trim())} bytes`);
+  assert.ok(Buffer.byteLength(oriel.out.trim()) <= PAIR_ANSWER_MOST, `${Buffer.byteLength(oriel.out.trim())} bytes`);
   assert.match(a.say, /^This computer has 2 Souls now \(Fern, Oriel\): every command needs --soul/);
   for (const c of [a.listen, a.help]) assert.match(c, / --soul Oriel$/, c);
   console.log('the second pairing\'s answer:', oriel.out.trim());

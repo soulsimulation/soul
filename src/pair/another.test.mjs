@@ -118,7 +118,7 @@ test('A1, A2, A4: one Soul, then the same command refused soul-here; with --anot
   assert.deepEqual(fetched(d), [], 'no fetch: the client is not downloaded again');
   if (!library) return assert.equal(made.answer.step, 'not-started', made.out);
   assert.equal(made.status, 0, made.out);
-  // A4: both named, commands need --soul, each printed command carries it, at most 1,024 bytes.
+  // A4: both named, commands need --soul, each printed command carries it, at most 1,280 bytes.
   const a = made.answer;
   assert.equal(made.lines.length, 1, made.out);
   assert.deepEqual([a.step, a.soul, a.name, a.souls], ['started', idOf(10), 'Oriel', ['Fern', 'Oriel']]);
