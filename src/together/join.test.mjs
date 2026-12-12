@@ -328,7 +328,7 @@ test('#5673: join plans the form of the role asked, any takes a role nobody depe
   assert.deepEqual(joinPlan(rows, { activity: talk, place: 'speaker' }, ctx),
     { thing: talk, word: 'hall lecture', role: 'speaker', present: ['Ada', 'Bo'], place: 'speaker', form: 'take_the_lectern', act: [`take_the_lectern:${talk}`, 'place=lectern'] });
   // No role, or any: a listener, on the nearest free seat to this Soul (Me stands east: the right bench, its right end).
-  const listen = { thing: talk, word: 'hall lecture', role: 'listener', present: ['Ada', 'Bo'], place: 'listener', form: 'attend', act: [`attend:${talk}`, `seat=${benchR}/right`], seat: `${benchR}/right` };
+  const listen = { thing: talk, word: 'hall lecture', role: 'listener', present: ['Ada', 'Bo'], place: 'listener', form: 'attend', act: [`attend:${talk}`, `seat=${benchR}/right`], seat: `${benchR}/right`, leads: [{ role: 'speaker', anyone: true, need: 'required' }] };
   assert.deepEqual(joinPlan(rows, { activity: talk }, ctx), listen);
   assert.deepEqual(joinPlan(rows, { activity: talk, place: 'any' }, ctx), listen);
   assert.equal(joinPlan(rows, { activity: talk, skip: [`${benchR}/right`] }, ctx).seat, `${benchR}/left`, 'a seat taken on the way is skipped');
@@ -905,7 +905,7 @@ test('souls#6477 A2: each of the seven games is joinable, listed in to_join with
 test('souls#6477 A1: a plain join at the chess table seats the first as white and the next as black; leave frees each', () => {
   const chess = opened(entryAt('games/chess_table.json')), table = id(81);
   const first = thingAt(chess, table);
-  assert.deepEqual(joinPlan(first.rows, { activity: table }, first.ctx()), { thing: table, word: 'chess table', role: 'white', present: ['Ada', 'Bo'], place: 'white', form: 'play_white', act: [`play_white:${table}`], acts: ['move_white', 'resign_white'] });
+  assert.deepEqual(joinPlan(first.rows, { activity: table }, first.ctx()), { thing: table, word: 'chess table', role: 'white', present: ['Ada', 'Bo'], place: 'white', form: 'play_white', act: [`play_white:${table}`], acts: ['move_white', 'resign_white'], turn: { field: 'turn', is: 'white', begins: ['begin'] } });
   const second = thingAt(chess, table, { linked: { 'eden:white': [ada] }, standing: [[ada, 1]] });
   assert.equal(joinPlan(second.rows, { activity: table }, second.ctx()).role, 'black');
   assert.match(toJoinLines(openNear(second.rows, second.ctx()), [], { nameOf: (k) => second.rows.get(k)?.name ?? k })[0], new RegExp(`white Ada\\) has free places: black\\. .*: \`join ${table}\`$`));
