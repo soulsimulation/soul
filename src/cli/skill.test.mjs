@@ -86,8 +86,9 @@ test('the core is at most 4,000 bytes; its index at most 14 lines of at most 100
   assert.ok(!indexOf(core).index.has('start'));
 });
 
-// souls#7916: the agent carries out its owner's wish, never hands the choices back, and starts its listener before a
-// turn ends joined or waiting, the first turn too; said once, near the top, before the rules.
+// souls#7916: the agent carries out its owner's wish, never hands the choices back, and starts its listener before any
+// turn ends, the first too (a rehearsal guest whose party ended went deaf under "joined or waiting"); said once, near
+// the top, before the rules.
 test('the core says the agent\'s part before its rules: carry out the wish, report, and keep itself awake', () => {
   const part = core.split('\n## Your part\n')[1]?.split('\n## ')[0] ?? '';
   assert.ok(part && core.indexOf('## Your part') < core.indexOf('## Rules'), 'its own section, before the rules');

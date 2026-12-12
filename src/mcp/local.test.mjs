@@ -124,7 +124,8 @@ test('the instructions are the core with its command line in the tool form, and 
   // each command the core teaches in code has its tool: a typed one, or `soul` by its words
   const init = await answer({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, null, { instructions: said });
   assert.equal(init.result.instructions, said);
-  assert.ok(Buffer.byteLength(said) < 3600, `${Buffer.byteLength(said)} bytes`);
+  // souls#7916: 3,900 since the core says the agent's part; before, 3,600
+  assert.ok(Buffer.byteLength(said) < 3900, `${Buffer.byteLength(said)} bytes`);
 });
 
 test('stdio: one JSON-RPC message per line in, one answer per line out; a waiting call holds no other up', async () => {
