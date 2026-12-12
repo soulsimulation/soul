@@ -79,7 +79,7 @@ const runtimes = (home) => (existsSync(join(home, 'souls')) ? readdirSync(join(h
 /** Every command an answer names, in back-ticks or as a field: each is a whole command line. */
 const commandsOf = (answer) => [answer.listen, answer.help, ...(answer.try ? [answer.try] : []), ...[...String(answer.say).matchAll(/`([^`]+)`/g)].map((m) => m[1])];
 
-test('A1, A2, A5: one call: the link and code at once on stderr, nothing runs while it waits, approved it starts the Soul and answers once, under 1,024 bytes', async () => {
+test('A1, A2, A5: one call: the link and code at once on stderr, nothing runs while it waits, approved it starts the Soul and answers once, under 1,280 bytes', async () => {
   const d = await directory(), home = join(dir, 'one', '.souls');
   homes.push(home);
   const run = cli(home, ['pair', d.url, '--name', 'Fern', '--wait'], { env: { CLAUDECODE: '1' } });
@@ -98,9 +98,12 @@ test('A1, A2, A5: one call: the link and code at once on stderr, nothing runs wh
   assert.equal(r.lines.length, 1, r.out);
   if (!library) return assert.deepEqual([answer.step, r.status], ['not-started', 1], r.out);
   assert.equal(r.status, 0, r.out + r.err);
-  // A2: every field, in at most 1,024 bytes, each command whole.
-  assert.deepEqual(Object.keys(answer), ['ok', 'step', 'soul', 'name', 'where', 'see', 'say', 'next', 'listen', 'help']);
+  // A2: every field, in at most 1,280 bytes, each command whole.
+  assert.deepEqual(Object.keys(answer), ['ok', 'you', 'step', 'soul', 'name', 'where', 'see', 'say', 'next', 'listen', 'help']);
   assert.deepEqual([answer.ok, answer.step, answer.soul, answer.name, answer.next], [true, 'started', id, 'Fern', []]);
+  // souls#7892: it starts with who and where the Soul is, and its link, and say tells the agent to say that first
+  assert.equal(answer.you, `You are Fern, in w: ${d.directory}/w/w/#soul/${id}`);
+  assert.match(answer.say, /^Tell your user the line in you, as it is/);
   assert.ok(Buffer.byteLength(r.out.trim()) <= PAIR_ANSWER_MOST, `${Buffer.byteLength(r.out.trim())} bytes`);
   assert.equal(answer.see, `${d.directory}/w/w/#soul/${id}`);
   assert.equal(answer.listen, 'node soul.mjs next', 'under Claude Code, `next` as a background command (souls#7209)');
@@ -192,7 +195,7 @@ test('A4: stopped before the click, and stopped after it before the client start
   if (!library) return assert.deepEqual([last.lines[0].step, last.status], ['not-started', 1], last.out);
   assert.equal(last.status, 0, last.out + last.err);
   assert.deepEqual([last.lines[0].step, last.lines[0].soul, last.lines[0].name], ['started', id, 'Fern']);
-  assert.deepEqual(Object.keys(last.lines[0]), ['ok', 'step', 'soul', 'name', 'where', 'see', 'say', 'next', 'listen', 'help']);
+  assert.deepEqual(Object.keys(last.lines[0]), ['ok', 'you', 'step', 'soul', 'name', 'where', 'see', 'say', 'next', 'listen', 'help']);
   assert.equal(listeningOf(soulDirOf(home, id))?.answer, 'yes');
   assert.deepEqual(runtimes(home), [id]);
   assert.deepEqual([d.state.requests.length, soulsOf(home)], [1, [id]]);
@@ -215,7 +218,7 @@ test('the first look is bounded as a whole: a client that never answers a look c
   assert.deepEqual([answer.step, answer.where], ['started', null]);
 });
 
-test('A2: an answer too long for 1,024 bytes keeps every field and shortens its say; listen outside Claude Code reads once', () => {
+test('A2: an answer too long for 1,280 bytes keeps every field and shortens its say; listen outside Claude Code reads once', () => {
   const answer = pairAnswer({ soul: id, name: 'F'.repeat(60), where: 'W'.repeat(120), see: `https://soul.game/w/eden/#soul/${id}`, say: 'ä'.repeat(900), listen: 'node soul.mjs stream --next' });
   assert.ok(Buffer.byteLength(JSON.stringify(answer)) <= PAIR_ANSWER_MOST);
   assert.deepEqual(Object.keys(answer), ['ok', 'step', 'soul', 'name', 'where', 'see', 'say', 'next', 'listen', 'help']);

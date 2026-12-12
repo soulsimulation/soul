@@ -244,6 +244,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DEFAULT_PKG, call as daemonCall, request as daemonRequest } from '../daemon/client.mjs';
 import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { worldOf } from '../pair/address.mjs';
+import { spotOfLook, whereLine } from '../pair/where-line.mjs';
 import { chooseCommandSoul, chooseSoul, HOME_COMMANDS, homeCommand, listSouls } from '../home/commands.mjs';
 import { keepGoodSettings, withDoctor } from '../home/doctor.mjs';
 import { feedbackCommand } from '../feedback/feedback.mjs';
@@ -559,16 +560,18 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
   const { soul } = paired ? { soul: paired.soul } : await chooseCommandSoul(home, named);
   const name = listSouls(home).find((x) => x.id === soul)?.name ?? null;
   let s;
-  try { s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); } catch (e) {
+  try { s = await call(home, soul, { op: 'status', ...(paired ? { where: true } : {}) }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); } catch (e) {
     // Approved and kept, but the client did not start: said plainly, and start tries again.
     return { exit: 1, paired, soul, name, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true } : {}),
       say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}Its client did not start (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${again}\` tries again.` } };
   }
-  return { exit: 0, paired, soul, name, answer: { ok: s.ok !== false, step: 'started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true, history: paired.history, ...(paired.historyNote ? { historyNote: paired.historyNote } : {}), entries: paired.entries, guide: paired.guide, ...(paired.welcome ? { welcome: paired.welcome } : {}) } : {}),
+  // souls#7892: approved here, the answer starts with who and where the Soul is (where once its body is in), and its link
+  const you = paired ? whereLine({ name: name ?? s.where?.name, spot: s.where ?? {}, world: worldNameIn(home, paired.world) ?? s.worldName ?? paired.world, see: seeOf(home, soul, paired.world) }) : null;
+  return { exit: 0, paired, soul, name, answer: { ok: s.ok !== false, ...(you ? { you } : {}), step: 'started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true, history: paired.history, ...(paired.historyNote ? { historyNote: paired.historyNote } : {}), entries: paired.entries, guide: paired.guide, ...(paired.welcome ? { welcome: paired.welcome } : {}) } : {}),
     started: s.started === true, ...(s.pid ? { pid: s.pid } : {}),
     say: `${paired ? `Approved: ${name || 'the Soul'} is your user's. ` : ''}${s.started ? 'Started' : 'Already running'}: ${name || 'the Soul'}'s client runs in the background on this computer. It keeps ${name || 'the Soul'} ` +
       `connected to the world and carries your \`${commandPrefix()}\` commands to it; it writes only in its Souls home, \`.souls\`. ` +
-      `It runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ${name || 'the Soul'}'s card on the world page.` } };
+      `It runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ${name || 'the Soul'}'s card on the world page.${you ? ' Tell your user the line in you first, as it is.' : ''}` } };
 }
 
 /** souls#6416: a paired Soul's client started (or found running): `{exit: 0}`, or `{exit: 1, answer}` saying it did not. */
@@ -634,6 +637,10 @@ function pairListening(env) {
 }
 export const listenOf = (env = process.env) => `${commandPrefix()} ${pairListening(env).command}`;
 /** souls#6416: the Soul's link on its world's page. */
+/** souls#7892: the world's name as pairing kept it (its `/v1/config` title), or null. */
+function worldNameIn(home, world) {
+  try { return JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[world]?.name ?? null; } catch { return null; }
+}
 function seeOf(home, soul, world) {
   try {
     const url = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).worlds?.[world]?.url;
@@ -648,16 +655,18 @@ function sameCommand(req) {
 }
 
 /** souls#6416: at most this many bytes in `pair --wait`'s answer, which replaces look, listening and the skill's read. */
-export const PAIR_ANSWER_MOST = 1024;
+// souls#7892: 1,280 since `you` (about 160 bytes: who, where, the world and the link) came first; at 1,024 it cut the say's end.
+export const PAIR_ANSWER_MOST = 1280;
 /**
- * souls#6416: `pair --wait`'s one answer, `{ok, step, soul, name, where, see, say, next, listen, help}`, at most
+ * souls#6416: `pair --wait`'s one answer, `{ok, you, step, soul, name, where, see, say, next, listen, help}`, at most
  * PAIR_ANSWER_MOST bytes: `say` is shortened to fit, never a field dropped. `where` is the place's name from a first
  * look; `listening yes` is kept unless an answer is kept already.
  */
-export function pairAnswer({ step = 'started', soul, name, where = null, see = null, say, next = [], env = process.env, listen = listenOf(env), extra = {}, several = null }) {
+export function pairAnswer({ step = 'started', soul, name, you = null, where = null, see = null, say, next = [], env = process.env, listen = listenOf(env), extra = {}, several = null }) {
   // souls#6418: in a home of two or more, every printed command names this Soul, and say starts with why
   const tail = several ? ` --soul ${several.word}` : '';
-  const answer = { ok: true, step, soul, name: name ?? null, ...(several ? { souls: several.names } : {}), ...extra, where, see,
+  // souls#7892: `you`, the line that says which Soul is the user's and where, comes first
+  const answer = { ok: true, ...(you ? { you } : {}), step, soul, name: name ?? null, ...(several ? { souls: several.names } : {}), ...extra, where, see,
     say: pairListening(env).say + (several ? `${severalLine(several, name)} ${say}` : say), next, listen: `${listen}${tail}`, help: `${commandPrefix()} help skill${tail}` };
   // shortened from its end until the bytes fit: by at least a quarter of what is over (a character is at most 4 bytes)
   const over = () => Buffer.byteLength(JSON.stringify(answer)) - PAIR_ANSWER_MOST;
@@ -702,6 +711,8 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
     if ((look?.place?.name || (look?.room?.name && !look.not_in_world)) || Date.now() + 500 > until) break;
   }
   const where = look?.place?.name ?? look?.room?.name ?? null;
+  // souls#7892: the answer starts with who and where the Soul is, by the world's names, and its link
+  const see = seeOf(home, soul, world), you = whereLine({ name, spot: spotOfLook(look), world: worldNameIn(home, world) ?? world, see });
   const dir = soulDirOf(home, soul);
   if (!listeningOf(dir)) setListening(dir, 'yes');
   // souls#6417: the first walk, once: up to three acts from the Soul's own copy, within the answer's bytes.
@@ -718,11 +729,13 @@ export async function startedAnswer(home, { soul, name, world, within = WHERE_WI
   const who = name || 'your Soul', quit = `\`${commandPrefix()} quit${several ? ` --soul ${several.word}` : ''}\``;
   const codex = harnessOf().page === 'codex';
   // With a walk, what to do comes first: the end of say is what is cut when the answer is over its bytes.
-  return pairAnswer({ soul, name, where, see: seeOf(home, soul, world), next, several,
-    say: next.length ? `${who} is in the world${where ? ` at ${where}` : ''}. Tell your user ${who} has arrived; unless your user said no walk, send the acts in next one at a time, a plain line to your user after each. ` +
+  // souls#7892: `you` says where the Soul is, so say does not again
+  const first = `Tell your user the line in you, as it is: ${who} is in the world`;
+  return pairAnswer({ soul, name, you, where, see, next, several,
+    say: next.length ? `${first}. Unless your user said no walk, send the acts in next one at a time, a plain line to your user after each. ` +
         (codex ? 'Follow the listen guidance above, then the help command, and ask what they would like next. ' : `Run the stream command, so your user's page reaches you, then the help command, and ask what they would like next. `) + `Its client runs on this computer until ${quit} or Disconnect on its card.`
-      : `${who} is in the world${where ? ` at ${where}` : ''}, and its client runs on this computer until ${quit} or Disconnect on its card. ` +
-        (codex ? 'Run the help command once and follow the listen guidance above; ' : `Run the help command once, then the stream command, so messages from your user's page reach you; `) + `tell your user ${who} has arrived and ask what it should do.` });
+      : `${first}, and its client runs on this computer until ${quit} or Disconnect on its card. ` +
+        (codex ? 'Run the help command once and follow the listen guidance above; ' : `Run the help command once, then the stream command, so messages from your user's page reach you; `) + `then ask your user what ${who} should do.` });
 }
 
 /** souls#6416: `pair` where this home has that world's Soul already: its client started if it is down, nothing else changed. */

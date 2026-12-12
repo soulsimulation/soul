@@ -98,7 +98,9 @@ test('pair asks and returns at once, nothing running; start waits for the answer
   // daemon's library is not built (SOULS_REPLICA_PKG unset, no v2/target), it says plainly that the client did not start.
   const started = w.lines.at(-1);
   assert.deepEqual([started.approved, started.soul, started.name], [true, `s_${'ab'.repeat(16)}-0`, 'Fern'], w.err);
-  if (started.step === 'started') assert.match(started.say, /^Approved: Fern is your user's\. Started: Fern's client runs in the background on this computer\..*`node soul.mjs quit`/);
+  if (started.step === 'started') assert.match(started.say, /^Approved: Fern is your user's\. Started: Fern's client runs in the background on this computer\..*`node soul.mjs quit`.* Tell your user the line in you first/);
+  // souls#7892: approved here, the answer starts with who the Soul is, in which world, and its link
+  if (started.step === 'started') assert.deepEqual([Object.keys(started).slice(0, 2), started.you], [['ok', 'you'], `You are Fern, in w: ${new URL(d.url).origin}/w/w/#soul/s_${'ab'.repeat(16)}-0`]);
   else assert.deepEqual([started.step, w.status, /`node soul.mjs start` tries again/.test(started.say)], ['not-started', 1, true], JSON.stringify(started));
   assertMode(join(home, 'credentials.json'), 0o600);
   assert.ok(!existsSync(join(home, 'pairing.json')), 'nothing is left waiting');

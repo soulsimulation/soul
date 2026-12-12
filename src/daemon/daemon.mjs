@@ -172,7 +172,7 @@ import { bellOf, bellView } from '../away/bell.mjs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
-import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, whereOf } from '../brief/brief.mjs';
+import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, namedAt, whereOf } from '../brief/brief.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
@@ -1864,6 +1864,15 @@ function castOf() {
   const call = (r) => r.name ?? r.id, place = at ? (at.seat ? `${call(at.seat)}, ${call(at.room)}` : call(at.room)) : null;
   return { place, doing: meNow(rows).now ?? (at ? 'standing' : null), ageMs: Math.round(performance.now() - (confirmedAt ?? heldSince)) };
 }
+/** souls#7892: who and where this Soul is by the world's own names, read from the copy with nothing taken (a look would
+ *  take what was heard and changed): its body's name, the named place holding it, the nearest other named place and
+ *  its room. Null while the copy holds no body of it. */
+function spotNow() {
+  const rows = rowsOf(copy), at = whereOf(rows, ME);
+  if (!at) return null;
+  const named = namedAt(rows, at.body.id);
+  return { name: at.body.name ?? null, place: named.place?.name ?? null, near: named.around[0]?.name ?? null, room: at.room?.name ?? null };
+}
 
 /** The other Souls' bodies in the copy with their metres from this Soul (`metres`: meNow's), nearest first. */
 function soulsAround(rows, metres) {
@@ -2423,6 +2432,7 @@ async function answer(req, conn = null) {
         beatLateMs: Math.max(beatLate.worst, beatLate.last),
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
         ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
+        ...(req.where === true ? { where: spotNow() } : {}), // souls#7892: who and where, for the first answer after pairing
         ...heldStatus(), // souls#6470: a creator's held edits, and once, those its last stop dropped
       };
     }

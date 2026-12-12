@@ -25,7 +25,7 @@ export const TOOLS = Object.freeze([
   },
   {
     op: 'look', title: 'Look',
-    description: 'Start here: call this first in every new chat, as soon as your owner asks you to use Souls, before any other eden_ tool. The brief: your room, the cards outward from it, what changed since your last answer, and how old the copy is.',
+    description: 'Start here: call this first in every new chat, as soon as your owner asks you to use Souls, before any other eden_ tool. Its first answer starts with who and where your Soul is, and its link: say that line to your owner. Then the brief: your room, the cards outward, what changed, the copy\'s age.',
     input: {}, readOnly: true, argv: () => ['look'],
   },
   {

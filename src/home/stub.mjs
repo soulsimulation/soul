@@ -1,12 +1,13 @@
 // souls#7207: a chat in any folder, in any agent app, knows the owner's Souls. `skill install` writes one small file,
-// `souls/SKILL.md`, into the two folders agent apps read skills from: `~/.claude/skills/` (Claude Code) and
-// `~/.agents/skills/` (Codex and the apps that read the shared folder). The file is a stub: its name, when to use it, and
+// `souls/SKILL.md`, into the two folders agent apps read skills from: Claude Code's (`$CLAUDE_CONFIG_DIR/skills/` when
+// that is set, as Claude Code reads it, else `~/.claude/skills/`) and `~/.agents/skills/` (Codex and the apps that read
+// the shared folder). The file is a stub: its name, when to use it, and
 // the one command that prints the core (`help skill`). It never changes between releases (a test holds its bytes), so
 // nothing in an app's folders is ever upgraded or merged (souls#7176: upgrades by layers). It is written only on the
 // owner's yes, asked once (`pending`'s `skillOffer`); `skill remove` is their no, and takes the stub away.
 // The client writes nothing else outside `~/souls`.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import nodePath, { join, resolve } from 'node:path';
 import { Refused } from './home.mjs';
 import { readConfig, updateConfig } from '../upgrade/served.mjs';
 
@@ -19,9 +20,9 @@ description: Controls the user's Souls, characters they own in a Souls world suc
 Run \`node ~/souls/soul.mjs help skill\` and follow what it prints.
 `;
 
-/** The apps' skills folders, under the person's own folder. */
+/** The apps' skills folders, under the person's own folder; Claude Code's moves with `CLAUDE_CONFIG_DIR`. */
 export const STUB_PLACES = [
-  { apps: 'Claude Code', at: ['.claude', 'skills', 'souls', 'SKILL.md'] },
+  { apps: 'Claude Code', at: ['.claude', 'skills', 'souls', 'SKILL.md'], configDir: 'CLAUDE_CONFIG_DIR' },
   { apps: 'Codex, Cursor, Gemini CLI, OpenCode, Copilot', at: ['.agents', 'skills', 'souls', 'SKILL.md'] },
 ];
 /** The question the owner is asked once, with the app's question form; `yes` and `no` are what the agent runs. */
@@ -30,8 +31,24 @@ export const SKILL_OFFER = {
   yes: 'skill install', no: 'skill remove',
 };
 
-const fileAt = (homedir, place) => join(homedir, ...place.at);
-const shown = (place) => `~/${place.at.join('/')}`;
+/**
+ * Where a place's stub is for this person: `{ file, shown, folder, via }`. When the place's app reads its folder from a
+ * variable that is set and non-empty (`CLAUDE_CONFIG_DIR`), the stub is in `<it>/skills/souls/SKILL.md` and `via` names
+ * the variable; otherwise under the person's own folder. `shown` (the file) and `folder` (the app's skills folder) are
+ * `~/…` with `/` inside the person's folder, the full path outside.
+ * `path` is node:path's posix or win32 in tests, so each machine's path shapes are checked everywhere.
+ */
+export function stubFile(place, { homedir, env = {}, path = nodePath }) {
+  const dir = place.configDir ? env[place.configDir] : undefined;
+  const file = dir ? path.resolve(dir, ...place.at.slice(1)) : path.join(homedir, ...place.at);
+  const short = (f) => {
+    const rel = path.relative(homedir, f);
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? `~/${rel.split(path.sep).join('/')}` : f;
+  };
+  return { file, shown: short(file), folder: short(path.dirname(path.dirname(file))), ...(dir ? { via: place.configDir } : {}) };
+}
+/** The other folder of an app that reads a variable: its default one, where a stub stays when the variable changed. */
+const otherFile = (place, where) => (place.configDir ? stubFile(place, where) : null);
 const read = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
 /** Whether `file` holds the stub: an upgrade never writes over it (it copies the core only over copies of the core). */
 export const holdsStub = (file) => read(file) === STUB;
@@ -39,10 +56,10 @@ export const holdsStub = (file) => read(file) === STUB;
 export const stubAnswer = (home) => { try { return readConfig(home).skillStub?.answer ?? null; } catch { return null; } };
 const answered = (home, answer) => updateConfig(home, (c) => { c.skillStub = { answer, at: Date.now() }; });
 
-function status(home, homedir) {
+function status(home, where) {
   return { ok: true, answer: stubAnswer(home), files: STUB_PLACES.map((p) => {
-    const text = read(fileAt(homedir, p));
-    return { apps: p.apps, file: shown(p), there: text !== null, stub: text === STUB };
+    const { file, shown, folder, via } = stubFile(p, where), text = read(file);
+    return { apps: p.apps, folder, ...(via ? { via } : {}), file: shown, there: text !== null, stub: text === STUB };
   }) };
 }
 
@@ -60,41 +77,47 @@ function mustBeTheHome(home, homedir) {
 }
 
 /** `skill install`, on the owner's yes: the stub in each folder, written only where it is not already. */
-function install(home, homedir) {
-  mustBeTheHome(home, homedir);
+function install(home, where) {
+  mustBeTheHome(home, where.homedir);
   const wrote = [];
   for (const p of STUB_PLACES) {
-    const file = fileAt(homedir, p);
+    const { file, shown } = stubFile(p, where);
     if (read(file) === STUB) continue;
     mkdirSync(join(file, '..'), { recursive: true });
     writeFileSync(`${file}.tmp`, STUB);
     renameSync(`${file}.tmp`, file);
-    wrote.push(shown(p));
+    wrote.push(shown);
   }
   if (stubAnswer(home) !== 'yes') answered(home, 'yes');
-  return { ...status(home, homedir), wrote };
+  return { ...status(home, where), wrote };
 }
 
-/** `skill remove`, the owner's no: the file named `souls` in each folder goes, and its folder if that leaves it empty. */
-function remove(home, homedir) {
+/**
+ * `skill remove`, the owner's no: the file named `souls` in each folder goes, and its folder if that leaves it empty.
+ * Claude Code's other folder is cleared too (`~/.claude/skills` while `CLAUDE_CONFIG_DIR` is set), so a stub written
+ * before the variable changed is not left behind.
+ */
+function remove(home, where) {
   const removed = [];
-  for (const p of STUB_PLACES) {
-    const file = fileAt(homedir, p), text = read(file);
+  const files = STUB_PLACES.flatMap((p) => [stubFile(p, where), otherFile(p, { homedir: where.homedir, path: where.path })]);
+  for (const { file, shown } of files.filter((f, k) => f && files.findIndex((g) => g?.file === f.file) === k)) {
+    const text = read(file);
     if (text === null || !/^---\nname: souls\n/.test(text.replaceAll('\r\n', '\n'))) continue;
     rmSync(file, { force: true });
-    removed.push(shown(p));
+    removed.push(shown);
     const dir = join(file, '..');
     if (existsSync(dir) && readdirSync(dir).length === 0) rmdirSync(dir);
   }
   if (stubAnswer(home) !== 'no') answered(home, 'no');
-  return { ...status(home, homedir), removed };
+  return { ...status(home, where), removed };
 }
 
-/** `skill install | status | remove`. */
-export function skillCommand(home, args, { homedir }) {
+/** `skill install | status | remove`; `env` is the one the client runs in (`CLAUDE_CONFIG_DIR`). */
+export function skillCommand(home, args, { homedir, env = {} }) {
   const [sub = 'status', ...rest] = args;
   if (rest.length || !['install', 'status', 'remove'].includes(sub)) throw new Refused('skill-usage', 'skill install | skill status | skill remove');
-  if (sub === 'install') return install(home, homedir);
-  if (sub === 'remove') return remove(home, homedir);
-  return status(home, homedir);
+  const where = { homedir, env };
+  if (sub === 'install') return install(home, where);
+  if (sub === 'remove') return remove(home, where);
+  return status(home, where);
 }

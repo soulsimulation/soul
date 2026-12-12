@@ -190,7 +190,7 @@ test('a copy still syncing is looked at again, at most `within`, then taken as i
   assert.ok(now <= 10_000 && looks <= 21, `${looks} looks over ${now} ms`);
 });
 
-test('A4: next adds at most 400 bytes, and the pairing answer stays at most 1,024', async () => {
+test('A4: next adds at most 400 bytes, and the pairing answer stays at most 1,280', async () => {
   const acts = await walk('eden', undefined, { soul: 'Bartholomew Quill', several: true });
   const next = firstNext(acts);
   assert.ok(next.length >= 2 && next.every((a) => Object.keys(a).join() === 'act,why'));
@@ -254,14 +254,16 @@ test('the pairing answer: the walk and the opt-out come first in say; a failing 
   mkdirSync(home, { recursive: true });
   const a = await startedAnswer(home, { soul, name: 'Wren', world: 'w', within: 1000, ask });
   assert.equal(a.next.length, 3);
-  assert.match(a.say, /^Wren is in the world at ground 1\. Tell your user Wren has arrived; unless your user said no walk, send the acts in next one at a time/);
+  // souls#7892: `you` says who and where (a room named by its counter says nothing, so the world alone); say starts with it
+  assert.equal(a.you, 'You are Wren, in w.');
+  assert.match(a.say, /^Tell your user the line in you, as it is: Wren is in the world\. Unless your user said no walk, send the acts in next one at a time/);
   assert.ok(Buffer.byteLength(JSON.stringify(a)) <= PAIR_ANSWER_MOST);
   // the mark cannot be written (a folder where its file goes): the answer is given, with no walk
   const other = join(dir, 'unwritable', '.souls');
   mkdirSync(join(soulDirOf(other, soul), FIRST_MARK), { recursive: true });
   const b = await startedAnswer(other, { soul, name: 'Wren', world: 'w', within: 1000, ask });
   assert.deepEqual([b.ok, b.step, b.next], [true, 'started', []]);
-  assert.match(b.say, /ask what it should do\.$/);
+  assert.match(b.say, /ask your user what Wren should do\.$/);
 });
 
 test('souls#7326: alone, a place a thing waits on another Soul for (a chess table\'s white) is not chosen; with a Soul near it may be', async () => {

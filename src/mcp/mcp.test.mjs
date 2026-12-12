@@ -82,7 +82,7 @@ async function rpc(method, params, { id = ++rpcId, ...opts } = {}) {
 /** A tool call; the daemon's answer, from the result's text. */
 async function tool(name, args = {}, opts) {
   const result = await rpc('tools/call', { name, arguments: args }, opts);
-  return JSON.parse(result.content[0].text);
+  return JSON.parse(result.content.find((c) => c.text.startsWith('{')).text); // the first answer's line (souls#7892) is not JSON
 }
 
 /** The sessions' folders under the service's root (it also keeps the chat sign-in's key, oauth.key). */

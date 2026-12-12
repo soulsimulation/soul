@@ -5,14 +5,14 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 import { after, test } from 'node:test';
 import { inShape } from '../cli/help-text.mjs';
 import { COMMAND_WORDS, help } from '../cli/souls.mjs';
 import { OWNER_HEADING, OWNER_SHOWN, skillText, staleNoteLines } from '../help/pages.mjs';
 import { homeCommand } from './commands.mjs';
 import { doctorCommand } from './doctor.mjs';
-import { SKILL_OFFER, STUB, STUB_PLACES, holdsStub, skillCommand, skillOffer, stubAnswer } from './stub.mjs';
+import { SKILL_OFFER, STUB, STUB_PLACES, holdsStub, skillCommand, skillOffer, stubAnswer, stubFile } from './stub.mjs';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'souls-7207-')));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -44,7 +44,7 @@ test('`skill install` writes the stub into both folders; a second run changes no
   const before = skillCommand(home, [], { homedir: me });
   assert.deepEqual(before.files.map((f) => [f.file, f.there]), [['~/.claude/skills/souls/SKILL.md', false], ['~/.agents/skills/souls/SKILL.md', false]]);
 
-  const first = await homeCommand(home, 'skill', ['install'], { homedir: me });
+  const first = await homeCommand(home, 'skill', ['install'], { homedir: me, env: {} });
   assert.equal(first.ok, true);
   assert.deepEqual(first.wrote, ['~/.claude/skills/souls/SKILL.md', '~/.agents/skills/souls/SKILL.md']);
   for (const f of files) assert.equal(readFileSync(f, 'utf8'), STUB, f);
@@ -124,4 +124,66 @@ test('holdsStub: only the stub\'s exact bytes (an upgrade skips such a copy; wri
   assert.equal(holdsStub(files[0]), true);
   writeFileSync(files[0], STUB.replace('Run', 'run'));
   assert.equal(holdsStub(files[0]), false);
+});
+
+test('Claude Code\'s stub follows CLAUDE_CONFIG_DIR when it is set and not empty, on macOS, Linux and Windows paths', () => {
+  const [claude, agents] = STUB_PLACES;
+  const cases = [
+    [posix, '/Users/ada', '/Users/ada/work-claude', '/Volumes/cfg'],
+    [posix, '/home/ada', '/home/ada/.config/claude', '/srv/claude'],
+    [win32, 'C:\\Users\\ada', 'C:\\Users\\ada\\claude-work', 'D:\\claude'],
+  ];
+  for (const [path, homedir, inside, outside] of cases) {
+    for (const env of [{}, { CLAUDE_CONFIG_DIR: '' }]) {
+      assert.deepEqual(stubFile(claude, { homedir, env, path }), { file: path.join(homedir, '.claude', 'skills', 'souls', 'SKILL.md'),
+        shown: '~/.claude/skills/souls/SKILL.md', folder: '~/.claude/skills' }, `${homedir}, unset or empty: ~/.claude`);
+    }
+    const set = stubFile(claude, { homedir, env: { CLAUDE_CONFIG_DIR: inside }, path });
+    assert.equal(set.file, path.join(inside, 'skills', 'souls', 'SKILL.md'));
+    assert.equal(set.via, 'CLAUDE_CONFIG_DIR');
+    assert.match(set.shown, /^~\/[^\\]+\/skills\/souls\/SKILL\.md$/, 'inside the person\'s folder: ~/ and /');
+    assert.equal(set.folder, set.shown.slice(0, -'/souls/SKILL.md'.length));
+    const far = stubFile(claude, { homedir, env: { CLAUDE_CONFIG_DIR: outside }, path });
+    assert.deepEqual(far, { file: path.join(outside, 'skills', 'souls', 'SKILL.md'), shown: path.join(outside, 'skills', 'souls', 'SKILL.md'),
+      folder: path.join(outside, 'skills'), via: 'CLAUDE_CONFIG_DIR' }, 'outside it: the full path');
+    assert.deepEqual(stubFile(agents, { homedir, env: { CLAUDE_CONFIG_DIR: outside }, path }),
+      { file: path.join(homedir, '.agents', 'skills', 'souls', 'SKILL.md'), shown: '~/.agents/skills/souls/SKILL.md', folder: '~/.agents/skills' },
+      '~/.agents/skills never moves');
+  }
+});
+
+test('`skill install` and `skill status` use $CLAUDE_CONFIG_DIR/skills when it is set, ~/.claude/skills when it is empty', async () => {
+  const { me, home } = person(), cfg = join(root, `cfg${n}`), env = { CLAUDE_CONFIG_DIR: cfg };
+  const there = join(cfg, 'skills', 'souls', 'SKILL.md'), plain = join(me, '.claude', 'skills', 'souls', 'SKILL.md');
+  const agents = join(me, '.agents', 'skills', 'souls', 'SKILL.md');
+  const first = await homeCommand(home, 'skill', ['install'], { homedir: me, env });
+  assert.deepEqual(first.wrote, [there, '~/.agents/skills/souls/SKILL.md']);
+  assert.equal(readFileSync(there, 'utf8'), STUB);
+  assert.equal(readFileSync(agents, 'utf8'), STUB);
+  assert.equal(existsSync(plain), false, 'nothing in ~/.claude while the variable points elsewhere');
+  assert.deepEqual(skillCommand(home, ['status'], { homedir: me, env }).files.map(({ folder, via, there: t, stub }) => [folder, via, t, stub]),
+    [[join(cfg, 'skills'), 'CLAUDE_CONFIG_DIR', true, true], ['~/.agents/skills', undefined, true, true]], 'status names the folder it used');
+  assert.deepEqual(skillCommand(home, ['install'], { homedir: me, env }).wrote, [], 'a second run writes nothing');
+
+  const empty = skillCommand(home, ['install'], { homedir: me, env: { CLAUDE_CONFIG_DIR: '' } });
+  assert.deepEqual(empty.wrote, ['~/.claude/skills/souls/SKILL.md'], 'empty is unset');
+  assert.equal(empty.files[0].folder, '~/.claude/skills');
+  assert.equal(empty.files[0].via, undefined);
+  assert.equal(readFileSync(plain, 'utf8'), STUB);
+});
+
+test('`skill remove` also takes the stub from Claude Code\'s other folder, so a changed CLAUDE_CONFIG_DIR leaves nothing', () => {
+  const { me, home } = person(), cfg = join(root, `cfg${n}`), env = { CLAUDE_CONFIG_DIR: cfg };
+  skillCommand(home, ['install'], { homedir: me, env: {} });
+  skillCommand(home, ['install'], { homedir: me, env });
+  const files = [join(cfg, 'skills', 'souls', 'SKILL.md'), join(me, '.claude', 'skills', 'souls', 'SKILL.md'), join(me, '.agents', 'skills', 'souls', 'SKILL.md')];
+  for (const f of files) assert.equal(readFileSync(f, 'utf8'), STUB, f);
+  const gone = skillCommand(home, ['remove'], { homedir: me, env });
+  assert.deepEqual(gone.removed, [files[0], '~/.claude/skills/souls/SKILL.md', '~/.agents/skills/souls/SKILL.md']);
+  for (const f of files) { assert.equal(existsSync(f), false, f); assert.equal(existsSync(join(f, '..')), false, 'its emptied folder too'); }
+  assert.ok(existsSync(join(cfg, 'skills')) && existsSync(join(me, '.claude', 'skills')), 'the app\'s own skills folders stay');
+
+  skillCommand(home, ['install'], { homedir: me, env: { CLAUDE_CONFIG_DIR: cfg } });
+  assert.deepEqual(skillCommand(home, ['remove'], { homedir: me, env: { CLAUDE_CONFIG_DIR: cfg } }).removed, [files[0], '~/.agents/skills/souls/SKILL.md'],
+    'with the variable set to the same folder each time, its stub goes and nothing else is named');
 });

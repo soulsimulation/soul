@@ -136,13 +136,14 @@ async function rpc(token, method, params) {
   assert.ok(!body.error, JSON.stringify(body));
   return body.result;
 }
-/** A tool call: the answer, and what waits (the answer's second part). */
+/** A tool call: the answer, what waits (the answer's second part) and, on the first answer, the line before them. */
 async function tool(token, name, args = {}) {
   const result = await rpc(token, 'tools/call', { name, arguments: args });
-  const answer = JSON.parse(result.content[0].text);
-  const waiting = result.content[1] ? JSON.parse(result.content[1].text).waiting : undefined;
-  transcript.push({ tool: name, args, ok: answer.ok, waiting });
-  return { answer, waiting };
+  const parts = result.content.map((c) => c.text), line = parts[0].startsWith('{') ? undefined : parts.shift();
+  const answer = JSON.parse(parts[0]);
+  const waiting = parts[1] ? JSON.parse(parts[1]).waiting : undefined;
+  transcript.push({ tool: name, args, ok: answer.ok, waiting, ...(line ? { line } : {}) });
+  return { answer, waiting, line };
 }
 
 before(async () => {
@@ -190,13 +191,20 @@ test('K31-1: one address and one approval in the browser: the chat app looks, fi
   const { tools } = await rpc(chat.token, 'tools/list');
   for (const n of ['eden_look', 'eden_find', 'eden_act', 'eden_messages', 'eden_reply', 'eden_news']) assert.ok(tools.some((t) => t.name === n), n);
 
+  assert.match(tools.find((t) => t.name === 'eden_look').description, /say that line to your owner/);
+  assert.match(init.instructions, /say that line to your owner/);
   const look = await tool(chat.token, 'eden_look');
   assert.equal(look.answer.ok, true, JSON.stringify(look.answer));
+  // souls#7892: the first answer starts with one plain line: which Soul is the owner's, where, in which world, its link
+  const page = `/w/local/#soul/s_${chat.grant.slice('soul-'.length)}`;
+  assert.match(look.line ?? '', /^You are Ada, .*in local: http:\/\/127\.0\.0\.1:\d+\/w\/local\/#soul\/s_[0-9a-f]{32}-\d+$/, look.line);
+  assert.ok(look.line.endsWith(page), look.line);
   assert.doesNotMatch(look.answer.not_in_world ?? '', /needs a name first/, 'the approved name reaches the hosted daemon');
   assert.deepEqual(look.waiting, { messages: 0 }, 'every answer says what waits');
   const words = String(look.answer.room?.name ?? 'room').split(' ')[0];
   const found = await tool(chat.token, 'eden_find', { words });
   assert.equal(found.answer.ok, true, JSON.stringify(found.answer));
+  assert.equal(found.line, undefined, 'only the first answer carries the line');
   assert.ok(found.answer.found.length > 0, JSON.stringify(found.answer));
   const acted = await tool(chat.token, 'eden_act', { verbs: ['local:wave'] });
   assert.equal(acted.answer.ok, true, JSON.stringify(acted.answer));
