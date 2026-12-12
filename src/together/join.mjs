@@ -23,6 +23,7 @@ import { crewNeeds, isCrew, loadOf, slotPoint } from '../carry/carry.mjs';
 import { assemblyLines, assemblyLook } from './assembly.mjs';
 import { activityWord, nameIn } from './members.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
+import { offersOf } from '../check/offers.mjs';
 
 export { wantedNear } from './assembly.mjs';
 
@@ -467,6 +468,48 @@ export function talkersAt(rows, roles, { mine, nameOf }) {
   return bodies.map(nameOf);
 }
 
+/** souls#7912: how far from a thing with roles a member is told of the things it may use there, metres. */
+export const USE_NEAR_M = 8;
+/** souls#7912: the most things a member is told it may use there. */
+export const USES_NAMED = 4;
+/** Act words that use no thing: the world's moves, a seat's. */
+const NO_USE = new Set(['walk', 'sit', 'lie', 'rise']);
+
+/**
+ * souls#7912: what a member of thing `id` may use there besides waiting, from the copy and the entries held here:
+ * each other thing within `within` metres of it offering anyone a form that is no role's way in or out (a poll
+ * option's vote, a record player's play), nearest first, at most `most`, each `{id, name, act}`: its first such offer's
+ * whole command. Never the thing itself (its roles' lines say what it holds), what holds it (its room's building), a
+ * Soul's body, an activity, or a place to sit or lie (a chair's pull_out is no use of the party).
+ */
+export function usesNear(rows, id, { mine, at, entryOf, within = USE_NEAR_M, most = USES_NAMED }) {
+  const c = at(id)?.pos;
+  if (!c) return [];
+  // what holds the thing (its room, its building) is where it is, not a thing to use there
+  const around = new Set();
+  for (let p = rows.get(id)?.parent; p && !around.has(p); p = rows.get(p)?.parent) around.add(p);
+  const out = [];
+  for (const r of rows.values()) {
+    if (r.id === id || around.has(r.id) || r.soul !== undefined || r.members || mine.includes(r.id)) continue;
+    const entry = entryOf(r);
+    if (!entry?.forms || !Object.keys(entry.forms).length) continue;
+    const p = at(r.id)?.pos, m = p ? Math.hypot(p[0] - c[0], p[2] - c[2]) / 1e6 : NaN;
+    if (!(m <= within)) continue;
+    const ways = new Set(rolesOf(entry).flatMap((x) => [x.enter, x.exit]));
+    const offers = offersOf(r.id, entry);
+    // a place to sit or lie (a chair, a bench) is where a member is, not a thing it uses there (its pull_out)
+    if (offers.some((x) => x.name === 'sit' || x.name === 'lie')) continue;
+    const o = offers.find((x) => x.form && !NO_USE.has(x.form) && x.who === 'anyone' && !ways.has(x.form));
+    if (o) out.push({ id: r.id, name: nameIn(rows, r.id, mine), act: o.usage, m });
+  }
+  return out.sort((a, b) => a.m - b.m).slice(0, most).map(({ m, ...u }) => u);
+}
+
+/** souls#7912: those things as one phrase: `here to use: Baking bread: \`act vote:<id>\`, …`; null with none. */
+export function usesText(uses) {
+  return uses?.length ? `here to use: ${uses.map((u) => `${u.name}: \`${u.act}\``).join(', ')}` : null;
+}
+
 /** souls#7903: that those others can be talked to, with the command: `Ivy is here with you, to talk to: \`converse
  *  start Ivy "<words>"\``, at most HOLDERS_NAMED by name, the rest counted. A name with a space is quoted. Null with
  *  none. */
@@ -584,7 +627,7 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     const state = [...stateWordsOf(st).map((w) => w.said), ...scoresOf(r, entryOf(r))];
     out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state,
       waits: waitsFor(roles, held), others: othersNear(rows, r.id, { mine, at, within }), gear: gearOf(rows, r, roles.flatMap((x) => x.held)),
-      ...(held ? { talk: talkersAt(rows, roles, { mine, nameOf: (b) => nameIn(rows, b, mine) }) } : {}),
+      ...(held ? { talk: talkersAt(rows, roles, { mine, nameOf: (b) => nameIn(rows, b, mine) }), uses: usesNear(rows, r.id, { mine, at, entryOf }) } : {}),
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
   return out.sort((x, y) => x.m - y.m);
@@ -601,7 +644,8 @@ export function roleLine(t, { nameOf }) {
   const state = [...(t.state ?? []), ...holdersText(t, nameOf)].map((x) => `, ${x}`).join('');
   // souls#7326: a thing that waits on more required roles than there are other Souls near to take them says so
   // souls#7903: a member is told the others there can be talked to, and how
-  const talk = t.mine && talkText(t.talk) ? `; ${talkText(t.talk)}` : '';
+  // souls#7912: and what there it may use, with each command
+  const talk = (t.mine && talkText(t.talk) ? `; ${talkText(t.talk)}` : '') + (t.mine && usesText(t.uses) ? `; ${usesText(t.uses)}` : '');
   if (t.mine && t.waits?.length > (t.others ?? 0)) return `you are the ${t.mine} at the ${t.word} (${t.id}${state}), waiting: ${waitWords(t.waits, t.others ?? 0)}${talk}; to go: \`leave ${t.id}\``;
   if (t.mine) return `you are the ${t.mine} at the ${t.word} (${t.id}${state})${floor ? `, ${floor}` : ''}: stay as long as you like${talk}; to go: \`leave ${t.id}\``;
   // every role's holders are in `state` (souls#7032), a hall of listeners named only up to HOLDERS_NAMED and counted
@@ -665,7 +709,9 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   const waits = waitsFor(roles, r), others = waits.length ? othersNear(rows, id, { mine, at }) : 0;
   // souls#7903: the other Souls there already, whom the answer names as ones to talk to
   const talk = talkersAt(rows, roles, { mine, nameOf });
-  return { thing: id, word, role: r.role, ...(talk.length ? { talk } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}), ...(r.part ? { part: r.part } : {}),
+  // souls#7912: and what there it may use
+  const uses = usesNear(rows, id, { mine, at, entryOf });
+  return { thing: id, word, role: r.role, ...(talk.length ? { talk } : {}), ...(uses.length ? { uses } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}), ...(r.part ? { part: r.part } : {}),
     ...(waits.length > others ? { waits_for: waits, others_near: others } : {}) };
 }
 
@@ -681,9 +727,28 @@ export function joinOfAct(req, answer) {
   return { op: 'join', activity: m[2], ...(m[1] === 'leave' ? { leave: true } : {}) };
 }
 
-/** What a holder of a role does next, as its one command (`wait`, as any member who does not lead): never the leave,
- *  which the answer names apart (`to_go`), so a policy that runs each `next` does not join and leave in a loop. */
-const roleNext = (role) => `you are the ${role}: hold \`wait\` as long as you stay`;
+/** What a holder of a role may do while it stays (souls#7912): talk with the others there and use what is there when
+ *  there are any (the answer's `talk` and `use` carry their commands), else hold `wait` for whoever comes; `wait` is one
+ *  choice, never the only one. Its one command stays `wait`, and never the leave, which the answer names apart
+ *  (`to_go`), so a policy that runs each `next` does not join and leave in a loop. */
+export function roleNext(role, { talk = false, use = false } = {}) {
+  const may = [talk && 'talk with the others here (the command is in talk)', use && 'use what is here (each command is in use)'].filter(Boolean);
+  if (!may.length) return `you are the ${role}: hold \`wait\` for whoever comes, then talk with them: look names them and says how`;
+  return `you are the ${role}: while you stay you may ${andList(may)}, or hold \`wait\` for what comes`;
+}
+
+/**
+ * souls#7912: told once, in the join answer, to a member with no listener attached (`status`'s `listener`: no `next`
+ * waiting, no `stream`) whose owner has not said no to listening: how it stays awake while it stays, `listen` (the
+ * command its app listens with, `help harness`'s Stay awake) in the background, started again after each turn.
+ * `page`: its app's harness page, or null.
+ */
+export function awakeText({ listen, page = null, word = 'it' }) {
+  return `nothing wakes you while you sit in the ${word}: start \`${listen}\` in the background now, and again at the end of each turn (\`help harness${page ? ` ${page}` : ''}\`, Stay awake); it ends when someone talks to you or your owner writes, and that is your next turn`;
+}
+
+/** Whether `status`'s `listener` says nothing listens for this Soul and its owner did not say no (souls#7912). */
+export const unheard = (listener) => Boolean(listener) && !listener.next && !(listener.streams > 0) && listener.answer !== 'no';
 
 /** The refusals that mean the seat or own place planned was taken while this Soul walked to it: planned once more
  *  without it. */
@@ -739,13 +804,16 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     }
     if (done?.ok === true) {
       if (req.leave) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
-      const joined = { ok: true, joined: plan.thing, word: plan.word, role: plan.role, ...(plan.seat ? { seat: plan.seat } : {}), ...also, next: roleNext(plan.role), to_go: `leave ${plan.thing}`,
-        ...(talkText(plan.talk) ? { talk: talkText(plan.talk) } : {}) };
+      const talk = talkText(plan.talk), use = usesText(plan.uses);
+      const joined = { ok: true, joined: plan.thing, word: plan.word, role: plan.role, ...(plan.seat ? { seat: plan.seat } : {}), ...also,
+        next: roleNext(plan.role, { talk: Boolean(talk), use: Boolean(use) }), to_go: `leave ${plan.thing}`, ...(talk ? { talk } : {}), ...(use ? { use } : {}) };
       // souls#7326: a place that waits on others: what for, and its end, the leave; never a wait with no end in sight
       if (plan.waits_for?.length) {
+        // souls#7912: what is there to use meanwhile is one choice too
+        const meanwhile = use ? 'use what is here meanwhile (each command is in use), ' : '';
         Object.assign(joined, { waits_for: plan.waits_for, others_near: plan.others_near ?? 0,
-          next: plan.others_near ? `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, plan.others_near)}: hold \`wait\` while one may come, or \`leave ${plan.thing}\` to do something else`
-            : `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, 0)}, so nothing starts until another Soul comes and joins: \`leave ${plan.thing}\` and do something you can do alone` });
+          next: plan.others_near ? `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, plan.others_near)}: ${meanwhile}hold \`wait\` while one may come, or \`leave ${plan.thing}\` to do something else`
+            : `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, 0)}, so nothing starts until another Soul comes and joins: ${meanwhile}${meanwhile ? 'or ' : ''}\`leave ${plan.thing}\` and do something you can do alone` });
       }
       return plan.part ? { ...joined, ...(await partSteps(ask, plan)) } : joined;
     }
