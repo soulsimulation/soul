@@ -118,6 +118,17 @@ test('souls#7944: look names the meal near and the party on far by what each is,
   assert.equal(cooks.ok, true, JSON.stringify(cooks).slice(0, 400));
   const mealLine = await waitFor(() => toJoin(a).find((l) => l.includes(meal) && l.includes('cook ')), 30_000);
   assert.match(mealLine, /^the shared meal "Shared meal table" \(\S+, [\d.]+ m, a shared meal: one Soul cooks at the pot[^)]*\) has /, mealLine);
+  assert.match(mealLine, /you are not a member/i);
+  const near = cli(SOULS, a.home, ['status']).gathering;
+  assert.equal(near?.id, meal);
+  assert.equal(near.role, null);
+  assert.match(near.say, /you are near the shared meal and are not a member/);
+  const member = await waitFor(() => {
+    const gathering = cli(SOULS, c.home, ['status']).gathering;
+    return gathering?.role === 'cook' && gathering;
+  });
+  assert.equal(member.id, meal);
+  assert.match(member.say, /you are the cook at the shared meal/);
   assert.ok(!toJoin(a).some((l) => l.includes('Party table')), 'a party nobody hosts is not on');
 
   // Another Soul hosts the party: it is on now, and `look` points to it with its distance and `find <its name>`.

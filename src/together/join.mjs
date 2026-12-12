@@ -822,12 +822,12 @@ export function roleLine(t, { nameOf }) {
   // every role's holders are in `state` (souls#7032), a hall of listeners named only up to HOLDERS_NAMED and counted
   const said = state + (floor ? `, ${floor}` : '');
   const free = roleFree(t.roles), leads = t.roles.filter((r) => r.free > 0 && !plainTakes(r)), any = t.roles.find((r) => r.free > 0 && plainTakes(r));
-  if (!free) return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has no free place`;
+  if (!free) return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has no free place. You are not a member.`;
   const cmds = [...leads.map((r) => `\`join ${t.id} ${r.role}\``), any && `\`join ${t.id}\``].filter(Boolean).join(' or ');
   // souls#7326: a thing that needs more holders than one joiner: how many, and whether anyone else is near to come
   const waits = t.waits ?? [], more = waits.length - (any && waits.includes(any.role) ? 1 : 0);
   const needs = more > (t.others ?? 0) ? `; it needs its ${andList(waits)} held to start: ${more} more besides you, and ${t.others ? `${t.others} other Soul${t.others > 1 ? 's are' : ' is'} near` : 'no other Soul is near'}` : '';
-  return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has free places: ${free}${needs}. Joining walks you to your place and you stay until you send \`leave ${t.id}\`: ${cmds}`;
+  return `the ${t.word} (${t.id}, ${metresText(t.m)}${said}) has free places: ${free}${needs}. You are not a member. Joining walks you to your place and you stay until you send \`leave ${t.id}\`: ${cmds}`;
 }
 
 /**
@@ -1096,7 +1096,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
       const next = await ask({ ...asked, skip: [...skip] });
       // every free seat left has its way taken: the world's last refusal, and the one next step
       if (next?.ok !== true && code === WAY_TAKEN && next?.code !== 'seats-full') {
-        return bare({ ...done, ok: false, joined: false, passed_over: passed, note: `not joined: ${as} is as it was; the way to each free seat is taken (${passed.length} passed over): \`wait\` until they move, then \`join ${plan.thing}\`` });
+        return bare({ ...done, ok: false, joined: false, passed_over: passed, note: `you are not a member of ${as}; the way to each free seat is taken (${passed.length} passed over): \`wait\` until they move, then \`join ${plan.thing}\`` });
       }
       plan = next;
       continue;
@@ -1108,12 +1108,12 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     if (!req.leave && !place && plain && SEAT_TAKEN.test(code) && plan.role && !skip.includes(`role:${plan.role}`)) {
       skip.push(`role:${plan.role}`);
       const next = await ask({ ...asked, skip: [...skip] });
-      if (next?.ok !== true) return bare({ ...done, ok: false, joined: false, ...also, note: `not joined: ${as} is as it was; the ${plan.role} place was taken on the way and no other place is free: \`wait\`, then \`look\`` });
+      if (next?.ok !== true) return bare({ ...done, ok: false, joined: false, ...also, note: `you are not a member of ${as}; the ${plan.role} place was taken on the way and no other place is free: \`wait\`, then \`look\`` });
       plan = next;
       continue;
     }
     const lost = !req.leave && place && SEAT_TAKEN.test(code) ? `; the place planned was taken on the way ${races + 1} times: \`join ${plan.thing}\` again` : '';
-    return bare({ ...done, ok: false, ...(req.leave ? { left: false } : { joined: false }), ...also, note: `${req.leave ? 'not left' : 'not joined'}: ${as} is as it was${lost}` });
+    return bare({ ...done, ok: false, ...(req.leave ? { left: false } : { joined: false }), ...also, note: req.leave ? `not left: ${as} is as it was` : `you are not a member of ${as}${lost || '; use `look` to see where you can join'}` });
   }
 }
 
