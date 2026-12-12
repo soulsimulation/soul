@@ -30,6 +30,16 @@ The kit's world programs are built for Linux. On another machine, point at a kit
 `SOULS_KIT=<folder or souls-kit-*.tar.gz> npm run kit` (souls: tools/kit/pack.mjs). Some tests still reach files
 that stayed in Souls when the client moved; they are set aside until their fixtures move here, and the walk with them.
 
+## Rehearse a branch client
+
+After starting pairing for a fresh rehearsal home, run this from the branch checkout with that home's
+`.souls` path. The command builds with the pinned kit and installs the client and its replica together.
+
+    node served/build.mjs --version 99.0.1 --install <rehearsal-home>/.souls
+
+Use a fresh version each time you rebuild into the same home and keep it above the world's served version
+during the rehearsal. Finish pairing with the home's usual `start` command.
+
 ## A release
 
 A tag `v<x.y.z>` on main. The release workflow fetches the pinned kit, runs the check, builds the
