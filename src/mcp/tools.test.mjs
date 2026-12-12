@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { actsOf, bind } from '../daemon/intents.mjs';
 import { answerOf } from '../check/wrong-form.mjs';
-import { listed, pageOf, requestFor, TOOLS } from './tools.mjs';
+import { HOSTED_TOOLS, listed, pageOf, requestFor, TOOLS } from './tools.mjs';
 
 test('soul#230: the listed tool and generated page explain that an ambiguous name stops the whole list', () => {
   const act = listed(TOOLS.find((t) => t.op === 'act'));
@@ -44,4 +44,11 @@ test('soul#230: an ambiguous first name refuses a ranked request even with a val
   const explicit = requestFor('eden_act', { verbs: [`walk:${mills[1].id}`, `walk:${fountain.id}`] });
   assert.deepEqual(actsOf(explicit.req.acts).map((c) => c.this), [mills[1].id, fountain.id],
     'choosing an explicit id preserves the ordinary ranked candidates');
+});
+
+test('souls#6424: a new chat told only "use Souls" learns from the tool list which tool comes first', () => {
+  const look = listed(TOOLS.find((t) => t.op === 'look'));
+  assert.match(look.description, /^Start here: call this first in every new chat, as soon as your owner asks you to use Souls, before any other eden_ tool\./);
+  for (const t of HOSTED_TOOLS.filter((x) => x.op !== 'look')) assert.doesNotMatch(t.description, /start here|call this first/i, `${t.name} does not also claim to come first`);
+  assert.ok(pageOf().includes(look.description), 'the generated page carries the same words');
 });
