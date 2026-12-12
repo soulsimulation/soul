@@ -183,7 +183,7 @@ import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose,
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, needsTurn, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { NextQueue, cutToFit } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
-import { rankedArgs, receivedParams } from './ranked.mjs';
+import { rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, followsAgain } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
@@ -2701,6 +2701,9 @@ async function answer(req, conn = null) {
       if (candidates.length === 0 || candidates.length > ACT_MOST || candidates.some((c) => !c.verb || /\s/.test(c.verb))) {
         return { ok: false, code: 'act-ranked-list', detail: `one to ${ACT_MOST} verbs, best first` };
       }
+      // souls#7920: a move's fallbacks are moves of its form; another act after it is refused here, nothing sent.
+      const unlike = unlikeFallbacks(candidates);
+      if (unlike) return closing({ ok: false, sent: false, ...unlike }, null, { now: true });
       // The basis is what the model was shown (R8), taken before this act's own check brings the copy current.
       const basis = shownVersion ?? state.cursor;
       // Seated or lying, an act waited for (`rise`: the CLI's `--wait`) that the world would refuse for it is not sent:

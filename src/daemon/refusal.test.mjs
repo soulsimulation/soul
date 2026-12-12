@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, answerParts, progressTimes, readableDetail } from './refusal.mjs';
+import { activityTry, answerParts, moveRoles, progressTimes, readableDetail } from './refusal.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -67,4 +67,40 @@ test('after an activity refusal the next step is the activity\'s: walk to the of
   assert.equal(activityTry(r('eden:bow', ada.id, 'resource-blocked'), { rows, logged: [] }).command, 'find activity');
   // anything else is the offers' to suggest
   assert.equal(activityTry(r('eden:sit', ada.id, 'slot-taken'), { rows, logged }), undefined);
+});
+
+// souls#7920: an entry with two roles, as a dance floor's: one plays the deck (and alone stops the music), the others dance.
+const FLOOR = {
+  links: { dj: { n: 1, from: 'body', most: 1 }, dancer: { n: 2, from: 'body', most: 120 } },
+  roles: { dj: { need: 'required' }, dancer: { need: 'optional', part: { act: 'dance' } } },
+  forms: {
+    play_the_deck: { who: 'anyone', effects: [{ change: 'link', link: 'dj', from: 'actor' }] },
+    join_the_dance: { who: 'anyone', effects: [{ change: 'link', link: 'dancer', from: 'actor' }] },
+    stop_the_music: { who: { link: 'dj' }, effects: [{ change: 'set', field: 'playing', to: false }] },
+    stop_playing: { who: { link: 'dj' }, effects: [{ change: 'unlink', link: 'dj', from: 'actor' }] },
+    leave_the_dance: { who: { link: 'dancer' }, effects: [{ change: 'unlink', link: 'dancer', from: 'actor' }] },
+  },
+};
+
+test('souls#7920: a refused move on a thing with roles none of mine hold suggests its join, never a role\'s act', () => {
+  const row = { id: 'f'.repeat(32) + '-3' };
+  const walk = { verbs: ['eden:walk'], target: row.id, answers: [{ answer: 'refused', reason: 'move.fallback-not-alike' }] };
+  const r = moveRoles(walk, row, FLOOR, { mine: ['me', 'body'] });
+  assert.deepEqual(r.join, { command: `join ${row.id}`, name: 'join', checked: 'unknown', why: 'join takes the Soul to its place in the activity there' });
+  assert.deepEqual([...r.foreign].sort(), ['join_the_dance', 'leave_the_dance', 'play_the_deck', 'stop_playing', 'stop_the_music']);
+  assert.equal(moveRoles({ ...walk, verbs: ['eden:sit'] }, row, FLOOR, { mine: ['me'] }).join.command, `join ${row.id}`, 'a sit too');
+});
+
+test('souls#7920: holding a role, a refused move may name that role\'s acts and never another role\'s; no join', () => {
+  const row = { id: 'f'.repeat(32) + '-3' };
+  Object.defineProperty(row, 'linked', { value: { 'eden:dancer': ['body'], 'eden:dj': ['someone'] } });
+  const r = moveRoles({ verbs: ['eden:walk'], target: row.id }, row, FLOOR, { mine: ['me', 'body'] });
+  assert.equal(r.join, null);
+  assert.deepEqual([...r.foreign].sort(), ['play_the_deck', 'stop_playing', 'stop_the_music'], 'the deck\'s, not the dance\'s');
+});
+
+test('souls#7920: no move, or a thing with no roles, leaves the suggestion to the offers', () => {
+  const row = { id: 'f'.repeat(32) + '-3' };
+  assert.equal(moveRoles({ verbs: ['eden:play_the_deck'] }, row, FLOOR, { mine: ['me'] }), null, 'a form refused is not a move');
+  assert.equal(moveRoles({ verbs: ['eden:walk'] }, row, { forms: { read: { who: 'anyone' } } }, { mine: ['me'] }), null, 'a book has no roles');
 });

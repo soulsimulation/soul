@@ -145,7 +145,7 @@ test('A2: over 100 scripted command sequences, each answer\'s "changed" equals t
       // The other Soul acts between my commands, so not every change is mine.
       for (let m = next(3); m > 0; m--) await request(rtB.socket, { op: 'act', verbs: ['r2:switch_on', 'r2:switch_off'], target: LAMP_B });
       const pick = next(4);
-      const answer = pick === 0 ? souls(['look']) : pick === 1 ? souls(['find', 'item', String(FIRST_ITEM + next(CUPS))]) : pick === 2 ? souls(['act', 'eden:sit', 'eden:lean']) : souls(['wait', '0']);
+      const answer = pick === 0 ? souls(['look']) : pick === 1 ? souls(['find', 'item', String(FIRST_ITEM + next(CUPS))]) : pick === 2 ? souls(['act', 'eden:sit', 'eden:sit']) : souls(['wait', '0']);
       assert.equal(answer.ok, true, JSON.stringify(answer));
       assert.ok(answer.at >= last, `at ${answer.at} after ${last}`);
       const want = logChanged(last, answer.at);

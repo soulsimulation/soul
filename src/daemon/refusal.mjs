@@ -2,6 +2,9 @@
 // puts last on its line), and the next step after a refusal that names an activity or a body an activity holds. Pure:
 // the daemon hands in the copy's rows and the events it logged.
 
+import { rolesOf } from '../together/join.mjs';
+import { moveFormOf } from './ranked.mjs';
+
 const ID = /^[0-9a-f]{32}-\d+$/;
 
 /** A `wireFrame` line split as the daemon reads it: its seven fields, then the refusal's detail (with its spaces). */
@@ -48,4 +51,21 @@ export function activityTry(r, { rows, logged }) {
   const at = parent && !/(^|:)ground$/.test(String(rows.get(parent)?.kind ?? '').split('@')[0]) ? parent : null;
   const to = at ?? logged.findLast((x) => x.offer === target && ID.test(String(x.from ?? '')))?.from;
   return to ? { act: `walk:${to}`, name: 'walk', checked: 'unknown', why: at ? 'walk to the thing it is played at, then accept again' : 'walk up to the Soul who offered it, then accept again' } : null;
+}
+
+/**
+ * souls#7920: what a refused move (`r`: walk, sit, lie or rise) on thing `row` (its kind's `entry`) may suggest about
+ * its roles. `foreign`: the forms of each role no body of `mine` holds (its enter, its exit and its holder's acts),
+ * which a move's suggestion never names: they point to another role's part, away from what the move was for. `join`:
+ * when the thing has roles and `mine` holds none, the `join <id>` that takes the Soul to its place, else null. Null
+ * when `r` is no move or the thing has no roles.
+ */
+export function moveRoles(r, row, entry, { mine }) {
+  if (!moveFormOf(r?.verbs?.[0]) || !row) return null;
+  const roles = rolesOf(entry);
+  if (!roles.length) return null;
+  const holds = (role) => Object.entries(row.linked ?? {}).some(([k, v]) => k.replace(/^[^:]*:/, '') === role && v.some((b) => mine.includes(b)));
+  const held = roles.filter((x) => holds(x.role)), formsOf = (x) => [x.enter, x.exit, ...(x.acts ?? [])];
+  const own = new Set(held.flatMap(formsOf)), foreign = new Set(roles.filter((x) => !held.includes(x)).flatMap(formsOf).filter((f) => !own.has(f)));
+  return { foreign, join: held.length ? null : { command: `join ${row.id}`, name: 'join', checked: 'unknown', why: 'join takes the Soul to its place in the activity there' } };
 }
