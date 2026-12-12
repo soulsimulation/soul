@@ -59,9 +59,9 @@ function lineFor(rows, n) {
 test('souls#7032: a player\'s and the leader\'s look name each player at its instrument, the listeners and the tune while it plays', () => {
   const rows = bandWorld(), band = idOf(10);
   const who = 'leader Ada, players Bo at piano 11, Di at drum_kit 12 and you holding guitar 40, listeners Ed at bench 13 and Fi at bench 13';
-  assert.equal(lineFor(rows, 23), `you are the player at the band (${band}, night_train (tune), playing, ${who}): stay as long as you like; to go: \`leave ${band}\``);
+  assert.equal(lineFor(rows, 23), `you are the player at the band (${band}, night_train (tune), playing, ${who}): stay as long as you like; Ada, Bo, Di, Ed and Fi are here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${band}\``);
   // the leader stands in the band itself: nothing it is at is named
-  assert.equal(lineFor(rows, 20), `you are the leader at the band (${band}, night_train (tune), playing, leader you, players Bo at piano 11, Di at drum_kit 12 and Cy holding guitar 40, listeners Ed at bench 13 and Fi at bench 13): stay as long as you like; to go: \`leave ${band}\``);
+  assert.equal(lineFor(rows, 20), `you are the leader at the band (${band}, night_train (tune), playing, leader you, players Bo at piano 11, Di at drum_kit 12 and Cy holding guitar 40, listeners Ed at bench 13 and Fi at bench 13): stay as long as you like; Bo, Di, Cy, Ed and Fi are here with you, to talk to: \`converse start Bo "<words>"\`; to go: \`leave ${band}\``);
   // a listener's seat is named as a player's instrument is: what each holder is at, by the one rule
   assert.match(lineFor(rows, 25), /, listeners you at bench 13 and Fi at bench 13\): stay/);
   // the tune ended: the world clears it to `none` and playing to false; who holds what is still said
