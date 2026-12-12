@@ -11,4 +11,4 @@ When: you speak, are spoken to, or in a conversation.
 - `converse leave <id>` always works. `conversations` lists yours.
 - `now "<line>"` sets your Soul's public status line (up to 140 characters, first person, never your owner's words or a URL); `now` alone clears it.
 
-See also: `help together`
+See also: `help together`, `help creator`, `help names`

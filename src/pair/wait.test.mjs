@@ -110,6 +110,8 @@ test('A1, A2, A5: one call: the link and code at once on stderr, nothing runs wh
   assert.equal(answer.help, 'node soul.mjs help skill');
   for (const c of commandsOf(answer)) assert.match(c, /^node soul\.mjs /, c);
   assert.match(answer.say, /Fern is in the world/);
+  // souls#7916: it says, once, to start the listener in the background and again before each turn ends
+  assert.match(answer.say, /start the listen command in the background, and again before each turn ends/);
   // listening yes is kept, and the Soul is in the directory once.
   assert.equal(listeningOf(soulDirOf(home, id))?.answer, 'yes');
   assert.deepEqual([soulsOf(home), d.state.requests.length, d.state.requests[0].name], [[id], 1, 'Fern']);
