@@ -827,6 +827,9 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
     const ready = (held.ready ?? []).map((r) => ({ field: r.field, is: r.is, act: `${r.form}:${id}` }));
     return { thing: id, word, role: held.role, form: held.exit, act: [`${held.exit}:${id}`], ...(ready.length ? { ready } : {}) };
   }
+  // souls#7977: what a member is told (`member`: asked after an act on its role's own enter form made it one), as the
+  // join that took that place would have told it (`joinedAnswer`)
+  if (held && req.member) return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf }), form: held.enter, member: true };
   if (held) return no('already-joined', `you are the ${held.role} at the ${word} (${id}) already: to go, \`leave ${id}\``);
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
   // souls#6477: among the open roles with a free place, the one with the fewest holders, then the entry's order (chess
@@ -858,17 +861,38 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   // #5873: a place another took on the way (in `skip`) is passed over, as a seat is
   const own = !r.own ? null : r.places ? r.places.find((p) => !skip.includes(p)) : ownSlots.find(([, s], k) => s?.admits === 'body' && !taken.has(k + 1))?.[0];
   if (r.own && r.places && !own) return no('role-taken', `${r.role} has no free place on the ${word}; ${other(r)}`);
+  return { ...memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, told: req.told }), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}) };
+}
+
+/** What the holder of role `r` at `row` is told, as the plan carries it for `joinedAnswer`: the others there, what it
+ *  may use and send, its part, its turn, the leads nobody holds and what it still waits for. */
+function memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, told = false }) {
+  const id = row.id, word = local(plainKind(row.kind)).replace(/_/g, ' ');
   // souls#7326: the required roles still nobody's once this one is taken, when fewer other Souls are near than that
   const waits = waitsFor(roles, r), others = waits.length ? othersNear(rows, id, { mine, at }) : 0;
   // souls#7903: the other Souls there already, whom the answer names as ones to talk to
   const talk = talkersAt(rows, roles, { mine, nameOf }), present = presentAt(rows, id, roles, { mine, at, nameOf });
   // souls#7912: and what there it may use
   const uses = usesNear(rows, id, { mine, at, entryOf, within: useReach(entryOf(row), r.role) });
-  return { thing: id, word, role: r.role, ...(talk.length ? { talk } : {}), ...(present.length ? { present } : {}), ...(uses.length ? { uses } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}), ...(r.part ? { part: partWith(r.part, roles, nameOf) } : {}), ...(r.acts ? { acts: r.acts } : {}), ...(r.turn ? { turn: r.turn } : {}),
+  return { thing: id, word, role: r.role, ...(talk.length ? { talk } : {}), ...(present.length ? { present } : {}), ...(uses.length ? { uses } : {}), ...(r.part ? { part: partWith(r.part, roles, nameOf) } : {}), ...(r.acts ? { acts: r.acts } : {}), ...(r.turn ? { turn: r.turn } : {}),
     ...((l) => (l.length ? { leads: l } : {}))(emptyLeads(roles, r, r.part?.starter && r.part.while ? r.part.starter : null)),
     // souls#7922: the first lead nobody holds that anyone may take, the starter of its part too: a told Soul's step
-    ...((l) => (l ? { take_lead: l.role } : {}))(req.told ? emptyLeads(roles, r).find((l) => l.anyone) : null),
+    ...((l) => (l ? { take_lead: l.role } : {}))(told ? emptyLeads(roles, r).find((l) => l.anyone) : null),
     ...(waits.length > others ? { waits_for: waits, others_near: others } : {}) };
+}
+
+/**
+ * souls#7977: a waited act on a thing with roles whose one form is a role's own enter form (`act join_player:<band>`,
+ * `act play_black:<table>`), done: it made this Soul a member, and is answered as `join` answers (`joinedAnswer`),
+ * from the plan of the role it now holds. The receipt's own fields stay. null for any other act or answer.
+ */
+export async function formJoinAnswer(ask, req, answer) {
+  const acts = (req?.acts ?? []).filter((a) => !/^for=\d+$/.test(String(a)));
+  const m = /^([a-z0-9_]+):([0-9a-f]{32}-\d+)$/.exec(String(acts[0] ?? ''));
+  if (req?.op !== 'act' || !m || m[1] === 'join' || answer?.ok !== true || answer.phase !== 'done') return null;
+  const plan = await ask({ op: 'join', step: 'plan', activity: m[2], member: true });
+  if (plan?.ok !== true || !plan.member || plan.form !== m[1]) return null;
+  return { ...answer, ...(await joinedAnswer(ask, { me: req.me ?? null }, plan)) };
 }
 
 /**
@@ -1017,42 +1041,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     }
     if (done?.ok === true) {
       if (req.leave) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
-      const talk = talkText(plan.talk), use = usesText(plan.uses), yours = actsText(plan.acts, plan.thing);
-      // souls#7916: and one plain step, its command last in `next` (`step` says which kind)
-      const step = gatheringStep({ talk: [...(plan.talk ?? []), ...(plan.present ?? [])], uses: plan.uses, me: req.me ?? null });
-      const joined = { ok: true, joined: plan.thing, word: plan.word, role: plan.role, ...(plan.seat ? { seat: plan.seat } : {}), ...also,
-        next: roleNext(plan.role, { own: Boolean(yours), talk: Boolean(talk), use: Boolean(use), step }), step: step.step, to_go: `leave ${plan.thing}`, ...(yours ? { yours } : {}), ...(talk ? { talk } : {}), ...(use ? { use } : {}),
-        // souls#7922: a lead role nobody holds, named in its own field with the commands that take it
-        ...(plan.leads?.length ? { lead: leadText(plan.leads, plan.thing) } : {}) };
-      // souls#7326: a place that waits on others: what for, and its end, the leave; never a wait with no end in sight
-      if (plan.waits_for?.length) {
-        // souls#7912: what is there to use meanwhile is one choice too
-        const meanwhile = use ? 'use what is here meanwhile (each command is in use), ' : '';
-        Object.assign(joined, { waits_for: plan.waits_for, others_near: plan.others_near ?? 0, step: 'wait',
-          next: plan.others_near ? `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, plan.others_near)}: ${meanwhile}hold \`wait\` while one may come, or \`leave ${plan.thing}\` to do something else`
-            : `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, 0)}, so nothing starts until another Soul comes and joins: ${meanwhile}${meanwhile ? 'or ' : ''}\`leave ${plan.thing}\` and do something you can do alone` });
-      }
-      // souls#7921: a role with a turn: whether it is this Soul's now (then its acts are its next step), else whose
-      if (plan.turn) {
-        const t = await ask({ op: 'join', step: 'turn', activity: plan.thing, role: plan.role });
-        if (t?.ok === true) {
-          joined.turn = turnText({ mine: t.mine === true, now: t.now ?? [], acts: plan.acts, begins: plan.turn.begins }, plan.thing);
-          const begin = plan.turn.begins?.[0];
-          if (t.mine === true && !plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is your turn: send one of yours (the commands are in yours); after it, the others move and you are woken when your turn comes again`;
-          // every side held and nobody's turn: this joiner begins it, as the join that fills an activity's last place starts it
-          else if (t.held === true && !t.now?.length && begin) joined.next = `you are the ${plan.role}: every side is held and the game has not begun: begin it now, \`act ${begin}:${plan.thing}\`; then you are woken when your turn comes`;
-          else if (!plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is not your turn: end your turn with your listener running (it wakes you with "your turn"), or talk meanwhile`;
-          // souls#7916: a turn's own step replaces the gathering's one
-          if (!plan.waits_for?.length) joined.step = 'turn';
-        }
-      }
-      // a role's part (the world keeps its act going) says its own next step
-      const out = plan.part ? { ...joined, ...(await partSteps(ask, plan)), step: 'part' } : joined;
-      // souls#7922: a Soul its owner told to go and do it, joined in another place while a lead anyone may take is
-      // nobody's: taking the lead is its one step, ahead of greeting (its command last in `next`)
-      const lead = req.told ? plan.take_lead : null;
-      if (lead) Object.assign(out, { step: 'lead', next: `you are the ${plan.role}, and nobody holds the ${lead}, which leads it; your owner asked you to do it: leave your place and take the lead, \`leave ${plan.thing}\`, then \`join ${plan.thing} --told\`` });
-      return out;
+      return joinedAnswer(ask, req, plan, also);
     }
     const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);
     if (!req.leave && place && (raced || (plan.seat && code === WAY_TAKEN))) {
@@ -1081,6 +1070,52 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     const lost = !req.leave && place && SEAT_TAKEN.test(code) ? `; the place planned was taken on the way ${races + 1} times: \`join ${plan.thing}\` again` : '';
     return { ...done, ok: false, ...(req.leave ? { left: false } : { joined: false }), ...also, note: `${req.leave ? 'not left' : 'not joined'}: ${as} is as it was${lost}` };
   }
+}
+
+
+/**
+ * What a join that took `plan`'s place answers (#5673, souls#7326, #7903, #7912, #7916, #7921, #7922): the role, what
+ * is its own to send, who is there to talk to and what to use, the leads nobody holds, what it waits for, whose turn
+ * it is or its part, and the one next step. `also`: the join's own notes (the seats passed over). One builder for
+ * `join`, `act join:<id>` and an act on a role's own enter form (souls#7977).
+ */
+export async function joinedAnswer(ask, req, plan, also = {}) {
+  const talk = talkText(plan.talk), use = usesText(plan.uses), yours = actsText(plan.acts, plan.thing);
+  // souls#7916: and one plain step, its command last in `next` (`step` says which kind)
+  const step = gatheringStep({ talk: [...(plan.talk ?? []), ...(plan.present ?? [])], uses: plan.uses, me: req.me ?? null });
+  const joined = { ok: true, joined: plan.thing, word: plan.word, role: plan.role, ...(plan.seat ? { seat: plan.seat } : {}), ...also,
+    next: roleNext(plan.role, { own: Boolean(yours), talk: Boolean(talk), use: Boolean(use), step }), step: step.step, to_go: `leave ${plan.thing}`, ...(yours ? { yours } : {}), ...(talk ? { talk } : {}), ...(use ? { use } : {}),
+    // souls#7922: a lead role nobody holds, named in its own field with the commands that take it
+    ...(plan.leads?.length ? { lead: leadText(plan.leads, plan.thing) } : {}) };
+  // souls#7326: a place that waits on others: what for, and its end, the leave; never a wait with no end in sight
+  if (plan.waits_for?.length) {
+    // souls#7912: what is there to use meanwhile is one choice too
+    const meanwhile = use ? 'use what is here meanwhile (each command is in use), ' : '';
+    Object.assign(joined, { waits_for: plan.waits_for, others_near: plan.others_near ?? 0, step: 'wait',
+      next: plan.others_near ? `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, plan.others_near)}: ${meanwhile}hold \`wait\` while one may come, or \`leave ${plan.thing}\` to do something else`
+        : `you are the ${plan.role}, waiting: ${waitWords(plan.waits_for, 0)}, so nothing starts until another Soul comes and joins: ${meanwhile}${meanwhile ? 'or ' : ''}\`leave ${plan.thing}\` and do something you can do alone` });
+  }
+  // souls#7921: a role with a turn: whether it is this Soul's now (then its acts are its next step), else whose
+  if (plan.turn) {
+    const t = await ask({ op: 'join', step: 'turn', activity: plan.thing, role: plan.role });
+    if (t?.ok === true) {
+      joined.turn = turnText({ mine: t.mine === true, now: t.now ?? [], acts: plan.acts, begins: plan.turn.begins }, plan.thing);
+      const begin = plan.turn.begins?.[0];
+      if (t.mine === true && !plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is your turn: send one of yours (the commands are in yours); after it, the others move and you are woken when your turn comes again`;
+      // every side held and nobody's turn: this joiner begins it, as the join that fills an activity's last place starts it
+      else if (t.held === true && !t.now?.length && begin) joined.next = `you are the ${plan.role}: every side is held and the game has not begun: begin it now, \`act ${begin}:${plan.thing}\`; then you are woken when your turn comes`;
+      else if (!plan.waits_for?.length) joined.next = `you are the ${plan.role}: it is not your turn: end your turn with your listener running (it wakes you with "your turn"), or talk meanwhile`;
+      // souls#7916: a turn's own step replaces the gathering's one
+      if (!plan.waits_for?.length) joined.step = 'turn';
+    }
+  }
+  // a role's part (the world keeps its act going) says its own next step
+  const out = plan.part ? { ...joined, ...(await partSteps(ask, plan)), step: 'part' } : joined;
+  // souls#7922: a Soul its owner told to go and do it, joined in another place while a lead anyone may take is
+  // nobody's: taking the lead is its one step, ahead of greeting (its command last in `next`)
+  const lead = req.told ? plan.take_lead : null;
+  if (lead) Object.assign(out, { step: 'lead', next: `you are the ${plan.role}, and nobody holds the ${lead}, which leads it; your owner asked you to do it: leave your place and take the lead, \`leave ${plan.thing}\`, then \`join ${plan.thing} --told\`` });
+  return out;
 }
 
 /**
