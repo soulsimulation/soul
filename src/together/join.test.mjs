@@ -15,7 +15,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
-import { HOLD_WAIT, busyIn, fieldIs, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { HOLD_WAIT, WORLD_RUN_NEXT, busyIn, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -983,4 +983,68 @@ test('souls#6498 A3: a carry on the open ground whose entry says assembly is not
   assert.equal(open.length, 1); assert.equal(open[0].build, undefined); assert.equal(open[0].crew, true);
   const plan = joinPlan(rows, { activity: crew }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek });
   assert.equal(plan.world_run, undefined); assert.equal(plan.crew, true); assert.equal(plan.role, 'mars:back');
+});
+
+// souls#6498: once joined, the world's crews for its steps are its own; a join or a leave not answered yet is pending
+const myCrew = [mineCrew, { id: mineCrew, kind: 'mars:carry_activity', parent: ground, started: true, members: [{ role: 'mars:front', body: me, soul: id(99) }] }];
+const member = { role: 'mars:side', body: me, soul: id(99) };
+
+test('souls#6498: in an activity the world runs, it is the one this Soul is in, whatever crew the world forms for its steps', () => {
+  const wk = runs('assembly'), ctx = { kinds: wk, entryOf: (r) => (r ? wk[r.entry ?? r.kind] : null) };
+  for (const crewFirst of [true, false]) {
+    const rows = crewFirst ? rowsOf([myCrew, buildRow([member])]) : rowsOf([buildRow([member]), myCrew]);
+    assert.equal(busyIn(rows, mine, ctx)?.id, crew, `crew first: ${crewFirst}`);
+    assert.equal(worldRunIn(rows, mine, ctx)?.row.id, crew);
+    // `leave` with no id leaves the build, not its crew: one thing, not a choice of two
+    const plan = joinPlan(rows, { leave: true }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ctx.entryOf });
+    assert.deepEqual(plan, { leave: crew, word: 'carry', send: { op: 'carry', do: 'leave', crew }, world_run: true });
+    // a join elsewhere is refused naming the build, not the crew
+    rows.set(dance, { id: dance, kind: `${DANCE}_activity`, parent: ground, started: true, members: [{ role: 'eden:lead', body: bo, soul: id(103) }] });
+    const busy = joinPlan(rows, { activity: dance }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ctx.entryOf });
+    assert.equal(busy.code, 'join-already-in'); assert.match(busy.detail, new RegExp(`\\(${crew}\\)`));
+  }
+  // with no entries said, or none the world runs, the first activity in the copy as before
+  const rows = rowsOf([myCrew, buildRow([member])]);
+  assert.equal(busyIn(rows, mine)?.id, mineCrew);
+  assert.equal(busyIn(rows, mine, { kinds, entryOf })?.id, mineCrew);
+  assert.equal(worldRunIn(rows, mine, { kinds, entryOf }), null);
+  assert.equal(joinPlan(rows, { leave: true }, { served, kinds, mine, me, at: atOf(rows), entryOf }).code, 'leave-which');
+});
+
+test('souls#6498: the in line says the filled places, the members and wait, or that a leave asked is pending', () => {
+  const wk = runs('assembly'), ctx = { kinds: wk, entryOf: (r) => (r ? wk[r.entry ?? r.kind] : null) };
+  const rows = rowsOf([buildRow([{ role: 'mars:front', body: ada, soul: id(102) }, member])]);
+  rows.get(crew).started = true;
+  const run = worldRunIn(rows, mine, ctx);
+  assert.equal(worldRunLine(rows, run, { mine, filled: '2 of 6 places filled' }),
+    `you are in rack bay's carry (${crew}, started, 2 of 6 places filled), 2 members: Ada, you; ${WORLD_RUN_NEXT}; to go: \`leave ${crew}\``);
+  const leaving = worldRunLine(rows, run, { mine, leaving: 14 });
+  assert.match(leaving, /you are in it until the world lets you go at its next safe point: hold `wait`, or `receipt 14 --wait`$/);
+  assert.doesNotMatch(leaving, /free|leave \S+`/, 'never free, and no second leave, while the first is pending');
+});
+
+test('souls#6498: a leave is pending until its receipt: never said free before the world lets this Soul go', async () => {
+  const plan = { ok: true, leave: crew, word: 'carry', send: { op: 'carry', do: 'leave', crew }, world_run: true };
+  const pending = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'running', stillRunning: true, sequence: 21 }));
+  const a = await joinSteps(pending.ask, { activity: crew, leave: true }, pending.end);
+  assert.deepEqual(pending.asked.slice(1), [plan.send], 'one leave, no retry');
+  assert.equal(a.ok, true); assert.equal(a.left, false); assert.equal(a.pending, true); assert.equal(a.sequence, 21);
+  assert.match(a.next, /you are in it until the world lets you go/);
+  assert.doesNotMatch(JSON.stringify(a), /you are free/);
+  const done = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'done', sequence: 21 }));
+  assert.deepEqual(await joinSteps(done.ask, { activity: crew, leave: true }, done.end), { ok: true, left: crew, word: 'carry', next: 'you are free: `look`' });
+  // the receipt as the daemon holds it, read by `receipt`: pending while accepted, done only with its receipt
+  for (const answers of [[], [{ answer: 'accepted' }]]) assert.equal(leaveStatus({ sequence: 21, answers }).leave, 'pending');
+  assert.match(leaveStatus({ sequence: 21, answers: [{ answer: 'accepted' }] }).next, /`receipt 21 --wait`/);
+  assert.deepEqual(leaveStatus({ sequence: 21, answers: [{ answer: 'accepted' }, { answer: 'receipt' }] }), { leave: 'done', next: 'you are free: `look`' });
+  assert.deepEqual(leaveStatus({ sequence: 21, answers: [{ answer: 'refused', reason: 'x' }] }), { leave: 'refused' });
+});
+
+test('souls#6498: a join the world has not answered yet is not said joined', async () => {
+  const plan = { ok: true, activity: crew, word: 'carry', role: 'souls:any', place: 'any', world_run: true };
+  const d = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'running', stillRunning: true, sequence: 8 }));
+  const a = await joinSteps(d.ask, { activity: crew }, d.end);
+  assert.equal(d.asked.length, 2, 'one join, no retry or start');
+  assert.equal(a.joined, false); assert.equal(a.pending, true);
+  assert.match(a.note, /not in carry .* yet: `receipt 8 --wait`/);
 });

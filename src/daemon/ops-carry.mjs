@@ -51,7 +51,9 @@ export async function carry(req) {
     return closing({ ok: true, crews: crews.map((c) => ({ ...c, with: (rows.get(c.id)?.members ?? []).map((m) => ({ name: nameIn(rows, m.body, mine), role: m.role.replace(/^[^:]*:/, ''), body: m.body })), started: Boolean(rows.get(c.id)?.started) })) }, null, { age });
   }
   // #5375: `carry open` while this Soul is in an activity already opens nothing.
-  if (req.do === 'open' && busyIn(rows, mine)) { const r = busyRefusal(busyIn(rows, mine)); return closing({ ok: false, code: r.code, detail: r.detail }, null, { age }); }
+  // souls#6498: in one the world runs, that one is named (not a crew it formed for its steps)
+  const busy = req.do === 'open' && busyIn(rows, mine, { kinds, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null) });
+  if (busy) { const r = busyRefusal(busy); return closing({ ok: false, code: r.code, detail: r.detail }, null, { age }); }
   // A thing named by its name ("rack frame 1"), as look and find show it, is that thing's id.
   const named = byName(req, rows);
   if (named.code) return closing({ ok: false, code: named.code, detail: named.detail }, null, { age });

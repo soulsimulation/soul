@@ -39,12 +39,17 @@ export const JOIN_NEAR_M = 40;
 export const TO_JOIN_MOST = 4;
 
 /** The activity (a `<kind>_activity` node, not a conversation or a give) this Soul is in already, or null: while in one
- *  it joins and opens nothing else (the strangers' first run: a Soul in its own crew joined another's). */
-export function busyIn(rows, mine) {
+ *  it joins and opens nothing else (the strangers' first run: a Soul in its own crew joined another's). souls#6498:
+ *  with the entries (`ctx`: `{kinds, entryOf}`), one the world runs comes first, in whatever order the copy holds them:
+ *  the crews the world forms under it for its steps are its, not this Soul's own. */
+export function busyIn(rows, mine, ctx = null) {
+  let first = null;
   for (const r of rows.values()) {
-    if (/_activity$/.test(plainKind(r.kind)) && r.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul))) return r;
+    if (!/_activity$/.test(plainKind(r.kind)) || !r.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul))) continue;
+    if (!ctx || worldRunOf(rows, r, ctx)) return r;
+    first ??= r;
   }
-  return null;
+  return first;
 }
 /** The refusal of a join or an open while this Soul is in `row`. */
 export const busyRefusal = (row) => no('join-already-in', `you are in ${activityWord(row.kind) ?? local(row.kind)} (${row.id}): finish it, or leave it first (leave ${row.id})`);
@@ -106,6 +111,39 @@ export function worldRunOf(rows, row, { kinds = {}, entryOf }) {
   const assembly = parent && Object.values(entryOf(parent)?.slots ?? {}).some((s) => s?.admits === 'thing') ? parent : null;
   if (steps === 'moves') return { assembly };
   return steps === 'assembly' && assembly ? { assembly } : null;
+}
+
+/** souls#6498: the activity the world runs that this Soul is in (`worldRunOf`), or null. → {row, assembly} */
+export function worldRunIn(rows, mine, ctx) {
+  const row = busyIn(rows, mine, ctx), run = row && worldRunOf(rows, row, ctx);
+  return run ? { row, assembly: run.assembly } : null;
+}
+
+/** souls#6498: what a leave of an activity the world runs says while its receipt has no final answer: the world lets
+ *  a member go at its next safe point, and until then it is in it. */
+export const leavePending = (sequence) => `leave asked; you are in it until the world lets you go at its next safe point: hold \`wait\`${sequence !== undefined ? `, or \`receipt ${sequence} --wait\`` : ''}`;
+
+/** souls#6498: a leave of an activity the world runs, from its receipt as this daemon holds it: `pending` until its
+ *  final answer (none yet, or `accepted`), `done` with its receipt, else `refused` (its refusal says why).
+ *  → {leave, next?} */
+export function leaveStatus(receipt) {
+  const last = receipt?.answers?.at(-1)?.answer;
+  if (last === undefined || last === 'accepted') return { leave: 'pending', next: leavePending(receipt?.sequence) };
+  return last === 'receipt' ? { leave: 'done', next: 'you are free: `look`' } : { leave: 'refused' };
+}
+
+/**
+ * souls#6498: the line `look` and the brief say for the activity the world runs that this Soul is in (`run`:
+ * `worldRunIn`'s): its assembly's filled places, its members and the one next command: `wait` while the world runs
+ * it, or, its leave asked and not answered yet (`leaving`: that leave's sequence), that it is in it until then.
+ * `filled`: `N of M places filled`, or null.
+ */
+export function worldRunLine(rows, run, { mine, filled = null, leaving = null }) {
+  const { row, assembly } = run, word = activityWord(row.kind) ?? local(plainKind(row.kind));
+  const what = assembly ? `${assembly.name ?? 'an assembly'}'s ${word}` : word;
+  const names = row.members.map((m) => nameIn(rows, m.body, mine)), n = names.length;
+  const next = leaving !== null ? leavePending(leaving) : `${WORLD_RUN_NEXT}; to go: \`leave ${row.id}\``;
+  return `you are in ${what} (${row.id}, ${row.started ? 'started' : 'not started yet'}${filled ? `, ${filled}` : ''}), ${n} ${n === 1 ? 'member' : 'members'}: ${names.join(', ')}; ${next}`;
 }
 
 /**
@@ -181,15 +219,15 @@ export function toJoinLines(open, wanted, { nameOf, most = TO_JOIN_MOST }) {
  * `at(id)`: a node's place ({pos}); `me`: this Soul's body id.
  */
 export function joinPlan(rows, req, { served, mine, me, at, entryOf, kinds = {} }) {
-  if (req.leave && req.activity === undefined) return leaveOne(rows, { mine, entryOf });
+  if (req.leave && req.activity === undefined) return leaveOne(rows, { mine, entryOf, kinds });
   const id = req.activity, row = rows.get(id);
   if (!ID.test(String(id ?? ''))) return req.leave ? no('leave-usage', LEAVE_USAGE) : no('join-usage', 'join <activity id> [<place> | any]: `look` lists the open ones near (to_join), each with its command');
   // #5673: a thing with roles: its own forms join and leave it
   if (row && !row.members && rolesOf(entryOf(row)).length) return rolePlan(rows, { ...req, skip: undefined }, { mine, me, at, entryOf, skip: Array.isArray(req.skip) ? req.skip : [] });
-  if (req.leave) return leavePlan(rows, row, id, mine);
+  if (req.leave) return leavePlan(rows, row, id, mine, { kinds, entryOf });
   if (!row?.members) return no('activity-missing', `no activity ${id} in the copy: \`look\` lists the open ones near (to_join)`);
   if (row.members.some((m) => mine.includes(m.body) || mine.includes(m.soul))) return no('already-member', `you are in ${id} already`);
-  const busy = busyIn(rows, mine);
+  const busy = busyIn(rows, mine, { kinds, entryOf });
   if (busy) return busyRefusal(busy);
   const record = servedOf(served, row.kind), places = placesOf(row, record), word = activityWord(row.kind) ?? local(row.kind);
   if (!places.length) return no('join-not-served', `the world serves no places for ${word}: \`together kinds\``);
@@ -235,7 +273,7 @@ const holdsMe = (row, mine) => Boolean(row?.members?.some((m) => mine.includes(m
  * `carry`, a conversation's `converse`, any other activity's, an offer's or a give's `together`), so one word leaves
  * each. `{leave: id, word, send}`, or a refusal by name.
  */
-function leavePlan(rows, row, id, mine) {
+function leavePlan(rows, row, id, mine, ctx = null) {
   if (!row) return no('not-joined', `nothing ${id} in the copy: \`look\``);
   if (!row.members) return no('not-joined', `${row.name ?? id} has no place you can hold: \`look\``);
   const word = activityWord(row.kind) ?? local(plainKind(row.kind));
@@ -243,7 +281,8 @@ function leavePlan(rows, row, id, mine) {
   const send = isCrew(row.kind) ? { op: 'carry', do: 'leave', crew: id }
     : plainKind(row.kind) === 'souls:conversation' ? { op: 'converse', do: 'leave', conversation: id }
     : { op: 'give', do: 'leave', offer: id };
-  return { leave: id, word, send };
+  // souls#6498: the world lets a member of one it runs go at its next safe point, so the leave may stay pending
+  return { leave: id, word, send, ...(ctx && worldRunOf(rows, row, ctx) ? { world_run: true } : {}) };
 }
 
 /**
@@ -251,17 +290,18 @@ function leavePlan(rows, row, id, mine) {
  * a conversation or an offer it is a member of. One: its leave (`leavePlan`, or the role's exit form). None, or more
  * than one: refused, naming each `leave <id>` (`leave-which`, one per line).
  */
-export function leaveOne(rows, { mine, entryOf }) {
-  const ins = [];
+export function leaveOne(rows, { mine, entryOf, kinds = {} }) {
+  const ins = [], run = worldRunIn(rows, mine, { kinds, entryOf });
   for (const r of rows.values()) {
-    if (r.members) { if (holdsMe(r, mine)) ins.push({ id: r.id, word: activityWord(r.kind) ?? local(plainKind(r.kind)) }); continue; }
+    // souls#6498: in one the world runs, the crews it forms for its steps are its own, not another thing to leave
+    if (r.members) { if (holdsMe(r, mine) && !(run && r !== run.row && isCrew(r.kind))) ins.push({ id: r.id, word: activityWord(r.kind) ?? local(plainKind(r.kind)) }); continue; }
     const role = rolesOf(entryOf(r)).find((x) => holdersOf(r, x.role).some((b) => mine.includes(b)));
     if (role) ins.push({ id: r.id, word: `${role.role} at the ${local(plainKind(r.kind)).replace(/_/g, ' ')}`, thing: true });
   }
   if (!ins.length) return no('not-joined', 'you are in nothing to leave: `look`');
   if (ins.length > 1) return no('leave-which', `you are in ${ins.length}: leave one by its id:\n${ins.map((x) => `${x.word} (${x.id}): \`leave ${x.id}\``).join('\n')}`);
   const [one] = ins, row = rows.get(one.id);
-  return one.thing ? rolePlan(rows, { activity: one.id, leave: true }, { mine, entryOf, at: () => null }) : leavePlan(rows, row, one.id, mine);
+  return one.thing ? rolePlan(rows, { activity: one.id, leave: true }, { mine, entryOf, at: () => null }) : leavePlan(rows, row, one.id, mine, { kinds, entryOf });
 }
 
 /**
@@ -761,14 +801,19 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
   let plan = await ask(asked), short = null;
   if (plan?.ok === true && plan.form) return roleSteps(ask, req, end, plan, { sleep }); // #5673: a thing with roles
   // souls#6498: an activity the world runs: exactly one `activity:join`, waited for to its end; no walk, retry or start
-  if (plan?.ok === true && plan.world_run) {
+  if (plan?.ok === true && plan.world_run && !plan.send) {
     const j = await end({ op: 'join', step: 'take', activity: plan.activity, role: plan.role });
+    // a join the world has not answered yet is not a membership: said as asked, never joined
+    if (j?.ok === true && j.stillRunning) return { ...j, ok: true, joined: false, pending: true, note: `join asked: not in ${plan.word} (${plan.activity}) yet: \`receipt ${j.sequence} --wait\`, then \`look\`` };
     return j?.ok === true ? { ok: true, joined: plan.activity, word: plan.word, place: plan.place, next: WORLD_RUN_NEXT }
       : { ...j, ok: false, joined: false, note: `not joined: ${plan.word} (${plan.activity}) is as it was` };
   }
   // souls#6477: a leave of an activity, a crew, a conversation or an offer: its own command's leave, always taken
   if (plan?.ok === true && plan.send) {
     const done = await end(plan.send);
+    // souls#6498: a leave the world has not answered yet (it lets a member of one it runs go at its next safe point)
+    // is pending: this Soul is in it until its receipt, and is never told it is free before then
+    if (done?.ok === true && done.stillRunning) return { ...done, ok: true, left: false, pending: true, word: plan.word, next: leavePending(done.sequence) };
     return done?.ok === true ? { ok: true, left: plan.leave, word: plan.word, next: 'you are free: `look`' }
       : { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.leave}) is as it was` };
   }
