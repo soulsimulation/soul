@@ -1479,3 +1479,41 @@ test('souls#7922: a plain join told by its owner to go and do it takes the lead 
   const closed = { ...e, forms: { ...e.forms, take_the_lectern: { ...e.forms.take_the_lectern, who: { link: 'listener' } } } }, free = thingAt(closed, id(93));
   assert.notEqual(joinPlan(free.rows, { activity: id(93), told: true }, free.ctx()).role, 'speaker');
 });
+
+// souls#7977: a Soul that joins by a role's own enter form (`act join_player:<band>`, `act play_black:<table>`) is answered
+// as `join` answers, from the plan of the role it now holds: the empty lead and how to take it, whose turn it is.
+test('souls#7977: an act on a role\'s own enter form is answered as join answers: the empty lead, whose turn it is', async () => {
+  const { formJoinAnswer, leadText } = await import('./join.mjs');
+  const asking = (rows, ctx, more = () => null) => recorder((r) => (r.step === 'plan' ? (({ code, detail, ...p }) => (code ? { ok: false, code, detail } : { ok: true, ...p }))(joinPlan(rows, r, ctx())) : more(r) ?? { ok: true, phase: 'done' }));
+  // the band: this Soul a player now, nobody holds the leader
+  const g = LEADS_7922.find((x) => x.member === 'player'), tid = id(93), band = leadAt(g, tid, { linked: { 'eden:player': [me] } });
+  const enter = rolesOf(g.entry()).find((r) => r.role === 'player').enter;
+  assert.equal(enter, 'join_player');
+  const d = asking(band.rows, band.ctx);
+  const a = await formJoinAnswer(d.ask, { op: 'act', acts: [`${enter}:${tid}`], me: 'Lark' }, { ok: true, phase: 'done', sequence: 4 });
+  assert.deepEqual(d.asked[0], { op: 'join', step: 'plan', activity: tid, member: true });
+  assert.equal(a.joined, tid); assert.equal(a.role, 'player'); assert.equal(a.sequence, 4, 'the receipt\'s own fields stay');
+  assert.equal(a.lead, leadText([{ role: 'leader' }], tid));
+  assert.ok(a.lead.includes(`\`leave ${tid}\`, then \`join ${tid} leader\``), a.lead);
+  assert.equal(a.to_go, `leave ${tid}`);
+  assert.match(a.next, /^you are the player/);
+  // the leader held: no lead is named
+  const led = leadAt(g, tid, { linked: { 'eden:player': [me], 'eden:leader': [ada] } });
+  assert.equal((await formJoinAnswer(asking(led.rows, led.ctx).ask, { op: 'act', acts: [`${enter}:${tid}`] }, { ok: true, phase: 'done' })).lead, undefined);
+  // chess: this Soul black now, the game under way and white's turn
+  for (const gm of GAMES_7921) {
+    const [one, two] = gm.sides, { table, rows, ctx } = boardAt(gm, { phase: 'playing', turn: one, holders: { [one]: ada, [two]: me } });
+    const form = rolesOf(gm.entry()).find((r) => r.role === two).enter;
+    const c = asking(rows, ctx, (r) => (r.step === 'turn' ? { ok: true, mine: false, now: [one] } : null));
+    const b = await formJoinAnswer(c.ask, { op: 'act', acts: [`${form}:${table}`] }, { ok: true, phase: 'done' });
+    assert.equal(b.role, two, JSON.stringify(b));
+    assert.equal(b.turn, `it is the ${one}'s turn: your client wakes you and says "your turn" when it comes; meanwhile hold \`wait\` or talk`);
+    assert.match(b.yours, new RegExp(`move_${two}`));
+    // a role's own act that is not its enter form (a move), an act not done, or `join:` (its own command): no join answer
+    const none = asking(rows, ctx);
+    assert.equal(await formJoinAnswer(none.ask, { op: 'act', acts: [`move_${two}:${table}`] }, { ok: true, phase: 'done' }), null);
+    assert.equal(await formJoinAnswer(none.ask, { op: 'act', acts: [`${form}:${table}`] }, { ok: false, code: 'slot-taken' }), null);
+    assert.equal(await formJoinAnswer(none.ask, { op: 'act', acts: [`join:${table}`] }, { ok: true, phase: 'done' }), null);
+  }
+  if (GAMES_7921[0]) assert.equal(rolesOf(GAMES_7921[0].entry()).find((r) => r.role === 'black').enter, 'play_black');
+});

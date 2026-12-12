@@ -263,7 +263,7 @@ import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
 import { clientUpdate, clientVersions, keptStanding, listenerCheck, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
 import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
-import { arrivedNext, awakeText, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
+import { arrivedNext, awakeText, formJoinAnswer, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
 import { helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
@@ -1153,15 +1153,19 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const j = await joinSteps((r) => ask(r, ms), { ...asJoin, me }, async (r, o = {}) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(asJoin, r), mail: false, ...o }));
         answer = j && typeof j === 'object' ? { ...j, as: answer.try.command } : j;
       }
+      // souls#7977: an act on a role's own enter form (`act join_player:<band>`) made this Soul a member: answered as
+      // `join` answers (the role, the lead nobody holds, what is its own, the one next step)
+      const byForm = asked.wait && !asked.exact && !asJoin ? await formJoinAnswer((r) => ask(r, ms), { ...req, me }, answer).catch(() => null) : null;
+      if (byForm) answer = byForm;
       // souls#7916: a walk (or a sit, or an act on the gathering) waited for that ended at a gathering ends in one plain step: its join, or once in it, the
       // join's own step (greet those there, else use what is there)
-      if (asked.wait && !asked.exact && req.op === 'act' && !asJoin && answer?.ok === true && answer.phase === 'done' && !answer.next) {
+      if (asked.wait && !asked.exact && req.op === 'act' && !asJoin && !byForm && answer?.ok === true && answer.phase === 'done' && !answer.next) {
         const here = await ask({ op: 'join', step: 'here' }, ms).catch(() => null);
         const arrived = here?.near && arrivesBy(req, here.near.id) ? arrivedNext(here, { me }) : null;
         if (arrived) Object.assign(answer, arrived);
       }
       // souls#7912: a member with nothing listening for it is told once, here, how it stays awake while it stays
-      if (answer?.ok === true && typeof answer.joined === 'string' && (req.op === 'join' || asJoin)) {
+      if (answer?.ok === true && typeof answer.joined === 'string' && (req.op === 'join' || asJoin || byForm)) {
         const listener = (await ask({ op: 'status', peek: true }, ms).catch(() => null))?.listener;
         if (unheard(listener)) {
           const { several, name } = lineName(home, soul), listen = pairListening(process.env).command;
