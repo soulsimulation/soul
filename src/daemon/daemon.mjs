@@ -3557,7 +3557,7 @@ bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,
   unreachedNow, verdicts, daemon });
 bindCalendar({ answer, closing, copy, home, ME, note, receipts, refresh, sleep });
-bindTogether({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, note, NS, seat, state,
+bindTogether({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,
   soulsAround, state, daemon });

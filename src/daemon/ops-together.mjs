@@ -17,9 +17,9 @@ import { USAGE as FOLLOW_USAGE, followIntent } from '../together/follow.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
-let ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, note, NS, seat, state, daemon;
+let ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon;
 export function bind(d) {
-  ({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, note, NS, seat, state, daemon } = d);
+  ({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon } = d);
 }
 
 /**
@@ -42,7 +42,7 @@ export function converse(req) {
   if (req.do === 'start') {
     const to = soulNamed(req.with, 'converse-names-a-body', 'converse start <name or body id> "<text>"');
     if (to.code) return { ok: false, code: to.code, detail: to.detail };
-    const rows = rowsOf(copy), theirs = invitationFrom(logged, rows, mineIn(rows), to.id);
+    const rows = rowsOf(copy), theirs = invitationFrom(logged, rows, mineIn(rows), to.id, { toldAt: (e) => loggedAt.get(e.n) ?? null, seen: (c) => seeConversations(rows).has(c) });
     if (theirs) as = `converse accept ${theirs}`;
     req = theirs ? { ...req, do: 'accept', conversation: theirs, with: to.id } : { ...req, with: to.id };
   }
@@ -62,15 +62,29 @@ export function converse(req) {
   return closing({ ok: true, ...(as ? { as, conversation: req.conversation } : {}), sent, basis: sequenceOf(basis) }, null, { now: true });
 }
 
+/** The conversations this daemon's copy has held, the newest CONVERSATIONS_SEEN, so one gone from it is known to be
+ *  over and not merely not there yet. */
+const conversationsSeen = new Set(), CONVERSATIONS_SEEN = 500;
+function seeConversations(rows) {
+  for (const r of rows.values()) {
+    if (r.kind !== KIND_PLAIN || conversationsSeen.has(r.id)) continue;
+    conversationsSeen.add(r.id);
+    if (conversationsSeen.size > CONVERSATIONS_SEEN) conversationsSeen.delete(conversationsSeen.values().next().value);
+  }
+  return conversationsSeen;
+}
+
 /**
  * souls#7903: two offers of a conversation that crossed (each Soul offered the other before it was told of theirs) end
  * as one, the earlier (`../converse/cross.mjs` `crossings`): the Soul whose offer is the later accepts the earlier and
- * takes its own back, unasked, and is told so (a `crossed` line); the other's client does nothing. Run once the copy
+ * takes its own back, unasked; the other's client sends nothing. Each is told (a `crossed` line). Run once the copy
  * or the invitations change, while this Soul has an own offer open.
  */
 export function mendCrossings() {
+  const rows = rowsOf(copy);
+  seeConversations(rows);
   if (!state.conversationOffers?.length) return;
-  const rows = rowsOf(copy), { mend, keep } = crossings({ logged, rows, mine: mineIn(rows), offers: state.conversationOffers });
+  const { mend, held, keep } = crossings({ logged, rows, mine: mineIn(rows), offers: state.conversationOffers });
   state.conversationOffers = keep;
   const basis = daemon.shownVersion ?? state.cursor;
   for (const m of mend) {
@@ -81,6 +95,10 @@ export function mendCrossings() {
     } catch { state.conversationOffers = [...state.conversationOffers, { to: m.from, before: [], at: Date.now(), seen: m.leave }]; continue; }
     note({ kind: 'conversation', what: 'crossed', conversation: m.accept, left: m.leave, from: m.from,
       note: `your offer and theirs crossed: you joined theirs (${m.accept}), the earlier, and took yours back (${m.leave})` });
+  }
+  for (const h of held) {
+    note({ kind: 'conversation', what: 'crossed', conversation: h.kept, left: h.other, from: h.from,
+      note: `your offer and theirs crossed: yours (${h.kept}) is the earlier, so they join it and take theirs back (${h.other})` });
   }
 }
 

@@ -19,17 +19,22 @@ export const UNSEEN_MS = 120_000;
 const isMine = (m, mine) => mine.includes(m.body) || mine.includes(m.soul);
 
 /**
- * The open invitation from body `from` to this Soul: the newest one it was told of, never declined or lapsed, whose
- * conversation is in the copy (one gone from it is over) with `from` in it and this Soul not. Null when none.
+ * The open invitation from body `from` to this Soul: the newest one it was told of, never declined or lapsed, that
+ * this Soul is not and was not in (no member's word of it), and either in the copy with `from` in it, or not in it yet
+ * (a copy still syncing: never `seen` in it, so not gone from it) and told of within its open time (`open_s`, from
+ * when it was told: `toldAt(e)`, ms). Null when none.
  */
-export function invitationFrom(logged, rows, mine, from) {
+export function invitationFrom(logged, rows, mine, from, { toldAt = () => null, seen = () => false, now = Date.now() } = {}) {
   const closed = new Set();
   for (const e of [...logged].reverse()) {
+    // a member's word of it (`activity`: joined, left, ended) means this Soul was in it: no open invitation
+    if (e?.activity) { closed.add(e.activity); continue; }
     if (e?.kind !== 'conversation' || !e.conversation) continue;
     if (e.what === 'declined' || e.what === 'lapsed') { closed.add(e.conversation); continue; }
     if (e.what !== 'invited' || e.from !== from || closed.has(e.conversation)) continue;
-    const r = rows.get(e.conversation);
-    if (!r?.members?.some((m) => m.body === from) || r.members.some((m) => isMine(m, mine))) continue;
+    const r = rows.get(e.conversation), at = toldAt(e);
+    if (!r) { if (!seen(e.conversation) && at !== null && e.open_s !== undefined && now - at < e.open_s * 1000) return e.conversation; continue; }
+    if (!r.members?.some((m) => m.body === from) || r.members.some((m) => isMine(m, mine))) continue;
     return e.conversation;
   }
   return null;
@@ -37,13 +42,12 @@ export function invitationFrom(logged, rows, mine, from) {
 
 /** This Soul's own offer `rec` (`{to, before, seen?}`: the conversations in the copy when it was sent, and its id once
  *  found), in the copy: the one found before, else the first conversation not in `before` nor `claimed` (another own
- *  offer's) whose members are this Soul alone. Null while the copy does not hold it, or once another has joined it. */
+ *  offer's) that this Soul opened. Null while the copy does not hold it, or once it is gone. */
 export function ownOffer(rows, mine, rec, claimed = new Set()) {
-  const alone = (r) => r?.members?.length > 0 && r.members.every((m) => isMine(m, mine));
-  if (rec.seen) return alone(rows.get(rec.seen)) ? rec.seen : null;
+  if (rec.seen) return rows.has(rec.seen) ? rec.seen : null;
   for (const r of rows.values()) {
     if (rec.before.includes(r.id) || claimed.has(r.id) || String(r.kind ?? '').split('@')[0] !== 'souls:conversation') continue;
-    if (alone(r)) return r.id;
+    if (r.members?.some((m) => m.role === 'souls:opener' && isMine(m, mine))) return r.id;
   }
   return null;
 }
@@ -55,26 +59,37 @@ export function earlier(a, b) {
   return BigInt(na) < BigInt(nb);
 }
 
+/** The conversations body `from` invited this Soul to, as it was told, whatever became of them. */
+const invitedBy = (logged, from) => logged.filter((e) => e?.kind === 'conversation' && e.what === 'invited' && e.from === from).map((e) => e.conversation);
+
 /**
- * The crossings to mend now, from this Soul's own open offers (`offers`, newest last): for each that crossed an
- * invitation from the Soul it was made to, and is the later of the two, `{accept, leave, from}`: accept theirs, take
- * back its own. `keep`: the offers to keep watching (not yet in the copy, or still open with no invitation back);
- * one another has joined, or the earlier of a crossing, is done with.
+ * The crossings to mend now, from this Soul's own open offers (`offers`, newest last). For one still open with
+ * nobody in it but this Soul that crossed an open invitation from the Soul it was made to, and is the later of the
+ * two: `mend` `{accept, leave, from}`, accept theirs and take back its own. For one that Soul joined, having invited
+ * this Soul to a later one: `held` `{kept, other, from}`, nothing to send, its Soul only told. `keep`: the offers to
+ * keep watching (not yet in the copy, or still open); one joined or gone is done with.
  */
 export function crossings({ logged, rows, mine, offers, now = Date.now() }) {
-  const mend = [], keep = [], claimed = new Set();
+  const mend = [], held = [], keep = [], claimed = new Set();
   for (const rec of offers) {
     const own = ownOffer(rows, mine, rec, claimed);
     if (!own) {
-      // not in the copy yet (a new offer), or gone or joined since it was: kept only until it has been seen, and
-      // never past UNSEEN_MS (an offer the world refused makes no node)
+      // not in the copy yet (a new offer), or gone since: kept only until it has been seen, and never past UNSEEN_MS
+      // (an offer the world refused makes no node)
       if (!rec.seen && now - (rec.at ?? now) < UNSEEN_MS) keep.push(rec);
       continue;
     }
     claimed.add(own);
+    const members = rows.get(own).members ?? [];
+    if (members.some((m) => !isMine(m, mine))) {
+      // joined: by the one it was made to, who had offered a later one of its own, it was the earlier of a crossing
+      const other = members.some((m) => m.body === rec.to) ? invitedBy(logged, rec.to).filter((c) => c !== own && earlier(own, c)).at(-1) : null;
+      if (other) held.push({ kept: own, other, from: rec.to });
+      continue;
+    }
     const theirs = invitationFrom(logged, rows, mine, rec.to);
-    if (!theirs) { keep.push({ ...rec, seen: own }); continue; }
-    if (earlier(theirs, own)) mend.push({ accept: theirs, leave: own, from: rec.to });
+    if (theirs && earlier(theirs, own)) mend.push({ accept: theirs, leave: own, from: rec.to });
+    else keep.push({ ...rec, seen: own });
   }
-  return { mend, keep: keep.slice(-OFFERS_KEPT) };
+  return { mend, held, keep: keep.slice(-OFFERS_KEPT) };
 }

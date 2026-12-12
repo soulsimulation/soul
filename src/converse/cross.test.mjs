@@ -20,6 +20,12 @@ test('start to a Soul whose offer is open: that offer is the one to accept; none
   }
   assert.equal(invitationFrom([invited(40, rook)], rowsOf(conv(40, rook, ivy)), mine, rook), null, 'already in it');
   assert.equal(invitationFrom([invited(40, rook)], rowsOf(), mine, rook), null, 'gone from the copy: over');
+  // not in a copy still syncing: the one told of within its open time
+  const fresh = { ...invited(40, rook), open_s: 60 }, told = { toldAt: () => 1000 };
+  assert.equal(invitationFrom([fresh], rowsOf(), mine, rook, { ...told, now: 1000 + 59_000 }), id(40));
+  assert.equal(invitationFrom([fresh], rowsOf(), mine, rook, { ...told, now: 1000 + 61_000 }), null, 'past its open time');
+  assert.equal(invitationFrom([fresh, { kind: 'activity', what: 'ended', activity: id(40) }], rowsOf(), mine, rook, { ...told, now: 2000 }), null, 'in it, and it ended');
+  assert.equal(invitationFrom([fresh], rowsOf(), mine, rook, { ...told, now: 2000, seen: (c) => c === id(40) }), null, 'in the copy once, gone since: withdrawn');
   // two offers from the same Soul: the newest
   assert.equal(invitationFrom([invited(40, rook), invited(41, rook)], rowsOf(conv(40, rook), conv(41, rook)), mine, rook), id(41));
 });
@@ -30,12 +36,14 @@ test('earlier is the world\'s order of its nodes, by number, not by text', () =>
   assert.equal(earlier(id(10), id(10)), false);
 });
 
-test('an own offer is found in the copy once there, kept to its id, and let go once another joins it', () => {
+test('an own offer is found in the copy once there and kept to its id', () => {
   const mine = [ivySoul, ivy], rec = { to: rook, before: [id(30)] };
   assert.equal(ownOffer(rowsOf(conv(30, ivy)), mine, rec), null, 'one there before it was sent is not it');
   assert.equal(ownOffer(rowsOf(conv(30, ivy), conv(31, ivy)), mine, rec), id(31));
+  assert.equal(ownOffer(rowsOf(conv(31, rook, ivy)), mine, rec), null, 'one another opened is not it');
   assert.equal(ownOffer(rowsOf(conv(31, ivy)), mine, rec, new Set([id(31)])), null, 'another own offer\'s');
-  assert.equal(ownOffer(rowsOf(conv(31, ivy, rook)), mine, { ...rec, seen: id(31) }), null, 'joined: open no more');
+  assert.equal(ownOffer(rowsOf(conv(31, ivy, rook)), mine, { ...rec, seen: id(31) }), id(31), 'joined, still its own');
+  assert.equal(ownOffer(rowsOf(), mine, { ...rec, seen: id(31) }), null, 'gone');
 });
 
 // Both clients read the same copy; each was told of the other's offer. Ivy offered first (node 10), Rook second (11).
@@ -48,16 +56,21 @@ const crossed = (ivyN, rookN) => {
 
 test('two offers that crossed end as one conversation, the earlier: the later\'s Soul joins it and takes its own back', () => {
   const { ivySide, rookSide } = crossed(10, 11);
-  assert.deepEqual(ivySide.mend, [], 'the earlier offer stays: its Soul does nothing');
-  assert.deepEqual(ivySide.keep, [], 'and stops watching it');
+  assert.deepEqual(ivySide.mend, [], 'the earlier offer stays: its Soul sends nothing');
+  assert.deepEqual(ivySide.keep, [{ to: rook, before: [], at: 1000, seen: id(10) }], 'and watches it');
   assert.deepEqual(rookSide.mend, [{ accept: id(10), leave: id(11), from: ivy }]);
+  assert.deepEqual(rookSide.keep, [], 'mended: done with');
   // the other order, and numbers whose text sorts the other way: the same rule, the other side mends
   const other = crossed(100, 99);
   assert.deepEqual(other.ivySide.mend, [{ accept: id(99), leave: id(100), from: rook }]);
   assert.deepEqual(other.rookSide.mend, []);
-  // run again on either side's result, nothing more is sent: exactly one accept between them
-  const all = [...crossed(10, 11).ivySide.mend, ...crossed(10, 11).rookSide.mend];
-  assert.equal(all.length, 1);
+  // exactly one accept between them
+  assert.equal([...crossed(10, 11).ivySide.mend, ...crossed(10, 11).rookSide.mend].length, 1);
+  // once Rook has joined Ivy's (his own gone or not yet), Ivy is told hers was the earlier, once, and lets it go
+  for (const rows of [rowsOf(conv(10, ivy, rook)), rowsOf(conv(10, ivy, rook), conv(11, rook))]) {
+    const told = crossings({ logged: [invited(11, rook)], rows, mine: [ivySoul, ivy], offers: [{ to: rook, before: [], seen: id(10) }] });
+    assert.deepEqual(told, { mend: [], held: [{ kept: id(10), other: id(11), from: rook }], keep: [] });
+  }
 });
 
 test('an own offer not crossed is watched until it is seen and answered, and an unseen one not past its time', () => {
@@ -68,6 +81,8 @@ test('an own offer not crossed is watched until it is seen and answered, and an 
   assert.deepEqual(crossings({ logged: [], rows: rowsOf(), mine, offers: [rec], now: UNSEEN_MS + 1 }).keep, []);
   // in the copy, no invitation back: kept with its id
   assert.deepEqual(crossings({ logged: [], rows: rowsOf(conv(20, ivy)), mine, offers: [rec], now: 5 }).keep, [{ ...rec, seen: id(20) }]);
-  // Rook accepted it: done with
-  assert.deepEqual(crossings({ logged: [], rows: rowsOf(conv(20, ivy, rook)), mine, offers: [{ ...rec, seen: id(20) }], now: 5 }), { mend: [], keep: [] });
+  // Rook accepted it, with no offer of his own: done with, nothing told
+  assert.deepEqual(crossings({ logged: [], rows: rowsOf(conv(20, ivy, rook)), mine, offers: [{ ...rec, seen: id(20) }], now: 5 }), { mend: [], held: [], keep: [] });
+  // an earlier invitation from Rook does not make it a crossing
+  assert.deepEqual(crossings({ logged: [invited(5, rook)], rows: rowsOf(conv(20, ivy, rook)), mine, offers: [{ ...rec, seen: id(20) }], now: 5 }).held, []);
 });
