@@ -193,7 +193,7 @@ import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from 
 import { mapOf } from '../home/map.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
-import { CURRENT_MS, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
+import { CURRENT_MS, SEEN_OFFERED, candidateOf, canOf, isCurrent, judge, notLookedUp, sift, withLinks } from '../check/check.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
@@ -2139,16 +2139,17 @@ function verdicts(candidates) {
 
 /**
  * souls#8005: whether form `form` on thing `id` may apply now, for what a member is offered to use: false only on the
- * rules' definite `no` on a copy that is followed (no gap, not stale), as `act`'s own check would stop it (lights on
- * refuse `switch_on`); null when the client cannot tell. Each verdict once per call.
+ * rules' definite `no` on a copy that is followed (no gap, not stale): a field (lights on refuse `switch_on`) or a link
+ * the copy holds (`SEEN_OFFERED`: a notice tied to its place refuses `post`); null when the client cannot tell. Each
+ * verdict once per call.
  */
 function appliesNow() {
   const age = ageNow();
   if (age.gap || age.stale) return () => null;
-  const kinds = heldKinds(), state = heldState(kinds), seen = new Map();
+  const kinds = heldKinds(), state = heldState(kinds), rows = rowsOf(copy), seen = new Map();
   return (id, form) => {
     const k = `${id} ${form}`;
-    if (!seen.has(k)) seen.set(k, judge(wire.rules_decide, { verb: form, this: id, form }, { kinds, state, asker: { sees: [] } }).verdict === 'no' ? false : null);
+    if (!seen.has(k)) seen.set(k, judge(wire.rules_decide, { verb: form, this: id, form }, { kinds, state: withLinks(state, id, rows.get(id)?.linked), asker: { sees: [] }, seen: SEEN_OFFERED }).verdict === 'no' ? false : null);
     return seen.get(k);
   };
 }

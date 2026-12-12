@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { judge } from '../check/check.mjs';
+import { SEEN_OFFERED, judge, withLinks } from '../check/check.mjs';
 import { actWords, argDefault, argDefaults, offersOf, useCommand } from '../check/offers.mjs';
 import { arrivesBy, requestOf } from '../cli/souls.mjs';
 import { ACT_WAIT_LONGEST_MS, ACT_WAIT_MS, joinStepMs } from '../cli/act-wait.mjs';
@@ -460,9 +460,9 @@ test('souls#8005: a guest is offered what applies now: lights on offer switch_of
   const entryOf = (r) => (r ? lk[r.entry ?? r.kind] : null);
   const ctx = { ...partyCtx(rows), kinds: lk, entryOf, at: placer(rows, (k) => rows.get(k)?.slot ?? null, entryOf) };
   // the rules' verdict on the copy's state, as the daemon's `appliesNow` asks it: false only on a definite no
-  const appliesOn = (on) => (thing, form) => {
-    const state = { actor: me, nodes: { [me]: {}, [lights]: { kind: LIGHTS.kind, fields: { on }, links: {} }, [notice]: { kind: NOTICE.kind, fields: {}, links: {} } } };
-    return judge(decide, { verb: form, this: thing, form }, { kinds: lk, state, asker: { sees: [] } }).verdict === 'no' ? false : null;
+  const appliesOn = (on, at = rows) => (thing, form) => {
+    const state = { actor: me, nodes: { [me]: {}, [lights]: { kind: LIGHTS.kind, fields: { on } }, [notice]: { kind: NOTICE.kind, fields: {} } } };
+    return judge(decide, { verb: form, this: thing, form }, { kinds: lk, state: withLinks(state, thing, at.get(thing)?.linked), asker: { sees: [] }, seen: SEEN_OFFERED }).verdict === 'no' ? false : null;
   };
   const lit = usesNear(rows, party, { ...ctx, applies: appliesOn(true) });
   assert.deepEqual(lit, [
@@ -477,6 +477,9 @@ test('souls#8005: a guest is offered what applies now: lights on offer switch_of
   // the world's own words for a kind name an untitled thing first (field 110, on the root)
   const said = new Map([...rows].map(([k, r]) => [k, k === ground ? Object.defineProperty({ ...r }, 'kindWords', { value: new Map([['eden:calendar_entry', ['notice']]]) }) : r]));
   assert.equal(usesNear(said, party, { ...ctx, applies: appliesOn(true) })[0].name, 'notice');
+  // a notice tied to its place (an event's, the copy holds its `place` link) is not posted on again: its next form is
+  const tied = new Map([...rows].map(([k, r]) => [k, k === notice ? Object.defineProperty({ ...r }, 'linked', { value: { 'eden:place': [party] } }) : r]));
+  assert.equal(usesNear(tied, party, { ...ctx, applies: appliesOn(true, tied) })[0].act, `act show_interest:${notice}`);
   // the join's own answer says the same
   const plan = joinPlan(rows, { activity: party }, { ...ctx, applies: appliesOn(true) });
   const d = recorder((r) => (r.op === 'join' ? { ok: true, ...plan } : { ok: true, phase: 'done', sequence: 7 }));
