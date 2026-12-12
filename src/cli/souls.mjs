@@ -260,7 +260,7 @@ import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
 import { clientUpdate, clientVersions, keptStanding, listenerCheck, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
 import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
-import { joinSteps, openSteps } from '../together/join.mjs';
+import { joinOfAct, joinSteps, openSteps } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
 import { helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
@@ -1131,6 +1131,13 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         early: req.op === 'act' && !(req.acts ?? []).some((a) => /^for=\d+$/.test(String(a))) }) : await ask(req, ms);
       // First day (28 Nov): seated or lying, an act waited for rises first by itself, once (riseFirst).
       if (asked.wait && !asked.exact && req.op === 'act') answer = await riseFirst(ask, req, answer, { ms: actWaitMs(req) });
+      // souls#7903: `act join:<id>` on a thing `to_join` lists is its `join` command (`leave:<id>`, `leave`), run in its
+      // place; the answer names the command it ran (`as`)
+      const asJoin = asked.exact ? null : joinOfAct(req, answer);
+      if (asJoin) {
+        const j = await joinSteps((r) => ask(r, ms), asJoin, async (r, o = {}) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(asJoin, r), mail: false, ...o }));
+        answer = j && typeof j === 'object' ? { ...j, as: answer.try.command } : j;
+      }
       // #5067: a put refused out of reach that names where it would be admitted carries the crew there and asks again.
       if (asked.wait && req.op === 'carry') answer = await goOn(answer, ended);
       if (asked.wait && req.op === 'carry') answer = await putFromAdmitted(answer, req, async (r) => actEnd(ask, await ask(r, ms), { ms: actWaitMs(r), mail: false }));

@@ -100,7 +100,7 @@ after(async () => {
 
 const placed = (answer) => { assert.equal(answer.ok, true, JSON.stringify(answer)); return Object.values(answer.names)[0]; };
 
-test('what to_join lists for a thing with roles is joinable by the commands it gives; act join:<id> tries the join command', async () => {
+test('what to_join lists for a thing with roles is joinable by the commands it gives; act join:<id> runs the join command', async () => {
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
   const table = placed(cli(GOD, godHome, ['place', 'eden:chess_table', '--in', ground.id, '--at', '6,0,6']));
   assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
@@ -109,12 +109,16 @@ test('what to_join lists for a thing with roles is joinable by the commands it g
   const cmds = [...String(line).matchAll(/`(join [^`]+)`/g)].map((m) => m[1]);
   assert.ok(cmds.length > 0, `to_join gives its commands: ${line}`);
 
-  // `act join:<id>` is not one of them: refused by name, nothing sent, and its try is the first command to_join gives.
-  const wrong = cli(SOULS, soulHome, ['act', `join:${table}`]);
-  assert.equal(wrong.ok, false);
-  assert.equal(wrong.wrong, 'act-not-offered', JSON.stringify(wrong));
-  assert.equal(wrong.try?.command, `join ${table}`, JSON.stringify(wrong.try));
-  assert.ok(cmds.includes(wrong.try.command), `the try is a command to_join gives: ${cmds}`);
+  // souls#7903: `act join:<id>` runs the first command to_join gives in its place, and names it (`as`); `act
+  // leave:<id>` likewise leaves.
+  const asAct = cli(SOULS, soulHome, ['act', `join:${table}`, '--wait']);
+  assert.equal(asAct.ok, true, JSON.stringify(asAct).slice(0, 400));
+  assert.equal(asAct.as, `join ${table}`, JSON.stringify(asAct).slice(0, 400));
+  assert.ok(cmds.includes(asAct.as), `the command run is one to_join gives: ${cmds}`);
+  await waitFor(() => (cli(SOULS, soulHome, ['look']).to_join ?? []).some((l) => String(l).startsWith('you are the') && String(l).includes(table)), 15_000);
+  const left = cli(SOULS, soulHome, ['act', `leave:${table}`, '--wait']);
+  assert.deepEqual([left.ok, left.as], [true, `leave ${table}`], JSON.stringify(left).slice(0, 400));
+  await waitFor(() => (cli(SOULS, soulHome, ['look']).to_join ?? []).some((l) => String(l).includes('has free places') && String(l).includes(table)), 15_000);
 
   // Each command to_join gives joins, and leave leaves.
   for (const cmd of cmds) {

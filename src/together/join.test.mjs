@@ -15,7 +15,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
-import { HOLD_WAIT, WORLD_RUN_NEXT, busyIn, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { HOLD_WAIT, WORLD_RUN_NEXT, busyIn, joinOfAct, talkText, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -292,7 +292,7 @@ test('#5673: look offers the lecture\'s roles with their free places and the exa
   assert.equal(toJoinLines(openNear(busy, roleCtx(busy)), [], { nameOf: (k) => busy.get(k)?.name ?? k })[0],
     `the hall lecture (${talk}, 7.2 m, announced (phase), speaker Ada, listener Bo) has free places: listener (3). Joining walks you to your place and you stay until you send \`leave ${talk}\`: \`join ${talk}\``);
   const bos = roleCtx(busy, bo, [id(103), bo]);
-  assert.equal(toJoinLines(openNear(busy, bos), [], { nameOf })[0], `you are the listener at the hall lecture (${talk}, announced (phase), speaker Ada, listener Bo): stay as long as you like; to go: \`leave ${talk}\``);
+  assert.equal(toJoinLines(openNear(busy, bos), [], { nameOf })[0], `you are the listener at the hall lecture (${talk}, announced (phase), speaker Ada, listener Bo): stay as long as you like; Ada is here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${talk}\``);
 });
 
 // souls#6867: a band's `look` line names what its record publishes to everyone, as `find` words it: the tune it holds
@@ -313,13 +313,13 @@ test('#6867: a member\'s and a bystander\'s look name the band\'s tune while it 
   };
   // the leader called night_train and counted in: the record holds the tune (field 28) and playing (29)
   const playing = bandOf({ 28: 'eden:night_train', 29: true });
-  assert.equal(playing.member, `you are the player at the band (${band}, night_train (tune), playing, leader Ada, player Bo): stay as long as you like; to go: \`leave ${band}\``);
+  assert.equal(playing.member, `you are the player at the band (${band}, night_train (tune), playing, leader Ada, player Bo): stay as long as you like; Ada is here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${band}\``);
   assert.match(playing.bystander, new RegExp(`^the band \\(${band}, 3 m, night_train \\(tune\\), playing, leader Ada, player Bo\\) has free places: `));
   // the tune ended: the world sets playing false and the tune back to its default, `none` (souls#6878): neither line
   // says playing or names a tune
   const stopped = bandOf({ 28: 'eden:none', 29: false });
   for (const line of [stopped.member, stopped.bystander]) assert.doesNotMatch(line, /playing|tune|none/, line);
-  assert.equal(stopped.member, `you are the player at the band (${band}, leader Ada, player Bo): stay as long as you like; to go: \`leave ${band}\``);
+  assert.equal(stopped.member, `you are the player at the band (${band}, leader Ada, player Bo): stay as long as you like; Ada is here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${band}\``);
   // an enum at another default is still named (the lecture's `announced (phase)` above)
 });
 
@@ -356,6 +356,43 @@ test('#5673: join plans the form of the role asked, any takes a role nobody depe
   const mineS = hall({ 'eden:speaker': [me] });
   assert.deepEqual(joinPlan(mineS, { activity: talk, leave: true }, roleCtx(mineS)).act, [`step_down:${talk}`]);
   assert.deepEqual(joinPlan(rows, { activity: talk, leave: true }, ctx), { code: 'not-joined', detail: `you hold no place at the hall lecture (${talk}): \`look\`` });
+});
+
+// souls#7903: a member of a thing with roles is told the other Souls there can be talked to, and how: on `look` (the
+// member lines above) and in the join's own answer, beside its one `next`.
+test('souls#7903: a join where other Souls hold places names them, with the command to talk; alone, nothing', async () => {
+  const busy = hall({ 'eden:speaker': [ada], 'eden:listener': [bo] }, [[bo, benchL, 1]]);
+  const plan = joinPlan(busy, { activity: talk }, roleCtx(busy));
+  assert.deepEqual(plan.talk, ['Ada', 'Bo']);
+  const d = recorder((r) => (r.op === 'join' ? { ok: true, ...plan } : { ok: true, phase: 'done', sequence: 7 }));
+  const j = await joinSteps(d.ask, { activity: talk }, d.end);
+  assert.equal(j.talk, 'Ada and Bo are here with you, to talk to: `converse start Ada "<words>"`');
+  assert.equal(j.next, 'you are the listener: hold `wait` as long as you stay', 'next stays the one command');
+  assert.equal(joinPlan(hall(), { activity: talk }, roleCtx(hall())).talk, undefined, 'nobody there: no talk');
+  // a thing that holds a role (a frame on a bench) is no one to talk to
+  const things = hall({ 'eden:speaker': [frame] });
+  assert.equal(joinPlan(things, { activity: talk }, roleCtx(things)).talk, undefined);
+});
+
+test('souls#7903: the talk line names a few, counts the rest, and quotes a name with a space', () => {
+  assert.equal(talkText([]), null);
+  assert.equal(talkText(['Ivy']), 'Ivy is here with you, to talk to: `converse start Ivy "<words>"`');
+  assert.equal(talkText(['Old Tom', 'Ivy']), 'Old Tom and Ivy are here with you, to talk to: `converse start "Old Tom" "<words>"`');
+  assert.match(talkText(['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7', 'A8']), /^A1, A2, A3, A4, A5, A6 and 2 more are here with you/);
+});
+
+// souls#7903: `act join:<id>` on a thing `to_join` lists was refused with the command in its try; `act` now runs that
+// command in its place (souls.mjs), when it is the one act asked and nothing was sent.
+test('souls#7903: act join:<id> or leave:<id>, refused as the join command, is that command', () => {
+  const refused = { ok: false, code: 'bad_input', phase: 'refused', wrong: 'act-not-offered', sent: false, try: { command: `join ${talk}`, name: 'hall lecture' } };
+  assert.deepEqual(joinOfAct({ op: 'act', acts: [`join:${talk}`] }, refused), { op: 'join', activity: talk });
+  assert.deepEqual(joinOfAct({ op: 'act', acts: ['join:hall lecture'] }, refused), { op: 'join', activity: talk }, 'by name, as the check found it');
+  assert.deepEqual(joinOfAct({ op: 'act', acts: [`leave:${talk}`, 'for=30'] }, { ...refused, try: { command: `leave ${talk}` } }), { op: 'join', activity: talk, leave: true });
+  assert.equal(joinOfAct({ op: 'act', acts: [`join:${talk}`, 'wave'] }, refused), null, 'one of several acts: refused as before');
+  assert.equal(joinOfAct({ op: 'act', acts: [`sit:${talk}`] }, refused), null, 'another verb');
+  assert.equal(joinOfAct({ op: 'act', acts: [`join:${talk}`] }, { ...refused, sent: true }), null, 'sent: the world answered');
+  assert.equal(joinOfAct({ op: 'act', acts: [`join:${talk}`] }, { ...refused, try: { act: `sit:${talk}` } }), null, 'a thing with no roles: its own offer');
+  assert.equal(joinOfAct({ op: 'join', activity: talk }, refused), null);
 });
 
 test('#5673: join and leave send the one form, waited for to its end; a seat taken on the way is asked once more', async () => {
@@ -635,8 +672,8 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
   assert.equal(lineOf(two), `the hall panel (${panel}, 7.2 m, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy, Bo has the floor) has free places: speaker (2), listener (2). ${stays}: \`join ${panel} speaker\` or \`join ${panel}\``);
   assert.deepEqual(joinPlan(two.rows, { activity: panel, place: 'speaker' }, two.ctx()).act, [`take_a_place:${panel}`, 'place=place_3'], 'a third speaker gets the next free place');
   // each speaker's own line says who has the floor
-  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), you have the floor: stay as long as you like; to go: \`leave ${panel}\``);
-  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), Bo has the floor: stay as long as you like; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(bo, [id(103), bo])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), you have the floor: stay as long as you like; Ada and Cy are here with you, to talk to: \`converse start Ada "<words>"\`; to go: \`leave ${panel}\``);
+  assert.equal(lineOf(two, two.ctx(ada, [id(102), ada])), `you are the speaker at the hall panel (${panel}, announced (phase), speakers Ada and Bo, listener rack frame 1, moderator Cy), Bo has the floor: stay as long as you like; Bo and Cy are here with you, to talk to: \`converse start Bo "<words>"\`; to go: \`leave ${panel}\``);
   // four speakers: the place is refused naming each of them
   const four = panelOf(PANEL, { 'eden:speaker': [ada, bo, cy, frame2] }, [[ada, 1], [bo, 2], [cy, 3], [frame2, 4]]);
   assert.match(lineOf(four), new RegExp(`, speakers Ada, Bo, Cy and rack frame 2, the floor is open\\) has free places: listener \\(4\\), moderator\\.`));
@@ -895,7 +932,7 @@ test('souls#6490 A2, A3: look reads a game\'s stage, its winner and each side\'s
     const said = `over (phase), side_a (winner), ${target} (side_a_score), ${9 % target} (side_b_score)`;
     const seen = at(over);
     assert.ok(seen.startsWith(`the ${word} (${tid}, `) && seen.includes(` m, ${said}, side_a Ada, side_b Bo) has free places: side_a (${most - 1}), side_b (${most - 1}). `) && seen.endsWith(`\`join ${tid}\``), seen);
-    assert.equal(at(over, ada), `you are the side_a at the ${word} (${tid}, ${said}, side_a Ada, side_b Bo): stay as long as you like; to go: \`leave ${tid}\``);
+    assert.equal(at(over, ada), `you are the side_a at the ${word} (${tid}, ${said}, side_a Ada, side_b Bo): stay as long as you like; Bo is here with you, to talk to: \`converse start Bo "<words>"\`; to go: \`leave ${tid}\``);
     // A new game: every field at its default again (a field never written reads as its default); a winner of `none`
     // says nothing, as any enum at its `none` default (souls#6867)
     const fresh = 'playing \\(phase\\), 0 \\(side_a_score\\), 0 \\(side_b_score\\)';
