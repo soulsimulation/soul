@@ -107,3 +107,23 @@ test('souls#7175: a mail line carries what its words name, ready to send', () =>
   assert.equal('meant' in mailLine({ id: 'm_3', text: 'hello', at: 6, meant: [] }), false);
   assert.equal(mailLine({ id: 'm_2', text: 'sit on the bench', at: 5, meant }).try, 'act <act> --for m_2, or ack m_2 "<reply>" --close done|failed', 'still its command (souls#7174)');
 });
+
+test('souls#7921: a turn that came to this Soul is a member line with its command, which `next` queues and hands once, as a word said to it', async () => {
+  const { NextQueue } = await import('./next-queue.mjs');
+  const { unchargedWhy } = await import('../wake/turns.mjs');
+  const thing = `${'ab'.repeat(16)}-90`;
+  const l = lineOf({ kind: 'turn', what: 'your-turn', thing, name: 'chess table', role: 'black', yours: `yours to send here: move_black, resign_black (\`act <verb>:${thing}\`)`, note: 'your turn' });
+  assert.deepEqual(l, { kind: 'member', what: 'your-turn', activity: thing, name: 'chess table', role: 'black', yours: `yours to send here: move_black, resign_black (\`act <verb>:${thing}\`)`,
+    note: 'your turn', untrusted: true, try: 'your turn: send one of yours now (the commands are in yours)' });
+  assert.equal(needsTurn(l), true);
+  assert.ok(STREAM_ALL.includes(l.kind), 'a default stream (every kind, the lines that need a turn) prints it');
+  // a card table's turn (a link passed round, souls#6485) has no acts named: look first
+  assert.match(lineOf({ kind: 'turn', what: 'your-turn', thing, note: 'your turn' }).try, /^your turn: `look`, then send your move at /);
+  const q = new NextQueue();
+  assert.equal(q.add(l, 0), true);
+  const handed = q.hand(1);
+  assert.equal(handed.length, 1);
+  assert.equal(handed[0].what, 'your-turn');
+  assert.deepEqual(q.hand(2), [], 'handed once');
+  assert.equal(unchargedWhy([l]), 'its turn in a game');
+});

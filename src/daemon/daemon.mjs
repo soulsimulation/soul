@@ -197,7 +197,7 @@ import { CURRENT_MS, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } f
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
-import { afarFor, afarOf, satInOf } from './afar.mjs';
+import { ACT_ENDED_ENTRY, afarFor, afarOf, satInOf } from './afar.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
 import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
@@ -212,7 +212,7 @@ import { feederFor } from '../memory/feeder.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
-import { JOIN_NEAR_M, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
@@ -1663,9 +1663,13 @@ function onEntry(e, raw = null) {
   entrySeq = Math.max(entrySeq, Number(e.sequence));
   // The version after an entry is its sequence and one (`replica::apply`). APPLY: its changes applied instead.
   if (APPLY_AUDIT && raw) heard(raw);
-  if (e.changes > 0) { owe(e.sequence + 1); if (!APPLY || !applyOrHold(raw)) { followWanted = true; followWhy = 'entry'; follow(); } }
+  if (e.changes > 0) { owe(e.sequence + 1); if (!APPLY || !applyOrHold(raw)) { followWanted = true; followWhy = 'entry'; follow(); } else turnsSoon(); }
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
+  // souls#7921: an act of another holder of a thing whose turn this Soul may hold ended: it may have passed the turn
+  // with no change this Soul hears (a game begun, a move), so the copy follows now, to at least this entry (a seal that
+  // lags the stream is followed again), and its turn is read at once
+  if (peers.size && events.some((ev) => ev.name === ACT_ENDED_ENTRY && e.actor !== ME && (peers.has(ANYONE) || peers.has(e.actor) || peers.has(String(ev.fields?.[1]))))) { owe(e.sequence + 1); followWanted = true; followWhy = 'turn'; follow(); }
   for (const ev of events) fire({ name: ev.name, fields: ev.fields, actor, toMe: Object.values(ev.fields).includes(ME), sequence: e.sequence });
   // 0.133: how far from its target a walk of mine ended (its end's field 7, mm), for that walk's receipt (`away_m`)
   for (const ev of events) {
@@ -1711,14 +1715,27 @@ function onEntry(e, raw = null) {
   if (events.length) remember([{ sequence: e.sequence, at: e.at, actor, events }]);
 }
 
-/** souls#6485: a `your turn` note when the copy shows this Soul newly holding a thing's turn (its `roles.now.floor` link). */
-let myTurns = new Set();
+/** souls#6485: a `your turn` note when the copy shows this Soul newly holding a thing's turn (its `roles.now.floor` link),
+ *  and (souls#7921) newly holding the turn of a role it holds (the role's `turn` field), with that role's own acts. The
+ *  note is a member line with its `try`, so it wakes `next` and `stream` as words said to this Soul do. */
+let myTurns = new Set(), turnsVersion = null, turnsDue = null, peers = new Set();
 function turnsSeen() {
-  const rows = rowsOf(copy), kinds = heldKinds();
-  const now = turnsHeld(rows, { mine: mineIn(rows), entryOf: (r) => kinds[r.entry ?? r.kind] ?? null });
-  for (const n of turnNotes(rows, myTurns, now)) note(n);
+  turnsVersion = copyVersion;
+  const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
+  const roles = roleTurnsHeld(rows, { mine, entryOf });
+  const now = new Set([...turnsHeld(rows, { mine, entryOf }), ...roles.keys()]);
+  const info = new Map([...roles].map(([id, t]) => [id, { role: t.role, ...(actsText(t.acts, id) ? { yours: actsText(t.acts, id) } : {}) }]));
+  for (const n of turnNotes(rows, myTurns, now, info)) note(n);
+  peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
 }
+/** souls#7921: a change the stream applied to the copy is read for turns a moment after it, once for a burst of them. */
+function turnsSoon() {
+  if (turnsDue) return;
+  turnsDue = setTimeout(() => { turnsDue = null; if (!syncing && copyVersion !== turnsVersion) turnsSeen(); }, TURNS_SOON_MS);
+  turnsDue.unref?.();
+}
+const TURNS_SOON_MS = 100;
 
 /** Heard utterances for an answer: the speaker's name from the copy beside its id. */
 const named = (rows, hs) => hs.map((e) => ({ ...e, ...(rows.get(e.from)?.name ? { name: rows.get(e.from).name } : {}) }));
@@ -3304,6 +3321,7 @@ function beat() {
   plans.tick();
   filterWakes(now);
   stateWakes();
+  if (signedIn && !syncing && copyVersion !== null && copyVersion !== turnsVersion) turnsSeen();
 }
 
 /** #5892: the calendar items' starts, read from the copy only while an unmarked `item` entry waits, once per version. */
