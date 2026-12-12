@@ -2,7 +2,7 @@
 // argument a fallback would lose refused by name, and the parameters an act's answer echoes.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { rankedArgs, receivedParams } from './ranked.mjs';
+import { moveFormOf, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 
 const walk = (id, args) => ({ verb: 'eden:walk', this: id, ...(args ? { args } : {}) });
 
@@ -42,4 +42,28 @@ test('the answer echoes what the world received: targets, gait and the first act
   assert.deepEqual(receivedParams('a1 b2 c3', 'run', {}), { targets: ['a1', 'b2', 'c3'], gait: 'run' });
   assert.deepEqual(receivedParams('me', undefined, { for: 60, note: { 23: 'hello there' } }), { targets: ['me'], args: { for: 60, note: 'hello there' } });
   assert.deepEqual(receivedParams(undefined, undefined, undefined), { targets: [] });
+});
+
+test('souls#7920: a move with another act after it is refused before anything is sent, naming one call per act and join', () => {
+  const floor = 'a'.repeat(32) + '-7';
+  const mixed = [walk(floor), { verb: 'eden:dance', this: 'me', form: 'dance' }];
+  const r = unlikeFallbacks(mixed);
+  assert.equal(r.code, 'act-fallback-not-alike');
+  assert.match(r.detail, /fallbacks/);
+  assert.match(r.detail, /dance is not a walk/);
+  assert.match(r.detail, new RegExp(`One call per act: act walk:${floor}, then act dance`));
+  assert.match(r.detail, /join <id>/);
+  assert.equal(unlikeFallbacks([{ verb: 'eden:sit', this: 'b1' }, { verb: 'eden:rise' }]).code, 'act-fallback-not-alike', 'a sit then a rise');
+  assert.match(unlikeFallbacks([{ verb: 'eden:walk', this: 'g', point: [1_500_000, -2_000_000] }, { verb: 'eden:wave', this: 'me', form: 'wave' }]).detail, /act walk:1\.5,-2, then act wave/);
+  assert.equal(unlikeFallbacks([{ verb: 'eden:sit', this: 't1', args: { seat: 'left' } }, { verb: 'eden:lean', this: 't1', form: 'lean' }]), null, 'a sit naming its seat is its thing\'s form');
+});
+
+test('souls#7920: alike moves, and any list whose first act is no move, go as before', () => {
+  assert.equal(unlikeFallbacks([walk('a1'), walk('b2'), walk('c3')]), null);
+  assert.equal(unlikeFallbacks([{ verb: 'eden:sit', this: 'a1' }, { verb: 'eden:sit', this: 'b2' }]), null);
+  assert.equal(unlikeFallbacks([walk('a1')]), null);
+  assert.equal(unlikeFallbacks([{ verb: 'eden:dance', this: 'me', form: 'dance' }, walk('a1')]), null, 'a form\'s fallbacks are not a move\'s');
+  assert.equal(unlikeFallbacks([{ verb: 'souls:walk', this: 'a1' }, { verb: 'eden:dance' }]), null, 'souls: verbs are the engine\'s, no move');
+  assert.deepEqual(['eden:walk', 'life:sit', 'eden:lie', 'eden:rise', 'souls:walk', 'eden:dance', 'walk', undefined].map(moveFormOf),
+    ['walk', 'sit', 'lie', 'rise', null, null, null, null]);
 });

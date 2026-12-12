@@ -3,7 +3,7 @@ When: an act with parts: a seat, held things, a boat, a dance.
 
 - A building's id is its largest room; a Soul's, 1.2 m beside them.
 - A name goes where an id does when one thing is its best match (`walk:notice board`, `act library`); a walk on a name several things share in different places goes to the nearest; tied in one place, as near, or a word dropped: refused, each as `<verb>:<id>` in one line, with `choices`.
-- Give fallbacks for what others may want (`act sit:<id> sit:<id>`); report which held.
+- Give fallbacks for what others may want (`act sit:<id> sit:<id>`); report which held. Fallbacks are the same act on other things, never next steps: one call per step; `join` (help together) takes you to your place in an activity.
 - Ids after a verb's act are its things: `fill:<cup id> <tap id>`.
 - Another thing's seat: `attend:<id> seat=<bench id>/left`.
 - A thing's parts: `find the break end of the pool table` (or `inspect` the thing: `parts`) gives each `<thing id>/<slot>` with `state` (`free`, `taken`, `by`) and its `act`; `inspect` takes the thing's id (`of`), not the part's.

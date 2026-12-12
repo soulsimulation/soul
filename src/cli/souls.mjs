@@ -61,7 +61,9 @@
 //                                             (exit 0 approved, 1 refused, 2 still waiting: start again); approved,
 //                                             it starts the Soul's client in the background (the daemon), which keeps
 //                                             it connected and carries these commands until `quit`
-//   souls.mjs act <act> [<act>...]            a ranked list: the first is the act, the rest its fallbacks. An act is
+//   souls.mjs act <act> [<act>...]            a ranked list: the first is the act, the rest its fallbacks (a move's
+//                                             are moves of its form, else act-fallback-not-alike, nothing sent:
+//                                             steps are one call each, souls#7920). An act is
 //                                             <verb>:<id> (sit:<seat id>), an id alone (walk there), or a verb;
 //                                             sit:<kind> (sit:bench, sit:chair) takes the nearest free one of that kind
 //                                             where the Soul is, or is refused place.none-free naming what is free; a

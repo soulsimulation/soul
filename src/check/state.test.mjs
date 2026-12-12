@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { encode } from '../history/day.mjs';
 import { rowsOf } from '../brief/copy.mjs';
-import { definedIn, kindsIn, stateOf } from './state.mjs';
+import { definedIn, kindsIn, listValue, stateOf } from './state.mjs';
 
 const scope = Uint8Array.from(Buffer.from('ab'.repeat(16), 'hex'));
 const kinds = { 'test:board': { state: { words: { n: 3, type: 'text', default: null }, count: { n: 4, type: 'int', default: 0 } } } };
@@ -144,4 +144,13 @@ test('G-late: with a memo, a walk reads again only the records a sync changed, a
   reads.length = 0;
   stateOf(copy, { ...kinds }, 'me', memo);
   assert.deepEqual(reads.sort(), ['a1', 'c3', 'r1']);
+});
+
+// souls#6488's rehearsal: two players at a chess table read its `pieces` through `inspect` as 32 empty objects (a
+// record is a map keyed 1, 2, … in the order of its entry's `of`) and played blind. Each record now reads by name.
+test('souls#6488: a list field reads each record by its field names, in the order of the entry\'s of', () => {
+  const def = { n: 31, type: 'list', most: 32, of: { square: { type: 'int' }, piece: { type: 'int' } }, key: 'square', default: [] };
+  assert.deepEqual(listValue(def, [new Map([[1, 12], [2, 1]]), new Map([[1n, 52n], [2n, 7n]])]), [{ square: 12, piece: 1 }, { square: 52, piece: 7 }]);
+  assert.deepEqual(listValue(def, []), []);
+  assert.deepEqual(JSON.parse(JSON.stringify(listValue(def, [new Map([[1, 0], [2, 4]])]))), [{ square: 0, piece: 4 }], 'shown in JSON, not as {}');
 });

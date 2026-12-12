@@ -134,7 +134,7 @@ test('A1: a host given the URL and a token lists the tools and uses each on the 
   assert.equal(look.room.name, 'room 1');
   const found = await tool('eden_find', { words: `item ${FIRST_ITEM + 7}` });
   assert.equal(found.found[0].name, `item ${FIRST_ITEM + 7}`);
-  const act = await tool('eden_act', { verbs: ['eden:sit', 'eden:lean'] });
+  const act = await tool('eden_act', { verbs: ['eden:sit', 'eden:sit'] });
   assert.equal(act.ok, true);
   assert.equal(act.sent, true);
   // soul#209: a sentence, spaces and all, said by the Soul's body; the world takes it.
@@ -186,7 +186,7 @@ test('A2: over 50 scripted calls, each tool\'s answer equals the thin command\'s
     await quiet();
     const pick = TOOLS[next(5)];
     const args = pick.op === 'find' ? { words: `item ${FIRST_ITEM + next(ITEMS)}`, ...(next(2) ? { limit: 1 + next(10) } : {}) }
-      : pick.op === 'act' ? { verbs: ['eden:sit', 'eden:lean'].slice(0, 1 + next(2)) }
+      : pick.op === 'act' ? { verbs: ['eden:sit', 'eden:sit'].slice(0, 1 + next(2)) }
         : pick.op === 'wait' ? { seconds: 0 } : {};
     const viaMcp = await tool(pick.name, args);
     const viaThin = thin(pick.argv(args));
