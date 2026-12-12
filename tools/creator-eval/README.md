@@ -39,6 +39,23 @@ Each run keeps its transcript, the world's, gateway's and directory's logs and `
 `<out>/<brief>-<n>/`; the battery writes `<out>/battery.json` (every record) and `<out>/battery.md` (the table).
 Measure on a quiet machine.
 
+## The street: helpers against one builder (soulsimulation/souls#6469)
+
+A sixth brief, `street` ("A street of four furnished cottages along one path."), marked `helpers: 3`, runs only when
+named (`--briefs street`), each repeat in two arms on worlds of their own:
+
+- `alone`: one agent builds all four cottages and the path.
+- `helpers`: the god is told it has three helpers. Each time its home gains a helper seat (`build claim <part> --area
+  ... --helper` answered, `helpers.json`), the harness starts that helper's session from the same Souls folder, its
+  commands ending `--creator <its seat>`; the god builds the fourth. Wall time runs from the god's start to the last
+  session's end.
+
+`--scripted` runs `street`, `street-god` and `street-helpers` from `scripted.json` (three plots of 14 by 18 m side by
+side, claimed, the god's fourth beside them; each helper draws its path to the shared edge first, which the world
+refuses, then just inside it). Writes `<out>/street.json` and `<out>/street.md`: both arms' rows, each session's start
+and wall time, helpers' refusals outside their claim, whether each claim holds one cottage, and the speed-up (the alone
+arm's mean wall time over the helpers arm's, with both token totals when the builders are live).
+
 ## What it records
 
 Per brief and repeat: agent calls, model turns, wall seconds (the agent's, from start to its last word), tokens in
