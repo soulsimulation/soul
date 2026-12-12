@@ -204,13 +204,14 @@ import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
 import { actWords, nearestOffers, offerNamed } from '../check/offers.mjs';
 import { answerOf, CODES as WRONG_FORMS } from '../check/wrong-form.mjs';
 import { Table } from '../reflex/reflex.mjs';
-import { STATE_CHANGED, Wakes } from '../wake/wake.mjs';
+import { STATE_CHANGED, Wakes, addressedWords } from '../wake/wake.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
 import { feederFor } from '../memory/feeder.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
+import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
@@ -485,7 +486,7 @@ function endLine(req, sequence) {
 }
 // souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
 const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
-const lineCtx = () => ({ name: givenName(), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded });
+const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded });
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
@@ -1720,6 +1721,8 @@ function onEntry(e, raw = null) {
  *  and (souls#7921) newly holding the turn of a role it holds (the role's `turn` field), with that role's own acts. The
  *  note is a member line with its `try`, so it wakes `next` and `stream` as words said to this Soul do. */
 let myTurns = new Set(), turnsVersion = null, turnsDue = null, peers = new Set();
+/** souls#7976: the things this Soul holds a role at but not the lead (`leadsWatched`), as `turnsSeen` last read them. */
+let myLeads = new Map();
 function turnsSeen() {
   turnsVersion = copyVersion;
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
@@ -1729,6 +1732,10 @@ function turnsSeen() {
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
+  // souls#7976: a thing this Soul holds a role at began (its lead role came to be held), showed something, or stopped
+  const leads = leadsWatched(rows, { mine, entryOf });
+  for (const n of leadNotes(rows, myLeads, leads)) note(n);
+  myLeads = leads;
 }
 /** souls#7921: a change the stream applied to the copy is read for turns a moment after it, once for a burst of them. */
 function turnsSoon() {
@@ -2811,14 +2818,16 @@ async function answer(req, conn = null) {
       const t = req.op === 'say' && (req.to !== undefined || req.gesture !== undefined) ? towardOf(req) : null;
       if (t?.code) return { ok: false, code: t.code, detail: t.detail, sent: false };
       const basis = shownVersion ?? state.cursor;
-      const { sequence, sent } = sendIntent([f.verb], { target: f.target, words: f.words, basis });
+      // souls#7976: words said to a Soul by name say its name, so each one wakes its listener, not only the first
+      const words = req.to !== undefined ? addressedWords(f.words, t?.to?.name) : f.words;
+      const { sequence, sent } = sendIntent([f.verb], { target: f.target, words, basis });
       // C26: the turn or gesture toward them goes after the words, as its own intent; its answer is its own.
       // souls#7943: but the plain turn of `--to` is not sent while an act of this Soul's is still going: as a new act
       // it would replace that one (a vote on its way ended `left`); a gesture asked for is sent as asked
       const keeps = t?.verb && req.gesture === undefined && going.length > 0;
       const toward = t ? { ...t.to, ...(t.verb && !keeps ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, args: t.args, basis }).sequence }
         : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : {}) }) } : null;
-      return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}) }, null, { now: true });
+      return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}), ...(words !== f.words ? { said: words } : {}) }, null, { now: true });
     }
     case 'inspect': return inspect(req);
     case 'upload': return upload(req);

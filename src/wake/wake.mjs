@@ -209,6 +209,13 @@ export function parseBudget({ hour, day }) {
 }
 
 /** Whether heard words say `name` as a whole word, in any case. */
+/** souls#7976: words said to `name` (`say --to`) as they are sent: with the name before them when they do not say it
+ *  already, so the one they are said to is called (`saysName`) by each line, not only the first. A name that is an id,
+ *  or none, leaves them as they are. */
+export function addressedWords(words, name) {
+  if (typeof words !== 'string' || !words.trim() || typeof name !== 'string' || !name.trim() || /^(s_)?[0-9a-f]{32}-\d+$/.test(name.trim()) || saysName(words, name)) return words;
+  return `${name.trim()}, ${words}`;
+}
 export function saysName(words, name) {
   if (typeof words !== 'string' || typeof name !== 'string' || !name.trim()) return false;
   const n = name.trim().toLowerCase(), w = words.toLowerCase();
