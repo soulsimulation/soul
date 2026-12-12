@@ -469,7 +469,7 @@ export async function homeCommand(home, command, args = [], options = {}) {
   if (command === 'default') return setDefault(home, args[0]);
   if (command === 'doctor') return doctorCommand(home, args, options.commands ? { commands: options.commands } : {});
   // souls#7207: the stub skill in the agent apps' skills folders, on the owner's yes.
-  if (command === 'skill') return skillCommand(home, args, { homedir: options.homedir ?? homedir() });
+  if (command === 'skill') return skillCommand(home, args, { homedir: options.homedir ?? homedir(), env: options.env ?? process.env });
   if (command === 'daemons') return daemons({ home });
   if (command === 'reap') return reap({ home });
   if (command === 'import') {

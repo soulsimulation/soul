@@ -18,7 +18,7 @@ this page proposed a three-way merge of owner edits; that was dropped on 8 Dec i
 
 | Layer | Where | Written by | Upgrade |
 |---|---|---|---|
-| The stub | `~/.claude/skills/souls/SKILL.md`, `~/.agents/skills/souls/SKILL.md` | `skill install`, on the owner's yes | never: its bytes never change |
+| The stub | `~/.claude/skills/souls/SKILL.md` (`$CLAUDE_CONFIG_DIR/skills/souls/SKILL.md` when that is set), `~/.agents/skills/souls/SKILL.md` | `skill install`, on the owner's yes | never: its bytes never change |
 | The shipped core | `.souls/bin/skill.md`, printed by `help skill` | the install | replaced whole |
 | The shipped pages | inside the client (`bin/eden.mjs`, `bin/client/**`), printed by `help <topic>` | the install | replaced whole |
 | The owner's notes | `~/souls/owner.md`, a plain file of theirs beside the home | the owner | never written |
