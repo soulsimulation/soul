@@ -204,7 +204,12 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(requestOf(['event', 'aa-3', 'market', '--when', '09:00', '--for', '240']).event, { into: 'aa-3', words: 'market', when: '09:00', minutes: 240 });
   assert.deepEqual(eventOps({ into: 'aa-3', words: 'market', start: 5, minutes: 2, at: [1, 0, 2] }),
     [{ op: 'place', name: 1, kind: 'eden:calendar_entry', in: 'aa-3', at: [1, 0, 2], fields: { 28: 5, 29: 120_000_005, 30: { words: 'market' } } }]);
-  for (const bad of [['aa-3', 'm'], ['aa-3', '', '--when', '09:00'], ['aa-3', 'm', '--when', '9am'], ['aa-3', 'm', '--when', '09:00', '--for', '0']]) {
+  // souls#7911: --place ties the entry to a thing: its place link, made in the same edit.
+  assert.deepEqual(requestOf(['event', 'aa-3', 'party', '--when', '09:00', '--place', 'aa-9']).event, { into: 'aa-3', words: 'party', when: '09:00', minutes: 60, place: 'aa-9' });
+  assert.deepEqual(eventOps({ into: 'aa-3', words: 'party', start: 5, minutes: 2, place: 'aa-9' }),
+    [{ op: 'place', name: 1, kind: 'eden:calendar_entry', in: 'aa-3', fields: { 28: 5, 29: 120_000_005, 30: { words: 'party' } } },
+      { op: 'link', name: 2, type: 'eden:place', ends: [1, 'aa-9'], owner: 0, bare: true }]);
+  for (const bad of [['aa-3', 'm'], ['aa-3', '', '--when', '09:00'], ['aa-3', 'm', '--when', '9am'], ['aa-3', 'm', '--when', '09:00', '--for', '0'], ['aa-3', 'm', '--when', '09:00', '--place']]) {
     assert.throws(() => requestOf(['event', ...bad]), (e) => e.code === 'usage', bad.join(' '));
   }
   // #3695: the world's verbs go to the daemon as words; it makes their sets on the world node from its copy.
