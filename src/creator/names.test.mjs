@@ -132,8 +132,8 @@ test('a file\'s about and place ops as rows, as apply-batch --dry-run resolves t
   assert.deepEqual(checkRows(world(), kinds, rows).breaks.filter((b) => b.error), []);
 });
 
-// souls#6904: rule 9, a title that replaces a name keeps the old name's words, as other names or in its description
-test('rule 9: a new title that drops words of the old name is advised with each word; kept as other names or a description, or a level above, it is not', () => {
+// souls#6904: rule 9, a title that replaces a name keeps the old name's words among its other names
+test('rule 9: a new title that drops words of the old name is advised with each word, also one kept only in its description; kept as other names, or a level above, it is not', () => {
   const rows = world();
   rows.set('r-2', row('r-2', 'Mimos hall (raised: notice board, coat hooks, study table)', 'eden:room', 'b-1', { scale: 'place' }));
   rows.set('k-1', row('k-1', 'kitchen-fridge-2', 'eden:fridge', 'r-1', { scale: 'thing' }));
@@ -143,8 +143,11 @@ test('rule 9: a new title that drops words of the old name is advised with each 
   assert.match(nine[0].advice, /loses raised, notice, board, coat, hooks, study, table/);
   assert.ok(!/mimos/.test(nine[0].advice.split('loses')[1]), 'its building\'s name is a level above, not a dropped word');
   assert.equal(dropped.ok, true, 'advice, not an error');
-  const kept = checkRows(rows, kinds, [{ i: 0, id: 'r-2', title: 'Entrance Hall', aliases: ['notice board', 'coat hooks'], what: 'Raised, with a study table.' }]);
+  const kept = checkRows(rows, kinds, [{ i: 0, id: 'r-2', title: 'Entrance Hall', aliases: ['notice board', 'coat hooks', 'raised study table'] }]);
   assert.deepEqual(kept.breaks.filter((b) => b.rule === 9), []);
+  // a description is read last by find: words kept only there are still advised
+  const described = checkRows(rows, kinds, [{ i: 0, id: 'r-2', title: 'Entrance Hall', aliases: ['notice board', 'coat hooks'], what: 'Raised, with a study table.' }]);
+  assert.match(described.breaks.find((b) => b.rule === 9).advice, /loses raised, study, table: keep each that names something with no row of its own among its other names/);
   // an import name kept among the other names keeps its words; its number and the kind's own name are not words lost
   assert.deepEqual(checkRows(rows, kinds, [{ i: 0, id: 'k-1', import: 'kitchen-fridge-2', title: 'tall fridge', aliases: ['kitchen-fridge-2'] }]).breaks.filter((b) => b.rule === 9), []);
   assert.match(checkRows(rows, kinds, [{ i: 0, id: 'k-1', title: 'tall fridge' }]).breaks.find((b) => b.rule === 9).advice, /loses kitchen$|loses kitchen:/);
@@ -155,7 +158,9 @@ test('rule 9: a new title that drops words of the old name is advised with each 
 test('help names says the two rules of souls#6904', () => {
   const page = pageText('names');
   assert.match(page, /common words for it/);
-  assert.match(page, /a title that replaces a name keeps every word of the old name that names something/);
+  assert.match(page, /a title that replaces a name keeps every word of the old name that names something with no row of its own among its other names/);
+  assert.match(page, /"merge": true/);
+  assert.match(page, /changed-since/);
 });
 
 test('the creator command takes help [<topic>] and names check [<file>]', () => {
