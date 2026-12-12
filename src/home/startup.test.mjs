@@ -76,6 +76,8 @@ for (const platform of ['darwin', 'linux', 'win32']) test(`${platform}: the star
 test('automation startup yes|no keeps the owner\'s answer, writes or removes the entry; the question is asked until answered', async () => {
   const home = newHome(['s_a']), calls = [], agentsDir = join(home, '..', 'LaunchAgents');
   const startup = { exec: fakeExec(calls), uid: 501, agentsDir, platform: 'darwin' };
+  assert.deepEqual(startupAsk(home), {}, 'souls#8014: no Soul with work of its own, nothing to ask');
+  setListening(join(home, 'souls', 's_a'), 'yes');
   assert.deepEqual(Object.keys(startupAsk(home)), ['startup']);
   assert.match(startupAsk(home).startup.ask, /start again by themselves when this computer starts/);
   const yes = await automationCommand(['startup', 'yes'], { home, env: { PATH: '/usr/bin' }, startup });

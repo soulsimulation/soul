@@ -489,9 +489,8 @@ function listening(home, named, args) {
   if (args.length === 0) return { ok: true, soul, answer: listeningOf(dir)?.answer ?? null, at: listeningOf(dir)?.at ?? null, offer: LISTENING_OFFER };
   if (args.length !== 1 || !['yes', 'no'].includes(args[0])) throw Object.assign(new Error('listening | listening yes | listening no: what your owner answered'), { code: 'listening-usage' });
   const kept = setListening(dir, args[0]);
-  // souls#7216: on yes, the question of starting with the computer, while the owner has not answered it.
-  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start your app\'s listener, as `help harness` says' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn',
-    ...(kept.answer === 'yes' ? startupAsk(home) : {}) };
+  // souls#8014: the question of starting with the computer is `pending`'s, never this answer's: it ended the first reply.
+  return { ok: true, soul, ...kept, next: kept.answer === 'yes' ? 'start your app\'s listener, as `help harness` says' : 'run `stream stop` if a stream runs; then `pending` at the start of each turn' };
 }
 
 /**
@@ -519,13 +518,33 @@ export const COMMAND_WORDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'next'
  * `--as <id>`). An explicit `--soul` (`--as`) wins. Anything else: the words as they came.
  */
 export function leadingSoul(words, souls) {
-  const [first, ...rest] = words;
-  if (first === undefined || first.startsWith('-') || COMMAND_WORDS.has(first)) return words;
+  const [given, ...rest] = words;
+  if (given === undefined || given.startsWith('-') || COMMAND_WORDS.has(given)) return words;
+  // souls#8014: written as the owner's line names it (`Milo: look`), the name with its colon or comma is the same.
+  const first = given.replace(/[:,]$/, '');
   const byId = souls.filter((s) => s.id === first);
   const found = byId.length ? byId : souls.filter((s) => typeof s.name === 'string' && s.name.toLowerCase() === first.toLowerCase());
   if (found.length !== 1) return words;
   const flag = rest[0] === 'history' ? '--as' : '--soul';
   return rest.includes(flag) ? rest : [...rest, flag, found[0].id];
+}
+
+/**
+ * souls#8014: `help skill` in a home with more than one Soul ends with their names and the one rule that picks one: the
+ * name the owner's line starts with (`Milo: …`), first in every command. A chat had read the core, sent `look`, and been
+ * refused `which-soul` before its first step; it learns the names here, before any command needs one.
+ */
+export function homeSoulsNote(souls) {
+  if (souls.length < 2) return '';
+  const names = souls.map((s) => (s.name && souls.filter((r) => r.name?.toLowerCase() === s.name.toLowerCase()).length === 1 ? s.name : s.id));
+  const one = names.find((n) => /^[A-Za-z][\w-]*$/.test(n)) ?? names[0];
+  return `\n## This computer's Souls\n\n${names.join(', ')}. Your owner's line names the one this chat runs (\`${one}: …\`): `
+    + `put that name first in every command, \`node ~/souls/soul.mjs ${one} look\`. A line that names none: ask which.\n`;
+}
+function skillFor(home) {
+  const tokens = home ? new Set(soulsWithTokens(home)) : new Set(), note = home ? homeSoulsNote(listSouls(home).filter((x) => tokens.has(x.id))) : '';
+  const core = skillText(home);
+  return withOwnerNotes(inShape(note ? `${core.replace(/\n*$/, '\n')}${note}` : core), home);
 }
 
 /**
@@ -557,7 +576,7 @@ export function help(home, named, topic) {
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageOf(topic);
   // souls#7207: `help skill` is the core, then the owner's notes (`~/souls/owner.md`).
-  if (page) return { ok: true, topic: page, text: page === 'skill' ? withOwnerNotes(inShape(skillText(home)), home) : inShape(pageText(page)) };
+  if (page) return { ok: true, topic: page, text: page === 'skill' ? skillFor(home) : inShape(pageText(page)) };
   // T6 of #5269: any other word is an activity's or a kind's name, and its entry's own how-to answers it.
   const howto = activityHelp(home, topic);
   if (howto) return howto;
@@ -954,7 +973,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     const page = pageOf(asked.topic);
     try {
       const home = page === 'skill' ? findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed }) : null;
-      process.stdout.write(page === 'skill' ? withOwnerNotes(inShape(skillText(home)), home) : inShape(pageText(page)));
+      process.stdout.write(page === 'skill' ? skillFor(home) : inShape(pageText(page)));
     } catch (e) { out({ ok: false, code: e.code, detail: e.message }); process.exit(1); }
     process.exit(0);
   }
@@ -1198,6 +1217,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (req.op === 'pending' && req.list && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
       // souls#7207: an owner not yet asked about the stub skill (a new home, or the first `pending` after an upgrade).
       if (req.op === 'pending' && req.list && answer && typeof answer === 'object') Object.assign(answer, skillOffer(home, homedir()));
+      // souls#8014: the question of starting with the computer, once per home, in `pending` alone.
+      if (req.op === 'pending' && req.list && answer && typeof answer === 'object') Object.assign(answer, startupAsk(home));
       const awayOn = req.quit && answer && typeof answer === 'object' ? awayServesOthers(home, soul) : null;
       if (awayOn) answer.away = awayOn;
       if (req.op === 'status' && answer && typeof answer === 'object') answer.client = clientVersions(home);

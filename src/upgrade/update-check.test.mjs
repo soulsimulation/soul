@@ -261,6 +261,19 @@ test('souls#6430 A1, A2: `pending` says a newer client is served (`update` with 
   serving = '1.1.0';
 });
 
+test('souls#8014: `listening yes` answers with no startup question; `pending` carries it, once a Soul has work of its own', async () => {
+  const home = await pendingHome('pending-startup', site);
+  serving = '1.0.0';
+  assert.equal('startup' in (await souls(home, 'pending')), false, 'no Soul with work of its own: nothing to start');
+  const yes = await souls(home, 'listening', 'yes');
+  assert.equal(yes.answer, 'yes');
+  assert.equal('startup' in yes, false, 'the reply to the owner\'s request carries no question of its own');
+  const later = await souls(home, 'pending');
+  assert.match(later.startup?.ask ?? '', /start again by themselves when this computer starts/);
+  assert.match(later.startup.how, /never in your reply to one/);
+  serving = '1.1.0';
+});
+
 test('souls#6430 A4: with the site unreachable, `pending` gives up on it within its 1.5 s check and says no update', async () => {
   // souls#7414: by the client's own act, not a process's wall time on a shared runner: the silent site never answers,
   // so `pending` answering at all is the client not waiting on it; the site sees the client close each connection it

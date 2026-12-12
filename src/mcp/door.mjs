@@ -15,6 +15,7 @@ import { LISTENING_OFFER, local, nextCommand, requestOf } from '../cli/souls.mjs
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { MOVED } from '../cli/rule.mjs';
+import { startupAsk } from '../home/startup.mjs';
 
 /** The background process's requests answered here in one call (the daemon's op, after the command's renames). */
 export const FAST_OPS = new Set(['act', 'look', 'find', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch', 'can',
@@ -64,6 +65,8 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
     } else answer = await ask(req, ms);
     // souls#6430: an owner not yet asked about live listening: `pending` says so, with the question to ask once.
     if (req.op === 'pending' && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
+    // souls#8014: the question of starting with the computer, in `pending` alone, as the command line has it.
+    if (req.op === 'pending' && answer && typeof answer === 'object') Object.assign(answer, startupAsk(home));
     if (asked.now !== undefined && answer && typeof answer === 'object') answer.now = await ask({ op: 'now', text: asked.now }, DAEMON_PATIENCE_MS);
     return { fast: true, answer: helped(answer) };
   } catch (e) {

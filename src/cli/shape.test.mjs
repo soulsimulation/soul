@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { guideText } from '../home/guide.mjs';
 import { FIRST_MESSAGE } from './help-text.mjs';
-import { leadingSoul, requestOf, soulFlagFirst } from './souls.mjs';
+import { homeSoulsNote, leadingSoul, requestOf, soulFlagFirst } from './souls.mjs';
 import { creatorStart } from '../../served/build.mjs';
 
 export const SHAPE = 'node ~/souls/soul.mjs';
@@ -50,6 +50,7 @@ const texts = () => [
   ...PAGES.map((p) => [`help ${p}`, pageText(p)]),
   ['the folder\'s note, one Soul', guideText([SOUL(1, 'Juniper')], SHAPE)],
   ['the folder\'s note, three Souls', guideText([SOUL(1, 'Juniper'), SOUL(2, 'Oriel'), SOUL(3, null)], SHAPE)],
+  ['help skill\'s note of two Souls', homeSoulsNote([SOUL(1, 'Juniper'), SOUL(2, 'Oriel')])],
   // souls#6421: the creator's start, which an agent may read alone (its size is held in tools/client-eval/budget.json)
   ['skills/creator.md, its start', creatorStart(readFileSync(join(client, 'skills/creator.md'), 'utf8'))],
 ];
@@ -121,6 +122,15 @@ test('A2: through the program, in a home with two Souls, the name first answers 
   assert.equal(run('listening', '--soul', 'Juniper').soul, JUNIPER);
   assert.equal(run('--soul', 'Juniper', 'listening').soul, JUNIPER, 'souls#7975: --soul in front');
   assert.equal(run('listening').code, 'which-soul', 'no name: which Soul, as today');
+  // souls#8014: the name as the owner's line writes it, with its colon (or a comma), names it too.
+  assert.equal(run('Juniper:', 'listening').soul, JUNIPER);
+  assert.equal(run('mira,', 'listening').soul, MIRA);
+  assert.equal(run('Bob:', 'listening').code, 'unknown-command', 'a name of no Soul here is no Soul');
+  // souls#8014: `help skill` names the home's Souls and the rule, so the first command already names its Soul.
+  const skill = spawnSync(process.execPath, [join(client, 'src/cli/souls.mjs'), 'help', 'skill'], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home }, encoding: 'utf8' }).stdout;
+  assert.match(skill, /\n## This computer's Souls\n\n(Mira, Juniper|Juniper, Mira)\. Your owner's line names the one this chat runs \(`(Mira|Juniper): …`\): put that name first in every command, `node \S*soul\.mjs (Mira|Juniper) look`\./);
+  assert.equal(homeSoulsNote([{ id: MIRA, name: 'Mira' }]), '', 'one Soul: the core alone, byte for byte');
+  assert.ok(skill.indexOf('\n## Help pages\n') < skill.indexOf('\n## This computer\'s Souls\n'), 'the core, then the note');
   assert.equal(run('bob', 'listening').code, 'unknown-command');
   // souls#6438: which Soul teaches the shape: the command as given, once with each Soul's name first.
   const which = run('look', '--fresh');
