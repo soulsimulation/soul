@@ -2,8 +2,16 @@
 // claude.ai) is given one connector address, `<origin>/w/<world>/mcp`, and nothing else. It finds this sign-in by
 // MCP's authorization rules (OAuth 2.1: protected-resource metadata, then the server's metadata, then dynamic client
 // registration and an authorization code with PKCE). The person's one step is the pairing they know: this page asks
-// the world's directory for a Soul (`/v1/pair/request`, as `eden.mjs pair` does), shows the link and the code, and
-// the person approves on the directory's own page, signed in there. No password or token is ever typed in chat.
+// the world's directory for a Soul (`/v1/pair/request`, as `eden.mjs pair` does), and the person approves on the
+// directory's own page, signed in there. No password or token is ever typed in chat.
+//
+// One screen (souls#7891): the app's GET asks the directory for a new Soul at once and sends the browser to the
+// directory's `/pair` with the way back here (`return`), and marks this browser with a cookie naming the request's
+// code (`__Host-souls-pair-<code>`, Secure, no Domain; on http loopback without the prefix). `/pair` on the same origin
+// sees the cookie and shows the one screen: the world, the Soul's name, one button; the owner's approval there sends
+// the browser back to `?wait=`, which hands the app its code. Without the cookie (a link opened on another browser or
+// device) `/pair` shows the code to match, and this browser's waiting page keeps the link and the code. The form's
+// POST and its waiting page are as before.
 //
 // The chat app never holds the Soul's token. The approval's Soul token stays here, sealed (AES-256-GCM) in
 // `connectors.json`; the app gets a token made for this endpoint: an access token bound to the world and this MCP
@@ -230,10 +238,19 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
     if (a.state !== null) u.searchParams.set('state', a.state);
     return u.href;
   };
+  /** souls#7891: the cookie that tells `/pair` this browser asked for `code`. `__Host-` (Secure, `Path=/`, no Domain):
+   *  no other host and no plain-http page can set it. On http (loopback only: a registered https site never is) it
+   *  goes without the prefix, and `/pair` reads that one only on loopback. Not HttpOnly: `/pair`'s script reads it. */
+  const browserMark = (origin, code) => (origin.startsWith('https:')
+    ? `__Host-souls-pair-${code}=1; Path=/; Max-Age=${ASK_LIVES_MS / 1000}; Secure; SameSite=Lax`
+    : `souls-pair-${code}=1; Path=/; Max-Age=${ASK_LIVES_MS / 1000}; SameSite=Lax`);
   const appName = (a) => `${a.client.n || 'A chat app'} (${new URL(a.redirect).host})`;
 
-  function waitingPage(res, origin, slug, id, a) {
-    const self = `${issuerOf(origin, slug)}/oauth/authorize?wait=${id}`;
+  function waitingPage(res, origin, slug, id, a, done) {
+    const self = `${issuerOf(origin, slug)}/oauth/authorize?wait=${id}${done ? '&done=1' : ''}`;
+    // souls#7891: back from the one screen, approved: no link and no code, only the way back to the app
+    if (done) return page(res, 200, 'Adding your Soul', `<p>Your Soul is being added to <b>${esc(slug)}</b>. This page goes back to ${esc(appName(a))} by itself.</p>
+<p><a href="${esc(self)}">Go on now</a></p>`, `1;url=${self}`);
     page(res, 200, 'Approve your Soul', `<p>${esc(appName(a))} asks to run a Soul in <b>${esc(slug)}</b>.</p>
 <p>Approve this chat app on the pairing page (/pair), not on the world's page. Open the link while signed in and check that the code matches:</p>
 <p><a class="button" href="${esc(a.link)}" target="_blank" rel="noopener noreferrer">Open the pairing page</a></p>
@@ -276,32 +293,25 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
         } else if (!got?.pending && typeof got?.token === 'string') {
           asks.delete(wait);
           const code = b64(randomBytes(32));
-          codes.set(b64(sha(code)), { token: got.token, initialName: a.initialName, clientId: a.clientId, redirect: a.redirect, challenge: a.challenge, slug, resource: a.resource, until: now() + CODE_LIVES_MS });
+          // souls#7891: the name the owner approved (the one screen lets them change it), else the form's
+          const initialName = typeof got.name === 'string' && got.name ? got.name : a.initialName;
+          codes.set(b64(sha(code)), { token: got.token, initialName, clientId: a.clientId, redirect: a.redirect, challenge: a.challenge, slug, resource: a.resource, until: now() + CODE_LIVES_MS });
           log('sign-in approved');
           res.writeHead(302, { location: back(a, { code }), 'cache-control': 'no-store' });
           return res.end();
         }
       }
-      return waitingPage(res, origin, slug, wait, a);
+      return waitingPage(res, origin, slug, wait, a, url.searchParams.get('done') === '1');
     }
     const p = req.method === 'POST' ? await bodyOf(req) : Object.fromEntries(url.searchParams);
     const { ask, error } = checkAsk(p, origin, slug);
     if (error) return page(res, 400, 'This sign-in cannot go on', `<p>${esc(error)}</p>`);
     const directory = directoryOf(slug);
     if (!directory) return page(res, 404, 'No such world', '<p>This address serves no world by that name.</p>');
-    if (req.method === 'GET') {
-      // The person names the Soul first; asking the directory is a POST, so opening the address asks for nothing.
-      const hidden = ['response_type', 'client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource']
-        .filter((k) => p[k] !== undefined).map((k) => `<input type="hidden" name="${k}" value="${esc(p[k])}">`).join('');
-      return page(res, 200, 'Run a Soul from your chat', `<p>${esc(appName(ask))} asks to run a Soul in <b>${esc(slug)}</b>.</p>
-<form method="post">${hidden}
-<p><label>A name for a new Soul<br><input name="name" maxlength="40" autocomplete="off"></label></p>
-<p><label>Or the id of a Soul you have (s_...); it leaves the agent it is with now<br><input name="soul" maxlength="90" autocomplete="off"></label></p>
-<button type="submit">Ask for my Soul</button></form>
-<p><small>Next, sign in on the pairing page (/pair) to approve this chat app. The world's page does not show this request. Nothing happens between your turns in the chat.</small></p>`);
-    }
-    const name = String(p.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
-    const soulId = String(p.soul ?? '').trim();
+    // souls#7891: the app's GET asks for a new Soul at once; the owner names it, or picks one of theirs, on /pair
+    const one = req.method === 'GET';
+    const name = one ? '' : String(p.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const soulId = one ? '' : String(p.soul ?? '').trim();
     const m = /^s_([0-9a-f]{32}-\d+)$/.exec(soulId);
     if (soulId && !m) return page(res, 400, 'That is not a Soul id', '<p>A Soul id looks like s_ followed by its number, as your page shows it. Go back and try again.</p>');
     const source = sourceOf(req, trusted), full = roomFor(source);
@@ -328,7 +338,16 @@ export function chatSignIn({ root, directoryOf, originOf, trustedProxies = [], l
     const a ={ ...ask, ...(!m && name ? { initialName: name } : {}), source, directory, secret, code: asked.code, link: new URL(asked.link, directory).href, interval: Math.max(POLL_FLOOR_S, asked.interval ?? POLL_FLOOR_S), polled: now(), until: now() + ASK_LIVES_MS };
     asks.set(id, a);
     log('sign-in asked');
-    res.writeHead(303, { location: `${issuerOf(origin, slug)}/oauth/authorize?wait=${id}`, 'cache-control': 'no-store' });
+    const waiting = `${issuerOf(origin, slug)}/oauth/authorize?wait=${id}`;
+    if (one) {
+      // souls#7891: to the one screen, this browser marked as the one that asked
+      const to = new URL(a.link);
+      to.searchParams.set('return', waiting);
+      const marked = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(a.code) ? { 'set-cookie': browserMark(origin, a.code) } : {};
+      res.writeHead(303, { location: to.href, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...marked });
+      return res.end();
+    }
+    res.writeHead(303, { location: waiting, 'cache-control': 'no-store' });
     res.end();
   }
 
