@@ -212,10 +212,11 @@ import { feederFor } from '../memory/feeder.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
+import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
-import { calendarItems, calendarOf, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
+import { calendarItems, calendarOf, calendarRow, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
@@ -1996,7 +1997,15 @@ function toJoinOf(rows, metres) {
   const runs = runAssemblies(rows);
   const cards = [...rows.values()].filter((r) => r.waits instanceof Map && from(r.id) <= 40 && entryOf(r)?.slots && !runs.has(r.id))
     .map((r) => ({ row: r, entry: entryOf(r), card: slotsCard(rows, r, entryOf(r), (id) => poses.get(id)?.slot ?? null, (k) => kinds[k]) }));
-  return toJoinLines(open, wantedNear(rows, cards, { metres: from, entryOf, kinds, claimed: claimedLoads(rows, at, entryOf) }), { nameOf: (id) => nameIn(rows, id, mine) });
+  // souls#7944: each thing with roles by its own name and what it is for; then the named gatherings on now too far to list
+  const lines = toJoinLines(toldApart(open, { rows, entryOf }), wantedNear(rows, cards, { metres: from, entryOf, kinds, claimed: claimedLoads(rows, at, entryOf) }), { nameOf: (id) => nameIn(rows, id, mine) });
+  return [...lines, ...onElsewhere(rows, { mine, metres: from, entryOf, on: calendarOnAt(rows, kinds) })];
+}
+
+/** souls#7944: the places the calendar items on now name, by id. */
+function calendarOnAt(rows, kinds) {
+  const clock = clockOf(copy), cal = calendarOf(copy), nowMs = Date.now();
+  return new Set(calendarItems(copy, kinds).map((i) => calendarRow(i, { rows, me: ME, clock, cal, nowMs })).filter((r) => r.phase === 'on' && r.placeId).map((r) => r.placeId));
 }
 
 /** The open activities `to_join` lists (`openNear`), `within` metres (`find`: anywhere). #5377: a crew whose goal slot
