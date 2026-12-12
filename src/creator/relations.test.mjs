@@ -207,3 +207,21 @@ test('place --in a thing with neither --at nor --slot takes its first free slot 
   world.nodes.push({ id: 'a-6', kind: 'souls:item', parent: 'a-3', slot: 2 }, { id: 'a-7', kind: 'souls:item', parent: 'a-3', slot: 3 });
   assert.deepEqual(refused('place', 'lamp', '--in', 'a-3').tried.map((t) => t.not), ['held', 'admits body', 'held', 'held']);
 });
+
+test('souls#7997: an event for a place with no --at stands beside it at a free spot, its link kept; --at is kept', async () => {
+  const { eventOps, eventRelation } = await import('./souls-god.mjs');
+  const e = requestOf(['event', 'g-1', 'party', '--when', '5us', '--place', 't-2']).event;
+  assert.deepEqual(eventRelation(e), { near: 't-2' });
+  const ops = eventOps({ ...e, start: 5 }), kind = ops[0].kind.replace(/@.*$/, '');
+  // the notice's own size, as the home's kinds give it (a 0.7 by 0.64 m board)
+  const world = { ...WORLD, entries: { ...WORLD.entries, [kind]: { kind, geometry: { bounds_mm: [700, 1120, 640] } } } };
+  const sent = resolve({ op: 'edit', ops }, eventRelation(e), world);
+  assert.deepEqual(sent.ops.map((o) => o.op), ['place', 'link'], 'the notice and its place link, one batch');
+  assert.deepEqual(sent.ops[1].ends, [1, 't-2']);
+  const p = plan(sent.ops[0]);
+  assert.ok(Math.hypot(p[0] - 5, p[1] - 5) > 0.585, `not at the table's middle or through it: ${p}`);
+  assert.ok(freeAt(p, [0.7, 0.64]), `clear of every footprint: ${p}`);
+  // with a spot given, or no place, nothing is chosen
+  assert.equal(eventRelation(requestOf(['event', 'g-1', 'party', '--when', '5us', '--place', 't-2', '--at', '1,0,2']).event), null);
+  assert.equal(eventRelation(requestOf(['event', 'g-1', 'party', '--when', '5us']).event), null);
+});
