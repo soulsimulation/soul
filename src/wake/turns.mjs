@@ -151,11 +151,11 @@ export function chargeTurn(home, row, { soul } = {}) {
 }
 
 /** #6349: the why of a delivery's uncharged row, from the lines it handed with no wake among them: an owner's message
- *  first, then a person (`called`, `invite`), then an act's end; null when it handed none of these. */
+ *  first, then a person (`called`, `invite`, souls#8006 `heard` where it is gathered), then an act's end; null when it handed none of these. */
 export function unchargedWhy(lines) {
   const kinds = new Set(lines.filter((l) => !l.again).map((l) => l.kind));
   const member = lines.filter((l) => !l.again && l.kind === 'member' && l.try !== undefined), turn = member.some((l) => l.what === 'your-turn');
-  return kinds.has('mail') ? 'with an owner message' : kinds.has('called') || kinds.has('invite') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : turn ? 'its turn in a game' : member.length ? 'an activity\'s end' : null;
+  return kinds.has('mail') ? 'with an owner message' : kinds.has('called') || kinds.has('invite') || kinds.has('heard') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : turn ? 'its turn in a game' : member.length ? 'an activity\'s end' : null;
 }
 
 /**

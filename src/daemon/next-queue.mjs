@@ -13,6 +13,8 @@
 // - one message, one reader: `stream` claims a message from this queue before it prints it, so a harness that runs
 //   `stream` and `next` both is handed it once;
 // - not for ever: an item handed HANDS_MOST times and never taken is let go (a message is left to `automation`);
+// - coalesced: words said where this Soul is gathered (souls#8006) wait GATHERING_WAKE_MS after the first of them, and
+//   go together, or with anything else handed sooner;
 // - bounded: at most MOST items; the oldest words of others go first, the owner's messages never.
 //
 // Wakes are not here: the wake budget (../wake/wake.mjs) keeps its own handed and taken, and `next` asks it beside.
@@ -20,8 +22,14 @@
 import { pickLines } from '../cli/fit.mjs';
 
 export const HAND_AGAIN_MS = 600_000, HANDS_MOST = 3, MOST = 50;
-/** The order a delivery is handed in: the owner first, then people, then events. */
-const ORDER = ['mail', 'act-end', 'member', 'invite', 'called'];
+/** souls#8006: how long a line said in a gathering this Soul is in waits for more before it wakes a listener: at most
+ *  one such wake per listener in this time, and the turn it wakes is handed every line said since. */
+export const GATHERING_WAKE_MS = 3000;
+/** The order a delivery is handed in: the owner first, then people, then events; words said where this Soul is
+ *  gathered last. */
+const ORDER = ['mail', 'act-end', 'member', 'invite', 'called', 'heard'];
+/** souls#8006: a line said in a gathering this Soul is in (`heard` with its `try`). */
+const gathered = (i) => i.kind === 'heard';
 
 export class NextQueue {
   /** `saved`: a former `snapshot()`, or nothing. */
@@ -35,7 +43,7 @@ export class NextQueue {
    *  Soul is in ended, souls#7209). A message already here (any state) is not added again: the world gives open
    *  messages again at each sign-in. Returns whether it was added. */
   add(line, now = Date.now()) {
-    if (!ORDER.includes(line?.kind) || (line.kind === 'member' && line.try === undefined)) return false;
+    if (!ORDER.includes(line?.kind) || ((line.kind === 'member' || line.kind === 'heard') && line.try === undefined)) return false;
     const id = line.kind === 'mail' ? line.id : `${line.kind}-${++this.n}`;
     if (this.items.some((i) => i.id === id)) return false;
     const { n: _n, replay: _r, ...rest } = line;
@@ -49,7 +57,15 @@ export class NextQueue {
   }
 
   /** Whether anything would be handed now (`start`: a new listener, which is given what was handed and not taken). */
-  ready(now = Date.now(), opts = {}) { this.#expire(now); return this.items.some((i) => this.#due(i, now, opts)); }
+  ready(now = Date.now(), opts = {}) { this.#expire(now); return this.#dueNow(now, opts).length > 0; }
+
+  /** souls#8006: when the lines said in a gathering that wait now wake a listener by themselves (GATHERING_WAKE_MS
+   *  after the first of them), or null when none waits. */
+  wakeAt(now = Date.now()) {
+    this.#expire(now);
+    const first = this.items.find((i) => gathered(i) && i.state === 'waiting');
+    return first ? first.at + GATHERING_WAKE_MS : null;
+  }
 
   /**
    * Hands what is due, in delivery order, and marks it handed. Options: `start` (a new listener of reader `via`: what
@@ -60,7 +76,7 @@ export class NextQueue {
    */
   hand(now = Date.now(), opts = {}) {
     this.#expire(now);
-    const due = this.items.filter((i) => this.#due(i, now, opts));
+    const due = this.#dueNow(now, opts);
     for (const i of due) this.#handed(i, now, opts.via);
     return due.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))
       .map((i) => ({ ...i.line, item: i.id, ...(i.hands > 1 ? { again: true } : {}) }));
@@ -87,6 +103,16 @@ export class NextQueue {
     // souls#7405: a line with no message to close was taken when a read handed it (a read that cut it to fit put it
     // back to waiting before this runs again).
     this.items = this.items.filter((i) => i.kind === 'mail' || i.state === 'waiting');
+  }
+
+  /** What is due now. souls#8006: lines said in a gathering are coalesced: they wait until GATHERING_WAKE_MS after the
+   *  first of them (`wakeAt`), or until anything else is handed (`all`: a turn's read takes everything), and then go
+   *  all together, so a listener is woken by them at most once in that time and its turn sees every line since. */
+  #dueNow(now, opts = {}) {
+    const due = this.items.filter((i) => this.#due(i, now, opts));
+    const at = this.wakeAt(now);
+    if (opts.all || (at !== null && now >= at) || due.some((i) => !gathered(i))) return due;
+    return due.filter((i) => !gathered(i));
   }
 
   #due(i, now, { start = false, via = 'next', open = () => true, serving = () => false } = {}) {

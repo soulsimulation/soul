@@ -54,7 +54,9 @@ export function wakeLine(w, { replay = false } = {}) {
 /**
  * One logged event `e` as a line, or null when no line shows it. `ctx`: `name` (this Soul's given name, for words
  * that call it), `forOf(sequence)` (the message an act of the agent's was sent for, if any), `closed(id)` (the
- * state a message closed with, if it did) and `superseded(sequence)` (a newer move or `stop` of this Soul's ended it).
+ * state a message closed with, if it did), `superseded(sequence)` (a newer move or `stop` of this Soul's ended it),
+ * `leads(from)` (the speaker leads a thing this Soul holds a role at) and `gathering(from)` (the gathering the speaker
+ * shares with this Soul, or null).
  */
 export function lineOf(e, ctx = {}) {
   switch (e.kind) {
@@ -62,7 +64,12 @@ export function lineOf(e, ctx = {}) {
     case 'heard': {
       const said = { from: e.from, words: e.words, whisper: e.whisper === true, untrusted: true };
       // souls#7976: the lead of a thing this Soul holds a role at (a talk's speaker) speaks to its members
-      if (!e.whisper && !saysName(e.words, ctx.name) && !ctx.leads?.(e.from)) return { kind: 'heard', ...said };
+      if (!e.whisper && !saysName(e.words, ctx.name) && !ctx.leads?.(e.from)) {
+        // souls#8006: another member of a gathering this Soul is in said it there: it wakes this Soul's listener, the
+        // lines of a few seconds together (the queue's GATHERING_WAKE_MS)
+        const gathering = ctx.gathering?.(e.from) ?? null;
+        return { kind: 'heard', ...said, ...(gathering ? { gathering, ...TRY('said where you are gathered: reply with `say "<reply>"` if you like, or end the turn') } : {}) };
+      }
       return { kind: 'called', ...said, ...TRY(e.whisper ? `whisper ${e.from} "<reply>"` : 'say "<reply>"') };
     }
     case 'prayer-answered': return { kind: 'called', from: 'the world\'s creator', words: e.quoted?.answer ?? null, prayer: e.quoted?.prayer ?? null, untrusted: true,
