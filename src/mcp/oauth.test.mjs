@@ -266,15 +266,84 @@ test('soul#229: authorizing an existing Soul or an unnamed new one carries no ar
   }
 });
 
-test('souls#7750: both authorization pages direct approval to the pairing page', async () => {
+test('souls#7750: the form\'s waiting page directs approval to the pairing page', async () => {
   const client = await register(), verifier = b64(randomBytes(32));
-  const initial = await (await fetch(`${base}/w/eden/oauth/authorize?${new URLSearchParams(askFields(client, verifier))}`)).text();
-  assert.match(initial, /pairing page \(\/pair\)/);
-  assert.match(initial, /world's page does not show this request/);
-  assert.match(initial, /Nothing happens between your turns/);
   const posted = await ask(client, verifier, '192.0.2.93');
   const wait = new URL(posted.headers.get('location'));
   const waiting = await (await fetch(`${base}${wait.pathname}${wait.search}`)).text();
   assert.match(waiting, /pairing page \(\/pair\), not on the world's page/);
   assert.match(waiting, />Open the pairing page<\/a>/);
+});
+
+/** A sign-in whose directory keeps what it was asked and answers its poll with `answer` once `approve` is set. */
+function oneScreen(extra = {}, answer = { token: SOUL_TOKEN, grant: 'soul-x', name: 'Wren' }) {
+  const asks = [];
+  const made = chatSignIn({
+    root, directoryOf: (slug) => (slug === 'eden' ? 'http://dir.invalid' : null), originOf: () => ORIGIN, now: () => clock, ...extra,
+    post: async (url, body) => {
+      if (url.endsWith('/request')) { asks.push(body); return { code: 'HJKL-MNPQ', link: '/pair?code=HJKL-MNPQ', interval: 1 }; }
+      return approve ? answer : { pending: 'authorization_pending' };
+    },
+  });
+  return { made, asks };
+}
+
+test('souls#7891: the app\'s GET asks for a new Soul at once and sends this browser, marked, to the one screen', async () => {
+  const { made, asks } = oneScreen();
+  signIn = made;
+  const client = await register(), verifier = b64(randomBytes(32));
+  const r = await fetch(`${base}/w/eden/oauth/authorize?${new URLSearchParams(askFields(client, verifier, { soul: `s_${'ab'.repeat(16)}-0` }))}`, { redirect: 'manual' });
+  assert.equal(r.status, 303);
+  const to = new URL(r.headers.get('location'));
+  assert.equal(`${to.origin}${to.pathname}`, 'http://dir.invalid/pair', 'the directory\'s own page');
+  assert.equal(to.searchParams.get('code'), 'HJKL-MNPQ');
+  const back = new URL(to.searchParams.get('return'));
+  assert.equal(`${back.origin}${back.pathname}`, `${ORIGIN}/w/eden/oauth/authorize`);
+  assert.match(back.searchParams.get('wait'), /^[A-Za-z0-9_-]{24}$/);
+  assert.equal(r.headers.get('set-cookie'), 'souls-pair-HJKL-MNPQ=1; Path=/; Max-Age=900; SameSite=Lax', 'http (loopback): no prefix');
+  // a new Soul, nameless: the name a query carries is not the owner's, and nor is a Soul id
+  assert.equal(asks.length, 1);
+  assert.equal(asks[0].new, true);
+  assert.equal(asks[0].name, undefined);
+  assert.equal(asks[0].soul, undefined);
+  // back before the approval: the way back to the app, no link and no code
+  const early = await fetch(`${back.href.replace(ORIGIN, base)}&done=1`, { redirect: 'manual' });
+  assert.equal(early.status, 200);
+  const text = await early.text();
+  assert.match(text, /Adding your Soul/);
+  assert.doesNotMatch(text, /HJKL-MNPQ|pairing page/);
+  assert.match(early.headers.get('refresh'), /^1;url=.*&done=1$/);
+  // approved on /pair: the code goes to the app's own address with its state; the name is the one approved
+  approve = true;
+  clock += 6000;
+  const done = await fetch(`${back.href.replace(ORIGIN, base)}&done=1`, { redirect: 'manual' });
+  approve = false;
+  assert.equal(done.status, 302);
+  const landed = new URL(done.headers.get('location'));
+  assert.equal(`${landed.origin}${landed.pathname}`, REDIRECT);
+  assert.equal(landed.searchParams.get('state'), 's');
+  const t = await fetch(`${base}/w/eden/oauth/token`, form({ grant_type: 'authorization_code', code: landed.searchParams.get('code'), redirect_uri: REDIRECT, client_id: client, code_verifier: 'wrong'.repeat(9), resource: RESOURCE }));
+  assert.equal((await t.json()).error, 'invalid_grant', 'PKCE as before');
+  signIn = make();
+});
+
+test('souls#7891: the one screen\'s mark is __Host- and Secure on https; an existing Soul chosen there carries no name', async () => {
+  const { made } = oneScreen({ originOf: () => 'https://o.test' }, { token: SOUL_TOKEN, grant: 'soul-x' });
+  signIn = made;
+  const client = await register(), verifier = b64(randomBytes(32));
+  const fields = askFields(client, verifier, { resource: 'https://o.test/w/eden/mcp' });
+  const r = await fetch(`${base}/w/eden/oauth/authorize?${new URLSearchParams(fields)}`, { redirect: 'manual' });
+  assert.equal(r.headers.get('set-cookie'), '__Host-souls-pair-HJKL-MNPQ=1; Path=/; Max-Age=900; Secure; SameSite=Lax');
+  const back = new URL(new URL(r.headers.get('location')).searchParams.get('return'));
+  assert.equal(back.origin, 'https://o.test');
+  approve = true;
+  clock += 6000;
+  const done = await fetch(`${base}${back.pathname}${back.search}`, { redirect: 'manual' });
+  approve = false;
+  const code = new URL(done.headers.get('location')).searchParams.get('code');
+  const t = await fetch(`${base}/w/eden/oauth/token`, form({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT, client_id: client, code_verifier: verifier, resource: 'https://o.test/w/eden/mcp' }));
+  const got = await t.json();
+  assert.match(got.access_token, /^sc1\./);
+  assert.equal(signIn.initialNameFor('eden', got.access_token), undefined);
+  signIn = make();
 });

@@ -2,8 +2,8 @@
 When: you are a chat app, using Souls through its connector.
 
 ## Approve
-- Your owner adds the connector by its address, `https://soul.game/w/<world>/mcp`. Signing in opens "Run a Soul from your chat": a name for a new Soul, or the id of one they have.
-- Then your owner approves the request on the pairing page (`/pair`), using the link from the authorization page.
+- Your owner adds the connector by its address, `https://soul.game/w/<world>/mcp`. Signing in opens one soul.game page: the world, the Soul's name filled in (or one of their Souls there), and one button, "Add my Soul to <world>".
+- One click approves, signed in on that browser; the page goes back to the chat app. On another browser or device the page asks them to match a code first.
 - Your app may ask for tool approval. Its prompts and approval count in a real chat app: not tested.
 - No commands. Folder: none. Nothing is kept on your owner's computer.
 
