@@ -183,7 +183,8 @@
 //                                                --place ties it to that thing (its place link, souls#7911): when its
 //                                                time ends, the world ends what is held there (a party table's guests
 //                                                stand and go); a thing only: tied to a room or the ground it ends
-//                                                nothing
+//                                                nothing. Without --at it stands beside that thing, at the nearest
+//                                                free spot (as place --near; souls#7997)
 //   souls-god.mjs place|batch ... --announce '<words>' [--for <minutes>]   and a notice at the (first) placed thing, in
 //                                                its parent at its spot, from now for an hour (or --for): the same
 //                                                edit, so one undo takes both; `whatson` lists it (souls#6475)
@@ -788,6 +789,13 @@ export function eventOps({ into, words, start, minutes = 60, at, place }) {
   ...(place ? [{ op: 'link', name: 2, type: `${ns}:place`, ends: [1, node(place)], owner: 0, bare: true }] : [])];
 }
 
+/**
+ * souls#7997: a notice for a place with no `--at` stands beside that place, at the nearest free spot `--near` finds
+ * (clear of every thing's footprint), never at the parent's origin, where it stood across a floor's exits or through a
+ * table. With `--at`, or no place, the spot is as given.
+ */
+export const eventRelation = ({ place, at }) => (place !== undefined && !at ? { near: place } : null);
+
 /** souls#6483: the most parts one programme file holds. */
 export const PROGRAMME_PARTS_MOST = 12;
 
@@ -1351,7 +1359,8 @@ export function resolve(req, relation, world) {
       if (s.yaw !== null) o.yaw = ((Math.round(((s.yaw - (space.planOf(parent)?.yaw ?? 0)) * 180_000) / Math.PI) % 360_000) + 360_000) % 360_000;
       return o;
     });
-    ops.splice(0, ops.length, ...placed);
+    // the placed op's spots replace it; what the batch adds after it (an event's link to its place) is kept
+    ops.splice(0, 1, ...placed);
     turned = ops;
   }
   if (relation.facing !== undefined) {
@@ -1375,7 +1384,8 @@ export function resolve(req, relation, world) {
   if (!solved) return { ...req, ops };
   // What was chosen, in metres in the parent and degrees: `check` and the edit's answer both print it.
   const one = (o) => ({ in: o.in ?? self.parent, at: o.at.map(metres), yaw: (o.yaw ?? 0) / 1000 });
-  const chose = ops.length === 1 ? one(ops[0]) : { in: ops[0].in, at: ops.map((o) => o.at.map(metres)), yaw: ops.map((o) => (o.yaw ?? 0) / 1000) };
+  const spots = ops.filter((o) => Array.isArray(o.at));
+  const chose = spots.length === 1 ? one(spots[0]) : { in: spots[0].in, at: spots.map((o) => o.at.map(metres)), yaw: spots.map((o) => (o.yaw ?? 0) / 1000) };
   return { ...req, ops, chose };
 }
 
@@ -1940,6 +1950,7 @@ if (isMain(import.meta.url)) {
       const when = e.start === undefined ? await ask({ op: 'when', at: e.when }) : { ok: true, worldUs: e.start };
       asked.req = when.ok ? { op: 'edit', ops: eventOps({ ...e, start: when.worldUs }) } : null;
       if (!asked.req) { out(withFix(when)); process.exit(1); }
+      asked.relation ??= eventRelation(e);
     }
     // souls#6475: the world's time now, as the daemon's copy maps it (status), else the machine's, as a world without a
     // mapping runs on it (the daemon's worldNowOrReal)
