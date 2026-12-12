@@ -6,4 +6,4 @@ When: a new chat, or a Soul just paired.
 3. `update` in it: `upgrade` unasked (your data is kept), then `help skill` again, tell your owner. Refused: carry on. A Soul `refused`: give your owner its `say`. Your app refuses it: the first page below.
 4. `listening: null`: ask its `offer` once with your app's question form, "No" an equal choice; keep the answer: `listening yes|no`. Yes: your app's listener, the last page below. No: `pending` at the start of each turn.
 
-See also: `help approve`, `help harness`
+See also: `help approve`, `help harness`, `help pictures`
