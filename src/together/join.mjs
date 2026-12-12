@@ -598,6 +598,17 @@ export function presentAt(rows, thing, roles, { mine, at, nameOf, near = USE_NEA
 
 /** souls#7912: how far from a thing with roles a member is told of the things it may use there, metres. */
 export const USE_NEAR_M = 8;
+/**
+ * souls#7943: how far from a thing with roles a member of `role` may use what is there and keep its place, metres. The
+ * world keeps a member whose role's places are near the thing in no slot of its own (`places: {in: here, within_mm}`:
+ * a guest about the party table) while it stays that near, so it may stand to use a thing there; a member whose place
+ * is a slot (a player's seat, a dancer's spot) gives it up by walking off, so nothing is offered it to use: 0.
+ */
+export function useReach(entry, role) {
+  const p = entry?.roles?.[role]?.places;
+  return p?.in === 'here' && !p.slots && Number.isFinite(p.within_mm) ? Math.min(USE_NEAR_M, p.within_mm / 1000) : 0;
+}
+
 /** souls#7912: the most things a member is told it may use there. */
 export const USES_NAMED = 4;
 /** Act words that use no thing: the world's moves, a seat's. */
@@ -760,7 +771,7 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     const leads = held ? emptyLeads(roles, held, idle ? idle.starter : null) : [];
     out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state, ...(idle ? { idle } : {}), ...(turn ? { turn } : {}), ...(leads.length ? { leads } : {}),
       waits: waitsFor(roles, held), others: othersNear(rows, r.id, { mine, at, within }), gear: gearOf(rows, r, roles.flatMap((x) => x.held)),
-      ...(held ? { talk: talkersAt(rows, roles, { mine, nameOf: (b) => nameIn(rows, b, mine) }), present: presentAt(rows, r.id, roles, { mine, at, nameOf: (b) => nameIn(rows, b, mine) }), uses: usesNear(rows, r.id, { mine, at, entryOf }) } : {}),
+      ...(held ? { talk: talkersAt(rows, roles, { mine, nameOf: (b) => nameIn(rows, b, mine) }), present: presentAt(rows, r.id, roles, { mine, at, nameOf: (b) => nameIn(rows, b, mine) }), uses: usesNear(rows, r.id, { mine, at, entryOf, within: useReach(entryOf(r), held.role) }) } : {}),
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
   return out.sort((x, y) => x.m - y.m);
@@ -852,7 +863,7 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   // souls#7903: the other Souls there already, whom the answer names as ones to talk to
   const talk = talkersAt(rows, roles, { mine, nameOf }), present = presentAt(rows, id, roles, { mine, at, nameOf });
   // souls#7912: and what there it may use
-  const uses = usesNear(rows, id, { mine, at, entryOf });
+  const uses = usesNear(rows, id, { mine, at, entryOf, within: useReach(entryOf(row), r.role) });
   return { thing: id, word, role: r.role, ...(talk.length ? { talk } : {}), ...(present.length ? { present } : {}), ...(uses.length ? { uses } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}), ...(r.part ? { part: partWith(r.part, roles, nameOf) } : {}), ...(r.acts ? { acts: r.acts } : {}), ...(r.turn ? { turn: r.turn } : {}),
     ...((l) => (l.length ? { leads: l } : {}))(emptyLeads(roles, r, r.part?.starter && r.part.while ? r.part.starter : null)),
     // souls#7922: the first lead nobody holds that anyone may take, the starter of its part too: a told Soul's step

@@ -2813,7 +2813,11 @@ async function answer(req, conn = null) {
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent([f.verb], { target: f.target, words: f.words, basis });
       // C26: the turn or gesture toward them goes after the words, as its own intent; its answer is its own.
-      const toward = t ? { ...t.to, ...(t.verb ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, args: t.args, basis }).sequence } : { turned: false }) } : null;
+      // souls#7943: but the plain turn of `--to` is not sent while an act of this Soul's is still going: as a new act
+      // it would replace that one (a vote on its way ended `left`); a gesture asked for is sent as asked
+      const keeps = t?.verb && req.gesture === undefined && going.length > 0;
+      const toward = t ? { ...t.to, ...(t.verb && !keeps ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, args: t.args, basis }).sequence }
+        : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : {}) }) } : null;
       return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}) }, null, { now: true });
     }
     case 'inspect': return inspect(req);
