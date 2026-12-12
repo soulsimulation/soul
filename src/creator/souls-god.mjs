@@ -182,7 +182,8 @@
 //                                                world for everyone; HH:MM is its next one on the world's calendar;
 //                                                --place ties it to that thing (its place link, souls#7911): when its
 //                                                time ends, the world ends what is held there (a party table's guests
-//                                                stand and go)
+//                                                stand and go); a thing only: tied to a room or the ground it ends
+//                                                nothing
 //   souls-god.mjs place|batch ... --announce '<words>' [--for <minutes>]   and a notice at the (first) placed thing, in
 //                                                its parent at its spot, from now for an hour (or --for): the same
 //                                                edit, so one undo takes both; `whatson` lists it (souls#6475)
