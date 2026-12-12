@@ -26,7 +26,8 @@ function person() {
 const none = async () => { throw Object.assign(new Error('offline'), { code: 'ECONNREFUSED' }); };
 
 test('the stub never changes: its bytes are held here, under 600, naming no version and one command', () => {
-  assert.equal(createHash('sha256').update(STUB).digest('hex'), 'df998b3f9c1e639e227d1745c18bf1a95a13e83a7708827f08962162f6cc048f',
+  // souls#7915 changed it once, on purpose: a line addressed to a Soul by name
+  assert.equal(createHash('sha256').update(STUB).digest('hex'), 'cb8bd1cf5320fe46c06047d99f79fc7dd74b662acb049cc7a8f63934d09c02e5',
     'the stub is fixed for every release: an app\'s folder is never upgraded (souls#7176)');
   assert.ok(Buffer.byteLength(STUB) < 600, `${Buffer.byteLength(STUB)} bytes`);
   assert.match(STUB, /^---\nname: souls\ndescription: [^\n]+\n---\n/);
@@ -34,6 +35,15 @@ test('the stub never changes: its bytes are held here, under 600, naming no vers
   assert.doesNotMatch(STUB, /\d+\.\d+|version/);
   assert.deepEqual([...STUB.matchAll(/help (\w+)/g)].map((m) => m[1]), ['skill'], 'no page but the core');
   assert.deepEqual(STUB_PLACES.map((p) => p.at.join('/')), ['.claude/skills/souls/SKILL.md', '.agents/skills/souls/SKILL.md']);
+});
+
+test('souls#7915: the description brings the skill in for a line addressed to a Soul by its name, and is one plain YAML value', () => {
+  const d = /^description: ([^\n]+)$/m.exec(STUB)[1];
+  // a plain scalar: no ": " or " #" inside, no quote or indicator first, so every app reads the whole line
+  assert.doesNotMatch(d, /: | #|^["'&*!|>%@`{[\]-]/);
+  assert.match(d, /addressed to someone by name/);
+  assert.match(d, /a line that opens with a name and a colon/);
+  assert.match(d, /one of their Souls/);
 });
 
 test('`skill install` writes the stub into both folders; a second run changes nothing; `skill remove` leaves no file', async () => {
@@ -124,6 +134,11 @@ test('holdsStub: only the stub\'s exact bytes (an upgrade skips such a copy; wri
   assert.equal(holdsStub(files[0]), true);
   writeFileSync(files[0], STUB.replace('Run', 'run'));
   assert.equal(holdsStub(files[0]), false);
+  // souls#7915: the stub before it, byte for byte, is still a stub an upgrade leaves; `skill install` replaces it
+  const earlier = STUB.replace(/ Also use it for a message[^\n]+/, '');
+  assert.equal(createHash('sha256').update(earlier).digest('hex'), 'df998b3f9c1e639e227d1745c18bf1a95a13e83a7708827f08962162f6cc048f');
+  writeFileSync(files[0], earlier);
+  assert.equal(holdsStub(files[0]), true);
 });
 
 test('Claude Code\'s stub follows CLAUDE_CONFIG_DIR when it is set and not empty, on macOS, Linux and Windows paths', () => {
