@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { metresFrom } from '../daemon/reads.mjs';
 import { freeText, openNear, toJoinLines } from '../together/join.mjs';
-import { INDEX_SLICE, find, findLimit, fold, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, thingParts, tokensOf, useWordOf, verbsOf } from './find.mjs';
+import { INDEX_SLICE, SPREAD_MIN_M, find, findLimit, fold, kindWordsOf, nameIn, partsOf, pathHeld, pathParts, placeName, rootsOf, score, slotName, spreadNear, thingParts, tokensOf, useWordOf, verbsOf } from './find.mjs';
 
 const row = (id, name, kind, path = ['World']) => ({ id, name, kind, path });
 const rows = [
@@ -914,4 +914,48 @@ test('souls#7253: asked for a free seat, one a bare sit walks to comes before a 
   rows.set('piano', { id: 'piano', name: 'hall-piano-1', kind: 'eden:piano', scale: 'thing', parent: 'ground', path: ['park'], pos: [5e6, 0, 0] });
   const free = (words, opts = {}) => find(rows, words, { self: 's-ana', kinds, metres: metresFrom(rows, 'ana', { placed: true }), ...opts }).found.map((f) => f.id);
   assert.deepEqual(free('somewhere to sit', { state: 'free' }), ['bench', 'rows', 'piano'], 'the bench 15 m off, then the rows; the piano 5 m off last');
+});
+
+// souls#7205: a hundred Souls arriving together asked for a free seat from one spot; each was given the same nearest
+// bench first, so all but two were refused and asked again, and were given the same next one. Among the free seats
+// about as near as the nearest, each asker has its own order, the same at every ask.
+const ringOfBenches = (n, metres, seated = {}) => {
+  const r = (id, name, kind, scale, rest = {}) => ({ id, name, kind, ...(scale ? { scale } : {}), parent: 'ground', path: ['park'], ...rest });
+  return new Map([
+    r('ground', 'park', 'eden:ground', 'region', { parent: null, path: [] }),
+    ...Array.from({ length: n }, (_, i) => r(`b${i}`, `field-bench-${i}`, 'eden:bench', 'thing', { pos: [metres(i) * 1e6, 0, 0], ...(seated[`b${i}`] ? { seated: seated[`b${i}`] } : {}) })),
+    ...Array.from({ length: 100 }, (_, k) => r(`body${k}`, `Crowd${k}`, 'souls:body', 'soul', { soul: `s-${k}`, pos: [0, 0, 0] })),
+  ].map((x) => [x.id, x]));
+};
+const firstOf = (rows, k, opts = {}) => find(rows, 'somewhere to sit', { self: `s-${k}`, kinds: freeKinds, state: 'free', metres: metresFrom(rows, `body${k}`, { placed: true }), ...opts }).found.map((f) => f.id);
+
+test('souls#7205: a crowd at one spot is spread over the benches about as near, not all sent to the nearest', () => {
+  const rows = ringOfBenches(12, (i) => 10 + 0.8 * i); // 10 m to 18.8 m: all within twice the nearest's distance
+  const firsts = Array.from({ length: 100 }, (_, k) => firstOf(rows, k)[0]);
+  const per = new Map();
+  for (const f of firsts) per.set(f, (per.get(f) ?? 0) + 1);
+  assert.equal(per.size, 12, 'every near bench is some asker\'s first');
+  assert.ok(Math.max(...per.values()) <= 20, `no bench is the first of more than a fifth: ${JSON.stringify([...per])}`);
+  assert.deepEqual(firstOf(rows, 7), firstOf(rows, 7), 'one asker: the same order at every ask');
+});
+
+test('souls#7205: only seats about as near are spread; a farther one keeps its place by distance', () => {
+  const rows = ringOfBenches(4, (i) => [10, 12, 19, 40][i]); // 40 m is past twice the nearest (10 m)
+  for (let k = 0; k < 20; k++) {
+    const order = firstOf(rows, k);
+    assert.deepEqual(new Set(order.slice(0, 3)), new Set(['b0', 'b1', 'b2']));
+    assert.equal(order[3], 'b3', 'the far bench last for every asker');
+  }
+  const close = ringOfBenches(2, (i) => [1, 30][i]); // the nearest 1 m off: a bench 30 m off is not about as near
+  assert.ok(SPREAD_MIN_M < 29);
+  for (let k = 0; k < 20; k++) assert.deepEqual(firstOf(close, k), ['b0', 'b1']);
+});
+
+test('souls#7205: a taken seat drops out without moving the rest; with no asker the order is by distance', () => {
+  const rows = ringOfBenches(6, (i) => 10 + i);
+  const before = firstOf(rows, 3), taken = before[0];
+  const after = firstOf(ringOfBenches(6, (i) => 10 + i, { [taken]: 2 }), 3);
+  assert.deepEqual(after, before.filter((id) => id !== taken));
+  const ms = [{ row: { id: 'a' }, m: 1 }, { row: { id: 'b' }, m: 2 }];
+  assert.deepEqual(spreadNear(ms, null), ms, 'no asker: as it was');
 });
