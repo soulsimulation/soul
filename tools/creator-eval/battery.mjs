@@ -93,27 +93,31 @@ export async function scripted(manifest, steps, { kept = {}, suffix = '' } = {})
   const lines = [];
   const say = (o) => lines.push(JSON.stringify(o));
   let k = 0;
-  for (const step of steps) {
-    const id = `scripted_${++k}`;
-    if (step.read) {
-      const text = readFileSync(join(manifest.folder, step.read), 'utf8');
-      say({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: step.read } }] } });
-      say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: text }] } });
-      continue;
+  try {
+    for (const step of steps) {
+      const id = `scripted_${++k}`;
+      if (step.read) {
+        const text = readFileSync(join(manifest.folder, step.read), 'utf8');
+        say({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: step.read } }] } });
+        say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: text }] } });
+        continue;
+      }
+      const command = `${manifest.command} ${fill(step.run, kept)}${suffix}`;
+      const r = await shell(command, manifest.folder, manifest.environment);
+      say({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } });
+      say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: r.stdout || r.stderr }] } });
+      const answer = lastJson(r.stdout);
+      for (const [name, path] of Object.entries(step.keep ?? {})) {
+        const v = pick(answer, path);
+        if (v === undefined) throw new Error(`scripted step ${k} (${step.run.slice(0, 60)}) kept no ${name}: ${String(r.stdout).slice(0, 300)}`);
+        kept[name] = v;
+      }
     }
-    const command = `${manifest.command} ${fill(step.run, kept)}${suffix}`;
-    const r = await shell(command, manifest.folder, manifest.environment);
-    say({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } });
-    say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: r.stdout || r.stderr }] } });
-    const answer = lastJson(r.stdout);
-    for (const [name, path] of Object.entries(step.keep ?? {})) {
-      const v = pick(answer, path);
-      if (v === undefined) throw new Error(`scripted step ${k} (${step.run.slice(0, 60)}) kept no ${name}: ${String(r.stdout).slice(0, 300)}`);
-      kept[name] = v;
-    }
+  } finally {
+    // a step that kept nothing still leaves the transcript up to it, so the run says what was refused
+    say({ type: 'result', result: 'scripted', num_turns: k, usage: { input_tokens: 0, output_tokens: 0 } });
+    writeFileSync(manifest.transcript, lines.join('\n') + '\n');
   }
-  say({ type: 'result', result: 'scripted', num_turns: k, usage: { input_tokens: 0, output_tokens: 0 } });
-  writeFileSync(manifest.transcript, lines.join('\n') + '\n');
   writeFileSync(manifest.complete, 'done\n');
   return kept;
 }
@@ -294,6 +298,14 @@ export function partsOf(added, claims) {
   return { cottages: cottages.length, perClaim, met: cottages.length === 4 && perClaim.every((c) => c.cottages === 1) };
 }
 
+/** The added nodes with their spots (`describe`'s nodes, metres): `built` keeps ids and kinds only. */
+export function placedOf(after) {
+  const ids = new Set(after.added.map((n) => n.id));
+  let nodes = [];
+  try { nodes = JSON.parse(after.text.trim().split('\n').at(-1)).nodes ?? []; } catch { /* none */ }
+  return nodes.filter((n) => ids.has(n.id));
+}
+
 /** Counts of refusals by code over trace rows. */
 const countCodes = (rows) => rows.filter((r) => !r.ok).reduce((o, r) => ({ ...o, [r.code]: (o[r.code] ?? 0) + 1 }), {});
 
@@ -355,7 +367,7 @@ async function runStreet(brief, repeat, arm, { out, facts, soulMjs, driver, mode
       instructionBytes: sum((m) => m.instructionBytes), editsSent: sent.length, opsPerEdit: edits.length ? round(edits.reduce((n, x) => n + x, 0) / edits.length) : null,
       editMs: sent.map((r) => r.ms).filter((x) => x != null), refusedBy: countCodes(rows), use, added: after.added.length,
       sessions: all.map((s) => ({ who: s.who, claim: s.claim ?? null, startS: s.startS ?? 0, wallS: s.wallS ?? godS, calls: s.m.calls, editsSent: s.rows.filter((r) => r.sequence !== undefined && !r.local).length, refusedBy: countCodes(s.rows) })),
-      parts: partsOf(after.added, claims), split: [] };
+      parts: partsOf(placedOf(after), claims), split: [] };
     writeFileSync(join(dir, 'result.json'), JSON.stringify(record, null, 2) + '\n');
     console.log(JSON.stringify({ brief: brief.id, arm, repeat, ...streetRowOf(record) }));
     return record;
