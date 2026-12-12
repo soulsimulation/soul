@@ -1,8 +1,9 @@
 // souls#7216: a Soul's client starts again with the computer, on the owner's yes. Today a Soul's background process
 // is started by the first command a chat runs; after a restart nothing starts it, and its routines stop without a
-// word. On `listening yes`, or when a repeating rule is first added, the answer carries `startup`: the question the
-// agent asks once with its app's question form. On the owner's yes, `automation startup yes` writes the per-system
-// start entry (`../away/install.mjs`, `installStartJob`): as the owner logs in, the OS runs `automation startup run`,
+// word. souls#8014: once a Soul of the home has work of its own (listening on, or a rule), `pending` carries
+// `startup`: the question the agent asks once, with its app's question form, in a turn with no request of its owner's
+// to answer; never in a reply to one (it had come with `listening yes`, and so ended every first reply). On the
+// owner's yes, `automation startup yes` writes the per-system start entry (`../away/install.mjs`, `installStartJob`): as the owner logs in, the OS runs `automation startup run`,
 // which starts the background process of each Soul with work of its own (a schedule entry, or listening on) and does
 // nothing else: no model, no turn, no agent run. `automation startup no` takes the entry away, in one command.
 //
@@ -26,14 +27,17 @@ export function startupOf(home) {
   try { const a = JSON.parse(readFileSync(answerFile(home), 'utf8')); return ['yes', 'no'].includes(a?.answer) ? a : null; } catch { return null; }
 }
 
-/** The question, as an answer carries it while the owner has not answered: asked once, with the app's question form. */
+/** The question, as `pending` carries it while the owner has not answered: asked once, with the app's question form. */
 export const STARTUP_ASK = {
   ask: 'Should your Souls start again by themselves when this computer starts? Only their background processes start (no model, no turn): their routines and rules go on after a restart.',
   yes: 'automation startup yes', no: 'automation startup no',
-  how: 'ask your owner once with your app\'s question form; run the command of their answer',
+  how: 'ask your owner once with your app\'s question form, in a turn with no request of theirs to answer, never in your reply to one; run the command of their answer',
 };
-/** `{startup: STARTUP_ASK}` for an answer while the owner has not answered, else nothing. */
-export const startupAsk = (home) => (startupOf(home) ? {} : { startup: STARTUP_ASK });
+/**
+ * `{startup: STARTUP_ASK}` for `pending` while the owner has not answered and a Soul of the home has work the start
+ * entry would start (`startupSouls`), else nothing. souls#8014: only `pending` carries it.
+ */
+export const startupAsk = (home, souls) => (startupOf(home) || !startupSouls(home, souls).length ? {} : { startup: STARTUP_ASK });
 
 /** A repeating schedule entry: `every …` (a weekday, a day or an interval). */
 export const repeats = (e) => Boolean(e.every || e.interval);

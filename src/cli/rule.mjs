@@ -18,10 +18,9 @@
 // event's acts or steps) is the Soul's `memory/schedule.md` (../schedule/schedule.mjs), ids `s<n>`; an event's wake is
 // a wake rule (../wake/wake.mjs), ids `w<n>`; an accept is a reflex (../reflex/reflex.mjs), ids `r<n>`.
 
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REFUSED, addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
-import { repeats, repeatingOf, startupAsk } from '../home/startup.mjs';
 import { newPlan } from '../schedule/plan.mjs';
 import { everyOf, everyText, todayOf } from '../wake/wake.mjs';
 import { reflexRequest } from './reflex.mjs';
@@ -182,9 +181,6 @@ export function rulesOf(soulDir, state, now) {
   return { rules: [...schedule.entries.map(fromSchedule), ...wakes, ...reflexes], bad: schedule.bad ?? read.bad };
 }
 
-/** The Souls of a home by their folders (`souls/<id>/`). */
-const homeSouls = (home) => { try { return readdirSync(join(home, 'souls')); } catch { return []; } };
-
 /** The client's saved state (`<runtime>/state.json`), or none. */
 export function savedState(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return {}; }
@@ -205,14 +201,11 @@ export function ruleLocal(asked, { soulDir, stateFile, now = Date.now() }) {
   }
   if (asked.do === 'remove') return { removed: shown(removeEntry(file, asked.id)) };
   if (asked.steps) newPlan(asked.steps, now); // each step read now, so a wrong one is refused here by name, not when due
-  // souls#7216: the home's first repeating rule asks whether its Souls start with the computer
-  const home = join(soulDir, '..', '..'), first = !homeSouls(home).some((x) => repeatingOf(home, x).length);
   const e = addEntry(file, { when: asked.when, does: asked.steps ? `plan ${JSON.stringify(asked.steps)}` : asked.does,
     until: asked.until, missed: asked.missed, name: asked.name, tellEnd: asked.tellEnd, refused: asked.refused }, now);
   const added = fromSchedule(shown(e));
   const each = e.interval || e.every ? 'each time' : 'when it is due';
   const onRefused = { skip: 'a refused step skips that run and the next runs (rule lists it)', stop: 'you are woken if a step is refused, and its next runs wait for you', wake: 'you are woken if a step is refused' }[e.refused ?? REFUSED[0]];
   return { added, then: added.do === 'wake' ? `end your turn: it wakes you ${each}, within your budget`
-    : `end your turn: your client ${added.do === 'steps' ? 'runs the steps' : 'sends the acts'} ${each}, with no turn of yours${added.do === 'steps' ? `; ${onRefused}` : ''}`,
-    ...(first && repeats(e) ? startupAsk(home) : {}) };
+    : `end your turn: your client ${added.do === 'steps' ? 'runs the steps' : 'sends the acts'} ${each}, with no turn of yours${added.do === 'steps' ? `; ${onRefused}` : ''}` };
 }

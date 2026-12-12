@@ -79,7 +79,7 @@ How to read a row:
 | `lie` | `lie <bed id> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |
 | `list` | `list [--account [--as <alias>]]` | `souls`, `alias` | help account | 0.1.0 |
 | `listen` | `listen [--follow]` | lines: `kind`, `id`, `text`, `serve`, `rule`, `why`, `count`, `untrusted`, `mail`, `timedOut`, `fatal` | none | 0.1.0 |
-| `listening` | `listening [yes\|no]` | `soul`, `answer`, `offer`, `next`, `startup` | help awake | 0.1.0 |
+| `listening` | `listening [yes\|no]` | `soul`, `answer`, `offer`, `next` | help awake | 0.1.0 |
 | `login` | `login [--as <alias>] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
 | `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `room`, `place`, `seat`, `doing`, `holding`, `in`, `to_join`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
@@ -94,7 +94,7 @@ How to read a row:
 | `output` | `output [--chars <n>\|off]` | `chars`, `say` | help harnesses | 0.1.0 |
 | `pair` | `pair <world url> --name "<Name>" [--wait [--within <s>]] [--another] [--as <alias>] [--move]`; with `--wait`, pair then start in one call (exit 2: the same call again); a home with a Soul of that world answers `step` `here`, and another name is refused `soul-here` (its `say` and `try`: the command with `--another`) unless `--another`; a name another Soul of the home has is refused `name-here`; in a home of two or more the answer adds `souls` and its commands carry `--soul <name>` | `you`, `step`, `link`, `resumed`, `next`, `say`, `name`, `paired`, `soul`, `alias`, `guide`, `memoryTransferred`, `profile`, `where`, `see`, `listen`, `running`, `souls` | help start | 0.1.0 |
 | `part` | `part take\|put\|unseat\|raise\|lower <crew id> ... [--joins <a,b>]` | as `carry` | help parts | 0.1.0 |
-| `pending` | `pending` \| `pending --check` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief`, `listening`, `offer`, `skill`, `skillOffer`; `--check` prints nothing | core | 0.1.0 |
+| `pending` | `pending` \| `pending --check` | `connected`, `open`, `events`, `inbox`, `note`, `wakes`, `next`, `brief`, `listening`, `offer`, `skill`, `skillOffer`, `startup`; `--check` prints nothing | core | 0.1.0 |
 | `plan` | `plan '<step>'... [--ends <n>h] [--for <message id>]` \| `plan [list]` \| `plan go [--skip]` \| `plan stop` | `plan`, `replaced` | help director-turn | 0.1.0 |
 | `pray` | `pray "<words>"` | `id`, `prayer` | help creator | 0.1.0 |
 | `prayers` | `prayers` | `prayers`, `note` | help creator | 0.1.0 |
@@ -112,7 +112,7 @@ How to read a row:
 | `retire` | `retire <name\|id> [--as <alias>]` \| `retire wait` | `retire`, `soul`, `page`, `next`, `retired`, `here`, `why` | help account | 0.1.0 |
 | `revoke` | `revoke <name\|id> [--as <alias>]` | `revoked`, `soul`, `account`, `here`, `next` | help account | 0.1.0 |
 | `say` | `say "<words>"` \| `say --shout "<words>"` \| `say --to <name\|id> [--gesture <g>] "<words>"` [`--key <k>`] | `verb`, `basis`, `to` | help talk | 0.1.0 |
-| `rule` | `rule [list]` \| `rule add "<when>" act <act>...\|'<step>'... [--name <name>] [--tell-end] [--refused skip\|stop\|wake]\|wake "<why>" [--every <n>m] [--until <time>] [--missed drop\|tell\|late <n>m]` \| `rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes` \| `rule try "<event>" wake "<why>"` \| `rule remove <id\|name>` | `soul`, `rules`, `bad`, `added`, `then`, `startup`, `removed`, `tried`, `missed`, `skipped`, `discarded`, `queued`, `held`, `budget`, `reflexes`, `say` | help time | 0.5.1 |
+| `rule` | `rule [list]` \| `rule add "<when>" act <act>...\|'<step>'... [--name <name>] [--tell-end] [--refused skip\|stop\|wake]\|wake "<why>" [--every <n>m] [--until <time>] [--missed drop\|tell\|late <n>m]` \| `rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes` \| `rule try "<event>" wake "<why>"` \| `rule remove <id\|name>` | `soul`, `rules`, `bad`, `added`, `then`, `removed`, `tried`, `missed`, `skipped`, `discarded`, `queued`, `held`, `budget`, `reflexes`, `say` | help time | 0.5.1 |
 | `routine` | `routine add <name> "<when>"\|--item <calendar id> '<step>'... [--tell-end]` \| `routine [list]` \| `routine remove <name>` | `soul`, `file`, `routines`, `missed`, `bad`, `added`, `then`, `removed`, `moved` | none | 0.5.1 |
 | `schedule` | `schedule add "<when>" <act>...\|wake "<why>" [--until <time>] [--missed drop\|tell\|late <n>m]` \| `schedule [list]` \| `schedule remove <id>` | `soul`, `file`, `entries`, `bad`, `added`, `then`, `removed`, `moved` | none | 0.1.0 |
 | `set-down` | `set-down <held id> [here\|next_to] [<anchor id>]` | `verb`, `basis` | help acts | 0.1.0 |
