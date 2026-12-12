@@ -63,7 +63,7 @@ async function tool(token, name, args = {}) {
   const r = await rpc(token, 'tools/call', { name, arguments: args });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.ok(!r.body.error, JSON.stringify(r.body));
-  return JSON.parse(r.body.result.content[0].text);
+  return JSON.parse(r.body.result.content.find((c) => c.text.startsWith('{')).text); // the first answer's line (souls#7892) is not JSON
 }
 function direct(token, op) {
   const home = service.sessions.dirOf('local', token);

@@ -13,18 +13,23 @@
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, closeSync, mkdirSync, openSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { newsCommand } from '../home/news.mjs';
 import { clientVersions } from '../upgrade/served.mjs';
+import { whereLine } from '../pair/where-line.mjs';
+import { worldNameOf } from '../pair/address.mjs';
 
 const DAEMON = resolve(dirname(fileURLToPath(import.meta.url)), '../daemon/daemon.mjs');
 export const IDLE_MS = 10 * 60_000;
 export const REFUSED_MS = 60_000;
 const OPEN_WITHIN = 20_000, ACTS_KEPT = 64, NEWS_MOST = 10;
+/** souls#7892: how many tokens this service remembers having told who and where their Soul is (the oldest forgotten),
+ *  and how long the first answer waits for a Soul that has just joined to have its body in its copy. */
+export const TOLD_KEPT = 10_000, WHERE_WITHIN_MS = 4000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A refusal the endpoint answers by name, with its HTTP status. */
@@ -45,6 +50,8 @@ export function openSessions({ gatewayOf, siteOf = () => null, root, pkg, maxByt
   mkdirSync(root, { recursive: true, mode: 0o700 });
   const sessions = new Map(); // key → session, or the promise of one opening
   const refused = new Map(); // key → until when it is refused
+  const told = new Set(); // souls#7892: keys whose first answer said who and where the Soul is
+  const titles = new Map(); // souls#7892: slug → the world's name from its site (`/w/<slug>/v1/config`), once had
   let opened = 0;
   const used = () => [...sessions.values()].reduce((n, s) => n + (s.rss ?? 0), 0);
 
@@ -212,10 +219,46 @@ export function openSessions({ gatewayOf, siteOf = () => null, root, pkg, maxByt
     }
   }
 
+  /**
+   * souls#7892: the line the first tool answer for this world and token starts with, once per token while this service
+   * runs: "You are Ash, at the fountain in Eden: <link>", from the Soul's own copy (status's `where`, which takes nothing
+   * a turn would take) and the world's name. Null after the first, or when the session cannot say.
+   */
+  async function firstLine(slug, token) {
+    const key = keyOf(slug, token), s = sessions.get(key);
+    if (told.has(key) || !s || s instanceof Promise) return null;
+    told.add(key);
+    if (told.size > TOLD_KEPT) told.delete(told.values().next().value);
+    try {
+      // a Soul that has just joined has no body in its copy for a moment: the first answer waits for it, bounded
+      let st;
+      for (const until = Date.now() + WHERE_WITHIN_MS; ; await sleep(250)) {
+        st = await request(s.rt.socket, { op: 'status', keep: true, where: true }, 5000);
+        if (st?.ok === false) return null;
+        if (st.where || Date.now() > until) break;
+      }
+      // the page's id for the Soul is its grant's (`soul-<scope>-<n>` is `s_<scope>-<n>`), never this session's own
+      const grant = /^soul-([0-9a-f]{32}-\d+)\./.exec(token)?.[1], site = siteOf(slug);
+      const see = grant && site ? `${site}/w/${encodeURIComponent(slug)}/#soul/s_${grant}` : null;
+      if (site && !titles.has(slug)) { const title = await worldNameOf(site, slug); if (title) titles.set(slug, title); }
+      return whereLine({ name: st.where?.name ?? nameKept(s), spot: st.where ?? {}, world: st.worldName ?? titles.get(slug) ?? slug, see });
+    } catch {
+      return null;
+    } finally {
+      s.last = Date.now();
+    }
+  }
+
+  /** The name a newly approved Soul was given at its sign-in, as its session's config keeps it; null for any other. */
+  function nameKept(s) {
+    try { return JSON.parse(readFileSync(join(s.dir, 'config.json'), 'utf8')).souls?.[s.soul]?.name ?? null; } catch { return null; }
+  }
+
   return {
     call,
     news,
     waiting,
+    firstLine,
     /** Opens or checks the session for this world and token; throws SessionRefused (401 for a refused token). */
     check: async (slug, token, initialName) => { await sessionFor(slug, token, initialName); },
     get open() { return [...sessions.values()].filter((s) => !(s instanceof Promise)).length; },
