@@ -234,7 +234,7 @@ import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
-import { converse, followSoul, give, joinActivity, mendCrossings, bind as bindTogether } from './ops-together.mjs';
+import { converse, followSoul, give, joinActivity, mendCrossings, nearbyGathering, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
@@ -2478,7 +2478,14 @@ async function answer(req, conn = null) {
     }
     case 'status': {
       const { rss, heapUsed } = process.memoryUsage();
-      const clock = clockOf(copy);
+      const clock = clockOf(copy), rows = rowsOf(copy);
+      const body = [...rows.values()].find((r) => r.soul === ME)?.id ?? null;
+      const near = body && req.peek !== true && req.keep !== true ? nearbyGathering(rows) : null;
+      const gathering = near && {
+        id: near.id, role: near.mine,
+        say: near.mine ? `you are the ${near.mine} at the ${near.word}` : `you are near the ${near.word} and are not a member`,
+        ...(near.join && !near.mine ? { join: near.join } : {}),
+      };
       return {
         clock, worldUs: worldNow(clock),
         ok: true, ...(req.peek === true || req.keep === true ? {} : recoveredOnce('status')), soul, pid: process.pid, world: seat.world, worldName: seat.worldName ?? null, connected: signedIn, cursor: state.cursor,
@@ -2487,7 +2494,7 @@ async function answer(req, conn = null) {
         syncing: syncing !== null, syncs, roots: JSON.parse(copy.roots()),
         hearing: ws?.hearing ?? null, viewGrants, viewKinds: [...viewKinds],
         // The Soul's own body in the copy, once born (a joined body is minted, not the Soul's id): `act wave:<body>`.
-        body: [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id ?? null,
+        body, ...(gathering ? { gathering } : {}),
         ...((req.cast === true || arrive(), arrival()) ?? { in_world: seat.grant.actor !== 'creator' }), // `cast` sends nothing
         listener: listenerOf(), // #5921: a live `stream` holding the owner's presence, and their answer to it
         rssBytes: rss, heapBytes: heapUsed, upMs: Date.now() - since, now: state.now ?? null, daemonClient: CLIENT, lastCommand: lastAsked,

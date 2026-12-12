@@ -170,6 +170,17 @@ export async function give(req) {
   return closing({ ok: true, sequence: sent.at(-1).sequence, sent, basis: sequenceOf(basis) }, null, { now: true });
 }
 
+/** The nearest gathering and the Soul's role there, from the same copy used to plan a join. */
+export function nearbyGathering(rows, kinds = heldKinds(), poses = posesOf(copy), mine = mineIn(rows), unreached = unreachedOf(noReachServed(home, seat.world))) {
+  const me = [...rows.values()].find((r) => r.soul === ME)?.id;
+  if (!me) return null;
+  const entryOf = (r) => (r ? reachableEntry(kinds[r.entry ?? r.kind], unreached, r.id) : null);
+  const at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf), from = at(me)?.pos;
+  if (!from) return null;
+  const metres = (id) => { const p = at(id)?.pos; return p ? Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 : undefined; };
+  return gatheringHere(roleThingsNear(rows, { mine, metres, entryOf, at, me, within: ARRIVE_M }));
+}
+
 /**
  * #5375 (T5 of #5269): `join <activity> [place]`'s steps, each sent once and waited for by the command
  * (`../together/join.mjs` `joinSteps`): `plan` reads the copy for the place and where to walk; `take` sends
@@ -202,11 +213,7 @@ export async function joinActivity(req) {
     return closing({ ok: true, mine: now.some((t) => t.role === req.role && t.held.some((b) => mine.includes(b))), now: now.map((t) => t.role), ...(row && sidesHeld(row, entryOf(row)) ? { held: true } : {}) }, null, { age });
   }
   // souls#7916: the gathering nearest this Soul within ARRIVE_M (a walk's answer names its next step from it), or null
-  if (req.step === 'here') {
-    const from = me ? at(me)?.pos : undefined;
-    const metres = (id) => { const p = at(id)?.pos; return from && p ? Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 : undefined; };
-    return closing({ ok: true, near: from ? gatheringHere(roleThingsNear(rows, { mine, metres, entryOf, at, me, within: ARRIVE_M }).sort((x, y) => x.m - y.m)) : null }, null, { age });
-  }
+  if (req.step === 'here') return closing({ ok: true, near: nearbyGathering(rows, kinds, poses, mine, unreached) }, null, { age });
   if (!row?.members) return refused('activity-missing', `no activity ${req.activity} in the copy: \`look\` lists the open ones near (to_join)`);
   const roles = servedOf(served, row.kind)?.roles?.map((r) => r.role) ?? [];
   const basis = daemon.shownVersion ?? state.cursor;
