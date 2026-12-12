@@ -1,5 +1,5 @@
 # help time
-When: anything later, a deadline, what is on.
+When: later, a deadline, what is on.
 
 No order waits in the world: add a rule, end your turn; your client sends each act when it is due. Never poll. Say "queued", not "I will".
 

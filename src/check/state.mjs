@@ -97,6 +97,16 @@ const plain = (v) => (typeof v === 'bigint' ? Number(v) : v instanceof Uint8Arra
  *  null once cleared (`{}`) or never written, so a need on `is: null` tells them apart. */
 export const textValue = (v) => (v instanceof Map && v.has(21) ? idText(v.get(21)) : null);
 
+/** A list field's value as the rules read it: each record by its fields' names, in the order the entry's `of` gives
+ *  them (the world keys a record's fields 1, 2, … in that order: replica `kinds::Field::check`). Read as plain maps,
+ *  a chess table's `pieces` came out as 32 empty objects, and its players could not see the board (souls#6488). */
+export function listValue(def, v) {
+  if (!Array.isArray(v)) return plain(v);
+  const names = Object.keys(def?.of ?? {});
+  const at = (m, k) => (m.has(k) ? m.get(k) : m.get(BigInt(k)));
+  return v.map((m) => (m instanceof Map && names.length ? Object.fromEntries(names.map((name, i) => [name, plain(at(m, i + 1))])) : plain(m)));
+}
+
 /** A record that is a node's, not a chunk's (souls#6675): what a walk's memo already read. */
 const NODE = new Map([[1, null]]);
 
@@ -126,7 +136,7 @@ export function stateOf(copy, kinds, me, memo = null) {
       const fields = {};
       // An enum's value is held as a name (`souls:stand`); the entry lists its values by their local part (`stand`).
       const valueOf = (def, v) => (def?.type === 'enum' && typeof v === 'string' && def.values?.includes(v.replace(/^[^:]*:/, '')) ? v.replace(/^[^:]*:/, '') : v);
-      if (m.get(6) instanceof Map) for (const [n, v] of allFields(copy, m)) if (byN[n]) fields[byN[n]] = state[byN[n]].type === 'text' ? textValue(v) : valueOf(state[byN[n]], plain(v));
+      if (m.get(6) instanceof Map) for (const [n, v] of allFields(copy, m)) if (byN[n]) fields[byN[n]] = state[byN[n]].type === 'text' ? textValue(v) : state[byN[n]].type === 'list' ? listValue(state[byN[n]], v) : valueOf(state[byN[n]], plain(v));
       r = { id: idText(m.get(1)), kind, fields: Object.keys(fields).length ? fields : null, parent: m.has(3) ? idText(m.get(3)) : null,
         children: childrenOf(copy, m, (c) => (memo?.byHash.has(c) ? NODE : readM(c))) };
     }
