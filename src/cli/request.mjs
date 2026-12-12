@@ -95,6 +95,7 @@ const OWN_FLAGS = {
   converse: ['--private'],
   find: ['--kinds', '--path'],
   follow: ['--gap'],
+  join: ['--told'],
   listen: ['--follow'],
   now: ['--clear'],
   pair: ['--name', '--within', '--another', '--move', '--look'],
@@ -423,9 +424,11 @@ export function requestOf(argv, env = process.env) {
     else Object.assign(req, { do: 'offer', thing: rest[0], to: opts.to });
   }
   // #5375: join <activity id> [<place> | any]: walks to the place and joins there, in one call (together/join.mjs).
+  // souls#7922: `--told`: the owner told this Soul to go and do it; a plain join then takes a lead nobody holds
   if (op === 'join') {
-    if (rest[0] === undefined || rest.length > 2) return { refused: 'join-usage', detail: 'join <activity id> [<place> | any]: `look` lists the open ones near (to_join), each with its command' };
-    Object.assign(req, { activity: rest[0], ...(rest[1] !== undefined ? { place: rest[1] } : {}) });
+    const told = rest.includes('--told'), words = rest.filter((w) => w !== '--told');
+    if (words[0] === undefined || words.length > 2) return { refused: 'join-usage', detail: 'join <activity id> [<place> | any] [--told]: `look` lists the open ones near (to_join), each with its command' };
+    Object.assign(req, { activity: words[0], ...(words[1] !== undefined ? { place: words[1] } : {}), ...(told ? { told: true } : {}) });
   }
   // #5673, souls#6477: leave [<id>]: what this Soul joined, by its own leave (together/join.mjs); none: the one it is in.
   if (op === 'leave') {

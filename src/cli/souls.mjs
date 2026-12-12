@@ -120,7 +120,8 @@
 //   souls.mjs join <activity id> [<place> | any]   walks to the place and joins any open activity near, in one call; `look`'s
 //                                             `to_join` lists each open one and each wanted step with its command (#5375)
 //   souls.mjs join <thing id> [<role> | any]; leave <thing id>   takes or leaves a role at a thing with roles (a
-//                                             lecture: speaker, listener) by its own form, in one call (#5673)
+//                                             lecture: speaker, listener) by its own form, in one call (#5673);
+//                                             --told (the owner said go and do it): takes its lead nobody holds
 //   souls.mjs carry open <load> --to <bay> <slot>   opens a crew at the load's front with that slot as its goal (#5375)
 //   souls.mjs lie <id>                        lies down on that bed (stand again with act rise)
 //   souls.mjs pray "<words>"                  a prayer to the world's creator (G11); the answer comes to `wait`
