@@ -300,12 +300,15 @@ export function watchHelpers(home, start, { every = 200 } = {}) {
  *  claim holds a point (`replica::edit::claims`). */
 export const holds = (area, at) => at[0] >= area[0] && at[0] < area[2] && at[2] >= area[1] && at[2] < area[3];
 
-/** The street's parts: the cottages built, how many, and for the helpers' arm whether each helper's claim holds
- *  exactly one of them (the four parts meet without overlap). */
-export function partsOf(added, claims) {
-  const cottages = added.filter((n) => /:cottage$/.test(n.kind.split('@')[0]) && Array.isArray(n.at));
+/** The street's parts: the cottages built, how many have a seat inside (furnished), and for the helpers' arm whether
+ *  each helper's claim holds exactly one of them (the four parts meet without overlap). `added`: describe's nodes. */
+export function partsOf(added, claims, seat = /:(chair|armchair|sofa|bench)$/) {
+  const kind = (n) => n.kind.split('@')[0], parent = new Map(added.map((n) => [n.id, n.parent]));
+  const cottages = added.filter((n) => /:cottage$/.test(kind(n)) && Array.isArray(n.at));
+  const under = (n, id) => { for (let at = parent.get(n.id); at; at = parent.get(at)) if (at === id) return true; return false; };
+  const furnished = cottages.filter((c) => added.some((n) => seat.test(kind(n)) && under(n, c.id))).length;
   const perClaim = claims.map((c) => ({ claim: c.id, cottages: cottages.filter((n) => holds(c.area, n.at)).length }));
-  return { cottages: cottages.length, perClaim, met: cottages.length === 4 && perClaim.every((c) => c.cottages === 1) };
+  return { cottages: cottages.length, furnished, perClaim, met: cottages.length === 4 && perClaim.every((c) => c.cottages === 1) };
 }
 
 /** The added nodes with their spots (`describe`'s nodes, metres): `built` keeps ids and kinds only. */
@@ -397,7 +400,7 @@ async function runStreet(brief, repeat, arm, { out, facts, soulMjs, driver, mode
 export const STREET_COLUMNS = [
   ['arm', 'arm'], ['repeat', 'run'], ['wallS', 'wall s'], ['calls', 'agent calls'], ['tokensIn', 'tokens in'], ['tokensOut', 'tokens out'],
   ['editsSent', 'edits sent'], ['editMs', 'world ms per edit (median, max)'], ['refusals', 'refusals by code'], ['outside', 'helpers\' edits refused outside their claim'],
-  ['parts', 'four cottages, one a claim'], ['use', 'seeded Soul can use it'],
+  ['parts', 'cottages: built, furnished, one a claim'], ['use', 'seeded Soul can use it'],
 ];
 const OUTSIDE = /^edit\.(outside-claim|claimed|claim-unknown)$/;
 
@@ -408,7 +411,7 @@ export function streetRowOf(r) {
   const outside = helpers.map((s) => `${s.who} ${Object.entries(s.refusedBy).filter(([c]) => OUTSIDE.test(c)).map(([c, n]) => `${c} ${n}`).join(', ') || 'none'}`).join('; ');
   return { arm: r.arm, repeat: r.repeat, wallS: r.wallS, calls: r.calls, tokensIn: base.tokensIn, tokensOut: base.tokensOut, editsSent: r.editsSent, editMs: base.editMs,
     refusals: base.refusals, outside: helpers.length ? outside : '-',
-    parts: r.arm === 'helpers' ? `${r.parts.cottages} built, ${r.parts.met ? 'each in its own claim' : `per claim ${r.parts.perClaim.map((c) => c.cottages).join('/')}`}` : `${r.parts.cottages} built`,
+    parts: `${r.parts.cottages} built, ${r.parts.furnished ?? '-'} furnished${r.arm === 'helpers' ? `, ${r.parts.met ? 'each in its own claim' : `per claim ${r.parts.perClaim.map((c) => c.cottages).join('/')}`}` : ''}`,
     use: base.use };
 }
 

@@ -142,8 +142,9 @@ test('a claim holds its near edges, not its far ones; four cottages meet when ea
   assert.equal(holds([0, 0, 14, 18], [14, 0, 5]), false);
   const claims = [{ id: 'c:k1', area: [-28, -9, -14, 9] }, { id: 'c:k2', area: [-14, -9, 0, 9] }, { id: 'c:k3', area: [0, -9, 14, 9] }];
   const cottage = (x) => ({ id: `n${x}`, kind: 'eden:cottage@1', at: [x, 0, -2] });
-  assert.deepEqual(partsOf([cottage(-21), cottage(-7), cottage(7), cottage(21), { id: 'p', kind: 'eden:footpath', at: [0, 0, 0] }], claims),
-    { cottages: 4, perClaim: [{ claim: 'c:k1', cottages: 1 }, { claim: 'c:k2', cottages: 1 }, { claim: 'c:k3', cottages: 1 }], met: true });
+  const room = { id: 'r', kind: 'eden:room', parent: 'n-21', at: [0, 0, 0] }, chair = { id: 'ch', kind: 'eden:chair@2', parent: 'r', at: [1, 0, 1] };
+  assert.deepEqual(partsOf([cottage(-21), cottage(-7), cottage(7), cottage(21), room, chair, { id: 'p', kind: 'eden:footpath', at: [0, 0, 0] }], claims),
+    { cottages: 4, furnished: 1, perClaim: [{ claim: 'c:k1', cottages: 1 }, { claim: 'c:k2', cottages: 1 }, { claim: 'c:k3', cottages: 1 }], met: true });
   assert.equal(partsOf([cottage(-21), cottage(-20), cottage(7), cottage(21)], claims).met, false);
   assert.match(helperTask('c_ab-1', 'c:k1', [-28, -9, -14, 9]), /--creator c_ab-1`.*/);
 });
@@ -151,7 +152,7 @@ test('a claim holds its near edges, not its far ones; four cottages meet when ea
 test('the street table: both arms, each session beneath, and the speed-up with both wall times', () => {
   const session = (who, wallS, refusedBy = {}) => ({ who, claim: who === 'god' ? null : 'c:k', startS: 1, wallS, calls: 5, editsSent: 3, refusedBy });
   const rec = (arm, repeat, wallS, sessions) => ({ brief: 'street', arm, repeat, wallS, calls: 10, tokens: null, editsSent: 9, editMs: [100, 300], refusedBy: { 'edit.outside-claim': arm === 'helpers' ? 3 : 0 },
-    use: { act: 'sit', ok: true }, sessions, parts: { cottages: 4, perClaim: [], met: true } });
+    use: { act: 'sit', ok: true }, sessions, parts: { cottages: 4, furnished: 4, perClaim: [], met: true } });
   const md = streetTable([rec('alone', 1, 120, [session('god', 120)]), rec('helpers', 1, 60, [session('god', 40), session('helper-1', 50, { 'edit.outside-claim': 1 })]),
     rec('alone', 2, 100, [session('god', 100)]), rec('helpers', 2, 50, [session('god', 40)])]);
   assert.match(md, /\| helpers \| 1 \| 60 \| 10 \| - \| - \| 9 \| 300, 300|\| helpers \| 1 \| 60 \|/);
