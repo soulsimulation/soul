@@ -119,6 +119,8 @@ function gathering(kind, title, x, z, apart = 3) {
 /** `s` joins `thing` in `role` (seated by its join), votes on `option` with `--wait`, and is still its `role` after. */
 async function usesAndStays(s, thing, role, option) {
   await waitFor(() => (cli(SOULS, s.home, ['look']).to_join ?? []).some((l) => String(l).includes(thing)), 30_000);
+  // the join's offer is read from the Soul's copy: the option, placed last, is in it first (souls#8025)
+  await waitFor(() => cli(SOULS, s.home, ['inspect', option]).ok, 30_000);
   const joined = cli(SOULS, s.home, ['join', thing, role]);
   assert.equal(joined.ok, true, JSON.stringify(joined).slice(0, 600));
   assert.equal(joined.role, role);
