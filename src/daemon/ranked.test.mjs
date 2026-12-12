@@ -51,10 +51,11 @@ test('souls#7920: a move with another act after it is refused before anything is
   assert.equal(r.code, 'act-fallback-not-alike');
   assert.match(r.detail, /fallbacks/);
   assert.match(r.detail, /dance is not a walk/);
-  assert.match(r.detail, new RegExp(`one call per act \\(act walk:${floor}, then act dance\\)`));
+  assert.match(r.detail, new RegExp(`One call per act: act walk:${floor}, then act dance`));
   assert.match(r.detail, /join <id>/);
   assert.equal(unlikeFallbacks([{ verb: 'eden:sit', this: 'b1' }, { verb: 'eden:rise' }]).code, 'act-fallback-not-alike', 'a sit then a rise');
   assert.match(unlikeFallbacks([{ verb: 'eden:walk', this: 'g', point: [1_500_000, -2_000_000] }, { verb: 'eden:wave', this: 'me', form: 'wave' }]).detail, /act walk:1\.5,-2, then act wave/);
+  assert.equal(unlikeFallbacks([{ verb: 'eden:sit', this: 't1', args: { seat: 'left' } }, { verb: 'eden:lean', this: 't1', form: 'lean' }]), null, 'a sit naming its seat is its thing\'s form');
 });
 
 test('souls#7920: alike moves, and any list whose first act is no move, go as before', () => {
