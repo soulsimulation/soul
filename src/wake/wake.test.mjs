@@ -374,3 +374,12 @@ test('souls#7405: a wake `next` hands is taken as it is handed: never held, neve
   // An id it never handed takes nothing.
   assert.equal(w.taken(['wake-none']), 0);
 });
+
+test('souls#7976: words said to a Soul by name say its name, once; an id or none leaves them', async () => {
+  const { addressedWords, saysName } = await import('./wake.mjs');
+  assert.equal(addressedWords("Yes, let's look at the poll together.", 'Ivy'), "Ivy, Yes, let's look at the poll together.");
+  assert.equal(addressedWords('Hello Ivy, how are you?', 'Ivy'), 'Hello Ivy, how are you?');
+  assert.equal(addressedWords('Hi there', `s_${'ab'.repeat(16)}-1`), 'Hi there');
+  assert.equal(addressedWords('Hi there', undefined), 'Hi there');
+  for (const w of ['first line', 'and a second', 'and a third']) assert.equal(saysName(addressedWords(w, 'Ivy'), 'Ivy'), true, w);
+});

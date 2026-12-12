@@ -61,7 +61,8 @@ export function lineOf(e, ctx = {}) {
     case 'mail': return mailLine(e);
     case 'heard': {
       const said = { from: e.from, words: e.words, whisper: e.whisper === true, untrusted: true };
-      if (!e.whisper && !saysName(e.words, ctx.name)) return { kind: 'heard', ...said };
+      // souls#7976: the lead of a thing this Soul holds a role at (a talk's speaker) speaks to its members
+      if (!e.whisper && !saysName(e.words, ctx.name) && !ctx.leads?.(e.from)) return { kind: 'heard', ...said };
       return { kind: 'called', ...said, ...TRY(e.whisper ? `whisper ${e.from} "<reply>"` : 'say "<reply>"') };
     }
     case 'prayer-answered': return { kind: 'called', from: 'the world\'s creator', words: e.quoted?.answer ?? null, prayer: e.quoted?.prayer ?? null, untrusted: true,
@@ -86,6 +87,9 @@ export function lineOf(e, ctx = {}) {
     // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)
     case 'activity': return { kind: 'member', what: e.what, activity: e.activity, ...(e.who ? { who: e.who } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true,
       ...(e.what === 'ended' || e.what === 'expired' ? TRY(e.next ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
+    // souls#7976: the lead of a thing this Soul holds a role at began it (a talk's speaker took the lectern) or acted on it
+    case 'lead': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), lead: e.role, untrusted: true,
+      ...TRY(e.what === 'started' ? `it has begun: \`look\`, then follow it; to go, \`leave ${e.thing}\`` : e.what === 'stopped' ? `its ${e.role} let go: \`look\`; to go, \`leave ${e.thing}\`` : `\`look ${e.thing}\` for what it shows now, then follow it, or end the turn`) };
     // souls#6485, souls#7921: this Soul's turn came at a thing (a card table's, a chess side's): its turn, as a word said to it
     case 'turn': return { kind: 'member', what: 'your-turn', activity: e.thing, ...(e.name ? { name: e.name } : {}), ...(e.role ? { role: e.role } : {}),
       ...(e.yours ? { yours: e.yours } : {}), note: 'your turn', untrusted: true,
