@@ -3,6 +3,7 @@
 
 import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
 import { converseIntents, KIND_PLAIN, offerPlace } from '../converse/converse.mjs';
+import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
@@ -16,9 +17,9 @@ import { USAGE as FOLLOW_USAGE, followIntent } from '../together/follow.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
-let ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, seat, state, daemon;
+let ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, note, NS, seat, state, daemon;
 export function bind(d) {
-  ({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, seat, state, daemon } = d);
+  ({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, note, NS, seat, state, daemon } = d);
 }
 
 /**
@@ -36,18 +37,51 @@ export function converse(req) {
   // The open ground, which takes the conversation as a child, else the node this Soul's body stands under (never
   // the seat it sits on: two Souls on a bench still talk).
   const place = offerPlace(rowsOf(copy), ME);
+  // souls#7903: a start to a Soul whose own offer to this one is open accepts that offer: one conversation, not two
+  let as = null;
   if (req.do === 'start') {
     const to = soulNamed(req.with, 'converse-names-a-body', 'converse start <name or body id> "<text>"');
     if (to.code) return { ok: false, code: to.code, detail: to.detail };
-    req = { ...req, with: to.id };
+    const rows = rowsOf(copy), theirs = invitationFrom(logged, rows, mineIn(rows), to.id);
+    if (theirs) as = `converse accept ${theirs}`;
+    req = theirs ? { ...req, do: 'accept', conversation: theirs, with: to.id } : { ...req, with: to.id };
   }
-  const intents = converseIntents(req, { ns: NS, place, privateOf: (id) => Boolean(state.conversations[id]?.private) });
+  let intents = converseIntents(req, { ns: NS, place, privateOf: (id) => Boolean(state.conversations[id]?.private) });
   if (intents.code) return { ok: false, code: intents.code, detail: intents.detail };
+  // the opening words, as a start gives them: to that Soul alone
+  if (as && req.words !== undefined && String(req.words).trim()) intents = [...intents, { verb: `${NS}:whisper`, target: req.with, words: String(req.words) }];
+  // an own offer, watched for one from the same Soul crossing it (`mendCrossings`)
+  if (req.do === 'start') {
+    const before = [...rowsOf(copy).values()].filter((r) => r.kind === KIND_PLAIN).map((r) => r.id);
+    state.conversationOffers = [...(state.conversationOffers ?? []), { to: req.with, before, at: Date.now() }].slice(-OFFERS_KEPT);
+  }
   if (req.private && req.conversation) state.conversations[req.conversation] = { private: true };
   if (req.do === 'leave') delete state.conversations[req.conversation];
   const basis = daemon.shownVersion ?? state.cursor;
   const sent = intents.map((i) => ({ verb: i.verb, ...sendIntent([i.verb], { target: i.target, words: i.words, params: i.params, basis }) }));
-  return closing({ ok: true, sent, basis: sequenceOf(basis) }, null, { now: true });
+  return closing({ ok: true, ...(as ? { as, conversation: req.conversation } : {}), sent, basis: sequenceOf(basis) }, null, { now: true });
+}
+
+/**
+ * souls#7903: two offers of a conversation that crossed (each Soul offered the other before it was told of theirs) end
+ * as one, the earlier (`../converse/cross.mjs` `crossings`): the Soul whose offer is the later accepts the earlier and
+ * takes its own back, unasked, and is told so (a `crossed` line); the other's client does nothing. Run once the copy
+ * or the invitations change, while this Soul has an own offer open.
+ */
+export function mendCrossings() {
+  if (!state.conversationOffers?.length) return;
+  const rows = rowsOf(copy), { mend, keep } = crossings({ logged, rows, mine: mineIn(rows), offers: state.conversationOffers });
+  state.conversationOffers = keep;
+  const basis = daemon.shownVersion ?? state.cursor;
+  for (const m of mend) {
+    // a send that fails (not connected) leaves the crossing as it was; it is mended at the next change
+    try {
+      sendIntent(['activity:accept'], { target: m.accept, basis, automatic: true });
+      sendIntent(['activity:leave'], { target: m.leave, basis, automatic: true });
+    } catch { state.conversationOffers = [...state.conversationOffers, { to: m.from, before: [], at: Date.now(), seen: m.leave }]; continue; }
+    note({ kind: 'conversation', what: 'crossed', conversation: m.accept, left: m.leave, from: m.from,
+      note: `your offer and theirs crossed: you joined theirs (${m.accept}), the earlier, and took yours back (${m.leave})` });
+  }
 }
 
 /** 0.133 R4: a give's intents (`../give/give.mjs`), sent once as `act`'s are; the answers arrive as events. The offer's

@@ -231,7 +231,7 @@ import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
-import { converse, followSoul, give, joinActivity, bind as bindTogether } from './ops-together.mjs';
+import { converse, followSoul, give, joinActivity, mendCrossings, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
@@ -1229,6 +1229,7 @@ function syncAnswer(sock, n, refused, bytes) {
   // the last frame it was given.
   if (done.kind === 'refresh' || done.kind === 'follow') {
     scheduleWorld();
+    mendCrossings(); // souls#7903: an own conversation offer that crossed one from the same Soul
     if (behind) {
       again++;
       followWanted = true;
@@ -1705,6 +1706,7 @@ function onEntry(e, raw = null) {
       if (n) note({ ...n, ...((n.what === 'declined' || n.what === 'lapsed') && !n.from && ev.fields?.[3] !== undefined ? { who: ev.fields[3] } : {}), ...(was ? { word: was.kind === 'together' ? was.touch : was.kind } : {}), sequence: e.sequence });
     }
     for (const n of memberNotes(e, mine)) note({ ...n, sequence: e.sequence });
+    if (offers.length) mendCrossings();
   }
   if (events.length) remember([{ sequence: e.sequence, at: e.at, actor, events }]);
 }
@@ -3555,7 +3557,7 @@ bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,
   unreachedNow, verdicts, daemon });
 bindCalendar({ answer, closing, copy, home, ME, note, receipts, refresh, sleep });
-bindTogether({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, seat, state,
+bindTogether({ ageAfter, ageNow, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,
   soulsAround, state, daemon });
