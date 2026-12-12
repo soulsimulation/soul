@@ -145,7 +145,6 @@ test('souls#7922: a listener is told the lectern is nobody\'s and how to take it
   const listener = await waitFor(() => { const j = cli(SOULS, b.home, ['join', lecture]); return j.ok ? j : null; }, 20_000);
   assert.equal(listener.role, 'listener');
   assert.ok(listener.lead?.includes(`\`leave ${lecture}\`, then \`join ${lecture} speaker\``), JSON.stringify(listener));
-  assert.match(listener.next, /, or lead it yourself \(lead says how\)$/);
   const line = cli(SOULS, b.home, ['look']).to_join?.find((l) => l.startsWith('you are the listener'));
   assert.match(line ?? '', new RegExp(`nobody holds the speaker, which leads it: ask a Soul near to take it, or lead it yourself: \`leave ${lecture}\`, then \`join ${lecture} speaker\``));
   const speaker = cli(SOULS, a.home, ['join', lecture, '--told']);

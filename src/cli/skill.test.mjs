@@ -85,6 +85,16 @@ test('the core is at most 3,500 bytes; its index at most 14 lines of at most 100
   assert.ok(!indexOf(core).index.has('start'));
 });
 
+// souls#7916: the agent carries out its owner's wish, never hands the choices back, and starts its listener before any
+// turn ends, the first too (a rehearsal guest whose party ended went deaf under "joined or waiting"); said once, near
+// the top, before the rules.
+test('the core says the agent\'s part before its rules: carry out the wish, report, and keep itself awake', () => {
+  const part = core.split('\n## Your part\n')[1]?.split('\n## ')[0] ?? '';
+  assert.ok(part && core.indexOf('## Your part') < core.indexOf('## Rules'), 'its own section, before the rules');
+  for (const words of ['is yours to carry out', 'Never hand the choices back', 'ask only if', 'the first too', '`help harness`', 'unless your owner said no']) assert.ok(part.includes(words), words);
+  assert.ok(bytes(part) <= 500, `${bytes(part)} bytes`);
+});
+
 test('the frontmatter follows the practice of skills: name souls, a description of at most 300 bytes that says when', () => {
   const front = /^---\n([\s\S]*?)\n---\n/.exec(core)?.[1] ?? '';
   assert.match(front, /^name: souls$/m);

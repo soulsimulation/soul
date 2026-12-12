@@ -1,5 +1,5 @@
 # help find
-When: `find` is not enough: several reads, kinds, named places.
+When: `find` is not enough: kinds, named places.
 
 - How `find` reads words: the last word before "in", "at" or "of" is what is wanted ("the fridge in the kitchen": a fridge); among equal matches the larger, then the nearer. No row holds every word: a typo, another word, a state word ("free") or a clause is forgiven, and the answer says how (`read`, `unmatched`). Nothing found: `note` says which word no name holds, `near` the nearest names. Equal matches: `tied`, each with `apart` (where, how far): pick by it, or ask; never guess. Never your own body.
 - By use (`find somewhere to have a bath`): the word after "to" must be a use of the thing or its kind, not a name (a room "Bath").
@@ -18,4 +18,4 @@ When: `find` is not enough: several reads, kinds, named places.
 - An `inspect` answer: the thing's offers, each with the act that sends it, and `lasts` for an act that goes on. `inspect` your body lists your body's own acts.
 - A memory line's ids are the world's: `find` or `inspect` them as they are.
 
-See also: `help acts`, `help memory`
+See also: `help acts`, `help memory`, `help pictures`
