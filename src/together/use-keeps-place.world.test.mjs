@@ -155,7 +155,12 @@ test('souls#7943: a say to someone while an act is going sends no turn toward th
   const ended = cli(SOULS, a.home, ['receipt', String(walk.sequence), '--wait']);
   assert.equal(ended.phase, 'done', `the walk ends done, not left: ${JSON.stringify(ended).slice(0, 500)}`);
   // with nothing going, the say turns toward them as before
-  assert.ok(cli(SOULS, a.home, ['say', '--to', c.body, 'Hello again']).to?.verb, 'a turn is sent');
+  const turn = cli(SOULS, a.home, ['say', '--to', c.body, 'Hello again']).to;
+  assert.ok(turn?.verb, 'a turn is sent');
+  // the turn ends done: the body is still again before the next test's god edits are judged (souls#8025: an edit
+  // prepared while it still turned was refused `edit.body-stale` at its commit)
+  const turned = cli(SOULS, a.home, ['receipt', String(turn.sequence), '--wait']);
+  assert.equal(turned.phase, 'done', `the turn ends done: ${JSON.stringify(turned).slice(0, 500)}`);
 });
 
 test('souls#7943: a diner who votes at a shared meal stays its diner, and one who walks off beyond its reach does not', async () => {
