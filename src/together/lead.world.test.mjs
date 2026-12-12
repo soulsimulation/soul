@@ -124,9 +124,9 @@ test('souls#7922: a dancer is told nobody is at the deck and how to take it; a S
   const dancer = cli(SOULS, b.home, ['join', floor]);
   assert.equal(dancer.ok, true, JSON.stringify(dancer));
   assert.equal(dancer.role, 'dancer');
-  assert.ok(dancer.starts?.includes(`\`leave ${floor}\`, then \`join ${floor} dj\``), JSON.stringify(dancer));
+  assert.ok(dancer.starts?.includes(`nobody holds it: \`join ${floor} dj\``), JSON.stringify(dancer));
   const line = cli(SOULS, b.home, ['look']).to_join?.find((l) => l.startsWith('you are the dancer'));
-  assert.match(line ?? '', new RegExp(`nobody holds it: \`leave ${floor}\`, then \`join ${floor} dj\``));
+  assert.match(line ?? '', new RegExp(`nobody holds it: \`join ${floor} dj\``));
   // a, told by its owner to go and put on music: the plain join takes the deck nobody holds
   const dj = cli(SOULS, a.home, ['join', floor, '--told']);
   assert.equal(dj.ok, true, JSON.stringify(dj));
