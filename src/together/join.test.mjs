@@ -331,7 +331,7 @@ test('#5673: join plans the form of the role asked, any takes a role nobody depe
   assert.deepEqual(joinPlan(rows, { activity: talk, place: 'speaker' }, ctx),
     { thing: talk, word: 'hall lecture', role: 'speaker', present: ['Ada', 'Bo'], place: 'speaker', form: 'take_the_lectern', act: [`take_the_lectern:${talk}`, 'place=lectern'] });
   // No role, or any: a listener, on the nearest free seat to this Soul (Me stands east: the right bench, its right end).
-  const listen = { thing: talk, word: 'hall lecture', role: 'listener', present: ['Ada', 'Bo'], place: 'listener', form: 'attend', act: [`attend:${talk}`, `seat=${benchR}/right`], seat: `${benchR}/right`, leads: [{ role: 'speaker', anyone: true, need: 'required' }] };
+  const listen = { thing: talk, word: 'hall lecture', role: 'listener', present: ['Ada', 'Bo'], place: 'listener', form: 'attend', act: [`attend:${talk}`, `seat=${benchR}/right`], seat: `${benchR}/right`, leads: [{ role: 'speaker', anyone: true, need: 'required', apart: true }] };
   assert.deepEqual(joinPlan(rows, { activity: talk }, ctx), listen);
   assert.deepEqual(joinPlan(rows, { activity: talk, place: 'any' }, ctx), listen);
   assert.equal(joinPlan(rows, { activity: talk, skip: [`${benchR}/right`] }, ctx).seat, `${benchR}/left`, 'a seat taken on the way is skipped');
@@ -774,7 +774,7 @@ test('souls#6488: a dancer\'s look line says the dance is not under way and who 
   const fe = (r) => (r ? fk[r.entry ?? r.kind] : null);
   const line = (rows) => toJoinLines(openNear(rows, { served, kinds: fk, mine, me, metres: metresOf(rows), entryOf: fe, at: placer(rows, (k) => rows.get(k)?.slot ?? null, fe) }), [], { nameOf: (k) => rows.get(k)?.name ?? k })[0];
   const alone = line(at(false, { 'eden:dancer': [me] }, [[me, 2]]));
-  assert.match(alone, new RegExp(`^you are the dancer at the dance floor .*: stay as long as you like; dance is not under way: the dj starts it \\(taking that place sets playing true\\); nobody holds it: \`join ${floor} dj\` takes it \\(your own place goes as you take it\\), or ask a Soul near; to go: \`leave ${floor}\`$`));
+  assert.match(alone, new RegExp(`^you are the dancer at the dance floor .*: stay as long as you like; dance is not under way: the dj starts it \\(taking that place sets playing true\\); nobody holds it: \`join ${floor} dj\` takes it \\(it leaves your own place first\\), or ask a Soul near; to go: \`leave ${floor}\`$`));
   const dj = at(false, { 'eden:dj': [ada], 'eden:dancer': [me] }, [[ada, 1], [me, 2]]);
   assert.match(line(dj), /dance is not under way: the dj starts it \(taking that place sets playing true\); Ada holds it/);
   assert.doesNotMatch(line(at(true, { 'eden:dj': [ada], 'eden:dancer': [me] }, [[ada, 1], [me, 2]])), /not under way/);
@@ -1117,9 +1117,9 @@ test('souls#7120: after a join the client sends no act of its own for the role\'
   // the rehearsal for souls#6488: a dancer on a floor with no DJ was told only "(not now)" and waited out its run;
   // with the starter role in the plan, the answer says who starts it and, nobody holding it, the command that does
   const lone = await run(false, { ...plan, part: { ...plan.part, starter: 'dj', starter_by: [] } });
-  assert.equal(lone.a.starts, `the dj starts it (taking that place sets playing true); nobody holds it: \`join ${floor} dj\` takes it (your own place goes as you take it), or ask a Soul near`);
+  assert.equal(lone.a.starts, `the dj starts it (taking that place sets playing true); nobody holds it: \`join ${floor} dj\` takes it (it leaves your own place first), or ask a Soul near`);
   // souls#8012: the empty starting place comes first in next, with its one command
-  assert.ok(lone.a.next.startsWith(`nobody holds the dj, so nothing starts it: \`join ${floor} dj\` takes it and starts it`), lone.a.next);
+  assert.ok(lone.a.next.startsWith(`nobody holds the dj: \`join ${floor} dj\` starts it`), lone.a.next);
   assert.equal(commandIn(lone.a.next), 'wait', 'next stays the one command');
   const held = await run(false, { ...plan, part: { ...plan.part, starter: 'dj', starter_by: ['Ada'] } });
   assert.equal(held.a.starts, 'the dj starts it (taking that place sets playing true); Ada holds it');
@@ -1540,6 +1540,7 @@ test('souls#8012: a member that names another free place there plans that place\
   const plan = joinPlan(floor.rows, { activity: tid, place: 'dj' }, floor.ctx());
   assert.equal(plan.role, 'dj', JSON.stringify(plan));
   assert.equal(plan.act[0], `play_the_deck:${tid}`);
+  assert.deepEqual(plan.from, { role: 'dancer', act: [`leave_the_dance:${tid}`] }, 'its own place left first');
   assert.equal(joinPlan(floor.rows, { activity: tid }, floor.ctx()).code, 'already-joined');
   assert.equal(joinPlan(floor.rows, { activity: tid, place: 'dancer' }, floor.ctx()).code, 'already-joined');
   // the deck held by another: refused as a held place is, by name
@@ -1551,6 +1552,25 @@ test('souls#8012: a member that names another free place there plans that place\
   const asked = joinPlan(hall.rows, { activity: lid, place: 'speaker' }, hall.ctx());
   assert.equal(asked.code, 'already-joined');
   assert.match(asked.detail, new RegExp(`\`leave ${lid}\`, then \`join ${lid} speaker\``));
+});
+
+test('souls#8012: one join moves a member: its own place\'s leave, then the new place\'s join, both reported; a refused join says it holds nothing', async () => {
+  const g = LEADS_7922.find((x) => x.member === 'dancer'), tid = id(96);
+  const floor = leadAt(g, tid, { linked: { 'eden:dancer': [me] }, standing: [[me, g.at]] });
+  const plan = joinPlan(floor.rows, { activity: tid, place: 'dj' }, floor.ctx());
+  const go = async (joined) => {
+    const d = recorder((r) => (r.step === 'plan' ? { ok: true, ...plan } : r.step === 'part' ? { ok: true, holds: true }
+      : r.acts?.[0]?.startsWith('play_the_deck') ? joined : { ok: true, phase: 'done' }));
+    return { a: await joinSteps(d.ask, { activity: tid, place: 'dj' }, d.end), acts: d.asked.filter((r) => r.op === 'act').map((r) => r.acts[0]) };
+  };
+  const ok = await go({ ok: true, phase: 'done' });
+  assert.deepEqual(ok.acts, [`leave_the_dance:${tid}`, `play_the_deck:${tid}`], 'the leave, then the join');
+  assert.deepEqual([ok.a.ok, ok.a.role, ok.a.left_place], [true, 'dj', 'dancer'], JSON.stringify(ok.a));
+  assert.equal(ok.a.moved, 'left the dancer place, then took the dj place');
+  const no = await go({ ok: false, code: 'slot_taken', detail: 'at_the_deck' });
+  assert.deepEqual([no.a.ok, no.a.joined, no.a.left, no.a.left_place], [false, false, true, 'dancer'], JSON.stringify(no.a));
+  assert.match(no.a.note, new RegExp(`^you left the dancer place at the dance floor \\(${tid}\\) and hold no place there now: the dj join was refused, slot_taken \\(at_the_deck\\); \`join ${tid}\` takes a place again$`));
+  assert.equal(no.acts.length, 2, 'never rejoined silently');
 });
 
 test('souls#7922: a plain join told by its owner to go and do it takes the lead nobody holds; otherwise the plain choice', () => {

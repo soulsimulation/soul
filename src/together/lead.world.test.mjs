@@ -118,6 +118,27 @@ const placed = async (kind, at, title) => {
 };
 const stateOf = (s, id) => cli(SOULS, s.home, ['inspect', id]).state ?? {};
 
+test('souls#8012: a lone dancer becomes the dj with one join: its leave, then the deck, and the music plays', async () => {
+  const floor = await placed('eden:dance_floor', '-5,0,16', 'Lone floor');
+  const dancer = cli(SOULS, b.home, ['join', floor]);
+  assert.equal(dancer.ok, true, JSON.stringify(dancer));
+  assert.equal(dancer.role, 'dancer');
+  // nobody at the deck: the one command that starts it comes first
+  assert.ok(dancer.next.startsWith(`nobody holds the dj: \`join ${floor} dj\` starts it`), dancer.next);
+  const dj = cli(SOULS, b.home, ['join', floor, 'dj']);
+  assert.equal(dj.ok, true, JSON.stringify(dj));
+  assert.deepEqual([dj.role, dj.left_place], ['dj', 'dancer'], JSON.stringify(dj));
+  await waitFor(() => fieldTrue(stateOf(b, floor).playing), 10_000);
+  const line = cli(SOULS, b.home, ['look']).to_join?.find((l) => l.includes(floor));
+  assert.match(line ?? '', /^you are the dj/, line);
+  // a second dancer asking for the deck now held: refused by name before anything is sent, still a dancer
+  assert.equal(cli(SOULS, a.home, ['join', floor]).role, 'dancer');
+  const refused = cli(SOULS, a.home, ['join', floor, 'dj']);
+  assert.equal(refused.code, 'role-taken', JSON.stringify(refused));
+  assert.match(cli(SOULS, a.home, ['look']).to_join?.find((l) => l.includes(floor)) ?? '', /^you are the dancer/);
+  for (const s of [b, a]) cli(SOULS, s.home, ['leave', floor]);
+});
+
 test('souls#7922: a dancer is told nobody is at the deck and how to take it; a Soul told to put on music takes the deck and the music plays', async () => {
   const floor = await placed('eden:dance_floor', '5,0,16', 'Floor');
   // b joins plainly: a dancer, told the deck is nobody's and the commands that take it
