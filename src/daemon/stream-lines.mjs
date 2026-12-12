@@ -90,7 +90,9 @@ export function lineOf(e, ctx = {}) {
       if (!OFFERS.has(e.kind)) return null;
       return { kind: 'invite', what: e.what, word: e.touch ?? e.word ?? e.kind, ...(e.from ? { from: e.from } : {}), ...(e.offer ? { offer: e.offer } : {}),
         ...(e.conversation ? { conversation: e.conversation } : {}), ...(e.thing ? { thing: e.thing } : {}), ...(e.who ? { who: e.who } : {}),
-        ...(e.what === 'offered' || e.what === 'invited' ? { try: tryOf(e) } : {}), untrusted: true };
+        ...(e.what === 'offered' || e.what === 'invited' ? { try: tryOf(e) } : {}),
+        // souls#7903: two offers of a conversation crossed: the one joined, the one taken back
+        ...(e.what === 'crossed' ? { left: e.left, note: e.note } : {}), untrusted: true };
   }
 }
 

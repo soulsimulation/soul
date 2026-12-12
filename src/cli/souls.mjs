@@ -260,7 +260,7 @@ import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
 import { clientUpdate, clientVersions, keptStanding, listenerCheck, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
 import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
 import { goOn, putFromAdmitted } from '../carry/carry.mjs';
-import { joinOfAct, joinSteps, openSteps } from '../together/join.mjs';
+import { awakeText, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
 import { helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
@@ -1137,6 +1137,14 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (asJoin) {
         const j = await joinSteps((r) => ask(r, ms), asJoin, async (r, o = {}) => actEnd(ask, await ask(r, ms), { ms: joinStepMs(asJoin, r), mail: false, ...o }));
         answer = j && typeof j === 'object' ? { ...j, as: answer.try.command } : j;
+      }
+      // souls#7912: a member with nothing listening for it is told once, here, how it stays awake while it stays
+      if (answer?.ok === true && typeof answer.joined === 'string' && (req.op === 'join' || asJoin)) {
+        const listener = (await ask({ op: 'status', peek: true }, ms).catch(() => null))?.listener;
+        if (unheard(listener)) {
+          const { several, name } = lineName(home, soul), listen = pairListening(process.env).command;
+          answer.awake = awakeText({ listen: `${commandPrefix()} ${several ? `${name} ` : ''}${listen}`, page: harnessOf(process.env).page ?? null, word: answer.word ?? 'it' });
+        }
       }
       // #5067: a put refused out of reach that names where it would be admitted carries the crew there and asks again.
       if (asked.wait && req.op === 'carry') answer = await goOn(answer, ended);

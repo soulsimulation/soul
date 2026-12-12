@@ -15,7 +15,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
-import { HOLD_WAIT, WORLD_RUN_NEXT, busyIn, joinOfAct, talkText, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { HOLD_WAIT, WORLD_RUN_NEXT, awakeText, busyIn, joinOfAct, talkText, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -367,11 +367,80 @@ test('souls#7903: a join where other Souls hold places names them, with the comm
   const d = recorder((r) => (r.op === 'join' ? { ok: true, ...plan } : { ok: true, phase: 'done', sequence: 7 }));
   const j = await joinSteps(d.ask, { activity: talk }, d.end);
   assert.equal(j.talk, 'Ada and Bo are here with you, to talk to: `converse start Ada "<words>"`');
-  assert.equal(j.next, 'you are the listener: hold `wait` as long as you stay', 'next stays the one command');
+  // souls#7912: wait is one choice, beside talking; its one command stays `wait`
+  assert.equal(j.next, 'you are the listener: while you stay you may talk with the others here (the command is in talk), or hold `wait` for what comes');
+  assert.equal(commandIn(j.next), 'wait', 'a policy that runs next still waits');
   assert.equal(joinPlan(hall(), { activity: talk }, roleCtx(hall())).talk, undefined, 'nobody there: no talk');
   // a thing that holds a role (a frame on a bench) is no one to talk to
   const things = hall({ 'eden:speaker': [frame] });
   assert.equal(joinPlan(things, { activity: talk }, roleCtx(things)).talk, undefined);
+});
+
+// souls#7912: at a party every guest held `wait` and nothing else (#5455). A member is told what there it may use
+// besides talking, each with its command, on `look` and in the join's answer; `wait` is one choice among them.
+const PARTY = entryAt('celebration/party.json'), CHAIR = entryAt('seating/chair.json'), OPTION = entryAt('poll/poll_option.json');
+const pk = { [PARTY.kind]: PARTY, [CHAIR.kind]: CHAIR, [OPTION.kind]: OPTION };
+const [party, chair1, chair2, vote1, vote2, farVote] = [60, 61, 62, 63, 64, 65].map(id);
+const partyRows = (guests = []) => {
+  const rows = rowsOf([
+    [party, Object.defineProperty({ id: party, name: 'Party table', kind: PARTY.kind, parent: ground, pos: [0, 0, 4e6] }, 'linked', { value: { 'eden:guest': guests } })],
+    [chair1, { id: chair1, name: 'chair 61', kind: CHAIR.kind, parent: ground, pos: [-1.6e6, 0, 4e6] }],
+    [chair2, { id: chair2, name: 'chair 62', kind: CHAIR.kind, parent: ground, pos: [1.6e6, 0, 4e6] }],
+    [vote2, { id: vote2, name: 'Baking bread', kind: OPTION.kind, parent: ground, pos: [3e6, 0, 6e6] }],
+    [vote1, { id: vote1, name: 'Stars and planets', kind: OPTION.kind, parent: ground, pos: [2e6, 0, 5e6] }],
+    [farVote, { id: farVote, name: 'Old maps', kind: OPTION.kind, parent: ground, pos: [30e6, 0, 30e6] }],
+  ]);
+  return rows;
+};
+const partyCtx = (rows, as = me, ids = mine) => {
+  const entryOf = (r) => (r ? pk[r.entry ?? r.kind] : null);
+  return { served, kinds: pk, mine: ids, me: as, metres: metresOf(rows), entryOf, at: placer(rows, (k) => rows.get(k)?.slot ?? null, entryOf) };
+};
+
+test('souls#7912: a member is told what there it may use, nearest first, never a seat, the thing itself or one far off', async () => {
+  const rows = partyRows(), ctx = partyCtx(rows);
+  assert.deepEqual(usesNear(rows, party, ctx), [
+    { id: vote1, name: 'Stars and planets', act: `act vote:${vote1}` }, { id: vote2, name: 'Baking bread', act: `act vote:${vote2}` }]);
+  assert.equal(usesText(usesNear(rows, party, ctx)), `here to use: Stars and planets: \`act vote:${vote1}\`, Baking bread: \`act vote:${vote2}\``);
+  assert.equal(usesText([]), null);
+  assert.equal(usesNear(rows, party, { ...ctx, most: 1 }).length, 1);
+  // the join's plan carries them, and its answer says them beside talk; `next` names each choice, `wait` one of them
+  const plan = joinPlan(rows, { activity: party }, ctx);
+  assert.equal(plan.role, 'guest');
+  assert.deepEqual(plan.uses.map((u) => u.id), [vote1, vote2]);
+  const d = recorder((r) => (r.op === 'join' ? { ok: true, ...plan, talk: ['Ivy'] } : { ok: true, phase: 'done', sequence: 7 }));
+  const j = await joinSteps(d.ask, { activity: party }, d.end);
+  assert.equal(j.use, usesText(plan.uses));
+  assert.equal(j.talk, 'Ivy is here with you, to talk to: `converse start Ivy "<words>"`');
+  assert.equal(j.next, 'you are the guest: while you stay you may talk with the others here (the command is in talk) and use what is here (each command is in use), or hold `wait` for what comes');
+  assert.equal(commandIn(j.next), 'wait');
+  // what holds the thing (its building, whose go_to_room is no use of the party) is never named
+  const held = new Map([...rows, [id(66), { id: id(66), name: 'Court', kind: OPTION.kind, parent: ground, pos: [0, 0, 4e6] }]].map(([k, r]) => [k, k === party ? Object.defineProperty({ ...r, parent: id(66) }, 'linked', { value: {} }) : r]));
+  assert.deepEqual(usesNear(held, party, partyCtx(held)).map((u) => u.id).sort(), [vote1, vote2].sort(), 'its holder is left out');
+  // alone at a thing that waits on a required role: using what is there is a choice beside leaving
+  const w = recorder((r) => (r.op === 'join' ? { ok: true, ...plan, waits_for: ['host'], others_near: 0 } : { ok: true, phase: 'done', sequence: 7 }));
+  assert.match((await joinSteps(w.ask, { activity: party }, w.end)).next, /so nothing starts until another Soul comes and joins: use what is here meanwhile \(each command is in use\), or `leave /);
+  // nothing near to use: no `use`, and none named
+  const bare = new Map([...rows].filter(([k]) => k !== vote1 && k !== vote2));
+  assert.equal(joinPlan(bare, { activity: party }, partyCtx(bare)).uses, undefined);
+});
+
+test('souls#7912: a guest\'s look line names what it may use, before the leave', () => {
+  const rows = partyRows([me]), ctx = partyCtx(rows), nameOf = (k) => rows.get(k)?.name ?? k;
+  const line = toJoinLines(openNear(rows, ctx), [], { nameOf }).find((l) => l.startsWith('you are the guest'));
+  assert.ok(line.includes(`; here to use: Stars and planets: \`act vote:${vote1}\`, Baking bread: \`act vote:${vote2}\`; to go: \`leave ${party}\``), line);
+});
+
+test('souls#7912: told once how to stay awake, with its app\'s listen command, only when nothing listens', () => {
+  assert.equal(awakeText({ listen: 'node ~/souls/soul.mjs next', page: 'claude-code', word: 'party' }),
+    'nothing wakes you while you sit in the party: start `node ~/souls/soul.mjs next` in the background now, and again at the end of each turn (`help harness claude-code`, Stay awake); it ends when someone talks to you or your owner writes, and that is your next turn');
+  assert.match(awakeText({ listen: 'node ~/souls/soul.mjs Ivy stream --next' }), /start `node ~\/souls\/soul.mjs Ivy stream --next` in the background now.*`help harness`, Stay awake/);
+  assert.equal(unheard({ streams: 0, answer: 'yes' }), true);
+  assert.equal(unheard({ streams: 0, answer: null }), true, 'not asked yet: pairing keeps yes');
+  assert.equal(unheard({ streams: 0, answer: 'yes', next: { id: 'n1' } }), false, 'a next waits');
+  assert.equal(unheard({ streams: 1, answer: 'yes' }), false, 'a stream reads');
+  assert.equal(unheard({ streams: 0, answer: 'no' }), false, 'the owner said no');
+  assert.equal(unheard(null), false, 'no status: nothing said');
 });
 
 test('souls#7903: the talk line names a few, counts the rest, and quotes a name with a space', () => {
@@ -399,7 +468,7 @@ test('#5673: join and leave send the one form, waited for to its end; a seat tak
   const plan = { ok: true, thing: talk, word: 'hall lecture', role: 'listener', place: 'listener', form: 'attend', act: [`attend:${talk}`, `seat=${benchR}/right`], seat: `${benchR}/right` };
   const d = recorder((r) => (r.op === 'join' ? plan : { ok: true, phase: 'done', sequence: 7 }));
   assert.deepEqual(await joinSteps(d.ask, { activity: talk }, d.end),
-    { ok: true, joined: talk, word: 'hall lecture', role: 'listener', seat: `${benchR}/right`, next: 'you are the listener: hold `wait` as long as you stay', to_go: `leave ${talk}` });
+    { ok: true, joined: talk, word: 'hall lecture', role: 'listener', seat: `${benchR}/right`, next: 'you are the listener: hold `wait` for whoever comes, then talk with them: look names them and says how', to_go: `leave ${talk}` });
   assert.deepEqual(d.asked, [{ op: 'join', step: 'plan', activity: talk }, { op: 'act', acts: [`attend:${talk}`, `seat=${benchR}/right`] }]);
   let acts = 0;
   const raced = recorder((r) => (r.op === 'join' ? (r.skip ? { ...plan, act: [`attend:${talk}`, `seat=${benchR}/left`], seat: `${benchR}/left` } : plan)
@@ -809,7 +878,8 @@ test('souls#6488: the join answer names the acts only the role\'s holder sends t
   const d = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'done' }));
   const a = await joinSteps(d.ask, { activity: talk, place: 'speaker' }, d.end);
   assert.equal(a.yours, `yours to send here: ${speaker.acts.join(', ')} (\`act <verb>:${talk}\`, \`inspect ${talk}\` for each one's words)`);
-  assert.equal(a.next, 'you are the speaker: hold `wait` as long as you stay', 'next stays the one command');
+  assert.equal(a.next, 'you are the speaker: while you stay you may send what is yours to send (the commands are in yours), or hold `wait` for what comes', 'one message; its one command stays wait');
+  assert.equal(commandIn(a.next), 'wait');
   const none = recorder((r) => (r.step === 'plan' ? { ...plan, role: 'listener', acts: undefined } : { ok: true, phase: 'done' }));
   assert.equal((await joinSteps(none.ask, { activity: talk }, none.end)).yours, undefined);
 });
