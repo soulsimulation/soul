@@ -104,8 +104,8 @@ export async function scripted(manifest, steps, { kept = {}, suffix = '' } = {})
       }
       const command = `${manifest.command} ${fill(step.run, kept)}${suffix}`;
       let r, answer;
-      // `again`: refusal codes the guide answers with `describe, then send again` (souls#6469: a helper's fresh copy
-      // is `edit.stale`); the agent's way, at most five times
+      // `again`: refusals an agent answers with `describe`, then the same command (souls#6469: a helper's fresh copy is
+      // `edit.stale`, and its own new cottage may not be in it yet, `furnish.no-rooms`); at most five times
       for (let n = 0; ; n++) {
         const call = n ? `${id}_${n}` : id;
         r = await shell(command, manifest.folder, manifest.environment);
