@@ -529,6 +529,17 @@ export function leadingSoul(words, souls) {
 }
 
 /**
+ * souls#7975: `--soul <soul>` in front of the command is the same as after it, for every command: `next` and the
+ * other commands handled by their first word read it where it ends up. history's `--soul` is its question, so there it is `--as`.
+ */
+export function soulFlagFirst(words) {
+  const [flag, soul, command, ...rest] = words;
+  if (flag !== '--soul' || soul === undefined || soul.startsWith('-') || command === undefined || command.startsWith('-')) return words;
+  const own = command === 'history' ? '--as' : '--soul';
+  return [command, ...rest, own, soul];
+}
+
+/**
  * First day (26 Nov): `help` with no topic lists the commands, as a newcomer expects; it had answered an error. K32
  * (#6083): and the index of help pages, a line each; `help <topic>` is a page, printed as text (help/pages.mjs).
  */
@@ -928,6 +939,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   const charsAsked = process.argv[2] === 'output' ? { argv: process.argv.slice(2) } : takeChars(process.argv.slice(2));
   process.argv = [...process.argv.slice(0, 2), ...charsAsked.argv];
   if (charsAsked.chars === null) { out({ ok: false, code: 'chars-usage', detail: `--chars <characters, at least ${CHARS_LEAST}>, or 0 for all of the answer` }); process.exit(1); }
+  process.argv = [...process.argv.slice(0, 2), ...soulFlagFirst(process.argv.slice(2))];
   // souls#6425: a first word that is no command but one Soul's id or name names that Soul, as `--soul` does.
   if (process.argv[2] !== undefined && !COMMAND_WORDS.has(process.argv[2]) && !process.argv[2].startsWith('-')) {
     try {

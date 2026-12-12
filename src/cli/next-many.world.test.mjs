@@ -60,8 +60,8 @@ const mailbox = (path, body) => fetch(`http://${directory}/v1/mailbox/${path}`, 
 const lines = (text) => text.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
 
 /** One chat: `<soul> next`, running as its own program, as an agent's harness runs it. */
-function chat(name, within = '60s') {
-  const p = spawn(process.execPath, [CLI, name, 'next', '--within', within], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+function chat(name, within = '60s', words = [name, 'next', '--within', within]) {
+  const p = spawn(process.execPath, [CLI, ...words], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
   chats.push(p);
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; });
@@ -125,4 +125,26 @@ test('A2: three chats, one Soul each, each running `<soul> next`: each is woken 
   const all = await Promise.all(CAST.map(({ name }) => running[name].done));
   const handed = Object.values(sent).map((id) => all.flatMap((r) => r.lines).filter((l) => l.id === id).length);
   assert.deepEqual(handed, [1, 1, 1], JSON.stringify(all.map((r) => r.lines)));
+});
+
+test('souls#7975: `next` and `stream --next` take the Soul in front, as `--soul <name>` and as `<name>`: each is woken for its Soul\'s message', async () => {
+  const [juniper, mira] = CAST;
+  for (const [k, words] of [['--soul', 'Juniper', 'next', '--within', '60s'], ['Juniper', 'next', '--within', '60s'],
+    ['--soul', 'Mira', 'stream', '--next'], ['Mira', 'stream', '--next']].entries()) {
+    const who = k < 2 ? juniper : mira;
+    // A message not closed is handed again: close what this Soul was handed before.
+    for (let left = lines(souls('next', '--now', '--soul', who.id).stdout).filter((l) => l.kind === 'mail'); left.length;
+      left = lines(souls('next', '--now', '--soul', who.id).stdout).filter((l) => l.kind === 'mail')) {
+      for (const m of left) assert.equal(souls('ack', m.id, 'seen', '--close', 'done', '--soul', who.id).status, 0);
+    }
+    const running = chat(who.name, null, words);
+    await sleep(2000);   // a refusal (unknown-command, which-soul) ends the program at once
+    if (running.ended()) assert.fail(`${words.join(' ')} is refused: ${JSON.stringify(await running.done)}`);
+    const put = await mailbox('put', { soul: who.grant, text: `${who.name}, form ${k}` });
+    const got = await running.done;
+    assert.equal(got.code, 0, `${words.join(' ')}: ${JSON.stringify(got)}`);
+    assert.deepEqual(got.lines.filter((l) => l.kind === 'mail').map((l) => [l.soul, l.id]), [[who.id, put.id]], `${words.join(' ')}: ${JSON.stringify(got.lines)}`);
+    assert.ok(!got.lines.some((l) => l.code === 'unknown-command' || l.code === 'which-soul'), JSON.stringify(got.lines));
+    assert.equal(souls('ack', put.id, 'seen', '--close', 'done', '--soul', who.id).status, 0);
+  }
 });
