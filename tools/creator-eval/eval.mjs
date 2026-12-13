@@ -129,28 +129,39 @@ export function folder(dir, soulMjs) {
  *  this run's. */
 export const agentEnv = (at) => ({ HOME: at, PATH: process.env.PATH, LANG: process.env.LANG ?? 'en_US.UTF-8', SOULS_HOME: join(at, 'souls', '.souls'), SOULS_REPLICA_PKG: PKG });
 
-// USER and LOGNAME: the seat's sign-in is in the login keychain, which Claude Code finds by them.
-const seatEnv = (at) => ({ ...agentEnv(at), USER: process.env.USER ?? '', LOGNAME: process.env.LOGNAME ?? '', CLAUDE_CONFIG_DIR: process.env.SEAT_CONFIG_DIR });
+/** The seat's own environment, and what its commands get. Claude Code finds its sign-in only under the person's own home
+ *  folder (the login keychain, by USER and LOGNAME), so the program keeps that HOME, with CLAUDE_CONFIG_DIR from
+ *  SEAT_CONFIG_DIR; every command it runs first reads the env file, after which `~`, HOME and SOULS_HOME are the run's
+ *  (`agentEnv`). A command that ever missed the file would not find `~/souls/soul.mjs`, and its SOULS_HOME is the run's
+ *  already. The shell's start-up files are looked for in the run's folder (ZDOTDIR), never the person's. No
+ *  instruction file and no memory of the person's is read. */
+export function seatOf(at) {
+  const quoted = (v) => `'${String(v).replaceAll("'", "'\\''")}'`, mine = agentEnv(at), envFile = join(at, 'seat-env.sh');
+  mkdirSync(at, { recursive: true });
+  writeFileSync(envFile, ['HOME', 'SOULS_HOME', 'SOULS_REPLICA_PKG'].map((k) => `export ${k}=${quoted(mine[k])}\n`).join(''));
+  return { envFile, env: { ...mine, HOME: process.env.HOME ?? '', USER: process.env.USER ?? '', LOGNAME: process.env.LOGNAME ?? '', SHELL: process.env.SHELL ?? '/bin/sh', ZDOTDIR: at,
+    CLAUDE_CONFIG_DIR: process.env.SEAT_CONFIG_DIR ?? '', CLAUDE_ENV_FILE: envFile, CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } };
+}
 
-/** Whether the seat can sign in from a run's clean environment (its home folder is the run's): `claude auth status`, no
- *  model. `{ok, detail}`. */
+/** Whether the seat can sign in from the environment a run gives it (`seatOf`): `claude auth status`, no model. `{ok, detail}`. */
 export function seatSignedIn(at) {
   mkdirSync(at, { recursive: true });
-  return new Promise((ok) => execFile('claude', ['auth', 'status'], { cwd: at, env: seatEnv(at), timeout: 60_000 }, (e, stdout) => {
+  return new Promise((ok) => execFile('claude', ['auth', 'status'], { cwd: at, env: seatOf(at).env, timeout: 60_000 }, (e, stdout) => {
     let s = null;
     try { s = JSON.parse(stdout); } catch { /* said in detail */ }
     ok({ ok: s?.loggedIn === true, detail: s ? `loggedIn ${s.loggedIn}` : `no answer (${e?.code ?? 'not JSON'})` });
   }));
 }
 
-/** The agent, in a clean environment, started in its Souls folder: Read, Write and Edit inside that folder (a kit or an
- *  activity is a file the guide has it write), the command and jq for its JSON output. `--safe-mode`: none of the seat
- *  owner's own instructions, skills, hooks or servers, so every seat is the same fresh agent. Gives its transcript. */
-export function agent(at, { model, maxTurns, text = TASK, maxUsd = null }) {
+/** The agent, in a clean environment (`seatOf`), started in its Souls folder: Read, Write and Edit inside that folder (a
+ *  kit or an activity is a file the guide has it write), the command and jq for its JSON output. `--safe-mode` and
+ *  project settings only: none of the seat owner's own instructions, skills, plugins, hooks or servers, so every seat is
+ *  the same fresh agent. Gives its transcript. */
+export function agent(at, { model, maxTurns, text = TASK, maxUsd = null, allow = [] }) {
   return new Promise((ok) => {
     execFile('claude', ['-p', text, '--output-format', 'stream-json', '--verbose', '--model', model, '--max-turns', String(maxTurns),
-      ...(maxUsd ? ['--max-budget-usd', String(maxUsd)] : []), '--safe-mode', '--strict-mcp-config', '--no-session-persistence', '--tools', 'Bash,Read,Write,Edit',
-      '--allowedTools', 'Read', 'Edit(./**)', `Bash(${COMMAND}:*)`, 'Bash(jq:*)'], { cwd: join(at, 'souls'), env: seatEnv(at), maxBuffer: 64 << 20, timeout: 20 * 60_000 }, (e, stdout) => ok(stdout || String(e)));
+      ...(maxUsd ? ['--max-budget-usd', String(maxUsd)] : []), '--safe-mode', '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--tools', 'Bash,Read,Write,Edit',
+      '--allowedTools', 'Read(./**)', 'Edit(./**)', `Bash(${COMMAND}:*)`, 'Bash(jq:*)', ...allow], { cwd: join(at, 'souls'), env: seatOf(at).env, maxBuffer: 64 << 20, timeout: 20 * 60_000 }, (e, stdout) => ok(stdout || String(e)));
   });
 }
 

@@ -33,11 +33,12 @@ WORLDD=<bin>/worldd GATEWAYD=<bin>/gatewayd DIRECTORYD=<bin>/directoryd \
   signed-in seat named by `SEAT_CONFIG_DIR`. Run it only on the owner's word: it spends the seat's quota. The world
   budget rule (minds) is not touched; the world's minds stay fake.
   - `--out` must be a folder outside every checkout, with no `.souls` above it (refused otherwise), and a short path
-    (a unix socket's path is at most 104 bytes). Each seat's commands get `SOULS_HOME`, the run's own home.
+    (a unix socket's path is at most 104 bytes). The seat's program keeps the person's home
+    folder, where its sign-in is; in every command it runs, `~`, `HOME` and `SOULS_HOME` are the run's.
   - The seat's sign-in is checked first; a seat that does nothing stops the battery. Each run stops at `--run-usd`
     (2), and no run starts that could pass `--budget-usd` (20); what was not run is listed.
-  - The seat runs in `--safe-mode`: none of its owner's instructions, skills, hooks or servers. It may write files in
-    its own folder only (a kit, an activity).
+  - The seat runs in `--safe-mode`: none of its owner's instructions, memory, skills, hooks or servers. It may read
+    and write files in its own folder only (a kit, an activity).
 - `--external-driver`: another worker answers each run's `ready.json` (as `eval.mjs`).
 - `--briefs cafe,cottage` and `--repeats n` narrow a run while developing; a reported table is all eight, two repeats.
 

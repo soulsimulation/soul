@@ -1,9 +1,10 @@
 import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { COMMAND, construction, externalAgent, folder, measure, task, TASK } from './eval.mjs';
+import { COMMAND, construction, externalAgent, folder, measure, seatOf, task, TASK } from './eval.mjs';
 import { assertMode } from '../lib/mode.mjs';
 
 const scratch = fileURLToPath(new URL('../../.local/g7b/adapter-tests/', import.meta.url));
@@ -98,4 +99,19 @@ test('construction reports plain and pinned rooms with their directly built cont
   ]);
   assert.deepEqual(result.added.find((n) => n.id === 'chair').in, ['eden:room', 'eden:room']);
   assert.equal(result.added.length, 6, 'the pre-existing room is not counted');
+});
+
+test('a seat keeps the person\'s home folder for its sign-in, and every command it runs gets the run\'s', { skip: process.platform === 'win32' && 'no POSIX shell' }, () => {
+  const at = mkdtempSync(join(scratch, "seat it's-"));
+  try {
+    const { env, envFile } = seatOf(at);
+    assert.equal(env.HOME, process.env.HOME);
+    assert.equal(env.CLAUDE_ENV_FILE, envFile);
+    assert.equal(env.SOULS_HOME, join(at, 'souls', '.souls'), 'the run\'s even for a command that missed the file');
+    assert.equal(env.ZDOTDIR, at);
+    assert.deepEqual(Object.keys(env).filter((k) => /TOKEN|KEY|SECRET/.test(k)), [], 'no credential is passed on');
+    // as Claude Code runs a command: the file read first, in the same shell
+    const said = spawnSync('/bin/sh', ['-c', '. "$CLAUDE_ENV_FILE" && printf "%s\\n" "$HOME" ~ "$SOULS_HOME" "$(sh -c \'echo ~\')"'], { env, encoding: 'utf8' }).stdout.trim().split('\n');
+    assert.deepEqual(said, [at, at, join(at, 'souls', '.souls'), at]);
+  } finally { rmSync(at, { recursive: true, force: true }); }
 });
