@@ -1,4 +1,4 @@
-// soulsimulation/souls#6466 A1 on a real local world: N2's test world seeded with one Soul and a creator (`worldd seed
+// soulsimulation/soulsimulation#6466 A1 on a real local world: N2's test world seeded with one Soul and a creator (`worldd seed
 // --creator`), served by `worldd serve` behind the real gateway with its uploads on (`--uploads`, `--assets-check`).
 // The creator adopts three models built here from boxes, each in one command: a chair like eden:chair, a table like
 // eden:table and a lamp like eden:floor_lamp, each placed. The seeded Soul sits on the chair at the model's own seat
@@ -125,9 +125,9 @@ const node = (id) => cli(GOD, godHome, ['describe', id]);
 let ground;
 const groundId = () => (ground ??= cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$/.test(n.kind)).id);
 
-// The world gives no seat place to a kind a god defined after it started until soulsimulation/souls#6877 (PR 6881):
+// The world gives no seat place to a kind a god defined after it started until soulsimulation/soulsimulation#6877 (PR 6881):
 // `sit` is refused `arg-missing: seat`. Passes against an engine with that change; todo until the kit pins one.
-test('A1, the chair: adopted like eden:chair, the Soul sits on it at the model\'s own seat height', { todo: 'needs an engine with soulsimulation/souls#6877 (PR 6881); the kit pins one without it' }, async () => {
+test('A1, the chair: adopted like eden:chair, the Soul sits on it at the model\'s own seat height', { todo: 'needs an engine with soulsimulation/soulsimulation#6877 (PR 6881); the kit pins one without it' }, async () => {
   const chair = adopt('chair', CHAIR, 'mine:chair', 'eden:chair', '7,5');
   assert.equal(chair.said.fitted.seat.top_mm, 450);
   assert.deepEqual(chair.said.record.slots.seat.at_mm, [0, 450, 10]);

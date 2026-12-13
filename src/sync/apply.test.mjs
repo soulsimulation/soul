@@ -1,4 +1,4 @@
-// soulsimulation/souls#7239: an entry applied to a real `wire.Copy` (replica's WASM package, which checks every record
+// soulsimulation/soulsimulation#7239: an entry applied to a real `wire.Copy` (replica's WASM package, which checks every record
 // against its hash) gives the records and roots a world sealing the same state gives, chunks of children included;
 // what it does not apply leaves the copy as it was.
 

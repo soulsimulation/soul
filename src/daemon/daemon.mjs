@@ -357,7 +357,7 @@ const events = []; // what happened since the last read
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
 const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view stream may use
 const APPLY_HEARING_BUDGET = 32_000; // APPLY: the same, at `full` (a ceiling the world grants below, not a spend)
-// soulsimulation/souls#7239: with SOULS_APPLY_ENTRIES=1 the copy is kept by applying the stream's entries
+// soulsimulation/soulsimulation#7239: with SOULS_APPLY_ENTRIES=1 the copy is kept by applying the stream's entries
 // (`sync/apply.mjs`), and compared with the world's hashes every APPLY_COMPARE_MS as the check, instead of following by
 // hash after each entry. `apply` counts what was applied, why the rest was not, and what each compare had to fetch.
 const APPLY = process.env.SOULS_APPLY_ENTRIES === '1';

@@ -1,4 +1,4 @@
-// soulsimulation/souls#6436: a running client keeps itself current, with no session start and no turn.
+// soulsimulation/soulsimulation#6436: a running client keeps itself current, with no session start and no turn.
 //
 // Each Soul's background process asks `clientUpdate` (served.mjs; the answer is kept for the home, so a home of ten
 // Souls sends one request per check) at each sign-in and every CHECK_EVERY_MS. On `{from, to}` it calls `autoInstall`,

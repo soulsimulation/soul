@@ -1,4 +1,4 @@
-// soulsimulation/souls#7088 (takes in #6839 and #6898): a home installed the way the start page says takes every later
+// soulsimulation/soulsimulation#7088 (takes in #6839 and #6898): a home installed the way the start page says takes every later
 // client in place, by itself. A stand-in world address serves the built files (build.mjs) of the client it names, the
 // world's bootstrap and a directory's pairing calls (the person's click is the directory turning to approved at its
 // first poll); fake minds, no world program: each Soul's process runs with its gateway refused. Each check is named for
@@ -14,7 +14,7 @@
 //   D4  a home of the old 0.15x client moved to the `soul` line by one command (#6898), then D1's checks on it.
 //
 // SOULS_CLIENT_CHECK_MS shortens the client's check so most of the run is short; the skip (D3) runs with the client's
-// default check (40 s). soulsimulation/souls#7190: the 60 s bound is checked by what drives it, never by this runner's
+// default check (40 s). soulsimulation/soulsimulation#7190: the 60 s bound is checked by what drives it, never by this runner's
 // seconds, which a loaded machine stretches: the default check and look (CHECK_EVERY_MS + CHECK_TICK_MS, 45 s) are the
 // only waits between a build served and the move, so each step requires that the home's own check saw the build and
 // that one install of it went through at its first try (one download, its record with no wait), the rest being the

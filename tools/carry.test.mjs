@@ -1,4 +1,4 @@
-// souls#7307: the files carried from soulsimulation/souls are their source's bytes.
+// souls#7307: the files carried from soulsimulation/soulsimulation are their source's bytes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

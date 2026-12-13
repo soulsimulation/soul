@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Measure first (soulsimulation/souls#6446): which placed kinds lack an everyday other name or a named part, what a
+// Measure first (soulsimulation/soulsimulation#6446): which placed kinds lack an everyday other name or a named part, what a
 // test world names only by its kind, and which tuning misses of the search set a name would fix. It counts; it edits
 // no kind and no world.
 //
@@ -263,7 +263,7 @@ function replicaPkg(souls) {
 
 async function main(argv) {
   const opt = (name) => { const i = argv.indexOf(name); return i < 0 ? null : argv[i + 1]; };
-  if (!process.env.SOULS_CHECKOUT) throw new Error('SOULS_CHECKOUT=<a soulsimulation/souls checkout> names the kinds and the maps');
+  if (!process.env.SOULS_CHECKOUT) throw new Error('SOULS_CHECKOUT=<a soulsimulation/soulsimulation checkout> names the kinds and the maps');
   const souls = resolve(process.env.SOULS_CHECKOUT);
   const commit = spawnSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: souls, encoding: 'utf8' }).stdout.trim();
   const kinds = kindsReport(souls);

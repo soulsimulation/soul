@@ -1,4 +1,4 @@
-// OpenClaw under the kit (K26, soulsimulation/souls#6077): recipe B through OpenClaw's own scheduler. An on-exit
+// OpenClaw under the kit (K26, soulsimulation/soulsimulation#6077): recipe B through OpenClaw's own scheduler. An on-exit
 // automation watches `next` (`openclaw cron add --on-exit "<client> next"`); when it exits, the Gateway fires the job's
 // payload, and the payload's turn serves and enables the job again, which starts `next` again. In real use the payload
 // is a model turn in the chat (`--message ... --session current`); here a command payload (openclaw-turn.mjs) takes

@@ -1,4 +1,4 @@
-// An edit that waits (soulsimulation/souls#6470) on a real local world: N2's test world (an import-eden world: the open
+// An edit that waits (soulsimulation/soulsimulation#6470) on a real local world: N2's test world (an import-eden world: the open
 // ground and a turned building) seeded with one Soul, a creator (`worldd seed --creator`) and the library entries it
 // uses (a body, a table), served by `worldd serve` behind the real gateway; both homes keep those entries, as a pairing
 // does. The world refuses a table placed where the Soul stands (BUILDSAFE); with --when-clear the creator's client

@@ -1,4 +1,4 @@
-// The world's no-reach fact (soulsimulation/souls#7462, after souls#7365): the forms of the world's things whose walk
+// The world's no-reach fact (soulsimulation/soulsimulation#7462, after souls#7365): the forms of the world's things whose walk
 // point no body reaches, as the world worked them out at its start and serves them after its entries
 // (`souls-no-reach/1`: `{format, body, uses: [{thing, form, point, why}]}`, kept by `pair/pair.mjs` `noReachServed`).
 // A listed form is never offered or planned (`offers.mjs` `offersOf`'s `unreached`, `reachableEntry` for a role's

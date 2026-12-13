@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Files this client carries from soulsimulation/souls byte for byte (souls#7307): the entry format, the placement
+// Files this client carries from soulsimulation/soulsimulation byte for byte (souls#7307): the entry format, the placement
 // words it reads and the activity writer, which `god define-activity` runs to turn a short activity file into the
 // record it defines. They are kept at the same paths here, so what they read (`../lib/is-main.mjs`, the placements)
 // is found at the same place; the served client carries them too (served/build.mjs `payloadFiles`).
@@ -46,7 +46,7 @@ export function check({ root = ROOT, share = join(KIT, 'share') } = {}) {
       if (!mine.equals(readFileSync(join(share, f)))) problems.push(`${f}: not the kit's bytes (node tools/carry.mjs --from kit/share)`);
     } else {
       against[f] = 'record';
-      if (sha256(mine) !== files[f]) problems.push(`${f}: not the bytes carried.json records (carry it again from soulsimulation/souls)`);
+      if (sha256(mine) !== files[f]) problems.push(`${f}: not the bytes carried.json records (carry it again from soulsimulation/soulsimulation)`);
     }
   }
   return { problems, against };

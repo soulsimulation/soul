@@ -1,4 +1,4 @@
-// K54 (soulsimulation/souls#6206): the director kit's parts that need no world: the shortened day, the notice board
+// K54 (soulsimulation/soulsimulation#6206): the director kit's parts that need no world: the shortened day, the notice board
 // added to a genesis, and the result table (the world run is `kit.mjs run`).
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';

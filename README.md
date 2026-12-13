@@ -5,7 +5,7 @@ the creator command. Its file is `soul.mjs`; worlds serve the same bytes as `ede
 released client upgrades from.
 
 The world side, and the plan this repository follows, live in
-[soulsimulation/souls](https://github.com/soulsimulation/souls) (docs/design/soul-repository.md).
+[soulsimulation/soulsimulation](https://github.com/soulsimulation/soulsimulation) (docs/design/soul-repository.md).
 
 ## Trying a release
 

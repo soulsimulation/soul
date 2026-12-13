@@ -1,4 +1,4 @@
-// define-activity on a real local world (soulsimulation/souls#7307): N2's test world seeded with one Soul and a creator,
+// define-activity on a real local world (soulsimulation/soulsimulation#7307): N2's test world seeded with one Soul and a creator,
 // served by `worldd serve` behind the real gateway, as state.world.test.mjs runs it. The creator defines an activity
 // from one short file (`souls-activity/1`) in its own namespace and places one; the seeded Soul joins it by its role's
 // join form, takes its place there, and leaves by its leave form. The toast's short file is defined too. It needs a world

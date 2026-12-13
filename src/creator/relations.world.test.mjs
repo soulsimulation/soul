@@ -1,4 +1,4 @@
-// Place by relation (soulsimulation/souls#6463) on a real local world: N2's test world (an import-eden world: the open
+// Place by relation (soulsimulation/soulsimulation#6463) on a real local world: N2's test world (an import-eden world: the open
 // ground and a turned building) seeded with one Soul, a creator (`worldd seed --creator`) and three library entries (a
 // body, `eden:chair` and `eden:table`), served by `worldd serve` behind the real gateway. The creator places a table by
 // coordinates, then a chair `--against` it: the client chooses the spot on its copy and sends one ordinary edit; the

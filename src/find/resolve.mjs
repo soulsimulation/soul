@@ -1,4 +1,4 @@
-// `resolve <words>` (soulsimulation/souls#7175): an owner's words to the things meant, from the local copy, in one
+// `resolve <words>` (soulsimulation/soulsimulation#7175): an owner's words to the things meant, from the local copy, in one
 // call. It is `find` (the same search, the same ranking, `find.mjs`) with each answer made ready to act on: where it is
 // (its path, outermost first, and the thing it is on or in), what it holds, its state in words, and its acts as the
 // commands that send them. A Soul's body answers with what it is doing and the commands to go to it or talk with it;

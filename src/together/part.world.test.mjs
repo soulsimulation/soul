@@ -1,10 +1,10 @@
 // souls#7120 on a real local world: a dance floor (the kit's `eden:dance_floor`, whose dancer's part is `dance` while
 // `playing` is true), two Souls and a creator, served by `worldd serve` behind the real gateway. One Soul plays the
 // deck, the other joins the dance with the client's one `join` and sends nothing more: the world dances it
-// (soulsimulation/souls#6482). When the music stops, its dance ends and no other starts. Read from the world's public
+// (soulsimulation/soulsimulation#6482). When the music stops, its dance ends and no other starts. Read from the world's public
 // stream, as the page reads it: each form run of the dancer's body, when it started and ended.
-// Run with a world that keeps a role's part (soulsimulation/souls#6482): WORLDD, GATEWAYD and TESTWORLD naming that
-// build (`cargo build -p worldd -p gatewayd -p testworld --locked` in soulsimulation/souls' v2/). A world without it
+// Run with a world that keeps a role's part (soulsimulation/soulsimulation#6482): WORLDD, GATEWAYD and TESTWORLD naming that
+// build (`cargo build -p worldd -p gatewayd -p testworld --locked` in soulsimulation/soulsimulation' v2/). A world without it
 // never dances the joined Soul, and this test says so. Fake minds; its own folder under the OS temp dir.
 
 import { TEST_HOME } from '../../test/home.mjs';

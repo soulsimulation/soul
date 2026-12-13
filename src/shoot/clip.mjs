@@ -1,4 +1,4 @@
-// K57 (soulsimulation/souls#6209; docs/design/multi-soul-director.md section 8): `recordings clip`, a short clip of a
+// K57 (soulsimulation/soulsimulation#6209; docs/design/multi-soul-director.md section 8): `recordings clip`, a short clip of a
 // past moment, from the world's public history, made on this machine after the fact. A still (K35, `recall.mjs`) is one
 // picture; a clip is the same moment played: one uncut take at the world's own speed, 10 to 30 seconds.
 //

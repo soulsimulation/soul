@@ -1,4 +1,4 @@
-// State by name, containers stocked, and a thing moved to another parent (soulsimulation/souls#6464) on a real local
+// State by name, containers stocked, and a thing moved to another parent (soulsimulation/soulsimulation#6464) on a real local
 // world: N2's test world (an import-eden world: the open ground and a turned building with rooms) seeded with one Soul,
 // a creator (`worldd seed --creator`) and the library entries it uses (a body, a candle, a postbox and its letter, a
 // table), served by `worldd serve` behind the real gateway. Both homes keep those entries in their kinds folder, as a

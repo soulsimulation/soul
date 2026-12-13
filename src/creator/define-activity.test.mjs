@@ -1,5 +1,5 @@
 // souls#7307: `define-activity` writes a short activity file out as its record, with the writer carried from
-// soulsimulation/souls (tools/entry/activity.mjs), and sends it as one define; a file the writer refuses is refused by
+// soulsimulation/soulsimulation (tools/entry/activity.mjs), and sends it as one define; a file the writer refuses is refused by
 // path, and nothing is sent.
 import { strict as assert } from 'node:assert';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

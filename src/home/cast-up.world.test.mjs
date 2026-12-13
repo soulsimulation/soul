@@ -1,4 +1,4 @@
-// K60 (soulsimulation/souls#6212), on a real local world with no mind: `cast up picnic` brings five Souls into one
+// K60 (soulsimulation/soulsimulation#6212), on a real local world with no mind: `cast up picnic` brings five Souls into one
 // fresh home from one command. The world is N2's test world seeded with a small body catalogue (the example cast's
 // five presets) and served (`worldd seed`, `worldd serve`), behind the gateway (`gatewayd`) and the directory with the
 // dev sign-in (`directoryd --test-sign-in`), all on loopback: the local world's own pairing, approved by its test

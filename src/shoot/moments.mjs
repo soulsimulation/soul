@@ -1,4 +1,4 @@
-// K56 (soulsimulation/souls#6208; docs/design/multi-soul-director.md section 8): `moments`, the cast's shot list. The
+// K56 (soulsimulation/soulsimulation#6208; docs/design/multi-soul-director.md section 8): `moments`, the cast's shot list. The
 // notable events of every Soul of the home, the ones the dashboard's day shows (../home/soul-day.mjs), merged into one
 // list, newest first, so a director need not remember or re-read five days to know what is worth a picture.
 //

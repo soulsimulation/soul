@@ -1,4 +1,4 @@
-// soulsimulation/souls#6468: a god's uploaded model keeps its measured tops as floors. `upload` keeps the model's
+// soulsimulation/soulsimulation#6468: a god's uploaded model keeps its measured tops as floors. `upload` keeps the model's
 // answer in the god's home by hash; `define <record.json> --tops` writes its `floors` into the record's
 // geometry.floors (withTops), lists a top over two steps as walk.top-too-high unless a way up is declared, and refuses
 // define.no-solids and define.no-tops before anything is sent. Without the flag, define sends the file's bytes.

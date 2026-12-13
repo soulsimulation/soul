@@ -1,4 +1,4 @@
-// soulsimulation/souls#7231: the client's own install hands a Soul over to a new process that is slow to start, and the
+// soulsimulation/soulsimulation#7231: the client's own install hands a Soul over to a new process that is slow to start, and the
 // install stands. On a loaded machine the forward upgrade (#7088) put a good install back: the hand-over gave the command
 // that starts the Soul's new process a fixed 10 s and killed it then, so a start that took 15 s left the Soul with no
 // process, the installer heard nothing from it, and the home went back to its old client for good. Here the start is

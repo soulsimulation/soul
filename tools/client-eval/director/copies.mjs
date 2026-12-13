@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// K58 (soulsimulation/souls#6210): one home on a local world with fake minds, one background process per Soul.
+// K58 (soulsimulation/soulsimulation#6210): one home on a local world with fake minds, one background process per Soul.
 // The default runs use one, five and ten Souls, with the same number of background processes. Each holds its own
 // copy of the world. The run measures memory, CPU, connections, idle and busy sync bytes, and startup time to ask
-// whether a home's Souls should share a copy (docs/design/multi-soul-director.md, section 3, in soulsimulation/souls).
+// whether a home's Souls should share a copy (docs/design/multi-soul-director.md, section 3, in soulsimulation/soulsimulation).
 //
 //   node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout>
 //        [--template worlds/templates/eden-district.json] [--counts 1,5,10] [--repeats 2] [--minute 60] [--idle <s>] [--busy <k>] [--out result.json]
@@ -12,8 +12,8 @@
 // each of the n walks back and forth and speaks every few seconds (busy). Per process: resident memory (`ps`), CPU
 // seconds in the minute (`ps`), TCP connections (`lsof`), bytes in and out over TCP in the minute (`nettop`, macOS, or
 // `ss`, Linux: the gateway's socket and any fetch). SOULS_APPLY_ENTRIES=1 runs every daemon with the copy kept by
-// applying entries (soulsimulation/souls#7239); each busy row then carries the daemon's sync counts (`sync`). With --busy k, only the first k of the n are busy in the busy minute and the rest
-// stay idle in it (uneven load, soulsimulation/souls#6687: what an idle Soul pays beside busy ones). Everything stays under --dir; loopback only; the world is the souls checkout's
+// applying entries (soulsimulation/soulsimulation#7239); each busy row then carries the daemon's sync counts (`sync`). With --busy k, only the first k of the n are busy in the busy minute and the rest
+// stay idle in it (uneven load, soulsimulation/soulsimulation#6687: what an idle Soul pays beside busy ones). Everything stays under --dir; loopback only; the world is the souls checkout's
 // (`run.sh`, its engine build), as the director kit's is. Pairing and joining are the kit's (`home.mjs`).
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -86,7 +86,7 @@ async function minute(pids, ms, during = null) {
   });
 }
 
-/** The loose thing a busy Soul carries (soulsimulation/souls#6689): COPIES_CARRY (its id or name) with
+/** The loose thing a busy Soul carries (soulsimulation/soulsimulation#6689): COPIES_CARRY (its id or name) with
  *  COPIES_ERRAND=carry, else none (it only walks and speaks). */
 function carried() {
   if (process.env.COPIES_ERRAND !== 'carry') return null;
@@ -148,7 +148,7 @@ async function sample(h, ids, n, ms, log, busyMost = Infinity, idleMs = null) {
   // Whether the n copies are of one and the same scope: the roots their copies hold (one shared copy could serve all).
   const roots = await Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => JSON.stringify(st?.roots ?? null), () => null)));
   const idle = await minute(pids, idleMs ?? ms);
-  // soulsimulation/souls#7239: each daemon's sync counts across the busy minute (entries applied with
+  // soulsimulation/soulsimulation#7239: each daemon's sync counts across the busy minute (entries applied with
   // SOULS_APPLY_ENTRIES=1, why the rest were not, what each compare had to fetch; follows and entries either way).
   const syncOf = () => Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => ({ follows: st?.follows, entries: st?.entries, ...(st?.apply ?? {}) }), () => ({}))));
   const sync0 = await syncOf();

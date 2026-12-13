@@ -11,7 +11,7 @@
 // (SEAT_CONFIG_DIR), as `eval.mjs` runs it. `--scripted` runs each brief's fixed commands (`scripted.json`) in its
 // place, through the same external-driver hand-over `eval.mjs` has (`ready.json`, a transcript, `complete`): no model,
 // and the harness is proven end to end. `--external-driver` waits for another worker to answer that hand-over.
-// The world programs come from WORLDD, GATEWAYD, DIRECTORYD (a soulsimulation/souls build; the kit's are Linux builds),
+// The world programs come from WORLDD, GATEWAYD, DIRECTORYD (a soulsimulation/soulsimulation build; the kit's are Linux builds),
 // its library from SOULS_REPLICA_PKG, its kinds' entries from SOULS_KINDS (the kit's by default).
 //
 // Per brief and repeat it records the agent's calls and model turns, wall seconds, tokens in and out, the bytes of
@@ -440,7 +440,7 @@ if (isMain(import.meta.url)) {
   const only = opt('--briefs')?.split(',');
   // the five standard builds by default; a helpers' brief (souls#6469) runs when named
   const briefs = BRIEFS.filter((b) => (only ? only.includes(b.id) : !b.helpers));
-  if (!existsSync(facts)) { console.error(`${facts}: no facts file (node v2/tools/import-eden/export/export.ts in soulsimulation/souls)`); process.exit(2); }
+  if (!existsSync(facts)) { console.error(`${facts}: no facts file (node v2/tools/import-eden/export/export.ts in soulsimulation/soulsimulation)`); process.exit(2); }
   mkdirSync(out, { recursive: true });
   const soulMjs = await client(join(out, 'client'));
   const records = [], streets = [];
@@ -453,13 +453,13 @@ if (isMain(import.meta.url)) {
     }
   }
   if (streets.length) {
-    writeFileSync(join(out, 'street.json'), JSON.stringify({ street: 1, issue: 'soulsimulation/souls#6469', when: new Date().toISOString(), driver: driver === 'live' ? model : driver, maxTurns, repeats, runs: streets }, null, 2) + '\n');
+    writeFileSync(join(out, 'street.json'), JSON.stringify({ street: 1, issue: 'soulsimulation/soulsimulation#6469', when: new Date().toISOString(), driver: driver === 'live' ? model : driver, maxTurns, repeats, runs: streets }, null, 2) + '\n');
     writeFileSync(join(out, 'street.md'), `# Four helpers build a street (${driver === 'live' ? model : driver}, ${new Date().toISOString().slice(0, 10)})\n\n${streetTable(streets)}`);
     console.log(JSON.stringify({ runs: streets.length, out: 'street.json, street.md' }));
   }
   if (!records.length) process.exit(0);
   const splits = records.flatMap((r) => r.split.map((s) => ({ brief: r.brief, repeat: r.repeat, ...s })));
-  const battery = { battery: 1, issue: 'soulsimulation/souls#6462', when: new Date().toISOString(), driver: driver === 'live' ? model : driver, maxTurns, repeats, briefs: briefs.map((b) => ({ id: b.id, task: b.task })), runs: records, columns: COLUMNS.map(([k, h]) => ({ key: k, heading: h })) };
+  const battery = { battery: 1, issue: 'soulsimulation/soulsimulation#6462', when: new Date().toISOString(), driver: driver === 'live' ? model : driver, maxTurns, repeats, briefs: briefs.map((b) => ({ id: b.id, task: b.task })), runs: records, columns: COLUMNS.map(([k, h]) => ({ key: k, heading: h })) };
   writeFileSync(join(out, 'battery.json'), JSON.stringify(battery, null, 2) + '\n');
   writeFileSync(join(out, 'battery.md'), `# God speed battery (${battery.driver}, ${battery.when.slice(0, 10)})\n\n${table(records, splits)}`);
   console.log(JSON.stringify({ runs: records.length, out: 'battery.json, battery.md' }));

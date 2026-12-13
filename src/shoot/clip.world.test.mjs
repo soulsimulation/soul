@@ -1,4 +1,4 @@
-// K57 (soulsimulation/souls#6209), on a real local world with fake minds: two Souls of one home meet and speak at the
+// K57 (soulsimulation/soulsimulation#6209), on a real local world with fake minds: two Souls of one home meet and speak at the
 // commons pavilion; once the owner says yes, `recordings clip <row id>` writes one uncut clip of that moment, played by
 // the world's own page from its public history at the world's own speed, 1280x720 at a stated frame rate, in the Soul's
 // recordings. souls#6306: then the same moment from the page's own cameras (`--camera follow`, `--camera wide`;

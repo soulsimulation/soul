@@ -87,7 +87,7 @@
 //   souls-god.mjs define-activity <activity.json> [--ns <namespace>]   souls#7307: an activity from one short file
 //                                                (`souls-activity/1`, as content/activities holds them) written out as
 //                                                its record by the same writer (tools/entry/activity.mjs, carried from
-//                                                soulsimulation/souls), checked, then defined: its roles' places, links
+//                                                soulsimulation/soulsimulation), checked, then defined: its roles' places, links
 //                                                and join and leave forms; --ns puts it in your namespace
 //   souls-god.mjs upload <file.glb|png|jpg>     a model or a picture, through the world's check and hold point:
 //                                                {hash, state: allowed|held}; an allowed one is served at `url`; a
@@ -1650,7 +1650,7 @@ export async function mintHelper(home, creator, minutes, claim) {
   const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
   const world = config.worlds?.[seat.world];
   if (typeof world?.gateway !== 'string') throw Object.assign(new Error(`no gateway kept for ${seat.world}; pair again`), { code: 'no-gateway' });
-  // soulsimulation/souls#6342: built as the edit address is (daemon.mjs `sendBulk`), the world's `/w/<slug>` kept
+  // soulsimulation/soulsimulation#6342: built as the edit address is (daemon.mjs `sendBulk`), the world's `/w/<slug>` kept
   const url = new URL(world.gateway.replace(/^ws/, 'http'));
   url.pathname = url.pathname.replace(/\/v2\/ws$/, '') + '/v2/creator-helper';
   url.search = ''; url.hash = '';

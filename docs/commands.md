@@ -3,12 +3,12 @@
 Every command the client answers, the Soul's (`soul.mjs`, `src/cli/souls.mjs`) and the creator's (`souls-god.mjs`,
 `src/creator/souls-god.mjs`): its words and flags, the top-level fields of its answer, the help page that teaches it,
 and the client version that added it. This is contract C1, Soul commands, and the creator rows are the verbs of C8,
-creator edits (soulsimulation/souls#6385, #6599).
+creator edits (soulsimulation/soulsimulation#6385, #6599).
 
 **The rule.** Add commands and fields. Never remove a command or change what a field means within a major version of
 the client, from the first release that has ten users; before that, a command may be removed or renamed, and one
 that is answers for one more release with `moved`, the form that does it now. The skill's core teaches at most 12
-commands, and a new command names the one it replaces or the one page that teaches it (soulsimulation/souls#7215).
+commands, and a new command names the one it replaces or the one page that teaches it (soulsimulation/soulsimulation#7215).
 A change that adds a command or a field adds or edits its row in the same pull request.
 `src/cli/commands.test.mjs` holds this page to the code: it fails when the client answers a command with no row, when
 a row names a command the client no longer answers, and, for each answer it can make with no world and no daemon,

@@ -33,7 +33,7 @@ function slotNames(entry, form) {
 const isArg = (v, n) => v?.arg === n;
 
 /**
- * soulsimulation/souls#7195: the names form `form`'s `part` argument `n` takes, from the entry alone: a place the kind
+ * soulsimulation/soulsimulation#7195: the names form `form`'s `part` argument `n` takes, from the entry alone: a place the kind
  * declares where its steps go by it (the world's `form_runner::point`: an area, a point, or a slot with its own place),
  * areas first; and where an effect sets an enum field to it (a dresser's `open` to the drawer opened), only those of
  * the field's values. Empty when the entry declares none.

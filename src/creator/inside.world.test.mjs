@@ -1,4 +1,4 @@
-// Place and move --inside a room (soulsimulation/souls#6804) on a real local world: N2's test world (an import-eden
+// Place and move --inside a room (soulsimulation/soulsimulation#6804) on a real local world: N2's test world (an import-eden
 // world: the open ground and a turned building with rooms) seeded with one Soul, a creator and a body and a table entry,
 // served by `worldd serve` behind the real gateway; the creator's home keeps the entries, as a pairing does. A table
 // placed --inside a room is in that room; moved --inside another room it is there (a new parent: a new id, souls#6464);

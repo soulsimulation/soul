@@ -1,4 +1,4 @@
-# A release is a tag v<x.y.z> on main (soulsimulation/souls, docs/design/soul-repository.md, section 4): the pinned
+# A release is a tag v<x.y.z> on main (soulsimulation/soulsimulation, docs/design/soul-repository.md, section 4): the pinned
 # kit (and no newer one of its protocol unless kit.pin.json holds it), the check's tests, the walk on a world started
 # from the kit, then the served set stamped with the tag's version and commit and the walk's first-try acceptance,
 # published as a GitHub release with its hash. No Rust, no page build, no GPU. Aim: under 10 minutes from tag to published release.

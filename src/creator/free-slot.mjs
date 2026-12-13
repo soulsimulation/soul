@@ -1,4 +1,4 @@
-// The first slot of a thing that admits another and nothing holds (soulsimulation/souls#7503): what `place --in`
+// The first slot of a thing that admits another and nothing holds (soulsimulation/soulsimulation#7503): what `place --in`
 // without --at or --slot, `place --on` and a plan's `on` take.
 
 const plainKind = (k) => String(k ?? '').replace(/@.*$/, '');

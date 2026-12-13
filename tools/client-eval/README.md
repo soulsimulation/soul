@@ -61,7 +61,7 @@ keeps each episode's seat folder and transcript: it stays local. Check a results
 ## The director kit (K54)
 
 [`director/kit.mjs`](director/kit.mjs) checks the director's loop (`help director`; the design is
-`docs/design/multi-soul-director.md` in soulsimulation/souls) before a person trusts it for a week: five Souls in one
+`docs/design/multi-soul-director.md` in soulsimulation/soulsimulation) before a person trusts it for a week: five Souls in one
 home on a local world with fake minds, a script as the director (`next`, `cast`, then `turn` and a few acts per Soul
 with items, each turn ending in a scheduled wake), a calendar picnic one Soul posts and two others come to by their
 own schedule, the owner's wish (`direct`) and messages, and three faults: the listener killed between a hand and its

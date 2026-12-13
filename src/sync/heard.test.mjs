@@ -1,4 +1,4 @@
-// soulsimulation/souls#7278: the apply audit's entries heard of each node are kept back to the oldest entry the node
+// soulsimulation/soulsimulation#7278: the apply audit's entries heard of each node are kept back to the oldest entry the node
 // waits on, so a busy node's entry the stream delivered is still found when the audit asks, many entries later.
 
 import { strict as assert } from 'node:assert';

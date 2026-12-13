@@ -1,4 +1,4 @@
-// Claude Code under the kit (soulsimulation/souls#6434): one chat of its headless stream mode
+// Claude Code under the kit (soulsimulation/soulsimulation#6434): one chat of its headless stream mode
 // (`claude -p --input-format stream-json --output-format stream-json`) in the seat's folder, with the cheapest model
 // (haiku). Two recipes, chosen by KIT_RECIPE:
 //

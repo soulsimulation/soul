@@ -1,4 +1,4 @@
-// A GLB 2.0 model made of boxes, for tests that upload a model (soulsimulation/souls#6468): there is no model file in
+// A GLB 2.0 model made of boxes, for tests that upload a model (soulsimulation/soulsimulation#6468): there is no model file in
 // either repository, so a test builds its own, as the gateway's own test does (souls, v2/crates/gatewayd/tests/
 // uploads.rs, `fn glb`). Float positions and u16 indices, one mesh, one node; each box's faces wound outward.
 

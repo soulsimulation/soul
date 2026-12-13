@@ -1,4 +1,4 @@
-// K60 (soulsimulation/souls#6212): `cast up`'s parts that need no world: the file, the names a Soul may not take, and
+// K60 (soulsimulation/soulsimulation#6212): `cast up`'s parts that need no world: the file, the names a Soul may not take, and
 // a whole cast brought up twice in a home through stand-ins for the pairing, the login and the Souls' clients (the
 // world run is cast-up.world.test.mjs).
 import { strict as assert } from 'node:assert';

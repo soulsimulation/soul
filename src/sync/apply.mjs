@@ -1,4 +1,4 @@
-// A copy kept by applying the stream's entries (soulsimulation/souls#7239, behind SOULS_APPLY_ENTRIES=1), with a
+// A copy kept by applying the stream's entries (soulsimulation/soulsimulation#7239, behind SOULS_APPLY_ENTRIES=1), with a
 // compare of hashes as the check (#7214's answer: a busy Soul re-fetched 9.7 of its 10 MB a minute after each entry).
 //
 // An entry a Soul is sent holds its changes whole. The ones applied here are the two a busy world is mostly made of:

@@ -1,4 +1,4 @@
-// Scenes (soulsimulation/souls#6465): loading, repeat, turning, the footprint check and the two refusals, on a small
+// Scenes (soulsimulation/soulsimulation#6465): loading, repeat, turning, the footprint check and the two refusals, on a small
 // copy of a world (the daemon's `space` answer) and the kit's library; and every shipped scene parses, stays within its
 // footprint and under one edit's operations, and names only kinds the library has.
 import { strict as assert } from 'node:assert';

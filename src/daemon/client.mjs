@@ -91,7 +91,7 @@ export const READY_WITHIN = 60_000;
 
 // SOULS_REPLACED_RETRY_MS: a test's shorter wait between a replaced daemon's asks whether the Soul is free;
 // SOULS_CLIENT_CHECK_MS: a test's shorter wait between a running client's checks for a newer one (#6436);
-// SOULS_APPLY_ENTRIES=1: the copy kept by applying the stream's entries (soulsimulation/souls#7239), off by default.
+// SOULS_APPLY_ENTRIES=1: the copy kept by applying the stream's entries (soulsimulation/soulsimulation#7239), off by default.
 const daemonEnv = (more = {}) => ({ PATH: process.env.PATH ?? '', ...more,
   ...Object.fromEntries(['SOULS_REPLACED_RETRY_MS', 'SOULS_CLIENT_CHECK_MS', 'SOULS_APPLY_ENTRIES', 'SOULS_APPLY_AUDIT'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
 

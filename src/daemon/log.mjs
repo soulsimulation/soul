@@ -1,4 +1,4 @@
-// A Soul's daemon log (soulsimulation/souls#6351): capped, with one older file, and a line that repeats is written
+// A Soul's daemon log (soulsimulation/soulsimulation#6351): capped, with one older file, and a line that repeats is written
 // once. Before this the file grew for good: a daemon whose world could not be reached wrote one `socket closed …;
 // again in <n> ms` line every few seconds, about 2 MB a day.
 //

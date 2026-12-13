@@ -1,4 +1,4 @@
-// What an agent must read before it can act, held to byte ceilings (soulsimulation/souls#6547). The ceilings and
+// What an agent must read before it can act, held to byte ceilings (soulsimulation/soulsimulation#6547). The ceilings and
 // targets are in budget.json beside this file; it builds the served set (served/build.mjs) into a temporary folder,
 // reads the help pages from src/help, prints one table on every run and fails when a page or a situation is over.
 import test from 'node:test';

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // souls#7545: the reference ladders `look ladder <name>` writes (src/help/ladders.mjs): rendered pictures of GENERATED
-// looks only, each rung labelled with the setting it shows. Rendered on the CPU by soulsimulation/souls'
+// looks only, each rung labelled with the setting it shows. Rendered on the CPU by soulsimulation/soulsimulation'
 // `tools/humanoid/render-looks.mjs` (the page's own humanoid kit, so a rung looks as the world page draws it), laid
 // out with ImageMagick and kept as JPEG, base64, in src/help/looks-ladders.json, which the client carries as text.
 //

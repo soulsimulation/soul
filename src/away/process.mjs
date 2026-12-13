@@ -6,7 +6,7 @@ const recordFile = (home) => join(home, 'away', 'child.json');
 export function childRecord(home) { try { return JSON.parse(readFileSync(recordFile(home), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } }
 const valid = (pid) => Number.isInteger(pid) && pid > 1;
 function exists(pid, kill) { try { kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } }
-// soulsimulation/souls#6704: the record's `started` is the clock read the moment the leader's spawn returned, so the
+// soulsimulation/soulsimulation#6704: the record's `started` is the clock read the moment the leader's spawn returned, so the
 // leader itself started at or before it. A process at that pid that started later is a newer one given the same pid.
 // Windows' creation time is exact to a clock tick; POSIX `ps` gives whole seconds, and Linux derives them from its boot time.
 const slackMs = (platform) => (platform === 'win32' ? 100 : 1000);

@@ -156,7 +156,7 @@ test('every index line has its page and every indexed page its line; each page i
   for (const [name, text] of [['core', core], ...Object.entries(pages)]) assert.doesNotMatch(text, /schedule-wake/, `${name}: help schedule-wake is gone (souls#6425)`);
 });
 
-// souls#7428: `help looks` is a short procedure and the look catalogue, generated in soulsimulation/souls by
+// souls#7428: `help looks` is a short procedure and the look catalogue, generated in soulsimulation/soulsimulation by
 // `tools/humanoid/look-catalogue.mjs --write` between its markers; the procedure holds the ordinary page limit.
 test('help looks: its procedure at most 2,500 bytes, the generated catalogue between its markers', () => {
   const text = pages.looks, a = text.indexOf('<!-- catalogue:start -->'), b = text.indexOf('<!-- catalogue:end -->');

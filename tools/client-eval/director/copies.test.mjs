@@ -1,4 +1,4 @@
-// soulsimulation/souls#7239: copies.mjs reads a Linux process's TCP bytes from `ss`, and a daemon's sync counts as
+// soulsimulation/soulsimulation#7239: copies.mjs reads a Linux process's TCP bytes from `ss`, and a daemon's sync counts as
 // what they counted across a minute.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';

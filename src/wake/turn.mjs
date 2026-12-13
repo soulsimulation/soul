@@ -1,4 +1,4 @@
-// K52 (#6204; docs/design/multi-soul-director.md in soulsimulation/souls, sections 4 to 6): what one Soul's turn
+// K52 (#6204; docs/design/multi-soul-director.md in soulsimulation/soulsimulation, sections 4 to 6): what one Soul's turn
 // starts from, and the owner's wishes for it.
 //
 //   turn [--soul <id>]                 one answer of at most TURN_MOST bytes: who the Soul is (its SOUL.md), the

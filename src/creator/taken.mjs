@@ -1,4 +1,4 @@
-// A kind a world takes at its own revision (soulsimulation/souls#7412). A world whose release brought up a kind's
+// A kind a world takes at its own revision (soulsimulation/soulsimulation#7412). A world whose release brought up a kind's
 // entry serves its header's pin of that kind under the new rules; its kinds text then says so in one line,
 // `# souls-kind-taken <world's pin> <this build's pin>`, and the copy's library keys the kind under both pins (the
 // kit's `editKinds`), so a place in a thing placed before is checked as the world checks it. The creator names a

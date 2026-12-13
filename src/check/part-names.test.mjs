@@ -1,5 +1,5 @@
-// soulsimulation/souls#7195: a `part` argument's names in a thing's offers (`inspect`, `object`), from its kind entry.
-// Pure: no daemon, no file of soulsimulation/souls (offers.test.mjs reads some, so it is set aside here).
+// soulsimulation/soulsimulation#7195: a `part` argument's names in a thing's offers (`inspect`, `object`), from its kind entry.
+// Pure: no daemon, no file of soulsimulation/soulsimulation (offers.test.mjs reads some, so it is set aside here).
 //   node --test src/check/part-names.test.mjs
 
 import { strict as assert } from 'node:assert';

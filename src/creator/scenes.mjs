@@ -1,4 +1,4 @@
-// Scenes (soulsimulation/souls#6465): a whole working place in one god verb. A scene is a file of `scenes/` (it ships
+// Scenes (soulsimulation/soulsimulation#6465): a whole working place in one god verb. A scene is a file of `scenes/` (it ships
 // with the client) or one of the creator's own: things placed relative to the scene's own middle, with the footprint
 // they need and the words Souls know them by. It goes down as one edit, all or none, so one `undo` takes it back whole.
 //

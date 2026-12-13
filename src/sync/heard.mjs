@@ -1,4 +1,4 @@
-// soulsimulation/souls#7278: the entries heard of each node, for the apply audit (SOULS_APPLY_AUDIT=1). A node's
+// soulsimulation/soulsimulation#7278: the entries heard of each node, for the apply audit (SOULS_APPLY_AUDIT=1). A node's
 // sequences are kept back to its floor: the oldest entry it is still waiting on, applied and not yet audited, or set
 // aside after a compare. The audit asks whether the stream brought an entry for a node between two sequences, and a
 // busy node hears hundreds of entries before it asks: a fixed window lost the ones the stream had delivered, and

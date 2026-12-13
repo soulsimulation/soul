@@ -1,4 +1,4 @@
-// A release's served set (soulsimulation/souls, docs/design/soul-repository.md, section 4, steps 4 and 5).
+// A release's served set (soulsimulation/soulsimulation, docs/design/soul-repository.md, section 4, steps 4 and 5).
 //   node tools/release.mjs build --version <x.y.z> [--commit <40 hex>] [--out dist] [--walk <walk.json>]
 // builds the served set with the kit's library into <out>/client, packs <out>/soul-client-<x.y.z>.tar and writes
 // <out>/release.json: {version, line, sha256, bytes, clientSha256, kit, commit, firstTryAcceptance}.

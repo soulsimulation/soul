@@ -1,4 +1,4 @@
-// soulsimulation/souls#6447: a node's uses (field 109), what a Soul goes to it to do, verb first, one a line: written by
+// soulsimulation/soulsimulation#6447: a node's uses (field 109), what a Soul goes to it to do, verb first, one a line: written by
 // `about`, `place`, `name-place`, `label` and a named batch's `about` and `place`, kept as words exactly as aliases
 // are, and read into a Soul's copy as `row.uses`.
 import assert from 'node:assert/strict';

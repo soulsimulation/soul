@@ -2,9 +2,9 @@
 // lecture with nobody at the lectern, is told the lead and the commands that take it. A Soul whose owner told it to go
 // and put on music (or give the talk) joins with the plain `join <id> --told`, and takes the lead nobody holds: it ends
 // at the deck with the music playing (at the lectern, the lecture under way). The entries say what each role leads
-// (`roles.<role>.leads`, soulsimulation/souls#7922); the world only admits the join.
+// (`roles.<role>.leads`, soulsimulation/soulsimulation#7922); the world only admits the join.
 // Run with a world whose entry format has the role's leads: WORLDD, GATEWAYD and TESTWORLD naming that build
-// (`node v2/tools/dev/engine-build.mjs` in soulsimulation/souls). Fake minds; its own folder under the OS temp dir.
+// (`node v2/tools/dev/engine-build.mjs` in soulsimulation/soulsimulation). Fake minds; its own folder under the OS temp dir.
 
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';

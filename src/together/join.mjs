@@ -690,7 +690,7 @@ export function floorLink(entry) {
 const fieldAt = (fields, n) => (fields instanceof Map ? fields.get(n) ?? fields.get(BigInt(n)) : undefined);
 
 /**
- * soulsimulation/souls#6490: a thing with a stage (its entry's `roles.now.stage`) also says each count everyone sees
+ * soulsimulation/soulsimulation#6490: a thing with a stage (its entry's `roles.now.stage`) also says each count everyone sees
  * whose name ends in `_score` (a side's count), in the entry's order, as its record holds it (a field never written is
  * its default): `13 (side_a_score)`. Its stage and winner are enums, said with the rest of its state. `[]` otherwise.
  */

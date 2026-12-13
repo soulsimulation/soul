@@ -296,7 +296,7 @@ async function pageWorld() {
 
 const SKY = resolve(here, '../../../web/src/sky/record.ts');
 test('time stages the hour the page shows; the page source reads it; the world clock and calendar are unchanged; trace lists each command', {
-  skip: !existsSync(SKY) && 'the page source (web/src/sky/record.ts) is in soulsimulation/souls',
+  skip: !existsSync(SKY) && 'the page source (web/src/sky/record.ts) is in soulsimulation/soulsimulation',
 }, async () => {
   await connected();
   const { readSky, skyFields } = await import(pathToFileURL(SKY).href);
@@ -1164,7 +1164,7 @@ test('K3: a kind whose look is an uploaded model names an allowed upload; any ot
 });
 
 // The gateway's routes are souls#6471's; the kit's programs answer them once it pins an engine with that change.
-test('souls#6471: uploads lists the world\'s files and its quota; a used one is kept, naming its kind; an unused one is removed', { todo: 'until the kit pins an engine with soulsimulation/souls#6471' }, async () => {
+test('souls#6471: uploads lists the world\'s files and its quota; a used one is kept, naming its kind; an unused one is removed', { todo: 'until the kit pins an engine with soulsimulation/soulsimulation#6471' }, async () => {
   await connected();
   const used = join(dir, 'q-used.png'), spare = join(dir, 'q-spare.png');
   writeFileSync(used, png('the sign\'s look', 0x61));

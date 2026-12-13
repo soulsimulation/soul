@@ -1,4 +1,4 @@
-// soulsimulation/souls#6466: adopt an asset. Models built here from boxes (test/boxes-glb.mjs): a chair (a seat
+// soulsimulation/soulsimulation#6466: adopt an asset. Models built here from boxes (test/boxes-glb.mjs): a chair (a seat
 // 0.45 m up and a back), a table (a top 0.75 m up on two legs), a lamp (a thin post on a small foot). The limits are
 // held here before anything is sent; `--like` fits a kind's seats and surfaces to the model's own tops.
 
