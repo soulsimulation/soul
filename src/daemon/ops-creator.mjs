@@ -218,7 +218,7 @@ async function editOnce(req) {
   }
   const out = a.answer === 1
     ? { ok: true, sequence, ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
-    : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}) };
+    : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
   // is made again from the copy brought current, once.
