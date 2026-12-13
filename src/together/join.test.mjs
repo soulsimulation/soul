@@ -18,7 +18,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
-import { ARRIVE_M, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, talkText, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { ARRIVE_M, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -501,6 +501,35 @@ test('souls#8005: an argument that only sets a field with a default is left out 
   assert.deepEqual(actWords(o, ['words=hello']), [`post:${id(71)}`, 'words=hello', 'start=0', 'end=0']);
   // a field with no default (the words) is never filled
   assert.equal(argDefault(NOTICE, post, 'words'), undefined);
+});
+
+// souls#8036: an untitled notice was offered as a "calendar entry" (its kind's name), though its entry calls it a notice.
+// An entry may name its common name (`card.name`, a key of its text table); the world's own words for the kind still
+// come first, and a title before both.
+test('souls#8036: an untitled thing goes by its entry\'s common name; a creator\'s words for the kind override it', () => {
+  const notice = id(71), named = { ...NOTICE, card: { ...NOTICE.card, name: 'notice' } }, bare = { ...NOTICE, card: { text: 'card' } };
+  const rows = new Map([...partyRows()].filter(([k]) => k !== vote1 && k !== vote2));
+  rows.set(notice, { id: notice, name: 'calendar_entry 71', kind: NOTICE.kind, parent: ground, pos: [0, 0, 5e6] });
+  const uses = (rs, e) => {
+    const entryOf = (r) => (r ? (r.kind === NOTICE.kind ? e : pk[r.entry ?? r.kind]) : null);
+    return usesNear(rs, party, { ...partyCtx(rs), kinds: { ...pk, [NOTICE.kind]: e }, entryOf, at: placer(rs, (k) => rs.get(k)?.slot ?? null, entryOf) });
+  };
+  // the join answer at a party names the untitled notice by its entry's common name
+  assert.equal(uses(rows, named)[0].name, 'notice');
+  assert.match(usesText(uses(rows, named)), /here to use: notice: `act post:/);
+  assert.equal(thingName(rows, rows.get(notice), named), 'notice');
+  // an entry that names none: its kind's name in words, as before
+  assert.equal(thingName(rows, rows.get(notice), bare), 'calendar entry');
+  assert.equal(thingName(rows, rows.get(notice)), 'calendar entry');
+  // a common name that is not a key of the text table names nothing
+  assert.equal(thingName(rows, rows.get(notice), { ...NOTICE, card: { text: 'card', name: 'no_such_words' } }), 'calendar entry');
+  // the creator's own words for the kind (field 110, on the root) override the entry's
+  const said = new Map([...rows].map(([k, r]) => [k, k === ground ? Object.defineProperty({ ...r }, 'kindWords', { value: new Map([['eden:calendar_entry', ['bulletin']]]) }) : r]));
+  assert.equal(thingName(said, said.get(notice), named), 'bulletin');
+  assert.equal(uses(said, named)[0].name, 'bulletin');
+  // a title comes before both
+  const titled = new Map([...rows].map(([k, r]) => [k, k === notice ? { ...r, name: 'Cake at noon', titled: true } : r]));
+  assert.equal(thingName(titled, titled.get(notice), named), 'Cake at noon');
 });
 
 // souls#7943: the world keeps a member whose role's places are near the thing (no slot of its own) while it stays
