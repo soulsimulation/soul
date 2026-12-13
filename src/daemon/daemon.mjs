@@ -2864,9 +2864,11 @@ async function answer(req, conn = null) {
       // souls#7943: but the plain turn of `--to` is not sent while an act of this Soul's is still going: as a new act
       // it would replace that one (a vote on its way ended `left`); a gesture asked for is sent as asked
       const keeps = t?.verb && req.gesture === undefined && going.length > 0;
-      const toward = t ? { ...t.to, ...(t.verb && !keeps ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, args: t.args, basis }).sequence }
+      const toward = t?.to ? { ...t.to, ...(t.verb && !keeps ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, args: t.args, basis }).sequence }
         : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : {}) }) } : null;
-      return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}), ...(words !== f.words ? { said: words } : {}) }, null, { now: true });
+      // souls#8059: a gesture with no --to is made to whoever is near, after the words, as its own intent
+      const gesture = t && !t.to ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, basis }).sequence } : null;
+      return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}), ...(gesture ? { gesture } : {}), ...(words !== f.words ? { said: words } : {}) }, null, { now: true });
     }
     case 'inspect': return inspect(req);
     case 'upload': return upload(req);

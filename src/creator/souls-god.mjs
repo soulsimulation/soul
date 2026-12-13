@@ -24,7 +24,7 @@
 //                                                from the copy: what an edit would be refused for (edit.in-use)
 //   souls-god.mjs map                            the world at a glance: the extent of what stands, its buildings, named
 //                                                things, roads and zones, each with its centre and size in metres (R8d)
-//   souls-god.mjs place <kind> --in <id> [--at x,y,z] [--slot n] [--title '<name>'] [--state name=v ...] [--stocked [n]]
+//   souls-god.mjs place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title '<name>'] [--state name=v ...] [--stocked [n]]
 //                                                a new thing; metres in the parent; --title is the name Souls see it by
 //                                                ("rack frame 1"); --state a state field by its kind's name for it (lit)
 //                                                or number (--field too); --stocked its stock counts full, or n (souls#6464)
@@ -584,6 +584,14 @@ const xyz = (t) => {
   if (p.length !== 3 || p.some((n) => !Number.isFinite(n))) throw usage(`--at x,y,z in metres, not ${t}`);
   return p.map(mmOf);
 };
+/** souls#8059: a place's `--at`: x,y,z in metres, or x,z, standing on the ground there (`on_ground`: the daemon
+ *  gives it the ground's height under the point, as a place picked on the page; in a room, its floor). */
+export const placeAt = (t) => {
+  const p = String(t).split(',').map(Number);
+  if (p.length === 2 && p.every(Number.isFinite)) return { at: [mmOf(p[0]), 0, mmOf(p[1])], on_ground: true };
+  if (p.length !== 3 || p.some((n) => !Number.isFinite(n))) throw usage(`--at x,y,z in metres (or x,z, on the ground there), not ${t}`);
+  return { at: p.map(mmOf) };
+};
 /** A field's value as written: an integer, true or false, else a name. */
 const valueOf = (t) => (/^-?\d+$/.test(t) ? Number(t) : t === 'true' ? true : t === 'false' ? false : t);
 /** `--state name=v` and `--field n=v` as `{ name or number: value }`; a name is made its number on the copy (state.mjs). */
@@ -627,7 +635,7 @@ export function spotsOf(at, row, grid, gap, along) {
   const gaps = String(gap).split(',').map(Number), gx = mmOf(gaps[0]), gz = mmOf(gaps[1] ?? gaps[0]);
   if (!(cols >= 1 && rows >= 1) || cols * rows < 2 || gaps.length > 2 || ![gx, gz].every((g) => Number.isFinite(g) && g > 0)) throw usage(how);
   if (cols * rows > SPOTS_MOST) throw usage(`at most ${SPOTS_MOST} things in one row or grid, not ${cols * rows}`);
-  const [x, y, z] = xyz(at), out = [];
+  const [x, y, z] = placeAt(at).at, out = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) out.push([Math.round(x + (c - (cols - 1) / 2) * gx), y, Math.round(z + (r - (rows - 1) / 2) * gz)]);
   return out;
 }
@@ -648,13 +656,13 @@ export function opsOf(verb, words, { related = false } = {}) {
     const row = takeOpt(args, '--row'), grid = takeOpt(args, '--grid'), gap = takeOpt(args, '--gap'), along = takeOpt(args, '--along');
     const title = takeOpt(args, '--title'), joins = takeOpt(args, '--joins'), aliases = takeAll(args, '--alias'), uses = takeAll(args, '--use');
     const fields = statesOf([...takeAll(args, '--field'), ...takeAll(args, '--state')]), stocked = takeStocked(args);
-    if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]');
+    if (!args[0] || into === undefined) throw usage('place <kind> --in <id> [--at x,y,z | x,z] [--slot n] [--title \'<name>\'] [--alias \'<a>\' ...] [--use \'<use>\' ...] [--state name=v ...] [--stocked [n]]');
     const words = { ...(title !== undefined ? { title } : {}), ...(aliases.length ? { aliases } : {}), ...(uses.length ? { uses } : {}) };
     const one = titled({ op: 'place', kind: args[0], in: node(into), ...(slot !== undefined ? { slot: Number(slot) } : {}), ...(Object.keys(fields).length ? { fields } : {}), ...(stocked !== undefined ? { stocked } : {}), ...words });
     const joined = joins === undefined ? {} : { joins: joins.split(',').filter(Boolean).map(node) };
-    if (row === undefined && grid === undefined && gap === undefined && along === undefined) return [{ ...one, ...joined, name: 1, ...(at ? { at: xyz(at) } : {}) }];
+    if (row === undefined && grid === undefined && gap === undefined && along === undefined) return [{ ...one, ...joined, name: 1, ...(at ? placeAt(at) : {}) }];
     if (joins !== undefined) throw usage('--joins names one part\'s joints: place it alone, not in a row or a grid');
-    return spotsOf(at, row, grid, gap, along).map((p, i) => ({ ...one, name: i + 1, at: p }));
+    return spotsOf(at, row, grid, gap, along).map((p, i) => ({ ...one, name: i + 1, at: p, ...(placeAt(at).on_ground ? { on_ground: true } : {}) }));
   }
   if (verb === 'move') {
     const at = takeOpt(args, '--at'), slot = takeOpt(args, '--slot'), into = takeOpt(args, '--in');
@@ -1838,8 +1846,13 @@ export async function runLayer(l, ask) {
 /** souls#6472: the creator guide's pages, beside it (`skills/creator/<topic>.md`), in the core's index order. */
 export const CREATOR_PAGES_DIR = absolute(dirname(fileURLToPath(import.meta.url)), '../../skills/creator');
 export const CREATOR_PAGES = ['places-and-parts', 'kinds', 'activities', 'scenes', 'assets', 'export', 'furnish', 'grow', 'builds-and-helpers', 'batches', 'refusals', 'names'];
+/** souls#8059: a verb an agent asks help for by name, and the page that teaches it. */
+const CREATOR_ALIASES = { place: 'furnish' };
 /** A page's text, or null: a topic the guide has no page for (`names` until the search lane writes it). */
-export const creatorPageText = (topic) => (CREATOR_PAGES.includes(topic) && existsSync(join(CREATOR_PAGES_DIR, `${topic}.md`)) ? readFileSync(join(CREATOR_PAGES_DIR, `${topic}.md`), 'utf8') : null);
+export const creatorPageText = (asked) => {
+  const topic = CREATOR_ALIASES[asked] ?? asked;
+  return CREATOR_PAGES.includes(topic) && existsSync(join(CREATOR_PAGES_DIR, `${topic}.md`)) ? readFileSync(join(CREATOR_PAGES_DIR, `${topic}.md`), 'utf8') : null;
+};
 /** `help` with no topic: a line per page, `help <topic>: <its When: line>`. */
 export const creatorIndex = () => CREATOR_PAGES.map((t) => {
   const text = creatorPageText(t) ?? (pageOf(t) ? pageText(pageOf(t)) : '');

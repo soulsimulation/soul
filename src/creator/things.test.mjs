@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cloneFile, moveByOps } from './things.mjs';
+import { cloneFile, groundedOps, moveByOps } from './things.mjs';
+import { creatorPageText, opsOf } from './souls-god.mjs';
 import { importOf } from './genesis.mjs';
 
 // A world: root, the open ground, a bench resting on it, a house on it with a room holding a chair, a doorway between
@@ -92,4 +93,27 @@ test('select --near and --area find what stands in a room on a building\'s floor
   assert.deepEqual(selectOf(hall, { near: [14, -8], radius: 3 }).map((r) => r.id), ['h', 'c']);
   assert.deepEqual(selectOf(hall, { area: [13, -10, 15, -9] }).map((r) => r.id), ['c']);
   assert.deepEqual(selectOf(hall, { near: [0, -1.4], radius: 1 }), [], 'nothing is matched in the room\'s own frame');
+});
+
+// souls#8059: `place <kind> --in <id> --at x,z` (two numbers) is accepted: on the open ground it stands at the ground's
+// height there, as a place picked on the page; x,y,z keeps working, and `help place` is the page that teaches it.
+test('souls#8059: place --at x,z stands on the ground there; x,y,z as before; help place answers', () => {
+  assert.deepEqual(opsOf('place', ['eden:bench', '--in', 'g-1', '--at', '0,0']), [{ op: 'place', name: 1, kind: 'eden:bench', in: 'g-1', at: [0, 0, 0], on_ground: true }]);
+  assert.deepEqual(opsOf('place', ['eden:bench', '--in', 'g-1', '--at', '1.5,-2']), [{ op: 'place', name: 1, kind: 'eden:bench', in: 'g-1', at: [1500, 0, -2000], on_ground: true }]);
+  assert.deepEqual(opsOf('place', ['room', '--in', 'aa-0', '--at', '1,0,2.5']), [{ op: 'place', name: 1, kind: 'room', in: 'aa-0', at: [1000, 0, 2500] }]);
+  assert.deepEqual(opsOf('place', ['k', '--in', 'g-1', '--at', '0,0', '--row', '2', '--gap', '2']).map((o) => [o.at, o.on_ground]), [[[-1000, 0, 0], true], [[1000, 0, 0], true]]);
+  for (const bad of ['0', '0,0,0,0', 'a,b']) assert.throws(() => opsOf('place', ['k', '--in', 'g-1', '--at', bad]), (e) => e.code === 'usage' && /x,y,z in metres \(or x,z/.test(e.message), bad);
+
+  // On the open ground: its height under the point (µm), resting on it; off it, refused by name; in a room, its floor.
+  const lift = (x, z) => (Math.abs(x) > 50_000_000 ? null : 1_250_000 + z);
+  const ops = opsOf('place', ['eden:bench', '--in', 'g-1', '--at', '2,0.5']);
+  assert.deepEqual(groundedOps(ops, { ground: 'g-1', lift }), { ops: [{ op: 'place', name: 1, kind: 'eden:bench', in: 'g-1', at: [2000, 0, 500], atUm: [2_000_000, 1_750_000, 500_000], support: { which: 1, node: 'g-1', height: 0 } }] });
+  assert.equal(groundedOps(opsOf('place', ['eden:bench', '--in', 'g-1', '--at', '60,0']), { ground: 'g-1', lift }).code, 'place.off-the-ground');
+  assert.deepEqual(groundedOps(opsOf('place', ['eden:bench', '--in', 'r-3', '--at', '2,1']), { ground: 'g-1', lift }).ops, [{ op: 'place', name: 1, kind: 'eden:bench', in: 'r-3', at: [2000, 0, 1000] }]);
+  assert.deepEqual(groundedOps(ops, {}).ops, [{ op: 'place', name: 1, kind: 'eden:bench', in: 'g-1', at: [2000, 0, 500] }], 'a flat ground with no heights: y 0');
+  const xyz = opsOf('place', ['eden:bench', '--in', 'g-1', '--at', '2,0,0.5']);
+  assert.deepEqual(groundedOps(xyz, { ground: 'g-1', lift }).ops, xyz, 'x,y,z is sent as given');
+
+  assert.equal(creatorPageText('place'), creatorPageText('furnish'));
+  assert.match(creatorPageText('place'), /place <kind> --at x,z/);
 });

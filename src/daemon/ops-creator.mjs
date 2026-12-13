@@ -12,7 +12,7 @@ import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
-import { cloneFile, moveByOps, removeOps, selectOf } from '../creator/things.mjs';
+import { cloneFile, groundedOps, moveByOps, removeOps, selectOf } from '../creator/things.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { metresFrom, placeOf } from './reads.mjs';
@@ -282,6 +282,13 @@ async function liftOf() {
   }
 }
 
+/** souls#8059: a place `--at x,z` stands at the ground's height there (`creator/things.mjs` groundedOps). */
+async function grounded(ops) {
+  if (!Array.isArray(ops) || !ops.some((o) => o?.on_ground)) return { ops };
+  const lifted = await liftOf();
+  return lifted.ok === false ? lifted : groundedOps(ops, lifted);
+}
+
 const metresPair = (v) => (v === undefined ? undefined : String(v).split(',').map(Number));
 
 /** #3728: `move <id>... --by dx,dz [--yaw r]` on the copy (`creator/things.mjs`). */
@@ -343,7 +350,7 @@ async function worldBatch(req) {
     const ops = withRiders(exportOf(copy).nodes, w.ops);
     return ops.length > 256 && ops.length > w.ops.length ? { ok: false, code: 'edit.too-many-operations', detail: `${w.ops.length} operations and ${ops.length - w.ops.length} named places that go with them: at most 256` } : { ...w, ops };
   };
-  if (!req.world) return ridden({ ops: req.ops });
+  if (!req.world) { const g = await grounded(req.ops); return g.ok === false ? g : ridden(g); }
   if (req.world.verb === 'land' || req.world.verb === 'expand') {
     let land;
     try { land = await import('../creator/terrain/land.mjs'); } catch (e) {

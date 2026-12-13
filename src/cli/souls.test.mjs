@@ -254,7 +254,11 @@ test('C4 A1: say and whisper send T8 words through the daemon; the world keeps t
   await waitFor(async () => (await request(rtA.socket, { op: 'read' })).events.some((e) => e.kind === 'answer' && e.sequence === shout.sequence && e.answer === 1));
   assert.ok(filesUnder(join(dir, 'w.text')).includes('the bridge is out'), 'the shout kept in the text store');
   assert.equal(refused(['say', '--to', 'nobody-here', 'hi']), 'say-to-unknown');
-  assert.equal(refused(['say', '--gesture', 'wave', 'hi']), 'gesture-needs-to');
+  // souls#8059: a gesture with no --to is made to whoever is near, never refused for want of one; its form is the
+  // body's kind's (`intents.test.mjs`), which this world's home may not hold.
+  const near = spawnSync(process.execPath, [CLI, 'say', '--gesture', 'wave', 'hi', '--soul', A], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, encoding: 'utf8' });
+  const waved = JSON.parse(near.stdout);
+  assert.ok(waved.ok === true ? waved.gesture?.verb === 'local:wave' : waved.code === 'gesture-unknown', near.stdout);
   assert.equal(refused(['say', '--to', `${WORLD_SCOPE}-4`, '--gesture', 'no-such', 'hi']), 'gesture-unknown');
   const to = souls(['say', '--to', `${WORLD_SCOPE}-4`, 'over here']);
   assert.equal(to.ok, true, JSON.stringify(to));

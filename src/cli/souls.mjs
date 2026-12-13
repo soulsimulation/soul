@@ -99,6 +99,7 @@
 //   souls.mjs say --shout "<words>" | shout "<words>"   shouts them: public, heard farther than a say (C26)
 //   souls.mjs say --to <name|id> [--gesture <g>] "<words>"   says them to that Soul: turns to it, or plays the body's
 //                                             gesture <g> toward it; an unknown name or gesture sends nothing (C26)
+//   souls.mjs say --gesture <g> "<words>"      says them and makes gesture <g> to whoever is near (souls#8059)
 //   souls.mjs whisper <name|body id> "<words>"   says them to that one Soul alone (a Soul by its name or id, any case)
 //   souls.mjs converse start <name|body id> "<text>" [--private]   offers that Soul a conversation; the opening line goes
 //                                             to it alone. Its accept or decline arrives in `wait` (E26)
