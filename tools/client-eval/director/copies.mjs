@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// K58 (soulsimulation/souls#6210): what each Soul's background process costs, for one, five and ten Souls of ONE home
-// on a local world with fake minds: its own copy of the world in memory, its CPU, its connections, the bytes its sync
-// moves in an idle minute and in a busy one, and how long it takes to start. The numbers behind the question whether a
-// home's Souls of one world should share one copy (docs/design/multi-soul-director.md, section 3, in soulsimulation/souls).
+// K58 (soulsimulation/souls#6210): one home on a local world with fake minds, one background process per Soul.
+// The default runs use one, five and ten Souls, with the same number of background processes. Each holds its own
+// copy of the world. The run measures memory, CPU, connections, idle and busy sync bytes, and startup time to ask
+// whether a home's Souls should share a copy (docs/design/multi-soul-director.md, section 3, in soulsimulation/souls).
 //
 //   node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout>
 //        [--template worlds/templates/eden-district.json] [--counts 1,5,10] [--repeats 2] [--minute 60] [--idle <s>] [--busy <k>] [--out result.json]
