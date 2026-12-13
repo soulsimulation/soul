@@ -12,7 +12,7 @@
 // The agent is given the client in the one shape a person's agent has it (souls#6462): its home folder is the run's
 // `agent/` folder, holding `souls/soul.mjs` (the client as `served/build.mjs` builds it), the guide beside it and the
 // paired home `souls/.souls`; it starts in `souls/` and types `node ~/souls/soul.mjs god <verb>`. `battery.mjs` runs
-// the five standard builds on the same pieces (`world`, `pair`, `folder`, `agent`, exported here).
+// the eight reshape instructions on the same pieces (`world`, `pair`, `folder`, `agent`, exported here).
 //
 //   SEAT_CONFIG_DIR=<signed-in Claude config dir> node tools/creator-eval/eval.mjs --facts <eden facts.json>
 //     --out <dir> [--runs 2] [--model sonnet] [--max-turns 40] [--pair-only | --external-driver]
@@ -125,17 +125,43 @@ export function folder(dir, soulMjs) {
 }
 
 /** The environment the agent's commands run in: its home folder is the run's, so `~/souls/soul.mjs` is the client
- *  there and the home is found beside it; the daemon's library from this run's. */
-export const agentEnv = (at) => ({ HOME: at, PATH: process.env.PATH, LANG: process.env.LANG ?? 'en_US.UTF-8', SOULS_REPLICA_PKG: PKG });
+ *  there, and the Souls home beside it is named, so no other one above the run is ever found; the daemon's library from
+ *  this run's. */
+export const agentEnv = (at) => ({ HOME: at, PATH: process.env.PATH, LANG: process.env.LANG ?? 'en_US.UTF-8', SOULS_HOME: join(at, 'souls', '.souls'), SOULS_REPLICA_PKG: PKG });
 
-/** The agent, in a clean environment, started in its Souls folder: Read, the command and jq for its JSON output. Gives
- *  its transcript. */
-export function agent(at, { model, maxTurns, text = TASK }) {
-  // USER and LOGNAME: the seat's sign-in is in the login keychain, which Claude Code finds by them.
-  const env = { ...agentEnv(at), USER: process.env.USER ?? '', LOGNAME: process.env.LOGNAME ?? '', CLAUDE_CONFIG_DIR: process.env.SEAT_CONFIG_DIR };
+/** The seat's own environment, and what its commands get. Claude Code finds its sign-in only under the person's own home
+ *  folder (the login keychain, by USER and LOGNAME), so the program keeps that HOME, with CLAUDE_CONFIG_DIR from
+ *  SEAT_CONFIG_DIR; every command it runs first reads the env file, after which `~`, HOME and SOULS_HOME are the run's
+ *  (`agentEnv`). A command that ever missed the file would not find `~/souls/soul.mjs`, and its SOULS_HOME is the run's
+ *  already. The shell's start-up files are looked for in the run's folder (ZDOTDIR), never the person's. No
+ *  instruction file and no memory of the person's is read. */
+export function seatOf(at) {
+  const quoted = (v) => `'${String(v).replaceAll("'", "'\\''")}'`, mine = agentEnv(at), envFile = join(at, 'seat-env.sh');
+  mkdirSync(at, { recursive: true });
+  writeFileSync(envFile, ['HOME', 'SOULS_HOME', 'SOULS_REPLICA_PKG'].map((k) => `export ${k}=${quoted(mine[k])}\n`).join(''));
+  return { envFile, env: { ...mine, HOME: process.env.HOME ?? '', USER: process.env.USER ?? '', LOGNAME: process.env.LOGNAME ?? '', SHELL: process.env.SHELL ?? '/bin/sh', ZDOTDIR: at,
+    CLAUDE_CONFIG_DIR: process.env.SEAT_CONFIG_DIR ?? '', CLAUDE_ENV_FILE: envFile, CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } };
+}
+
+/** Whether the seat can sign in from the environment a run gives it (`seatOf`): `claude auth status`, no model. `{ok, detail}`. */
+export function seatSignedIn(at) {
+  mkdirSync(at, { recursive: true });
+  return new Promise((ok) => execFile('claude', ['auth', 'status'], { cwd: at, env: seatOf(at).env, timeout: 60_000 }, (e, stdout) => {
+    let s = null;
+    try { s = JSON.parse(stdout); } catch { /* said in detail */ }
+    ok({ ok: s?.loggedIn === true, detail: s ? `loggedIn ${s.loggedIn}` : `no answer (${e?.code ?? 'not JSON'})` });
+  }));
+}
+
+/** The agent, in a clean environment (`seatOf`), started in its Souls folder: Read, Write and Edit inside that folder (a
+ *  kit or an activity is a file the guide has it write), the command and jq for its JSON output. `--safe-mode` and
+ *  project settings only: none of the seat owner's own instructions, skills, plugins, hooks or servers, so every seat is
+ *  the same fresh agent. Gives its transcript. */
+export function agent(at, { model, maxTurns, text = TASK, maxUsd = null, allow = [] }) {
   return new Promise((ok) => {
     execFile('claude', ['-p', text, '--output-format', 'stream-json', '--verbose', '--model', model, '--max-turns', String(maxTurns),
-      '--allowedTools', 'Read', `Bash(${COMMAND}:*)`, 'Bash(jq:*)'], { cwd: join(at, 'souls'), env, maxBuffer: 64 << 20, timeout: 20 * 60_000 }, (e, stdout) => ok(stdout || String(e)));
+      ...(maxUsd ? ['--max-budget-usd', String(maxUsd)] : []), '--safe-mode', '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--tools', 'Bash,Read,Write,Edit',
+      '--allowedTools', 'Read(./**)', 'Edit(./**)', `Bash(${COMMAND}:*)`, 'Bash(jq:*)', ...allow], { cwd: join(at, 'souls'), env: seatOf(at).env, maxBuffer: 64 << 20, timeout: 20 * 60_000 }, (e, stdout) => ok(stdout || String(e)));
   });
 }
 
@@ -159,8 +185,9 @@ export async function externalAgent(at, dir, run, { within = 20 * 60_000, poll =
   return said;
 }
 
-/** The numbers: turns, tokens, calls, commands, refusals and the bytes of instructions read (files read, and what
- *  `help` or the bare command printed), from the transcript. */
+/** The numbers: turns, tokens, calls, commands, refusals and the bytes of instructions read (files read, by Read or in a
+ *  shell, and what `help` or the bare command printed), from the transcript. `denied`: calls the seat's own permissions
+ *  refused, which the world never saw. */
 export function measure(transcript) {
   const lines = transcript.split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   const result = lines.find((l) => l.type === 'result') ?? {};
@@ -169,14 +196,14 @@ export function measure(transcript) {
   const results = lines.filter((l) => l.type === 'user').flatMap((l) => l.message?.content ?? []).filter((c) => c.type === 'tool_result');
   const textOf = (c) => (Array.isArray(c.content) ? c.content.map((x) => x.text ?? '').join('') : String(c.content ?? ''));
   const outputs = results.map(textOf);
-  const reading = new Set(uses.filter((u) => u.name === 'Read' || /soul\.mjs god(?: help\b.*)?\s*$/.test(u.input?.command ?? '')).map((u) => u.id));
+  const reading = new Set(uses.filter((u) => u.name === 'Read' || /soul\.mjs god(?: help\b.*)?\s*$/.test(u.input?.command ?? '') || /\b(?:cat|head|tail|sed)\b.*\.md\b/.test(u.input?.command ?? '')).map((u) => u.id));
   const instructionBytes = results.filter((c) => reading.has(c.tool_use_id)).reduce((n, c) => n + Buffer.byteLength(textOf(c)), 0);
   const refusals = outputs.flatMap((o) => o.split('\n')).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((j) => j?.ok === false).map((j) => j.code);
   const u = result.usage ?? {};
   return {
-    turns: result.num_turns ?? null, cost: result.total_cost_usd ?? null,
+    turns: result.num_turns ?? null, ended: result.subtype ?? null, cost: result.total_cost_usd ?? null,
     tokens: { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 },
-    calls: uses.length, instructionBytes,
+    calls: uses.length, denied: result.permission_denials?.length ?? 0, instructionBytes,
     commands: commands.length, edits: commands.filter((c) => /soul\.mjs god (place|move|set|remove|batch|clone|about|label|name-place|reshape|recolor)\b/.test(c.input.command)).length,
     checks: commands.filter((c) => /soul\.mjs god check\b/.test(c.input.command)).length,
     refusals: refusals.length, refusedBy: refusals, final: String(result.result ?? '').slice(0, 2000),
