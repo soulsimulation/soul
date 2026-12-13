@@ -76,3 +76,10 @@ The world is the souls checkout's (`v2/tools/dev/run.sh` and its engine build, t
 board added). `--day` shortens the day; the table's first line gives the length used. It prints one table (bytes the
 director reads per delivery and a Soul's turn reads, deliveries and turns, each background process's memory, seconds
 from an item to its turn) and the checks, and exits 1 if a check failed.
+
+## Measure background processes
+
+[`director/copies.mjs`](director/copies.mjs) starts one background process per Soul in a single home on a local
+world with fake minds. The default counts of one, five and ten Souls mean one, five and ten background processes.
+Each keeps its own world copy. Memory, CPU, connections and sync bytes are sampled by background process. Startup
+time runs from each Soul's `look` command to its answer.
