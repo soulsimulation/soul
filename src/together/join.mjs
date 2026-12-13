@@ -648,7 +648,7 @@ export function usesNear(rows, id, { mine, at, entryOf, within = USE_NEAR_M, mos
     // a place to sit or lie (a chair, a bench) is where a member is, not a thing it uses there (its pull_out)
     if (offers.some((x) => x.name === 'sit' || x.name === 'lie')) continue;
     const o = offers.find((x) => x.form && !NO_USE.has(x.form) && x.who === 'anyone' && !ways.has(x.form) && applies(r.id, x.form) !== false);
-    if (o) out.push({ id: r.id, name: thingName(rows, r), act: useCommand(o), m });
+    if (o) out.push({ id: r.id, name: thingName(rows, r, entry), act: useCommand(o), m });
   }
   return out.sort((a, b) => a.m - b.m).slice(0, most).map(({ m, ...u }) => u);
 }
@@ -656,13 +656,16 @@ export function usesNear(rows, id, { mine, at, entryOf, within = USE_NEAR_M, mos
 /**
  * souls#8005: a thing as a member is told of it: its title or the name given it, else what it is, its kind in words
  * (the world's own words for the kind first: field 110), never its kind's name and counter (`calendar_entry 13697`).
+ * souls#8036: after the world's own words, the common name its entry gives (`card.name`, a key of its text table:
+ * a calendar entry is a "notice"); only an entry without one falls back to its kind's name in words.
  */
-export function thingName(rows, r) {
+export function thingName(rows, r, entry = null) {
   const k = local(plainKind(r?.kind));
   if (r?.name && (r.titled || r.name !== `${k} ${String(r.id ?? '').replace(/^.*-/, '')}`)) return r.name;
   let said = null;
   for (const x of rows.values()) if (x.parent === null && x.kindWords) { said = x.kindWords; break; }
-  return said?.get(plainKind(r?.kind))?.[0] ?? said?.get(k)?.[0] ?? k.replace(/_/g, ' ');
+  const common = entry?.card?.name, named = typeof entry?.text?.[common] === 'string' ? entry.text[common].trim() : '';
+  return said?.get(plainKind(r?.kind))?.[0] ?? said?.get(k)?.[0] ?? (named || k.replace(/_/g, ' '));
 }
 
 /** souls#7912: those things as one phrase: `here to use: Baking bread: \`act vote:<id>\`, …`; null with none. */
