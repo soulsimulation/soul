@@ -65,7 +65,7 @@ arm's mean wall time over the helpers arm's, with both token totals when the bui
 
 ## What it records
 
-Per brief and repeat: the outcome, agent calls, model turns, wall seconds (the agent's, from start to its last word),
+Per brief and repeat: the outcome, agent calls, model turns, wall seconds (the agent's, from start to its last word) with the machine's load at start and end,
 tokens in (input with cache reads and writes) and out, bytes of instructions read (files read, and what the bare command
 or `help` printed), edits sent (rows of `god trace` sent to the world), operations per edit, the world's time per edit
 (`ms` in `god trace`: from send to answer, as the daemon measures it) and the slowest edit, refusals by code, and

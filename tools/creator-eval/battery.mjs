@@ -18,7 +18,8 @@
 //
 // Per brief and repeat it records the outcome (`done`, `cannot` with the agent's reason, or `not done`: the brief's
 // `done` conditions read from the world, and the agent's last line), the agent's calls and model turns, wall seconds,
-// tokens in and out, the bytes of instructions it read, the edits it sent with their operations and the world's time for
+// the machine's load
+// at its start and end (other work slows a run), tokens in and out, the bytes of instructions it read, the edits it sent with their operations and the world's time for
 // each (`ms` of `god trace`: send to answer), the slowest of them, refusals by code and whether the next edit after one
 // went through, and whether the world's seeded Soul uses the result (`use` in the brief: an act on the first thing
 // built of that kind, through the Soul client). Then three one-operation edits of the harness's own split each into
@@ -30,6 +31,7 @@
 import { isMain } from '../lib/is-main.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agent, agentEnv, built, client, COMMAND, externalAgent, god, measure, PKG, seatSignedIn, setUp, task, tearDown } from './eval.mjs';
@@ -45,7 +47,7 @@ const lastJson = (text) => { try { return JSON.parse(String(text).trim().split('
 
 /** The table's columns, in order: [key of a row, heading]. A later task reports its before and after in these. */
 export const COLUMNS = [
-  ['brief', 'brief'], ['repeat', 'run'], ['outcome', 'outcome'], ['calls', 'agent calls'], ['turns', 'model turns'], ['wallS', 'wall s'],
+  ['brief', 'brief'], ['repeat', 'run'], ['outcome', 'outcome'], ['calls', 'agent calls'], ['turns', 'model turns'], ['wallS', 'wall s'], ['load', 'machine load (start, end)'],
   ['tokensIn', 'tokens in'], ['tokensOut', 'tokens out'], ['instructionBytes', 'instructions read (bytes)'],
   ['editsSent', 'edits sent'], ['opsPerEdit', 'ops per edit'], ['editMs', 'world ms per edit (median, max)'], ['slowest', 'slowest edit'],
   ['refusals', 'refusals by code'], ['use', 'seeded Soul uses it'],
@@ -327,7 +329,7 @@ export function rowOf(r) {
   return {
     brief: r.brief, repeat: r.repeat,
     outcome: !o ? '-' : o.outcome === 'cannot' ? `cannot, ${r.calls} calls spent: ${o.why || 'no reason given'}` : o.outcome === 'done' ? 'done' : `not done${o.claimed === 'done' ? ' (the agent said done)' : ''}: ${(o.missing ?? []).join('; ') || r.failed || 'stopped short'}`,
-    calls: r.calls, turns: r.turns, wallS: r.wallS, tokensIn: r.tokens?.input ?? '-', tokensOut: r.tokens?.output ?? '-',
+    calls: r.calls, turns: r.turns, wallS: r.wallS, load: r.load ? r.load.join(', ') : '-', tokensIn: r.tokens?.input ?? '-', tokensOut: r.tokens?.output ?? '-',
     instructionBytes: r.instructionBytes, editsSent: r.editsSent, opsPerEdit: r.opsPerEdit,
     editMs: ms.length ? `${median(ms)}, ${Math.max(...ms)}` : '-',
     slowest: slow ? `${slow.verb} ${slow.ms} ms (${slow.ops ?? '?'} ops)` : '-', refusals: codes || 'none',
@@ -379,7 +381,7 @@ async function runOne(brief, repeat, { out, facts, soulMjs, driver, model, maxTu
     for (const f of brief.files ?? []) if (f === 'seat.glb') writeFileSync(join(run.f.souls, f), seatGlb());
     seat = await soulSeat(dir, run.w);
     const text = instruct(brief.task), from = new Date();
-    const started = performance.now();
+    const loadAtStart = round(loadavg()[0]), started = performance.now();
     let transcript, failed = null;
     if (driver === 'live') transcript = await agent(run.f.at, { model, maxTurns, text, maxUsd: runUsd });
     else {
@@ -391,7 +393,7 @@ async function runOne(brief, repeat, { out, facts, soulMjs, driver, model, maxTu
       }
       transcript = await pending;
     }
-    const wallS = round((performance.now() - started) / 1000);
+    const wallS = round((performance.now() - started) / 1000), load = [loadAtStart, round(loadavg()[0])];
     writeFileSync(join(dir, 'transcript.jsonl'), transcript);
     const m = measure(transcript);
     if (driver === 'live' && !m.calls) throw Object.assign(new Error(`the seat did nothing: ${(m.final || transcript).slice(0, 300)}`), { seat: true });
@@ -408,7 +410,7 @@ async function runOne(brief, repeat, { out, facts, soulMjs, driver, model, maxTu
     const use = useOf(brief.use, added, seat.cli);
     const ground = run.before.text && JSON.parse(run.before.text.trim().split('\n').at(-1)).nodes.find((n) => n.kind.startsWith('eden:ground'))?.id;
     const splitRows = ground ? await split(run, ground) : [];
-    const record = { brief: brief.id, repeat, driver: driver === 'live' ? model : driver, outcome, ...(failed ? { failed } : {}), calls: m.calls, turns: m.turns, ended: m.ended, wallS,
+    const record = { brief: brief.id, repeat, driver: driver === 'live' ? model : driver, outcome, ...(failed ? { failed } : {}), calls: m.calls, turns: m.turns, ended: m.ended, wallS, load,
       tokens: driver === 'live' ? { input: m.tokens.input + m.tokens.cacheRead + m.tokens.cacheWrite, output: m.tokens.output, cacheRead: m.tokens.cacheRead, cacheWrite: m.tokens.cacheWrite } : null, usd: driver === 'live' ? m.cost : null,
       instructionBytes: m.instructionBytes, editsSent: sent.length, opsPerEdit: commands.length ? round(commands.reduce((n, e) => n + e.ops, 0) / commands.length) : null,
       editMs: sent.map((r) => r.ms).filter((x) => x != null), edits, slowest: timed[0] ? { verb: timed[0].verb, ms: timed[0].ms, ops: timed[0].ops } : null,

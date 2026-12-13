@@ -76,18 +76,18 @@ test('operations per edit: a batch\'s list, a row, a grid, else one', () => {
 });
 
 test('the table has the battery\'s columns, one row a run, and the one-operation split beneath', () => {
-  assert.deepEqual(COLUMNS.map(([, h]) => h), ['brief', 'run', 'outcome', 'agent calls', 'model turns', 'wall s', 'tokens in', 'tokens out',
+  assert.deepEqual(COLUMNS.map(([, h]) => h), ['brief', 'run', 'outcome', 'agent calls', 'model turns', 'wall s', 'machine load (start, end)', 'tokens in', 'tokens out',
     'instructions read (bytes)', 'edits sent', 'ops per edit', 'world ms per edit (median, max)', 'slowest edit', 'refusals by code', 'seeded Soul uses it']);
-  const record = { brief: 'cafe', repeat: 1, outcome: { outcome: 'done', claimed: 'done', missing: [] }, slowest: { verb: 'land', ms: 120, ops: 2 }, calls: 10, turns: 10, wallS: 3.3, tokens: { input: 1200, output: 300 }, instructionBytes: 28915,
+  const record = { brief: 'cafe', repeat: 1, outcome: { outcome: 'done', claimed: 'done', missing: [] }, slowest: { verb: 'land', ms: 120, ops: 2 }, calls: 10, turns: 10, wallS: 3.3, load: [2.5, 3], tokens: { input: 1200, output: 300 }, instructionBytes: 28915,
     editsSent: 3, opsPerEdit: 1, editMs: [90, 120, 105], refusedBy: { 'edit.child-not-admitted': 2 }, use: { act: 'sit', ok: true } };
-  assert.deepEqual(rowOf(record), { brief: 'cafe', repeat: 1, outcome: 'done', slowest: 'land 120 ms (2 ops)', calls: 10, turns: 10, wallS: 3.3, tokensIn: 1200, tokensOut: 300, instructionBytes: 28915,
+  assert.deepEqual(rowOf(record), { brief: 'cafe', repeat: 1, outcome: 'done', slowest: 'land 120 ms (2 ops)', calls: 10, turns: 10, wallS: 3.3, load: '2.5, 3', tokensIn: 1200, tokensOut: 300, instructionBytes: 28915,
     editsSent: 3, opsPerEdit: 1, editMs: '105, 120', refusals: 'edit.child-not-admitted 2', use: 'yes (sit)' });
   const md = table([record, { ...record, repeat: 2, outcome: { outcome: 'cannot', claimed: 'cannot', why: 'no kind for it', missing: ['x'] }, slowest: null, tokens: null, editMs: [], refusedBy: {}, use: { act: 'sit', ok: false, code: 'place-unknown' } }],
     [{ brief: 'cafe', repeat: 1, edit: 'place', ms: 92, checkMs: 11.8, checkStagesMs: { basis: 0, plan: 9.9 }, commitMs: 1.1, answerMs: 79.1 }]);
   const lines = md.trim().split('\n');
   assert.equal(lines[0], `| ${COLUMNS.map(([, h]) => h).join(' | ')} |`);
-  assert.equal(lines[2], '| cafe | 1 | done | 10 | 10 | 3.3 | 1200 | 300 | 28915 | 3 | 1 | 105, 120 | land 120 ms (2 ops) | edit.child-not-admitted 2 | yes (sit) |');
-  assert.equal(lines[3], '| cafe | 2 | cannot, 10 calls spent: no kind for it | 10 | 10 | 3.3 | - | - | 28915 | 3 | 1 | - | - | none | no (sit: place-unknown) |');
+  assert.equal(lines[2], '| cafe | 1 | done | 10 | 10 | 3.3 | 2.5, 3 | 1200 | 300 | 28915 | 3 | 1 | 105, 120 | land 120 ms (2 ops) | edit.child-not-admitted 2 | yes (sit) |');
+  assert.equal(lines[3], '| cafe | 2 | cannot, 10 calls spent: no kind for it | 10 | 10 | 3.3 | 2.5, 3 | - | - | 28915 | 3 | 1 | - | - | none | no (sit: place-unknown) |');
   assert.match(md, /\| cafe \| 1 \| place \| 92 \| 11\.8 \| basis 0, plan 9\.9 \| 1\.1 \| 79\.1 \|/);
 });
 
