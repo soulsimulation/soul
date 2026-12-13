@@ -37,7 +37,7 @@ test('external driver publishes private paths, waits for completion, and retains
     assert.equal(manifest.environment.HOME, join(dir, 'agent'), 'the agent\'s home folder: ~/souls is its Souls folder');
     assert.equal(manifest.folder, join(dir, 'agent', 'souls'));
     assert.equal(manifest.home, join(manifest.folder, '.souls'));
-    assert.equal(manifest.environment.SOULS_HOME, undefined, 'the home is found beside the client, as a person\'s is');
+    assert.equal(manifest.environment.SOULS_HOME, manifest.home, 'the run\'s own home is named, so none above the run is ever found');
     assert.ok(!JSON.stringify(manifest).includes('token'));
     const transcript = [
       { type: 'assistant', message: { content: [{ type: 'tool_use', input: { command: 'node ~/souls/soul.mjs god check place fixture --in root' } }] } },

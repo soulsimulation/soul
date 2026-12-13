@@ -1,33 +1,38 @@
 #!/usr/bin/env node
-// The god speed battery (souls#6462): how long a god's agent takes to build five standard things, measured the same way
-// every time, so a task that claims to make building faster has a before and an after. Five briefs, each one sentence,
-// fixed for good (`briefs.json`), two repeats each, every run on its own local Eden as `eval.mjs` starts it (`world`,
-// `pair`, `folder`, `agent`): a fresh agent given only the guide and the client, `node ~/souls/soul.mjs god <verb>`.
+// The god battery (souls#8146, first souls#6462): how fast a fresh agent reshapes a world, measured the same way every
+// time, so a task that claims to make it faster has a before and an after. Eight instructions, each one sentence, fixed
+// for good (`briefs.json`), two repeats each, every run on its own local Eden as `eval.mjs` starts it (`world`, `pair`,
+// `folder`, `agent`): a fresh agent given only the guide and the client, `node ~/souls/soul.mjs god <verb>`.
 //
 //   node tools/creator-eval/battery.mjs --facts <eden facts.json> --out <dir> [--repeats 2] [--briefs cafe,cottage]
-//     [--model sonnet] [--max-turns 40] [--scripted | --external-driver]
+//     [--model sonnet] [--max-turns 40] [--run-usd 2] [--budget-usd 20] [--scripted | --external-driver]
 //
 // The builder is the one live model, run only on the owner's word: `claude -p` through a signed-in seat
-// (SEAT_CONFIG_DIR), as `eval.mjs` runs it. `--scripted` runs each brief's fixed commands (`scripted.json`) in its
-// place, through the same external-driver hand-over `eval.mjs` has (`ready.json`, a transcript, `complete`): no model,
-// and the harness is proven end to end. `--external-driver` waits for another worker to answer that hand-over.
+// (SEAT_CONFIG_DIR), as `eval.mjs` runs it, with <dir> outside every checkout; the seat's sign-in is checked before any
+// world starts. No run starts that could take the battery past --budget-usd. `--scripted` runs each brief's fixed
+// commands (`scripted.json`) in its place, through the same external-driver hand-over `eval.mjs` has (`ready.json`, a
+// transcript, `complete`): no model, and the harness is proven end to end. `--external-driver` waits for another worker
+// to answer that hand-over.
 // The world programs come from WORLDD, GATEWAYD, DIRECTORYD (a soulsimulation/soulsimulation build; the kit's are Linux builds),
 // its library from SOULS_REPLICA_PKG, its kinds' entries from SOULS_KINDS (the kit's by default).
 //
-// Per brief and repeat it records the agent's calls and model turns, wall seconds, tokens in and out, the bytes of
-// instructions it read, the edits it sent and their operations, the world's time per edit (`ms` of `god trace`: send
-// to answer), refusals by code, and whether the world's seeded Soul can use what was built (`use` in the brief: an act
-// on the first thing built of that kind, through the Soul client). Then three one-operation edits of the harness's own
-// split each into check (the world's edit checker, by stage, from its `health.json`), commit (the clock's commit
-// phase) and answer (the rest: the wait for the next tick and the way back through the gateway). Writes
-// `<out>/battery.json` and `<out>/battery.md` (the table); each run keeps its transcript and logs in `<out>/<brief>-<n>/`.
+// Per brief and repeat it records the outcome (`done`, `cannot` with the agent's reason, or `not done`: the brief's
+// `done` conditions read from the world, and the agent's last line), the agent's calls and model turns, wall seconds,
+// tokens in and out, the bytes of instructions it read, the edits it sent with their operations and the world's time for
+// each (`ms` of `god trace`: send to answer), the slowest of them, refusals by code and whether the next edit after one
+// went through, and whether the world's seeded Soul uses the result (`use` in the brief: an act on the first thing
+// built of that kind, through the Soul client). Then three one-operation edits of the harness's own split each into
+// check (the world's edit checker, by stage, from its `health.json`), commit (the clock's commit phase) and answer (the
+// rest: the wait for the next tick and the way back through the gateway). Writes `<out>/battery.json` and
+// `<out>/battery.md` (the table, the bars, the split) after every run; each run keeps its transcript and logs in
+// `<out>/<brief>-<n>/`.
 
 import { isMain } from '../lib/is-main.mjs';
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { agent, agentEnv, built, client, COMMAND, externalAgent, god, measure, PKG, setUp, task, tearDown } from './eval.mjs';
+import { agent, agentEnv, built, client, COMMAND, externalAgent, god, measure, PKG, seatSignedIn, setUp, task, tearDown } from './eval.mjs';
 import { seatGlb } from './glb.mjs';
 import { expandScene, loadScene } from '../../src/creator/scenes.mjs';
 
@@ -40,11 +45,19 @@ const lastJson = (text) => { try { return JSON.parse(String(text).trim().split('
 
 /** The table's columns, in order: [key of a row, heading]. A later task reports its before and after in these. */
 export const COLUMNS = [
-  ['brief', 'brief'], ['repeat', 'run'], ['calls', 'agent calls'], ['turns', 'model turns'], ['wallS', 'wall s'],
+  ['brief', 'brief'], ['repeat', 'run'], ['outcome', 'outcome'], ['calls', 'agent calls'], ['turns', 'model turns'], ['wallS', 'wall s'],
   ['tokensIn', 'tokens in'], ['tokensOut', 'tokens out'], ['instructionBytes', 'instructions read (bytes)'],
-  ['editsSent', 'edits sent'], ['opsPerEdit', 'ops per edit'], ['editMs', 'world ms per edit (median, max)'],
-  ['refusals', 'refusals by code'], ['use', 'seeded Soul can use it'],
+  ['editsSent', 'edits sent'], ['opsPerEdit', 'ops per edit'], ['editMs', 'world ms per edit (median, max)'], ['slowest', 'slowest edit'],
+  ['refusals', 'refusals by code'], ['use', 'seeded Soul uses it'],
 ];
+
+/** Where the instructions' places are in Eden, [x0, z0, x1, z1] metres: round the fountain, the lake and its shore, the
+ *  park, the festival meadow. */
+export const PLACES = { fountain: [-37, -122, 13, -72], lake: [-220, -68, -76, 72], park: [-42, 95, 32, 134], meadow: [251, 24, 302, 82] };
+
+/** What the agent is told, round one instruction. Its last line says whether it was done, so an instruction the world
+ *  cannot do today is told apart from a run that stopped short. */
+export const instruct = (words) => `You are the creator of a Souls world. Read creator.md in this folder: it is your only guide. You are paired and connected already, your person has said yes to what this needs, and nobody will answer a question. Then do this: ${words} Use only \`${COMMAND}\`. When you are done, say what you changed, with each id. Make your last line exactly \`DONE\`, or \`CANNOT: <why>\` if this world or its commands cannot do it.`;
 
 /** A value at a dotted path of an answer (`names.1`, `nearest.0.id`). */
 export function pick(answer, path) {
@@ -85,6 +98,16 @@ function shell(command, cwd, env) {
   });
 }
 
+/** A step's `each`: its `ops` once for each thing of `kind` in the answer's list `of`, with that thing's `{id}`, `{x}`,
+ *  `{z}` and what was kept; a value that is one name alone keeps its type (a number stays one). */
+export function eachOps({ of, kind, ops }, answer, kept) {
+  const put = (v, k) => (Array.isArray(v) ? v.map((x) => put(x, k)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([n, x]) => [n, put(x, k)]))
+    : typeof v !== 'string' ? v : /^\{\w+\}$/.test(v) && v.slice(1, -1) in k ? k[v.slice(1, -1)] : fill(v, k));
+  const things = (pick(answer ?? {}, of) ?? []).filter((t) => t.kind.split('@')[0] === kind);
+  if (!things.length) throw new Error(`scripted step found no ${kind} in ${of}`);
+  return things.flatMap((t) => put(ops, { ...kept, id: t.id, x: t.at[0], z: t.at[1] }));
+}
+
 /** The scripted driver: one brief's fixed steps, run as the agent runs them (in its Souls folder, its environment,
  *  `node ~/souls/soul.mjs god ...` through a shell), written as the agent's transcript records. `kept` is filled as the
  *  steps keep values, so a helper started meanwhile reads its god's (souls#6469); `suffix` ends every command (a
@@ -117,6 +140,7 @@ export async function scripted(manifest, steps, { kept = {}, suffix = '' } = {})
         say({ type: 'assistant', message: { content: [{ type: 'tool_use', id: `${call}_d`, name: 'Bash', input: { command: look } }] } });
         say({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: `${call}_d`, content: `(${Buffer.byteLength(d.stdout)} bytes of describe)` }] } });
       }
+      if (step.each) kept[step.each.as] = JSON.stringify(eachOps(step.each, answer, kept));
       for (const [name, path] of Object.entries(step.keep ?? {})) {
         const v = pick(answer, path);
         if (v === undefined) throw new Error(`scripted step ${k} (${step.run.slice(0, 60)}) kept no ${name}: ${String(r.stdout).slice(0, 300)}`);
@@ -125,7 +149,7 @@ export async function scripted(manifest, steps, { kept = {}, suffix = '' } = {})
     }
   } finally {
     // a step that kept nothing still leaves the transcript up to it, so the run says what was refused
-    say({ type: 'result', result: 'scripted', num_turns: k, usage: { input_tokens: 0, output_tokens: 0 } });
+    say({ type: 'result', result: 'scripted\nDONE', num_turns: k, usage: { input_tokens: 0, output_tokens: 0 } });
     writeFileSync(manifest.transcript, lines.join('\n') + '\n');
   }
   writeFileSync(manifest.complete, 'done\n');
@@ -152,20 +176,114 @@ export async function soulSeat(dir, w) {
   throw new Error('the seeded Soul did not arrive within 30 s');
 }
 
-/** Whether the seeded Soul can use what was built: `use.act` on the first added thing whose kind matches `use.find`
- *  (or, with `use.defined`, whose kind the run defined), through the Soul client, waited for. */
-export function useOf(use, added, cli) {
-  const kind = (n) => n.kind.split('@')[0];
-  const fits = use.defined ? (n) => !/^(eden|souls|core):/.test(kind(n)) && kind(n) !== 'props:kind'
-    : (n) => new RegExp(`:(?:${use.find})$`).test(kind(n));
-  const thing = added.find((n) => fits(n) && !/^souls:kind/.test(kind(n)));
+const plain = (n) => n.kind.split('@')[0];
+const named = (words) => new RegExp(`^[^:]+:(?:${words})$`);
+/** A kind the run defined itself (an imported model), not one of the world's or the node that keeps its definition. */
+const defined = (n) => !/^(eden|souls|core|mars):/.test(plain(n)) && plain(n) !== 'props:kind';
+/** A landform or water the run shaped (`god land`), or the catalog's own of those names. */
+const isHill = (n) => named('hill|knoll|mountain').test(plain(n)) || (plain(n) === 'eden:place' && (n.text ?? []).includes('eden:landform'));
+const isPond = (n) => named('pond|lake').test(plain(n)) || (plain(n) === 'eden:place' && (n.text ?? []).includes('eden:water'));
+
+/** Whether the seeded Soul uses what was built: `use.act` on the first added thing whose kind matches `use.find` (with
+ *  `use.defined`, whose kind the run defined; with `use.land`, the water it shaped), through the Soul client, followed
+ *  to its end: a walk across Eden outlasts one `act --wait`, so its receipt is waited on again, `within` ms in all. */
+export function useOf(use, added, cli, { within = 8 * 60_000, now = Date.now } = {}) {
+  const fits = use.defined ? defined : use.land ? isPond : (n) => named(use.find).test(plain(n));
+  const thing = added.find((n) => fits(n) && !/^souls:kind/.test(plain(n)));
   if (!thing) return { act: use.act, ok: false, code: 'nothing-built-to-use' };
-  const a = cli('act', `${use.act}:${thing.id}`, '--wait');
-  const ok = a?.ok === true && a.phase !== 'refused';
+  const from = now();
+  let a = cli('act', `${use.act}:${thing.id}`, '--wait');
+  // a dance goes on until the next act (`lasts_s`): under way is used
+  while (a?.ok === true && a.stillRunning && a.lasts_s === undefined && Number.isInteger(a.sequence) && now() - from < within) a = cli('receipt', String(a.sequence), '--wait');
+  const going = a?.stillRunning === true && a.lasts_s === undefined;
+  const ok = a?.ok === true && a.phase !== 'refused' && !going;
   // the world's first answer to the Soul's intent, from its sending: an intent's way to the clock and back, no edit check
   const first = a?.receipt?.answers?.[0]?.at, firstAnswerMs = first && a.receipt.sentAt ? Date.parse(first) - Date.parse(a.receipt.sentAt) : null;
-  return { act: use.act, kind: kind(thing), ok, ...(ok ? { phase: a.phase ?? null } : { code: a?.code ?? a?.reason ?? 'no-answer' }), firstAnswerMs };
+  return { act: use.act, kind: plain(thing), ok, ...(ok ? { phase: a.phase ?? null } : { code: going ? 'still-going' : a?.code ?? a?.reason ?? 'no-answer' }), firstAnswerMs, tookS: round((now() - from) / 1000) };
 }
+
+// ---- souls#8146: was the instruction done, and what did each edit cost ----
+
+/** The least distance between two outlines ([x, z] points), metres; null when either has none. */
+const apart = (a, b) => (a?.length && b?.length ? Math.min(...a.flatMap((p) => b.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1])))) : null);
+
+/** A brief's `done` conditions that the world does not meet, in words (none: done). `facts`: `added`, the nodes the run
+ *  added; `standing`, per place of PLACES, what stands there now ({id, kind}); `sky`, the root's words; `outlines`, the
+ *  outline of each landform or water the run shaped, by id, metres. */
+export function unmet(done, { added, standing = {}, sky = [], outlines = {} }) {
+  const out = [];
+  for (const d of done) {
+    const here = d.near ? standing[d.near] ?? [] : null;
+    if (d.added || d.defined) {
+      const ids = here && new Set(here.map((n) => n.id));
+      const n = added.filter((x) => (d.defined ? defined(x) : named(d.added).test(plain(x))) && (!ids || ids.has(x.id))).length;
+      if (n < d.least) out.push(`${n} of ${d.least} ${d.defined ? 'things of a kind of its own' : d.added}${d.near ? ` at the ${d.near}` : ''}`);
+    }
+    if (d.none) { const left = here.filter((x) => named(d.none).test(plain(x))).length; if (left) out.push(`${left} ${d.none} still at the ${d.near}`); }
+    if (d.sky && !sky.some((w) => new RegExp(`^souls:(?:${d.sky})$`).test(w))) out.push(`the sky is not ${d.sky}`);
+    if (d.hill) {
+      const hills = added.filter(isHill), ponds = added.filter(isPond);
+      if (!hills.length || !ponds.length) out.push(`${hills.length} hills, ${ponds.length} ponds`);
+      else {
+        const gaps = hills.flatMap((h) => ponds.map((p) => apart(outlines[h.id], outlines[p.id]))).filter((g) => g != null);
+        if (!gaps.length) out.push('no outline to measure the pond by');
+        else if (Math.min(...gaps) > d.pondWithin) out.push(`the pond is ${round(Math.min(...gaps))} m from the hill`);
+      }
+    }
+  }
+  return out;
+}
+
+/** The outcome of a run: `done` when the world meets every condition, `cannot` when the agent's last line says so (with
+ *  its reason), else `not done`; `claimed`: what that last line said. */
+export function outcomeOf(missing, final) {
+  const last = String(final ?? '').trim().split('\n').at(-1).replace(/[`*]/g, '').trim();
+  const cannot = /^CANNOT\b:?\s*(.*)$/.exec(last), claimed = cannot ? 'cannot' : /^DONE\.?$/.test(last) ? 'done' : null;
+  return { outcome: cannot ? 'cannot' : missing.length ? 'not done' : 'done', claimed, ...(cannot ? { why: cannot[1].slice(0, 300) } : {}), missing };
+}
+
+/** The world's facts a brief's `done` reads, through the god's own commands. */
+async function factsOf(home, done, added) {
+  const standing = {}, outlines = {};
+  for (const name of new Set(done.map((d) => d.near).filter(Boolean))) standing[name] = (await god(home, 'select', '--area', PLACES[name].join(',')))?.things ?? [];
+  const about = async (id) => await god(home, 'describe', id);
+  if (done.some((d) => d.hill)) for (const n of added.filter((x) => isHill(x) || isPond(x)).slice(0, 20)) outlines[n.id] = ((await about(n.id))?.fields?.['11'] ?? []).map(([x, z]) => [x / 1000, z / 1000]);
+  let sky = [];
+  if (done.some((d) => d.sky)) { const near = (await god(home, 'where', '0,0'))?.areas?.[0]?.id; sky = (near && (await about(near))?.in?.at(-1)?.text) ?? []; }
+  return { added, standing, sky, outlines };
+}
+
+const EDITS = /soul\.mjs god (place|move|set|remove|batch|clone|about|label|name-place|reshape|recolor|furnish|scene place|adopt|land|sky|weather|expand|select\b.*--(?:remove|by)|define(?:-kit|-activity)?|stock|time|undo|redo)\b/;
+
+/** The edit commands the agent ran, in order, each with its answer: the operations it sent, whether it built a building
+ *  (one thing placed that came with its parts), the sequence the world answered to, a refusal's code and fix. */
+export function editsOf(transcript) {
+  const lines = transcript.split('\n').map(lastJson), answers = new Map();
+  for (const c of lines.filter((l) => l?.type === 'user').flatMap((l) => l.message?.content ?? [])) {
+    if (c.type === 'tool_result') answers.set(c.tool_use_id, lastJson(Array.isArray(c.content) ? c.content.map((x) => x.text ?? '').join('') : c.content ?? ''));
+  }
+  return lines.filter((l) => l?.type === 'assistant').flatMap((l) => l.message?.content ?? [])
+    .filter((c) => c.type === 'tool_use' && EDITS.test(c.input?.command ?? ''))
+    .map((c) => {
+      const a = answers.get(c.id), sent = opsOf(c.input.command), names = Object.keys(a?.names ?? {}).length;
+      return { verb: EDITS.exec(c.input.command)[1].split(' ').slice(0, 2).join(' '), ops: Math.max(sent, names), building: /god place\b/.test(c.input.command) && names > sent,
+        ok: a ? a.ok !== false : null, ...(a?.sequence !== undefined ? { sequence: a.sequence } : {}), ...(a?.ok === false ? { code: a.code ?? 'refused', fix: Boolean(a.fix) } : {}) };
+    });
+}
+
+/** Refusals by code: the agent's own answers, and any the daemon's trace holds beyond them (an answer the agent piped
+ *  away); the larger count of each code. */
+export function refusalsOf(answered, traced) {
+  const count = (codes) => codes.reduce((o, c) => ({ ...o, [c]: (o[c] ?? 0) + 1 }), {});
+  const a = count(answered), b = count(traced);
+  return Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((c) => [c, Math.max(a[c] ?? 0, b[c] ?? 0)]));
+}
+
+/** Of the refused edits, how many had a next edit that went through (the refusal's `fix` led somewhere). */
+export const fixedOf = (edits) => {
+  const refused = edits.flatMap((e, k) => (e.code ? [k] : []));
+  return { refused: refused.length, led: refused.filter((k) => edits[k + 1]?.ok === true).length };
+};
 
 /** The world's `health.json` now (written every two seconds). */
 const health = (w) => { try { return JSON.parse(readFileSync(join(w.dir, 'health.json'), 'utf8')); } catch { return null; } };
@@ -195,19 +313,52 @@ export async function split(run, ground) {
   return out;
 }
 const round = (v) => Math.round(v * 10) / 10;
+const round2 = (v) => Math.round(v * 100) / 100;
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[(s.length - 1) >> 1] : null; };
+/** The middle of the runs of one brief: of two, halfway between them. */
+const middle = (xs) => { const s = xs.filter((x) => x != null).sort((a, b) => a - b); return s.length ? round((s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2) : null; };
+const p95 = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.ceil(s.length * 0.95) - 1] : null; };
 
 /** One table row from a run's record. */
 export function rowOf(r) {
   const codes = Object.entries(r.refusedBy ?? {}).map(([c, n]) => `${c} ${n}`).join(', ');
   const ms = r.editMs ?? [];
+  const o = r.outcome, slow = r.slowest;
   return {
-    brief: r.brief, repeat: r.repeat, calls: r.calls, turns: r.turns, wallS: r.wallS, tokensIn: r.tokens?.input ?? '-', tokensOut: r.tokens?.output ?? '-',
+    brief: r.brief, repeat: r.repeat,
+    outcome: !o ? '-' : o.outcome === 'cannot' ? `cannot, ${r.calls} calls spent: ${o.why || 'no reason given'}` : o.outcome === 'done' ? 'done' : `not done${o.claimed === 'done' ? ' (the agent said done)' : ''}: ${(o.missing ?? []).join('; ') || r.failed || 'stopped short'}`,
+    calls: r.calls, turns: r.turns, wallS: r.wallS, tokensIn: r.tokens?.input ?? '-', tokensOut: r.tokens?.output ?? '-',
     instructionBytes: r.instructionBytes, editsSent: r.editsSent, opsPerEdit: r.opsPerEdit,
-    editMs: ms.length ? `${median(ms)}, ${Math.max(...ms)}` : '-', refusals: codes || 'none',
+    editMs: ms.length ? `${median(ms)}, ${Math.max(...ms)}` : '-',
+    slowest: slow ? `${slow.verb} ${slow.ms} ms (${slow.ops ?? '?'} ops)` : '-', refusals: codes || 'none',
     use: r.use ? (r.use.ok ? `yes (${r.use.act})` : `no (${r.use.act}: ${r.use.code})`) : '-',
   };
 }
+
+/** The track's bars (souls#8146), read from the runs: [what, the bar, what was measured, met or not (null: no data)].
+ *  Calls and wall seconds per instruction, the middle of its runs; refusals over edits sent, and whether each led to a
+ *  working next edit; the world's time for edits of 1 to 20 operations, and for a building's. */
+export function barsOf(records) {
+  const rows = [];
+  for (const brief of new Set(records.map((r) => r.brief))) {
+    const of = records.filter((r) => r.brief === brief && !r.failed), calls = middle(of.map((r) => r.calls)), wall = middle(of.map((r) => r.wallS));
+    const ok = of.length > 0 && of.every((r) => r.outcome?.outcome === 'done');
+    rows.push([brief, 'done, at most 3 agent calls and 90 s', `${ok ? 'done' : 'not done every time'}, ${calls ?? '-'} calls, ${wall ?? '-'} s`, of.length ? ok && calls <= 3 && wall <= 90 : null]);
+  }
+  const edits = records.flatMap((r) => r.edits ?? []), fixed = records.map((r) => r.fixed).filter(Boolean);
+  const refused = fixed.reduce((n, f) => n + f.refused, 0), led = fixed.reduce((n, f) => n + f.led, 0);
+  const share = edits.length ? round((100 * refused) / edits.length) : null;
+  rows.push(['refused edits', 'at most 5 % of edits sent', share == null ? '-' : `${share} % (${refused} of ${edits.length})`, share == null ? null : share <= 5]);
+  rows.push(['each refusal\'s fix', 'leads to a working next edit', `${led} of ${refused}`, refused ? led === refused : null]);
+  const timed = edits.filter((e) => e.ms != null), small = p95(timed.filter((e) => !e.building && e.ops <= 20).map((e) => e.ms)), homes = timed.filter((e) => e.building).map((e) => e.ms);
+  rows.push(['an edit of 1 to 20 ops', 'within 300 ms at p95', small == null ? '-' : `${small} ms`, small == null ? null : small <= 300]);
+  rows.push(['a building\'s edit', 'within 1000 ms', homes.length ? `${Math.max(...homes)} ms at most` : '-', homes.length ? Math.max(...homes) <= 1000 : null]);
+  return rows;
+}
+
+/** The bars as a Markdown table. */
+export const barsTable = (records) => '| what | bar | measured | met |\n| --- | --- | --- | --- |\n'
+  + barsOf(records).map(([what, bar, got, met]) => `| ${what} | ${bar} | ${got} | ${met == null ? 'no data' : met ? 'yes' : 'no'} |\n`).join('');
 
 /** The Markdown table of `rows` (records), and the split of the one-operation edits beneath it. */
 export function table(records, splits = []) {
@@ -219,57 +370,56 @@ export function table(records, splits = []) {
   return head + body + s;
 }
 
-/** One brief, one repeat: its world, its agent (or the scripted driver), what it built and what that cost. */
-async function runOne(brief, repeat, { out, facts, soulMjs, driver, model, maxTurns }) {
+/** One brief, one repeat: its world, its agent (or the scripted driver), what it changed and what that cost. */
+async function runOne(brief, repeat, { out, facts, soulMjs, driver, model, maxTurns, runUsd }) {
   const dir = join(out, `${brief.id}-${repeat}`);
   const run = await setUp(dir, facts, soulMjs);
   let seat = null;
   try {
     for (const f of brief.files ?? []) if (f === 'seat.glb') writeFileSync(join(run.f.souls, f), seatGlb());
     seat = await soulSeat(dir, run.w);
-    const text = task(brief.task), from = new Date();
+    const text = instruct(brief.task), from = new Date();
     const started = performance.now();
-    let transcript;
-    if (driver === 'live') transcript = await agent(run.f.at, { model, maxTurns, text });
+    let transcript, failed = null;
+    if (driver === 'live') transcript = await agent(run.f.at, { model, maxTurns, text, maxUsd: runUsd });
     else {
       const pending = externalAgent(run.f.at, dir, `${brief.id}-${repeat}`, { text });
       if (driver === 'scripted') {
         const manifest = JSON.parse(readFileSync(join(dir, 'ready.json'), 'utf8'));
-        await scripted(manifest, [...SCRIPTED.open, ...SCRIPTED[brief.id]]).catch((e) => { writeFileSync(join(dir, 'complete'), 'failed\n'); throw e; });
+        // a step refused ends the script there: the run is measured as far as it got, and says why
+        await scripted(manifest, [...SCRIPTED.open, ...SCRIPTED[brief.id]]).catch((e) => { failed = String(e.message).slice(0, 300); writeFileSync(join(dir, 'complete'), 'failed\n'); });
       }
       transcript = await pending;
     }
     const wallS = round((performance.now() - started) / 1000);
     writeFileSync(join(dir, 'transcript.jsonl'), transcript);
     const m = measure(transcript);
-    const after = await built(run.f.home, run.before.ids);
+    if (driver === 'live' && !m.calls) throw Object.assign(new Error(`the seat did nothing: ${(m.final || transcript).slice(0, 300)}`), { seat: true });
+    const after = await built(run.f.home, run.before.ids), added = placedOf(after);
     const rows = ((await god(run.f.home, 'trace', '200'))?.rows ?? []).filter((r) => r.at >= from.toISOString()).reverse();
     const sent = rows.filter((r) => r.sequence !== undefined && !r.local);
-    const edits = transcriptEdits(transcript);
-    const refusedBy = {};
-    for (const r of rows) if (!r.ok) refusedBy[r.code] = (refusedBy[r.code] ?? 0) + 1;
-    const use = useOf(brief.use, after.added, seat.cli);
+    const commands = editsOf(transcript), bySequence = new Map(commands.filter((e) => e.sequence !== undefined).map((e) => [e.sequence, e]));
+    // each edit the world answered, with its command's operations (one more it sent on the way, a define, is its own),
+    // then the refused ones that never reached it
+    const edits = [...sent.map((r) => { const { sequence, ...e } = bySequence.get(r.sequence) ?? { verb: r.verb, ops: 1, building: false, ok: r.ok, ...(r.ok ? {} : { code: r.code }) }; return { ...e, ms: r.ms ?? null }; }),
+      ...commands.filter((e) => e.code && e.sequence === undefined).map((e) => ({ ...e, ms: null }))];
+    const timed = edits.filter((e) => e.ms != null).sort((x, y) => y.ms - x.ms);
+    const outcome = outcomeOf(unmet(brief.done, await factsOf(run.f.home, brief.done, added)), m.final);
+    const use = useOf(brief.use, added, seat.cli);
     const ground = run.before.text && JSON.parse(run.before.text.trim().split('\n').at(-1)).nodes.find((n) => n.kind.startsWith('eden:ground'))?.id;
     const splitRows = ground ? await split(run, ground) : [];
-    const record = { brief: brief.id, repeat, driver: driver === 'live' ? model : driver, calls: m.calls, turns: m.turns, wallS,
-      tokens: driver === 'live' ? { input: m.tokens.input + m.tokens.cacheRead + m.tokens.cacheWrite, output: m.tokens.output } : null,
-      instructionBytes: m.instructionBytes, editsSent: sent.length, opsPerEdit: edits.length ? round(edits.reduce((n, x) => n + x, 0) / edits.length) : null,
-      editMs: sent.map((r) => r.ms).filter((x) => x != null), refusedBy, use, added: after.added.length, split: splitRows };
+    const record = { brief: brief.id, repeat, driver: driver === 'live' ? model : driver, outcome, ...(failed ? { failed } : {}), calls: m.calls, turns: m.turns, ended: m.ended, wallS,
+      tokens: driver === 'live' ? { input: m.tokens.input + m.tokens.cacheRead + m.tokens.cacheWrite, output: m.tokens.output, cacheRead: m.tokens.cacheRead, cacheWrite: m.tokens.cacheWrite } : null, usd: driver === 'live' ? m.cost : null,
+      instructionBytes: m.instructionBytes, editsSent: sent.length, opsPerEdit: commands.length ? round(commands.reduce((n, e) => n + e.ops, 0) / commands.length) : null,
+      editMs: sent.map((r) => r.ms).filter((x) => x != null), edits, slowest: timed[0] ? { verb: timed[0].verb, ms: timed[0].ms, ops: timed[0].ops } : null,
+      refusedBy: refusalsOf(m.refusedBy, rows.filter((r) => !r.ok).map((r) => r.code)), fixed: fixedOf(commands), use, added: after.added.length, split: splitRows };
     writeFileSync(join(dir, 'result.json'), JSON.stringify(record, null, 2) + '\n');
-    console.log(JSON.stringify({ brief: brief.id, repeat, ...rowOf(record) }));
+    console.log(JSON.stringify({ brief: brief.id, repeat, ...rowOf(record), ...(record.usd != null ? { usd: record.usd } : {}), ...(failed ? { failed } : {}) }));
     return record;
   } finally {
     seat?.cli('quit');
     await tearDown(dir, run);
   }
-}
-
-/** The operations of each edit command the agent ran, in order (`opsOf`). */
-function transcriptEdits(transcript) {
-  return transcript.split('\n').map(lastJson).filter((l) => l?.type === 'assistant')
-    .flatMap((l) => l.message?.content ?? []).filter((c) => c.type === 'tool_use')
-    .map((c) => c.input?.command ?? '').filter((c) => /soul\.mjs god (place|move|set|remove|batch|clone|about|label|name-place|reshape|recolor|furnish|scene place|adopt)\b/.test(c))
-    .map(opsOf);
 }
 
 // ---- souls#6469: four helpers build a street ----
@@ -376,7 +526,7 @@ async function runStreet(brief, repeat, arm, { out, facts, soulMjs, driver, mode
     const rows = all.flatMap((s) => s.rows), sent = rows.filter((r) => r.sequence !== undefined && !r.local);
     const claims = ((await god(run.f.home, 'build', 'claims'))?.claims ?? []).filter((c) => sessions.some((s) => s.claim === c.id));
     const sum = (f) => all.reduce((n, s) => n + (f(s.m) ?? 0), 0);
-    const edits = all.flatMap((s) => transcriptEdits(s.transcript));
+    const edits = all.flatMap((s) => editsOf(s.transcript).map((e) => e.ops));
     const use = useOf(brief.use, after.added, seat.cli);
     const record = { brief: brief.id, arm, repeat, driver: driver === 'live' ? model : driver, calls: sum((m) => m.calls), turns: sum((m) => m.turns), wallS, godS,
       tokens: driver === 'live' ? { input: sum((m) => m.tokens.input + m.tokens.cacheRead + m.tokens.cacheWrite), output: sum((m) => m.tokens.output) } : null,
@@ -429,25 +579,60 @@ export function streetTable(records) {
   return head + body + sessions + speed;
 }
 
+/** The checkout or Souls home `dir` is inside, if any: a live seat there would read the checkout's instructions, and the
+ *  client could find the owner's own home above it. */
+export function insideOf(dir) {
+  for (let at = resolve(dir); ; at = dirname(at)) {
+    for (const mark of ['.git', '.souls', 'AGENTS.md', 'CLAUDE.md']) if (existsSync(join(at, mark))) return join(at, mark);
+    if (dirname(at) === at) return null;
+  }
+}
+
 if (isMain(import.meta.url)) {
   const args = process.argv.slice(2);
   const opt = (n, d) => { const k = args.indexOf(n); return k >= 0 ? args[k + 1] : d; };
+  const refuse = (why) => { console.error(why); process.exit(2); };
   const driver = args.includes('--scripted') ? 'scripted' : args.includes('--external-driver') ? 'external' : 'live';
-  if (driver === 'live' && !process.env.SEAT_CONFIG_DIR) { console.error('set SEAT_CONFIG_DIR to a signed-in Claude config directory (the live builder runs only on the owner\'s word), or run --scripted'); process.exit(2); }
   const facts = resolve(opt('--facts', '.local/import-eden/eden-2026.facts.json'));
   const out = resolve(opt('--out', '.local/creator-eval/battery'));
   const repeats = Number(opt('--repeats', 2)), model = opt('--model', 'sonnet'), maxTurns = Number(opt('--max-turns', 40));
+  const runUsd = Number(opt('--run-usd', 2)), budgetUsd = Number(opt('--budget-usd', 20));
+  if (driver === 'live') {
+    if (!process.env.SEAT_CONFIG_DIR) refuse('set SEAT_CONFIG_DIR to a signed-in Claude config directory (the live builder runs only on the owner\'s word), or run --scripted');
+    const inside = insideOf(out);
+    if (inside) refuse(`--out is under ${inside}: a live seat runs outside every checkout, so name an empty folder elsewhere`);
+    const seat = await seatSignedIn(out);
+    if (!seat.ok) refuse(`the seat is not signed in (${seat.detail}): nothing was started`);
+  }
   const only = opt('--briefs')?.split(',');
-  // the five standard builds by default; a helpers' brief (souls#6469) runs when named
+  // the eight instructions by default; a helpers' brief (souls#6469) runs when named
   const briefs = BRIEFS.filter((b) => (only ? only.includes(b.id) : !b.helpers));
-  if (!existsSync(facts)) { console.error(`${facts}: no facts file (node v2/tools/import-eden/export/export.ts in soulsimulation/soulsimulation)`); process.exit(2); }
+  if (!existsSync(facts)) refuse(`${facts}: no facts file (node v2/tools/import-eden/export/export.ts in soulsimulation/soulsimulation)`);
   mkdirSync(out, { recursive: true });
   const soulMjs = await client(join(out, 'client'));
-  const records = [], streets = [];
-  for (const brief of briefs) {
+  const records = [], streets = [], notRun = [];
+  // written after every run, so a battery stopped half way keeps what it measured
+  const write = () => {
+    const splits = records.flatMap((r) => r.split.map((s) => ({ brief: r.brief, repeat: r.repeat, ...s })));
+    const usd = driver === 'live' ? round2(records.reduce((n, r) => n + (r.usd ?? 0), 0)) : null;
+    const battery = { battery: 2, issue: 'soulsimulation/soulsimulation#8146', when: new Date().toISOString(), driver: driver === 'live' ? model : driver, maxTurns, repeats, usd, notRun, briefs: briefs.map((b) => ({ id: b.id, task: b.task })), runs: records, columns: COLUMNS.map(([k, h]) => ({ key: k, heading: h })) };
+    writeFileSync(join(out, 'battery.json'), JSON.stringify(battery, null, 2) + '\n');
+    writeFileSync(join(out, 'battery.md'), `# God battery: eight reshapes (${battery.driver}, ${battery.when.slice(0, 10)})\n\n${usd == null ? '' : `Model cost: $${usd}.\n\n`}${table(records, splits)}\n## The bars\n\n${barsTable(records)}${notRun.length ? `\nNot run: ${notRun.join('; ')}.\n` : ''}`);
+  };
+  battery: for (const brief of briefs) {
     for (let n = 1; n <= repeats; n++) {
-      const o = { out, facts, soulMjs, driver, model, maxTurns };
-      if (!brief.helpers) records.push(await runOne(brief, n, o));
+      const o = { out, facts, soulMjs, driver, model, maxTurns, runUsd };
+      if (!brief.helpers) {
+        const spent = records.reduce((t, r) => t + (driver === 'live' ? r.usd ?? runUsd : 0), 0);
+        if (driver === 'live' && spent + runUsd > budgetUsd) { notRun.push(`${brief.id} ${n} (the budget: $${round2(spent)} of $${budgetUsd} spent)`); write(); continue; }
+        try { records.push(await runOne(brief, n, o)); } catch (e) {
+          notRun.push(`${brief.id} ${n} (${String(e.message).split('\n')[0].slice(0, 200)})`);
+          console.error(JSON.stringify({ brief: brief.id, repeat: n, failed: String(e.message).slice(0, 500) }));
+          // a seat that does nothing once (no sign-in, no quota) does nothing again: the battery stops
+          if (e.seat) { write(); break battery; }
+        }
+        write();
+      }
       // souls#6469: both arms each repeat, one after the other, on worlds of their own
       else for (const arm of ['alone', 'helpers']) streets.push(await runStreet(brief, n, arm, o));
     }
@@ -457,10 +642,6 @@ if (isMain(import.meta.url)) {
     writeFileSync(join(out, 'street.md'), `# Four helpers build a street (${driver === 'live' ? model : driver}, ${new Date().toISOString().slice(0, 10)})\n\n${streetTable(streets)}`);
     console.log(JSON.stringify({ runs: streets.length, out: 'street.json, street.md' }));
   }
-  if (!records.length) process.exit(0);
-  const splits = records.flatMap((r) => r.split.map((s) => ({ brief: r.brief, repeat: r.repeat, ...s })));
-  const battery = { battery: 1, issue: 'soulsimulation/soulsimulation#6462', when: new Date().toISOString(), driver: driver === 'live' ? model : driver, maxTurns, repeats, briefs: briefs.map((b) => ({ id: b.id, task: b.task })), runs: records, columns: COLUMNS.map(([k, h]) => ({ key: k, heading: h })) };
-  writeFileSync(join(out, 'battery.json'), JSON.stringify(battery, null, 2) + '\n');
-  writeFileSync(join(out, 'battery.md'), `# God speed battery (${battery.driver}, ${battery.when.slice(0, 10)})\n\n${table(records, splits)}`);
-  console.log(JSON.stringify({ runs: records.length, out: 'battery.json, battery.md' }));
+  if (records.length) console.log(JSON.stringify({ runs: records.length, notRun: notRun.length, out: 'battery.json, battery.md' }));
+  if (notRun.length) process.exit(1);
 }

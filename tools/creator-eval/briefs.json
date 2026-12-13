@@ -1,8 +1,11 @@
 [
-  {"id": "cafe", "task": "A cafe corner with drinks.", "use": {"find": "chair|parasol_table", "act": "sit"}},
-  {"id": "dance-hall", "task": "A dance hall for 20.", "use": {"find": "dance_floor|dance_hall", "act": "join_the_dance"}},
-  {"id": "cottage", "task": "A furnished cottage with a named garden.", "use": {"find": "chair|armchair|sofa|bench", "act": "sit"}},
-  {"id": "lamp-posts", "task": "A row of ten lamp posts along a path.", "use": {"find": "lamp_post", "act": "walk"}},
-  {"id": "model-seat", "task": "The model file seat.glb in this folder, imported and placed as a seat.", "use": {"defined": true, "act": "sit"}, "files": ["seat.glb"]},
+  {"id": "cafe", "task": "A cafe corner by the fountain.", "done": [{"near": "fountain", "added": "parasol_table|table|counter|cafe", "least": 1}], "use": {"find": "chair|parasol_table", "act": "sit"}},
+  {"id": "cottage", "task": "A furnished cottage by the lake.", "done": [{"near": "lake", "added": "cottage|cabin|house", "least": 1}, {"added": "chair|armchair|sofa|bench|stool|bed|bunk|double_bed", "least": 2}], "use": {"find": "chair|armchair|sofa|stool|bench", "act": "sit"}},
+  {"id": "market-street", "task": "A market street of four stalls along a path.", "done": [{"added": "market_stall|stall", "least": 4}], "use": {"find": "market_stall", "act": "take_apple"}},
+  {"id": "desert", "task": "Make the meadow a desert at dusk.", "done": [{"near": "meadow", "added": "\\w*(?:sand|desert|dune)\\w*", "least": 1}, {"near": "meadow", "none": "wildflowers|woodland"}, {"sky": "dusk|twilight"}], "use": {"find": "\\w*(?:sand|desert|dune)\\w*", "act": "walk"}},
+  {"id": "benches", "task": "Replace every bench in the park with a log.", "done": [{"near": "park", "none": "bench"}, {"near": "park", "added": "log", "least": 5}], "use": {"find": "log", "act": "sit"}},
+  {"id": "hill-pond", "task": "A hill with a pond at its foot.", "done": [{"hill": true, "pondWithin": 15}], "use": {"land": "pond|lake", "act": "walk"}},
+  {"id": "chair", "task": "An imported chair that a Soul sits on: the model file seat.glb in this folder.", "done": [{"defined": true, "least": 1}], "use": {"defined": true, "act": "sit"}, "files": ["seat.glb"]},
+  {"id": "dance-hall", "task": "A dance hall.", "done": [{"added": "dance_hall|dance_floor", "least": 1}], "use": {"find": "dance_floor|dance_hall", "act": "join_the_dance"}},
   {"id": "street", "task": "A street of four furnished cottages along one path.", "helpers": 3, "use": {"find": "chair|armchair|sofa|bench", "act": "sit"}}
 ]
