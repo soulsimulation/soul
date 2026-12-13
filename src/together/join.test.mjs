@@ -465,10 +465,12 @@ test('souls#8005: a guest is offered what applies now: lights on offer switch_of
     return judge(decide, { verb: form, this: thing, form }, { kinds: lk, state: withLinks(state, thing, at.get(thing)?.linked), asker: { sees: [] }, seen: SEEN_OFFERED }).verdict === 'no' ? false : null;
   };
   const lit = usesNear(rows, party, { ...ctx, applies: appliesOn(true) });
+  // what the kit's own entry calls it (souls#8036: "notice" from kit 2.40, which names one; its kind in words before)
+  const called = NOTICE.text[NOTICE.card.name] ?? 'calendar entry';
   assert.deepEqual(lit, [
-    { id: notice, name: 'calendar entry', act: `act post:${notice} words=<text>` },
+    { id: notice, name: called, act: `act post:${notice} words=<text>` },
     { id: lights, name: 'String lights', act: `act switch_off:${lights}` }]);
-  assert.equal(usesText(lit), `here to use: calendar entry: \`act post:${notice} words=<text>\`, String lights: \`act switch_off:${lights}\``);
+  assert.equal(usesText(lit), `here to use: ${called}: \`act post:${notice} words=<text>\`, String lights: \`act switch_off:${lights}\``);
   assert.doesNotMatch(usesText(lit), /switch_on|start=|end=|calendar_entry 71/);
   // lights off: switch_on is the one offered
   assert.equal(usesNear(rows, party, { ...ctx, applies: appliesOn(false) }).find((u) => u.id === lights).act, `act switch_on:${lights}`);
