@@ -69,8 +69,9 @@ let beside = false;
 
 // souls#7061: on a disk that ignores case (macOS's by default) `~/souls` is any folder of that name the person keeps
 // (`Souls`, a game library, a checkout). A new home beside this copy is made only in a `souls` folder that is the
-// client's: one named `souls` exactly, holding nothing but the client under its names. Any other is refused, before
-// anything is written, with the folder as the person sees it. A folder with a `.souls` already is a home and is kept.
+// client's: one named `souls` exactly, holding nothing but the client under its names and the check file the world
+// serves beside each (`soul.mjs.sha256`, souls#8052). Any other is refused, before anything is written, with the folder
+// as the person sees it. A folder with a `.souls` already is a home and is kept.
 function theirFolder(folder) {
   const name = basename(folder);
   if (name.toLowerCase() !== 'souls') return null;
@@ -78,7 +79,7 @@ function theirFolder(folder) {
   try { names = readdirSync(dirname(folder)); inside = readdirSync(folder); } catch { return null; }
   // its name on the disk: the entry its parent lists, `souls` itself when there is one
   const onDisk = names.includes(name) ? name : names.find((n) => n.toLowerCase() === name.toLowerCase()) ?? name;
-  const ours = /^(?:soul|eden|souls)\.mjs$|^\.soul\.mjs\.\d+\.tmp$|^\.DS_Store$/;
+  const ours = /^(?:soul|eden|souls)\.mjs(?:\.sha256)?$|^\.soul\.mjs\.\d+\.tmp$|^\.DS_Store$/;
   if (onDisk === 'souls' && inside.every((n) => ours.test(n))) return null;
   const shown = (n) => dirname(folder) === real(homedir()) ? ['~', n].join('/') : join(dirname(folder), n);
   return { code: 'home-folder-taken', detail: `${shown(onDisk)} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into a new folder, such as ${shown('.soul-client')}, and run it from there.` };
