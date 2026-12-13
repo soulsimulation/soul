@@ -42,7 +42,7 @@ rule (BUILDSAFE): an edit that would bury a Soul, cut it off or change what it u
 
 | Old command | `soul.mjs god` | Status |
 |---|---|---|
-| `place <def> --at x,z` | `place <kind> --in <id> --at x,y,z` (metres in the parent), `--title '<name>'` | has |
+| `place <def> --at x,z` | `place <kind> --in <id> --at x,y,z` (metres in the parent; `x,z` stands on the ground there), `--title '<name>'` | has |
 | `place --near/--inside/--on/--along/--against/--between/--facing/--count/--row/--grid` | `place --beside/--on/--facing/--near/--inside/--against/--between`, `--along <path or id> --count n [--step m]`, each chosen on the copy and sent as one edit; `--row n --gap m [--along x\|z]` and `--grid CxR --gap m`, each one all-or-none batch | has (souls#6463) |
 | `place <path-def> --from --to`, `place <area-def> --rect/--circle/--area` | `place <kind> --path '[[x,z],...]' [--width m]`, `--area`, `--rect`, `--circle` | has |
 | `move <ref> --by / relations / --in` | `move <id> --at`, `move <id> [<id> ...] --by dx,dz [--yaw r]`, `move ... --beside/--facing/--near/--inside/--against/--between`, `move <id> --in <parent> [--at x,y,z]` (one batch of remove and place: a new id, its words, state and marks kept; refused `move.has-contents` with things in it) | has (souls#6464) |

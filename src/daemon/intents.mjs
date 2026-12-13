@@ -62,10 +62,12 @@ export function soulNamed(w, code, usage, ambiguous = code) {
  * copy (its body's id, its Soul's id, or its name, any case, but not the speaker), then the speaker's own body's form
  * from its kind: the gesture's (`<g>_at`, `<g>_to` or `<g>` taking `toward`, else `<g>` alone), or with no gesture the
  * gaze's `look_at`. A refusal by name when the name or the gesture is not known: then nothing is sent.
+ * souls#8059: `say --gesture <g>` with no `--to` is made to whoever is near: the body's own form `<g>`, toward no one
+ * (`{verb, target}`, no `to`); a gesture only made toward someone (`point`) still asks for `--to`.
  */
 export function towardOf(req) {
-  if (req.to === undefined) return { code: 'gesture-needs-to', detail: 'say --to <name> --gesture <g> "<words>"' };
   const rows = [...rowsOf(copy).values()], me = rows.find((r) => r.id === ME || r.soul === ME);
+  if (req.to === undefined) return gestureOf(me, req.gesture);
   const named = soulNamed(req.to, 'say-to-unknown', 'say --to <name or body id> "<words>"', 'say-to-ambiguous');
   if (named.code) return named;
   const them = rows.find((r) => r.id === named.id) ?? named, forms = heldKinds()[me?.kind]?.forms ?? {};
@@ -82,6 +84,17 @@ export function towardOf(req) {
   const to = { id: them.id, name: them.name };
   if (!form || !me) return { to };
   return { to, verb: `${NS}:${form}`, target: me.id, ...(takes(form).includes(arg) ? { args: `${arg}=${them.id}` } : {}) };
+}
+
+/** souls#8059: gesture `g` (a verb, `shake-head`) made toward no one by body `me` (`{id, kind}`): the body's form by
+ *  that name taking no `toward`, as `{verb, target}`, or a refusal by name. */
+export function gestureOf(me, g0) {
+  const forms = heldKinds()[me?.kind]?.forms ?? {}, g = String(g0).replace(/-/g, '_');
+  const gestures = Object.entries(forms).filter(([, f]) => isGesture(f)), named = (f) => gestures.find(([n]) => n === f)?.[1];
+  const plain = named(g);
+  if (plain && !Object.keys(plain.takes ?? {}).includes('toward')) return { verb: `${NS}:${g}`, target: me.id };
+  if (plain || named(`${g}_at`) || named(`${g}_to`)) return { code: 'gesture-needs-to', detail: `${g0} is made toward someone: say --to <name> --gesture ${g0} "<words>"` };
+  return { code: 'gesture-unknown', detail: `one of ${[...new Set(gestures.map(([n]) => n.replace(/_(at|to)$/, '')))].sort().join(', ') || 'none: the body\'s kind is not in the copy'}` };
 }
 
 /** The engine's verbs for a rider of a thing on a course (#3603): `carrier:steer|stop|land:<id>`. */

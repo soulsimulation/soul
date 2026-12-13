@@ -34,6 +34,22 @@ export function pairOf(v, flag, code) {
   return p;
 }
 
+/**
+ * souls#8059: the batch with each place given `--at x,z` (`on_ground`, its y 0) stood at the ground's height there, as
+ * a place picked on the page: on the open ground (`ground`, its id; `lift(xUm, zUm)`, its height there in µm, null off
+ * it) at that height, resting on it; in any other parent at y 0, its floor. Gives { ops } or a refusal by name.
+ */
+export function groundedOps(ops, { ground, lift } = {}) {
+  const out = [];
+  for (const { on_ground: flat, ...o } of ops) {
+    if (!flat || !ground || String(o.in) !== String(ground) || !Array.isArray(o.at)) { out.push(o); continue; }
+    const x = Math.round(Number(o.at[0]) * 1000), z = Math.round(Number(o.at[2]) * 1000), h = lift(x, z);
+    if (h === null) return no('place.off-the-ground', `${o.at[0] / 1000},${o.at[2] / 1000} is off the world's ground`);
+    out.push({ ...o, atUm: [x, h, z], support: { which: 1, node: ground, height: 0 } });
+  }
+  return { ops: out };
+}
+
 const kidsOf = (nodes) => {
   const m = new Map();
   for (const n of nodes) { if (!m.has(n.parent)) m.set(n.parent, []); m.get(n.parent).push(n); }
