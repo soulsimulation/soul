@@ -89,6 +89,8 @@ test('the table has the battery\'s columns, one row a run, and the one-operation
   assert.equal(lines[2], '| cafe | 1 | done | 10 | 10 | 3.3 | 2.5, 3 | 1200 | 300 | 28915 | 3 | 1 | 105, 120 | land 120 ms (2 ops) | edit.child-not-admitted 2 | yes (sit) |');
   assert.equal(lines[3], '| cafe | 2 | cannot, 10 calls spent: no kind for it | 10 | 10 | 3.3 | 2.5, 3 | - | - | 28915 | 3 | 1 | - | - | none | no (sit: place-unknown) |');
   assert.match(md, /\| cafe \| 1 \| place \| 92 \| 11\.8 \| basis 0, plan 9\.9 \| 1\.1 \| 79\.1 \|/);
+  const piped = table([{ ...record, outcome: { outcome: 'not done', claimed: 'done', missing: ['2 wildflowers|woodland still at the meadow'] } }]).trim().split('\n')[2];
+  assert.equal(piped.split(/(?<!\\)\|/).length, COLUMNS.length + 2, 'a pattern\'s | stays in its cell');
 });
 
 test('the scripted driver runs its steps as the agent would and leaves the agent\'s transcript', async () => {

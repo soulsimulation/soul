@@ -362,10 +362,13 @@ export function barsOf(records) {
 export const barsTable = (records) => '| what | bar | measured | met |\n| --- | --- | --- | --- |\n'
   + barsOf(records).map(([what, bar, got, met]) => `| ${what} | ${bar} | ${got} | ${met == null ? 'no data' : met ? 'yes' : 'no'} |\n`).join('');
 
+// a cell's own `|` (an outcome's pattern, say) would split its row
+const cellOf = (v) => String(v ?? '-').replaceAll('|', '\\|');
+
 /** The Markdown table of `rows` (records), and the split of the one-operation edits beneath it. */
 export function table(records, splits = []) {
   const head = `| ${COLUMNS.map(([, h]) => h).join(' | ')} |\n| ${COLUMNS.map(() => '---').join(' | ')} |\n`;
-  const body = records.map((r) => { const row = rowOf(r); return `| ${COLUMNS.map(([k]) => row[k] ?? '-').join(' | ')} |\n`; }).join('');
+  const body = records.map((r) => { const row = rowOf(r); return `| ${COLUMNS.map(([k]) => cellOf(row[k])).join(' | ')} |\n`; }).join('');
   if (!splits.length) return head + body;
   const s = '\n| brief | run | one-operation edit | ms (send to answer) | check ms | check by stage (ms) | commit ms (at most) | answer ms (the rest) |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n'
     + splits.map((x) => `| ${x.brief ?? '-'} | ${x.repeat ?? '-'} | ${x.edit} | ${x.ms ?? '-'} | ${x.checkMs} | ${Object.entries(x.checkStagesMs).map(([k, v]) => `${k} ${v}`).join(', ')} | ${x.commitMs} | ${x.answerMs ?? '-'} |\n`).join('');
@@ -571,7 +574,7 @@ export function streetRowOf(r) {
  *  the helpers arm's (with both token totals when the builders were live). */
 export function streetTable(records) {
   const head = `| ${STREET_COLUMNS.map(([, h]) => h).join(' | ')} |\n| ${STREET_COLUMNS.map(() => '---').join(' | ')} |\n`;
-  const body = records.map((r) => { const row = streetRowOf(r); return `| ${STREET_COLUMNS.map(([k]) => row[k] ?? '-').join(' | ')} |\n`; }).join('');
+  const body = records.map((r) => { const row = streetRowOf(r); return `| ${STREET_COLUMNS.map(([k]) => cellOf(row[k])).join(' | ')} |\n`; }).join('');
   const sessions = '\n| arm | run | session | started at s | wall s | calls | edits sent | refusals by code |\n| --- | --- | --- | --- | --- | --- | --- | --- |\n'
     + records.flatMap((r) => r.sessions.map((s) => `| ${r.arm} | ${r.repeat} | ${s.who} | ${s.startS} | ${s.wallS} | ${s.calls} | ${s.editsSent} | ${Object.entries(s.refusedBy).map(([c, n]) => `${c} ${n}`).join(', ') || 'none'} |\n`)).join('');
   const mean = (arm, f) => { const xs = records.filter((r) => r.arm === arm).map(f).filter((x) => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
