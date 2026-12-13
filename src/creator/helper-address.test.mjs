@@ -1,4 +1,4 @@
-// soulsimulation/souls#6342: a god's helper is asked for at the world's own address, as its edits are. A world on the
+// soulsimulation/soulsimulation#6342: a god's helper is asked for at the world's own address, as its edits are. A world on the
 // public address sits under `/w/<slug>`; a home paired against a local world has no prefix. Both keep what they have.
 
 import { strict as assert } from 'node:assert';
@@ -52,7 +52,7 @@ for (const [where, prefix] of [['the public address, under /w/<slug>', '/w/eden'
   });
 }
 
-// soulsimulation/souls#6581: a helper's seat lives in the god's own home and is named by --creator.
+// soulsimulation/soulsimulation#6581: a helper's seat lives in the god's own home and is named by --creator.
 const HELPER = `c_${'ef'.repeat(16)}-2`;
 const credentials = (at) => JSON.parse(readFileSync(join(at, 'credentials.json'), 'utf8')).souls;
 

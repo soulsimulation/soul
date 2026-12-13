@@ -1,4 +1,4 @@
-// Codex CLI under the kit (K26, soulsimulation/souls#6077): recipe E with Codex's real model. Codex starts no turn when
+// Codex CLI under the kit (K26, soulsimulation/soulsimulation#6077): recipe E with Codex's real model. Codex starts no turn when
 // a background command exits (tried on 0.163.0: the command ended, the chat stayed idle), so B is out; a message put
 // into the chat from outside (`codex queue --thread <id>`) does start a turn. The relay is the client itself
 // (souls#6567, `next --relay codex`): it waits as `next` does and queues its lines into this chat as one message. The

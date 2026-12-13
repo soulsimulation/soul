@@ -1,4 +1,4 @@
-// soulsimulation/souls#6466: adopt an asset. One verb takes a god's own model file to a usable kind:
+// soulsimulation/soulsimulation#6466: adopt an asset. One verb takes a god's own model file to a usable kind:
 //
 //   god adopt <file.glb> --name <namespace:name> [--like <kind>] [--place (--at x,z | --near <id>)]
 //

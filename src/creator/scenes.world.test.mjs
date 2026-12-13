@@ -1,4 +1,4 @@
-// Scenes (soulsimulation/souls#6465) on a real local world: N2's test world (an import-eden world: the open ground and
+// Scenes (soulsimulation/soulsimulation#6465) on a real local world: N2's test world (an import-eden world: the open ground and
 // a turned building with rooms) seeded with two Souls, a creator (`worldd seed --creator`) and the library's entries,
 // served by `worldd serve` behind the real gateway; both homes keep the entries in their kinds folder, as a pairing
 // does. Each of the five shipped scenes goes down with one command and one undo takes one back whole; the same scene

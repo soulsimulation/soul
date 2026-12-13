@@ -18,8 +18,8 @@ const SKIP = new Set(['node_modules', 'kit', '.cache', '.local', 'dist', '.git']
 /** A test that starts a world program: it names one, or is a `*.world.test.mjs`. */
 const WORLD = /\b(WORLDD|GATEWAYD|DIRECTORYD|TESTWORLD|ASSETS[-_]CHECK)\b|\bbin\(\s*['"`](worldd|gatewayd|directoryd|testworld|assets-check|register-world)|target\/(debug|release)|e2e\/faults\.mjs/;
 /**
- * Tests that still reach a file which stayed in soulsimulation/souls when the client moved (the list on
- * soulsimulation/souls#6087). Each comes back when its fixture is copied here or the test stays there (K36b).
+ * Tests that still reach a file which stayed in soulsimulation/soulsimulation when the client moved (the list on
+ * soulsimulation/soulsimulation#6087). Each comes back when its fixture is copied here or the test stays there (K36b).
  */
 export const AWAY = {
   'src/carry/carry.test.mjs': 'imports tools/playtest/arena/new-engine/strangers-policy.mjs (souls)',
@@ -32,15 +32,15 @@ export const AWAY = {
   'src/check/offers.test.mjs': 'reads v2/crates/replica/cases/kinds/cup.json (souls)',
   'src/home/layout.test.mjs': 'reads v2/docs/home-layout.md (souls)',
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
-  'src/together/part.world.test.mjs': 'kit 2.2\'s worldd does not keep a role\'s part yet; it runs with WORLDD, GATEWAYD and TESTWORLD naming a souls build with #6482 (soulsimulation/souls#7120)',
-  'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/souls#6468)',
-  'src/creator/define-activity.world.test.mjs': 'kit 2.2 predates a creator\'s kind holding roles; it runs with WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build (soulsimulation/souls#7307); its souls#7319 test needs a world that makes a defined activity as it runs (soulsimulation/souls#7309)',
-  'src/creator/kind-words.world.test.mjs': 'kit 2.1 predates the cards\' named parts and the world\'s field 110; it runs with SOULS_KINDS and a souls build (soulsimulation/souls#6449)',
+  'src/together/part.world.test.mjs': 'kit 2.2\'s worldd does not keep a role\'s part yet; it runs with WORLDD, GATEWAYD and TESTWORLD naming a souls build with #6482 (soulsimulation/soulsimulation#7120)',
+  'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/soulsimulation#6468)',
+  'src/creator/define-activity.world.test.mjs': 'kit 2.2 predates a creator\'s kind holding roles; it runs with WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build (soulsimulation/soulsimulation#7307); its souls#7319 test needs a world that makes a defined activity as it runs (soulsimulation/soulsimulation#7309)',
+  'src/creator/kind-words.world.test.mjs': 'kit 2.1 predates the cards\' named parts and the world\'s field 110; it runs with SOULS_KINDS and a souls build (soulsimulation/soulsimulation#6449)',
 };
 
 /**
  * Tests that cannot pass on Windows, set aside there only, each with the platform difference that stops it; they run
- * everywhere else (soulsimulation/souls#6671).
+ * everywhere else (soulsimulation/soulsimulation#6671).
  */
 export const WINDOWS = {
 };
@@ -75,7 +75,7 @@ if (args.includes('--list')) {
   for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? 'starts a world program'}`);
   process.exit(0);
 }
-// soulsimulation/souls#7025: the tests run on the kit kit.pin.json names. A kit fetched for an earlier pin (kit/.sha256
+// soulsimulation/soulsimulation#7025: the tests run on the kit kit.pin.json names. A kit fetched for an earlier pin (kit/.sha256
 // names the pin it came from) is fetched again: kit 2.1 left in a checkout after the pin moved to 2.2 failed
 // join.test.mjs and scenes.test.mjs on a dance hall and roles the old library lacks. A local kit (SOULS_KIT, which
 // writes no .sha256) is used as it is, and named when it is not the pin.

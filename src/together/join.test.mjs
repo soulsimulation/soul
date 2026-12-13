@@ -1175,7 +1175,7 @@ test('souls#6477 A5: no answer under src/together names together leave, carry le
   }
 });
 
-// soulsimulation/souls#6490: two sides and a score, as the pétanque piste's and the quiz's short files write them
+// soulsimulation/soulsimulation#6490: two sides and a score, as the pétanque piste's and the quiz's short files write them
 // (`content/activities/` on the world side): two open roles of the same most, one own place each per member, a stage
 // (`roles.now.stage`), a winner and one `_score` count per side. A fixture of the generated entry's roles, forms and
 // state until the kit carries them.

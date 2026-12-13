@@ -1,4 +1,4 @@
-// soulsimulation/souls#6480: an activity thing takes its size from where it is placed. `place <kind> --at x,y,z --size
+// soulsimulation/soulsimulation#6480: an activity thing takes its size from where it is placed. `place <kind> --at x,y,z --size
 // <w>x<d>` (metres) is the rectangle `--rect` writes round --at, the thing's outline; a size under one place's is refused
 // here. The world lays the thing's places out in that outline and its slot rows (field 13) say how many fit, which is
 // what an agent counts as its free places, not the entry's `most`.

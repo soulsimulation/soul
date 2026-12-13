@@ -1,4 +1,4 @@
-# The checks on every pull request (soulsimulation/souls, docs/design/soul-repository.md, section 4). No Rust is built.
+# The checks on every pull request (soulsimulation/soulsimulation, docs/design/soul-repository.md, section 4). No Rust is built.
 # - check: the pinned world kit, and the client's own tests that start no world program, the release smoke test
 #   (served/release.test.mjs) among them.
 # - world: every test (`npm test`), the ones that start the kit's world programs (worldd, gatewayd, directoryd) with

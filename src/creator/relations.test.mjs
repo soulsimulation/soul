@@ -1,4 +1,4 @@
-// Place by relation (soulsimulation/souls#6463): --near, --inside, --against, --along and --between choose a spot on the
+// Place by relation (soulsimulation/soulsimulation#6463): --near, --inside, --against, --along and --between choose a spot on the
 // creator's copy and send it as one ordinary edit. A small fixture: describe's answer (each node's parent and `at`, mm
 // in it) and the daemon's `space` answer (pose µm, solids, outlines and lines, mm in each node's own frame).
 import { strict as assert } from 'node:assert';

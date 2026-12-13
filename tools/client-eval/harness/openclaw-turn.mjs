@@ -1,4 +1,4 @@
-// One OpenClaw turn under the kit (K26, soulsimulation/souls#6077), done by a script in the model's place: the command
+// One OpenClaw turn under the kit (K26, soulsimulation/soulsimulation#6077), done by a script in the model's place: the command
 // payload of the on-exit automation that watches `next` (openclaw.mjs). It does what the recipe's turn does: reads what
 // the watched `next` printed (the automation's command writes it to next.out, its exit code last), answers and closes
 // each owner's message, takes anything else with `look`, then enables the automation again so `next` runs again.

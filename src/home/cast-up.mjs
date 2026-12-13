@@ -1,4 +1,4 @@
-// K60 (soulsimulation/souls#6212; docs/design/multi-soul-director.md section 10): `cast up`, a whole cast from one
+// K60 (soulsimulation/soulsimulation#6212; docs/design/multi-soul-director.md section 10): `cast up`, a whole cast from one
 // small file, so a staged world, a test or a new owner gets five ready Souls from one command instead of twenty.
 //
 //   cast up <cast.json | picnic | workshop> [--world <world url>] [--owner <test person>]

@@ -1,4 +1,4 @@
-// soulsimulation/souls#7462: the world's no-reach fact, served after its entries by a fake gateway, is kept; a form it
+// soulsimulation/soulsimulation#7462: the world's no-reach fact, served after its entries by a fake gateway, is kept; a form it
 // lists is never offered or planned (inspect's offers, a bare act word, resolve's acts, the offers a refusal names, a
 // role it would open) and is named by the world's reason in the world's words. An act on one is still sent: the world
 // refuses it only while the fact holds (a thing moved since, a body of another size), by those same words.

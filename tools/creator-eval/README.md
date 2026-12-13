@@ -4,7 +4,7 @@ Two harnesses for how a god's agent builds, on a local Eden behind a real gatewa
 
 - `eval.mjs`: one brief (a room with a door and a seat), its pairing, the agent's turns, tokens, commands, refusals,
   and whether the creator token leaks.
-- `battery.mjs`: the god speed battery (soulsimulation/souls#6462). Five standard builds, fixed for good in
+- `battery.mjs`: the god speed battery (soulsimulation/soulsimulation#6462). Five standard builds, fixed for good in
   `briefs.json`, two repeats each, each on its own Eden: the number a task that makes building faster is measured
   against.
 
@@ -14,10 +14,10 @@ Both give the agent the client in the one shape a person's agent has it: its hom
 
 ## Running the battery
 
-Needs a soulsimulation/souls build for this machine (the kit's programs are Linux builds) and Eden's facts:
+Needs a soulsimulation/soulsimulation build for this machine (the kit's programs are Linux builds) and Eden's facts:
 
 ```
-# in a soulsimulation/souls checkout
+# in a soulsimulation/soulsimulation checkout
 node v2/tools/dev/engine-build.mjs                 # prints bin and pkg: the shared release build
 node v2/tools/import-eden/export/export.ts --out <facts.json>
 
@@ -39,7 +39,7 @@ Each run keeps its transcript, the world's, gateway's and directory's logs and `
 `<out>/<brief>-<n>/`; the battery writes `<out>/battery.json` (every record) and `<out>/battery.md` (the table).
 Measure on a quiet machine.
 
-## The street: helpers against one builder (soulsimulation/souls#6469)
+## The street: helpers against one builder (soulsimulation/soulsimulation#6469)
 
 A sixth brief, `street` ("A street of four furnished cottages along one path."), marked `helpers: 3`, runs only when
 named (`--briefs street`), each repeat in two arms on worlds of their own:

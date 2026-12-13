@@ -1,4 +1,4 @@
-// soulsimulation/souls#7191: a form only the world starts (`who: world`, `starts: timer`: a restock, a plant growing) is
+// soulsimulation/soulsimulation#7191: a form only the world starts (`who: world`, `starts: timer`: a restock, a plant growing) is
 // no offer: `inspect` and `object` (`offersOf`), `catalog` and `find`'s verbs list only what a Soul may ask for.
 //   node --test src/check/world-starts.test.mjs
 

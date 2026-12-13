@@ -1,4 +1,4 @@
-// The director kit's home (K54, soulsimulation/souls#6206): five Souls paired into ONE home on a local world, and the
+// The director kit's home (K54, soulsimulation/soulsimulation#6206): five Souls paired into ONE home on a local world, and the
 // client's thin command run against it with every byte it prints counted. Pairing is the client's own `pair.mjs`,
 // approved once per Soul by the dev sign-in's test person (the owner), as the harness kit's seats are paired; the
 // difference is that every Soul here shares one SOULS_HOME, as an owner's home with several Souls does.

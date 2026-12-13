@@ -141,7 +141,7 @@ and `activity` classes (souls#6574, 7 December 2026), the lowest third of each w
 
 ## A world's uses
 
-What a thing here is used for is a creator's words on it (`uses`, field 109, soulsimulation/souls#6447), not a kind's.
+What a thing here is used for is a creator's words on it (`uses`, field 109, soulsimulation/soulsimulation#6447), not a kind's.
 Each world's are a committed `souls-named-batch/1` file of `about` operations, [`uses/<world>.json`](uses), named in
 its `batches` entry in `worlds`: about forty things over the three worlds, each use verb first, one to four words,
 and only what that thing adds to its kind ("feed the ducks" on the park pond's jetty). They were written and
@@ -245,8 +245,8 @@ that need K17 wait.
 ## Running it
 
 ```
-SOULS_CHECKOUT=<a soulsimulation/souls checkout> node tools/client-eval/search/run.mjs [--world eden|mars|hamlet[,...]] [--write <results.json>] [--show-held] [--keep] [--no-pass]
-SOULS_CHECKOUT=<a soulsimulation/souls checkout> node tools/client-eval/search/run.mjs --serve <world>
+SOULS_CHECKOUT=<a soulsimulation/soulsimulation checkout> node tools/client-eval/search/run.mjs [--world eden|mars|hamlet[,...]] [--write <results.json>] [--show-held] [--keep] [--no-pass]
+SOULS_CHECKOUT=<a soulsimulation/soulsimulation checkout> node tools/client-eval/search/run.mjs --serve <world>
 ```
 
 `--serve <world>` builds that world as a run does (its labels and batches; no cast, no pass), pairs one Soul, prints the

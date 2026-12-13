@@ -102,7 +102,7 @@ export function score(results) {
 
 // ---- The world ------------------------------------------------------------------------------------------------------
 
-const needSouls = () => { if (!souls) throw new Error('SOULS_CHECKOUT=<a soulsimulation/souls checkout> names the world side (exporter, templates, kinds, patches, engine build)'); };
+const needSouls = () => { if (!souls) throw new Error('SOULS_CHECKOUT=<a soulsimulation/soulsimulation checkout> names the world side (exporter, templates, kinds, patches, engine build)'); };
 
 /** The engine's programs and replica's package: V2_BIN / V2_REPLICA_PKG, else the souls checkout's shared build. */
 async function engine() {

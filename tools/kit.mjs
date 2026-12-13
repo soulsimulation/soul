@@ -1,9 +1,9 @@
 // The world kit: what this client borrows from the world side (the library, the world programs its tests start, a
-// few shared files), one download from soulsimulation/souls, named by kit.pin.json and checked by hash.
+// few shared files), one download from soulsimulation/soulsimulation, named by kit.pin.json and checked by hash.
 //
 //   node tools/kit.mjs fetch     unpacks the pinned kit into kit/, or with SOULS_KIT=<folder or .tar.gz> a local one
 //   node tools/kit.mjs where     prints the kit's version and the folder its programs are in, for this machine
-//   node tools/kit.mjs newer     exits 1 when soulsimulation/souls publishes a newer kit of the pinned protocol and
+//   node tools/kit.mjs newer     exits 1 when soulsimulation/soulsimulation publishes a newer kit of the pinned protocol and
 //                                kit.pin.json carries no `hold` (souls#6400: a release stops on it)
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -54,7 +54,7 @@ export async function fetchKit() {
     } else unpack(from);
   } else {
     const p = pin();
-    if (!p.version) throw new Error('kit: kit.pin.json names no kit yet. Publish one from soulsimulation/souls (kit.yml) and pin it, or set SOULS_KIT');
+    if (!p.version) throw new Error('kit: kit.pin.json names no kit yet. Publish one from soulsimulation/soulsimulation (kit.yml) and pin it, or set SOULS_KIT');
     if (current()?.version === p.version && existsSync(join(KIT, '.sha256')) && readFileSync(join(KIT, '.sha256'), 'utf8').trim() === p.sha256) return current();
     const cache = join(ROOT, '.cache', `souls-kit-${p.version}.tar.gz`);
     if (!existsSync(cache) || sha256(readFileSync(cache)) !== p.sha256) {
@@ -97,7 +97,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       console.log(k ? `kit ${k.version}: ${programs()}` : 'no kit: npm run kit');
     } else if (cmd === 'newer') {
       const p = pin(), headers = { accept: 'application/vnd.github+json', ...(process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {}) };
-      const r = await fetch('https://api.github.com/repos/soulsimulation/souls/releases?per_page=100', { headers });
+      const r = await fetch('https://api.github.com/repos/soulsimulation/soulsimulation/releases?per_page=100', { headers });
       if (!r.ok) throw new Error(`kit newer: the souls releases did not read (${r.status})`);
       const newer = newerKits(p.version, (await r.json()).filter((x) => !x.draft).map((x) => x.tag_name));
       if (!newer.length) console.log(`kit ${p.version} is the newest of its protocol`);

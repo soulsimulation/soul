@@ -132,7 +132,7 @@ test('A1: the one line, in an empty folder, ends with a running client', async (
   // The one line: curl -fsSO <world>/eden.mjs && node eden.mjs pair <world>
   const got = await ran('curl', ['-fsSO', `${site}/eden.mjs`], { cwd: folder });
   assert.equal(got.status, 0, got.stderr);
-  // soulsimulation/souls#7229: the gateway binds a port of its own and says which, before the pairing names it (a port
+  // soulsimulation/soulsimulation#7229: the gateway binds a port of its own and says which, before the pairing names it (a port
   // found free and let go could be taken by another test's program before the gateway bound it, after the approval).
   let listening;
   ({ p: gw, m: listening } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/));
@@ -179,7 +179,7 @@ test('A3, A4: upgrade hands over with no intent sent twice; --rollback restores 
   const lines = arrived();
   assert.equal(lines.length, 3, `three acts, three arrivals: ${lines.join(' | ')}`);
   assert.equal(new Set(lines).size, 3, 'no intent arrived twice');
-  // The answer to the last act can still be on its way back (soulsimulation/souls#6989): wait for nothing to be
+  // The answer to the last act can still be on its way back (soulsimulation/soulsimulation#6989): wait for nothing to be
   // unanswered, then check.
   const unanswered = await waitFor(async () => {
     const u = (await request(rt.socket, { op: 'status' })).unanswered;

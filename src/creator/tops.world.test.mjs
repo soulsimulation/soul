@@ -1,4 +1,4 @@
-// soulsimulation/souls#6468 on a real local world: N2's test world seeded with one Soul and a creator (`worldd seed
+// soulsimulation/soulsimulation#6468 on a real local world: N2's test world seeded with one Soul and a creator (`worldd seed
 // --creator`), served by `worldd serve` behind the real gateway with its uploads on (`--uploads`, `--assets-check`).
 // The creator uploads a model built here from boxes (a 3 m deck 0.3 m high and a block whose top is 0.9 m up), defines
 // a kind of it with `define --tops` and places one: the god is told the block's top is too high, and the seeded Soul

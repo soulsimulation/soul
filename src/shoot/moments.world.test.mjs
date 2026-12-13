@@ -1,4 +1,4 @@
-// K56 (soulsimulation/souls#6208), on a real local world with fake minds: two Souls of one home meet and speak, and
+// K56 (soulsimulation/soulsimulation#6208), on a real local world with fake minds: two Souls of one home meet and speak, and
 // `moments` shows one row naming both; once the owner says yes, `recordings film <row id>` writes one picture of it,
 // drawn by the world's own page from its public history.
 //

@@ -1,7 +1,7 @@
 # The skill upgrades by layers, never a merge
 
-Design for soulsimulation/souls#7176, built by soulsimulation/souls#7207 (Soul client, Horizon 1). It obeys the client
-lane's binding design (soulsimulation/souls#6388, rules 2 and 16): one folder `~/souls/`, one client, the agent reads
+Design for soulsimulation/soulsimulation#7176, built by soulsimulation/soulsimulation#7207 (Soul client, Horizon 1). It obeys the client
+lane's binding design (soulsimulation/soulsimulation#6388, rules 2 and 16): one folder `~/souls/`, one client, the agent reads
 everything through `help`, and the client writes nothing outside `~/souls` but the stub below. An earlier version of
 this page proposed a three-way merge of owner edits; that was dropped on 8 Dec in favour of the layers below.
 
@@ -11,7 +11,7 @@ this page proposed a three-way merge of owner edits; that was dropped on 8 Dec i
 |---|---|---|
 | Claude Code | `~/.claude/skills/`, a project's `.claude/skills/`, plugins (namespaced), synced account skills; `CLAUDE.md` | A skill's name and description stay in context (cut at 1,536 characters); the body loads on use. It watches the folders, and after a compaction attaches the skills used again. Text a command printed is not attached again. |
 | Codex | `~/.agents/skills`, `.agents/skills` (working folder up to the repository root), `/etc/codex/skills`; `AGENTS.md` | Name and description first, the file on use; edits are picked up. No folder of its own. |
-| Cursor, Gemini CLI, OpenCode, Copilot | `~/.agents/skills` by their docs (read 8 Dec) | Not checked on an installed build yet (soulsimulation/souls#7090); each app's page says so until it is. |
+| Cursor, Gemini CLI, OpenCode, Copilot | `~/.agents/skills` by their docs (read 8 Dec) | Not checked on an installed build yet (soulsimulation/soulsimulation#7090); each app's page says so until it is. |
 | A chat app (Claude) | A zip skill uploaded in settings; a connector's tools | Not in scope: it has no folder. |
 
 ## 2. The layers
@@ -22,7 +22,7 @@ this page proposed a three-way merge of owner edits; that was dropped on 8 Dec i
 | The shipped core | `.souls/bin/skill.md`, printed by `help skill` | the install | replaced whole |
 | The shipped pages | inside the client (`bin/eden.mjs`, `bin/client/**`), printed by `help <topic>` | the install | replaced whole |
 | The owner's notes | `~/souls/owner.md`, a plain file of theirs beside the home | the owner | never written |
-| A plugin, where an app has them | the app's plugin folder | the app (soulsimulation/souls#7210, #7211) | by the app's own means |
+| A plugin, where an app has them | the app's plugin folder | the app (soulsimulation/soulsimulation#7210, #7211) | by the app's own means |
 
 **The stub** (`src/home/stub.mjs`) is a name, a description that says when to use it, and one instruction: run `node
 ~/souls/soul.mjs help skill` and follow it. It is under 600 bytes and names no version, no page and no command but
@@ -63,5 +63,5 @@ serves chats opened in that folder.
 
 - A live check: a fresh chat in an empty folder, told only "walk my Soul to the library", runs `help skill`
   unprompted. It needs a signed-in seat.
-- Each app named for `~/.agents/skills` checked on its installed build (soulsimulation/souls#7090).
-- Once Claude Code's plugin carries the stub (soulsimulation/souls#7210), `skill install` skips the Claude folder.
+- Each app named for `~/.agents/skills` checked on its installed build (soulsimulation/soulsimulation#7090).
+- Once Claude Code's plugin carries the stub (soulsimulation/soulsimulation#7210), `skill install` skips the Claude folder.

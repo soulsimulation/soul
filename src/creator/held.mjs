@@ -1,4 +1,4 @@
-// An edit that waits (soulsimulation/souls#6470): `place`, `move`, `remove` or `batch` with `--when-clear` is held by
+// An edit that waits (soulsimulation/soulsimulation#6470): `place`, `move`, `remove` or `batch` with `--when-clear` is held by
 // the creator's client while a Soul stands in the edit's box, and sent through the ordinary edit path once the copy
 // shows the Souls in the way have left it. Nothing about the world's rule changes: the world's BUILDSAFE check still
 // judges the edit when it is sent, and its answer (or refusal) is the held edit's answer. A held edit lives in the
@@ -18,7 +18,7 @@ export const PAD_MM = 500, HALF_MM = 500;
 /**
  * The world's refusals that mean a Soul is still in the way (BUILDSAFE), or moved since the copy the edit was judged on
  * (`edit.body-stale`: the world's walk of a body that is still moving, which a copy a moment behind shows clear already;
- * soulsimulation/souls#6894): a held edit refused so stays held, sent again once a Soul has moved.
+ * soulsimulation/soulsimulation#6894): a held edit refused so stays held, sent again once a Soul has moved.
  */
 export const IN_THE_WAY = new Set(['edit.would-bury', 'edit.in-use', 'edit.would-cut-off', 'edit.terrain-under-soul', 'edit.body-stale']);
 /** How many finished held edits `held --done` keeps; how often the held edits are looked at, ms. */

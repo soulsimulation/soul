@@ -3,7 +3,7 @@
 // gateway. The creator posts a programme of two parts at two lecterns from one file in one edit (`event --programme`);
 // the Soul's `whatson` shows it as one block, the part on now with its `join`. A lecture whose speaker took the lectern
 // with no calendar item is on now. An unknown place refuses the whole programme.
-// Run after `cargo build -p gatewayd -p worldd -p testworld --locked` in soulsimulation/souls' v2/, with replica's
+// Run after `cargo build -p gatewayd -p worldd -p testworld --locked` in soulsimulation/soulsimulation' v2/, with replica's
 // wasm-bindgen package (WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a build). Fake minds; its own folder
 // under the OS temp dir.
 

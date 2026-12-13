@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The resolve set (soulsimulation/souls#7175): an owner's words, as an agent hears them, and the things meant, on a
+// The resolve set (soulsimulation/soulsimulation#7175): an owner's words, as an agent hears them, and the things meant, on a
 // local Eden with a small cast. Each phrase is asked two ways of a Soul's own background process, and scored:
 //
 // - before: today's commands as an agent uses them: `find <words>` for the ids, then `inspect <first id>` for its

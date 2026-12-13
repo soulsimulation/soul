@@ -1,4 +1,4 @@
-// soulsimulation/souls#7183: `follow <name or body id> [--gap <m>]`, the world's own standing order `souls:follow` on
+// soulsimulation/soulsimulation#7183: `follow <name or body id> [--gap <m>]`, the world's own standing order `souls:follow` on
 // another body. The world keeps this Soul's body after the other's as it walks (its trail, a doorway by a planned
 // walk), at the gap, catching up faster when it falls behind, and stops it by name where it cannot go on. `stop` (a
 // cancel) or any act of this Soul's own that takes its legs ends it. Here: the intent, and the lines a followed Soul's

@@ -1,4 +1,4 @@
-// soulsimulation/souls#6471: the world's uploads, as the command reads them. `uploads` asks for the list and the quota,
+// soulsimulation/soulsimulation#6471: the world's uploads, as the command reads them. `uploads` asks for the list and the quota,
 // `uploads remove <hash>` for one removal; anything else is refused here, nothing sent. Each refusal the gateway names
 // carries a fix. The answers themselves are creator.test.mjs's, against a real gateway.
 

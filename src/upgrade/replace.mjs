@@ -1,4 +1,4 @@
-// A reader can briefly hold a client file across a replacement on Windows (soulsimulation/souls#7832).
+// A reader can briefly hold a client file across a replacement on Windows (soulsimulation/soulsimulation#7832).
 // Retry the atomic rename itself; never unlink the installed file or expose a partially written replacement.
 import { renameSync } from 'node:fs';
 

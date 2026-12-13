@@ -1,4 +1,4 @@
-// soulsimulation/souls#7183: `follow`'s intent, its words, and the stream lines a follow makes. No world, no daemon.
+// soulsimulation/soulsimulation#7183: `follow`'s intent, its words, and the stream lines a follow makes. No world, no daemon.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { FOLLOW, LASTS_US, ORDER, ORDER_ENDED, followArgs, followIntent, followNotes } from './follow.mjs';

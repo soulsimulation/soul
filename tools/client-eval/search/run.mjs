@@ -39,7 +39,7 @@ const repo = resolve(here, '../../..');
 /** The world side (the exporter, the templates, the kinds, the engine build tool) is a souls checkout's: SOULS_CHECKOUT.
  *  The client asked is this tree's (`src/`). */
 const souls = process.env.SOULS_CHECKOUT ? resolve(process.env.SOULS_CHECKOUT) : null, v2 = souls && join(souls, 'v2');
-const needSouls = () => { if (!souls) throw new Error('SOULS_CHECKOUT=<a soulsimulation/souls checkout> names the world side (exporter, templates, kinds, engine build)'); };
+const needSouls = () => { if (!souls) throw new Error('SOULS_CHECKOUT=<a soulsimulation/soulsimulation checkout> names the world side (exporter, templates, kinds, engine build)'); };
 export const SET = JSON.parse(readFileSync(join(here, 'queries.json'), 'utf8'));
 
 // ---- Scoring (pure) ------------------------------------------------------------------------------------------------

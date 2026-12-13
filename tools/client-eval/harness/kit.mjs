@@ -76,7 +76,7 @@ async function until(f, ms, every = 250) {
  * ({ harness, version, recipe, date, idleMs, rows }); every row is a pass, a fail or a note why it was not run.
  */
 export async function run({ dir, souls, idleMs = 120_000, makeHarness = null, log = console.log }) {
-  if (!souls || !existsSync(join(souls, 'tools/playtest/arena/new-engine/world.mjs'))) throw new Error('--souls: a soulsimulation/souls checkout');
+  if (!souls || !existsSync(join(souls, 'tools/playtest/arena/new-engine/world.mjs'))) throw new Error('--souls: a soulsimulation/soulsimulation checkout');
   // The seats run this checkout's client (seat.mjs reads SOUL_CLIENT_SRC when it is first imported).
   process.env.SOUL_CLIENT_SRC ??= resolve(dirname(fileURLToPath(import.meta.url)), '../../../src');
   const from = (f) => import(pathToFileURL(join(souls, 'tools/playtest/arena/new-engine', f)).href);

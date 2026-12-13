@@ -1,4 +1,4 @@
-// A god announces a thing (soulsimulation/souls#6475) on a real local world: N2's test world seeded with one Soul, a
+// A god announces a thing (soulsimulation/soulsimulation#6475) on a real local world: N2's test world seeded with one Soul, a
 // creator (`worldd seed --creator`) and the library entries it uses (a body, a calendar entry, a dance floor, a table),
 // served by `worldd serve` behind the real gateway; both homes keep those entries, as a pairing does. The creator places
 // a dance floor with `--announce`: one edit of two operations, and the seeded Soul's `whatson` lists the notice at it.

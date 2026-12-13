@@ -1,4 +1,4 @@
-// soulsimulation/souls#6470: an edit that waits. The flag and the three `held` forms as the command reads them; the
+// soulsimulation/soulsimulation#6470: an edit that waits. The flag and the three `held` forms as the command reads them; the
 // Souls in an edit's box on a copy's rows; and the held edits themselves on a made copy and clock: sent once the Soul
 // in the way has moved (A1), dropped at their time with nothing sent (A2), cancelled with nothing sent (A3), held again
 // on a world refusal that a Soul is in the way, and dropped by a stop, which the next status says once.

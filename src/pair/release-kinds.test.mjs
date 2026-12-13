@@ -1,4 +1,4 @@
-// soulsimulation/souls#7848: ordinary Souls fetch exact world pins at pairing and after each successful sign-in.
+// soulsimulation/soulsimulation#7848: ordinary Souls fetch exact world pins at pairing and after each successful sign-in.
 // No world or model: a fixture directory and gateway approve one temporary Soul and deliberately drop its socket.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes } from 'node:crypto';

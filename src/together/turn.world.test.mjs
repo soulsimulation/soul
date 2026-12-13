@@ -3,8 +3,8 @@
 // side's turn comes, the world only changes the field; that side's client reads it from its copy and hands its
 // listener a `your turn` line within a second, with the side's own acts; the other side's listener is handed nothing.
 // Run for checkers (field and value) and chess (the field alone, its values the sides' names; its moves a code hatch).
-// Run with a world whose entry format has the role's turn (soulsimulation/souls#7921): WORLDD, GATEWAYD and TESTWORLD
-// naming that build (`node v2/tools/dev/engine-build.mjs` in soulsimulation/souls). Fake minds; its own folder under
+// Run with a world whose entry format has the role's turn (soulsimulation/soulsimulation#7921): WORLDD, GATEWAYD and TESTWORLD
+// naming that build (`node v2/tools/dev/engine-build.mjs` in soulsimulation/soulsimulation). Fake minds; its own folder under
 // the OS temp dir. The entries are the kit's, with the turns the world's own entries now declare.
 
 import { TEST_HOME } from '../../test/home.mjs';
@@ -69,7 +69,7 @@ function homeFor(name, id, token, gateway) {
   return home;
 }
 
-/** The kit's game entries with each side's turn, as soulsimulation/souls#7921 writes them: chess by the field alone,
+/** The kit's game entries with each side's turn, as soulsimulation/soulsimulation#7921 writes them: chess by the field alone,
  *  checkers by field and value (and a leave of its own for each side, so each side is a role a Soul joins). */
 const read = (f) => JSON.parse(readFileSync(join(KINDS, f), 'utf8'));
 function chessEntry() {

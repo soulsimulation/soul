@@ -1,4 +1,4 @@
-// soulsimulation/souls#7848: a release-added pin has an empty souls:kind marker, not authored entry bytes.
+// soulsimulation/soulsimulation#7848: a release-added pin has an empty souls:kind marker, not authored entry bytes.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

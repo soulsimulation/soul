@@ -1,4 +1,4 @@
-// soulsimulation/souls#6436: a running client keeps itself current, with no session start and no turn. A home of five
+// soulsimulation/soulsimulation#6436: a running client keeps itself current, with no session start and no turn. A home of five
 // Souls on a served client 1.0.0, each Soul's background process running and one `next` listener attached; the home's
 // site starts serving 1.1.0 and nobody runs a command. No world program: each process is disconnected (the check and
 // the install never need the world), and the items are wakes fired by an event. Needs the kit's library (npm run kit).

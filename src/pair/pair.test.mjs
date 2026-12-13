@@ -84,7 +84,7 @@ test('A1, A2, A3: from an empty folder the owner approves once, the daemon acts,
   mkdirSync(folder);
   assert.deepEqual(readdirSync(folder), []);
   const home = join(folder, '.souls');
-  // soulsimulation/souls#7229: the gateway binds a port of its own (0) and says which, before the pairing names its
+  // soulsimulation/soulsimulation#7229: the gateway binds a port of its own (0) and says which, before the pairing names its
   // address. A port found free and let go (`freePort`) was taken by another test's program before the gateway bound
   // it, late in this test. The gateway reads the tokens file again when it changes, so the token approved below works.
   const { p: gw, m: listening } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
@@ -158,7 +158,7 @@ test('A1, A2, A3: from an empty folder the owner approves once, the daemon acts,
 
 const PLACE_WORLD = join(v2, 'tools/ops/place-world.sh');
 test('a world placed by place-world.sh pairs by its 67-byte instance name, and its say reaches the world', {
-  skip: !existsSync(PLACE_WORLD) && 'tools/ops/place-world.sh is in soulsimulation/souls',
+  skip: !existsSync(PLACE_WORLD) && 'tools/ops/place-world.sh is in soulsimulation/soulsimulation',
 }, async () => {
   // Placed as on a machine (PLACE_ROOT stands in for /): the key the owner pairs with is the world's instance name.
   const seeded = join(dir, 'seeded'), root = join(dir, 'placed');

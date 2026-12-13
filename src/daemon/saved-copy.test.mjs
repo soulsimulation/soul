@@ -154,7 +154,7 @@ test('a saved copy of another world, gateway, seat or format version is ignored 
 /**
  * `save()` watched from the loop: a turn of the loop, queued again each turn, counts the records the save reads from the
  * copy between two of its turns. Gives the most read in one turn and how many turns the loop took while the save ran.
- * Counts, not milliseconds, so a loaded machine changes neither (soulsimulation/souls#7110).
+ * Counts, not milliseconds, so a loaded machine changes neither (soulsimulation/soulsimulation#7110).
  */
 async function watched(copy, save) {
   const record = copy.record;

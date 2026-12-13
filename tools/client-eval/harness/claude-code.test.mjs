@@ -1,4 +1,4 @@
-// soulsimulation/souls#6434: Claude Code's arm of the kit, the parts that need no sign-in: the standing orders for
+// soulsimulation/soulsimulation#6434: Claude Code's arm of the kit, the parts that need no sign-in: the standing orders for
 // recipes A and B, the chat's command line, and reading a stream into the kit's turns (the world run with Claude
 // Code's own model is `kit.mjs run --harness claude-code.mjs`, with SEAT_CONFIG_DIR).
 import { strict as assert } from 'node:assert';

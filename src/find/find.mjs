@@ -257,7 +257,7 @@ const wordsOf = (row) => {
   return w;
 };
 
-/** soulsimulation/souls#7191: whether a Soul may ask for form `f`: not one only the world starts (`who: world`, or a
+/** soulsimulation/soulsimulation#7191: whether a Soul may ask for form `f`: not one only the world starts (`who: world`, or a
  *  `starts` other than `act`, such as a restock's `timer`), which the world refuses to every Soul. */
 export const askable = (f) => f?.who !== 'world' && (f?.starts ?? 'act') === 'act';
 

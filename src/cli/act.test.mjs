@@ -573,7 +573,7 @@ test('A1: pair <world url> prints the link and code and returns; once the owner 
     '--store', join(dir, 'accounts.sqlite'), '--test-sign-in', '--pairing', join(dir, 'pairing.sqlite'),
     '--gateway-tokens', tokensFile], /listening on (\S+)\n/);
   const directory = `http://${m[1]}`;
-  // soulsimulation/souls#7229: the gateway binds a port of its own and says which, before the pairing names it (a port
+  // soulsimulation/soulsimulation#7229: the gateway binds a port of its own and says which, before the pairing names it (a port
   // found free and let go could be taken by another test's program before the gateway bound it, after the approval).
   const { m: listening } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', world, '--tokens', tokensFile, '--build', `1220${'ab'.repeat(32)}`], /listening (\S+)\n/);
   const gwAt = listening[1];

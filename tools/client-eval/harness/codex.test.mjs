@@ -1,4 +1,4 @@
-// K26 (soulsimulation/souls#6077), souls#6567: the Codex recipe's relay is the client's own `next --relay codex`, one
+// K26 (soulsimulation/soulsimulation#6077), souls#6567: the Codex recipe's relay is the client's own `next --relay codex`, one
 // command in the one shape; its run is tested in src/wake/relay.test.mjs (the world run with Codex's model is
 // `kit.mjs run --harness codex.mjs`).
 import { strict as assert } from 'node:assert';

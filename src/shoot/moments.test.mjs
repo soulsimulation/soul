@@ -1,4 +1,4 @@
-// K56 (soulsimulation/souls#6208): `moments`, the cast's shot list. Two Souls' memory logs on this machine; the list
+// K56 (soulsimulation/soulsimulation#6208): `moments`, the cast's shot list. Two Souls' memory logs on this machine; the list
 // merges their notable events into rows, newest first, one per place and two-minute stretch; it fits 2,000 characters
 // with the rest counted, `--json` gives all, and `recordings film <row id>` films a row as K35 films its record, only
 // after the owner's yes. A stand-in for Playwright draws here; the real world is moments.world.test.mjs.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The director kit (K54, soulsimulation/souls#6206; design: docs/design/multi-soul-director.md in soulsimulation/souls,
+// The director kit (K54, soulsimulation/soulsimulation#6206; design: docs/design/multi-soul-director.md in soulsimulation/soulsimulation,
 // sections 3, 4 and 9). Does the director's loop hold before a person trusts it for a week? Five Souls in ONE home on a
 // local world with fake minds, a script as the director, and the real sizes behind the design's estimates:
 //

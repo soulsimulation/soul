@@ -1,4 +1,4 @@
-// The client's copy of soulsimulation/souls tools/world-launcher/address-key.mjs (itself a copy of the world server's
+// The client's copy of soulsimulation/soulsimulation tools/world-launcher/address-key.mjs (itself a copy of the world server's
 // address-key), carried here when the client moved to its own repository: the MCP session's OAuth limits use it.
 // #2543 (Scaling H7): what "the same address" means for every per-address limit. An IPv4 address is itself; an IPv6
 // address counts by its /64 (one customer network: 2^64 addresses a client could rotate through, one per request); an

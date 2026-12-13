@@ -1,4 +1,4 @@
-// The creator guide's examples (soulsimulation/souls#6383): an agent copies what the guide writes, so every length in
+// The creator guide's examples (soulsimulation/soulsimulation#6383): an agent copies what the guide writes, so every length in
 // its examples is metres and every command is written in the one shape, in full, with nothing around it. souls#6472:
 // the guide is a short core and pages beside it (creator/<topic>.md, which `god help <topic>` prints); both are read.
 //   node --test skills/creator.test.mjs

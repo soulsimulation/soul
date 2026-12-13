@@ -1,6 +1,6 @@
 // A small model file for the battery's fifth brief (souls#6462), made here, never committed: a seat of four boxes in
 // one mesh (four legs under a top whose upper face is 450 mm up, and a back), as glTF 2.0 binary (GLB), metres,
-// y up, front +z. The shape of `v2/crates/gatewayd/tests/uploads.rs` `fn glb` in soulsimulation/souls, with boxes.
+// y up, front +z. The shape of `v2/crates/gatewayd/tests/uploads.rs` `fn glb` in soulsimulation/soulsimulation, with boxes.
 
 /** [cx, cy, cz, w, h, d] in metres: the seat's boxes. */
 const BOXES = [
