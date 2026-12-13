@@ -72,6 +72,9 @@ test('measure counts calls, edits, checks, refusals and the bytes of instruction
   const m = measure(transcript);
   assert.deepEqual({ calls: m.calls, commands: m.commands, edits: m.edits, checks: m.checks, refusedBy: m.refusedBy, instructionBytes: m.instructionBytes, turns: m.turns },
     { calls: 4, commands: 3, edits: 1, checks: 1, refusedBy: ['edit.child-not-admitted'], instructionBytes: 1200, turns: 4 });
+  const shell = measure([{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 's', name: 'Bash', input: { command: 'ls -la; cat creator.md' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 's', content: guide }] } }, { type: 'result', permission_denials: [{}] }].map(JSON.stringify).join('\n'));
+  assert.deepEqual([shell.instructionBytes, shell.denied], [1000, 1], 'the guide read in a shell counts too');
 });
 
 test('external driver stops at its bounded wait without claiming a completed trial', async () => {

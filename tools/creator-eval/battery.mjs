@@ -410,7 +410,7 @@ async function runOne(brief, repeat, { out, facts, soulMjs, driver, model, maxTu
     const use = useOf(brief.use, added, seat.cli);
     const ground = run.before.text && JSON.parse(run.before.text.trim().split('\n').at(-1)).nodes.find((n) => n.kind.startsWith('eden:ground'))?.id;
     const splitRows = ground ? await split(run, ground) : [];
-    const record = { brief: brief.id, repeat, driver: driver === 'live' ? model : driver, outcome, ...(failed ? { failed } : {}), calls: m.calls, turns: m.turns, ended: m.ended, wallS, load,
+    const record = { brief: brief.id, repeat, driver: driver === 'live' ? model : driver, outcome, ...(failed ? { failed } : {}), calls: m.calls, denied: m.denied, turns: m.turns, ended: m.ended, wallS, load,
       tokens: driver === 'live' ? { input: m.tokens.input + m.tokens.cacheRead + m.tokens.cacheWrite, output: m.tokens.output, cacheRead: m.tokens.cacheRead, cacheWrite: m.tokens.cacheWrite } : null, usd: driver === 'live' ? m.cost : null,
       instructionBytes: m.instructionBytes, editsSent: sent.length, opsPerEdit: commands.length ? round(commands.reduce((n, e) => n + e.ops, 0) / commands.length) : null,
       editMs: sent.map((r) => r.ms).filter((x) => x != null), edits, slowest: timed[0] ? { verb: timed[0].verb, ms: timed[0].ms, ops: timed[0].ops } : null,

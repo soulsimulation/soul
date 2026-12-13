@@ -185,8 +185,9 @@ export async function externalAgent(at, dir, run, { within = 20 * 60_000, poll =
   return said;
 }
 
-/** The numbers: turns, tokens, calls, commands, refusals and the bytes of instructions read (files read, and what
- *  `help` or the bare command printed), from the transcript. */
+/** The numbers: turns, tokens, calls, commands, refusals and the bytes of instructions read (files read, by Read or in a
+ *  shell, and what `help` or the bare command printed), from the transcript. `denied`: calls the seat's own permissions
+ *  refused, which the world never saw. */
 export function measure(transcript) {
   const lines = transcript.split('\n').map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
   const result = lines.find((l) => l.type === 'result') ?? {};
@@ -195,14 +196,14 @@ export function measure(transcript) {
   const results = lines.filter((l) => l.type === 'user').flatMap((l) => l.message?.content ?? []).filter((c) => c.type === 'tool_result');
   const textOf = (c) => (Array.isArray(c.content) ? c.content.map((x) => x.text ?? '').join('') : String(c.content ?? ''));
   const outputs = results.map(textOf);
-  const reading = new Set(uses.filter((u) => u.name === 'Read' || /soul\.mjs god(?: help\b.*)?\s*$/.test(u.input?.command ?? '')).map((u) => u.id));
+  const reading = new Set(uses.filter((u) => u.name === 'Read' || /soul\.mjs god(?: help\b.*)?\s*$/.test(u.input?.command ?? '') || /\b(?:cat|head|tail|sed)\b.*\.md\b/.test(u.input?.command ?? '')).map((u) => u.id));
   const instructionBytes = results.filter((c) => reading.has(c.tool_use_id)).reduce((n, c) => n + Buffer.byteLength(textOf(c)), 0);
   const refusals = outputs.flatMap((o) => o.split('\n')).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter((j) => j?.ok === false).map((j) => j.code);
   const u = result.usage ?? {};
   return {
     turns: result.num_turns ?? null, ended: result.subtype ?? null, cost: result.total_cost_usd ?? null,
     tokens: { input: u.input_tokens ?? 0, output: u.output_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite: u.cache_creation_input_tokens ?? 0 },
-    calls: uses.length, instructionBytes,
+    calls: uses.length, denied: result.permission_denials?.length ?? 0, instructionBytes,
     commands: commands.length, edits: commands.filter((c) => /soul\.mjs god (place|move|set|remove|batch|clone|about|label|name-place|reshape|recolor)\b/.test(c.input.command)).length,
     checks: commands.filter((c) => /soul\.mjs god check\b/.test(c.input.command)).length,
     refusals: refusals.length, refusedBy: refusals, final: String(result.result ?? '').slice(0, 2000),
