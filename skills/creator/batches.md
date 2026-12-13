@@ -10,9 +10,13 @@ When: a batch's operations, select and clone, moving many.
 {"op": "remove", "node": "<id or name>"}
 ```
 
-- `name` is a number you choose for each place in the batch. A later operation can use it instead of an id, for
-  example placing a thing `"in": 1` inside the room the same batch places. The answer maps each name to the id the
-  world gave it: `"names": {"1": "<id>", "2": "<id>"}`.
+- One thing, named:
+
+      node ~/souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"<kind>","in":"<place id>","at":[0,0,0],"title":"bench"}]'
+
+- `name` is a number you choose for each place in the batch (or leave it out). A later operation can use it instead
+  of an id, for example placing a thing `"in": 1` inside the room the same batch places. The answer maps each name
+  to the id the world gave it: `"names": {"1": "<id>", "2": "<id>"}`. A word there is taken as the title.
 - A place may add `"title": "<words>"`: the name Souls see the thing by in `look` and `find`, and can call it by. It is
   field 4 as words, as `about --title` sets it later. A field's plain string is a name (`namespace:name`), never words:
   `"fields": {"4": "frame 1"}` is refused.

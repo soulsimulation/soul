@@ -52,7 +52,8 @@
 //   souls-god.mjs hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun ...] | --closed
 //                                                its opening hours, the whole schedule at once (field 81, E7)
 //   souls-god.mjs batch '<json list>'            several at once, all or none: [{"op":"place","name":1,...}, ...]; a
-//                                                later op names an earlier place by its "name" number; a place's
+//                                                later op names an earlier place by its "name" number (a word there is
+//                                                its title, and a number is chosen; souls#8066); a place's
 //                                                "title" is the name Souls see it by, words (field 4, as about --title);
 //                                                a place's "joins" names its joints, as place --joins
 //   souls-god.mjs weather [--kind clear|cloudy|rain|wind|fog|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1]
@@ -439,6 +440,8 @@ export const FIX = {
   'edit.checker-busy': 'the world is still checking 8 edits sent before this one: wait for their answers, then send it again',
   'edit.too-many-operations': 'split the batch: at most 256 operations',
   'edit.too-many-nodes': 'remove less at once',
+  // souls#8066: a batch refused over a place's `name` says what it is and gives a batch that works
+  'edit.batch-name': 'a place\'s "name" is a number you choose (1, 2, ...) that a later op can use as its "in" or "node", or leave it out; the name Souls see it by goes in "title": god batch \'[{"op":"place","name":1,"kind":"<kind>","in":"<place id>","at":[0,0,0],"title":"bench"}]\'',
   'edit.batch': 'the creator guide (creator.md, which the world serves) lists each operation\'s fields; a field\'s plain string is a name (namespace:name): give a placed thing the name Souls see it by as "title": "rack frame 1"',
   'edit.unanswered': 'the world did not answer in time (10 s, a land edit 120 s): describe to see whether it was done',
   'undo.nothing': 'there is no edit left to undo',
@@ -640,6 +643,40 @@ export function spotsOf(at, row, grid, gap, along) {
   return out;
 }
 
+/**
+ * souls#8066: a batch's place `name` is the op's number, which a later op names it by; an agent new to batches writes
+ * the thing's name there ("bench"). A word there is taken as the place's title (unless it has one) and given the next
+ * free number, and a later op's `in`, `on`, `node` or `joins` that says the word names that place; a place with no
+ * `name` gets the next free number too. A number in a string ("2") is that number.
+ */
+export function handled(ops) {
+  const isOp = (o) => o && typeof o === 'object' && !Array.isArray(o);
+  const numberOf = (n) => (Number.isInteger(n) ? n : typeof n === 'string' && /^\d+$/.test(n.trim()) ? Number(n.trim()) : null);
+  const taken = new Set(ops.filter((o) => isOp(o) && o.op === 'place').map((o) => numberOf(o.name)).filter((n) => n !== null));
+  let next = 1;
+  const free = () => { while (taken.has(next)) next++; taken.add(next); return next; };
+  const words = new Map();
+  const placed = ops.map((o) => {
+    if (!isOp(o) || o.op !== 'place') return o;
+    const n = numberOf(o.name);
+    if (n !== null) return n === o.name ? o : { ...o, name: n };
+    if (o.name === undefined) return { ...o, name: free() };
+    if (typeof o.name !== 'string' || !o.name.trim() || words.has(o.name.trim())) return o;
+    const word = o.name.trim(), handle = free();
+    words.set(word, handle);
+    return { ...o, name: handle, ...(o.title === undefined && !/[\r\n]/.test(word) ? { title: word } : {}) };
+  });
+  if (!words.size) return placed;
+  const ref = (v) => (typeof v === 'string' && words.has(v.trim()) ? words.get(v.trim()) : v);
+  return placed.map((o) => {
+    if (!isOp(o)) return o;
+    const r = { ...o };
+    for (const k of ['in', 'on', 'node']) if (k in r) r[k] = ref(r[k]);
+    if (Array.isArray(r.joins)) r.joins = r.joins.map(ref);
+    return r;
+  });
+}
+
 /** The batch a verb's words make. */
 export function opsOf(verb, words, { related = false } = {}) {
   const args = [...words];
@@ -648,7 +685,7 @@ export function opsOf(verb, words, { related = false } = {}) {
     try { ops = JSON.parse(args.join(' ')); } catch { throw usage('batch takes a JSON list of operations'); }
     // A place's or a move's `at` is metres, as every flag is (#4700).
     const metresAt = (o) => (o && Array.isArray(o.at) ? { ...o, at: o.at.map((v) => (Number.isFinite(Number(v)) ? mmOf(v) : v)) } : o);
-    return Array.isArray(ops) ? ops.map(titled).map(metresAt) : ops;
+    return Array.isArray(ops) ? handled(ops).map(titled).map(metresAt) : ops;
   }
   if (verb === 'place') {
     const on = takeOpt(args, '--on');
@@ -1561,7 +1598,8 @@ async function askDirectory(home, creator, path, body) {
 }
 
 /** An answer with its fix, when it is a refusal the table knows. */
-export const withFix = (out) => (out?.ok === false && FIX[out.code] ? { ...out, fix: FIX[out.code] }
+export const withFix = (out) => (out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
+  : out?.ok === false && FIX[out.code] ? { ...out, fix: FIX[out.code] }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
 
