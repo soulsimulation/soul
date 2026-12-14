@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runtimeOf } from './home.mjs';
 import { request } from '../daemon/client.mjs';
-import { LAST_GOOD, damageOf, deadLocks, doctorCommand, withDoctor } from './doctor.mjs';
+import { LAST_GOOD, copiesSaid, damageOf, deadLocks, doctorCommand, withDoctor } from './doctor.mjs';
 import { stopClient } from '../../tools/lib/stop-client.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 import { KEEPS_MODES } from '../../tools/lib/mode.mjs';
@@ -274,4 +274,11 @@ test('souls#6346: a world in use with no history is named; --fix writes what the
   assert.equal(quiet.healthy, true);
   // On Windows doctor also notes it cannot check that credentials.json is private (souls#6347).
   assert.deepEqual(quiet.notes.map((n) => [n.case, n.world]), [...(KEEPS_MODES ? [] : [['credentials-unchecked', undefined]]), ['no-history', 'eden']]);
+});
+
+test('soulsimulation/soulsimulation#8243: doctor says how a client started from this home keeps its copy', () => {
+  assert.equal(copiesSaid({}).kept, 'applied');
+  assert.equal(copiesSaid({ SOULS_APPLY_ENTRIES: '1' }).kept, 'applied');
+  assert.equal(copiesSaid({ SOULS_APPLY_ENTRIES: '0' }).kept, 'by-hash');
+  assert.match(copiesSaid({ SOULS_APPLY_ENTRIES: '0' }).say, /SOULS_APPLY_ENTRIES=0/);
 });

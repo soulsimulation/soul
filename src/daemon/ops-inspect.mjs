@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { shownState, STATE_WORDS_NOTE } from './shown.mjs';
-import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
+import { posesOf, rowsOf } from '../brief/copy.mjs';
 import { climbOffers, rowsWithPlaces, waysOf } from '../view/ways.mjs';
 import { related } from './browse.mjs';
 import { nearestIds, offersOf, rowOfId } from '../check/offers.mjs';
@@ -19,7 +19,7 @@ import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
-// functions as they are, and through `daemon` the values it changes (copyVersion).
+// functions as they are, and through `daemon` the version its answers are at (at).
 let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon;
 export function bind(d) {
   ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon } = d);
@@ -184,5 +184,5 @@ export async function historyAnswer(req) {
   const num = (v) => (v == null ? undefined : Number(v));
   const get = async (key) => { const r = await fetch(new URL(key, base)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
   const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME });
-  return { ...a, at: sequenceOf(daemon.copyVersion) };
+  return { ...a, at: daemon.at };
 }
