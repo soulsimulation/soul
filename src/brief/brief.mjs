@@ -132,6 +132,31 @@ export function holdingOf(rows, body, kindsOf, quote = () => true) {
   return { holding, ...(quoted ? { note: QUOTED_NOTE } : {}) };
 }
 
+const TITLED = new WeakMap();
+/**
+ * soulsimulation/soulsimulation#8198: one name per thing. The rows with each thing whose entry (`kinds`, by kind) has a
+ * `title` text field the world gave words for, that read as a name, named by that title, as `holdingOf` names it in
+ * `look`; its own name is kept as an alias, so `find`, `inspect` and `look` agree and both names find it. The same Map
+ * when nothing is titled (or it already was); kept per rows and kinds, so `find`'s index is not built again for nothing.
+ */
+export function titledRows(rows, kinds) {
+  const kept = TITLED.get(rows);
+  if (kept?.kinds === kinds) return kept.out;
+  let out = rows;
+  for (const r of rows.values()) {
+    const title = r.words ? asName(wordsOf(r, kinds?.[r.entry ?? r.kind]).title) : null;
+    if (!title || title === r.name) continue;
+    if (out === rows) out = new Map(rows);
+    // Its own fields kept as they are, the hidden ones too (its words, a room's outline), named by its title.
+    const row = Object.defineProperties({}, Object.getOwnPropertyDescriptors(r));
+    row.name = title;
+    row.aliases = [...(r.aliases ?? []), r.name];
+    out.set(r.id, row);
+  }
+  TITLED.set(rows, { kinds, out });
+  return out;
+}
+
 /** The room a Soul's turn is about: my body's room, else the topmost node that holds things, else the root. */
 export function roomOf(rows, me) {
   const at = whereOf(rows, me);

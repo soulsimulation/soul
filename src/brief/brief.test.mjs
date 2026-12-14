@@ -4,8 +4,9 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf } from './brief.mjs';
+import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf, titledRows } from './brief.mjs';
 import { changedBetween, decode, entryKind } from './copy.mjs';
+import { find } from '../find/find.mjs';
 
 const eden = JSON.parse(readFileSync(new URL('./eden-busiest-room.json', import.meta.url), 'utf8'));
 const byId = (list) => new Map(list.map((r) => [r.id, r]));
@@ -163,6 +164,35 @@ test('a held book is named by its title, and its words are quoted only where ask
   assert.equal(read, 3, 'the kinds are read only when a held thing has words');
   assert.deepEqual(holdingOf(byId([{ id: 'c', name: 'cup 3', kind: 'eden:cup', parent: 'me' }]), 'me', () => assert.fail('no words: no kinds read')), { holding: [{ id: 'c', name: 'cup 3', kind: 'eden:cup' }] });
   assert.deepEqual(holdingOf(rows, null, kindsOf), {}, 'no body: nothing held');
+});
+
+// soulsimulation/soulsimulation#8198: one name per thing. Bea holds a titled book: her own `look` (`holdingOf`), another
+// Soul's `find` (the book by its title, and Bea "holding" it) and `inspect` (the daemon reads it from `titledRows`, as
+// `find` does) all name it by its title, so the words an agent was told find the thing; its old name still finds it.
+test('a held titled book has one name in look, find and inspect, and its title finds it', () => {
+  const at = { parent: 'g', path: ['ground 1'] };
+  const book = { id: 'b', name: 'book 18', kind: 'eden:book', scale: 'thing', parent: 'bea', path: ['ground 1', 'Bea'] };
+  Object.defineProperty(book, 'words', { value: { 29: 'The Eden Breakfast Book', 30: 'Porridge first.' } });
+  const rows = byId([
+    { id: 'g', name: 'ground 1', kind: 'eden:ground', scale: 'region', parent: null, path: [] },
+    { id: 'bea', name: 'Bea', kind: 'souls:body', scale: 'soul', soul: 's-bea', ...at },
+    { id: 'me', name: 'Moss', kind: 'souls:body', scale: 'soul', soul: 's-me', ...at },
+    { id: 'c', name: 'cup 3', kind: 'eden:cup', scale: 'thing', ...at },
+    book,
+  ]);
+  const kinds = { 'eden:book': { state: { title: { n: 29, type: 'text' }, first_page: { n: 30, type: 'text' } } } };
+  const look = holdingOf(rows, 'bea', () => kinds).holding.map((h) => h.name);
+  const named = titledRows(rows, kinds), inspect = named.get('b').name;
+  const byTitle = find(named, 'The Eden Breakfast Book', { kinds, self: 's-me' }).found[0];
+  const bea = find(named, 'who is holding The Eden Breakfast Book', { kinds, self: 's-me' }).found[0];
+  assert.deepEqual(look, ['The Eden Breakfast Book'], 'look: holding');
+  assert.equal(inspect, 'The Eden Breakfast Book', 'inspect: name');
+  assert.deepEqual([byTitle.id, byTitle.name], ['b', 'The Eden Breakfast Book'], 'find <title>: the book');
+  assert.deepEqual([bea.id, bea.doing], ['bea', 'holding The Eden Breakfast Book'], 'find: the Soul holding it');
+  assert.equal(find(named, 'book 18', { kinds, self: 's-me' }).found[0].id, 'b', 'its old name finds it still');
+  assert.equal(named.get('b').words[29], 'The Eden Breakfast Book', 'its words kept, unprinted');
+  assert.equal(titledRows(named, kinds), named, 'titled once: the same rows back');
+  assert.equal(titledRows(byId([...rows.values()].filter((r) => r.id !== 'b')), kinds).get('c').name, 'cup 3', 'no words: as it was');
 });
 
 test('trial 0.137: on open ground of thousands, the brief names what is near the body first, with ids and metres, and what it does and holds', () => {
