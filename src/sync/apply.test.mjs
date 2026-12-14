@@ -11,7 +11,8 @@ import { pathToFileURL } from 'node:url';
 import { decode } from '../brief/copy.mjs';
 import { DEFAULT_PKG } from '../daemon/client.mjs';
 import { CopySaver, loadInto, readSaved } from '../daemon/saved-copy.mjs';
-import { applyEntry, encode, hashOf } from './apply.mjs';
+import { applyEntry, encode, hashOf, indexAgrees, placeNode } from './apply.mjs';
+import { Near } from './near.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const wire = await import(pathToFileURL(join(PKG, 'replica.js')).href);
@@ -38,6 +39,7 @@ function sealed(n, state) {
     if (s.slot !== undefined) m.set(4, s.slot);
     const frame = s.slot !== undefined ? [room, s.slot] : [room];
     if (s.moving) { const h = handOff(body(k), frame, s.x, s.at); h.set(3, h.get(4)); m.set(8, h); } else m.set(7, pose(frame, s.x));
+    if (s.holds) m.set(10, s.holds.map(([c, f]) => put(new Map([[1, [SOUL, c]], [2, 'eden:cup'], [3, body(k)], [5, PUBLIC], [6, new Map([[20, f]])], [7, pose([body(k)], 0)], [9, []]]))));
     bodies.push(put(m));
   }
   const listed = n <= 64 ? bodies : Array.from({ length: Math.ceil(n / 64) }, (_, c) => put(new Map([[5, PUBLIC], [10, bodies.slice(c * 64, c * 64 + 64)]])));
@@ -91,6 +93,21 @@ for (const n of [3, 150]) {
     assert.equal(rootOf(copy), hex(again.root));
   });
 }
+
+test('applies to bodies in different chunks, one after another, keep the index the tree walk gives (souls#7611)', () => {
+  const before = (k) => ({ x: k * 1000, f: k, moving: false });
+  const copy = synced(sealed(150, before));
+  const w = sealed(150, before);
+  const f = new Map();
+  for (const [seq, k] of [[40, 1], [41, 100], [42, 1], [43, 149], [44, 70], [45, 100]]) {
+    f.set(k, seq);
+    const r = applyEntry(copy, entry(seq, [set(k, 20, seq)]), w.answer);
+    assert.equal(r.ok, true, r.why);
+    assert.ok(indexAgrees(copy), `the index after entry ${seq}`);
+  }
+  const after = sealed(150, (k) => (f.has(k) ? { ...before(k), f: f.get(k) } : before(k)));
+  assert.equal(rootOf(copy), hex(after.root));
+});
 
 test('a move to another slot of the same parent stands the node still there', () => {
   const st = (k) => ({ x: k, f: k, moving: k === 0, at: 5 });
@@ -158,4 +175,44 @@ test('encode gives back the bytes decode read, BigInt and negative integers incl
     assert.deepEqual(encode(decode(b)), b);
   }
   assert.equal(hex(encode(new Map([[10, 1], [2, 2]]))), 'a202020a01');
+});
+
+/** Fetches body `k` alone from world `w` into `copy`; → the fetch's end, with the records it asked for (`asked`). */
+function nearOf(copy, w, ks, need = 0) {
+  let n = 0, next = null;
+  const asked = [], near = new Near({ copy, took() {}, askRoots: () => { next = w.answer; return ++n; },
+    ask: (hs) => { asked.push(...hs); next = encode(new Map([[20, n + 1], [22, hs.map((h) => w.records.get(h))]])); return ++n; } });
+  assert.ok(near.begin(ks.map((k) => `${hex(SOUL)}-${100 + k}`), need));
+  for (;;) { const r = near.answer(n, false, next); if (!r?.going) return { ...r, asked }; }
+}
+const placed = (copy, w, r) => r.nodes.reduce((last, x) => { const p = placeNode(copy, x.id, x.bytes, x.below, last); assert.ok(p.ok, p.why); return p.hashes ?? last; }, w.answer);
+
+for (const n of [3, 150]) {
+  test(`a body come near is fetched alone, with what it holds, and nothing of the others (${n} bodies, souls#7611)`, () => {
+    const before = (k) => ({ x: k * 1000, f: k, moving: false, ...(k === 1 ? { holds: [[900, 1]] } : {}) });
+    // While away, body 1 walked and its cup was filled; body 2 changed too, which is the next compare's.
+    const now = (k) => (k === 1 ? { x: 5000, f: 1, moving: true, at: 7_000_000, holds: [[900, 2]] } : k === 2 ? { ...before(k), f: 99 } : before(k));
+    const copy = synced(sealed(n, before)), w = sealed(n, now), r = nearOf(copy, w, [1]);
+    assert.equal(r.nodes?.length, 1, r.whole);
+    const other = [...sealed(n, (k) => (k === 2 ? now(k) : before(k))).records.keys()].filter((h) => !sealed(n, before).records.has(h) && w.records.has(h));
+    assert.equal(other.length, 1);
+    assert.ok(!r.asked.includes(other[0]), 'the other body is not fetched');
+    placed(copy, w, r);
+    assert.equal(rootOf(copy), hex(sealed(n, (k) => (k === 1 ? now(k) : before(k))).root));
+    assert.ok(indexAgrees(copy));
+    // An entry for it applies on the record placed.
+    assert.ok(applyEntry(copy, entry(50, [set(1, 20, 7)]), w.answer).ok);
+    assert.equal(rootOf(copy), hex(sealed(n, (k) => (k === 1 ? { ...now(k), f: 7 } : before(k))).root));
+  });
+}
+
+test('a fetch of a body that did not change, of one that took or left a thing, and of a list that changed', () => {
+  const before = (k) => ({ x: k, f: k, moving: false, ...(k === 1 ? { holds: [[900, 1]] } : {}) });
+  const copy = synced(sealed(5, before)), root = rootOf(copy);
+  assert.deepEqual(nearOf(copy, sealed(5, before), [1]), { at: decode(sealed(5, before).answer).get(1), ids: [`${hex(SOUL)}-101`], nodes: [], asked: [] });
+  assert.equal(nearOf(copy, sealed(5, (k) => ({ ...before(k), holds: k === 1 ? [[900, 1], [901, 1]] : undefined })), [1]).whole, 'holds');
+  assert.equal(nearOf(copy, sealed(5, (k) => ({ ...before(k), holds: undefined })), [1]).whole, 'holds');
+  assert.equal(nearOf(copy, sealed(6, before), [1]).whole ?? 'same', 'moved');
+  assert.equal(nearOf(copy, sealed(5, (k) => ({ ...before(k), f: 50 })), [1], 1e9).early, true);
+  assert.equal(rootOf(copy), root, 'nothing is put in the copy');
 });

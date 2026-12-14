@@ -33,6 +33,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSy
 import { join } from 'node:path';
 import { CREDENTIALS, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
 import { processes, reapable } from './daemons.mjs';
+import { sharedTable } from '../away/process.mjs';
 import { historyOf } from '../pair/address.mjs';
 import { call } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
@@ -500,6 +501,15 @@ export function clientSaid(home) {
   } catch { return null; }
 }
 
+/** soulsimulation/soulsimulation#8243: how a Soul's client started from here keeps its copy of the world (a creator's is
+ *  followed by hash whatever this says; each client's log says its own at its start). */
+export function copiesSaid(env) {
+  const applied = env.SOULS_APPLY_ENTRIES !== '0';
+  return { kept: applied ? 'applied' : 'by-hash',
+    say: applied ? 'A Soul\'s client keeps its copy by applying the world\'s entries for the bodies near it, and compares it with the world every few seconds.'
+      : 'A Soul\'s client follows the world by hash after each entry near it (SOULS_APPLY_ENTRIES=0).' };
+}
+
 const plainly = (problems) => (problems.length ? problems.map((p) => p.say).join(' ') : 'Nothing is wrong with this home that doctor can see.');
 /** souls#6570: the older homes, after the faults; never among them. */
 const elsewhereOf = (d) => (d.also?.length ? { also: d.also } : {});
@@ -520,15 +530,16 @@ export async function doctorCommand(home, args = [], options = {}) {
   const fix = args.includes('--fix'), at = args.indexOf('--drop');
   const drop = at < 0 ? [] : args.slice(at + 1).filter((a) => !a.startsWith('--')).flatMap((a) => a.split(',')).filter(Boolean);
   if (drop.length && !fix) return { ok: false, code: 'doctor-usage', detail: 'doctor --fix --drop <world> ...: dropping a world is a repair' };
-  // souls#7567: one look at the process table for the older homes and what reap would stop (on Windows each look starts
-  // a PowerShell); an unreadable table is said by each, as before.
-  const list = once(options.list ?? processes);
+  // souls#7567, soul#316: one look at the process table for the older homes, what reap would stop and the away turns'
+  // trees (on Windows each look starts a PowerShell); an unreadable table is said by each, as before.
+  const table = options.table ?? sharedTable(options.exec);
+  const list = once(options.list ?? ((o) => processes({ ...o, table })));
   const before = await diagnose(home, { ...options, list });
-  let reap; try { reap = reapable({ home, ...options, list }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
+  let reap; try { reap = reapable({ home, ...options, list, table }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
   const reaping = reap.daemons?.length || reap.children?.length ? { reap: { ...reap, then: 'reap' } } : {};
-  const client = clientSaid(home);
+  const client = clientSaid(home), copies = copiesSaid(options.env ?? process.env);
   if (!fix) {
-    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(client ? { client } : {}), ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,
+    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(client ? { client } : {}), copies, ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,
       say: plainly(before.problems) + alsoSaid(before),
       ...(before.problems.some((p) => p.repair === 'fix') ? { then: 'doctor --fix' } : {}) };
   }
@@ -539,7 +550,7 @@ export async function doctorCommand(home, args = [], options = {}) {
     chmodSync(join(home, CREDENTIALS), 0o600);
     done.fixed.push({ case: 'credentials-open', did: 'made credentials.json readable by its owner alone' });
   }
-  const after = await diagnose(home, options);
+  const after = await diagnose(home, { ...options, list }); // a repair starts and stops no process: the same table
   after.problems.push(...await startProblems(home, done.fixed, options));
   return { ok: done.refused.length === 0, healthy: !after.problems.length, fixed: done.fixed, ...(done.refused.length ? { refused: done.refused } : {}),
     kept: done.kept, problems: after.problems, worlds: after.worlds, ...(after.notes ? { notes: after.notes } : {}), ...elsewhereOf(after), ...reaping,

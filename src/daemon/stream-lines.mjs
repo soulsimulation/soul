@@ -56,7 +56,7 @@ export function wakeLine(w, { replay = false } = {}) {
  * that call it), `forOf(sequence)` (the message an act of the agent's was sent for, if any), `closed(id)` (the
  * state a message closed with, if it did), `superseded(sequence)` (a newer move or `stop` of this Soul's ended it),
  * `leads(from)` (the speaker leads a thing this Soul holds a role at) and `gathering(from)` (the gathering the speaker
- * shares with this Soul, or null).
+ * shares with this Soul, or null), `newer(sequence)` (the newest act this Soul sent after it, `newerActOf`).
  */
 export function lineOf(e, ctx = {}) {
   switch (e.kind) {
@@ -81,8 +81,8 @@ export function lineOf(e, ctx = {}) {
       const phase = PHASES[e.answer] ?? String(e.answer);
       // souls#7174: not achieved, and not ended by the agent's own newer move or `stop` (`superseded`): its course failed
       const failed = !achievedOf(e.answer, e.reason ?? '-') && !ctx.superseded?.(e.sequence);
-      return { kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
-        ...(failed ? TRY(`receipt ${e.sequence}`) : {}) };
+      return markNewer({ kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
+        ...(failed ? TRY(`receipt ${e.sequence}`) : {}) }, ctx.newer);
     }
     case 'reconnected': return { kind: 'daemon', what: 'reconnected', gap_ms: e.gap_ms ?? null };
     case 'disconnected': return { kind: 'daemon', what: 'disconnected', ...(e.why ? { why: e.why } : {}) };
@@ -109,6 +109,29 @@ export function lineOf(e, ctx = {}) {
         // souls#7903: two offers of a conversation crossed: the one joined, the one taken back
         ...(e.what === 'crossed' ? { left: e.left, note: e.note } : {}), untrusted: true };
   }
+}
+
+/**
+ * soulsimulation/soulsimulation#8310: the newest act sent after act `sequence`, from this Soul's sent acts
+ * (`{sequence, verbs, words?}`; a word said is no act), as `{sequence, act}`: its form as the agent typed it (`stop` for
+ * a cancel). Null when none was. The world's answer does not say what ended an act, so this is what the client knows.
+ */
+export function newerActOf(sent, sequence) {
+  let best = null;
+  for (const r of sent) if (r.sequence > sequence && !r.words && (!best || r.sequence > best.sequence)) best = r;
+  if (!best) return null;
+  const verb = String(best.verbs?.[0] ?? '');
+  return { sequence: best.sequence, act: verb === 'souls:cancel' ? 'stop' : verb.split(':').at(-1) };
+}
+
+/**
+ * soulsimulation/soulsimulation#8310: an act's end read after a newer act went (a listener's line read late, or queued
+ * before it) says so, so it is not told as what the Soul does now: `newer` and a plain `note`. Never dropped.
+ */
+export function markNewer(line, newer) {
+  if (line?.kind !== 'act-end' || line.newer) return line;
+  const n = newer?.(line.sequence);
+  return n ? { ...line, newer: n, note: `\`${n.act}\` (${n.sequence}) was sent after this act: the Soul is not doing this now` } : line;
 }
 
 /** The answer to an offer, by its kind. */

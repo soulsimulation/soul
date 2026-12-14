@@ -149,3 +149,19 @@ test('souls#6441: a long walk answers at once with a listener and its end comes 
   console.log(`a walk of ${walked_s.toFixed(1)} s (told ${a.left_s} s left: the expected end, or the deadline from a world that gives none): the chat held ${early.held_s.toFixed(1)} s with a listener; ` +
     `${alone.held_s.toFixed(1)} s with none, as every walk was held before; the end line came ${got.at - endedAt} ms after the world's answer`);
 });
+
+test('soulsimulation/soulsimulation#8310: an act\'s end read after a newer act went says so, and the newest act\'s end does not', { timeout: 120_000 }, async () => {
+  // A long walk sent with no wait, then a newer walk at once: the first one's end is read by a listener started after both.
+  const first = souls('act', `walk:${named['the chair in the square']}`).answer;
+  assert.equal(first.ok, true, JSON.stringify(first));
+  const second = souls('act', `walk:${named['the square']}`).answer;
+  assert.ok(second.ok === true && second.sequence > first.sequence, JSON.stringify(second));
+  const ends = await waitFor(async () => {
+    const r = await request(runtimeOf(home, soul).socket, { op: 'next', listener: 'w-8310', start: true, take: true, now: true, seconds: 0 }, 15_000);
+    return (r.lines ?? []).some((l) => l.kind === 'act-end' && l.sequence === first.sequence) && r.lines;
+  }, 60_000, 'the first walk\'s end');
+  const end = ends.find((l) => l.kind === 'act-end' && l.sequence === first.sequence);
+  assert.deepEqual(end.newer, { sequence: second.sequence, act: 'walk' }, JSON.stringify(end));
+  assert.match(end.note, /was sent after this act: the Soul is not doing this now/);
+  for (const l of ends.filter((x) => x.kind === 'act-end' && x.sequence === second.sequence)) assert.equal(l.newer, undefined, JSON.stringify(l));
+});

@@ -23,7 +23,9 @@ test('#8261: a sit answered at once gives its own length, and the world\'s limit
   assert.ok(Math.abs(plain.limit_s - 1800) <= 1);
   assert.match(plain.detail, /at the latest/);
   assert.doesNotMatch(plain.detail, /about 1[78]\d\d s/);
-  // a sit that lasts 10 s is not answered early: it is waited for to its end
-  const short = await actEnd(ask(limit), { ok: true, sequence: 7, sent: true, lasts_s: 10 }, { early: true, sleep: async () => {} });
+  // a sit that lasts 10 s is not answered early: it is waited for to its end, on a clock that moves as it sleeps (soul#316:
+  // the real one spun a minute here)
+  let t = Date.now();
+  const short = await actEnd(ask(limit), { ok: true, sequence: 7, sent: true, lasts_s: 10 }, { early: true, now: () => t, sleep: async (ms) => { t += ms; } });
   assert.equal(short.phase, 'done');
 });

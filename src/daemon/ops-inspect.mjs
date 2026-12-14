@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { shownState, STATE_WORDS_NOTE } from './shown.mjs';
-import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
+import { posesOf, rowsOf } from '../brief/copy.mjs';
 import { climbOffers, rowsWithPlaces, waysOf } from '../view/ways.mjs';
 import { related } from './browse.mjs';
 import { nearestIds, offersOf, rowOfId } from '../check/offers.mjs';
@@ -12,14 +12,14 @@ import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
-import { activityTry, handsAt, handTry, moveRoles, selectedTry, takeOf } from './refusal.mjs';
 import { metresFrom } from './reads.mjs';
+import { activityTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
-// functions as they are, and through `daemon` the values it changes (copyVersion).
+// functions as they are, and through `daemon` the version its answers are at (at).
 let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon;
 export function bind(d) {
   ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon } = d);
@@ -39,6 +39,9 @@ export function suggestionFor(r) {
   // Held by an activity, or an activity's own verb: the activity's next step (`refusal.mjs`), not another offer.
   const held = activityTry(r, { rows: rowsOf(copy), logged });
   if (held !== undefined) return held;
+  // soulsimulation#8277: refused for naming no thing: the act on one, never nothing
+  const named = namedTry(r, { nearest: nearestOffering });
+  if (named !== undefined) return named;
   if (!ID.test(target)) return null;
   const t = thingOf(target);
   if (!t.ok) return null;
@@ -80,6 +83,30 @@ export function suggestionFor(r) {
     if (v.verdict !== 'no' && !unknown) unknown = { act: o.act, name: o.name, checked: 'unknown' };
   }
   return unknown;
+}
+
+/** The nearest thing in the copy that offers act `word` (`sit`, `eat`), as `{act, name}`, or null: none offers it, or
+ *  this Soul's body is not placed. Never a Soul's body, nor a thing in another's hand. */
+function nearestOffering(word) {
+  const rows = rowsOf(copy), me = [...rows.values()].find((x) => x.soul === ME), from = me && metresFrom(rows, me.id, { placed: true });
+  if (!from) return null;
+  const near = [...rows.values()].filter((x) => x.soul === undefined && x.id !== me.id).map((x) => [from(x), x]).filter(([d]) => d !== undefined).sort((a, b) => a[0] - b[0]);
+  const kinds = heldKinds();
+  for (const [, x] of near) {
+    const entry = kinds[x.entry ?? x.kind];
+    if (!entry || (x.kind === me.kind)) continue;
+    const o = thingOf(x.id).offers?.find((y) => y.name === word && y.act === `${word}:${x.id}`);
+    if (o && !handsOn(x.id).taken) return { act: o.act, name: x.name };
+  }
+  return null;
+}
+
+/** soulsimulation#8277: what an act whose every alternative names no thing (`listed`) is answered, nothing sent: the
+ *  words and a `try` that names one. */
+export function noneNamed(listed) {
+  const words = [...new Set(listed.map((c) => String(c.verb).replace(/^.*:/, '')))], one = words[0];
+  return { detail: `${words.join(' and ')} name${words.length === 1 ? 's' : ''} no thing, and beside other acts each needs its own: act ${words.map((w) => `${w}:<id>`).join(' ')}`,
+    try: namedTry({ verbs: listed.map((c) => c.verb), target: '', answers: [{ reason: 'move.no-target' }] }, { nearest: nearestOffering }) ?? { command: `find ${one}`, name: 'find', checked: 'unknown' } };
 }
 
 /** The nearest thing in the copy of one of `kinds` (by its kind or the entry it borrows) other than `not`, and not one in
@@ -184,5 +211,5 @@ export async function historyAnswer(req) {
   const num = (v) => (v == null ? undefined : Number(v));
   const get = async (key) => { const r = await fetch(new URL(key, base)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
   const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME });
-  return { ...a, at: sequenceOf(daemon.copyVersion) };
+  return { ...a, at: daemon.at };
 }
