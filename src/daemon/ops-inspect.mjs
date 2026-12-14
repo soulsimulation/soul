@@ -82,15 +82,17 @@ export function suggestionFor(r) {
   return unknown;
 }
 
-/** The nearest thing in the copy of one of `kinds` (by its kind or the entry it borrows) other than `not`, with its take
- *  (`take` or `pick_up` among its offers, else null); null when there is none or this Soul's body is not placed. */
+/** The nearest thing in the copy of one of `kinds` (by its kind or the entry it borrows) other than `not`, and not one in
+ *  a body's hand (this Soul's, or another's), with its take (`take` or `pick_up` among its offers, else null); null when
+ *  there is none or this Soul's body is not placed. */
 function nearestOfKinds(kinds, not) {
   const rows = rowsOf(copy), me = [...rows.values()].find((x) => x.soul === ME), from = me && metresFrom(rows, me.id, { placed: true });
   if (!from) return null;
   const of = (x) => [x.kind, x.entry].some((k) => kinds.includes(String(k ?? '').split('@')[0]));
   let best = null;
   for (const x of rows.values()) {
-    const d = x.id !== not && x.id !== me.id && of(x) ? from(x) : undefined;
+    const up = rows.get(x.parent), held = x.parent === me.id || up?.soul != null || String(up?.kind ?? '').split('@')[0].endsWith(':body');
+    const d = x.id !== not && x.id !== me.id && !held && of(x) ? from(x) : undefined;
     if (d !== undefined && (!best || d < best.d)) best = { id: x.id, d };
   }
   if (!best) return null;

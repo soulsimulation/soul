@@ -131,6 +131,11 @@ test('#8185: a selected thing found missing is found or taken next, never a sibl
   assert.equal(selectedTry(none('eden:pour', box, 'into: a eden:cup in hand or within 20 m: none; next: take one'), KETTLE, { nearest: nowhere }).command, 'find cup');
   // any thing in hand: no kind to find, the world's words say what to do (no sibling unload)
   assert.equal(selectedTry(none('eden:load', box, 'load: a thing in hand: none; next: take one first'), BARROW, { nearest: nowhere }), null);
+  // the ash hearth's clear_ash wants a bucket in the hearth itself (`in: this`): a take would be refused again, so no try
+  const HEARTH = { forms: { clear_ash: { takes: { bucket: { type: 'thing', select: { of: 'things', kind: 'eden:ash_bucket', in: 'this', anchor: 'this', order: 'nearest', rank: 1 } } } }, light: {} } };
+  const bucket = { id: letter, take: { name: 'take', act: `take:${letter}` } };
+  assert.equal(selectedTry(none('eden:clear_ash', box, 'bucket: no eden:ash_bucket in it; next: put one in it first'), HEARTH, { nearest: () => bucket }), null);
+  assert.equal(selectedTry(none('eden:clear_ash', box, 'bucket'), { forms: { clear_ash: { takes: { bucket: { select: { ...HEARTH.forms.clear_ash.takes.bucket.select, in: 'parent' } } } } } }, { nearest: () => bucket }), null, 'beside it, the same');
   // another refusal is not this one's
   assert.equal(selectedTry({ verbs: ['eden:post'], target: box, answers: [{ answer: 'refused', reason: 'out-of-reach', detail: 'x' }] }, POSTBOX, { nearest: nowhere }), undefined);
 });

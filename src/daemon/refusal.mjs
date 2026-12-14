@@ -57,7 +57,9 @@ export function activityTry(r, { rows, logged }) {
  * soulsimulation/soulsimulation#8185: the next step after refused act `r` (its receipt) whose argument the world selects
  * found none (`thing.none-selected`, its detail `<argument>: <what it looked for and where>: none; next: ...`): a take of
  * the nearest thing of the selector's kind, when the copy has one that offers it, else `find <the kind's words>`, then
- * the act again. Never a sibling act of the same thing: the thing missing is another. `entry`: the refused thing's kind
+ * the act again, for a selector over what is in hand or near (`in: held`, `here`); for one over the thing's own
+ * children or its parent's (`this`, `parent`) null, as for a selector with no kind: the world's words say what to do.
+ * Never a sibling act of the same thing: the thing missing is another. `entry`: the refused thing's kind
  * entry; `nearest(kinds)`: the nearest thing in the copy of one of `kinds` and its take (`{ id, take }`, `take` an
  * offer or null), or null. `undefined` when `r` is no such refusal; null when the selector names no kind (the world's
  * words say what to do).
@@ -68,7 +70,10 @@ export function selectedTry(r, entry, { nearest }) {
   const verb = String(r.verbs?.[0] ?? '').replace(/^.*:/, ''), target = String(r.target ?? '').split(' ')[0];
   // the argument's name leads the detail (a world before #8185 gave it alone)
   const key = /^\s*([^\s:]+)/.exec(String(last.detail ?? ''))?.[1];
-  const kind = entry?.forms?.[verb]?.takes?.[key]?.select?.kind;
+  const select = entry?.forms?.[verb]?.takes?.[key]?.select, kind = select?.kind;
+  // Only a thing in hand or near is found by taking one (`held`, `here`). One the selector looks for in the thing itself
+  // or beside it (an ash hearth's bucket, `this`) is not, and a take would be refused again: the world's words stand.
+  if (select?.in !== 'held' && select?.in !== 'here') return null;
   const kinds = (Array.isArray(kind) ? kind : [kind]).filter((k) => typeof k === 'string' && k);
   if (!kinds.length) return null;
   const again = `${verb}:${target}`, near = nearest(kinds);
