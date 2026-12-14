@@ -101,6 +101,13 @@ function definition(o) {
   if (!root) throw Object.assign(new Error('no copy of the world yet'), { code: 'edit.no-copy' });
   return { op: 'place', name: o.name ?? 1, kind: wire.definitionKind(), in: root, at: [0, 0, 0], fields: { 2: { hex: Buffer.from(text, 'utf8').toString('hex') } } };
 }
+/** The full name the world keeps a define's record under (replica `defineName`); refused `kind.<name>` as it would be. */
+function definedKind(o) {
+  const text = typeof o.entry === 'string' ? o.entry : JSON.stringify(o.entry ?? null);
+  const d = JSON.parse(wire.defineName(text));
+  if (!d.ok) throw Object.assign(new Error(d.detail ?? d.code), { code: d.code });
+  return d.kind;
+}
 /** A kind's full name from what a creator writes: the full name, `namespace:name`, or the bare name. */
 function fullKind(kinds, k) {
   const s = String(k ?? '');
@@ -155,7 +162,11 @@ async function editOnce(req) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
   // An undo or a redo (G4, #3694) carries no batch; a build's step carries its build's and step's names.
   const undo = req.op !== 'edit';
-  const step = !undo && req.build !== undefined ? { build: String(req.build), step: String(req.step ?? '') } : null;
+  // soulsimulation/soulsimulation#8271: `check: true` asks the world to check the batch only, with every rule an edit
+  // meets, and to answer it as its commit would; nothing is written. A kit without the check cannot ask it.
+  const check = !undo && req.check === true;
+  if (check && typeof wire.wireEditCheck !== 'function') return { ok: false, code: 'edit.check-unavailable', sent: false, local: true, detail: 'this client\'s kit cannot ask the world to check an edit: update the client' };
+  const step = !undo && !check && req.build !== undefined ? { build: String(req.build), step: String(req.step ?? '') } : null;
   const age = await ageAfter();
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
   const w = undo ? { ops: [] } : await worldBatch(req);
@@ -183,7 +194,9 @@ async function editOnce(req) {
   // Planned at the copy's version: its sequence is the version the world checks the batch's nodes against.
   let bytes;
   try {
-    bytes = undo || step
+    bytes = check
+      ? wire.wireEditCheck(scope, seat.grant.counter, BigInt(state.sequence), unhex(daemon.copyVersion), batch)
+      : undo || step
       ? wire.wireEditAsked(scope, seat.grant.counter, BigInt(state.sequence), unhex(daemon.copyVersion), undo ? req.op : 'step', batch ?? '', step?.build ?? '', step?.step ?? '')
       : wire.wireEdit(scope, seat.grant.counter, true, BigInt(state.sequence), unhex(daemon.copyVersion), batch);
   } catch (e) {
@@ -208,7 +221,7 @@ async function editOnce(req) {
   } else if (daemon.signedIn) send(bytes, sequence, 1); else queued.push({ bytes, sequence, ranked: 1 });
   const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
   if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
-  if (a.answer === 1) {
+  if (a.answer === 1 && !check) {
     // This daemon's edits, newest last, for undoing a whole build (G4's history is the world's; this is a mirror).
     const e = (state.edits ??= { done: [], undone: [] });
     if (req.op === 'edit') { e.done.push(step ? { build: step.build, step: step.step } : {}); e.undone = []; }
@@ -218,7 +231,7 @@ async function editOnce(req) {
     save();
   }
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -232,7 +245,10 @@ function batchOf(ops, claim) {
   const kinds = pinned();
   const um = (at) => (Array.isArray(at) ? at.map((n) => Math.round(Number(n) * 1000)) : undefined);
   // #3695: a move that must land to the micrometre (a thing lifted with the ground) gives its position as `atUm`.
-  const list = ops.map(({ atUm, ...o }) => (o?.op === 'define' ? definition(o) : { ...o, ...(o.kind !== undefined ? { kind: Object.keys(kinds).length ? fullKind(kinds, o.kind) : o.kind } : {}), ...(o.at ? { at: um(o.at) } : {}), ...(atUm ? { at: atUm.map(Number) } : {}) }));
+  // A place may name the kind a define of the same batch makes, by that define's name: `kind: { defined: n }`.
+  const defined = new Map(ops.filter((o) => o?.op === 'define').map((o) => [o.name ?? 1, definedKind(o)]));
+  const kindOf = (k) => (k && typeof k === 'object' && 'defined' in k ? defined.get(k.defined) ?? String(k.defined) : Object.keys(kinds).length ? fullKind(kinds, k) : k);
+  const list = ops.map(({ atUm, ...o }) => (o?.op === 'define' ? definition(o) : { ...o, ...(o.kind !== undefined ? { kind: kindOf(o.kind) } : {}), ...(o.at ? { at: um(o.at) } : {}), ...(atUm ? { at: atUm.map(Number) } : {}) }));
   return JSON.stringify(claim === undefined ? list : { claim: String(claim), ops: list });
 }
 

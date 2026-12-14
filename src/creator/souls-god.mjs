@@ -238,7 +238,10 @@
 //   souls-god.mjs where <x,z|name|id> | clear <x,z|name|id> --size WxD | free WxD --near <x,z|name|id> [--page <url>]
 //                                                the room, areas and nearest things there; whether a footprint is free
 //                                                of things and buildings; the nearest free one (world metres, read from
-//                                                the copy with no browser; --page reads the page drawn here, space.mjs)
+//                                                the copy with no browser; --page reads the page drawn here, space.mjs).
+//                                                free asks the world about each spot as a check-only edit, nothing
+//                                                written, and gives the first it would take (`world: takes`; a spot it
+//                                                refused is in `passed`; `unasked` and `why` when it could not ask)
 //   souls-god.mjs history --at <place> | --thing <id> | --soul <name> [--since <µs>] [--until <µs>]   what happened
 //                                                there, from the world's public history, a day by default (R8c)
 //   souls-god.mjs trace [n]                      the creator's last n commands here (20, at most 200), newest first:
