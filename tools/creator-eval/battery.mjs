@@ -5,7 +5,7 @@
 // `folder`, `agent`): a fresh agent given only the guide and the client, `node ~/souls/soul.mjs god <verb>`.
 //
 //   node tools/creator-eval/battery.mjs --facts <eden facts.json> --out <dir> [--repeats 2] [--briefs cafe,cottage]
-//     [--model sonnet] [--max-turns 40] [--run-usd 2] [--budget-usd 20] [--scripted | --external-driver]
+//     [--model sonnet] [--max-turns 40] [--run-usd 2] [--budget-usd 20] [--scripted | --external-driver] [--arms alone,helpers]
 //
 // The builder is the one live model, run only on the owner's word: `claude -p` through a signed-in seat
 // (SEAT_CONFIG_DIR), as `eval.mjs` runs it, with <dir> outside every checkout; the seat's sign-in is checked before any
@@ -610,6 +610,9 @@ if (isMain(import.meta.url)) {
     if (!seat.ok) refuse(`the seat is not signed in (${seat.detail}): nothing was started`);
   }
   const only = opt('--briefs')?.split(',');
+  // the street's arms, both by default; `--arms alone` keeps one world and two clients (a laptop's limit)
+  const arms = opt('--arms', 'alone,helpers').split(',');
+  if (arms.some((a) => !['alone', 'helpers'].includes(a))) refuse('--arms is alone, helpers or both (alone,helpers)');
   // the eight instructions by default; a helpers' brief (souls#6469) runs when named
   const briefs = BRIEFS.filter((b) => (only ? only.includes(b.id) : !b.helpers));
   if (!existsSync(facts)) refuse(`${facts}: no facts file (node v2/tools/import-eden/export/export.ts in soulsimulation/soulsimulation)`);
@@ -639,7 +642,7 @@ if (isMain(import.meta.url)) {
         write();
       }
       // souls#6469: both arms each repeat, one after the other, on worlds of their own
-      else for (const arm of ['alone', 'helpers']) streets.push(await runStreet(brief, n, arm, o));
+      else for (const arm of arms) streets.push(await runStreet(brief, n, arm, o));
     }
   }
   if (streets.length) {

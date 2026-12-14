@@ -1,0 +1,14 @@
+{
+  "schema": "souls-scene/1",
+  "name": "market-stall",
+  "what": "A market stall of apples: the stall, two crates of apples behind it, a barrel, a sack and a price board out front.",
+  "about": "From Eden's market street (market-stall-1 and its crates, barrel and chalkboard, east of the pavilion). A market stall in the middle, stocked with apples to take, its counter to the front (+z), where a body stands to buy. Two crates of apples behind its west end, a barrel and a sack by its east end, and a chalkboard of prices at the front corner, facing out. Placed along a path it faces the path, so a street of them reads as a market.",
+  "footprint_m": [5, 3.5],
+  "ops": [
+    {"op": "place", "name": "stall", "kind": "eden:market_stall", "in": "spot", "at": [0, 0, -0.3], "title": "Market stall", "aliases": ["stall", "apple stall", "fruit stall"], "what": "A market stall of apples: take one."},
+    {"op": "place", "name": "crate", "kind": "eden:crate", "in": "spot", "at": [-2.0, 0, -0.6], "title": "Crate of apples", "repeat": {"count": 2, "row_m": 0.7, "along": "z"}},
+    {"op": "place", "name": "barrel", "kind": "eden:barrel", "in": "spot", "at": [2.0, 0, -0.9], "title": "Barrel"},
+    {"op": "place", "name": "sack", "kind": "eden:sack", "in": "spot", "at": [2.0, 0, 0.1], "title": "Sack"},
+    {"op": "place", "name": "board", "kind": "eden:chalkboard", "in": "spot", "at": [1.6, 0, 1.2], "title": "Price board", "aliases": ["chalkboard"]}
+  ]
+}
