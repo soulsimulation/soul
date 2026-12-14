@@ -106,12 +106,24 @@ async function fetchCarried(h, id) {
   if (at) await command(h, ['walk', `${Math.round(at[0] * 10) / 10},${Math.round(at[1] * 10) / 10}`, '--wait', '--soul', id]);
 }
 
+/** Where a Soul stands, `[x, z]` in metres; null when its client does not say. */
+const standing = (h, id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true, map: true }).then((st) => st?.map?.me?.at ?? null, () => null);
+
+/** Where each Soul stood at its first sample (soulsimulation/soulsimulation#7611): every later one starts and walks
+ *  there too. Walking about wherever the last sample left it, the ten gathered or spread from one sample to the next, and
+ *  what each was sent of the others differed threefold between two samples to be compared. */
+const spots = new Map();
+async function toSpot(h, id) {
+  if (!spots.has(id)) { const at = await standing(h, id); if (at) spots.set(id, at); return; }
+  const [x, z] = spots.get(id);
+  await command(h, ['walk', `${Math.round(x * 10) / 10},${Math.round(z * 10) / 10}`, '--wait', '--soul', id]);
+}
+
 /** One busy Soul: walks between two points two metres apart and speaks, while `going()`. Carrying (`carried`), it
  *  sets its thing down at the end of each walk and picks it up again: each set-down puts the thing into its parent's
  *  child list mid-list and each pick-up takes it out, what a world's chunk cuts cost a follower. */
 async function busy(h, id, k, going) {
-  const st = await request(runtimeOf(h.home, id).socket, { op: 'status', peek: true, map: true }).catch(() => null);
-  const [mx, mz] = st?.map?.me?.at ?? [k * 2, 0];
+  const [mx, mz] = spots.get(id) ?? await standing(h, id) ?? [k * 2, 0];
   const thing = carried();
   for (let i = 0; going(); i++) {
     const [x, z] = [mx + (i % 2 ? 2 : -2), mz];
@@ -161,6 +173,7 @@ async function sample(h, ids, n, ms, log, busyMost = Infinity, idleMs = null, wh
   for (const x of starts) if (!x.ok) log(`start failed: ${x.why}`);
   const allMs = Date.now() - t0;
   const pids = some.map((id) => pidOf(h, id));
+  await Promise.all(some.map((id) => toSpot(h, id)));
   for (const id of some) await fetchCarried(h, id);
   // Whether the n copies are of one and the same scope: the roots their copies hold (one shared copy could serve all).
   const roots = await Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => JSON.stringify(st?.roots ?? null), () => null)));
@@ -209,9 +222,9 @@ export async function run({ dir, souls, template = 'worlds/templates/eden-distri
     for (const id of ids) await command(h, ['act', 'life:join', '--wait', '--soul', id]);
     log(`${ids.length} Souls in one home`);
     const samples = [];
-    // `arms`: each repeat measures each in turn with the same Souls where they stand (how many a Soul has near it
-    // decides what the world sends it, and differs between worlds): every daemon is started anew with the arm's word.
-    for (let r = 0; r < repeats; r++) for (const n of counts) for (const arm of arms ?? [null]) {
+    // `arms`: each repeat measures each in turn in this one world, every other repeat in the other order; every daemon is
+    // started anew with the arm's word.
+    for (let r = 0; r < repeats; r++) for (const n of counts) for (const arm of arms ? (r % 2 ? arms.toReversed() : arms) : [null]) {
       if (arm !== null) h.env.SOULS_APPLY_ENTRIES = arm;
       if (arm !== null) log(`arm ${arm}, repeat ${r + 1}`);
       samples.push({ repeat: r + 1, apply: (arm ?? process.env.SOULS_APPLY_ENTRIES) !== '0', ...(await sample(h, ids, n, minuteMs, log, busyMost, idleMs, whole)) });
