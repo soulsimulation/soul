@@ -74,7 +74,7 @@ export function hashOf(m, bytes) {
 }
 
 /** The hashes a record names below it: its big fields' (key 0) and its children's or chunks' (field 10). */
-function belowOf(m) {
+export function belowOf(m) {
   const out = [];
   if (Array.isArray(m.get(0))) for (const p of m.get(0)) if (Array.isArray(p) && p[1] instanceof Uint8Array) out.push({ h: hex(p[1]), field: true });
   if (Array.isArray(m.get(10))) for (const c of m.get(10)) if (c instanceof Uint8Array) out.push({ h: hex(c), field: false });
@@ -322,8 +322,8 @@ function putIn(copy, ix, nodes, hashes, extra = new Map()) {
 }
 
 /** The way from a root down to node `id`: `[{ h, id, at, of }]`, each record's hash now, its node's id (null for a
- *  chunk of children), its place in the list of the record above it and how long that list is (a root: its own no
- *  place). Null when the copy does not hold it. */
+ *  chunk of children), its place in the list of the record above it and how long that list is (a root
+ *  has neither). Null when the copy does not hold it. */
 export function pathTo(copy, id) {
   const ix = indexOf(copy);
   ix.fresh();
@@ -360,4 +360,3 @@ export function placeNode(copy, id, bytes, below, hashes) {
   if (!h || !hashes) return { ok: false, why: 'node-not-held' };
   return putIn(copy, ix, new Map([[id, { h, m: decode(bytes) }]]), hashes, below);
 }
-export { belowOf };

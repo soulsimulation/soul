@@ -357,7 +357,7 @@ const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
 const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view stream may use
-const APPLY_HEARING_BUDGET = 32_000; // APPLY: the same: a ceiling, not a spend (one second over 8,000 with ten busy near lowers the level, and nothing is applied until it is raised)
+const APPLY_FULL_BUDGET = 32_000; // APPLY at `full` (measuring only): a ceiling, not a spend
 // souls#7611: the level an applied copy hears at. `sampled` (the default) thins a steady walk to a sample a world second,
 // so a walking body's applied record is up to a second behind the world's and the next compare fetches it; `full`
 // (SOULS_APPLY_LEVEL=full, measuring only) sends every sample, at several times the stream's bytes.
@@ -891,7 +891,7 @@ function hearing() {
   const [s, n] = body.split('-');
   // APPLY: at APPLY_LEVEL (souls#7611: `sampled`, whose thinned samples the compare brings current).
   ws.send(APPLY
-    ? encode(new Map([[30, new Map([[1, [new Map([[2, [unhex(s), BigInt(n)]]])]], [2, APPLY_LEVEL], [3, BigInt(APPLY_HEARING_BUDGET)]])]]))
+    ? encode(new Map([[30, new Map([[1, [new Map([[2, [unhex(s), BigInt(n)]]])]], [2, APPLY_LEVEL], [3, BigInt(APPLY_LEVEL === 1 ? APPLY_FULL_BUDGET : HEARING_BUDGET)]])]]))
     : wire.wireSubscribe(unhex(s), BigInt(n), BigInt(HEARING_BUDGET)));
   ws.hearing = body;
   // A socket's first subscription: items reach it only once the world's view tier has it, which its grant says, and a
@@ -946,9 +946,14 @@ const atNow = () => Math.max(sequenceOf(copyVersion), APPLY && !applyBroken ? ap
 const appliedSeqs = new Set();
 /** Whether the copy holds the change at version `v` (the entry of sequence v − 1). */
 const holds = (v) => sequenceOf(copyVersion) >= v || (APPLY && appliedSeqs.has(v - 1));
+/** What the copy is at, for what is read once per change of it: its version, and how many applies changed it since the
+ *  daemon began (an entry applied changes what the copy holds, not the version its last compare was at). */
+let applies = 0;
+const copyAt = () => (applies ? `${copyVersion}+${applies}` : copyVersion);
 /** K07: the saved copy holds what the copy now names (`r`, an apply's), under the hashes answer the copy took for it. */
 function took(r) {
   if (!r.records) return;
+  applies++;
   for (const [ask, answer] of r.frames) copySaver.took(ask, answer);
   lastHashes = r.hashes;
   copySaver.synced({ hashes: r.hashes, version: copyVersion, cursor: state.cursor, changed: true, held: r.held, heldBytes: r.heldBytes });
@@ -1033,7 +1038,7 @@ function nearAnswer(n, refused, bytes) {
     took(put);
     applied.nearNodes++;
   }
-  nearWanted.clear();
+  for (const id of r.ids) nearWanted.delete(id); // one that came meanwhile has its own (`nearSoon`)
   if (r.nodes.length) {
     const at = Number(r.at[3]);
     appliedSince(copy);
@@ -1307,10 +1312,8 @@ function syncAnswer(sock, n, refused, bytes) {
   turnsSeen();
   if (APPLY) nearSoon();
   // APPLY: the entries at or after the version the hashes are at were applied again (`replayAfter`), so a follow is
-  // behind only when one of them was not, or this Soul's own change is not held yet (its entry still to come). It is
-  // followed again only for a command that waits on it (souls#7611: chasing a lagging seal every 250 ms for each own
-  // change was most of a busy Soul's compares); otherwise the next compare, within APPLY_COMPARE_MS, brings it.
-  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (applyBroken || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST && waiters.length > 0 : followsAgain({ at: atNow(), owed, again }));
+  // behind only when one of them was not, or this Soul's own change is not held yet (its entry still to come).
+  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (applyBroken || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST : followsAgain({ at: atNow(), owed, again }));
   // A waiter is owed the version the newest entry or receipt named when it asked (`need`), not one named since: in a
   // busy world `owed` moves on during every follow, and chasing it held each command until its refresh gave up.
   for (const w of waiters) { if (behind && (APPLY ? applyBroken || !holds(w.need) : sequenceOf(copyVersion) < w.need)) carried.push(w); else w(true); }
@@ -1512,10 +1515,10 @@ function connect() {
         if (changed && APPLY && b !== '-' && !copy.empty()) {
           const v = sequenceOf(b);
           owe(v);
-          // souls#7239: its own entry brings the change. The copy follows only if the stream brought neither it nor any
-          // entry after it soon: an own change the stream did not carry (a `say` is heard, not sent as an entry) waits for
-          // the compare every APPLY_COMPARE_MS, and until then a command asks the world (`refresh`, `holds`).
-          setTimeout(() => { if (!holds(v) && atNow() < v) { followWanted = true; followWhy = 'own'; follow(); } }, APPLY_OWN_MS).unref();
+          // souls#7239: its own entry brings the change. The copy follows only if the stream did not bring it
+          // soon: an own change the stream does not carry (a thing's: it covers bodies alone). Until it does
+          // a command asks the world (`refresh`, `holds`).
+          setTimeout(() => { if (!holds(v)) { followWanted = true; followWhy = 'own'; follow(); } }, APPLY_OWN_MS).unref();
         } else if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
@@ -1754,7 +1757,7 @@ function onEntry(e, raw = null) {
   entrySeq = Math.max(entrySeq, Number(e.sequence));
   // The version after an entry is its sequence and one (`replica::apply`). APPLY: its changes applied instead.
   if (APPLY_AUDIT && raw) heard(raw);
-  if (e.changes > 0) { owe(e.sequence + 1); if (!APPLY || !applyOrHold(raw)) { followWanted = true; followWhy = 'entry'; follow(); } else turnsSoon(); } else if (APPLY && raw) heldAsIs(raw);
+  if (e.changes > 0) { owe(e.sequence + 1); if (!APPLY || !applyOrHold(raw)) { followWanted = true; followWhy = 'entry'; follow(); } else if (raw.get(7)?.some((c) => Number(c.get(1)) !== 7)) turnsSoon(); } else if (APPLY && raw) heldAsIs(raw);
   const actor = e.actor === ME ? soul : e.actor;
   const events = e.events.filter((ev) => ev.name !== SAID);
   // souls#7921: an act of another holder of a thing whose turn this Soul may hold ended: it may have passed the turn
@@ -1815,7 +1818,7 @@ let myLeads = new Map();
 /** souls#8006: the others in this Soul's gatherings (`gatheringsOf`), as `turnsSeen` last read them: a line one of them says wakes it. */
 let myGatherings = new Map();
 function turnsSeen() {
-  turnsVersion = copyVersion;
+  turnsVersion = copyAt();
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
   const roles = roleTurnsHeld(rows, { mine, entryOf });
   const now = new Set([...turnsHeld(rows, { mine, entryOf }), ...roles.keys()]);
@@ -1832,7 +1835,7 @@ function turnsSeen() {
 /** souls#7921: a change the stream applied to the copy is read for turns a moment after it, once for a burst of them. */
 function turnsSoon() {
   if (turnsDue) return;
-  turnsDue = setTimeout(() => { turnsDue = null; if (!syncing && copyVersion !== turnsVersion) turnsSeen(); }, TURNS_SOON_MS);
+  turnsDue = setTimeout(() => { turnsDue = null; if (!syncing && copyAt() !== turnsVersion) turnsSeen(); }, TURNS_SOON_MS);
   turnsDue.unref?.();
 }
 const TURNS_SOON_MS = 100;
@@ -1901,14 +1904,10 @@ function refresh() {
   // ground record is 8 MB fetches it again whenever a body on the ground moves). A creator's edit is planned at the
   // world's version, so a creator's daemon always asks.
   const at = atNow();
-  // souls#7239 (APPLY): a copy the stream keeps, every entry with changes applied since a compare on this socket,
-  // answers at once: the stream is the world's word on what is near, and the compare every APPLY_COMPARE_MS brings the
-  // rest (bodies further than the stream covers, at most that old). An entry not applied, or this Soul's own change
-  // not yet held, asks the world as without the flag.
-  if (APPLY && seat.grant.actor !== 'creator' && signedIn && comparedAt !== null && !applyBroken && streamFull && holds(ownOwed) && (syncing || at >= owed)) {
-    return Promise.resolve(true);
-  }
-  if (seat.grant.actor !== 'creator' && signedIn && confirmedAt !== null && performance.now() - confirmedAt < RECENT_MS && holds(ownOwed) && (syncing || at >= owed)) return Promise.resolve(true);
+  // soulsimulation/soulsimulation#7611, APPLY: the stream's word is on the bodies near alone, so what a command is answered
+  // from was compared within RECENT_MS, as without it; an entry applied since is in it too.
+  const sure = APPLY ? comparedAt : confirmedAt;
+  if (seat.grant.actor !== 'creator' && signedIn && sure !== null && performance.now() - sure < RECENT_MS && holds(ownOwed) && (syncing || at >= owed)) return Promise.resolve(true);
   if (!syncing && (!ws || !signedIn)) return Promise.resolve(false);
   if (!syncing) startSync(ws, 'refresh');
   // It waits for the version owed when it asked (`syncAnswer`), not for one an entry names while it waits.
@@ -1925,7 +1924,7 @@ async function closing(out, f, { now = false, age = null } = {}) {
   const rows = titledRows(rowsOf(copy), heldKinds()), changes = changedBetween(shown, rows);
   shown = rows;
   shownVersion = copyVersion;
-  return { ...out, ...(f ? f(rows, changes) : {}), at: sequenceOf(copyVersion), ...age, changed: changedBlock(changes) };
+  return { ...out, ...(f ? f(rows, changes) : {}), at: atNow(), ...age, changed: changedBlock(changes) };
 }
 
 /** Whether this Soul's body is in a thing whose slots admit bodies (a seat, a bed, a balloon's basket), as the copy has it. */
@@ -2190,7 +2189,7 @@ async function ageAfter({ now = false } = {}) {
  * Souls' changes still come at the copy's age.
  */
 async function readAge(req) {
-  if (req?.fresh === true || sequenceOf(copyVersion) < ownOwed) return ageAfter();
+  if (req?.fresh === true || !holds(ownOwed)) return ageAfter();
   if (!syncing && ws && signedIn) refresh();
   return ageNow();
 }
@@ -3341,7 +3340,7 @@ async function fireEntry(e, now, late, moment = false) {
     let keep, dropped;
     if (moment) {
       const r = ready.get(e.key);
-      ({ keep, dropped } = r?.version === copyVersion ? r : checkOf(e, !syncing && isCurrent(ageNow(), CURRENT_MS)));
+      ({ keep, dropped } = r?.version === copyAt() ? r : checkOf(e, !syncing && isCurrent(ageNow(), CURRENT_MS)));
     } else {
       const candidates = actsOf(e.acts);
       const current = candidates.some((c) => c.form) && isCurrent(await ageAfter(), CURRENT_MS);
@@ -3469,14 +3468,14 @@ function beat() {
   plans.tick();
   filterWakes(now);
   stateWakes();
-  if (signedIn && !syncing && copyVersion !== null && copyVersion !== turnsVersion) turnsSeen();
+  if (signedIn && !syncing && copyVersion !== null && copyAt() !== turnsVersion) turnsSeen();
 }
 
 /** #5892: the calendar items' starts, read from the copy only while an unmarked `item` entry waits, once per version. */
 let itemsRead = { version: null, starts: null };
 function itemsNow(s) {
   if (!scheduleNow().some((e) => e.item && !s.marks[e.key])) return null;
-  if (itemsRead.version !== copyVersion || !itemsRead.starts) itemsRead = { version: copyVersion, starts: itemStarts(calendarItems(copy, kindsHeld(join(home, 'kinds'), copy))) };
+  if (itemsRead.version !== copyAt() || !itemsRead.starts) itemsRead = { version: copyAt(), starts: itemStarts(calendarItems(copy, kindsHeld(join(home, 'kinds'), copy))) };
   return itemsRead.starts;
 }
 
@@ -3515,7 +3514,7 @@ function scheduleWorld(now = Date.now(), off = null) {
   if (prepared === next && isCurrent(ageNow(), CURRENT_MS)) {
     for (const e of scheduleNow()) {
       const k = markKey(e, s.targets[e.key]);
-      if (!s.marks[k] && s.targets[e.key]?.realMs === next && e.acts) ready.set(k, { version: copyVersion, ...checkOf(e, true) });
+      if (!s.marks[k] && s.targets[e.key]?.realMs === next && e.acts) ready.set(k, { version: copyAt(), ...checkOf(e, true) });
     }
   }
   const prepare = () => { prepared = next; refresh(); };
@@ -3554,16 +3553,16 @@ let filterRows = { version: null };
 /** A catalog filter's answer on the copy as it is, read once per copy version; null while the copy is not current. */
 function filterNow(q) {
   if (!signedIn || syncing || copyVersion === null) return null;
-  if (filterRows.version !== copyVersion) {
+  if (filterRows.version !== copyAt()) {
     const rows = rowsWithPlaces(namedRows(rowsOf(copy)), heldKinds());
-    filterRows = { version: copyVersion, rows, me: [...rows.values()].find((r) => r.id === ME || r.soul === ME)?.id ?? null };
+    filterRows = { version: copyAt(), rows, me: [...rows.values()].find((r) => r.id === ME || r.soul === ME)?.id ?? null };
   }
   return filterAnswer(filterRows.rows, q, { me: filterRows.me, kinds: heldKinds() });
 }
 /** Wake rules on a filter fire when its answer changes, looked at once per copy version. */
 let filterSeen = null;
 function filterWakes(now) {
-  if (copyVersion === filterSeen || !wakes.rules.some((r) => r.filter && (r.expiresAt === null || r.expiresAt > now))) return;
+  if (copyAt() === filterSeen || !wakes.rules.some((r) => r.filter && (r.expiresAt === null || r.expiresAt > now))) return;
   let fired = false;
   for (const r of wakes.rules) {
     if (!r.filter || (r.expiresAt !== null && r.expiresAt <= now)) continue;
@@ -3574,7 +3573,7 @@ function filterWakes(now) {
     wakes.fire(r, { rule: r.id, why: r.why ?? 'what a filter finds changed', count: 1, at: now, filter: { found: a.names, count: a.ids.length },
       intention: { words: r.why, setAt: r.setAt }, priority: 'events' }, now);
   }
-  filterSeen = copyVersion;
+  filterSeen = copyAt();
   saveWakesIfChanged();
   if (fired) for (const w of wakers.splice(0)) w();
 }
@@ -3588,7 +3587,7 @@ function filterWakes(now) {
  */
 const stateSeen = { version: null, rows: new Map() }, stateDefs = new WeakMap();
 function stateWakes() {
-  if (!signedIn || syncing || copyVersion === null || copyVersion === stateSeen.version) return;
+  if (!signedIn || syncing || copyVersion === null || copyAt() === stateSeen.version) return;
   const rows = rowsOf(copy), seen = stateSeen.rows, first = stateSeen.version === null, changed = [];
   let things = 0;
   for (const [id, row] of rows) {
@@ -3596,7 +3595,7 @@ function stateWakes() {
     things++;
     if (seen.get(id)?.row !== row) changed.push(row);
   }
-  stateSeen.version = copyVersion;
+  stateSeen.version = copyAt();
   if (!changed.length) return;
   const kinds = heldKinds(), at = sequenceOf(copyVersion);
   const now = Date.now();
@@ -3679,6 +3678,7 @@ function stop(c, said, quit = false) {
 // The values the files below change or read as they are now (their `bind`).
 const daemon = {
   get copyVersion() { return copyVersion; },
+  get at() { return atNow(); },
   get shownVersion() { return shownVersion; },
   get signedIn() { return signedIn; },
   get ws() { return ws; },

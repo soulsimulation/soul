@@ -34,8 +34,8 @@ export class Near {
   stop() { this.job = null; }
 
   /** An answer: null when it is not this fetch's; `{ going: true }`; `{ whole: why }`; `{ early: true }`
-   *  when the world answered from before `need` (its seal lags the stream); or `{ at, nodes: [{ id, bytes,
-   *  below }] }`, each node that differs from the copy's with the records below it the copy does not hold, at the
+   *  when the world answered from before `need` (its seal lags the stream); or `{ at, ids, nodes: [{ id, bytes,
+   *  below }] }`, the ids asked for and each node that differs from the copy's with the records below it the copy does not hold, at the
    *  version `at` (the world's, as it gave it). Over, the fetch is gone. */
   answer(n, refused, bytes) {
     const j = this.job;
@@ -100,6 +100,6 @@ export class Near {
       if (ids.size !== had.size || [...ids].some((id) => !had.has(id))) return end({ whole: 'holds' });
       nodes.push({ id: w.id, bytes: w.below.get(w.h), below: new Map([...w.below].filter(([h]) => h !== w.h && !this.copy.record(h))) });
     }
-    return end({ at: j.at, nodes });
+    return end({ at: j.at, ids: j.walks.map((w) => w.id), nodes });
   }
 }

@@ -209,7 +209,7 @@ for (const n of [3, 150]) {
 test('a fetch of a body that did not change, of one that took or left a thing, and of a list that changed', () => {
   const before = (k) => ({ x: k, f: k, moving: false, ...(k === 1 ? { holds: [[900, 1]] } : {}) });
   const copy = synced(sealed(5, before)), root = rootOf(copy);
-  assert.deepEqual(nearOf(copy, sealed(5, before), [1]), { at: decode(sealed(5, before).answer).get(1), nodes: [], asked: [] });
+  assert.deepEqual(nearOf(copy, sealed(5, before), [1]), { at: decode(sealed(5, before).answer).get(1), ids: [`${hex(SOUL)}-101`], nodes: [], asked: [] });
   assert.equal(nearOf(copy, sealed(5, (k) => ({ ...before(k), holds: k === 1 ? [[900, 1], [901, 1]] : undefined })), [1]).whole, 'holds');
   assert.equal(nearOf(copy, sealed(5, (k) => ({ ...before(k), holds: undefined })), [1]).whole, 'holds');
   assert.equal(nearOf(copy, sealed(6, before), [1]).whole ?? 'same', 'moved');
