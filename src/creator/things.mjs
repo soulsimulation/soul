@@ -14,7 +14,8 @@
 // as a move must keep them (`replica::wasm` `spot_of`). A clone is an import (`genesis.mjs` `importOf`) of a file that
 // holds the copies under new ids, beside the nodes they name: placed parents first, a level an edit, then the links.
 
-import { FORMAT } from './genesis.mjs';
+import { batchValue, FORMAT } from './genesis.mjs';
+import { F_TINT, tintRows } from './recolor.mjs';
 
 /** N1's field numbers (`v2/tools/import-eden`): a shape's outline and line, in the parent's frame, mm. */
 export const F = { OUTLINE: 11, LINE: 16 };
@@ -234,7 +235,9 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
   for (const n of nodes) {
     const k = String(n.kind).split('@')[0];
     if (n.parent === null || n.fields?.[25] !== undefined || /^eden:(room|floor|place|extent)$/.test(k)) continue;
-    if (kind !== undefined && !k.includes(String(kind))) continue;
+    // souls#8147: a kind with its namespace (`eden:bench`) is that kind only, never `eden:bench_seat`; a bare word is
+    // any kind whose name holds it
+    if (kind !== undefined && (String(kind).includes(':') ? k !== String(kind).split('@')[0] : !k.includes(String(kind)))) continue;
     const nm = textOf(n.fields?.[1]);
     if (name !== undefined && !nm.toLowerCase().includes(String(name).toLowerCase())) continue;
     if (under !== undefined && !isUnder(n, under)) continue;
@@ -252,4 +255,55 @@ export function removeOps(nodes, ids) {
   const byId = new Map(nodes.map((n) => [n.id, n])), chosen = new Set(ids);
   const under = (n) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (chosen.has(p.id)) return true; return false; };
   return ids.filter((id) => byId.has(id) && !under(byId.get(id))).map((id) => ({ op: 'remove', node: id }));
+}
+
+// --- souls#8147: one instruction replaces, sets or recolours everything it selects ---------------------------------
+
+/** The most things one `select` changes (`--remove`, `--by`, `--replace`, `--set`, `--recolor`): past it, refused
+ *  `select.too-many` whole, with the count. */
+export const SELECT_MOST = 128;
+
+/** Each of `ids` that is not under another of them (what is under one goes with it). */
+const tops = (byId, ids) => {
+  const chosen = new Set(ids);
+  const under = (n) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (chosen.has(p.id)) return true; return false; };
+  return [...chosen].filter((id) => byId.has(id) && !under(byId.get(id)));
+};
+
+/**
+ * `select ... --replace <kind> [--keep-title]`: the batch that removes each of `ids` on `nodes` (an export of the
+ * copy) and places `kind` at its pose, parent, slot and support, as one edit. `words` (the export's) gives a kept title
+ * its text. A thing with no pose of its own (a shape drawn by its points) is refused `select.replace-shape`.
+ */
+export function replaceOps(nodes, ids, kind, { keepTitle = false, words = {} } = {}) {
+  if (!kind || typeof kind !== 'string') return no('select.flag', '--replace <kind>: the kind each match becomes');
+  const byId = new Map(nodes.map((n) => [n.id, n])), ops = [];
+  let name = 0;
+  for (const id of tops(byId, ids)) {
+    const n = byId.get(id);
+    const shape = [F.OUTLINE, F.LINE].some((f) => Array.isArray(n.fields?.[f]) && n.fields[f].length);
+    if (shape || !n.pose || n.parent === null) return no('select.replace-shape', `${id} (${String(n.kind).split('@')[0]}) is drawn by its points, not placed: narrow the selection with --kind`);
+    const title = keepTitle && n.fields?.[4] !== undefined ? batchValue(n.fields[4], { get: (x) => x }, words) : null;
+    ops.push({ op: 'remove', node: id }, {
+      op: 'place', name: ++name, kind, in: n.parent, atUm: n.pose.at.map(um), orientation: n.pose.orientation.map(um),
+      ...(n.pose.slot !== undefined ? { slot: n.pose.slot } : {}), support: supportOf(n.pose.support),
+      ...(title !== null ? { fields: { 4: title } } : {}),
+    });
+  }
+  return { ops, says: `replaced ${name} with ${kind}` };
+}
+
+/** `select ... --set <field>=<v>`: each of `ids` given each field (`{ name or number: value }`) in one edit; a name
+ *  is made its number by the kind's entry (`state.mjs` stateOps). */
+export function setOps(ids, fields) {
+  const pairs = Object.entries(fields ?? {});
+  if (!pairs.length) return no('select.flag', '--set <field>=<value>: a state name or field number, and its value');
+  return { ops: ids.flatMap((id) => pairs.map(([field, value]) => ({ op: 'set', node: id, field: /^\d+$/.test(field) ? Number(field) : field, value }))), says: `set ${pairs.map(([f, v]) => `${f}=${v}`).join(', ')} on ${ids.length}` };
+}
+
+/** `select ... --recolor '#rrggbb' [--part p]`: each of `ids` tinted (`recolor.mjs`), its other parts' tints kept. */
+export function recolorOps(nodes, ids, colour, part = 'tint:whole') {
+  if (!/^#?[0-9a-f]{6}$/i.test(String(colour ?? ''))) return no('select.flag', "--recolor '#rrggbb' [--part <part>]");
+  const rgb = parseInt(String(colour).replace('#', ''), 16), byId = new Map(nodes.map((n) => [n.id, n]));
+  return { ops: ids.map((id) => ({ op: 'set', node: id, field: F_TINT, value: tintRows(byId.get(id)?.fields?.[F_TINT], part, rgb) })), says: `recoloured ${ids.length} ${'#' + rgb.toString(16).padStart(6, '0')}` };
 }

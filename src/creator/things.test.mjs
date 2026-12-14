@@ -117,3 +117,66 @@ test('souls#8059: place --at x,z stands on the ground there; x,y,z as before; he
   assert.equal(creatorPageText('place'), creatorPageText('furnish'));
   assert.match(creatorPageText('place'), /place <kind> --at x,z/);
 });
+
+// souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit.
+test('souls#8147: select --replace swaps 12 benches for logs in one batch, each at its pose, parent, slot and support', async () => {
+  const { replaceOps, selectOf, SELECT_MOST } = await import('./things.mjs');
+  const q = [1 << 29, 0, 930_011_191, 0];
+  const park = [
+    nodes[0], nodes[1],
+    ...Array.from({ length: 12 }, (_, i) => ({ id: `b${i}`, kind: 'eden:bench@1', parent: 'g', fields: i === 0 ? { 4: { map: [[21, { id: 'w1' }]] } } : {}, pose: pose([i * 3_000_000, 1_000, 0], { orientation: q }) })),
+    { id: 's', kind: 'eden:bench_seat@1', parent: 'g', fields: {}, pose: pose([0, 0, 9_000_000]) },
+    { id: 'h', kind: 'eden:hall@1', parent: 'g', fields: {}, pose: pose([90_000_000, 0, 0]) },
+    { id: 'pew', kind: 'eden:bench@1', parent: 'h', fields: {}, pose: pose([0, 0, 0], { slot: 2, support: { which: 2 } }) },
+  ];
+  const benches = selectOf(park, { kind: 'eden:bench', area: [-1, -1, 40, 1] }).map((r) => r.id);
+  assert.equal(benches.length, 12, 'eden:bench is that kind: the bench_seat is not taken');
+  assert.deepEqual(selectOf(park, { kind: 'bench' }).map((r) => r.id).length, 14, 'a bare word is any kind that holds it');
+  const out = replaceOps(park, benches, 'eden:log');
+  assert.equal(out.ops.length, 24, 'a remove and a place each: one edit');
+  assert.deepEqual(out.ops.slice(0, 2), [{ op: 'remove', node: 'b0' }, { op: 'place', name: 1, kind: 'eden:log', in: 'g', atUm: [0, 1_000, 0], orientation: q, support: { which: 1, node: 'g', height: 0 } }]);
+  assert.deepEqual(out.ops.filter((o) => o.op === 'place').map((o) => o.name), Array.from({ length: 12 }, (_, i) => i + 1));
+  assert.equal(out.says, 'replaced 12 with eden:log');
+  // A seat in a slot keeps its slot; a title is kept when asked, as words.
+  assert.deepEqual(replaceOps(park, ['pew'], 'eden:log').ops[1], { op: 'place', name: 1, kind: 'eden:log', in: 'h', atUm: [0, 0, 0], orientation: [1_000_000, 0, 0, 0], slot: 2, support: { which: 2 } });
+  assert.deepEqual(replaceOps(park, ['b0'], 'eden:log', { keepTitle: true, words: { w1: 'the old bench' } }).ops[1].fields, { 4: { words: 'the old bench' } });
+  assert.equal(replaceOps(park, ['b0'], 'eden:log').ops[1].fields, undefined, 'no title unless asked');
+  // What is under another match goes with it; a shape is not replaced.
+  assert.equal(replaceOps(park, ['h', 'pew'], 'eden:log').ops.length, 2);
+  assert.equal(replaceOps(nodes, ['p'], 'eden:log').code, 'select.replace-shape');
+  assert.equal(SELECT_MOST, 128);
+});
+
+test('souls#8147: select --set lit=true on 20 lamps is 20 sets by the kind\'s state number; --recolor keeps other parts', async () => {
+  const { setOps, recolorOps } = await import('./things.mjs');
+  const { stateOps } = await import('./state.mjs');
+  const lamps = Array.from({ length: 20 }, (_, i) => `l${i}`);
+  const entries = { 'eden:candle': { kind: 'eden:candle', state: { lit: { n: 28, type: 'bool' } } } };
+  const out = setOps(lamps, { lit: true });
+  assert.equal(out.ops.length, 20);
+  const sent = stateOps(out.ops, entries, () => 'eden:candle@abc');
+  assert.deepEqual(sent[0], { op: 'set', node: 'l0', field: 28, value: true });
+  assert.ok(sent.every((o) => o.field === 28 && o.value === true));
+  assert.throws(() => stateOps(setOps(['l0'], { lot: true }).ops, entries, () => 'eden:candle'), (e) => e.code === 'state.unknown');
+  assert.deepEqual(setOps(['l0'], { 29: 1 }).ops, [{ op: 'set', node: 'l0', field: 29, value: 1 }]);
+  assert.equal(setOps(['l0'], {}).code, 'select.flag');
+  const painted = [{ id: 'c', kind: 'eden:chair', parent: 'g', fields: { 145: [['part:legs', 0x111111], ['tint:whole', 0x222222]] } }, { id: 'd', kind: 'eden:chair', parent: 'g', fields: {} }];
+  const tinted = recolorOps(painted, ['c', 'd'], '#8b5a2b');
+  assert.deepEqual(tinted.ops, [
+    { op: 'set', node: 'c', field: 145, value: [['tint:whole', 0x8b5a2b], ['part:legs', 0x111111]] },
+    { op: 'set', node: 'd', field: 145, value: [['tint:whole', 0x8b5a2b]] },
+  ]);
+  assert.deepEqual(recolorOps(painted, ['d'], '8b5a2b', 'part:seat').ops[0].value, [['part:seat', 0x8b5a2b]]);
+  assert.equal(recolorOps(painted, ['d'], 'brown').code, 'select.flag');
+});
+
+test('souls#8147: select\'s --replace, --set, --recolor and --part as the daemon reads them; help batches shows all three', async () => {
+  const { requestOf } = await import('./souls-god.mjs');
+  assert.deepEqual(requestOf(['select', '--kind', 'eden:bench', '--area', '-42,95,32,134', '--replace', 'eden:log', '--keep-title']).req, { op: 'edit', world: { verb: 'select', keepTitle: true, replace: 'eden:log', kind: 'eden:bench', area: '-42,95,32,134' } });
+  assert.deepEqual(requestOf(['select', '--kind', 'eden:candle', '--set', 'lit=true', '--set', 'level=3']).req.world.set, { lit: true, level: 3 });
+  assert.deepEqual(requestOf(['select', '--in', 'aa-1', '--recolor', '#8b5a2b', '--part', 'Seat']).req.world, { verb: 'select', recolor: '#8b5a2b', part: 'part:seat', in: 'aa-1' });
+  assert.throws(() => requestOf(['select', '--kind', 'x', '--part', 'seat']), (e) => e.code === 'usage');
+  assert.throws(() => requestOf(['select', '--kind', 'x', '--keep-title']), (e) => e.code === 'usage');
+  const page = creatorPageText('batches');
+  for (const flag of ['--replace eden:log', '--set lit=true', "--recolor '#8b5a2b'", 'at most 128']) assert.ok(page.includes(flag), flag);
+});
