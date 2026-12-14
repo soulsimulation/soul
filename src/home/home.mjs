@@ -129,6 +129,19 @@ export function soulsWithTokens(root) {
     .map(([id]) => id);
 }
 
+/**
+ * soulsimulation/soulsimulation#8102: a pairing that takes a home from one Soul to two makes the one already here the
+ * home's default in `config` (the caller writes it), unless a default is set, so a chat that ran it with no `--soul`
+ * keeps running it. Call it before the new Soul's token is kept. Returns that Soul's id, or null when nothing changed.
+ */
+export function firstStaysDefault(root, config, id) {
+  if (config.default || !id.startsWith('s_')) return null;
+  const others = soulsWithTokens(root).filter((s) => s.startsWith('s_') && s !== id);
+  if (others.length !== 1) return null;
+  config.default = others[0];
+  return others[0];
+}
+
 /** The worlds (this home's keys) where Soul `soul` holds a token. The tokens themselves are not returned. */
 export function worldsOf(root, soul) {
   const worlds = readJson(join(root, CREDENTIALS)).souls?.[soul] ?? {};

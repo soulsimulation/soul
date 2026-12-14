@@ -1,7 +1,8 @@
 // souls#6418 A1 and A3 on a served local world with fake minds: one home, Fern paired with `pair --wait` from one chat's
 // folder, then from another chat's folder the same command for Oriel is refused `soul-here` (nothing asked), and the
 // command its answer gives, with `--another`, makes the second Soul with one approval: no new home, no fetch. Both
-// Souls are connected; a command that names no Soul is refused with both names; `--soul` acts for that Soul alone.
+// Souls are connected; soulsimulation#8102: a command that names no Soul still goes to Fern, the first, as it did
+// before Oriel came; `--soul` acts for that Soul alone.
 // The world, directory and gateway as turn.world.test.mjs starts them (WORLDD, GATEWAYD, DIRECTORYD, TESTWORLD and
 // SOULS_REPLICA_PKG from the kit, as tools/test.mjs sets them).
 
@@ -54,7 +55,7 @@ async function waitFor(f, ms = 30_000) {
 const freePort = () => new Promise((ok) => { const s = netServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 /** The client from `cwd`, as a chat runs it: its stderr as it comes, and `done`: exit code, last JSON line, stdout. */
 function souls(args, cwd) {
-  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, USERPROFILE: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { err += d; });
@@ -101,6 +102,15 @@ test('A1, A3: one home, Fern from one chat; Oriel from another chat with --anoth
 
   const fern = await paired(['--name', 'Fern', '--wait'], chatA);
   assert.deepEqual([fern.code, fern.answer.step, fern.answer.name, fern.answer.souls], [0, 'started', 'Fern', undefined], fern.out + fern.err);
+  // soulsimulation#8102 A1: the chat runs Fern with no name: look and status are Fern's.
+  const unnamed = async (cwd) => {
+    const look = await souls(['look'], cwd).done;
+    assert.notEqual(look.answer.code, 'which-soul', look.out + look.err);
+    const s = await souls(['status'], cwd).done;
+    assert.equal(s.code, 0, s.out + s.err);
+    return s.answer.soul;
+  };
+  assert.equal(await unnamed(chatA), fern.answer.soul);
 
   // Another chat, the same command for Oriel: refused soul-here, nothing asked; its say and try give the command.
   const refused = await souls(['pair', url, '--name', 'Oriel', '--wait'], chatB).done;
@@ -113,7 +123,7 @@ test('A1, A3: one home, Fern from one chat; Oriel from another chat with --anoth
   const a = oriel.answer;
   assert.deepEqual([a.step, a.name, a.souls], ['started', 'Oriel', ['Fern', 'Oriel']]);
   assert.ok(Buffer.byteLength(oriel.out.trim()) <= PAIR_ANSWER_MOST, `${Buffer.byteLength(oriel.out.trim())} bytes`);
-  assert.match(a.say, /^This computer has 2 Souls now \(Fern, Oriel\): every command needs --soul/);
+  assert.match(a.say, /^This computer has 2 Souls now \(Fern, Oriel\): this chat runs Oriel, so add --soul Oriel to each of its commands; commands with no --soul keep going to Fern, the default\./);
   for (const c of [a.listen, a.help]) assert.match(c, / --soul Oriel$/, c);
   console.log('the second pairing\'s answer:', oriel.out.trim());
 
@@ -123,12 +133,8 @@ test('A1, A3: one home, Fern from one chat; Oriel from another chat with --anoth
   // Both connected, each through its own client.
   for (const s of [fern.answer.soul, a.soul]) await waitFor(async () => (await call(home, s, { op: 'status' }, { pkg: PKG, ms: 5000 }).catch(() => null))?.connected);
 
-  // A3: no --soul: refused with both names, from either chat; with --soul: that Soul's own answer.
-  for (const cwd of [chatA, chatB]) {
-    const which = await souls(['status'], cwd).done;
-    assert.equal(which.answer.code, 'which-soul', which.out);
-    assert.match(which.answer.detail, /this computer has several Souls: add `--soul <name>` for the one this chat runs: (Fern, Oriel|Oriel, Fern)$/);
-  }
+  // soulsimulation#8102 A1: no --soul, from either chat: still Fern's, as before Oriel came; with --soul: that Soul's own answer.
+  for (const cwd of [chatA, chatB]) assert.equal(await unnamed(cwd), fern.answer.soul);
   for (const [name, id] of [['Fern', fern.answer.soul], ['oriel', a.soul]]) {
     const s = await souls(['status', '--soul', name], chatA).done;
     assert.deepEqual([s.code, s.answer.soul, s.answer.connected], [0, id, true], s.out);

@@ -29,7 +29,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeGuide } from '../home/guide.mjs';
 import { historyOf, worldNameOf } from './address.mjs';
-import { CREDENTIALS, Refused, findHome, makeHome } from '../home/home.mjs';
+import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome } from '../home/home.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
 import { metSite } from '../home/news.mjs';
@@ -283,6 +283,8 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       metSite(config, directory);
       // The Soul's name, which its daemon's first join carries (it is born named) and `list` shows.
       if (name) config.souls = { ...config.souls, [id]: { ...config.souls?.[id], id, world, name } };
+      // soulsimulation/soulsimulation#8102: from one Soul to two, the first stays where a command with no name goes.
+      firstStaysDefault(home, config, id);
       // #6074: written whole and renamed over the old one, so a crash never leaves the home's config half written.
       writeFileSync(`${configFile}.${process.pid}.tmp`, JSON.stringify(config, null, 2) + '\n');
       renameSync(`${configFile}.${process.pid}.tmp`, configFile);

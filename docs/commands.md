@@ -58,7 +58,7 @@ How to read a row:
 | `converse` | `converse start <name\|id> "<text>" [--private]` \| `converse accept\|decline\|leave <conversation id>` \| `converse say <conversation id> "<text>" [--private]` \| `converse list` | `basis`, `conversations` | help talk | 0.1.0 |
 | `daemons` | `daemons` | `daemons`, `orphanTurns`, `then`, `note` | none | 0.1.0 |
 | `dashboard` | `dashboard [--json\|--serve]` | `url`, `pid`, `note`, `souls`, `worlds`, `accounts`, `automation` | help account | 0.1.0 |
-| `default` | `default <Soul id or name>` | `default` | help away-setup | 0.1.0 |
+| `default` | `default <Soul id or name>` \| `default none`; pairing a second Soul makes the first the default | `default` | help away-setup | 0.1.0 |
 | `digest` | `digest [--since <time>] [--refs]` | `soul`, `since`, `until`, `words`, `lines`, `text` | none | 0.1.0 |
 | `direct` | `direct <Soul\|all> "<words>"` \| `direct <Soul> [--done <n>\|--clear]` | `kept`, `note`, `file`, `souls` | help director | 0.1.0 |
 | `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`; `owner-notes`: a line of `~/.souls/owner.md` that runs a command this client no longer answers, with `line`, `command`, `say`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
