@@ -262,7 +262,7 @@ async function deliver(h, label) {
     try { return await request(rt.socket, req, 60_000); } finally {
       clearInterval(tick);
       const ms = Date.now() - t0;
-      console.log(`PROBE ${label} ${req.op} ${ms} ms, test loop lag ${Math.max(lag, Date.now() - last - 50)} ms`);
+      console.log(`PROBE ${new Date(t0).toISOString()} ${label} ${req.op} ${ms} ms, test loop lag ${Math.max(lag, Date.now() - last - 50)} ms`);
       if (ms > 1000) console.log(`PROBE-SLOW at ${new Date(t0).toISOString()} ` + readFileSync(rt.log, 'utf8').split('\n').slice(-14).join(' || '));
     }
   };
@@ -319,9 +319,12 @@ async function settle(h, version, label, act, { skill, served = false } = {}) {
   assert.deepEqual(kids, [], 'the listener moved in its own process: no child runs it again');
   const said = lines(h.listener).slice(before).filter((l) => l.kind === 'update');
   assert.deepEqual(said.map((l) => l.to), [version], `one update line for ${version}: ${JSON.stringify(said)}`);
+  const ended = () => waitFor(() => !existsSync(join(h.home, 'upgrade', 'auto.lock')), 10_000, 'the installer ended');
+  const tl = Date.now(), held = existsSync(join(h.home, 'upgrade', 'auto.lock'));
+  if (process.env.PROBE_FIRST === '1') await ended();
+  console.log(`PROBE lock held ${held}, waited ${Date.now() - tl} ms`);
   await deliver(h, label);
-  // The auto-installer has ended and the record says it.
-  await waitFor(() => !existsSync(join(h.home, 'upgrade', 'auto.lock')), 10_000, 'the installer ended');
+  await ended();
   if (served) {
     // souls#7190, what drives the move: the home's own check saw the build (its world's `/v1/config` answered it), then
     // one install fetched it, after that answer, and went through at its first try: its record says nothing waited
