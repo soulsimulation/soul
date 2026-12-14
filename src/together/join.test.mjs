@@ -1670,3 +1670,18 @@ test('souls#7977: an act on a role\'s own enter form is answered as join answers
   }
   if (GAMES_7921[0]) assert.equal(rolesOf(GAMES_7921[0].entry()).find((r) => r.role === 'black').enter, 'play_black');
 });
+
+test('#8306: holdsPlaceAt reads a held role at a thing, or membership of an activity, from the copy alone', async () => {
+  const { holdsPlaceAt } = await import('./join.mjs');
+  const entry = { roles: { dj: { need: 'required' }, dancer: { need: 'optional' } }, links: { dj: { n: 1 }, dancer: { n: 2 } },
+    forms: { play: { who: 'anyone', effects: [{ change: 'link', link: 'dj', from: 'actor' }] }, stop: { who: { link: 'dj' }, effects: [{ change: 'unlink', link: 'dj', from: 'actor' }] } } };
+  const me = 'b-me', other = 'b-other', rows = new Map([
+    ['hall', { id: 'hall', kind: 'x:hall', linked: { 'x:dj': [me], 'x:dancer': [other] } }],
+    ['pair', { id: 'pair', kind: 'souls:handshake_activity', members: [{ body: other }, { body: me }] }],
+  ]);
+  const entryOf = () => entry;
+  assert.equal(holdsPlaceAt(rows, 'hall', [me], entryOf), true, 'the DJ');
+  assert.equal(holdsPlaceAt(rows, 'hall', ['b-third'], entryOf), false, 'no role there');
+  assert.equal(holdsPlaceAt(rows, 'pair', [me], entryOf), true, 'a member');
+  assert.equal(holdsPlaceAt(rows, 'gone', [me], entryOf), false, 'a thing not in the copy');
+});

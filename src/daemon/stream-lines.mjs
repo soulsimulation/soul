@@ -93,7 +93,9 @@ export function lineOf(e, ctx = {}) {
     case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
     // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)
     case 'activity': return { kind: 'member', what: e.what, activity: e.activity, ...(e.who ? { who: e.who } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true,
-      ...(e.what === 'ended' || e.what === 'expired' ? TRY(e.next ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
+      ...(e.what === 'ended' || e.what === 'expired' ? TRY(e.next ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}),
+      // #8306: the world could not let this Soul out at an end: it leaves by its own turn
+      ...(e.what === 'not-released' ? TRY(`leave ${e.activity}`) : {}) };
     // souls#7976: the lead of a thing this Soul holds a role at began it (a talk's speaker took the lectern) or acted on it
     case 'lead': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), lead: e.role, untrusted: true,
       ...TRY(e.what === 'started' ? `it has begun: \`look\`, then follow it; to go, \`leave ${e.thing}\`` : e.what === 'stopped' ? `its ${e.role} let go: \`look\`; to go, \`leave ${e.thing}\`` : `\`look ${e.thing}\` for what it shows now, then follow it, or end the turn`) };

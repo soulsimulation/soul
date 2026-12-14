@@ -215,7 +215,7 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
@@ -1720,7 +1720,8 @@ function onEntry(e, raw = null) {
       const was = n?.from ? logged.findLast((x) => (x.what === 'offered' ? x.offer : x.what === 'invited' ? x.conversation : null) === n.conversation) : null;
       if (n) note({ ...n, ...((n.what === 'declined' || n.what === 'lapsed') && !n.from && ev.fields?.[3] !== undefined ? { who: ev.fields[3] } : {}), ...(was ? { word: was.kind === 'together' ? was.touch : was.kind } : {}), sequence: e.sequence });
     }
-    for (const n of memberNotes(e, mine)) note({ ...n, sequence: e.sequence });
+    const kinds = heldKinds(), holds = (id) => holdsPlaceAt(rows, id, mine, (r) => kinds[r.entry ?? r.kind]);
+    for (const n of memberNotes(e, mine, holds)) note({ ...n, sequence: e.sequence });
     if (offers.length) mendCrossings();
   }
   if (events.length) remember([{ sequence: e.sequence, at: e.at, actor, events }]);

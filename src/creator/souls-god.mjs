@@ -853,8 +853,14 @@ export function eventOps({ into, words, start, minutes = 60, at, place }) {
  * souls#7997: a notice for a place with no `--at` stands beside that place, at the nearest free spot `--near` finds
  * (clear of every thing's footprint), never at the parent's origin, where it stood across a floor's exits or through a
  * table. With `--at`, or no place, the spot is as given.
+ *
+ * #8306: it is the link that ties the event to its place, so a place ringed by other things (a dance floor in a full
+ * hall) still takes one: the search goes out to EVENT_NEAR_M, the nearest free spot first. The notice is a solid board
+ * a Soul can trip on, so it stands on free ground, never on the thing itself (souls#7973: one on a dance floor stood
+ * across every way off it).
  */
-export const eventRelation = ({ place, at }) => (place !== undefined && !at ? { near: place } : null);
+export const EVENT_NEAR_M = 10;
+export const eventRelation = ({ place, at }) => (place !== undefined && !at ? { near: place, dist: EVENT_NEAR_M } : null);
 
 /** souls#6483: the most parts one programme file holds. */
 export const PROGRAMME_PARTS_MOST = 12;

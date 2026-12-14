@@ -48,7 +48,13 @@ test('a carry set down tells each carrier why, the load by name; a decline is na
   assert.equal(memberNotes(entry('souls:activity-ended', { 1: dance, 2: 'souls:thing-gone' }, { node: meBody }), mine)[0].next, undefined, 'no command named, none said');
   // souls#7911: an entry's end the world could not let a member out at names why, the exit's refusal.
   assert.deepEqual(memberNotes(entry('souls:not-released', { 1: dance, 2: 'souls:need-unmet', 5: crew }, { actor: null, node: meBody }), mine),
-    [{ kind: 'activity', what: 'not-released', activity: dance, why: 'need-unmet' }]);
+    [{ kind: 'activity', what: 'not-released', activity: dance, why: 'need-unmet', next: `it is over and you still hold your place: \`leave ${dance}\`` }]);
+  // #8306: an entry's end tells each holder; one that still holds its place there as it is told is told to leave
+  // (the world's `not-released` may never come: its exit ran, or an older world); one already out is not.
+  const ended = entry('souls:activity-ended', { 1: dance, 2: 'souls:entry-ended', 4: ['eden:dj'], 5: crew }, { actor: null, node: meBody });
+  assert.equal(memberNotes(ended, mine, (a) => a === dance)[0].next, `it is over: \`leave ${dance}\``, 'still holding: leave');
+  assert.equal(memberNotes(ended, mine, () => false)[0].next, undefined, 'let out already: no leave');
+  assert.equal(memberNotes(ended, mine)[0].next, undefined, 'none said whether it holds: no leave');
   // Who declined comes as the event's list (field 3), CBOR in hex as `wireEntry` gives a list: here [[scope, 4]].
   const list = Buffer.concat([Buffer.from([0x81, 0x82, 0x50]), Buffer.from('ab'.repeat(16), 'hex'), Buffer.from([0x04])]).toString('hex');
   const declined = { kind: 'conversation', what: 'declined', conversation: dance, who: list };

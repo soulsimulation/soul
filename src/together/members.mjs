@@ -51,9 +51,10 @@ export const leaveOf = (word, id) => `leave ${id}`;
 /**
  * The member events of an entry (`wireEntry`'s JSON) as raw notes for `wait`, ids unnamed: `{kind: "activity", what,
  * activity, who?, why?, load?}`. `mine`: the ids that are this Soul (its Soul's, its body's). Its own join is left out
- * (its accept's receipt says it); a leave that removes the activity is its end.
+ * (its accept's receipt says it); a leave that removes the activity is its end. `holds(id)`: whether this Soul holds a
+ * place at `id` now (#8306).
  */
-export function memberNotes(entry, mine) {
+export function memberNotes(entry, mine, holds = () => false) {
   const out = [];
   for (const ev of entry.events ?? []) {
     let what = MEMBER_EVENTS[ev.name];
@@ -71,6 +72,12 @@ export function memberNotes(entry, mine) {
       // souls#6929: an activity the world says is over names the one command each member sends next (field 3,
       // `souls:leave`): its leave of the thing in field 1.
       ...(what === 'ended' && local(f[3] ?? '') === 'leave' ? { next: `it is over: \`leave ${activity}\`` } : {}),
+      // #8306: the end of a timed thing tied to where it is held (field 2 `souls:entry-ended`): the world lets each
+      // holder out by its role's own exit; one that still holds its place there as it is told is told to leave.
+      ...(what === 'ended' && local(f[2] ?? '') === 'entry-ended' && holds(activity) ? { next: `it is over: \`leave ${activity}\`` } : {}),
+      // #8306: the world could not let this Soul out at that end (field 2 why): it still holds its place, and leaves
+      // by its own `leave`.
+      ...(what === 'not-released' ? { next: `it is over and you still hold your place: \`leave ${activity}\`` } : {}),
       // #5412: the step the crew is ready for (`carry:lift`, `part:take`, `part:unseat`)
       ...(what === 'ready' && typeof f[3] === 'string' ? { step: f[3] } : {}),
     });

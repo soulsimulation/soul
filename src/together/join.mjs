@@ -495,6 +495,15 @@ export function turnText(t, thing) {
 /** The bodies that hold `role` of a thing: its links of that name in the copy (`../brief/copy.mjs` `linked`). */
 const holdersOf = (row, role) => Object.entries(row?.linked ?? {}).filter(([k]) => local(k) === role).flatMap(([, v]) => v);
 
+/** #8306: whether this Soul (`mine`: its Soul's and its body's ids) holds a place at `id` now: a member of an activity,
+ *  or a holder of a role its thing's entry (`entryOf(row)`) declares. */
+export function holdsPlaceAt(rows, id, mine, entryOf) {
+  const row = rows.get(id);
+  if (!row) return false;
+  if (row.members) return row.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
+  return rolesOf(entryOf(row)).some((r) => holdersOf(row, r.role).some((b) => mine.includes(b)));
+}
+
 /** souls#6483: a thing's lead role (the first role it cannot run without: `required`, or `replaceable`) and who holds
  *  it, or null when its entry has no such role. Held, the activity there has started. */
 export function leadOf(row, entry) {
