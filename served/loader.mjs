@@ -102,7 +102,7 @@ function theirFolder(folder) {
   const onDisk = names.includes(name) ? name : names.find((n) => n.toLowerCase() === name.toLowerCase()) ?? name;
   if (onDisk === 'souls' && inside.every((n) => CLIENT_FILES.test(n))) return null;
   const shown = (n) => dirname(folder) === real(homedir()) ? ['~', n].join('/') : join(dirname(folder), n);
-  return { code: 'home-folder-taken', detail: `${shown(onDisk)} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into ${shown('.souls')}, and run it from there.` };
+  return { code: 'home-folder-taken', detail: `${shown(onDisk)} is a folder of your own, not the Soul client's, so it writes nothing in it: move soul.mjs out of it into ${shown('.souls')}, and run it from there.` };
 }
 
 const num = (v) => v.split('.').map(Number);

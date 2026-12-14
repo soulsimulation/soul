@@ -271,7 +271,7 @@ test('souls#6841: `cast up` from any folder installs the client from its world, 
 });
 
 /** souls#7061: the refusal, naming the person's folder as it is named on the disk. */
-const takenSaid = (name) => `~/${name} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into ~/.souls, and run it from there.`;
+const takenSaid = (name) => `~/${name} is a folder of your own, not the Soul client's, so it writes nothing in it: move soul.mjs out of it into ~/.souls, and run it from there.`;
 
 test('souls#7061: a ~/souls that is a folder of the person\'s own (named Souls, on a disk that ignores case) is refused, nothing written in it; a new folder works', async () => {
   const home = machine('taken'), any = folder(dir, 'taken-anywhere');

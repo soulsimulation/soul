@@ -3,7 +3,7 @@
   "owner": {
     "name": "Souls"
   },
-  "description": "The Souls client's plugin for Claude Code and Codex.",
+  "description": "The Soul client's plugin for Claude Code and Codex.",
   "plugins": [
     {
       "name": "souls",
