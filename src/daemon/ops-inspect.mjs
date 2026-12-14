@@ -12,7 +12,8 @@ import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
-import { activityTry, moveRoles } from './refusal.mjs';
+import { activityTry, moveRoles, selectedTry } from './refusal.mjs';
+import { metresFrom } from './reads.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -56,6 +57,9 @@ export function suggestionFor(r) {
   // with no seat named, and the world gives the first free one.
   if (r.answers.at(-1)?.reason === 'thing-reserved') return { act: again, name: verb, checked: 'unknown', why: 'held by another Soul\'s act: wait until it is free, then send it again' };
   if (r.answers.at(-1)?.reason === 'place-taken') return { act: again, name: verb, checked: 'unknown', why: 'that place is taken: send it with no place named and the world gives a free one' };
+  // #8185: the thing the form selects (a letter to post) is missing: a take of the nearest of its kind, or a find of it
+  const selected = selectedTry(r, t.entry, { nearest: (kinds) => nearestOfKinds(kinds, target) });
+  if (selected !== undefined) return selected;
   // souls#7920: a refused move on a thing with roles suggests the join when this Soul holds none of them, and never
   // an act of a role it does not hold (a dancer's walk to the floor is not pointed at the deck)
   const roles = moveRoles(r, t.row, t.entry, { mine: mineIn(rowsOf(copy)) });
@@ -74,6 +78,22 @@ export function suggestionFor(r) {
     if (v.verdict !== 'no' && !unknown) unknown = { act: o.act, name: o.name, checked: 'unknown' };
   }
   return unknown;
+}
+
+/** The nearest thing in the copy of one of `kinds` (by its kind or the entry it borrows) other than `not`, with its take
+ *  (`take` or `pick_up` among its offers, else null); null when there is none or this Soul's body is not placed. */
+function nearestOfKinds(kinds, not) {
+  const rows = rowsOf(copy), me = [...rows.values()].find((x) => x.soul === ME), from = me && metresFrom(rows, me.id, { placed: true });
+  if (!from) return null;
+  const of = (x) => [x.kind, x.entry].some((k) => kinds.includes(String(k ?? '').split('@')[0]));
+  let best = null;
+  for (const x of rows.values()) {
+    const d = x.id !== not && x.id !== me.id && of(x) ? from(x) : undefined;
+    if (d !== undefined && (!best || d < best.d)) best = { id: x.id, d };
+  }
+  if (!best) return null;
+  const seen = thingOf(best.id);
+  return { id: best.id, take: (seen.ok && seen.offers.find((o) => o.name === 'take' || o.name === 'pick_up')) || null };
 }
 
 /**

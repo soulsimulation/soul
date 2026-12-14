@@ -54,6 +54,33 @@ export function activityTry(r, { rows, logged }) {
 }
 
 /**
+ * soulsimulation/soulsimulation#8185: the next step after refused act `r` (its receipt) whose argument the world selects
+ * found none (`thing.none-selected`, its detail `<argument>: <what it looked for and where>: none; next: ...`): a take of
+ * the nearest thing of the selector's kind, when the copy has one that offers it, else `find <the kind's words>`, then
+ * the act again. Never a sibling act of the same thing: the thing missing is another. `entry`: the refused thing's kind
+ * entry; `nearest(kinds)`: the nearest thing in the copy of one of `kinds` and its take (`{ id, take }`, `take` an
+ * offer or null), or null. `undefined` when `r` is no such refusal; null when the selector names no kind (the world's
+ * words say what to do).
+ */
+export function selectedTry(r, entry, { nearest }) {
+  const last = r?.answers?.at(-1);
+  if (last?.reason !== 'thing.none-selected') return undefined;
+  const verb = String(r.verbs?.[0] ?? '').replace(/^.*:/, ''), target = String(r.target ?? '').split(' ')[0];
+  // the argument's name leads the detail (a world before #8185 gave it alone)
+  const key = /^\s*([^\s:]+)/.exec(String(last.detail ?? ''))?.[1];
+  const kind = entry?.forms?.[verb]?.takes?.[key]?.select?.kind;
+  const kinds = (Array.isArray(kind) ? kind : [kind]).filter((k) => typeof k === 'string' && k);
+  if (!kinds.length) return null;
+  const again = `${verb}:${target}`, near = nearest(kinds);
+  if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${kindWords(kinds[0])}: take this one, then send it again` };
+  const words = kindWords(kinds[0]);
+  return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${words}: find one, take it or go near it, then send it again` };
+}
+
+/** A kind's own words, as an agent would say them: `eden:watering_can` → `watering can`. */
+export const kindWords = (kind) => String(kind).split('@')[0].split(':').at(-1).replace(/[_-]+/g, ' ').trim();
+
+/**
  * souls#7920: what a refused move (`r`: walk, sit, lie or rise) on thing `row` (its kind's `entry`) may suggest about
  * its roles. `foreign`: the forms of each role no body of `mine` holds (its enter, its exit and its holder's acts),
  * which a move's suggestion never names: they point to another role's part, away from what the move was for. `join`:
