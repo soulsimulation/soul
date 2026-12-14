@@ -3,7 +3,7 @@
   "name": "town-square",
   "what": "A town square: a fountain in the middle, four benches facing it, four lamp posts lit, four shade trees and a bin.",
   "about": "From Eden's campus quad (its fountain and four benches) and the old town plaza (its lamp posts and trees). A fountain in the middle, its rim a seat all round. Four benches on the diagonals 4.6 m out, each facing the fountain with room to stand at its seats. Four lamp posts, lit, at north, east, south and west, 6.5 m out, and four trees on the diagonals beyond the benches. A bin beside the south lamp.",
-  "footprint_m": [16, 16],
+  "footprint_m": [18, 18],
   "ops": [
     {"op": "place", "name": "fountain", "kind": "eden:fountain", "in": "spot", "at": [0, 0, 0], "title": "Town fountain", "aliases": ["fountain", "square fountain"], "what": "The square's fountain: sit on its rim."},
     {"op": "place", "name": "bench", "kind": "eden:bench", "in": "spot", "at": [0, 0, 0], "title": "Square bench", "aliases": ["bench"], "repeat": {"count": 4, "ring_m": 4.6, "start": 0.7854}},

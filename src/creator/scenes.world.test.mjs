@@ -273,7 +273,7 @@ test('#8149 A2: each new scene placed, and the cottage; a seeded Soul uses one t
     assert.equal(a.ok, true, JSON.stringify(a));
     return a;
   };
-  street.square = at('town-square', '16x16', '-30,70');
+  street.square = at('town-square', '18x18', '-30,70');
   street.park = at('park-corner', '12x6', '30,90');
   street.picnic = at('picnic-lawn', '12x9', '-30,95');
   street.cottage = at('cottage', '10x8', '60,70');

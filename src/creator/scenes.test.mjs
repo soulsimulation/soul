@@ -37,7 +37,7 @@ test('every shipped scene parses, places at most one edit of things inside its f
   assert.deepEqual(readdirSync(SCENES_DIR).sort(), SHIPPED.map((n) => `${n}.json`));
 });
 
-test('#8149 no two things of a shipped scene on its floor stand through each other (the world refuses that: edit.overlaps-thing)', () => {
+test('#8149 the things of a shipped scene on its floor stand inside its footprint, and none through another (the world refuses that: edit.overlaps-thing)', () => {
   const entries = library();
   for (const name of SHIPPED) {
     const ops = expandScene(loadScene(name)).filter((o) => o.in === 'spot');
@@ -46,6 +46,9 @@ test('#8149 no two things of a shipped scene on its floor stand through each oth
       // a floor (a rug, a blanket, a dance floor) is stood on, not stood through; things that only touch are apart (2 cm)
       return { o, flat: b[1] <= 300, poly: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => [o.at[0] + u * hx * c + k * hz * s, o.at[2] - u * hx * s + k * hz * c]) };
     });
+    // and each stands inside the footprint (whatever stands round it is checked against the footprint alone)
+    const [w, d] = loadScene(name).footprint_m;
+    for (const b of boxes) assert.ok(b.poly.every(([x, z]) => Math.abs(x) <= w / 2 + 0.05 && Math.abs(z) <= d / 2 + 0.05), `${name}: ${b.o.name} reaches outside its ${w} by ${d} m footprint`);
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       if (boxes[i].flat || boxes[j].flat) continue;
       assert.ok(!overlap(boxes[i].poly, boxes[j].poly), `${name}: ${boxes[i].o.name} and ${boxes[j].o.name} overlap`);
