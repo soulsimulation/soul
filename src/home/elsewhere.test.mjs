@@ -320,3 +320,35 @@ test('review: an import cut short after the person\'s home took the login leaves
   assert.deepEqual(durable(join(own, 'souls', id(1))), before);
   assert.ok(again.renamed);
 });
+
+test('souls#8099: a Soul an earlier-layout import left in ~/souls/.moving is named, finished into ~/.souls, and ~/souls is not called deletable while one waits there', async (t) => {
+  const person = realpathSync(mkdtempSync(join(tmpdir(), 'souls-8099-')));
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = person; process.env.USERPROFILE = person;
+  t.after(() => { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; rmSync(person, { recursive: true, force: true }); });
+  const own = join(person, '.souls'), earlier = join(person, 'souls', '.souls'), project = join(person, 'project', '.souls');
+  home(own, { 9: 'Fern' }); home(earlier, { 1: 'Mira' }); home(project, { 2: 'Say' });
+  mkdirSync(join(person, 'souls'), { recursive: true }); writeFileSync(join(own, 'soul.mjs'), '');
+  // The earlier client's import of project into ~/souls/.souls, stopped between Say's export and its import.
+  const stop = { importSoul: (h, f) => { if (f.endsWith(id(2))) throw Object.assign(new Error('stopped'), { code: 'stopped' }); return importSoul(h, f); } };
+  const cut = await importHome(earlier, project, { yes: true, steps: stop, person: join(person, 'elsewhere') });
+  assert.deepEqual(cut.left.map((l) => l.soul), [id(2)]);
+  assert.ok(existsSync(join(person, 'souls', MOVING, id(2))), 'Say is whole only in ~/souls/.moving');
+
+  const named = olderHomes({ own, list: () => [], person }).find((a) => a.found === 'moving');
+  assert.deepEqual(named?.souls, ['Say'], 'doctor names the Soul in the earlier transit folder');
+  // Its import stopped again: Mira moves, the earlier home is renamed, but ~/souls is not called deletable.
+  const held = await importHome(own, earlier, { yes: true, steps: stop, person });
+  assert.ok(held.renamed, held.say);
+  assert.deepEqual(held.left.map((l) => l.soul), [id(2)]);
+  assert.doesNotMatch(held.say, /may delete/, held.say);
+  assert.match(held.say, /Keep .*souls: Say is still part-way in /, held.say);
+  // The same command again finishes it, and only then may ~/souls go.
+  const done = await importHome(own, join(person, 'souls'), { yes: true, person }).catch((e) => e);
+  assert.equal(done.code, 'not-a-home', 'no home there now');
+  const finish = await importHome(own, project, { yes: true, person });
+  assert.deepEqual(finish.moved.map((m) => [m.soul, m.finished]), [[id(2), true]], finish.say);
+  assert.deepEqual(listSouls(own).map((s) => s.name).sort(), ['Fern', 'Mira', 'Say']);
+  assert.equal(existsSync(join(person, 'souls', MOVING)), false, 'the earlier transit folder is gone once empty');
+  assert.deepEqual(inTransit(own), []);
+});

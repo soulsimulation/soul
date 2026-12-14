@@ -20,11 +20,11 @@ after(() => rmSync(dir, { recursive: true, force: true }));
 const SECRET = 'cd'.repeat(32);
 const id = (n) => `s_${'ab'.repeat(16)}-${n}`;
 const json = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(value), { mode: 0o600 }); chmodSync(file, 0o600); };
-function olderHome(at, names) {
+function olderHome(at, names, first = 1) {
   json(join(at, 'config.json'), { worlds: { eden: { url: 'http://127.0.0.1:9/w/eden', gateway: 'ws://127.0.0.1:9/w/eden/v2/ws' } },
-    souls: Object.fromEntries(names.map((name, n) => [id(n + 1), { name, world: 'eden' }])) });
-  json(join(at, 'credentials.json'), { souls: Object.fromEntries(names.map((_, n) => [id(n + 1), { eden: { token: `soul-${id(n + 1).slice(2)}.${SECRET}` } }])) });
-  for (const n of names.keys()) { mkdirSync(join(at, 'souls', id(n + 1), 'memory'), { recursive: true }); writeFileSync(join(at, 'souls', id(n + 1), 'MEMORY.md'), `${names[n]}'s words.\n`); }
+    souls: Object.fromEntries(names.map((name, n) => [id(n + first), { name, world: 'eden' }])) });
+  json(join(at, 'credentials.json'), { souls: Object.fromEntries(names.map((_, n) => [id(n + first), { eden: { token: `soul-${id(n + first).slice(2)}.${SECRET}` } }])) });
+  for (const n of names.keys()) { mkdirSync(join(at, 'souls', id(n + first), 'memory'), { recursive: true }); writeFileSync(join(at, 'souls', id(n + first), 'MEMORY.md'), `${names[n]}'s words.\n`); }
 }
 /** This machine's own: the process table is the real one, so homes other programs run are left out. */
 const ours = (also, home) => (also ?? []).filter((a) => a.folder.startsWith(home));
@@ -104,4 +104,32 @@ test('souls#8099 A2: the earlier ~/souls/.souls is named by doctor from any fold
   const again = await run(home, client, chat, 'import', earlier, '--yes');
   assert.deepEqual([again.status, again.last.ok, again.last.code], [1, false, 'not-a-soul-export'], again.text); // no home there now
   assert.deepEqual(readdirSync(home).filter((f) => f !== 'AppData').sort(), ['.souls', 'chat', 'souls']); // Windows keeps its own AppData there
+});
+
+test('souls#8099: the earlier copy ~/souls/soul.mjs, run from anywhere once ~/.souls exists, uses ~/.souls and never names it older or moves it back', async () => {
+  const home = join(dir, 'backward'), souls = join(home, '.souls'), earlier = join(home, 'souls'), old = join(earlier, 'soul.mjs'), chat = join(home, 'chat');
+  for (const f of [chat, souls, earlier]) mkdirSync(f, { recursive: true });
+  copyFileSync(join(out, 'soul.mjs'), join(souls, 'soul.mjs'));
+  olderHome(souls, ['Ivy'], 7);                    // the person's home, with a Soul of its own
+  olderHome(join(earlier, '.souls'), ['Mira']);    // and the earlier one, not moved yet
+  copyFileSync(join(out, 'soul.mjs'), old);       // a skill file or a note still runs `node ~/souls/soul.mjs`
+
+  for (const cwd of [chat, tmpdir()]) {
+    const rows = ours((await run(home, old, cwd, 'doctor')).last.also, home);
+    assert.ok(!rows.some((r) => r.folder === souls || r.home === souls), `~/.souls is never an older home: ${JSON.stringify(rows)}`);
+  }
+  const back = await run(home, old, chat, 'import', souls, '--yes');
+  assert.equal(back.last.ok, false, back.text);
+  assert.equal(back.last.code, 'move-backward', back.text);
+  assert.ok(existsSync(join(souls, 'souls', id(7))) && existsSync(join(souls, 'soul.mjs')), 'Ivy and the client stay in ~/.souls');
+  assert.deepEqual(readdirSync(home).filter((f) => f.startsWith('.souls')), ['.souls'], 'nothing renamed');
+
+  // The earlier copy moves the earlier home forward, into ~/.souls, and then uses ~/.souls from any folder.
+  const moved = await run(home, old, chat, 'import', earlier, '--yes');
+  assert.deepEqual(moved.last.moved?.map((m) => m.name), ['Mira'], moved.text);
+  for (const cwd of [chat, tmpdir()]) {
+    const list = await run(home, old, cwd, 'list');
+    assert.deepEqual(list.last.souls.map((s) => s.name).sort(), ['Ivy', 'Mira'], list.text);
+  }
+  assert.equal(existsSync(join(earlier, '.souls')), false, 'no new home made beside the earlier copy');
 });

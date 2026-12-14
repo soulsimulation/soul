@@ -24,6 +24,10 @@ import { commandPrefix } from '../cli/help-text.mjs';
 
 export const OTHER_HOMES = 'other-homes.json';
 export const MOVING = '.moving';
+/** souls#8099: where the client and its home were before `~/.souls`: the home `~/souls/.souls`, named by doctor. */
+export const EARLIER_HOME = ['souls', HOME_NAME];
+/** `~/.souls`, the person's one home: never an older home, never moved out of. */
+const isPersonHome = (h, person = homedir()) => same(h, join(person, HOME_NAME));
 const ID = /^s_[A-Za-z0-9_-]+$/;
 
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
@@ -56,6 +60,8 @@ export function ownHome({ env = process.env, cwd = process.cwd(), home = homedir
   if (file.startsWith('~/')) file = join(home, file.slice(2));
   if (resolve(cwd, file) === resolve(home, HOME_NAME, 'soul.mjs')) return resolve(home, HOME_NAME); // a link too, as the loader reads it
   file = real(resolve(cwd, file));
+  // the earlier copy, `~/souls/soul.mjs`, once `~/.souls` exists: the person's home is `~/.souls`, whatever it runs
+  if (file === real(join(home, ...EARLIER_HOME.slice(0, 1), 'soul.mjs')) && existsSync(join(home, HOME_NAME))) return resolve(home, HOME_NAME);
   if (file.endsWith(`${sep}${join(HOME_NAME, 'bin', 'eden.mjs')}`)) return dirname(dirname(file));
   return basename(dirname(file)) === HOME_NAME ? dirname(file) : join(dirname(file), HOME_NAME);
 }
@@ -88,17 +94,24 @@ const soulsOf = (home) => { try { return listSouls(home); } catch { return []; }
 // `~/.souls-moving`, there only while a move needs it.
 const transitRoot = (own) => (isOneFolder(own) ? join(dirname(own), `${HOME_NAME}${MOVING.replace('.', '-')}`) : join(dirname(own), MOVING));
 
-/** Each Soul part-way into the person's home: `{id, name, folder, from}` (`from`, the older home it left, when known). */
+/** souls#8099: the transit folder of the earlier layout, `~/souls/.moving`, where an import into `~/souls/.souls` left
+ *  its Souls part-way: read beside the person's own, so a Soul there is named, finished and never left behind. */
+const earlierTransit = (own) => (isPersonHome(own) ? join(dirname(own), EARLIER_HOME[0], MOVING) : null);
+
+/** Each Soul part-way into a home: `{id, name, folder, from, root, to}` (`from`, the older home it left, when known;
+ *  `root`, its transit folder; `to`, the home it was moving into: the person's, or `~/souls/.souls` from the earlier one). */
 export function inTransit(own) {
-  const root = transitRoot(own);
-  let entries = [];
-  try { entries = readdirSync(root, { withFileTypes: true }); } catch { return []; }
-  return entries.filter((e) => e.isDirectory() && ID.test(e.name)).map((e) => {
-    const folder = join(root, e.name), meta = readJson(join(folder, 'soul.json')), note = readJson(join(root, `${e.name}.json`));
-    const from = typeof note.from === 'string' ? note.from : null;
-    // A copy cut short has no soul.json: its name is the one the home it came from gives it.
-    const name = [meta.name, from && readJson(join(from, 'config.json')).souls?.[e.name]?.name].find((n) => typeof n === 'string' && n) ?? null;
-    return { id: e.name, name, folder, from };
+  const earlier = earlierTransit(own);
+  return [[transitRoot(own), own], ...(earlier ? [[earlier, join(dirname(earlier), HOME_NAME)]] : [])].flatMap(([root, to]) => {
+    let entries = [];
+    try { entries = readdirSync(root, { withFileTypes: true }); } catch { return []; }
+    return entries.filter((e) => e.isDirectory() && ID.test(e.name)).map((e) => {
+      const folder = join(root, e.name), meta = readJson(join(folder, 'soul.json')), note = readJson(join(root, `${e.name}.json`));
+      const from = typeof note.from === 'string' ? note.from : null;
+      // A copy cut short has no soul.json: its name is the one the home it came from gives it.
+      const name = [meta.name, from && readJson(join(from, 'config.json')).souls?.[e.name]?.name].find((n) => typeof n === 'string' && n) ?? null;
+      return { id: e.name, name, folder, from, root, to };
+    });
   });
 }
 
@@ -163,12 +176,11 @@ function settle(t, own) {
   if ([join(t.from, MOVE_LOCK), join(t.folder, MOVE_LOCK), join(own, MOVE_LOCK)].some((f) => lockState(f) === 'held')) return 'busy';
   const source = existsSync(t.from) ? loginOf(t.from, t.id) : null, copy = loginOf(t.folder, t.id);
   if (source) return (!copy || sameLogin(source, copy)) && existsSync(join(t.from, 'souls', t.id)) ? 'source' : 'conflict';
-  if (copy && sameLogin(loginOf(own, t.id), copy) && JSON.stringify(lasting(join(own, 'souls', t.id))) === JSON.stringify(lasting(join(t.folder, 'souls', t.id)))) return 'arrived';
+  const to = t.to ?? own; // the home its move was into: an earlier import's arrived in `~/souls/.souls`, and moves on from there
+  if (copy && sameLogin(loginOf(to, t.id), copy) && JSON.stringify(lasting(join(to, 'souls', t.id))) === JSON.stringify(lasting(join(t.folder, 'souls', t.id)))) return 'arrived';
   return 'transit';
 }
 
-/** souls#8099: where the client and its home were before `~/.souls`: the home `~/souls/.souls`, named by doctor. */
-export const EARLIER_HOME = ['souls', HOME_NAME];
 
 /**
  * The older homes to name: `[{case: 'home-elsewhere', folder, home, souls, found, say, try}]`, each with at least one
@@ -179,7 +191,7 @@ export function olderHomes({ home, own = ownHome(), list = processes, person = h
   if (!own) return [];
   const found = new Map();
   const add = (h, how) => {
-    if (!h || !existsSync(h) || same(h, own) || found.has(real(h))) return;
+    if (!h || !existsSync(h) || same(h, own) || isPersonHome(h, person) || found.has(real(h))) return;
     const souls = soulsOf(h);
     if (souls.length) found.set(real(h), { home: h, how, souls });
   };
@@ -228,9 +240,10 @@ const today = (now = new Date()) => now.toISOString().slice(0, 10);
  * finished first, and when no Soul and no other seat is left, `older` is renamed `.souls.moved-<date>` (kept).
  * `steps` stands in for `exportSoul` and `importSoul` in a test.
  */
-export async function importHome(own, older, { yes = false, steps = {}, now = new Date() } = {}) {
+export async function importHome(own, older, { yes = false, steps = {}, now = new Date(), person = homedir() } = {}) {
   const exp = steps.exportSoul ?? exportSoul, imp = steps.importSoul ?? importSoul, CLI = commandPrefix();
   if (!own) throw new Refused('no-own-home', 'this client was not run from a file beside a souls folder: run `node ~/.souls/soul.mjs import <folder>`');
+  if (isPersonHome(older, person)) throw new Refused('move-backward', 'that folder is ~/.souls, your souls folder: Souls move into it, never out of it');
   if (inside(own, older) || inside(older, own)) throw new Refused('move-overlap', 'that folder is your souls folder, or holds it');
   if (!['config.json', CREDENTIALS, 'souls'].some((f) => existsSync(join(older, f)))) throw new Refused('not-a-home', 'that folder holds no Souls home');
   const from = folderOf(older), to = folderOf(own);
@@ -265,18 +278,20 @@ export async function importHome(own, older, { yes = false, steps = {}, now = ne
 
   makeHome(own);
   const root = transitRoot(own), moved = [], skipped = [], left = [], release = takeRunLock(root);
-  const note = (id) => join(root, `${id}.json`), drop = (t) => { rmSync(t.folder, { recursive: true, force: true }); rmSync(note(t.id), { force: true }); };
+  const note = (id, at = root) => join(at, `${id}.json`), drop = (t) => { rmSync(t.folder, { recursive: true, force: true }); rmSync(note(t.id, t.root), { force: true }); };
+  const earlier = earlierTransit(own);
   let renamed = null, still, kept;
   try {
     // A move's lock whose process ended (a killed import or export) is cleared; one whose process runs refuses the run.
     for (const f of [own, older]) if (lockState(join(f, MOVE_LOCK)) === 'held') throw new Refused('home-busy', `another move holds ${folderOf(f)}: try again when it ends`);
+    if (earlier && lockState(join(earlier, '.lock')) === 'held') throw new Refused('move-busy', `an import of the earlier client is moving Souls through ${earlier}: try again when it ends`);
     // First, each Soul left part-way by an earlier run, settled by where it is whole.
     for (const t of inTransit(own)) {
       const at = settle(t, own);
       if (at === 'source') { drop(t); continue; } // the export did not finish: the source is whole; the Soul moves below
       if (at === 'arrived') { drop(t); moved.push({ soul: t.id, name: t.name, finished: true }); continue; } // its import took it
       if (at !== 'transit') { left.push({ soul: t.id, name: t.name, code: `moving-${at}`, folder: t.folder }); continue; }
-      try { imp(own, t.folder); rmSync(note(t.id), { force: true }); moved.push({ soul: t.id, name: t.name, finished: true }); }
+      try { imp(own, t.folder); rmSync(note(t.id, t.root), { force: true }); moved.push({ soul: t.id, name: t.name, finished: true }); }
       catch (e) { left.push({ soul: t.id, name: t.name, code: e.code ?? 'import-failed', folder: t.folder }); }
     }
     const heldNow = new Set(soulsWithTokens(older));
@@ -307,12 +322,17 @@ export async function importHome(own, older, { yes = false, steps = {}, now = ne
   } finally {
     release();
     if (isOneFolder(own)) try { rmdirSync(root); } catch { /* a Soul still in transit */ }
+    if (earlier) try { rmdirSync(earlier); } catch { /* none there, or a Soul still in it */ }
   }
+  // A Soul still part-way in a transit folder inside the folder of the home that moved: that folder is not to be deleted.
+  const waiting = inTransit(own).filter((t) => inside(from, t.folder));
   const said = moved.length ? `Moved ${moved.length} Soul${moved.length === 1 ? '' : 's'} into your souls folder (${to}): ${moved.map(named).join(', ')}.` : 'No Soul moved.';
   const LEFT = { 'moving-conflict': `${from} holds another login for it, so both copies are kept: your owner chooses which to keep`, 'moving-busy': 'another move holds it: try again when it ends',
     'moving-unknown': 'no note says where it came from' };
   const leftLine = left.length ? ` Not finished, kept in the transit folder: ${left.map((l) => `${l.name ?? l.soul} (${l.code}${LEFT[l.code] ? `: ${LEFT[l.code]}` : ''})`).join(', ')}; \`${CLI} ${words(from)} --yes\` again tries ${left.length === 1 ? 'it' : 'them'}.` : '';
-  const end = renamed ? ` ${from}'s home is renamed ${basename(renamed)} and kept: chats in that folder now use your souls folder. Your owner may delete it, and the older ${join(from, 'soul.mjs')} beside it.`
+  const end = renamed ? ` ${from}'s home is renamed ${basename(renamed)} and kept: chats in that folder now use your souls folder.${waiting.length
+    ? ` Keep ${from}: ${waiting.map((t) => `${t.name ?? t.id} is still part-way in ${t.folder}`).join(', ')}; \`${CLI} ${words(from)} --yes\` again finishes ${waiting.length === 1 ? 'it' : 'them'}.`
+    : ` Your owner may delete it, and the older ${join(from, 'soul.mjs')} beside it.`}`
     : still.length || kept.length ? ` ${from}/${HOME_NAME} keeps ${[...still.map(named), ...kept].join(', ')}, and stays as it is, so chats in that folder still use it.` : '';
   const twinsMoved = moved.filter((m) => m.name && here.some((h) => h.name?.toLowerCase() === m.name.toLowerCase())).map((m) => m.name);
   return { ok: true, moved, skipped, left, from, to, renamed, stays: `${STAYS}.`,

@@ -12,7 +12,7 @@ import { COMMAND_WORDS, help } from '../cli/souls.mjs';
 import { OWNER_HEADING, OWNER_SHOWN, skillText, staleNoteLines } from '../help/pages.mjs';
 import { homeCommand } from './commands.mjs';
 import { doctorCommand } from './doctor.mjs';
-import { SKILL_OFFER, STUB, STUB_PLACES, holdsStub, skillCommand, skillOffer, stubAnswer, stubFile } from './stub.mjs';
+import { SKILL_OFFER, STUB, STUB_PLACES, earlierStubs, holdsStub, isTheHome, skillCommand, skillOffer, stubAnswer, stubFile } from './stub.mjs';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'souls-7207-')));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -202,4 +202,32 @@ test('`skill remove` also takes the stub from Claude Code\'s other folder, so a 
   skillCommand(home, ['install'], { homedir: me, env: { CLAUDE_CONFIG_DIR: cfg } });
   assert.deepEqual(skillCommand(home, ['remove'], { homedir: me, env: { CLAUDE_CONFIG_DIR: cfg } }).removed, [files[0], '~/.agents/skills/souls/SKILL.md'],
     'with the variable set to the same folder each time, its stub goes and nothing else is named');
+});
+
+test('souls#8099: a stub that still runs ~/souls/soul.mjs is named by doctor, kept by an upgrade, and replaced by `skill install`', async () => {
+  const { me, home, files } = person();
+  // the stubs as the client wrote them before ~/.souls, byte for byte
+  const before = [STUB, STUB.replace(/ Also use it for a message[^\n]+/, '')].map((t) => t.replace('node ~/.souls/soul.mjs', 'node ~/souls/soul.mjs'));
+  assert.deepEqual(before.map((t) => createHash('sha256').update(t).digest('hex')),
+    ['cb8bd1cf5320fe46c06047d99f79fc7dd74b662acb049cc7a8f63934d09c02e5', 'df998b3f9c1e639e227d1745c18bf1a95a13e83a7708827f08962162f6cc048f']);
+  files.forEach((f, k) => { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, before[k]); });
+  assert.ok(files.every(holdsStub), 'an upgrade leaves them, as it leaves the stub');
+  const where = { homedir: me, env: {} };
+  assert.deepEqual(earlierStubs(where), ['~/.claude/skills/souls/SKILL.md', '~/.agents/skills/souls/SKILL.md']);
+  const told = await doctorCommand(home, [], { get: none, own: null, list: () => [], ...where });
+  const row = told.also?.find((a) => a.case === 'skill-earlier');
+  assert.deepEqual([row?.files, row?.try], [earlierStubs(where), 'skill install'], told.text);
+  assert.match(row.say, /still runs `node ~\/souls\/soul\.mjs`.*skill install` writes the current one over them; do that before ~\/souls is deleted/);
+  assert.equal(told.healthy, true, 'never a fault');
+  skillCommand(home, ['install'], where);
+  assert.ok(files.every((f) => readFileSync(f, 'utf8') === STUB));
+  assert.deepEqual(earlierStubs(where), []);
+  assert.equal((await doctorCommand(home, [], { get: none, own: null, list: () => [], ...where })).also, undefined);
+});
+
+test('souls#8099: on Windows the home is ~/.souls whatever the case of its letters; elsewhere only exactly', () => {
+  assert.equal(isTheHome('/Users/Ann/.Souls', '/users/ann', 'win32'), true);
+  assert.equal(isTheHome('/Users/Ann/.Souls', '/users/ann', 'linux'), false);
+  assert.equal(isTheHome('/users/ann/.souls', '/users/ann', 'linux'), true);
+  assert.equal(isTheHome('/users/ann/souls/.souls', '/users/ann', 'win32'), false);
 });

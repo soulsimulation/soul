@@ -351,3 +351,15 @@ test('souls#7061: a ~/souls that is already a home keeps working, whatever else 
   const look = await run(home, client, any, 'look');
   assert.match(look.last.say, /waiting for your owner to approve/, look.text);
 });
+
+test('souls#8099: a folder named by --home or SOULS_HOME is kept as it is: no .gitignore, no mode change, even with the client in it', async () => {
+  const home = machine('named'), repo = folder(home, 'checkout'), client = fetchClient(join(repo, 'soul.mjs'));
+  writeFileSync(join(repo, 'README.md'), 'mine\n');
+  const mode = statSync(repo).mode & 0o777;
+  for (const args of [['--home', repo, 'list'], ['--home', '.', 'list']]) {
+    const r = await run(home, client, repo, ...args);
+    assert.equal(r.status, 0, r.text);
+  }
+  assert.equal(existsSync(join(repo, '.gitignore')), false, 'nothing written over the checkout\'s own files');
+  assert.equal(statSync(repo).mode & 0o777, mode);
+});

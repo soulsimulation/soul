@@ -23,6 +23,8 @@
 //                      one command that moves them (`import <folder>`, elsewhere.mjs); and a Soul left part-way in a move
 //   owner-notes        souls#7207, never a fault (in `also`): a line of the owner's notes, `~/.souls/owner.md`, that runs
 //                      a command this client no longer answers
+//   skill-earlier      souls#8099, never a fault (in `also`): an agent app's Souls skill that still runs `~/souls/soul.mjs`,
+//                      and `skill install`, which writes the current one over it
 //
 // Everything a repair replaces or removes is kept first under `doctor/<when>/`. A Soul's folder, its memory and every
 // login stay as they are: `credentials.json` is never read for more than which Soul holds a login where.
@@ -37,6 +39,8 @@ import { commandPrefix } from '../cli/help-text.mjs';
 import { clientVersions, keptStanding } from '../upgrade/served.mjs';
 import { notStartedSinceBoot, startupOf } from './startup.mjs';
 import { OWNER_NOTES, ownerNotes, staleNoteLines } from '../help/pages.mjs';
+import { earlierStubs } from './stub.mjs';
+import { homedir as personFolder } from 'node:os';
 
 export const LAST_GOOD = 'config.last-good.json';
 const CONFIG = 'config.json';
@@ -221,7 +225,7 @@ export async function diagnose(home, options = {}) {
       fix: `\`${CLI} doctor --fix\` keeps it and removes it; the Soul's client starts from an empty state and syncs again from the world (its wake rules and queue are lost).` });
   }
   problems.push(...clientProblems(home));
-  const also = [...await elsewhere(home, options), ...ownerNoteLines(home, options.commands)];
+  const also = [...await elsewhere(home, options), ...ownerNoteLines(home, options.commands), ...earlierStubLines(options)];
   if (!config) return { problems, worlds: [], also, ...(notes.length ? { notes } : {}) };
 
   const { held, earlier } = logins(home), worlds = isObject(config.worlds) ? config.worlds : {}, good = lastGood(home);
@@ -287,6 +291,19 @@ function ownerNoteLines(home, commands) {
   if (!bytes) return [];
   return staleNoteLines(bytes.toString('utf8'), commands).map(({ line, command }) => ({ case: 'owner-notes', line, command,
     say: `Line ${line} of your owner's notes (${OWNER_NOTES}) uses \`${command}\`, which this client no longer answers.` }));
+}
+
+/**
+ * souls#8099: the agent apps' Souls skill written before the client moved to `~/.souls` runs `node ~/souls/soul.mjs`,
+ * which the owner is told they may delete once its home has moved: named beside the problems, never a fault, with the
+ * one command that writes the current skill over it (`skill install`, run by `~/.souls/soul.mjs`).
+ */
+function earlierStubLines({ homedir = personFolder(), env = process.env } = {}) {
+  let files = [];
+  try { files = earlierStubs({ homedir, env }); } catch { return []; }
+  if (!files.length) return [];
+  return [{ case: 'skill-earlier', files, try: 'skill install',
+    say: `The Souls skill in ${files.join(' and ')} still runs \`node ~/souls/soul.mjs\`, the client's earlier place. \`${commandPrefix()} skill install\` writes the current one over ${files.length === 1 ? 'it' : 'them'}; do that before ~/souls is deleted.` }];
 }
 
 /** souls#6347: on Windows the mode of credentials.json says nothing, so doctor says it relies on the user folder: a note, never a fault. */

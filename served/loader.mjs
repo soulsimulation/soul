@@ -56,12 +56,15 @@ function besideHome() {
   if (here.endsWith(`${sep}${join('.souls', 'bin', 'eden.mjs')}`)) return dirname(dirname(here));
   // `~/.souls` a link to another folder: still that one folder, as the walk up from the person's folders finds it
   if (here === real(join(homedir(), '.souls', 'soul.mjs'))) return join(homedir(), '.souls');
+  // the earlier copy `~/souls/soul.mjs` once its home has moved: the person's one home, never a new one beside it
+  if (here === real(join(homedir(), 'souls', 'soul.mjs')) && !existsSync(join(homedir(), 'souls', '.souls')) && existsSync(join(homedir(), '.souls'))) return join(homedir(), '.souls');
   return basename(dirname(here)) === '.souls' ? dirname(here) : join(dirname(here), '.souls');
 }
 function findHome(argv) {
   const k = argv.indexOf('--home');
   if (k >= 0 && argv[k + 1]) return resolve(argv[k + 1]);
   if (process.env.SOULS_HOME) return resolve(process.env.SOULS_HOME);
+  found = true;
   const start = real(process.cwd()), stop = real(homedir());
   // the nearest `.souls` that exists, a home or one still pairing: never past it to a parent folder's
   for (let dir = start; ; dir = dirname(dir)) {
@@ -70,13 +73,14 @@ function findHome(argv) {
     if (dir === stop || dirname(dir) === dir) { beside = true; return besideHome(); }
   }
 }
-let beside = false;
+let beside = false, found = false; // `found`: by the walk or beside this copy, not named by --home or SOULS_HOME
 
 // souls#7061: on a disk that ignores case (macOS's by default) `~/souls` is any folder of that name the person keeps
 // (`Souls`, a game library, a checkout). A new home beside this copy is made only in a `souls` folder that is the
 // client's: one named `souls` exactly, holding nothing but the client under its names and the check file the world
 // serves beside each (`soul.mjs.sha256`, souls#8052). Any other is refused, before anything is written, with the folder
 // as the person sees it. A folder with a `.souls` already is a home and is kept.
+const CLIENT_FILES = /^(?:soul|eden|souls)\.mjs(?:\.sha256)?$|^\.soul\.mjs\.\d+\.tmp$|^\.DS_Store$/;
 function theirFolder(folder) {
   const name = basename(folder);
   if (name.toLowerCase() !== 'souls') return null;
@@ -84,8 +88,7 @@ function theirFolder(folder) {
   try { names = readdirSync(dirname(folder)); inside = readdirSync(folder); } catch { return null; }
   // its name on the disk: the entry its parent lists, `souls` itself when there is one
   const onDisk = names.includes(name) ? name : names.find((n) => n.toLowerCase() === name.toLowerCase()) ?? name;
-  const ours = /^(?:soul|eden|souls)\.mjs(?:\.sha256)?$|^\.soul\.mjs\.\d+\.tmp$|^\.DS_Store$/;
-  if (onDisk === 'souls' && inside.every((n) => ours.test(n))) return null;
+  if (onDisk === 'souls' && inside.every((n) => CLIENT_FILES.test(n))) return null;
   const shown = (n) => dirname(folder) === real(homedir()) ? ['~', n].join('/') : join(dirname(folder), n);
   return { code: 'home-folder-taken', detail: `${shown(onDisk)} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into ${shown('.souls')}, and run it from there.` };
 }
@@ -107,8 +110,10 @@ if (taken) {
   await new Promise((done) => process.stdout.write(JSON.stringify({ ok: false, ...taken }) + '\n', done));
   process.exit(1);
 }
-// souls#8099: the folder this copy was fetched into is its home (`~/.souls`), made by the fetch with the shell's mode.
-const ownFolder = existsSync(home) && real(dirname(self)) === real(home) && !existsSync(join(home, '.gitignore'));
+// souls#8099: the folder this copy was fetched into is its home (`~/.souls`), made by the fetch with the shell's mode:
+// found, not named (--home, SOULS_HOME), and holding nothing yet but the client. Any other folder is kept as it is.
+const ownFolder = found && existsSync(home) && real(dirname(self)) === real(home) && !existsSync(join(home, '.gitignore'))
+  && readdirSync(home).every((n) => CLIENT_FILES.test(n));
 if (!existsSync(home) || ownFolder) {
   mkdirSync(home, { recursive: true, mode: 0o700 });
   if (ownFolder) try { chmodSync(home, 0o700); } catch { /* a folder the person keeps another way */ }

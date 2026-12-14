@@ -56,7 +56,13 @@ const read = (file) => { try { return readFileSync(file, 'utf8'); } catch { retu
 const EARLIER_STUB = STUB.replace(' Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon; that name is likely one of their Souls, and the message is for that Soul to act on in its world.', '');
 /** Whether `file` holds the stub, or the one before it: an upgrade never writes over it (it copies the core only over
  *  copies of the core). */
-export const holdsStub = (file) => { const t = read(file); return t === STUB || t === EARLIER_STUB; };
+export const holdsStub = (file) => { const t = read(file); return t === STUB || t === EARLIER_STUB || EARLIER_PLACE.includes(t); };
+/** souls#8099: the stubs as written before the client moved to `~/.souls`: they run `node ~/souls/soul.mjs`, which an
+ *  owner may delete once its home has moved. `doctor` names them; `skill install` writes the stub over them. */
+const EARLIER_PLACE = [STUB, EARLIER_STUB].map((t) => t.replace('`node ~/.souls/soul.mjs help skill`', '`node ~/souls/soul.mjs help skill`'));
+/** The stubs that still name `~/souls/soul.mjs`, by their file as the person sees it (`~/…`). */
+export const earlierStubs = (where) => STUB_PLACES.flatMap((p) => [stubFile(p, where), otherFile(p, { homedir: where.homedir, path: where.path })])
+  .filter((f, k, all) => f && all.findIndex((g) => g?.file === f.file) === k && EARLIER_PLACE.includes(read(f.file)?.replaceAll('\r\n', '\n'))).map((f) => f.shown);
 /** The owner's answer to the offer: 'yes', 'no', or null when not asked yet. */
 export const stubAnswer = (home) => { try { return readConfig(home).skillStub?.answer ?? null; } catch { return null; } };
 const answered = (home, answer) => updateConfig(home, (c) => { c.skillStub = { answer, at: Date.now() }; });
@@ -69,7 +75,10 @@ function status(home, where) {
 }
 
 /** The stub names `~/.souls/soul.mjs`: it is written only by the home that client runs, `~/.souls`. */
-const isTheHome = (home, homedir) => resolve(home) === resolve(homedir, '.souls');
+export const isTheHome = (home, homedir, platform = process.platform) => {
+  const a = resolve(home), b = resolve(homedir, '.souls');
+  return platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b; // Windows' folders ignore case
+};
 /**
  * What `pending` adds while the owner has not answered: the offer, only in the home `skill install` writes from. A home
  * in another folder is never offered it, so its owner is not asked at every `pending` for what would be refused.
