@@ -1,4 +1,4 @@
-// souls#6570: a person has one Souls home on a machine, the `.souls` beside the client file they ran (`~/souls/.souls`).
+// souls#6570: a person has one Souls home on a machine, the `.souls` beside the client file they ran (`~/.souls`).
 // Any other home is an older one: it is left alone and keeps working. `doctor` names it (`home-elsewhere`, never a
 // fault), and `import <folder>` moves its Souls into the person's home, on the owner's yes (`--yes`).
 //
@@ -13,10 +13,10 @@
 // the home it came from; an interrupted move is finished by the same command again. Only folders are passed here, never
 // what credentials.json holds.
 
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { CREDENTIALS, HOME_NAME, Refused, folderOf, makeHome, soulsWithTokens } from './home.mjs';
+import { CREDENTIALS, HOME_NAME, Refused, folderOf, isOneFolder, makeHome, soulsWithTokens } from './home.mjs';
 import { exportSoul, importSoul, listSouls } from './commands.mjs';
 import { processes } from './daemons.mjs';
 import { readState } from '../away/state.mjs';
@@ -44,17 +44,20 @@ const words = (folder) => `import ${shellWord(folder.split(sep).join('/'))}`;
 const named = (s) => s.name ?? s.id;
 
 /**
- * The person's home: the `.souls` beside the client file they ran, read from the words that ran it (SOULS_COMMAND,
- * which the loader sets from the file it was started as, souls#6415): `node ~/souls/soul.mjs` gives `~/souls/.souls`;
- * a home's own `.souls/bin/eden.mjs`, that home. Null when no loader named one (a run from the repository).
+ * The person's home: the client file's own home, read from the words that ran it (SOULS_COMMAND, which the loader sets
+ * from the file it was started as, souls#6415): `node ~/.souls/soul.mjs` gives `~/.souls`, the folder it is in
+ * (souls#8099); a home's own `.souls/bin/eden.mjs`, that home; any other file, the `.souls` beside it. Null when no
+ * loader named one (a run from the repository).
  */
 export function ownHome({ env = process.env, cwd = process.cwd(), home = homedir() } = {}) {
   const m = /^node (?:'((?:[^']|'\\'')*)'|(\S+))$/.exec(env.SOULS_COMMAND ?? '');
   if (!m) return null;
   let file = m[1] !== undefined ? m[1].replaceAll("'\\''", "'") : m[2];
   if (file.startsWith('~/')) file = join(home, file.slice(2));
+  if (resolve(cwd, file) === resolve(home, HOME_NAME, 'soul.mjs')) return resolve(home, HOME_NAME); // a link too, as the loader reads it
   file = real(resolve(cwd, file));
-  return file.endsWith(`${sep}${join(HOME_NAME, 'bin', 'eden.mjs')}`) ? dirname(dirname(file)) : join(dirname(file), HOME_NAME);
+  if (file.endsWith(`${sep}${join(HOME_NAME, 'bin', 'eden.mjs')}`)) return dirname(dirname(file));
+  return basename(dirname(file)) === HOME_NAME ? dirname(file) : join(dirname(file), HOME_NAME);
 }
 
 /**
@@ -81,7 +84,9 @@ export function homeIn(folder) {
 }
 
 const soulsOf = (home) => { try { return listSouls(home); } catch { return []; } };
-const transitRoot = (own) => join(dirname(own), MOVING);
+// souls#8099: the one home `~/.souls` holds no transit folder (a Soul's copy is never inside the home it moves into):
+// `~/.souls-moving`, there only while a move needs it.
+const transitRoot = (own) => (isOneFolder(own) ? join(dirname(own), `${HOME_NAME}${MOVING.replace('.', '-')}`) : join(dirname(own), MOVING));
 
 /** Each Soul part-way into the person's home: `{id, name, folder, from}` (`from`, the older home it left, when known). */
 export function inTransit(own) {
@@ -162,12 +167,15 @@ function settle(t, own) {
   return 'transit';
 }
 
+/** souls#8099: where the client and its home were before `~/.souls`: the home `~/souls/.souls`, named by doctor. */
+export const EARLIER_HOME = ['souls', HOME_NAME];
+
 /**
  * The older homes to name: `[{case: 'home-elsewhere', folder, home, souls, found, say, try}]`, each with at least one
- * Soul, and each Soul left in the transit folder. `found` is `in-use`, `running` or `ran-here`. Nothing when the person's
- * home is not known. Reads only.
+ * Soul, and each Soul left in the transit folder. `found` is `in-use`, `running`, `ran-here` or `earlier` (the home of
+ * the client's earlier folder, `~/souls/.souls`, souls#8099). Nothing when the person's home is not known. Reads only.
  */
-export function olderHomes({ home, own = ownHome(), list = processes, ...options } = {}) {
+export function olderHomes({ home, own = ownHome(), list = processes, person = homedir(), ...options } = {}) {
   if (!own) return [];
   const found = new Map();
   const add = (h, how) => {
@@ -180,10 +188,12 @@ export function olderHomes({ home, own = ownHome(), list = processes, ...options
   for (const r of rows) add(r.home, 'running');
   const kept = readJson(join(own, OTHER_HOMES)).folders;
   for (const f of Array.isArray(kept) ? kept : []) if (typeof f === 'string') add(join(f, HOME_NAME), 'ran-here');
+  add(join(person, ...EARLIER_HOME), 'earlier');
   const CLI = commandPrefix();
   const out = [...found.values()].map(({ home: h, how, souls }) => {
     const folder = folderOf(h), names = souls.map(named);
-    const where = how === 'in-use' ? 'This command uses an older home' : how === 'running' ? 'A Soul\'s background process runs from an older home' : 'An older home, used here before,';
+    const where = how === 'in-use' ? 'This command uses an older home' : how === 'running' ? 'A Soul\'s background process runs from an older home'
+      : how === 'earlier' ? 'The Souls client\'s earlier folder (~/souls/, before ~/.souls) holds an older home' : 'An older home, used here before,';
     return { case: 'home-elsewhere', folder, home: h, souls: names, found: how,
       say: `${where} in ${folder}, not your souls folder (${folderOf(own)}): ${names.join(', ')} live${names.length === 1 ? 's' : ''} there, so chats in other folders do not see ${names.length === 1 ? 'it' : 'them'}. \`${CLI} ${words(folder)}\` says what would move into your souls folder; nothing moves without your owner's yes.`,
       try: words(folder) };
@@ -220,7 +230,7 @@ const today = (now = new Date()) => now.toISOString().slice(0, 10);
  */
 export async function importHome(own, older, { yes = false, steps = {}, now = new Date() } = {}) {
   const exp = steps.exportSoul ?? exportSoul, imp = steps.importSoul ?? importSoul, CLI = commandPrefix();
-  if (!own) throw new Refused('no-own-home', 'this client was not run from a file beside a souls folder: run `node ~/souls/soul.mjs import <folder>`');
+  if (!own) throw new Refused('no-own-home', 'this client was not run from a file beside a souls folder: run `node ~/.souls/soul.mjs import <folder>`');
   if (inside(own, older) || inside(older, own)) throw new Refused('move-overlap', 'that folder is your souls folder, or holds it');
   if (!['config.json', CREDENTIALS, 'souls'].some((f) => existsSync(join(older, f)))) throw new Refused('not-a-home', 'that folder holds no Souls home');
   const from = folderOf(older), to = folderOf(own);
@@ -294,7 +304,10 @@ export async function importHome(own, older, { yes = false, steps = {}, now = ne
       renameSync(older, name);
       renamed = name;
     }
-  } finally { release(); }
+  } finally {
+    release();
+    if (isOneFolder(own)) try { rmdirSync(root); } catch { /* a Soul still in transit */ }
+  }
   const said = moved.length ? `Moved ${moved.length} Soul${moved.length === 1 ? '' : 's'} into your souls folder (${to}): ${moved.map(named).join(', ')}.` : 'No Soul moved.';
   const LEFT = { 'moving-conflict': `${from} holds another login for it, so both copies are kept: your owner chooses which to keep`, 'moving-busy': 'another move holds it: try again when it ends',
     'moving-unknown': 'no note says where it came from' };

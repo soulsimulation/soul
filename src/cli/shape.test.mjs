@@ -1,9 +1,9 @@
-// souls#6425: every command a page hands an agent has one shape, `node ~/souls/soul.mjs <command> [words]`, from any
+// souls#6425: every command a page hands an agent has one shape, `node ~/.souls/soul.mjs <command> [words]`, from any
 // folder, one per call, nothing in front and nothing joined, so one "don't ask again" in an agent app licenses all of
 // them. `outOfShape(text)` is the one checker (shared with souls#6415); it reads the whole text, not only code spans, as
 // a shell line inside double quotes counts too. Applied to the skill's core, every help page but the design notes
 // (help/README.md), and the folder's note for one Soul and for three. With several Souls the Soul's name is the first
-// word (`node ~/souls/soul.mjs <soul> <command>`), so no page teaches a form the client refuses. No world, no daemon.
+// word (`node ~/.souls/soul.mjs <soul> <command>`), so no page teaches a form the client refuses. No world, no daemon.
 
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
@@ -19,7 +19,7 @@ import { FIRST_MESSAGE } from './help-text.mjs';
 import { homeSoulsNote, leadingSoul, requestOf, soulFlagFirst } from './souls.mjs';
 import { creatorStart } from '../../served/build.mjs';
 
-export const SHAPE = 'node ~/souls/soul.mjs';
+export const SHAPE = 'node ~/.souls/soul.mjs';
 // The package tools by a pattern, so a search of the source for an install line (souls#6569 A3) finds none here either.
 const PACKAGE_TOOL = /np[mx] /g;
 const LITERAL = ['&&', 'sh -c', 'bash -c', '$(', '--home', 'SOULS_HOME=', 'my-soul'];
@@ -27,7 +27,7 @@ const LITERAL = ['&&', 'sh -c', 'bash -c', '$(', '--home', 'SOULS_HOME=', 'my-so
 /** Every piece of `text` out of shape; none, an empty list. A usage line's choices (`done|failed`) are in shape. */
 export function outOfShape(text) {
   const out = [];
-  for (const m of text.matchAll(/\bnode\s+(\S+?\.mjs)\b/g)) if (m[1] !== '~/souls/soul.mjs') out.push(m[0]);
+  for (const m of text.matchAll(/\bnode\s+(\S+?\.mjs)\b/g)) if (m[1] !== '~/.souls/soul.mjs') out.push(m[0]);
   for (const s of LITERAL) if (text.includes(s)) out.push(s);
   for (const m of text.matchAll(PACKAGE_TOOL)) out.push(m[0]);
   for (const m of text.matchAll(/`cd [^`\n]*`/g)) out.push(m[0]);
@@ -41,7 +41,7 @@ export function outOfShape(text) {
   return out;
 }
 /** souls#6415: the one fetch, once per machine; the client checks itself on its first `pair`. */
-export const FETCH = 'curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs';
+export const FETCH = 'curl -fsS --create-dirs -o ~/.souls/soul.mjs <world>/soul.mjs';
 
 const client = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const SOUL = (n, name) => ({ id: `s_${String(n).repeat(32)}-0`, name, world: 'Eden 2026' });
@@ -69,15 +69,15 @@ test('A6: no page tells the agent to hand its owner a command or to install with
 });
 
 test('the checker finds each form out of shape, and passes the shape and a usage line\'s choices', () => {
-  for (const bad of ['node soul.mjs look', 'node eden.mjs look', 'node my-soul/soul.mjs look', 'cd x && node ~/souls/soul.mjs look',
-    "sh -c 'node ~/souls/soul.mjs next'", 'out=$(node ~/souls/soul.mjs next)', `${'npm'} i -g playwright`, `${'np'}x playwright install`,
-    'node ~/souls/soul.mjs --home h look', 'SOULS_HOME=h node ~/souls/soul.mjs look', 'run `cd folder` first',
-    'node ~/souls/soul.mjs look | jq .', 'node ~/souls/soul.mjs next > next.out', 'node ~/souls/soul.mjs next >> log',
+  for (const bad of ['node soul.mjs look', 'node eden.mjs look', 'node my-soul/soul.mjs look', 'cd x && node ~/.souls/soul.mjs look',
+    "sh -c 'node ~/.souls/soul.mjs next'", 'out=$(node ~/.souls/soul.mjs next)', `${'npm'} i -g playwright`, `${'np'}x playwright install`,
+    'node ~/.souls/soul.mjs --home h look', 'SOULS_HOME=h node ~/.souls/soul.mjs look', 'run `cd folder` first',
+    'node ~/.souls/soul.mjs look | jq .', 'node ~/.souls/soul.mjs next > next.out', 'node ~/.souls/soul.mjs next >> log',
     '```sh\ncurl -fsSO <world>/soul.mjs\n```\n', '```sh\nshasum -a 256 -c soul.mjs.sha256\n```\n']) {
     assert.notDeepEqual(outOfShape(bad), [], bad);
   }
-  for (const good of ['node ~/souls/soul.mjs look', 'node ~/souls/soul.mjs <soul> <command>', '`act <x,z | thing id>`',
-    '`ack <id> "<reply>" --close done|failed`', 'node ~/souls/soul.mjs <command> [words]', `\`\`\`sh\n${FETCH}\n\`\`\`\n`]) {
+  for (const good of ['node ~/.souls/soul.mjs look', 'node ~/.souls/soul.mjs <soul> <command>', '`act <x,z | thing id>`',
+    '`ack <id> "<reply>" --close done|failed`', 'node ~/.souls/soul.mjs <command> [words]', `\`\`\`sh\n${FETCH}\n\`\`\`\n`]) {
     assert.deepEqual(outOfShape(good), [], good);
   }
 });
@@ -141,10 +141,10 @@ test('A2: through the program, in a home with two Souls, the name first answers 
   assert.deepEqual(leadingSoul(['juniper', 'next', '--within', '9m'], [{ id: MIRA, name: 'Mira' }, { id: JUNIPER, name: 'Juniper' }]), ['next', '--within', '9m', '--soul', JUNIPER]);
 });
 
-test('A4: a chat with another prefix reads its own in a printed page, never ~/souls', () => {
+test('A4: a chat with another prefix reads its own in a printed page, never ~/.souls', () => {
   const r = spawnSync(process.execPath, [join(client, 'src/cli/souls.mjs'), 'help', 'director-turn'], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_COMMAND: 'node souls/soul.mjs' }, encoding: 'utf8' });
   assert.match(r.stdout, /`node souls\/soul\.mjs <soul> <command>`/);
-  assert.doesNotMatch(r.stdout, /~\/souls/);
+  assert.doesNotMatch(r.stdout, /~\/\.souls/);
 });
 
 test('A5: help schedule-wake is gone, and no file under skill/ or help/ names it', () => {
@@ -157,7 +157,7 @@ test('souls#6415 A5: the start page writes every command in the one shape, the o
   assert.deepEqual(outOfShape(page), []);
   assert.deepEqual(outOfShape(FIRST_MESSAGE), [], 'the first message, which the build stamps into the page');
   // souls#6413: the pairing call is the first command; the fetch follows it, for a computer with no client yet
-  assert.ok(page.includes(`\`${FETCH}\``), 'the page fetches the client once, into ~/souls');
+  assert.ok(page.includes(`\`${FETCH}\``), 'the page fetches the client once, into ~/.souls');
   assert.doesNotMatch(page, /shasum|sha256sum|mkdir/, 'no separate check, no folder to make');
   // souls#6778: a Soul is one call that waits for the click, and one more Soul is the same call with one word
   assert.ok(page.includes(`\`\`\`sh\n${SHAPE} pair <world> --name "<Name>" --wait\n\`\`\``), 'the page\'s pair call');
@@ -182,5 +182,5 @@ test('souls#6415 A5: every line the client builds with its prefix is in the shap
   // The fallback copy in the chat's own folder: the same lines, with its words.
   const fallback = strings('node souls/soul.mjs');
   assert.equal(fallback.length, built.length);
-  assert.ok(fallback.every((t) => !t.includes('~/souls')), 'never the other prefix');
+  assert.ok(fallback.every((t) => !t.includes('~/.souls')), 'never the other prefix');
 });

@@ -1,7 +1,7 @@
 # god help grow
 When: the ground, weather, sky, hours, owners, arrival, welcome.
 
-- `node ~/souls/soul.mjs god expand <m>` grows the ground to a square `m` metres a side, round the middle;
+- `node ~/.souls/soul.mjs god expand <m>` grows the ground to a square `m` metres a side, round the middle;
   `land extend --toward n|s|e|w|ne|nw|se|sw --metres <m>` one way, or `--bounds x0,z0,x1,z1` to cover a box. New ground
   is flat, level with the old edge, walkable. The world only grows. An upload carries only the new tiles: one grow adds
   about 390 of Eden 2026's 64 m tiles at most (`expand.too-large`: grow in steps). The whole ground goes to the log and

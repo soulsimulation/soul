@@ -17,12 +17,11 @@ test('creator setup stays in the run scratch: a home folder holding souls/ with 
     writeFileSync(client, '// the built client\n');
     const f = folder(dir, client);
     assert.equal(f.at, join(dir, 'agent'));
-    assert.equal(f.souls, join(f.at, 'souls'));
-    assert.equal(f.home, join(f.souls, '.souls'));
-    assert.deepEqual(readdirSync(f.at), ['souls']);
-    assert.deepEqual(readdirSync(f.souls).sort(), ['.souls', 'creator', 'creator.md', 'soul.mjs']);
+    assert.equal(f.souls, join(f.at, '.souls'));
+    assert.equal(f.home, f.souls, 'souls#8099: one folder, the client in its home');
+    assert.deepEqual(readdirSync(f.at), ['.souls']);
+    assert.deepEqual(readdirSync(f.souls).sort(), ['creator', 'creator.md', 'kinds', 'soul.mjs']);
     assert.equal(readFileSync(join(f.souls, 'soul.mjs'), 'utf8'), '// the built client\n');
-    assert.deepEqual(readdirSync(f.home), ['kinds']);
     assertMode(f.at, 0o700);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -34,14 +33,14 @@ test('external driver publishes private paths, waits for completion, and retains
     const manifest = JSON.parse(readFileSync(join(dir, 'ready.json'), 'utf8'));
     assertMode(join(dir, 'ready.json'), 0o600);
     assert.equal(manifest.task, TASK);
-    assert.equal(manifest.command, 'node ~/souls/soul.mjs god');
-    assert.equal(manifest.environment.HOME, join(dir, 'agent'), 'the agent\'s home folder: ~/souls is its Souls folder');
-    assert.equal(manifest.folder, join(dir, 'agent', 'souls'));
-    assert.equal(manifest.home, join(manifest.folder, '.souls'));
+    assert.equal(manifest.command, 'node ~/.souls/soul.mjs god');
+    assert.equal(manifest.environment.HOME, join(dir, 'agent'), 'the agent\'s home folder: ~/.souls is its Souls home');
+    assert.equal(manifest.folder, join(dir, 'agent', '.souls'));
+    assert.equal(manifest.home, manifest.folder);
     assert.equal(manifest.environment.SOULS_HOME, manifest.home, 'the run\'s own home is named, so none above the run is ever found');
     assert.ok(!JSON.stringify(manifest).includes('token'));
     const transcript = [
-      { type: 'assistant', message: { content: [{ type: 'tool_use', input: { command: 'node ~/souls/soul.mjs god check place fixture --in root' } }] } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', input: { command: 'node ~/.souls/soul.mjs god check place fixture --in root' } }] } },
       { type: 'result', result: 'built', num_turns: 1 },
     ].map(JSON.stringify).join('\n');
     writeFileSync(manifest.transcript, transcript);
@@ -52,8 +51,8 @@ test('external driver publishes private paths, waits for completion, and retains
 });
 
 test('the task names one brief and the one shape of the command', () => {
-  assert.equal(COMMAND, 'node ~/souls/soul.mjs god');
-  assert.match(TASK, /build this: A room with a door and a seat in it\. Use only `node ~\/souls\/soul\.mjs god`\./);
+  assert.equal(COMMAND, 'node ~/.souls/soul.mjs god');
+  assert.match(TASK, /build this: A room with a door and a seat in it\. Use only `node ~\/\.souls\/soul\.mjs god`\./);
   assert.match(task('A dance hall for 20.'), /Read creator\.md in this folder: it is your only guide\. Then build this: A dance hall for 20\. Use only/);
 });
 
@@ -62,11 +61,11 @@ test('measure counts calls, edits, checks, refusals and the bytes of instruction
   const transcript = [
     { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'r', name: 'Read', input: { file_path: 'creator.md' } }] } },
     { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'r', content: guide }] } },
-    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'h', name: 'Bash', input: { command: 'node ~/souls/soul.mjs god' } }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'h', name: 'Bash', input: { command: 'node ~/.souls/soul.mjs god' } }] } },
     { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'h', content: [{ type: 'text', text: 'y'.repeat(200) }] }] } },
-    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'p', name: 'Bash', input: { command: 'node ~/souls/soul.mjs god place eden:chair --in g' } }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'p', name: 'Bash', input: { command: 'node ~/.souls/soul.mjs god place eden:chair --in g' } }] } },
     { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'p', content: '{"ok":false,"code":"edit.child-not-admitted"}' }] } },
-    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'c', name: 'Bash', input: { command: 'node ~/souls/soul.mjs god check place eden:chair --in r' } }] } },
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'c', name: 'Bash', input: { command: 'node ~/.souls/soul.mjs god check place eden:chair --in r' } }] } },
     { type: 'result', result: 'built', num_turns: 4, usage: { input_tokens: 10, output_tokens: 20 } },
   ].map(JSON.stringify).join('\n');
   const m = measure(transcript);
@@ -110,11 +109,11 @@ test('a seat keeps the person\'s home folder for its sign-in, and every command 
     const { env, envFile } = seatOf(at);
     assert.equal(env.HOME, process.env.HOME);
     assert.equal(env.CLAUDE_ENV_FILE, envFile);
-    assert.equal(env.SOULS_HOME, join(at, 'souls', '.souls'), 'the run\'s even for a command that missed the file');
+    assert.equal(env.SOULS_HOME, join(at, '.souls'), 'the run\'s even for a command that missed the file');
     assert.equal(env.ZDOTDIR, at);
     assert.deepEqual(Object.keys(env).filter((k) => /TOKEN|KEY|SECRET/.test(k)), [], 'no credential is passed on');
     // as Claude Code runs a command: the file read first, in the same shell
     const said = spawnSync('/bin/sh', ['-c', '. "$CLAUDE_ENV_FILE" && printf "%s\\n" "$HOME" ~ "$SOULS_HOME" "$(sh -c \'echo ~\')"'], { env, encoding: 'utf8' }).stdout.trim().split('\n');
-    assert.deepEqual(said, [at, at, join(at, 'souls', '.souls'), at]);
+    assert.deepEqual(said, [at, at, join(at, '.souls'), at]);
   } finally { rmSync(at, { recursive: true, force: true }); }
 });

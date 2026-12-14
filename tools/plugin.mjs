@@ -4,7 +4,7 @@
 // app keeps a plugin's files in a folder per version: nothing is kept there.
 //
 // `plugin/souls/` and `.claude-plugin/marketplace.json` (the file that lets the app install it from this repository)
-// are these files for `~/souls/soul.mjs`; plugin.test.mjs holds them to this. The kit's Claude Code arm writes the same
+// are these files for `~/.souls/soul.mjs`; plugin.test.mjs holds them to this. The kit's Claude Code arm writes the same
 // files for its seat's own client (`KIT_PLUGIN=1`).
 //
 //   node tools/plugin.mjs write [<folder>]      writes the plugin's files into <folder> (default: plugin/souls)
@@ -21,7 +21,7 @@ import { STUB } from '../src/home/stub.mjs';
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const PLUGIN_DIR = 'plugin/souls', PLUGIN_NAME = 'souls', MARKETPLACE_NAME = 'souls';
 /** The plugin's own version: it changes only when these files do. */
-export const PLUGIN_VERSION = '1.1.0';
+export const PLUGIN_VERSION = '1.2.0';
 /** The hooks: the app's moment, the client's word for it, and how long the app waits (seconds). */
 export const HOOKS = [['SessionStart', 'start', 15], ['UserPromptSubmit', 'prompt', 10], ['Stop', 'stop', 10]];
 
@@ -34,7 +34,7 @@ export const ONLY_ANSWERS = `grep -E '^[{]"(hookSpecificOutput|decision)"'`;
  * The plugin's files, `{path: text}`, for the client at `script` run by `node`. A missing or older client says nothing
  * and fails nothing: the hooks run in every chat of the person's, about Souls or not.
  */
-export function pluginFiles({ node = 'node', script = '~/souls/soul.mjs' } = {}) {
+export function pluginFiles({ node = 'node', script = '~/.souls/soul.mjs' } = {}) {
   const command = (word) => `${node} ${script} hook ${word} 2>/dev/null | ${ONLY_ANSWERS} || true`;
   const about = { name: PLUGIN_NAME, version: PLUGIN_VERSION, description: DESCRIPTION,
     author: { name: 'Souls' }, homepage: 'https://soul.game', repository: 'https://github.com/soulsimulation/soul', license: 'MIT' };

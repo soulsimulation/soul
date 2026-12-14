@@ -51,8 +51,9 @@ function durable(dir) {
   return out;
 }
 
-test('ownHome: the .souls beside the file the words ran, from SOULS_COMMAND; none from a repository run', () => {
-  assert.equal(ownHome({ env: { SOULS_COMMAND: 'node ~/souls/soul.mjs' }, cwd: '/anywhere', home: '/h' }), join(resolve('/h'), 'souls', '.souls'));
+test('ownHome: the home of the file the words ran (its own .souls folder, or the .souls beside it), from SOULS_COMMAND; none from a repository run', () => {
+  assert.equal(ownHome({ env: { SOULS_COMMAND: 'node ~/.souls/soul.mjs' }, cwd: '/anywhere', home: '/h' }), join(resolve('/h'), '.souls'), 'souls#8099: one folder');
+  assert.equal(ownHome({ env: { SOULS_COMMAND: 'node .souls/soul.mjs' }, cwd: '/chat', home: '/h' }), join(resolve('/chat'), '.souls'));
   assert.equal(ownHome({ env: { SOULS_COMMAND: 'node souls/soul.mjs' }, cwd: '/chat', home: '/h' }), join(resolve('/chat'), 'souls', '.souls'));
   assert.equal(ownHome({ env: { SOULS_COMMAND: "node '/a b/it'\\''s/soul.mjs'" }, cwd: '/x', home: '/h' }), join(resolve("/a b/it's"), '.souls'));
   assert.equal(ownHome({ env: { SOULS_COMMAND: 'node /p/.souls/bin/eden.mjs' }, cwd: '/x', home: '/h' }), join(resolve('/p'), '.souls'));

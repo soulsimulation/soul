@@ -156,9 +156,10 @@ function inventory(h) {
   const find = (d) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
-      if (e.isDirectory()) { if (e.name === '.souls') homes.push(p); else if (e.name !== 'node_modules') find(p); }
+      // souls#8099: the one home `~/.souls` is also the folder the skill's copies are kept in
+      if (e.isDirectory()) { if (e.name === '.souls') { homes.push(p); if (p === h.folder) find(p); } else if (e.name !== 'node_modules') find(p); }
       else if (e.name === 'SKILL.md') {
-        const app = p.slice(h.p.dir.length + 1).split(/[\\/]/).find((x) => x.startsWith('.')) ?? 'folder';
+        const app = p.slice(h.p.dir.length + 1).split(/[\\/]/).find((x) => x.startsWith('.') && x !== '.souls') ?? 'folder';
         skills[app] = (skills[app] ?? 0) + 1;
         skillVersions.push(/^\s*version:\s*"?([0-9.]+)"?\s*$/m.exec(readFileSync(p, 'utf8'))?.[1] ?? null);
       }
@@ -345,9 +346,9 @@ const said1 = (c) => `homes ${c.homes}, clients in use ${c.inUse}, kept back ${c
 async function startPage(name, world, t, opts) {
   const p = person(name, world, opts);
   serving[world] = V[0];
-  const fetchLine = `curl -fsS --create-dirs -o ~/souls/soul.mjs ${p.site}/soul.mjs`;
-  const call = (soul, more = '') => `node ~/souls/soul.mjs pair ${p.site} --name "${soul}" --wait${more}`;
-  const h = { p, t, folder: join(p.dir, 'souls'), home: join(p.dir, 'souls', '.souls'), cwd: join(p.dir, 'chat'), steps: [], fetchLine, call, cmd: 'node ~/souls/soul.mjs' };
+  const fetchLine = `curl -fsS --create-dirs -o ~/.souls/soul.mjs ${p.site}/soul.mjs`;
+  const call = (soul, more = '') => `node ~/.souls/soul.mjs pair ${p.site} --name "${soul}" --wait${more}`;
+  const h = { p, t, folder: join(p.dir, '.souls'), home: join(p.dir, '.souls'), cwd: join(p.dir, 'chat'), steps: [], fetchLine, call, cmd: 'node ~/.souls/soul.mjs' };
   mkdirSync(h.cwd, { recursive: true });
   const fetched = await p.sh(fetchLine);
   assert.equal(fetched.code, 0, fetched.stderr);
@@ -374,7 +375,7 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   // Back to a client this listener ran before: the owner's `upgrade --rollback` from 1.3.0 to 1.2.0. The listener
   // moves back and runs 1.2.0 afresh (not from the module cache), and the home stays there (1.3.0 is passed over).
   await settle(h, V[2], `rollback ${V[3]} to ${V[2]}`, async () => {
-    const back = await h.p.sh('node ~/souls/soul.mjs upgrade --rollback', { cwd: h.cwd });
+    const back = await h.p.sh('node ~/.souls/soul.mjs upgrade --rollback', { cwd: h.cwd });
     assert.equal(back.answer?.ok, true, back.stdout + back.stderr);
   }, { skill: V[3] }); // a rollback puts back the client, not the skill copies beside the home (as before this change)
 
@@ -406,12 +407,12 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   serving[h.p.world] = OLDER;
   await sleep(3 * CHECK_MS + 1000);
   for (const s of at.keep.souls) assert.equal((await statusOf(h, s))?.daemonClient?.version, V[4], 'no process went back');
-  const up = await h.p.sh('node ~/souls/soul.mjs upgrade', { cwd: h.cwd });
+  const up = await h.p.sh('node ~/.souls/soul.mjs upgrade', { cwd: h.cwd });
   assert.equal(up.answer?.refused, 'upgrade.older-served', up.stdout + up.stderr);
   assert.match(up.answer.say, new RegExp(`${V[4].replaceAll('.', '\\.')} is newer than the ${OLDER.replaceAll('.', '\\.')} its world serves.*never goes back`));
-  const version = await h.p.sh('node ~/souls/soul.mjs version', { cwd: h.cwd });
+  const version = await h.p.sh('node ~/.souls/soul.mjs version', { cwd: h.cwd });
   assert.deepEqual([version.answer?.local, version.answer?.served, version.answer?.standing], [V[4], OLDER, 'ahead'], version.stdout);
-  const doctor = await h.p.sh('node ~/souls/soul.mjs doctor', { cwd: h.cwd });
+  const doctor = await h.p.sh('node ~/.souls/soul.mjs doctor', { cwd: h.cwd });
   assert.deepEqual([doctor.answer?.client?.installed, doctor.answer?.client?.served, doctor.answer?.client?.standing], [V[4], OLDER, 'ahead'], doctor.stdout);
   assert.equal(JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8')).client, V[4]);
   assert.deepEqual(inventory(h).keep, at.keep);
@@ -437,12 +438,12 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   // it run that client: `status`, then `start` once Fern's process has quit, starts it on the home's client.
   assert.ok(readFileSync(join(h.folder, 'soul.mjs')).equals(readFileSync(join(h.home, 'bin', 'eden.mjs'))), 'the folder\'s copy is the home\'s checked client again');
   const fern = kept.keep.souls[kept.keep.names.indexOf('Fern')];
-  const status = await h.p.sh(`node ~/souls/soul.mjs status --soul ${fern}`, { cwd: h.cwd });
+  const status = await h.p.sh(`node ~/.souls/soul.mjs status --soul ${fern}`, { cwd: h.cwd });
   assert.equal(status.code, 0, status.stdout + status.stderr);
-  const quit = await h.p.sh(`node ~/souls/soul.mjs quit --soul ${fern}`, { cwd: h.cwd });
+  const quit = await h.p.sh(`node ~/.souls/soul.mjs quit --soul ${fern}`, { cwd: h.cwd });
   assert.equal(quit.code, 0, quit.stdout + quit.stderr);
   await waitFor(async () => (await statusOf(h, fern)) === null, 20_000, 'Fern\'s process gone');
-  const start = await h.p.sh(`node ~/souls/soul.mjs start --soul ${fern}`, { cwd: h.cwd });
+  const start = await h.p.sh(`node ~/.souls/soul.mjs start --soul ${fern}`, { cwd: h.cwd });
   assert.equal(start.code, 0, start.stdout + start.stderr);
   assert.equal((await waitFor(() => statusOf(h, fern), 20_000, 'Fern started again'))?.daemonClient?.version, V[4], 'started on the home\'s client');
   const afterStart = processes().filter((x) => realpathSync(x.home) === realpathSync(h.home));

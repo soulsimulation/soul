@@ -12,10 +12,10 @@ const CORE = readFileSync(new URL('./creator.md', import.meta.url), 'utf8');
 const PAGE_FILES = readdirSync(new URL('./creator/', import.meta.url)).filter((f) => f.endsWith('.md')).sort();
 const PAGES = Object.fromEntries(PAGE_FILES.map((f) => [f.slice(0, -3), readFileSync(new URL(`./creator/${f}`, import.meta.url), 'utf8')]));
 const GUIDE = [CORE, ...Object.values(PAGES)].join('\n');
-const SHAPE = 'node ~/souls/soul.mjs god';
+const SHAPE = 'node ~/.souls/soul.mjs god';
 /** Back-ticked spans that start with `node ` but are not commands to run as written. */
 // souls#6931: the Start's one setup step for pictures, the client's own `recordings setup`, is the one command not `god`'s.
-const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/souls/soul.mjs', 'node ~/souls/soul.mjs recordings setup --yes']);
+const ALLOWED = new Set(['node souls/soul.mjs', 'node ~/.souls/soul.mjs', 'node ~/.souls/soul.mjs recordings setup --yes']);
 /** What a command never has: each is a second program, a new approval or a home of its own. */
 const FORBIDDEN = [' | ', ' > ', '&&', 'cd ', 'SOULS_HOME=', '--home'];
 /** Where a command starts: the client, or a shell habit the guide must not teach. */
@@ -78,7 +78,7 @@ test('souls#6472: the core\'s index names each page once, by its When: line; god
   }
   for (const p of CREATOR_PAGES) assert.ok(index.includes(`- \`${p}\`: `), `${p}: no index line`);
   const god = fileURLToPath(new URL('../src/creator/souls-god.mjs', import.meta.url));
-  const env = { PATH: process.env.PATH, SOULS_COMMAND: 'node ~/souls/soul.mjs', SOULS_HOME: fileURLToPath(new URL('./no-home-here', import.meta.url)) };
+  const env = { PATH: process.env.PATH, SOULS_COMMAND: 'node ~/.souls/soul.mjs', SOULS_HOME: fileURLToPath(new URL('./no-home-here', import.meta.url)) };
   for (const [p, text] of Object.entries(PAGES)) assert.equal(spawnSync(process.execPath, [god, 'help', p], { encoding: 'utf8', env }).stdout, text, p);
   const all = JSON.parse(spawnSync(process.execPath, [god, 'help'], { encoding: 'utf8', env }).stdout);
   assert.deepEqual(all.topics, creatorIndex());

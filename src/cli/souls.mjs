@@ -540,7 +540,7 @@ export function homeSoulsNote(souls) {
   const names = souls.map((s) => (s.name && souls.filter((r) => r.name?.toLowerCase() === s.name.toLowerCase()).length === 1 ? s.name : s.id));
   const one = names.find((n) => /^[A-Za-z][\w-]*$/.test(n)) ?? names[0];
   return `\n## This computer's Souls\n\n${names.join(', ')}. Your owner's line names the one this chat runs (\`${one}: …\`): `
-    + `put that name first in every command, \`node ~/souls/soul.mjs ${one} look\`. A line that names none: ask which.\n`;
+    + `put that name first in every command, \`node ~/.souls/soul.mjs ${one} look\`. A line that names none: ask which.\n`;
 }
 function skillFor(home) {
   const tokens = home ? new Set(soulsWithTokens(home)) : new Set(), note = home ? homeSoulsNote(listSouls(home).filter((x) => tokens.has(x.id))) : '';
@@ -576,7 +576,7 @@ export function help(home, named, topic) {
   if (topic === undefined) return { ok: true, topics: indexLines(), commands: [...new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'views', 'map', 'upgrade', 'version', 'feedback', 'report', 'direct', 'output', 'next'])].filter((c) => !UNLISTED.has(c)).sort(),
     note: 'Each command is taught in the souls skill, which `help skill` prints, or in the one page its index line names. Every command, its words and its answer\'s fields: ' + COMMAND_TABLE };
   const page = pageOf(topic);
-  // souls#7207: `help skill` is the core, then the owner's notes (`~/souls/owner.md`).
+  // souls#7207: `help skill` is the core, then the owner's notes (`~/.souls/owner.md`).
   if (page) return { ok: true, topic: page, text: page === 'skill' ? skillFor(home) : inShape(pageText(page)) };
   // T6 of #5269: any other word is an activity's or a kind's name, and its entry's own how-to answers it.
   const howto = activityHelp(home, topic);

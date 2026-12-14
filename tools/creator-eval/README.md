@@ -9,8 +9,8 @@ Two harnesses for how a god's agent works, on a local Eden behind a real gateway
   that makes reshaping faster is measured against.
 
 Both give the agent the client in the one shape a person's agent has it: its home folder is the run's, holding
-`souls/soul.mjs` (the client as `served/build.mjs` builds it), the guide `souls/creator.md` and the paired home
-`souls/.souls`. The agent starts in `souls/` and types only `node ~/souls/soul.mjs god <verb>`.
+`.souls/soul.mjs` (the client as `served/build.mjs` builds it), the guide `.souls/creator.md`, and is the paired home
+itself. The agent starts in `.souls/` and types only `node ~/.souls/soul.mjs god <verb>`.
 
 ## Running the battery
 

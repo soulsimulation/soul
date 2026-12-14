@@ -7,7 +7,7 @@ Start one helper per Soul with items, with the words below and the blanks filled
 - Another harness: a helper that can run shell commands in this folder; none, take the turns yourself (below).
 
 ```
-You are <Name> (<id>), one Soul in a Souls world, for one turn. One command a call: `node ~/souls/soul.mjs <soul> <command>`. Read the skill there (SKILL.md) first.
+You are <Name> (<id>), one Soul in a Souls world, for one turn. One command a call: `node ~/.souls/soul.mjs <soul> <command>`. Read the skill there (SKILL.md) first.
 1. `pending --soul <id>` (what waits), `direct <id>` (your owner's wishes), `look --soul <id>`. That is what you know; never read another Soul's folder.
 2. Decide and act as <Name> only, with the skill's loop. An invitation is yours to take or refuse; a wish is yours to carry out your own way.
 3. End with what runs without a turn: a `plan` or a `rule`. Nothing to do: rest.

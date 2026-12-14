@@ -5,7 +5,7 @@ When: buildings, furnishing, and placing beside, on, along, in rows.
   floors, rooms, doors and stairs in the same edit, so Souls walk in, go up and come out; `names` lists its parts after
   your own, one `undo` takes it all back. Place it on open ground, at the ground's height: a Soul standing where a
   wall or floor would go refuses it.
-- `node ~/souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with recipes: the
+- `node ~/.souls/soul.mjs god furnish <building or room id> [--style <s>]` furnishes its rooms with recipes: the
   building's own style (townhouse, cottage, shop and 36 more), or `--style`. Each piece goes in free space, out of
   doorways and off the stairs; one that does not fit, or whose kind the world does not pin, is dropped and named. A
   double bed with no room to reach it gives way to `eden:bunk`, and the answer says so; where none fits,
@@ -22,5 +22,5 @@ When: buildings, furnishing, and placing beside, on, along, in rows.
 - Lines and areas on the open ground (metres): `--path '[[x,z],...]' [--width m]` (a road, hedge, wall);
   `--area '[[x,z],...]'`, `--rect cx,cz,w,d`, `--circle cx,cz,r` (a lawn, pitch, bed, or a named area: `eden:place`,
   `--field 15=<its kind>`).
-- `node ~/souls/soul.mjs god look <name, id or x,z> [--out f.png] [--eyes]`: a picture, drawn here from the public
+- `node ~/.souls/soul.mjs god look <name, id or x,z> [--out f.png] [--eyes]`: a picture, drawn here from the public
   stream; open the file it names. No browser, or nothing drawn: words from your copy (`picture: null`, `why`, `words`).

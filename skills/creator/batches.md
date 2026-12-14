@@ -1,7 +1,7 @@
 # god help batches
 When: a batch's operations, select and clone, moving many.
 
-`node ~/souls/soul.mjs god batch '<json list>'`: several operations at once: all happen, or none. Each is one of:
+`node ~/.souls/soul.mjs god batch '<json list>'`: several operations at once: all happen, or none. Each is one of:
 
 ```json
 {"op": "place", "name": 1, "kind": "room", "in": "<id>", "at": [0, 0, 0]}
@@ -12,7 +12,7 @@ When: a batch's operations, select and clone, moving many.
 
 - One thing, named:
 
-      node ~/souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"<kind>","in":"<place id>","at":[0,0,0],"title":"bench"}]'
+      node ~/.souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"<kind>","in":"<place id>","at":[0,0,0],"title":"bench"}]'
 
 - `name` is a number you choose for each place in the batch (or leave it out). A later operation can use it instead
   of an id, for example placing a thing `"in": 1` inside the room the same batch places. The answer maps each name
@@ -22,7 +22,7 @@ When: a batch's operations, select and clone, moving many.
   `"fields": {"4": "frame 1"}` is refused.
 - A room with two things in it, in one step:
 
-      node ~/souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"room","in":"<place id>"},{"op":"place","name":2,"kind":"<kind>","in":1,"at":[1,0,1]},{"op":"place","name":3,"kind":"<kind>","in":1,"at":[-1,0,1]}]'
+      node ~/.souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"room","in":"<place id>"},{"op":"place","name":2,"kind":"<kind>","in":1,"at":[1,0,1]},{"op":"place","name":3,"kind":"<kind>","in":1,"at":[-1,0,1]}]'
 
 - `select [--kind k] [--name words] [--in id] [--area x0,z0,x1,z1] [--near x,z --radius m]`: what matches (id, kind,
   name, spot in m); `--remove`, or `--by dx,dz [--yaw r]`, removes or moves all of it in one edit.

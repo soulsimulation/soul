@@ -1,5 +1,5 @@
 // souls#7207: the stub skill in the agent apps' skills folders, and the owner's notes printed after the core. A new
-// temporary folder stands for the person's own folder; the home is `<it>/souls/.souls`, as `~/souls/.souls`. The paths
+// temporary folder stands for the person's own folder; the home is `<it>/.souls`, as `~/.souls`, its client in it. The paths
 // are made with node:path, so the same checks hold the macOS, Linux and Windows paths where `npm run check` runs.
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
@@ -17,21 +17,22 @@ import { SKILL_OFFER, STUB, STUB_PLACES, holdsStub, skillCommand, skillOffer, st
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'souls-7207-')));
 after(() => rmSync(root, { recursive: true, force: true }));
 let n = 0;
-/** A person's folder with an empty home at `souls/.souls`. */
+/** A person's folder with an empty home at `.souls`, the client file in it (souls#8099). */
 function person() {
-  const me = join(root, `p${n++}`), home = join(me, 'souls', '.souls');
+  const me = join(root, `p${n++}`), home = join(me, '.souls');
   mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, 'soul.mjs'), '');
   return { me, home, files: STUB_PLACES.map((p) => join(me, ...p.at)) };
 }
 const none = async () => { throw Object.assign(new Error('offline'), { code: 'ECONNREFUSED' }); };
 
 test('the stub never changes: its bytes are held here, under 600, naming no version and one command', () => {
-  // souls#7915 changed it once, on purpose: a line addressed to a Soul by name
-  assert.equal(createHash('sha256').update(STUB).digest('hex'), 'cb8bd1cf5320fe46c06047d99f79fc7dd74b662acb049cc7a8f63934d09c02e5',
+  // souls#7915 changed it once, on purpose: a line addressed to a Soul by name; souls#8099 its one path, `~/.souls`
+  assert.equal(createHash('sha256').update(STUB).digest('hex'), '1e20e5c8bb4516b125e290e207838d671ce9d353fa1aa93c5ce084d486bea355',
     'the stub is fixed for every release: an app\'s folder is never upgraded (souls#7176)');
   assert.ok(Buffer.byteLength(STUB) < 600, `${Buffer.byteLength(STUB)} bytes`);
   assert.match(STUB, /^---\nname: souls\ndescription: [^\n]+\n---\n/);
-  assert.deepEqual([...STUB.matchAll(/`([^`]+)`/g)].map((m) => m[1]), ['node ~/souls/soul.mjs help skill']);
+  assert.deepEqual([...STUB.matchAll(/`([^`]+)`/g)].map((m) => m[1]), ['node ~/.souls/soul.mjs help skill']);
   assert.doesNotMatch(STUB, /\d+\.\d+|version/);
   assert.deepEqual([...STUB.matchAll(/help (\w+)/g)].map((m) => m[1]), ['skill'], 'no page but the core');
   assert.deepEqual(STUB_PLACES.map((p) => p.at.join('/')), ['.claude/skills/souls/SKILL.md', '.agents/skills/souls/SKILL.md']);
@@ -77,7 +78,7 @@ test('`skill install` writes the stub into both folders; a second run changes no
 
 test('`pending` offers the stub only where `skill install` would write it, and only until the owner answers', () => {
   const { me, home } = person();
-  assert.deepEqual(skillOffer(home, me), { skill: null, skillOffer: SKILL_OFFER }, '~/souls/.souls, not asked yet: offered');
+  assert.deepEqual(skillOffer(home, me), { skill: null, skillOffer: SKILL_OFFER }, '~/.souls, not asked yet: offered');
   const elsewhere = join(me, 'projects', '.souls');
   mkdirSync(elsewhere, { recursive: true });
   assert.throws(() => skillCommand(elsewhere, ['install'], { homedir: me }), { code: 'skill-not-this-home' });
@@ -103,13 +104,13 @@ test('`help skill` prints the core, then the owner\'s notes under their own head
   const core = help(home, null, 'skill').text;
   assert.equal(core, inShape(skillText(home)), 'no notes: the core alone');
   const notes = '# My notes\nAlways greet people in French.\n';
-  writeFileSync(join(home, '..', 'owner.md'), notes);
+  writeFileSync(join(home, 'owner.md'), notes);
   const text = help(home, null, 'skill').text;
   assert.ok(text.startsWith(core), 'the core first, whole');
   assert.equal(text.slice(core.length), `\n${OWNER_HEADING}\n\n${notes}`);
 
   const long = `${'Ünïcode line of the owner\'s, kept whole.\n'.repeat(80)}`;
-  writeFileSync(join(home, '..', 'owner.md'), long);
+  writeFileSync(join(home, 'owner.md'), long);
   const cut = help(home, null, 'skill').text.slice(core.length + `\n${OWNER_HEADING}\n\n`.length);
   const k = cut.lastIndexOf('\n\n('), shown = cut.slice(0, k + 1), said = cut.slice(k + 3);
   assert.ok(Buffer.byteLength(shown) <= OWNER_SHOWN && long.startsWith(shown) && shown.endsWith('kept whole.\n'), 'whole lines, within the limit');
@@ -118,8 +119,8 @@ test('`help skill` prints the core, then the owner\'s notes under their own head
 
 test('`doctor` names a line of the owner\'s notes that runs a command this client no longer answers', async () => {
   const { home } = person();
-  writeFileSync(join(home, '..', 'owner.md'), 'Greet in French.\nEach dawn: `node ~/souls/soul.mjs Ada look`, then `node ~/souls/soul.mjs teleport home`.\n');
-  assert.deepEqual(staleNoteLines('node ~/souls/soul.mjs look\nnode ~/souls/soul.mjs Ada look\nnode ~/souls/soul.mjs fly', COMMAND_WORDS),
+  writeFileSync(join(home, 'owner.md'), 'Greet in French.\nEach dawn: `node ~/.souls/soul.mjs Ada look`, then `node ~/.souls/soul.mjs teleport home`.\n');
+  assert.deepEqual(staleNoteLines('node ~/.souls/soul.mjs look\nnode ~/.souls/soul.mjs Ada look\nnode ~/.souls/soul.mjs fly', COMMAND_WORDS),
     [{ line: 3, command: 'fly' }]);
   const told = await doctorCommand(home, [], { get: none, own: null, list: () => [], commands: COMMAND_WORDS });
   assert.deepEqual(told.also.map(({ case: c, line, command }) => [c, line, command]), [['owner-notes', 2, 'teleport']]);
@@ -136,7 +137,7 @@ test('holdsStub: only the stub\'s exact bytes (an upgrade skips such a copy; wri
   assert.equal(holdsStub(files[0]), false);
   // souls#7915: the stub before it, byte for byte, is still a stub an upgrade leaves; `skill install` replaces it
   const earlier = STUB.replace(/ Also use it for a message[^\n]+/, '');
-  assert.equal(createHash('sha256').update(earlier).digest('hex'), 'df998b3f9c1e639e227d1745c18bf1a95a13e83a7708827f08962162f6cc048f');
+  assert.equal(createHash('sha256').update(earlier).digest('hex'), '760ebf9545d20b1fb5b99780675b7ccce121888cf7245097221d44eef1bda00c');
   writeFileSync(files[0], earlier);
   assert.equal(holdsStub(files[0]), true);
 });

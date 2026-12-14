@@ -1,5 +1,5 @@
 {
-  "_": "The scripted driver's fixed commands per brief (souls#6462, souls#8146): what a fresh agent would send, in the same shape, with no model. Each step is a Read of a file in the Souls folder (`read`) or the words after `node ~/souls/soul.mjs god` (`run`); `{name}` is a value an earlier step kept (`keep`: a path into its answer), `{name+n}` that value plus n. `each` keeps a batch made from a list in the answer: its `ops` once for each thing of `kind`, with that thing's `{id}`, `{x}`, `{z}`. `open` runs first for every brief.",
+  "_": "The scripted driver's fixed commands per brief (souls#6462, souls#8146): what a fresh agent would send, in the same shape, with no model. Each step is a Read of a file in the Souls folder (`read`) or the words after `node ~/.souls/soul.mjs god` (`run`); `{name}` is a value an earlier step kept (`keep`: a path into its answer), `{name+n}` that value plus n. `each` keeps a batch made from a list in the answer: its `ops` once for each thing of `kind`, with that thing's `{id}`, `{x}`, `{z}`. `open` runs first for every brief.",
   "open": [
     {"read": "creator.md"},
     {"run": "status"},

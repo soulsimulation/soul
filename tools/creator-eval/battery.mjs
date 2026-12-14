@@ -2,7 +2,7 @@
 // The god battery (souls#8146, first souls#6462): how fast a fresh agent reshapes a world, measured the same way every
 // time, so a task that claims to make it faster has a before and an after. Eight instructions, each one sentence, fixed
 // for good (`briefs.json`), two repeats each, every run on its own local Eden as `eval.mjs` starts it (`world`, `pair`,
-// `folder`, `agent`): a fresh agent given only the guide and the client, `node ~/souls/soul.mjs god <verb>`.
+// `folder`, `agent`): a fresh agent given only the guide and the client, `node ~/.souls/soul.mjs god <verb>`.
 //
 //   node tools/creator-eval/battery.mjs --facts <eden facts.json> --out <dir> [--repeats 2] [--briefs cafe,cottage]
 //     [--model sonnet] [--max-turns 40] [--run-usd 2] [--budget-usd 20] [--scripted | --external-driver]
@@ -111,7 +111,7 @@ export function eachOps({ of, kind, ops }, answer, kept) {
 }
 
 /** The scripted driver: one brief's fixed steps, run as the agent runs them (in its Souls folder, its environment,
- *  `node ~/souls/soul.mjs god ...` through a shell), written as the agent's transcript records. `kept` is filled as the
+ *  `node ~/.souls/soul.mjs god ...` through a shell), written as the agent's transcript records. `kept` is filled as the
  *  steps keep values, so a helper started meanwhile reads its god's (souls#6469); `suffix` ends every command (a
  *  helper's `--creator c_<id>`). */
 export async function scripted(manifest, steps, { kept = {}, suffix = '' } = {}) {
@@ -499,7 +499,7 @@ async function runStreet(brief, repeat, arm, { out, facts, soulMjs, driver, mode
           const area = ((await god(run.f.home, 'build', 'claims'))?.claims ?? []).find((c) => c.id === claim)?.area ?? [];
           transcript = await agent(run.f.at, { model, maxTurns, text: helperTask(helperSeat, claim, area) });
         } else {
-          const manifest = { folder: join(run.f.at, 'souls'), command: COMMAND, environment: agentEnv(run.f.at), transcript: join(hdir, 'transcript.jsonl'), complete: join(hdir, 'complete') };
+          const manifest = { folder: join(run.f.at, '.souls'), command: COMMAND, environment: agentEnv(run.f.at), transcript: join(hdir, 'transcript.jsonl'), complete: join(hdir, 'complete') };
           await scripted(manifest, SCRIPTED[`${brief.id}-helpers`][k] ?? [], { kept: { ...godKept }, suffix: ` --creator ${helperSeat}` });
         }
       } catch (e) { failed = String(e.message).slice(0, 300); }

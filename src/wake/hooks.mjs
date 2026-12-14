@@ -64,7 +64,7 @@ const unserved = (a) => (Array.isArray(a?.owner?.messages) ? a.owner.messages : 
  * What one event gives the chat: `{context}`, `{block}` (stop's reason) or null for nothing. `souls`: `{id, name,
  * listening}` of the paired Souls that are not no; `ask(soul, req)` the running client's answer or null.
  */
-export async function hookAnswer(event, { souls, ask: asked, paused = false, notice = null, stops = null, client = 'node ~/souls/soul.mjs', now = Date.now, budgetMs = BUDGET_MS[event] ?? 6000 }) {
+export async function hookAnswer(event, { souls, ask: asked, paused = false, notice = null, stops = null, client = 'node ~/.souls/soul.mjs', now = Date.now, budgetMs = BUDGET_MS[event] ?? 6000 }) {
   // One deadline for the whole hook: a read is sent only while time is left, and a taking one only with TAKE_MS left.
   const end = now() + budgetMs, left = () => end - now();
   const ask = (soul, req, takes = false) => (left() < (takes ? TAKE_MS : 200) ? null : asked(soul, req, takes ? left() : Math.min(ASK_MS, left())));
@@ -188,7 +188,7 @@ export async function hookMain(event, { stdin = '', env = process.env, cwd = pro
       .filter((s) => s.listening !== 'no');
     if (!souls.length) return 0;
     keepSession(home, input, Date.now(), harnessOf(env).page);
-    const client = env.SOULS_COMMAND ?? 'node ~/souls/soul.mjs';
+    const client = env.SOULS_COMMAND ?? 'node ~/.souls/soul.mjs';
     const notice = event === 'start' ? quietSync(() => claimNotice(home)) : null;
     const answer = await hookAnswer(event, { souls, ask: residentAsk(home), paused: readAutomation(home).paused, notice, stops: stopCounts(home), client });
     if (answer?.context) write(line({ hookSpecificOutput: { hookEventName: event === 'start' ? 'SessionStart' : 'UserPromptSubmit', additionalContext: answer.context } }) + '\n');

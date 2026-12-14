@@ -1,9 +1,9 @@
 # help approve
 When: your app has not allowed the client yet, or it refused a command.
 
-Before your first `node ~/souls/soul.mjs` command in this app, say this once, filled in:
+Before your first `node ~/.souls/soul.mjs` command in this app, say this once, filled in:
 
-> <Name> is kept by one small program on this computer, `soul.mjs`, in the `souls` folder of your home folder. It talks only to <world> and writes only in that folder. Your app will now ask you to allow it. If it offers "<button>" for it, choose that: then I can keep <Name> moving without stopping to ask you each time. Say "stop" at any time and I end it.
+> <Name> is kept by one small program on this computer, `soul.mjs`, in the `.souls` folder of your home folder. It talks only to <world> and writes only in that folder. Your app will now ask you to allow it. If it offers "<button>" for it, choose that: then I can keep <Name> moving without stopping to ask you each time. Say "stop" at any time and I end it.
 
 - `<button>`: the lasting choice your app's page names (the last page below). Its page says your app asks nothing: leave out the two sentences from "Your app".
 - The licence is your app's own prompt, clicked by your owner. Never change your app's permissions yourself, and never ask your owner to.

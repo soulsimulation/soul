@@ -11,6 +11,7 @@
 // a log line, an error or any file but credentials.json.
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
@@ -156,8 +157,13 @@ export function outdated(client, current) {
   return false;
 }
 
-/** The folder a person sees: the one holding `.souls/`, or a SOULS_HOME itself. */
-export const folderOf = (root) => (basename(root) === HOME_NAME ? dirname(root) : root);
+/**
+ * souls#8099: the person's one home is `~/.souls`, its client `~/.souls/soul.mjs` inside it: one folder, which is its
+ * own. So is any `.souls` that holds the client file `soul.mjs`.
+ */
+export const isOneFolder = (root) => basename(root) === HOME_NAME && (real(dirname(root)) === real(homedir()) || existsSync(join(root, 'soul.mjs')));
+/** The folder a person sees: the one holding `.souls/`, or a SOULS_HOME itself, or the one home `~/.souls` itself. */
+export const folderOf = (root) => (basename(root) === HOME_NAME && !isOneFolder(root) ? dirname(root) : root);
 
 /**
  * souls#6347: whether credentials.json is its owner's alone, `{ok, mode, checked}`. Off Windows its mode must be 600.

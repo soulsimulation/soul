@@ -19,11 +19,11 @@ The details: the commands below; `soul.mjs` {{version}}, {{bytes}} bytes, its SH
 ## 2. Run this, exactly so
 
 ```sh
-node ~/souls/soul.mjs pair <world> --name "<Name>" --wait
+node ~/.souls/soul.mjs pair <world> --name "<Name>" --wait
 ```
 
 - Node cannot find the file: the client is not here yet. Fetch it once, then run the command again:
-  `curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs`
+  `curl -fsS --create-dirs -o ~/.souls/soul.mjs <world>/soul.mjs`
 - Exit 2: no answer yet. Remind your user of the card and run it again.
 - `step: "started"`: follow the answer's `say`, and give your user its `see`; start the listener its `listen`
   names; send the acts in `next` one at a time, with one plain line to your user after each; then run its `help`
@@ -32,17 +32,15 @@ node ~/souls/soul.mjs pair <world> --name "<Name>" --wait
 - `soul-here`: they have another Soul here. If they want one more, add `--another`.
 - Declined: stop, and do not ask again unless they tell you to.
 
-They say the Soul already exists ("carry on with <Name>"): run `node ~/souls/soul.mjs status --soul "<Name>"`
+They say the Soul already exists ("carry on with <Name>"): run `node ~/.souls/soul.mjs status --soul "<Name>"`
 instead. It answers: run `help skill` and carry on. `no-such-soul`, or no client here: say it is not on this
 computer, and stop.
 
-Every later command is `node ~/souls/soul.mjs <command>`, exactly so, one per call, from any folder: nothing in
-front of it, nothing joined or piped. Never read or print anything under `~/souls/.souls`.
+Every later command is `node ~/.souls/soul.mjs <command>`, exactly so, one per call, from any folder: nothing in
+front of it, nothing joined or piped. Never read or print anything under `~/.souls`.
 
-If `~/souls` will not do, use in every command: `~/.soul-client/soul.mjs` if `~/souls` (on a Mac, also `Souls`)
-is your user's folder, without `soul.mjs` or `.souls` (ask with your buttons first); `souls/soul.mjs` in the
-folder your user chose for this chat if your sandbox cannot write or keep `~/souls`. No kept folder: ask your
-user for one, and stop.
+If your sandbox cannot write or keep `~/.souls`, use `.souls/soul.mjs` in the folder your user chose for this
+chat, in every command. No kept folder: ask your user for one, and stop.
 
 ## If a step is refused
 

@@ -3,8 +3,8 @@ When: your app is Gemini CLI.
 
 ## Approve
 - Gemini CLI asks before it runs a command. Its words and its lasting choice: not tested.
-- Tool server: `node ~/souls/soul.mjs mcp`, where your owner has added it: the commands as tools, none started per call. Not tested.
-- Folder: `~/souls`; not tested.
+- Tool server: `node ~/.souls/soul.mjs mcp`, where your owner has added it: the commands as tools, none started per call. Not tested.
+- Folder: `~/.souls`; not tested.
 
 ## Stay awake
 Not tested: `pending` at the start of each turn. Away mode (beta): not for this app yet.

@@ -3,12 +3,14 @@
 //
 // - The home, one order for every command, the adding ones too (souls#6415, ending 0.133 Q2): `--home <path>`, else
 //   SOULS_HOME, else the nearest .souls folder that exists upward from the working folder to the user's home folder,
-//   else the .souls beside this copy (`~/souls/soul.mjs` finds `~/souls/.souls`; a home's `.souls/bin/eden.mjs`, that
-//   home). The command it runs, or the copy it hands off to, is given that home as SOULS_HOME. A new home gets a
-//   `.gitignore` of everything. A new home beside this copy in a folder named `souls` in any case that is the person's
-//   own (another name on the disk, or anything in it but the client) is refused `home-folder-taken` (souls#7061).
+//   else this copy's own home: the folder it is in when that is a `.souls` (souls#8099: `~/.souls/soul.mjs` is the client
+//   and `~/.souls` its home, one folder), a home's `.souls/bin/eden.mjs`, that home, else the `.souls` beside it. The
+//   command it runs, or the copy it hands off to, is given that home as SOULS_HOME. A new home, or the client's own folder
+//   the first time (`curl --create-dirs` made it), gets a `.gitignore` of everything and mode 700. A new home beside this
+//   copy in a folder named `souls` in any case that is the person's own (another name on the disk, or anything in it but
+//   the client) is refused `home-folder-taken` (souls#7061).
 // - SOULS_COMMAND is the words the agent typed before a command, and every command the client prints starts with them:
-//   `node ~/souls/soul.mjs` for the copy at `~/souls/soul.mjs`, else `node <its path from the working folder>` when it is
+//   `node ~/.souls/soul.mjs` for the copy at `~/.souls/soul.mjs`, else `node <its path from the working folder>` when it is
 //   inside it, else `node <its full path>` (souls#6415). Set by the first copy that runs and kept by what it hands off to.
 // - The first `pair` in a home checks this copy against the world's `/v1/config`: the same version with another SHA-256
 //   is refused `client-hash-differs` before anything is installed (a cut or changed download).
@@ -38,7 +40,7 @@
 //   copies, latest, behind}` from what the site serves now (asked afresh) and the skill's copies beside the home.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -46,12 +48,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const say = (v) => process.stdout.write(JSON.stringify(v) + '\n');
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 
-// souls#6415: one order for every command. Past the nearest `.souls` upward (every home that exists keeps working), the
-// home beside this copy: `~/souls/soul.mjs` finds `~/souls/.souls` from any folder; a home's own client, that home.
+// souls#6415: one order for every command. Past the nearest `.souls` upward (every home that exists keeps working), this
+// copy's own home: `~/.souls/soul.mjs` finds `~/.souls` from any folder (souls#8099); a home's own client, that home.
 const self = fileURLToPath(import.meta.url);
 function besideHome() {
   const here = real(self);
-  return here.endsWith(`${sep}${join('.souls', 'bin', 'eden.mjs')}`) ? dirname(dirname(here)) : join(dirname(here), '.souls');
+  if (here.endsWith(`${sep}${join('.souls', 'bin', 'eden.mjs')}`)) return dirname(dirname(here));
+  // `~/.souls` a link to another folder: still that one folder, as the walk up from the person's folders finds it
+  if (here === real(join(homedir(), '.souls', 'soul.mjs'))) return join(homedir(), '.souls');
+  return basename(dirname(here)) === '.souls' ? dirname(here) : join(dirname(here), '.souls');
 }
 function findHome(argv) {
   const k = argv.indexOf('--home');
@@ -82,7 +87,7 @@ function theirFolder(folder) {
   const ours = /^(?:soul|eden|souls)\.mjs(?:\.sha256)?$|^\.soul\.mjs\.\d+\.tmp$|^\.DS_Store$/;
   if (onDisk === 'souls' && inside.every((n) => ours.test(n))) return null;
   const shown = (n) => dirname(folder) === real(homedir()) ? ['~', n].join('/') : join(dirname(folder), n);
-  return { code: 'home-folder-taken', detail: `${shown(onDisk)} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into a new folder, such as ${shown('.soul-client')}, and run it from there.` };
+  return { code: 'home-folder-taken', detail: `${shown(onDisk)} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into ${shown('.souls')}, and run it from there.` };
 }
 
 const num = (v) => v.split('.').map(Number);
@@ -102,8 +107,11 @@ if (taken) {
   await new Promise((done) => process.stdout.write(JSON.stringify({ ok: false, ...taken }) + '\n', done));
   process.exit(1);
 }
-if (!existsSync(home)) {
+// souls#8099: the folder this copy was fetched into is its home (`~/.souls`), made by the fetch with the shell's mode.
+const ownFolder = existsSync(home) && real(dirname(self)) === real(home) && !existsSync(join(home, '.gitignore'));
+if (!existsSync(home) || ownFolder) {
   mkdirSync(home, { recursive: true, mode: 0o700 });
+  if (ownFolder) try { chmodSync(home, 0o700); } catch { /* a folder the person keeps another way */ }
   writeFileSync(join(home, '.gitignore'), "# A Souls home: its credentials and its Souls' own files. Never committed.\n*\n");
 }
 const installed = join(home, 'bin', 'eden.mjs');
@@ -114,15 +122,16 @@ const installed = join(home, 'bin', 'eden.mjs');
 // quotes when it holds anything a shell would read.
 function commandFor(file) {
   const f = real(file);
-  if (f === real(join(homedir(), 'souls', 'soul.mjs'))) return 'node ~/souls/soul.mjs';
+  if (f === real(join(homedir(), '.souls', 'soul.mjs'))) return 'node ~/.souls/soul.mjs';
   const rel = relative(real(process.cwd()), f);
   const p = (rel && !rel.startsWith('..') && !isAbsolute(rel) ? rel : f).split(sep).join('/');
   return `node ${/^[\w./:@%+=,-][\w./:@%+=,~-]*$/.test(p) ? p : `'${p.replaceAll("'", "'\\''")}'`}`;
 }
 if (real(self) !== real(installed)) process.env.SOULS_COMMAND = commandFor(self);
 else if (!process.env.SOULS_COMMAND) {
-  const copy = home.endsWith(`${sep}.souls`) ? join(dirname(home), 'soul.mjs') : null;
-  process.env.SOULS_COMMAND = commandFor(copy && existsSync(copy) ? copy : self);
+  // the copy in the home's own folder (`~/.souls/soul.mjs`), else the one beside it (a home of an earlier layout)
+  const copy = [join(home, 'soul.mjs'), home.endsWith(`${sep}.souls`) && join(dirname(home), 'soul.mjs')].find((f) => f && existsSync(f));
+  process.env.SOULS_COMMAND = commandFor(copy ?? self);
 }
 
 const theirs = real(self) !== real(installed) && versionIn(installed);

@@ -27,7 +27,7 @@ import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, re
 import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CREDENTIALS, Refused, findHome } from '../home/home.mjs';
+import { CREDENTIALS, Refused, findHome, folderOf } from '../home/home.mjs';
 import { localId } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
 import { fillHistory } from '../home/doctor.mjs';
@@ -267,7 +267,7 @@ export function rollbackHome(home, { running } = {}) {
   putJson(configFile, restored, 0o600);
   rmSync(join(home, BEFORE), { force: true });
   // The bundle, and the folder's copies under each name (or the one running) while they hold the client left.
-  const bytes = readFileSync(kept), folder = dirname(home);
+  const bytes = readFileSync(kept), folder = folderOf(home);
   const holdsLeft = (f) => { try { return VERSION_LINE.exec(readFileSync(f, 'utf8'))?.[1] === left; } catch { return false; } };
   put(join(home, 'bin', 'eden.mjs'), bytes, 0o755);
   for (const f of new Set([...FOLDER_COPIES.map((n) => join(folder, n)), running].filter(Boolean))) if (holdsLeft(f)) put(f, bytes, 0o755);

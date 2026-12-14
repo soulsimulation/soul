@@ -230,5 +230,5 @@ test('A2: an answer too long for 1,280 bytes keeps every field and shortens its 
 test('A7: help skill prints the skill\'s bytes', async () => {
   const r = await cli(join(dir, 'skill', '.souls'), ['help', 'skill']).done;
   assert.equal(r.status, 0);
-  assert.equal(r.out, readFileSync(resolve(here, '../../skill/SKILL.md'), 'utf8').replaceAll('node ~/souls/soul.mjs', 'node soul.mjs'));
+  assert.equal(r.out, readFileSync(resolve(here, '../../skill/SKILL.md'), 'utf8').replaceAll('node ~/.souls/soul.mjs', 'node soul.mjs'));
 });

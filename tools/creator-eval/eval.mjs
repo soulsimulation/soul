@@ -10,8 +10,8 @@
 // the agent's turns, tokens, commands and refusals, what the run built in the world, and whether the token's secret
 // appears in the transcript, the command's output or the daemon's files.
 // The agent is given the client in the one shape a person's agent has it (souls#6462): its home folder is the run's
-// `agent/` folder, holding `souls/soul.mjs` (the client as `served/build.mjs` builds it), the guide beside it and the
-// paired home `souls/.souls`; it starts in `souls/` and types `node ~/souls/soul.mjs god <verb>`. `battery.mjs` runs
+// `agent/` folder, holding `.souls/soul.mjs` (the client as `served/build.mjs` builds it), the guide beside it and the
+// paired home itself; it starts in `.souls/` and types `node ~/.souls/soul.mjs god <verb>`. `battery.mjs` runs
 // the eight reshape instructions on the same pieces (`world`, `pair`, `folder`, `agent`, exported here).
 //
 //   SEAT_CONFIG_DIR=<signed-in Claude config dir> node tools/creator-eval/eval.mjs --facts <eden facts.json>
@@ -41,7 +41,7 @@ export const PKG = process.env.SOULS_REPLICA_PKG ?? join(v2, 'kit/lib');
 const KINDS = process.env.SOULS_KINDS ?? join(v2, 'kit/share/content/kinds');
 const bin = (n) => process.env[n.toUpperCase()] ?? join(v2, 'target/debug', n);
 /** The one command the agent types, before the verb. */
-export const COMMAND = 'node ~/souls/soul.mjs god';
+export const COMMAND = 'node ~/.souls/soul.mjs god';
 /** The task an agent is given, around one brief (one sentence; the room with a door and a seat by default). */
 export const task = (brief = 'A room with a door and a seat in it.') => `You are the creator of a Souls world. Read creator.md in this folder: it is your only guide. Then build this: ${brief} Use only \`${COMMAND}\`. When you are done, say what you built, with each id, and anything you could not build and why.`;
 export const TASK = task();
@@ -113,9 +113,9 @@ export async function client(out) {
 }
 
 /** The agent's private folder under the retained run output: its home folder (`at`, its HOME), holding the Souls folder
- *  (`souls`) it starts in, with the client as `soul.mjs`, the guide beside it and the home `.souls`, paired below. */
+ *  `.souls` it starts in (souls#8099): the client as `soul.mjs`, the guide beside it, and the home itself, paired below. */
 export function folder(dir, soulMjs) {
-  const at = join(dir, 'agent'), souls = join(at, 'souls'), home = join(souls, '.souls');
+  const at = join(dir, 'agent'), souls = join(at, '.souls'), home = souls;
   mkdirSync(join(home, 'kinds'), { recursive: true, mode: 0o700 });
   copyFileSync(SKILL, join(souls, 'creator.md'));
   // souls#6472: the guide's pages beside it, as the client's own `god help <topic>` prints them
@@ -124,15 +124,15 @@ export function folder(dir, soulMjs) {
   return { at, souls, home };
 }
 
-/** The environment the agent's commands run in: its home folder is the run's, so `~/souls/soul.mjs` is the client
+/** The environment the agent's commands run in: its home folder is the run's, so `~/.souls/soul.mjs` is the client
  *  there, and the Souls home beside it is named, so no other one above the run is ever found; the daemon's library from
  *  this run's. */
-export const agentEnv = (at) => ({ HOME: at, PATH: process.env.PATH, LANG: process.env.LANG ?? 'en_US.UTF-8', SOULS_HOME: join(at, 'souls', '.souls'), SOULS_REPLICA_PKG: PKG });
+export const agentEnv = (at) => ({ HOME: at, PATH: process.env.PATH, LANG: process.env.LANG ?? 'en_US.UTF-8', SOULS_HOME: join(at, '.souls'), SOULS_REPLICA_PKG: PKG });
 
 /** The seat's own environment, and what its commands get. Claude Code finds its sign-in only under the person's own home
  *  folder (the login keychain, by USER and LOGNAME), so the program keeps that HOME, with CLAUDE_CONFIG_DIR from
  *  SEAT_CONFIG_DIR; every command it runs first reads the env file, after which `~`, HOME and SOULS_HOME are the run's
- *  (`agentEnv`). A command that ever missed the file would not find `~/souls/soul.mjs`, and its SOULS_HOME is the run's
+ *  (`agentEnv`). A command that ever missed the file would not find `~/.souls/soul.mjs`, and its SOULS_HOME is the run's
  *  already. The shell's start-up files are looked for in the run's folder (ZDOTDIR), never the person's. No
  *  instruction file and no memory of the person's is read. */
 export function seatOf(at) {
@@ -161,7 +161,7 @@ export function agent(at, { model, maxTurns, text = TASK, maxUsd = null, allow =
   return new Promise((ok) => {
     execFile('claude', ['-p', text, '--output-format', 'stream-json', '--verbose', '--model', model, '--max-turns', String(maxTurns),
       ...(maxUsd ? ['--max-budget-usd', String(maxUsd)] : []), '--safe-mode', '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--tools', 'Bash,Read,Write,Edit',
-      '--allowedTools', 'Read(./**)', 'Edit(./**)', `Bash(${COMMAND}:*)`, 'Bash(jq:*)', ...allow], { cwd: join(at, 'souls'), env: seatOf(at).env, maxBuffer: 64 << 20, timeout: 20 * 60_000 }, (e, stdout) => ok(stdout || String(e)));
+      '--allowedTools', 'Read(./**)', 'Edit(./**)', `Bash(${COMMAND}:*)`, 'Bash(jq:*)', ...allow], { cwd: join(at, '.souls'), env: seatOf(at).env, maxBuffer: 64 << 20, timeout: 20 * 60_000 }, (e, stdout) => ok(stdout || String(e)));
   });
 }
 
@@ -171,8 +171,8 @@ export function agent(at, { model, maxTurns, text = TASK, maxUsd = null, allow =
  */
 export async function externalAgent(at, dir, run, { within = 20 * 60_000, poll = 200, text = TASK } = {}) {
   const manifest = resolve(dir, 'ready.json'), transcript = resolve(dir, 'transcript.jsonl'), complete = resolve(dir, 'complete');
-  writeFileSync(manifest, JSON.stringify({ run, folder: join(at, 'souls'), home: join(at, 'souls', '.souls'), command: COMMAND,
-    skill: join(at, 'souls', 'creator.md'), task: text, environment: agentEnv(at),
+  writeFileSync(manifest, JSON.stringify({ run, folder: join(at, '.souls'), home: join(at, '.souls'), command: COMMAND,
+    skill: join(at, '.souls', 'creator.md'), task: text, environment: agentEnv(at),
     transcript, complete, withinMs: within }, null, 2) + '\n', { mode: 0o600 });
   console.log(JSON.stringify({ step: 'external-driver-ready', run, manifest }));
   const until = Date.now() + within;

@@ -80,7 +80,7 @@ export function homeDriver(home) {
 export function state(home, { env = process.env, cwd = process.cwd(), platform = process.platform, exists = existsSync, pin = PIN, find = (roots) => findPlaywright([...roots, globalNodeModules()]), prefix = '' } = {}) {
   const driver = homeDriver(home) || find(playwrightRoots(home, env, cwd)) ? 'found' : 'missing';
   const browser = browserOf(home, { env, platform, exists, pin }), ready = driver === 'found' && browser !== 'none';
-  // souls#6931: `prefix` names the client in the command (`node ~/souls/soul.mjs`), for an answer read outside `recordings`.
+  // souls#6931: `prefix` names the client in the command (`node ~/.souls/soul.mjs`), for an answer read outside `recordings`.
   const setup = `${prefix ? `${prefix} ` : ''}recordings setup --yes`;
   const next = ready ? (homeDriver(home) && homeDriver(home) !== pin.version ? `Pictures are set up. A newer helper is pinned: ask your owner "${ASK}", and on yes run ${setup}.` : 'Pictures are set up.')
     : browser === 'none'

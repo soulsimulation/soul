@@ -1,4 +1,4 @@
-// souls#6415: one Souls folder on a machine, `~/souls`: the client `~/souls/soul.mjs` and its home `~/souls/.souls`,
+// souls#6415, souls#8099: one Souls folder on a machine, `~/.souls`: the client `~/.souls/soul.mjs` in its home `~/.souls`,
 // found from any working folder by every command (`pair` included), and every command the client prints starts with
 // the words the agent typed. The loader's home rule through the built soul.mjs, as served/client.test.mjs runs it,
 // against a stand-in world address: its `/v1/config` and served files (build.mjs) and a directory's pairing request.
@@ -6,7 +6,7 @@
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -49,7 +49,7 @@ before(async () => {
 });
 after(() => { server?.close(); rmSync(dir, { recursive: true, force: true }); });
 
-/** A person's machine: an empty home folder, and the client fetched as the page says, into `~/souls/soul.mjs`. */
+/** A person's machine: an empty home folder, and the client fetched as the page says, into `~/.souls/soul.mjs`. */
 function machine(name) {
   const home = join(dir, name);
   mkdirSync(home, { recursive: true });
@@ -82,18 +82,18 @@ const world = () => `${site}?gateway=ws://127.0.0.1:1/v2/ws`;
 /** Every client command the answers name (`node <file>.mjs …`, in back-ticks or plain): its first words. */
 const commandsIn = (text) => [...text.matchAll(/\bnode\s+('[^']+'|\S+?\.mjs)/g)].map((m) => m[0]);
 
-test('A1, A2, A5: the one fetch, then pair from one folder and look from another, find one home at ~/souls/.souls; a second pair adds to it, fetching nothing', async () => {
-  const home = machine('a1'), client = fetchClient(join(home, 'souls', 'soul.mjs'));
+test('A1, A2, A5: the one fetch, then pair from one folder and look from another, find one home at ~/.souls; a second pair adds to it, fetching nothing', async () => {
+  const home = machine('a1'), client = fetchClient(join(home, '.souls', 'soul.mjs'));
   const one = folder(home, 'projects', 'one'), two = folder(dir, 'a1-elsewhere', 'two'), three = folder(home, 'three');
   const paired = await run(home, client, one, 'pair', world(), '--name', 'Fern');
   assert.equal(paired.last.step, 'approve', paired.text);
-  const souls = join(home, 'souls', '.souls');
-  assert.equal(JSON.parse(readFileSync(join(souls, 'config.json'), 'utf8')).clientSite, site, 'the first pair installs into ~/souls/.souls');
+  const souls = join(home, '.souls');
+  assert.equal(JSON.parse(readFileSync(join(souls, 'config.json'), 'utf8')).clientSite, site, 'the first pair installs into ~/.souls');
   assert.ok(existsSync(join(souls, 'pairing.json')));
   assert.deepEqual(readdirSync(one), [], 'nothing is written in the working folder');
 
   const look = await run(home, client, two, 'look');
-  assert.match(look.last.say, /waiting for your owner to approve.*BCDF-GHJ1.*`node ~\/souls\/soul\.mjs start`/, look.text);
+  assert.match(look.last.say, /waiting for your owner to approve.*BCDF-GHJ1.*`node ~\/\.souls\/soul\.mjs start`/, look.text);
   assert.deepEqual(readdirSync(two), []);
 
   // A second Soul asked from another chat while the first request waits is refused, naming it: never Fern's request
@@ -102,7 +102,7 @@ test('A1, A2, A5: the one fetch, then pair from one folder and look from another
   const meanwhile = await run(home, client, three, 'pair', world(), '--name', 'Oriel');
   assert.equal(meanwhile.status, 1, meanwhile.text);
   assert.equal(meanwhile.last.code, 'pairing-other-soul', meanwhile.text);
-  assert.match(meanwhile.last.detail, /waits on the request for Fern \(code BCDF-GHJ1\): `node ~\/souls\/soul\.mjs start` finishes it, or your user declines it on the page; then pair Oriel again/);
+  assert.match(meanwhile.last.detail, /waits on the request for Fern \(code BCDF-GHJ1\): `node ~\/\.souls\/soul\.mjs start` finishes it, or your user declines it on the page; then pair Oriel again/);
   assert.equal(asked.length, asks, 'the world is not asked');
   assert.equal(JSON.parse(readFileSync(join(souls, 'pairing.json'), 'utf8')).name, 'Fern', 'Fern\'s request is kept');
   // The same Soul asked again is given its request again.
@@ -114,7 +114,7 @@ test('A1, A2, A5: the one fetch, then pair from one folder and look from another
   assert.equal(start.status, 1, start.text);
   const said = commandsIn(paired.text + look.text + start.text + meanwhile.text);
   assert.ok(said.length >= 4, said.join(' | '));
-  assert.deepEqual(said.filter((c) => c !== 'node ~/souls/soul.mjs'), [], 'every command starts with node ~/souls/soul.mjs');
+  assert.deepEqual(said.filter((c) => c !== 'node ~/.souls/soul.mjs'), [], 'every command starts with node ~/.souls/soul.mjs');
 
   // A2: a second Soul asked from another folder lands in the same home; nothing is fetched again.
   const before = fetched.length;
@@ -124,48 +124,53 @@ test('A1, A2, A5: the one fetch, then pair from one folder and look from another
   assert.equal(JSON.parse(readFileSync(join(souls, 'pairing.log'), 'utf8').trim().split('\n').at(-1)).code, second.last.code, 'its request is kept in that home');
   assert.deepEqual(fetched.slice(before).filter((f) => /\.mjs$/.test(f)), [], 'no client fetched again');
   assert.deepEqual(readdirSync(three), []);
-  assert.deepEqual(readdirSync(join(home, 'souls')).sort(), ['.souls', 'soul.mjs'], 'one client, one home');
+  // souls#8099 A1: one folder in the person's home, hidden, holding the client and its home; kept from git, theirs alone.
+  assert.deepEqual(readdirSync(home).sort(), ['.souls', 'projects', 'three'], 'no new folder in the person\'s home but the hidden one');
+  assert.ok(existsSync(join(souls, 'soul.mjs')) && existsSync(join(souls, 'bin', 'eden.mjs')), 'the client and the home in one folder');
+  assert.match(readFileSync(join(souls, '.gitignore'), 'utf8'), /^\*$/m);
+  if (process.platform !== 'win32') assert.equal(statSync(souls).mode & 0o777, 0o700, 'the folder the fetch made is the owner\'s alone');
 });
 
 test('A3: a home above the working folder is used by pair and look alike; a folder with its own client and .souls behaves as before', async () => {
-  const home = machine('a3'), client = fetchClient(join(home, 'souls', 'soul.mjs'));
+  const home = machine('a3'), client = fetchClient(join(home, '.souls', 'soul.mjs'));
   // An older home: a folder that holds a client and its .souls, as every released client left it.
   const old = folder(home, 'my-soul'), below = folder(old, 'notes', 'today');
+  folder(old, '.souls'); // the folder's own home exists: the walk up from it stops there, before ~/.souls
   const own = fetchClient(join(old, 'soul.mjs'));
   const first = await run(home, own, old, 'pair', world(), '--name', 'Fern');
   assert.equal(first.last.step, 'approve', first.text);
   assert.ok(existsSync(join(old, '.souls', 'config.json')), 'the folder\'s own copy pairs into the folder\'s own .souls, as before');
   assert.match(first.last.say, /`node soul\.mjs start`/, 'and names itself as it was typed');
-  assert.equal(existsSync(join(home, 'souls', '.souls')), false);
+  assert.equal(existsSync(join(home, '.souls', 'config.json')), false, 'nothing in ~/.souls but the client');
 
   assert.equal((await run(home, own, old, 'start')).status, 1, 'Fern\'s request answered (declined)');
-  // From a folder below it, ~/souls/soul.mjs finds that home for pair (0.133 Q2 is ended) and for look.
+  // From a folder below it, ~/.souls/soul.mjs finds that home for pair (0.133 Q2 is ended) and for look.
   const paired = await run(home, client, below, 'pair', world(), '--name', 'Oriel');
   assert.equal(paired.last.step, 'approve', paired.text);
   const look = await run(home, client, below, 'look');
-  assert.match(look.last.say, /waiting for your owner to approve.*`node ~\/souls\/soul\.mjs start`/, look.text);
-  assert.equal(existsSync(join(home, 'souls', '.souls')), false, 'no second home');
+  assert.match(look.last.say, /waiting for your owner to approve.*`node ~\/\.souls\/soul\.mjs start`/, look.text);
+  assert.equal(existsSync(join(home, '.souls', 'config.json')), false, 'no second home');
   assert.deepEqual(readdirSync(below), []);
 });
 
-test('the fallback copy in the chat\'s folder finds the home beside it and names itself node souls/soul.mjs', async () => {
-  const home = machine('fallback'), chat = folder(dir, 'fallback-chat'), client = fetchClient(join(chat, 'souls', 'soul.mjs'));
+test('the fallback copy in the chat\'s folder, .souls/soul.mjs, is its own home and names itself node .souls/soul.mjs', async () => {
+  const home = machine('fallback'), chat = folder(dir, 'fallback-chat'), client = fetchClient(join(chat, '.souls', 'soul.mjs'));
   const paired = await run(home, client, chat, 'pair', world(), '--name', 'Fern');
   assert.equal(paired.last.step, 'approve', paired.text);
-  assert.ok(existsSync(join(chat, 'souls', '.souls', 'config.json')));
-  assert.deepEqual(readdirSync(chat), ['souls']);
+  assert.ok(existsSync(join(chat, '.souls', 'config.json')));
+  assert.deepEqual(readdirSync(chat), ['.souls']);
   const look = await run(home, client, chat, 'look');
   const said = commandsIn(paired.text + look.text);
   assert.ok(said.length >= 2);
-  assert.deepEqual(said.filter((c) => c !== 'node souls/soul.mjs'), [], said.join(' | '));
+  assert.deepEqual(said.filter((c) => c !== 'node .souls/soul.mjs'), [], said.join(' | '));
 });
 
 test('a home\'s own client finds that home from anywhere; a copy outside the working folder names its full path, quoted', async () => {
-  const home = machine('bin'), client = fetchClient(join(home, 'souls', 'soul.mjs')), any = folder(dir, 'bin-anywhere');
+  const home = machine('bin'), client = fetchClient(join(home, '.souls', 'soul.mjs')), any = folder(dir, 'bin-anywhere');
   assert.equal((await run(home, client, any, 'pair', world(), '--name', 'Fern')).last.step, 'approve');
-  const installed = join(home, 'souls', '.souls', 'bin', 'eden.mjs');
+  const installed = join(home, '.souls', 'bin', 'eden.mjs');
   const look = await run(home, installed, any, 'look');
-  assert.match(look.last.say, /waiting for your owner to approve.*`node ~\/souls\/soul\.mjs start`/, 'run directly, it names the copy beside its home');
+  assert.match(look.last.say, /waiting for your owner to approve.*`node ~\/\.souls\/soul\.mjs start`/, 'run directly, it names the copy in its home');
 
   const spaced = fetchClient(join(dir, 'bin tools', 'soul.mjs'));
   const there = await run(home, spaced, any, 'pair', world(), '--name', 'Oriel');
@@ -177,18 +182,20 @@ test('a home\'s own client finds that home from anywhere; a copy outside the wor
   assert.deepEqual(said.filter((c) => c !== `node '${realpathSync(spaced).split(sep).join('/')}'`), [], said.join(' | '));
 });
 
-test('a ~/souls that is a link to another folder is still named node ~/souls/soul.mjs', async (t) => {
+test('a ~/.souls that is a link to another folder is still the one home, named node ~/.souls/soul.mjs', async (t) => {
   const home = machine('linked'), target = folder(dir, 'linked-target'), any = folder(dir, 'linked-anywhere');
-  try { symlinkSync(target, join(home, 'souls'), 'junction'); } catch (e) { return t.skip(`no link here: ${e.code}`); }
-  const client = fetchClient(join(home, 'souls', 'soul.mjs'));
+  try { symlinkSync(target, join(home, '.souls'), 'junction'); } catch (e) { return t.skip(`no link here: ${e.code}`); }
+  const client = fetchClient(join(home, '.souls', 'soul.mjs'));
   const paired = await run(home, client, any, 'pair', world(), '--name', 'Fern');
   assert.equal(paired.last.step, 'approve', paired.text);
-  assert.ok(existsSync(join(target, '.souls', 'config.json')));
-  assert.deepEqual(commandsIn(paired.text).filter((c) => c !== 'node ~/souls/soul.mjs'), [], paired.text);
+  assert.ok(existsSync(join(target, 'config.json')));
+  const look = await run(home, client, folder(home, 'below'), 'look');
+  assert.match(look.last.say, /waiting for your owner to approve/, 'found the same from a folder in the person\'s home');
+  assert.deepEqual(commandsIn(paired.text).filter((c) => c !== 'node ~/.souls/soul.mjs'), [], paired.text);
 });
 
 test('two first pairs at once in one home: one asks the world, the other is refused, and the request kept is the one given', async () => {
-  const home = machine('twice'), client = fetchClient(join(home, 'souls', 'soul.mjs')), souls = join(home, 'souls', '.souls');
+  const home = machine('twice'), client = fetchClient(join(home, '.souls', 'soul.mjs')), souls = join(home, '.souls');
   // The client installed and no request waiting: a first pair answered, then declined.
   assert.equal((await run(home, client, folder(dir, 'twice-0'), 'pair', world(), '--name', 'Fern')).last.step, 'approve');
   assert.equal((await run(home, client, folder(dir, 'twice-0'), 'start')).status, 1);
@@ -204,7 +211,7 @@ test('two first pairs at once in one home: one asks the world, the other is refu
 });
 
 test('a lock left by a pair that died during its ask is taken over once it is old, whatever process holds its pid now', async () => {
-  const home = machine('left'), client = fetchClient(join(home, 'souls', 'soul.mjs')), souls = join(home, 'souls', '.souls'), any = folder(dir, 'left-anywhere');
+  const home = machine('left'), client = fetchClient(join(home, '.souls', 'soul.mjs')), souls = join(home, '.souls'), any = folder(dir, 'left-anywhere');
   mkdirSync(souls, { recursive: true });
   // The pid is a live process (this test's), as a reused pid would be.
   const lock = join(souls, 'pairing.json.asking');
@@ -219,23 +226,23 @@ test('a lock left by a pair that died during its ask is taken over once it is ol
 });
 
 test('A4: a copy with one byte changed is refused client-hash-differs on its first pair, before anything is installed', async () => {
-  const home = machine('a4'), client = fetchClient(join(home, 'souls', 'soul.mjs')), any = folder(dir, 'a4-anywhere');
+  const home = machine('a4'), client = fetchClient(join(home, '.souls', 'soul.mjs')), any = folder(dir, 'a4-anywhere');
   appendFileSync(client, '\n');
   const r = await run(home, client, any, 'pair', world(), '--name', 'Fern');
   assert.equal(r.status, 1, r.text);
   assert.deepEqual([r.last.code, r.last.detail], ['client-hash-differs', 'client-hash-differs: the download was cut or changed; fetch it again']);
-  const souls = join(home, 'souls', '.souls');
+  const souls = join(home, '.souls');
   assert.equal(existsSync(join(souls, 'config.json')), false, 'no site kept');
   assert.equal(existsSync(join(souls, 'bin', 'eden.mjs')), false, 'no client installed');
   assert.equal(existsSync(join(souls, 'pairing.json')), false, 'nothing asked');
   // A copy of another version is not compared: what it installs is checked, and runs the command.
-  const older = machine('a4-older'), other = fetchClient(join(older, 'souls', 'soul.mjs'), '2.6.0');
+  const older = machine('a4-older'), other = fetchClient(join(older, '.souls', 'soul.mjs'), '2.6.0');
   appendFileSync(other, '\n');
   assert.equal((await run(older, other, any, 'pair', world(), '--name', 'Fern')).last.step, 'approve');
 });
 
-test('A6: after upgrade, ~/souls/soul.mjs keeps its bytes and still runs every command', async () => {
-  const home = machine('a6'), client = fetchClient(join(home, 'souls', 'soul.mjs')), any = folder(dir, 'a6-anywhere');
+test('A6: after upgrade, ~/.souls/soul.mjs keeps its bytes and still runs every command', async () => {
+  const home = machine('a6'), client = fetchClient(join(home, '.souls', 'soul.mjs')), any = folder(dir, 'a6-anywhere');
   assert.equal((await run(home, client, any, 'pair', world(), '--name', 'Fern')).last.step, 'approve');
   const bytes = readFileSync(client);
   serving = '2.6.0';
@@ -247,16 +254,16 @@ test('A6: after upgrade, ~/souls/soul.mjs keeps its bytes and still runs every c
   const v = await run(home, client, any, 'version');
   assert.equal(v.last.version, '2.6.0', 'it hands off to the installed client');
   const look = await run(home, client, any, 'look');
-  assert.match(look.last.say, /`node ~\/souls\/soul\.mjs start`/, look.text);
+  assert.match(look.last.say, /`node ~\/\.souls\/soul\.mjs start`/, look.text);
 });
 
 test('souls#6841: `cast up` from any folder installs the client from its world, as a first pair does, so its Souls\' clients have their library', async () => {
   for (const [label, words] of [['--world', (file) => [file, '--world', world()]], ['the file\'s world', (file) => [file]]]) {
-    const home = machine(`cast-${words.length}`), client = fetchClient(join(home, 'souls', 'soul.mjs')), any = folder(dir, `cast-${words.length}-anywhere`);
+    const home = machine(`cast-${words.length}`), client = fetchClient(join(home, '.souls', 'soul.mjs')), any = folder(dir, `cast-${words.length}-anywhere`);
     const file = join(any, 'cast.json');
     writeFileSync(file, JSON.stringify({ ...(words.length === 1 ? { world: world() } : {}), souls: [{ name: 'Castor', character: 'Castor is one of a cast.', body: 'pip' }] }));
     const r = await run(home, client, any, 'cast', 'up', ...words(file));
-    const souls = join(home, 'souls', '.souls'), cfg = JSON.parse(readFileSync(join(souls, 'config.json'), 'utf8'));
+    const souls = join(home, '.souls'), cfg = JSON.parse(readFileSync(join(souls, 'config.json'), 'utf8'));
     assert.equal(cfg.clientSite, site, `${label}: the world is the home's site (${r.text})`);
     assert.ok(existsSync(join(souls, 'bin', 'eden.mjs')), `${label}: the client is installed`);
     assert.ok(cfg.clientLib?.['2.5.0'] && existsSync(join(souls, 'bin', 'lib', cfg.clientLib['2.5.0'], 'replica.js')), `${label}: the daemon's library is kept`);
@@ -264,7 +271,7 @@ test('souls#6841: `cast up` from any folder installs the client from its world, 
 });
 
 /** souls#7061: the refusal, naming the person's folder as it is named on the disk. */
-const takenSaid = (name) => `~/${name} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into a new folder, such as ~/.soul-client, and run it from there.`;
+const takenSaid = (name) => `~/${name} is a folder of your own, not the Souls client's, so it writes nothing in it: move soul.mjs out of it into ~/.souls, and run it from there.`;
 
 test('souls#7061: a ~/souls that is a folder of the person\'s own (named Souls, on a disk that ignores case) is refused, nothing written in it; a new folder works', async () => {
   const home = machine('taken'), any = folder(dir, 'taken-anywhere');
@@ -297,12 +304,28 @@ test('souls#7061: a ~/souls that is a folder of the person\'s own (named Souls, 
   }
 
   // As the answer says: the copy moved into the new folder pairs into a home beside it, and their folder stays as it was.
-  const moved = fetchClient(join(home, '.soul-client', 'soul.mjs'));
+  const moved = fetchClient(join(home, '.souls', 'soul.mjs'));
   rmSync(join(home, name, 'soul.mjs'));
   const paired = await run(home, moved, any, 'pair', world(), '--name', 'Fern');
   assert.equal(paired.last.step, 'approve', paired.text);
-  assert.ok(existsSync(join(home, '.soul-client', '.souls', 'config.json')));
+  assert.ok(existsSync(join(home, '.souls', 'config.json')));
   assert.deepEqual(readdirSync(join(home, name)), ['my-notes.txt']);
+});
+
+test('souls#8099 A3: a person\'s own Souls folder beside a fresh install is never touched; the client and its home go in ~/.souls', async () => {
+  const home = machine('own-souls'), any = folder(dir, 'own-souls-anywhere');
+  const theirs = folder(home, 'Souls');
+  writeFileSync(join(theirs, 'my-notes.txt'), 'mine');
+  mkdirSync(join(theirs, 'saves'));
+  const client = fetchClient(join(home, '.souls', 'soul.mjs'));
+  const paired = await run(home, client, any, 'pair', world(), '--name', 'Fern');
+  assert.equal(paired.last.step, 'approve', paired.text);
+  const look = await run(home, client, theirs, 'look');
+  assert.match(look.last.say, /waiting for your owner to approve/, 'from inside their folder too, the one home');
+  assert.equal(JSON.parse(readFileSync(join(home, '.souls', 'config.json'), 'utf8')).clientSite, site);
+  assert.deepEqual(readdirSync(theirs).sort(), ['my-notes.txt', 'saves'], 'their folder as it was');
+  assert.deepEqual(readdirSync(join(theirs, 'saves')), []);
+  assert.deepEqual(readdirSync(home).sort(), ['.souls', 'Souls']);
 });
 
 test('souls#8052: a fresh ~/souls holding the client and the check file the world serves beside it pairs; any other file still refuses', async () => {

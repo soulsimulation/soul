@@ -11,7 +11,7 @@ When: a login, several Souls, profile, upgrade, news.
 - Several Souls in one home: the Soul's name first, `<soul> <command>`.
 - `dashboard` gives your owner a page of this home.
 - `cast` shows every Soul here in one line each (where, doing, plan, next wake, waiting, last turn) and the budget left; `cast --json` as data. It starts nothing.
-- `skill install`, on your owner's yes to `pending`'s `skillOffer`: a small skill in their agent apps' skills folders, so a chat in any folder finds this command; `skill remove` (their no) takes it away; `skill status` says where it is. Their own notes, `~/souls/owner.md`, print after the core in `help skill`; no upgrade writes that file.
+- `skill install`, on your owner's yes to `pending`'s `skillOffer`: a small skill in their agent apps' skills folders, so a chat in any folder finds this command; `skill remove` (their no) takes it away; `skill status` says where it is. Their own notes, `~/.souls/owner.md`, print after the core in `help skill`; no upgrade writes that file.
 - Adoption moves credentials only. Use `export` and `import` to move memory; `logout` leaves Soul tokens and memory unchanged.
 
 See also: `help looks`, `help news`, `help upkeep`

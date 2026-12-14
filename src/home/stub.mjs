@@ -5,7 +5,7 @@
 // the one command that prints the core (`help skill`). It never changes between releases (a test holds its bytes), so
 // nothing in an app's folders is ever upgraded or merged (souls#7176: upgrades by layers). It is written only on the
 // owner's yes, asked once (`pending`'s `skillOffer`); `skill remove` is their no, and takes the stub away.
-// The client writes nothing else outside `~/souls`.
+// The client writes nothing else outside `~/.souls`.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import nodePath, { join, resolve } from 'node:path';
 import { Refused } from './home.mjs';
@@ -18,7 +18,7 @@ name: souls
 description: Controls the user's Souls, characters they own in a Souls world such as soul.game, through one program on this computer. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul. Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon; that name is likely one of their Souls, and the message is for that Soul to act on in its world.
 ---
 
-Run \`node ~/souls/soul.mjs help skill\` and follow what it prints.
+Run \`node ~/.souls/soul.mjs help skill\` and follow what it prints.
 `;
 
 /** The apps' skills folders, under the person's own folder; Claude Code's moves with `CLAUDE_CONFIG_DIR`. */
@@ -68,8 +68,8 @@ function status(home, where) {
   }) };
 }
 
-/** The stub names `~/souls/soul.mjs`: it is written only by the home that client runs, `~/souls/.souls`. */
-const isTheHome = (home, homedir) => resolve(home) === resolve(homedir, 'souls', '.souls');
+/** The stub names `~/.souls/soul.mjs`: it is written only by the home that client runs, `~/.souls`. */
+const isTheHome = (home, homedir) => resolve(home) === resolve(homedir, '.souls');
 /**
  * What `pending` adds while the owner has not answered: the offer, only in the home `skill install` writes from. A home
  * in another folder is never offered it, so its owner is not asked at every `pending` for what would be refused.
@@ -77,7 +77,7 @@ const isTheHome = (home, homedir) => resolve(home) === resolve(homedir, 'souls',
 export const skillOffer = (home, homedir) => (stubAnswer(home) === null && isTheHome(home, homedir) ? { skill: null, skillOffer: SKILL_OFFER } : {});
 function mustBeTheHome(home, homedir) {
   if (!isTheHome(home, homedir)) {
-    throw new Refused('skill-not-this-home', 'the skill names ~/souls/soul.mjs and this home is in another folder: `doctor` says how to move its Souls into ~/souls');
+    throw new Refused('skill-not-this-home', 'the skill names ~/.souls/soul.mjs and this home is in another folder: `doctor` says how to move its Souls into ~/.souls');
   }
 }
 

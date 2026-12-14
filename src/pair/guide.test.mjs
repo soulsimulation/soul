@@ -80,10 +80,10 @@ test('A1: a folder with no AGENTS.md gets the block alone; a SOULS_HOME that is 
 });
 
 test('A2: for one Soul the guide is at most 500 bytes and names only commands this client has, in this chat\'s shape', () => {
-  const one = guideText([{ id: `s_${'ab'.repeat(16)}-0`, name: 'Oriel', world: 'eden' }], 'node ~/souls/soul.mjs');
+  const one = guideText([{ id: `s_${'ab'.repeat(16)}-0`, name: 'Oriel', world: 'eden' }], 'node ~/.souls/soul.mjs');
   assert.ok(Buffer.byteLength(one) <= 500, `${Buffer.byteLength(one)} bytes`);
   const has = new Set([...OPS, ...LOCAL]);
-  const named = [...one.matchAll(/node ~\/souls\/soul\.mjs (\w+)/g)].map((m) => m[1]);
+  const named = [...one.matchAll(/node ~\/\.souls\/soul\.mjs (\w+)/g)].map((m) => m[1]);
   assert.deepEqual(named.filter((c) => c !== 'command'), ['pending', 'help']);
   for (const cmd of named.filter((c) => c !== 'command')) assert.ok(has.has(cmd), `${cmd} is a command of the client`);
   // souls#6425 A3: the automation contract retired these; `upgrade` and `status` are the skill's.

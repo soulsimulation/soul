@@ -250,7 +250,7 @@ test('help names prints the page, under 2,500 bytes, from the Soul command and t
   assert.equal(pageOf('names'), 'names');
   const page = pageText('names');
   assert.ok(Buffer.byteLength(page) <= 2500, `${Buffer.byteLength(page)} bytes`);
-  const env = { ...process.env, HOME: TEST_HOME, SOULS_COMMAND: 'node ~/souls/soul.mjs', SOULS_HOME: join(here, 'no-home-here') };
+  const env = { ...process.env, HOME: TEST_HOME, SOULS_COMMAND: 'node ~/.souls/soul.mjs', SOULS_HOME: join(here, 'no-home-here') };
   for (const cli of ['../cli/souls.mjs', './souls-god.mjs']) {
     const r = spawnSync(process.execPath, [join(here, cli), 'help', 'names'], { encoding: 'utf8', env });
     assert.equal(r.status, 0, r.stderr);

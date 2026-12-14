@@ -3,7 +3,7 @@
     "souls": {
       "command": "node",
       "args": [
-        "${HOME}/souls/soul.mjs",
+        "${HOME}/.souls/soul.mjs",
         "mcp"
       ]
     }

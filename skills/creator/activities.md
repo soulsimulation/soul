@@ -1,7 +1,7 @@
 # god help activities
 When: an activity from a short file.
 
-- `node ~/souls/soul.mjs god define-activity <activity.json> --ns <yours>` defines an activity written as one short
+- `node ~/.souls/soul.mjs god define-activity <activity.json> --ns <yours>` defines an activity written as one short
   file, `souls-activity/1` (as soulsimulation/soulsimulation keeps them in `content/activities`):
   ```json
   {"format": "souls-activity/1", "kind": "mine:story_bench", "card": "One tells a story; one listens.",

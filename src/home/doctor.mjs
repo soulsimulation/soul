@@ -21,7 +21,7 @@
 //   home-elsewhere     souls#6570, never a fault (beside the problems, in `also`; `healthy` and --fix do not see it): an
 //                      older home than the one beside the client that was run, by its folder, its Souls' names and the
 //                      one command that moves them (`import <folder>`, elsewhere.mjs); and a Soul left part-way in a move
-//   owner-notes        souls#7207, never a fault (in `also`): a line of the owner's notes, `~/souls/owner.md`, that runs
+//   owner-notes        souls#7207, never a fault (in `also`): a line of the owner's notes, `~/.souls/owner.md`, that runs
 //                      a command this client no longer answers
 //
 // Everything a repair replaces or removes is kept first under `doctor/<when>/`. A Soul's folder, its memory and every
@@ -279,7 +279,7 @@ async function elsewhere(home, { own, list, platform } = {}) {
 }
 
 /**
- * souls#7207: a line of the owner's notes (`~/souls/owner.md`, printed after the core by `help skill`) that runs a
+ * souls#7207: a line of the owner's notes (`~/.souls/owner.md`, printed after the core by `help skill`) that runs a
  * command this client no longer answers: named beside the problems, never a fault; doctor never writes the file.
  */
 function ownerNoteLines(home, commands) {
