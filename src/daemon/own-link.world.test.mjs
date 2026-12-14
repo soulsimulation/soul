@@ -1,0 +1,163 @@
+// soulsimulation/soulsimulation#8259 on a real local world: the daemon's own check of an act reads the links its copy
+// holds, and a copy can be behind this Soul's own acts. A Soul at a game table leaves its side and takes it again at
+// once, the leave not answered yet (a proxy holds what the gateway sends): both acts go. A side another Soul holds
+// stops the act here, and the same act goes once the other Soul's unlink has come.
+// Run with the kit's programs (`node tools/test.mjs`), or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a
+// souls build. Fake minds; its own folder under the OS temp dir.
+
+import { TEST_HOME } from '../../test/home.mjs';
+import { strict as assert } from 'node:assert';
+import { spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { connect, createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import { DEFAULT_PKG, request } from './client.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+
+const root = resolve(import.meta.dirname, '../..');
+const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n);
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+const SOULS = join(root, 'src/cli/souls.mjs'), GOD = join(root, 'src/creator/souls-god.mjs');
+const KINDS = join(root, 'kit/share/content/kinds');
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['games-checkers_table.json', 'games/checkers_table.json']];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const dir = mkdtempSync(join(tmpdir(), 'souls-8259-')), creator = `${randomBytes(16).toString('hex')}-1`;
+const procs = [], daemons = [];
+let a, b, proxy, table;
+
+function run(path, args, ready) {
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
+  procs.push(p);
+  return new Promise((ok, fail) => {
+    let out = '';
+    const take = (d) => { out += d; const m = ready?.exec(out); if (m) ok({ p, m }); };
+    p.stdout.on('data', take); p.stderr.on('data', take);
+    p.on('exit', (c) => (ready ? fail(new Error(`${path} ended (${c}): ${out.slice(-2000)}`)) : ok({ code: c, out })));
+  });
+}
+async function until(what, f, ms = 30_000) {
+  for (const end = Date.now() + ms; ;) {
+    const v = await f();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`timed out: ${what}`);
+    await sleep(50);
+  }
+}
+const cli = (path, home, args) => new Promise((ok, fail) => {
+  const p = spawn(process.execPath, [path, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let out = '', err = '';
+  p.stdout.on('data', (d) => { out += d; }); p.stderr.on('data', (d) => { err += d; });
+  p.on('exit', () => { try { ok(JSON.parse(out.trim().split('\n').at(-1))); } catch { fail(new Error(`${args.join(' ')}: ${out}${err}`)); } });
+});
+
+/** A proxy to the gateway; while held, what the gateway sends waits, and what the client sends passes. */
+async function holding(gateway) {
+  const [host, port] = gateway.split(':'), waiting = [], all = new Set();
+  let held = false;
+  const server = createServer((down) => {
+    const up = connect(Number(port), host);
+    for (const [s, other] of [[down, up], [up, down]]) { all.add(s); s.on('error', () => other.destroy()); s.on('close', () => other.destroy()); }
+    down.on('data', (d) => up.write(d));
+    up.on('data', (d) => { const go = () => { if (!down.destroyed) down.write(d); }; if (held) waiting.push(go); else go(); });
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  return { port: server.address().port, hold() { held = true; }, release() { held = false; for (const go of waiting.splice(0)) go(); },
+    close() { server.close(); for (const s of all) s.destroy(); } };
+}
+
+function homeFor(name, id, token, gateway) {
+  const home = join(dir, name, '.souls');
+  mkdirSync(join(home, 'kinds'), { recursive: true });
+  writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: `ws://${gateway}/v2/ws` } } }));
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [id]: { local: { token } } } }), { mode: 0o600 });
+  chmodSync(join(home, 'credentials.json'), 0o600);
+  for (const [to, from] of ENTRIES) writeFileSync(join(home, 'kinds', to), readFileSync(join(KINDS, from)));
+  const rt = runtimeOf(home, id);
+  daemons.push(rt);
+  return { home, id, rt };
+}
+const ask = (s, req) => request(s.rt.socket, req, 10_000);
+const act = (s, form) => ask(s, { op: 'act', acts: [`${form}:${table}`] });
+const can = (s, form) => ask(s, { op: 'can', acts: [`${form}:${table}`] });
+/** Every answer act `n` had, once none is to come. */
+const ended = (s, n) => until(`act ${n}'s last answer`, async () => { const r = (await ask(s, { op: 'receipt', sequence: n })).receipt; return r && !r.going && r.answers.length && r.answers; });
+async function done(s, form) {
+  const sent = await act(s, form);
+  assert.equal(sent.sent, true, JSON.stringify(sent));
+  const answers = await ended(s, sent.sequence);
+  assert.ok(!answers.some((x) => x.answer === 'refused'), `${form}: ${JSON.stringify(answers)}`);
+}
+
+before(async () => {
+  const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
+  assert.equal(made.code, 0, made.out);
+  const folder = join(dir, 'world'), entries = join(dir, 'entries');
+  mkdirSync(entries);
+  for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), readFileSync(join(KINDS, from)));
+  const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '2', '--at', '5,5', '--entries', entries, '--creator', creator]);
+  assert.equal(seeded.code, 0, seeded.out);
+  const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
+  const godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
+  appendFileSync(join(folder, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
+  await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
+  const { m } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries')], /listening (\S+)\n/);
+  proxy = await holding(m[1]);
+  const idOf = (t) => `s_${t.split('.')[0].slice('soul-'.length)}`;
+  a = homeFor('a', idOf(tokens[0]), tokens[0], `127.0.0.1:${proxy.port}`);
+  b = homeFor('b', idOf(tokens[1]), tokens[1], m[1]);
+  const god = homeFor('god', `c_${creator}`, godToken, m[1]);
+  for (const s of [a, b, god]) await cli(s === god ? GOD : SOULS, s.home, ['status']);
+  for (const s of [a, b, god]) await until('signed in', async () => { const r = await ask(s, { op: 'status' }); return r.connected && !r.syncing; });
+  for (const s of [a, b]) {
+    assert.equal((await cli(SOULS, s.home, ['act', 'life:join'])).ok, true);
+    await until('a body', async () => (await cli(SOULS, s.home, ['status'])).body, 20_000);
+  }
+  const ground = (await cli(GOD, god.home, ['describe'])).nodes.find((n) => /:ground$/.test(n.kind));
+  const placed = await cli(GOD, god.home, ['place', 'eden:checkers_table', '--in', ground.id, '--at', '8,0,8']);
+  assert.equal(placed.ok, true, JSON.stringify(placed));
+  table = Object.values(placed.names)[0];
+  for (const s of [a, b]) await until('the table in the copy', async () => (await can(s, 'play_dark')).can === 'yes');
+});
+
+after(async () => {
+  proxy?.release();
+  for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
+  proxy?.close();
+  await stopThenRemove(procs, dir);
+});
+
+test('#8259: a Soul that leaves its side and takes it again at once has both acts sent', { timeout: 120_000 }, async () => {
+  await done(a, 'play_dark');
+  const held = await until('its own link in the copy', async () => { const v = await can(a, 'play_dark'); return v.can === 'no' && v; });
+  assert.equal(held.reason, 'already_linked', 'nothing of its own under way: the copy says so');
+  proxy.hold(); // no answer to the leave can come before the join is checked
+  const leave = await act(a, 'leave_dark'), again = await act(a, 'play_dark');
+  proxy.release();
+  assert.equal(leave.sent, true, JSON.stringify(leave));
+  assert.equal(again.sent, true, `the leave is not answered yet, so the world decides: ${JSON.stringify(again)}`);
+  // The world decides the second: it takes the side again, or refuses it while the leave is still taking effect there.
+  assert.ok(!(await ended(a, leave.sequence)).some((x) => x.answer === 'refused'));
+  const refused = (await ended(a, again.sequence)).find((x) => x.answer === 'refused');
+  if (refused) {
+    assert.equal(refused.reason, 'already_linked', JSON.stringify(refused));
+    await until('the unlink in the copy', async () => (await can(a, 'play_dark')).can === 'yes');
+    await done(a, 'play_dark');
+  }
+  const after = await until('the new link in the copy', async () => { const v = await can(a, 'play_dark'); return v.can === 'no' && v; });
+  assert.equal(after.reason, 'already_linked', 'answered and held: a local no again');
+});
+
+test('#8259: an act stopped for another Soul\'s side goes once that Soul\'s unlink has come', { timeout: 120_000 }, async () => {
+  await until('the other Soul\'s link in the copy', async () => (await can(b, 'play_dark')).reason === 'already_linked');
+  const stopped = await act(b, 'play_dark');
+  assert.equal(stopped.sent, false, JSON.stringify(stopped));
+  assert.equal(stopped.code, 'stopped-locally');
+  assert.deepEqual(stopped.dropped.map((d) => d.reason), ['already_linked']);
+  await done(a, 'leave_dark');
+  await until('the unlink in the copy', async () => (await can(b, 'play_dark')).can === 'yes');
+  await done(b, 'play_dark');
+});

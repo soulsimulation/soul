@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { encode } from '../history/day.mjs';
+import { encode } from 'cborg';
 import { SEEN_HELD, judge } from './check.mjs';
 import { stateOf } from './state.mjs';
 
@@ -64,13 +64,28 @@ test('#8259: a thing\'s links in the copy are its entry\'s, by type, with this S
   assert.equal(none.nodes[id(BODY)].links, undefined, 'a node whose entry is not held states no links');
 });
 
-test('#8259: a door whose owner link the copy does not hold states no links; one it holds names its owner', { skip: !kinds['eden:door'] }, () => {
+test('#8259: a door the copy holds no link of states none; one held link is stated, so a door another Soul holds open is a no', { skip: !decide || !kinds['eden:door'] }, () => {
   const links = (world) => stateOf(copyOf('eden:door', world), kinds, ME).nodes[id(THING)].links;
-  assert.equal(links({}), undefined, 'no form makes an owner link, so one not held is unknown, never empty');
+  assert.equal(links({}), undefined, 'no form makes an owner\'s link: one the copy does not hold may be one it was not told of');
   assert.deepEqual(links({ links: { owner: [100] } }).owner, [ME]);
+  const held = { fields: { open: true }, links: { holder: [2] } };
+  assert.deepEqual(links(held).holder, [id(2)], 'the link it holds is kept, no owner\'s link held');
+  const v = judge(decide, { verb: 'hold_open', this: id(THING), form: 'hold_open' }, { kinds, state: stateOf(copyOf('eden:door', held), kinds, ME), asker: { sees: [] }, seen: SEEN_HELD });
+  assert.deepEqual([v.verdict, v.reason], ['no', 'already_linked']);
 });
 
-/** Recorded tries (the shared form-rules cases'), each as the world holds it. */
+test('#8259: while an act of this Soul\'s own is unsettled, a link of its own is unknown and another\'s is still a no', { skip: !decide || !kinds['eden:piano'] }, () => {
+  const ask = (form, links, unsettled) => judge(decide, { verb: form, this: id(THING), form }, { kinds, state: stateOf(copyOf('eden:piano', { links }), kinds, ME), asker: { sees: [] }, seen: SEEN_HELD, unsettled });
+  for (const links of [{ player: [BODY] }, { player: [100] }]) {
+    assert.equal(ask('play', links, false).reason, 'already_linked');
+    assert.deepEqual(ask('play', links, true), { verdict: 'unknown', why: 'own-act-unsettled' });
+  }
+  for (const unsettled of [false, true]) assert.equal(ask('play', { player: [2] }, unsettled).reason, 'already_linked');
+});
+
+/** Recorded tries (the shared form-rules cases'), each as the world holds it. The violin and petanque tries agree on main
+ *  too with kit 2.41, whose rules read no link for a fix: they bind only once a kit carries the rules of
+ *  soulsimulation/soulsimulation#8245 (the player's `stop`, a side's scoring, none for a side full of others). */
 const TRIES = [
   ['piano play while another Soul plays it', 'eden:piano', 'play', undefined, { links: { player: [2] } }],
   ['piano play_primo while this Soul plays the secondo part', 'eden:piano', 'play_primo', undefined, { links: { secondo: [100], player: [100] } }],

@@ -193,7 +193,7 @@ import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from 
 import { mapOf } from '../home/map.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
-import { CURRENT_MS, SEEN_HELD, SEEN_OFFERED, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
+import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
@@ -2263,11 +2263,15 @@ const kindsKept = keptOne(), stateKept = keptOne(), stateMemo = {}, folderKinds 
  *  a sync changed the copy, only the records it changed are read again (`stateMemo`). */
 const heldState = (kinds) => stateKept.get([copy.roots(), kinds], () => stateOf(copy, kinds, ME, stateMemo));
 
+/** #8259: an act of this Soul's own has no last answer yet, or the copy does not hold what it changed: its own links as
+ *  the copy has them may be behind it (`judge`'s `unsettled`). */
+const ownUnsettled = () => going.length > 0 || !ownHeld();
+
 let verdictsTook = null; // G-late: the last verdicts' parts, ms, for the act check's log line
 /** R2's verdict on each candidate, on the copy as it is now (R8). */
 function verdicts(candidates) {
   const t0 = performance.now(), kinds = heldKinds(), t1 = performance.now(), state = heldState(kinds), t2 = performance.now();
-  const out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD }));
+  const unsettled = ownUnsettled(), out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD, unsettled }));
   verdictsTook = { kinds: Math.round(t1 - t0), state: Math.round(t2 - t1), nodes: Object.keys(state.nodes).length, decide: Math.round(performance.now() - t2) };
   return out;
 }
@@ -2275,16 +2279,16 @@ function verdicts(candidates) {
 /**
  * souls#8005: whether form `form` on thing `id` may apply now, for what a member is offered to use: false only on the
  * rules' definite `no` on a copy that is followed (no gap, not stale): a field (lights on refuse `switch_on`) or a link
- * the copy holds (`SEEN_OFFERED`: a notice tied to its place refuses `post`); null when the client cannot tell. Each
+ * the copy holds (`SEEN_HELD`: a notice tied to its place refuses `post`); null when the client cannot tell. Each
  * verdict once per call.
  */
 function appliesNow() {
   const age = ageNow();
   if (age.gap || age.stale) return () => null;
-  const kinds = heldKinds(), state = heldState(kinds), seen = new Map();
+  const kinds = heldKinds(), state = heldState(kinds), unsettled = ownUnsettled(), seen = new Map();
   return (id, form) => {
     const k = `${id} ${form}`;
-    if (!seen.has(k)) seen.set(k, judge(wire.rules_decide, { verb: form, this: id, form }, { kinds, state, asker: { sees: [] }, seen: SEEN_OFFERED }).verdict === 'no' ? false : null);
+    if (!seen.has(k)) seen.set(k, judge(wire.rules_decide, { verb: form, this: id, form }, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD, unsettled }).verdict === 'no' ? false : null);
     return seen.get(k);
   };
 }

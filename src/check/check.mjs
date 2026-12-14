@@ -27,15 +27,6 @@ export const SEEN_FIELDS = new Set(['field_differs']);
  * `not_linked` stays unknown.
  */
 export const SEEN_HELD = new Set(['field_differs', 'already_linked']);
-/** souls#8005: what a member is offered to use is judged on the same. */
-export const SEEN_OFFERED = SEEN_HELD;
-/** souls#8005: `state` with node `id`'s links from its row's `linked` (by link name, its namespace dropped). */
-export function withLinks(state, id, linked) {
-  if (!linked || !state.nodes?.[id]) return state;
-  const links = Object.fromEntries(Object.entries(linked).map(([k, v]) => [k.replace(/^[^:]*:/, ''), v]));
-  return { ...state, nodes: { ...state.nodes, [id]: { ...state.nodes[id], links } } };
-}
-
 /** Whether a copy of this age may refuse locally. */
 export function isCurrent(age, bound = CURRENT_MS) {
   return !age.gap && !age.stale && typeof age.age === 'number' && age.age <= bound;
@@ -65,8 +56,11 @@ export function candidateOf(c) {
 /**
  * The verdict on one candidate: R2's `decide` (a function from JSON text to JSON text) over `{kinds, act, state,
  * asker}`, reduced to what a client may act on: `{verdict, reason?, need?, detail?, fix?, node?, field?}`.
+ * `unsettled`: an act of the actor's own is not answered yet, or the copy does not hold what it changed (#8259). A link
+ * of the actor's own may be gone by then (it leaves a side and takes it again at once), so `already_linked` on one is
+ * unknown; another's link is still a no.
  */
-export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS }) {
+export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unsettled = false }) {
   if (!c.form) return { verdict: 'unknown', why: 'no-form' };
   const node = state.nodes?.[c.this];
   if (!node) return { verdict: 'unknown', why: 'not-in-copy' };
@@ -75,8 +69,12 @@ export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS }) {
   const v = JSON.parse(decide(JSON.stringify({ kinds, act, state, asker })));
   delete v.read;
   if (v.verdict === 'no' && (v.reason === 'bad_input' || !seen.has(v.reason))) return { verdict: 'unknown', why: `not-seen:${v.reason}` };
+  if (unsettled && v.verdict === 'no' && v.reason === 'already_linked' && ownLink(v, node, state.actor)) return { verdict: 'unknown', why: 'own-act-unsettled' };
   return v;
 }
+
+/** Whether an `already_linked` is on a link the actor is an end of: here, or (`most_per`) on the things `on` lists. */
+const ownLink = (v, node, actor) => (node.links?.[v.detail?.link] ?? []).includes(actor) || (Array.isArray(v.detail?.on) && v.detail.on.length > 0);
 
 /** `can`'s answer: the verdict and whether the copy was current enough to refuse with it. */
 export function canOf({ verdict, ...rest }, current) {
