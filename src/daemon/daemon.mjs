@@ -925,9 +925,9 @@ let followWhy = 'other'; // APPLY: why the next follow was asked for (`apply.why
 let owed = 0, again = 0, againTimer = null;
 // The newest version this Soul's own receipts named since sign-in: an answer after its own write waits for it.
 let ownOwed = 0;
-// #8243 (APPLY): the newest version an own act that ran over time (a walk, a form's run) ended at. The stream thins a
-// moving body's samples, and the end changes nothing, so where the act left the body is a compare's to confirm: a
-// read after it waits for a compare at or past it.
+// #8243 (APPLY): the newest version an own act that ran over time (a walk, a form's run: accepted before it ended) ended
+// at. The stream thins a moving body's samples, and the body may settle just after the end, so where the act left it is
+// a compare's to confirm: a read after it waits for a compare at or past it, as without APPLY (a follow then).
 let ownEnded = 0;
 // A refresh's waiters (an answer bringing the copy current) when it ended behind `owed`: handed to the follow again,
 // so an answer after this Soul's own write or edit shows it, not the seal before it.
@@ -1561,7 +1561,7 @@ function connect() {
         } else if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
-        if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); if (APPLY && Number(c) === 4) ownEnded = Math.max(ownEnded, sequenceOf(b)); }
+        if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); if (APPLY && receipts.get(s).answers.some((x) => x.answer === 'accepted')) ownEnded = Math.max(ownEnded, sequenceOf(b)); }
         if (movesOf.has(s) && Number(c) !== 3) { state.seated = seatedAfter(movesOf.get(s), Number(c), state.seated ?? null); movesOf.delete(s); }
         if (Number(c) !== 3) { endedOf.set(s, { kind: Number(c), reason: d }); if (endedOf.size > 64) endedOf.delete(endedOf.keys().next().value); }
         if (serving.has(s) && Number(c) !== 3) {
