@@ -357,11 +357,6 @@ const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
 const heardSince = []; // what this Soul heard since its last turn (a look or a wait), for the brief (C6)
 const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view stream may use
-const APPLY_FULL_BUDGET = 32_000; // APPLY at `full` (measuring only): a ceiling, not a spend
-// souls#7611: the level an applied copy hears at. `sampled` (the default) thins a steady walk to a sample a world second,
-// so a walking body's applied record is up to a second behind the world's and the next compare fetches it; `full`
-// (SOULS_APPLY_LEVEL=full, measuring only) sends every sample, at several times the stream's bytes.
-const APPLY_LEVEL = process.env.SOULS_APPLY_LEVEL === 'full' ? 1 : 2;
 // soulsimulation/soulsimulation#7239: the copy is kept by applying the stream's entries
 // (`sync/apply.mjs`), and compared with the world's hashes every APPLY_COMPARE_MS as the check, instead of following by
 // hash after each entry. `apply` counts what was applied, why the rest was not, and what each compare had to fetch.
@@ -890,10 +885,10 @@ function hearing() {
   const body = [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id ?? ME;
   if (ws.hearing === body) return;
   const [s, n] = body.split('-');
-  // APPLY: at APPLY_LEVEL (souls#7611: `sampled`, whose thinned samples the compare brings current).
-  ws.send(APPLY
-    ? encode(new Map([[30, new Map([[1, [new Map([[2, [unhex(s), BigInt(n)]]])]], [2, APPLY_LEVEL], [3, BigInt(APPLY_LEVEL === 1 ? APPLY_FULL_BUDGET : HEARING_BUDGET)]])]]))
-    : wire.wireSubscribe(unhex(s), BigInt(n), BigInt(HEARING_BUDGET)));
+  // At the `sampled` level: a steady walk is thinned to a sample a world second, so a walking body's applied record is up
+  // to a second behind the world's and the next compare brings it. `full` sends every sample, at more bytes than
+  // following by hash takes and over twice its CPU (soulsimulation/soulsimulation#7611).
+  ws.send(wire.wireSubscribe(unhex(s), BigInt(n), BigInt(HEARING_BUDGET)));
   ws.hearing = body;
   // A socket's first subscription: items reach it only once the world's view tier has it, which its grant says, and a
   // change before that comes in no item. So the copy's follow waits for the grant, and the grant brings one. (A later
@@ -987,7 +982,7 @@ function streamSaid(kind, item) {
   if (kind === 5) {
     const level = Number(item.get(2)?.get?.(1) ?? 0);
     streamFull = level === 1 || level === 2;
-    if (level !== APPLY_LEVEL) applied.lowered++;
+    if (level !== 2) applied.lowered++;
     if (!streamFull) { breakAt(null); followWanted = true; followWhy = 'lowered'; follow(); }
   } else if (kind === 8) {
     applied.gaps++; gapSince = true;
