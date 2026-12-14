@@ -11,6 +11,7 @@ import { writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requestOf } from '../cli/souls.mjs';
+import { RESOLVE_LIMIT, RESOLVE_MOST } from '../find/resolve.mjs';
 
 /** `wait` is capped as today's endpoint caps it: a host's HTTP call should end inside a minute. */
 export const WAIT_MOST_S = 55;
@@ -67,6 +68,24 @@ export const TOOLS = Object.freeze([
  * messages, an answer to one, and the platform's news. The hosted endpoint offers these; a harness has the commands.
  */
 export const CHAT_TOOLS = Object.freeze([
+  {
+    // soulsimulation/soulsimulation#8126: a chat app runs nothing between turns, so the thing meant comes with its acts
+    // ready, and one more call sends one (`resolve`, souls#7175: find's search, each answer made ready).
+    op: 'resolve', name: 'eden_resolve', title: 'Resolve',
+    description: `Your owner's words to the things they mean, in one call: each with where it is, what it is on and holds, its state and its acts, ready to send (best first; ${RESOLVE_LIMIT} when left out). To do one, send the words after \`act\` to eden_act as its verbs: \`act sit:<id>\` is verbs ["sit:<id>"]. A part in [brackets] may be left out; one in <angle brackets> needs a value.`,
+    input: {
+      words: { type: 'string', minLength: 1, maxLength: 200, description: 'Your owner\'s words for the thing, such as "the bench".' },
+      limit: { type: 'integer', minimum: 1, maximum: RESOLVE_MOST, description: `At most this many things (${RESOLVE_LIMIT} when left out).` },
+    },
+    required: ['words'], readOnly: true,
+    argv: ({ words, limit }) => ['resolve', ...words.trim().split(/\s+/), ...(limit === undefined ? [] : ['--limit', String(limit)])],
+  },
+  {
+    op: 'inspect', name: 'eden_inspect', title: 'Inspect',
+    description: 'What one thing offers and who is in it, by its id (from eden_look, eden_find or eden_resolve): the thing as your Soul\'s copy holds it, each of its offers with its parameters and the act that sends it, and what it is part of, its parts, what is near and the nearest of its kind. Asks the world nothing.',
+    input: { id: { type: 'string', minLength: 1, maxLength: 100, description: 'The thing\'s id.' } },
+    required: ['id'], readOnly: true, argv: ({ id }) => ['inspect', id],
+  },
   {
     // soul#209: words are said as they are, a sentence with its spaces, as the local server's soul_say says them; an
     // act's verbs stay one word each.
@@ -144,7 +163,8 @@ export function requestFor(name, args = {}) {
   for (const k of t.required ?? []) if (args[k] === undefined) return { refused: `${k} is required` };
   for (const [k, v] of Object.entries(args)) { const e = check(k, v, t.input[k]); if (e) return { refused: e }; }
   // A word or verb the thin command would read as one of its options is refused, so the request stays the same.
-  if (t.op === 'find' && !args.words.trim().split(/\s+/).every((w) => WORD.test(w))) return { refused: 'words: no word may start with --' };
+  if ((t.op === 'find' || t.op === 'resolve') && !args.words.trim().split(/\s+/).every((w) => WORD.test(w))) return { refused: 'words: no word may start with --' };
+  if (t.op === 'inspect' && !WORD.test(args.id)) return { refused: 'id: a thing\'s id, one word' };
   if (t.op === 'act' && !args.verbs.every((v) => VERB.test(v))) return { refused: 'verbs: no spaces, and none may start with --' };
   if (t.op === 'act' && args.for !== undefined && !WORD.test(args.for)) return { refused: 'for: a message id, one word' };
   if (t.op === 'ack' && !WORD.test(args.id)) return { refused: 'id: a message id, one word' };
@@ -166,7 +186,7 @@ export function mcpServerJson({ origin, base = '', version = '0.0.0' }) {
     $schema: MCP_SCHEMA,
     name: 'game.soul/world',
     title: 'Souls',
-    description: 'Run your Soul in a Souls world: look, find, act, wait, messages and news. One endpoint per world.',
+    description: 'Run your Soul in a Souls world: look, find, resolve, inspect, act, wait, messages and news. One endpoint per world.',
     // an exact semver: a release version as is, a build id as a prerelease of 0.0.0
     version: /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version) ? version : `0.0.0-${String(version).replace(/[^0-9A-Za-z.-]/g, '-') || 'dev'}`,
     websiteUrl: `${origin}${base}/docs/mcp`,

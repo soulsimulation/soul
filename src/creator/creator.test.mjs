@@ -9,7 +9,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -621,6 +621,48 @@ test('#3728: select\'s remove and move go to the claims judge as one edit: refus
   assert.equal(gone.ok, true, JSON.stringify(gone));
   assert.equal((await god('select', '--in', room)).selected, 0);
   assert.equal((await god('build', 'release', c)).ok, true);
+});
+
+// souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit and one undo.
+test('souls#8147: select --replace makes 12 things another kind in one edit and one undo; one refused match refuses them all; --set lit=true on 20 lamps', async () => {
+  await connected();
+  const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
+  const made = await god('place', 'room', '--in', place.id, '--at', '121,0,121');
+  assert.equal(made.ok, true, JSON.stringify(made));
+  const room = made.names['1'];
+  assert.equal((await god('place', 'souls:item', '--in', room, '--at', '0,0,0', '--grid', '4x3', '--gap', '0.5')).ok, true);
+  const kindsIn = async () => (await god('describe')).nodes.filter((n) => n.parent === room).map((n) => String(n.kind).split('@')[0]);
+  const count = (list, k) => list.filter((x) => x === k).length;
+  const swapped = await god('select', '--in', room, '--kind', 'souls:item', '--replace', 'r2:lamp');
+  assert.equal(swapped.ok, true, JSON.stringify(swapped));
+  assert.match(swapped.did, /replaced 12 with r2:lamp: 12 selected/);
+  let now = await kindsIn();
+  assert.deepEqual([count(now, 'souls:item'), count(now, 'r2:lamp')], [0, 12], 'one edit made all twelve');
+  assert.equal((await god('undo')).ok, true);
+  now = await kindsIn();
+  assert.deepEqual([count(now, 'souls:item'), count(now, 'r2:lamp')], [12, 0], 'one undo took all twelve back');
+  // A claim over one of them: the world refuses that one, so the edit is refused whole and nothing changes.
+  const claimed = await god('build', 'claim', 'corner', '--area', '121.6,121.4,121.9,121.6');
+  assert.equal(claimed.ok, true, JSON.stringify(claimed));
+  const refused = await god('select', '--in', room, '--kind', 'souls:item', '--replace', 'r2:lamp');
+  assert.deepEqual([refused.ok, refused.code], [false, 'edit.claimed'], JSON.stringify(refused));
+  now = await kindsIn();
+  assert.deepEqual([count(now, 'souls:item'), count(now, 'r2:lamp')], [12, 0], 'none of them changed');
+  assert.equal((await god('build', 'release', claimed.claim.id)).ok, true);
+  // --set by the state's name, on 20 lamps, from the kind's entry the home keeps.
+  const lit = join(home, 'kinds', 'r2-lamp.json');
+  writeFileSync(lit, JSON.stringify({ format: 'souls-entry/1', kind: 'r2:lamp', owner: 'thing', state: { lit: { n: 1, type: 'bool', default: false } } }));
+  try {
+    const hall = (await god('place', 'room', '--in', place.id, '--at', '131,0,131')).names['1'];
+    assert.equal((await god('place', 'r2:lamp', '--in', hall, '--at', '0,0,0', '--grid', '5x4', '--gap', '0.4')).ok, true);
+    const set = await god('select', '--in', hall, '--kind', 'r2:lamp', '--set', 'lit=true');
+    assert.equal(set.ok, true, JSON.stringify(set));
+    assert.match(set.did, /: 20 selected/);
+    const lamps = (await god('describe')).nodes.filter((n) => n.parent === hall);
+    assert.equal(lamps.length, 20);
+    for (const l of [lamps[0], lamps[19]]) { const d = await god('describe', l.id); assert.equal(d.fields?.lit, 1, JSON.stringify(d)); }
+    assert.equal((await god('select', '--in', hall, '--set', 'lot=true')).code, 'state.unknown');
+  } finally { rmSync(lit, { force: true }); }
 });
 
 test('#3700: own, access and zone words make today\'s marks in the world\'s units', () => {

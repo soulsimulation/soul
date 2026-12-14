@@ -15,6 +15,7 @@ import { activityCard, slotsCard } from '../together/members.mjs';
 import { activityTry, moveRoles } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
+import { titledRows } from '../brief/brief.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion).
@@ -80,7 +81,8 @@ export function suggestionFor(r) {
  * refusal naming the ids nearest it. It reads the copy as it is: no sync, nothing asked of the world.
  */
 export function thingOf(id) {
-  const rows = rowsOf(copy), row = rowOfId(rows, id);
+  // #8198: a titled thing (a book) by its title, as `look` and `find` name it
+  const rows = titledRows(rowsOf(copy), heldKinds()), row = rowOfId(rows, id);
   if (!row) {
     return { ok: false, code: 'inspect.unknown-id', detail: `${id ?? '(none)'} is not an id this Soul's copy holds; ids come from look and find`, did_you_mean: nearestIds(rows.values(), id) };
   }
@@ -102,7 +104,7 @@ export async function inspect(req) {
   const age = await readAge(req), seen = thingOf(req.this);
   if (!seen.ok) return closing(seen, null, { age });
   const { row, entry, offers, fields, ways, not_reached } = seen;
-  const rows = rowsOf(copy), poses = posesOf(copy);
+  const rows = titledRows(rowsOf(copy), heldKinds()), poses = posesOf(copy);
   const activity = activityCard(rows, row, mineIn(rows)), slots = slotsCard(rows, row, entry, (id) => poses.get(id)?.slot ?? null, (k) => heldKinds()[k]);
   const shown = fields ? shownState(row, entry, fields, rows) : null;
   // souls#6451: its named parts by the names `find` gives them, with a slot's state and the act that uses each
