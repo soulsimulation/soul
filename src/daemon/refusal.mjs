@@ -21,13 +21,16 @@ export function progressTimes(c, said) {
 }
 
 /** A refusal's detail as a person reads it: µm in metres, and each body or thing it names (the world's short form,
- *  `<first scope byte>:<counter>`) by its name and id in the copy, when one row there is it. `rows`: the copy's rows. */
+ *  `<first scope byte>:<counter>`) by its name and id in the copy, when one row there is it. A Soul's id (a link's end,
+ *  `who may: its player, a2:0`, soulsimulation/soulsimulation#8188) is its body's row, the row whose `soul` it is.
+ *  `rows`: the copy's rows. */
 export function readableDetail(text, rows) {
   const all = [...rows];
+  const is = (id, b, n) => typeof id === 'string' && id.startsWith(b) && id.endsWith(`-${n}`);
   return String(text).slice(0, 400)
     .replace(/(\d+) µm/g, (_, n) => `${(Number(n) / 1e6).toFixed(2)} m`)
     .replace(/\b([0-9a-f]{2}):(\d+)\b/g, (short, b, n) => {
-      const hit = all.filter((r) => r.id.startsWith(b) && r.id.endsWith(`-${n}`));
+      const hit = all.filter((r) => is(r.id, b, n) || is(r.soul, b, n));
       return hit.length === 1 ? `${hit[0].name || 'it'} (${hit[0].id})` : short;
     });
 }

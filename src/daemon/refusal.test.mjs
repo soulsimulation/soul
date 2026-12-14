@@ -51,6 +51,14 @@ test('the detail reads in metres and names the bodies it means, when the copy ha
   assert.equal(readableDetail('x'.repeat(500), []).length, 400);
 });
 
+test('soulsimulation#8188: a Soul\'s short id, counter 0, reads as its body\'s name, as the piano\'s who-may sent it', () => {
+  const bea = { id: `ab${'02'.repeat(15)}-3`, name: 'Bea', soul: `a2${'03'.repeat(15)}-0` };
+  const all = [...rows.values(), bea];
+  assert.equal(readableDetail('who may: its player, a2:0', all), `who may: its player, Bea (${bea.id})`);
+  assert.equal(readableDetail('its secondo place is taken by a2:0', all), `its secondo place is taken by Bea (${bea.id})`);
+  assert.equal(readableDetail('who may: its player, a2:0', rows.values()), 'who may: its player, a2:0', 'no body of that Soul: kept');
+});
+
 test('after an activity refusal the next step is the activity\'s: walk to the offerer or its thing, or leave first', () => {
   const r = (verb, target, reason) => ({ verbs: [verb], target, answers: [{ answer: 'refused', reason }] });
   const logged = [{ kind: 'together', what: 'offered', touch: 'hug', offer: onGround.id, from: ada.id }];
