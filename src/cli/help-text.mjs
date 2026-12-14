@@ -14,7 +14,7 @@ export const LISTENING_OFFER = 'May I keep a live listener running in this chat,
  * and the choice; `served/build.mjs` stamps these words into the start page; `help approve` (souls#6427) is to say the same ones.
  */
 export const FIRST_MESSAGE = [
-  'I\'ll make your Soul, <Name>, in <World>. I use the Souls client: one small open-source program from <site>, kept in a folder called `souls` in your home folder. ' +
+  'I\'ll make your Soul, <Name>, in <World>. I use the Soul client: one small open-source program from <site>, kept in a folder called `.souls` in your home folder. ' +
     'I download it if it is not there yet. It connects <Name> to the world so I can move it for you, and it writes only in that folder. ' +
     'It stops when you say "stop" or press Disconnect on <Name>\'s card.',
   '<App> will ask you to allow the program and, the first time on this computer, the download. For the program, choose "<the choice that stops asking>", so I don\'t interrupt you at every step. ' +

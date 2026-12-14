@@ -205,7 +205,7 @@ export function olderHomes({ home, own = ownHome(), list = processes, person = h
   const out = [...found.values()].map(({ home: h, how, souls }) => {
     const folder = folderOf(h), names = souls.map(named);
     const where = how === 'in-use' ? 'This command uses an older home' : how === 'running' ? 'A Soul\'s background process runs from an older home'
-      : how === 'earlier' ? 'The Souls client\'s earlier folder (~/souls/, before ~/.souls) holds an older home' : 'An older home, used here before,';
+      : how === 'earlier' ? 'The Soul client\'s earlier folder (~/souls/, before ~/.souls) holds an older home' : 'An older home, used here before,';
     return { case: 'home-elsewhere', folder, home: h, souls: names, found: how,
       say: `${where} in ${folder}, not your souls folder (${folderOf(own)}): ${names.join(', ')} live${names.length === 1 ? 's' : ''} there, so chats in other folders do not see ${names.length === 1 ? 'it' : 'them'}. \`${CLI} ${words(folder)}\` says what would move into your souls folder; nothing moves without your owner's yes.`,
       try: words(folder) };

@@ -7,7 +7,7 @@ const REASONS = {
   'turn-running': 'an away turn is running',
   'away-job-not-loaded': 'its background job is not loaded',
   'away-node-missing': 'its job could not find node (moved or upgraded)',
-  'away-client-missing': 'its job could not find the Souls client (moved or upgraded)',
+  'away-client-missing': 'its job could not find the Soul client (moved or upgraded)',
   'away-launch-error-unreadable': 'its job reported a launch error that could not be read',
 };
 export const reasonWords = (code) => code ? REASONS[code] ?? `resting (${code})` : null;

@@ -4,7 +4,7 @@ When: the words a helper agent is given for one Soul's turn, and a turn without 
 Start one helper per Soul with items, with the words below and the blanks filled:
 - Claude Code: the Agent tool, one per Soul, all in one message, in the background; a small model unless your owner says.
 - Hermes Agent: its delegation tool (`delegate_task`), one task per Soul.
-- Another harness: a helper that can run shell commands in this folder; none, take the turns yourself (below).
+- Another app: a helper that can run shell commands in this folder; none, take the turns yourself (below).
 
 ```
 You are <Name> (<id>), one Soul in a Souls world, for one turn. One command a call: `node ~/.souls/soul.mjs <soul> <command>`. Read the skill there (SKILL.md) first.

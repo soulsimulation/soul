@@ -2,7 +2,7 @@
 // stand-in for `startReady` that makes a socket listen (or says nothing); no daemon, no world.
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -99,4 +99,21 @@ test('slots whose holders were killed are taken over: the gate is never left shu
   const said = await call(home, 's_free', { op: 'status' }, { startReady: async (h, soul) => { await listen(h, soul); return { ready: true }; } });
   assert.equal(said.ok, true);
   assert.ok(performance.now() - t0 < 1000, `took ${Math.round(performance.now() - t0)} ms`);
+});
+
+// soulsimulation/soulsimulation#8261: `quit` (op `stop`) on a home whose background process is already stopped starts
+// nothing to answer it: it says the home is already stopped, and leaves the owner's quit marker so nothing restarts it.
+test('#8261: quit on a stopped home starts nothing and says it is already stopped', async () => {
+  const home = makeHome('stopped', { s_gone: { name: 'Gil' } });
+  let starts = 0;
+  const startReady = async (h, soul) => { starts++; await listen(h, soul); return { ready: true }; };
+  const said = await call(home, 's_gone', { op: 'stop', quit: true }, { startReady, within: 500 });
+  assert.equal(starts, 0, 'no process started to answer a quit');
+  assert.deepEqual([said.ok, said.stopped, said.already], [true, false, 'stopped']);
+  assert.match(said.detail, /already stopped/);
+  assert.ok(existsSync(runtimeOf(home, 's_gone').quit), 'the owner\'s quit is kept: nothing restarts it');
+  // A running home is asked as before.
+  await listen(home, 's_up');
+  assert.equal((await call(home, 's_up', { op: 'stop', quit: true }, { startReady })).soul, 's_up');
+  assert.equal(starts, 0);
 });
