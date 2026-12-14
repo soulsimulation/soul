@@ -126,7 +126,7 @@ test('A1: a host given the URL and a token lists the tools and uses each on the 
   const note = await http({ jsonrpc: '2.0', method: 'notifications/initialized' });
   assert.equal(note.status, 202);
   const { tools } = await rpc('tools/list');
-  assert.deepEqual(tools.map((t) => t.name), ['eden_status', 'eden_look', 'eden_find', 'eden_act', 'eden_wait', 'eden_stop', 'eden_say', 'eden_messages', 'eden_reply', 'eden_news']);
+  assert.deepEqual(tools.map((t) => t.name), ['eden_status', 'eden_look', 'eden_find', 'eden_act', 'eden_wait', 'eden_stop', 'eden_resolve', 'eden_inspect', 'eden_say', 'eden_messages', 'eden_reply', 'eden_news']);
   const status = await tool('eden_status');
   assert.equal(status.ok, true);
   assert.equal(status.connected, true);
