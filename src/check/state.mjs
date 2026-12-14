@@ -181,7 +181,8 @@ function ownedOf(m) {
  * when there are none. A link is held by the record of the node that owns it, and a link a form makes is owned by its
  * thing (sim `forms::links`), so every held record's links are read, at both ends. The world names the acting Soul's
  * end by its body; here the actor is the Soul (`me`), so its body's end is `me`. A node whose entry is not held gets
- * no links: they are not stated, and the rules never read an empty copy as no links.
+ * no links: they are not stated, and the rules never read an empty copy as no links. Nor does one whose entry declares
+ * an `owner` the copy holds no link for: no form makes that link, so it may be one the copy was not told of.
  */
 function linksOf(read, kinds, me, nodes) {
   const at = new Map(), add = (id, ty, other) => (at.get(id) ?? at.set(id, []).get(id)).push([ty, other]);
@@ -197,6 +198,7 @@ function linksOf(read, kinds, me, nodes) {
     const declared = entryOf.get(id)?.links;
     if (!n.kind || !declared || typeof declared !== 'object') continue;
     const ns = n.kind.split(':')[0], here = at.get(id) ?? [];
+    if (Object.hasOwn(declared, 'owner') && !here.some(([t]) => t === OWNS)) continue;
     n.links = Object.fromEntries(Object.keys(declared).map((name) => {
       const ty = name === 'owner' ? OWNS : `${ns}:${name}`;
       return [name, here.filter(([t]) => t === ty).map(([, other]) => (other === body ? me : other))];

@@ -14,7 +14,7 @@ import { stateOf } from './state.mjs';
 
 const KIT = join(import.meta.dirname, '../../kit');
 const entry = (path) => JSON.parse(readFileSync(join(KIT, 'share/content/kinds', path), 'utf8'));
-const kinds = Object.fromEntries(['rest/piano.json', 'music/music_stand_violin.json', 'together/dance_floor.json', 'play/petanque_piste.json']
+const kinds = Object.fromEntries(['rest/piano.json', 'music/music_stand_violin.json', 'together/dance_floor.json', 'play/petanque_piste.json', 'doors/door.json']
   .filter((p) => existsSync(join(KIT, 'share/content/kinds', p))).map(entry).map((e) => [e.kind, e]));
 let decide = null;
 if (existsSync(join(KIT, 'lib/replica_bg.wasm'))) {
@@ -33,7 +33,7 @@ const ME = id(100), BODY = 1, THING = 10;
  */
 function copyOf(kind, { fields = {}, links = {}, away = [] } = {}) {
   const e = kinds[kind], records = new Map(), put = (h, m) => (records.set(h, encode(m)), Buffer.from(h, 'hex'));
-  const owned = Object.entries(links).flatMap(([name, ends]) => ends.map((n, k) => [200 + k, new Map([[1, `${kind.split(':')[0]}:${name}`], [2, [ref(n), ref(THING)]]])]));
+  const owned = Object.entries(links).flatMap(([name, ends]) => ends.map((n, k) => [200 + k, new Map([[1, name === 'owner' ? 'souls:owns' : `${kind.split(':')[0]}:${name}`], [2, [ref(n), ref(THING)]]])]));
   const f = new Map(Object.entries(fields).map(([name, v]) => [e.state[name].n, v]));
   const thing = put('10', new Map([[1, ref(THING)], [2, kind], [3, ref(9)], [6, f], [9, owned]]));
   const bodies = [1, 2, 3, 4].map((n) => put(`0${n}`, new Map([[1, ref(n)], [2, 'souls:body'], [3, ref(9)], [9, [
@@ -62,6 +62,12 @@ test('#8259: a thing\'s links in the copy are its entry\'s, by type, with this S
   const none = stateOf(copyOf('eden:piano'), kinds, ME);
   assert.deepEqual(none.nodes[id(THING)].links, { player: [], primo: [], secondo: [] }, 'a link with no ends is stated empty');
   assert.equal(none.nodes[id(BODY)].links, undefined, 'a node whose entry is not held states no links');
+});
+
+test('#8259: a door whose owner link the copy does not hold states no links; one it holds names its owner', { skip: !kinds['eden:door'] }, () => {
+  const links = (world) => stateOf(copyOf('eden:door', world), kinds, ME).nodes[id(THING)].links;
+  assert.equal(links({}), undefined, 'no form makes an owner link, so one not held is unknown, never empty');
+  assert.deepEqual(links({ links: { owner: [100] } }).owner, [ME]);
 });
 
 /** Recorded tries (the shared form-rules cases'), each as the world holds it. */
