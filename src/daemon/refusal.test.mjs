@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, answerParts, moveRoles, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
+import { activityTry, answerParts, handTry, moveRoles, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -133,4 +133,41 @@ test('#8185: a selected thing found missing is found or taken next, never a sibl
   assert.equal(selectedTry(none('eden:load', box, 'load: a thing in hand: none; next: take one first'), BARROW, { nearest: nowhere }), null);
   // another refusal is not this one's
   assert.equal(selectedTry({ verbs: ['eden:post'], target: box, answers: [{ answer: 'refused', reason: 'out-of-reach', detail: 'x' }] }, POSTBOX, { nearest: nowhere }), undefined);
+});
+
+// soulsimulation/soulsimulation#8186: Eden's croissant (its forms its holder's), potted plant (a can in hand to water),
+// birdbath (the same) and narrowboat (steered from its stern), as their entries have them.
+const CROISSANT = { forms: { bite: { who: 'holder', needs: [{ need: 'held_by_actor' }] }, finish: { who: 'holder', needs: [{ need: 'held_by_actor' }] } } };
+const PLANT = { forms: { water: { who: 'anyone', needs: [{ need: 'hand', holds: 'eden:watering_can' }] }, sow: {} } };
+const BIRDBATH = { forms: { top_up: { who: 'anyone', needs: [{ need: 'hand', holds: 'eden:watering_can' }, { need: 'state' }] }, tip_out: {} } };
+const BOAT = { vehicle: { drive: 'stern' }, slots: { stern: { admits: 'body', posture: 'sit' } },
+  forms: { ride: { who: 'anyone', effects: [{ change: 'reparent', what: 'actor', into: 'stern' }] }, steer: { who: 'holder' }, open: {} } };
+const pastry = `ab${'00'.repeat(15)}-8`, can = `ab${'00'.repeat(15)}-9`;
+const refusedBy = (verb, target, reason, detail) => ({ verbs: [verb], target, answers: [{ answer: 'refused', reason, detail }] });
+const offer = (id, ...names) => names.map((name) => ({ name, form: name, act: `${name}:${id}` }));
+
+test('#8186: a hand rule\'s try takes the thing or finds the kind it needs, never a sibling act refused the same way', () => {
+  const nowhere = () => null;
+  const holder = refusedBy('eden:bite', pastry, 'not-permitted', 'who may: whoever holds it');
+  // the croissant offers no take: the body's pick_up of it, then the bite again (never its finish)
+  assert.deepEqual(handTry(holder, CROISSANT, { offers: offer(pastry, 'walk', 'finish'), nearest: nowhere }),
+    { act: `pick_up ${pastry}`, name: 'pick_up', checked: 'unknown', then: `bite:${pastry}`, why: 'only whoever holds it may: take it first, then send it again' });
+  // once its entry offers a take (the café's packs, #8186), that take
+  assert.equal(handTry(holder, CROISSANT, { offers: offer(pastry, 'take', 'finish'), nearest: nowhere }).act, `take:${pastry}`);
+  // a watering can needed: find one, or take the nearest one the copy has; never the plant's walk or sow
+  const water = refusedBy('eden:water', box, 'not_holding_kind', 'need 0 (hand) {"kind":"eden:watering_can"}');
+  assert.deepEqual(handTry(water, PLANT, { offers: offer(box, 'walk', 'sow'), nearest: nowhere }),
+    { command: 'find watering can', name: 'find', checked: 'unknown', then: `water:${box}`, why: 'it needs a watering can in hand: find one, take it, then send it again' });
+  const near = handTry(water, PLANT, { offers: offer(box, 'walk', 'sow'), nearest: (kinds) => (kinds[0] === 'eden:watering_can' ? { id: can, take: { name: 'take', act: `take:${can}` } } : null) });
+  assert.deepEqual([near.act, near.then], [`take:${can}`, `water:${box}`]);
+  // not the plant: the birdbath's top_up, the same need read from its entry, whatever the detail's words
+  assert.equal(handTry(refusedBy('eden:top_up', box, 'not_holding_kind', 'a watering can in hand'), BIRDBATH, { offers: offer(box, 'tip_out'), nearest: nowhere }).command, 'find watering can');
+  // a vehicle's holder sits where it is driven from: the act that seats the body there
+  assert.deepEqual(handTry(refusedBy('eden:steer', box, 'not-permitted', 'who may: whoever sits in its stern, where it is driven from, or has it in hand'), BOAT, { offers: offer(box, 'open', 'ride'), nearest: nowhere }),
+    { act: `ride:${box}`, name: 'ride', checked: 'unknown', then: `steer:${box}`, why: 'whoever sits in its stern drives it: ride first, then send it again' });
+  // a not_held refusal: the thing's take when it offers one, else the body's pick_up
+  assert.equal(handTry(refusedBy('eden:read', pastry, 'not_held', 'x'), CROISSANT, { offers: offer(pastry, 'walk'), nearest: nowhere }).act, `pick_up ${pastry}`);
+  // another rule (a link's), or another code, is not a hand rule's
+  assert.equal(handTry(refusedBy('eden:bite', pastry, 'not-permitted', 'who may: its owner'), { forms: { bite: { who: { link: 'owner' } } } }, { offers: [], nearest: nowhere }), undefined);
+  assert.equal(handTry(refusedBy('eden:bite', pastry, 'field_differs', 'x'), CROISSANT, { offers: [], nearest: nowhere }), undefined);
 });

@@ -77,6 +77,37 @@ export function selectedTry(r, entry, { nearest }) {
   return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${words}: find one, take it or go near it, then send it again` };
 }
 
+/**
+ * soulsimulation/soulsimulation#8186: the next step after refused act `r` by a hand rule, read from the refused form in
+ * the thing's kind `entry`, never from the detail's words: its holder's (`not-permitted` on `who: holder`, or
+ * `not_held`), a take of the thing when it offers one, else the body's `pick_up` of it; on a vehicle, whose holder sits
+ * where it is driven from (`vehicle.drive`), the act that seats the body there; and another kind in hand
+ * (`not_holding_kind`, the form's `hand` need `holds`), a take of the nearest of that kind or `find <its words>`. Then
+ * the act again. Never a sibling act refused by the same rule. `offers`: the thing's own (`{name, form, act}`);
+ * `nearest(kinds)`: as `selectedTry` reads it. `undefined` when `r` is no hand rule's refusal.
+ */
+export function handTry(r, entry, { offers, nearest }) {
+  const reason = r?.answers?.at(-1)?.reason, verb = String(r?.verbs?.[0] ?? '').replace(/^.*:/, ''), target = String(r?.target ?? '').split(' ')[0];
+  const form = entry?.forms?.[verb], again = `${verb}:${target}`;
+  if (reason === 'not_held' || (reason === 'not-permitted' && form?.who === 'holder')) {
+    const drive = reason === 'not-permitted' ? entry?.vehicle?.drive : undefined;
+    if (typeof drive === 'string') {
+      const seats = (o) => (entry.forms?.[o.form]?.effects ?? []).some((e) => e?.change === 'reparent' && e.what === 'actor' && e.into === drive);
+      const o = offers.find(seats);
+      return o ? { act: o.act, name: o.name, checked: 'unknown', then: again, why: `whoever sits in its ${drive} drives it: ${o.name} first, then send it again` } : null;
+    }
+    const take = offers.find((o) => o.name === 'take' || o.name === 'pick_up');
+    return { ...(take ? { act: take.act, name: take.name } : { act: `pick_up ${target}`, name: 'pick_up' }), checked: 'unknown', then: again, why: 'only whoever holds it may: take it first, then send it again' };
+  }
+  if (reason !== 'not_holding_kind') return undefined;
+  const holds = (form?.needs ?? []).find((n) => n?.need === 'hand' && n.holds)?.holds;
+  const kinds = (Array.isArray(holds) ? holds : [holds]).filter((k) => typeof k === 'string' && k);
+  if (!kinds.length) return null;
+  const words = kindWords(kinds[0]), near = nearest(kinds);
+  if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${words} in hand: take this one, then send it again` };
+  return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${words} in hand: find one, take it, then send it again` };
+}
+
 /** A kind's own words, as an agent would say them: `eden:watering_can` → `watering can`. */
 export const kindWords = (kind) => String(kind).split('@')[0].split(':').at(-1).replace(/[_-]+/g, ' ').trim();
 

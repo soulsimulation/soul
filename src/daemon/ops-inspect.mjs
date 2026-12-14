@@ -12,7 +12,7 @@ import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
-import { activityTry, moveRoles, selectedTry } from './refusal.mjs';
+import { activityTry, handTry, moveRoles, selectedTry } from './refusal.mjs';
 import { metresFrom } from './reads.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
@@ -42,9 +42,11 @@ export function suggestionFor(r) {
   if (!ID.test(target)) return null;
   const t = thingOf(target);
   if (!t.ok) return null;
-  // A form that needs the thing in hand (a book's `read`): pick it up first (the body walks to it), then send it again.
   const verb = String(r.verbs[0] ?? '').replace(/^.*:/, ''), again = verb === 'walk' ? target : `${verb}:${target}`;
-  if (r.answers.at(-1)?.reason === 'not_held') return { act: `pick_up ${target}`, name: 'pick_up', checked: 'unknown', then: again };
+  // A hand rule (a book's `read` needs it in hand, a croissant's `bite` is its holder's, a plant's `water` needs a can,
+  // #8186): take the thing, or find or take the kind it needs, then send it again; never a sibling refused the same way.
+  const hand = verb === 'walk' ? undefined : handTry(r, t.entry, { offers: t.offers, nearest: (kinds) => nearestOfKinds(kinds, target) });
+  if (hand !== undefined) return hand;
   // first-day E5: seated, lying or aboard (the body is in a thing that admits bodies), a walk or a form elsewhere is
   // refused `resource-held` naming its target: stand up first, then send it again.
   if (r.answers.at(-1)?.reason === 'resource-held') {
