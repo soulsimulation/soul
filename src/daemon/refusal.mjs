@@ -77,6 +77,8 @@ export function selectedTry(r, entry, { nearest }) {
   // Only a thing in hand or near is found by taking one (`held`, `here`). One the selector looks for in the thing itself
   // or beside it (an ash hearth's bucket, `this`) is not, and a take would be refused again: the world's words stand.
   if (select?.in !== 'held' && select?.in !== 'here') return null;
+  // `here` measured from the thing itself (`anchor: this`, a cord's board): going near one is no help either.
+  if (select.in === 'here' && select.anchor === 'this') return null;
   const kinds = (Array.isArray(kind) ? kind : [kind]).filter((k) => typeof k === 'string' && k);
   if (!kinds.length) return null;
   const again = `${verb}:${target}`, near = nearest(kinds);

@@ -144,6 +144,9 @@ test('#8185: a selected thing found missing is found or taken next, never a sibl
   const bucket = { id: letter, take: { name: 'take', act: `take:${letter}` } };
   assert.equal(selectedTry(none('eden:clear_ash', box, 'bucket: no eden:ash_bucket in it; next: put one in it first'), HEARTH, { nearest: () => bucket }), null);
   assert.equal(selectedTry(none('eden:clear_ash', box, 'bucket'), { forms: { clear_ash: { takes: { bucket: { select: { ...HEARTH.forms.clear_ash.takes.bucket.select, in: 'parent' } } } } } }, { nearest: () => bucket }), null, 'beside it, the same');
+  // a cord's board is looked for around the cord, not the body (`anchor: this`): the cord is brought to it, no find of it
+  const CORD = { forms: { tie_loop: { takes: { board: { select: { of: 'things', kind: 'eden:cordage_board', in: 'here', anchor: 'this' } } } } } };
+  assert.equal(selectedTry(none('eden:tie_loop', box, 'board: no eden:cordage_board within 20 m of it; next: bring it within 20 m of one'), CORD, { nearest: nowhere }), null);
   // another refusal is not this one's
   assert.equal(selectedTry({ verbs: ['eden:post'], target: box, answers: [{ answer: 'refused', reason: 'out-of-reach', detail: 'x' }] }, POSTBOX, { nearest: nowhere }), undefined);
 });
