@@ -103,5 +103,5 @@ test('souls#8099 A2: the earlier ~/souls/.souls is named by doctor from any fold
   assert.deepEqual(ours((await run(home, client, chat, 'doctor')).last.also, home), []);
   const again = await run(home, client, chat, 'import', earlier, '--yes');
   assert.deepEqual([again.status, again.last.ok, again.last.code], [1, false, 'not-a-soul-export'], again.text); // no home there now
-  assert.deepEqual(readdirSync(home).sort(), ['.souls', 'chat', 'souls']);
+  assert.deepEqual(readdirSync(home).filter((f) => f !== 'AppData').sort(), ['.souls', 'chat', 'souls']); // Windows keeps its own AppData there
 });
