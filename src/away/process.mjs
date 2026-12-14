@@ -89,12 +89,18 @@ export async function stopOwnedChild(home, options = {}) {
   const { platform = process.platform, kill = process.kill, exec = execFileSync, waitMs = 2000 } = options;
   const child = childRecord(home); if (!child) return true;
   // The leader's identity is read once: a reused pid is treated as already gone, and nothing is killed.
-  const mine = owned(home, child, platform, kill, exec), isAlive = () => mine && treeAlive(home, child, platform, kill, exec);
+  const mine = owned(home, child, platform, kill, exec);
+  // soul#316: on Windows the tree is read (a PowerShell each time) at the start and once after each wait, so a process
+  // it started meanwhile is seen; between those, its processes are watched by pid.
+  let tree = null;
+  const pids = () => (tree ??= windowsTree(home, child, exec));
+  const isAlive = () => mine && (platform !== 'win32' ? exists(-child.pid, kill) : pids().some((pid) => exists(pid, kill)));
+  const afresh = () => { tree = null; return isAlive(); };
   const signal = (force) => {
     if (platform !== 'win32') { try { kill(-child.pid, force ? 'SIGKILL' : 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; } }
     else {
       // Query descendants even if the leader is gone, then stop every surviving branch with taskkill's tree flag.
-      for (const pid of windowsTree(home, child, exec).reverse()) if (exists(pid, kill)) {
+      for (const pid of [...pids()].reverse()) if (exists(pid, kill)) {
         try { exec('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); }
         catch { if (exists(pid, kill)) throw Object.assign(new Error('The away process tree could not be stopped.'), { code: 'away-child-still-running' }); }
       }
@@ -104,10 +110,10 @@ export async function stopOwnedChild(home, options = {}) {
     signal(false);
     const until = Date.now() + waitMs;
     while (isAlive() && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
-    if (isAlive()) signal(true);
+    if (afresh()) signal(true);
     const killedUntil = Date.now() + 2000;
     while (isAlive() && Date.now() < killedUntil) await new Promise((r) => setTimeout(r, 10));
-    if (isAlive()) return false;
+    if (afresh()) return false;
   }
   // Never delete a later runner's record.
   if (childRecord(home)?.turnId === child.turnId) try { unlinkSync(recordFile(home)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
