@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { actsOf, bind } from '../daemon/intents.mjs';
 import { answerOf } from '../check/wrong-form.mjs';
+import { requestOf } from '../cli/souls.mjs';
 import { HOSTED_TOOLS, listed, pageOf, requestFor, TOOLS } from './tools.mjs';
 
 test('soul#230: the listed tool and generated page explain that an ambiguous name stops the whole list', () => {
@@ -51,4 +52,20 @@ test('souls#6424: a new chat told only "use Souls" learns from the tool list whi
   assert.match(look.description, /^Start here: call this first in every new chat, as soon as your owner asks you to use Souls, before any other eden_ tool\./);
   for (const t of HOSTED_TOOLS.filter((x) => x.op !== 'look')) assert.doesNotMatch(t.description, /start here|call this first/i, `${t.name} does not also claim to come first`);
   assert.ok(pageOf().includes(look.description), 'the generated page carries the same words');
+});
+
+test('soulsimulation/soulsimulation#8126: the endpoint lists 12 tools; eden_resolve and eden_inspect send the commands\' own requests', () => {
+  assert.equal(HOSTED_TOOLS.length, 12);
+  assert.deepEqual(HOSTED_TOOLS.map((t) => t.name).filter((n) => /resolve|inspect/.test(n)), ['eden_resolve', 'eden_inspect']);
+  assert.deepEqual(requestFor('eden_resolve', { words: 'the bench' }), { req: requestOf(['resolve', 'the', 'bench']).req, op: 'resolve' });
+  assert.deepEqual(requestFor('eden_resolve', { words: ' the  bench ', limit: 2 }).req, { op: 'resolve', words: 'the bench', limit: 2 });
+  assert.deepEqual(requestFor('eden_inspect', { id: 'ab-2' }), { req: { op: 'inspect', this: 'ab-2' }, op: 'inspect' });
+  assert.match(requestFor('eden_resolve', { words: 'bench --limit 9' }).refused, /start with --/);
+  assert.match(requestFor('eden_resolve', { words: 'bench', limit: 9 }).refused, /limit/);
+  assert.match(requestFor('eden_inspect', { id: '--fresh' }).refused, /one word/);
+  assert.match(requestFor('eden_inspect', {}).refused, /id is required/);
+  const resolve = listed(HOSTED_TOOLS.find((t) => t.name === 'eden_resolve'));
+  assert.equal(resolve.annotations.readOnlyHint, true);
+  assert.match(resolve.description, /send the words after `act` to eden_act as its verbs/);
+  assert.ok(pageOf().includes('### `eden_resolve`') && pageOf().includes('### `eden_inspect`'), 'the generated page carries both');
 });
