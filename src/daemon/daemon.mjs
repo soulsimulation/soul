@@ -2280,15 +2280,16 @@ function verdicts(candidates) {
  * souls#8005: whether form `form` on thing `id` may apply now, for what a member is offered to use: false only on the
  * rules' definite `no` on a copy that is followed (no gap, not stale): a field (lights on refuse `switch_on`) or a link
  * the copy holds (`SEEN_HELD`: a notice tied to its place refuses `post`); null when the client cannot tell. Each
- * verdict once per call.
+ * verdict once per call. An act of this Soul's own under way changes nothing here (`ownUnsettled` is for acts and
+ * `can`): a follow can last for hours, and a notice posted is not offered again meanwhile (#8259).
  */
 function appliesNow() {
   const age = ageNow();
   if (age.gap || age.stale) return () => null;
-  const kinds = heldKinds(), state = heldState(kinds), unsettled = ownUnsettled(), seen = new Map();
+  const kinds = heldKinds(), state = heldState(kinds), seen = new Map();
   return (id, form) => {
     const k = `${id} ${form}`;
-    if (!seen.has(k)) seen.set(k, judge(wire.rules_decide, { verb: form, this: id, form }, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD, unsettled }).verdict === 'no' ? false : null);
+    if (!seen.has(k)) seen.set(k, judge(wire.rules_decide, { verb: form, this: id, form }, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD }).verdict === 'no' ? false : null);
     return seen.get(k);
   };
 }

@@ -1,7 +1,8 @@
 // soulsimulation/soulsimulation#8259 on a real local world: the daemon's own check of an act reads the links its copy
 // holds, and a copy can be behind this Soul's own acts. A Soul at a game table leaves its side and takes it again at
 // once, the leave not answered yet (a proxy holds what the gateway sends): both acts go. A side another Soul holds
-// stops the act here, and the same act goes once the other Soul's unlink has come.
+// stops the act here, and the same act goes once the other Soul's unlink has come. What is offered to use is not held to
+// this: a notice this Soul has posted is not offered to it again while an act of its own goes on (a follow).
 // Run with the kit's programs (`node tools/test.mjs`), or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a
 // souls build. Fake minds; its own folder under the OS temp dir.
 
@@ -23,11 +24,12 @@ const bin = (n) => process.env[n.toUpperCase()] ?? join(root, 'target/debug', n)
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const SOULS = join(root, 'src/cli/souls.mjs'), GOD = join(root, 'src/creator/souls-god.mjs');
 const KINDS = join(root, 'kit/share/content/kinds');
-const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['games-checkers_table.json', 'games/checkers_table.json']];
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['games-checkers_table.json', 'games/checkers_table.json'],
+  ['celebration-party.json', 'celebration/party.json'], ['calendar-entry.json', 'calendar/entry.json'], ['seating-chair.json', 'seating/chair.json']];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dir = mkdtempSync(join(tmpdir(), 'souls-8259-')), creator = `${randomBytes(16).toString('hex')}-1`;
 const procs = [], daemons = [];
-let a, b, proxy, table;
+let a, b, proxy, table, party, notice;
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -117,9 +119,11 @@ before(async () => {
     await until('a body', async () => (await cli(SOULS, s.home, ['status'])).body, 20_000);
   }
   const ground = (await cli(GOD, god.home, ['describe'])).nodes.find((n) => /:ground$/.test(n.kind));
-  const placed = await cli(GOD, god.home, ['place', 'eden:checkers_table', '--in', ground.id, '--at', '8,0,8']);
-  assert.equal(placed.ok, true, JSON.stringify(placed));
-  table = Object.values(placed.names)[0];
+  const place = async (kind, at) => { const r = await cli(GOD, god.home, ['place', kind, '--in', ground.id, '--at', at]); assert.equal(r.ok, true, JSON.stringify(r)); return Object.values(r.names)[0]; };
+  table = await place('eden:checkers_table', '8,0,8');
+  party = await place('eden:party', '12,0,2');
+  notice = await place('eden:calendar_entry', '12,0,5');
+  await place('eden:chair', '14.5,0,2'); // a guest's place
   for (const s of [a, b]) await until('the table in the copy', async () => (await can(s, 'play_dark')).can === 'yes');
 });
 
@@ -160,4 +164,20 @@ test('#8259: an act stopped for another Soul\'s side goes once that Soul\'s unli
   await done(a, 'leave_dark');
   await until('the unlink in the copy', async () => (await can(b, 'play_dark')).can === 'yes');
   await done(b, 'play_dark');
+});
+
+test('#8259, souls#8005: a notice this Soul has posted is not offered to it again while it follows another', { timeout: 120_000 }, async () => {
+  /** The act the party's join plan (a guest's) names for the notice, as the daemon offers it now. */
+  const offered = async () => { const p = await ask(a, { op: 'join', step: 'plan', activity: party }); return (p.uses ?? []).find((u) => u.id === notice)?.act ?? null; };
+  await until('the notice offered', async () => (await offered())?.startsWith(`act post:${notice}`));
+  const post = await ask(a, { op: 'act', acts: [`post:${notice}`, 'words=cake at six'] });
+  assert.equal(post.sent, true, JSON.stringify(post));
+  assert.ok(!(await ended(a, post.sequence)).some((x) => x.answer === 'refused'));
+  await until('the posted notice in the copy', async () => !(await offered())?.startsWith(`act post:${notice}`));
+  const body = (await cli(SOULS, b.home, ['status'])).body;
+  const follow = await ask(a, { op: 'follow', to: body });
+  assert.ok(follow.ok && follow.sequence, JSON.stringify(follow));
+  const going = await until('the follow under way', async () => { const r = (await ask(a, { op: 'receipt', sequence: follow.sequence })).receipt; return r?.answers.length && r; });
+  assert.equal(going.going, true, JSON.stringify(going));
+  assert.doesNotMatch(String(await offered()), /^act post:/, 'posted once, not offered again');
 });
