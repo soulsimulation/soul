@@ -459,7 +459,7 @@ export function relationSpots(rel, what, { space, kinds = {}, entries = {}, grou
         const u = [Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8)]; // east first, then round by south
         const yaw = yawAt(input, step(o.centre, u, reachAlong(o.half, o.yaw, u) + reachAlong(half, turn(null), u) + g));
         const p = step(o.centre, u, reachAlong(o.half, o.yaw, u) + reachAlong(half, turn(yaw), u) + g);
-        if (free(input, p, yaw)) return [{ in: o.parent, of: o.id, at: p, yaw }];
+        if (free(input, p, yaw)) return [{ in: o.parent, of: o.id, at: p, yaw, gap: g }];
       }
     }
     throw fail('place.no-room', `no free spot for ${full()} within ${dist} m of ${o.id}`, { nearest: nearest(input, o.centre) });

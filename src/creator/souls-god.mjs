@@ -857,10 +857,10 @@ export function eventOps({ into, words, start, minutes = 60, at, place }) {
  * #8306: it is the link that ties the event to its place, so a place ringed by other things (a dance floor in a full
  * hall) still takes one: the search goes out to EVENT_NEAR_M, the nearest free spot first. The notice is a solid board
  * a Soul can trip on, so it stands on free ground, never on the thing itself (souls#7973: one on a dance floor stood
- * across every way off it).
+ * across every way off it). The answer's `chose` says how far from the thing it stands (`from`: edge to edge).
  */
 export const EVENT_NEAR_M = 10;
-export const eventRelation = ({ place, at }) => (place !== undefined && !at ? { near: place, dist: EVENT_NEAR_M } : null);
+export const eventRelation = ({ place, at }) => (place !== undefined && !at ? { near: place, dist: EVENT_NEAR_M, from: true } : null);
 
 /** souls#6483: the most parts one programme file holds. */
 export const PROGRAMME_PARTS_MOST = 12;
@@ -1422,11 +1422,12 @@ export function resolve(req, relation, world) {
   }
   if (relation.on !== undefined && op.op === 'place') op.at ??= [0, 0, 0];
   const solved = SOLVED.some((k) => relation[k] !== undefined);
-  let turned = [op];
+  let turned = [op], gap;
   if (solved) {
     // souls#6463: the spot is chosen on the copy's plan (`space`), then written in the parent's frame, mm.
     const space = copySpace(world.space ?? []), ground = world.nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id ?? null;
     const spots = relationSpots(relation, op.op === 'move' ? { node: self.id } : { kind: op.kind }, { space, kinds: world.kinds ?? {}, entries: world.entries ?? {}, ground });
+    gap = relation.from ? spots[0].gap : undefined;
     const idOf = (id) => (/^\d+$/.test(String(id)) ? Number(id) : id);
     const placed = spots.map((s, i) => {
       // souls#6804: a thing moved --inside another room goes into it, a new parent (main makes it souls#6464's move --in)
@@ -1464,6 +1465,7 @@ export function resolve(req, relation, world) {
   const one = (o) => ({ in: o.in ?? self.parent, at: o.at.map(metres), yaw: (o.yaw ?? 0) / 1000 });
   const spots = ops.filter((o) => Array.isArray(o.at));
   const chose = spots.length === 1 ? one(spots[0]) : { in: spots[0].in, at: spots.map((o) => o.at.map(metres)), yaw: spots.map((o) => (o.yaw ?? 0) / 1000) };
+  if (gap !== undefined) chose.from = { id: String(relation.near), metres: Math.round(gap * 100) / 100 };
   return { ...req, ops, chose };
 }
 

@@ -1,7 +1,7 @@
 // K25 (#6076): the queue `next` reads: nothing lost between runs or across a restart, nothing handed again once taken.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { HAND_AGAIN_MS, MOST, NextQueue } from './next-queue.mjs';
+import { GATHERING_WAKE_MS, HAND_AGAIN_MS, MOST, NextQueue } from './next-queue.mjs';
 
 const mail = (id) => ({ kind: 'mail', id, text: `hello ${id}`, at: '2026-12-05T10:00:00Z', serving: false });
 const called = (words) => ({ kind: 'called', from: 'Otto', words, whisper: false, untrusted: true, n: 7 });
@@ -136,4 +136,18 @@ test('kinds that never need a turn are not queued', () => {
   const q = new NextQueue();
   for (const kind of ['heard', 'daemon', 'member', 'calendar', 'wake', 'error']) assert.equal(q.add({ kind }), false);
   assert.equal(q.items.length, 0);
+});
+
+test('#8306: the end of a gathering whose time is up waits a moment for the world to let this Soul out, or goes with anything else', () => {
+  const q = new NextQueue(), end = { kind: 'member', what: 'ended', activity: 'a-1', over: true, try: 'leave a-1' };
+  assert.equal(q.add(end, 1000), true);
+  assert.deepEqual(q.hand(1000), [], 'not at once: the exit starts after the word');
+  assert.equal(q.wakeAt(1000), 1000 + GATHERING_WAKE_MS);
+  assert.equal(q.hand(1000 + GATHERING_WAKE_MS).length, 1, 'then handed once');
+  assert.deepEqual(q.hand(9000), []);
+  q.add(end, 10_000);
+  q.add({ kind: 'mail', id: 'm_1', text: 'hi' }, 10_100);
+  assert.deepEqual(q.hand(10_100).map((l) => l.kind), ['mail', 'member'], 'with the owner\'s message, at once');
+  q.add(end, 20_000);
+  assert.equal(q.hand(20_000, { all: true }).length, 1, 'a turn\'s read takes it at once');
 });

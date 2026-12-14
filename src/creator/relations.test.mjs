@@ -211,7 +211,7 @@ test('place --in a thing with neither --at nor --slot takes its first free slot 
 test('souls#7997: an event for a place with no --at stands beside it at a free spot, its link kept; --at is kept', async () => {
   const { eventOps, eventRelation } = await import('./souls-god.mjs');
   const e = requestOf(['event', 'g-1', 'party', '--when', '5us', '--place', 't-2']).event;
-  assert.deepEqual(eventRelation(e), { near: 't-2', dist: 10 });
+  assert.deepEqual(eventRelation(e), { near: 't-2', dist: 10, from: true });
   const ops = eventOps({ ...e, start: 5 }), kind = ops[0].kind.replace(/@.*$/, '');
   // the notice's own size, as the home's kinds give it (a 0.7 by 0.64 m board)
   const world = { ...WORLD, entries: { ...WORLD.entries, [kind]: { kind, geometry: { bounds_mm: [700, 1120, 640] } } } };
@@ -245,6 +245,9 @@ test('#8306: an event for a place ringed by other things still stands beside it,
   const sent = resolve({ op: 'edit', ops }, eventRelation(e), world);
   assert.deepEqual(sent.ops.map((o) => o.op), ['place', 'link'], 'the notice and its place link, one batch');
   assert.deepEqual(sent.ops[1].ends, [1, 'd-20']);
+  // how far it stands from the floor is in the answer: past a wall 2 m thick, no farther than the search steps
+  assert.equal(sent.chose.from.id, 'd-20');
+  assert.ok(sent.chose.from.metres > 1.5 && sent.chose.from.metres < 4, `${JSON.stringify(sent.chose)}`);
   const p = plan(sent.ops[0]), here = copySpace(spaced);
   assert.ok(!blocking({ ...here.gather(`${p[0]},${p[1]}`, 80), named: null }, p, [0.7, 0.64]).length, `clear of every footprint: ${p}`);
   assert.ok(Math.max(Math.abs(p[0] - 60), Math.abs(p[1])) < 3 + 2 + 1.5, `just past the walls, the nearest free ground: ${p}`);

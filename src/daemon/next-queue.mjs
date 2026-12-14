@@ -28,8 +28,10 @@ export const GATHERING_WAKE_MS = 3000;
 /** The order a delivery is handed in: the owner first, then people, then events; words said where this Soul is
  *  gathered last. */
 const ORDER = ['mail', 'act-end', 'member', 'invite', 'called', 'heard'];
-/** souls#8006: a line said in a gathering this Soul is in (`heard` with its `try`). */
-const gathered = (i) => i.kind === 'heard';
+/** souls#8006: a line said in a gathering this Soul is in (`heard` with its `try`); #8306: and the end of one whose time
+ *  is up (`over`), which waits as long for the world to let this Soul out. */
+export const waitsAWhile = (l) => l.kind === 'heard' || l.over === true;
+const gathered = (i) => waitsAWhile(i.line);
 
 export class NextQueue {
   /** `saved`: a former `snapshot()`, or nothing. */
