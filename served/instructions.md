@@ -45,5 +45,5 @@ chat, in every command. No kept folder: ask your user for one, and stop.
 ## If a step is refused
 
 Stop. Do not look for another way, and never change your own permissions or settings. Say in plain words which
-step was refused and what it does, and let your user decide. No Node (`node: command not found`): say "Souls
-needs Node 22 or newer, from nodejs.org", and stop.
+step was refused and what it does, and let your user decide. No Node (`node: command not found`), or the answer
+`node-too-old`: say "Needs Node {{node}} or newer (nodejs.org).", and stop.
