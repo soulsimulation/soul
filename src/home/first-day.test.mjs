@@ -95,7 +95,8 @@ async function firstDay(t) {
   t.after(async () => { await new Promise((resolve) => server.close(resolve)); rmSync(person, { recursive: true, force: true }); });
   const run = (...args) => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, ...args, '--soul', soul], {
-      cwd: home, env: { PATH: process.env.PATH, HOME: person, BRAIN_MODE: 'fake', SOULS_HOME: home, TMPDIR: home }, stdio: ['ignore', 'pipe', 'pipe'] });
+      // The person's folder is `os.homedir()` on every system: Windows reads USERPROFILE, not HOME (as elsewhere.test.mjs)
+      cwd: home, env: { PATH: process.env.PATH, HOME: person, USERPROFILE: person, BRAIN_MODE: 'fake', SOULS_HOME: home, TMPDIR: home }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', err = '';
     child.stdout.on('data', (b) => { out += b; }); child.stderr.on('data', (b) => { err += b; });
     child.on('error', reject);
