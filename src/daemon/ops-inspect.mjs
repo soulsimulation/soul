@@ -12,7 +12,7 @@ import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
-import { activityTry, handTry, moveRoles, selectedTry } from './refusal.mjs';
+import { activityTry, handsAt, handTry, moveRoles, selectedTry, takeOf } from './refusal.mjs';
 import { metresFrom } from './reads.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
@@ -45,7 +45,7 @@ export function suggestionFor(r) {
   const verb = String(r.verbs[0] ?? '').replace(/^.*:/, ''), again = verb === 'walk' ? target : `${verb}:${target}`;
   // A hand rule (a book's `read` needs it in hand, a croissant's `bite` is its holder's, a plant's `water` needs a can,
   // #8186): take the thing, or find or take the kind it needs, then send it again; never a sibling refused the same way.
-  const hand = verb === 'walk' ? undefined : handTry(r, t.entry, { offers: t.offers, nearest: (kinds) => nearestOfKinds(kinds, target) });
+  const hand = verb === 'walk' ? undefined : handTry(r, t.entry, { offers: t.offers, nearest: (kinds) => nearestOfKinds(kinds, target), hands: handsOn(target) });
   if (hand !== undefined) return hand;
   // first-day E5: seated, lying or aboard (the body is in a thing that admits bodies), a walk or a form elsewhere is
   // refused `resource-held` naming its target: stand up first, then send it again.
@@ -83,7 +83,7 @@ export function suggestionFor(r) {
 }
 
 /** The nearest thing in the copy of one of `kinds` (by its kind or the entry it borrows) other than `not`, and not one in
- *  a body's hand (this Soul's, or another's), with its take (`take` or `pick_up` among its offers, else null); null when
+ *  a body's hand (this Soul's, or another's), with its take (`takeOf`: null when it offers none or no hand is free); null when
  *  there is none or this Soul's body is not placed. */
 function nearestOfKinds(kinds, not) {
   const rows = rowsOf(copy), me = [...rows.values()].find((x) => x.soul === ME), from = me && metresFrom(rows, me.id, { placed: true });
@@ -97,7 +97,12 @@ function nearestOfKinds(kinds, not) {
   }
   if (!best) return null;
   const seen = thingOf(best.id);
-  return { id: best.id, take: (seen.ok && seen.offers.find((o) => o.name === 'take' || o.name === 'pick_up')) || null };
+  return { id: best.id, take: (seen.ok && takeOf(seen.entry, seen.offers, handsOn(best.id).free)) || null };
+}
+/** `handsAt` for this Soul's body and thing `id`, on the copy as it is. */
+function handsOn(id) {
+  const rows = rowsOf(copy), kinds = heldKinds(), me = [...rows.values()].find((x) => x.soul === ME);
+  return handsAt(rows, me?.id, id, (x) => kinds[x?.entry ?? x?.kind]);
 }
 
 /**

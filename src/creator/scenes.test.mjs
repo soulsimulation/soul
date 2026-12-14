@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { OPS_MOST } from './genesis.mjs';
 import { alongSpots, checkScene, expandScene, kindsMissing, loadScene, runScene, sceneArgs, sceneList, sceneOps, SCENES_DIR, spotOf, spotsOf, streetEdits, turnedSize } from './scenes.mjs';
-import { copySpace, overlap } from './space.mjs';
+import { copySpace, overlap, runSpace } from './space.mjs';
 import { requestOf, VERBS } from './souls-god.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -128,6 +128,20 @@ test('the footprint: free ground takes it; a thing or a building there refuses i
   // Turned a quarter, a long footprint fits where it did not
   assert.equal(no({ in: 'hall room' }, [12, 4]).code, 'scene.no-room');
   assert.equal(spotOf(space, nodes, { in: 'hall room', yaw: Math.PI / 2 }, [9, 4]).parent, 's-2');
+});
+
+test('soulsimulation/soulsimulation#8254: the spot free gives, scene place takes, on the same copy', async () => {
+  // A house's room whose wall stands 1 cm clear of the nearest free footprint from 0.04,0, and 3 cm into it
+  // where `at` gives it, to the decimetre
+  const scene = loadScene('games-table'), [w, d] = scene.footprint_m, wall = Math.round((0.04 + Math.ceil(w / 2) - w / 2 - 0.01) * 1000);
+  const nodes = [...copied().slice(0, 2), { id: 's-9', name: 'house room', kind: 'eden:room@x', parent: 's-0', outline: [[-30000, -30000], [wall, -30000], [wall, 30000], [-30000, 30000]] }];
+  const ask = askOf(nodes), entries = library();
+  for (const near of ['0.04,0', '0.04,0.04']) {
+    const f = await runSpace('free', [`${w}x${d}`, '--near', near], { home: tmpdir(), ask });
+    assert.equal(f.ok, true, JSON.stringify(f));
+    const placed = await runScene({ act: 'place', scene: 'games-table', at: f.at, dry: true }, ask, { entries });
+    assert.equal(placed.ok, true, `free ${near} gave ${f.at}: ${JSON.stringify(placed).slice(0, 300)}`);
+  }
 });
 
 test('scene place: one edit, all or none; scene.kind-missing and scene.no-room send nothing', async () => {

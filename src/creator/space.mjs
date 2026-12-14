@@ -350,19 +350,23 @@ export function clearOf(input, sz) {
   return { at: input.point.map(r1), size: sz, clear: b.length === 0, blocked_by: b };
 }
 
-/** `free`: the nearest free footprint, searched in square rings of STEP_M outward to FREE_M; null when none. */
+/**
+ * `free`: the nearest free footprint, searched in square rings of STEP_M outward to FREE_M; null when none. Each spot
+ * is tested where it is given, to the decimetre `at` says (soulsimulation/soulsimulation#8254: a spot tested 4 cm from
+ * the one given stood a scene placed `--at` it 3 cm into a house, refused `scene.no-room` by the same test).
+ */
 export function freeOf(input, sz, most = FREE_M) {
   const [x0, z0] = input.point;
   let best = null;
   for (let k = 0; k * STEP_M <= most && !best; k++) {
     for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) {
       if (Math.max(Math.abs(i), Math.abs(j)) !== k) continue;
-      const p = [x0 + i * STEP_M, z0 + j * STEP_M], d = Math.hypot(i, j) * STEP_M;
+      const p = [r1(x0 + i * STEP_M), r1(z0 + j * STEP_M)], d = Math.hypot(p[0] - x0, p[1] - z0);
       if (d > most || (best && best.d <= d)) continue;
       if (!blocking(input, p, sz).length) best = { p, d };
     }
   }
-  return best ? { near: input.point.map(r1), size: sz, at: best.p.map(r1), distance: r1(best.d) } : { near: input.point.map(r1), size: sz, at: null, within: most };
+  return best ? { near: input.point.map(r1), size: sz, at: best.p, distance: r1(best.d) } : { near: input.point.map(r1), size: sz, at: null, within: most };
 }
 
 // --- Place by relation (souls#6463), pure ---------------------------------------------------------------------------
