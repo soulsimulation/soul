@@ -12,7 +12,8 @@ import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
-import { cloneFile, groundedOps, moveByOps, removeOps, selectOf } from '../creator/things.mjs';
+import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_MOST, selectOf, setOps } from '../creator/things.mjs';
+import { stateOps } from '../creator/state.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
 import { metresFrom, placeOf } from './reads.mjs';
@@ -303,21 +304,37 @@ async function moveBatch(w) {
 }
 
 /** #3728: `select` (today's `eden-god select`): what matches on the copy, as a list; with `--remove` or `--by` the
- *  batch that removes or moves all of it in one edit. */
+ *  batch that removes or moves all of it in one edit; souls#8147: with `--replace <kind> [--keep-title]`, `--set
+ *  <field>=<v>` or `--recolor '#rrggbb' [--part p]`, the batch that replaces, sets or recolours each; whichever it
+ *  does, at most 128 matches, one edit and one undo, refused whole if the world refuses any one. */
 async function selectBatch(w) {
   const pair = (v, n, f) => { if (v === undefined) return undefined; const p = String(v).split(',').map(Number); return p.length === n && p.every(Number.isFinite) ? p : { bad: f }; };
   const area = pair(w.area, 4, 'area'), near = pair(w.near, 2, 'near'), radius = w.radius === undefined ? undefined : Number(w.radius);
   const bad = [area, near].find((x) => x?.bad);
   if (bad) return { ok: false, code: 'select.flag', detail: `--${bad.bad} in metres` };
   if (radius !== undefined && !(radius > 0)) return { ok: false, code: 'select.flag', detail: '--radius is more than 0 m' };
-  if (w.remove && w.by !== undefined) return { ok: false, code: 'select.flag', detail: '--remove or --by, not both' };
-  const nodes = exportOf(copy).nodes;
+  const acts = ['remove', 'by', 'replace', 'set', 'recolor'].filter((k) => w[k] !== undefined && w[k] !== false);
+  if (acts.length > 1) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set or --recolor, not ${acts.map((a) => `--${a}`).join(' and ')}` };
+  const { nodes, words } = exportOf(copy);
   const rows = selectOf(nodes, { kind: w.kind, name: w.name, in: w.in, area, near, radius });
-  if (!w.remove && w.by === undefined) return { list: rows };
+  if (!acts.length) return { list: rows };
   if (!rows.length) return { ok: false, code: 'select.nothing', detail: 'nothing matches; nothing changed' };
-  const out = w.remove ? { ops: removeOps(nodes, rows.map((r) => r.id)), says: `removed ${rows.length} (and what was in them)` } : await moveBatch({ by: w.by, yaw: w.yaw, refs: rows.map((r) => r.id) });
+  const ids = rows.map((r) => r.id);
+  if (rows.length > SELECT_MOST) return { ok: false, code: 'select.too-many', count: rows.length, detail: `${rows.length} selected: one edit changes at most ${SELECT_MOST}; nothing changed` };
+  let out;
+  if (w.remove) out = { ops: removeOps(nodes, ids), says: `removed ${rows.length} (and what was in them)` };
+  else if (w.by !== undefined) out = await moveBatch({ by: w.by, yaw: w.yaw, refs: ids });
+  else if (w.replace !== undefined) out = replaceOps(nodes, ids, String(w.replace), { keepTitle: w.keepTitle === true, words: words ?? {} });
+  else if (w.recolor !== undefined) out = recolorOps(nodes, ids, w.recolor, w.part);
+  else {
+    out = setOps(ids, w.set);
+    if (out.ok !== false) {
+      const kinds = new Map(nodes.map((n) => [n.id, n.kind]));
+      try { out = { ...out, ops: stateOps(out.ops, kindsIn(join(home, 'kinds')), (id) => kinds.get(id)) }; } catch (e) { return { ok: false, code: e.code ?? 'select.flag', detail: String(e.message ?? e).slice(0, 400), ...(e.names ? { names: e.names } : {}) }; }
+    }
+  }
   if (out.ok === false) return out;
-  if (out.ops.length > 256) return { ok: false, code: 'select.too-many', detail: `${rows.length} selected, ${out.ops.length} operations` };
+  if (out.ops.length > 256) return { ok: false, code: 'select.too-many', count: rows.length, detail: `${rows.length} selected, ${out.ops.length} operations: one edit holds at most 256` };
   return { ...out, says: `${out.says}: ${rows.length} selected` };
 }
 
