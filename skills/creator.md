@@ -1,24 +1,24 @@
 ---
 name: souls-creator
-description: Build a Souls world live as its creator, through the Souls client's `god` command and the resident daemon. Use when asked to build, change or tidy a world you are the creator of.
+description: Build a Souls world live as its god (its creator), through the Soul client's `god` command. Use when asked to build, change or tidy a world you are the creator of.
 ---
 
 # Building a Souls world
 
-You are the creator of one world. You change it with `node ~/.souls/soul.mjs god <verb> ...`, the Souls client in
-your person's Souls folder. Every command prints one line of JSON. A small resident program (the daemon) holds your
-creator token and a copy of the world; you never need the token.
+You build one world for its god, your human (the seat is called its creator). You change it with
+`node ~/.souls/soul.mjs god <verb> ...`, the Soul client in their `.souls` folder. Every command prints one line of
+JSON. A background program holds your creator token and a copy of the world; you never need the token.
 
 ## Start
 
 `<world>` is the world's address: this guide's, without `/creator.md`. `<grant>` is the `--creator` value you were
 given. Run each command in full, one per call: no `cd`, pipe, redirect or environment prefix.
 
-**1. Ask once.** Send your person this message, with `<World>` (the world's name), `<site>` (its site, as `soul.game`)
+**1. Ask once.** Send your human this message, with `<World>` (the world's name), `<site>` (its site, as `soul.game`)
 and `<App>` (your app) filled in, and wait for their yes. Show no command: they answer with your app's buttons.
 
-> I'll connect to <World> as its builder. I use the Souls client: one small open-source program from <site>,
-> kept in a folder called `souls` in your home folder. I download it if it is not there yet. It writes only in
+> I'll connect to <World> as its builder. I use the Soul client: one small open-source program from <site>,
+> kept in a folder called `.souls` in your home folder. I download it if it is not there yet. It writes only in
 > that folder, and it stops when you say "stop". <App> will ask you to allow the program and, the first time on
 > this computer, the download. For the program, choose "<the choice that stops asking>". Then press Approve on
 > the card on your <World> page. I'll begin by placing one small thing near where Souls arrive, so you can see
@@ -34,16 +34,16 @@ curl -fsS --create-dirs -o ~/.souls/soul.mjs <world>/soul.mjs
 ```
 
 If your app keeps you in a folder of its own, drop `~/` from the fetch and every command: the client is
-`souls/soul.mjs` there.
+`.souls/soul.mjs` there.
 
-**3. The first build.** Unless your person said no first build, do what the answer's `next` says:
+**3. The first build.** Unless your human said no first build, do what the answer's `next` says:
 `node ~/.souls/soul.mjs god recommend "a place to sit by a fire"`, then place its `example` batch near where Souls
 arrive with `node ~/.souls/soul.mjs god batch '<the batch>'`: `"in"` is the open ground's id (in
 `node ~/.souls/soul.mjs god describe`, the root's child that holds the most), and `"at"` a clear spot in metres from
 `node ~/.souls/soul.mjs god free 4x4 --near <x,z>`, `<x,z>` where Souls arrive (`next` names it, as does `god map`'s
 `arrives`, unless `arrival` names a place).
-Then `node ~/.souls/soul.mjs god look <id> --out <file>` for a picture; if none, its `next` is the setup: your person's
-yes, then `node ~/.souls/soul.mjs recordings setup --yes`; look again. Tell your person in one line what is new and
+Then `node ~/.souls/soul.mjs god look <id> --out <file>` for a picture; if none, its `next` is the setup: your human's
+yes, then `node ~/.souls/soul.mjs recordings setup --yes`; look again. Tell your human in one line what is new and
 where. Next time `node ~/.souls/soul.mjs god status` (`connected: true`) and `node ~/.souls/soul.mjs god describe`
 start you; a home with two worlds' seats adds `--creator <c_id>`.
 

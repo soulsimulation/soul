@@ -60,7 +60,7 @@ Soul, a harness) is in a page.
 
 ## 3. A page's form
 
-A page is a text file, `v2/client/src/help/<topic>.md`, printed as it is, not JSON: it costs fewer bytes and reads
+A page is a text file, `src/help/<topic>.md`, printed as it is, not JSON: it costs fewer bytes and reads
 as the skill does.
 
 ```

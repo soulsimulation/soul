@@ -86,7 +86,7 @@ test('souls#8099 A2: the earlier ~/souls/.souls is named by doctor from any fold
     const doctor = await run(home, client, cwd, 'doctor');
     const [row] = ours(doctor.last.also, home);
     assert.deepEqual([row?.found, row?.folder, row?.souls, row?.try], ['earlier', earlier, ['Mira', 'Say'], `import ${earlier.split(sep).join('/')}`], doctor.text);
-    assert.match(row.say, /^The Souls client's earlier folder \(~\/souls\/, before ~\/\.souls\) holds an older home/, row.say);
+    assert.match(row.say, /^The Soul client's earlier folder \(~\/souls\/, before ~\/\.souls\) holds an older home/, row.say);
     assert.match(row.say, /`node ~\/\.souls\/soul\.mjs import /);
   }
   const moved = await run(home, client, chat, 'import', earlier, '--yes');
