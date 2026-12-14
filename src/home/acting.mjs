@@ -75,10 +75,11 @@ export function actingAs(home, asked, words, env) {
   const me = souls.find((s) => s.id === soul);
   if (!me) return null;
   const name = me.name ?? me.id;
-  if (named !== undefined) return { soul, who: name };
+  // named: its name (a Soul with none is named by `soul` alone)
+  if (named !== undefined) return { soul, ...(me.name ? { who: me.name } : {}) };
   const meant = chatOf(env) === null ? undefined : souls.find((s) => s.id === readChats(home)[chatOf(env)]);
   const other = meant && meant.id !== soul ? meant : souls.find((s) => s.id !== soul);
-  const who = `${name}, the default: no Soul was named, and this home has ${souls.length}${souls.length > 4 ? '' : ` (${souls.map((s) => s.name ?? s.id).join(', ')})`}. Name one first: \`${quoted(other.word)} ${words[0]}\`.`;
+  const who = `${name}, the default of ${souls.length} Souls here. For another, name it first: \`${quoted(other.word)} ${words[0]}\`.`;
   const changes = CHANGES.has(op) && !READS.has(asked.req?.do) && asked.why !== true;
   const refused = meant && meant.id !== soul && changes
     ? Object.assign(new Error(`say which Soul: --soul ${quoted(meant.word)}`), { code: 'which-soul', souls: [meant.word] }) : null;
@@ -89,7 +90,7 @@ export function actingAs(home, asked, words, env) {
 export function withWho(answer, acting) {
   if (!acting || !answer || typeof answer !== 'object' || Array.isArray(answer) || ['which-soul', 'no-such-soul'].includes(answer.code)) return answer;
   const { ok, soul = acting.soul, ...rest } = answer;
-  return { ...(ok === undefined ? {} : { ok }), soul, who: acting.who, ...rest };
+  return { ...(ok === undefined ? {} : { ok }), soul, ...(acting.who ? { who: acting.who } : {}), ...rest };
 }
 
 /** The command as given, once with each named Soul's name first: a `which-soul` refusal's `try`. */

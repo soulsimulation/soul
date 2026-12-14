@@ -59,7 +59,7 @@ test('the rehearsal: Pip\'s chat names no Soul; each answer says it was Juno, an
   for (const words of [['look'], ['join', 'dance-1'], ['calendar', 'interest', 'x-1'], ['say', 'hello'], ['say', 'refuse me'], ['stop']]) {
     const { answer } = await run(h, words);
     assert.equal(answer.soul, JUNO, `${words.join(' ')}: ${JSON.stringify(answer)}`);
-    assert.equal(answer.who, `Juno, the default: no Soul was named, and this home has 2 (Juno, Pip). Name one first: \`Pip ${words[0]}\`.`, words.join(' '));
+    assert.equal(answer.who, `Juno, the default of 2 Souls here. For another, name it first: \`Pip ${words[0]}\`.`, words.join(' '));
   }
   assert.deepEqual([...new Set(h.asked.map((a) => a.soul))], [JUNO], 'soulsimulation#8102: the first Soul stays the default');
 });
@@ -70,6 +70,10 @@ test('a command that names its Soul is answered with that name and no more', asy
     const { answer } = await run(h, words);
     assert.deepEqual([answer.soul, answer.who], [PIP, 'Pip'], words.join(' '));
   }
+  // a Soul with no name is named by its id alone, in `soul`
+  const ids = await homeOf(t, { [JUNO]: null, [PIP]: null });
+  const byId = (await run(ids, ['look', '--soul', PIP])).answer;
+  assert.deepEqual([byId.soul, Object.hasOwn(byId, 'who')], [PIP, false]);
   // the name is first, so a small output window keeps it
   const { out } = await run(h, ['Pip', 'look']);
   assert.match(out, /^\{"ok":true,"soul":"[^"]+","who":"Pip"/);
@@ -134,5 +138,5 @@ test('the tool server answers the same: named, and refused when the chat\'s line
 test('the served skill and help start say to put the name first', () => {
   const skill = readFileSync(new URL('../../skill/SKILL.md', import.meta.url), 'utf8');
   assert.match(skill, /Several Souls here: name first, `<name> look`/);
-  assert.match(pageText('start'), /Several Souls here.*name first in every command, `<name> pending`/);
+  assert.match(pageText('start'), /Several Souls: name first in each command, `<name> pending`/);
 });
