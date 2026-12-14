@@ -110,7 +110,7 @@ test('served ground walk: current planner result moves the ordinarily joined bod
       if(value.has(20)){
         assert.ok(!value.has(24),'actual R5 request was not refused');
         if(value.has(25)||value.has(21)){copy.onHashes(bytes);active=true;}
-        else if(value.has(22)){if(!active)return;copy.onRecords(bytes);} // a body fetched alone (souls#7611) that the mirror holds already
+        else if(value.has(22)){assert.ok(active,'record reply belongs to an active actual sync');copy.onRecords(bytes);}
         else return; // Existing metadata replies do not alter canonical Copy records.
         // N12: the daemon keeps many requests out; the mirror takes each answer under the request it saw go up.
         if(copy.done()){copy.finish();active=false;}
@@ -134,7 +134,7 @@ test('served ground walk: current planner result moves the ordinarily joined bod
         for(let i=0;i<payload.length;i++)payload[i]^=mask[i&3];
         if(opcode!==2)continue;
         const value=decode(payload);
-        if(value instanceof Map&&value.has(20)&&value.has(22)&&!value.has(21)){if(active)copy.expect(payload);}
+        if(value instanceof Map&&value.has(20)&&value.has(22)&&!value.has(21)){assert.ok(active,'records request belongs to an active actual sync');copy.expect(payload);}
       }
     };
     const inspect=chunk=>{
@@ -169,12 +169,9 @@ test('served ground walk: current planner result moves the ordinarily joined bod
     const o={items,references,gateway:`ws://127.0.0.1:${server.address().port}/v2/ws`,async snapshot(){
       // A follow sync may start after any entry near the body (the walk's own entries included): read the mirror at a
       // moment the daemon is between syncs and the relay has seen every answer, never mid-sync.
-      // The daemon also keeps its copy by the stream's entries (souls#7611), which this mirror does not read: a fresh
-      // look has the daemon compare it, and the two are one then.
       const end=performance.now()+10_000;
       for(;;){
         if(failure)throw failure;healthy();
-        await request(s.rt.socket,{op:'look',fresh:true});
         const status=await request(s.rt.socket,{op:'status'});
         if(!status.syncing&&!active&&isDeepStrictEqual(JSON.parse(copy.roots()),status.roots))return copy;
         if(performance.now()>=end){assert.equal(status.syncing,false);assert.equal(active,false);assert.deepEqual(JSON.parse(copy.roots()),status.roots,'mirror is the actual daemon canonical copy');}
@@ -186,7 +183,9 @@ test('served ground walk: current planner result moves the ordinarily joined bod
   for(const s of seats){
     s.observer=await observe(s);
     writeFileSync(join(home,'config.json'),JSON.stringify({worlds:{local:{gateway:s.observer.gateway,directory:origin}}}));
-    s.rt=runtimeOf(home,s.soul);s.p=(await run(process.execPath,[DAEMON,'--home',home,'--soul',s.soul,'--pkg',pkg],true,{cwd:s.rt.dir})).p;daemons.push(s);
+    // The observer rebuilds the copy from the records the daemon asks for, so the daemon follows by hash here: one that
+    // applies the stream's entries (souls#7611) holds records it never asked for.
+    s.rt=runtimeOf(home,s.soul);s.p=(await run(process.execPath,[DAEMON,'--home',home,'--soul',s.soul,'--pkg',pkg],true,{cwd:s.rt.dir,env:{SOULS_APPLY_ENTRIES:'0'}})).p;daemons.push(s);
     await until(async()=>{try{return(await request(s.rt.socket,{op:'status'})).connected;}catch{return false;}});
     const joined=await cli(s.soul,'act','life:join');reports.lastJoin=joined;save();assert.equal(joined.ok,true);assert.equal(joined.sent,true);
     await until(async()=>{const st=await request(s.rt.socket,{op:'status'});return st.connected&&!st.syncing&&st.answered>=1&&st.unanswered.length===0&&typeof st.hearing==='string'&&st.hearing!==s.id&&st.viewGrants>0;});

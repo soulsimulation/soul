@@ -377,7 +377,7 @@ const appliedNodes = new Map(); // node id → its record as last applied, and t
 let streamFull = true; // APPLY: the view stream's grant is `sampled` or `full`
 const awayOf = new Set(); // APPLY: bodies that left this Soul's interest set (their entries no longer come)
 const leftAt = new Map(); // APPLY_AUDIT: the stream's sequence when each body last left the set
-const applied = { on: APPLY, addressed: 0, gaps: 0, lowered: 0, came: 0, near: 0, nearNodes: 0, nearWhole: {}, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, compares: 0, comparesClean: 0, repaired: 0 };
+const applied = { on: APPLY, addressed: 0, gaps: 0, lowered: 0, came: 0, near: 0, nearNodes: 0, nearWhole: {}, away: 0, applied: 0, same: 0, differ: 0, records: 0, replayed: 0, notApplied: {}, asked: 0, why: {}, late: 0, unsent: 0, dropped: 0, compares: 0, comparesClean: 0, repaired: 0 };
 const heardOf = new Heard(); // node → the entries heard that name it, back to the oldest it waits on (souls#7278)
 const asideOf = []; // [{ id, from, to, sample }] differences waiting for the stream to catch up
 const counts = { apply: applied, sent: 0, answered: 0, connects: 0, resumed: 0, cannotResume: 0, drops: 0, entries: 0, follows: 0, foreign: 0, build: null };
@@ -982,6 +982,7 @@ function applyIt(e) {
  * (`sampled` or `full`). Detail it did not send for its budget (a gap), a grant below `sampled`, or a body that comes
  * near (whose changes while away were not sent) leave the copy to a follow; a body that goes away is the compare's.
  */
+let gapSince = false; // APPLY_AUDIT: the stream said it dropped something, and no compare has passed it yet
 function streamSaid(kind, item) {
   if (kind === 5) {
     const level = Number(item.get(2)?.get?.(1) ?? 0);
@@ -989,7 +990,7 @@ function streamSaid(kind, item) {
     if (level !== APPLY_LEVEL) applied.lowered++;
     if (!streamFull) { breakAt(null); followWanted = true; followWhy = 'lowered'; follow(); }
   } else if (kind === 8) {
-    applied.gaps++;
+    applied.gaps++; gapSince = true;
     breakAt(null); followWanted = true; followWhy = 'gap'; follow();
   } else if (kind === 2) {
     const ids = (v) => (Array.isArray(v) ? v.filter(Array.isArray).map((id) => idText(id)) : []);
@@ -1112,8 +1113,9 @@ function heldAsIs(e, stream = true) {
 // APPLY_AUDIT: each node applied from an entry before a compare's version is checked against the world's record at
 // that version. One that differs is put aside until the next compare, then counted by why: the stream brought a later
 // entry for it after the compare (`late`: the copy was a stream's delay behind), the world holds a later motion
-// sample the stream never brought (`unsent`: the `sampled` level thins steady motion), or neither (`differ`: the same
-// entries applied gave other bytes, a defect).
+// sample the stream never brought (`unsent`: the `sampled` level thins steady motion), the stream had said it dropped
+// something (`dropped`: this compare is the follow that asks for), or none of these (`differ`: the same entries applied
+// gave other bytes, a defect).
 /** APPLY_AUDIT: the oldest entry node `id` waits on: applied and not yet audited, or set aside; undefined for none. */
 function floorOf(id) {
   let f = appliedNodes.get(id)?.seq;
@@ -1137,6 +1139,7 @@ function audit(at) {
     // A stream can be slower than one compare: wait up to three before counting it.
     if (w.tries < 3) { w.tries++; asideOf.push(w); continue; }
     if (w.came || awayOf.has(w.id) || (leftAt.get(w.id) ?? -1) >= w.from) applied.away++;
+    else if (w.gap) applied.dropped++;
     else if (w.sample) applied.unsent++;
     else { applied.differ++; log(`apply audit: ${w.id} from entry ${w.from} differs at ${w.to} (now ${at}; heard ${heardOf.last(w.id, 4).join(',')}; it at ${where(rows.get(w.id))}, me ${mine?.id ?? '?'} at ${where(mine)}): ${w.why}`); }
   }
@@ -1148,9 +1151,10 @@ function audit(at) {
     const a = decode(mine), b = world ? decode(world) : new Map();
     const keys = [...new Set([...a.keys(), ...b.keys()])].filter((k) => text(a.get(k)) !== text(b.get(k)));
     const when = (m) => (m.get(8) instanceof Map ? BigInt(m.get(8).get(2)) : -1n);
-    asideOf.push({ id, from: seq, to: at, tries: 0, came: nearWanted.has(id), sample: when(b) > when(a), why: `${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${text(a.get(k))} / ${text(b.get(k))}`).join('; ')}` });
+    asideOf.push({ id, from: seq, to: at, tries: 0, came: nearWanted.has(id), gap: gapSince, sample: when(b) > when(a), why: `${keys.join(',')}${world ? '' : ' (not held)'}: ${keys.filter((k) => k !== 10).map((k) => `${k} ${text(a.get(k))} / ${text(b.get(k))}`).join('; ')}` });
   }
   heardOf.trim(floorOf);
+  if (!brokenNext && at >= brokenUntil) gapSince = false;
 }
 const plainOf = (v) => (v instanceof Uint8Array ? Buffer.from(v).toString('hex') : Array.isArray(v) ? v.map(plainOf) : v instanceof Map ? [...v].map(([k, x]) => [String(k), plainOf(x)]) : typeof v === 'bigint' ? String(v) : v);
 /** APPLY, as a sync ends at the version its hashes are at: the entries heard at or after it are applied again. */
