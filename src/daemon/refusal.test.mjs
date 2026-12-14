@@ -201,6 +201,8 @@ test('#8186 review: a hand rule\'s try is never one refused too, nor one that do
   const steer = refusedBy('eden:steer', box, 'not-permitted', 'x');
   assert.equal(handTry(steer, CANOE, { offers: offer(box, 'ride'), nearest: nowhere, hands: hands({ open: (slot) => slot !== 'back' }) }), null);
   assert.equal(handTry(steer, CANOE, { offers: offer(box, 'ride'), nearest: nowhere, hands: EMPTY }).act, `ride:${box}`);
+  // carried by another Soul (a bicycle taken out of its rack): it answers to its carrier alone, so no ride either
+  assert.equal(handTry(steer, CANOE, { offers: offer(box, 'ride'), nearest: nowhere, hands: hands({ taken: true }) }), null);
   // `not_held` about the thing to leave, not the shelf: the shelf's own take would take another thing off it
   const SHELF = { forms: { leave: { needs: [{ need: 'held_by_actor', thing: { arg: 'thing' } }] }, take: { effects: [{ change: 'reparent', what: { arg: 'thing' }, into: 'actor_hand' }] } } };
   assert.equal(handTry(refusedBy('eden:leave', box, 'not_held', 'x'), SHELF, { offers: offer(box, 'take'), nearest: nowhere, hands: EMPTY }), null);

@@ -133,6 +133,7 @@ export function handTry(r, entry, { offers, nearest, hands }) {
   const reason = r?.answers?.at(-1)?.reason, verb = String(r?.verbs?.[0] ?? '').replace(/^.*:/, ''), target = String(r?.target ?? '').split(' ')[0];
   const form = entry?.forms?.[verb], again = `${verb}:${target}`;
   if (reason === 'not_held' || (reason === 'not-permitted' && form?.who === 'holder')) {
+    if (hands.taken) return null;
     const drive = reason === 'not-permitted' ? entry?.vehicle?.drive : undefined;
     if (typeof drive === 'string') {
       const seats = (o) => (entry.forms?.[o.form]?.effects ?? []).some((e) => e?.change === 'reparent' && e.what === 'actor' && e.into === drive);
@@ -140,7 +141,6 @@ export function handTry(r, entry, { offers, nearest, hands }) {
       return o ? { act: o.act, name: o.name, checked: 'unknown', then: again, why: `whoever sits in its ${drive} drives it: ${o.name} first, then send it again` } : null;
     }
     if (reason === 'not_held' && (form?.needs ?? []).some((n) => n?.need === 'held_by_actor' && n.thing)) return null;
-    if (hands.taken) return null;
     const take = takeOf(entry, offers, hands.free), carry = CARRIED[entry?.motion?.how];
     if (!take && !(carry <= hands.free)) return null;
     return { ...(take ? { act: take.act, name: take.name } : { act: `pick_up ${target}`, name: 'pick_up' }), checked: 'unknown', then: again, why: 'only whoever holds it may: take it first, then send it again' };
