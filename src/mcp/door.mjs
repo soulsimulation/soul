@@ -11,11 +11,9 @@ import { chooseCommandSoul } from '../home/commands.mjs';
 import { taggedRequest } from '../away/runner.mjs';
 import { helpFor } from '../help/pages.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, riseFirst } from '../cli/act-wait.mjs';
-import { LISTENING_OFFER, local, nextCommand, requestOf } from '../cli/souls.mjs';
-import { listeningOf } from '../daemon/stream-lines.mjs';
-import { soulDirOf } from '../memory/memory.mjs';
+import { local, nextCommand, pendingOffers, requestOf } from '../cli/souls.mjs';
 import { MOVED } from '../cli/rule.mjs';
-import { startupAsk } from '../home/startup.mjs';
+import { sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 
 /** The background process's requests answered here in one call (the daemon's op, after the command's renames). */
 export const FAST_OPS = new Set(['act', 'look', 'find', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch', 'can',
@@ -54,6 +52,7 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
   if (!req || !FAST_OPS.has(req.op) || waits || (req.op === 'act' && asked.exact) || (req.op === 'pending' && !req.list)) return { fast: false, answer: await slow(argv) };
   try {
     const { soul, resident } = await chooseCommandSoul(home, asked.soul);
+    sawPaired(home); // soulsimulation/soulsimulation#8101, as the command line keeps it
     const ask = (r, within) => (resident ? request(runtimeOf(home, soul).socket, taggedRequest(r, env), within)
       : call(home, soul, taggedRequest(r, env), { pkg: env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }));
     const ms = (req.op === 'wait' ? (req.seconds ?? 30) * 1000 : 0) + DAEMON_PATIENCE_MS;
@@ -63,10 +62,10 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
       answer = await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: true, early: !(req.acts ?? []).some((a) => /^for=\d+$/.test(String(a))) });
       answer = await riseFirst(ask, req, answer, { ms: actWaitMs(req) });
     } else answer = await ask(req, ms);
-    // souls#6430: an owner not yet asked about live listening: `pending` says so, with the question to ask once.
-    if (req.op === 'pending' && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
-    // souls#8014: the question of starting with the computer, in `pending` alone, as the command line has it.
-    if (req.op === 'pending' && answer && typeof answer === 'object') Object.assign(answer, startupAsk(home));
+    if (['act', 'say'].includes(req.op) && answer && typeof answer === 'object' && answer.ok !== false) sawOwnerAct(home, { forId: req.for ?? asked.forId ?? null });
+    // souls#6430, souls#8014: live listening and starting with the computer, in `pending` alone, as the command line
+    // has them (soulsimulation/soulsimulation#8101: once the owner has spoken, each once per home).
+    if (req.op === 'pending' && answer && typeof answer === 'object') Object.assign(answer, pendingOffers(home, soul, { skill: false }));
     if (asked.now !== undefined && answer && typeof answer === 'object') answer.now = await ask({ op: 'now', text: asked.now }, DAEMON_PATIENCE_MS);
     return { fast: true, answer: helped(answer) };
   } catch (e) {

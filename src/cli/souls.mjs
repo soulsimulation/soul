@@ -268,6 +268,7 @@ import { arrivedNext, awakeText, formJoinAnswer, joinOfAct, joinSteps, openSteps
 import { activityHelp, clientHelp } from '../help/activity.mjs';
 import { helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
 import { skillOffer } from '../home/stub.mjs';
+import { offerOnce, sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { harnessOf } from '../help/harness.mjs';
 import { awayCommand, awayServesOthers } from '../away/away.mjs';
 import { taggedRequest } from '../away/runner.mjs';
@@ -479,6 +480,21 @@ async function firstHere(home, named, { why, again, forId }) {
   const { firstCommand } = await import('../pair/first.mjs');
   return firstCommand({ dir: soulDirOf(home, soul), soul, ...lineName(home, soul), why, again, forId,
     ask: (r, ms) => call(home, soul, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: Math.min(ms, DAEMON_PATIENCE_MS) }) });
+}
+
+/**
+ * What `pending` adds of the client's own offers: souls#6430 live listening (not asked yet for this Soul), souls#7207
+ * the skill stub (`skill`: the command line's, not the door's), souls#8014 starting with the computer.
+ * soulsimulation/soulsimulation#8101: none until the owner has spoken, each made once per home, one at a time.
+ */
+export function pendingOffers(home, soul, { skill = true } = {}) {
+  const offers = [
+    ['listening', () => (listeningOf(soulDirOf(home, soul)) === null ? { listening: null, offer: LISTENING_OFFER } : {})],
+    ...(skill ? [['skill', () => skillOffer(home, homedir())]] : []),
+    ['startup', () => startupAsk(home)],
+  ];
+  for (const [key, of] of offers) { const made = offerOnce(home, key, of()); if (Object.keys(made).length) return made; }
+  return {};
 }
 
 /**
@@ -1119,6 +1135,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       const waiting = ['look', 'status'].includes(req.op) && soulsWithTokens(home).length === 0 ? pairingState(home) : null;
       if (waiting) { out(waiting); process.exit(0); }
       const { soul, resident } = await chooseCommandSoul(home, named);
+      sawPaired(home); // soulsimulation/soulsimulation#8101: a command reached a paired Soul: pairing finished
       // First day (26 Nov): on a busy machine a daemon answered after 9 to 25 s, and every command had already said
       // daemon-not-answering at 5 s while the Soul did what it was told. Each now waits DAEMON_PATIENCE_MS (carry/part
       // first bring the copy current, up to 10 s, within it); a wait, its seconds and that.
@@ -1196,12 +1213,15 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         const arrived = here?.near && arrivesBy(req, here.near.id) ? arrivedNext(here, { me }) : null;
         if (arrived) Object.assign(answer, arrived);
       }
+      // soulsimulation/soulsimulation#8101: an act or a say the client accepted may be the owner speaking
+      if (['act', 'say'].includes(req.op) && answer && typeof answer === 'object' && answer.ok !== false) sawOwnerAct(home, { forId: req.for ?? asked.forId ?? null });
       // souls#7912: a member with nothing listening for it is told once, here, how it stays awake while it stays
+      // (soulsimulation/soulsimulation#8101: once the owner has spoken, and once per home)
       if (answer?.ok === true && typeof answer.joined === 'string' && (req.op === 'join' || asJoin || byForm)) {
         const listener = (await ask({ op: 'status', peek: true }, ms).catch(() => null))?.listener;
         if (unheard(listener)) {
           const { several, name } = lineName(home, soul), listen = pairListening(process.env).command;
-          answer.awake = awakeText({ listen: `${commandPrefix()} ${several ? `${name} ` : ''}${listen}`, page: harnessOf(process.env).page ?? null, word: answer.word ?? 'it' });
+          Object.assign(answer, offerOnce(home, 'awake', { awake: awakeText({ listen: `${commandPrefix()} ${several ? `${name} ` : ''}${listen}`, page: harnessOf(process.env).page ?? null, word: answer.word ?? 'it' }) }));
         }
       }
       // #5067: a put refused out of reach that names where it would be admitted carries the crew there and asks again.
@@ -1214,12 +1234,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (asked.now !== undefined && answer && typeof answer === 'object') answer.now = await ask({ op: 'now', text: asked.now }, DAEMON_PATIENCE_MS);
       const update = await updating; await feeding;
       if (update && answer && typeof answer === 'object') answer.update = update;
-      // souls#6430: an owner not yet asked about live listening: `pending` says so, with the question to ask once.
-      if (req.op === 'pending' && req.list && answer && typeof answer === 'object' && listeningOf(soulDirOf(home, soul)) === null) Object.assign(answer, { listening: null, offer: LISTENING_OFFER });
-      // souls#7207: an owner not yet asked about the stub skill (a new home, or the first `pending` after an upgrade).
-      if (req.op === 'pending' && req.list && answer && typeof answer === 'object') Object.assign(answer, skillOffer(home, homedir()));
-      // souls#8014: the question of starting with the computer, once per home, in `pending` alone.
-      if (req.op === 'pending' && req.list && answer && typeof answer === 'object') Object.assign(answer, startupAsk(home));
+      if (req.op === 'pending' && req.list && answer && typeof answer === 'object') Object.assign(answer, pendingOffers(home, soul));
       const awayOn = req.quit && answer && typeof answer === 'object' ? awayServesOthers(home, soul) : null;
       if (awayOn) answer.away = awayOn;
       if (req.op === 'status' && answer && typeof answer === 'object') answer.client = clientVersions(home);

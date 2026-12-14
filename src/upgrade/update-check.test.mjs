@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { atSocket, runtimeOf } from '../home/home.mjs';
+import { sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { CHECK_EVERY_MS, CHECK_TICK_MS, CHECK_WITHIN_MS, LISTEN_CHECK_MS, clientUpdate, listenerCheck, servedIsNewer, versionReport } from './served.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../cli/souls.mjs');
@@ -229,6 +230,8 @@ async function pendingHome(name, clientSite) {
   const daemon = netServer((c) => c.on('data', () => c.end(JSON.stringify({ ok: true, soul: SOUL, open: [], due: false }) + '\n')));
   servers.push(daemon);
   await new Promise((ok) => atSocket(runtimeOf(home, SOUL).socket, (p) => daemon.listen(p, ok)));
+  // soulsimulation/soulsimulation#8101: past the first day: the owner has spoken, so `pending` may make its offers
+  sawPaired(home); sawOwnerAct(home, { forId: 'm0' });
   return home;
 }
 
