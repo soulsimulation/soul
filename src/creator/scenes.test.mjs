@@ -8,8 +8,8 @@ import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { OPS_MOST } from './genesis.mjs';
-import { checkScene, expandScene, kindsMissing, loadScene, runScene, sceneArgs, sceneList, sceneOps, SCENES_DIR, spotOf, spotsOf, turnedSize } from './scenes.mjs';
-import { copySpace } from './space.mjs';
+import { alongSpots, checkScene, expandScene, kindsMissing, loadScene, runScene, sceneArgs, sceneList, sceneOps, SCENES_DIR, spotOf, spotsOf, streetEdits, turnedSize } from './scenes.mjs';
+import { copySpace, overlap } from './space.mjs';
 import { requestOf, VERBS } from './souls-god.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -18,7 +18,7 @@ const KINDS = resolve(here, '../../kit/share/content/kinds');
 const library = () => Object.fromEntries(readdirSync(KINDS, { withFileTypes: true }).filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(KINDS, d.name)).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(KINDS, d.name, f), 'utf8'))))
   .filter((e) => e?.format === 'souls-entry/1').map((e) => [e.kind, e]));
-const SHIPPED = ['cafe-corner', 'camp-fire', 'dance-hall', 'games-table', 'stage'];
+const SHIPPED = ['cafe-corner', 'camp-fire', 'cottage', 'dance-hall', 'games-table', 'market-stall', 'park-corner', 'picnic-lawn', 'stage', 'town-square'];
 const near = (a, b, eps = 1e-6) => a.every((v, i) => Math.abs(v - b[i]) < eps);
 
 test('every shipped scene parses, places at most one edit of things inside its footprint, and names kinds the library has', () => {
@@ -35,6 +35,25 @@ test('every shipped scene parses, places at most one edit of things inside its f
     assert.ok(ops.every((o) => o.in !== 'spot' || Math.hypot(o.at[0], o.at[2]) < 50), `${name}: relative positions`);
   }
   assert.deepEqual(readdirSync(SCENES_DIR).sort(), SHIPPED.map((n) => `${n}.json`));
+});
+
+test('#8149 the things of a shipped scene on its floor stand inside its footprint, and none through another (the world refuses that: edit.overlaps-thing)', () => {
+  const entries = library();
+  for (const name of SHIPPED) {
+    const ops = expandScene(loadScene(name)).filter((o) => o.in === 'spot');
+    const boxes = ops.map((o) => {
+      const b = entries[o.kind]?.geometry?.bounds_mm ?? [500, 500, 500], hx = b[0] / 2000 - 0.02, hz = b[2] / 2000 - 0.02, c = Math.cos(o.yaw ?? 0), s = Math.sin(o.yaw ?? 0);
+      // a floor (a rug, a blanket, a dance floor) is stood on, not stood through; things that only touch are apart (2 cm)
+      return { o, flat: b[1] <= 300, poly: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => [o.at[0] + u * hx * c + k * hz * s, o.at[2] - u * hx * s + k * hz * c]) };
+    });
+    // and each stands inside the footprint (whatever stands round it is checked against the footprint alone)
+    const [w, d] = loadScene(name).footprint_m;
+    for (const b of boxes) assert.ok(b.poly.every(([x, z]) => Math.abs(x) <= w / 2 + 0.05 && Math.abs(z) <= d / 2 + 0.05), `${name}: ${b.o.name} reaches outside its ${w} by ${d} m footprint`);
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      if (boxes[i].flat || boxes[j].flat) continue;
+      assert.ok(!overlap(boxes[i].poly, boxes[j].poly), `${name}: ${boxes[i].o.name} and ${boxes[j].o.name} overlap`);
+    }
+  }
 });
 
 test('repeat: a row centred on at, a ring facing its middle, and a thing in a repeated thing placed in each', () => {
@@ -251,4 +270,127 @@ test('A3 scene list: the saved and the shipped, marked; a saved one by a shipped
     assert.throws(() => sceneArgs(w), (e) => e.code === 'usage', w.join(' '));
   }
   assert.throws(() => sceneArgs(['save', 'nook', '--around', 't-1', '--what', 'x'], true), (e) => e.code === 'usage', 'check scene save');
+});
+
+// soulsimulation/soulsimulation#8149: a street of copies along a path. The small copy with a footpath along z = 20 m,
+// from x -15 to 15, 1 m to its edge each side.
+const street = () => [...copied(), { id: 'p-5', name: 'footpath', kind: 'eden:footpath@1', parent: 's-0', pos: [0, 0, 0], line: [[-15000, 20000], [15000, 20000]], outline: [[-15000, 21000], [15000, 21000], [15000, 19000], [-15000, 19000]] }];
+const named = (r) => ({ ok: true, sequence: 7, names: Object.fromEntries(r.ops.map((o) => [o.name, `id-${o.name}`])) });
+
+test('A1 four market stalls along a path in one call: one edit, each copy facing the path, evenly spread', async () => {
+  const entries = library(), sent = [], stall = expandScene(loadScene('market-stall'));
+  const ask = async (r) => { sent.push(r); return r.op === 'space' ? { ok: true, nodes: street() } : named(r); };
+  const a = await runScene({ act: 'place', scene: 'market-stall', along: 'footpath', count: 4 }, ask, { entries, suffix: 'ab12' });
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual(sent.map((r) => r.op), ['space', 'edit'], 'one call, one edit');
+  assert.equal(sent[1].ops.length, 4 * stall.length);
+  assert.deepEqual([a.count, a.edits, a.placed, a.along, a.sides], [4, 1, 4 * stall.length, 'p-5', ['left']]);
+  assert.equal(a.undo, 'one undo takes the whole street back');
+  // Left of the line (it runs toward +x, east): the -z side (north), the footprint's half depth past the edge and the gap
+  assert.deepEqual(a.copies.map((c) => c.at), [[-11.25, 16.75], [-3.75, 16.75], [3.75, 16.75], [11.25, 16.75]]);
+  // Facing kept: each copy's front (+z) faces the path, the stall behind its middle, away from it
+  const stalls = sent[1].ops.filter((o) => o.kind === 'eden:market_stall');
+  assert.equal(stalls.length, 4);
+  for (const [k, o] of stalls.entries()) {
+    assert.equal(o.yaw, 0, 'its front faces the path');
+    assert.deepEqual([o.at[0], o.at[2]], [[-11250, -3750, 3750, 11250][k], 16450]);
+  }
+  // Every copy its own names, and the things of each by their scene names
+  assert.equal(new Set(sent[1].ops.map((o) => o.name)).size, sent[1].ops.length);
+  assert.ok(sent[1].ops.every((o) => typeof o.in !== 'number' || o.in < o.name), 'a thing in another names an earlier op of its edit');
+  assert.equal(a.copies[2].things.stall, `id-${2 * stall.length + 1}`);
+  assert.ok(sent[1].ops[0].fields[101].words.startsWith('scene-market-stall-ab12-1-1'), 'a copy\'s things named scene-<scene>-<suffix>-<copy>-<n>');
+  // Right of the line, and both sides: n on each
+  const right = await runScene({ act: 'place', scene: 'market-stall', along: 'p-5', count: 2, side: 'right' }, ask, { entries });
+  assert.deepEqual([right.copies.map((c) => c.at), right.copies.map((c) => c.yaw)], [[[-7.5, 23.25], [7.5, 23.25]], [3.14, 3.14]]);
+  const both = await runScene({ act: 'place', scene: 'market-stall', along: [[-15, 20], [15, 20]], count: 4, side: 'both' }, ask, { entries });
+  assert.deepEqual([both.ok, both.count, both.sides, both.along], [true, 8, ['left', 'right'], 'line']);
+});
+
+test('A1 a refusal names the copy: the footprint check here, and the world\'s refusal of one operation', async () => {
+  const entries = library(), sent = [];
+  // A bench where the third stall would stand
+  const nodes = [...street(), { id: 's-9', name: 'bench 9', kind: 'eden:bench@x', parent: 's-0', pos: um(3.75, 0, 17), solids: [[0, 0, 1000, 500, 0, 0, 450]] }];
+  let world = named;
+  const ask = async (r) => { sent.push(r); return r.op === 'space' ? { ok: true, nodes } : world(r); };
+  const no = await runScene({ act: 'place', scene: 'market-stall', along: 'footpath', count: 4, side: 'left' }, ask, { entries });
+  assert.deepEqual([no.ok, no.code, no.copy], [false, 'scene.no-room', 3], JSON.stringify(no));
+  assert.match(no.detail, /^copy 3 of 4 \(left side, at 3\.75,16\.75\): /);
+  assert.deepEqual(sent.map((r) => r.op), ['space'], 'nothing sent');
+  // No side asked: the left is not free, so the right
+  const other = await runScene({ act: 'place', scene: 'market-stall', along: 'footpath', count: 4 }, ask, { entries });
+  assert.deepEqual([other.ok, other.sides], [true, ['right']]);
+  // The world refuses one operation of the edit (0-based `op`): its copy is named, and nothing else went in
+  sent.length = 0;
+  world = (r) => (r.op === 'edit' ? { ok: false, code: 'edit.would-bury', detail: 'a Soul stands there', op: 13 } : named(r));
+  const buried = await runScene({ act: 'place', scene: 'market-stall', along: 'footpath', count: 4, side: 'right' }, ask, { entries });
+  assert.deepEqual([buried.ok, buried.code, buried.copy, buried.edit, buried.sent], [false, 'edit.would-bury', 3, 1, 0]);
+  assert.match(buried.detail, /^copy 3 of 4 \(right side, at 3\.75,23\.25\): a Soul stands there/);
+  // Too many for the path: the copies would overlap
+  const crowded = await runScene({ act: 'place', scene: 'market-stall', along: 'footpath', count: 8, side: 'right' }, ask, { entries });
+  assert.deepEqual([crowded.ok, crowded.code], [false, 'scene.no-room']);
+  assert.match(crowded.detail, /8 copies 5 m wide do not fit along a line 30 m long/);
+  assert.throws(() => alongSpots([[0, 0], [0, 0]], 0, 2, 1, [2, 2]), (e) => e.code === 'scene.where');
+  const lost = await runScene({ act: 'place', scene: 'market-stall', along: 'the high street', count: 2 }, ask, { entries });
+  assert.equal(lost.code, 'scene.where');
+});
+
+test('over 256 operations the copies split into edits of at most 256, a copy never split, all checked before any is sent', async () => {
+  const entries = library(), sent = [], square = expandScene(loadScene('town-square')).length;
+  let checks = (r) => named(r);
+  const ask = async (r) => { sent.push(r); return r.op === 'space' ? { ok: true, nodes: copied() } : r.op === 'check' ? checks(r) : named(r); };
+  const a = await runScene({ act: 'place', scene: 'town-square', along: [[100, 100], [700, 100]], count: 32, side: 'both' }, ask, { entries });
+  assert.equal(a.ok, true, JSON.stringify(a).slice(0, 400));
+  const per = Math.floor(256 / square), copies = 64, want = Math.ceil(copies / per);
+  assert.deepEqual(sent.map((r) => r.op), ['space', ...Array(want).fill('check'), ...Array(want).fill('edit')]);
+  const edits = sent.filter((r) => r.op === 'edit');
+  assert.ok(edits.every((e) => e.ops.length <= 256 && e.ops.length % square === 0), 'whole copies, at most 256 an edit');
+  assert.equal(edits.reduce((n, e) => n + e.ops.length, 0), copies * square);
+  assert.deepEqual([a.edits, a.count, a.copies.length], [want, copies, copies]);
+  assert.equal(a.undo, `${want} edits of at most 256 operations: one undo takes back one edit, ${want} undos the whole street`);
+  assert.equal(a.copies[per].things.fountain, 'id-1', 'the first copy of the second edit');
+  // One check refused: nothing is sent, and its copy is named
+  sent.length = 0;
+  checks = (r) => (r.ops.length < per * square ? { ok: false, code: 'edit.would-bury', op: square } : named(r));
+  const no = await runScene({ act: 'place', scene: 'town-square', along: [[100, 100], [700, 100]], count: 32, side: 'both' }, ask, { entries });
+  assert.deepEqual([no.ok, no.code, no.edit, no.copy, no.sent], [false, 'edit.would-bury', want, (want - 1) * per + 2, 0]);
+  assert.ok(!sent.some((r) => r.op === 'edit'), 'nothing sent');
+  // The packing itself
+  const packed = streetEdits([1, 2, 3].map((copy) => ({ copy, ops: Array.from({ length: 100 }, (_, i) => ({ op: 'place', name: i + 1, in: i ? 1 : 'g' })) })));
+  assert.deepEqual(packed.map((e) => [e.ops.length, e.copies.map((c) => [c.copy, c.from, c.to])]), [[200, [[1, 0, 99], [2, 100, 199]]], [100, [[3, 0, 99]]]]);
+  assert.deepEqual([packed[0].ops[100].name, packed[0].ops[101].in, packed[0].ops[100].in], [101, 101, 'g']);
+});
+
+test('the verb: scene place --along --count --side', () => {
+  assert.deepEqual(sceneArgs(['place', 'market-stall', '--along', 'p-5', '--count', '4']), { act: 'place', scene: 'market-stall', dry: false, along: 'p-5', count: 4 });
+  assert.deepEqual(requestOf(['check', 'scene', 'place', 'market-stall', '--along', '[[0,0],[30,0]]', '--count', '4', '--side', 'both']).scene,
+    { act: 'place', scene: 'market-stall', dry: true, along: [[0, 0], [30, 0]], count: 4, side: 'both' });
+  for (const w of [['place', 'stall', '--along', 'p-5'], ['place', 'stall', '--count', '4'], ['place', 'stall', '--along', 'p-5', '--count', '0'], ['place', 'stall', '--along', 'p-5', '--count', '33'],
+    ['place', 'stall', '--along', 'p-5', '--count', '2', '--side', 'up'], ['place', 'stall', '--along', 'p-5', '--count', '2', '--yaw', '1'], ['place', 'stall', '--along', 'p-5', '--count', '2', '--at', '1,2'],
+    ['place', 'stall', '--along', '[[0,0]]', '--count', '2'], ['place', 'stall', '--along', '[[0,0],[1,x]]', '--count', '2']]) {
+    assert.throws(() => sceneArgs(w), (e) => e.code === 'usage', w.join(' '));
+  }
+});
+
+test('a building marked furnish is furnished once it stands, the next edit of the same call; its file says so', async () => {
+  const entries = library(), sent = [];
+  let early = 2;
+  const ask = async (r) => {
+    sent.push(r);
+    if (r.op === 'space') return { ok: true, nodes: street() };
+    if (r.world?.verb === 'furnish') return early-- > 0 ? { ok: false, code: 'furnish.no-rooms', detail: 'not yet' } : { ok: true, sequence: 9, says: 'furnished: 6 pieces' };
+    return named(r);
+  };
+  const a = await runScene({ act: 'place', scene: 'cottage', along: 'footpath', count: 2 }, ask, { entries });
+  assert.equal(a.ok, true, JSON.stringify(a));
+  const furnishes = sent.filter((r) => r.world?.verb === 'furnish');
+  assert.equal(furnishes.length, 4, 'retried while its rooms reach the copy');
+  assert.deepEqual(a.furnished.map((f) => [f.copy, f.name, f.thing, f.ok]), [[1, 'cottage', 'id-1', true], [2, 'cottage', 'id-6', true]]);
+  assert.deepEqual(furnishes.at(-1).world, { verb: 'furnish', ref: 'id-6' }, 'its own style');
+  assert.equal(a.edits, 3);
+  assert.match(a.undo, /1 edit of at most 256 operations and 2 furnishings: one undo takes back one edit, 3 undos the whole street/);
+  const one = loadScene('cottage');
+  const bad = (patch) => assert.throws(() => checkScene({ ...one, ops: [{ ...one.ops[0], ...patch }, ...one.ops.slice(1)] }), (e) => e.code === 'scene.format' && /furnish/.test(e.message));
+  bad({ furnish: 'No Style!' });
+  bad({ furnish: true, repeat: { count: 2, row_m: 9 } });
 });

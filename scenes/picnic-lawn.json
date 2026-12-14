@@ -1,0 +1,14 @@
+{
+  "schema": "souls-scene/1",
+  "name": "picnic-lawn",
+  "what": "A picnic lawn: two picnic tables, two blankets spread, a basket, a shade tree and a bin.",
+  "about": "From Eden's park lawns and the artists' green (its picnic tables five metres apart, the park's picnic blanket by the promenade). Two picnic tables side by side at the back, four seats each, a shade tree in front of the west one. Two picnic blankets spread on the east side with a basket beside them, and a bin at the back east corner.",
+  "footprint_m": [12, 9],
+  "ops": [
+    {"op": "place", "name": "table", "kind": "eden:picnic_table", "in": "spot", "at": [-1.5, 0, -1.5], "title": "Picnic table", "aliases": ["table"], "repeat": {"count": 2, "row_m": 4.0}},
+    {"op": "place", "name": "blanket", "kind": "eden:picnic_blanket", "in": "spot", "at": [3.8, 0, -0.5], "title": "Picnic blanket", "aliases": ["blanket"], "repeat": {"count": 2, "row_m": 2.6, "along": "z"}},
+    {"op": "place", "name": "basket", "kind": "eden:basket", "in": "spot", "at": [5.3, 0, 2.2], "title": "Picnic basket"},
+    {"op": "place", "name": "tree", "kind": "eden:tree", "in": "spot", "at": [-3.0, 0, 2.2], "title": "Shade tree"},
+    {"op": "place", "name": "bin", "kind": "eden:bin", "in": "spot", "at": [5.4, 0, -3.8], "title": "Bin"}
+  ]
+}

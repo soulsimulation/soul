@@ -80,6 +80,7 @@
 // is in it, and it carries the act that uses it (`sit:<id> seat=<id>/left`). It scores as its thing and its own words,
 // and ranks below its thing when they score the same ("bench" is the bench). A creator's labelled part is a row.
 
+import { roomOnFloor } from '../brief/brief.mjs';
 import { insideOf } from '../brief/inside.mjs';
 import { activityWord } from '../together/members.mjs';
 import { aroundOf, doingOf, slotStateOf, stateDefsOf, stateOf, stateWordsOf } from './state.mjs';
@@ -211,7 +212,8 @@ export const inOf = (row, up = row.up) => (up?.length ? up.slice(0, 3).map((u) =
  * sits outside every building (after the last building, else before the first region, else last). A named place in a
  * building (K14) stands under the open ground, so it is in its building and what that is in. A labelled part of a thing
  * (#6450, its `of`) stands beside its thing, so it is in its thing and what that is in ("the window end of the long
- * table"). `null` when the row's own `up` stands as it is.
+ * table"). A row standing on a floor (a body, a thing set down) is first in the room it stands in, as `look` reads it
+ * (#8203, `floorRoomOf`). `null` when the row's own `up` stands as it is.
  */
 export function chainOf(rows, ins, row) {
   const entry = (r, scale, by) => ({ id: r.id, name: r.name, scale, by, ...(r.aliases?.length ? { aliases: r.aliases } : {}) });
@@ -219,8 +221,10 @@ export function chainOf(rows, ins, row) {
   if (thing) return [entry(thing, thing.scale ?? 'thing', 'part'), ...(chainOf(rows, ins, thing) ?? upOf(thing))];
   const b = rows && row.within?.in !== undefined ? rows.get(row.within.in) : null;
   const held = ins ? ins.of(row.id).filter((g) => !NAMELESS.test(g.row.name)) : [];
-  if (!b && !held.length) return null;
+  const room = floorRoomOf(rows, row);
+  if (!b && !held.length && !room) return null;
   const up = (b ? [entry(b, b.scale ?? 'building', 'tree'), ...upOf(b)] : [...upOf(row)]).filter((u) => !held.some((g) => g.id === u.id));
+  if (room && !up.some((u) => u.id === room.id)) up.unshift(entry(room, room.scale ?? 'place', 'outline'));
   for (const g of held.filter((h) => h.in !== undefined)) {
     const at = up.findIndex((u) => u.id === g.in);
     up.splice(at < 0 ? up.length : at, 0, entry(g.row, 'place', 'outline'));
@@ -229,6 +233,26 @@ export function chainOf(rows, ins, row) {
   let at = last >= 0 ? last + 1 : region >= 0 ? region : up.length;
   for (const g of held.filter((h) => h.in === undefined)) up.splice(at++, 0, entry(g.row, 'region', 'outline'));
   return up;
+}
+const FLOOR_ROOMS = new WeakMap();
+/** #8203: the named room a row standing on a floor stands in (`brief.mjs` `roomOnFloor`, by the rooms' outlines, as
+ *  `look`'s `whereOf` reads a body's), else null. The rows standing on a floor that has rooms, with that floor and its
+ *  rooms, are gathered once per Map of rows (by row, so a row on none is not read again). */
+function floorRoomOf(rows, row) {
+  if (!(rows instanceof Map)) return null;
+  let on = FLOOR_ROOMS.get(rows);
+  if (!on) {
+    const rooms = new Map();
+    for (const r of rows.values()) if (/:room$/.test(r.kind) && r.outline) (rooms.get(r.parent) ?? rooms.set(r.parent, []).get(r.parent)).push(r);
+    on = new Map();
+    for (const r of rows.values()) {
+      const floor = rooms.has(r.parent) ? rows.get(r.parent) : null;
+      if (floor && /:floor$/.test(floor.kind) && !/:room$/.test(r.kind)) on.set(r, { floor, rooms: rooms.get(r.parent) });
+    }
+    FLOOR_ROOMS.set(rows, on);
+  }
+  const at = on.get(row), room = at ? roomOnFloor(rows, at.floor, row, at.rooms) : null;
+  return room && !NAMELESS.test(room.name) ? room : null;
 }
 /** #6450: how far a labelled part may stand from its thing and still be its part (m). */
 export const AWAY_M = 5;

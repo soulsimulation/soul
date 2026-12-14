@@ -58,9 +58,11 @@ named (`--briefs street`), each repeat in two arms on worlds of their own:
   commands ending `--creator <its seat>`; the god builds the fourth. Wall time runs from the god's start to the last
   session's end.
 
-`--scripted` runs `street`, `street-god` and `street-helpers` from `scripted.json` (three plots of 14 by 18 m side by
-side, claimed, the god's fourth beside them; each helper draws its path to the shared edge first, which the world
-refuses, then just inside it). Writes `<out>/street.json` and `<out>/street.md`: both arms' rows, each session's start
+`--scripted` runs `street`, `street-god` and `street-helpers` from `scripted.json`. The alone arm lays the path and
+places the `cottage` scene along it, four copies furnished, in one call (soulsimulation/soulsimulation#8149). The
+helpers arm claims three plots of 14 by 18 m side by side, the god's fourth beside them; each helper draws its path to
+the shared edge first, which the world refuses, then just inside it. `--arms alone` runs one arm (one world and two
+clients, as a laptop allows). Writes `<out>/street.json` and `<out>/street.md`: both arms' rows, each session's start
 and wall time, helpers' refusals outside their claim, whether each claim holds one cottage, and the speed-up (the alone
 arm's mean wall time over the helpers arm's, with both token totals when the builders are live).
 

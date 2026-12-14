@@ -396,7 +396,7 @@ const toward = (d) => Math.atan2(d[0], d[1]);
 const step = (p, u, k) => [p[0] + u[0] * k, p[1] + u[1] * k];
 const neg = (u) => [-u[0], -u[1]];
 /** The point `s` m along a line of points, and the unit normal to its left there. */
-function alongLine(line, s) {
+export function alongLine(line, s) {
   for (let i = 1, left = s; i < line.length; i++) {
     const a = line[i - 1], b = line[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (left <= L + 1e-9 || i === line.length - 1) { const u = L ? [(b[0] - a[0]) / L, (b[1] - a[1]) / L] : [1, 0]; return { p: step(a, u, Math.min(left, L)), n: [-u[1], u[0]] }; }
@@ -404,7 +404,7 @@ function alongLine(line, s) {
   }
   return { p: line[0], n: [0, 1] };
 }
-const lengthOf = (line) => line.slice(1).reduce((s, b, i) => s + Math.hypot(b[0] - line[i][0], b[1] - line[i][1]), 0);
+export const lengthOf = (line) => line.slice(1).reduce((s, b, i) => s + Math.hypot(b[0] - line[i][0], b[1] - line[i][1]), 0);
 
 /**
  * The spots a relation (`rel`: `{ near, dist, inside, against, along, count, step, between: [a, b], facing }`) picks
