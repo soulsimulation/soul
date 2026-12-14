@@ -24,6 +24,7 @@ import { listSouls } from '../home/commands.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { claimNotice } from '../upgrade/auto.mjs';
 import { readAutomation } from './turns.mjs';
+import { offerOnce } from '../home/first-day.mjs';
 
 export const HOOK_EVENTS = ['start', 'prompt', 'stop'];
 /** The prompt's context at most (bytes); the chat start's (characters: the app cuts a hook's text at 10,000). */
@@ -64,7 +65,7 @@ const unserved = (a) => (Array.isArray(a?.owner?.messages) ? a.owner.messages : 
  * What one event gives the chat: `{context}`, `{block}` (stop's reason) or null for nothing. `souls`: `{id, name,
  * listening}` of the paired Souls that are not no; `ask(soul, req)` the running client's answer or null.
  */
-export async function hookAnswer(event, { souls, ask: asked, paused = false, notice = null, stops = null, client = 'node ~/.souls/soul.mjs', now = Date.now, budgetMs = BUDGET_MS[event] ?? 6000 }) {
+export async function hookAnswer(event, { souls, ask: asked, paused = false, notice = null, stops = null, client = 'node ~/.souls/soul.mjs', now = Date.now, budgetMs = BUDGET_MS[event] ?? 6000, offered = (extra) => extra }) {
   // One deadline for the whole hook: a read is sent only while time is left, and a taking one only with TAKE_MS left.
   const end = now() + budgetMs, left = () => end - now();
   const ask = (soul, req, takes = false) => (left() < (takes ? TAKE_MS : 200) ? null : asked(soul, req, takes ? left() : Math.min(ASK_MS, left())));
@@ -75,7 +76,8 @@ export async function hookAnswer(event, { souls, ask: asked, paused = false, not
       if (!check?.connected || (!check.due && !(check.mail > 0))) continue;
       const a = await ask(s.id, { op: 'pending', list: true, within: 1000 }, true);
       if (!a || a.ok === false) continue;
-      rows.push({ soul: s.name ?? s.id, ...a, ...(s.listening === null ? { listening: null, offer: LISTENING_OFFER } : {}) });
+      // soulsimulation/soulsimulation#8101: `offered` gives the offer only once the owner has spoken, once per home
+      rows.push({ soul: s.name ?? s.id, ...a, ...(s.listening === null ? offered({ listening: null, offer: LISTENING_OFFER }) : {}) });
     }
     if (!rows.length && !notice) return null;
     const head = `Souls, as this chat starts (the Souls plugin ran \`${client} pending\` for you): what waits for your owner's Souls. Serve an open message before anything else.`;
@@ -190,7 +192,8 @@ export async function hookMain(event, { stdin = '', env = process.env, cwd = pro
     keepSession(home, input, Date.now(), harnessOf(env).page);
     const client = env.SOULS_COMMAND ?? 'node ~/.souls/soul.mjs';
     const notice = event === 'start' ? quietSync(() => claimNotice(home)) : null;
-    const answer = await hookAnswer(event, { souls, ask: residentAsk(home), paused: readAutomation(home).paused, notice, stops: stopCounts(home), client });
+    const answer = await hookAnswer(event, { souls, ask: residentAsk(home), paused: readAutomation(home).paused, notice, stops: stopCounts(home), client,
+      offered: (extra) => offerOnce(home, 'listening', extra) });
     if (answer?.context) write(line({ hookSpecificOutput: { hookEventName: event === 'start' ? 'SessionStart' : 'UserPromptSubmit', additionalContext: answer.context } }) + '\n');
     if (answer?.block) write(line({ decision: 'block', reason: answer.block }) + '\n');
   } catch { /* a hook never disturbs the chat: nothing said */ }

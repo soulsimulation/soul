@@ -489,7 +489,10 @@ export function requestOf(argv, env = process.env) {
   }
   // #3706: a write sent again with the same --key is one write; the daemon answers the repeat with the first answer.
   if (opts.key !== undefined) req.key = opts.key;
-  return { req, soul: opts.soul, ...(waits ? { wait: true } : {}), ...(opts.now !== undefined && !LOCAL.includes(op) && op !== 'pending' ? { now: opts.now } : {}) };
+  // soulsimulation/soulsimulation#8101: a say answering the owner's message (`--for <message id>`) is the owner's;
+  // the id stays here (the say sent is as before).
+  return { req, soul: opts.soul, ...(waits ? { wait: true } : {}), ...(opts.now !== undefined && !LOCAL.includes(op) && op !== 'pending' ? { now: opts.now } : {}),
+    ...(req.op === 'say' && opts.for !== undefined ? { forId: opts.for } : {}) };
 }
 
 /** R5: `wake` named rules: what each matches. `soul-arrives` is another Soul's move ending near this one (the world's

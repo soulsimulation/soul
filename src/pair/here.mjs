@@ -35,6 +35,7 @@ import { POST_WITHIN_MS, pair } from './pair.mjs';
 import { CREDENTIALS, Refused, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { request } from '../daemon/client.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { sawPaired } from '../home/first-day.mjs';
 
 /** How long `start` waits for the answer by default: under the two minutes a harness gives a command by default. */
 export const PAIR_WITHIN_S = 90;
@@ -317,9 +318,10 @@ export function firstStartOwed(home, soul) {
   if (kept) rmSync(join(home, FILE), { force: true });
   return approved || kept;
 }
-/** souls#6416: the first answer was given for `soul`. */
+/** souls#6416: the first answer was given for `soul`. soulsimulation/soulsimulation#8101: pairing finished, kept. */
 export function markStarted(home, soul) {
   try { log(home, { ok: true, step: 'started', soul }); } catch { /* a home that cannot be written is said elsewhere */ }
+  sawPaired(home);
 }
 
 /** The Soul (or creator) of this home holding a token for the request's world, kept after the request was asked: a
