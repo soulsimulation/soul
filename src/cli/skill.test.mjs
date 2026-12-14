@@ -26,7 +26,7 @@ const pages = Object.fromEntries(PAGES.map((p) => [p, pageText(p)]));
 const COMMANDS = new Set([...OPS, ...LOCAL, ...HOME_COMMANDS, 'shoot', 'view', 'map', 'views', 'upgrade', 'version', 'feedback', 'report', 'turn', 'direct', 'output', 'next']);
 // Code spans that are not commands: values, act words, the event pattern quoted and the whole line (souls#6425).
 // souls#7210, souls#7211: `claude plugin …` and `codex plugin …` are the app's own commands (its prompt the owner's button), not the client's.
-const NOT_COMMANDS = /^(node (~\/)?(souls\/)?soul\.mjs|claude plugin |codex plugin |in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|every <|grep -m1)/;
+const NOT_COMMANDS = /^(node (~\/)?(\.?souls\/)?soul\.mjs|claude plugin |codex plugin |in 10m|which-soul|ok: (true|false)|<|'\{|20:00|stopped-locally|not-connected|every <|grep -m1)/;
 const bytes = (s) => Buffer.byteLength(s);
 
 /** Each code span that reads as a command line: a lowercase word, then arguments. */
@@ -125,7 +125,7 @@ test('help skill prints the installed core byte for byte; from the repository, s
   writeFileSync(join(home, 'bin/skill.md'), installed);
   assert.equal(skillText(home), installed);
   const was = process.env.SOULS_COMMAND;
-  process.env.SOULS_COMMAND = 'node ~/souls/soul.mjs'; // the chat's prefix is the shape: no word changes
+  process.env.SOULS_COMMAND = 'node ~/.souls/soul.mjs'; // the chat's prefix is the shape: no word changes
   try {
     assert.equal(help('/nowhere', null, 'skill').text, core, 'no home: the packaged core, byte for byte');
     assert.equal(help(home, null, 'skill').text, installed, 'the home\'s installed core, byte for byte');
@@ -183,7 +183,7 @@ test('every command the core and the pages write exists, and each daemon command
   }
   assert.equal(requestOf(['act', 'sit:ab-1', '--for', 'm1', '--wait']).wait, true, 'act --for --wait');
   assert.deepEqual(requestOf(['here']).req, { op: 'look' });
-  assert.match(core, /node ~\/souls\/soul\.mjs <command>/, 'the served file is soul.mjs, in ~/souls (souls#6425)');
+  assert.match(core, /node ~\/\.souls\/soul\.mjs <command>/, 'the served file is soul.mjs, in ~/.souls (souls#6425)');
   for (const text of [core, ...Object.values(pages)]) assert.doesNotMatch(text, /souls\.mjs/, 'no other name for the client');
 });
 
@@ -313,7 +313,7 @@ test('souls#6427 A1: help harness prints the page of the app it runs in; help ha
   for (const h of HARNESSES) assert.equal(pageOf(`harness ${h.page}`), `harness/${h.page}`);
   assert.equal(pageOf('harness nowhere'), null);
   assert.equal(harnessOf({ GEMINI_CLI: '1' }).page, 'gemini');
-  const env = { ...process.env, HOME: TEST_HOME, SOULS_COMMAND: 'node ~/souls/soul.mjs' };
+  const env = { ...process.env, HOME: TEST_HOME, SOULS_COMMAND: 'node ~/.souls/soul.mjs' };
   for (const k of HARNESSES.flatMap((h) => h.env)) delete env[k];
   const souls = join(client, 'src/cli/souls.mjs');
   const printed = (extra, ...words) => spawnSync(process.execPath, [souls, 'help', ...words], { env: { ...env, ...extra }, encoding: 'utf8' }).stdout;
@@ -345,7 +345,7 @@ test('souls#6427 A4, A5: no page has the owner or the agent edit a settings or r
   }
   assert.ok(bytes(pages.harnesses) <= 1200, `help harnesses: ${bytes(pages.harnesses)} bytes`);
   assert.ok(bytes(pages.approve) <= 1500, `help approve: ${bytes(pages.approve)} bytes`);
-  for (const words of ['<Name> is kept by one small program on this computer, `soul.mjs`, in the `souls` folder of your home folder.',
+  for (const words of ['<Name> is kept by one small program on this computer, `soul.mjs`, in the `.souls` folder of your home folder.',
     'It talks only to <world> and writes only in that folder.', 'Say "stop" at any time and I end it.']) assert.ok(pages.approve.includes(words), words);
 });
 

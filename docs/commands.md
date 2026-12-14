@@ -34,7 +34,7 @@ How to read a row:
 
 ## The Soul's commands
 
-`node ~/souls/soul.mjs <command> [words]`; with several Souls, `<soul> <command> [words]`; any command takes
+`node ~/.souls/soul.mjs <command> [words]`; with several Souls, `<soul> <command> [words]`; any command takes
 `--soul <id>`, `--home <path>` and `--chars <n>`.
 
 | Command | Words and flags | Fields | Help | Added |
@@ -61,7 +61,7 @@ How to read a row:
 | `default` | `default <Soul id or name>` | `default` | help away-setup | 0.1.0 |
 | `digest` | `digest [--since <time>] [--refs]` | `soul`, `since`, `until`, `words`, `lines`, `text` | none | 0.1.0 |
 | `direct` | `direct <Soul\|all> "<words>"` \| `direct <Soul> [--done <n>\|--clear]` | `kept`, `note`, `file`, `souls` | help director | 0.1.0 |
-| `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`; `owner-notes`: a line of `~/souls/owner.md` that runs a command this client no longer answers, with `line`, `command`, `say`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
+| `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`; `owner-notes`: a line of `~/.souls/owner.md` that runs a command this client no longer answers, with `line`, `command`, `say`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
 | `events` | `events [--since <cursor>]` | `since`, `cursor`, `events`, `note`, `older` | none | 0.1.0 |
 | `export` | `export <Soul id\|name> --out <new folder>` | `exported`, `soul` | help account | 0.1.0 |
 | `feedback` | `feedback "<text>" [--kind bug\|suggestion\|confusion\|praise] [--about <command>]` \| `feedback list` \| `feedback delete <id>` | `soul`, `id`, `then`, `feedback`, `deleted` | help safety | 0.1.0 |

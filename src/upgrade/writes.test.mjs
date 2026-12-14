@@ -88,7 +88,7 @@ function ownerFiles() {
     'AGENTS.md': '# My project\nMy own words.\n<!-- souls:start -->\nthe guide\n<!-- souls:end -->\n',
     'notes.txt': 'not the client\'s\n',
     // souls#7207: the owner's layer, printed after the core by `help skill`; no upgrade writes it.
-    'owner.md': '# My notes\r\nGreet people in French.\r\nAt dawn: `node ~/souls/soul.mjs Ada look`.\r\n',
+    'owner.md': '# My notes\r\nGreet people in French.\r\nAt dawn: `node ~/.souls/soul.mjs Ada look`.\r\n',
   };
 }
 

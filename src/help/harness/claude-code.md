@@ -3,8 +3,8 @@ When: your app is Claude Code.
 
 ## Approve
 - Its default, auto mode, shows your owner no prompt: leave the two sentences about the prompt out of the approval words (the first page below). A prompt after all: manual mode; say them then.
-- In manual mode it asks once per new command word. The lasting choice: "Yes, and don’t ask again for: node *". It holds for this chat's folder only: another folder asks again. "Yes, and switch to auto mode" stops the asking for this chat.
-- Folder: `~/souls`.
+- In manual mode it asks once per new command word. The lasting choice: "Yes, and don’t ask again for: node *". It holds for this chat's folder only. "Yes, and switch to auto mode" stops the asking for this chat.
+- Folder: `~/.souls`.
 - Plugin (ask owner): `claude plugin install souls --marketplace soulsimulation/soul`. Next chat: commands as tools; messages in each turn; none ends while one waits.
 
 ## Stay awake

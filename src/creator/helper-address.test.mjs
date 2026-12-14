@@ -77,12 +77,12 @@ test('A1: a helper is one more seat of the god\'s home, with its claim beside it
 test('A4: build claim --helper answers the sub-agent\'s line: the prefix and --creator, when it lapses, no SOULS_HOME', async () => {
   const at = home(`ws://127.0.0.1:${port}/v2/ws`);
   const was = process.env.SOULS_COMMAND;
-  process.env.SOULS_COMMAND = 'node ~/souls/soul.mjs';
+  process.env.SOULS_COMMAND = 'node ~/.souls/soul.mjs';
   try {
     const ask = async (req) => (req.op === 'fields' ? { ok: true, id: 'aa-0', fields: {} } : { ok: true, at: 7 });
     const out = await runBuild({ act: 'claim', part: 'yard', area: [0, 0, 10, 10], helper: true, ttl: 30 }, ask, (minutes, claim) => mintHelper(at, CREATOR, minutes, claim));
     assert.equal(out.helper.creator, HELPER);
-    assert.ok(out.then.includes(`node ~/souls/soul.mjs god <verb> ... --creator ${HELPER}`), out.then);
+    assert.ok(out.then.includes(`node ~/.souls/soul.mjs god <verb> ... --creator ${HELPER}`), out.then);
     assert.ok(out.then.includes(out.helper.expires_at), 'it says when it lapses');
     assert.ok(!/SOULS_HOME=|--home/.test(out.then), out.then);
     assert.ok(!JSON.stringify(out).includes('01'.repeat(32)), 'the helper token is not printed');

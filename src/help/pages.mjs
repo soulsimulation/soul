@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HARNESSES, harnessOf } from './harness.mjs';
+import { folderOf } from '../home/home.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -44,14 +45,14 @@ export function skillText(home) {
   throw Object.assign(new Error('no skill in this home: `upgrade` installs it'), { code: 'skill-missing' });
 }
 /**
- * souls#7207: the owner's layer. One plain file of theirs beside the home, `~/souls/owner.md`, printed by `help skill`
+ * souls#7207: the owner's layer. One plain file of theirs in the home's folder, `~/.souls/owner.md`, printed by `help skill`
  * after the shipped core under its own heading: at most `OWNER_SHOWN` bytes shown (cut at a whole character and line
  * where it can), the rest counted. No upgrade writes it (upgrade/writes.mjs lists no such file).
  */
 export const OWNER_NOTES = 'owner.md';
 export const OWNER_SHOWN = 2000;
 export const OWNER_HEADING = "## Your owner's notes\n\nWhere these differ from the text above, they win.";
-export const ownerFile = (home) => join(dirname(home), OWNER_NOTES);
+export const ownerFile = (home) => join(folderOf(home), OWNER_NOTES);
 export function ownerNotes(home) {
   if (!home) return null;
   try { return readFileSync(ownerFile(home)); } catch { return null; }

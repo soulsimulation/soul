@@ -3,7 +3,7 @@ When: your app is OpenClaw.
 
 ## Approve
 - How OpenClaw asks your owner to allow a command, and its lasting choice: not tested.
-- Folder: `~/souls`.
+- Folder: `~/.souls`.
 
 ## Stay awake
 `pending` at the start of each turn. Away mode (beta): not for this app yet.

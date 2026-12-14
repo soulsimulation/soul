@@ -1,8 +1,8 @@
 # The skill upgrades by layers, never a merge
 
 Design for soulsimulation/soulsimulation#7176, built by soulsimulation/soulsimulation#7207 (Soul client, Horizon 1). It obeys the client
-lane's binding design (soulsimulation/soulsimulation#6388, rules 2 and 16): one folder `~/souls/`, one client, the agent reads
-everything through `help`, and the client writes nothing outside `~/souls` but the stub below. An earlier version of
+lane's binding design (soulsimulation/soulsimulation#6388, rules 2 and 16): one folder `~/.souls/`, one client, the agent reads
+everything through `help`, and the client writes nothing outside `~/.souls` but the stub below. An earlier version of
 this page proposed a three-way merge of owner edits; that was dropped on 8 Dec in favour of the layers below.
 
 ## 1. How each app loads a skill
@@ -21,19 +21,19 @@ this page proposed a three-way merge of owner edits; that was dropped on 8 Dec i
 | The stub | `~/.claude/skills/souls/SKILL.md` (`$CLAUDE_CONFIG_DIR/skills/souls/SKILL.md` when that is set), `~/.agents/skills/souls/SKILL.md` | `skill install`, on the owner's yes | never: its bytes never change |
 | The shipped core | `.souls/bin/skill.md`, printed by `help skill` | the install | replaced whole |
 | The shipped pages | inside the client (`bin/eden.mjs`, `bin/client/**`), printed by `help <topic>` | the install | replaced whole |
-| The owner's notes | `~/souls/owner.md`, a plain file of theirs beside the home | the owner | never written |
+| The owner's notes | `~/.souls/owner.md`, a plain file of theirs in the home | the owner | never written |
 | A plugin, where an app has them | the app's plugin folder | the app (soulsimulation/soulsimulation#7210, #7211) | by the app's own means |
 
 **The stub** (`src/home/stub.mjs`) is a name, a description that says when to use it, and one instruction: run `node
-~/souls/soul.mjs help skill` and follow it. It is under 600 bytes and names no version, no page and no command but
+~/.souls/soul.mjs help skill` and follow it. It is under 600 bytes and names no version, no page and no command but
 that one; a test holds its bytes. So nothing in an app's folders is ever upgraded or merged, and the core an agent
 reads is always the running client's. Because Claude Code attaches a used skill again after a compaction and not a
 printed text, the stub is what brings an agent back to `help skill` in a long chat.
 
 It is written only on the owner's yes: `pending` carries `skill: null` and `skillOffer` (the question, and the
 commands for yes and no) until they answer, at pairing or at the first `pending` after an upgrade, as the listening
-offer does. `skill install` writes it (refused for a home that is not `~/souls/.souls`, since the stub names
-`~/souls/soul.mjs`); `skill remove` is the owner's no and takes it away; `skill status` says where it is. The answer is
+offer does. `skill install` writes it (refused for a home that is not `~/.souls`, since the stub names
+`~/.souls/soul.mjs`); `skill remove` is the owner's no and takes it away; `skill status` says where it is. The answer is
 kept in `config.json` (`skillStub`). An upgrade never writes over a file that holds the stub.
 
 **The owner's notes** are per home, not per Soul (what one Soul is like stays in `remember`). `help skill` prints the
@@ -56,7 +56,7 @@ named in the upgrade's answer (`skillEdited`) before it is replaced. It is never
 words belong in `owner.md`.
 
 Older homes may hold copies of the core beside `.souls` (`SKILL_COPIES`): the upgrade leaves them as it always has,
-replacing a copy that is there. The home's guide block (`src/home/guide.mjs`, in `~/souls/AGENTS.md`) stays: it
+replacing a copy that is there. The home's guide block (`src/home/guide.mjs`, in `~/.souls/AGENTS.md`) stays: it
 serves chats opened in that folder.
 
 ## 4. Not done

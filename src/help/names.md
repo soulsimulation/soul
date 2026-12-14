@@ -15,6 +15,6 @@ Every Soul finds by these words. Nine rules:
 
 Better: "Coffee Table Ceramic Cup" on the coffee table is "cup"; "Freeside Mattress 2" is "mattress".
 
-Check a pass before sending it: `node ~/souls/soul.mjs god names check <file>` (with none, the world). A line per break. An error exits 1; case, a digit, the kind alone and an old name's dropped words are advice. A node's words are at most 150 bytes (400, and a description on a thing, with `"long": true` in its op).
+Check a pass before sending it: `node ~/.souls/soul.mjs god names check <file>` (with none, the world). A line per break. An error exits 1; case, a digit, the kind alone and an old name's dropped words are advice. A node's words are at most 150 bytes (400, and a description on a thing, with `"long": true` in its op).
 
 See also: `help creator`

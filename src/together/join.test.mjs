@@ -619,9 +619,9 @@ test('souls#7916: a walk that ends at a gathering names its join; once in it, th
 });
 
 test('souls#7912: told once how to stay awake, with its app\'s listen command, only when nothing listens', () => {
-  assert.equal(awakeText({ listen: 'node ~/souls/soul.mjs next', page: 'claude-code', word: 'party' }),
-    'nothing wakes you while you sit in the party: start `node ~/souls/soul.mjs next` in the background now, and again at the end of each turn (`help harness claude-code`, Stay awake); it ends when someone talks to you or your owner writes, and that is your next turn');
-  assert.match(awakeText({ listen: 'node ~/souls/soul.mjs Ivy stream --next' }), /start `node ~\/souls\/soul.mjs Ivy stream --next` in the background now.*`help harness`, Stay awake/);
+  assert.equal(awakeText({ listen: 'node ~/.souls/soul.mjs next', page: 'claude-code', word: 'party' }),
+    'nothing wakes you while you sit in the party: start `node ~/.souls/soul.mjs next` in the background now, and again at the end of each turn (`help harness claude-code`, Stay awake); it ends when someone talks to you or your owner writes, and that is your next turn');
+  assert.match(awakeText({ listen: 'node ~/.souls/soul.mjs Ivy stream --next' }), /start `node ~\/\.souls\/soul.mjs Ivy stream --next` in the background now.*`help harness`, Stay awake/);
   assert.equal(unheard({ streams: 0, answer: 'yes' }), true);
   assert.equal(unheard({ streams: 0, answer: null }), true, 'not asked yet: pairing keeps yes');
   assert.equal(unheard({ streams: 0, answer: 'yes', next: { id: 'n1' } }), false, 'a next waits');

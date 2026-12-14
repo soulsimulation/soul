@@ -24,6 +24,6 @@ export const FIRST_MESSAGE = [
 /** The words this chat typed before a command (souls#6415 sets SOULS_COMMAND in the loader); an older home: `node soul.mjs`. */
 export const commandPrefix = () => process.env.SOULS_COMMAND || 'node soul.mjs';
 
-/** souls#6425: pages write the whole line as `node ~/souls/soul.mjs`; a chat with another prefix reads its own. */
-export const SHAPE = 'node ~/souls/soul.mjs';
+/** souls#6425: pages write the whole line as `node ~/.souls/soul.mjs`; a chat with another prefix reads its own. */
+export const SHAPE = 'node ~/.souls/soul.mjs';
 export const inShape = (text) => (commandPrefix() === SHAPE ? text : text.replaceAll(SHAPE, commandPrefix()));

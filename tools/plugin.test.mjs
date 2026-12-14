@@ -23,17 +23,17 @@ test('souls#7210: plugin/souls and the marketplace file are what tools/plugin.mj
 test('souls#7210: the stub skill, the tool server and one hook per moment, each the client\'s one command', () => {
   const made = pluginFiles();
   assert.equal(made['skills/souls/SKILL.md'], STUB, 'the stub, never changed');
-  assert.deepEqual(JSON.parse(made['.mcp.json']).mcpServers.souls, { command: 'node', args: ['${HOME}/souls/soul.mjs', 'mcp'] });
+  assert.deepEqual(JSON.parse(made['.mcp.json']).mcpServers.souls, { command: 'node', args: ['${HOME}/.souls/soul.mjs', 'mcp'] });
   const hooks = JSON.parse(made['hooks/hooks.json']).hooks;
   assert.deepEqual(Object.keys(hooks), ['SessionStart', 'UserPromptSubmit', 'Stop']);
   for (const [on, word] of HOOKS) {
     assert.ok(HOOK_EVENTS.includes(word), word);
-    assert.deepEqual(hooks[on][0].hooks.map((h) => h.command), [`node ~/souls/soul.mjs hook ${word} 2>/dev/null | ${ONLY_ANSWERS} || true`]);
+    assert.deepEqual(hooks[on][0].hooks.map((h) => h.command), [`node ~/.souls/soul.mjs hook ${word} 2>/dev/null | ${ONLY_ANSWERS} || true`]);
   }
   // souls#7211: Codex reads the same skill and hooks; its manifest names a tool-server file of its own, whose shell
   // names `~` (Codex 0.163.0 passes a tool server's arguments as written)
   assert.equal(JSON.parse(made['.codex-plugin/plugin.json']).mcpServers, './codex.mcp.json');
-  assert.deepEqual(JSON.parse(made['codex.mcp.json']).mcpServers.souls, { command: 'sh', args: ['-c', 'exec node ~/souls/soul.mjs mcp'] });
+  assert.deepEqual(JSON.parse(made['codex.mcp.json']).mcpServers.souls, { command: 'sh', args: ['-c', 'exec node ~/.souls/soul.mjs mcp'] });
   for (const f of ['.claude-plugin/plugin.json', '.codex-plugin/plugin.json']) assert.equal(JSON.parse(made[f]).version, JSON.parse(marketplace()).plugins[0].version, f);
   // the kit's seat: its own client by its full path, the same files otherwise
   const seat = pluginFiles({ node: '/opt/node', script: '/seat/soul.mjs' });

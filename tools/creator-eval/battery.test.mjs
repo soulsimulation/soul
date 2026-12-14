@@ -34,7 +34,7 @@ test('eight instructions, each one sentence, fixed for good, each with what make
     assert.ok(unmet(b.done, { added: [] }).length, `${b.id}: an untouched world is not done`);
   }
   assert.deepEqual(BRIEFS.find((b) => b.id === 'chair').files, ['seat.glb']);
-  assert.match(instruct('A dance hall.'), /A dance hall\. Use only `node ~\/souls\/soul\.mjs god`.*`CANNOT: <why>`/);
+  assert.match(instruct('A dance hall.'), /A dance hall\. Use only `node ~\/\.souls\/soul\.mjs god`.*`CANNOT: <why>`/);
   // souls#6469: the ninth, run only when named, with its god's steps and one list a helper
   const street = BRIEFS.find((b) => b.id === 'street');
   assert.equal(street.helpers, 3);
@@ -69,10 +69,10 @@ test('every scripted step fills only from what an earlier step kept', () => {
 });
 
 test('operations per edit: a batch\'s list, a row, a grid, else one', () => {
-  assert.equal(opsOf('node ~/souls/soul.mjs god batch \'[{"op":"place"},{"op":"place"},{"op":"set"}]\''), 3);
-  assert.equal(opsOf('node ~/souls/soul.mjs god place eden:lamp_post --in g --at 0,0,0 --row 10 --gap 3'), 10);
-  assert.equal(opsOf('node ~/souls/soul.mjs god place eden:chair --in g --at 0,0,0 --grid 4x2 --gap 1'), 8);
-  assert.equal(opsOf('node ~/souls/soul.mjs god move abc --at 1,0,1'), 1);
+  assert.equal(opsOf('node ~/.souls/soul.mjs god batch \'[{"op":"place"},{"op":"place"},{"op":"set"}]\''), 3);
+  assert.equal(opsOf('node ~/.souls/soul.mjs god place eden:lamp_post --in g --at 0,0,0 --row 10 --gap 3'), 10);
+  assert.equal(opsOf('node ~/.souls/soul.mjs god place eden:chair --in g --at 0,0,0 --grid 4x2 --gap 1'), 8);
+  assert.equal(opsOf('node ~/.souls/soul.mjs god move abc --at 1,0,1'), 1);
 });
 
 test('the table has the battery\'s columns, one row a run, and the one-operation split beneath', () => {
@@ -212,7 +212,7 @@ test('done, cannot and not done: the world\'s facts and the agent\'s last line',
 });
 
 test('each edit with its operations, a building told apart, refusals by code and whether the next edit went through', () => {
-  const lines = [], run = (id, command, answer) => lines.push(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: `node ~/souls/soul.mjs god ${command}` } }] } }),
+  const lines = [], run = (id, command, answer) => lines.push(JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: `node ~/.souls/soul.mjs god ${command}` } }] } }),
     JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: JSON.stringify(answer) }] } }));
   run('1', 'describe', { ok: true });
   run('2', 'check place eden:cup --at 1,1', { ok: true });

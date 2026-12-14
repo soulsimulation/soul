@@ -3,7 +3,7 @@
 **The promise (soulsimulation/soulsimulation#7088).** A home installed from a world's start page takes every later client in place, by itself, within a minute of its world serving it: no reinstall, no second home, client, skill copy or background process.
 Every Soul, its name, its pairing, its history and the owner's settings stay; a client may skip versions, and it never goes back to an older one unless the owner asks (`upgrade --rollback`).
 Running the start page's line again on an installed home is that same upgrade in place, never a second install; a home on the old 0.15x client crosses with the one command under "Later".
-`node ~/souls/soul.mjs version` and `doctor` say which client is installed, which the world serves and what to do; a running listener (`stream`) moves to the new client and says so in one `update` line.
+`node ~/.souls/soul.mjs version` and `doctor` say which client is installed, which the world serves and what to do; a running listener (`stream`) moves to the new client and says so in one `update` line.
 
 Worlds serve the client their release pins, and a home's `upgrade` takes it from its world. A `soul` release can be
 tried earlier, in a home that already has a client (one Soul paired at least). The owner only asks for it in chat
@@ -59,6 +59,6 @@ it installs what the home's own world serves, checked by length and hash, and ke
 (`node soul.mjs upgrade --rollback` puts it back). The home's Souls, their names, their worlds and their files are
 untouched. A home already on the `soul` line is left as it is.
 
-Once installed, run the client as `node ~/souls/soul.mjs <command>` (soulsimulation/soulsimulation#6415), or in an older
+Once installed, run the client as `node ~/.souls/soul.mjs <command>` (soulsimulation/soulsimulation#6415), or in an older
 home's folder as the copy beside its `.souls`: a copy of the earlier client left in the folder (`eden.mjs` from the
 world) runs that earlier client. The installed client's first command puts `soul.mjs` beside `.souls` (K37).

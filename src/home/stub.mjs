@@ -5,7 +5,7 @@
 // the one command that prints the core (`help skill`). It never changes between releases (a test holds its bytes), so
 // nothing in an app's folders is ever upgraded or merged (souls#7176: upgrades by layers). It is written only on the
 // owner's yes, asked once (`pending`'s `skillOffer`); `skill remove` is their no, and takes the stub away.
-// The client writes nothing else outside `~/souls`.
+// The client writes nothing else outside `~/.souls`.
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import nodePath, { join, resolve } from 'node:path';
 import { Refused } from './home.mjs';
@@ -18,7 +18,7 @@ name: souls
 description: Controls the user's Souls, characters they own in a Souls world such as soul.game, through one program on this computer. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul. Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon; that name is likely one of their Souls, and the message is for that Soul to act on in its world.
 ---
 
-Run \`node ~/souls/soul.mjs help skill\` and follow what it prints.
+Run \`node ~/.souls/soul.mjs help skill\` and follow what it prints.
 `;
 
 /** The apps' skills folders, under the person's own folder; Claude Code's moves with `CLAUDE_CONFIG_DIR`. */
@@ -56,7 +56,13 @@ const read = (file) => { try { return readFileSync(file, 'utf8'); } catch { retu
 const EARLIER_STUB = STUB.replace(' Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon; that name is likely one of their Souls, and the message is for that Soul to act on in its world.', '');
 /** Whether `file` holds the stub, or the one before it: an upgrade never writes over it (it copies the core only over
  *  copies of the core). */
-export const holdsStub = (file) => { const t = read(file); return t === STUB || t === EARLIER_STUB; };
+export const holdsStub = (file) => { const t = read(file); return t === STUB || t === EARLIER_STUB || EARLIER_PLACE.includes(t); };
+/** souls#8099: the stubs as written before the client moved to `~/.souls`: they run `node ~/souls/soul.mjs`, which an
+ *  owner may delete once its home has moved. `doctor` names them; `skill install` writes the stub over them. */
+const EARLIER_PLACE = [STUB, EARLIER_STUB].map((t) => t.replace('`node ~/.souls/soul.mjs help skill`', '`node ~/souls/soul.mjs help skill`'));
+/** The stubs that still name `~/souls/soul.mjs`, by their file as the person sees it (`~/…`). */
+export const earlierStubs = (where) => STUB_PLACES.flatMap((p) => [stubFile(p, where), otherFile(p, { homedir: where.homedir, path: where.path })])
+  .filter((f, k, all) => f && all.findIndex((g) => g?.file === f.file) === k && EARLIER_PLACE.includes(read(f.file)?.replaceAll('\r\n', '\n'))).map((f) => f.shown);
 /** The owner's answer to the offer: 'yes', 'no', or null when not asked yet. */
 export const stubAnswer = (home) => { try { return readConfig(home).skillStub?.answer ?? null; } catch { return null; } };
 const answered = (home, answer) => updateConfig(home, (c) => { c.skillStub = { answer, at: Date.now() }; });
@@ -68,8 +74,11 @@ function status(home, where) {
   }) };
 }
 
-/** The stub names `~/souls/soul.mjs`: it is written only by the home that client runs, `~/souls/.souls`. */
-const isTheHome = (home, homedir) => resolve(home) === resolve(homedir, 'souls', '.souls');
+/** The stub names `~/.souls/soul.mjs`: it is written only by the home that client runs, `~/.souls`. */
+export const isTheHome = (home, homedir, platform = process.platform) => {
+  const a = resolve(home), b = resolve(homedir, '.souls');
+  return platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b; // Windows' folders ignore case
+};
 /**
  * What `pending` adds while the owner has not answered: the offer, only in the home `skill install` writes from. A home
  * in another folder is never offered it, so its owner is not asked at every `pending` for what would be refused.
@@ -77,7 +86,7 @@ const isTheHome = (home, homedir) => resolve(home) === resolve(homedir, 'souls',
 export const skillOffer = (home, homedir) => (stubAnswer(home) === null && isTheHome(home, homedir) ? { skill: null, skillOffer: SKILL_OFFER } : {});
 function mustBeTheHome(home, homedir) {
   if (!isTheHome(home, homedir)) {
-    throw new Refused('skill-not-this-home', 'the skill names ~/souls/soul.mjs and this home is in another folder: `doctor` says how to move its Souls into ~/souls');
+    throw new Refused('skill-not-this-home', 'the skill names ~/.souls/soul.mjs and this home is in another folder: `doctor` says how to move its Souls into ~/.souls');
   }
 }
 

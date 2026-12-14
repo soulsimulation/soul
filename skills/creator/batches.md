@@ -1,7 +1,7 @@
 # god help batches
 When: a batch's operations, select and clone, changing many.
 
-`node ~/souls/soul.mjs god batch '<json list>'`: several operations at once: all happen, or none. Each is one of:
+`node ~/.souls/soul.mjs god batch '<json list>'`: several operations at once: all happen, or none. Each is one of:
 
 ```json
 {"op": "place", "name": 1, "kind": "room", "in": "<id>", "at": [0, 0, 0]}
@@ -12,7 +12,7 @@ When: a batch's operations, select and clone, changing many.
 
 - One thing, named:
 
-      node ~/souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"<kind>","in":"<place id>","at":[0,0,0],"title":"bench"}]'
+      node ~/.souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"<kind>","in":"<place id>","at":[0,0,0],"title":"bench"}]'
 
 - `name` is a number you choose for each place in the batch (or leave it out). A later operation can use it instead
   of an id, for example placing a thing `"in": 1` inside the room the same batch places. The answer maps each name
@@ -22,13 +22,13 @@ When: a batch's operations, select and clone, changing many.
   `"fields": {"4": "frame 1"}` is refused.
 - A room with two things in it, in one step:
 
-      node ~/souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"room","in":"<place id>"},{"op":"place","name":2,"kind":"<kind>","in":1,"at":[1,0,1]},{"op":"place","name":3,"kind":"<kind>","in":1,"at":[-1,0,1]}]'
+      node ~/.souls/soul.mjs god batch '[{"op":"place","name":1,"kind":"room","in":"<place id>"},{"op":"place","name":2,"kind":"<kind>","in":1,"at":[1,0,1]},{"op":"place","name":3,"kind":"<kind>","in":1,"at":[-1,0,1]}]'
 
 - `select [--kind k] [--name words] [--in id] [--area x0,z0,x1,z1] [--near x,z --radius m]`: what matches. One edit
   (one undo) changes all of it, or none if one is refused: `--remove`, `--by dx,dz [--yaw r]`, `--replace <kind>
   [--keep-title]` (at each spot), `--set <state>=<v>`, `--recolor '#rrggbb' [--part p]`; at most 128.
 
-      node ~/souls/soul.mjs god select --kind eden:bench --in <id> --replace eden:log
+      node ~/.souls/soul.mjs god select --kind eden:bench --in <id> --replace eden:log
       god select --kind eden:candle --in <id> --set lit=true
       god select --kind eden:chair --in <id> --recolor '#8b5a2b'
 

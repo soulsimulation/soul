@@ -13,7 +13,7 @@ import { soulDirOf } from '../memory/memory.mjs';
 import { outOfShape } from '../cli/shape.test.mjs';
 
 const READS = JSON.parse(readFileSync(new URL('./first.reads.json', import.meta.url), 'utf8'));
-const PREFIX = 'node ~/souls/soul.mjs';
+const PREFIX = 'node ~/.souls/soul.mjs';
 const copy = (v) => structuredClone(v);
 const opOf = (req) => (req.op === 'status' ? 'map' : req.op);
 
@@ -40,7 +40,7 @@ test('A1 shape: on Eden, a place to see, a thing to use and the Soul near to gre
   assert.equal(acts.length, 3);
   assert.deepEqual(acts.map((a) => a.rule), [FIRST_RULES.place, FIRST_RULES.thing, FIRST_RULES.soul]);
   for (const a of acts) {
-    assert.match(a.act, /^node ~\/souls\/soul\.mjs act \S+ --wait$/);
+    assert.match(a.act, /^node ~\/\.souls\/soul\.mjs act \S+ --wait$/);
     assert.ok(a.why && Buffer.byteLength(a.why) <= 48, a.why);
     assert.deepEqual(outOfShape(a.act), [], a.act);
   }
@@ -214,7 +214,7 @@ test('A5: first runs once; a second time it says the walk is done, and --again g
   assert.ok(firstGiven(soulDir)?.at, `${FIRST_MARK} kept`);
   const two = await firstCommand(args);
   assert.equal(two.done, true);
-  assert.match(two.say, /first walk is done.*`node ~\/souls\/soul\.mjs first --again`/);
+  assert.match(two.say, /first walk is done.*`node ~\/\.souls\/soul\.mjs first --again`/);
   assert.equal(two.next, undefined);
   const again = await firstCommand({ ...args, again: true, why: true });
   assert.equal(again.next.length, 3);

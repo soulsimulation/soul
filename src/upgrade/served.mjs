@@ -23,9 +23,9 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { request } from '../daemon/client.mjs';
-import { Refused, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
+import { Refused, folderOf, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { SKILL_COPIES } from './writes.mjs';
 import { holdsStub } from '../home/stub.mjs';
 import { replaceFile } from './replace.mjs';
@@ -231,7 +231,7 @@ function putLib(home, got) {
 }
 
 /** souls#7207: the answer names the skill an agent had edited in place, kept where it is said. */
-const edits = (cfg) => (cfg.skillEdited ? { skillEdited: { file: `.souls/${cfg.skillEdited}`, say: `The home's skill had been changed in place; it is kept whole in .souls/${cfg.skillEdited}, and the new one replaced it. Notes of the owner's belong in ~/souls/owner.md, which no upgrade writes.` } } : {});
+const edits = (cfg) => (cfg.skillEdited ? { skillEdited: { file: `.souls/${cfg.skillEdited}`, say: `The home's skill had been changed in place; it is kept whole in .souls/${cfg.skillEdited}, and the new one replaced it. Notes of the owner's belong in ~/.souls/owner.md, which no upgrade writes.` } } : {});
 /** config.json as it was before the last install changed anything (#6071). */
 export const KEPT_CONFIG = join('upgrade', 'config-last.json');
 const KEPT_FILE = /^(eden|skill)-[0-9.]+\.(mjs|md)$/;
@@ -246,7 +246,7 @@ function saved(home) {
   const bin = join(home, 'bin'), at = (d) => { try { return readdirSync(d); } catch { return []; } };
   const files = [join(home, '.gitignore'), join(home, 'config.json'), join(home, 'config.json.tmp'), join(home, KEPT_CONFIG), join(home, `${KEPT_CONFIG}.tmp`), join(home, SKILL_EDITED), join(bin, 'eden.mjs'), join(bin, 'skill.md'),
     join(bin, '.eden.mjs.next'), join(bin, '.skill.md.next'), ...at(bin).filter((f) => KEPT_FILE.test(f)).map((f) => join(bin, f)),
-    ...SKILL_COPIES.map((rel) => join(dirname(home), rel))];
+    ...SKILL_COPIES.map((rel) => join(folderOf(home), rel))];
   // A path that is a folder is not one of these files: it is left alone, and writing over it fails the install.
   const bytes = (f) => { try { return readFileSync(f); } catch (e) { if (e.code === 'ENOENT') return null; if (e.code === 'EISDIR') return undefined; throw e; } };
   return { files: new Map(files.map((f) => [f, bytes(f)]).filter(([, b]) => b !== undefined)), bin: existsSync(bin), libs: at(join(bin, 'lib')), upgrade: existsSync(join(home, 'upgrade')) };
@@ -310,7 +310,7 @@ function installing(home, site, c, got) {
     x.clientLib = Object.fromEntries(Object.entries({ ...x.clientLib, [c.version]: lib }).filter(([v]) => v === c.version || v === x.previousClient));
   });
   // souls#7207: a copy that holds the stub (a home in the person's own folder) is never written: it never changes.
-  for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, got['skill.md']); }
+  for (const rel of SKILL_COPIES) { const f = join(folderOf(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, got['skill.md']); }
   try { prune(home, cfg); } catch { /* the client's own files: removed by the next install */ }
   return cfg;
 }
@@ -368,7 +368,7 @@ export function skillCopies(home) {
   try { have = skillVersion(readFileSync(join(home, 'bin', 'skill.md'), 'utf8')) ?? null; } catch { /* none installed */ }
   return SKILL_COPIES.flatMap((file) => {
     let text;
-    try { text = readFileSync(join(dirname(home), file), 'utf8'); } catch { return []; }
+    try { text = readFileSync(join(folderOf(home), file), 'utf8'); } catch { return []; }
     const version = /^---\n[\s\S]*?^name: souls$/m.test(text) ? skillVersion(text) ?? null : null;
     return [{ file, version, behind: !!(version && have && newer(have, version)) }];
   });
@@ -377,7 +377,7 @@ export function skillCopies(home) {
 /** `upgrade` with no newer client: each skill copy behind the home's skill becomes it (#6071). Gives the files. */
 function refreshCopies(home) {
   const behind = skillCopies(home).filter((x) => x.behind).map((x) => x.file);
-  if (behind.length) { const bytes = readFileSync(join(home, 'bin', 'skill.md')); for (const f of behind) writeFileSync(join(dirname(home), f), bytes); }
+  if (behind.length) { const bytes = readFileSync(join(home, 'bin', 'skill.md')); for (const f of behind) writeFileSync(join(folderOf(home), f), bytes); }
   return behind;
 }
 
@@ -572,7 +572,7 @@ export async function revertServed(home, { from, to, still = null }) {
   const skill = cfg.previousSkill ? join(bin, `skill-${cfg.previousSkill}.md`) : null;
   if (skill && existsSync(skill)) {
     const bytes = readFileSync(skill);
-    for (const rel of SKILL_COPIES) { const f = join(dirname(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, bytes); }
+    for (const rel of SKILL_COPIES) { const f = join(folderOf(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, bytes); }
     replaceFile(skill, join(bin, 'skill.md'));
   }
   // The client the install found kept back is gone (one version is kept): the record names none then.

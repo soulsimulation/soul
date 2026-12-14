@@ -24,7 +24,7 @@ const PAGE_MOST = 3600;
 /** The page and the pairing answer together: all an agent reads before its Soul's first act (A5). */
 const FIRST_ACT_MOST = 4700;
 /** The one fetch, once on a computer (souls#6415). */
-const FETCH = 'curl -fsS --create-dirs -o ~/souls/soul.mjs <world>/soul.mjs';
+const FETCH = 'curl -fsS --create-dirs -o ~/.souls/soul.mjs <world>/soul.mjs';
 
 const library = process.env.SOULS_REPLICA_PKG;
 const dir = mkdtempSync(join(tmpdir(), 'souls-6413-'));
@@ -121,7 +121,7 @@ test('A3: the first command is the pairing call, alone; the one fetch follows it
   assert.deepEqual(blocks, [`${SHAPE} pair <world> --name "<Name>" --wait`]);
   assert.ok(page.includes(`\`${FETCH}\``), 'the one fetch, once on a computer');
   assert.ok(page.indexOf(FETCH) > page.indexOf(blocks[0]), 'the fetch comes after the call, for a computer with no client');
-  assert.deepEqual([...page.matchAll(/\bnode\s+(\S+)/g)].map((m) => m[1]).filter((f) => f !== '~/souls/soul.mjs'), [], 'one program, one place');
+  assert.deepEqual([...page.matchAll(/\bnode\s+(\S+)/g)].map((m) => m[1]).filter((f) => f !== '~/.souls/soul.mjs'), [], 'one program, one place');
 });
 
 test('A4, A5: an agent that follows the page from an empty home folder: the call, the fetch, the call, one click; again from another folder, one call', async (t) => {
@@ -141,14 +141,15 @@ test('A4, A5: an agent that follows the page from an empty home folder: the call
   // 2. The one fetch.
   const fetched = await run(chat, fetchLine);
   assert.equal(fetched.status, 0, fetched.err);
-  assert.deepEqual(readdirSync(join(home, 'souls')), ['soul.mjs']);
+  assert.deepEqual(readdirSync(join(home, '.souls')), ['soul.mjs']);
+  assert.deepEqual(readdirSync(home).sort(), ['.souls', 'projects'], 'souls#8099: no new visible folder in the home folder');
   // 3. The same call; the person presses Approve on the card once it is on the page.
   const second = await run(chat, call, { onErr: (err) => { if (/"step":"approve"/.test(err)) state.clicked = true; } });
   assert.deepEqual(readdirSync(chat), [], 'nothing is written in the chat\'s folder');
   assert.deepEqual([state.requests.length, state.requests[0].name], [1, 'Fern'], 'one request, one card');
   assert.deepEqual(ran.map((r) => r.line), [call, fetchLine, call], 'three commands');
   const transcript = () => ran.map((r) => ({ folder: r === ran[3] ? 'another chat' : 'the chat', command: r.line.replaceAll(world, '<world>'), exit: r.status,
-    answer: r.answer && JSON.parse(JSON.stringify(r.answer).replaceAll(world.replace('/w/eden', ''), '<site>')), ...(r.answer ? {} : { stderr: r.err.trim().split('\n').find((l) => /Cannot find module/.test(l))?.replace(/'[^']*'/, "'~/souls/soul.mjs'") ?? '' }) }));
+    answer: r.answer && JSON.parse(JSON.stringify(r.answer).replaceAll(world.replace('/w/eden', ''), '<site>')), ...(r.answer ? {} : { stderr: r.err.trim().split('\n').find((l) => /Cannot find module/.test(l))?.replace(/'[^']*'/, "'~/.souls/soul.mjs'") ?? '' }) }));
   const write = () => { if (process.env.SOULS_FIRST_OUT) writeFileSync(process.env.SOULS_FIRST_OUT, JSON.stringify({ page: Buffer.byteLength(page), commands: transcript() }, null, 2) + '\n'); };
   if (!library) {
     // no library to start the Soul's client with (the kit is not here): the pairing itself is done, and said so
@@ -160,8 +161,8 @@ test('A4, A5: an agent that follows the page from an empty home folder: the call
   // The page's state: step started, with what the page tells the agent to use.
   assert.deepEqual([second.answer.step, second.answer.soul, second.answer.name], ['started', id, 'Fern']);
   for (const k of ['say', 'see', 'next', 'listen', 'help']) assert.ok(k in second.answer, `the answer's ${k}, which the page names`);
-  // the client names itself as it was run: `~/souls/soul.mjs`, or that same file's whole path where the system gives no `~`
-  assert.match(second.answer.help, /^node \S*souls[\\/]soul\.mjs help skill$/);
+  // the client names itself as it was run: `~/.souls/soul.mjs`, or that same file's whole path where the system gives no `~`
+  assert.match(second.answer.help, /^node \S*\.souls[\\/]soul\.mjs help skill$/);
   // A5: all that was read before the first act.
   const read = Buffer.byteLength(page) + Buffer.byteLength(second.text.trim());
   assert.ok(Buffer.byteLength(second.text.trim()) <= PAIR_ANSWER_MOST);

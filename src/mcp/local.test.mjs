@@ -120,7 +120,7 @@ test('the instructions are the core with its command line in the tool form, and 
   const said = instructionsOf(core);
   const cut = (t) => t.replace(/^---\n[\s\S]*?\n---\n+/, '').replace(/\n## Commands\n[\s\S]*?(?=\n## )/, '\n## Commands\n');
   assert.equal(cut(said), cut(core), 'every other line of the core, byte for byte');
-  assert.ok(said.includes(TOOL_FORM) && !said.includes('node ~/souls/soul.mjs <command>'), 'the command line is the tool form');
+  assert.ok(said.includes(TOOL_FORM) && !said.includes('node ~/.souls/soul.mjs <command>'), 'the command line is the tool form');
   // each command the core teaches in code has its tool: a typed one, or `soul` by its words
   const init = await answer({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }, null, { instructions: said });
   assert.equal(init.result.instructions, said);

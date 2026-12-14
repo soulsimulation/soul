@@ -279,13 +279,13 @@ test('#6931: on a fresh home, look names the one setup step; done, the same look
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'https://soul.example/w/local' } } }));
   const computer = { env: { LOCALAPPDATA: apps }, cwd: root, platform: 'win32', find: () => null };
   const { ask } = asking(), kept = process.env.SOULS_COMMAND;
-  process.env.SOULS_COMMAND = 'node ~/souls/soul.mjs';
+  process.env.SOULS_COMMAND = 'node ~/.souls/soul.mjs';
   try {
     const first = await runLook(['cottage 1', '--out', 'first-build.png'], { home, ask, pw: null, cwd: root, setup: computer });
     assert.deepEqual([first.ok, first.picture], [true, null]);
     assert.match(first.why, /^no-browser: /);
     assert.equal(first.words.of.id, 'b-1', 'the words still come');
-    assert.equal(first.next, `Ask your owner "${ASK}" On yes: node ~/souls/soul.mjs recordings setup --yes. Then run this look again: it writes the picture.`);
+    assert.equal(first.next, `Ask your owner "${ASK}" On yes: node ~/.souls/soul.mjs recordings setup --yes. Then run this look again: it writes the picture.`);
     assert.equal(existsSync(join(root, 'first-build.png')), false);
 
     // The step it names, as the owner's yes runs it.

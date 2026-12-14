@@ -1,4 +1,4 @@
-// #5890, souls#7208: the Souls tool server for the owner's own agent app, over stdio: `node ~/souls/soul.mjs mcp`. One
+// #5890, souls#7208: the Souls tool server for the owner's own agent app, over stdio: `node ~/.souls/soul.mjs mcp`. One
 // process for the whole chat: each tool call's words are a command's words (`argvFor`), and the request `requestOf`
 // makes from them goes to the Soul's background process over its socket (./door.mjs), with no program started per
 // call. A command with more to it than one request runs as the command line, once. So a tool and the command it
