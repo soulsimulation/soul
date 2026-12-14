@@ -2,13 +2,14 @@
 // daemon needs no world, model, dispatcher or scheduled job; pending's existing wait proves assembly-time sampling.
 import { strict as assert } from 'node:assert';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopClient } from '../../tools/lib/stop-client.mjs';
+import { removeDir } from '../../tools/lib/remove.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const scratch = join(repo, '.local');
@@ -30,7 +31,9 @@ before(async () => {
 
 after(async () => {
   if (socket) await stopClient(runtimeOf(home, soul));
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); // Windows lets go of an ended process's folder a moment later
+  // stopClient waited for the process to end; Windows still holds its cwd (the runtime folder) a moment after, and
+  // rmSync's maxRetries does not retry EBUSY, so the folder goes by removeDir as in every other daemon test (souls#6726)
+  await removeDir(dir);
 });
 
 // Two processes' clocks agree to the millisecond off Windows. On Windows each V8 counts from the system time it read
