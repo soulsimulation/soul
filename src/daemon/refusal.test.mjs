@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, answerParts, moveRoles, progressTimes, readableDetail } from './refusal.mjs';
+import { activityTry, answerParts, moveRoles, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -111,4 +111,39 @@ test('souls#7920: no move, or a thing with no roles, leaves the suggestion to th
   const row = { id: 'f'.repeat(32) + '-3' };
   assert.equal(moveRoles({ verbs: ['eden:play_the_deck'] }, row, FLOOR, { mine: ['me'] }), null, 'a form refused is not a move');
   assert.equal(moveRoles({ verbs: ['eden:walk'] }, row, { forms: { read: { who: 'anyone' } } }, { mine: ['me'] }), null, 'a book has no roles');
+});
+
+// soulsimulation/soulsimulation#8185: the postbox's `post` and the kettle's `pour` as Eden's entries have them; the
+// wheelbarrow's `load` selects any thing in hand.
+const POSTBOX = { forms: { post: { takes: { letter: { type: 'thing', select: { of: 'things', kind: 'eden:letter', in: 'here', anchor: 'me', order: 'nearest', rank: 1 } } } }, unlock: {} } };
+const KETTLE = { forms: { pour: { takes: { into: { type: 'thing', select: { of: 'things', kind: 'eden:cup', in: 'here', anchor: 'me', order: 'nearest', rank: 1 } } } }, fill: {} } };
+const BARROW = { forms: { load: { takes: { load: { type: 'thing', select: { of: 'things', in: 'held', anchor: 'me', order: 'nearest', rank: 1 } } } }, unload: {} } };
+const box = `ab${'00'.repeat(15)}-5`, letter = `ab${'00'.repeat(15)}-6`;
+const none = (verb, target, detail) => ({ verbs: [verb], target, answers: [{ answer: 'refused', reason: 'thing.none-selected', detail }] });
+
+test('#8185: a selected thing found missing is found or taken next, never a sibling act of the same thing', () => {
+  const asked = [];
+  const nowhere = (kinds) => (asked.push(kinds), null);
+  // the postbox's post, no letter in the copy: find one, then post again
+  const post = none('eden:post', box, 'letter: a eden:letter in hand or within 20 m: none; next: take one, or stand within 20 m of one');
+  assert.deepEqual(selectedTry(post, POSTBOX, { nearest: nowhere }),
+    { command: 'find letter', name: 'find', checked: 'unknown', then: `post:${box}`, why: 'it needs a letter: find one, take it or go near it, then send it again' });
+  assert.deepEqual(asked, [['eden:letter']], 'the selector\'s own kind');
+  // a letter in the copy that offers a take: take it, then post again
+  const take = { name: 'take', act: `take:${letter}` };
+  const near = selectedTry(post, POSTBOX, { nearest: () => ({ id: letter, take }) });
+  assert.deepEqual([near.act, near.name, near.then], [`take:${letter}`, 'take', `post:${box}`]);
+  // a world before #8185, the argument's name alone, reads the same
+  assert.equal(selectedTry(none('eden:post', box, 'letter'), POSTBOX, { nearest: nowhere }).command, 'find letter');
+  // not the postbox: the kettle's pour, into a cup
+  assert.equal(selectedTry(none('eden:pour', box, 'into: a eden:cup in hand or within 20 m: none; next: take one'), KETTLE, { nearest: nowhere }).command, 'find cup');
+  // any thing in hand: no kind to find, the world's words say what to do (no sibling unload)
+  assert.equal(selectedTry(none('eden:load', box, 'load: a thing in hand: none; next: take one first'), BARROW, { nearest: nowhere }), null);
+  // the ash hearth's clear_ash wants a bucket in the hearth itself (`in: this`): a take would be refused again, so no try
+  const HEARTH = { forms: { clear_ash: { takes: { bucket: { type: 'thing', select: { of: 'things', kind: 'eden:ash_bucket', in: 'this', anchor: 'this', order: 'nearest', rank: 1 } } } }, light: {} } };
+  const bucket = { id: letter, take: { name: 'take', act: `take:${letter}` } };
+  assert.equal(selectedTry(none('eden:clear_ash', box, 'bucket: no eden:ash_bucket in it; next: put one in it first'), HEARTH, { nearest: () => bucket }), null);
+  assert.equal(selectedTry(none('eden:clear_ash', box, 'bucket'), { forms: { clear_ash: { takes: { bucket: { select: { ...HEARTH.forms.clear_ash.takes.bucket.select, in: 'parent' } } } } } }, { nearest: () => bucket }), null, 'beside it, the same');
+  // another refusal is not this one's
+  assert.equal(selectedTry({ verbs: ['eden:post'], target: box, answers: [{ answer: 'refused', reason: 'out-of-reach', detail: 'x' }] }, POSTBOX, { nearest: nowhere }), undefined);
 });
