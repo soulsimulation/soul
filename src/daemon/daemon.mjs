@@ -180,7 +180,7 @@ import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
-import { STREAM_KINDS, lineOf, listeningOf, mailLine, needsTurn, serveOf, setListening, wakeLine } from './stream-lines.mjs';
+import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, NextQueue, cutToFit } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
@@ -494,7 +494,9 @@ function endLine(req, sequence) {
 }
 // souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
 const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
-const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded });
+const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer });
+/** soulsimulation/soulsimulation#8310: the newest act this Soul sent after act `s` (a word said is none). */
+const newer = (s) => newerActOf(receipts.values(), s);
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
@@ -633,6 +635,7 @@ function receiptSent(sequence, ranked, { target, replaces, words }) {
     if (ownActs.size > RECEIPTS_KEPT) ownActs.delete(ownActs.keys().next().value);
   }
   receipts.set(sequence, { sequence, verbs: ranked, ...(target ? { target: String(target) } : {}), ...(replaces !== undefined ? { replaces } : {}), sentAt: new Date().toISOString(), answers: [] });
+  if (words !== undefined) Object.defineProperty(receipts.get(sequence), 'words', { value: true }); // #8310: a word said, no act
   // souls#6498: a leave of an activity the world runs, known when sent (the activity may be gone by its receipt): its
   // answers say it pending until the world lets this Soul go
   if (ranked.includes('activity:leave') && target) {
@@ -2805,7 +2808,8 @@ async function answer(req, conn = null) {
         const handed = handWakes();
         wokeHanded += handed.length;
         if (handed.length) charged = true;
-        return [...got, ...handed.map((w) => wakeLine(w))];
+        // #8310: an act's end queued before a newer act went says so when it is handed
+        return [...got.map((l) => markNewer(l, newer)), ...handed.map((w) => wakeLine(w))];
       };
       let lines = collect();
       readerOpened();
