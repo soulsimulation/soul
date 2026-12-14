@@ -155,6 +155,23 @@ test('souls#6483: one programme file posts one block whatson shows; an activity 
   assert.deepEqual(under, { placeId: ids.s, place: 'South lectern', phase: 'on', started: true, join: `join ${ids.s}` });
 });
 
+test('souls#8136: an event two minutes off at a lectern gives its join as the next command, and that join is taken before it starts', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
+  const placed = cli(GOD, godHome, ['place', 'eden:hall_lecture', '--in', ground.id, '--at', '-12,0,12', '--title', 'East lectern']);
+  assert.equal(placed.ok, true, JSON.stringify(placed));
+  const east = await waitFor(() => cli(GOD, godHome, ['describe']).nodes.find((x) => x.name === 'East lectern')?.id);
+  const held = cli(SOULS, soulHome, ['whatson']).on.find((r) => r.started)?.placeId;
+  if (held) assert.equal(cli(SOULS, soulHome, ['leave', held]).ok, true);
+  const posted = cli(GOD, godHome, ['event', east, 'A short talk', '--when', `${(await request(daemons[0].socket, { op: 'status' })).worldUs + 120_000_000}us`, '--for', '4']);
+  assert.equal(posted.ok, true, JSON.stringify(posted));
+  const row = await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.title === 'A short talk'), 20_000);
+  assert.deepEqual([row.phase, row.join], ['soon', `join ${east}`]);
+  const joined = cli(SOULS, soulHome, ['join', east]);
+  assert.equal(joined.ok, true, JSON.stringify(joined));
+  const after = await waitFor(() => { const r = cli(SOULS, soulHome, ['whatson']).on.find((x) => x.title === 'A short talk'); return r && !r.join ? r : null; }, 20_000);
+  assert.equal(after.phase, 'soon', 'joined before it starts; its row gives no second join');
+});
+
 test('souls#7159: a calendar item followed as a wake rule wakes the Soul at its start, through the wake queue', async () => {
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
   const { worldUs } = await request(daemons[0].socket, { op: 'status' });

@@ -895,6 +895,20 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   return { ...memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, applies, told: req.told }), ...(from ? { from } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}) };
 }
 
+/**
+ * souls#8136: what a plain `join <id>` does now, for a calendar item's place: a function of an id, `now` when the plan
+ * `join` itself makes (`joinPlan`, with its own options) takes a place, `later` when that plan's form is refused by the
+ * thing's present state (`applies`: the rules' definite no), null when nothing there can be joined (a room), no place is
+ * free or this Soul holds one.
+ */
+export function joinsIn(rows, options) {
+  return (id) => {
+    const plan = joinPlan(rows, { activity: id }, options);
+    if (plan.code) return null;
+    return plan.form && options.applies?.(id, plan.form) === false ? 'later' : 'now';
+  };
+}
+
 /** What the holder of role `r` at `row` is told, as the plan carries it for `joinedAnswer`: the others there, what it
  *  may use and send, its part, its turn, the leads nobody holds and what it still waits for. */
 function memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, told = false, applies }) {

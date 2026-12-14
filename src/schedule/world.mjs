@@ -225,6 +225,27 @@ export function calendarRow(item, { rows, me, clock, cal, nowMs }) {
   };
 }
 
+/** souls#8136: how soon an event starts for its `join` to be `whatson`'s next command, in minutes: one who joins waits
+ *  there until it starts. */
+export const JOIN_AHEAD_MIN = 15;
+
+/**
+ * `whatson`'s next command, one that works now. souls#6483: the join of what is on now: a programme's part, else an
+ * activity or event under way. souls#8136: else the join of the first event whose place can be joined, once it starts
+ * within JOIN_AHEAD_MIN; an event further off, or one that takes no joiner before its start, says when to join, after
+ * the command to send until then.
+ */
+export function nextOf(out) {
+  const now = out.programmes?.find((p) => p.now?.join)?.now.join ?? out.on.find((r) => r.phase === 'on' && r.join)?.join;
+  if (now) return now;
+  const r = out.on.find((x) => x.join ?? x.joinAtStart);
+  if (!r) return 'calendar interest <id>   (say you will come)';
+  const minutes = `in ${r.startsInMinutes} ${r.startsInMinutes === 1 ? 'minute' : 'minutes'}`;
+  if (r.join && r.startsInMinutes <= JOIN_AHEAD_MIN) return `${r.join}   (it starts ${minutes}; you can join now)`;
+  const then = `${r.at ? `at ${r.at}, ` : ''}${minutes}: ${r.join ?? r.joinAtStart}`;
+  return r.youAreComing ? `wait   (you said you will come; ${then})` : `calendar interest ${r.id}   (say you will come; ${then})`;
+}
+
 /** The local time and date now on the published calendar, or null without one. */
 export function worldTimeOf(cal, worldUs) {
   if (!cal || worldUs === null) return null;
@@ -274,8 +295,10 @@ export function programmeBlock(item, parts, { led = new Set(), hours = 3 } = {})
  * as one block (`programmes`, souls#6483) in place of its items; the activities on now that no item names, anywhere
  * in the world (`led`: the things whose lead role is held, by id); and who is where (bodies grouped by the place they
  * are in, from the copy). `calendar`: every posted item not over, and the blank notices one could post on.
+ * souls#8136: `joins(place id)` (`joinsIn`): an item whose place takes a joiner `now` gives that `join`; one that takes
+ * it only `later` gives it as `joinAtStart` while the item has not started; any other row is as it was.
  */
-export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = new Set() }) {
+export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = new Set(), joins = () => null }) {
   const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs }));
   const groupsOf = partsByProgramme(shown), inProgramme = new Set([...groupsOf.keys(), ...[...groupsOf.values()].flat().map((p) => p.id)]);
   const byId = new Map(shown.map((r) => [r.id, r]));
@@ -283,6 +306,11 @@ export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = n
     .sort((a, b) => (a.now ? -1e9 : a.next.startsInMinutes) - (b.now ? -1e9 : b.next.startsInMinutes));
   const on = shown.filter((r) => !inProgramme.has(r.id) && (r.phase === 'on' || (r.phase === 'soon' && r.startsInMinutes <= hours * 60)))
     .sort((a, b) => a.startsInMinutes - b.startsInMinutes);
+  for (const r of on) {
+    const when = r.placeId ? joins(r.placeId) : null;
+    if (when === 'now') r.join = `join ${r.placeId}`;
+    else if (when === 'later' && r.phase === 'soon') r.joinAtStart = `join ${r.placeId}`;
+  }
   // An activity whose lead role is held is on now, with or without an item: one row for each such thing no item on now
   // names as its place.
   const named = new Set([...on, ...[...groupsOf.values()].flat()].filter((r) => r.phase === 'on').map((r) => r.placeId));

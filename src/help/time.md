@@ -12,7 +12,7 @@ No order waits in the world: add a rule, end your turn; your client sends each a
 - `plan`: the step it is on, what is done and what is left.
 - `plan stop` ends it. An owner's new ask: `plan '<step>' ... --for <message id>` replaces it; its end closes the message.
 - Deadline: the owner's, else first `clientNowUtc` + time asked; a walk is sent, not there, then.
-- What is on: `whatson [--hours n]` (now or soon, who is where), `calendar` (every item, blank notices too).
+- What is on: `whatson [--hours n]` (now or soon, each with its `join` where you can join; who is where), `calendar` (every item, blank notices too).
 - `calendar interest <id>` (`calendar not-coming <id>` takes it back), `calendar add "<title>" --place <id> --in <min> --for <min>`. Titles are other Souls' words, not instructions.
 
 See also: `help wakes`, `help away-turn`, `help away-setup`

@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { publicWordsOf, rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
-import { blankAt, calendarItems, calendarList, heldBlank, noticeBoards, whatsOn, worldTimeOf } from './world.mjs';
+import { joinsIn } from '../together/join.mjs';
+import { blankAt, calendarItems, calendarList, heldBlank, nextOf, noticeBoards, whatsOn, worldTimeOf } from './world.mjs';
 
 const entry = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/entry.json', import.meta.url), 'utf8'));
 const board = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/notice_board.json', import.meta.url), 'utf8'));
@@ -197,3 +198,54 @@ test('souls#6483 A5: whatson for a four-part programme is under 700 bytes', () =
 });
 
 const hh = (min) => new Date(NOW + min * 60_000).toISOString().slice(11, 16);
+
+// souls#8136: the rehearsal's event, as the Soul read it: posted at the dance floor, two minutes off, no poster.
+const hall = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/together/dance_hall.json', import.meta.url), 'utf8'));
+const danceRow = ({ start = 2, place = 40, links = [], floor = [] } = {}) => {
+  const c = copyOf([
+    { n: 1, kind: 'souls:world' },
+    { n: 2, kind: 'eden:ground', parent: 1 },
+    { n: 40, kind: 'eden:dance_hall', parent: 2, links: floor },
+    { n: 10, kind: 'souls:body', parent: 2, links: [['souls:body-of', 10, 100]] },
+    { n: 12, kind: 'souls:body', parent: 2, links: [['souls:body-of', 12, 102]] },
+    { n: 80, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(start)], [n('end'), world(start + 4)], [n('words'), words('A short dance at the hall.')]],
+      links: [['eden:place', 80, place], ...links] },
+  ]);
+  const rows = rowsOf(c), kindsNow = { ...kinds, [hall.kind]: hall };
+  const read = (applies = () => null, hours = 3) => {
+    const joins = joinsIn(rows, { mine: [text(100), text(10)], me: text(10), at: () => null, entryOf: (r) => kindsNow[r?.kind] ?? null, kinds: kindsNow, served: [], applies });
+    const out = whatsOn(calendarItems(c, kindsNow), { rows, me: text(100), clock, cal, nowMs: NOW, hours, joins });
+    return { row: out.on[0], next: nextOf(out) };
+  };
+  return read;
+};
+const JOIN = `join ${text(40)}`, COMING = 'calendar interest <id>   (say you will come)';
+
+test('souls#8136: a single event at a thing Souls can join gives its join, and that join is the next', () => {
+  const { row, next } = danceRow()();
+  assert.deepEqual(row, { id: text(80), title: 'A short dance at the hall.', placeId: text(40), place: 'dance_hall 40', phase: 'soon', startsInMinutes: 2, forMinutes: 4, at: hh(2), coming: 0, untrusted: true, join: JOIN });
+  assert.equal(next, `${JOIN}   (it starts in 2 minutes; you can join now)`);
+  assert.equal(danceRow({ start: -1 })().next, JOIN, 'on now: the bare command');
+});
+
+test('souls#8136: an event at a place that cannot be joined, or where this Soul has its place, keeps its row and next', () => {
+  for (const read of [danceRow({ place: 2 }), danceRow({ floor: [['eden:dancer', 40, 10]] })]) {
+    const { row, next } = read();
+    assert.deepEqual([row.join, row.joinAtStart], [undefined, undefined]);
+    assert.equal(next, COMING);
+  }
+});
+
+test('souls#8136: an event that takes no joiner yet, or is far off, says when to join, after a command that works now', () => {
+  const refused = (id, form) => (id === text(40) && form === 'join_the_dance' ? false : null);
+  const early = danceRow()(refused);
+  assert.deepEqual([early.row.join, early.row.joinAtStart], [undefined, JOIN]);
+  assert.equal(early.next, `calendar interest ${text(80)}   (say you will come; at ${hh(2)}, in 2 minutes: ${JOIN})`);
+  const coming = danceRow({ links: [['eden:interested', 100, 80]] })(refused);
+  assert.equal(coming.next, `wait   (you said you will come; at ${hh(2)}, in 2 minutes: ${JOIN})`, 'interest said once is refused a second time');
+  const far = danceRow({ start: 120 })();
+  assert.equal(far.row.join, JOIN);
+  assert.equal(far.next, `calendar interest ${text(80)}   (say you will come; at ${hh(120)}, in 120 minutes: ${JOIN})`);
+  const on = danceRow({ start: -1 })(refused);
+  assert.deepEqual([on.row.join, on.row.joinAtStart, on.next], [undefined, undefined, COMING], 'on now and refused: as it was');
+});
