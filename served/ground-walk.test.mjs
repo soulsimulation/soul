@@ -22,8 +22,9 @@ const bin=name=>process.env[name.toUpperCase()]??join(v2,'target/debug',name);
 const pkg=process.env.SOULS_REPLICA_PKG??join(v2,'kit/lib');
 const CLI=join(v2,'src/cli/souls.mjs'),DAEMON=join(v2,'src/daemon/daemon.mjs');
 
-// All direct-ground assertions have one owner and a retained private receipt.
-test('served ground walk: current planner result moves the ordinarily joined body', {timeout:150_000}, async t=>{
+// All direct-ground assertions have one owner and a retained private receipt. `apply`: the Souls' daemons keep their
+// copies by applying the stream's entries (souls#7611); else they follow by hash, under a passive observer each.
+const groundWalk=apply=>async t=>{
   const base=mkdtempSync(join(scratch,'attempt-')),children=[],stopping=new Set(),deaths=[],observers=[],reports={stages:[]};
   let recoveredSource=null,donorBefore=null,recoveredStore=null,storeBefore=null;
   const snapshot=dir=>Object.fromEntries(readdirSync(dir,{recursive:true}).sort().flatMap(name=>{const p=join(dir,name),st=lstatSync(p);assert.ok(!st.isSymbolicLink(),'recovered fixture has no links');if(st.isDirectory())return[];assert.ok(st.isFile(),'recovered fixture has only regular data');return[[name,hash(readFileSync(p))]];}));
@@ -181,11 +182,11 @@ test('served ground walk: current planner result moves the ordinarily joined bod
     observers.push(o);return o;
   };
   for(const s of seats){
-    s.observer=await observe(s);
-    writeFileSync(join(home,'config.json'),JSON.stringify({worlds:{local:{gateway:s.observer.gateway,directory:origin}}}));
-    // The observer rebuilds the copy from the records the daemon asks for, so the daemon follows by hash here: one that
-    // applies the stream's entries (souls#7611) holds records it never asked for.
-    s.rt=runtimeOf(home,s.soul);s.p=(await run(process.execPath,[DAEMON,'--home',home,'--soul',s.soul,'--pkg',pkg],true,{cwd:s.rt.dir,env:{SOULS_APPLY_ENTRIES:'0'}})).p;daemons.push(s);
+    // The observer rebuilds the copy from the records the daemon asks for, so it watches a daemon that follows by hash:
+    // one that applies the stream's entries (souls#7611) holds records it never asked for, and is read from the world's log.
+    if(!apply)s.observer=await observe(s);
+    writeFileSync(join(home,'config.json'),JSON.stringify({worlds:{local:{gateway:apply?gateway:s.observer.gateway,directory:origin}}}));
+    s.rt=runtimeOf(home,s.soul);s.p=(await run(process.execPath,[DAEMON,'--home',home,'--soul',s.soul,'--pkg',pkg],true,{cwd:s.rt.dir,env:{SOULS_APPLY_ENTRIES:apply?'1':'0'}})).p;daemons.push(s);
     await until(async()=>{try{return(await request(s.rt.socket,{op:'status'})).connected;}catch{return false;}});
     const joined=await cli(s.soul,'act','life:join');reports.lastJoin=joined;save();assert.equal(joined.ok,true);assert.equal(joined.sent,true);
     await until(async()=>{const st=await request(s.rt.socket,{op:'status'});return st.connected&&!st.syncing&&st.answered>=1&&st.unanswered.length===0&&typeof st.hearing==='string'&&st.hearing!==s.id&&st.viewGrants>0;});
@@ -193,7 +194,35 @@ test('served ground walk: current planner result moves the ordinarily joined bod
   stage('three-real-c3-joins');
   const records=copy=>{const out=[],todo=Object.values(JSON.parse(copy.roots())),seen=new Set();while(todo.length){const h=todo.pop();if(seen.has(h))continue;seen.add(h);const raw=copy.record(h);assert.ok(raw,'all canonical copy records held');const m=decode(raw);out.push({hash:h,raw,m});for(const c of m.get(10)??[])todo.push(Buffer.from(c).toString('hex'));}return out;};
   const bodyIn=(rs,s)=>{const own=rs.find(({m})=>(m.get(9)??[]).some(([,l])=>String(l.get(1)).split('@')[0]==='souls:body-of'&&idText(l.get(2)[1])===s.id));assert.ok(own,'authoritative body-of exists');const pose=own.m.get(7);assert.ok(pose instanceof Map,'actual committed body pose exists');return{id:idText(own.m.get(1)),frame:idText(pose.get(1)[0]),point:pose.get(2)};};
-  for(const s of seats){const copy=await s.observer.snapshot();s.body=bodyIn(records(copy),s);assert.equal((await request(s.rt.socket,{op:'status'})).hearing,s.body.id,'daemon follows its actual C3 body');}
+  // The world's durable K4 log, every record checked: its parts in order, each with its record's number.
+  const readK4=()=>{
+    const logPath=join(world,'log');assert.ok(lstatSync(logPath).size<=64*1024*1024,'bounded owned K4 log');
+    const log=readFileSync(logPath);assert.ok(log.length>=32&&log.length<=64*1024*1024);
+    const crc=bytes=>{let n=0xffffffff;for(const byte of bytes){n^=byte;for(let k=0;k<8;k++)n=n&1?(n>>>1)^0x82f63b78:n>>>1;}return(n^0xffffffff)>>>0;};
+    assert.equal(log.subarray(0,8).toString(),'souls-lg');assert.equal(log.readUInt32LE(8),1);
+    assert.equal(log.readUInt32LE(12),0);assert.equal(log.readUInt32LE(24),0);
+    const expectedEpoch=recoveredSource?decode(readFileSync(join(world,'header'))).get(5):1;
+    assert.equal(log.readBigUInt64LE(16),BigInt(expectedEpoch));
+    const salt=log.readUInt32LE(28);assert.equal(crc(log.subarray(0,28)),salt,'K4 header checksum');
+    const parts=[];let at=32,previous=salt,recordCount=0;
+    while(at<log.length){
+      assert.ok(at+12<=log.length,'complete K4 record head');const length=log.readUInt32LE(at);
+      assert.ok(length>0&&length<=64*1024*1024&&at+12+length<=log.length,'complete bounded K4 record');
+      assert.equal(log.readUInt32LE(at+4),previous,'K4 previous-checksum chain');
+      const seed=Buffer.alloc(4);seed.writeUInt32LE(salt);const bytes=log.subarray(at+12,at+12+length);
+      const checksum=log.readUInt32LE(at+8);assert.equal(crc(Buffer.concat([seed,log.subarray(at,at+8),bytes])),checksum,'K4 record checksum');
+      const part=decode(bytes);assert.ok(part instanceof Map,'actual K4 CBOR record');
+      if(!part.has(0))parts.push({part,record:recordCount});else assert.equal(part.get(0),'souls:input');
+      previous=checksum;at+=12+length;recordCount++;
+    }
+    return{log,parts,recordCount};
+  };
+  // A body's committed pose: the last BODIES row of it in the world's log.
+  const loggedBody=id=>{let pose=null;for(const {part} of readK4().parts)for(const row of part.get(4)??[])if(idText(row[0])===id)pose={id,frame:idText(row[1].get(1)[0]),point:row[1].get(2)};assert.ok(pose,'actual committed body pose exists');return pose;};
+  for(const s of seats){
+    if(apply){s.body=loggedBody((await request(s.rt.socket,{op:'status'})).hearing);continue;}
+    const copy=await s.observer.snapshot();s.body=bodyIn(records(copy),s);assert.equal((await request(s.rt.socket,{op:'status'})).hearing,s.body.id,'daemon follows its actual C3 body');
+  }
   const [a,b,c]=seats;
   assert.ok(seats.every(s=>s.body.frame===a.body.frame));
   const beforePoint=c.body.point;
@@ -216,27 +245,16 @@ test('served ground walk: current planner result moves the ordinarily joined bod
   assert.notDeepEqual(plain.souls_near,lookedBefore.souls_near,'the plain look after the walk reports the body moved');
   assert.deepEqual(plain.souls_near,looked.souls_near,'the plain look after the walk reports where the walk left the body');
   assert.ok(looked.at>=Math.max(...walkAnswers.map(e=>sequenceOf(e.version))),'look includes the actual walk answer version');
-  const moved=await c.observer.snapshot();reports.structuralBody=bodyIn(records(moved),c);save();
+  if(apply){
+    // soulsimulation/soulsimulation#8243: the walk's entries were applied, not followed, and the plain look waited for
+    // every change the walk's own end needed (its version above), as `--fresh` does.
+    const st=await request(c.rt.socket,{op:'status'});reports.apply=st.apply;save();
+    assert.ok(st.apply.on&&st.apply.applied>0,'the daemon applied the walk\'s entries');
+    // It joined beside the other two: they came near it, and were fetched alone (`sync/near.mjs`), not by a compare.
+    assert.ok(st.apply.near>=1&&st.apply.nearNodes>=1,`the bodies come near fetched: ${JSON.stringify(st.apply)}`);
+  }else{const moved=await c.observer.snapshot();reports.structuralBody=bodyIn(records(moved),c);save();}
   // Bodies are committed in K4 field 4, not written back into the structural R5 tree.
-  const logPath=join(world,'log');assert.ok(lstatSync(logPath).size<=64*1024*1024,'bounded owned K4 log');
-  const log=readFileSync(logPath);assert.ok(log.length>=32&&log.length<=64*1024*1024);
-  const crc=bytes=>{let n=0xffffffff;for(const byte of bytes){n^=byte;for(let k=0;k<8;k++)n=n&1?(n>>>1)^0x82f63b78:n>>>1;}return(n^0xffffffff)>>>0;};
-  assert.equal(log.subarray(0,8).toString(),'souls-lg');assert.equal(log.readUInt32LE(8),1);
-  assert.equal(log.readUInt32LE(12),0);assert.equal(log.readUInt32LE(24),0);
-  const expectedEpoch=recoveredSource?decode(readFileSync(join(world,'header'))).get(5):1;
-  assert.equal(log.readBigUInt64LE(16),BigInt(expectedEpoch));
-  const salt=log.readUInt32LE(28);assert.equal(crc(log.subarray(0,28)),salt,'K4 header checksum');
-  const parts=[];let at=32,previous=salt,recordCount=0;
-  while(at<log.length){
-    assert.ok(at+12<=log.length,'complete K4 record head');const length=log.readUInt32LE(at);
-    assert.ok(length>0&&length<=64*1024*1024&&at+12+length<=log.length,'complete bounded K4 record');
-    assert.equal(log.readUInt32LE(at+4),previous,'K4 previous-checksum chain');
-    const seed=Buffer.alloc(4);seed.writeUInt32LE(salt);const bytes=log.subarray(at+12,at+12+length);
-    const checksum=log.readUInt32LE(at+8);assert.equal(crc(Buffer.concat([seed,log.subarray(at,at+8),bytes])),checksum,'K4 record checksum');
-    const part=decode(bytes);assert.ok(part instanceof Map,'actual K4 CBOR record');
-    if(!part.has(0))parts.push({part,record:recordCount});else assert.equal(part.get(0),'souls:input');
-    previous=checksum;at+=12+length;recordCount++;
-  }
+  const {log,parts,recordCount}=readK4();
   const matches=[];
   for(const entry of parts)for(const row of entry.part.get(3)??[]){
     const intent=row.get(5),actor=intent?.get(1);
@@ -270,4 +288,6 @@ test('served ground walk: current planner result moves the ordinarily joined bod
   assert.ok(distance<=50_000,'the actual body arrives within the existing AT_SPOT tolerance');
   reports.pass=true;stage('ordinary-ground-walk-complete');
   console.log('served ground walk aggregate: joined=3 walked=1 same-frame-within-50mm=1');
-});
+};
+test('served ground walk: current planner result moves the ordinarily joined body', {timeout:150_000}, groundWalk(false));
+test('served ground walk, the stream applied: a plain look after the walk shows where it left the body', {timeout:150_000}, groundWalk(true));
