@@ -56,6 +56,25 @@ export function activityTry(r, { rows, logged }) {
   return to ? { act: `walk:${to}`, name: 'walk', checked: 'unknown', why: at ? 'walk to the thing it is played at, then accept again' : 'walk up to the Soul who offered it, then accept again' } : null;
 }
 
+/** The world's refusals of an act that names no thing where it needs one: a move's, and a form's. */
+const NO_THING = new Set(['move.no-target', 'intent.not-a-form-on-a-node']);
+
+/**
+ * soulsimulation#8277: the next step after refused act `r` when the world read no thing in it: the first act of its list
+ * that does name one, else its first act on the nearest thing that offers it (`nearest(word)`: `{act, name}` or null),
+ * else a find of it. `undefined`: another refusal, or every act names its thing.
+ */
+export function namedTry(r, { nearest }) {
+  if (!NO_THING.has(r.answers.at(-1)?.reason)) return undefined;
+  const words = r.verbs.map((v) => String(v).replace(/^.*:/, '')), targets = String(r.target ?? '').split(' ');
+  if (!words.length || words.every((_, k) => targets[k])) return undefined;
+  const k = targets.findIndex((t) => ID.test(t));
+  if (k >= 0 && words[k]) return { act: `${words[k]}:${targets[k]}`, name: words[k], checked: 'unknown', why: 'an act beside it named no thing: send the one that does' };
+  const near = nearest(words[0]);
+  if (near) return { act: near.act, name: near.name, checked: 'unknown', why: `${words[0]} needs the thing it is done to: the nearest that offers it` };
+  return { command: `find ${words[0].replace(/_/g, ' ')}`, name: 'find', checked: 'unknown', why: `${words[0]} needs the thing it is done to: find one, then act ${words[0]}:<id>` };
+}
+
 /**
  * soulsimulation/soulsimulation#8185: the next step after refused act `r` (its receipt) whose argument the world selects
  * found none (`thing.none-selected`, its detail `<argument>: <what it looked for and where>: none; next: ...`): a take of

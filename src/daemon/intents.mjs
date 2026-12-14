@@ -123,6 +123,8 @@ const wrongCtx = () => { const rows = rowsOf(copy); return { rows, kinds: heldKi
 export function actsOf(words, { resolve = false } = {}) {
   const out = [];
   let kinds = null, rows = null, body = null;
+  // soulsimulation#8277: a bare word several things offer, beside other acts: kept for the list to go on without it
+  let aside = null;
   // Q1: the Soul's own body and its kind's forms, once per call: a gesture, a pose or a hand's act goes by its name
   const own = () => {
     if (body) return body;
@@ -242,6 +244,7 @@ export function actsOf(words, { resolve = false } = {}) {
           // souls#6429: a bare name no act goes by walks to the one thing it names (`act library`)
           const act = e.code === 'act-word-unknown' ? named('walk', w) : null;
           if (act) { list.splice(i, 1, act); i--; continue; }
+          if (e.code === 'act-word-ambiguous' && list.length > 1) { aside ??= e; out.push({ verb: `${NS}:${f}` }); continue; }
           throw e.code === 'act-word-unknown' ? resolvable(e) : e;
         }
         if (b.words) { list.splice(i, 1, ...b.words); i--; } else out.push({ verb: b.verb, ...(b.this ? { this: b.this } : {}) });
@@ -254,6 +257,7 @@ export function actsOf(words, { resolve = false } = {}) {
     }
   }
   attach();
+  if (aside && !out.some((c) => c.this || c.point)) throw aside;
   // souls#8005: an argument left out that only sets a field with a default (a notice's `start`) is sent as that default
   for (const c of out) {
     if (!c.form || !c.this || c.carrier) continue;
