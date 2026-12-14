@@ -4,6 +4,7 @@
 //
 //   souls-god.mjs scene list                                          the scenes here: name, what, footprint, things
 //   souls-god.mjs scene place <name or file> (--at x,z | --in <room or named place>) [--yaw r]
+//   souls-god.mjs scene place <name or file> --along <path id | '[[x,z],...]'> --count n [--side left|right|both]
 //   souls-god.mjs check scene place ...                               the same, checked on the copy; nothing is sent
 //   souls-god.mjs scene save <name> --around <id> [<id> ...] --what '<words>'   the god's own (souls#6580)
 //
@@ -17,7 +18,10 @@
 // The file (`souls-scene/1`): `{schema, name, what, about, footprint_m: [w, d], ops: [...]}`. `what` is one line for
 // `scene list`, `about` the longer words. Each op is a `place` of souls-named-batch/1 (named.mjs) without world names:
 //   {op: "place", name, kind, in: "spot" | <an earlier op's name>, at: [x, y, z], yaw?, title?, aliases?, what?,
-//    uses?, state?: {<name>: value}, fields?: {"<n>": value}, stocked?: n, repeat?}
+//    uses?, state?: {<name>: value}, fields?: {"<n>": value}, stocked?: n, repeat?, furnish?: true | "<style>"}
+// `furnish` (soulsimulation/soulsimulation#8149) marks a building: once it stands, its rooms are furnished as `furnish`
+// does (its own style, or the one named), in the same call. The world makes a building's rooms when it places it, so
+// the furnishing is the next edit, one for each building, said in the answer (one undo each).
 // `in: "spot"` is the scene's own floor (the ground or the room), `at` metres from the scene's middle; in an earlier
 // op's thing, metres in that thing (a top at its height). `state` sets a state field by its kind's name for it. A
 // container (a kind whose entry has a stock section) is placed stocked: each count full, or `stocked`.
@@ -29,6 +33,14 @@
 //
 // Every thing a placing makes is named `scene-<scene>-<suffix>-<n>` (its first alias), the suffix new per placing, so
 // a scene can be placed twice in one world. Positions in a scene are never world coordinates.
+//
+// soulsimulation/soulsimulation#8149: `--along` lays a street. `n` copies of the scene stand on each side asked (`left`
+// of the line's direction by default, its right when the left is not free; `both`: n each side), evenly along the line
+// (a path's or road's own line by its id, a thing's long side, or points in world metres), each its footprint's depth
+// off the path's edge and turned so its front (+z) faces the path. Every copy's footprint is checked here as one
+// scene's is, and against the others; a refusal names the copy (`copy`: 1 to n, its side and spot). The copies go in as
+// few edits as hold them, at most OPS_MOST operations an edit, never one copy split; with more than one edit every one
+// is checked on the copy before any is sent, and the answer says how many edits (one undo each).
 //
 // souls#6580: `scene save` reads the named things, and what is in or on them, from the copy and writes them as a scene
 // of the god's home (`<home>/scenes/<name>.json`): each thing on the floor at its pose from the middle of their plan
@@ -43,7 +55,7 @@ import { fileURLToPath } from 'node:url';
 import { OPS_MOST } from './genesis.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 import { ALIASES_MOST, usesRefusal, usesWords, WHAT_MOST } from './places.mjs';
-import { blocking, copySpace, freeOf, GATHER_M, inside } from './space.mjs';
+import { alongLine, blocking, copySpace, freeOf, GATHER_M, inside, lengthOf, overlap } from './space.mjs';
 import { entryFor, fieldNumber, stockFields } from './state.mjs';
 
 export const SCENE_SCHEMA = 'souls-scene/1';
@@ -53,6 +65,10 @@ export const SCENES_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../.
 export const homeScenes = (home) => join(home, 'scenes');
 /** The largest footprint side a scene may have, m. */
 export const FOOTPRINT_MOST_M = 100;
+/** The most copies `--along` stands on one side of a path (soulsimulation/soulsimulation#8149). */
+export const COPIES_MOST = 32;
+/** How far a copy stands off the path's edge, m. */
+export const EDGE_M = 0.5;
 /** The fields a thing's words go in (souls-god.mjs `ABOUT`): title, aliases, description, uses. */
 const WORDS = { title: 4, aliases: 101, what: 106, uses: 109 };
 
@@ -60,8 +76,8 @@ const WORDS = { title: 4, aliases: 101, what: 106, uses: 109 };
 export const SCENE_FIX = {
   'scene.unknown': 'scene list names the scenes here; or give the path of a souls-scene/1 file',
   'scene.format': 'a souls-scene/1 file: {"schema", "name", "what", "about", "footprint_m": [w, d], "ops": [place ops]} (help creator, Scenes)',
-  'scene.where': 'scene place <name> --at x,z (metres on the open ground) or --in <a room or a named place describe lists>',
-  'scene.no-room': 'nothing was sent: place it --at the `nearest` spot (x, z metres in the world), or somewhere larger',
+  'scene.where': 'scene place <name> --at x,z (metres on the open ground), --in <a room or a named place describe lists>, or --along <a path\'s id or \'[[x,z],...]\'> --count n',
+  'scene.no-room': 'nothing was sent: place it --at the `nearest` spot (x, z metres in the world), or somewhere larger; along a path, the refusal names the copy: fewer --count, the other --side, or a longer or freer path',
   'scene.kind-missing': 'this world lacks the kinds named: choose another scene, or define them first (a world keeps the kinds it was made with)',
   'scene.around': 'scene save <name> --around <id> [<id> ...] --what \'<words>\': things (not Souls, rooms or places) on one floor, within 100 m',
 };
@@ -135,6 +151,8 @@ export function checkScene(s, label = 'the scene') {
     if (o.state !== undefined && (!o.state || typeof o.state !== 'object' || Array.isArray(o.state))) bad(`${at}: state is {<name>: value}`);
     if (o.fields !== undefined && (!o.fields || typeof o.fields !== 'object' || Object.keys(o.fields).some((k) => !/^\d+$/.test(k)))) bad(`${at}: fields is {"<n>": value}`);
     if (o.stocked !== undefined && !(Number.isInteger(o.stocked) && o.stocked >= 0)) bad(`${at}: stocked is a whole number`);
+    if (o.furnish !== undefined && !(o.furnish === true || (typeof o.furnish === 'string' && /^[a-z0-9_-]{1,40}$/.test(o.furnish)))) bad(`${at}: furnish is true (the building's own style) or a style's name`);
+    if (o.furnish !== undefined && (o.in !== 'spot' || o.repeat !== undefined)) bad(`${at}: a building furnished stands on the scene's floor, once`);
     const r = o.repeat;
     if (r !== undefined) {
       const ok = r && Number.isInteger(r.count) && r.count >= 2 && ((Number.isFinite(r.row_m) && r.row_m > 0 && r.ring_m === undefined && [undefined, 'x', 'z'].includes(r.along))
@@ -343,7 +361,7 @@ const sceneText = (s) => `{\n${['schema', 'name', 'what', 'about', 'footprint_m'
  * around, what} | {act: 'place', scene, at?, in?, yaw?, dry}`.
  */
 export function sceneArgs(words, dry = false) {
-  const how = 'scene list | scene save <name> --around <id> [<id> ...] --what \'<words>\' | scene place <name or file> (--at x,z | --in <room or named place>) [--yaw r]';
+  const how = 'scene list | scene save <name> --around <id> [<id> ...] --what \'<words>\' | scene place <name or file> (--at x,z | --in <room or named place>) [--yaw r] | scene place <name or file> --along <path id | \'[[x,z],...]\'> --count n [--side left|right|both]';
   const args = [...words], act = args.shift();
   if (act === 'list' && !args.length && !dry) return { act: 'list' };
   const take = (k) => { const i = args.indexOf(k); if (i < 0) return undefined; const v = args[i + 1]; if (v === undefined) throw refused('usage', how); args.splice(i, 2); return v; };
@@ -355,7 +373,21 @@ export function sceneArgs(words, dry = false) {
     return { act: 'save', name: name[0], around, what };
   }
   if (act !== 'place') throw refused('usage', how);
-  const at = take('--at'), into = take('--in'), yaw = take('--yaw');
+  const at = take('--at'), into = take('--in'), yaw = take('--yaw'), along = take('--along'), count = take('--count'), side = take('--side');
+  if (along !== undefined || count !== undefined || side !== undefined) {
+    // soulsimulation/soulsimulation#8149: a street of copies along a path
+    const street = 'scene place <name or file> --along <path id | \'[[x,z],...]\'> --count n [--side left|right|both]';
+    if (args.length !== 1 || along === undefined || count === undefined || at !== undefined || into !== undefined) throw refused('usage', street);
+    if (yaw !== undefined) throw refused('usage', `--along turns each copy to face the path: no --yaw. ${street}`);
+    if (!(/^\d+$/.test(count) && Number(count) >= 1 && Number(count) <= COPIES_MOST)) throw refused('usage', `--count is 1 to ${COPIES_MOST} copies a side, not ${count}`);
+    if (side !== undefined && !['left', 'right', 'both'].includes(side)) throw refused('usage', `--side is left, right or both (of the path, looking along it), not ${side}`);
+    let path = along;
+    if (String(along).trim().startsWith('[')) {
+      try { path = JSON.parse(along); } catch { path = null; }
+      if (!(Array.isArray(path) && path.length >= 2 && path.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)))) throw refused('usage', `--along '[[x,z],[x,z],...]': two or more points in metres, not ${along}`);
+    }
+    return { act: 'place', scene: args[0], dry, along: path, count: Number(count), ...(side ? { side } : {}) };
+  }
   if (args.length !== 1 || (at === undefined) === (into === undefined)) throw refused('usage', how);
   const out = { act: 'place', scene: args[0], dry };
   if (at !== undefined) {
@@ -408,6 +440,153 @@ export function spotOf(space, nodes, asked, footprint) {
   return { parent, centre: space.toLocal(parent, world), yaw: worldYaw - parentYaw, world, worldYaw };
 }
 
+// --- soulsimulation/soulsimulation#8149: a street of copies along a path -------------------------------------------
+
+/**
+ * The line `--along` names on the copy's plan (`space`): `{line: [[x, z], ...] m, width: m from the line to the path's
+ * edge, of}`. Points as given; a path or road by its id or name, its own line and half width; a thing, its long side
+ * through its middle and half its short side.
+ */
+export function lineOf(space, along) {
+  if (Array.isArray(along)) return { line: along, width: 0, of: null };
+  const n = space.find(along);
+  if (!n) throw refused('scene.where', `--along ${along}: nothing here is called that`);
+  const o = space.planOf(n.id);
+  if (o.line) return { line: o.line, width: o.outline ? Math.hypot(o.outline[0][0] - o.line[0][0], o.outline[0][1] - o.line[0][1]) : 0, of: o.id };
+  const long = o.half[0] >= o.half[1], t = long ? [Math.cos(o.yaw), -Math.sin(o.yaw)] : [Math.sin(o.yaw), Math.cos(o.yaw)], len = long ? o.half[0] : o.half[1];
+  return { line: [[o.centre[0] - t[0] * len, o.centre[1] - t[1] * len], [o.centre[0] + t[0] * len, o.centre[1] + t[1] * len]], width: long ? o.half[1] : o.half[0], of: o.id };
+}
+
+/** The plan corners ([x, z] m) of a `[w, d]` footprint turned by `yaw` about `centre`. */
+const cornersOf = ([w, d], yaw, centre) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => turned([(a * w) / 2, (b * d) / 2], yaw, centre));
+
+/**
+ * Where each copy stands along `line` (`width` m to the path's edge) on `side` (1 its left, -1 its right, looking along
+ * it from above, +y up: walking toward +x, the left is -z, north): `count` copies spread evenly, each its footprint's
+ * depth off the edge and turned so its +z faces the path: `[{at: [x, z] m, yaw}]`. Copies that would overlap each
+ * other are refused `scene.no-room`.
+ */
+export function alongSpots(line, width, count, side, [w, d]) {
+  const total = lengthOf(line);
+  if (!(total > 0)) throw refused('scene.where', '--along: the line has no length');
+  const gap = total / count, out = [];
+  for (let i = 0; i < count; i++) {
+    const { p, n } = alongLine(line, gap * (i + 0.5)), o = [-n[0] * side, -n[1] * side], off = width + EDGE_M + d / 2;
+    out.push({ at: [r2z(p[0] + o[0] * off), r2z(p[1] + o[1] * off)], yaw: Math.atan2(-o[0], -o[1]) + 0 });
+  }
+  for (let i = 0; i < out.length; i++) {
+    for (let j = i + 1; j < out.length; j++) {
+      if (overlap(cornersOf([w, d], out[i].yaw, out[i].at), cornersOf([w, d], out[j].yaw, out[j].at))) {
+        throw refused('scene.no-room', `${count} copies ${r2(w)} m wide do not fit along a line ${r2(total)} m long: copies ${i + 1} and ${j + 1} would overlap`, { copy: j + 1, footprint_m: [w, d] });
+      }
+    }
+  }
+  return out;
+}
+
+/** The copies' spots, each checked on the copy as one scene's is: `[{copy, side, spot}]`, or the refusal naming the copy. */
+function streetOf(a, scene, space, nodes) {
+  const { line, width, of } = lineOf(space, a.along);
+  const sides = a.side === 'both' ? [['left', 1], ['right', -1]] : a.side === 'right' ? [['right', -1]] : [['left', 1]];
+  const one = (which) => {
+    const copies = [];
+    for (const [name, s] of which) {
+      for (const sp of alongSpots(line, width, a.count, s, scene.footprint_m)) {
+        const k = copies.length + 1;
+        try { copies.push({ copy: k, side: name, spot: spotOf(space, nodes, { at: sp.at, yaw: sp.yaw }, scene.footprint_m) }); } catch (e) {
+          e.message = `copy ${k} of ${a.count * which.length} (${name} side, at ${sp.at.map(r2).join(',')}): ${e.message}`;
+          throw Object.assign(e, { copy: k });
+        }
+      }
+    }
+    return copies;
+  };
+  // No side asked: the left, else the right when the left is not free
+  if (a.side !== undefined) return { copies: one(sides), of };
+  try { return { copies: one(sides), of }; } catch (e) {
+    if (e.code !== 'scene.no-room') throw e;
+    try { return { copies: one([['right', -1]]), of }; } catch { throw e; }
+  }
+}
+
+/** The copies' operations packed into edits of at most OPS_MOST, a copy never split: `[{ops, copies: [{copy, from, to}]}]`. */
+export function streetEdits(each) {
+  const edits = [];
+  for (const { copy, ops } of each) {
+    let e = edits.at(-1);
+    if (!e || e.ops.length + ops.length > OPS_MOST) edits.push(e = { ops: [], copies: [] });
+    const base = e.ops.length;
+    e.copies.push({ copy, from: base, to: base + ops.length - 1 });
+    for (const o of ops) e.ops.push({ ...o, name: o.name + base, in: typeof o.in === 'number' ? o.in + base : o.in });
+  }
+  return edits;
+}
+
+/** The copy an edit's refused operation (its index `op`) belongs to. */
+const copyAt = (edit, op) => (Number.isInteger(op) ? edit.copies.find((c) => op >= c.from && op <= c.to)?.copy : undefined);
+
+async function streetOnce(a, ask, scene, ops, nodes, { entries, suffix }) {
+  const space = copySpace(nodes), { copies, of } = streetOf(a, scene, space, nodes);
+  const each = copies.map(({ copy, spot }) => ({ copy, ops: sceneOps(scene, ops, { parent: spot.parent, centre: spot.centre, yaw: spot.yaw, suffix: `${suffix}-${copy}`, entries }) }));
+  const edits = streetEdits(each);
+  const said = { scene: scene.name, along: of ?? 'line', count: copies.length, sides: [...new Set(copies.map((c) => c.side))], footprint_m: scene.footprint_m, suffix, edits: edits.length };
+  const refusal = (answer, e, k, sent) => {
+    const copy = copyAt(e, answer.op), c = copies.find((x) => x.copy === copy);
+    return { ...answer, ...said, ...(copy ? { copy, detail: `copy ${copy} of ${copies.length} (${c.side} side, at ${c.spot.world.map(r2).join(',')}): ${answer.detail ?? answer.code}` } : { copies_in_edit: e.copies.map((x) => x.copy) }), edit: k + 1, sent, req: { op: a.dry ? 'check' : 'edit', ops: e.ops } };
+  };
+  // More than one edit: every one is checked on the copy first, so a refusal sends nothing
+  if (a.dry || edits.length > 1) {
+    for (const [k, e] of edits.entries()) {
+      const v = await ask({ op: 'check', ops: e.ops });
+      if (v.ok === false) return refusal(v, e, k, 0);
+    }
+    if (a.dry) return { ok: true, local: true, ...said, placed: copies.length * ops.length, req: { op: 'check', ops: edits.at(-1).ops } };
+  }
+  const placedCopies = [], sequences = [];
+  let last = null;
+  for (const [k, e] of edits.entries()) {
+    const req = { op: 'edit', ops: e.ops };
+    const answer = await ask(req);
+    if (answer.ok === false) return { ...refusal(answer, e, k, k), ...(k ? { undo: `${k} edit${k > 1 ? 's' : ''} went in before this one: one undo takes back each` } : {}) };
+    if (answer.sequence !== undefined) sequences.push(answer.sequence);
+    for (const c of e.copies) {
+      const spot = copies.find((x) => x.copy === c.copy);
+      placedCopies.push({ copy: c.copy, side: spot.side, at: spot.spot.world.map(r2), yaw: r2(spot.spot.worldYaw),
+        things: Object.fromEntries(ops.map((o, i) => [o.name, answer.names?.[c.from + i + 1] ?? null])) });
+    }
+    last = { answer, req };
+  }
+  const furnished = await furnishAfter(placedCopies.flatMap((c) => markedOf(ops, c.things, c.copy)), ask), more = furnished.filter((f) => f.ok).length, all = edits.length + more;
+  return {
+    ok: true, ...said, edits: all, placed: copies.length * ops.length, copies: placedCopies, ...(sequences.length ? { sequences } : {}), ...(furnished.length ? { furnished } : {}),
+    undo: all === 1 ? 'one undo takes the whole street back' : `${edits.length} edit${edits.length > 1 ? 's' : ''} of at most ${OPS_MOST} operations${more ? ` and ${more} furnishing${more > 1 ? 's' : ''}` : ''}: one undo takes back one edit, ${all} undos the whole street`,
+    req: last.req,
+  };
+}
+
+/** How long a building's rooms may take to reach the copy before its furnishing is given up, ms. */
+export const FURNISH_WAIT_MS = 10_000;
+
+/**
+ * The buildings a placing marked `furnish` (`marked`: `[{copy?, name, thing: id, style}]`), each furnished as `furnish`
+ * does, one edit each, once its rooms are on the copy: `[{copy?, name, thing, ok, sequence | code, detail}]`.
+ */
+export async function furnishAfter(marked, ask, { wait = FURNISH_WAIT_MS, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const out = [];
+  for (const m of marked) {
+    let a;
+    for (const until = Date.now() + wait; ;) {
+      a = await ask({ op: 'edit', world: { verb: 'furnish', ref: m.thing, ...(typeof m.style === 'string' ? { style: m.style } : {}) } });
+      if (a.ok !== false || !['furnish.no-rooms', 'furnish.where', 'edit.stale'].includes(a.code) || Date.now() > until) break;
+      await sleep(250);
+    }
+    out.push({ ...(m.copy ? { copy: m.copy } : {}), name: m.name, thing: m.thing, ok: a.ok !== false, ...(a.ok === false ? { code: a.code, detail: String(a.detail ?? '').slice(0, 200) } : { ...(a.sequence !== undefined ? { sequence: a.sequence } : {}), ...(a.says ?? a.did ? { says: a.says ?? a.did } : {}) }) });
+  }
+  return out;
+}
+/** The things of a placing to furnish: its ops marked `furnish`, by the ids the edit gave them. */
+const markedOf = (ops, things, copy) => ops.filter((o) => o.furnish !== undefined && things[o.name]).map((o) => ({ ...(copy ? { copy } : {}), name: o.name, thing: things[o.name], style: o.furnish }));
+
 /**
  * `scene list` and `scene place` through `ask` (the daemon): the scene loaded and checked, its kinds held against the
  * home's library (`entries`), its footprint against the copy's plan, then one edit (`check` when dry). The answer:
@@ -416,11 +595,11 @@ export function spotOf(space, nodes, asked, footprint) {
 export async function runScene(a, ask, opts = {}) {
   try { return await sceneOnce(a, ask, opts); } catch (e) {
     const { code = 'failed', message, ...more } = e;
-    return { ok: false, code, detail: String(message ?? e).slice(0, 400), ...Object.fromEntries(Object.entries(more).filter(([k]) => ['kinds', 'nearest', 'footprint_m', 'blocked_by', 'choices'].includes(k))) };
+    return { ok: false, code, detail: String(message ?? e).slice(0, 400), ...Object.fromEntries(Object.entries(more).filter(([k]) => ['kinds', 'nearest', 'footprint_m', 'blocked_by', 'choices', 'copy'].includes(k))) };
   }
 }
 async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, suffix = randomBytes(2).toString('hex') } = {}) {
-  if (a.act === 'list') return { ok: true, scenes: scenesHere(mine, dir), note: 'scene place <name> --at x,z | --in <room or named place> [--yaw r]: the whole place, one edit; a saved scene by a shipped one\'s name wins' };
+  if (a.act === 'list') return { ok: true, scenes: scenesHere(mine, dir), note: 'scene place <name> --at x,z | --in <room or named place> [--yaw r]: the whole place, one edit; --along <path> --count n [--side left|right|both]: n copies facing the path; a saved scene by a shipped one\'s name wins' };
   if (a.act === 'save') return saveOnce(a, ask, { mine, dir });
   const scene = loadScene(a.scene, mine ? [mine, dir] : dir), ops = expandScene(scene);
   if (!Object.keys(entries).length) throw refused('no-library', 'no kind entries in this home, so the scene\'s kinds cannot be checked');
@@ -428,6 +607,7 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   if (missing.length) throw refused('scene.kind-missing', `this world has no ${missing.join(', ')}`, { kinds: missing });
   const s = await ask({ op: 'space' });
   if (s.ok === false) return s;
+  if (a.along !== undefined) return streetOnce(a, ask, scene, ops, s.nodes ?? [], { entries, suffix });
   const nodes = s.nodes ?? [], spot = spotOf(copySpace(nodes), nodes, a, scene.footprint_m);
   const edit = sceneOps(scene, ops, { parent: spot.parent, centre: spot.centre, yaw: spot.yaw, suffix, entries });
   const req = { op: a.dry ? 'check' : 'edit', ops: edit };
@@ -435,7 +615,9 @@ async function sceneOnce(a, ask, { entries = {}, dir = SCENES_DIR, mine = null, 
   const said = { scene: scene.name, at: spot.world.map(r2), yaw: r2(spot.worldYaw), in: spot.parent, footprint_m: turnedSize(scene.footprint_m, spot.worldYaw), suffix };
   if (answer.ok === false) return { ...answer, ...said, req };
   const things = Object.fromEntries(ops.map((o, i) => [o.name, answer.names?.[i + 1] ?? null]));
-  return { ...answer, ...said, placed: ops.length, ...(a.dry ? {} : { things, undo: 'one undo takes the whole scene back' }), req };
+  const furnished = a.dry ? [] : await furnishAfter(markedOf(ops, things), ask);
+  const undo = furnished.some((f) => f.ok) ? `one undo takes back each furnishing (${furnished.filter((f) => f.ok).length}), then one the scene` : 'one undo takes the whole scene back';
+  return { ...answer, ...said, placed: ops.length, ...(a.dry ? {} : { things, undo }), ...(furnished.length ? { furnished } : {}), req };
 }
 
 /** `scene save`: the named things read from the copy, with their words, written to the home's folder `mine`. */

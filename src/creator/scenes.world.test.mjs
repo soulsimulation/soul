@@ -228,3 +228,68 @@ test('A2: the seeded Souls use each scene', async () => {
   act(0, `join_the_dance:${id('dance-hall', 'floor')}`);
   act(1, `join_the_dance:${id('dance-hall', 'floor')}`);
 });
+
+// soulsimulation/soulsimulation#8149: a street from scenes in one call, the four new scenes and a furnished cottage.
+const street = {};
+/** The nearest free spot of a footprint near a point, as the god's `free` finds it. */
+const freeNear = (size, near) => { const f = cli(GOD, godHome, ['free', size, '--near', near]); assert.ok(f.at, JSON.stringify(f)); return f.at; };
+const yawOf = (n) => { const q = n.rot ?? [1, 0, 0, 0]; return Math.atan2(Math.sin(2 * Math.atan2(q[2], q[0])), Math.cos(2 * Math.atan2(q[2], q[0]))); };
+
+test('#8149 A1: four market stalls along a path in one call, each facing it; one undo takes the street back', async () => {
+  const [x, z] = freeNear('34x12', '30,70');
+  const path = cli(GOD, godHome, ['place', 'eden:footpath', '--path', `[[${x - 16},${z + 4}],[${x + 16},${z + 4}]]`, '--width', '2', '--in', ground]);
+  assert.equal(path.ok, true, JSON.stringify(path));
+  const pathId = Object.values(path.names)[0];
+  await waitFor(() => things().has(pathId));
+  const was = things();
+  const a = cli(GOD, godHome, ['scene', 'place', 'market-stall', '--along', pathId, '--count', '4']);
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual([a.edits, a.count, a.sides, a.copies.length], [1, 4, ['left'], 4]);
+  const per = expandScene(loadScene('market-stall')).length;
+  const ids = a.copies.flatMap((c) => Object.values(c.things));
+  assert.equal(ids.filter(Boolean).length, 4 * per, 'every thing of every copy has its id');
+  const god = daemons.at(-1).socket;
+  const s = await waitFor(async () => { const x2 = await request(god, { op: 'space' }); const have = new Set(x2.nodes.map((n) => n.id)); return ids.every((id) => have.has(id)) ? x2 : null; });
+  const byId = new Map(s.nodes.map((n) => [n.id, n]));
+  // Facing kept: the path runs toward +x (east), the stalls stand on its left (-z, north), their fronts (+z) to it
+  for (const c of a.copies) {
+    const stall = byId.get(c.things.stall);
+    assert.ok(Math.abs(yawOf(stall)) < 1e-3, `copy ${c.copy} faces the path: yaw ${yawOf(stall)}`);
+    assert.ok(stall.pos[2] / 1e6 < z + 4 - 1, `copy ${c.copy} stands off the path`);
+  }
+  assert.equal(things().size - was.size >= 4 * per, true);
+  const undone = cli(GOD, godHome, ['undo']);
+  assert.equal(undone.ok, true, JSON.stringify(undone));
+  await waitFor(() => { const t = things(); return ids.every((id) => !t.has(id)) ? t : null; });
+  // And back, for the Souls to use
+  const again = cli(GOD, godHome, ['scene', 'place', 'market-stall', '--along', pathId, '--count', '4']);
+  assert.equal(again.ok, true, JSON.stringify(again));
+  street.market = again;
+});
+
+test('#8149 A2: each new scene placed, and the cottage; a seeded Soul uses one thing in each', async () => {
+  const at = (name, size, near) => {
+    const a = cli(GOD, godHome, ['scene', 'place', name, '--at', freeNear(size, near).join(',')]);
+    assert.equal(a.ok, true, JSON.stringify(a));
+    return a;
+  };
+  street.square = at('town-square', '18x18', '-30,70');
+  street.park = at('park-corner', '12x6', '30,90');
+  street.picnic = at('picnic-lawn', '12x9', '-30,95');
+  street.cottage = at('cottage', '10x8', '60,70');
+  // Its furnishing is asked for once it stands. This test world makes no rooms for a building a god places (its
+  // buildings come from the world's facts), so here it is refused furnish.no-rooms; on a local Eden it furnishes.
+  assert.deepEqual(street.cottage.furnished.map((f) => [f.name, f.thing]), [['cottage', street.cottage.things.cottage]], JSON.stringify(street.cottage.furnished));
+  await waitFor(() => { const x = things(); return [street.square, street.park, street.picnic, street.cottage].every((s) => Object.values(s.things).every((id) => x.has(id))) ? x : null; });
+  // In the world (the earlier test joins them; run alone, this one does)
+  for (const home of souls) if (!cli(SOULS, home, ['status']).body) assert.equal(cli(SOULS, home, ['act', 'life:join']).ok, true);
+  for (const home of souls) await waitFor(() => cli(SOULS, home, ['status']).body, 20_000);
+  // An apple from the third stall of the street
+  act(0, `take_apple:${street.market.copies[2].things.stall}`);
+  // A bench of the square, the park's bench, a picnic table, the cottage's garden bench
+  for (const [k, id] of [[1, street.square.things['bench-1']], [0, street.park.things['bench-1']], [1, street.picnic.things['table-1']], [0, street.cottage.things.bench]]) {
+    act(k, id);
+    act(k, `sit:${id}`);
+    leave(k);
+  }
+});

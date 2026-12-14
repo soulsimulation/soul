@@ -21,7 +21,7 @@
   "market-street": [
     {"run": "free 34x12 --near 40,-40", "keep": {"x": "at.0", "z": "at.1"}},
     {"run": "place eden:footpath --path '[[{x-17},{z}],[{x+17},{z}]]' --width 3", "keep": {"path": "names.1"}},
-    {"run": "place eden:market_stall --along {path} --count 4 --step 6"}
+    {"run": "scene place market-stall --along {path} --count 4", "again": ["edit.stale"]}
   ],
   "desert": [
     {"run": "search meadow"},
@@ -48,15 +48,8 @@
   ],
   "street": [
     {"run": "free 56x18 --near 40,-40", "keep": {"x": "at.0", "z": "at.1"}},
-    {"run": "place eden:cottage --in {ground} --at {x-21},0,{z-2} --title 'Cottage 1'", "keep": {"c1": "names.1"}, "again": ["edit.stale"]},
-    {"run": "furnish {c1}", "again": ["edit.stale", "furnish.no-rooms"]},
-    {"run": "place eden:cottage --in {ground} --at {x-7},0,{z-2} --title 'Cottage 2'", "keep": {"c2": "names.1"}, "again": ["edit.stale"]},
-    {"run": "furnish {c2}", "again": ["edit.stale", "furnish.no-rooms"]},
-    {"run": "place eden:cottage --in {ground} --at {x+7},0,{z-2} --title 'Cottage 3'", "keep": {"c3": "names.1"}, "again": ["edit.stale"]},
-    {"run": "furnish {c3}", "again": ["edit.stale", "furnish.no-rooms"]},
-    {"run": "place eden:cottage --in {ground} --at {x+21},0,{z-2} --title 'Cottage 4'", "keep": {"c4": "names.1"}, "again": ["edit.stale"]},
-    {"run": "furnish {c4}", "again": ["edit.stale", "furnish.no-rooms"]},
-    {"run": "place eden:footpath --path '[[{x-28},{z+7}],[{x+28},{z+7}]]' --width 2", "again": ["edit.stale"]}
+    {"run": "place eden:footpath --path '[[{x-28},{z+3}],[{x+28},{z+3}]]' --width 2", "keep": {"path": "names.1"}, "again": ["edit.stale"]},
+    {"run": "scene place cottage --along {path} --count 4", "again": ["edit.stale"]}
   ],
   "street-god": [
     {"run": "free 56x18 --near 40,-40", "keep": {"x": "at.0", "z": "at.1"}},

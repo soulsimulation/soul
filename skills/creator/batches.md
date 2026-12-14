@@ -28,7 +28,7 @@ When: a batch's operations, select and clone, changing many.
   (one undo) changes all of it, or none if one is refused: `--remove`, `--by dx,dz [--yaw r]`, `--replace <kind>
   [--keep-title]` (at each spot), `--set <state>=<v>`, `--recolor '#rrggbb' [--part p]`; at most 128.
 
-      node ~/souls/soul.mjs god select --kind eden:bench --in <id> --replace eden:log
+      node ~/.souls/soul.mjs god select --kind eden:bench --in <id> --replace eden:log
       god select --kind eden:candle --in <id> --set lit=true
       god select --kind eden:chair --in <id> --recolor '#8b5a2b'
 

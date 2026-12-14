@@ -124,6 +124,9 @@
 //                                                a whole working place (a cafe corner, a dance hall), shipped with the
 //                                                client in scenes/: one edit, all or none, so one undo takes it back;
 //                                                its kinds and footprint checked here first (scenes.mjs, souls#6465)
+//   souls-god.mjs scene place <name or file> --along <path id | '[[x,z],...]'> --count n [--side left|right|both]
+//                                                a street: n copies along the path, each facing it, in one call; over
+//                                                256 operations several edits, all checked first, one undo each (#8149)
 //   souls-god.mjs scene save <name> --around <id> [<id> ...] --what '<words>'
 //                                                those things and what is in or on them, as a scene of this home
 //                                                (<home>/scenes), placed and listed before the shipped (souls#6580)

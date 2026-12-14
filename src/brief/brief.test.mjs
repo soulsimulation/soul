@@ -263,3 +263,29 @@ test('a Soul standing on a building\'s floor sees the room it stands in, or whos
   assert.equal(look(away).room.name, 'floor 5730');
   assert.deepEqual(look(away).here.map((h) => h.split(' (')[0]), ['Shop']);
 });
+
+// soulsimulation/soulsimulation#8203: another Soul's `find` names the room a body stands in, as its own `look` does.
+// Dot stood in a house's kitchen: `look` said Kitchen, `find Dot` only the house and what that is in.
+test('a body standing on a floor is in the room it stands in by find, as by look, ahead of the building; seated, as before', () => {
+  const house = [{ id: 'h1', name: 'eden-house-1-kitchen', scale: 'building', by: 'tree' }, { id: 'pl', name: 'place-eden-housing', scale: 'region', by: 'tree' }];
+  const room = (id, name, outline, more = {}) => Object.defineProperty({ id, name, kind: 'eden:room', scale: 'place', parent: 'f', path: ['eden-house-1-kitchen', 'floor 853'], up: house, children: 1, pos: [0, 0, 0], ...more }, 'outline', { value: outline });
+  const rows = byId([
+    { id: 'pl', name: 'place-eden-housing', kind: 'eden:place', scale: 'region', parent: null, path: [], children: 1 },
+    { id: 'h1', name: 'eden-house-1-kitchen', kind: 'eden:house', scale: 'building', parent: 'pl', path: ['place-eden-housing'], up: house.slice(1), children: 1 },
+    { id: 'f', name: 'floor 853', kind: 'eden:floor', parent: 'h1', path: ['place-eden-housing', 'eden-house-1-kitchen'], up: house, children: 4 },
+    room('kit', 'Kitchen', [[0, 0], [4000, 0], [4000, 4000], [0, 4000]]),
+    room('cls', 'Classroom', [[5000, 0], [9000, 0], [9000, 4000], [5000, 4000]]),
+    { id: 'chair', name: 'classroom-chair-3-3', kind: 'eden:chair', scale: 'thing', parent: 'cls', path: ['eden-house-1-kitchen', 'floor 853', 'Classroom'], up: [{ id: 'cls', name: 'Classroom', scale: 'place', by: 'tree' }, ...house], children: 1, pos: [6_000_000, 0, 1_000_000] },
+    { id: 'dot', name: 'Dot', kind: 'souls:body', scale: 'soul', soul: 'soul-dot', parent: 'f', path: ['eden-house-1-kitchen', 'floor 853'], up: house, children: 0, pos: [2_000_000, 0, 2_000_000] },
+    { id: 'eli', name: 'Eli', kind: 'souls:body', scale: 'soul', soul: 'soul-eli', parent: 'chair', path: ['eden-house-1-kitchen', 'floor 853', 'Classroom', 'classroom-chair-3-3'], up: [{ id: 'chair', name: 'classroom-chair-3-3', scale: 'thing', by: 'tree' }, { id: 'cls', name: 'Classroom', scale: 'place', by: 'tree' }, ...house], children: 0, pos: [0, 0, 0] },
+    { id: 'pan', name: 'pan', kind: 'eden:pan', scale: 'thing', parent: 'f', path: ['eden-house-1-kitchen', 'floor 853'], up: house, children: 0, pos: [1_000_000, 0, 3_000_000] },
+  ]);
+  assert.equal(brief(rows, { me: 'soul-dot' }).room.name, 'Kitchen', 'Dot\'s own look');
+  const inOf = (words) => find(rows, words).found.find((f) => f.name === words)?.in;
+  assert.equal(inOf('Dot'), 'Kitchen, eden-house-1-kitchen, place-eden-housing', 'Eli\'s find: the room, then the building');
+  assert.equal(inOf('pan'), 'Kitchen, eden-house-1-kitchen, place-eden-housing', 'a thing set down on the floor, the same');
+  assert.equal(inOf('Eli'), 'classroom-chair-3-3, Classroom, eden-house-1-kitchen', 'seated: the chair, in its room, as before');
+  // Outside every room's outline (a landing), the building as before.
+  const landing = new Map(rows).set('dot', { ...rows.get('dot'), pos: [2_000_000, 0, 9_000_000] });
+  assert.equal(find(landing, 'Dot').found[0].in, 'eden-house-1-kitchen, place-eden-housing');
+});
