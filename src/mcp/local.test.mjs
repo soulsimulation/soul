@@ -51,7 +51,10 @@ async function viaTool(name, args) {
   assert.equal(r.error, undefined, JSON.stringify(r.error));
   return { ...r, asked };
 }
-const strip = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k === 'news' ? undefined : x)));
+// soulsimulation/soulsimulation#8101: each of `pending`'s offers is made once per home, so the second of two runs
+// carries the next one (or none): the offers are left out of the comparison.
+const OFFER_KEYS = new Set(['news', 'listening', 'offer', 'skill', 'skillOffer', 'startup']);
+const strip = (v) => JSON.parse(JSON.stringify(v, (k, x) => (OFFER_KEYS.has(k) ? undefined : x)));
 
 const CASES = [
   ['soul_act', { acts: ['wave', 'walk:pier'], for: 'm1' }, ['act', 'wave', 'walk:pier', '--for', 'm1']],
