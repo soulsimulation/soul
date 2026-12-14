@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, answerParts, moveRoles, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
+import { activityTry, answerParts, handsAt, handTry, moveRoles, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -158,6 +158,89 @@ test('#8185: a selected thing found missing is found or taken next, never a sibl
   const bucket = { id: letter, take: { name: 'take', act: `take:${letter}` } };
   assert.equal(selectedTry(none('eden:clear_ash', box, 'bucket: no eden:ash_bucket in it; next: put one in it first'), HEARTH, { nearest: () => bucket }), null);
   assert.equal(selectedTry(none('eden:clear_ash', box, 'bucket'), { forms: { clear_ash: { takes: { bucket: { select: { ...HEARTH.forms.clear_ash.takes.bucket.select, in: 'parent' } } } } } }, { nearest: () => bucket }), null, 'beside it, the same');
+  // a cord's board is looked for around the cord, not the body (`anchor: this`): the cord is brought to it, no find of it
+  const CORD = { forms: { tie_loop: { takes: { board: { select: { of: 'things', kind: 'eden:cordage_board', in: 'here', anchor: 'this' } } } } } };
+  assert.equal(selectedTry(none('eden:tie_loop', box, 'board: no eden:cordage_board within 20 m of it; next: bring it within 20 m of one'), CORD, { nearest: nowhere }), null);
   // another refusal is not this one's
   assert.equal(selectedTry({ verbs: ['eden:post'], target: box, answers: [{ answer: 'refused', reason: 'out-of-reach', detail: 'x' }] }, POSTBOX, { nearest: nowhere }), undefined);
+});
+
+// soulsimulation/soulsimulation#8186: Eden's croissant (its forms its holder's), potted plant (a can in hand to water),
+// birdbath (the same) and narrowboat (steered from its stern), as their entries have them.
+const TAKE = { who: 'anyone', needs: [{ need: 'hand', free: true }], effects: [{ change: 'reparent', what: 'this', into: 'actor_hand' }] };
+const CROISSANT = { motion: { how: 'one_hand' }, forms: { take: TAKE, bite: { who: 'holder', needs: [{ need: 'held_by_actor' }] }, finish: { who: 'holder', needs: [{ need: 'held_by_actor' }] } } };
+const PLANT = { forms: { water: { who: 'anyone', needs: [{ need: 'hand', holds: 'eden:watering_can' }] }, sow: {} } };
+const BIRDBATH = { forms: { top_up: { who: 'anyone', needs: [{ need: 'hand', holds: 'eden:watering_can' }, { need: 'state' }] }, tip_out: {} } };
+const BOAT = { vehicle: { drive: 'stern' }, slots: { stern: { admits: 'body', posture: 'sit' } },
+  forms: { ride: { who: 'anyone', effects: [{ change: 'reparent', what: 'actor', into: 'stern' }] }, steer: { who: 'holder' }, open: {} } };
+const pastry = `ab${'00'.repeat(15)}-8`, can = `ab${'00'.repeat(15)}-9`;
+const refusedBy = (verb, target, reason, detail) => ({ verbs: [verb], target, answers: [{ answer: 'refused', reason, detail }] });
+const EMPTY = { free: 2, taken: false, open: () => true }; // both hands free, nobody else's
+const offer = (id, ...names) => names.map((name) => ({ name, form: name, act: `${name}:${id}` }));
+
+test('#8186: a hand rule\'s try takes the thing or finds the kind it needs, never a sibling act refused the same way', () => {
+  const nowhere = () => null;
+  const holder = refusedBy('eden:bite', pastry, 'not-permitted', 'who may: whoever holds it');
+  // the croissant offers no take: the body's pick_up of it, then the bite again (never its finish)
+  assert.deepEqual(handTry(holder, CROISSANT, { offers: offer(pastry, 'walk', 'finish'), nearest: nowhere, hands: EMPTY }),
+    { act: `pick_up ${pastry}`, name: 'pick_up', checked: 'unknown', then: `bite:${pastry}`, why: 'only whoever holds it may: take it first, then send it again' });
+  // once its entry offers a take (the café's packs, #8186), that take
+  assert.equal(handTry(holder, CROISSANT, { offers: offer(pastry, 'take', 'finish'), nearest: nowhere, hands: EMPTY }).act, `take:${pastry}`);
+  // a watering can needed: find one, or take the nearest one the copy has; never the plant's walk or sow
+  const water = refusedBy('eden:water', box, 'not_holding_kind', 'need 0 (hand) {"kind":"eden:watering_can"}');
+  assert.deepEqual(handTry(water, PLANT, { offers: offer(box, 'walk', 'sow'), nearest: nowhere, hands: EMPTY }),
+    { command: 'find watering can', name: 'find', checked: 'unknown', then: `water:${box}`, why: 'it needs a watering can in hand: find one, take it, then send it again' });
+  const near = handTry(water, PLANT, { offers: offer(box, 'walk', 'sow'), nearest: (kinds) => (kinds[0] === 'eden:watering_can' ? { id: can, take: { name: 'take', act: `take:${can}` } } : null), hands: EMPTY });
+  assert.deepEqual([near.act, near.then], [`take:${can}`, `water:${box}`]);
+  // not the plant: the birdbath's top_up, the same need read from its entry, whatever the detail's words
+  assert.equal(handTry(refusedBy('eden:top_up', box, 'not_holding_kind', 'a watering can in hand'), BIRDBATH, { offers: offer(box, 'tip_out'), nearest: nowhere, hands: EMPTY }).command, 'find watering can');
+  // a vehicle's holder sits where it is driven from: the act that seats the body there
+  assert.deepEqual(handTry(refusedBy('eden:steer', box, 'not-permitted', 'who may: whoever sits in its stern, where it is driven from, or has it in hand'), BOAT, { offers: offer(box, 'open', 'ride'), nearest: nowhere, hands: EMPTY }),
+    { act: `ride:${box}`, name: 'ride', checked: 'unknown', then: `steer:${box}`, why: 'whoever sits in its stern drives it: ride first, then send it again' });
+  // a not_held refusal: the thing's take when it offers one, else the body's pick_up
+  assert.equal(handTry(refusedBy('eden:read', pastry, 'not_held', 'x'), CROISSANT, { offers: offer(pastry, 'walk'), nearest: nowhere, hands: EMPTY }).act, `pick_up ${pastry}`);
+  // another rule (a link's), or another code, is not a hand rule's
+  assert.equal(handTry(refusedBy('eden:bite', pastry, 'not-permitted', 'who may: its owner'), { forms: { bite: { who: { link: 'owner' } } } }, { offers: [], nearest: nowhere, hands: EMPTY }), undefined);
+  assert.equal(handTry(refusedBy('eden:bite', pastry, 'field_differs', 'x'), CROISSANT, { offers: [], nearest: nowhere, hands: EMPTY }), undefined);
+});
+
+test('#8186 review: a hand rule\'s try is never one refused too, nor one that does another thing', () => {
+  const nowhere = () => null, hands = (h) => ({ ...EMPTY, ...h });
+  const bite = refusedBy('eden:bite', pastry, 'not-permitted', 'x'), offers = offer(pastry, 'take', 'finish');
+  // in another Soul's hand: no take of it, and no pick_up
+  assert.equal(handTry(bite, CROISSANT, { offers, nearest: nowhere, hands: hands({ taken: true }) }), null);
+  assert.equal(handTry(refusedBy('eden:read', pastry, 'not_held', 'x'), CROISSANT, { offers: [], nearest: nowhere, hands: hands({ taken: true }) }), null);
+  // the seat it is driven from taken: no ride
+  const CANOE = { vehicle: { drive: 'back' }, slots: { back: { admits: 'body', most: 1 }, front: { admits: 'body', most: 1 } }, forms: { ride: { effects: [{ change: 'reparent', what: 'actor', into: 'back' }] }, steer: { who: 'holder' } } };
+  const steer = refusedBy('eden:steer', box, 'not-permitted', 'x');
+  assert.equal(handTry(steer, CANOE, { offers: offer(box, 'ride'), nearest: nowhere, hands: hands({ open: (slot) => slot !== 'back' }) }), null);
+  assert.equal(handTry(steer, CANOE, { offers: offer(box, 'ride'), nearest: nowhere, hands: EMPTY }).act, `ride:${box}`);
+  // carried by another Soul (a bicycle taken out of its rack): it answers to its carrier alone, so no ride either
+  assert.equal(handTry(steer, CANOE, { offers: offer(box, 'ride'), nearest: nowhere, hands: hands({ taken: true }) }), null);
+  // `not_held` about the thing to leave, not the shelf: the shelf's own take would take another thing off it
+  const SHELF = { forms: { leave: { needs: [{ need: 'held_by_actor', thing: { arg: 'thing' } }] }, take: { effects: [{ change: 'reparent', what: { arg: 'thing' }, into: 'actor_hand' }] } } };
+  assert.equal(handTry(refusedBy('eden:leave', box, 'not_held', 'x'), SHELF, { offers: offer(box, 'take'), nearest: nowhere, hands: EMPTY }), null);
+  // a take is known by what it does, whatever its name; one named take that moves another thing is none
+  const LUTE = { forms: { lift: TAKE, take: { effects: [{ change: 'reparent', what: { arg: 'string' }, into: 'actor_hand' }] }, play: { who: 'holder' } } };
+  assert.equal(handTry(refusedBy('eden:play', box, 'not-permitted', 'x'), LUTE, { offers: offer(box, 'take', 'lift'), nearest: nowhere, hands: EMPTY }).act, `lift:${box}`);
+  // both hands full: no take, of it or of the kind it needs, and no find of one to take
+  assert.equal(handTry(bite, CROISSANT, { offers, nearest: nowhere, hands: hands({ free: 0 }) }), null);
+  const water = refusedBy('eden:water', box, 'not_holding_kind', 'x');
+  assert.equal(handTry(water, PLANT, { offers: [], nearest: () => ({ id: can, take: { name: 'take', act: `take:${can}` } }), hands: hands({ free: 0 }) }), null);
+  // no take offered: the body's pick_up only of a thing its kind says these hands carry
+  const bench = { motion: { how: 'fixed' }, forms: { play: { who: 'holder' } } }, harp = { motion: { how: 'two_hands' }, forms: bench.forms }, play = refusedBy('eden:play', box, 'not-permitted', 'x');
+  assert.equal(handTry(play, bench, { offers: [], nearest: nowhere, hands: EMPTY }), null);
+  assert.equal(handTry(play, harp, { offers: [], nearest: nowhere, hands: hands({ free: 1 }) }), null);
+  assert.equal(handTry(play, harp, { offers: [], nearest: nowhere, hands: EMPTY }).act, `pick_up ${box}`);
+});
+
+test('#8186 review: whose hand, how many hands free and which seat is taken are read from the copy\'s rows', () => {
+  const kinds = { 'eden:canoe': { slots: { back: { admits: 'body' }, front: { admits: 'body' } } }, 'eden:harp': { motion: { how: 'two_hands' } }, 'eden:cup': { motion: { how: 'one_hand' } } };
+  const at = (list, target) => handsAt(new Map(list.map((x) => [x.id, x])), 'me', target, (x) => kinds[x?.kind]);
+  const me = { id: 'me', kind: 'eden:humanoid', soul: 's1', parent: 'room' }, ada = { id: 'ada', kind: 'eden:humanoid', soul: 's2', parent: 'boat', slot: 1 }, boat = { id: 'boat', kind: 'eden:canoe', parent: 'room' };
+  const cup = (id, parent) => ({ id, kind: 'eden:cup', parent });
+  assert.deepEqual([at([me, cup('c', 'room')], 'c').free, at([me, cup('c', 'me')], 'c').free, at([me, cup('c', 'me'), cup('d', 'me')], 'c').free, at([me, { id: 'h', kind: 'eden:harp', parent: 'me' }], 'h').free], [2, 1, 0, 0]);
+  assert.deepEqual([at([me, ada, cup('c', 'ada')], 'c').taken, at([me, cup('c', 'me')], 'c').taken, at([me, cup('c', 'room')], 'c').taken], [true, false, false]);
+  assert.deepEqual(['back', 'front', 'none'].map(at([me, ada, boat], 'boat').open), [false, true, false]);
+  assert.equal(at([me, { ...ada, slot: undefined }, boat], 'boat').open('front'), false, 'seated, in which seat not said: no seat is offered as free');
 });

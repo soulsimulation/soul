@@ -96,12 +96,81 @@ export function selectedTry(r, entry, { nearest }) {
   // Only a thing in hand or near is found by taking one (`held`, `here`). One the selector looks for in the thing itself
   // or beside it (an ash hearth's bucket, `this`) is not, and a take would be refused again: the world's words stand.
   if (select?.in !== 'held' && select?.in !== 'here') return null;
+  // `here` measured from the thing itself (`anchor: this`, a cord's board): going near one is no help either.
+  if (select.in === 'here' && select.anchor === 'this') return null;
   const kinds = (Array.isArray(kind) ? kind : [kind]).filter((k) => typeof k === 'string' && k);
   if (!kinds.length) return null;
   const again = `${verb}:${target}`, near = nearest(kinds);
   if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${kindWords(kinds[0])}: take this one, then send it again` };
   const words = kindWords(kinds[0]);
   return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${words}: find one, take it or go near it, then send it again` };
+}
+
+/** How many hands a carried thing takes (its kind's `motion.how`); any other motion is not carried by one Soul. */
+const CARRIED = { one_hand: 1, two_hands: 2 };
+/** A body's row: one with a Soul, or of a body's kind. */
+const isBody = (x) => x?.soul != null || String(x?.kind ?? '').split('@')[0].endsWith(':body');
+
+/**
+ * What a hand rule's `try` must know, read from the copy's `rows` (`entryOf(row)`: its kind's entry), for this Soul's
+ * body `me` and thing `target`: `free`, how many of the body's two hands hold nothing (a thing carried in two hands
+ * fills both); `taken`, whether another body has the target in hand; `open(slot)`, whether slot `slot` of the target
+ * has room for a body (one seated there whose slot the copy does not say counts as in it).
+ */
+export function handsAt(rows, me, target, entryOf) {
+  const all = [...rows.values()], up = rows.get(rows.get(target)?.parent), slots = entryOf(rows.get(target))?.slots ?? {};
+  const used = all.filter((x) => x.parent === me).reduce((n, x) => n + (CARRIED[entryOf(x)?.motion?.how] ?? 1), 0);
+  return {
+    free: Math.max(0, 2 - used), taken: isBody(up) && up.id !== me,
+    open: (slot) => {
+      const n = Object.keys(slots).indexOf(slot) + 1;
+      return n > 0 && all.filter((x) => x.parent === target && isBody(x) && (x.slot === undefined || x.slot === n)).length < (slots[slot].most ?? 1);
+    },
+  };
+}
+
+/** The offer of `offers` whose form (its thing's kind `entry`) puts the thing itself in the actor's hand, by its effect
+ *  and not its name, when `free` hands are enough for its `hand` needs; else null. */
+export const takeOf = (entry, offers, free) => offers.find((o) => {
+  const f = entry?.forms?.[o.form];
+  return (f?.effects ?? []).some((e) => e?.change === 'reparent' && e.what === 'this' && e.into === 'actor_hand')
+    && free >= 1 && !((f.needs ?? []).some((n) => n?.need === 'hand' && n.empty) && free < 2);
+}) ?? null;
+
+/**
+ * soulsimulation/soulsimulation#8186: the next step after refused act `r` by a hand rule, read from the refused form in
+ * the thing's kind `entry`, never from the detail's words: its holder's (`not-permitted` on `who: holder`, or
+ * `not_held`), a take of the thing (`takeOf`), else the body's `pick_up` of one its kind says is carried; on a vehicle,
+ * whose holder sits where it is driven from (`vehicle.drive`), the act that seats the body there; and another kind in
+ * hand (`not_holding_kind`, the form's `hand` need `holds`), a take of the nearest of that kind or `find <its words>`.
+ * Then the act again. Null, so the world's own words stand, where that step would be refused too: the thing in another
+ * body's hand, the seat taken, no hand free; and where `not_held` is about an argument (`held_by_actor` with a `thing`:
+ * a shelf's `leave`), which a take of the shelf's own thing would not answer. `offers`: the thing's own (`{name, form,
+ * act}`); `nearest(kinds)`: as `selectedTry` reads it; `hands`: `handsAt`'s. `undefined`: no hand rule's refusal.
+ */
+export function handTry(r, entry, { offers, nearest, hands }) {
+  const reason = r?.answers?.at(-1)?.reason, verb = String(r?.verbs?.[0] ?? '').replace(/^.*:/, ''), target = String(r?.target ?? '').split(' ')[0];
+  const form = entry?.forms?.[verb], again = `${verb}:${target}`;
+  if (reason === 'not_held' || (reason === 'not-permitted' && form?.who === 'holder')) {
+    if (hands.taken) return null;
+    const drive = reason === 'not-permitted' ? entry?.vehicle?.drive : undefined;
+    if (typeof drive === 'string') {
+      const seats = (o) => (entry.forms?.[o.form]?.effects ?? []).some((e) => e?.change === 'reparent' && e.what === 'actor' && e.into === drive);
+      const o = hands.open(drive) ? offers.find(seats) : null;
+      return o ? { act: o.act, name: o.name, checked: 'unknown', then: again, why: `whoever sits in its ${drive} drives it: ${o.name} first, then send it again` } : null;
+    }
+    if (reason === 'not_held' && (form?.needs ?? []).some((n) => n?.need === 'held_by_actor' && n.thing)) return null;
+    const take = takeOf(entry, offers, hands.free), carry = CARRIED[entry?.motion?.how];
+    if (!take && !(carry <= hands.free)) return null;
+    return { ...(take ? { act: take.act, name: take.name } : { act: `pick_up ${target}`, name: 'pick_up' }), checked: 'unknown', then: again, why: 'only whoever holds it may: take it first, then send it again' };
+  }
+  if (reason !== 'not_holding_kind') return undefined;
+  const holds = (form?.needs ?? []).find((n) => n?.need === 'hand' && n.holds)?.holds;
+  const kinds = (Array.isArray(holds) ? holds : [holds]).filter((k) => typeof k === 'string' && k);
+  if (!kinds.length || hands.free < 1) return null;
+  const words = kindWords(kinds[0]), near = nearest(kinds);
+  if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${words} in hand: take this one, then send it again` };
+  return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${words} in hand: find one, take it, then send it again` };
 }
 
 /** A kind's own words, as an agent would say them: `eden:watering_can` → `watering can`. */

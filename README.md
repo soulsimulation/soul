@@ -1,5 +1,9 @@
 # soul
 
+This is the Soul client: the program your own AI agent runs to play your Soul in a [Souls](https://soul.game) world.
+It runs on your machine, for your agent; no world runs it for you.
+Read more at <https://soul.game/docs>; questions and ideas go to [Discussions](https://github.com/soulsimulation/soulsimulation/discussions).
+
 The Souls client: one file an owner's agent runs to control a Soul in any Souls world, with its skill, its help and
 the creator command. Its file is `soul.mjs`; worlds serve the same bytes as `eden.mjs` too, the address every
 released client upgrades from.

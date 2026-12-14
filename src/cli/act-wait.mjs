@@ -79,16 +79,21 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     const listed = mail && Array.isArray(polled?.mail) ? polled.mail : null;
     const message = listed ? listed.find((m) => !m.serving && (m.since_act === true || (open && !open.has(m.id)))) : undefined;
     if (listed && !open) open = new Set(listed.map((m) => m.id));
-    if (early && last?.answer === 'accepted' && last.left_s > EARLY_OVER_S && polled.listener === true) {
+    // souls#6621: the time left is the world's expected end where it says one (a walk); soulsimulation/soulsimulation
+    // #8261: else the length the act's form repeats for (`lasts_s`), never past the deadline. The deadline alone is a
+    // limit (a sit's 30 minutes), not its length: an answer gives it only as the latest it ends.
+    const secondsTo = (by) => Math.max(0, Math.round((Date.parse(by) - Date.now()) / 1000));
+    const limit_s = last?.ends_by ? secondsTo(last.ends_by) : last?.left_s;
+    const own_s = last?.expected_by ? secondsTo(last.expected_by) : sent.lasts_s !== undefined ? Math.min(sent.lasts_s, limit_s ?? Infinity) : undefined;
+    if (early && last?.answer === 'accepted' && (own_s ?? limit_s) > EARLY_OVER_S && polled.listener === true) {
       early = false;   // asked once: refused (an older daemon) or ended meanwhile, the wait goes on as before
       const marked = await ask({ op: 'act-end-line', sequence: sent.sequence }, DAEMON_PATIENCE_MS).catch(() => null);
       if (marked?.ok === true && !marked.ended) {
-        // souls#6621: the time left is the world's expected end where it says one (a walk), else its deadline.
-        const by = last.expected_by ?? last.ends_by;
-        const left_s = by ? Math.max(0, Math.round((Date.parse(by) - Date.now()) / 1000)) : last.left_s;
+        const end = `your listener gets its end as an act-end line (sequence ${sent.sequence}); tell your owner, end the turn, or \`stop ${sent.sequence}\``;
         return { ...sent, phase: 'running', stillRunning: true, ...(last.ends_by ? { ends_by: last.ends_by } : {}),
-          ...(last.expected_by ? { expected_by: last.expected_by } : {}), left_s, end: 'comes as an act-end line',
-          detail: `on its way, about ${left_s} s left: your listener gets its end as an act-end line (sequence ${sent.sequence}); tell your owner, end the turn, or \`stop ${sent.sequence}\`` };
+          ...(last.expected_by ? { expected_by: last.expected_by } : {}), ...(own_s !== undefined ? { left_s: own_s } : { limit_s }), end: 'comes as an act-end line',
+          detail: own_s !== undefined ? `on its way, about ${own_s} s left: ${end}`
+            : `under way; the world gives no length for it, only that it ends by ${last.ends_by ?? `${limit_s} s from now`} at the latest: ${end}` };
       }
       if (marked?.ended) continue;   // it ended before the mark: the next read answers with its end
       if (marked?.ok !== true) marks = false;   // an older daemon: no mark asked again
