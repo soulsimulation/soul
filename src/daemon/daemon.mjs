@@ -207,6 +207,7 @@ import { Table } from '../reflex/reflex.mjs';
 import { STATE_CHANGED, Wakes, addressedWords } from '../wake/wake.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
+import { F_SEAT_COURSES, keepTimers, waitTry, withChanges } from '../check/changes.mjs';
 import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
 import { feederFor } from '../memory/feeder.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
@@ -1002,6 +1003,7 @@ function applyAnew() {
  *  follow by hash as it does without the flag. */
 function applyOrHold(e, stream = true) {
   if (!(e instanceof Map)) return false;
+  keepTimers(timersHeld, e); // #8184: a thing's pending timers, which no record holds, for when it next changes
   // The last sync's version holds every entry before it (a notification can come after the stream's own).
   if (brokenNext && stream) { brokenNext = false; brokenUntil = Math.max(brokenUntil, Number(e.get(1)) + 1); }
   if (Number(e.get(1)) < sequenceOf(copyVersion)) return true;
@@ -2140,11 +2142,23 @@ const kindsKept = keptOne(), stateKept = keptOne(), stateMemo = {}, folderKinds 
 /** The rules' state of the copy for this Soul (`stateOf`), kept while the copy's roots and the kinds are the same; when
  *  a sync changed the copy, only the records it changed are read again (`stateMemo`). */
 const heldState = (kinds) => stateKept.get([copy.roots(), kinds], () => stateOf(copy, kinds, ME, stateMemo));
+/** #8184: the timers the stream set and not yet cleared, by timer id (`check/changes.mjs`). */
+const timersHeld = new Map();
+/** A ride's seats' courses as the copy holds them (field 88), for when its trip ends. */
+const seatCoursesOf = (id) => {
+  const b = recordOf(copy, id), f = b ? decode(b)?.get?.(6) : null;
+  return f instanceof Map ? f.get(F_SEAT_COURSES) ?? f.get(BigInt(F_SEAT_COURSES)) ?? null : null;
+};
+/** The rules' state for `candidates`, with when the world next changes each thing they name (#8184). */
+const stateWithChanges = (state, candidates) => {
+  const clock = clockOf(copy);
+  return withChanges(state, [...new Set(candidates.map((c) => c.this).filter(Boolean))], { held: timersHeld, coursesOf: seatCoursesOf, courseAt: wire.courseAt, now: clock ? worldNow(clock) : NaN });
+};
 
 let verdictsTook = null; // G-late: the last verdicts' parts, ms, for the act check's log line
 /** R2's verdict on each candidate, on the copy as it is now (R8). */
 function verdicts(candidates) {
-  const t0 = performance.now(), kinds = heldKinds(), t1 = performance.now(), state = heldState(kinds), t2 = performance.now();
+  const t0 = performance.now(), kinds = heldKinds(), t1 = performance.now(), state = stateWithChanges(heldState(kinds), candidates), t2 = performance.now();
   const out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] } }));
   verdictsTook = { kinds: Math.round(t1 - t0), state: Math.round(t2 - t1), nodes: Object.keys(state.nodes).length, decide: Math.round(performance.now() - t2) };
   return out;
@@ -2798,7 +2812,9 @@ async function answer(req, conn = null) {
       }
       if (keep.length === 0) {
         trace.write({ k: 'send', seq: `local-${++stopped}`, ranked: candidates.length, cause: 'stopped-locally' });
-        return closing({ ok: false, code: 'stopped-locally', sent: false, dropped, basis: sequenceOf(basis) }, null, { age });
+        // #8184: a need the world itself meets in time: the act again once it is met.
+        const wait = dropped.map((d) => waitTry(d.detail, `${String(d.form ?? d.verb).replace(/^.*:/, '')}:${d.this}`)).find(Boolean);
+        return closing({ ok: false, code: 'stopped-locally', sent: false, dropped, ...(wait ? { try: wait } : {}), basis: sequenceOf(basis) }, null, { age });
       }
       // Each candidate on its own target (C10), else all on `target`; the first one's thing arguments in parameter 1.
       const target = Array.isArray(req.acts) ? keep.map((c) => c.this ?? '').join(' ') : req.target;
@@ -3073,7 +3089,9 @@ async function answer(req, conn = null) {
           const n = a?.backInS ?? (Number(/\bin (\d+) s\b/.exec(String(last.detail ?? ''))?.[1]) || null);
           return awayNext(n == null ? a : { ...a, backInS: n }, one.length ? `${verb}:${one[0]}` : String(r.verbs[0]));
         })() : null;
-        const more = { ...(h ? { held: h } : {}), ...(aboard && done ? { aboard } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
+        // #8184: refused on a state the world itself changes, the world's words say when it is met: the act again then.
+        const wait = refused && !away && last?.reason === 'field_differs' && one.length === 1 ? waitTry(last.detail, `${verb}:${one[0]}`) : null;
+        const more = { ...(wait ? { try: wait } : {}), ...(h ? { held: h } : {}), ...(aboard && done ? { aboard } : {}), ...(why && refused ? { why } : {}), ...(held || (refused && on && !on.atStop) ? { try: undefined } : {}), ...(placed ? { ...placed, ...(placed.why ? { try: undefined } : {}) } : {}),
           ...(away ? { try: away.try, ...(away.stop ? { stop: true, why: away.why } : {}) } : {}) };
         return { ...(Object.keys(more).length ? { receipt: { ...got.receipt, ...more } } : {}), ...hand };
       } : null, { now: !done });

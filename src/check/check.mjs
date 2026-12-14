@@ -12,6 +12,8 @@
 // - A candidate is `{verb, this, form, args}`: `verb` is what is sent; `this`, `form` and `args` say which form on
 //   which thing it means. A bare verb names no form and is never checked.
 
+import { deferred } from './changes.mjs';
+
 /** The declared bound: a copy confirmed current longer ago than this is not used to refuse. */
 export const CURRENT_MS = 1000;
 
@@ -73,6 +75,9 @@ export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS }) {
   const v = JSON.parse(decide(JSON.stringify({ kinds, act, state, asker })));
   delete v.read;
   if (v.verdict === 'no' && (v.reason === 'bad_input' || !seen.has(v.reason))) return { verdict: 'unknown', why: `not-seen:${v.reason}` };
+  // #8184: a field the world changes in time, refused with no time it changes (a timer set before this Soul came
+  // near is in no copy): the world's answer says when.
+  if (deferred(v, kinds[node.kind])) return { verdict: 'unknown', why: 'not-seen:changes-in-time' };
   return v;
 }
 
