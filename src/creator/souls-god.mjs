@@ -64,6 +64,8 @@
 //   souls-god.mjs weather [--kind clear|cloudy|rain|wind|fog|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1]
 //                         [--minutes 5..360]       the world's weather until then; E6's own weather resumes after
 //   souls-god.mjs sky --palette <name>           the sky's palette (today's names: clear-day, dusk, mars-desert, ...)
+//   souls-god.mjs ground --palette <name>        what the whole open ground is made of (grass, desert, snow, ...;
+//                                                souls#8148): one edit, undone by undo; areas keep their own cover
 //   souls-god.mjs strike <x,z | id>              lightning at a point (metres on the open ground) or on a place
 //   souls-god.mjs time <HH:MM | live>            the hour the page shows the sky at, for a staged scene; display only:
 //                                                world time, Souls' clocks and calendars never change
@@ -335,6 +337,7 @@ export const VERBS = [
   'find',
   'free',
   'furnish',
+  'ground',
   'held',
   'help',
   'history',
@@ -389,7 +392,7 @@ export const VERBS = [
 /** souls#6465: a scene's refusals and their fixes, with the rest. */
 const withScenes = () => Object.assign(FIX, SCENE_FIX);
 /** The world's verbs (#3695): the daemon makes their sets on the world node from its copy (`world.mjs`). */
-export const WORLD_VERBS = ['weather', 'sky', 'strike', 'land', 'time', 'expand', 'furnish', 'clone', 'select', 'arrival'];
+export const WORLD_VERBS = ['weather', 'sky', 'ground', 'strike', 'land', 'time', 'expand', 'furnish', 'clone', 'select', 'arrival'];
 /** A world verb by its words, made on the daemon's copy (#3728): a place by its shape (a road or an area, on the
  *  open ground it knows) and `move --by`; `move --at` is G1's move. */
 const SHAPES = ['--path', '--area', '--rect', '--circle', '--size'];
@@ -485,6 +488,9 @@ export const FIX = {
   'weather.minutes': '--minutes is 5 to 360 world minutes',
   'weather.nothing': 'give --kind, --clouds, --rain or --wind',
   'sky.palette-unknown': 'run sky with no palette for the list',
+  'ground.palette': 'ground --palette <name>, one of the names listed',
+  'ground.palette-unknown': 'run ground with no palette for the list',
+  'edit.ground-palette-unknown': 'ground --palette <name>, one of the names listed: the verb sets it on the open ground',
   'sky.sun-follows-time': 'leave out --sun: the sun follows world time',
   'time.form': 'time HH:MM (24-hour, e.g. 18:30) or time live',
   'time.never-stops': 'world time never stops or changes speed; time <HH:MM> stages the hour shown',
@@ -1078,7 +1084,7 @@ export function worldVerbOf(verb, words) {
   if (PART_VERBS.includes(verb)) return partVerbOf(verb, words);
   const args = [...words], out = { verb };
   const flags = {
-    weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], strike: ['at'], time: ['speed'],
+    weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], ground: ['palette'], strike: ['at'], time: ['speed'],
     land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds'],
     expand: [], furnish: ['style'],
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
