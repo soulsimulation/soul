@@ -84,6 +84,7 @@ before(async () => {
   writeFileSync(join(entries, 'body-humanoid.json'), readFileSync(join(KINDS, 'body/humanoid.json')));
   writeFileSync(join(entries, 'calendar-entry.json'), JSON.stringify(calendarEntry()));
   writeFileSync(join(entries, 'hall-lecture.json'), readFileSync(join(KINDS, 'hall/lecture.json')));
+  writeFileSync(join(entries, 'chess-table.json'), readFileSync(join(KINDS, 'games/chess_table.json'))); // a place a plain join takes (souls#8136)
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '1', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   const soulToken = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n')[0];
@@ -152,24 +153,27 @@ test('souls#6483: one programme file posts one block whatson shows; an activity 
   const speak = cli(SOULS, soulHome, ['join', ids.s, 'speaker']);
   assert.equal(speak.ok, true, JSON.stringify(speak));
   const under = await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.placeId === ids.s), 60_000);
-  assert.deepEqual(under, { placeId: ids.s, place: 'South lectern', phase: 'on', started: true, join: `join ${ids.s}` });
+  assert.deepEqual(under, { placeId: ids.s, place: 'South lectern', phase: 'on', started: true, joined: true }, 'this Soul holds its lectern: no join to send');
 });
 
-test('souls#8136: an event two minutes off at a lectern gives its join as the next command, and that join is taken before it starts', async () => {
+test('souls#8136: an event two minutes off at a chess table gives its join as the next command, and that join is taken before it starts', async () => {
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
-  const placed = cli(GOD, godHome, ['place', 'eden:hall_lecture', '--in', ground.id, '--at', '-12,0,12', '--title', 'East lectern']);
+  const placed = cli(GOD, godHome, ['place', 'eden:chess_table', '--in', ground.id, '--at', '-12,0,12', '--title', 'East table']);
   assert.equal(placed.ok, true, JSON.stringify(placed));
-  const east = await waitFor(() => cli(GOD, godHome, ['describe']).nodes.find((x) => x.name === 'East lectern')?.id);
+  const east = await waitFor(() => cli(GOD, godHome, ['describe']).nodes.find((x) => x.name === 'East table')?.id);
+  assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
+  await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
   const held = cli(SOULS, soulHome, ['whatson']).on.find((r) => r.started)?.placeId;
   if (held) assert.equal(cli(SOULS, soulHome, ['leave', held]).ok, true);
-  const posted = cli(GOD, godHome, ['event', east, 'A short talk', '--when', `${(await request(daemons[0].socket, { op: 'status' })).worldUs + 120_000_000}us`, '--for', '4']);
+  const posted = cli(GOD, godHome, ['event', east, 'A short game', '--when', `${(await request(daemons[0].socket, { op: 'status' })).worldUs + 120_000_000}us`, '--for', '4']);
   assert.equal(posted.ok, true, JSON.stringify(posted));
-  const row = await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.title === 'A short talk'), 20_000);
+  const row = await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.title === 'A short game'), 20_000);
   assert.deepEqual([row.phase, row.join], ['soon', `join ${east}`]);
   const joined = cli(SOULS, soulHome, ['join', east]);
   assert.equal(joined.ok, true, JSON.stringify(joined));
-  const after = await waitFor(() => { const r = cli(SOULS, soulHome, ['whatson']).on.find((x) => x.title === 'A short talk'); return r && !r.join ? r : null; }, 20_000);
-  assert.equal(after.phase, 'soon', 'joined before it starts; its row gives no second join');
+  const after = await waitFor(() => { const r = cli(SOULS, soulHome, ['whatson']).on.find((x) => x.title === 'A short game'); return r?.joined ? r : null; }, 20_000);
+  assert.deepEqual([after.phase, after.join], ['soon', undefined], 'joined before it starts; its row gives no second join');
+  assert.match(cli(SOULS, soulHome, ['whatson']).next, /^look   \(you are at East table already; to go: leave /);
 });
 
 test('souls#7159: a calendar item followed as a wake rule wakes the Soul at its start, through the wake queue', async () => {

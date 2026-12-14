@@ -898,13 +898,13 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
 /**
  * souls#8136: what a plain `join <id>` does now, for a calendar item's place: a function of an id, `now` when the plan
  * `join` itself makes (`joinPlan`, with its own options) takes a place, `later` when that plan's form is refused by the
- * thing's present state (`applies`: the rules' definite no), null when nothing there can be joined (a room), no place is
- * free or this Soul holds one.
+ * thing's present state (`applies`: the rules' definite no), `held` when this Soul holds a place there
+ * already, null when nothing there can be joined (a room) or no place is free.
  */
 export function joinsIn(rows, options) {
   return (id) => {
     const plan = joinPlan(rows, { activity: id }, options);
-    if (plan.code) return null;
+    if (plan.code) return plan.code === 'already-joined' ? 'held' : null;
     return plan.form && options.applies?.(id, plan.form) === false ? 'later' : 'now';
   };
 }

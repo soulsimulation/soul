@@ -228,11 +228,13 @@ test('souls#8136: a single event at a thing Souls can join gives its join, and t
   assert.equal(danceRow({ start: -1 })().next, JOIN, 'on now: the bare command');
 });
 
-test('souls#8136: an event at a place that cannot be joined, or where this Soul has its place, keeps its row and next', () => {
-  for (const read of [danceRow({ place: 2 }), danceRow({ floor: [['eden:dancer', 40, 10]] })]) {
-    const { row, next } = read();
-    assert.deepEqual([row.join, row.joinAtStart], [undefined, undefined]);
-    assert.equal(next, COMING);
+test('souls#8136: an event at a place that cannot be joined keeps its row and next; one where this Soul has its place says so', () => {
+  const room = danceRow({ place: 2 })();
+  assert.deepEqual([room.row.join, room.row.joinAtStart, room.row.joined, room.next], [undefined, undefined, undefined, COMING]);
+  for (const start of [2, -1]) {
+    const there = danceRow({ start, floor: [['eden:dancer', 40, 10]] })();
+    assert.deepEqual([there.row.join, there.row.joinAtStart, there.row.joined], [undefined, undefined, true]);
+    assert.equal(there.next, `look   (you are at dance_hall 40 already; to go: leave ${text(40)})`, 'never a join that answers already-joined');
   }
 });
 

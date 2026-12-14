@@ -238,7 +238,8 @@ export const JOIN_AHEAD_MIN = 15;
 export function nextOf(out) {
   const now = out.programmes?.find((p) => p.now?.join)?.now.join ?? out.on.find((r) => r.phase === 'on' && r.join)?.join;
   if (now) return now;
-  const r = out.on.find((x) => x.join ?? x.joinAtStart);
+  const r = out.on.find((x) => x.join ?? x.joinAtStart), held = out.on.find((x) => x.joined);
+  if (held && !r) return `look   (you are at ${held.place} already; to go: leave ${held.placeId})`;
   if (!r) return 'calendar interest <id>   (say you will come)';
   const minutes = `in ${r.startsInMinutes} ${r.startsInMinutes === 1 ? 'minute' : 'minutes'}`;
   if (r.join && r.startsInMinutes <= JOIN_AHEAD_MIN) return `${r.join}   (it starts ${minutes}; you can join now)`;
@@ -296,7 +297,8 @@ export function programmeBlock(item, parts, { led = new Set(), hours = 3 } = {})
  * in the world (`led`: the things whose lead role is held, by id); and who is where (bodies grouped by the place they
  * are in, from the copy). `calendar`: every posted item not over, and the blank notices one could post on.
  * souls#8136: `joins(place id)` (`joinsIn`): an item whose place takes a joiner `now` gives that `join`; one that takes
- * it only `later` gives it as `joinAtStart` while the item has not started; any other row is as it was.
+ * it only `later` gives it as `joinAtStart` while the item has not started; one where this Soul holds a place already
+ * says `joined`; any other row is as it was.
  */
 export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = new Set(), joins = () => null }) {
   const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs }));
@@ -309,6 +311,7 @@ export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = n
   for (const r of on) {
     const when = r.placeId ? joins(r.placeId) : null;
     if (when === 'now') r.join = `join ${r.placeId}`;
+    else if (when === 'held') r.joined = true;
     else if (when === 'later' && r.phase === 'soon') r.joinAtStart = `join ${r.placeId}`;
   }
   // An activity whose lead role is held is on now, with or without an item: one row for each such thing no item on now
@@ -316,7 +319,7 @@ export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = n
   const named = new Set([...on, ...[...groupsOf.values()].flat()].filter((r) => r.phase === 'on').map((r) => r.placeId));
   for (const id of [...led].sort()) {
     if (named.has(id) || !rows.has(id)) continue;
-    on.unshift({ placeId: id, place: rows.get(id).name, phase: 'on', started: true, join: `join ${id}` });
+    on.unshift({ placeId: id, place: rows.get(id).name, phase: 'on', started: true, ...(joins(id) === 'held' ? { joined: true } : { join: `join ${id}` }) });
   }
   const groups = new Map();
   for (const r of rows.values()) {
