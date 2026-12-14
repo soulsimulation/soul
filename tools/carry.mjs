@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Files this client carries from soulsimulation/soulsimulation byte for byte (souls#7307): the entry format, the placement
-// words it reads and the activity writer, which `god define-activity` runs to turn a short activity file into the
+// words it reads, the ground's palettes (souls#8148) and the activity writer, which `god define-activity` runs to turn a short activity file into the
 // record it defines. They are kept at the same paths here, so what they read (`../lib/is-main.mjs`, the placements)
 // is found at the same place; the served client carries them too (served/build.mjs `payloadFiles`).
 //
@@ -15,7 +15,8 @@ import { dirname, join, resolve } from 'node:path';
 import { isMain } from './lib/is-main.mjs';
 import { KIT, ROOT } from './kit.mjs';
 
-export const CARRIED = ['tools/entry/format.mjs', 'tools/entry/activity.mjs', 'packages/form-rules/placements.json'];
+// souls#8148: the ground's palettes, the one list the world checks `ground --palette` by and the page draws.
+export const CARRIED = ['tools/entry/format.mjs', 'tools/entry/activity.mjs', 'packages/form-rules/placements.json', 'content/ground/palettes.json'];
 export const RECORD = join(ROOT, 'tools/entry/carried.json');
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 
