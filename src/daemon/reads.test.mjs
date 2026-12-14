@@ -150,3 +150,26 @@ test('souls#7175: a place drawn as an area stands at its outline\'s middle for "
   assert.deepEqual(spotOf(rows, 'bench'), [42_000_000, 0, 12_000_000]);
   assert.equal(spotOf(rows, 'nothing'), undefined);
 });
+
+// soulsimulation/soulsimulation#8261: the reads' `in` names the room a body stands in, as `find` and `look` do (#8203).
+// Dot stood in a house's kitchen: a kind list and a catalog's nearest said only the house and what that is in.
+test('#8261: a kind list and a catalog\'s nearest name the room a body stands in, ahead of its building', () => {
+  const house = [{ id: 'h1', name: 'eden-house-1-kitchen', scale: 'building', by: 'tree' }, { id: 'pl', name: 'place-eden-housing', scale: 'region', by: 'tree' }];
+  const room = (id, name, outline) => Object.defineProperty({ id, name, kind: 'eden:room', scale: 'place', parent: 'f', path: ['eden-house-1-kitchen', 'floor 853'], up: house, children: 0, pos: [0, 0, 0] }, 'outline', { value: outline });
+  const rows = new Map([
+    { id: 'pl', name: 'place-eden-housing', kind: 'eden:place', scale: 'region', parent: null, path: [], children: 1 },
+    { id: 'h1', name: 'eden-house-1-kitchen', kind: 'eden:house', scale: 'building', parent: 'pl', path: ['place-eden-housing'], up: house.slice(1), children: 1 },
+    { id: 'f', name: 'floor 853', kind: 'eden:floor', parent: 'h1', path: ['place-eden-housing', 'eden-house-1-kitchen'], up: house, children: 4 },
+    room('kit', 'Kitchen', [[0, 0], [4000, 0], [4000, 4000], [0, 4000]]),
+    room('cls', 'Classroom', [[5000, 0], [9000, 0], [9000, 4000], [5000, 4000]]),
+    { id: 'dot', name: 'Dot', kind: 'souls:body', scale: 'soul', soul: 'soul-dot', parent: 'f', path: ['eden-house-1-kitchen', 'floor 853'], up: house, children: 0, pos: [2_000_000, 0, 2_000_000] },
+    { id: 'pan', name: 'pan', kind: 'eden:pan', scale: 'thing', parent: 'f', path: ['eden-house-1-kitchen', 'floor 853'], up: house, children: 0, pos: [7_000_000, 0, 2_000_000] },
+  ].map((r) => [r.id, r]));
+  const kitchen = 'Kitchen, eden-house-1-kitchen, place-eden-housing';
+  assert.equal(query(rows, [{ kind: 'souls:body' }]).answers[0].found[0].in, kitchen, 'a kind list');
+  assert.equal(catalog(rows, {}, { me: 'pan' }).kinds.find((k) => k.kind === 'souls:body').nearest.in, kitchen, 'a catalog\'s nearest');
+  assert.equal(query(rows, [{ kind: 'eden:pan' }]).answers[0].found[0].in, 'Classroom, eden-house-1-kitchen, place-eden-housing', 'a thing set down, the same');
+  // Outside every room's outline (a landing), the building as before.
+  const landing = new Map(rows).set('dot', { ...rows.get('dot'), pos: [2_000_000, 0, 9_000_000] });
+  assert.equal(query(landing, [{ kind: 'souls:body' }]).answers[0].found[0].in, 'eden-house-1-kitchen, place-eden-housing');
+});
