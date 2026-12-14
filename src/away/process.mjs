@@ -18,11 +18,44 @@ function adopt(home, record, started) {
   record.started = started;
   try { const now = childRecord(home); if (now?.pid === record.pid && now.turnId === record.turnId && !Number.isFinite(now.started)) writeFileSync(recordFile(home), JSON.stringify({ ...now, started }), { mode: 0o600 }); } catch { /* checked from the next read */ }
 }
-function windowsTree(home, record, exec) {
-  // Only process relationships and start times are read, never command lines, accounts or environment variables.
-  const query = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,@{n=\'Started\';e={if ($_.CreationDate) { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }}} | ConvertTo-Json -Compress';
-  const raw = JSON.parse(String(exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', windowsHide: true }) || '[]'));
-  const rows = (Array.isArray(raw) ? raw : [raw]).map((r) => ({ pid: Number(r?.ProcessId), parent: Number(r?.ParentProcessId), started: r?.Started == null ? NaN : Number(r.Started) }));
+/**
+ * soul#316: Windows' process table, one PowerShell read: `[{pid, parent, started, rssBytes, daemon}]`. `started` is the
+ * process's creation time in ms (NaN when Windows gives none); `daemon` is a Souls daemon's command line (`node.exe`,
+ * `daemon.mjs --home … --soul …`) and empty for every other process: no other command line, account or environment
+ * variable is read out. WQL through .NET's `[wmisearcher]` and no cmdlet, so PowerShell looks up no module to run it:
+ * on the Windows runner `Get-CimInstance` took 21 to 27 s a read with PATH and the home alone (as a test runs the client)
+ * and 0.3 to 4.6 s with a session's variables; this read takes 0.3 s with either. It is written as UTF-8, so a home
+ * under a name with accents reads back as it is.
+ */
+const TABLE = [
+  'try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch {}',
+  '$t = [char]9; $o = [Text.StringBuilder]::new()',
+  "foreach ($p in ([wmisearcher]'SELECT ProcessId,ParentProcessId,CreationDate,WorkingSetSize,Name,CommandLine FROM Win32_Process').Get()) {",
+  "$s = ''; if ($p.CreationDate) { $s = ([DateTimeOffset][Management.ManagementDateTimeConverter]::ToDateTime($p.CreationDate)).ToUnixTimeMilliseconds() }",
+  "$c = ''; if ($p.Name -eq 'node.exe' -and $p.CommandLine -match 'daemon.mjs.+--home.+--soul') { $c = $p.CommandLine }",
+  '[void]$o.Append([string]$p.ProcessId + $t + $p.ParentProcessId + $t + $s + $t + $p.WorkingSetSize + $t + $c + [char]10) }',
+  '[Console]::Out.Write($o.ToString())',
+].join('; ').replaceAll('{; ', '{ ').replaceAll('; }', ' }');
+export function windowsTable(exec = execFileSync) {
+  const text = String(exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', TABLE], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 << 20 }) ?? '');
+  return text.split(/\r?\n/).flatMap((line) => {
+    const [pid, parent, started, rss, ...daemon] = line.split('\t');
+    return /^\d+$/.test(pid ?? '') ? [{ pid: Number(pid), parent: Number(parent), started: started ? Number(started) : NaN, rssBytes: Number(rss) || null, daemon: daemon.join('\t') }] : [];
+  });
+}
+/** soul#316: the table read once for everything one command asks (the daemons, an away turn's tree): its rows, or its
+ * error, again on each later call. A wait that watches processes end reads afresh instead (`stopOwnedChild`). */
+export function sharedTable(exec = execFileSync) {
+  let got;
+  return () => {
+    got ??= (() => { try { return { rows: windowsTable(exec) }; } catch (e) { return { error: e }; } })();
+    if (got.error) throw got.error;
+    return got.rows;
+  };
+}
+function windowsTree(home, record, exec, table) {
+  // Only process relationships and start times are used here, never command lines, accounts or environment variables.
+  const rows = table ? table() : windowsTable(exec);
   const leader = rows.find((r) => r.pid === record.pid), legacy = !Number.isFinite(record.started);
   if (legacy) adopt(home, record, leader?.started);
   // A live process at the pid that is not the leader means the leader is gone and its pid is someone else's: nothing is ours.
@@ -46,21 +79,28 @@ function owned(home, child, platform, kill, exec) {
   if (!Number.isFinite(child.started)) { adopt(home, child, started); return true; }
   return !Number.isFinite(started) || ours(started, child, 'posix');
 }
-const treeAlive = (home, child, platform, kill, exec) => (platform !== 'win32' ? exists(-child.pid, kill) : windowsTree(home, child, exec).some((pid) => exists(pid, kill)));
-export function childAlive(home, { platform = process.platform, kill = process.kill, exec = execFileSync } = {}) {
+const treeAlive = (home, child, platform, kill, exec, table) => (platform !== 'win32' ? exists(-child.pid, kill) : windowsTree(home, child, exec, table).some((pid) => exists(pid, kill)));
+/** `table`: a command's shared read (`sharedTable`), else Windows' table is read here. */
+export function childAlive(home, { platform = process.platform, kill = process.kill, exec = execFileSync, table } = {}) {
   const child = childRecord(home);
-  return owned(home, child, platform, kill, exec) && treeAlive(home, child, platform, kill, exec);
+  return owned(home, child, platform, kill, exec) && treeAlive(home, child, platform, kill, exec, table);
 }
 export async function stopOwnedChild(home, options = {}) {
   const { platform = process.platform, kill = process.kill, exec = execFileSync, waitMs = 2000 } = options;
   const child = childRecord(home); if (!child) return true;
   // The leader's identity is read once: a reused pid is treated as already gone, and nothing is killed.
-  const mine = owned(home, child, platform, kill, exec), isAlive = () => mine && treeAlive(home, child, platform, kill, exec);
+  const mine = owned(home, child, platform, kill, exec);
+  // soul#316: on Windows the tree is read (a PowerShell each time) at the start and once after each wait, so a process
+  // it started meanwhile is seen; between those, its processes are watched by pid.
+  let tree = null;
+  const pids = () => (tree ??= windowsTree(home, child, exec));
+  const isAlive = () => mine && (platform !== 'win32' ? exists(-child.pid, kill) : pids().some((pid) => exists(pid, kill)));
+  const afresh = () => { tree = null; return isAlive(); };
   const signal = (force) => {
     if (platform !== 'win32') { try { kill(-child.pid, force ? 'SIGKILL' : 'SIGTERM'); } catch (e) { if (e.code !== 'ESRCH') throw e; } }
     else {
       // Query descendants even if the leader is gone, then stop every surviving branch with taskkill's tree flag.
-      for (const pid of windowsTree(home, child, exec).reverse()) if (exists(pid, kill)) {
+      for (const pid of [...pids()].reverse()) if (exists(pid, kill)) {
         try { exec('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); }
         catch { if (exists(pid, kill)) throw Object.assign(new Error('The away process tree could not be stopped.'), { code: 'away-child-still-running' }); }
       }
@@ -70,10 +110,10 @@ export async function stopOwnedChild(home, options = {}) {
     signal(false);
     const until = Date.now() + waitMs;
     while (isAlive() && Date.now() < until) await new Promise((r) => setTimeout(r, 10));
-    if (isAlive()) signal(true);
+    if (afresh()) signal(true);
     const killedUntil = Date.now() + 2000;
     while (isAlive() && Date.now() < killedUntil) await new Promise((r) => setTimeout(r, 10));
-    if (isAlive()) return false;
+    if (afresh()) return false;
   }
   // Never delete a later runner's record.
   if (childRecord(home)?.turnId === child.turnId) try { unlinkSync(recordFile(home)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
