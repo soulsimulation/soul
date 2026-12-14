@@ -119,10 +119,6 @@ jobs:
       - name: The seat's privacy on Windows (souls#6347)
         timeout-minutes: 3
         run: node tools/test.mjs src/home/seat-private.test.mjs
-      - name: Probe (temporary, soul#316)
-        continue-on-error: true
-        timeout-minutes: 10
-        run: node tools/probe-316.mjs
       - name: Tests that start no world program
         timeout-minutes: 8
         run: npm run check
