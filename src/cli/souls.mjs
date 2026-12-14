@@ -741,13 +741,17 @@ export function severalOf(home, soul) {
   if (rows.length < 2) return null;
   const me = rows.find((r) => r.id === soul), shared = (n) => rows.filter((r) => r.name?.toLowerCase() === n.toLowerCase()).length > 1;
   const word = me?.name && !shared(me.name) ? (/\s/.test(me.name) ? JSON.stringify(me.name) : me.name) : soul;
-  return { names: rows.map((r) => r.name ?? r.id), word, login: hasAccount(home) };
+  const first = rows.find((r) => r.default);
+  return { names: rows.map((r) => r.name ?? r.id), word, login: hasAccount(home), ...(first ? { first: first.name ?? first.id } : {}) };
 }
 /** souls#6418: the line a pairing's answer starts with once the home holds several Souls. */
-function severalLine({ names, word, login }, name) {
-  const p = commandPrefix();
-  return `This computer has ${names.length} Souls now (${names.join(', ')}): every command needs --soul and the Soul's name, in this chat and ` +
-    `in every other chat on this computer; this chat runs ${name || word}, so add --soul ${word} to each.` +
+// soulsimulation#8102: with a default (pairing makes the first Soul one), commands with no name keep going to it.
+function severalLine({ names, word, login, first }, name) {
+  const p = commandPrefix(), me = name || word;
+  return `This computer has ${names.length} Souls now (${names.join(', ')}): ` +
+    (!first ? `every command needs --soul and the Soul's name, in this chat and in every other chat on this computer; this chat runs ${me}, so add --soul ${word} to each.`
+      : first === me ? `this chat runs ${me}, the default: commands with no --soul go to it; the others need --soul and their name.`
+        : `this chat runs ${me}, so add --soul ${word} to each of its commands; commands with no --soul keep going to ${first}, the default.`) +
     (names.length > 3 ? ` For several at once, \`${p} help director --soul ${word}\` teaches cast up.` : '') +
     (login ? '' : ` \`${p} help account --soul ${word}\` says how a login makes the next Soul with no card.`);
 }

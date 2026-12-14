@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { request } from '../daemon/client.mjs';
-import { CREDENTIALS, Refused, runtimeOf, seatIsPrivate } from '../home/home.mjs';
+import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate } from '../home/home.mjs';
 import { pairAddress, worldNameOf } from '../pair/address.mjs';
 import { localId } from '../pair/pair.mjs';
 import { writeGuide } from '../home/guide.mjs';
@@ -146,6 +146,7 @@ export async function accountPair(home, named, url, { as, move = false, fresh = 
   const b = await post(address, '/v1/agent/account/pair', { world: address.world, ...(fresh ? { new: true } : { soul: row.id }), move, idempotencyKey: pending.idempotencyKey }, a.token, send);
   if (!/^soul-[0-9a-f]{32}-\d+$/.test(b.grant) || typeof b.token !== 'string' || !b.token.startsWith(`${b.grant}.`)) fail('pair-answer', 'invalid Soul credential answer');
   const soul = localId(b.grant), creds = read(home, CREDENTIALS), config = read(home, 'config.json');
+  firstStaysDefault(home, config, soul); // soulsimulation/soulsimulation#8102: written with config below
   creds.souls = { ...creds.souls, [soul]: { ...creds.souls?.[soul], [address.world]: { token: b.token } } }; put(home, CREDENTIALS, creds);
   const worldName = await worldNameOf(address.directory, address.world, { get });
   config.worlds = { ...config.worlds, [address.world]: { ...config.worlds?.[address.world], url: address.url, gateway: address.gateway, ...(worldName ? { name: worldName } : {}) } };

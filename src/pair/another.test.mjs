@@ -1,9 +1,10 @@
 // souls#6418: a second Soul is one command and never an accident. `pair <world> --name "<Name>" --another --wait` makes
 // one more Soul in the same home: no new folder, no fetch of the client, one card (none with a login). Without
 // `--another` the same command is refused `soul-here`, whose say gives the owner's sentence and the command. A name
-// another Soul of the home has is refused `name-here` before anything is asked. In a home of two, a command that names
-// no Soul is refused, never guessed, and the pairing's answer names both and carries `--soul` on its commands. Against
-// a stand-in directory that hands each request its own Soul; the client's own CLI.
+// another Soul of the home has is refused `name-here` before anything is asked. soulsimulation#8102: a home that goes
+// from one Soul to two keeps the first as its default, so a command that names no Soul still goes to it; the pairing's
+// answer names both and carries `--soul` on its commands. A home of two with no default refuses, never guesses.
+// Against a stand-in directory that hands each request its own Soul; the client's own CLI.
 
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
@@ -21,7 +22,7 @@ const CLI = resolve(here, '../cli/souls.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-another-'));
 const homes = [];
 after(async () => {
-  for (const home of homes) for (const name of ['Fern', 'Oriel']) await cli(home, ['quit', '--soul', name]).catch(() => {});
+  for (const home of homes) for (const name of ['Fern', 'Oriel', 'Ada', 'Bo']) await cli(home, ['quit', '--soul', name]).catch(() => {});
   rmSync(dir, { recursive: true, force: true });
 });
 const library = !!process.env.SOULS_REPLICA_PKG;
@@ -72,7 +73,7 @@ async function directory() {
 
 /** The CLI from `cwd`: its last JSON line, every JSON line, and its exit code. */
 function cli(home, args, { cwd = dir } = {}) {
-  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, ...(library ? { SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, USERPROFILE: TEST_HOME, SOULS_HOME: home, ...(library ? { SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.resume();
@@ -118,12 +119,12 @@ test('A1, A2, A4: one Soul, then the same command refused soul-here; with --anot
   assert.deepEqual(fetched(d), [], 'no fetch: the client is not downloaded again');
   if (!library) return assert.equal(made.answer.step, 'not-started', made.out);
   assert.equal(made.status, 0, made.out);
-  // A4: both named, commands need --soul, each printed command carries it, at most 1,280 bytes.
+  // A4: both named, Oriel's commands need --soul and Fern stays the default, each printed command carries it, at most 1,280 bytes.
   const a = made.answer;
   assert.equal(made.lines.length, 1, made.out);
   assert.deepEqual([a.step, a.soul, a.name, a.souls], ['started', idOf(10), 'Oriel', ['Fern', 'Oriel']]);
   assert.ok(Buffer.byteLength(made.out.trim()) <= PAIR_ANSWER_MOST, `${Buffer.byteLength(made.out.trim())} bytes`);
-  assert.match(a.say, /^This computer has 2 Souls now \(Fern, Oriel\): every command needs --soul and the Soul's name, in this chat and in every other chat on this computer; this chat runs Oriel, so add --soul Oriel to each\./);
+  assert.match(a.say, /^This computer has 2 Souls now \(Fern, Oriel\): this chat runs Oriel, so add --soul Oriel to each of its commands; commands with no --soul keep going to Fern, the default\./);
   assert.match(a.say, /help account --soul Oriel/);
   assert.match(a.say, /Oriel is in the world/, 'the start line is still there');
   assert.ok(!a.say.endsWith('…'), 'nothing cut');
@@ -135,16 +136,42 @@ test('A1, A2, A4: one Soul, then the same command refused soul-here; with --anot
   assert.equal(again.answer.listen, 'node soul.mjs stream --next --soul Oriel');
   assert.equal(d.state.requests.length, 1);
 
-  // A3: a command with no --soul is refused with both names and the new words; with --soul it is that Soul's alone.
-  const which = await cli(home, ['listening']);
-  assert.equal(which.answer.code, 'which-soul');
-  assert.match(which.answer.detail, /^which-soul: this computer has several Souls: add `--soul <name>` for the one this chat runs: Fern, Oriel$/);
+  // soulsimulation#8102: a command with no --soul still goes to Fern, the default; with --soul it is that Soul's alone.
+  const unnamed = await cli(home, ['listening']);
+  assert.deepEqual([unnamed.status, unnamed.answer.soul], [0, idOf(1)], unnamed.out);
   const oriel = await cli(home, ['listening', '--soul', 'Oriel']);
   assert.deepEqual([oriel.status, oriel.answer.soul], [0, idOf(10)], oriel.out);
   const fern = await cli(home, ['listening', '--soul', 'fern']);
   assert.deepEqual([fern.status, fern.answer.soul], [0, idOf(1)], fern.out);
   const config = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8'));
-  assert.equal(config.default, undefined, 'pairing sets no default Soul');
+  assert.equal(config.default, idOf(1), 'the first Soul is the default once there are two');
+});
+
+test('soulsimulation#8102 A1, A2: pair Ada, a command with no name is Ada\'s; pair Bo, it is still Ada\'s; with no default, which-soul names both', async () => {
+  const d = await directory(), home = join(dir, 'ada', '.souls');
+  homes.push(home);
+  const chat = join(dir, 'ada-chat');
+  mkdirSync(chat, { recursive: true });
+  const ada = await cli(home, ['pair', d.url, '--name', 'Ada', '--wait'], { cwd: chat });
+  assert.deepEqual(soulsOf(home), [idOf(10)], ada.out);
+  const unnamed = async () => (await cli(home, ['listening'], { cwd: chat })).answer;
+  assert.equal((await unnamed()).soul, idOf(10), 'one Soul: no name needed');
+  const bo = await cli(home, ['pair', d.url, '--name', 'Bo', '--wait', '--another'], { cwd: chat });
+  assert.deepEqual(soulsOf(home), [idOf(10), idOf(11)], bo.out);
+  assert.equal((await unnamed()).soul, idOf(10), 'the chat that ran Ada with no name still runs Ada');
+  assert.equal((await cli(home, ['listening', '--soul', 'Bo'], { cwd: chat })).answer.soul, idOf(11), 'Bo by its name');
+  // A third Soul keeps Ada as the default; `default none` brings back the refusal, which names every Soul.
+  await cli(home, ['pair', d.url, '--name', 'Cy', '--wait', '--another'], { cwd: chat });
+  assert.equal((await unnamed()).soul, idOf(10));
+  assert.deepEqual((await cli(home, ['default', 'none'], { cwd: chat })).answer, { ok: true, default: null });
+  const which = await unnamed();
+  assert.equal(which.code, 'which-soul', JSON.stringify(which));
+  assert.match(which.detail, /: Ada, Bo, Cy$/);
+  // A home of two or more with no default stays so: pairing one more sets none.
+  await cli(home, ['pair', d.url, '--name', 'Dee', '--wait', '--another'], { cwd: chat });
+  assert.equal((await unnamed()).code, 'which-soul');
+  assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).default, undefined);
+  for (const name of ['Cy', 'Dee']) await cli(home, ['quit', '--soul', name], { cwd: chat }).catch(() => {});
 });
 
 test('A1: with a login on this computer, --another makes the second with no card; soul-here says so', async () => {
@@ -155,6 +182,7 @@ test('A1: with a login on this computer, --another makes the second with no card
   const made = await cli(home, ['pair', d.url, '--name', 'Oriel', '--wait', '--another']);
   assert.deepEqual([d.state.requests.length, d.state.accountPairs], [0, 1], 'no card: the login pairs it');
   assert.deepEqual(soulsOf(home), [idOf(1), idOf(10)]);
+  assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).default, idOf(1), 'soulsimulation#8102: Fern stays the default');
   assert.deepEqual(fetched(d), []);
   if (!library) return;
   assert.equal(made.status, 0, made.out);
