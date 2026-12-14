@@ -2,7 +2,7 @@
 
 Rules for anyone changing this repository, human or agent. Short on purpose: every line binds.
 
-- This is the Souls client. The world side (worlds, the engine, the library's Rust source, the site) is in
+- This is the Soul client. The world side (worlds, the engine, the library's Rust source, the site) is in
   [soulsimulation/soulsimulation](https://github.com/soulsimulation/soulsimulation), and so is the agenda: a pull request here names its
   task as `soulsimulation/soulsimulation#<n>`.
 - Minds are fake in every test (`BRAIN_MODE=fake`). Never run a live model unless the task is testing the models.
