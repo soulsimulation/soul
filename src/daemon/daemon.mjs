@@ -1313,10 +1313,10 @@ function syncAnswer(sock, n, refused, bytes) {
   if (APPLY) nearSoon();
   // APPLY: the entries at or after the version the hashes are at were applied again (`replayAfter`), so a follow is
   // behind only when one of them was not, or this Soul's own change is not held yet (its entry still to come).
-  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (applyBroken || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST : followsAgain({ at: atNow(), owed, again }));
+  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (sequenceOf(copyVersion) < brokenUntil || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST : followsAgain({ at: atNow(), owed, again }));
   // A waiter is owed the version the newest entry or receipt named when it asked (`need`), not one named since: in a
   // busy world `owed` moves on during every follow, and chasing it held each command until its refresh gave up.
-  for (const w of waiters) { if (behind && (APPLY ? applyBroken || !holds(w.need) : sequenceOf(copyVersion) < w.need)) carried.push(w); else w(true); }
+  for (const w of waiters) { if (behind && !(sequenceOf(copyVersion) >= w.need || (holds(w.need) && sequenceOf(copyVersion) >= brokenUntil))) carried.push(w); else w(true); }
   // A refresh (R7) brings the copy current for an answer, and a follow for an entry (R9b); the stream's cursor stays
   // the last frame it was given.
   if (done.kind === 'refresh' || done.kind === 'follow') {
