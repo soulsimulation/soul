@@ -195,7 +195,7 @@ export function table(r) {
     '|---|---|---|---|---|---|---|---|---|', ...rows].join('\n');
 }
 
-export async function run({ dir, souls, template = 'worlds/templates/eden-district.json', counts = [1, 5, 10], repeats = 2, minuteMs = 60_000, idleMs = null, busyMost = Infinity, whole = false, log = console.log }) {
+export async function run({ dir, souls, template = 'worlds/templates/eden-district.json', counts = [1, 5, 10], repeats = 2, minuteMs = 60_000, idleMs = null, busyMost = Infinity, whole = false, arms = null, log = console.log }) {
   dir = resolve(dir);
   mkdirSync(dir, { recursive: true });
   const W = await import(pathToFileURL(join(souls, 'tools/playtest/arena/new-engine/world.mjs')).href);
@@ -209,7 +209,13 @@ export async function run({ dir, souls, template = 'worlds/templates/eden-distri
     for (const id of ids) await command(h, ['act', 'life:join', '--wait', '--soul', id]);
     log(`${ids.length} Souls in one home`);
     const samples = [];
-    for (let r = 0; r < repeats; r++) for (const n of counts) samples.push({ repeat: r + 1, ...(await sample(h, ids, n, minuteMs, log, busyMost, idleMs, whole)) });
+    // `arms`: each repeat measures each in turn with the same Souls where they stand (how many a Soul has near it
+    // decides what the world sends it, and differs between worlds): every daemon is started anew with the arm's word.
+    for (let r = 0; r < repeats; r++) for (const n of counts) for (const arm of arms ?? [null]) {
+      if (arm !== null) h.env.SOULS_APPLY_ENTRIES = arm;
+      if (arm !== null) log(`arm ${arm}, repeat ${r + 1}`);
+      samples.push({ repeat: r + 1, apply: (arm ?? process.env.SOULS_APPLY_ENTRIES) !== '0', ...(await sample(h, ids, n, minuteMs, log, busyMost, idleMs, whole)) });
+    }
     return { date: new Date().toISOString().slice(0, 10), template, counts, repeats, minuteMs, apply: process.env.SOULS_APPLY_ENTRIES !== '0', busyMost: Number.isFinite(busyMost) ? busyMost : null, runMs: Date.now() - t0,
       note: 'how quiet the machine was is for the run to say', samples };
   } finally {
@@ -223,13 +229,13 @@ if (isMain(import.meta.url)) {
   const souls = opt('souls') ?? process.env.SOULS_CHECKOUT;
   if (argv[0] === 'table' && argv[1]) { console.log(table(JSON.parse(readFileSync(argv[1], 'utf8')))); process.exit(0); }
   if (argv[0] !== 'run' || !opt('dir') || !souls) {
-    console.error('usage: node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout> [--template <json>] [--counts 1,5,10] [--repeats 2] [--minute 60] [--idle <s>] [--busy <k>] [--whole] [--out <result.json>]');
+    console.error('usage: node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout> [--template <json>] [--counts 1,5,10] [--repeats 2] [--minute 60] [--idle <s>] [--busy <k>] [--whole] [--arms 0,1] [--out <result.json>]');
     process.exit(2);
   }
   const result = await run({ dir: opt('dir'), souls: resolve(souls), template: opt('template'), counts: opt('counts')?.split(',').map(Number),
     repeats: opt('repeats') ? Number(opt('repeats')) : undefined, minuteMs: opt('minute') ? Number(opt('minute')) * 1000 : undefined,
     idleMs: opt('idle') ? Number(opt('idle')) * 1000 : undefined,
-    whole: argv.includes('--whole'), busyMost: opt('busy') ? Number(opt('busy')) : undefined });
+    whole: argv.includes('--whole'), arms: opt('arms')?.split(','), busyMost: opt('busy') ? Number(opt('busy')) : undefined });
   console.log(table(result));
   if (opt('out')) writeFileSync(opt('out'), JSON.stringify(result, null, 2) + '\n');
 }
