@@ -183,7 +183,7 @@ import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose,
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, needsTurn, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, NextQueue, cutToFit } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
-import { rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
+import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, followsAgain } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
@@ -232,7 +232,7 @@ import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
-import { historyAnswer, inspect, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
+import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, mendCrossings, nearbyGathering, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
@@ -2770,11 +2770,15 @@ async function answer(req, conn = null) {
       // souls#6429: an act that names its thing (`walk:library`) is looked up on the copy brought current first; a copy
       // still stale is not searched, and the refusal stands
       const { candidates: acts, named } = Array.isArray(req.acts) ? await namedActs(req.acts) : { candidates: null, named: null };
-      const candidates = standsFromSeat(acts ?? (Array.isArray(req.verbs) ? req.verbs : [req.verb]).map(candidateOf));
+      let candidates = standsFromSeat(acts ?? (Array.isArray(req.verbs) ? req.verbs : [req.verb]).map(candidateOf));
       const resolved = candidates.filter((c) => c.resolved).map((c) => c.resolved);
       if (candidates.length === 0 || candidates.length > ACT_MOST || candidates.some((c) => !c.verb || /\s/.test(c.verb))) {
         return { ok: false, code: 'act-ranked-list', detail: `one to ${ACT_MOST} verbs, best first` };
       }
+      // soulsimulation#8277: an alternative that names no thing is left out, said in `dropped`; none named, nothing is sent.
+      const listed = candidates, unnamed = Array.isArray(req.acts) ? dropUnnamed(listed, NS) : { keep: listed, dropped: [] };
+      candidates = unnamed.keep;
+      if (candidates.length === 0) return closing({ ok: false, code: 'act-needs-an-id', sent: false, dropped: unnamed.dropped, ...noneNamed(listed) }, null, { now: true });
       // souls#7920: a move's fallbacks are moves of its form; another act after it is refused here, nothing sent.
       const unlike = unlikeFallbacks(candidates);
       if (unlike) return closing({ ok: false, sent: false, ...unlike }, null, { now: true });
@@ -2796,6 +2800,7 @@ async function answer(req, conn = null) {
         // G-late (0.132): where a form act's own check spends its time before the act goes, for the release check.
         log(`act check: copy ${Math.round(t1 - t0)} ms (${current ? 'current' : 'stale'}), ${current ? candidates.length : 0} verdicts ${Math.round(performance.now() - t1)} ms ${current ? JSON.stringify(verdictsTook) : ''}`);
       }
+      dropped = [...unnamed.dropped, ...dropped];
       if (keep.length === 0) {
         trace.write({ k: 'send', seq: `local-${++stopped}`, ranked: candidates.length, cause: 'stopped-locally' });
         return closing({ ok: false, code: 'stopped-locally', sent: false, dropped, basis: sequenceOf(basis) }, null, { age });
@@ -2803,7 +2808,7 @@ async function answer(req, conn = null) {
       // Each candidate on its own target (C10), else all on `target`; the first one's thing arguments in parameter 1.
       const target = Array.isArray(req.acts) ? keep.map((c) => c.this ?? '').join(' ') : req.target;
       // #5919: a walk's gait from whichever walk names it; an argument a fallback would lose is refused by name.
-      const ranked = rankedArgs(candidates, keep);
+      const ranked = rankedArgs(listed, keep);
       if (ranked.code) return closing({ ok: false, code: ranked.code, sent: false, detail: ranked.detail }, null, { now: true });
       // #3603: a carrier verb's point goes as parameter 1, [x, z] in µm; a point half given is refused here.
       if (keep[0].carrier) {

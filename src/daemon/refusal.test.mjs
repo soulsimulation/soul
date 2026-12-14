@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, answerParts, moveRoles, progressTimes, readableDetail } from './refusal.mjs';
+import { activityTry, answerParts, moveRoles, progressTimes, readableDetail, namedTry } from './refusal.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -111,4 +111,18 @@ test('souls#7920: no move, or a thing with no roles, leaves the suggestion to th
   const row = { id: 'f'.repeat(32) + '-3' };
   assert.equal(moveRoles({ verbs: ['eden:play_the_deck'] }, row, FLOOR, { mine: ['me'] }), null, 'a form refused is not a move');
   assert.equal(moveRoles({ verbs: ['eden:walk'] }, row, { forms: { read: { who: 'anyone' } } }, { mine: ['me'] }), null, 'a book has no roles');
+});
+
+test('soulsimulation#8277: an act refused for naming no thing always has a try: the one named beside it, the nearest that offers it, or a find', () => {
+  const chair = `${'ab'.repeat(16)}-7`, r = (verbs, target, reason = 'move.no-target') => ({ verbs, target, answers: [{ answer: 'refused', reason }] });
+  const none = { nearest: () => null }, near = { nearest: (w) => ({ act: `${w}:${chair}`, name: 'west chair' }) };
+  // the recorded act: `act sit sit:<chair>`
+  assert.equal(namedTry(r(['eden:sit', 'eden:sit'], ` ${chair}`), none).act, `sit:${chair}`);
+  assert.equal(namedTry(r(['eden:sit', 'eden:lie'], ' '), near).act, `sit:${chair}`);
+  assert.equal(namedTry(r(['eden:walk'], ''), none).command, 'find walk');
+  // a form that is no move, refused by the world's other name for it
+  assert.equal(namedTry(r(['eden:pick_up', 'eden:eat'], ` ${chair}`, 'intent.not-a-form-on-a-node'), none).act, `eat:${chair}`);
+  // not this: every act names its thing, or another refusal
+  assert.equal(namedTry(r(['eden:sit'], chair), near), undefined);
+  assert.equal(namedTry(r(['eden:sit'], '', 'place-taken'), near), undefined);
 });
