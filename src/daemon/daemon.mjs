@@ -172,7 +172,7 @@ import { bellOf, bellView } from '../away/bell.mjs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
-import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, namedAt, whereOf } from '../brief/brief.mjs';
+import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
@@ -1298,7 +1298,8 @@ function arrival() {
 /** #5940: the world page's names for its places (Explore's), read in the background and used as aliases. */
 let pageNamesHeld = null;
 const pageNames = () => (pageNamesHeld ??= pageNamesOf(seat.gateway, { log }));
-const namedRows = (rows) => { pageNames().load().catch(() => {}); return withPageNames(rows, pageNames().now()); };
+/** #8198: and each titled thing by its title (`titledRows`), as `look` names what is held, so `find` and `inspect` agree. */
+const namedRows = (rows) => { pageNames().load().catch(() => {}); return withPageNames(titledRows(rows, heldKinds()), pageNames().now()); };
 /** souls#7319: when the world's creator kinds change while this Soul is connected (a god defines, revises or undoes
  *  one), its entries and served activities are fetched again, as at a sign-in: a new activity is listed (`together
  *  kinds`) and offered by its word without pairing again. A second after the last change seen, so the world has
@@ -1840,7 +1841,8 @@ function refresh() {
  */
 async function closing(out, f, { now = false, age = null } = {}) {
   age ??= await ageAfter({ now });
-  const rows = rowsOf(copy), changes = changedBetween(shown, rows);
+  // #8198: a titled thing by its title in every answer (`look`'s room and changes as its `holding`), as `find` and `inspect` name it
+  const rows = titledRows(rowsOf(copy), heldKinds()), changes = changedBetween(shown, rows);
   shown = rows;
   shownVersion = copyVersion;
   return { ...out, ...(f ? f(rows, changes) : {}), at: sequenceOf(copyVersion), ...age, changed: changedBlock(changes) };

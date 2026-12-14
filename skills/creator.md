@@ -103,6 +103,6 @@ of the index below: you may stop reading here and come back for what a task need
 - `furnish`: buildings, furnishing, and placing beside, on, along, in rows.
 - `grow`: the ground, weather, sky, hours, owners, arrival, welcome.
 - `builds-and-helpers`: builds in steps, helpers, held edits, owner's messages, prayers.
-- `batches`: a batch's operations, select and clone, moving many.
+- `batches`: a batch's operations, select and clone, changing many.
 - `refusals`: every refusal code, and `trace`.
 - `names`: the naming convention.

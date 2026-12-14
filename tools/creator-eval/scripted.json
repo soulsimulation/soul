@@ -32,8 +32,7 @@
   ],
   "benches": [
     {"run": "search park"},
-    {"run": "select --area -42,95,32,134 --kind eden:bench", "each": {"of": "things", "kind": "eden:bench", "as": "swap", "ops": [{"op": "remove", "node": "{id}"}, {"op": "place", "kind": "eden:log", "in": "{ground}", "at": ["{x}", 0, "{z}"]}]}},
-    {"run": "batch '{swap}'"}
+    {"run": "select --area -42,95,32,134 --kind eden:bench --replace eden:log"}
   ],
   "hill-pond": [
     {"run": "land hill --at 120,-260 --height 8 --radius 30"},
