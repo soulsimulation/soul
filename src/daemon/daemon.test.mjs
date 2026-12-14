@@ -196,6 +196,8 @@ test('A2: after each of ten forced drops it is current within 2 s, and no intent
   assert.equal(s.sent, 20);
   assert.deepEqual(taken().map((l) => Number(l.split(' ')[1])), Array.from({ length: 20 }, (_, i) => i + 1));
   assert.equal(changes().length, 20, 'each act switched the lamp, in a tick of its own');
+  // soul#321: status says where its memory is, the library's WASM memory included.
+  assert.ok(s.wasmBytes > 0 && s.externalBytes > 0 && s.heapTotalBytes >= s.heapBytes, JSON.stringify({ w: s.wasmBytes, e: s.externalBytes, t: s.heapTotalBytes, h: s.heapBytes }));
   if (process.env.R6_REPORT) console.log(JSON.stringify({ dropsMs: times.map((t) => Math.round(t)), rssBytes: s.rssBytes, heapBytes: s.heapBytes, connects: s.connects, resumed: s.resumed }));
   // A speed bar (real time): asserted only in the speed-bar step (ci.sh, V2_SPEED_BARS=1); R6_REPORT prints it.
   if (process.env.V2_SPEED_BARS) for (const t of times) assert.ok(t < 2000, `current ${Math.round(t)} ms after a drop`);

@@ -313,7 +313,8 @@ try {
   process.exit(4);
 }
 const wire = await import(pathToFileURL(join(pkg, 'replica.js')).href);
-wire.initSync({ module: readFileSync(join(pkg, 'replica_bg.wasm')) });
+// soul#321: its exports, the WASM memory's size among them (`status`'s `wasmBytes`)
+const wasmOf = wire.initSync({ module: readFileSync(join(pkg, 'replica_bg.wasm')) });
 const hex = (b) => Buffer.from(b).toString('hex');
 const unhex = (s) => new Uint8Array(Buffer.from(s, 'hex'));
 const scope = unhex(seat.grant.scope);
@@ -2601,7 +2602,7 @@ async function answer(req, conn = null) {
       return worldUs === null ? { ok: false, code: 'when.no-calendar', detail: 'the copy has no world clock or calendar yet' } : { ok: true, worldUs };
     }
     case 'status': {
-      const { rss, heapUsed } = process.memoryUsage();
+      const { rss, heapUsed, heapTotal, external, arrayBuffers } = process.memoryUsage();
       const clock = clockOf(copy), rows = rowsOf(copy);
       const body = [...rows.values()].find((r) => r.soul === ME)?.id ?? null;
       const near = body && req.peek !== true && req.keep !== true ? nearbyGathering(rows) : null;
@@ -2621,7 +2622,11 @@ async function answer(req, conn = null) {
         body, ...(gathering ? { gathering } : {}),
         ...((req.cast === true || arrive(), arrival()) ?? { in_world: seat.grant.actor !== 'creator' }), // `cast` sends nothing
         listener: listenerOf(), // #5921: a live `stream` holding the owner's presence, and their answer to it
-        rssBytes: rss, heapBytes: heapUsed, upMs: Date.now() - since, now: state.now ?? null, daemonClient: CLIENT, lastCommand: lastAsked,
+        rssBytes: rss, heapBytes: heapUsed,
+        // soul#321: the rest of what the process holds: the heap V8 reserved, memory outside it (buffers among it), and
+        // the library's WASM memory (it only grows), so a step in resident memory can be placed.
+        heapTotalBytes: heapTotal, externalBytes: external, buffersBytes: arrayBuffers, wasmBytes: wasmOf?.memory?.buffer?.byteLength ?? null,
+        upMs: Date.now() - since, now: state.now ?? null, daemonClient: CLIENT, lastCommand: lastAsked,
         going: going.length, // #6436: this Soul's acts still going; the client installs itself only while every Soul has none
         beatLateMs: Math.max(beatLate.worst, beatLate.last),
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
