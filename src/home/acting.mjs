@@ -89,8 +89,9 @@ export function actingAs(home, asked, words, env) {
 /** `answer` with the Soul that acted in front, in a home of several (an answer's own `soul` is kept). */
 export function withWho(answer, acting) {
   if (!acting || !answer || typeof answer !== 'object' || Array.isArray(answer) || ['which-soul', 'no-such-soul'].includes(answer.code)) return answer;
-  const { ok, soul = acting.soul, ...rest } = answer;
-  return { ...(ok === undefined ? {} : { ok }), soul, ...(acting.who ? { who: acting.who } : {}), ...rest };
+  // A command that named its Soul is told the name it gave (`who`); only one that named none is told the id too.
+  const { ok, soul = acting.named === undefined ? undefined : acting.soul, ...rest } = answer;
+  return { ...(ok === undefined ? {} : { ok }), ...(soul === undefined ? {} : { soul }), ...(acting.who ? { who: acting.who } : {}), ...rest };
 }
 
 /** The command as given, once with each named Soul's name first: a `which-soul` refusal's `try`. */

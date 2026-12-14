@@ -68,15 +68,17 @@ test('a command that names its Soul is answered with that name and no more', asy
   const h = await homeOf(t);
   for (const words of [['Pip', 'look'], ['Pip:', 'say', 'hello'], ['say', 'refuse me', '--soul', 'Pip'], ['pip', 'listening']]) {
     const { answer } = await run(h, words);
-    assert.deepEqual([answer.soul, answer.who], [PIP, 'Pip'], words.join(' '));
+    assert.equal(answer.who, 'Pip', words.join(' '));
+    // the name only: no id is added (`listening` answers with its own `soul`, as it always did)
+    if (words.at(-1) !== 'listening') assert.equal(answer.soul, undefined, words.join(' '));
   }
-  // a Soul with no name is named by its id alone, in `soul`
+  // a Soul with no name, named by its id: nothing added (the command gave its id)
   const ids = await homeOf(t, { [JUNO]: null, [PIP]: null });
   const byId = (await run(ids, ['look', '--soul', PIP])).answer;
-  assert.deepEqual([byId.soul, Object.hasOwn(byId, 'who')], [PIP, false]);
+  assert.deepEqual([Object.hasOwn(byId, 'soul'), Object.hasOwn(byId, 'who')], [false, false]);
   // the name is first, so a small output window keeps it
   const { out } = await run(h, ['Pip', 'look']);
-  assert.match(out, /^\{"ok":true,"soul":"[^"]+","who":"Pip"/);
+  assert.match(out, /^\{"ok":true,"who":"Pip"/);
 });
 
 test('a home of one Soul, and a command of the whole home, read as they did', async (t) => {
