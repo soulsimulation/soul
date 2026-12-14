@@ -22,6 +22,7 @@ permissions:
 concurrency: { group: "check-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   check:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -57,6 +58,7 @@ jobs:
           test "$(ls -A .souls)" = soul.mjs
 
   world:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -77,6 +79,7 @@ jobs:
         run: npm test
 
   walk:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -100,6 +103,7 @@ jobs:
           echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/walk.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
+    strategy: { fail-fast: false, matrix: { arm: [after, before], n: [1, 2, 3, 4] } }
     runs-on: windows-2025
     timeout-minutes: 20
     env:
@@ -119,6 +123,10 @@ jobs:
       - name: The seat's privacy on Windows (souls#6347)
         timeout-minutes: 3
         run: node tools/test.mjs src/home/seat-private.test.mjs
+      - if: matrix.arm == 'before'
+        run: |
+          git fetch --depth 1 origin 1e2ffb677706626476f7701620024c3f7307e9ab
+          git checkout FETCH_HEAD -- src/away/process.mjs src/away/recovery.test.mjs src/cli/act-wait.test.mjs src/home/daemons.mjs src/home/daemons.test.mjs src/home/doctor.mjs
       - name: Tests that start no world program
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: npm run check

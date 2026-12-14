@@ -347,7 +347,11 @@ if (seat.grant.actor !== 'creator' && state.sent !== undefined && state.sequence
   state.sent = state.sequence;
 }
 // Flushed before the rename (souls#6348): a power cut leaves the old file or the new one, never one cut short.
+{ let last = Date.now(); setInterval(() => { const n = Date.now(); if (n - last > 600) log(`PROBE daemon loop stalled ${n - last - 100} ms`); last = n; }, 100).unref(); }
 const save = () => {
+  const t = Date.now(); try { saveNow(); } finally { if (Date.now() - t > 300) log(`PROBE save took ${Date.now() - t} ms`); }
+};
+const saveNow = () => {
   if (ended) return;
   const fd = openSync(`${rt.state}.tmp`, 'w', 0o600);
   try { writeSync(fd, JSON.stringify(state) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }

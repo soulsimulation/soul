@@ -25,6 +25,7 @@ const SOULS = { s_juniper6438: 'Juniper', s_mira6438: 'Mira', s_bo6438: 'Bo' };
 const [JUNIPER, MIRA, BO] = Object.keys(SOULS);
 const pids = [], chats = [];
 
+console.log(`PROBE next-many starts ${new Date().toISOString()}`);
 after(async () => {
   for (const c of chats) if (c.exitCode === null) c.kill('SIGKILL');
   for (const id of Object.keys(SOULS)) await request(runtimeOf(home, id).socket, { op: 'stop' }, 3000).catch(() => {});
@@ -33,6 +34,7 @@ after(async () => {
   // folder) is held a moment after that (EBUSY): each is waited for, then the folder is removed as it lets go.
   await ended([...pids, ...chats.map((c) => c.pid)]);
   await removeDir(dir);
+  console.log(`PROBE next-many folder removed ${new Date().toISOString()}`);
 });
 
 const env = { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home, SOULS_REPLICA_PKG: PKG };
