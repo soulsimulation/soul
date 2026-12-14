@@ -92,7 +92,7 @@ of the index below: you may stop reading here and come back for what a task need
 
 ## Pages
 
-`god help <topic>` prints one; `god help` alone lists them.
+`god help <topic>` prints one; `god help` lists them.
 
 - `places-and-parts`: naming a place, labelling a part, a thing's words.
 - `kinds`: kinds of your own (a kit, a record); the library's.
