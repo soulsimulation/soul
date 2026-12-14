@@ -8,6 +8,7 @@
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { chooseCommandSoul } from '../home/commands.mjs';
+import { actingAs, tryEach, withWho } from '../home/acting.mjs';
 import { taggedRequest } from '../away/runner.mjs';
 import { helpFor } from '../help/pages.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, riseFirst } from '../cli/act-wait.mjs';
@@ -44,9 +45,12 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
   try { asked = requestOf(argv, env); } catch (e) { return { fast: true, answer: refusal(e) }; }
   const { req } = asked;
   if (asked.refused) return { fast: true, answer: { ok: false, code: asked.refused, detail: asked.detail, ...(asked.ask ? { ask: asked.ask } : {}) } };
+  // soulsimulation/soulsimulation#8283: as the command line: the Soul that acts is named, and never the default in silence
+  const fast = (asked.local && FAST_LOCAL.has(asked.local)) || FAST_OPS.has(req?.op), acting = fast ? actingAs(home, asked, argv, env) : null;
+  if (acting?.refused) return { fast: true, answer: { ...refusal(acting.refused), try: tryEach(acting.refused.souls, argv) } };
   const helped = (a) => { const page = a && typeof a === 'object' ? helpFor(a, argv) : undefined; if (page) a.help = page; return a; };
   if (asked.local && FAST_LOCAL.has(asked.local)) {
-    try { return { fast: true, answer: helped(await local(asked, home)) }; } catch (e) { return { fast: true, answer: refusal(e) }; }
+    try { return { fast: true, answer: withWho(helped(await local(asked, home)), acting) }; } catch (e) { return { fast: true, answer: withWho(refusal(e), acting) }; }
   }
   const waits = asked.wait && !(req?.op === 'act' && !asked.exact);
   if (!req || !FAST_OPS.has(req.op) || waits || (req.op === 'act' && asked.exact) || (req.op === 'pending' && !req.list)) return { fast: false, answer: await slow(argv) };
@@ -67,8 +71,8 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
     // has them (soulsimulation/soulsimulation#8101: once the owner has spoken, each once per home).
     if (req.op === 'pending' && answer && typeof answer === 'object') Object.assign(answer, pendingOffers(home, soul, { skill: false }));
     if (asked.now !== undefined && answer && typeof answer === 'object') answer.now = await ask({ op: 'now', text: asked.now }, DAEMON_PATIENCE_MS);
-    return { fast: true, answer: helped(answer) };
+    return { fast: true, answer: withWho(helped(answer), acting) };
   } catch (e) {
-    return { fast: true, answer: refusal(e) };
+    return { fast: true, answer: withWho(refusal(e), acting) };
   }
 }
