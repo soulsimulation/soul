@@ -11,8 +11,8 @@
 // each (start: from the command to its answer, the copy current); a quiet minute with no command (idle); a minute where
 // each of the n walks back and forth and speaks every few seconds (busy). Per process: resident memory (`ps`), CPU
 // seconds in the minute (`ps`), TCP connections (`lsof`), bytes in and out over TCP in the minute (`nettop`, macOS, or
-// `ss`, Linux: the gateway's socket and any fetch). SOULS_APPLY_ENTRIES=1 runs every daemon with the copy kept by
-// applying entries (soulsimulation/soulsimulation#7239); each busy row then carries the daemon's sync counts (`sync`). With --busy k, only the first k of the n are busy in the busy minute and the rest
+// `ss`, Linux: the gateway's socket and any fetch). SOULS_APPLY_ENTRIES=0 runs every daemon with the copy
+// followed by hash, not kept by applying entries (soulsimulation/soulsimulation#7239); each busy row then carries the daemon's sync counts (`sync`). With --busy k, only the first k of the n are busy in the busy minute and the rest
 // stay idle in it (uneven load, soulsimulation/soulsimulation#6687: what an idle Soul pays beside busy ones). With --whole, each
 // sample ends by reading whether every copy is the one a whole read gives (soulsimulation/soulsimulation#7611). Everything stays under --dir; loopback only; the world is the souls checkout's
 // (`run.sh`, its engine build), as the director kit's is. Pairing and joining are the kit's (`home.mjs`).
@@ -165,8 +165,7 @@ async function sample(h, ids, n, ms, log, busyMost = Infinity, idleMs = null, wh
   // Whether the n copies are of one and the same scope: the roots their copies hold (one shared copy could serve all).
   const roots = await Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => JSON.stringify(st?.roots ?? null), () => null)));
   const idle = await minute(pids, idleMs ?? ms);
-  // soulsimulation/soulsimulation#7239: each daemon's sync counts across the busy minute (entries applied with
-  // SOULS_APPLY_ENTRIES=1, why the rest were not, what each compare had to fetch; follows and entries either way).
+  // soulsimulation/soulsimulation#7239: each daemon's sync counts across the busy minute (entries applied, why the rest were not, what each compare had to fetch; follows and entries either way).
   const syncOf = () => Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => ({ follows: st?.follows, entries: st?.entries, ...(st?.apply ?? {}) }), () => ({}))));
   const sync0 = await syncOf();
   const busyRows = await minute(pids, ms, (going) => Promise.all(some.map((id, k) => (k < busyMost ? busy(h, id, k, going) : null))));
@@ -211,7 +210,7 @@ export async function run({ dir, souls, template = 'worlds/templates/eden-distri
     log(`${ids.length} Souls in one home`);
     const samples = [];
     for (let r = 0; r < repeats; r++) for (const n of counts) samples.push({ repeat: r + 1, ...(await sample(h, ids, n, minuteMs, log, busyMost, idleMs, whole)) });
-    return { date: new Date().toISOString().slice(0, 10), template, counts, repeats, minuteMs, apply: process.env.SOULS_APPLY_ENTRIES === '1', busyMost: Number.isFinite(busyMost) ? busyMost : null, runMs: Date.now() - t0,
+    return { date: new Date().toISOString().slice(0, 10), template, counts, repeats, minuteMs, apply: process.env.SOULS_APPLY_ENTRIES !== '0', busyMost: Number.isFinite(busyMost) ? busyMost : null, runMs: Date.now() - t0,
       note: 'how quiet the machine was is for the run to say', samples };
   } finally {
     for (const id of ids) await command(h, ['quit', '--soul', id]).catch(() => {});

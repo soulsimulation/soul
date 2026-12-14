@@ -1,4 +1,4 @@
-// A copy kept by applying the stream's entries (soulsimulation/soulsimulation#7239, behind SOULS_APPLY_ENTRIES=1), with a
+// A copy kept by applying the stream's entries (soulsimulation/soulsimulation#7239), with a
 // compare of hashes as the check (#7214's answer: a busy Soul re-fetched 9.7 of its 10 MB a minute after each entry).
 //
 // An entry a Soul is sent holds its changes whole. The ones applied here are the two a busy world is mostly made of:
@@ -254,10 +254,19 @@ export function applyEntry(copy, e, hashes) {
   const read = (h) => decode(copy.record(h));
   const p = plan(ix, e, read);
   if (typeof p === 'string') return { ok: false, why: p };
+  const put = putIn(copy, ix, p.nodes, hashes);
+  if (put.ok && put.records) for (const t of p.nodes.keys()) ix.order.set(t, p.seq);
+  return put;
+}
+
+/** Puts `nodes` (node id → `{ h, m }`: the hash it is held by now, and its record as it is to be) into `copy` under
+ *  roots computed here, with `extra` (hash → bytes), records those name below that the copy may not hold. */
+function putIn(copy, ix, nodes, hashes, extra = new Map()) {
+  const read = (h) => decode(copy.record(h));
   // Each touched record encoded again, then each record above it, children before the records that name them.
   const fresh = new Map(); // old hash → { h: new hash, m, bytes }
   const pending = new Map(); // old hash → its decoded record, to be encoded once each record below it is done
-  for (const { h, m } of p.nodes.values()) pending.set(h, m);
+  for (const { h, m } of nodes.values()) pending.set(h, m);
   // Every record above a touched one, up to the roots.
   for (const todo = [...pending.keys()]; todo.length;) {
     for (const a of ix.up.get(todo.pop()) ?? []) if (!pending.has(a)) { pending.set(a, read(a)); todo.push(a); }
@@ -292,7 +301,7 @@ export function applyEntry(copy, e, hashes) {
   // The new roots as a hashes answer, in the order and at the version of the world's last.
   const last = decode(hashes), ids = last.get(25), was = last.get(21);
   const now = ids.map((id, k) => { const r = roots[hex(encode(id))]; return r ? Uint8Array.from(Buffer.from(r, 'hex')) : was[k]; });
-  const records = new Map([...fresh.values()].map((f) => [f.h, f.bytes]));
+  const records = new Map([...extra, ...[...fresh.values()].map((f) => [f.h, f.bytes])]);
   const answer0 = encode(new Map([[1, last.get(1)], [21, now], [25, ids]]));
   copy.onHashes(answer0);
   const frames = [];
@@ -306,8 +315,49 @@ export function applyEntry(copy, e, hashes) {
     frames.push([ask, answer]);
   }
   const done = JSON.parse(copy.finish());
-  for (const t of p.nodes.keys()) ix.order.set(t, p.seq);
   // The index follows: the new records' ids and namers, without reading them again or walking the tree.
   ix.moved(fresh, copy.roots());
-  return { ok: true, records: records.size, frames, hashes: answer0, held: done.held, heldBytes: done.heldBytes, nodes: [...p.nodes.keys()].map((id) => [id, fresh.get(p.nodes.get(id).h).bytes]) };
+  if (extra.size) { ix.roots = null; ix.fresh(); } // what came below a node has names of its own: walked again
+  return { ok: true, records: records.size, frames, hashes: answer0, held: done.held, heldBytes: done.heldBytes, nodes: [...nodes].map(([id, { h }]) => [id, fresh.get(h).bytes]) };
 }
+
+/** The way from a root down to node `id`: `[{ h, id, at, of }]`, each record's hash now, its node's id (null for a
+ *  chunk of children), its place in the list of the record above it and how long that list is (a root: its own no
+ *  place). Null when the copy does not hold it. */
+export function pathTo(copy, id) {
+  const ix = indexOf(copy);
+  ix.fresh();
+  const out = [], roots = JSON.parse(copy.roots());
+  for (let h = ix.byId.get(id); h;) {
+    if (Object.values(roots).includes(h)) { out.unshift({ h, id: ix.info.get(h).id }); return out; }
+    const a = ix.up.get(h)?.[0];
+    if (!a) return null;
+    const list = ix.info.get(a).below.filter((c) => !c.field);
+    out.unshift({ h, id: ix.info.get(h).id, at: list.findIndex((c) => c.h === h), of: list.length });
+    h = a;
+  }
+  return null;
+}
+
+/** The ids of node `id` and every node below it, as `copy` holds them. */
+export function idsUnder(copy, id) {
+  const ix = indexOf(copy), out = new Set(), todo = [ix.byId.get(id)];
+  while (todo.length) {
+    const d = ix.info.get(todo.pop());
+    if (!d) continue;
+    if (d.id) out.add(d.id);
+    for (const c of d.below) if (!c.field) todo.push(c.h);
+  }
+  return out;
+}
+
+/** Puts node `id`'s record as the world gave it (`bytes`), with the records below it (`below`, hash → bytes), in place
+ *  of the one `copy` holds; → as `applyEntry`. */
+export function placeNode(copy, id, bytes, below, hashes) {
+  const ix = indexOf(copy);
+  ix.fresh();
+  const h = ix.byId.get(id);
+  if (!h || !hashes) return { ok: false, why: 'node-not-held' };
+  return putIn(copy, ix, new Map([[id, { h, m: decode(bytes) }]]), hashes, below);
+}
+export { belowOf };
