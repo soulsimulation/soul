@@ -289,7 +289,9 @@ export async function importHome(own, older, { yes = false, steps = {}, now = ne
     for (const t of inTransit(own)) {
       const at = settle(t, own);
       if (at === 'source') { drop(t); continue; } // the export did not finish: the source is whole; the Soul moves below
-      if (at === 'arrived') { drop(t); moved.push({ soul: t.id, name: t.name, finished: true }); continue; } // its import took it
+      // its import took it: into the person's home, a move finished; into `~/souls/.souls` (an earlier import), it is
+      // whole there, still to move, and doctor names it with that home
+      if (at === 'arrived') { drop(t); if (!t.to || same(t.to, own)) moved.push({ soul: t.id, name: t.name, finished: true }); continue; }
       if (at !== 'transit') { left.push({ soul: t.id, name: t.name, code: `moving-${at}`, folder: t.folder }); continue; }
       try { imp(own, t.folder); rmSync(note(t.id, t.root), { force: true }); moved.push({ soul: t.id, name: t.name, finished: true }); }
       catch (e) { left.push({ soul: t.id, name: t.name, code: e.code ?? 'import-failed', folder: t.folder }); }

@@ -352,3 +352,25 @@ test('souls#8099: a Soul an earlier-layout import left in ~/souls/.moving is nam
   assert.equal(existsSync(join(person, 'souls', MOVING)), false, 'the earlier transit folder is gone once empty');
   assert.deepEqual(inTransit(own), []);
 });
+
+test('souls#8099: a Soul an earlier import left arrived in ~/souls/.souls is not said to be moved into ~/.souls; doctor still names it there', async (t) => {
+  const person = realpathSync(mkdtempSync(join(tmpdir(), 'souls-8099-')));
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  process.env.HOME = person; process.env.USERPROFILE = person;
+  t.after(() => { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; rmSync(person, { recursive: true, force: true }); });
+  const own = join(person, '.souls'), earlier = join(person, 'souls', '.souls');
+  home(own, {}); writeFileSync(join(own, 'soul.mjs'), '');
+  home(earlier, { 7: 'Wren' });                                     // Wren arrived in the earlier home
+  home(join(person, 'souls', MOVING, id(7)), { 7: 'Wren' });         // and its transit copy, the same login and files
+  json(join(person, 'souls', MOVING, `${id(7)}.json`), { from: join(person, 'gone', '.souls') });
+  home(join(person, 'project', '.souls'), { 1: 'Ada' });
+  const r = await importHome(own, join(person, 'project', '.souls'), { yes: true, person });
+  assert.deepEqual(r.moved.map((m) => m.name), ['Ada'], r.say);
+  assert.doesNotMatch(r.say, /Wren/, 'Wren is not said to be moved: it is in ~/souls/.souls still');
+  assert.equal(existsSync(join(person, 'souls', MOVING, id(7))), false, 'its spare transit copy is dropped');
+  assert.ok(existsSync(join(earlier, 'souls', id(7))) && !existsSync(join(own, 'souls', id(7))));
+  const named = olderHomes({ own, list: () => [], person }).find((a) => a.found === 'earlier');
+  assert.deepEqual(named?.souls, ['Wren'], 'doctor names it in the earlier home, so `import ~/souls --yes` moves it');
+  const next = await importHome(own, earlier, { yes: true, person });
+  assert.deepEqual(next.moved.map((m) => m.name), ['Wren'], next.say);
+});
