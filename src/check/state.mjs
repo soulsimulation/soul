@@ -1,7 +1,8 @@
 // The daemon's copy as R2's form-rules input (Engine v2 R8, #2703): `{actor, nodes}` with each node's kind by its
-// plain name (its entry's, when it names one) and its fields by the names its kind's entry gives their numbers. Only fields: the copy's records carry
-// no pose, hands or the actor's moves, and links and slots are not read here yet, so only a field's `no` is a local
-// one (`SEEN_FIELDS`). A kind with no entry held gives a node with no fields, and its candidates are `unknown`.
+// plain name (its entry's, when it names one), its fields by the names its kind's entry gives their numbers, and its
+// links as the world's rules read them (#8259, `linksOf`). The copy's records carry no pose, hands or the actor's moves,
+// and slots are not read here yet, so a field's and a held link's `no` are the local ones (`SEEN_HELD`). A kind with no
+// entry held gives a node with no fields and no links, and its candidates are `unknown`.
 //
 // Kind entries (`souls-entry/1`) are read from a folder, `<home>/kinds/`, by their `kind` name, and a creator's own
 // kinds (#3697) from the copy: each a `souls:kind` node at the root holding its record (`kindsHeld`).
@@ -9,6 +10,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { allFields, childrenOf, decode, entryKind, idText, plainKind } from '../brief/copy.mjs';
+
+/** The world's link from a body to its Soul, and its owner link (replica `audience::OWNS`). */
+const BODY_OF = 'souls:body-of', OWNS = 'souls:owns';
 
 /**
  * The `souls-entry/1` entries in `dir`, by kind name; none if the folder is missing. Unreadable files are skipped.
@@ -116,7 +120,7 @@ const NODE = new Map([[1, null]]);
  * reads the same while the kinds are the same, and only what a sync changed is read and decoded again.
  */
 export function stateOf(copy, kinds, me, memo = null) {
-  const nodes = { [me]: {} }, parents = new Map();
+  const nodes = { [me]: {} }, parents = new Map(), read = [];
   if (memo && memo.kinds !== kinds) Object.assign(memo, { kinds, byHash: new Map() });
   const seen = memo ? new Map() : null;
   // A record decoded once per walk: a node's first child is read to tell its chunks (souls#6675), then walked; one
@@ -138,9 +142,10 @@ export function stateOf(copy, kinds, me, memo = null) {
       const valueOf = (def, v) => (def?.type === 'enum' && typeof v === 'string' && def.values?.includes(v.replace(/^[^:]*:/, '')) ? v.replace(/^[^:]*:/, '') : v);
       if (m.get(6) instanceof Map) for (const [n, v] of allFields(copy, m)) if (byN[n]) fields[byN[n]] = state[byN[n]].type === 'text' ? textValue(v) : state[byN[n]].type === 'list' ? listValue(state[byN[n]], v) : valueOf(state[byN[n]], plain(v));
       r = { id: idText(m.get(1)), kind, fields: Object.keys(fields).length ? fields : null, parent: m.has(3) ? idText(m.get(3)) : null,
-        children: childrenOf(copy, m, (c) => (memo?.byHash.has(c) ? NODE : readM(c))) };
+        children: childrenOf(copy, m, (c) => (memo?.byHash.has(c) ? NODE : readM(c))), owned: ownedOf(m), entry: String(m.get(2)) };
     }
     seen?.set(h, r);
+    read.push(r);
     nodes[r.id] = { ...nodes[r.id], kind: r.kind, ...(r.fields ? { fields: r.fields } : {}) };
     if (r.parent !== null) parents.set(r.id, r.parent);
     todo.push(...r.children);
@@ -156,5 +161,45 @@ export function stateOf(copy, kinds, me, memo = null) {
     const postures = [...new Set(slots.map((t) => t.posture))];
     if (postures.length === 1 && (def.values ?? []).includes(postures[0])) n.fields = { ...n.fields, posture: postures[0] };
   }
+  linksOf(read, kinds, me, nodes);
   return { actor: me, nodes };
+}
+
+/** The links a node's record owns (key 9, `[[id, {1: type, 2: [end, end]}], ...]`): `[[type, [end ids]]]`. */
+function ownedOf(m) {
+  const out = [];
+  for (const pair of Array.isArray(m.get(9)) ? m.get(9) : []) {
+    const l = Array.isArray(pair) ? pair[1] : null;
+    if (l instanceof Map && Array.isArray(l.get(2))) out.push([plainKind(l.get(1)), l.get(2).map(idText)]);
+  }
+  return out;
+}
+
+/**
+ * #8259: each node's links as the world's rules read them (worldd `needs.rs`): for each link its kind's entry declares,
+ * the other ends of the links of that type at the node (`<namespace>:<name>`, `souls:owns` for `owner`), stated empty
+ * when there are none. A link is held by the record of the node that owns it, and a link a form makes is owned by its
+ * thing (sim `forms::links`), so every held record's links are read, at both ends. The world names the acting Soul's
+ * end by its body; here the actor is the Soul (`me`), so its body's end is `me`. A node whose entry is not held gets
+ * no links: they are not stated, and the rules never read an empty copy as no links.
+ */
+function linksOf(read, kinds, me, nodes) {
+  const at = new Map(), add = (id, ty, other) => (at.get(id) ?? at.set(id, []).get(id)).push([ty, other]);
+  let body = null;
+  for (const r of read) for (const [ty, ends] of r.owned ?? []) {
+    if (ends.length !== 2) continue;
+    if (ty === BODY_OF && ends.includes(r.id) && ends.includes(me)) body = r.id;
+    add(ends[0], ty, ends[1]);
+    add(ends[1], ty, ends[0]);
+  }
+  const entryOf = new Map(read.map((r) => [r.id, kinds[r.entry] ?? kinds[r.kind]]));
+  for (const [id, n] of Object.entries(nodes)) {
+    const declared = entryOf.get(id)?.links;
+    if (!n.kind || !declared || typeof declared !== 'object') continue;
+    const ns = n.kind.split(':')[0], here = at.get(id) ?? [];
+    n.links = Object.fromEntries(Object.keys(declared).map((name) => {
+      const ty = name === 'owner' ? OWNS : `${ns}:${name}`;
+      return [name, here.filter(([t]) => t === ty).map(([, other]) => (other === body ? me : other))];
+    }));
+  }
 }

@@ -193,7 +193,7 @@ import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from 
 import { mapOf } from '../home/map.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
-import { CURRENT_MS, SEEN_OFFERED, candidateOf, canOf, isCurrent, judge, notLookedUp, sift, withLinks } from '../check/check.mjs';
+import { CURRENT_MS, SEEN_HELD, SEEN_OFFERED, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
@@ -2267,7 +2267,7 @@ let verdictsTook = null; // G-late: the last verdicts' parts, ms, for the act ch
 /** R2's verdict on each candidate, on the copy as it is now (R8). */
 function verdicts(candidates) {
   const t0 = performance.now(), kinds = heldKinds(), t1 = performance.now(), state = heldState(kinds), t2 = performance.now();
-  const out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] } }));
+  const out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD }));
   verdictsTook = { kinds: Math.round(t1 - t0), state: Math.round(t2 - t1), nodes: Object.keys(state.nodes).length, decide: Math.round(performance.now() - t2) };
   return out;
 }
@@ -2281,10 +2281,10 @@ function verdicts(candidates) {
 function appliesNow() {
   const age = ageNow();
   if (age.gap || age.stale) return () => null;
-  const kinds = heldKinds(), state = heldState(kinds), rows = rowsOf(copy), seen = new Map();
+  const kinds = heldKinds(), state = heldState(kinds), seen = new Map();
   return (id, form) => {
     const k = `${id} ${form}`;
-    if (!seen.has(k)) seen.set(k, judge(wire.rules_decide, { verb: form, this: id, form }, { kinds, state: withLinks(state, id, rows.get(id)?.linked), asker: { sees: [] }, seen: SEEN_OFFERED }).verdict === 'no' ? false : null);
+    if (!seen.has(k)) seen.set(k, judge(wire.rules_decide, { verb: form, this: id, form }, { kinds, state, asker: { sees: [] }, seen: SEEN_OFFERED }).verdict === 'no' ? false : null);
     return seen.get(k);
   };
 }

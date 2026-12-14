@@ -17,16 +17,18 @@ export const CURRENT_MS = 1000;
 
 /** The reasons whose data a copy of fields, links and slots holds. Reach and hands need the body's pose and hands. */
 export const SEEN_ALL = new Set(['field_differs', 'slot_taken', 'not_linked', 'already_linked', 'no_room']);
-/** What the daemon's copy holds today: fields only (`state.mjs`). */
+/** A copy's fields alone. */
 export const SEEN_FIELDS = new Set(['field_differs']);
 
 /**
- * souls#8005: what a member is offered to use is judged on the copy's fields and on the links a thing's row holds
- * (`linked`: the ends of the links it owns, as the copy has them): a link the copy holds is there, so an `unlinked`
- * need it fails is a definite no (`already_linked`: a notice tied to its place is not posted on again); a link the
- * copy lacks may be one it was not told, so `not_linked` stays unknown.
+ * What the daemon's copy holds (`state.mjs`): its fields and its links (souls#8005, #8259). A link the copy holds is
+ * there, so an `unlinked` need it fails is a definite no (`already_linked`: a notice tied to its place is not posted
+ * on again, a part already played is not played twice); a link the copy lacks may be one it was not told, so
+ * `not_linked` stays unknown.
  */
-export const SEEN_OFFERED = new Set(['field_differs', 'already_linked']);
+export const SEEN_HELD = new Set(['field_differs', 'already_linked']);
+/** souls#8005: what a member is offered to use is judged on the same. */
+export const SEEN_OFFERED = SEEN_HELD;
 /** souls#8005: `state` with node `id`'s links from its row's `linked` (by link name, its namespace dropped). */
 export function withLinks(state, id, linked) {
   if (!linked || !state.nodes?.[id]) return state;
