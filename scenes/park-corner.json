@@ -1,0 +1,15 @@
+{
+  "schema": "souls-scene/1",
+  "name": "park-corner",
+  "what": "A park corner: two benches beside a shade tree, a flower bed, a lamp post lit, a drinking fountain and a bin.",
+  "about": "From Eden's park (its promenade benches, lamps and trees by the picnic lawn). A shade tree at the west end, its crown clear of the rest. Two benches side by side east of it, facing the front (+z), a flower bed behind them and a lamp post, lit, at the back east corner. A drinking fountain in front of the tree and a bin at the east end of the benches. Placed along a path, the benches face the path.",
+  "footprint_m": [12, 6],
+  "ops": [
+    {"op": "place", "name": "bench", "kind": "eden:bench", "in": "spot", "at": [2.0, 0, 1.8], "title": "Park bench", "aliases": ["bench"], "repeat": {"count": 2, "row_m": 2.2}},
+    {"op": "place", "name": "tree", "kind": "eden:tree", "in": "spot", "at": [-3.0, 0, -0.6], "title": "Shade tree"},
+    {"op": "place", "name": "flowers", "kind": "eden:flower_bed", "in": "spot", "at": [2.0, 0, -1.4], "title": "Flower bed"},
+    {"op": "place", "name": "lamp", "kind": "eden:lamp_post", "in": "spot", "at": [4.6, 0, -1.6], "title": "Lamp post", "state": {"on": true}},
+    {"op": "place", "name": "drink", "kind": "eden:drinking_fountain", "in": "spot", "at": [-1.0, 0, 2.4], "title": "Drinking fountain"},
+    {"op": "place", "name": "bin", "kind": "eden:bin", "in": "spot", "at": [4.6, 0, 1.8], "title": "Bin"}
+  ]
+}

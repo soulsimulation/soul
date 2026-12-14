@@ -1,0 +1,13 @@
+{
+  "schema": "souls-scene/1",
+  "name": "cottage",
+  "what": "A furnished cottage: its rooms furnished, a bench, two potted plants and a postbox by its door.",
+  "about": "From Eden's A-frame cottage on the east street (its door to the front, potted plants by it). A cottage with its door to the front (+z), its rooms furnished in its own style once it stands (the next edit of the same call). Two potted plants either side of the door, a bench to its east facing out, a postbox to its west. Placed along a path, each cottage's door faces the path: a street of houses.",
+  "footprint_m": [10, 8],
+  "ops": [
+    {"op": "place", "name": "cottage", "kind": "eden:cottage", "in": "spot", "at": [0, 0, -0.6], "title": "Cottage", "aliases": ["house", "home"], "furnish": true},
+    {"op": "place", "name": "plant", "kind": "eden:potted_plant", "in": "spot", "at": [0, 0, 3.4], "title": "Potted plant", "repeat": {"count": 2, "row_m": 2.8}},
+    {"op": "place", "name": "bench", "kind": "eden:bench", "in": "spot", "at": [3.2, 0, 3.4], "title": "Garden bench", "aliases": ["bench"]},
+    {"op": "place", "name": "postbox", "kind": "eden:postbox", "in": "spot", "at": [-3.4, 0, 3.4], "title": "Postbox"}
+  ]
+}
