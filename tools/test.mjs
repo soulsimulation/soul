@@ -69,13 +69,7 @@ const args = process.argv.slice(2);
 const walk = args.includes('--walk'), noWorld = args.includes('--no-world');
 const named = args.filter((a) => !a.startsWith('--'));
 const all = tests().filter((f) => !WALK.includes(f));
-/**
- * soul#316: the files that take longest start first, so that none of them starts near the end and holds the run past
- * the rest (on the Windows runner, about 230, 66, 65, 52 and 50 s; the rest run beside them).
- */
-const FIRST = ['served/forward.test.mjs', 'served/unpack.test.mjs', 'src/cli/request-json.test.mjs', 'src/upgrade/auto.test.mjs', 'src/pair/another.test.mjs'];
-const longFirst = (fs) => [...FIRST.filter((f) => fs.includes(f)), ...fs.filter((f) => !FIRST.includes(f))];
-const files = walk ? WALK : named.length ? named : longFirst(all.filter((f) => !aside(f) && !(noWorld && startsWorld(f))));
+const files = walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !(noWorld && startsWorld(f)));
 if (args.includes('--list')) {
   for (const f of files) console.log(`run   ${f}`);
   for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? 'starts a world program'}`);
