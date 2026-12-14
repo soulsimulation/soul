@@ -363,7 +363,12 @@ const HEARD_KEPT = 50, HEARING_BUDGET = 8000; // bytes a world second the view s
 // SOULS_APPLY_ENTRIES=0 follows by hash, as before (#7611, for measuring one against the other).
 // A creator's copy is compared as before: it has no body, and the stream covers what is near a body.
 const APPLY = process.env.SOULS_APPLY_ENTRIES !== '0' && seat.grant.actor !== 'creator';
-const APPLY_COMPARE_MS = 10_000, APPLY_OWN_MS = 500;
+// soulsimulation/soulsimulation#8243: an applied entry is the stream's word on the bodies near alone, so it confirms
+// nothing: a read's age dates from the last compare. A compare is begun at the first beat (BEAT_MS) past
+// APPLY_COMPARE_MS since the last ended, and takes a few hundred ms under load: a copy is then at most about 5 + 1 +
+// 0.5 s old when the next one ends, inside FRESH_MS (8 s) with a second and more to spare, so a connected read is never
+// `unconfirmed`. The beat's own confirm (every 3 to 5 s) is the compare's here.
+const APPLY_COMPARE_MS = 5000, APPLY_OWN_MS = 500;
 // `asked` compares begun and `compares` finished: a divergence a compare found is repaired once it finishes.
 // SOULS_APPLY_AUDIT=1 (measuring only): at each compare, each node applied since the last is checked against the
 // record the world gave: `same`, or `differ` with the record keys that differ (logged).
@@ -948,6 +953,10 @@ const holds = (v) => sequenceOf(copyVersion) >= v || (APPLY && (appliedSeqs.has(
 // held after it do not make up for it: a thing's change the stream did not send is a compare's to bring.
 const dues = new Set();
 const lacking = () => { let least = Infinity; for (const v of dues) if (sequenceOf(copyVersion) >= v) dues.delete(v); else if (v < least && !holds(v)) least = v; return least; };
+/** This Soul's own acts' changes are in the copy: the newest version its receipts named, and (APPLY) no version named at
+ *  or before it lacking. soulsimulation/soulsimulation#8243: a walk whose last change was not applied ends with an entry
+ *  held as it is (`souls:move-ended`); the walk's end alone held, a read showed the body before that change. */
+const ownHeld = () => holds(ownOwed) && (!APPLY || lacking() > ownOwed);
 /** What the copy is at, for what is read once per change of it: its version, and how many applies changed it since the
  *  daemon began (an entry applied changes what the copy holds, not the version its last compare was at). */
 let applies = 0;
@@ -993,15 +1002,18 @@ function streamSaid(kind, item) {
     const came = ids(item.get(2));
     for (const t of came) awayOf.delete(t);
     // soulsimulation/soulsimulation#7611: what changed of a body while it was away was not sent: it is fetched, alone.
-    for (const t of came) nearWanted.add(t);
+    for (const t of came) nearWanted.set(t, ++nearCame);
     if (came.length) { applied.came++; nearNeed = null; nearSoon(); }
   }
 }
 /** soulsimulation/soulsimulation#7611, APPLY: the bodies come near and not fetched yet (`sync/near.mjs`); the sequence the
  *  world must answer from to hold all they did while away (the newest entry heard NEAR_AFTER ms after they came, which
  *  is past the tick that brought them; null before that); and how often it answered from a seal before it. */
-const nearWanted = new Set(), NEAR_AFTER = 250;
-let nearNeed = null, nearTries = 0, nearTimer = null;
+// #8243: each by the count of its coming (`nearCame`); one that left and came again during its fetch (`nearAsked`, what
+// the fetch was for) is fetched again. And the version each node a fetch put was at (`placedAt`): an entry older than it
+// (an addressed one comes on its own way, later) would undo the newer record, so it is not applied.
+const nearWanted = new Map(), NEAR_AFTER = 250, placedAt = new Map();
+let nearNeed = null, nearTries = 0, nearTimer = null, nearCame = 0, nearAsked = new Map();
 const near = new Near({ copy,
   askRoots: () => { const n = ++asked; ws.send(wire.wireSyncScope(BigInt(n))); return n; },
   ask: (hashes) => { const n = ++asked; ws.send(encode(new Map([[20, n], [22, hashes.map(unhex)]]))); return n; },
@@ -1015,9 +1027,10 @@ function nearSoon() {
  *  an earlier one they are fetched still (`syncAnswer`). */
 function fetchNear() {
   if (!nearWanted.size || syncing || !ws || !signedIn || comparedAt === null || !lastHashes) return;
-  if (nearNeed === null) { nearNeed = entrySeq + 1; nearTries = 0; }
+  if (nearNeed === null) { nearNeed = Math.max(entrySeq + 1, sequenceOf(copyVersion)); nearTries = 0; }
+  nearAsked = new Map(nearWanted);
   if (joinsOf.size) nearWhole('join');
-  else if (!near.begin([...nearWanted], nearNeed)) nearWhole('not-held');
+  else if (!near.begin([...nearWanted.keys()], nearNeed)) nearWhole('not-held');
 }
 function nearWhole(why) {
   applied.nearWhole[why] = (applied.nearWhole[why] ?? 0) + 1;
@@ -1035,15 +1048,18 @@ function nearAnswer(n, refused, bytes) {
   }
   if (r.whole) { nearWhole(r.whole); return true; }
   applied.near++;
+  const at = Number(r.at[3]);
   for (const { id, bytes: record, below } of r.nodes) {
     const put = placeNode(copy, id, record, below, lastHashes);
     if (!put.ok) { nearWhole(put.why); return true; }
     took(put);
+    placedAt.set(id, at);
     applied.nearNodes++;
   }
-  for (const id of r.ids) nearWanted.delete(id); // one that came meanwhile has its own (`nearSoon`)
+  // One that came again meanwhile (or came first meanwhile) is fetched on its own (`nearSoon`).
+  for (const id of r.ids) if (nearWanted.get(id) === nearAsked.get(id)) nearWanted.delete(id);
+  nearSoon();
   if (r.nodes.length) {
-    const at = Number(r.at[3]);
     appliedSince(copy);
     for (const e of applyLog.filter((x) => Number(x.get(1)) >= at).sort((a, b) => Number(a.get(1)) - Number(b.get(1)))) if (!applyIt(e)) { followWanted = true; followWhy = 'replay'; follow(); break; }
     turnsSoon();
@@ -1066,6 +1082,8 @@ function applyAnew() {
   asideOf.length = 0;
   awayOf.clear();
   nearWanted.clear();
+  nearAsked.clear();
+  placedAt.clear();
   nearNeed = null;
   near.stop();
   leftAt.clear();
@@ -1083,9 +1101,9 @@ function applyOrHold(e, stream = true) {
   if (applyLog.length > APPLY_LOG_MOST) breakAt(Number(applyLog.shift().get(1))); // one dropped: never taken as held
   if (syncing) return true;
   if (copy.empty() || !lastHashes || comparedAt === null || joinsOf.size || !streamFull) return false;
+  if (placedAt.size && nodesIn(e).some((t) => placedAt.get(t) > Number(e.get(1)))) { applied.notApplied.older = (applied.notApplied.older ?? 0) + 1; breakAt(Number(e.get(1))); return false; }
   if (!applyIt(e)) return false;
   applied.applied++;
-  confirmedAt = performance.now(); // the stream's word on what is near; the compare checks the rest
   return true;
 }
 /** soulsimulation/soulsimulation#7611, APPLY: a say, or a move's start or end, changes no record, so the copy holds it as
@@ -1158,6 +1176,7 @@ function replayAfter(done) {
   appliedTo = 0;
   applyBroken = brokenNext || at < brokenUntil || !streamFull;
   appliedSeqs.clear();
+  placedAt.clear(); // the compare's records, at its version, replaced any a near fetch put (entries after it are applied again)
   for (const q of asIs) if (q < at) asIs.delete(q); else appliedTo = Math.max(appliedTo, q + 1);
   appliedSince(copy);
   if (APPLY_AUDIT) try { audit(at); } catch (err) { log(`apply audit: ${String(err?.message ?? err).slice(0, 120)}`); }
@@ -1482,6 +1501,7 @@ function connect() {
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
         numberAfter(decode(bytes).get(5));
         owed = ownOwed = 0; dues.clear(); // versions named on an earlier socket may be another epoch's
+        entrySeq = -1; // #8243: and so may the newest entry seen (a world restarted from an older seal counts again)
         if (APPLY) applyAnew();
         again = 0;
         refreshKinds();
@@ -1921,7 +1941,7 @@ function refresh() {
   // soulsimulation/soulsimulation#7611, APPLY: the stream's word is on the bodies near alone, so what a command is answered
   // from was compared within RECENT_MS, as without it; an entry applied since is in it too.
   const sure = APPLY ? comparedAt : confirmedAt;
-  if (seat.grant.actor !== 'creator' && signedIn && sure !== null && performance.now() - sure < RECENT_MS && holds(ownOwed) && (syncing || (APPLY ? lacking() === Infinity : at >= owed))) return Promise.resolve(true);
+  if (seat.grant.actor !== 'creator' && signedIn && sure !== null && performance.now() - sure < RECENT_MS && ownHeld() && (syncing || (APPLY ? lacking() === Infinity : at >= owed))) return Promise.resolve(true);
   if (!syncing && (!ws || !signedIn)) return Promise.resolve(false);
   if (!syncing) startSync(ws, 'refresh');
   // It waits for the version owed when it asked (`syncAnswer`), not for one an entry names while it waits.
@@ -2196,14 +2216,15 @@ async function ageAfter({ now = false } = {}) {
 /**
  * K08: a read's age (`look`, `find`, `inspect`, `query`, `catalog`, `context`, `browse`, `batch`). It answers at once
  * from the copy as the last finished sync left it (a sync under way replaces the copy's roots only when it ends), and
- * starts a compare behind the answer when none is running; the beat confirms a still copy every 3 to 5 s besides, so a
- * connected read stays inside FRESH_MS. `--fresh` waits for the copy to be brought current first, at most
- * REFRESH_WITHIN, as every read did before. A read whose copy does not yet hold a version this Soul's own act answered
- * or ended at (`ownOwed`) waits the same way, so an agent's look after its own act shows that act's effect; other
- * Souls' changes still come at the copy's age.
+ * starts a compare behind the answer when none is running; the beat confirms a still copy every 3 to 5 s besides (a
+ * copy kept by applying entries: the compare every APPLY_COMPARE_MS), so a connected read stays inside FRESH_MS.
+ * `--fresh` waits for the copy to be brought current first, at most REFRESH_WITHIN, as every read did before. A read
+ * whose copy does not yet hold a version this Soul's own act answered or ended at (`ownOwed`), or a change named before
+ * it (`ownHeld`), waits the same way, so an agent's look after its own act shows that act's effect; other Souls'
+ * changes still come at the copy's age.
  */
 async function readAge(req) {
-  if (req?.fresh === true || !holds(ownOwed)) return ageAfter();
+  if (req?.fresh === true || !ownHeld()) return ageAfter();
   if (!syncing && ws && signedIn) refresh();
   return ageNow();
 }
@@ -3458,7 +3479,7 @@ function beat() {
   if (late >= 1000 && late <= GAP_MS) log(`busy: the beat came ${late} ms late`);
   idleCheck(now);
   // Nothing confirmed the copy or was sent for about CONFIRM_EVERY_MS (a sent intent's receipt brings its own follow).
-  if (signedIn && !syncing && confirmedAt !== null && performance.now() - Math.max(confirmedAt, sentAt) > confirmAfter) { confirmAfter = confirmWait(); refresh(); }
+  if (!APPLY && signedIn && !syncing && confirmedAt !== null && performance.now() - Math.max(confirmedAt, sentAt) > confirmAfter) { confirmAfter = confirmWait(); refresh(); }
   // souls#7239 (APPLY): the check on a copy kept by applying entries, every APPLY_COMPARE_MS.
   if (APPLY && signedIn && !syncing && comparedAt !== null && performance.now() - comparedAt > APPLY_COMPARE_MS) { followWanted = true; followWhy = 'check'; follow(); }
   const off = s.beat !== null && now - s.beat > GAP_MS ? [s.beat, now] : null;
@@ -3781,6 +3802,8 @@ const beating = setInterval(beat, BEAT_MS);
 const READY_FD = arg('--ready-fd');
 atSocket(rt.socket, (path) => server.listen(path, () => {
   log(`listening for ${soul}, pid ${process.pid}`);
+  // soulsimulation/soulsimulation#8243: how this client keeps its copy, in its log as `status` and `doctor` say it
+  log(`copy: ${APPLY ? `kept by applying the stream's entries, compared every ${APPLY_COMPARE_MS / 1000} s` : `followed by hash${seat.grant.actor === 'creator' ? ' (a creator\'s)' : ' (SOULS_APPLY_ENTRIES=0)'}`}`);
   if (READY_FD === undefined) return;
   try { writeSync(Number(READY_FD), 'ready\n'); closeSync(Number(READY_FD)); } catch { /* the command is gone */ }
 }));

@@ -23,8 +23,9 @@
 // time effect or a timer (records the copy does not hold), a node the copy does not hold, a field held as a record
 // of its own (key 0) or one large enough that it might be (`FIELD_APART`, 1 KB), or a field holding a public
 // name or words (those come only beside a record in a sync's answer). The stream covers only bodies near
-// the Soul and thins a walk's samples, so a copy kept this way is current for what is near; the compare every 10 s
-// (and before a command once nothing confirmed the copy for a second) fetches what the stream did not bring.
+// the Soul and thins a walk's samples, so a copy kept this way is current for what is near; the compare every 5 s
+// (and before a command once nothing confirmed the copy for a second) fetches what the stream did not bring, and a
+// read's age dates from it (soulsimulation/soulsimulation#8243).
 
 import { createHash } from 'node:crypto';
 import { F_TITLE, decode, idText } from '../brief/copy.mjs';

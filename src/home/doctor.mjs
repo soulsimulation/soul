@@ -500,6 +500,15 @@ export function clientSaid(home) {
   } catch { return null; }
 }
 
+/** soulsimulation/soulsimulation#8243: how a Soul's client started from here keeps its copy of the world (a creator's is
+ *  followed by hash whatever this says; each client's log says its own at its start). */
+export function copiesSaid(env) {
+  const applied = env.SOULS_APPLY_ENTRIES !== '0';
+  return { kept: applied ? 'applied' : 'by-hash',
+    say: applied ? 'A Soul\'s client keeps its copy by applying the world\'s entries for the bodies near it, and compares it with the world every few seconds.'
+      : 'A Soul\'s client follows the world by hash after each entry near it (SOULS_APPLY_ENTRIES=0).' };
+}
+
 const plainly = (problems) => (problems.length ? problems.map((p) => p.say).join(' ') : 'Nothing is wrong with this home that doctor can see.');
 /** souls#6570: the older homes, after the faults; never among them. */
 const elsewhereOf = (d) => (d.also?.length ? { also: d.also } : {});
@@ -526,9 +535,9 @@ export async function doctorCommand(home, args = [], options = {}) {
   const before = await diagnose(home, { ...options, list });
   let reap; try { reap = reapable({ home, ...options, list }); } catch (e) { reap = { unavailable: e.code ?? 'process-table-unreadable' }; }
   const reaping = reap.daemons?.length || reap.children?.length ? { reap: { ...reap, then: 'reap' } } : {};
-  const client = clientSaid(home);
+  const client = clientSaid(home), copies = copiesSaid(options.env ?? process.env);
   if (!fix) {
-    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(client ? { client } : {}), ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,
+    return { ok: true, healthy: !before.problems.length, problems: before.problems, worlds: before.worlds, ...(client ? { client } : {}), copies, ...(before.notes ? { notes: before.notes } : {}), ...elsewhereOf(before), ...reaping,
       say: plainly(before.problems) + alsoSaid(before),
       ...(before.problems.some((p) => p.repair === 'fix') ? { then: 'doctor --fix' } : {}) };
   }
