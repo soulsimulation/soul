@@ -366,7 +366,8 @@ const APPLY_LEVEL = process.env.SOULS_APPLY_LEVEL === 'full' ? 1 : 2;
 // (`sync/apply.mjs`), and compared with the world's hashes every APPLY_COMPARE_MS as the check, instead of following by
 // hash after each entry. `apply` counts what was applied, why the rest was not, and what each compare had to fetch.
 // SOULS_APPLY_ENTRIES=0 follows by hash, as before (#7611, for measuring one against the other).
-const APPLY = process.env.SOULS_APPLY_ENTRIES !== '0';
+// A creator's copy is compared as before: it has no body, and the stream covers what is near a body.
+const APPLY = process.env.SOULS_APPLY_ENTRIES !== '0' && seat.grant.actor !== 'creator';
 const APPLY_COMPARE_MS = 10_000, APPLY_OWN_MS = 500;
 // `asked` compares begun and `compares` finished: a divergence a compare found is repaired once it finishes.
 // SOULS_APPLY_AUDIT=1 (measuring only): at each compare, each node applied since the last is checked against the
@@ -927,7 +928,7 @@ let ownOwed = 0;
 // A refresh's waiters (an answer bringing the copy current) when it ended behind `owed`: handed to the follow again,
 // so an answer after this Soul's own write or edit shows it, not the seal before it.
 let carried = [];
-const owe = (sequence) => { if (sequence > owed) { owed = sequence; again = 0; } };
+const owe = (sequence) => { if (APPLY) dues.add(sequence); if (sequence > owed) { owed = sequence; again = 0; } };
 // souls#7239 (APPLY): the world's last hashes answer the copy took (its scope's ids and version), the version after
 // the last entry applied since (0: none, or one was not applied), when a sync last compared the copy, and the entries
 // heard lately: applied again after a sync whose hashes are at an older version than theirs (a seal lags the stream).
@@ -940,7 +941,7 @@ const breakAt = (seq) => { applyBroken = true; if (seq === null) brokenNext = tr
 const applyLog = [], APPLY_LOG_MOST = 4096;
 /** The version the copy holds: the last sync's, or past it the last entry applied since, every one before it applied
  *  (for what the stream covers: bodies near this Soul). */
-const atNow = () => Math.max(sequenceOf(copyVersion), APPLY && !applyBroken ? appliedTo : 0);
+const atNow = () => Math.max(sequenceOf(copyVersion), APPLY && !applyBroken ? Math.min(appliedTo, lacking() - 1) : 0);
 // The sequences of the entries applied since the last sync: this Soul's own change is held once its own entry is
 // (`holds`), not because a later entry was.
 const appliedSeqs = new Set();
@@ -948,6 +949,10 @@ const appliedSeqs = new Set();
 const asIs = new Set();
 /** Whether the copy holds the change at version `v` (the entry of sequence v − 1). */
 const holds = (v) => sequenceOf(copyVersion) >= v || (APPLY && (appliedSeqs.has(v - 1) || asIs.has(v - 1)));
+// The versions named since the last sync's (`owe`), and the least of them the copy does not hold (none: Infinity). Entries
+// held after it do not make up for it: a thing's change the stream did not send is a compare's to bring.
+const dues = new Set();
+const lacking = () => { let least = Infinity; for (const v of dues) if (sequenceOf(copyVersion) >= v) dues.delete(v); else if (v < least && !holds(v)) least = v; return least; };
 /** What the copy is at, for what is read once per change of it: its version, and how many applies changed it since the
  *  daemon began (an entry applied changes what the copy holds, not the version its last compare was at). */
 let applies = 0;
@@ -1089,7 +1094,8 @@ function applyOrHold(e, stream = true) {
 }
 /** soulsimulation/soulsimulation#7611, APPLY: a say, or a move's start or end, changes no record, so the copy holds it as
  *  it is (`holds`): this Soul's own asks for no compare. Any other entry without changes may end an act that changed a
- *  thing the stream does not send (it covers bodies alone), so it is not held: an own one is followed. It is held whatever the stream's level. */
+ *  thing the stream does not send (it covers bodies alone), so it is not held: an own one is followed. Held at any
+ *  level of the stream. */
 const CHANGES_NOTHING = new Set(['souls:said', 'souls:move-started', 'souls:move-ended']);
 function heldAsIs(e, stream = true) {
   const events = e.get(8);
@@ -1321,11 +1327,11 @@ function syncAnswer(sock, n, refused, bytes) {
   turnsSeen();
   if (APPLY) nearSoon();
   // APPLY: the entries at or after the version the hashes are at were applied again (`replayAfter`), so a follow is
-  // behind only when one of them was not, or this Soul's own change is not held yet (its entry still to come).
-  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (sequenceOf(copyVersion) < brokenUntil || !holds(ownOwed)) && again < FOLLOW_AGAIN_MOST : followsAgain({ at: atNow(), owed, again }));
+  // behind only when one of them was not, or a version named is not held yet (its entry still to come, or never sent).
+  const behind = (done.kind === 'refresh' || done.kind === 'follow') && (APPLY ? (sequenceOf(copyVersion) < brokenUntil || lacking() < Infinity) && again < FOLLOW_AGAIN_MOST : followsAgain({ at: atNow(), owed, again }));
   // A waiter is owed the version the newest entry or receipt named when it asked (`need`), not one named since: in a
   // busy world `owed` moves on during every follow, and chasing it held each command until its refresh gave up.
-  for (const w of waiters) { if (behind && !(sequenceOf(copyVersion) >= w.need || (holds(w.need) && sequenceOf(copyVersion) >= brokenUntil))) carried.push(w); else w(true); }
+  for (const w of waiters) { if (behind && sequenceOf(copyVersion) < w.need && (!APPLY || sequenceOf(copyVersion) < brokenUntil || lacking() <= w.need)) carried.push(w); else w(true); }
   // A refresh (R7) brings the copy current for an answer, and a follow for an entry (R9b); the stream's cursor stays
   // the last frame it was given.
   if (done.kind === 'refresh' || done.kind === 'follow') {
@@ -1476,7 +1482,7 @@ function connect() {
         downSince = null;
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
         numberAfter(decode(bytes).get(5));
-        owed = ownOwed = 0; // versions named on an earlier socket may be another epoch's
+        owed = ownOwed = 0; dues.clear(); // versions named on an earlier socket may be another epoch's
         if (APPLY) applyAnew();
         again = 0;
         refreshKinds();
@@ -1916,7 +1922,7 @@ function refresh() {
   // soulsimulation/soulsimulation#7611, APPLY: the stream's word is on the bodies near alone, so what a command is answered
   // from was compared within RECENT_MS, as without it; an entry applied since is in it too.
   const sure = APPLY ? comparedAt : confirmedAt;
-  if (seat.grant.actor !== 'creator' && signedIn && sure !== null && performance.now() - sure < RECENT_MS && holds(ownOwed) && (syncing || at >= owed)) return Promise.resolve(true);
+  if (seat.grant.actor !== 'creator' && signedIn && sure !== null && performance.now() - sure < RECENT_MS && holds(ownOwed) && (syncing || (APPLY ? lacking() === Infinity : at >= owed))) return Promise.resolve(true);
   if (!syncing && (!ws || !signedIn)) return Promise.resolve(false);
   if (!syncing) startSync(ws, 'refresh');
   // It waits for the version owed when it asked (`syncAnswer`), not for one an entry names while it waits.
