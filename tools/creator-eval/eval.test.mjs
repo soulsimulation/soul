@@ -1,9 +1,10 @@
 import { strict as assert } from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { COMMAND, construction, externalAgent, folder, measure, task, TASK } from './eval.mjs';
+import { COMMAND, construction, externalAgent, folder, measure, seatOf, task, TASK } from './eval.mjs';
 import { assertMode } from '../lib/mode.mjs';
 
 const scratch = fileURLToPath(new URL('../../.local/g7b/adapter-tests/', import.meta.url));
@@ -37,7 +38,7 @@ test('external driver publishes private paths, waits for completion, and retains
     assert.equal(manifest.environment.HOME, join(dir, 'agent'), 'the agent\'s home folder: ~/souls is its Souls folder');
     assert.equal(manifest.folder, join(dir, 'agent', 'souls'));
     assert.equal(manifest.home, join(manifest.folder, '.souls'));
-    assert.equal(manifest.environment.SOULS_HOME, undefined, 'the home is found beside the client, as a person\'s is');
+    assert.equal(manifest.environment.SOULS_HOME, manifest.home, 'the run\'s own home is named, so none above the run is ever found');
     assert.ok(!JSON.stringify(manifest).includes('token'));
     const transcript = [
       { type: 'assistant', message: { content: [{ type: 'tool_use', input: { command: 'node ~/souls/soul.mjs god check place fixture --in root' } }] } },
@@ -71,6 +72,9 @@ test('measure counts calls, edits, checks, refusals and the bytes of instruction
   const m = measure(transcript);
   assert.deepEqual({ calls: m.calls, commands: m.commands, edits: m.edits, checks: m.checks, refusedBy: m.refusedBy, instructionBytes: m.instructionBytes, turns: m.turns },
     { calls: 4, commands: 3, edits: 1, checks: 1, refusedBy: ['edit.child-not-admitted'], instructionBytes: 1200, turns: 4 });
+  const shell = measure([{ type: 'assistant', message: { content: [{ type: 'tool_use', id: 's', name: 'Bash', input: { command: 'ls -la; cat creator.md' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 's', content: guide }] } }, { type: 'result', permission_denials: [{}] }].map(JSON.stringify).join('\n'));
+  assert.deepEqual([shell.instructionBytes, shell.denied], [1000, 1], 'the guide read in a shell counts too');
 });
 
 test('external driver stops at its bounded wait without claiming a completed trial', async () => {
@@ -98,4 +102,19 @@ test('construction reports plain and pinned rooms with their directly built cont
   ]);
   assert.deepEqual(result.added.find((n) => n.id === 'chair').in, ['eden:room', 'eden:room']);
   assert.equal(result.added.length, 6, 'the pre-existing room is not counted');
+});
+
+test('a seat keeps the person\'s home folder for its sign-in, and every command it runs gets the run\'s', { skip: process.platform === 'win32' && 'no POSIX shell' }, () => {
+  const at = mkdtempSync(join(scratch, "seat it's-"));
+  try {
+    const { env, envFile } = seatOf(at);
+    assert.equal(env.HOME, process.env.HOME);
+    assert.equal(env.CLAUDE_ENV_FILE, envFile);
+    assert.equal(env.SOULS_HOME, join(at, 'souls', '.souls'), 'the run\'s even for a command that missed the file');
+    assert.equal(env.ZDOTDIR, at);
+    assert.deepEqual(Object.keys(env).filter((k) => /TOKEN|KEY|SECRET/.test(k)), [], 'no credential is passed on');
+    // as Claude Code runs a command: the file read first, in the same shell
+    const said = spawnSync('/bin/sh', ['-c', '. "$CLAUDE_ENV_FILE" && printf "%s\\n" "$HOME" ~ "$SOULS_HOME" "$(sh -c \'echo ~\')"'], { env, encoding: 'utf8' }).stdout.trim().split('\n');
+    assert.deepEqual(said, [at, at, join(at, 'souls', '.souls'), at]);
+  } finally { rmSync(at, { recursive: true, force: true }); }
 });
