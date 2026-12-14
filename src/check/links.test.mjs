@@ -7,6 +7,7 @@ import { strict as assert } from 'node:assert';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { SEEN_HELD, judge } from './check.mjs';
 import { stateOf } from './state.mjs';
@@ -17,7 +18,7 @@ const kinds = Object.fromEntries(['rest/piano.json', 'music/music_stand_violin.j
   .filter((p) => existsSync(join(KIT, 'share/content/kinds', p))).map(entry).map((e) => [e.kind, e]));
 let decide = null;
 if (existsSync(join(KIT, 'lib/replica_bg.wasm'))) {
-  const r = await import(join(KIT, 'lib/replica.js'));
+  const r = await import(pathToFileURL(join(KIT, 'lib/replica.js')).href);
   r.initSync({ module: readFileSync(join(KIT, 'lib/replica_bg.wasm')) });
   decide = r.rules_decide;
 }
