@@ -11,7 +11,7 @@
 //                     A package those modules import by name (zod, for the land verbs' `packages/ground`) rides along
 //                     as `node_modules/<name>/`: its package.json and its ESM entry's files, so Node finds it there
 //   instructions.md   how to start (`instructions.md` beside this file), stamped with the first message the agent says to
-//                     its person (help-text.mjs FIRST_MESSAGE) and the client's version, size and source commit
+//                     its person (help-text.mjs FIRST_MESSAGE), the client's version, size and source commit, and the oldest Node
 //   soul.mjs.sha256   the client's SHA-256 as `shasum -a 256 -c` (and `sha256sum -c`) check it: `<hex>  soul.mjs`
 //   eden.mjs.sha256   the same for the first name: `<hex>  eden.mjs`
 //   safety.md         the safety page for agents (v2/client/src/help/safety.md), what `help safety` prints (#3706)
@@ -46,6 +46,9 @@ export const NAMES = ['soul.mjs', 'eden.mjs'];
 /** 5 Dec: the line this repository's releases are on (upgrade/served.mjs `servedIsNewer`); souls-tree builds name none. */
 export const LINE = 'soul';
 const VERSION = /^\d+\.\d+\.\d+$/;
+/** soulsimulation#8100: the oldest Node the client runs on, written once: package.json's `engines` (`>=22.18` → `22.18`).
+ *  The loader refuses an older one with it, and the start page's refusal line names it. */
+export const NODE = /^>=\s*(\d+\.\d+)/.exec(JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).engines.node)[1];
 /** The public repository the client is built from. */
 export const REPOSITORY = 'https://github.com/soulsimulation/soul';
 
@@ -156,7 +159,7 @@ export function build({ out, version, min = '0.0.0', pkg, strict = false, commit
   for (const [name, from] of namedImports(payload)) Object.assign(files, vendored(name, from, { strict }));
   const loader = readFileSync(join(here, 'loader.mjs'), 'utf8');
   const bundle = Buffer.from(`#!/usr/bin/env node\n// Souls client ${version} (Engine v2 R17): kept at ~/.souls/soul.mjs, start with \`node ~/.souls/soul.mjs pair <world>\`.\n` +
-    `const VERSION = "${version}";\nconst LINE = ${line ? `"${line}"` : 'null'};\nconst ENTRY = ${JSON.stringify(ENTRY)};\nconst FILES = ${JSON.stringify(files)};\n${loader}`);
+    `const VERSION = "${version}";\nconst LINE = ${line ? `"${line}"` : 'null'};\nconst NODE = "${NODE}";\nconst ENTRY = ${JSON.stringify(ENTRY)};\nconst FILES = ${JSON.stringify(files)};\n${loader}`);
   const digest = sha256(bundle), source = sourceOf(commit);
   // K37: the client's name and its first one, the same bytes (the first is where every released client upgrades from).
   for (const name of NAMES) {
@@ -166,7 +169,7 @@ export function build({ out, version, min = '0.0.0', pkg, strict = false, commit
   writeFileSync(join(out, 'skill.md'), stampSkill(readFileSync(join(CLIENT, 'skill/SKILL.md'), 'utf8'), version));
   if (existsSync(join(CLIENT, 'skills/creator.md'))) copyFileSync(join(CLIENT, 'skills/creator.md'), join(out, 'creator.md'));
   writeFileSync(join(out, 'instructions.md'), stampInstructions(readFileSync(join(here, 'instructions.md'), 'utf8'), {
-    version, bytes: bundle.length, size: `${(bundle.length / 1e6).toFixed(1)} MB`, sha256: digest,
+    version, node: NODE, bytes: bundle.length, size: `${(bundle.length / 1e6).toFixed(1)} MB`, sha256: digest,
     source: commit ? `${source} (commit \`${commit.slice(0, 12)}\`)` : source,
     // souls#6413: the first message's words live once (help-text.mjs); here as a quotation, one line a paragraph
     first_message: FIRST_MESSAGE.split('\n\n').map((p) => `> ${p}`).join('\n>\n'),

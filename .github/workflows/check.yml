@@ -1,6 +1,7 @@
 # The checks on every pull request (soulsimulation/soulsimulation, docs/design/soul-repository.md, section 4). No Rust is built.
 # - check: the pinned world kit, and the client's own tests that start no world program, the release smoke test
-#   (served/release.test.mjs) among them.
+#   (served/release.test.mjs) among them; then the served client on a real Node 20, which refuses in one line
+#   (soulsimulation#8100).
 # - world: every test (`npm test`), the ones that start the kit's world programs (worldd, gatewayd, directoryd) with
 #   fake minds among them. The kit's programs are Linux-only. The tests still set aside run elsewhere
 #   (`node tools/test.mjs --list` says which and why).
@@ -39,6 +40,21 @@ jobs:
       - run: node tools/kit.mjs fetch
       - name: Tests that start no world program, and the release smoke test
         run: node tools/test.mjs --no-world
+      # soulsimulation#8100: the served client on a real Node 20 says the one line and exits 1, before any call
+      - name: Build the served client for the Node 20 run
+        run: node served/build.mjs --out "$RUNNER_TEMP/served" --version 0.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 20 }
+      - name: The served client on Node 20 refuses in one line
+        run: |
+          mkdir -p "$RUNNER_TEMP/person/.souls" && cp "$RUNNER_TEMP/served/soul.mjs" "$RUNNER_TEMP/person/.souls/soul.mjs"
+          cd "$RUNNER_TEMP/person"
+          set +e; said="$(HOME="$RUNNER_TEMP/person" node .souls/soul.mjs pair http://127.0.0.1:9/w/none --name Ada --wait)"; code=$?; set -e
+          echo "node $(node --version), exit $code: $said"
+          test "$code" = 1
+          test "$(printf '%s\n' "$said" | wc -l)" = 1
+          printf '%s' "$said" | grep -F '"code":"node-too-old"' | grep -F 'Needs Node 22.18 or newer (nodejs.org). This computer has Node 20.'
+          test "$(ls -A .souls)" = soul.mjs
 
   world:
     runs-on: ubuntu-24.04

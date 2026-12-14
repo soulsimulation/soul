@@ -1,6 +1,9 @@
-// The served client's loader (Engine v2 R17, #2818): the tail of soul.mjs. build.mjs writes VERSION, LINE, ENTRY (the thin
-// command's path) and FILES (the client's modules by repo-relative path) above it; not run on its own.
+// The served client's loader (Engine v2 R17, #2818): the tail of soul.mjs. build.mjs writes VERSION, LINE, NODE (the oldest
+// Node it runs on), ENTRY (the thin command's path) and FILES (the client's modules by repo-relative path) above it; not
+// run on its own.
 //
+// - soulsimulation#8100: an older Node is refused first, before anything is read, written or fetched: one line, the
+//   start page's sentence and the version found, exit 1. Nobody presses Approve and then fails.
 // - The home, one order for every command, the adding ones too (souls#6415, ending 0.133 Q2): `--home <path>`, else
 //   SOULS_HOME, else the nearest .souls folder that exists upward from the working folder to the user's home folder,
 //   else this copy's own home: the folder it is in when that is a `.souls` (souls#8099: `~/.souls/soul.mjs` is the client
@@ -46,6 +49,15 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const say = (v) => process.stdout.write(JSON.stringify(v) + '\n');
+
+// soulsimulation#8100: the oldest Node is package.json's `engines` (NODE); said whole before the exit (a pipe on macOS is
+// written later).
+const older = (have, least) => { const [a, b] = have.split('.').map(Number), [x, y] = least.split('.').map(Number); return a < x || (a === x && b < y); };
+if (older(process.versions.node, NODE)) {
+  const line = { ok: false, code: 'node-too-old', say: `Needs Node ${NODE} or newer (nodejs.org). This computer has Node ${process.versions.node}.` };
+  await new Promise((done) => process.stdout.write(JSON.stringify(line) + '\n', done));
+  process.exit(1);
+}
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
 
 // souls#6415: one order for every command. Past the nearest `.souls` upward (every home that exists keeps working), this
