@@ -5,6 +5,8 @@
 //
 //   weather [--kind clear|cloudy|rain|wind|fog|storm] [--clouds 0..1] [--rain 0..1] [--wind 0..1] [--minutes 5..360]
 //   sky --palette <name>
+//   ground --palette <name>           what the whole open ground is made of (souls#8148, `replica::ground_palette`):
+//                                     grass, desert, snow, ...; a named area's own ground cover keeps drawing over it
 //   strike <x,z | id>                 metres on the open ground, or a place or thing (its outline's middle, or its spot)
 //   time <HH:MM | live>               the hour the page draws the sky at, for a staged scene; the world's clock, its
 //                                     Souls' clocks and calendars never change (world time never stops or slows)
@@ -14,6 +16,7 @@
 // A refusal is by name, with what was wrong, before anything is sent. Levels are today's 0 to 1 and E6's 0 to 100.
 
 import { allFields, childrenOf, decode, idText } from '../brief/copy.mjs';
+import GROUND_LIST from '../../content/ground/palettes.json' with { type: 'json' };
 
 /** E6's fields on the world node (`v2/crates/replica/src/sky.rs`). */
 export const SKY = { DAY_S: 60, WEATHER_UNTIL: 65, PALETTE: 89, HOUR: 91, STRIKE: 69, WEATHER: 75, CLOUD: 76, RAIN: 77, WIND: 78 };
@@ -26,6 +29,10 @@ export const ARRIVAL = 92;
 export const KINDS = { clear: [10, 0, 10], cloudy: [75, 0, 20], rain: [90, 60, 30], wind: [30, 0, 70], fog: [60, 0, 5], storm: [100, 90, 80] };
 /** Today's sky palettes (`tools/god-skill/lib/sky.mjs`), stored as `souls:<name>`. */
 export const PALETTES = ['clear-day', 'golden-hour', 'dawn', 'sunset', 'dusk', 'twilight', 'night', 'midnight', 'mars-desert', 'lm-garden', 'eden-summer'];
+/** The open ground's palette (`replica::ground_palette::F_GROUND_PALETTE`), `souls:<name>`, and the names: the one list
+ *  the world checks a set by and the page draws (carried from soulsimulation's `content/ground/palettes.json`). */
+export const GROUND_PALETTE = 103;
+export const GROUND_PALETTES = [...GROUND_LIST];
 const MINUTE_US = 60_000_000;
 
 const no = (code, detail) => ({ ok: false, code, detail });
@@ -99,6 +106,17 @@ export function skyOps(world, a) {
   if (!p) return no('sky.palette', `sky --palette <name>: ${PALETTES.join(', ')}`);
   if (!PALETTES.includes(p)) return no('sky.palette-unknown', `${p} is not a palette: ${PALETTES.join(', ')}`);
   return { ops: [{ op: 'set', node: world.id, field: SKY.PALETTE, value: `souls:${p}` }], says: `the sky's palette is ${p}` };
+}
+
+/** The set a ground palette makes on the open ground, for the whole world (souls#8148); or a refusal. The world checks
+ *  it too (`edit.ground-palette-unknown`), and an undo takes it back. */
+export function groundOps(ground, a) {
+  if (!ground) return no('ground.no-ground', 'this world has no open ground (no tiles) to colour');
+  const p = a.palette === undefined ? undefined : String(a.palette).replace(/^souls:/, '');
+  const now = String(ground.fields.get(GROUND_PALETTE) ?? '').replace(/^souls:/, '') || 'none (the default)';
+  if (!p) return no('ground.palette', `ground --palette <name>: ${GROUND_PALETTES.join(', ')} (now ${now})`);
+  if (!GROUND_PALETTES.includes(p)) return no('ground.palette-unknown', `${p} is not a ground palette: ${GROUND_PALETTES.join(', ')}`);
+  return { ops: [{ op: 'set', node: ground.id, field: GROUND_PALETTE, value: `souls:${p}` }], says: `the ground is ${p}` };
 }
 
 /** The set a staged hour makes (`replica::sky::F_SKY_HOUR`): µs after local midnight the page draws the sky at, or
@@ -197,8 +215,9 @@ export function worldOps(copy, w, now) {
   const found = worldOf(copy);
   if (w.verb === 'weather') return weatherOps(found.world, w, now);
   if (w.verb === 'sky') return skyOps(found.world, w);
+  if (w.verb === 'ground') return groundOps(found.ground, w);
   if (w.verb === 'strike') return strikeOps(found, w, now);
   if (w.verb === 'time') return hourOps(found.world, w);
   if (w.verb === 'arrival') return arrivalOps(found, w);
-  return no('edit.batch', `weather, sky, strike, time or arrival, not ${w.verb}`);
+  return no('edit.batch', `weather, sky, ground, strike, time or arrival, not ${w.verb}`);
 }

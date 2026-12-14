@@ -22,6 +22,7 @@ import { readSeat } from '../home/home.mjs';
 import { pair } from '../pair/pair.mjs';
 import { areaOf, buildOf, eventOps, historyOf, layerOf, opsOf, outlineOf, planRow, requestOf, resolve as resolveRelation, withJoins } from './souls-god.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { groundOps } from './world.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const v2 = resolve(here, '../..');
@@ -216,6 +217,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(requestOf(['weather', '--kind', 'storm', '--minutes', '30']).req, { op: 'edit', world: { verb: 'weather', kind: 'storm', minutes: '30' } });
   assert.deepEqual(requestOf(['check', 'strike', '12,-4']).req, { op: 'check', world: { verb: 'strike', at: '12,-4' } });
   assert.deepEqual(requestOf(['sky', '--palette', 'dusk']).req, { op: 'edit', world: { verb: 'sky', palette: 'dusk' } });
+  assert.deepEqual(requestOf(['ground', '--palette', 'desert']).req, { op: 'edit', world: { verb: 'ground', palette: 'desert' } });
   assert.throws(() => requestOf(['weather', '--fog', '1']), /unknown words/);
   // #3728: the ground grows, as today's `expand <m>` and `land extend`.
   assert.deepEqual(requestOf(['expand', '1200']).req, { op: 'edit', world: { verb: 'expand', extent: '1200' } });
@@ -236,7 +238,7 @@ test('the verbs make G1 batches, and a refusal names its usage', () => {
   assert.deepEqual(requestOf(['select', '--kind', 'lamp_post', '--near', '100,-30', '--radius', '20', '--remove']).req, { op: 'edit', world: { verb: 'select', remove: true, kind: 'lamp_post', near: '100,-30', radius: '20' } });
 });
 
-test('#3695: a creator sets the weather and the sky palette and strikes lightning; each has a dry run and a refusal', async () => {
+test('#3695: a creator sets the weather, the sky\'s and the ground\'s palettes and strikes lightning; each has a dry run and a refusal', async () => {
   await connected();
   const dry = await god('check', 'weather', '--kind', 'storm', '--minutes', '30');
   assert.equal(dry.ok, true, JSON.stringify(dry));
@@ -258,6 +260,17 @@ test('#3695: a creator sets the weather and the sky palette and strikes lightnin
   assert.equal(sky.ok, true, JSON.stringify(sky));
   assert.equal((await god('sky', '--palette', 'purple')).code, 'sky.palette-unknown');
   assert.equal((await god('sky', '--palette', 'dusk', '--sun', '0.3')).code, 'sky.sun-follows-time');
+  // soulsimulation#8148: the whole ground's palette, one set on the open ground, from the one list the world checks by.
+  // The fixture's world has no tiled ground: the verb is refused by name there and nothing is sent.
+  const noGround = await god('ground', '--palette', 'desert');
+  assert.equal(noGround.code, 'ground.no-ground', JSON.stringify(noGround));
+  assert.equal(noGround.local, true);
+  const open = { id: 'g1', fields: new Map([[103, 'souls:meadow']]) };
+  assert.deepEqual(groundOps(open, { palette: 'desert' }), { ops: [{ op: 'set', node: 'g1', field: 103, value: 'souls:desert' }], says: 'the ground is desert' });
+  assert.equal(groundOps(open, { palette: 'lava' }).code, 'ground.palette-unknown');
+  assert.match(groundOps(open, { palette: 'lava' }).detail, /grass, desert, dust, sand, snow, rock, garden, playa, meadow/);
+  assert.match(groundOps(open, {}).detail, /now meadow/);
+  assert.equal(groundOps(open, {}).code, 'ground.palette');
   const dryStrike = await god('check', 'strike', '12,-4');
   assert.equal(dryStrike.ok, true, JSON.stringify(dryStrike));
   assert.deepEqual(dryStrike.ops[0].value.slice(0, 2), [12000, -4000]);

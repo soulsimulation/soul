@@ -2,6 +2,7 @@
   "files": {
     "tools/entry/format.mjs": "223135155e975bb27aa9c0d274062e4e9f9aa0e141bd8fbc6847d2b0bfd01d5e",
     "tools/entry/activity.mjs": "f11a5764489fa876ca55602c08d0143a9308c33c1f8048959f0afe379b6de82c",
-    "packages/form-rules/placements.json": "7e1ed69f46a7d8b7ecb6068c50246f77c916eb88662d90305b45cb4321b23c2e"
+    "packages/form-rules/placements.json": "7e1ed69f46a7d8b7ecb6068c50246f77c916eb88662d90305b45cb4321b23c2e",
+    "content/ground/palettes.json": "11376ac3c5707c6056d8b793aaf8360c525d4b2eef9610ba3acb01feebd9e9e0"
   }
 }
