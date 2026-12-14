@@ -109,14 +109,20 @@ async function fetchCarried(h, id) {
 /** Where a Soul stands, `[x, z]` in metres; null when its client does not say. */
 const standing = (h, id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true, map: true }).then((st) => st?.map?.me?.at ?? null, () => null);
 
-/** Where each Soul stood at its first sample (soulsimulation/soulsimulation#7611): every later one starts and walks
- *  there too. Walking about wherever the last sample left it, the ten gathered or spread from one sample to the next, and
- *  what each was sent of the others differed threefold between two samples to be compared. */
+/** Each Soul's own spot (soulsimulation/soulsimulation#7611), kept for the whole run: lanes a metre apart about the middle
+ *  of where they all stand, so that no walk crosses another's and every sample has the same load. Walking from wherever
+ *  each stood, two could jam and step about each other, an entry a tick for all near: what ten Souls were sent
+ *  differed up to tenfold between two samples to be compared. */
 const spots = new Map();
-async function toSpot(h, id) {
-  if (!spots.has(id)) { const at = await standing(h, id); if (at) spots.set(id, at); return; }
-  const [x, z] = spots.get(id);
-  await command(h, ['walk', `${Math.round(x * 10) / 10},${Math.round(z * 10) / 10}`, '--wait', '--soul', id]);
+async function toSpots(h, ids) {
+  if (!spots.size) {
+    const at = (await Promise.all(ids.map((id) => standing(h, id)))).filter(Boolean), mid = (k) => at.reduce((a, p) => a + p[k], 0) / at.length;
+    if (at.length) ids.forEach((id, k) => spots.set(id, [mid(0), mid(1) + k - (ids.length - 1) / 2]));
+  }
+  for (const id of ids) {
+    const [x, z] = spots.get(id) ?? [];
+    if (x !== undefined) await command(h, ['walk', `${Math.round(x * 10) / 10},${Math.round(z * 10) / 10}`, '--wait', '--soul', id]);
+  }
 }
 
 /** One busy Soul: walks between two points two metres apart and speaks, while `going()`. Carrying (`carried`), it
@@ -173,7 +179,7 @@ async function sample(h, ids, n, ms, log, busyMost = Infinity, idleMs = null, wh
   for (const x of starts) if (!x.ok) log(`start failed: ${x.why}`);
   const allMs = Date.now() - t0;
   const pids = some.map((id) => pidOf(h, id));
-  await Promise.all(some.map((id) => toSpot(h, id)));
+  await toSpots(h, some);
   for (const id of some) await fetchCarried(h, id);
   // Whether the n copies are of one and the same scope: the roots their copies hold (one shared copy could serve all).
   const roots = await Promise.all(some.map((id) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => JSON.stringify(st?.roots ?? null), () => null)));
