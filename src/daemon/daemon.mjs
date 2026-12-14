@@ -925,6 +925,10 @@ let followWhy = 'other'; // APPLY: why the next follow was asked for (`apply.why
 let owed = 0, again = 0, againTimer = null;
 // The newest version this Soul's own receipts named since sign-in: an answer after its own write waits for it.
 let ownOwed = 0;
+// #8243 (APPLY): the newest version an own act that ran over time (a walk, a form's run) ended at. The stream thins a
+// moving body's samples, and the end changes nothing, so where the act left the body is a compare's to confirm: a
+// read after it waits for a compare at or past it.
+let ownEnded = 0;
 // A refresh's waiters (an answer bringing the copy current) when it ended behind `owed`: handed to the follow again,
 // so an answer after this Soul's own write or edit shows it, not the seal before it.
 let carried = [];
@@ -954,9 +958,10 @@ const holds = (v) => sequenceOf(copyVersion) >= v || (APPLY && (appliedSeqs.has(
 const dues = new Set();
 const lacking = () => { let least = Infinity; for (const v of dues) if (sequenceOf(copyVersion) >= v) dues.delete(v); else if (v < least && !holds(v)) least = v; return least; };
 /** This Soul's own acts' changes are in the copy: the newest version its receipts named, and (APPLY) no version named at
- *  or before it lacking. soulsimulation/soulsimulation#8243: a walk whose last change was not applied ends with an entry
- *  held as it is (`souls:move-ended`); the walk's end alone held, a read showed the body before that change. */
-const ownHeld = () => holds(ownOwed) && (!APPLY || lacking() > ownOwed);
+ *  or before it lacking, and a compare past the end of its last act that ran over time (`ownEnded`).
+ *  soulsimulation/soulsimulation#8243: a walk whose last change was not applied ends with an entry held as it is
+ *  (`souls:move-ended`); the walk's end alone held, a read showed the body before that change. */
+const ownHeld = () => holds(ownOwed) && (!APPLY || (lacking() > ownOwed && sequenceOf(copyVersion) >= ownEnded));
 /** What the copy is at, for what is read once per change of it: its version, and how many applies changed it since the
  *  daemon began (an entry applied changes what the copy holds, not the version its last compare was at). */
 let applies = 0;
@@ -1500,7 +1505,7 @@ function connect() {
         downSince = null;
         if (replacedAt !== null) { replacedAt = null; log('the Soul was free again: this client holds it'); }
         numberAfter(decode(bytes).get(5));
-        owed = ownOwed = 0; dues.clear(); // versions named on an earlier socket may be another epoch's
+        owed = ownOwed = ownEnded = 0; dues.clear(); // versions named on an earlier socket may be another epoch's
         entrySeq = -1; // #8243: and so may the newest entry seen (a world restarted from an older seal counts again)
         if (APPLY) applyAnew();
         again = 0;
@@ -1556,7 +1561,7 @@ function connect() {
         } else if (changed) { if (b !== '-') owe(sequenceOf(b)); followWanted = true; follow(); }
         // #4700: any end of an own intent at a version (a walk's resolve comes after its accept) is owed to the next
         // answer, which then does not take a recent copy as current before it holds that version.
-        if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); }
+        if (receipts.has(s) && (Number(c) === 1 || Number(c) === 4) && b !== '-') { owe(sequenceOf(b)); ownOwed = Math.max(ownOwed, sequenceOf(b)); if (APPLY && Number(c) === 4) ownEnded = Math.max(ownEnded, sequenceOf(b)); }
         if (movesOf.has(s) && Number(c) !== 3) { state.seated = seatedAfter(movesOf.get(s), Number(c), state.seated ?? null); movesOf.delete(s); }
         if (Number(c) !== 3) { endedOf.set(s, { kind: Number(c), reason: d }); if (endedOf.size > 64) endedOf.delete(endedOf.keys().next().value); }
         if (serving.has(s) && Number(c) !== 3) {
