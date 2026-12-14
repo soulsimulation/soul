@@ -944,8 +944,10 @@ const atNow = () => Math.max(sequenceOf(copyVersion), APPLY && !applyBroken ? ap
 // The sequences of the entries applied since the last sync: this Soul's own change is held once its own entry is
 // (`holds`), not because a later entry was.
 const appliedSeqs = new Set();
+// The entries heard since the last sync's version that change no record (`heldAsIs`).
+const asIs = new Set();
 /** Whether the copy holds the change at version `v` (the entry of sequence v − 1). */
-const holds = (v) => sequenceOf(copyVersion) >= v || (APPLY && appliedSeqs.has(v - 1));
+const holds = (v) => sequenceOf(copyVersion) >= v || (APPLY && (appliedSeqs.has(v - 1) || asIs.has(v - 1)));
 /** What the copy is at, for what is read once per change of it: its version, and how many applies changed it since the
  *  daemon began (an entry applied changes what the copy holds, not the version its last compare was at). */
 let applies = 0;
@@ -1058,6 +1060,7 @@ function applyAnew() {
   applyLog.length = 0;
   appliedNodes.clear();
   appliedSeqs.clear();
+  asIs.clear();
   heardOf.clear();
   asideOf.length = 0;
   awayOf.clear();
@@ -1086,11 +1089,16 @@ function applyOrHold(e, stream = true) {
 }
 /** soulsimulation/soulsimulation#7611, APPLY: a say, or a move's start or end, changes no record, so the copy holds it as
  *  it is (`holds`): this Soul's own asks for no compare. Any other entry without changes may end an act that changed a
- *  thing the stream does not send (it covers bodies alone), so it is not held: an own one is followed. */
+ *  thing the stream does not send (it covers bodies alone), so it is not held: an own one is followed. It is held whatever the stream's level. */
 const CHANGES_NOTHING = new Set(['souls:said', 'souls:move-started', 'souls:move-ended']);
 function heldAsIs(e, stream = true) {
   const events = e.get(8);
-  if (Array.isArray(e.get(7)) && Array.isArray(events) && events.length && events.every((ev) => ev instanceof Map && CHANGES_NOTHING.has(ev.get(1)))) applyOrHold(e, stream);
+  if (!(Array.isArray(e.get(7)) && Array.isArray(events) && events.length && events.every((ev) => ev instanceof Map && CHANGES_NOTHING.has(ev.get(1))))) return;
+  const seq = Number(e.get(1));
+  if (brokenNext && stream) { brokenNext = false; brokenUntil = Math.max(brokenUntil, seq + 1); }
+  if (seq < sequenceOf(copyVersion)) return;
+  asIs.add(seq);
+  appliedTo = Math.max(appliedTo, seq + 1);
 }
 /** APPLY_AUDIT: each node applied from an entry before `at` (the version the compare's hashes are at), against the
  *  world's record the compare left in the copy: `same`, else `differ` (logged), which the compare has repaired. One
@@ -1145,6 +1153,7 @@ function replayAfter(done) {
   appliedTo = 0;
   applyBroken = brokenNext || at < brokenUntil || !streamFull;
   appliedSeqs.clear();
+  for (const q of asIs) if (q < at) asIs.delete(q); else appliedTo = Math.max(appliedTo, q + 1);
   appliedSince(copy);
   if (APPLY_AUDIT) try { audit(at); } catch (err) { log(`apply audit: ${String(err?.message ?? err).slice(0, 120)}`); }
   if (nearNeed !== null && at >= nearNeed) nearWanted.clear(); // this compare brought them current
