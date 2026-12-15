@@ -83,7 +83,7 @@ const run = async (d, chars) => {
   const code = await next([{ soul: 's_me', ask: d.ask }], (l) => printed.push(l), { now: true, chars });
   return { code, text: printed.length ? fitLines(printed, chars) : '' };
 };
-const idOf = (l) => l.item ?? l.wakeId;
+const idOf = (l) => l.qid ?? l.wakeId;
 
 test('A2: a long next fits 2,000 characters, the owner\'s message first; a second next hands exactly what was cut, none lost or doubled', async () => {
   const d = daemonOf();
@@ -109,7 +109,7 @@ test('A2: a long next fits 2,000 characters, the owner\'s message first; a secon
   const got2 = parsed(second.text);
   assert.equal(got2.at(-1).kind === 'cut', false, 'the rest fits');
   assert.deepEqual(got2.map(idOf).sort(), [...left1].sort(), 'exactly the items cut');
-  assert.deepEqual(got2.filter((l) => l.item).map(idOf), left1.filter((id) => !id.startsWith('wake-')), 'the queue\'s, oldest first; then the wakes, in the budget\'s own order');
+  assert.deepEqual(got2.filter((l) => l.qid).map(idOf), left1.filter((id) => !id.startsWith('wake-')), 'the queue\'s, oldest first; then the wakes, in the budget\'s own order');
   d.turn();
 
   assert.deepEqual([...shown1, ...got2.map(idOf)].sort(), [...all].sort(), 'every item once: none lost, none doubled');

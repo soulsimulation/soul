@@ -523,7 +523,7 @@ const newer = (s) => newerActOf(receipts.values(), s);
 /** #8306: whether this Soul holds a place at `id` now, as the copy has it; undefined while the copy has no body of its. */
 const holdsNow = (id) => { const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows); return mine.length > 1 ? holdsPlaceAt(rows, id, mine, (r) => kinds[r.entry ?? r.kind]) : undefined; };
 /** #8306: what `next` hands, each end of a gathering whose time is up said as it stands now: held still, or let out. */
-const handNext = (opts) => nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), item: l.item } : l));
+const handNext = (opts) => nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l));
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {

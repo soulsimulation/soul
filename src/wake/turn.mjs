@@ -86,7 +86,7 @@ export function turnOf({ home, soul, name = null, answer, now = Date.now(), most
   }
   // Still over: the messages', items' and wakes' words are cut (their ids stay); `pending` shows them whole.
   for (let at = 400; size() > most && at >= 40; at = Math.floor(at / 2)) {
-    for (const k of ['open', 'items', 'wakes']) out[k] &&= out[k].map((x) => Object.fromEntries(Object.entries(x).map(([f, v]) => [f, typeof v === 'string' && f !== 'id' && f !== 'item' ? clip(v, at) : v])));
+    for (const k of ['open', 'items', 'wakes']) out[k] &&= out[k].map((x) => Object.fromEntries(Object.entries(x).map(([f, v]) => [f, typeof v === 'string' && f !== 'id' && f !== 'item' && f !== 'qid' ? clip(v, at) : v])));
     if (!leftOut.some((l) => l.part === 'words')) leftOut.push({ part: 'words', cut: true, show: 'pending' });
   }
   return { ...out, ...tail() };
