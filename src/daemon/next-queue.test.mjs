@@ -14,7 +14,7 @@ test('an invitation and a name called between two runs are handed to the next, i
   q.add(mail('m1'), 0);
   const got = q.hand(1);
   assert.deepEqual(got.map((l) => l.kind), ['mail', 'invite', 'called']);
-  assert.ok(got.every((l) => typeof l.item === 'string' && !l.again && l.n === undefined));
+  assert.ok(got.every((l) => typeof l.qid === 'string' && !l.again && l.n === undefined));
 });
 
 test('taken is never handed again: a message an act serves, a hundred runs later', () => {
@@ -56,7 +56,7 @@ test('souls#7405: a line cut to fit a reader is not taken: the next read hands i
   const q = new NextQueue();
   q.add(called('Wren?'), 0);
   const [line] = q.hand(0);
-  assert.equal(q.unhand([line.item]), 1);
+  assert.equal(q.unhand([line.qid]), 1);
   assert.equal(q.hand(1).length, 1);
   assert.deepEqual(q.hand(2, { start: true }), []);
 });
@@ -150,4 +150,17 @@ test('#8306: the end of a gathering whose time is up waits a moment for the worl
   assert.deepEqual(q.hand(10_100).map((l) => l.kind), ['mail', 'member'], 'with the owner\'s message, at once');
   q.add(end, 20_000);
   assert.equal(q.hand(20_000, { all: true }).length, 1, 'a turn\'s read takes it at once');
+});
+
+test('#8472: a line keeps its own item; the queue\'s id is its qid, and a line cut to fit goes back by it', () => {
+  const q = new NextQueue();
+  // any queued line with an item of its own (an invite naming the calendar item it is for)
+  q.add({ ...invite, item: 'cd5c-80' }, 0);
+  const [line] = q.hand(0);
+  assert.equal(line.item, 'cd5c-80', 'the line\'s own item, as the line had it');
+  assert.equal(typeof line.qid, 'string');
+  assert.notEqual(line.qid, line.item);
+  assert.equal(q.unhand([line.qid]), 1);
+  const [again] = q.hand(1);
+  assert.deepEqual([again.item, again.qid], ['cd5c-80', line.qid]);
 });
