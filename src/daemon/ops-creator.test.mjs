@@ -30,3 +30,34 @@ test('souls#8001: the world\'s own words for a refused edit reach the creator, a
   said = { answer: 2, reason: 'edit.stale' };
   assert.equal('detail' in await creatorOp({ op: 'edit', ops }), false);
 });
+
+test('soulsimulation/soulsimulation#8271: a check-only edit is asked by its own intent, answered as the world answers it, and kept out of the edits undone', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-check-edit-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const editsWaiting = new Map(), made = [], state = { sequence: 0 };
+  let said = { answer: 1, names: { 1: 'n-1' } };
+  const wire = {
+    editCheck: () => '{"ok":true}',
+    wireEdit: (...a) => { made.push(['edit', a.at(-1)]); return new Uint8Array(8); },
+    wireEditCheck: (...a) => { made.push(['check', a.at(-1)]); return new Uint8Array(8); },
+  };
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: null, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state, unhex: () => new Uint8Array(),
+    send: (_bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)({ kind: 'answer', sequence, ...said })),
+    wire, daemon: { copyVersion: '00', signedIn: true },
+  });
+  const ops = [{ op: 'set', node: 'a-1', field: 4, value: 1 }];
+  const a = await creatorOp({ op: 'edit', check: true, ops });
+  assert.deepEqual([a.ok, a.checked, a.names], [true, true, { 1: 'n-1' }]);
+  assert.deepEqual(made.map(([k]) => k), ['check'], 'asked by the check-only intent, never as an edit');
+  assert.equal(state.edits, undefined, 'a check is no edit to undo');
+  said = { answer: 2, reason: 'edit.overlaps-thing', op: 0, detail: 'through the table' };
+  const no = await creatorOp({ op: 'edit', check: true, ops });
+  assert.deepEqual([no.ok, no.code, no.detail], [false, 'edit.overlaps-thing', 'through the table']);
+  // A kit without the check never sends one as an edit.
+  delete wire.wireEditCheck;
+  const old = await creatorOp({ op: 'edit', check: true, ops });
+  assert.deepEqual([old.ok, old.code, old.sent], [false, 'edit.check-unavailable', false]);
+  assert.deepEqual(made.map(([k]) => k), ['check', 'check'], 'nothing sent');
+});

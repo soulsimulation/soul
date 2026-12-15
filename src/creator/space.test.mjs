@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { ASK, PIN, setupCommand } from '../shoot/setup.mjs';
-import { blocking, clearOf, copySpace, freeOf, gatherSpace, inside, overlap, parseSpace, runLook, runSpace, whereOf } from './space.mjs';
+import { blocking, clearOf, copySpace, freeOf, gatherSpace, inside, overlap, parseSpace, PROBE_MM, runLook, runSpace, whereOf } from './space.mjs';
 
 // The plaza (an area, 40 m square around 0,0); a house's room from x 10 to 20, z -5 to 5; a 2 x 1 m bench at 0,-3;
 // a lamp with no solids at 4,0; a Soul at 1,1.
@@ -203,7 +203,8 @@ test('where, clear and free from the copy need no browser and no page', async ()
   assert.deepEqual([c.clear, c.blocked_by], [true, []]);
   const f = await runSpace('free', ['2x2', '--near', '0,-3'], { home, ask, pw: null });
   assert.equal(f.distance, 2);
-  assert.deepEqual(asked, ['space', 'space', 'space']);
+  assert.equal(f.world, 'unasked', 'a daemon that cannot check an edit leaves the plan\'s spot, unasked');
+  assert.deepEqual(asked, ['space', 'space', 'space', 'edit']);
   await assert.rejects(runSpace('where', ['nowhere'], { home, ask, pw: null }), { code: 'nothing-by-that-name' });
   await assert.rejects(runSpace('where', ['1,1'], { home, ask: async () => ({ ok: false, code: 'unknown-op' }), pw: null }), { code: 'unknown-op' }, 'an older daemon says so');
   // --page still reads the page drawn here
@@ -300,4 +301,42 @@ test('#6931: on a fresh home, look names the one setup step; done, the same look
   } finally {
     if (kept === undefined) delete process.env.SOULS_COMMAND; else process.env.SOULS_COMMAND = kept;
   }
+});
+
+// soulsimulation/soulsimulation#8271: the plan holds a picnic table's legs, not the box under its top, which the world
+// counts (`edit.overlaps-thing`). So free asks the world about each spot, as a check-only edit, and gives the first it
+// would take.
+test('#8271: free gives no spot under a picnic table\'s top: it asks the world, and passes over what it refuses', async () => {
+  // A 2 x 1.6 m picnic table at 0,0: four 0.1 m legs at its corners, its top 0.75 m up. The world's own rule (a
+  // stand-in here): a box over the table's span that reaches through its top's height overlaps it.
+  const table = { id: 't-8', name: 'picnic table 8', kind: 'eden:picnic_table@x', parent: 's-0', pos: [0, 0, 0],
+    solids: [[-950, -750], [950, -750], [-950, 750], [950, 750]].map(([x, z]) => [x, z, 50, 50, 0, 0, 750]) };
+  const nodes = [...copied().slice(0, 3), table], sent = [];
+  const span = (x, z, [w, d]) => Math.abs(x) < 1 + w / 2 && Math.abs(z) < 0.8 + d / 2;
+  const ask = async (r) => {
+    sent.push(r);
+    if (r.op === 'space') return { ok: true, nodes, at: 7 };
+    const place = r.ops.find((o) => o.op === 'place'), [x, , z] = place.at.map((v) => v / 1000);
+    const [, , hx, hz, , y0, y1] = r.ops[0].entry.geometry.solids_mm[0];
+    return span(x, z, [hx / 500, hz / 500]) && y0 < 750 && y1 > 750
+      ? { ok: false, code: 'edit.overlaps-thing', detail: `the edit's place 2 would stand through picnic table 8` }
+      : { ok: true, checked: true, names: { 1: 'k-new', 2: 'id-2' } };
+  };
+  const plan = freeOf(copySpace(nodes).gather('picnic table 8', 140), [0.4, 0.4]);
+  assert.deepEqual(plan.at, [0, 0], 'the plan alone gives the table\'s middle, between its legs');
+  const f = await runSpace('free', ['0.4x0.4', '--near', 'picnic table 8'], { home: tmpdir(), ask, pw: null });
+  assert.equal(f.ok, true, JSON.stringify(f));
+  assert.equal(f.world, 'takes', JSON.stringify(f));
+  assert.ok(!span(f.at[0], f.at[1], [0.4, 0.4]), `free gave ${f.at}, under the table's top`);
+  assert.ok(f.passed.length > 0 && f.passed.every((p) => p.code === 'edit.overlaps-thing'), JSON.stringify(f.passed));
+  const checks = sent.filter((r) => r.op === 'edit');
+  assert.ok(checks.every((r) => r.check === true), 'only check-only edits: nothing is written');
+  assert.equal(checks.length, f.passed.length + 1, 'one check a spot, up to the one the world takes');
+  const [define, place] = checks.at(-1).ops;
+  assert.deepEqual([define.op, place.op, place.kind, place.in, place.on_ground], ['define', 'place', { defined: 1 }, 's-0', true]);
+  assert.deepEqual(define.entry.geometry.bounds_mm, [400, PROBE_MM, 400], 'a box the footprint\'s size');
+  assert.deepEqual(place.at, [f.at[0] * 1000, 0, f.at[1] * 1000]);
+  // A world that answers something else than a taken spot: the plan's spot, said to be unasked, with why.
+  const busy = await runSpace('free', ['0.4x0.4', '--near', '30,30'], { home: tmpdir(), ask: async (r) => (r.op === 'space' ? { ok: true, nodes, at: 7 } : { ok: false, code: 'edit.unanswered' }), pw: null });
+  assert.deepEqual([busy.at, busy.world, busy.why], [[30, 30], 'unasked', 'edit.unanswered']);
 });

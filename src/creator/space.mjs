@@ -356,17 +356,61 @@ export function clearOf(input, sz) {
  * the one given stood a scene placed `--at` it 3 cm into a house, refused `scene.no-room` by the same test).
  */
 export function freeOf(input, sz, most = FREE_M) {
+  const best = freeSpots(input, sz, most).next().value;
+  return best ? { near: input.point.map(r1), size: sz, at: best.p, distance: r1(best.d) } : { near: input.point.map(r1), size: sz, at: null, within: most };
+}
+
+/** The footprints free on the plan, in the order `free` takes them: ring by ring outward, nearest first in a ring. */
+export function* freeSpots(input, sz, most = FREE_M) {
   const [x0, z0] = input.point;
-  let best = null;
-  for (let k = 0; k * STEP_M <= most && !best; k++) {
+  for (let k = 0; k * STEP_M <= most; k++) {
+    const ring = [];
     for (let i = -k; i <= k; i++) for (let j = -k; j <= k; j++) {
       if (Math.max(Math.abs(i), Math.abs(j)) !== k) continue;
       const p = [r1(x0 + i * STEP_M), r1(z0 + j * STEP_M)], d = Math.hypot(p[0] - x0, p[1] - z0);
-      if (d > most || (best && best.d <= d)) continue;
-      if (!blocking(input, p, sz).length) best = { p, d };
+      if (d <= most && !blocking(input, p, sz).length) ring.push({ p, d });
     }
+    yield* ring.sort((a, b) => a.d - b.d);
   }
-  return best ? { near: input.point.map(r1), size: sz, at: best.p, distance: r1(best.d) } : { near: input.point.map(r1), size: sz, at: null, within: most };
+}
+
+// --- soulsimulation/soulsimulation#8271: `free` asks the world ------------------------------------------------------
+// The plan holds a thing's own boxes (a table's legs), not the top they hold up, and none of the world's other rules
+// (build safety, the ground's edge). So each spot free on the plan is asked of the world as a check-only edit: a box
+// of the footprint's size, PROBE_MM tall, placed there; the world judges it with every rule an edit meets and writes
+// nothing. The first spot it would take is given; a spot it refuses is passed over, by name. The box is as tall as a
+// Soul: the world counts a thing through a table's top, not one wholly under it, and free ground has no top over it.
+
+/** At most this many spots are asked of the world; the box asked about is this tall, mm. */
+export const PROBE_MOST = 12, PROBE_MM = 2000;
+/** Refusals that say the spot is taken, so the next is asked; any other ends the asking (the spot is then the plan's). */
+export const SPOT_TAKEN = new Set(['edit.overlaps-thing', 'edit.off-ground', 'place.off-the-ground', 'edit.would-bury', 'edit.would-cut-off', 'edit.arrival-cut-off', 'edit.in-use', 'edit.outside-claim', 'edit.claimed']);
+
+/** The check-only batch for a W x D box standing on the ground `ground` at `[x, z]` m: its kind defined in the batch. */
+export function probeOps(ground, [x, z], [w, d]) {
+  const half = [w, d].map((v) => Math.max(25, Math.round((v * 1000) / 2)));
+  const entry = {
+    format: 'souls-entry/1', kind: 'kit:free_probe', owner: 'thing',
+    geometry: { bounds_mm: [half[0] * 2, PROBE_MM, half[1] * 2], solids_mm: [[0, 0, half[0], half[1], 0, 0, PROBE_MM]] },
+    motion: { how: 'fixed' },
+  };
+  return [{ op: 'define', name: 1, entry }, { op: 'place', name: 2, kind: { defined: 1 }, in: String(ground), at: [Math.round(x * 1000), 0, Math.round(z * 1000)], on_ground: true }];
+}
+
+/** `free` on the copy, each spot asked of the world (`ask`, the daemon) until it would take one. */
+export async function freeAsked(input, sz, nodes, ask, most = FREE_M) {
+  const near = input.point.map(r1), ground = nodes.find((n) => /:ground$/.test(String(n.kind ?? '').split('@')[0]));
+  const plan = freeOf(input, sz, most);
+  if (!ground || !plan.at) return { ...plan, world: 'unasked', ...(ground ? {} : { why: 'this world has no open ground' }) };
+  const passed = [];
+  for (const s of freeSpots(input, sz, most)) {
+    if (passed.length >= PROBE_MOST) break;
+    const a = await ask({ op: 'edit', check: true, ops: probeOps(ground.id, s.p, sz) });
+    if (a.ok !== false) return { near, size: sz, at: s.p, distance: r1(s.d), world: 'takes', ...(passed.length ? { passed } : {}) };
+    if (!SPOT_TAKEN.has(a.code)) return { ...plan, world: 'unasked', why: a.code, ...(a.detail ? { detail: a.detail } : {}), ...(passed.length ? { passed } : {}) };
+    passed.push({ at: s.p, code: a.code });
+  }
+  return { near, size: sz, at: null, within: most, world: 'refuses', passed };
 }
 
 // --- Place by relation (souls#6463), pure ---------------------------------------------------------------------------
@@ -562,7 +606,7 @@ const reachOf = (verb) => (verb === 'free' ? GATHER_M + FREE_M : GATHER_M);
 async function copyOf(ask) {
   const d = await ask({ op: 'space' });
   if (d.ok === false) throw Object.assign(new Error(d.detail ?? d.code), { code: d.code, ...(d.choices ? { choices: d.choices } : {}) });
-  return { space: copySpace(d.nodes ?? []), at: d.at };
+  return { space: copySpace(d.nodes ?? []), at: d.at, nodes: d.nodes ?? [] };
 }
 
 /**
@@ -572,9 +616,10 @@ async function copyOf(ask) {
 export async function runSpace(verb, args, { home, env = {}, cwd = process.cwd(), pw, ask = null } = {}) {
   const o = parseSpace(verb, args);
   if (ask && !o.page) {
-    const { space, at } = await copyOf(ask), input = space.gather(o.at, reachOf(verb));
+    const { space, at, nodes } = await copyOf(ask), input = space.gather(o.at, reachOf(verb));
     if (input.code) throw fail(input.code, `nothing called "${o.at}" in the world; give x,z or an id describe lists`);
-    return { ok: true, ...answerOf(verb, o, input), from: 'copy', version: at };
+    const out = verb === 'free' ? await freeAsked(input, o.size, nodes, ask) : answerOf(verb, o, input);
+    return { ok: true, ...out, from: 'copy', version: at };
   }
   const page = pageOf(o, home, env);
   const roots = playwrightRoots(home, env, cwd);
