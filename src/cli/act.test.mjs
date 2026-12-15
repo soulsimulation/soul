@@ -144,6 +144,18 @@ test('first run: before approval, look and status say plainly where the pairing 
   rmSync(home, { recursive: true, force: true });
 });
 
+test('souls#7289: the body\'s place comes once a second: --wait follows the walk whenever it began; a wait of one second may see no progress', async () => {
+  // A walk of 90 s at 1.2 m a second, its place read as the copy has it: as it was at the last whole second.
+  const follow = async (begun, ms) => {
+    let t = begun;
+    const walk = async () => ({ ok: true, near_m: 108 - 1.2 * Math.floor(t / 1000), receipt: { sequence: 7, answers: [{ answer: t >= 90_000 ? 'receipt' : 'accepted' }] } });
+    return (await actEnd(walk, { ok: true, sequence: 7 }, { ms, every: 100, now: () => t, sleep: async (d) => { t += d; } })).phase;
+  };
+  for (let begun = 5010; begun < 6010; begun += 50) assert.equal(await follow(begun, 60_000), 'done', `begun at ${begun} ms`);
+  // Shorter than the time between two places, the answer is the luck of when it began: no command waits so short.
+  assert.deepEqual([await follow(5500, 900), await follow(5010, 900)], ['done', 'running']);
+});
+
 test('souls#7289: --wait follows a walk still getting nearer past 60 s, and a stalled one answers not arrived yet', async () => {
   const sent = { ok: true, sequence: 7, sent: true };
   let t = 0;

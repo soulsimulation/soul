@@ -137,6 +137,15 @@ function person(name, world, { checkMs = CHECK_MS } = {}) {
   return { name, dir: home, world, site: `${origin}/w/${world}`, env, sh, checkMs };
 }
 
+/**
+ * This home's background processes. The table lists every Soul's process on the machine, the other test files' among
+ * them, and one of those may end and its folder be removed while the table is read: a home that is gone is not this one.
+ */
+function processesOf(h) {
+  const real = (x) => { try { return realpathSync(x); } catch { return x; } }, home = realpathSync(h.home);
+  return processes().filter((x) => real(x.home) === home);
+}
+
 /** One home's state, as the test compares it: what must stay, and what there must be one of. */
 function inventory(h) {
   const read = (f) => { try { return readFileSync(f); } catch { return null; } };
@@ -166,8 +175,7 @@ function inventory(h) {
     }
   };
   find(h.p.dir);
-  const real = (x) => { try { return realpathSync(x); } catch { return x; } };
-  const procs = processes().filter((x) => real(x.home) === real(h.home));
+  const procs = processesOf(h);
   return {
     keep: { souls, names: souls.map((s) => cfg.souls?.[s]?.name ?? null), worlds: cfg.worlds, credentials: sha(read(join(h.home, 'credentials.json'))), soulFiles,
       // The owner's settings: all of config.json but the client's record and the news feeds' own bookkeeping.
@@ -192,12 +200,6 @@ function oneOfEach(h, inv, version, { skill = version } = {}) {
   assert.equal(c.processesPerSoul, 1, 'never two for a Soul');
 }
 
-function probeLook(h) {
-  const t0 = Date.now(), rows = processes(), t1 = Date.now();
-  const out = rows.filter((x) => { try { return realpathSync(x.home) === realpathSync(h.home); } catch (e) { console.log(`PROBE GONE ${x.home.split(/[\\/]/).slice(-2).join('/')} ${e.code}`); return false; } });
-  console.log(`PROBE look ${new Date(t0).toISOString()} read ${t1 - t0} ms, ${rows.length} daemons, others: ${rows.filter((x) => !out.includes(x)).map((x) => x.home.split(/[\\/]/).slice(-2).join('/')).join(' ')}`);
-  return out;
-}
 const statusOf = (h, s) => request(runtimeOf(h.home, s).socket, { op: 'status' }, 3000).catch(() => null);
 const lines = (out) => out.stdout.trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
 async function waitFor(f, ms, what) {
@@ -256,16 +258,7 @@ async function listen(h, soul, line) {
  */
 async function deliver(h, label) {
   const n = h.rings = (h.rings ?? 0) + 1, name = `test:ring${n}`, from = lines(h.listener).length;
-  const ask = async (req) => {
-    const rt = runtimeOf(h.home, h.listenerSoul), t0 = Date.now(); let last = t0, lag = 0;
-    const tick = setInterval(() => { const n = Date.now(); lag = Math.max(lag, n - last - 50); last = n; }, 50);
-    try { return await request(rt.socket, req, 60_000); } finally {
-      clearInterval(tick);
-      const ms = Date.now() - t0;
-      console.log(`PROBE ${new Date(t0).toISOString()} ${label} ${req.op} ${ms} ms, test loop lag ${Math.max(lag, Date.now() - last - 50)} ms`);
-      if (ms > 1000) console.log(`PROBE-SLOW at ${new Date(t0).toISOString()} ` + readFileSync(rt.log, 'utf8').split('\n').slice(-14).join(' || '));
-    }
-  };
+  const ask = (req) => request(runtimeOf(h.home, h.listenerSoul).socket, req, 3000);
   assert.equal((await ask({ op: 'wake', do: 'add', rule: { when: { event: name }, why: `The bell rang (${n})` } }))?.ok, true);
   assert.ok((await ask({ op: 'event', event: { name } }))?.fired > 0, `${label}: the wake fired`);
   await waitFor(() => lines(h.listener).slice(from).some((l) => l.kind === 'wake' && /The bell rang \(\d+\)/.test(JSON.stringify(l)) && JSON.stringify(l).includes(`(${n})`)), 20_000, `${label}: the wake through the listener`)
@@ -319,12 +312,9 @@ async function settle(h, version, label, act, { skill, served = false } = {}) {
   assert.deepEqual(kids, [], 'the listener moved in its own process: no child runs it again');
   const said = lines(h.listener).slice(before).filter((l) => l.kind === 'update');
   assert.deepEqual(said.map((l) => l.to), [version], `one update line for ${version}: ${JSON.stringify(said)}`);
-  const ended = () => waitFor(() => !existsSync(join(h.home, 'upgrade', 'auto.lock')), 10_000, 'the installer ended');
-  const tl = Date.now(), held = existsSync(join(h.home, 'upgrade', 'auto.lock'));
-  if (process.env.PROBE_FIRST === '1') await ended();
-  console.log(`PROBE lock held ${held}, waited ${Date.now() - tl} ms`);
   await deliver(h, label);
-  await ended();
+  // The auto-installer has ended and the record says it.
+  await waitFor(() => !existsSync(join(h.home, 'upgrade', 'auto.lock')), 10_000, 'the installer ended');
   if (served) {
     // souls#7190, what drives the move: the home's own check saw the build (its world's `/v1/config` answered it), then
     // one install fetched it, after that answer, and went through at its first try: its record says nothing waited
@@ -449,7 +439,7 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   assert.equal(JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8')).client, V[4], 'the home is on its client');
   const after = await Promise.all(kept.keep.souls.map((s) => statusOf(h, s)));
   assert.deepEqual(after.map((x) => [x?.pid, x?.daemonClient?.version]), pids.map((p) => [p, V[4]]), 'the same processes, on the home\'s client');
-  const procs = probeLook(h);
+  const procs = processesOf(h);
   assert.deepEqual(procs.map((x) => x.client?.version ?? x.client), kept.keep.souls.map(() => V[4]), 'no process of the downloaded copy');
   assert.deepEqual(inventory(h).keep, kept.keep);
   // souls#7103: the downloaded copy, never checked, is put back with the home's checked client, so the commands after
@@ -464,7 +454,7 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   const start = await h.p.sh(`node ~/.souls/soul.mjs start --soul ${fern}`, { cwd: h.cwd });
   assert.equal(start.code, 0, start.stdout + start.stderr);
   assert.equal((await waitFor(() => statusOf(h, fern), 20_000, 'Fern started again'))?.daemonClient?.version, V[4], 'started on the home\'s client');
-  const afterStart = probeLook(h);
+  const afterStart = processesOf(h);
   assert.deepEqual(afterStart.map((x) => x.client?.version ?? x.client), kept.keep.souls.map(() => V[4]), 'no process of the downloaded copy after status and start');
   t.diagnostic(`D2 after the failed line: the folder's copy is the home's ${V[4]} again; status and start ran on it`);
   t.diagnostic(`D2 the line again, the served client not as its world describes: refused (${failed.answer.detail}); the home stays on ${V[4]}, no process started`);

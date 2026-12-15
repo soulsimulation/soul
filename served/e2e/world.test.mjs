@@ -493,17 +493,19 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   const walkAsk = (r, ms) => request(A.rt.socket, r, ms), walkFrom = Date.now();
   const going = await walkAsk({ op: 'receipt', sequence: walk.sent.sequence, quiet: true });
   if (going.receipt.going) assert.ok(Array.isArray(going.at_m) && typeof going.near_m === 'number', `a going walk says where and how near: ${JSON.stringify(going)}`);
-  // The 1 s wait starts once the world has the body on its way: its receipt nearer the bench than at first. Begun at
-  // the send, the wait could end before the copy showed the body move at all (a slow start), and would then rightly
-  // say "still running": that measured the start, not the follow.
-  let from = null;
+  // A walking body's place reaches the copy about once a second (the stream's `sampled` level, SAMPLE_US), with the
+  // copy kept either way: a wait of 1 s begun just after one often ended before the next, and then rightly said "still
+  // running". So the follow is given what it would have read had it begun at the first reading here: that reading, then
+  // the daemon's own, the body STEP_M (0.5 m) or more nearer by then. It sees the progress at once, whenever it begins.
+  let first = null;
   await waitFor("A's walk under way, nearer the bench", async () => {
     const r = await walkAsk({ op: 'receipt', sequence: walk.sent.sequence, quiet: true });
     if (!r.receipt.going || typeof r.near_m !== 'number') return !r.receipt.going;
-    from ??= r.near_m;
-    return r.near_m < from;
+    first ??= r;
+    return r.near_m <= first.near_m - 0.5;
   }, 20_000);
-  const followed = await actEnd(walkAsk, walk.sent, { ms: 1000, every: 100, mail: false, line: false });
+  const fromFirst = (r, ms) => { const was = first; first = null; return was ?? walkAsk(r, ms); };
+  const followed = await actEnd(fromFirst, walk.sent, { ms: 1000, every: 100, mail: false, line: false });
   assert.equal(followed.phase, 'done', `a walk longer than its wait is followed to its end: ${JSON.stringify(followed)}`);
   assert.ok(Date.now() - walkFrom > 1000, `the walk outlasted the 1 s wait: ${Date.now() - walkFrom} ms`);
   console.log(`souls#7289: A's walk to the bench was followed ${Date.now() - walkFrom} ms with a 1 s wait; read while going: ${going.receipt.going ? `${going.near_m} m from it` : 'it had ended'}`);

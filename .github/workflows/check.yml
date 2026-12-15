@@ -22,7 +22,6 @@ permissions:
 concurrency: { group: "check-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   check:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -58,7 +57,6 @@ jobs:
           test "$(ls -A .souls)" = soul.mjs
 
   world:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -79,7 +77,6 @@ jobs:
         run: npm test
 
   walk:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -103,7 +100,6 @@ jobs:
           echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/walk.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
-    strategy: { fail-fast: false, matrix: { arm: ['0', '1'], n: [1, 2, 3, 4, 5] } }
     runs-on: windows-2025
     timeout-minutes: 20
     env:
@@ -124,6 +120,5 @@ jobs:
         timeout-minutes: 3
         run: node tools/test.mjs src/home/seat-private.test.mjs
       - name: Tests that start no world program
-        env: { PROBE_FIRST: '${{ matrix.arm }}', PROBE_FILES: '1' }
-        timeout-minutes: 15
+        timeout-minutes: 8
         run: npm run check

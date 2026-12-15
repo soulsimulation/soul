@@ -14,10 +14,12 @@
 // `ss`, Linux: the gateway's socket and any fetch). SOULS_APPLY_ENTRIES=0 runs every daemon with the copy
 // followed by hash, not kept by applying entries (soulsimulation/soulsimulation#7239); each busy row then carries the daemon's sync counts (`sync`). With --busy k, only the first k of the n are busy in the busy minute and the rest
 // stay idle in it (uneven load, soulsimulation/soulsimulation#6687: what an idle Soul pays beside busy ones). With --whole, each
-// sample ends by reading whether every copy is the one a whole read gives (soulsimulation/soulsimulation#7611). Everything stays under --dir; loopback only; the world is the souls checkout's
+// sample ends by reading whether every copy is the one a whole read gives (soulsimulation/soulsimulation#7611). With
+// --mixed 1,0 the Souls take the arms in turn in the same minutes, so both are sent the same entries (soul#321); with
+// --trace <file>, each Soul's memory every 10 s (resident, heap, outside the heap, WASM) goes into the file as JSON lines. Everything stays under --dir; loopback only; the world is the souls checkout's
 // (`run.sh`, its engine build), as the director kit's is. Pairing and joining are the kit's (`home.mjs`).
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isMain } from '../../lib/is-main.mjs';
@@ -171,14 +173,32 @@ async function wholeRead(h, ids, withinMs = 25_000) {
   }
 }
 
-/** One sample: n processes started at once, an idle minute, a busy minute. */
-async function sample(h, ids, n, ms, log, busyMost = Infinity, idleMs = null, whole = false) {
+/** soul#321: every 10 s, each Soul's memory as its client says it (resident, heap used and reserved, outside the heap,
+ *  buffers, WASM), one JSON line each into `file`, until `going()` is false. */
+async function trace(file, some, armOf, going, t0 = Date.now()) {
+  const mb = (b) => (typeof b === 'number' ? Math.round(b / 1048576 * 10) / 10 : null);
+  while (going()) {
+    const at = Date.now();
+    await Promise.all(some.map((id, k) => request(runtimeOf(trace.h.home, id).socket, { op: 'status', peek: true }).then((st) => {
+      appendFileSync(file, `${JSON.stringify({ s: Math.round((at - t0) / 1000), k, apply: armOf(k) !== '0', rss: mb(st?.rssBytes), heap: mb(st?.heapBytes), heapTotal: mb(st?.heapTotalBytes),
+        external: mb(st?.externalBytes), buffers: mb(st?.buffersBytes), wasm: mb(st?.wasmBytes), entries: st?.entries ?? null })}\n`);
+    }, () => {})));
+    await sleep(Math.max(0, 10_000 - (Date.now() - at)));
+  }
+}
+
+/** One sample: n processes started at once, an idle minute, a busy minute. With `mixed` (soul#321), the Souls take its
+ *  arms in turn (SOULS_APPLY_ENTRIES), all in the same minutes: both arms under the same busy load. */
+async function sample(h, ids, n, ms, log, busyMost = Infinity, idleMs = null, whole = false, mixed = null, traceTo = null) {
   for (const id of ids) await command(h, ['quit', '--soul', id]);
   const some = ids.slice(0, n), t0 = Date.now();
-  const starts = await Promise.all(some.map((id) => command(h, ['look', '--soul', id]).then((r) => ({ ms: r.ms, ok: r.code === 0, why: r.code === 0 ? null : `${r.code} ${r.out.slice(-200)} ${r.err.slice(-200)}` }))));
+  const armOf = (k) => (mixed ? mixed[k % mixed.length] : h.env.SOULS_APPLY_ENTRIES ?? '1');
+  const starts = await Promise.all(some.map((id, k) => command(mixed ? { ...h, env: { ...h.env, SOULS_APPLY_ENTRIES: armOf(k) } } : h, ['look', '--soul', id]).then((r) => ({ ms: r.ms, ok: r.code === 0, why: r.code === 0 ? null : `${r.code} ${r.out.slice(-200)} ${r.err.slice(-200)}` }))));
   for (const x of starts) if (!x.ok) log(`start failed: ${x.why}`);
   const allMs = Date.now() - t0;
   const pids = some.map((id) => pidOf(h, id));
+  let tracing = Boolean(traceTo);
+  if (traceTo) { trace.h = h; trace(traceTo, some, armOf, () => tracing, t0); }
   await toSpots(h, some);
   for (const id of some) await fetchCarried(h, id);
   // Whether the n copies are of one and the same scope: the roots their copies hold (one shared copy could serve all).
@@ -189,7 +209,8 @@ async function sample(h, ids, n, ms, log, busyMost = Infinity, idleMs = null, wh
   const sync0 = await syncOf();
   const busyRows = await minute(pids, ms, (going) => Promise.all(some.map((id, k) => (k < busyMost ? busy(h, id, k, going) : null))));
   const sync1 = await syncOf();
-  busyRows.forEach((r, k) => { r.busy = k < busyMost; r.sync = delta(sync0[k] ?? {}, sync1[k] ?? {}); });
+  tracing = false;
+  busyRows.forEach((r, k) => { r.busy = k < busyMost; r.apply = armOf(k) !== '0'; r.sync = delta(sync0[k] ?? {}, sync1[k] ?? {}); });
   // The JS heap's share of each process's memory (the rest: Node itself, the copy's WASM memory, buffers).
   await Promise.all(some.map((id, k) => request(runtimeOf(h.home, id).socket, { op: 'status', peek: true }).then((st) => { busyRows[k].heapMb = st?.heapBytes ? Math.round(st.heapBytes / 1048576) : null; }, () => {})));
   const s = { n, startMs: spread(starts.map((x) => x.ms)), startAllMs: allMs, startFailed: starts.filter((x) => !x.ok).length, sameRoots: new Set(roots).size === 1 && roots[0] !== 'null', idle, busy: busyRows };
@@ -214,7 +235,7 @@ export function table(r) {
     '|---|---|---|---|---|---|---|---|---|', ...rows].join('\n');
 }
 
-export async function run({ dir, souls, template = 'worlds/templates/eden-district.json', counts = [1, 5, 10], repeats = 2, minuteMs = 60_000, idleMs = null, busyMost = Infinity, whole = false, arms = null, log = console.log }) {
+export async function run({ dir, souls, template = 'worlds/templates/eden-district.json', counts = [1, 5, 10], repeats = 2, minuteMs = 60_000, idleMs = null, busyMost = Infinity, whole = false, arms = null, mixed = null, traceTo = null, log = console.log }) {
   dir = resolve(dir);
   mkdirSync(dir, { recursive: true });
   const W = await import(pathToFileURL(join(souls, 'tools/playtest/arena/new-engine/world.mjs')).href);
@@ -233,7 +254,10 @@ export async function run({ dir, souls, template = 'worlds/templates/eden-distri
     for (let r = 0; r < repeats; r++) for (const n of counts) for (const arm of arms ? (r % 2 ? arms.toReversed() : arms) : [null]) {
       if (arm !== null) h.env.SOULS_APPLY_ENTRIES = arm;
       if (arm !== null) log(`arm ${arm}, repeat ${r + 1}`);
-      samples.push({ repeat: r + 1, apply: (arm ?? process.env.SOULS_APPLY_ENTRIES) !== '0', ...(await sample(h, ids, n, minuteMs, log, busyMost, idleMs, whole)) });
+      // `mixed`: every other repeat, each Soul takes the other arm, so neither arm keeps the same Souls' spots.
+      const mix = mixed && (r % 2 ? mixed.toReversed() : mixed);
+      if (mix) log(`arms ${mix.join(',')} in turn, repeat ${r + 1}`);
+      samples.push({ repeat: r + 1, apply: (arm ?? process.env.SOULS_APPLY_ENTRIES) !== '0', ...(mix ? { mixed: mix } : {}), ...(await sample(h, ids, n, minuteMs, log, busyMost, idleMs, whole, mix, traceTo)) });
     }
     return { date: new Date().toISOString().slice(0, 10), template, counts, repeats, minuteMs, apply: process.env.SOULS_APPLY_ENTRIES !== '0', busyMost: Number.isFinite(busyMost) ? busyMost : null, runMs: Date.now() - t0,
       note: 'how quiet the machine was is for the run to say', samples };
@@ -248,13 +272,14 @@ if (isMain(import.meta.url)) {
   const souls = opt('souls') ?? process.env.SOULS_CHECKOUT;
   if (argv[0] === 'table' && argv[1]) { console.log(table(JSON.parse(readFileSync(argv[1], 'utf8')))); process.exit(0); }
   if (argv[0] !== 'run' || !opt('dir') || !souls) {
-    console.error('usage: node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout> [--template <json>] [--counts 1,5,10] [--repeats 2] [--minute 60] [--idle <s>] [--busy <k>] [--whole] [--arms 0,1] [--out <result.json>]');
+    console.error('usage: node tools/client-eval/director/copies.mjs run --dir .local/<fresh> --souls <souls checkout> [--template <json>] [--counts 1,5,10] [--repeats 2] [--minute 60] [--idle <s>] [--busy <k>] [--whole] [--arms 0,1] [--mixed 1,0] [--trace <memory.jsonl>] [--out <result.json>]');
     process.exit(2);
   }
   const result = await run({ dir: opt('dir'), souls: resolve(souls), template: opt('template'), counts: opt('counts')?.split(',').map(Number),
     repeats: opt('repeats') ? Number(opt('repeats')) : undefined, minuteMs: opt('minute') ? Number(opt('minute')) * 1000 : undefined,
     idleMs: opt('idle') ? Number(opt('idle')) * 1000 : undefined,
-    whole: argv.includes('--whole'), arms: opt('arms')?.split(','), busyMost: opt('busy') ? Number(opt('busy')) : undefined });
+    whole: argv.includes('--whole'), arms: opt('arms')?.split(','), busyMost: opt('busy') ? Number(opt('busy')) : undefined,
+    mixed: opt('mixed')?.split(','), traceTo: opt('trace') ? resolve(opt('trace')) : null });
   console.log(table(result));
   if (opt('out')) writeFileSync(opt('out'), JSON.stringify(result, null, 2) + '\n');
 }
