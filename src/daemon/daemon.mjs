@@ -3324,8 +3324,8 @@ function dueNow() {
   if (!signedIn || !clockOf(copy)) return scheduleNow();
   // Read once per copy version, and the rows only when this Soul is coming to something (the beat asks every second).
   if (comingRead.version !== copyAt()) {
-    const mine = calendarNow().filter((i) => i.links.interested?.includes(ME));
-    comingRead = { version: copyAt(), wakes: mine.length ? comingWakes(mine, { rows: rowsOf(copy), me: ME }) : [] };
+    const all = calendarNow(), mine = all.filter((i) => i.links.interested?.includes(ME));
+    comingRead = { version: copyAt(), wakes: mine.length ? comingWakes(mine, { rows: rowsOf(copy), me: ME, all }) : [] };
   }
   return comingRead.wakes.length ? [...scheduleNow(), ...comingRead.wakes] : scheduleNow();
 }

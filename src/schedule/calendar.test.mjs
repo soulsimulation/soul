@@ -412,6 +412,25 @@ test('#8450: whatson names a programme part\'s join with its roles, before its s
   assert.equal(nextOf(whatsOn(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles })), `look   (you are at band 40 already; to go: leave ${STAND})`);
 });
 
+test('#8450: interest said on a programme wakes once at its part\'s start, with the part\'s own join, never by the programme\'s own item', () => {
+  for (const [interested, partInterested, by] of [[[100], [], 'programme'], [[], [100], 'part']]) {
+    const c = bandCopy({ start: -1, interested, partInterested }), { rows, items, joins, roles } = bandRead(c);
+    const mine = items.filter((i) => i.links.interested?.includes(text(100)));
+    const coming = comingWakes(mine, { rows, me: text(100), all: items });
+    const begun = startWakes(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles }).wake;
+    assert.equal(coming.length + begun.length, 1, `interest on the ${by}: one line`);
+    const [said] = [...coming.map((w) => w.wake), ...begun.map((w) => lineOf({ kind: 'event-start', what: 'started', ...w }).try)];
+    assert.match(said, new RegExp(`\`join ${STAND}\``), `interest on the ${by}: the band stand's join, ${said}`);
+    assert.doesNotMatch(said, new RegExp(`join ${text(2)}`), 'never the open ground\'s, where the programme\'s own item stands');
+  }
+  // a part whose place takes no joiner at its start: the one coming to its programme is still told it began, with no join
+  const c = bandCopy({ start: -1, interested: [100] }), { rows, items, roles } = bandRead(c);
+  const [w] = startWakes(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins: () => 'later', roles }).wake;
+  assert.deepEqual([w.join, w.coming], [undefined, true]);
+  assert.equal(lineOf({ kind: 'event-start', what: 'started', ...w }).try, `it has begun at band 40, and takes no joiner now: \`look ${STAND}\``);
+  assert.deepEqual(startWakes(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins: () => 'later', roles, near: () => true }).wake.filter((x) => !x.coming), [], 'one only there is not told');
+});
+
 test('#8450: an event\'s start wakes, once, a Soul that said it will come or stands at its place, with the join', () => {
   const at = (c, { nowMs = NOW, near = () => false, woken = new Set() } = {}) => { const { rows, items, joins, roles } = bandRead(c); return startWakes(items, { rows, me: text(100), clock, cal, nowMs, joins, roles, near, woken }); };
   const before = at(bandCopy({ start: 2 }), { near: () => true });

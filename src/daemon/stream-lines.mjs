@@ -92,7 +92,8 @@ export function lineOf(e, ctx = {}) {
     // #8450: an event this Soul said it will come to, or stands at, began, and it holds no place there: its join, each
     // free role by its command and the plain join last, as a word said to it
     case 'event-start': return { kind: 'member', what: 'event-started', activity: e.placeId, place: e.place, event: e.item, ...(e.title !== undefined ? { title: e.title } : {}), untrusted: true,
-      ...TRY(`it has begun at ${e.place} and you are not in it: ${e.roles?.length > 1 ? `by role: ${e.roles.map((r) => `\`${e.join} ${r}\``).join(', ')}; or ` : ''}join it: \`${e.join}\``) };
+      ...TRY(e.join ? `it has begun at ${e.place} and you are not in it: ${e.roles?.length > 1 ? `by role: ${e.roles.map((r) => `\`${e.join} ${r}\``).join(', ')}; or ` : ''}join it: \`${e.join}\``
+        : `it has begun at ${e.place}, and takes no joiner now: \`look ${e.placeId}\``) };
     // souls#7183: another body began or stopped following this Soul (`who`), or this Soul's own follow ended (`whom`, `why`).
     case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
     // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)

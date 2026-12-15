@@ -251,7 +251,8 @@ export const START_WAKE_MS = 120_000;
  * #8450: the events that began within START_WAKE_MS whose place this Soul can join now and holds no place at, and that
  * it said it will come to (the programme it is part of; interest in the event itself wakes by `comingWakes`) or stands
  * at (`near(place id)`): each once
- * (`woken`, the item ids told already, which this adds to), as `{item, title?, placeId, place, join, roles?}`. `nextAt`:
+ * (`woken`, the item ids told already, which this adds to), as `{item, title?, placeId, place, join?, roles?, coming?}`
+ * (no `join` where none takes a place now: only one coming is told then). `nextAt`:
  * the real ms of the next start to come, to read again then, or null. `joins`/`roles` as `whatsOn` takes them.
  */
 export function startWakes(items, { rows, me, clock, cal = null, nowMs = Date.now(), joins = () => null, roles = () => null, near = () => false, woken = new Set() }) {
@@ -270,12 +271,13 @@ export function startWakes(items, { rows, me, clock, cal = null, nowMs = Date.no
     const coming = (i.links.part_of ?? []).some((p) => byId.get(p)?.links.interested?.includes(me));
     if (!coming && !near(r.placeId)) continue;
     const when = joins(r.placeId);
-    // one there already is a member, and its own place's lines wake it; one that cannot join now is not told to
+    // one there already is a member, and its own place's lines wake it
     if (when === 'held') { woken.add(i.id); continue; }
-    if (when !== 'now') continue;
+    // one that cannot join now is not told to; one coming to its programme is still told it began (its only wake)
+    if (when !== 'now' && !coming) continue;
     woken.add(i.id);
-    const free = roles(r.placeId);
-    wake.push({ item: i.id, ...(r.title !== undefined ? { title: r.title } : {}), placeId: r.placeId, place: r.place, join: `join ${r.placeId}`, ...(free?.length ? { roles: free } : {}), ...(coming ? { coming: true } : {}) });
+    const free = when === 'now' ? roles(r.placeId) : null;
+    wake.push({ item: i.id, ...(r.title !== undefined ? { title: r.title } : {}), placeId: r.placeId, place: r.place, ...(when === 'now' ? { join: `join ${r.placeId}` } : {}), ...(free?.length ? { roles: free } : {}), ...(coming ? { coming: true } : {}) });
   }
   return { wake, nextAt };
 }
@@ -519,8 +521,11 @@ export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => n
  * entry each, as `schedule add --item <id> wake …` makes, never written to the schedule file. Its words are the event,
  * its place and its join. Dropping the interest drops the entry; the item's own start moves it.
  */
-export function comingWakes(items, { rows, me }) {
-  return items.filter((i) => isPosted(i) && i.start !== null && i.links.interested?.includes(me)).map((i) => {
+export function comingWakes(items, { rows, me, all = items }) {
+  // #8450: a programme's own item stands on the open ground, with no place of its own: its parts' starts wake one
+  // that said it will come to it (`startWakes`), each with its own place's join, so it has none here
+  const programmes = new Set(all.filter(isPosted).flatMap((i) => i.links.part_of ?? []));
+  return items.filter((i) => isPosted(i) && i.start !== null && i.links.interested?.includes(me) && !programmes.has(i.id)).map((i) => {
     const placeId = i.links.place?.[0] ?? i.parent, place = placeId ? rows.get(placeId)?.name ?? placeId : null;
     const title = i.words === null ? 'an event (its words withheld)' : `"${i.words}"`;
     const wake = `${title} starts now${place ? ` at ${place}` : ''}, which you said you will come to${placeId ? `; its join: \`join ${placeId}\`` : ''}`;
