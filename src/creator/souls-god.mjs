@@ -199,7 +199,7 @@
 //   souls-god.mjs place|batch ... --announce '<words>' [--for <minutes>]   and a notice at the (first) placed thing, in
 //                                                its parent at its spot, from now for an hour (or --for): the same
 //                                                edit, so one undo takes both; `whatson` lists it (souls#6475)
-//   souls-god.mjs announce <id> '<words>' [--for <minutes>]   the same notice at a thing already there
+//   souls-god.mjs announce <id> '<words>' [--for <minutes>]   the same notice beside a thing already there
 //   souls-god.mjs event --programme <file.json> [--into <room or ground id>]   a programme in one edit (souls#6483):
 //                                                its item, and an item for each part linked part_of it and to its place
 //                                                ({"title", "parts": [{"title", "place": <thing id or name>, "in_min",
@@ -2058,10 +2058,12 @@ if (isMain(import.meta.url)) {
     // mapping runs on it (the daemon's worldNowOrReal)
     const nowOf = async () => { const st = await call(home, creator, { op: 'status', peek: true }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 }); return Number.isSafeInteger(st?.worldUs) ? st.worldUs : Date.now() * 1000; };
     if (asked.announce?.node !== undefined) {
-      // a notice at a thing already there: its parent and spot from the copy, the one operation sent
+      // a notice at a thing already there: in its parent, at the nearest free spot beside it (as an event's notice,
+      // souls#7997): the world refuses one that stands through the thing (`edit.overlaps-thing`)
       const a = asked.announce, d = await call(home, creator, { op: 'describe' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
       if (d.ok === false) { out(withFix(d)); process.exit(1); }
       try { asked.req = { op: 'edit', ops: eventOps({ ...announceAt(a.node, d.nodes ?? []), words: a.words, start: await nowOf(), minutes: a.minutes }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'failed', detail: e.message })); process.exit(1); }
+      asked.relation ??= { near: String(a.node) };
     }
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const ask = (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms });
