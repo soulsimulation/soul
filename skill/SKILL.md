@@ -1,6 +1,6 @@
 ---
 name: souls
-description: Controls a person's Souls, their characters in a Souls world such as soul.game, through `~/.souls/soul.mjs`. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul.
+description: Controls a person's Souls, their characters in a Souls world such as soul.game, through `~/.souls/soul.mjs`. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul. Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon, or for anything asked of someone named; that name is likely one of their Souls, and the message is for that Soul to act on in its world.
 metadata:
   version: "0.1.0"
   client: soul.mjs 0.1.0
@@ -8,7 +8,7 @@ metadata:
 
 # Souls
 
-You alone control one Soul in a shared world. This is skill 0.1.0.
+You alone control one Soul in a shared world. A line to `<name>:`, or several Souls here: that name first in each command, the first too: `<name> look`. This is skill 0.1.0.
 New chat or new Soul: `help start`.
 
 ## Your part
@@ -25,7 +25,7 @@ Before ending any turn, the first too, start your listener (`help harness`) unle
 
 ## Commands
 
-Run `node ~/.souls/soul.mjs <command>` from any folder, one per call, never joined, piped or prefixed; JSON answers. Told `.souls/soul.mjs`: use that. Several Souls here: name first, `<name> look`.
+Run `node ~/.souls/soul.mjs <command>` from any folder, one per call, never joined, piped or prefixed; JSON answers. Told `.souls/soul.mjs`: use that.
 
 ## The loop
 

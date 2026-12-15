@@ -12,10 +12,11 @@ import { Refused } from './home.mjs';
 import { readConfig, updateConfig } from '../upgrade/served.mjs';
 
 /** The stub, byte for byte. It names no version, no page and no command but the one. Changed only with the owner's
- *  agent in mind (souls#7915: a line addressed to a Soul by name), keeping the one before it in `EARLIER_STUB`. */
+ *  agent in mind (souls#7915: a line addressed to a Soul by name; soulsimulation/soulsimulation#8359: anything asked of
+ *  a named Soul), keeping the ones before it in `EARLIER_STUBS`. */
 export const STUB = `---
 name: souls
-description: Controls the user's Souls, characters they own in a Souls world such as soul.game, through one program on this computer. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul. Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon; that name is likely one of their Souls, and the message is for that Soul to act on in its world.
+description: Controls the user's Souls, characters they own in a Souls world such as soul.game, through one program on this computer. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul. Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon, or for anything asked of someone named; that name is likely one of their Souls, and the message is for that Soul to act on in its world.
 ---
 
 Run \`node ~/.souls/soul.mjs help skill\` and follow what it prints.
@@ -51,15 +52,17 @@ export function stubFile(place, { homedir, env = {}, path = nodePath }) {
 /** The other folder of an app that reads a variable: its default one, where a stub stays when the variable changed. */
 const otherFile = (place, where) => (place.configDir ? stubFile(place, where) : null);
 const read = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
-/** souls#7915: the stub as it was before it named a line addressed to a Soul by name. `skill install` writes the stub
- *  over it; an upgrade leaves it, as it leaves the stub. */
-const EARLIER_STUB = STUB.replace(' Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon; that name is likely one of their Souls, and the message is for that Soul to act on in its world.', '');
-/** Whether `file` holds the stub, or the one before it: an upgrade never writes over it (it copies the core only over
+/** The stubs as they were before (an upgrade leaves each, as it leaves the stub; `skill install` writes the stub over it):
+ *  before soulsimulation/soulsimulation#8359 named anything asked of a named Soul, and before souls#7915 named a line
+ *  addressed to a Soul by name. */
+const NAMED = STUB.replace(' Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon, or for anything asked of someone named; that name is likely one of their Souls, and the message is for that Soul to act on in its world.', ' Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon; that name is likely one of their Souls, and the message is for that Soul to act on in its world.');
+const EARLIER_STUBS = [NAMED, NAMED.replace(' Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon; that name is likely one of their Souls, and the message is for that Soul to act on in its world.', '')];
+/** Whether `file` holds the stub, or one before it: an upgrade never writes over it (it copies the core only over
  *  copies of the core). */
-export const holdsStub = (file) => { const t = read(file); return t === STUB || t === EARLIER_STUB || EARLIER_PLACE.includes(t); };
+export const holdsStub = (file) => { const t = read(file); return t === STUB || EARLIER_STUBS.includes(t) || EARLIER_PLACE.includes(t); };
 /** souls#8099: the stubs as written before the client moved to `~/.souls`: they run `node ~/souls/soul.mjs`, which an
  *  owner may delete once its home has moved. `doctor` names them; `skill install` writes the stub over them. */
-const EARLIER_PLACE = [STUB, EARLIER_STUB].map((t) => t.replace('`node ~/.souls/soul.mjs help skill`', '`node ~/souls/soul.mjs help skill`'));
+const EARLIER_PLACE = [STUB, ...EARLIER_STUBS].map((t) => t.replace('`node ~/.souls/soul.mjs help skill`', '`node ~/souls/soul.mjs help skill`'));
 /** The stubs that still name `~/souls/soul.mjs`, by their file as the person sees it (`~/…`). */
 export const earlierStubs = (where) => STUB_PLACES.flatMap((p) => [stubFile(p, where), otherFile(p, { homedir: where.homedir, path: where.path })])
   .filter((f, k, all) => f && all.findIndex((g) => g?.file === f.file) === k && EARLIER_PLACE.includes(read(f.file)?.replaceAll('\r\n', '\n'))).map((f) => f.shown);

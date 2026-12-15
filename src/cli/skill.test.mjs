@@ -14,6 +14,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { HOME_COMMANDS } from '../home/commands.mjs';
+import { STUB } from '../home/stub.mjs';
+import { HOSTED_INSTRUCTIONS } from '../mcp/server.mjs';
 import { CODE_PAGES, HARNESS_PAGES, INDEXED, PAGES, SECOND, helpFor, pageOf, pageText, skillText, whenOf } from '../help/pages.mjs';
 import { HARNESSES, NOT_TESTED, harnessOf } from '../help/harness.mjs';
 import { outOfShape } from './shape.test.mjs';
@@ -75,8 +77,10 @@ const LEFT = ['events', 'reflex', 'schedule', 'wait', 'wake'];
 const LIMITS = { start: 2000, approve: 1500, awake: 2500, wakes: 2500, looks: 16000 };
 const limitOf = (page) => LIMITS[page] ?? (page.startsWith('harness/') ? 1800 : 2500);
 
-test('the core is at most 3,500 bytes; its index at most 14 lines of at most 100 bytes; with help start, at most 5,500', () => {
-  assert.ok(bytes(core) <= 3500, `${bytes(core)} bytes`);
+// soulsimulation/soulsimulation#8359: 3,800, not 3,500, for the description's line on a Soul addressed by name alone (244
+// bytes of frontmatter, which the app reads and `help skill` does not print); the body is as it was.
+test('the core is at most 3,800 bytes; its index at most 14 lines of at most 100 bytes; with help start, at most 5,500', () => {
+  assert.ok(bytes(core) <= 3800, `${bytes(core)} bytes`);
   const { lines } = indexOf(core);
   assert.ok(lines.length > 0 && lines.length <= 14, `${lines.length} index lines`);
   for (const l of lines) assert.ok(bytes(l) <= 100, `${bytes(l)} bytes: ${l}`);
@@ -95,11 +99,13 @@ test('the core says the agent\'s part before its rules: carry out the wish, repo
   assert.ok(bytes(part) <= 500, `${bytes(part)} bytes`);
 });
 
-test('the frontmatter follows the practice of skills: name souls, a description of at most 300 bytes that says when', () => {
+// soulsimulation/soulsimulation#8359: 500, not 300, for the line on a Soul addressed by name, which the stub has said
+// since souls#7915; both stay well inside the 1,024 characters the apps take.
+test('the frontmatter follows the practice of skills: name souls, a description of at most 500 bytes that says when', () => {
   const front = /^---\n([\s\S]*?)\n---\n/.exec(core)?.[1] ?? '';
   assert.match(front, /^name: souls$/m);
   const description = /^description: (.+)$/m.exec(front)?.[1] ?? '';
-  assert.ok(description && bytes(description) <= 300, `${bytes(description)} bytes`);
+  assert.ok(description && bytes(description) <= 500, `${bytes(description)} bytes`);
   assert.match(description, /\bUse when\b/);
   assert.doesNotMatch(description, /\b(I|you|your)\b/i, 'third person');
   // served/build.mjs stampSkill stamps these three.
@@ -365,4 +371,17 @@ test('souls#6432: Away is an optional beta: no page offers it unasked; its pages
     assert.match(last, /away mode \(beta\)[^.]*\.$/i, `${p}: Away is the last of Stay awake, a beta`);
     assert.ok(lines.slice(0, -1).every((l) => !/away/i.test(l)), p);
   }
+});
+
+test('soulsimulation/soulsimulation#8359: the served skill, the stub and the chat apps\' connector bring the skill in for a line addressed to a Soul by name, or anything asked of a named Soul', () => {
+  const also = (t) => /^description: ([^\n]+)$/m.exec(t)[1].split(' Also use it ')[1];
+  // the same words in the served skill and the stub (the plugin's skill is the stub), after their own first sentences
+  assert.equal(also(core), also(STUB));
+  for (const words of ['addressed to someone by name', 'a line that opens with a name and a colon', 'anything asked of someone named', 'one of their Souls']) assert.ok(also(core).includes(words), words);
+  // a plain YAML scalar: no ": " or " #" inside, so every app reads the whole line
+  assert.doesNotMatch(/^description: ([^\n]+)$/m.exec(core)[1], /: | #/);
+  // the skill's other triggers are unchanged
+  assert.ok(core.includes('Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul. Also use it '));
+  // a chat app has one Soul and no skill: its instructions say it of that Soul
+  assert.ok(HOSTED_INSTRUCTIONS.includes("A line from your owner that opens with your Soul's name and a colon, or anything they ask of your Soul by name, is for your Soul to act on in its world."));
 });
