@@ -51,7 +51,8 @@ export const leaveOf = (word, id) => `leave ${id}`;
 /**
  * The member events of an entry (`wireEntry`'s JSON) as raw notes for `wait`, ids unnamed: `{kind: "activity", what,
  * activity, who?, why?, load?}`. `mine`: the ids that are this Soul (its Soul's, its body's). Its own join is left out
- * (its accept's receipt says it); a leave that removes the activity is its end.
+ * (its accept's receipt says it); a leave that removes the activity is its end. `over`: its time is up and the world
+ * lets each holder out (#8306): who still holds a place there is told to leave, asked when the note is handed over.
  */
 export function memberNotes(entry, mine) {
   const out = [];
@@ -71,6 +72,9 @@ export function memberNotes(entry, mine) {
       // souls#6929: an activity the world says is over names the one command each member sends next (field 3,
       // `souls:leave`): its leave of the thing in field 1.
       ...(what === 'ended' && local(f[3] ?? '') === 'leave' ? { next: `it is over: \`leave ${activity}\`` } : {}),
+      // #8306: the end of a timed thing tied to where it is held (field 2 `souls:entry-ended`), told to each holder
+      // before the world starts its role's own exit; or the world's word that the exit was refused (`not-released`).
+      ...((what === 'ended' && local(f[2] ?? '') === 'entry-ended') || what === 'not-released' ? { over: true } : {}),
       // #5412: the step the crew is ready for (`carry:lift`, `part:take`, `part:unseat`)
       ...(what === 'ready' && typeof f[3] === 'string' ? { step: f[3] } : {}),
     });

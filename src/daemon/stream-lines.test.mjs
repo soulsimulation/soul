@@ -97,6 +97,17 @@ test('souls#7174: a line that needs a turn carries its command (`try`); news car
   assert.equal(needsTurn(lineOf({ kind: 'token-refused' })), true, 'a fatal error');
   // An activity this Soul joined ended: its turn, the world's `leave` when it names one; another's join is news.
   assert.equal(lineOf({ kind: 'activity', what: 'ended', activity: 'a-1', next: 'it is over: `leave a-1`' }).try, 'leave a-1');
+  // #8306: a gathering whose time is up, or an exit the world refused: `leave` while this Soul still holds its place as
+  // the line is handed over; already out, it is an ordinary end.
+  for (const [what, why] of [['ended', 'entry-ended'], ['not-released', 'field_differs']]) {
+    const e = { kind: 'activity', what, activity: 'a-1', why, over: true }, home = 'tell your owner how it went, or end the turn';
+    const held = lineOf(e, { holds: (id) => id === 'a-1' }), out = lineOf(e, { holds: () => false });
+    assert.deepEqual([held.what, held.why, held.try], [what, why, 'leave a-1']);
+    assert.deepEqual([out.what, out.try], ['ended', home]);
+    assert.equal(out.why, what === 'ended' ? why : undefined, 'no refusal named to one that is out');
+    assert.equal(lineOf(e).try, 'leave a-1', 'not asked yet (the queue): as held');
+    assert.deepEqual(lineOf({ ...lineOf(e), kind: 'activity' }, { holds: () => false }), out, 'a queued line is asked again as it is handed');
+  }
   assert.equal(needsTurn(lineOf({ kind: 'activity', what: 'ended', activity: 'a-1' })), true);
   assert.equal(needsTurn(lineOf({ kind: 'activity', what: 'joined', activity: 'a-1', who: 'b' })), false);
 });

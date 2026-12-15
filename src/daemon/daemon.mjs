@@ -215,7 +215,7 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
@@ -517,19 +517,23 @@ function endLine(req, sequence) {
 }
 // souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
 const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
-const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer });
+const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow });
 /** soulsimulation/soulsimulation#8310: the newest act this Soul sent after act `s` (a word said is none). */
 const newer = (s) => newerActOf(receipts.values(), s);
+/** #8306: whether this Soul holds a place at `id` now, as the copy has it; undefined while the copy has no body of its. */
+const holdsNow = (id) => { const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows); return mine.length > 1 ? holdsPlaceAt(rows, id, mine, (r) => kinds[r.entry ?? r.kind]) : undefined; };
+/** #8306: what `next` hands, each end of a gathering whose time is up said as it stands now: held still, or let out. */
+const handNext = (opts) => nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), item: l.item } : l));
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
   const ctx = lineCtx();
   return logged.filter((e) => e.n > since).flatMap((e) => { const l = lineOf(e, ctx); return l && kinds.has(l.kind) && (!turns || needsTurn(l)) ? [{ ...l, n: e.n }] : []; });
 }
-/** souls#8006: a stream's lines, when all of them were said in a gathering this Soul is in, wait as `next`'s do: until
+/** souls#8006: a stream's lines, when all of them were said in a gathering this Soul is in (or say its time is up, #8306), wait as `next`'s do: until
  *  GATHERING_WAKE_MS after the first of them came (`gatheredAt`), so a burst wakes its reader once, with every line. */
 function gatheredAt(lines) {
-  if (!lines.length || lines.some((l) => !(l.kind === 'heard' && l.gathering))) return null;
+  if (!lines.length || lines.some((l) => !(l.over || (l.kind === 'heard' && l.gathering)))) return null;
   return (loggedAt.get(lines[0].n) ?? 0) + GATHERING_WAKE_MS;
 }
 const gatheredHeld = (lines) => ((gatheredAt(lines) ?? 0) > Date.now() ? [] : lines);
@@ -543,7 +547,7 @@ const nextReads = new Set(); // the connections of the `next` reads open now (on
 /** An event that needs a turn (an owner's message, an act's end while its message is open, an activity this Soul is in
  *  ended, an invitation, a name called) is queued for `next`, so a run that starts later still has it. */
 function queueForNext(e) {
-  const l = lineOf(e, lineCtx());
+  const l = lineOf(e, { ...lineCtx(), holds: undefined }); // #8306: asked as it is handed (`handNext`)
   if (!l || (l.kind === 'act-end' && l.closed !== null)) return;
   if (nextQueue.add(l)) saveNext();
 }
@@ -595,8 +599,10 @@ function listenerOf() {
     // souls#7229: `id`, the listener that holds it (each `next` run names itself), so a takeover can be seen done.
     ...(nextOn ? { next: { id: nextListener, since: new Date(nextSince).toISOString(), waiting: [...nextReads].some((c) => !c?.destroyed) } } : {}) };
 }
+let overUntil = 0; // #8306: a `wait` gives the world as long as `next` does to let this Soul out (GATHERING_WAKE_MS)
 const note = (e) => {
   events.push(e);
+  if (e.over) overUntil = Date.now() + GATHERING_WAKE_MS;
   if (events.length > EVENTS_KEPT) events.shift();
   // #3705 (today's `events --since`): every event, numbered, kept for reading again; a read takes nothing.
   // souls#7173: and when it came, for the owner's log page (`log`), beside the event, not in it.
@@ -1938,7 +1944,7 @@ function shownOf(rows, e) {
     const kinds = heldKinds();
     // souls#6929: the world's own next command (an activity it says is over: `leave <id>`) comes first, with the
     // entry's words of why.
-    const told = shownE.next, because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
+    const told = shownE.next ?? (shownE.over && holdsNow(shownE.activity) !== false ? `it is over and you still hold your place: \`leave ${shownE.activity}\`` : undefined), because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
     if (typeof because === 'string') shownE.because = because;
     // souls#6498: in an activity the world runs, its events and those of the crews it forms for its steps leave one
     // command, `wait`: the world takes, carries and lets go of each part, never this Soul's own take or leave
@@ -2424,7 +2430,7 @@ const OPS = new Set([
 const REPLY_MOST = 1000; // characters an owner's reply carries (C15; today's client clips at the same)
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const MAILBOX_FIRST_MS = 1500; // gatewayd reads the open messages every second (mailbox.rs POLL)
-const nothingYet = () => !events.some((e) => e.kind !== 'synced');
+const nothingYet = () => !events.some((e) => e.kind !== 'synced' && !(e.over && Date.now() < overUntil));
 
 // C4 (#3368): say, whisper and lie are form verbs (T10 rule 4: any namespace but the engine's `souls:`), named in
 // the world's key when it is a plain name of at most NS_MOST bytes, else `world`: a verb is one text, at most 64 bytes
@@ -2565,7 +2571,7 @@ async function answer(req, conn = null) {
       const until = Date.now() + 4000;
       while (!signedIn && Date.now() < until) await sleep(50);
       while (signedIn && mail.size === 0 && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < until) await sleep(50);
-      const now = Date.now(), queued = nextQueue.hand(now, queueOpts({ start: true, via: 'next', all: true })), woke = handWakes();
+      const now = Date.now(), queued = handNext({ all: true }), woke = handWakes();
       const served = servedNow();
       const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       // Taken, as R13 takes for any other command of the turn.
@@ -2716,7 +2722,7 @@ async function answer(req, conn = null) {
       try {
         while (handed.length === 0 && nothingYet() && !gone() && Date.now() < until) {
           const free = wakes.nextFree(Date.now());
-          const left = Math.min(until, free ?? until) - Date.now();
+          const left = Math.min(until, free ?? until, overUntil > Date.now() ? overUntil : until) - Date.now();
           await new Promise((ok) => { const t = setTimeout(ok, Math.max(left, 0)); wakers.push(() => { clearTimeout(t); ok(); }); });
           handed = gone() ? [] : handWakes();
         }
@@ -2836,7 +2842,7 @@ async function answer(req, conn = null) {
       const collect = () => {
         if (over()) return [];
         // souls#8006: a look (`--now`) is handed the lines said in a gathering at once; a listener, once they are due
-        const got = nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', all: req.now === true }));
+        const got = handNext({ all: req.now === true });
         const handed = handWakes();
         wokeHanded += handed.length;
         if (handed.length) charged = true;
