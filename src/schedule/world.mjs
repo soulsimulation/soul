@@ -233,9 +233,12 @@ export const JOIN_AHEAD_MIN = 15;
  * `whatson`'s next command, one that works now. souls#6483: the join of what is on now: a programme's part, else an
  * activity or event under way. souls#8136: else the join of the first event whose place can be joined, once it starts
  * within JOIN_AHEAD_MIN; an event further off, or one that takes no joiner before its start, says when to join, after
- * the command to send until then.
+ * the command to send until then. A place this Soul holds where something is on comes before all of these.
  */
 export function nextOf(out) {
+  // a place this Soul holds where something is on comes first: another join would take it out of that place (souls#8012)
+  const there = out.on.find((x) => x.joined && x.phase === 'on');
+  if (there) return `look   (you are at ${there.place} already; to go: leave ${there.placeId})`;
   const now = out.programmes?.find((p) => p.now?.join)?.now.join ?? out.on.find((r) => r.phase === 'on' && r.join)?.join;
   if (now) return now;
   const r = out.on.find((x) => x.join ?? x.joinAtStart), held = out.on.find((x) => x.joined);
@@ -243,7 +246,8 @@ export function nextOf(out) {
   if (!r) return 'calendar interest <id>   (say you will come)';
   const minutes = `in ${r.startsInMinutes} ${r.startsInMinutes === 1 ? 'minute' : 'minutes'}`;
   if (r.join && r.startsInMinutes <= JOIN_AHEAD_MIN) return `${r.join}   (it starts ${minutes}; you can join now)`;
-  const then = `${r.at ? `at ${r.at}, ` : ''}${minutes}: ${r.join ?? r.joinAtStart}`;
+  // a join refused before the start may still be refused at it (a lecture with no speaker yet): a try, not a promise
+  const then = `${r.at ? `at ${r.at}, ` : ''}${minutes}: ${r.join ?? `try \`${r.joinAtStart}\` when it starts`}`;
   return r.youAreComing ? `wait   (you said you will come; ${then})` : `calendar interest ${r.id}   (say you will come; ${then})`;
 }
 
