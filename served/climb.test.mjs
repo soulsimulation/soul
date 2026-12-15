@@ -1,5 +1,6 @@
 // Racks V: a Soul climbs a built bay's frame by the name its own copy gives the place. N2's test world with worldd's
-// deck test bay (`sim/src/structure/fixtures`: the bay, its two frames, its four beams) at the site, served by worldd,
+// deck test bay (`test/fixtures/structure`, soul's copy of the world's `sim/src/structure/fixtures`, each of its kinds
+// an entry: the bay, its two frames, its four beams) at the site, served by worldd,
 // gatewayd and directoryd; five Souls paired and joined through the gateway. Four build the frames and the four
 // beams with the thin command's `carry` and `part` steps; the fifth reads `object <frame>`: with no deck built on the
 // frame there is nothing to stand on at its ladders' tops, so it offers no climb, and `object <frame> climb` is refused
@@ -19,7 +20,7 @@ import { request } from '../src/daemon/client.mjs';
 import { runtimeOf } from '../src/home/home.mjs';
 
 const v2 = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const content = resolve(v2, 'kit/share/content/kinds'), fixtures = join(v2, 'test/fixtures');
+const content = resolve(v2, 'kit/share/content/kinds'), fixtures = join(v2, 'test/fixtures/structure');
 const scratch = process.env.CLIMB_SCRATCH ?? resolve(v2, '.local/served-climb');
 mkdirSync(scratch, { recursive: true });
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
