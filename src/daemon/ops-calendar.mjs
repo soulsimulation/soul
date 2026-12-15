@@ -6,8 +6,9 @@ import { rowsOf } from '../brief/copy.mjs';
 import { kindsHeld, kindsIn } from '../check/state.mjs';
 import { nearestIds } from '../check/offers.mjs';
 import { leadOf } from '../together/join.mjs';
+import { joinsNow } from './ops-together.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
-import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, heldBlank, noticeBoards, whatsOn, worldTimeOf } from '../schedule/world.mjs';
+import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, heldBlank, nextOf, noticeBoards, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are.
@@ -29,10 +30,8 @@ export async function calendar(req) {
     if (!(hours > 0 && hours <= 168)) return { ok: false, code: 'whatson-usage', detail: 'whatson [--hours n]   (real hours, up to 168; default 3)' };
     return closing({ ok: true }, (rows) => {
       const t = worldTimeOf(cal, worldNow(clock));
-      const out = whatsOn(calendarItems(copy, kinds), { ...view(rows), hours, led: ledThings(rows, kinds) });
-      // souls#6483: the first command is the join of what is on now: a programme's part, else an activity under way.
-      const go = out.programmes?.find((p) => p.now?.join)?.now.join ?? out.on.find((r) => r.join)?.join;
-      return { ...(t ? { worldTime: t } : {}), ...out, calendarNote: CALENDAR_NOTE, next: go ?? 'calendar interest <id>   (say you will come)' };
+      const out = whatsOn(calendarItems(copy, kinds), { ...view(rows), hours, led: ledThings(rows, kinds), joins: joinsNow(rows) });
+      return { ...(t ? { worldTime: t } : {}), ...out, calendarNote: CALENDAR_NOTE, next: nextOf(out) };
     });
   }
   const does = req.do ?? 'list';
