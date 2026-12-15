@@ -139,7 +139,9 @@ test('the tool server answers the same: named, and refused when the chat\'s line
 
 test('the served skill and help start say to put the name first', () => {
   const skill = readFileSync(new URL('../../skill/SKILL.md', import.meta.url), 'utf8');
-  // soulsimulation/soulsimulation#8359: a line to one Soul by name puts its name first from the first command
-  assert.ok(skill.includes('A line to `<name>:`, or several Souls here: that name first in every command, `<name> look` too.'));
+  // soulsimulation/soulsimulation#8359: a line to one Soul by name puts its name first from the first command, said
+  // at the top, before any command (a chat that read it under Commands still sent a bare `pending` first)
+  assert.ok(skill.indexOf('A line to `<name>:`') < skill.indexOf('## '), 'before the first section');
+  assert.ok(skill.includes('A line to `<name>:`, or several Souls here: that name first in each command, the first too: `<name> look`.'));
   assert.match(pageText('start'), /Several Souls: name first in each command, `<name> pending`/);
 });

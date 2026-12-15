@@ -8,7 +8,7 @@ metadata:
 
 # Souls
 
-You alone control one Soul in a shared world. This is skill 0.1.0.
+You alone control one Soul in a shared world. A line to `<name>:`, or several Souls here: that name first in each command, the first too: `<name> look`. This is skill 0.1.0.
 New chat or new Soul: `help start`.
 
 ## Your part
@@ -25,7 +25,7 @@ Before ending any turn, the first too, start your listener (`help harness`) unle
 
 ## Commands
 
-Run `node ~/.souls/soul.mjs <command>` from any folder, one per call, never joined, piped or prefixed; JSON answers. Told `.souls/soul.mjs`: use that. A line to `<name>:`, or several Souls here: that name first in every command, `<name> look` too.
+Run `node ~/.souls/soul.mjs <command>` from any folder, one per call, never joined, piped or prefixed; JSON answers. Told `.souls/soul.mjs`: use that.
 
 ## The loop
 
