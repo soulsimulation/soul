@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { programmeOf, programmeOps, programmePlaces, requestOf } from './souls-god.mjs';
+import { programmeNear, programmeOf, programmeOps, programmePlaces, requestOf } from './souls-god.mjs';
 
 const PARTY = { title: 'Birthday party', parts: [
   { title: 'Meal', place: 'Shared meal table', in_min: 0, for_min: 20 },
@@ -67,4 +67,25 @@ test('one batch: the programme item, an item per part, each linked part_of it an
     { op: 'link', name: 9, type: 'eden:part_of', ends: [4, 1], owner: 0, bare: true },
     { op: 'link', name: 10, type: 'eden:place', ends: [4, 'aa-32'], owner: 0, bare: true },
   ]);
+});
+
+test('each item stands beside its place, apart from the others: none at the ground\'s origin (edit.overlaps-thing)', () => {
+  const SPACE = [
+    { id: 'w-0', kind: 'eden:world@1', parent: null },
+    { id: 'g-1', kind: 'eden:ground@1', parent: 'w-0', pos: [0, 0, 0] },
+    { id: 'n-2', name: 'North lectern', kind: 'eden:hall_lecture@1', parent: 'g-1', pos: [12e6, 0, 12e6], solids: [[0, 0, 400, 400, 0]] },
+    { id: 's-3', name: 'South lectern', kind: 'eden:hall_lecture@1', parent: 'g-1', pos: [12e6, 0, -12e6], solids: [[0, 0, 400, 400, 0]] },
+  ];
+  const world = { nodes: SPACE.map((n) => ({ id: n.id, kind: n.kind, parent: n.parent, ...(n.pos ? { at: n.pos.map((c) => c / 1000) } : {}) })), kinds: {}, space: SPACE,
+    entries: { 'eden:calendar_entry': { kind: 'eden:calendar_entry', geometry: { bounds_mm: [700, 1120, 640] } } } };
+  const parts = [{ title: 'First talk' }, { title: 'Second talk' }, { title: 'Break' }], places = ['n-2', 's-3', 'n-2'];
+  const ops = programmeNear(programmeOps({ title: 'Morning talks', parts, places, at: parts.map(() => [1, 2]), into: 'g-1' }), places, world);
+  const items = ops.filter((o) => o.op === 'place');
+  assert.deepEqual(items.map((o) => [o.name, o.in]), [[1, 'g-1'], [2, 'g-1'], [3, 'g-1'], [4, 'g-1']]);
+  assert.deepEqual(ops.filter((o) => o.op === 'link'), programmeOps({ title: 'Morning talks', parts, places, at: parts.map(() => [1, 2]), into: 'g-1' }).filter((o) => o.op === 'link'));
+  // the programme's and the first and third parts' beside the north lectern, the second's beside the south one
+  const by = (o, [x, z]) => Math.hypot(o.at[0] / 1000 - x, o.at[2] / 1000 - z);
+  for (const [o, p] of items.map((o, i) => [o, [[12, 12], [12, 12], [12, -12], [12, 12]][i]])) assert.ok(by(o, p) < 2.5, `${o.name} at ${o.at} beside ${p}`);
+  // no two stand through each other (each about 0.7 m across)
+  for (const a of items) for (const b of items) if (a !== b) assert.ok(by(a, [b.at[0] / 1000, b.at[2] / 1000]) >= 0.7, `${a.name} and ${b.name}: ${a.at} ${b.at}`);
 });

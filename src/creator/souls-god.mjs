@@ -915,6 +915,26 @@ export function programmeOps({ title, parts, places, at, into }) {
   return [...ops, ...links];
 }
 
+/**
+ * A programme's items each stand beside a place, as one event's notice does (souls#7997, `eventRelation`): each part's
+ * beside its own place, the programme's own beside its first part's. Placed all at the open ground's origin, they
+ * stood through each other, and the world refuses that (`edit.overlaps-thing`). Each spot chosen is taken before the
+ * next is, so two items beside one place stand apart. `world`: the copy's `describe`, its `space` and the home's
+ * entries, as `resolve` takes them.
+ */
+export function programmeNear(ops, places, world) {
+  const space = [...world.space];
+  return ops.map((o, i) => {
+    if (o.op !== 'place') return o;
+    const { name: _, ...got } = resolve({ op: 'edit', ops: [o] }, { near: o.name === 1 ? places[0] : places[o.name - 2] }, { ...world, space }).ops[0];
+    // taken: its footprint from its entry's bounds, the longer side both ways (it may be turned), else half a metre; as
+    // a thing of its own, since the plan leaves notices out (space.mjs NOT_THINGS) and the world does not
+    const b = world.entries?.[o.kind]?.geometry?.bounds_mm, r = Array.isArray(b) ? Math.ceil(Math.max(b[0], b[2]) / 2) : 500;
+    space.push({ id: `programme-${i}`, parent: String(got.in), kind: 'programme:taken', pos: got.at.map((c) => c * 1000), solids: [[0, 0, r, r, 0]] });
+    return { ...got, name: o.name };
+  });
+}
+
 /** `event`'s words: where, what, when (HH:MM, or world µs as `<n>us`), how long and the spot. */
 export function eventOf(words) {
   const args = [...words];
@@ -2021,7 +2041,11 @@ if (isMain(import.meta.url)) {
         : await ask({ op: 'when', in: e.programme.parts.flatMap((p) => [p.in, p.in + p.for]) });
       if (when.ok === false) { out(withFix(when)); process.exit(1); }
       const at = e.programme.parts.map((_, i) => [when.worldUs[2 * i], when.worldUs[2 * i + 1]]);
-      asked.req = { op: 'edit', ops: programmeOps({ ...e.programme, places: found.places, at, into }) };
+      const s = await ask({ op: 'space' });
+      if (s.ok === false) { out(withFix(s)); process.exit(1); }
+      try {
+        asked.req = { op: 'edit', ops: programmeNear(programmeOps({ ...e.programme, places: found.places, at, into }), found.places, { ...d, space: s.nodes ?? [], entries: kindsIn(join(home, 'kinds')) }) };
+      } catch (err) { out(withFix({ ok: false, code: err.code ?? 'failed', detail: err.message })); process.exit(1); }
     } else if (asked.event) {
       // HH:MM is its next one on the world's published calendar, read from the creator's copy.
       const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
