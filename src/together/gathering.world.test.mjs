@@ -17,6 +17,7 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
+import { purposeOf } from './gathering.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -117,7 +118,9 @@ test('souls#7944: look names the meal near and the party on far by what each is,
   const cooks = cli(SOULS, c.home, ['join', meal, 'cook', '--wait']);
   assert.equal(cooks.ok, true, JSON.stringify(cooks).slice(0, 400));
   const mealLine = await waitFor(() => toJoin(a).find((l) => l.includes(meal) && l.includes('cook ')), 30_000);
-  assert.match(mealLine, /^the shared meal "Shared meal table" \(\S+, [\d.]+ m, a shared meal: one Soul cooks at the pot[^)]*\) has /, mealLine);
+  // what it is for, in the kit's own words for a shared meal (its card)
+  const mealFor = purposeOf(JSON.parse(readFileSync(join(KINDS, 'food/shared_meal.json'), 'utf8')));
+  assert.ok(mealFor && mealLine.startsWith('the shared meal "Shared meal table" (') && mealLine.includes(`, ${mealFor}) has `), `${mealLine} names the meal and ${mealFor}`);
   assert.match(mealLine, /you are not a member/i);
   const near = cli(SOULS, a.home, ['status']).gathering;
   assert.equal(near?.id, meal);
@@ -137,7 +140,7 @@ test('souls#7944: look names the meal near and the party on far by what each is,
   const partyLine = await waitFor(() => toJoin(a).find((l) => l.includes('"Party table" is on now')), 60_000);
   assert.match(partyLine, /^the party "Party table" is on now, \d+ m away \(a party: one Soul hosts at the cake[^)]*\): to go there, `find Party table`$/, partyLine);
   const lines = toJoin(a);
-  assert.ok(lines.some((l) => l.includes(meal) && l.includes('a shared meal:')), `the meal is still listed as a meal: ${lines}`);
+  assert.ok(lines.some((l) => l.includes(meal) && l.includes(mealFor)), `the meal is still listed as a meal: ${lines}`);
   assert.ok(!lines.some((l) => l.includes(meal) && /\bparty\b/i.test(l)), `nothing calls the meal a party: ${lines}`);
 
   // `find party` and the command the line gives both put the party first.

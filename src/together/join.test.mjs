@@ -1319,6 +1319,9 @@ test('souls#7326: alone at the chess table, look and join say it needs another S
 
 // souls#6498: an activity the world runs (its entry's `state.member_steps`), joined with one `activity:join`
 const runs = (how) => ({ ...kinds, 'mars:carry': { ...kinds['mars:carry'], state: { ...kinds['mars:carry'].state, member_steps: { default: how } } } });
+// Kit 2.43's carry entry says `member_steps` itself (assembly): "without the entry's fact" is that entry with it taken out.
+const without = (() => { const { member_steps: _, ...state } = kinds['mars:carry'].state ?? {}; return { ...kinds, 'mars:carry': { ...kinds['mars:carry'], state } }; })();
+const entryWithout = (r) => (r ? without[r.entry ?? r.kind] : null);
 const buildRow = (members = [], parent = bay, pos = undefined) => [crew, { id: crew, name: 'carry 10', kind: 'mars:carry_activity', parent, started: false, members, ...(pos ? { pos } : {}) }];
 
 test('souls#6498 A1: an assembly\'s build the world runs is listed with no member, its filled places and its one join', () => {
@@ -1333,8 +1336,8 @@ test('souls#6498 A1: an assembly\'s build the world runs is listed with no membe
     { activity: crew, word: 'carry', role: 'souls:any', place: 'any', world_run: true });
   assert.equal(joinPlan(rows, { activity: crew, place: 'back' }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek }).role, 'mars:back');
   // without the entry's fact, a crew with no member is not listed, and one under a structure is refused as today
-  assert.deepEqual(openNear(rows, { served, kinds, mine, metres, entryOf }), []);
-  assert.equal(joinPlan(rows, { activity: crew }, { served, kinds, mine, me, at: atOf(rows), entryOf }).code, 'carry-holding');
+  assert.deepEqual(openNear(rows, { served, kinds: without, mine, metres, entryOf: entryWithout }), []);
+  assert.equal(joinPlan(rows, { activity: crew }, { served, kinds: without, mine, me, at: atOf(rows), entryOf: entryWithout }).code, 'carry-holding');
 });
 
 test('souls#6498 A1: an activity whose entry says moves is listed with no member wherever it is', () => {
@@ -1388,9 +1391,9 @@ test('souls#6498: in an activity the world runs, it is the one this Soul is in, 
   // with no entries said, or none the world runs, the first activity in the copy as before
   const rows = rowsOf([myCrew, buildRow([member])]);
   assert.equal(busyIn(rows, mine)?.id, mineCrew);
-  assert.equal(busyIn(rows, mine, { kinds, entryOf })?.id, mineCrew);
-  assert.equal(worldRunIn(rows, mine, { kinds, entryOf }), null);
-  assert.equal(joinPlan(rows, { leave: true }, { served, kinds, mine, me, at: atOf(rows), entryOf }).code, 'leave-which');
+  assert.equal(busyIn(rows, mine, { kinds: without, entryOf: entryWithout })?.id, mineCrew);
+  assert.equal(worldRunIn(rows, mine, { kinds: without, entryOf: entryWithout }), null);
+  assert.equal(joinPlan(rows, { leave: true }, { served, kinds: without, mine, me, at: atOf(rows), entryOf: entryWithout }).code, 'leave-which');
 });
 
 test('souls#6498: the in line says the filled places, the members and wait, or that a leave asked is pending', () => {

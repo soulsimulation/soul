@@ -199,7 +199,7 @@
 //   souls-god.mjs place|batch ... --announce '<words>' [--for <minutes>]   and a notice at the (first) placed thing, in
 //                                                its parent at its spot, from now for an hour (or --for): the same
 //                                                edit, so one undo takes both; `whatson` lists it (souls#6475)
-//   souls-god.mjs announce <id> '<words>' [--for <minutes>]   the same notice at a thing already there
+//   souls-god.mjs announce <id> '<words>' [--for <minutes>]   the same notice beside a thing already there
 //   souls-god.mjs event --programme <file.json> [--into <room or ground id>]   a programme in one edit (souls#6483):
 //                                                its item, and an item for each part linked part_of it and to its place
 //                                                ({"title", "parts": [{"title", "place": <thing id or name>, "in_min",
@@ -913,6 +913,26 @@ export function programmeOps({ title, parts, places, at, into }) {
     links.push({ op: 'link', name: ++n, type: `${ns}:place`, ends: [i + 2, node(places[i])], owner: 0, bare: true });
   });
   return [...ops, ...links];
+}
+
+/**
+ * A programme's items each stand beside a place, as one event's notice does (souls#7997, `eventRelation`): each part's
+ * beside its own place, the programme's own beside its first part's. Placed all at the open ground's origin, they
+ * stood through each other, and the world refuses that (`edit.overlaps-thing`). Each spot chosen is taken before the
+ * next is, so two items beside one place stand apart. `world`: the copy's `describe`, its `space` and the home's
+ * entries, as `resolve` takes them.
+ */
+export function programmeNear(ops, places, world) {
+  const space = [...world.space];
+  return ops.map((o, i) => {
+    if (o.op !== 'place') return o;
+    const { name: _, ...got } = resolve({ op: 'edit', ops: [o] }, { near: o.name === 1 ? places[0] : places[o.name - 2] }, { ...world, space }).ops[0];
+    // taken: its footprint from its entry's bounds, the longer side both ways (it may be turned), else half a metre; as
+    // a thing of its own, since the plan leaves notices out (space.mjs NOT_THINGS) and the world does not
+    const b = world.entries?.[o.kind]?.geometry?.bounds_mm, r = Array.isArray(b) ? Math.ceil(Math.max(b[0], b[2]) / 2) : 500;
+    space.push({ id: `programme-${i}`, parent: String(got.in), kind: 'programme:taken', pos: got.at.map((c) => c * 1000), solids: [[0, 0, r, r, 0]] });
+    return { ...got, name: o.name };
+  });
 }
 
 /** `event`'s words: where, what, when (HH:MM, or world µs as `<n>us`), how long and the spot. */
@@ -2021,7 +2041,11 @@ if (isMain(import.meta.url)) {
         : await ask({ op: 'when', in: e.programme.parts.flatMap((p) => [p.in, p.in + p.for]) });
       if (when.ok === false) { out(withFix(when)); process.exit(1); }
       const at = e.programme.parts.map((_, i) => [when.worldUs[2 * i], when.worldUs[2 * i + 1]]);
-      asked.req = { op: 'edit', ops: programmeOps({ ...e.programme, places: found.places, at, into }) };
+      const s = await ask({ op: 'space' });
+      if (s.ok === false) { out(withFix(s)); process.exit(1); }
+      try {
+        asked.req = { op: 'edit', ops: programmeNear(programmeOps({ ...e.programme, places: found.places, at, into }), found.places, { ...d, space: s.nodes ?? [], entries: kindsIn(join(home, 'kinds')) }) };
+      } catch (err) { out(withFix({ ok: false, code: err.code ?? 'failed', detail: err.message })); process.exit(1); }
     } else if (asked.event) {
       // HH:MM is its next one on the world's published calendar, read from the creator's copy.
       const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
@@ -2034,10 +2058,12 @@ if (isMain(import.meta.url)) {
     // mapping runs on it (the daemon's worldNowOrReal)
     const nowOf = async () => { const st = await call(home, creator, { op: 'status', peek: true }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 }); return Number.isSafeInteger(st?.worldUs) ? st.worldUs : Date.now() * 1000; };
     if (asked.announce?.node !== undefined) {
-      // a notice at a thing already there: its parent and spot from the copy, the one operation sent
+      // a notice at a thing already there: in its parent, at the nearest free spot beside it (as an event's notice,
+      // souls#7997): the world refuses one that stands through the thing (`edit.overlaps-thing`)
       const a = asked.announce, d = await call(home, creator, { op: 'describe' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
       if (d.ok === false) { out(withFix(d)); process.exit(1); }
       try { asked.req = { op: 'edit', ops: eventOps({ ...announceAt(a.node, d.nodes ?? []), words: a.words, start: await nowOf(), minutes: a.minutes }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'failed', detail: e.message })); process.exit(1); }
+      asked.relation ??= { near: String(a.node) };
     }
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const ask = (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms });
