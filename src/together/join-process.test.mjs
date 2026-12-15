@@ -49,7 +49,7 @@ async function fixture(t, { refused = null } = {}) {
     socket.on('data', (bytes) => {
       buffer += bytes;
       if (!buffer.includes('\n')) return;
-      const req = JSON.parse(buffer.split('\n')[0]);
+      const { asked: _name, ...req } = JSON.parse(buffer.split('\n')[0]); // soulsimulation/soulsimulation#8391: its name aside
       seen.push(req);
       socket.end(JSON.stringify(respond(req)) + '\n');
     });

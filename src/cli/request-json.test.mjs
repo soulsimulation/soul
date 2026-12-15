@@ -25,7 +25,9 @@ async function fixture(t, respond) {
     socket.on('data', bytes => {
       buffer += bytes;
       if (!buffer.includes('\n')) return;
-      const req = JSON.parse(buffer.split('\n')[0]);
+      // soulsimulation/soulsimulation#8391: every command carries its name (`asked`); the request is the rest, exactly
+      const { asked, ...req } = JSON.parse(buffer.split('\n')[0]);
+      assert.match(asked ?? 'a-00000000', /^a-[0-9a-f]{8}$/);
       seen.push(req);
       socket.end(JSON.stringify(req.op === 'status' ? { ok: true, soul: 's_exact' } : respond(req)) + '\n');
     });

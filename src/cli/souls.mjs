@@ -245,7 +245,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { DEFAULT_PKG, call as daemonCall, request as daemonRequest } from '../daemon/client.mjs';
+import { DEFAULT_PKG, call as daemonCall, named, request as daemonRequest } from '../daemon/client.mjs';
 import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { worldOf } from '../pair/address.mjs';
 import { spotOfLook, whereLine } from '../pair/where-line.mjs';
@@ -290,8 +290,9 @@ export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WA
 export { OPS, LOCAL, argsOf, requestOf, WAKES, wakeOf, LOOK_PRESETS, lookParams, forSeconds, streamRequest, scheduleAddArgs } from './request.mjs';
 
 // One transport boundary stamps nested wrappers as well as direct CLI commands.
-const call = (home, soul, req, opts) => daemonCall(home, soul, taggedRequest(req), opts);
-const request = (socket, req, ms) => daemonRequest(socket, taggedRequest(req), ms);
+// soulsimulation/soulsimulation#8391: each named (`asked`), so one the daemon answers too late can still be read.
+const call = (home, soul, req, opts) => daemonCall(home, soul, taggedRequest(named(req)), opts);
+const request = (socket, req, ms) => daemonRequest(socket, taggedRequest(named(req)), ms);
 export { pairAddress, worldOf } from '../pair/address.mjs';
 
 /** The label the owner's approval card shows for this agent (first day, 25 Nov: it said "souls.mjs" and the computer's

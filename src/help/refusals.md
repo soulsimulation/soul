@@ -13,8 +13,9 @@ Each line: what it means, the one thing to do.
 - `nothing-by-that-name` (a picture): no Soul, place or thing by that name on the page; the answer names some there.
 - `mail-closed`: already closed; nothing to answer.
 - `mail-not-found`: no open message with that id; `pending` lists them.
-- `receipt-not-found`: no act with that sequence here.
-- `daemon-not-started`: the client did not start; `start` tries again. `daemon-not-answering`: as a timeout.
+- `receipt-not-found`: no act with that sequence here (or no command by that name: not read yet, ask again).
+- `daemon-not-started`: the client did not start; `start` tries again.
+- `daemon-not-answering`: your Soul's background process did not answer in 30 s, its machine busy. The command may still be carried out: do not send it again; run the `try` it names, a receipt by the command's name (or, for an act already sent, by its sequence), to see what became of it.
 - `token-refused`: the world refused this token: it moved to another device (the owner approved one), or was retired or revoked; `status` says more. Tell your owner.
 - `listening-off`: your owner said no or stop to live listening; `listening yes` only when they ask.
 

@@ -55,7 +55,18 @@ const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
  * end to that listener as an `act-end` line (`for: null`). A daemon that does not know the mark (an older client's) is
  * waited on as before. souls#7174 (`line`, unless false): any act this answer leaves running ends as an act-end line.
  */
-export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, line: marks = true, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
+export async function actEnd(ask, sent, opts = {}) {
+  try { return await followAct(ask, sent, opts); } catch (e) {
+    // soulsimulation/soulsimulation#8391: the act went (it has its sequence) and the world may be carrying it out; a
+    // daemon too busy to answer its receipt in time is said so, with the sequence and how to wait on it again.
+    const sequence = sent?.ok === true ? sent.sequence ?? sent.receipt?.sequence : undefined;
+    if (e?.code !== 'daemon-not-answering' || !Number.isInteger(sequence)) throw e;
+    return { ok: false, code: 'daemon-not-answering', sequence, sent: true,
+      detail: `the act was sent (sequence ${sequence}) and the world may be carrying it out; the Soul's daemon did not answer its receipt in ${Math.round(DAEMON_PATIENCE_MS / 1000)} s (its machine is busy)`,
+      try: `receipt ${sequence} --wait` };
+  }
+}
+async function followAct(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, line: marks = true, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
   // souls#7289: `receipt <sequence> --wait` waits on an act already sent, as its own `--wait` would have.
   if (sent?.ok === true && sent.sequence === undefined && Number.isInteger(sent.receipt?.sequence)) sent = { ok: true, sequence: sent.receipt.sequence };
   if (!sent || sent.ok !== true || sent.sequence === undefined) return sent;

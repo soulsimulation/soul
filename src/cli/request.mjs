@@ -278,8 +278,10 @@ export function requestOf(argv, env = process.env) {
   }
   if (op === 'conversations') req.do = 'list';
   if ((op === 'stop' || op === 'receipt') && rest[0] !== undefined) {
-    if (!/^\d+$/.test(rest[0])) return { refused: `${op}-sequence`, detail: `${op} [<sequence>]: the number act printed as sequence` };
-    req.sequence = Number(rest[0]);
+    // soulsimulation/soulsimulation#8391: `receipt <asked>`, the name a command the daemon answered too late printed
+    if (op === 'receipt' && /^a-[0-9a-f]{8}$/.test(rest[0])) req.asked = rest[0];
+    else if (!/^\d+$/.test(rest[0])) return { refused: `${op}-sequence`, detail: `${op} [<sequence>]: the number act printed as sequence${op === 'receipt' ? ', or the name (a-...) a command not answered in time printed' : ''}` };
+    else req.sequence = Number(rest[0]);
   }
   if (op === 'events' && opts.since !== undefined) {
     if (!/^\d+$/.test(opts.since)) return { refused: 'events-since', detail: 'events [--since <cursor>]: the cursor an earlier events answer printed' };
