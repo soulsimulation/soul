@@ -312,6 +312,7 @@ import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
 import { F_KIND_WORDS, kindWordsIn } from '../brief/copy.mjs';
 import { needsKinds, reparentOps, stateOps } from './state.mjs';
 import { homeScenes, runScene, SCENE_FIX, sceneArgs, scenesHere } from './scenes.mjs';
+import { choicesFix } from './kind-choices.mjs';
 /** R8e: the build acts answered from the home's sessions. */
 const SESSION_ACTS = ['start', 'step', 'show', 'done'];
 
@@ -409,7 +410,7 @@ export const FIX = {
   'kind-words.too-long': 'fewer or shorter words, or clear a kind you no longer need: kind-words <kind> --clear',
   'kind-words.kind-unknown': 'name a kind as find or catalog lists it, namespace and all (eden:bench)',
   'edit.not-the-creator': 'this token is not the world\'s creator\'s: pair with --creator <its creator grant>',
-  'edit.kind-unknown': 'use a kind describe lists under kinds (your own kinds too, once defined); label needs eden:part, which a world made before it lacks',
+  'edit.kind-unknown': 'name a kind the world pins, as find <words> gives it (your own kinds too, once defined); label needs eden:part, which a world made before it lacks',
   'kind.invalid': 'a souls-entry/1 record as content/kinds holds them: whole numbers, sections it can hold, its kind loads',
   'activity.invalid': 'a souls-activity/1 short file as content/activities holds them: fix each path the answer names',
   'kind.too-large': 'a record is at most 64 KiB and its bounds_mm at most 1 km: fewer parts, a shorter text or smaller bounds',
@@ -1657,6 +1658,8 @@ async function askDirectory(home, creator, path, body) {
 
 /** An answer with its fix, when it is a refusal the table knows. */
 export const withFix = (out) => (out?.ok === false && out.code === 'edit.batch' && /a place's name/.test(String(out.detail ?? '')) ? { ...out, fix: FIX['edit.batch-name'] }
+  // #8367: an unknown or ambiguous kind's fix names the kinds to choose from
+  : out?.ok === false && out.code === 'edit.kind-unknown' && choicesFix(out.choices) ? { ...out, fix: choicesFix(out.choices) }
   : out?.ok === false && FIX[out.code] ? { ...out, fix: FIX[out.code] }
   // #6304 G2: a seat whose token the world refused (status' gap) says why in one line
   : out?.gap?.why === 'token-refused' ? { ...out, fix: FIX['token-refused'] } : out);
