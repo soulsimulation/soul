@@ -5,7 +5,9 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { SEEN_OFFERED, judge, withLinks } from '../check/check.mjs';
+import { encode } from 'cborg';
+import { SEEN_HELD, judge } from '../check/check.mjs';
+import { stateOf } from '../check/state.mjs';
 import { actWords, argDefault, argDefaults, offersOf, useCommand } from '../check/offers.mjs';
 import { arrivesBy, requestOf } from '../cli/souls.mjs';
 import { ACT_WAIT_LONGEST_MS, ACT_WAIT_MS, joinStepMs } from '../cli/act-wait.mjs';
@@ -459,10 +461,20 @@ test('souls#8005: a guest is offered what applies now: lights on offer switch_of
   rows.set(notice, { id: notice, name: 'calendar_entry 71', kind: NOTICE.kind, parent: ground, pos: [0, 0, 5e6] });
   const entryOf = (r) => (r ? lk[r.entry ?? r.kind] : null);
   const ctx = { ...partyCtx(rows), kinds: lk, entryOf, at: placer(rows, (k) => rows.get(k)?.slot ?? null, entryOf) };
-  // the rules' verdict on the copy's state, as the daemon's `appliesNow` asks it: false only on a definite no
-  const appliesOn = (on, at = rows) => (thing, form) => {
-    const state = { actor: me, nodes: { [me]: {}, [lights]: { kind: LIGHTS.kind, fields: { on } }, [notice]: { kind: NOTICE.kind, fields: {} } } };
-    return judge(decide, { verb: form, this: thing, form }, { kinds: lk, state: withLinks(state, thing, at.get(thing)?.linked), asker: { sees: [] }, seen: SEEN_OFFERED }).verdict === 'no' ? false : null;
+  // the rules' verdict on the copy's state, as the daemon's `appliesNow` asks it: false only on a definite no. The copy
+  // holds the lights and the notice as records, each with the links its row gives it (record key 9)
+  const ref = (k) => [Buffer.from(k.split('-')[0], 'hex'), Number(k.split('-')[1])];
+  const copyWith = (on, at) => {
+    const records = new Map(), put = (h, m) => (records.set(h, encode(new Map(m))), Buffer.from(h, 'hex'));
+    const owned = (k) => Object.entries(at.get(k).linked ?? {}).flatMap(([ty, ends]) => ends.map((e, n) => [n, new Map([[1, ty], [2, [ref(e), ref(k)]]])]));
+    const kids = [put('02', [[1, ref(lights)], [2, LIGHTS.kind], [3, ref(ground)], [6, new Map([[LIGHTS.state.on.n, on]])], [9, owned(lights)]]),
+      put('03', [[1, ref(notice)], [2, NOTICE.kind], [3, ref(ground)], [6, new Map()], [9, owned(notice)]])];
+    put('01', [[1, ref(ground)], [2, 'eden:ground'], [10, kids]]);
+    return { roots: () => JSON.stringify({ x: '01' }), record: (h) => records.get(h) };
+  };
+  const appliesOn = (on, at = rows) => {
+    const state = stateOf(copyWith(on, at), lk, me);
+    return (thing, form) => (judge(decide, { verb: form, this: thing, form }, { kinds: lk, state, asker: { sees: [] }, seen: SEEN_HELD }).verdict === 'no' ? false : null);
   };
   const lit = usesNear(rows, party, { ...ctx, applies: appliesOn(true) });
   // what the kit's own entry calls it (souls#8036: "notice" from kit 2.40, which names one; its kind in words before)
@@ -1307,6 +1319,9 @@ test('souls#7326: alone at the chess table, look and join say it needs another S
 
 // souls#6498: an activity the world runs (its entry's `state.member_steps`), joined with one `activity:join`
 const runs = (how) => ({ ...kinds, 'mars:carry': { ...kinds['mars:carry'], state: { ...kinds['mars:carry'].state, member_steps: { default: how } } } });
+// Kit 2.43's carry entry says `member_steps` itself (assembly): "without the entry's fact" is that entry with it taken out.
+const without = (() => { const { member_steps: _, ...state } = kinds['mars:carry'].state ?? {}; return { ...kinds, 'mars:carry': { ...kinds['mars:carry'], state } }; })();
+const entryWithout = (r) => (r ? without[r.entry ?? r.kind] : null);
 const buildRow = (members = [], parent = bay, pos = undefined) => [crew, { id: crew, name: 'carry 10', kind: 'mars:carry_activity', parent, started: false, members, ...(pos ? { pos } : {}) }];
 
 test('souls#6498 A1: an assembly\'s build the world runs is listed with no member, its filled places and its one join', () => {
@@ -1321,8 +1336,8 @@ test('souls#6498 A1: an assembly\'s build the world runs is listed with no membe
     { activity: crew, word: 'carry', role: 'souls:any', place: 'any', world_run: true });
   assert.equal(joinPlan(rows, { activity: crew, place: 'back' }, { served, kinds: wk, mine, me, at: atOf(rows), entryOf: ek }).role, 'mars:back');
   // without the entry's fact, a crew with no member is not listed, and one under a structure is refused as today
-  assert.deepEqual(openNear(rows, { served, kinds, mine, metres, entryOf }), []);
-  assert.equal(joinPlan(rows, { activity: crew }, { served, kinds, mine, me, at: atOf(rows), entryOf }).code, 'carry-holding');
+  assert.deepEqual(openNear(rows, { served, kinds: without, mine, metres, entryOf: entryWithout }), []);
+  assert.equal(joinPlan(rows, { activity: crew }, { served, kinds: without, mine, me, at: atOf(rows), entryOf: entryWithout }).code, 'carry-holding');
 });
 
 test('souls#6498 A1: an activity whose entry says moves is listed with no member wherever it is', () => {
@@ -1376,9 +1391,9 @@ test('souls#6498: in an activity the world runs, it is the one this Soul is in, 
   // with no entries said, or none the world runs, the first activity in the copy as before
   const rows = rowsOf([myCrew, buildRow([member])]);
   assert.equal(busyIn(rows, mine)?.id, mineCrew);
-  assert.equal(busyIn(rows, mine, { kinds, entryOf })?.id, mineCrew);
-  assert.equal(worldRunIn(rows, mine, { kinds, entryOf }), null);
-  assert.equal(joinPlan(rows, { leave: true }, { served, kinds, mine, me, at: atOf(rows), entryOf }).code, 'leave-which');
+  assert.equal(busyIn(rows, mine, { kinds: without, entryOf: entryWithout })?.id, mineCrew);
+  assert.equal(worldRunIn(rows, mine, { kinds: without, entryOf: entryWithout }), null);
+  assert.equal(joinPlan(rows, { leave: true }, { served, kinds: without, mine, me, at: atOf(rows), entryOf: entryWithout }).code, 'leave-which');
 });
 
 test('souls#6498: the in line says the filled places, the members and wait, or that a leave asked is pending', () => {

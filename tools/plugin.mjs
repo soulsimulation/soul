@@ -53,7 +53,7 @@ export function pluginFiles({ node = 'node', script = '~/.souls/soul.mjs' } = {}
 
 /** The marketplace file at the repository's root: one plugin, from its folder here. */
 export const marketplace = () => json({
-  name: MARKETPLACE_NAME, owner: { name: 'Souls' }, description: 'The Souls client\'s plugin for Claude Code and Codex.',
+  name: MARKETPLACE_NAME, owner: { name: 'Souls' }, description: 'The Soul client\'s plugin for Claude Code and Codex.',
   plugins: [{ name: PLUGIN_NAME, source: `./${PLUGIN_DIR}`, description: 'Your Souls in every Claude Code and Codex chat: the skill, the tool server and three hooks.', version: PLUGIN_VERSION }],
 });
 

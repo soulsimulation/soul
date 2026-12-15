@@ -43,6 +43,21 @@ export function unlikeFallbacks(candidates) {
   return { code: 'act-fallback-not-alike', detail: `after a ${form}, the acts are its fallbacks (other ${form}s), not next steps: ${said(other)} is not a ${form}. One call per act: act ${said(first)}, then act ${said(other)}. join <id> takes the Soul to its place in an activity` };
 }
 
+/**
+ * soulsimulation#8277: a ranked list (`candidates`, two or more) without the alternatives that name no thing where the
+ * world needs one: a bare verb of the world's namespace `ns` (`sit sit:<chair>`), which the world reads as a move with
+ * no target or a form on no node and refuses the whole list for. `{keep, dropped}`, each dropped one with its reason.
+ * One alone is kept: the world gives a bare act its nearest thing (souls#7290). `rise`, an act of the Soul's own body, a
+ * point and another system's verb take no thing.
+ */
+export function dropUnnamed(candidates, ns) {
+  if (candidates.length < 2) return { keep: candidates, dropped: [] };
+  const unnamed = (c) => !c.this && !c.point && String(c.verb).startsWith(`${ns}:`) && moveFormOf(c.verb) !== 'rise';
+  const word = (c) => String(c.verb).slice(ns.length + 1);
+  return { keep: candidates.filter((c) => !unnamed(c)),
+    dropped: candidates.filter(unnamed).map((c) => ({ verb: c.verb, reason: 'act-names-no-thing', detail: `${word(c)} names no thing: beside other acts it needs one, ${word(c)}:<id>` })) };
+}
+
 /** What an act's answer says the world received (`params`): its targets in order, the gait, the first act's arguments. */
 export function receivedParams(targets, gait, args) {
   const named = Object.entries(args ?? {});

@@ -157,7 +157,7 @@ test('A1: a host given the URL and a token lists the tools and uses each on the 
 });
 
 // `lastCommand`: K31's check of what waits, which follows each MCP answer, is the daemon's last command (`pending`).
-const VOLATILE = ['age', 'stale', 'gap', 'unchangedMs', 'rssBytes', 'heapBytes', 'upMs', 'started', 'beatLateMs', 'clientNowUtc', 'lastCommand'];
+const VOLATILE = ['age', 'stale', 'gap', 'unchangedMs', 'rssBytes', 'heapBytes', 'heapTotalBytes', 'externalBytes', 'buffersBytes', 'wasmBytes', 'upMs', 'started', 'beatLateMs', 'clientNowUtc', 'lastCommand'];
 /** An answer without what moves between two calls a moment apart: its age and the process's memory, uptime and how
  *  late its own loop's beat came (`beatLateMs`, a gauge of this machine's load, not of the world's version). */
 function steady(answer) {

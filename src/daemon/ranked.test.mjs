@@ -2,7 +2,7 @@
 // argument a fallback would lose refused by name, and the parameters an act's answer echoes.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { moveFormOf, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
+import { dropUnnamed, moveFormOf, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 
 const walk = (id, args) => ({ verb: 'eden:walk', this: id, ...(args ? { args } : {}) });
 
@@ -66,4 +66,23 @@ test('souls#7920: alike moves, and any list whose first act is no move, go as be
   assert.equal(unlikeFallbacks([{ verb: 'souls:walk', this: 'a1' }, { verb: 'eden:dance' }]), null, 'souls: verbs are the engine\'s, no move');
   assert.deepEqual(['eden:walk', 'life:sit', 'eden:lie', 'eden:rise', 'souls:walk', 'eden:dance', 'walk', undefined].map(moveFormOf),
     ['walk', 'sit', 'lie', 'rise', null, null, null, null]);
+});
+
+test('soulsimulation#8277: an alternative that names no thing is dropped, saying so, when another names one; alone it goes as it is', () => {
+  const chair = 'a'.repeat(32) + '-7', bare = { verb: 'eden:sit' }, named = { verb: 'eden:sit', this: chair };
+  const r = dropUnnamed([bare, named], 'eden');
+  assert.deepEqual(r.keep, [named]);
+  assert.equal(r.dropped.length, 1);
+  assert.equal(r.dropped[0].verb, 'eden:sit');
+  assert.equal(r.dropped[0].reason, 'act-names-no-thing');
+  assert.deepEqual(dropUnnamed([named, bare], 'eden').keep, [named], 'wherever it stands in the list');
+  // not a seat: any form on a thing, and a walk
+  const loaf = { verb: 'eden:eat', this: chair, form: 'eat' }, pond = { verb: 'eden:walk', this: chair };
+  assert.deepEqual(dropUnnamed([{ verb: 'eden:eat' }, loaf], 'eden').keep, [loaf]);
+  assert.deepEqual(dropUnnamed([{ verb: 'eden:walk' }, pond], 'eden').keep, [pond]);
+  // one alone is the world's to place (souls#7290), and what takes no thing is no bare alternative
+  assert.deepEqual(dropUnnamed([bare], 'eden'), { keep: [bare], dropped: [] });
+  for (const c of [{ verb: 'eden:rise' }, { verb: 'life:wave' }, { verb: 'eden:walk', this: 'g', point: [1, 2] }, { verb: 'eden:wave', this: 'me', form: 'wave' }])
+    assert.deepEqual(dropUnnamed([c, named], 'eden').dropped, [], c.verb);
+  assert.deepEqual(dropUnnamed([bare, { verb: 'eden:lie' }], 'eden').keep, [], 'every one of them: none is left to send');
 });

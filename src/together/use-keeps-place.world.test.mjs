@@ -107,11 +107,15 @@ after(async () => {
 const placed = (answer) => { assert.equal(answer.ok, true, JSON.stringify(answer)); return Object.values(answer.names)[0]; };
 const memberLine = (s, id) => (cli(SOULS, s.home, ['look']).to_join ?? []).map(String).find((l) => l.startsWith('you are the ') && l.includes(id));
 
-/** A gathering at `x`,`z` with two chairs beside it and a poll option `apart` metres off: each a god's place. */
+/**
+ * A gathering at `x`,`z` with two chairs beside it and a poll option `apart` metres off: each a god's place. The first
+ * chair is 2 m off the table's middle, clear of its long side (a party table is 3.4 m long, a shared meal's 3 m): the world
+ * refuses a place that stands through another thing (`edit.overlaps-thing`).
+ */
 function gathering(kind, title, x, z, apart = 3) {
   const ground = cli(GOD, god.home, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
   const thing = placed(cli(GOD, god.home, ['place', kind, '--in', ground.id, '--at', `${x},0,${z}`, '--title', title]));
-  for (const [dx, dz] of [[0, 1.6], [1.6, 0]]) placed(cli(GOD, god.home, ['place', 'eden:chair', '--in', ground.id, '--at', `${x + dx},0,${z + dz}`]));
+  for (const [dx, dz] of [[0, 2], [1.6, 0]]) placed(cli(GOD, god.home, ['place', 'eden:chair', '--in', ground.id, '--at', `${x + dx},0,${z + dz}`]));
   const option = placed(cli(GOD, god.home, ['place', 'eden:poll_option', '--in', ground.id, '--at', `${x - apart},0,${z}`, '--title', `${title} choice`]));
   return { thing, option };
 }

@@ -56,6 +56,8 @@ test('off stops the whole orphan group when its leader exits before a descendant
   const ended = await Promise.race([ends[0].then(() => true), pause(1000).then(() => false)]);
   assert.equal(ended, true, 'the descendant ended');
 });
+/** Windows' process table as away/process.mjs `windowsTable` reads it: pid, parent, start in ms, working set, no command line. */
+const table = (...rows) => rows.map(([pid, parent, started]) => `${pid}\t${parent}\t${started}\t4096\t`).join('\r\n');
 test('Windows orphan cleanup enumerates descendants and taskkills each live branch with tree flag', async (t) => {
   const { stopOwnedChild } = await import('./process.mjs'); const h = home(t);
   mkdirSync(area(h), { recursive: true }); writeFileSync(join(area(h), 'child.json'), JSON.stringify({ pid: 400, started: 1000, turnId: 'windows-orphan' }));
@@ -63,7 +65,7 @@ test('Windows orphan cleanup enumerates descendants and taskkills each live bran
   const exec = (file, args) => {
     commands.push({ file, args });
     // 403 names 400 as its parent but is older than the leader: an earlier holder of that pid was its parent.
-    if (file === 'powershell.exe') return JSON.stringify([{ ProcessId: 401, ParentProcessId: 400, Started: 1010 }, { ProcessId: 402, ParentProcessId: 401, Started: 1020 }, { ProcessId: 403, ParentProcessId: 400, Started: 500 }]);
+    if (file === 'powershell.exe') return table([401, 400, 1010], [402, 401, 1020], [403, 400, 500]);
     assert.equal(file, 'taskkill.exe'); assert.ok(args.includes('/T')); assert.ok(args.includes('/F')); live.delete(Number(args[1])); return '';
   };
   const kill = (pid) => { if (!live.has(pid)) throw Object.assign(new Error('gone'), { code: 'ESRCH' }); };
@@ -80,7 +82,7 @@ test('a recorded pid now held by a newer process is already gone: off and reap k
   const lstart = `${d.toDateString().slice(0, 8)}${String(d.getDate()).padStart(2, ' ')} ${d.toTimeString().slice(0, 8)} ${d.getFullYear()}`;
   const signals = [], live = () => {};
   const windowsExec = (file, args) => {
-    if (file === 'powershell.exe') return JSON.stringify([{ ProcessId: 400, ParentProcessId: 4, Started: newer }, { ProcessId: 401, ParentProcessId: 400, Started: newer + 5 }]);
+    if (file === 'powershell.exe') return table([400, 4, newer], [401, 400, newer + 5]);
     signals.push({ file, args }); return '';
   };
   const posixExec = (file, args) => { if (file === 'ps') return `${lstart}\n`; signals.push({ file, args }); return ''; };
@@ -102,7 +104,7 @@ test('a record from before start times is stopped by its pid as before, and give
   const lstart = `${d.toDateString().slice(0, 8)}${String(d.getDate()).padStart(2, ' ')} ${d.toTimeString().slice(0, 8)} ${d.getFullYear()}`;
   const runs = {
     win32: { live: new Set([400, 401]), exec(file, args) {
-      if (file === 'powershell.exe') return JSON.stringify([{ ProcessId: 400, ParentProcessId: 4, Started: leaderStarted }, { ProcessId: 401, ParentProcessId: 400, Started: leaderStarted + 5 }]);
+      if (file === 'powershell.exe') return table([400, 4, leaderStarted], [401, 400, leaderStarted + 5]);
       assert.equal(file, 'taskkill.exe'); this.live.delete(Number(args[1])); return '';
     } },
     linux: { live: new Set([400, -400]), exec(file) { assert.equal(file, 'ps'); return `${lstart}\n`; } },

@@ -144,6 +144,18 @@ test('first run: before approval, look and status say plainly where the pairing 
   rmSync(home, { recursive: true, force: true });
 });
 
+test('souls#7289: the body\'s place comes once a second: --wait follows the walk whenever it began; a wait of one second may see no progress', async () => {
+  // A walk of 90 s at 1.2 m a second, its place read as the copy has it: as it was at the last whole second.
+  const follow = async (begun, ms) => {
+    let t = begun;
+    const walk = async () => ({ ok: true, near_m: 108 - 1.2 * Math.floor(t / 1000), receipt: { sequence: 7, answers: [{ answer: t >= 90_000 ? 'receipt' : 'accepted' }] } });
+    return (await actEnd(walk, { ok: true, sequence: 7 }, { ms, every: 100, now: () => t, sleep: async (d) => { t += d; } })).phase;
+  };
+  for (let begun = 5010; begun < 6010; begun += 50) assert.equal(await follow(begun, 60_000), 'done', `begun at ${begun} ms`);
+  // Shorter than the time between two places, the answer is the luck of when it began: no command waits so short.
+  assert.deepEqual([await follow(5500, 900), await follow(5010, 900)], ['done', 'running']);
+});
+
 test('souls#7289: --wait follows a walk still getting nearer past 60 s, and a stalled one answers not arrived yet', async () => {
   const sent = { ok: true, sequence: 7, sent: true };
   let t = 0;
@@ -651,7 +663,7 @@ test('souls#6441: a long act with a listener answers at once, its end left to an
   const at = await actEnd(long.ask, sent, { ms: 60_000, early: true, ...clock });
   assert.deepEqual(long.asked, ['read', 'act-end-line']);
   assert.deepEqual([at.ok, at.phase, at.stillRunning, at.ends_by, at.end], [true, 'running', true, ends_by, 'comes as an act-end line']);
-  assert.ok(Math.abs(at.left_s - 100) <= 1, String(at.left_s));
+  assert.ok(at.left_s === undefined && Math.abs(at.limit_s - 100) <= 1, `#8261: a deadline is only a limit: ${JSON.stringify(at)}`);
   assert.match(at.detail, /act-end line \(sequence 7\).*`stop 7`/);
 
   // No listener: waited for as before, the full window, no mark.
@@ -688,7 +700,7 @@ test('souls#6441: a long act with a listener answers at once, its end left to an
   assert.deepEqual([end.phase, end.stillRunning], ['done', undefined]);
 });
 
-test('souls#6621: answered at once, the time left is the walk\'s expected end where the world gives one, else its deadline', async () => {
+test('souls#6621: answered at once, the time left is the walk\'s expected end where the world gives one, else its deadline as a limit', async () => {
   const sent = { ok: true, sequence: 7, sent: true };
   const at = (s) => new Date(Date.now() + s * 1000).toISOString();
   const ask = (accepted) => async (r) => (r.op === 'act-end-line' ? { ok: true, sequence: 7 }
@@ -698,5 +710,5 @@ test('souls#6621: answered at once, the time left is the walk\'s expected end wh
   assert.ok(Math.abs(walk.left_s - 25) <= 1, `the expected end: ${walk.left_s}`);
   const older = await actEnd(ask({ left_s: 54, ends_by: at(54) }), sent, { early: true, sleep: async () => {} });
   assert.deepEqual([older.phase, older.expected_by], ['running', undefined]);
-  assert.ok(Math.abs(older.left_s - 54) <= 1, `a world with no estimate: the deadline, ${older.left_s}`);
+  assert.ok(older.left_s === undefined && Math.abs(older.limit_s - 54) <= 1, `a world with no estimate: the deadline only as a limit, ${JSON.stringify(older)}`);
 });

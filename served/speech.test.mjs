@@ -174,7 +174,9 @@ test('served speech: joined nearby Souls hear say once and whisper stays with it
   for(const s of seats){
     s.observer=await observe(s);
     writeFileSync(join(home,'config.json'),JSON.stringify({worlds:{local:{gateway:s.observer.gateway,directory:origin}}}));
-    s.rt=runtimeOf(home,s.soul);s.p=(await run(process.execPath,[DAEMON,'--home',home,'--soul',s.soul,'--pkg',pkg],true,{cwd:s.rt.dir})).p;daemons.push(s);
+    // The observer rebuilds the copy from the records the daemon asks for, so the daemon follows by hash here: one that
+    // applies the stream's entries (souls#7611) holds records it never asked for.
+    s.rt=runtimeOf(home,s.soul);s.p=(await run(process.execPath,[DAEMON,'--home',home,'--soul',s.soul,'--pkg',pkg],true,{cwd:s.rt.dir,env:{SOULS_APPLY_ENTRIES:'0'}})).p;daemons.push(s);
     await until(async()=>{try{return(await request(s.rt.socket,{op:'status'})).connected;}catch{return false;}});
     const joined=await cli(s.soul,'act','life:join');reports.lastJoin=joined;save();assert.equal(joined.ok,true);assert.equal(joined.sent,true);
     await until(async()=>{const st=await request(s.rt.socket,{op:'status'});return st.connected&&!st.syncing&&st.answered>=1&&st.unanswered.length===0&&typeof st.hearing==='string'&&st.hearing!==s.id&&st.viewGrants>0;});

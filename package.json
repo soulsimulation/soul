@@ -1,7 +1,7 @@
 {
   "name": "soul",
   "private": true,
-  "description": "The Souls client: the program an owner's agent runs to control a Soul.",
+  "description": "The Soul client: the program an owner's agent runs to control a Soul.",
   "type": "module",
   "license": "MIT",
   "engines": {

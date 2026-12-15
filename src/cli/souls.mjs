@@ -249,6 +249,7 @@ import { DEFAULT_PKG, call as daemonCall, request as daemonRequest } from '../da
 import { ADDS, Refused, findHome, namedHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { worldOf } from '../pair/address.mjs';
 import { spotOfLook, whereLine } from '../pair/where-line.mjs';
+import { actingAs, tryEach, withWho } from '../home/acting.mjs';
 import { chooseCommandSoul, chooseSoul, HOME_COMMANDS, homeCommand, listSouls } from '../home/commands.mjs';
 import { keepGoodSettings, withDoctor } from '../home/doctor.mjs';
 import { feedbackCommand } from '../feedback/feedback.mjs';
@@ -958,7 +959,11 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   try { floorUpgraded = process.env[FLOOR_MARK] ? JSON.parse(process.env[FLOOR_MARK]) : null; } catch { /* not ours */ }
   // #3708: a command's answer mentions news not mentioned before, once; `news` and `dashboard` say it themselves,
   // and `cast` and `moments` keep to their size (K51, K56), and `pair` (souls#6416).
-  const out = (v) => {
+  // soulsimulation/soulsimulation#8283: in a home of several Souls, the one this command acts as, named in its answer
+  let acting = null;
+  const out = (given) => {
+    const v = withWho(given, acting);
+    if (acting?.named) acting = { ...acting, who: acting.named }; // how to name one is said once, however many lines follow
     if (newsHome && v && typeof v === 'object' && v.ok !== false && !['news', 'dashboard', 'cast', 'moments', 'pair'].includes(process.argv[2])) {
       try { const n = mention(newsHome); if (n) v.news = n; } catch { /* no line */ }
     }
@@ -1070,6 +1075,8 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       process.exit(0);
     }
     if (refused && process.argv[2] !== 'upgrade') throw Object.assign(new Error(detail), { code: refused, ...(asked.ask ? { ask: asked.ask } : {}) });
+    acting = actingAs(home, asked, process.argv.slice(2), process.env);
+    if (acting?.refused) throw acting.refused;
     if (asked.home) {
       const answer = await homeCommand(home, asked.home, asked.args, { onAsk: (a) => out({ ok: true, step: 'approve', ...a }), commands: COMMAND_WORDS });
       // #5923: retiring one Soul leaves the away job serving the others; the answer says so.
@@ -1257,7 +1264,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
     } else {
       const update = await updating; await feeding;
       // souls#6438: which Soul: the command as given, once with each Soul's name first.
-      const tries = e.code === 'which-soul' && e.souls?.length ? { try: e.souls.map((n) => [n, ...process.argv.slice(2)].map((w) => (/\s/.test(w) ? JSON.stringify(w) : w)).join(' ')) }
+      const tries = e.code === 'which-soul' && e.souls?.length ? { try: tryEach(e.souls, process.argv.slice(2)) }
         : typeof e.try === 'string' ? { try: e.try } : {};
       // souls#6418: a refusal that tells the agent what to say (soul-here) carries it
       if (typeof e.say === 'string') tries.say = e.say;

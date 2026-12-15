@@ -9,7 +9,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
-import { closeSync, fstatSync, openSync, readFileSync, readSync, renameSync } from 'node:fs';
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -91,7 +91,7 @@ export const READY_WITHIN = 60_000;
 
 // SOULS_REPLACED_RETRY_MS: a test's shorter wait between a replaced daemon's asks whether the Soul is free;
 // SOULS_CLIENT_CHECK_MS: a test's shorter wait between a running client's checks for a newer one (#6436);
-// SOULS_APPLY_ENTRIES=1: the copy kept by applying the stream's entries (soulsimulation/soulsimulation#7239), off by default.
+// SOULS_APPLY_ENTRIES=0: the copy follows by hash after each entry, not by applying them (soulsimulation/soulsimulation#7239).
 const daemonEnv = (more = {}) => ({ PATH: process.env.PATH ?? '', ...more,
   ...Object.fromEntries(['SOULS_REPLACED_RETRY_MS', 'SOULS_CLIENT_CHECK_MS', 'SOULS_APPLY_ENTRIES', 'SOULS_APPLY_AUDIT'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
 
@@ -212,6 +212,9 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
       // A process already running that answers late is said as it is; one this command started counts as a try.
       if (tries > 0 && e.code === 'daemon-not-answering') { why = e; continue; }
       if (!NOT_LISTENING.includes(e.code)) throw e;
+      // soulsimulation/soulsimulation#8261: a quit (`stop`) with nothing running starts nothing to answer it. The
+      // owner's quit is kept (its marker), so nothing that restarts homes starts this one.
+      if (req?.op === 'stop') return alreadyStopped(home, soul, rt, req);
     }
     try {
       return await startOnce(home, soul, req, { pkg, within, ms, launchReady, rt });
@@ -223,6 +226,16 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
   const name = soulName(home, soul);
   throw Object.assign(new Error(`${name ? `${name} (${soul})` : soul} is down after ${START_TRIES} starts (${why.message}): ${lastLine(rt.log)}`),
     { code: 'daemon-not-started', soul });
+}
+
+/** The answer to a quit when this Soul's background process is not running: nothing stopped, nothing started. */
+function alreadyStopped(home, soul, rt, req) {
+  if (req.quit === true) {
+    mkdirSync(dirname(rt.quit), { recursive: true });
+    writeFileSync(rt.quit, JSON.stringify({ quitAt: new Date().toISOString() }) + '\n', { mode: 0o600 });
+  }
+  const name = soulName(home, soul);
+  return { ok: true, soul, stopped: false, already: 'stopped', detail: `${name ?? soul} is already stopped: nothing was running, and nothing was started` };
 }
 
 /** One start: a slot, the process, its first answer. Throws `start-silent` (no word in time), `start-ended` (it ended,

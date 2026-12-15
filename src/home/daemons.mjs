@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from '../daemon/client.mjs';
-import { childAlive, childRecord, stopOwnedChild } from '../away/process.mjs';
+import { childAlive, childRecord, sharedTable, stopOwnedChild, windowsTable } from '../away/process.mjs';
 import { alive, area } from '../away/state.mjs';
 import { clientOf, outdated, soulsWithTokens } from './home.mjs';
 
@@ -37,17 +37,15 @@ const PS_MOST = 256 << 20;
 
 /**
  * This user's Souls daemons from the process table: `{pid, home, soul, client, rssBytes, upS}`. `exec` and `platform`
- * stand in for a test's; Windows is asked through PowerShell, which hands back daemons' command lines alone.
+ * stand in for a test's; Windows is asked through PowerShell (`windowsTable`), which hands back daemons' command lines
+ * alone, or `table`, a command's one shared read of it (soul#316).
  */
-export function processes({ platform = process.platform, exec = execFileSync, uid = process.getuid?.() } = {}) {
+export function processes({ platform = process.platform, exec = execFileSync, uid = process.getuid?.(), table } = {}) {
   if (platform === 'win32') {
-    const script = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'daemon.mjs.+--home.+--soul' } | " +
-      "Select-Object ProcessId,WorkingSetSize,@{n='Up';e={[int]((Get-Date)-$_.CreationDate).TotalSeconds}},CommandLine | ConvertTo-Json -Compress";
-    const text = String(exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true }) || '[]');
-    const rows = JSON.parse(text.trim() || '[]');
-    return (Array.isArray(rows) ? rows : [rows]).flatMap((r) => {
-      const d = daemonOf(r.CommandLine ?? '');
-      return d ? [{ pid: Number(r.ProcessId), ...d, rssBytes: Number(r.WorkingSetSize) || null, upS: Number.isFinite(r.Up) ? r.Up : null }] : [];
+    const now = Date.now();
+    return (table ? table() : windowsTable(exec)).flatMap((r) => {
+      const d = r.daemon ? daemonOf(r.daemon) : null;
+      return d ? [{ pid: r.pid, ...d, rssBytes: r.rssBytes, upS: Number.isFinite(r.started) ? Math.max(0, Math.round((now - r.started) / 1000)) : null }] : [];
     });
   }
   const text = String(exec('ps', ['-U', String(uid), '-o', 'pid=,rss=,etime=,args='], { encoding: 'utf8', maxBuffer: PS_MOST }));
@@ -84,17 +82,20 @@ export function orphanChild(home, options = {}) {
 /** The homes to look in for orphaned turns: each daemon's, and the one this command runs in. */
 const homesOf = (rows, home) => [...new Set([...(home ? [home] : []), ...rows.map((r) => r.home)])].filter((h) => existsSync(h));
 
+/** soul#316: one read of Windows' process table for the daemons and every home's away turn (`table`, unless given). */
+const shared = (options) => (options.table ? options : { ...options, table: sharedTable(options.exec) });
+
 /** What `reap` would stop, read only: `{daemons: [{soul, home, pid, client, reason}], children: [{home, pid}]}`. */
-export function reapable({ home, list = processes, ...options } = {}) {
-  const rows = list(options);
+export function reapable({ home, list = processes, ...given } = {}) {
+  const options = shared(given), rows = list(options);
   const daemons = rows.flatMap((r) => { const reason = reapReason(r); return reason ? [{ soul: r.soul, home: r.home, pid: r.pid, client: r.client, reason }] : []; });
   const children = homesOf(rows, home).map((h) => orphanChild(h, options)).filter(Boolean);
   return { daemons, children };
 }
 
 /** `daemons`: every daemon across homes, each asked for its status when it answers. Starts none, stops none. */
-export async function daemons({ home, list = processes, ask = (r) => request(socketOf(r.home, r.soul), { op: 'status' }, 1500), ...options } = {}) {
-  const rows = list(options);
+export async function daemons({ home, list = processes, ask = (r) => request(socketOf(r.home, r.soul), { op: 'status' }, 1500), ...given } = {}) {
+  const options = shared(given), rows = list(options);
   const out = await Promise.all(rows.map(async (r) => {
     let s = null;
     try { s = await ask(r); } catch { /* not answering */ }

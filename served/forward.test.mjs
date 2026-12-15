@@ -137,6 +137,15 @@ function person(name, world, { checkMs = CHECK_MS } = {}) {
   return { name, dir: home, world, site: `${origin}/w/${world}`, env, sh, checkMs };
 }
 
+/**
+ * This home's background processes. The table lists every Soul's process on the machine, the other test files' among
+ * them, and one of those may end and its folder be removed while the table is read: a home that is gone is not this one.
+ */
+function processesOf(h) {
+  const real = (x) => { try { return realpathSync(x); } catch { return x; } }, home = realpathSync(h.home);
+  return processes().filter((x) => real(x.home) === home);
+}
+
 /** One home's state, as the test compares it: what must stay, and what there must be one of. */
 function inventory(h) {
   const read = (f) => { try { return readFileSync(f); } catch { return null; } };
@@ -166,8 +175,7 @@ function inventory(h) {
     }
   };
   find(h.p.dir);
-  const real = (x) => { try { return realpathSync(x); } catch { return x; } };
-  const procs = processes().filter((x) => real(x.home) === real(h.home));
+  const procs = processesOf(h);
   return {
     keep: { souls, names: souls.map((s) => cfg.souls?.[s]?.name ?? null), worlds: cfg.worlds, credentials: sha(read(join(h.home, 'credentials.json'))), soulFiles,
       // The owner's settings: all of config.json but the client's record and the news feeds' own bookkeeping.
@@ -431,7 +439,7 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   assert.equal(JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8')).client, V[4], 'the home is on its client');
   const after = await Promise.all(kept.keep.souls.map((s) => statusOf(h, s)));
   assert.deepEqual(after.map((x) => [x?.pid, x?.daemonClient?.version]), pids.map((p) => [p, V[4]]), 'the same processes, on the home\'s client');
-  const procs = processes().filter((x) => realpathSync(x.home) === realpathSync(h.home));
+  const procs = processesOf(h);
   assert.deepEqual(procs.map((x) => x.client?.version ?? x.client), kept.keep.souls.map(() => V[4]), 'no process of the downloaded copy');
   assert.deepEqual(inventory(h).keep, kept.keep);
   // souls#7103: the downloaded copy, never checked, is put back with the home's checked client, so the commands after
@@ -446,7 +454,7 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   const start = await h.p.sh(`node ~/.souls/soul.mjs start --soul ${fern}`, { cwd: h.cwd });
   assert.equal(start.code, 0, start.stdout + start.stderr);
   assert.equal((await waitFor(() => statusOf(h, fern), 20_000, 'Fern started again'))?.daemonClient?.version, V[4], 'started on the home\'s client');
-  const afterStart = processes().filter((x) => realpathSync(x.home) === realpathSync(h.home));
+  const afterStart = processesOf(h);
   assert.deepEqual(afterStart.map((x) => x.client?.version ?? x.client), kept.keep.souls.map(() => V[4]), 'no process of the downloaded copy after status and start');
   t.diagnostic(`D2 after the failed line: the folder's copy is the home's ${V[4]} again; status and start ran on it`);
   t.diagnostic(`D2 the line again, the served client not as its world describes: refused (${failed.answer.detail}); the home stays on ${V[4]}, no process started`);

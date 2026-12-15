@@ -95,13 +95,16 @@ function records(file) {
   return out;
 }
 
-/** Only a fresh one-record seed: add normal published calendar and shop hours to its genesis changes. */
+/** Only a fresh one-record seed: add a published calendar of its own and shop hours to its genesis changes. */
 function publishFixture(file, target) {
   const original = readFileSync(file), parts = records(file);
   assert.equal(parts.length, 1, 'only a fresh seed can be configured');
   const part = parts[0], effect = part.get(2)[0], root = effect.get(6);
   assert.ok(effect.get(7), 'the seed starts with ordinary changes');
-  const fields = new Map([[60, 86_400], [61, 8 * HOUR - target], [62, [[0, 0]]], [63, [[0, 'souls:day']]], [64, 1]]);
+  // A made-up day of 12 hours: since souls#8250 a world on a real day (86,400 s) runs on the Unix clock and
+  // its own zone at every start, whatever its node held; a world on its own day keeps the calendar it publishes. Local
+  // time runs twice as fast as world time on it, so the origin puts `target` at 08:00.
+  const fields = new Map([[60, 43_200], [61, 8 * HOUR - 2 * target], [62, [[0, 0]]], [63, [[0, 'souls:day']]], [64, 1]]);
   const shop = part.get(2).flatMap((e) => e.get(7) ?? [])
     .find((c) => c.get(1) === 1 && c.get(6)?.get(27) === 'testworld:square')?.get(2);
   assert.ok(shop, 'the seed contains the declared shop');
@@ -197,7 +200,7 @@ test('A1/A2: the pub at 08:00 and published shop opening fire within one world t
       forms: { visit: { who: 'anyone', starts: 'act', needs: [], steps: [], effects: [{ change: 'set', field: 'visited', to: 1 }] } } }));
     made = spawnSync(bin('worldd'), ['seed', '--facts', facts, '--dir', world, '--souls', '2', '--entries', join(dir, 'entries')], { env, encoding: 'utf8' });
     assert.equal(made.status, 0, made.stderr);
-    // Literal 08:00, twenty seconds ahead on a full-length published calendar. The world clock is untouched.
+    // Literal 08:00, twenty seconds ahead on a published calendar of its own (a 12-hour day). The world clock is untouched.
     const target = Math.ceil((Date.now() * 1000 + 20_000_000) / TICK) * TICK;
     const fixture = publishFixture(join(world, 'log'), target);
     const tokens = readFileSync(join(world, 'souls.tokens'), 'utf8').trim().split('\n');
