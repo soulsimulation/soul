@@ -141,7 +141,7 @@ test('souls#6483: one programme file posts one block whatson shows; an activity 
   assert.equal(block.next.title, 'Second talk');
   assert.equal(block.next.place, 'South lectern');
   const on = cli(SOULS, soulHome, ['whatson']);
-  assert.equal(on.next, `join ${ids.n}`, 'the first command is the join of the part on now');
+  assert.equal(on.next, `join ${ids.n}`, 'the first command is the join of the part on now (its places name each role\'s join)');
   assert.ok(Buffer.byteLength(JSON.stringify(on)) < 700, `${Buffer.byteLength(JSON.stringify(on))} bytes`);
   const listed = cli(SOULS, soulHome, ['calendar']);
   assert.deepEqual(listed.items.map((i) => i.title), ['Morning talks'], 'calendar lists the programme once, its parts under it');
@@ -289,4 +289,25 @@ test('soulsimulation/soulsimulation#8526: a part\'s notice at a chess table leav
     const rose = cli(SOULS, soulHome, ['act', 'rise', '--wait']);
     assert.equal(rose.phase ?? rose.final ?? rose.result, 'done', JSON.stringify(rose).slice(0, 800));
   }
+});
+
+test('#8450: interest said on a programme wakes the Soul of an away owner at its part\'s start, through the wake budget, with the part\'s join', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
+  const placed = cli(GOD, godHome, ['place', 'eden:hall_lecture', '--in', ground.id, '--at', '0,0,20', '--title', 'Band lectern']);
+  assert.equal(placed.ok, true, JSON.stringify(placed));
+  const stand = await waitFor(() => cli(GOD, godHome, ['describe']).nodes.find((x) => x.name === 'Band lectern')?.id);
+  const f = join(dir, 'programme-away.json');
+  writeFileSync(f, JSON.stringify({ title: 'Music tonight', parts: [{ title: 'The band plays', place: stand, in_min: 1, for_min: 5 }] }));
+  assert.equal(cli(GOD, godHome, ['event', '--programme', f]).ok, true);
+  const programme = await waitFor(() => cli(SOULS, soulHome, ['calendar']).items.find((i) => i.title === 'Music tonight'), 20_000);
+  const coming = cli(SOULS, soulHome, ['calendar', 'interest', programme.id]);
+  assert.equal(coming.ok, true, JSON.stringify(coming));
+  // No session holds the owner's presence: Away serves what the wake budget holds, and the part's start is there.
+  const said = /"The band plays" starts now at Band lectern, part of "Music tonight", which you said you will come to/;
+  const snap = await waitFor(async () => { const s = await request(daemons[0].socket, { op: 'away', do: 'snapshot' }); return s.pending?.some((w) => said.test(w.reason ?? '')) ? s : null; }, 120_000);
+  assert.equal(snap.ownerPresent, false);
+  const woke = snap.pending.filter((w) => said.test(w.reason ?? ''));
+  assert.equal(woke.length, 1, 'one wake');
+  assert.match(woke[0].reason, new RegExp(`its join: \`join ${stand}\`$`));
+  assert.equal(woke[0].kind, 'wake');
 });

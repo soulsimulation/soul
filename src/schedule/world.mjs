@@ -247,37 +247,47 @@ export function startsLater(copy, kinds, { rows, me, clock, nowMs = Date.now() }
 /** #8450: how long after an event's start a Soul there, or one that said it will come, is still woken with its join. */
 export const START_WAKE_MS = 120_000;
 
-/**
- * #8450: the events that began within START_WAKE_MS whose place this Soul can join now and holds no place at, and that
- * it said it will come to (the programme it is part of; interest in the event itself wakes by `comingWakes`) or stands
- * at (`near(place id)`): each once
- * (`woken`, the item ids told already, which this adds to), as `{item, title?, placeId, place, join?, roles?, coming?}`
- * (no `join` where none takes a place now: only one coming is told then). `nextAt`:
- * the real ms of the next start to come, to read again then, or null. `joins`/`roles` as `whatsOn` takes them.
- */
-export function startWakes(items, { rows, me, clock, cal = null, nowMs = Date.now(), joins = () => null, roles = () => null, near = () => false, woken = new Set() }) {
-  const wake = [];
+/** #8450: the posted items that began within START_WAKE_MS (`due`), by the clock alone, and the real ms of the next
+ *  start to come (`nextAt`, or null): what the beat reads further, and when to look again. */
+export function startsWindow(items, { clock, nowMs = Date.now() }) {
+  const due = [];
   let nextAt = null;
-  if (!clock) return { wake, nextAt };
-  const byId = new Map(items.map((i) => [i.id, i]));
+  if (!clock) return { due, nextAt };
   for (const i of items) {
-    const r = calendarRow(i, { rows, me, clock, cal, nowMs });
-    if (!r.placeId || i.start === null || (r.phase !== 'soon' && r.phase !== 'on')) continue;
+    if (!isPosted(i) || i.start === null) continue;
     const startMs = realDeadline(clock, i.start);
-    if (r.phase === 'soon') { if (nextAt === null || startMs < nextAt) nextAt = startMs; continue; }
-    if (woken.has(i.id) || nowMs - startMs > START_WAKE_MS) continue;
-    // interest said on the event itself wakes by its own entry (`comingWakes`, #8452): not twice
-    if (r.youAreComing) continue;
-    const coming = (i.links.part_of ?? []).some((p) => byId.get(p)?.links.interested?.includes(me));
-    if (!coming && !near(r.placeId)) continue;
+    if (startMs > nowMs) { if (nextAt === null || startMs < nextAt) nextAt = startMs; } else if (nowMs - startMs <= START_WAKE_MS) due.push(i);
+  }
+  return { due, nextAt };
+}
+
+/** #8450: an event's start as a `woken` key: by id and start, so an event moved to a new start is told again. */
+export const startKey = (i) => `${i.id}@${i.start}`;
+
+/**
+ * #8450: the events that began within START_WAKE_MS at a place this Soul stands at (`near(place id)`), can join now
+ * and holds no place at: each once (`woken`, `startKey`s told already, which this adds to), as `{item, title?, placeId,
+ * place, join, roles?}`. One that said it will come to the event or its programme is woken by its schedule entry
+ * (`comingWakes`), through the wake budget an away owner's turns start from, and is passed over here. `all`: every
+ * item, for the programmes (default `items`). `nextAt` as `startsWindow`'s. `joins`/`roles` as `whatsOn` takes them,
+ * asked only for an item at a place this Soul stands at.
+ */
+export function startWakes(items, { rows, me, clock, cal = null, nowMs = Date.now(), joins = () => null, roles = () => null, near = () => false, woken = new Set(), all = items }) {
+  const wake = [], { due, nextAt } = startsWindow(items, { clock, nowMs });
+  const byId = new Map(all.map((i) => [i.id, i]));
+  for (const i of due) {
+    const key = startKey(i);
+    if (woken.has(key)) continue;
+    if (i.links.interested?.includes(me) || (i.links.part_of ?? []).some((p) => byId.get(p)?.links.interested?.includes(me))) continue;
+    const r = calendarRow(i, { rows, me, clock, cal, nowMs });
+    if (!r.placeId || r.phase !== 'on' || !near(r.placeId)) continue;
     const when = joins(r.placeId);
     // one there already is a member, and its own place's lines wake it
-    if (when === 'held') { woken.add(i.id); continue; }
-    // one that cannot join now is not told to; one coming to its programme is still told it began (its only wake)
-    if (when !== 'now' && !coming) continue;
-    woken.add(i.id);
-    const free = when === 'now' ? roles(r.placeId) : null;
-    wake.push({ item: i.id, ...(r.title !== undefined ? { title: r.title } : {}), placeId: r.placeId, place: r.place, ...(when === 'now' ? { join: `join ${r.placeId}` } : {}), ...(free?.length ? { roles: free } : {}), ...(coming ? { coming: true } : {}) });
+    if (when === 'held') { woken.add(key); continue; }
+    if (when !== 'now') continue;
+    woken.add(key);
+    const free = roles(r.placeId);
+    wake.push({ item: i.id, ...(r.title !== undefined ? { title: r.title } : {}), placeId: r.placeId, place: r.place, join: `join ${r.placeId}`, ...(free?.length ? { roles: free } : {}) });
   }
   return { wake, nextAt };
 }
@@ -338,11 +348,12 @@ function joinFacts(r, { joins, places, roles, onNow = false }) {
   if (when === 'held') { r.joined = true; delete r.join; }
   else if (when === 'now' || (onNow && r.phase === 'on' && when !== 'later')) r.join = `join ${r.placeId}`;
   else if (when === 'later' && r.phase === 'soon') r.joinAtStart = `join ${r.placeId}`;
+  // #8392: the places there, a free one with its command; else the free roles, each by its command in `next`
+  // (a part further off, which no join takes yet, is told its places when it can be joined)
+  const open = r.join || r.joinAtStart || r.joined || r.phase === 'on' ? places(r.placeId) : null;
+  if (open) { r.places = open; return r; }
   const free = r.join || r.joinAtStart ? roles(r.placeId) : null;
   if (free?.length) r.roles = free;
-  // #8392: the places there, a free one with its command
-  const open = places(r.placeId);
-  if (open) r.places = open;
   return r;
 }
 
@@ -522,16 +533,26 @@ export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => n
  * its place and its join. Dropping the interest drops the entry; the item's own start moves it.
  */
 export function comingWakes(items, { rows, me, all = items }) {
-  // #8450: a programme's own item stands on the open ground, with no place of its own: its parts' starts wake one
-  // that said it will come to it (`startWakes`), each with its own place's join, so it has none here
-  const programmes = new Set(all.filter(isPosted).flatMap((i) => i.links.part_of ?? []));
-  return items.filter((i) => isPosted(i) && i.start !== null && i.links.interested?.includes(me) && !programmes.has(i.id)).map((i) => {
+  // #8450: a programme's own item stands on the open ground, with no place of its own: interest said on it wakes at
+  // each of its parts' starts instead, each with that part's place and join (the band's one part at the band stand)
+  const posted = all.filter(isPosted), programmes = new Set(posted.flatMap((i) => i.links.part_of ?? []));
+  const out = new Map();
+  const add = (i, programme = null) => {
+    if (i.start === null || out.has(i.id)) return;
     const placeId = i.links.place?.[0] ?? i.parent, place = placeId ? rows.get(placeId)?.name ?? placeId : null;
     const title = i.words === null ? 'an event (its words withheld)' : `"${i.words}"`;
-    const wake = `${title} starts now${place ? ` at ${place}` : ''}, which you said you will come to${placeId ? `; its join: \`join ${placeId}\`` : ''}`;
-    // A daemon that was down at the start still wakes within COMING_LATE_MS of it (the event is on); later, it is told as missed.
-    return { id: `coming-${i.id}`, item: i.id, wake, until: null, missed: { rule: 'late', ms: COMING_LATE_MS }, setAt: null, key: `coming:${i.id}`, coming: true };
-  });
+    const of = programme ? `, part of ${programme.words === null ? 'a programme' : `"${programme.words}"`}` : '';
+    const wake = `${title} starts now${place ? ` at ${place}` : ''}${of}, which you said you will come to${placeId ? `; its join: \`join ${placeId}\`` : ''}`;
+    // A daemon that was down at the start still wakes within COMING_LATE_MS of it (the event is on); later, it is told
+    // as missed. Keyed by its start too: an event moved to a new start wakes again.
+    out.set(i.id, { id: `coming-${i.id}`, item: i.id, wake, until: null, missed: { rule: 'late', ms: COMING_LATE_MS }, setAt: null, key: `coming:${startKey(i)}`, coming: true });
+  };
+  for (const i of items) {
+    if (!isPosted(i) || !i.links.interested?.includes(me)) continue;
+    if (!programmes.has(i.id)) { add(i); continue; }
+    for (const part of posted) if (part.links.part_of?.includes(i.id)) add(part, i);
+  }
+  return [...out.values()];
 }
 
 /** soulsimulation/soulsimulation#8522: how long after an event's end `look`, `pending` and `whatson` say it ended,

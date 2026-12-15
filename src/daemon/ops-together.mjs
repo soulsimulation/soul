@@ -197,11 +197,21 @@ export const joinsNow = (rows) => joinsIn(rows, joinOptions(rows));
 /** #8392: the places at a calendar item's place, as one line (`openPlaces`, `placesText`), for `whatson`'s row. */
 export const placesNow = (rows) => { const o = joinOptions(rows); return (id) => placesText(openPlaces(rows, rows.get(id), o), id); };
 
-/** #8450: whether this Soul's body stands within ARRIVE_M of a thing (its place in the copy), as a walk's answer reads
- *  a gathering near. */
-export const nearNow = (rows) => {
-  const { at, me } = joinOptions(rows), from = me ? at(me)?.pos : null;
-  return (id) => { const p = from ? at(id)?.pos : null; return Boolean(p) && Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 <= ARRIVE_M; };
+/** #8450: for an event's start (`startWakes`), whether this Soul's body stands within ARRIVE_M of a thing (`near`, its
+ *  place in the copy, as a walk's answer reads a gathering near), what a join of it does now (`joins`) and its free
+ *  roles (`roles`): one read of the join options, made at the first ask, none when nothing is asked. */
+export const startFacts = (rows) => {
+  let o = null, j = null, from;
+  const opts = () => (o ??= joinOptions(rows));
+  return {
+    near: (id) => {
+      if (from === undefined) { const { at, me } = opts(); from = me ? at(me)?.pos ?? null : null; }
+      const p = from ? opts().at(id)?.pos : null;
+      return Boolean(p) && Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 <= ARRIVE_M;
+    },
+    joins: (id) => (j ??= joinsIn(rows, opts()))(id),
+    roles: (id) => freeRoles(openPlaces(rows, rows.get(id), opts())),
+  };
 };
 
 /** #8450: the roles with a free place at a calendar item's place (`openPlaces`), for the join `whatson` names. */

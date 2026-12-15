@@ -6,15 +6,15 @@ import { rowsOf } from '../brief/copy.mjs';
 import { kindsHeld, kindsIn } from '../check/state.mjs';
 import { nearestIds } from '../check/offers.mjs';
 import { leadOf } from '../together/join.mjs';
-import { joinsNow, nearNow, placesNow, rolesNow } from './ops-together.mjs';
+import { joinsNow, placesNow, rolesNow, startFacts } from './ops-together.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
-import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, heldBlank, nextOf, noticeBoards, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
+import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, heldBlank, nextOf, noticeBoards, START_WAKE_MS, startsWindow, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are.
-let answer, closing, copy, home, ME, note, receipts, refresh, sleep;
+let answer, calendarNow, closing, copy, copyAt, home, ME, note, receipts, refresh, save, sleep, state;
 export function bind(d) {
-  ({ answer, closing, copy, home, ME, note, receipts, refresh, sleep } = d);
+  ({ answer, calendarNow, closing, copy, copyAt, home, ME, note, receipts, refresh, save, sleep, state } = d);
 }
 
 /**
@@ -68,22 +68,31 @@ export async function calendar(req) {
 }
 
 /**
- * #8450: an event's start wakes this Soul with its place's join when it said it will come, or stands there
- * (`startWakes`): a `started` event, which `next` and `stream` hand as a member line with its join. The beat calls this
- * each second; the copy is read again every STARTS_READ_MS, and at the next start to come.
+ * #8450: an event's start wakes this Soul with its place's join when it stands there (`startWakes`): a `started`
+ * event, which `next` and `stream` hand as a member line with its join. One that said it will come is woken by its
+ * schedule entry instead (`comingWakes`, through the wake budget). The beat calls this each second; it reads again
+ * only when the copy changed (at most every STARTS_READ_MS) or the next start came, and past the clock only for an
+ * item begun within START_WAKE_MS: the calendar items are the per-version read (`calendarNow`), and the joins, roles
+ * and the body's place are built only for an item at the place it stands. The starts told are kept in the daemon's
+ * state, so a restart tells none twice.
  */
-const STARTS_READ_MS = 30_000, START_LATE_MS = 500;
-const starts = { readAt: 0, nextAt: null, woken: new Set() };
+const STARTS_READ_MS = 5_000;
+const starts = { version: null, readAt: 0, nextAt: null };
 export function startsSeen(now = Date.now()) {
-  if (now - starts.readAt < STARTS_READ_MS && !(starts.nextAt !== null && now >= starts.nextAt + START_LATE_MS)) return;
-  starts.readAt = now;
+  const version = copyAt();
+  if (!(starts.nextAt !== null && now >= starts.nextAt) && (version === starts.version || now - starts.readAt < STARTS_READ_MS)) return;
+  Object.assign(starts, { version, readAt: now });
   const clock = clockOf(copy);
-  if (!clock) return;
-  const rows = rowsOf(copy), kinds = kindsHeld(join(home, 'kinds'), copy);
-  const { wake, nextAt } = startWakes(calendarItems(copy, kinds), { rows, me: ME, clock, cal: calendarOf(copy), nowMs: now,
-    joins: joinsNow(rows), roles: rolesNow(rows), near: nearNow(rows), woken: starts.woken });
+  if (!clock) { starts.nextAt = null; return; }
+  const items = calendarNow(), { due, nextAt } = startsWindow(items, { clock, nowMs: now });
   starts.nextAt = nextAt;
+  if (!due.length) return;
+  const told = (state.startsTold ??= {});
+  for (const [k, at] of Object.entries(told)) if (now - at > 2 * START_WAKE_MS) delete told[k];
+  const woken = { has: (k) => k in told, add: (k) => { told[k] = now; } }, rows = rowsOf(copy);
+  const { wake } = startWakes(due, { all: items, rows, me: ME, clock, cal: calendarOf(copy), nowMs: now, woken, ...startFacts(rows) });
   for (const w of wake) note({ kind: 'event-start', what: 'started', ...w });
+  if (wake.length) save();
 }
 
 /** souls#6483: the things in the copy whose lead role is held (`leadOf`): an activity under way there, anywhere in

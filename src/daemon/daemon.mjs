@@ -3770,7 +3770,7 @@ bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home,
 bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,
   unreachedNow, verdicts, daemon });
-bindCalendar({ answer, closing, copy, home, ME, note, receipts, refresh, sleep });
+bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, receipts, refresh, save, sleep, state });
 bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,
