@@ -4,7 +4,7 @@
 //   node --test src/check/changes.test.mjs
 
 import { strict as assert } from 'node:assert';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -31,26 +31,46 @@ const ask = (form, args, state) => judge(decide, { verb: form, this: 't1', form,
 const ID = (n) => [Uint8Array.from({ length: 16 }, () => 0xab), n];
 const timer = (node, set) => new Map([[1, 9], [6, ID(node)], [11, set]]);
 
-test('#8184: carousel board while under way is refused on the copy with when its trip ends, and the try waits for it', { skip: decide ? false : 'no kit library' }, () => {
-  const held = new Map(), state = withChanges(stateOf({ kind: carousel.kind, fields: { under_way: 1 } }), ['t1'], { held, coursesOf: () => 'the courses', courseAt: null, now: NOW });
-  // Its trip end is the seats' courses' (`tripEndsAt`, below); here the one the shared case states.
-  state.nodes.t1.trip_ends_us = 1_142_500_000;
-  const v = ask('board', { seat: 'horse_1' }, state);
-  assert.equal(v.verdict, 'no', JSON.stringify(v));
-  assert.equal(v.reason, 'field_differs');
-  assert.deepEqual(v.detail.changes, { trip_end: true, to: false, in_s: 143, met_in_s: 143 });
-  assert.equal(waitTry(v.detail, 'board:t1'), "plan 'wait 145s' 'act board:t1'");
-});
+// The shared cases, as the copy holds what they state: each timer as the stream's records leave it (`keepTimers`, in no
+// order of its own), read back by `withChanges`; a ride's trip end as its seats' courses give it (`tripEndsAt`, below),
+// here the one the case states. Cases on a kind the kit does not ship (the form rules' own test kinds) are the world's.
+const shared = JSON.parse(readFileSync(join(KIT, 'share/packages/form-rules/cases/changes_over_time.json'), 'utf8')).cases;
+const shipped = {};
+(function walk(dir) {
+  for (const f of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, f.name);
+    if (f.isDirectory()) walk(p);
+    else if (f.name.endsWith('.json')) {
+      const e = JSON.parse(readFileSync(p, 'utf8'));
+      if (typeof e.kind === 'string') shipped[e.kind] = e;
+    }
+  }
+})(join(KIT, 'share/content/kinds'));
+const known = shared.filter((c) => Object.values(c.state.nodes).every((n) => !n.kind || shipped[n.kind]));
 
-test('#8184: planter pick while it sprouts says when it next grows and when it fruits, from the timer the stream set', { skip: decide ? false : 'no kit library' }, () => {
-  // As `keepTimers` holds the stream's timer record (below): its node, due time and name.
-  const held = new Map([['tm1', { node: 't1', due: 4_600_000_000, name: 'eden:leaf' }]]);
-  const state = withChanges(stateOf({ kind: planter.kind, fields: { stage: 'sprout' } }), ['t1'], { held, coursesOf: () => null, courseAt: null, now: NOW });
-  assert.deepEqual(state.nodes.t1.timers, [{ id: 'tm1', form: 'leaf', due_us: 4_600_000_000 }]);
-  const v = ask('pick', { basket: 'k1' }, state);
-  assert.equal(v.reason, 'field_differs', JSON.stringify(v));
-  assert.deepEqual(v.detail.changes, { form: 'leaf', to: 'leafy', in_s: 3600, met_in_s: 176400 });
-  assert.equal(waitTry(v.detail, 'pick:t1'), "plan 'wait 176402s' 'act pick:t1'");
+test('#8184: the shared cases of a state the world changes in time are answered on the copy as the world answers them', { skip: decide ? false : 'no kit library' }, () => {
+  assert.ok(known.length >= 15, `the shared cases on shipped kinds: ${known.length} of ${shared.length}`);
+  let deferredCases = 0;
+  for (const c of known) {
+    const t1 = c.state.nodes[c.act.this];
+    const held = new Map();
+    for (const t of [...(t1.timers ?? [])].reverse()) held.set(t.id, { node: c.act.this, due: t.due_us, name: `eden:${t.form}` });
+    const bare = { ...t1 };
+    delete bare.timers;
+    delete bare.trip_ends_us;
+    const state = withChanges({ ...c.state, nodes: { ...c.state.nodes, [c.act.this]: bare } }, [c.act.this], { held, coursesOf: () => null, courseAt: null, now: c.state.now_us });
+    if (t1.trip_ends_us !== undefined) state.nodes[c.act.this].trip_ends_us = t1.trip_ends_us;
+    assert.deepEqual(state.nodes[c.act.this].timers, t1.timers ?? [], `${c.name}: the timers, in the world's order`);
+    const kinds = Object.fromEntries(Object.values(c.state.nodes).filter((n) => n.kind).map((n) => [n.kind, shipped[n.kind]]));
+    const v = judge(decide, { verb: c.act.form, ...c.act }, { kinds, state, asker: c.asker });
+    // No time said: the copy may hold too few timers to know, so the world answers it (`deferred`).
+    if (v.verdict === 'unknown' && v.why === 'not-seen:changes-in-time' && !c.expect.detail?.changes && c.expect.reason === 'field_differs') { deferredCases++; continue; }
+    for (const k of ['verdict', 'reason', 'need', 'detail', 'fix']) if (k in c.expect) assert.deepEqual(v[k], c.expect[k], `${c.name}: ${k} ${JSON.stringify(v)}`);
+    const met = c.expect.detail?.changes?.met_in_s;
+    assert.equal(waitTry(v.detail, `${c.act.form}:t1`), Number.isInteger(met) ? `plan 'wait ${met + 2}s' 'act ${c.act.form}:t1'` : null, c.name);
+  }
+  assert.ok(deferredCases < known.length / 2, `most are answered on the copy: ${deferredCases} deferred`);
+  console.log(`#8184 shared cases: ${known.length} of ${shared.length} on shipped kinds, ${deferredCases} left to the world`);
 });
 
 test('#8184: with no time the copy knows, a field the world changes in time is the world\'s to answer, never refused here', { skip: decide ? false : 'no kit library' }, () => {
@@ -85,10 +105,15 @@ test('#8184: a ride\'s trip ends when its last moving seat next stands still', (
 
 test('#8184: the try waits only for a change that meets the need, from R2\'s detail or the world\'s words', () => {
   assert.equal(waitTry({ changes: { form: 'sprout', to: 'sprout', in_s: 60 } }, 'sow:t1'), null, 'a change that never meets it');
+  assert.equal(waitTry({ changes: { stops: { form: 'sprout', in_s: 86400, field: 'water', found: 0, wanted: { at_least: 1360000 } } } }, 'pick:t1'), null, 'a change the world will refuse');
   assert.equal(waitTry({ field: 'x' }, 'sow:t1'), null);
-  const words = 'need 0 (state) {"field":"under_way","found":true,"wanted":{"is":false},"changes":{"trip_end":true,"to":false,"in_s":5,"met_in_s":5}}; its under way becomes false in 5 s, when its trip ends; next: wait 5 s, then ask again';
-  assert.equal(waitTry(words, 'board:t1'), "plan 'wait 7s' 'act board:t1'");
-  assert.equal(waitTry('need 0 (state) {"field":"stage"}', 'pick:t1'), null);
+  // The world's own words, from a served refusal (worldd acts `a_refused_state_need_says_when_the_worlds_own_timer_changes_it`).
+  const served = "it is ringing; it must not be; its ringing becomes false in 2 s, by the world's fade; next: hush, or wait 2 s, then ask again";
+  assert.equal(waitTry(served, 'strike:r1'), "plan 'wait 4s' 'act strike:r1'");
+  assert.equal(waitTry("its under way becomes leafy in 3600 s, by the world's leaf, and as needed in 176400 s; next: wait 176400 s, then ask again", 'pick:t1'), "plan 'wait 176402s' 'act pick:t1'");
+  assert.equal(waitTry("its stage becomes sprout in 60 s, by the world's sprout, which is not as needed", 'sow:t1'), null);
+  assert.equal(waitTry("the world's sprout in 86400 s will be refused: its water will be 0 then, and must be at least 1360000", 'pick:t1'), null);
+  assert.equal(waitTry('need 0 (state) {"field":"under_way","changes":{"in_s":5,"met_in_s":5}}', 'board:t1'), null, 'JSON is no longer read');
 });
 
 test('#8184: what the world changes in time is read from the entry alone: its timer forms and its ride\'s start', () => {

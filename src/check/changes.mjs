@@ -37,7 +37,9 @@ export function keepTimers(held, e) {
   for (const k of held.keys()) { if (held.size <= TIMERS_MOST) break; held.delete(k); }
 }
 
-/** Node `id`'s timers still pending at `now`, as R2 reads them: `{id, form, due_us}`, the form by its plain name. */
+/** Node `id`'s timers still pending at `now`, as R2 reads them: `{id, form, due_us}`, the form by its plain name, in
+ *  the order of their ids, as the world holds them (replica `Tree::timers_on`): of two due at once, the world fires
+ *  the first. */
 export function timersOf(held, id, now) {
   const out = [];
   for (const [timer, t] of held) {
@@ -45,7 +47,7 @@ export function timersOf(held, id, now) {
     if (t.due < now - STALE_US) { held.delete(timer); continue; }
     out.push({ id: timer, form: t.name.replace(/^.*:/, ''), due_us: t.due });
   }
-  return out;
+  return out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /**
@@ -104,10 +106,12 @@ export function deferred(v, entry) {
 }
 
 /**
- * The wait for a refusal whose need the world itself meets in time (`detail.changes.met_in_s`, or the world's words),
- * as a `try` that sends act `again` once it is met; null when waiting never meets it.
+ * The wait for a refusal whose need the world itself meets in time, as a `try` that sends act `again` once it is met:
+ * from R2's `detail.changes.met_in_s` on the copy, or from the world's words, whose next step is then the wait
+ * (`wait 5 s, then ask again`, worldd `needs::changes_said`). Null when waiting never meets it: a change that is not
+ * as needed, or one the world will refuse, says no wait.
  */
 export function waitTry(detail, again) {
-  const met = typeof detail === 'object' && detail ? detail.changes?.met_in_s : Number(/"met_in_s":(\d+)/.exec(String(detail ?? ''))?.[1]);
+  const met = typeof detail === 'object' && detail ? detail.changes?.met_in_s : Number(/\bwait (\d+) s, then ask again\b/.exec(String(detail ?? ''))?.[1]);
   return Number.isInteger(met) && met >= 0 ? `plan 'wait ${met + 2}s' 'act ${again}'` : null;
 }
