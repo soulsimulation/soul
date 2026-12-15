@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, answerParts, handsAt, handTry, moveRoles, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
+import { activityTry, answerParts, handsAt, handTry, joinTry, moveRoles, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -243,4 +243,13 @@ test('#8186 review: whose hand, how many hands free and which seat is taken are 
   assert.deepEqual([at([me, ada, cup('c', 'ada')], 'c').taken, at([me, cup('c', 'me')], 'c').taken, at([me, cup('c', 'room')], 'c').taken], [true, false, false]);
   assert.deepEqual(['back', 'front', 'none'].map(at([me, ada, boat], 'boat').open), [false, true, false]);
   assert.equal(at([me, { ...ada, slot: undefined }, boat], 'boat').open('front'), false, 'seated, in which seat not said: no seat is offered as free');
+});
+
+test('soulsimulation#8451: a refused join is told only its refusal\'s own next step, never another role\'s leave', () => {
+  const band = JSON.parse(readFileSync(join(import.meta.dirname, '../../kit/share/content/kinds/music/band.json'), 'utf8'));
+  const id = 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd-9', refused = (reason, detail) => ({ verbs: ['eden:join_leader'], target: id, answers: [{ answer: 'refused', reason, detail }] });
+  assert.equal(joinTry(refused('place-no-stand-point', `Band stand (${id}): nowhere to stand on rising within 0.39 m of its stand point`), band), null, 'none said: none, not leave_leader');
+  assert.deepEqual(joinTry(refused('place.none-free', 'place; next: wait until one is free, or ask for another place'), band), { next: 'wait until one is free, or ask for another place' });
+  assert.equal(joinTry({ ...refused('x', 'y'), verbs: ['eden:call_tune'] }, band), undefined, 'not a join: the other suggestions as before');
+  assert.equal(joinTry({ ...refused('x', 'y'), verbs: ['eden:read'] }, { forms: { read: { who: 'anyone' } } }), undefined, 'a thing with no roles');
 });

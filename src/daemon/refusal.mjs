@@ -177,6 +177,18 @@ export function handTry(r, entry, { offers, nearest, hands }) {
 export const kindWords = (kind) => String(kind).split('@')[0].split(':').at(-1).replace(/[_-]+/g, ' ').trim();
 
 /**
+ * soulsimulation#8451: the next step after a refused join (act `r` is the enter form of one of `entry`'s roles): only
+ * what the refusal itself says next (its detail's `next:`), as `{next}`, else null; never another of the thing's offers
+ * (a `leave_<role>` the Soul does not hold). `undefined`: not a role's join.
+ */
+export function joinTry(r, entry) {
+  const form = String(r?.verbs?.[0] ?? '').replace(/^.*:/, '');
+  if (!form || !rolesOf(entry).some((x) => x.enter === form)) return undefined;
+  const next = /\bnext:\s*(.+)$/s.exec(String(r.answers?.at(-1)?.detail ?? ''))?.[1]?.trim();
+  return next ? { next } : null;
+}
+
+/**
  * souls#7920: what a refused move (`r`: walk, sit, lie or rise) on thing `row` (its kind's `entry`) may suggest about
  * its roles. `foreign`: the forms of each role no body of `mine` holds (its enter, its exit and its holder's acts),
  * which a move's suggestion never names: they point to another role's part, away from what the move was for. `join`:
