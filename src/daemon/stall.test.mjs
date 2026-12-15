@@ -61,33 +61,30 @@ async function start(name) {
 const timed = async (f) => { const t0 = performance.now(), v = await f(); return { v, ms: performance.now() - t0 }; };
 const saved = (rt) => (existsSync(rt.state) ? readFileSync(rt.state, 'utf8') : '');
 
-test('#8391: a save held 3 s by the disk holds no command: each answers at once, and the save is made', async () => {
+test('#8391: a save held 3 s by the disk holds no other command; a rule change answers once it is on disk', async () => {
   const rt = await start('slow');
   const rule = { when: { event: 'test:stall-1' }, why: 'Saved under a slow disk' };
-  // A command that saves, and one asked while that save is made: neither waits for the disk.
+  // A rule added (which `rule` lists from daemon.json), and a command asked while its save is made.
   const [added, status] = await Promise.all([
-    timed(() => request(rt.socket, { op: 'wake', do: 'add', rule }, 10_000)),
-    timed(async () => { await new Promise((ok) => setTimeout(ok, 50)); return request(rt.socket, { op: 'status' }, 10_000); })]);
-  assert.equal(added.v.ok, true, JSON.stringify(added.v));
+    timed(async () => { const v = await request(rt.socket, { op: 'wake', do: 'add', rule }, 15_000); return { v, file: saved(rt) }; }),
+    timed(async () => { await new Promise((ok) => setTimeout(ok, 200)); return request(rt.socket, { op: 'status' }, 15_000); })]);
+  assert.equal(added.v.v.ok, true, JSON.stringify(added.v.v));
   assert.equal(status.v.ok, true);
-  assert.ok(added.ms < 1000, `the command that saved answered in ${Math.round(added.ms)} ms`);
+  assert.match(added.v.file, /test:stall-1/, 'the rule is in daemon.json when its add answers');
+  assert.ok(added.ms >= SLOW_MS - 100, `the add waited for its write: ${Math.round(added.ms)} ms`);
   assert.ok(status.ms < 1000, `a command asked during the save answered in ${Math.round(status.ms)} ms`);
-  // The save is made all the same, off the command path, and the gauge names it.
-  for (const until = Date.now() + 4 * SLOW_MS; !/test:stall-1/.test(saved(rt));) {
-    assert.ok(Date.now() < until, 'daemon.json holds the rule once its save is made');
-    await new Promise((ok) => setTimeout(ok, 100));
-  }
-  const s = await request(rt.socket, { op: 'status' }, 10_000);
+  const s = await request(rt.socket, { op: 'status' }, 15_000);
   assert.ok(s.busy?.saver?.worstMs >= SLOW_MS - 100, `status gives the saver's longest write: ${JSON.stringify(s.busy)}`);
   assert.ok((s.busy?.sections?.save?.worstMs ?? 0) < 1000, `the loop's share of a save is the JSON alone: ${JSON.stringify(s.busy)}`);
   assert.match(readFileSync(rt.log, 'utf8'), /save: daemon\.json took \d+ ms to write, off the command path/);
-  // A stop writes the newest state at once, after any write under way.
+  // A stop writes the newest state, after any write under way, and leaves nothing beside.
   const rule2 = { when: { event: 'test:stall-2' }, why: 'Saved at the stop' };
-  assert.equal((await request(rt.socket, { op: 'wake', do: 'add', rule: rule2 }, 10_000)).ok, true);
+  assert.equal((await request(rt.socket, { op: 'wake', do: 'add', rule: rule2 }, 15_000)).ok, true);
   await request(rt.socket, { op: 'stop' }, 15_000).catch(() => {});
   running.splice(running.indexOf(rt), 1);
   for (const until = Date.now() + 4 * SLOW_MS; existsSync(rt.socket) && Date.now() < until;) await new Promise((ok) => setTimeout(ok, 100));
   assert.match(saved(rt), /test:stall-2/, 'the stop saved the newest state');
+  assert.ok(!existsSync(`${rt.state}.tmp`) && !existsSync(`${rt.state}.stop.tmp`), 'no file left beside daemon.json');
 });
 
 test('#8391: a command the daemon does not answer in time names how to read what became of it', async () => {

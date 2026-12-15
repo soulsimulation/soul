@@ -370,12 +370,15 @@ function saveDone({ tries, error }) {
 }
 const saver = makeSaver(rt.state, { log, done: saveDone });
 const stateJson = () => JSON.stringify(state) + '\n';
+/** Hands the state to the saver. → a promise of the write that holds it (await it where an answer must be on disk). */
 const save = () => {
-  if (ended) return;
+  if (ended) return Promise.resolve();
   const json = busy.time('save', stateJson);
-  if (saver.save(json)) return;
+  const written = saver.save(json);
+  if (written) return written;
   // The saver's thread is gone: written here, as before it.
-  try { saveDone({ tries: writeFlushed(rt.state, json), error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
+  try { saveDone({ tries: writeFlushed(rt.state, json).tries, error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
+  return Promise.resolve();
 };
 const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
@@ -405,7 +408,7 @@ let viewGrants = 0;
 const reflexes = new Table(soul); // R9: onEvent(event, now) per named event, from the stream (R9b)
 const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
 const wakeState = () => JSON.stringify([wakes.snapshot(), reflexes.rules, reflexes.next]);
-const saveWakes = () => { state.wake = wakes.snapshot(); state.reflex = { rules: reflexes.rules, next: reflexes.next }; wakesWritten = wakeState(); save(); };
+const saveWakes = () => { state.wake = wakes.snapshot(); state.reflex = { rules: reflexes.rules, next: reflexes.next }; wakesWritten = wakeState(); return save(); };
 if (state.reflex) Object.assign(reflexes, state.reflex);
 let wakesWritten = wakeState(); // the wakes and reflexes as last written: an answer that changed neither writes nothing
 const saveWakesIfChanged = () => { if (wakeState() !== wakesWritten) saveWakes(); };
@@ -2959,8 +2962,9 @@ async function answer(req, conn = null) {
     }
     case 'read': return { ok: true, events: events.splice(0) };
     case 'stats': return stats(trace.read(), { transcript: transcriptOf(home) });
-    case 'reflex': { const out = reflexes.op(req, Date.now()); saveWakes(); return out; }
-    case 'wake': { const out = wakes.op(req, Date.now()); saveWakes(); return out; }
+    // soulsimulation/soulsimulation#8391: answered once written, as `rule` lists them from daemon.json
+    case 'reflex': { const out = reflexes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
+    case 'wake': { const out = wakes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
     case 'plan': {
       // souls#7174: a plan set for an owner's message serves it (`--for`), as an act does
       if (req.do === 'set' && req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
