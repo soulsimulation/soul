@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { availableParallelism, homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { current, fetchKit, KIT, pin, programs, ROOT } from './kit.mjs';
+import { current, fetchKit, KIT, noProgramsWhy, pin, programs, ROOT } from './kit.mjs';
 
 const PROGRAMS = ['worldd', 'gatewayd', 'directoryd', 'register-world', 'testworld', 'assets-check'];
 export const WALK = ["served/e2e/world.test.mjs"];
@@ -25,13 +25,11 @@ export const AWAY = {
   'src/carry/carry.test.mjs': 'imports tools/playtest/arena/new-engine/strangers-policy.mjs (souls)',
   'src/cli/converse.test.mjs': 'calls the library\'s test-only encode_diagnostic (replica feature `vectors`); the kit carries the release library',
   'src/daemon/join-sync.test.mjs': 'calls the library\'s test-only encode_diagnostic (replica feature `vectors`); the kit carries the release library',
-  'served/climb.test.mjs': 'reads v2/crates/sim/src/structure/fixtures/test_deck_bay.json (souls)',
   'src/hatch/hatch.test.mjs': 'reads the cases the world\'s own test writes (cargo test -p sim --test hatch, souls)',
   'src/together/assembly.test.mjs': 'two of its four tests fail on souls main at 1e93336b1 too, before the move',
-  'src/check/check.test.mjs': 'reads v2/crates/replica/cases/kinds/lamp.json (souls)',
-  'src/check/offers.test.mjs': 'reads v2/crates/replica/cases/kinds/cup.json (souls)',
-  'src/home/layout.test.mjs': 'reads v2/docs/home-layout.md (souls)',
+  'src/home/layout.test.mjs': 'reads v2/docs/home-layout.md (souls), which lists the writers of the client souls pins, not this one: a copy here lacks 35 of soul main\'s writers and file names (soulsimulation/soulsimulation#8449)',
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
+  'served/climb.test.mjs': 'its deck bay and kinds are soul\'s own now (test/fixtures/structure), and the frames go in; then its first beam walk is refused goal-unreachable: each beam end\'s spot is within 0.2 m of the Soul holding that frame, which the world keeps a body\'s distance from, so its places need redoing (soulsimulation/soulsimulation#8449)',
   'src/together/part.world.test.mjs': 'kit 2.2\'s worldd does not keep a role\'s part yet; it runs with WORLDD, GATEWAYD and TESTWORLD naming a souls build with #6482 (soulsimulation/soulsimulation#7120)',
   'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/soulsimulation#6468)',
   'src/creator/define-activity.world.test.mjs': 'kit 2.2 predates a creator\'s kind holding roles; it runs with WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build (soulsimulation/soulsimulation#7307); its souls#7319 test needs a world that makes a defined activity as it runs (soulsimulation/soulsimulation#7309)',
@@ -69,10 +67,15 @@ const args = process.argv.slice(2);
 const walk = args.includes('--walk'), noWorld = args.includes('--no-world');
 const named = args.filter((a) => !a.startsWith('--'));
 const all = tests().filter((f) => !WALK.includes(f));
-const files = walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !(noWorld && startsWorld(f)));
+// soulsimulation/soulsimulation#8449: on a machine the kit has no world programs for, and none named (WORLDD), the tests
+// that start one are set aside, saying why, not run to fail.
+const noPrograms = (kit) => (process.env.WORLDD ? null : noProgramsWhy(kit));
+const choose = (none) => (walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !((noWorld || none) && startsWorld(f))));
+const worldWhy = (none) => (noWorld || !none ? 'starts a world program' : `starts a world program, and ${none}`);
+let files = choose(noPrograms(current()));
 if (args.includes('--list')) {
   for (const f of files) console.log(`run   ${f}`);
-  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? 'starts a world program'}`);
+  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? worldWhy(noPrograms(current()))}`);
   process.exit(0);
 }
 // soulsimulation/soulsimulation#7025: the tests run on the kit kit.pin.json names. A kit fetched for an earlier pin (kit/.sha256
@@ -89,6 +92,9 @@ if (!existsSync(join(KIT, '.sha256'))) {
 } else if (before && before.version !== kit.version) {
   console.log(`kit ${before.version} was fetched for an earlier pin: kit ${kit.version} now, as kit.pin.json names`);
 }
+const none = noPrograms(kit);
+files = choose(none);
+if (none && !noWorld && !walk && !named.length) console.log(`${all.filter((f) => !aside(f) && startsWorld(f)).length} tests that start a world program are set aside: ${none}`);
 const env = { ...process.env, SOULS_REPLICA_PKG: join(KIT, 'lib') };
 for (const p of PROGRAMS) {
   const at = join(programs(), p);

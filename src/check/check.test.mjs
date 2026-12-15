@@ -17,7 +17,7 @@ if (existsSync(join(pkg, 'replica_bg.wasm'))) {
   r.initSync({ module: readFileSync(join(pkg, 'replica_bg.wasm')) });
   decide = r.rules_decide;
 }
-const LAMP = JSON.parse(readFileSync(join(v2, 'crates/replica/cases/kinds/lamp.json'), 'utf8'));
+const LAMP = JSON.parse(readFileSync(join(v2, 'test/fixtures/kinds/lamp.json'), 'utf8'));
 const kinds = { [LAMP.kind]: LAMP };
 const lamp = (fields, links = { plugged: [] }) => ({ actor: 'me', nodes: { me: {}, l1: { kind: LAMP.kind, fields, links } } });
 
