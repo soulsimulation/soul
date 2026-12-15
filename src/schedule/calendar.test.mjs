@@ -375,6 +375,8 @@ test('#8452: a Soul that said it will come is woken once at the start, with the 
   // A daemon down at the start still wakes within 15 minutes of it; later it is told as missed.
   assert.equal(worldDue([wake], {}, {}, clock, cal, at + 10 * 60_000, null, starts).fire.length, 1);
   assert.equal(worldDue([wake], {}, {}, clock, cal, at + 20 * 60_000, null, starts).missed.length, 1);
+});
+
 // #8450: the band rehearsal (#8139): a one-part programme, "The band plays" at the band stand. Pip found it with
 // `whatson` two minutes ahead and was offered only `calendar interest`; at the stand, nothing woke it when it began.
 const band = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/music/band.json', import.meta.url), 'utf8'));
