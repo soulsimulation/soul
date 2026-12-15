@@ -424,7 +424,10 @@ test('#8450: an event\'s start wakes, once, a Soul that said it will come or sta
   assert.deepEqual(at(bandCopy({ start: -1, stand: [['eden:listener', 40, 10]] }), { near: () => true }).wake, [], 'a member already: none');
   const line = lineOf({ kind: 'event-start', what: 'started', ...there.wake[0] });
   assert.equal(line.try, `it has begun at band 40 and you are not in it: by role: \`join ${STAND} leader\`, \`join ${STAND} player\`; or join it: \`join ${STAND}\``);
-  assert.equal(new NextQueue().add(line), true, 'it wakes next');
+  assert.equal(line.event, text(71), 'the event by its id (`item` is the queue\'s own)');
+  const q = new NextQueue();
+  assert.equal(q.add(line), true, 'it wakes next');
+  assert.equal(q.hand()[0].event, text(71));
   assert.equal(unchargedWhy([line]), 'an event it said it would come to, or stands at, began');
 });
 
