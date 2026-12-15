@@ -56,7 +56,7 @@ export function wakeLine(w, { replay = false } = {}) {
  * that call it), `forOf(sequence)` (the message an act of the agent's was sent for, if any), `closed(id)` (the
  * state a message closed with, if it did), `superseded(sequence)` (a newer move or `stop` of this Soul's ended it),
  * `leads(from)` (the speaker leads a thing this Soul holds a role at) and `gathering(from)` (the gathering the speaker
- * shares with this Soul, or null).
+ * shares with this Soul, or null), `newer(sequence)` (the newest act this Soul sent after it, `newerActOf`).
  */
 export function lineOf(e, ctx = {}) {
   switch (e.kind) {
@@ -81,8 +81,8 @@ export function lineOf(e, ctx = {}) {
       const phase = PHASES[e.answer] ?? String(e.answer);
       // souls#7174: not achieved, and not ended by the agent's own newer move or `stop` (`superseded`): its course failed
       const failed = !achievedOf(e.answer, e.reason ?? '-') && !ctx.superseded?.(e.sequence);
-      return { kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
-        ...(failed ? TRY(`receipt ${e.sequence}`) : {}) };
+      return markNewer({ kind: 'act-end', sequence: e.sequence, for: id, phase, ...(e.reason ? { reason: e.reason } : {}), closed: ctx.closed?.(id) ?? null,
+        ...(failed ? TRY(`receipt ${e.sequence}`) : {}) }, ctx.newer);
     }
     case 'reconnected': return { kind: 'daemon', what: 'reconnected', gap_ms: e.gap_ms ?? null };
     case 'disconnected': return { kind: 'daemon', what: 'disconnected', ...(e.why ? { why: e.why } : {}) };
@@ -92,8 +92,13 @@ export function lineOf(e, ctx = {}) {
     // souls#7183: another body began or stopped following this Soul (`who`), or this Soul's own follow ended (`whom`, `why`).
     case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
     // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)
-    case 'activity': return { kind: 'member', what: e.what, activity: e.activity, ...(e.who ? { who: e.who } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true,
-      ...(e.what === 'ended' || e.what === 'expired' ? TRY(e.next ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
+    // #8306: one whose time is up (`over`): the world lets each holder out, so it leaves by its own turn only while it
+    // still holds its place (`ctx.holds`) as the line is handed over; already out, it is an end like any other
+    case 'activity': {
+      const out = e.over === true && ctx.holds?.(e.activity) === false, what = out ? 'ended' : e.what, leave = e.over === true ? !out : Boolean(e.next);
+      return { kind: 'member', what, activity: e.activity, ...(e.who ? { who: e.who } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}), untrusted: true,
+        ...(what === 'ended' || what === 'expired' || what === 'not-released' ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
+    }
     // souls#7976: the lead of a thing this Soul holds a role at began it (a talk's speaker took the lectern) or acted on it
     case 'lead': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), lead: e.role, untrusted: true,
       ...TRY(e.what === 'started' ? `it has begun: \`look\`, then follow it; to go, \`leave ${e.thing}\`` : e.what === 'stopped' ? `its ${e.role} let go: \`look\`; to go, \`leave ${e.thing}\`` : `\`look ${e.thing}\` for what it shows now, then follow it, or end the turn`) };
@@ -109,6 +114,29 @@ export function lineOf(e, ctx = {}) {
         // souls#7903: two offers of a conversation crossed: the one joined, the one taken back
         ...(e.what === 'crossed' ? { left: e.left, note: e.note } : {}), untrusted: true };
   }
+}
+
+/**
+ * soulsimulation/soulsimulation#8310: the newest act sent after act `sequence`, from this Soul's sent acts
+ * (`{sequence, verbs, words?}`; a word said is no act), as `{sequence, act}`: its form as the agent typed it (`stop` for
+ * a cancel). Null when none was. The world's answer does not say what ended an act, so this is what the client knows.
+ */
+export function newerActOf(sent, sequence) {
+  let best = null;
+  for (const r of sent) if (r.sequence > sequence && !r.words && (!best || r.sequence > best.sequence)) best = r;
+  if (!best) return null;
+  const verb = String(best.verbs?.[0] ?? '');
+  return { sequence: best.sequence, act: verb === 'souls:cancel' ? 'stop' : verb.split(':').at(-1) };
+}
+
+/**
+ * soulsimulation/soulsimulation#8310: an act's end read after a newer act went (a listener's line read late, or queued
+ * before it) says so, so it is not told as what the Soul does now: `newer` and a plain `note`. Never dropped.
+ */
+export function markNewer(line, newer) {
+  if (line?.kind !== 'act-end' || line.newer) return line;
+  const n = newer?.(line.sequence);
+  return n ? { ...line, newer: n, note: `\`${n.act}\` (${n.sequence}) was sent after this act: the Soul is not doing this now` } : line;
 }
 
 /** The answer to an offer, by its kind. */

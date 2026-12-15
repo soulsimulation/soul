@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { STREAM_ALL, STREAM_FATAL, STREAM_KINDS, kindsOf, lineOf, listeningOf, mailLine, needsTurn, setListening, wakeLine } from './stream-lines.mjs';
+import { STREAM_ALL, STREAM_FATAL, STREAM_KINDS, kindsOf, lineOf, listeningOf, mailLine, needsTurn, setListening, wakeLine, newerActOf, markNewer } from './stream-lines.mjs';
 import { assertMode } from '../../tools/lib/mode.mjs';
 
 test('an owner message and a wake are lines with their stable ids; replay marks the ones printed at start', () => {
@@ -97,6 +97,17 @@ test('souls#7174: a line that needs a turn carries its command (`try`); news car
   assert.equal(needsTurn(lineOf({ kind: 'token-refused' })), true, 'a fatal error');
   // An activity this Soul joined ended: its turn, the world's `leave` when it names one; another's join is news.
   assert.equal(lineOf({ kind: 'activity', what: 'ended', activity: 'a-1', next: 'it is over: `leave a-1`' }).try, 'leave a-1');
+  // #8306: a gathering whose time is up, or an exit the world refused: `leave` while this Soul still holds its place as
+  // the line is handed over; already out, it is an ordinary end.
+  for (const [what, why] of [['ended', 'entry-ended'], ['not-released', 'field_differs']]) {
+    const e = { kind: 'activity', what, activity: 'a-1', why, over: true }, home = 'tell your owner how it went, or end the turn';
+    const held = lineOf(e, { holds: (id) => id === 'a-1' }), out = lineOf(e, { holds: () => false });
+    assert.deepEqual([held.what, held.why, held.try], [what, why, 'leave a-1']);
+    assert.deepEqual([out.what, out.try], ['ended', home]);
+    assert.equal(out.why, what === 'ended' ? why : undefined, 'no refusal named to one that is out');
+    assert.equal(lineOf(e).try, 'leave a-1', 'not asked yet (the queue): as held');
+    assert.deepEqual(lineOf({ ...lineOf(e), kind: 'activity' }, { holds: () => false }), out, 'a queued line is asked again as it is handed');
+  }
   assert.equal(needsTurn(lineOf({ kind: 'activity', what: 'ended', activity: 'a-1' })), true);
   assert.equal(needsTurn(lineOf({ kind: 'activity', what: 'joined', activity: 'a-1', who: 'b' })), false);
 });
@@ -126,4 +137,23 @@ test('souls#7921: a turn that came to this Soul is a member line with its comman
   assert.equal(handed[0].what, 'your-turn');
   assert.deepEqual(q.hand(2), [], 'handed once');
   assert.equal(unchargedWhy([l]), 'its turn in a game');
+});
+
+test('soulsimulation/soulsimulation#8310: sit, rise, dance, then the sit\'s late act-end: the line says a newer act came after it', () => {
+  // The acts this Soul sent, as the daemon keeps them: a sit (3), a rise (4), a word said (5, no act) and a dance (6).
+  const sent = [{ sequence: 3, verbs: ['eden:sit'] }, { sequence: 4, verbs: ['eden:rise'] }, { sequence: 5, verbs: ['souls:say'], words: true }, { sequence: 6, verbs: ['eden:dance'] }];
+  const ctx = { forOf: () => null, closed: () => null, newer: (s) => newerActOf(sent, s) };
+  const end = lineOf({ kind: 'answer', sequence: 3, answer: 1 }, ctx);
+  assert.deepEqual(end, { kind: 'act-end', sequence: 3, for: null, phase: 'done', closed: null, newer: { sequence: 6, act: 'dance' },
+    note: '`dance` (6) was sent after this act: the Soul is not doing this now' });
+  // The newest act's own end says nothing of the kind; a word said is no act.
+  assert.equal(lineOf({ kind: 'answer', sequence: 6, answer: 1 }, ctx).newer, undefined);
+  assert.equal(newerActOf(sent.slice(0, 3), 4), null);
+  // A `stop` is named as what the agent typed.
+  assert.deepEqual(newerActOf([{ sequence: 3, verbs: ['eden:sit'] }, { sequence: 4, verbs: ['souls:cancel'] }], 3), { sequence: 4, act: 'stop' });
+  // Queued before the newer acts went (a listener that reads it later): marked when it is handed, never dropped.
+  const early = lineOf({ kind: 'answer', sequence: 3, answer: 1 }, { forOf: () => null, closed: () => null, newer: () => null });
+  assert.equal(early.newer, undefined);
+  assert.deepEqual(markNewer(early, ctx.newer).newer, { sequence: 6, act: 'dance' });
+  assert.equal(markNewer({ kind: 'mail', id: 'm_1' }, ctx.newer).newer, undefined);
 });

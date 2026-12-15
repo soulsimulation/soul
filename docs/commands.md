@@ -26,7 +26,9 @@ How to read a row:
 
 **Fields any answer may carry**, listed here once and on no row: `ok`, `at`, `age`, `stale`, `gap`, `unchangedMs`,
 `changed`, `clientNowUtc`, `news`, `help`, `now`, `update`, `cut`, `started`, `plan`, `missed`, `away`, `owner`; a refusal's
-`code`, `detail`, `op`, `try`, `ask`, `doctor`, `fix`, `sent`, `local`, `sequence`.
+`code`, `detail`, `op`, `try`, `ask`, `doctor`, `fix`, `sent`, `local`, `sequence`. In a home of several Souls a command
+of one Soul's also carries `who` (its name); one that named none also carries `soul` (its id), and its `who` says it went
+to the home's default and how to name another.
 
 **The wait fields**, on a row that says so (an act waited for to its end, `cli/act-wait.mjs`): `phase`, `reason`,
 `receipt`, `holding`, `held`, `away_m`, `held_off_by`, `from_afar`, `sat_in`, `aboard`, `in_place`, `why`,
@@ -61,7 +63,7 @@ How to read a row:
 | `default` | `default <Soul id or name>` \| `default none`; pairing a second Soul makes the first the default | `default` | help away-setup | 0.1.0 |
 | `digest` | `digest [--since <time>] [--refs]` | `soul`, `since`, `until`, `words`, `lines`, `text` | none | 0.1.0 |
 | `direct` | `direct <Soul\|all> "<words>"` \| `direct <Soul> [--done <n>\|--clear]` | `kept`, `note`, `file`, `souls` | help director | 0.1.0 |
-| `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`; `owner-notes`: a line of `~/.souls/owner.md` that runs a command this client no longer answers, with `line`, `command`, `say`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
+| `doctor` | `doctor [--fix [--drop <world>...]]` | `healthy`, `problems`, `worlds`, `notes`, `also` (`home-elsewhere`: an older home or a Soul part-way in a move, never a fault; each with `folder`, `souls`, `found`, `say`, `try`; `owner-notes`: a line of `~/.souls/owner.md` that runs a command this client no longer answers, with `line`, `command`, `say`), `copies` (how a client started from this home keeps its copy: `kept`, `applied` or `by-hash`, and `say`), `reap`, `say`, `then`, `fixed`, `refused`, `kept` | help upkeep | 0.1.0 |
 | `events` | `events [--since <cursor>]` | `since`, `cursor`, `events`, `note`, `older` | none | 0.1.0 |
 | `export` | `export <Soul id\|name> --out <new folder>` | `exported`, `soul` | help account | 0.1.0 |
 | `feedback` | `feedback "<text>" [--kind bug\|suggestion\|confusion\|praise] [--about <command>]` \| `feedback list` \| `feedback delete <id>` | `soul`, `id`, `then`, `feedback`, `deleted` | help safety | 0.1.0 |
@@ -121,7 +123,7 @@ How to read a row:
 | `skill` | `skill install` \| `skill status` \| `skill remove` | `answer`, `files`, `wrote`, `removed` | help account | 0.5.1 |
 | `start` | `start [--within <s>]` | `you`, `step`, `soul`, `name`, `approved`, `history`, `historyNote`, `entries`, `guide`, `welcome`, `started`, `pid`, `link`, `say` | help start | 0.1.0 |
 | `stats` | `stats` | `schema`, `achieved`, `perIntent`, `firstSend`, `harness`, `last` | none | 0.1.0 |
-| `status` | `status` | `clock`, `worldUs`, `recovered`, `soul`, `pid`, `world`, `worldName`, `connected`, `cursor`, `replaced`, `unanswered`, `queued`, `answered`, `connects`, `resumed`, `cannotResume`, `drops`, `entries`, `follows`, `foreign`, `build`, `syncing`, `syncs`, `roots`, `hearing`, `viewGrants`, `viewKinds`, `body`, `in_world`, `where`, `listener`, `rssBytes`, `heapBytes`, `upMs`, `daemonClient`, `lastCommand`, `beatLateMs`, `client`, `pairing`, `link`, `say` | help awake | 0.1.0 |
+| `status` | `status` | `clock`, `worldUs`, `recovered`, `soul`, `pid`, `world`, `worldName`, `connected`, `cursor`, `replaced`, `unanswered`, `queued`, `answered`, `connects`, `resumed`, `cannotResume`, `drops`, `entries`, `follows`, `foreign`, `build`, `syncing`, `syncs`, `roots`, `hearing`, `viewGrants`, `viewKinds`, `body`, `in_world`, `where`, `listener`, `rssBytes`, `heapBytes`, `heapTotalBytes`, `externalBytes`, `buffersBytes`, `wasmBytes`, `upMs`, `daemonClient`, `lastCommand`, `beatLateMs`, `client`, `pairing`, `link`, `say` | help awake | 0.1.0 |
 | `stop` | `stop [<sequence>]` | `stops`, `verbs` | core | 0.1.0 |
 | `stream` | `stream [--kinds <k,..>\|--all] [--no-hold] [--heartbeat <25m>] [--next] [--no-replay]` \| `stream stop` | lines: `v`, `kind`, `soul`, `n`, and `try` on a line that needs a turn (only those by default); `stream stop`: `stopped`, `listener`, `soul`, `answer`, `say` | help awake | 0.1.0 |
 | `follow` | `follow <name\|id> [--gap <m>]` | `following`, `gap_m`, `basis`, `note`; the wait fields | help together | 0.4.3 |

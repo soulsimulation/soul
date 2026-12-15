@@ -127,13 +127,16 @@ test('A1: place --announce is one edit of two places; the seeded Soul\'s whatson
   console.log(`the Soul finds the dance floor the notice is at ${near.metres} m away`);
 });
 
-test('A2: announce <id> puts the notice at a thing already there; undo after place --announce takes both back', async () => {
+test('A2: announce <id> puts the notice beside a thing already there; undo after place --announce takes both back', async () => {
   const g = ground();
   const [table] = Object.values(placed(cli(GOD, godHome, ['place', 'eden:table', '--in', g.id, '--at', '8,0,14'])));
   const said = cli(GOD, godHome, ['announce', table, 'Tea at the table', '--for', '30']);
   const [notice] = Object.values(placed(said));
   const t = cli(GOD, godHome, ['describe', table]), n = cli(GOD, godHome, ['describe', notice]);
-  assert.deepEqual(n.at, t.at, 'at the table\'s spot');
+  // beside the table, in its parent: the world refuses a notice that stands through it (edit.overlaps-thing)
+  assert.equal(String(n.in?.[0]?.id ?? n.in), String(t.in?.[0]?.id ?? t.in), 'in the table\'s parent');
+  const apart = Math.hypot(n.at[0] - t.at[0], n.at[2] - t.at[2]);
+  assert.ok(apart > 0 && apart < 3, `beside the table's spot, ${apart} m off`);
   const row = await onFor('Tea at the table');
   assert.equal(row.forMinutes, 30);
   assert.equal(row.placeId, g.id);

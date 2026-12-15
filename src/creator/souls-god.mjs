@@ -199,7 +199,7 @@
 //   souls-god.mjs place|batch ... --announce '<words>' [--for <minutes>]   and a notice at the (first) placed thing, in
 //                                                its parent at its spot, from now for an hour (or --for): the same
 //                                                edit, so one undo takes both; `whatson` lists it (souls#6475)
-//   souls-god.mjs announce <id> '<words>' [--for <minutes>]   the same notice at a thing already there
+//   souls-god.mjs announce <id> '<words>' [--for <minutes>]   the same notice beside a thing already there
 //   souls-god.mjs event --programme <file.json> [--into <room or ground id>]   a programme in one edit (souls#6483):
 //                                                its item, and an item for each part linked part_of it and to its place
 //                                                ({"title", "parts": [{"title", "place": <thing id or name>, "in_min",
@@ -238,7 +238,10 @@
 //   souls-god.mjs where <x,z|name|id> | clear <x,z|name|id> --size WxD | free WxD --near <x,z|name|id> [--page <url>]
 //                                                the room, areas and nearest things there; whether a footprint is free
 //                                                of things and buildings; the nearest free one (world metres, read from
-//                                                the copy with no browser; --page reads the page drawn here, space.mjs)
+//                                                the copy with no browser; --page reads the page drawn here, space.mjs).
+//                                                free asks the world about each spot as a check-only edit, nothing
+//                                                written, and gives the first it would take (`world: takes`; a spot it
+//                                                refused is in `passed`; `unasked` and `why` when it could not ask)
 //   souls-god.mjs history --at <place> | --thing <id> | --soul <name> [--since <µs>] [--until <µs>]   what happened
 //                                                there, from the world's public history, a day by default (R8c)
 //   souls-god.mjs trace [n]                      the creator's last n commands here (20, at most 200), newest first:
@@ -853,8 +856,14 @@ export function eventOps({ into, words, start, minutes = 60, at, place }) {
  * souls#7997: a notice for a place with no `--at` stands beside that place, at the nearest free spot `--near` finds
  * (clear of every thing's footprint), never at the parent's origin, where it stood across a floor's exits or through a
  * table. With `--at`, or no place, the spot is as given.
+ *
+ * #8306: it is the link that ties the event to its place, so a place ringed by other things (a dance floor in a full
+ * hall) still takes one: the search goes out to EVENT_NEAR_M, the nearest free spot first. The notice is a solid board
+ * a Soul can trip on, so it stands on free ground, never on the thing itself (souls#7973: one on a dance floor stood
+ * across every way off it). The answer's `chose` says how far from the thing it stands (`from`: edge to edge).
  */
-export const eventRelation = ({ place, at }) => (place !== undefined && !at ? { near: place } : null);
+export const EVENT_NEAR_M = 10;
+export const eventRelation = ({ place, at }) => (place !== undefined && !at ? { near: place, dist: EVENT_NEAR_M, from: true } : null);
 
 /** souls#6483: the most parts one programme file holds. */
 export const PROGRAMME_PARTS_MOST = 12;
@@ -913,6 +922,26 @@ export function programmeOps({ title, parts, places, at, into }) {
     links.push({ op: 'link', name: ++n, type: `${ns}:place`, ends: [i + 2, node(places[i])], owner: 0, bare: true });
   });
   return [...ops, ...links];
+}
+
+/**
+ * A programme's items each stand beside a place, as one event's notice does (souls#7997, `eventRelation`): each part's
+ * beside its own place, the programme's own beside its first part's. Placed all at the open ground's origin, they
+ * stood through each other, and the world refuses that (`edit.overlaps-thing`). Each spot chosen is taken before the
+ * next is, so two items beside one place stand apart. `world`: the copy's `describe`, its `space` and the home's
+ * entries, as `resolve` takes them.
+ */
+export function programmeNear(ops, places, world) {
+  const space = [...world.space];
+  return ops.map((o, i) => {
+    if (o.op !== 'place') return o;
+    const { name: _, ...got } = resolve({ op: 'edit', ops: [o] }, { near: o.name === 1 ? places[0] : places[o.name - 2] }, { ...world, space }).ops[0];
+    // taken: its footprint from its entry's bounds, the longer side both ways (it may be turned), else half a metre; as
+    // a thing of its own, since the plan leaves notices out (space.mjs NOT_THINGS) and the world does not
+    const b = world.entries?.[o.kind]?.geometry?.bounds_mm, r = Array.isArray(b) ? Math.ceil(Math.max(b[0], b[2]) / 2) : 500;
+    space.push({ id: `programme-${i}`, parent: String(got.in), kind: 'programme:taken', pos: got.at.map((c) => c * 1000), solids: [[0, 0, r, r, 0]] });
+    return { ...got, name: o.name };
+  });
 }
 
 /** `event`'s words: where, what, when (HH:MM, or world µs as `<n>us`), how long and the spot. */
@@ -1416,11 +1445,12 @@ export function resolve(req, relation, world) {
   }
   if (relation.on !== undefined && op.op === 'place') op.at ??= [0, 0, 0];
   const solved = SOLVED.some((k) => relation[k] !== undefined);
-  let turned = [op];
+  let turned = [op], gap;
   if (solved) {
     // souls#6463: the spot is chosen on the copy's plan (`space`), then written in the parent's frame, mm.
     const space = copySpace(world.space ?? []), ground = world.nodes.find((n) => /:ground$/.test(String(n.kind).split('@')[0]))?.id ?? null;
     const spots = relationSpots(relation, op.op === 'move' ? { node: self.id } : { kind: op.kind }, { space, kinds: world.kinds ?? {}, entries: world.entries ?? {}, ground });
+    gap = relation.from ? spots[0].gap : undefined;
     const idOf = (id) => (/^\d+$/.test(String(id)) ? Number(id) : id);
     const placed = spots.map((s, i) => {
       // souls#6804: a thing moved --inside another room goes into it, a new parent (main makes it souls#6464's move --in)
@@ -1458,6 +1488,7 @@ export function resolve(req, relation, world) {
   const one = (o) => ({ in: o.in ?? self.parent, at: o.at.map(metres), yaw: (o.yaw ?? 0) / 1000 });
   const spots = ops.filter((o) => Array.isArray(o.at));
   const chose = spots.length === 1 ? one(spots[0]) : { in: spots[0].in, at: spots.map((o) => o.at.map(metres)), yaw: spots.map((o) => (o.yaw ?? 0) / 1000) };
+  if (gap !== undefined) chose.from = { id: String(relation.near), metres: Math.round(gap * 100) / 100 };
   return { ...req, ops, chose };
 }
 
@@ -2021,7 +2052,11 @@ if (isMain(import.meta.url)) {
         : await ask({ op: 'when', in: e.programme.parts.flatMap((p) => [p.in, p.in + p.for]) });
       if (when.ok === false) { out(withFix(when)); process.exit(1); }
       const at = e.programme.parts.map((_, i) => [when.worldUs[2 * i], when.worldUs[2 * i + 1]]);
-      asked.req = { op: 'edit', ops: programmeOps({ ...e.programme, places: found.places, at, into }) };
+      const s = await ask({ op: 'space' });
+      if (s.ok === false) { out(withFix(s)); process.exit(1); }
+      try {
+        asked.req = { op: 'edit', ops: programmeNear(programmeOps({ ...e.programme, places: found.places, at, into }), found.places, { ...d, space: s.nodes ?? [], entries: kindsIn(join(home, 'kinds')) }) };
+      } catch (err) { out(withFix({ ok: false, code: err.code ?? 'failed', detail: err.message })); process.exit(1); }
     } else if (asked.event) {
       // HH:MM is its next one on the world's published calendar, read from the creator's copy.
       const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
@@ -2034,10 +2069,12 @@ if (isMain(import.meta.url)) {
     // mapping runs on it (the daemon's worldNowOrReal)
     const nowOf = async () => { const st = await call(home, creator, { op: 'status', peek: true }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 }); return Number.isSafeInteger(st?.worldUs) ? st.worldUs : Date.now() * 1000; };
     if (asked.announce?.node !== undefined) {
-      // a notice at a thing already there: its parent and spot from the copy, the one operation sent
+      // a notice at a thing already there: in its parent, at the nearest free spot beside it (as an event's notice,
+      // souls#7997): the world refuses one that stands through the thing (`edit.overlaps-thing`)
       const a = asked.announce, d = await call(home, creator, { op: 'describe' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
       if (d.ok === false) { out(withFix(d)); process.exit(1); }
       try { asked.req = { op: 'edit', ops: eventOps({ ...announceAt(a.node, d.nodes ?? []), words: a.words, start: await nowOf(), minutes: a.minutes }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'failed', detail: e.message })); process.exit(1); }
+      asked.relation ??= { near: String(a.node) };
     }
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
     const ask = (req, ms = 60_000) => call(home, creator, req, { pkg, ms: req.op === 'import' || req.world?.verb === 'clone' ? 3_600_000 : req.op === 'export' ? 120_000 : ['land', 'expand'].includes(req.world?.verb) ? 130_000 : ms });

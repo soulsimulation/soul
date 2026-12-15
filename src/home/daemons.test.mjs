@@ -1,5 +1,5 @@
 // #5893: `daemons`, `reap` and `doctor`'s report across homes. The parsing is checked on fixed process-table text
-// (macOS/Linux `ps` and Windows' PowerShell JSON); the whole path on real processes: stand-in daemons, started as the
+// (macOS/Linux `ps` and Windows' PowerShell rows); the whole path on real processes: stand-in daemons, started as the
 // client starts its own (`<client>/daemon/daemon.mjs --home <home> --soul <id> --pkg <pkg>`), are found by this
 // machine's `ps`, asked over their sockets and stopped. Only this test's own homes are ever reaped.
 import { strict as assert } from 'node:assert';
@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { removeDir } from '../../tools/lib/remove.mjs';
+import { windowsTable } from '../away/process.mjs';
 import { daemonOf, daemons, elapsed, processes, reap, reapable, reapReason } from './daemons.mjs';
 import { doctor } from './commands.mjs';
 import { clientOf, outdated } from './home.mjs';
@@ -53,10 +54,36 @@ test('ps and PowerShell rows give each daemon with its home, Soul, client, memor
     { pid: 101, home: '/a b/.souls', soul: 's_one-1', client: { version: '0.154.0', digest: '0123456789abcdef' }, rssBytes: 20480 * 1024, upS: 93784 },
     { pid: 102, home: '/r/.souls', soul: 'c_god-2', client: { version: null, digest: null }, rssBytes: 1048576, upS: 9 },
   ]);
-  const win = JSON.stringify({ ProcessId: 7, WorkingSetSize: 5000, Up: 60, CommandLine: '"C:\\node\\node.exe" "C:\\U s\\.souls\\bin\\client\\0.155.0-0123456789abcdef\\v2\\client\\src\\daemon\\daemon.mjs" --home "C:\\U s\\.souls" --soul s_w-1 --pkg "C:\\U s\\.souls\\bin\\lib\\l"' });
+  // Windows' rows (away/process.mjs `windowsTable`): pid, parent, start in ms, working set, and a daemon's command line alone.
+  const win = [
+    `7\t4\t${Date.now() - 60_000}\t5000\t"C:\\node\\node.exe" "C:\\U s\\.souls\\bin\\client\\0.155.0-0123456789abcdef\\v2\\client\\src\\daemon\\daemon.mjs" --home "C:\\U s\\.souls" --soul s_w-1 --pkg "C:\\U s\\.souls\\bin\\lib\\l"`,
+    '8\t4\t1765000000000\t1024\t', '0\t0\t\t8192\t',
+  ].join('\r\n');
   assert.deepEqual(processes({ platform: 'win32', exec: (cmd) => { assert.equal(cmd, 'powershell.exe'); return win; } }),
     [{ pid: 7, home: 'C:\\U s\\.souls', soul: 's_w-1', client: { version: '0.155.0', digest: '0123456789abcdef' }, rssBytes: 5000, upS: 60 }]);
   assert.equal(daemonOf('node other.mjs --home /x --soul s_a --pkg y'), null);
+});
+
+test('soul#316: one command reads Windows\' process table once, for its daemons and every home\'s away turn', () => {
+  const h = join(dir, 'once'), reads = [];
+  mkdirSync(join(h, 'away'), { recursive: true });
+  writeFileSync(join(h, 'away', 'child.json'), JSON.stringify({ pid: 400, started: 1000, turnId: 'one-read' }));
+  const exec = (file) => { reads.push(file); return [`400\t4\t1000\t4096\t`, `9\t4\t900\t4096\tnode ${join(dir, 'x', 'daemon', 'daemon.mjs')} --home ${h} --soul s_once-1 --pkg p`].join('\n'); };
+  const found = reapable({ home: h, platform: 'win32', exec, kill: () => {} });
+  assert.deepEqual(found.children, [{ home: h, pid: 400 }], 'the turn left with no dispatcher is found');
+  assert.deepEqual(found.daemons.map((d) => [d.pid, d.reason]), [[9, 'soul-removed']]);
+  assert.deepEqual(reads, ['powershell.exe'], 'one PowerShell for both');
+});
+
+// On Windows, the real read: this test's own process is in it, under its parent, started before now.
+test('soul#316: Windows\' real process table names this process, its parent and its start', { skip: process.platform !== 'win32' && 'Windows only' }, () => {
+  const t = Date.now(), rows = windowsTable(), took = Date.now() - t;
+  console.log(`# one read of Windows' process table: ${took} ms, ${rows.length} processes`);
+  const me = rows.find((r) => r.pid === process.pid);
+  assert.ok(me, 'this process is in the table');
+  assert.equal(me.parent, process.ppid);
+  assert.ok(me.started <= t && me.started > t - process.uptime() * 1000 - 60_000, `started ${me.started}, now ${t}`);
+  assert.equal(me.daemon, '', 'a command line other than a daemon\'s is never read out');
 });
 
 // --- Real processes ---------------------------------------------------------------------------------------------
