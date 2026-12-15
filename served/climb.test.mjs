@@ -19,7 +19,7 @@ import { request } from '../src/daemon/client.mjs';
 import { runtimeOf } from '../src/home/home.mjs';
 
 const v2 = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const content = resolve(v2, 'kit/share/content/kinds'), fixtures = join(v2, 'crates/sim/src/structure/fixtures');
+const content = resolve(v2, 'kit/share/content/kinds'), fixtures = join(v2, 'test/fixtures');
 const scratch = process.env.CLIMB_SCRATCH ?? resolve(v2, '.local/served-climb');
 mkdirSync(scratch, { recursive: true });
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));

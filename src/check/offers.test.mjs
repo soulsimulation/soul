@@ -117,11 +117,11 @@ test('continuous activities: a held activity says it goes on until the next act,
 
 test('K12: inspect shows what each act needs before it can be taken, in plain words from the entry', () => {
   const repo = new URL('../../', import.meta.url);
-  const harp = JSON.parse(readFileSync(new URL('content/kinds/music/glass_harp.json', repo), 'utf8'));
+  const harp = JSON.parse(readFileSync(new URL('kit/share/content/kinds/music/glass_harp.json', repo), 'utf8'));
   const strike = offersOf(ID, harp).find((o) => o.name === 'strike_1');
   assert.deepEqual(strike.needs, ['empty hands'], 'the glass harp is struck with both hands empty');
   assert.deepEqual(offersOf(ID, harp).find((o) => o.name === 'fill_1').needs, ['empty hands', 'enough for what it gives', 'room for what it moves']);
-  const cup = JSON.parse(readFileSync(new URL('v2/crates/replica/cases/kinds/cup.json', repo), 'utf8'));
+  const cup = JSON.parse(readFileSync(new URL('test/fixtures/kinds/cup.json', repo), 'utf8'));
   const byName = Object.fromEntries(offersOf(ID, cup).map((o) => [o.name, o.needs]));
   assert.deepEqual(byName.take, ['a free hand']);
   assert.deepEqual(byName.drink, ['it in your hand', 'its water_g is at least 1']);
