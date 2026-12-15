@@ -171,3 +171,18 @@ test('soulsimulation/soulsimulation#8310: sit, rise, dance, then the sit\'s late
   assert.deepEqual(markNewer(early, ctx.newer).newer, { sequence: 6, act: 'dance' });
   assert.equal(markNewer({ kind: 'mail', id: 'm_1' }, ctx.newer).newer, undefined);
 });
+
+test('#8395: a world-run child ending is news, unless the world directs a leave', async () => {
+  const { memberNotes } = await import('../together/members.mjs');
+  const { NextQueue } = await import('./next-queue.mjs');
+  const [ended] = memberNotes({ node: 'child', removed: ['child'], events: [{ name: 'souls:activity-left' }] }, []);
+  const ctx = { memberActivity: (id) => id === 'child' ? 'parent' : undefined };
+  assert.deepEqual(lineOf(ended, ctx),
+    { kind: 'member', what: 'ended', activity: 'child', parent_activity: 'parent', untrusted: true });
+  assert.equal(needsTurn(lineOf(ended, ctx)), false);
+  const queue = new NextQueue();
+  assert.equal(queue.add(lineOf(ended, ctx)), false);
+  assert.deepEqual(queue.hand(), []);
+  assert.equal(lineOf({ ...ended, activity: 'ordinary' }, ctx).try, 'tell your owner how it went, or end the turn');
+  assert.equal(lineOf({ ...ended, next: 'it is over' }, ctx).try, 'leave child');
+});

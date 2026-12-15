@@ -107,7 +107,7 @@ function goalSlot(rows, crew, entryOf) {
  */
 export function worldRunOf(rows, row, { kinds = {}, entryOf }) {
   if (!row?.members || !/_activity$/.test(plainKind(row.kind))) return null;
-  const steps = kinds[plainKind(row.kind).replace(/_activity$/, '')]?.state?.member_steps?.default;
+  const steps = memberSteps(row, kinds);
   const parent = rows.get(row.parent) ?? null;
   const assembly = parent && Object.values(entryOf(parent)?.slots ?? {}).some((s) => s?.admits === 'thing') ? parent : null;
   if (steps === 'moves') return { assembly };
@@ -118,6 +118,18 @@ export function worldRunOf(rows, row, { kinds = {}, entryOf }) {
 export function worldRunIn(rows, mine, ctx) {
   const row = busyIn(rows, mine, ctx), run = row && worldRunOf(rows, row, ctx);
   return run ? { row, assembly: run.assembly } : null;
+}
+
+const memberSteps = (row, kinds) => kinds[plainKind(row.kind).replace(/_activity$/, '')]?.state?.member_steps?.default;
+
+/** A full assembly has no more places to fill. Membership still ends through the ordinary safe leave.
+ * A moves activity can also be attached to a full assembly. Its steps do not depend on those places. */
+export function worldRunNext(row, { kinds, card, leaving = null }) {
+  if (leaving !== null) return leavePending(leaving);
+  if (card?.id === row.parent && card?.status === 'built' && memberSteps(row, kinds) === 'assembly') {
+    return `all places are filled, and you are still joined. To go, use \`leave ${row.id}\``;
+  }
+  return WORLD_RUN_NEXT;
 }
 
 /** souls#6498: what a leave of an activity the world runs says while its receipt has no final answer: the world lets
@@ -135,15 +147,16 @@ export function leaveStatus(receipt) {
 
 /**
  * souls#6498: the line `look` and the brief say for the activity the world runs that this Soul is in (`run`:
- * `worldRunIn`'s): its assembly's filled places, its members and the one next command: `wait` while the world runs
+ * `worldRunIn`'s): its assembly's filled places, its members and the next command. Give the leave command when full, `wait` while the world runs
  * it, or, its leave asked and not answered yet (`leaving`: that leave's sequence), that it is in it until then.
  * `filled`: `N of M places filled`, or null.
  */
-export function worldRunLine(rows, run, { mine, filled = null, leaving = null }) {
+export function worldRunLine(rows, run, { mine, card = null, kinds = {}, filled = card?.filled, leaving = null }) {
   const { row, assembly } = run, word = activityWord(row.kind) ?? local(plainKind(row.kind));
   const what = assembly ? `${assembly.name ?? 'an assembly'}'s ${word}` : word;
   const names = row.members.map((m) => nameIn(rows, m.body, mine)), n = names.length;
-  const next = leaving !== null ? leavePending(leaving) : `${WORLD_RUN_NEXT}; to go: \`leave ${row.id}\``;
+  const step = worldRunNext(row, { kinds, card, leaving });
+  const next = step === WORLD_RUN_NEXT ? `${step}; to go: \`leave ${row.id}\`` : step;
   return `you are in ${what} (${row.id}, ${row.started ? 'started' : 'not started yet'}${filled ? `, ${filled}` : ''}), ${n} ${n === 1 ? 'member' : 'members'}: ${names.join(', ')}; ${next}`;
 }
 

@@ -127,7 +127,7 @@ export function nameIn(rows, id, mine = []) {
  * has gone): an offer's `from` by name (`from_id` its body); an answer to this Soul's offer, or a member event, under
  * its activity's own kind and word; who and what by name. Every other event as it is.
  */
-export function shownEvent(rows, e, { mine = [], kinds = new Map() } = {}) {
+export function shownEvent(rows, e, { mine = [], kinds = new Map(), worldSteps = false } = {}) {
   const kindOf = (id) => rows.get(id)?.kind ?? kinds.get(id);
   const named = (id) => nameIn(rows, id, mine);
   if (e.what === 'offered' || e.what === 'invited') return e.from ? { ...e, from: named(e.from), from_id: e.from } : e;
@@ -145,7 +145,7 @@ export function shownEvent(rows, e, { mine = [], kinds = new Map() } = {}) {
     ...(from ? { from, from_id: e.from } : {}),
     ...(who !== null ? { who } : {}),
     ...(e.load ? { load: named(e.load), load_id: e.load } : {}),
-    ...noteOf(e, { word: word ?? 'activity', id, from, who, still: inIt(rows, id, mine), others: othersIn(rows, id, [...mine, ...(e.who !== undefined ? idsOf(e.who) : [])]) }),
+    ...noteOf(e, { word: word ?? 'activity', id, from, who, worldSteps, still: inIt(rows, id, mine), others: othersIn(rows, id, [...mine, ...(e.who !== undefined ? idsOf(e.who) : [])]) }),
   };
 }
 
@@ -158,7 +158,7 @@ const othersIn = (rows, id, not) => (rows.get(id)?.members ?? []).filter((m) => 
 
 /** What happened and what this Soul can do next, in plain words, for a lapse of an offer it was asked and for another
  *  member's leave; nothing for the rest, whose fields say it. */
-function noteOf(e, { word, id, from, who, still, others }) {
+function noteOf(e, { word, id, from, who, worldSteps, still, others }) {
   if (e.what === 'lapsed' && from) {
     return { note: e.pair
       ? `you accepted ${from}'s ${word}, but it never started before it ran out: it is over, nothing to leave`
@@ -166,7 +166,7 @@ function noteOf(e, { word, id, from, who, still, others }) {
   }
   if (e.what === 'gone' && who) return { note: `${who} was taken out of the ${word}: their client was away two minutes` };
   if (e.what === 'left' && who && who !== 'you') {
-    if (!still) return { note: `${who} left the ${word}` };
+    if (!still || worldSteps) return { note: `${who} left the ${word}` };
     return { note: `${who} left the ${word}; ${others.length ? `you are still in it with ${others.join(', ')}` : 'you are the only one left in it'}${holds(word)}: ${leaveOf(word, id)}` };
   }
   return {};

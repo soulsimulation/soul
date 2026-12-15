@@ -96,8 +96,10 @@ export function lineOf(e, ctx = {}) {
     // still holds its place (`ctx.holds`) as the line is handed over; already out, it is an end like any other
     case 'activity': {
       const out = e.over === true && ctx.holds?.(e.activity) === false, what = out ? 'ended' : e.what, leave = e.over === true ? !out : Boolean(e.next);
-      return { kind: 'member', what, activity: e.activity, ...(e.who ? { who: e.who } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}), untrusted: true,
-        ...(what === 'ended' || what === 'expired' || what === 'not-released' ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
+      const parent = ctx.memberActivity?.(e.activity);
+      // A world-run child can finish while its parent keeps working. Its end is news, unless the world gives a command.
+      return { kind: 'member', what, activity: e.activity, ...(parent ? { parent_activity: parent } : {}), ...(e.who ? { who: e.who } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}), untrusted: true,
+        ...((parent === undefined || leave) && (what === 'ended' || what === 'expired' || what === 'not-released') ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
     }
     // souls#7976: the lead of a thing this Soul holds a role at began it (a talk's speaker took the lectern) or acted on it
     case 'lead': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), lead: e.role, untrusted: true,

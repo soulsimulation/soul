@@ -200,3 +200,9 @@ test('souls#6485: the Soul a turn passes to gets one `your turn` note with the t
   assert.deepEqual(turnNotes(myTurn, new Set(), new Set([table]), new Map([[table, { role: 'black', yours: 'yours to send here: move_black' }]])),
     [{ kind: 'turn', what: 'your-turn', thing: table, name: 'card table 1', role: 'black', yours: 'yours to send here: move_black', note: 'your turn' }]);
 });
+
+test('#8395: a known world-run child departure describes who left without directing a child leave', () => {
+  const e = { kind: 'activity', what: 'left', activity: crew, who: boBody };
+  assert.equal(shownEvent(rows, e, { mine, worldSteps: true }).note, 'Bo left the carry');
+  assert.ok(shownEvent(rows, e, { mine }).note.endsWith('leave ' + crew));
+});

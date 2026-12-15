@@ -20,7 +20,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
-import { ARRIVE_M, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { ARRIVE_M, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -1415,6 +1415,25 @@ test('souls#6498: the in line says the filled places, the members and wait, or t
   const leaving = worldRunLine(rows, run, { mine, leaving: 14 });
   assert.match(leaving, /you are in it until the world lets you go at its next safe point: hold `wait`, or `receipt 14 --wait`$/);
   assert.doesNotMatch(leaving, /free|leave \S+`/, 'never free, and no second leave, while the first is pending');
+});
+
+test('souls#8395: filled places end the work, while a member still has its own leave', () => {
+  const wk = runs('assembly'), ctx = { kinds: wk, entryOf: (r) => (r ? wk[r.entry ?? r.kind] : null) };
+  const rows = rowsOf([buildRow([member])]), run = worldRunIn(rows, mine, ctx);
+  const card = { id: bay, status: 'built', filled: '8 of 8 places filled' };
+  const next = worldRunNext(run.row, { kinds: wk, card });
+  assert.match(next, /all places are filled.*still joined/);
+  assert.ok(next.includes(`\`leave ${crew}\``));
+  const line = worldRunLine(rows, run, { mine, kinds: wk, card });
+  assert.ok(line.includes(card.filled) && line.endsWith(next));
+  assert.doesNotMatch(line, /hold \`wait\`|you are free/);
+  const pending = worldRunLine(rows, run, { mine, kinds: wk, card, leaving: 14 });
+  assert.match(pending, /receipt 14 --wait/);
+  assert.ok(!pending.includes(`leave ${crew}`));
+  for (const other of [null, { ...card, status: undefined }, { ...card, id: ground }]) {
+    assert.equal(worldRunNext(run.row, { kinds: wk, card: other }), WORLD_RUN_NEXT);
+  }
+  assert.equal(worldRunNext(run.row, { kinds: runs('moves'), card }), WORLD_RUN_NEXT);
 });
 
 test('souls#6498: a leave is pending until its receipt: never said free before the world lets this Soul go', async () => {
