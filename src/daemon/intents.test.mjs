@@ -42,3 +42,15 @@ test('soulsimulation#8277: a bare word several things offer stays in a list besi
   assert.throws(() => actsOf(['walk']), (e) => e.code === 'act-word-ambiguous');
   assert.throws(() => actsOf(['walk', 'gait=run']), (e) => e.code === 'act-word-ambiguous', 'a gait is no other alternative');
 });
+
+// soulsimulation/soulsimulation#8359: a command of this client sent as one act with its words (`act "say hello"`,
+// `act wait 5m`) is refused as a command, its try that command exactly as it works, never a walk to a thing by those words.
+test('soulsimulation/soulsimulation#8359: a command sent as an act, with its words, is refused with that exact command to send', () => {
+  bind({ NS: 'eden', ME: 's_x-0', heldKinds: () => ({}), copy: { roots: () => JSON.stringify({}), record: () => undefined }, findRows: () => [], findOne: () => null });
+  const refusal = (words) => { try { actsOf(words); return null; } catch (e) { return { code: e.code, try: e.try, said: e.message }; } };
+  for (const [words, command] of [[['say hello there'], 'say hello there'], [['join ab-1'], 'join ab-1'], [['leave  ab-1 '], 'leave ab-1']]) {
+    const r = refusal(words);
+    assert.deepEqual([r?.code, r?.try], ['act-is-a-command', { command }], JSON.stringify(words));
+    assert.ok(r.said.includes(`send \`${command}\` alone`), r.said);
+  }
+});

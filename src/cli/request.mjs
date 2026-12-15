@@ -124,6 +124,9 @@ export function argsOf(words) {
 }
 
 /** The daemon request the arguments make, or a refusal by name. */
+/** This client's commands that take part in something, by the thing's id (`join`, `leave`): as an act too (#8359). */
+const TAKE_PART = new Set(['join', 'leave']);
+
 export function requestOf(argv, env = process.env) {
   if (argv[0] === 'away' && ['snapshot', 'claim', 'confirm', 'release', 'cancel'].includes(argv[1])) {
     const args = [...argv.slice(2)], k = args.indexOf('--soul'), soul = k >= 0 ? args[k + 1] : undefined;
@@ -146,6 +149,13 @@ export function requestOf(argv, env = process.env) {
   if (argv[0] === 'away') return { local: 'away', args: argv.slice(1) };
   // souls#7175: `find --ready <words>` is `resolve <words>`: each thing meant with its place, state and acts
   if (argv[0] === 'find' && argv.includes('--ready')) return requestOf(['resolve', ...argv.slice(1).filter((w) => w !== '--ready')], env);
+  // soulsimulation/soulsimulation#8359: `act join <id>` or `act "join <id>"` (the join `whatson` and `look` name, sent
+  // through act, as every chat did after `whatson`) is that join, and `act leave <id>` that leave: a command of this
+  // client that takes part, with the thing it names, is that command, never an act on a thing by those words.
+  if (argv[0] === 'act' && typeof argv[1] === 'string' && TAKE_PART.has(argv[1].trim().split(/\s+/)[0])) {
+    const words = argv[1].trim().split(/\s+/), args = [...words.slice(1), ...argv.slice(2)];
+    if (args[0] !== undefined && !args[0].startsWith('--')) return requestOf([words[0], ...args], env);
+  }
   // K29: everything automatic in one view, one budget, and one pause.
   if (argv[0] === 'automation') return { local: 'automation', args: argv.slice(1) };
   // An exact act never adds preparation, fallback, status writes or join choreography.
