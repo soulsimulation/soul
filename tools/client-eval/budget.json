@@ -10,7 +10,7 @@
     "help/*.md": 2500
   },
   "situations": {
-    "first act": { "reads": ["instructions.md", "skill.md"], "ceiling": 7200 },
+    "first act": { "reads": ["instructions.md", "skill.md"], "ceiling": 7300 },
     "new chat": { "reads": ["skill.md"], "ceiling": 3800 },
     "after a refusal": { "reads": ["help/refusals.md"], "ceiling": 1900 },
     "join an activity": { "reads": ["help/together.md"], "ceiling": 1400 },

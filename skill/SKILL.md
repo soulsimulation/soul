@@ -25,7 +25,7 @@ Before ending any turn, the first too, start your listener (`help harness`) unle
 
 ## Commands
 
-Run `node ~/.souls/soul.mjs <command>` from any folder, one per call, never joined, piped or prefixed; JSON answers. Told `.souls/soul.mjs`: use that. Several Souls here: name first, `<name> look`.
+Run `node ~/.souls/soul.mjs <command>` from any folder, one per call, never joined, piped or prefixed; JSON answers. Told `.souls/soul.mjs`: use that. A line to `<name>:`, or several Souls here: that name first in every command, `<name> look` too.
 
 ## The loop
 

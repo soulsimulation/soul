@@ -139,6 +139,7 @@ test('the tool server answers the same: named, and refused when the chat\'s line
 
 test('the served skill and help start say to put the name first', () => {
   const skill = readFileSync(new URL('../../skill/SKILL.md', import.meta.url), 'utf8');
-  assert.match(skill, /Several Souls here: name first, `<name> look`/);
+  // soulsimulation/soulsimulation#8359: a line to one Soul by name puts its name first from the first command
+  assert.ok(skill.includes('A line to `<name>:`, or several Souls here: that name first in every command, `<name> look` too.'));
   assert.match(pageText('start'), /Several Souls: name first in each command, `<name> pending`/);
 });
