@@ -29,3 +29,184 @@ test('#8261: a sit answered at once gives its own length, and the world\'s limit
   const short = await actEnd(ask(limit), { ok: true, sequence: 7, sent: true, lasts_s: 10 }, { early: true, now: () => t, sleep: async (ms) => { t += ms; } });
   assert.equal(short.phase, 'done');
 });
+
+// soulsimulation/soulsimulation#8396. The wait has a sequence, so a lost read
+// cannot require another submission. A later detail read can lose less than that.
+const timeout = () => { throw Object.assign(new Error('daemon-not-answering'), { code: 'daemon-not-answering' }); };
+const known = { ok: true, sent: true, sequence: 8 };
+const seen = (answer) => ({ ok: true, receipt: { sequence: 8, answers: [answer] } });
+
+test('#8396 a quiet timeout keeps the sent sequence, even through leave', async () => {
+  const { joinSteps } = await import('../together/join.mjs');
+  const plan = { ok: true, leave: 'crew', word: 'carry', send: { op: 'carry', do: 'leave', crew: 'crew' }, world_run: true };
+  const sent = [], reads = [];
+  const wait = () => actEnd(async (r) => { reads.push(r); timeout(); }, known);
+  const result = await joinSteps(async () => plan, { activity: 'crew', leave: true }, async (request) => {
+    sent.push(request);
+    return wait();
+  });
+  assert.deepEqual(sent, [plan.send]);
+  assert.deepEqual(reads, [{ op: 'receipt', sequence: 8, quiet: true }]);
+  assert.equal(result.left, false);
+  assert.equal(result.pending, true);
+  assert.equal(result.sequence, 8);
+  assert.match(result.next, /receipt 8 --wait/);
+  assert.equal(result.phase, 'sent');
+  assert.equal(result.arrived, undefined);
+});
+
+test('#8396 a final detail timeout preserves the observed terminal answer', async () => {
+  for (const answer of ['receipt', 'refused', 'unread', 'resolved']) {
+    const end = answer === 'receipt' ? { answer } : { answer, reason: 'observed' };
+    const requests = [];
+    const result = await actEnd(async (r) => {
+      requests.push(r);
+      return r.quiet ? { ...seen(end), mail: [{ id: 'private' }], listener: true } : timeout();
+    }, known);
+    assert.deepEqual(requests.map(r => r.op), ['receipt', 'receipt']);
+    assert.equal(result.phase, answer === 'receipt' ? 'done' : answer);
+    assert.equal(result.ok, !['refused', 'unread'].includes(answer));
+    assert.equal(result.reason, end.reason);
+    assert.deepEqual(result.receipt, seen(end).receipt);
+    assert.equal(result.mail, undefined);
+    assert.equal(result.listener, undefined);
+    assert.equal(result.sequence, 8);
+    assert.equal(result.in_place, undefined);
+    assert.equal(result.arrived, undefined);
+  }
+});
+
+test('#8396 receipt wait retains a known end and a pending read stays pending', async () => {
+  const done = await actEnd(async () => timeout(), seen({ answer: 'receipt' }));
+  assert.equal(done.phase, 'done');
+  assert.equal(done.sequence, 8);
+  assert.deepEqual(done.receipt, seen({ answer: 'receipt' }).receipt);
+  const pending = await actEnd(async (r) => r.quiet ? seen({ answer: 'accepted' }) : timeout(), known, { ms: 0 });
+  assert.equal(pending.stillRunning, true);
+  assert.equal(pending.sequence, 8);
+  assert.equal(pending.phase, 'running');
+  assert.match(pending.detail, /receipt 8 --wait/);
+});
+
+test('#8396 no sequence is guessed and unrelated failures stay visible', async () => {
+  const unsent = { ok: false, code: 'daemon-not-answering' };
+  assert.equal(await actEnd(timeout, unsent), unsent);
+  await assert.rejects(actEnd(async () => { throw new Error('unrelated'); }, known), /unrelated/);
+});
+
+test('#8396 an explicit missing receipt is visible with its sequence', async () => {
+  const missing = { ok: false, code: 'receipt-not-found', detail: 'unknown' };
+  const result = await actEnd(async () => missing, known, { ms: 0 });
+  assert.equal(result.ok, false);
+  assert.equal(result.code, missing.code);
+  assert.equal(result.sequence, 8);
+  assert.equal(result.stillRunning, undefined);
+});
+
+test('#8396 pending steps stop before any dependent join, goal, leave or put', async () => {
+  const { joinSteps, openSteps, roleSteps } = await import('../together/join.mjs');
+  const { putFromAdmitted, ADMITTED_AT } = await import('../carry/carry.mjs');
+  const list = { ok: true, crews: [{ id: 'c', with: [], holds: [] }] };
+  const plan = { ok: true, activity: 'c', role: 'front', walk: { point: [0, 0] } };
+  const put = { op: 'carry', kind: 'part', do: 'put', crew: 'c', into: 'b', slot: '5' };
+  const refused = { ok: false, code: 'part.grip-out-of-reach', detail: ADMITTED_AT + ' x=12350 z=-4800 mm' };
+  const runPut = (end) => {
+    let reads = 0;
+    return putFromAdmitted(refused, put, (r) => {
+      if (r.do !== 'list') return end(r);
+      return ++reads === 1 ? list : { ok: true, crews: [{ id: 'c', holds: [{ id: 'p' }] }] };
+    });
+  };
+  const runOpen = (end) => openSteps(async () => list, { load: 'p', bay: 'b', slot: '5' }, end);
+  const cases = [
+    [(end) => joinSteps(async () => plan, {}, end), ['act', 'take', 'start']],
+    [(end) => roleSteps(async () => null, {}, end, { ...plan, from: { act: ['exit'] }, act: ['enter'] }), ['act']],
+    [runOpen, ['grip', 'open', 'take', 'goal']],
+    [runOpen, ['grip', 'open', 'take', 'goal', 'leave']],
+    [runPut, ['to', 'put']],
+    [runPut, ['to', 'put', 'set-down']],
+  ];
+  for (const [run, steps] of cases) {
+    for (const missing of [false, true]) for (let i = 0; i < steps.length; i++) {
+      const sent = [];
+      const result = await run(async (r) => {
+        const step = r.step ?? r.do ?? r.op;
+        sent.push(step);
+        if (sent.length === i + 1) return actEnd(missing ? async () => ({ ok: false, code: 'receipt-not-found' }) : timeout, known);
+        return { ok: !['goal', 'put'].includes(step) };
+      });
+      assert.deepEqual(sent, steps.slice(0, i + 1));
+      assert.equal(result.sequence, 8);
+      assert.equal(missing ? result.receiptUnavailable : result.stillRunning, true);
+      assert.notEqual(result.started, true);
+      assert.equal(result.goal, undefined);
+      if (missing) assert.equal(result.code, 'receipt-not-found');
+      else assert.match(result.detail, /receipt 8 --wait/);
+    }
+  }
+});
+
+test('#8396 a pending grip does not say that the crew can form or that its end was reached', async () => {
+  const { joinSteps, openSteps } = await import('../together/join.mjs');
+  const grip = { ...known, next: 'you are at your end: carry offer', before: [] };
+  const end = () => actEnd(timeout, grip);
+  const plan = { ok: true, walk: { carry: { thing: 'load', end: 'front' } } };
+  for (const r of [await joinSteps(async () => plan, {}, end), await openSteps(null, {}, end)]) {
+    assert.equal(r.stillRunning, true);
+    assert.equal(r.sequence, 8);
+    assert.equal(r.next, undefined);
+    assert.equal(r.before, undefined);
+  }
+});
+
+test('#8396 the daemon’s carry advice applies only on success', async () => {
+  const { nextStep } = await import('../carry/carry.mjs');
+  const { joinSteps } = await import('../together/join.mjs');
+  const leave = { op: 'carry', do: 'leave', crew: 'c' };
+  const plan = { ok: true, leave: 'c', word: 'crew', send: leave };
+  for (const step of [leave, { op: 'carry', do: 'grip', thing: 'p', end: 'front' }]) {
+    const sent = { ok: true, sequence: 8, sent: [{ sequence: 8 }], next: nextStep(step) };
+    assert.ok(sent.next);
+    for (const answer of ['refused', 'unread', 'accepted', 'receipt']) {
+      for (const details of [false, true]) {
+        const ask = async (r) => r.quiet || details ? seen({ answer }) : timeout();
+        const end = () => actEnd(ask, sent, { ms: 0, line: false });
+        const result = await end();
+        assert.equal(result.next, answer === 'receipt' ? sent.next : undefined);
+        assert.deepEqual(result.sent, sent.sent);
+        if (step === leave && answer !== 'receipt') {
+          const out = await joinSteps(async () => plan, { leave: true }, end);
+          assert.equal(out.left, false);
+          assert.notEqual(out.next, sent.next);
+        }
+      }
+    }
+  }
+});
+
+test('#8396 a second timeout looking for moves or a crew keeps the confirmed outcome', async () => {
+  const { joinSteps } = await import('../together/join.mjs');
+  const { newCrew } = await import('./act-wait.mjs');
+  const end = () => actEnd(async (r) => r.quiet ? seen({ answer: 'receipt' }) : timeout(), known);
+  const role = { ok: true, form: 'ride', thing: 'ride', word: 'ride', role: 'rider', act: ['ride'] };
+  for (const extra of [{ acts: ['choose'] }, { turn: true }, { part: { act: 'ride', while: { field: 'active', is: true } } }]) {
+    const reads = [];
+    const result = await joinSteps(async (r) => {
+      if (r.step === 'plan') return { ...role, ...extra };
+      reads.push(r.step);
+      timeout();
+    }, {}, end);
+    assert.deepEqual(reads, [extra.turn ? 'turn' : extra.part ? 'part' : 'moves']);
+    assert.equal(result.joined, 'ride');
+    assert.equal(result.role, 'rider');
+    assert.equal(result.sequence, 8);
+    assert.equal(result.move, undefined);
+    assert.equal(result.turn, undefined);
+    assert.equal(result.part, undefined);
+  }
+  const offer = Object.assign(await end(), await newCrew(async () => timeout(), []));
+  assert.equal(offer.receipt.sequence, 8);
+  assert.equal(offer.crew, null);
+  assert.match(offer.note, /carry list/);
+  await assert.rejects(newCrew(async () => { throw new Error('different'); }, []), /different/);
+});

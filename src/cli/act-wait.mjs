@@ -56,9 +56,29 @@ const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
  * waited on as before. souls#7174 (`line`, unless false): any act this answer leaves running ends as an act-end line.
  */
 export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, line: marks = true, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
+  const prior = sent?.ok === true ? sent.receipt : undefined;
   // souls#7289: `receipt <sequence> --wait` waits on an act already sent, as its own `--wait` would have.
   if (sent?.ok === true && sent.sequence === undefined && Number.isInteger(sent.receipt?.sequence)) sent = { ok: true, sequence: sent.receipt.sequence };
   if (!sent || sent.ok !== true || sent.sequence === undefined) return sent;
+  // #8396. A timed-out local read says nothing about an intent already sent.
+  // Never submit again or invent an end. Optional details may be missing.
+  const read = async (flags) => {
+    try {
+      return await ask({ op: 'receipt', sequence: sent.sequence, ...flags }, DAEMON_PATIENCE_MS);
+    } catch (error) {
+      if (error?.code !== 'daemon-not-answering') throw error;
+      return null;
+    }
+  };
+  // Crew advice and the list used to find a newly formed crew assume success.
+  // Keep the actual submission and its sequence even when the outcome is unknown.
+  const completed = sent;
+  sent = { ...sent };
+  delete sent.next;
+  delete sent.before;
+  const pending = (last) => ({ ...sent,
+    phase: last ? 'running' : 'sent', stillRunning: true,
+    detail: `The daemon did not answer. Check this request with \`receipt ${sent.sequence} --wait\` to see whether it finished.` });
   const until = now() + ms;
   // souls#7289: the daemon says, while the act goes, where the body is (`at_m`) and how near its target (`near_m`). An
   // act that has made progress (nearer by STEP_M, or moved that far where no distance is known) is waited for past
@@ -73,9 +93,13 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
   // `listen` still have them). One open then, or one this act serves (`--for`), never ends the wait, unless the daemon
   // says it was given it after the act was sent (`since_act`: it came before the first read).
   let open = null;
+  let observed = prior?.sequence === sent.sequence ? prior.answers?.at(-1) : undefined;
   for (;;) {
-    const polled = await ask({ op: 'receipt', sequence: sent.sequence, quiet: true }, DAEMON_PATIENCE_MS);
-    const last = polled?.ok ? polled.receipt.answers.at(-1) : undefined;
+    const polled = await read({ quiet: true });
+    if (polled === null && !ENDED(observed)) return pending(observed);
+    if (polled?.ok === false && !ENDED(observed)) return { ...polled, sequence: sent.sequence, receiptUnavailable: true };
+    const last = polled?.ok ? polled.receipt.answers.at(-1) : observed;
+    if (last) observed = last;
     const listed = mail && Array.isArray(polled?.mail) ? polled.mail : null;
     const message = listed ? listed.find((m) => !m.serving && (m.since_act === true || (open && !open.has(m.id)))) : undefined;
     if (listed && !open) open = new Set(listed.map((m) => m.id));
@@ -113,7 +137,11 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     const over = (now() >= until && (!moving || stalled || now() >= started + Math.max(ms, FOLLOW_LONGEST_MS))) || outlasts;
     if (ENDED(last) || over || message) {
       // The last read closes the answer as any command does: the copy's version and what changed since the act.
-      const r = await ask({ op: 'receipt', sequence: sent.sequence, part: true }, DAEMON_PATIENCE_MS);
+      const details = polled?.ok === false || polled === null ? null : await read({ part: true });
+      if (details?.ok === false && !ENDED(last)) return { ...details, sequence: sent.sequence, receiptUnavailable: true };
+      if (details === null && !ENDED(last)) return pending(observed);
+      // Only the receipt belongs in the fallback. A quiet poll can also list private mail.
+      const r = details?.ok ? details : { ok: true, receipt: polled?.receipt ?? prior };
       const end = r?.ok ? r.receipt.answers.at(-1) : last;
       // souls#7174: an act this answer leaves running (a message came, it outlasts the wait, the wait ran out) ends as
       // an `act-end` line to the listener, as one sent without --wait; one that ended meanwhile is read again.
@@ -125,7 +153,8 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       }
       if (ENDED(end)) {
         const phase = end.answer === 'receipt' ? 'done' : end.answer;
-        return { ...sent, ...r, ok: phase !== 'refused' && phase !== 'unread', phase, ...(end.reason ? { reason: end.reason } : {}),
+        const ok = phase !== 'refused' && phase !== 'unread';
+        return { ...(ok ? completed : sent), ...r, ok, phase, ...(end.reason ? { reason: end.reason } : {}),
           ...(phase === 'refused' || phase === 'unread' ? { code: end.reason ?? phase } : {}),
           // The world's own words for why (`together.too-far`: how far apart, how far its move reaches).
           // K49: none or one bare word, the client's own help for the same act (the daemon's `formHelp`)
@@ -270,7 +299,13 @@ export async function nextOf(ask, req, answer) {
  *  Souls offering at once each see both new crews), or the only new one: `{crew}`, or a note. */
 export async function newCrew(ask, before, { tries = 25, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
   for (let i = 0; i < tries; i++) {
-    const listed = await ask({ op: 'carry', do: 'list' }, DAEMON_PATIENCE_MS);
+    let listed;
+    try {
+      listed = await ask({ op: 'carry', do: 'list' }, DAEMON_PATIENCE_MS);
+    } catch (error) {
+      if (error?.code !== 'daemon-not-answering') throw error;
+      return { crew: null, note: 'The crew list did not answer. Check `carry list` before making another offer.' };
+    }
     const fresh = (listed?.crews ?? []).filter((c) => !before.includes(c.id));
     const made = fresh.find((c) => (c.with ?? []).some((m) => m.name === 'you' && m.role === 'front')) ?? (fresh.length === 1 ? fresh[0] : null);
     if (made) return { crew: made.id };

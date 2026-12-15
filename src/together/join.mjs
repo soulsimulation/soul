@@ -1104,6 +1104,9 @@ const RACES = { seat: 2, own: 4 };
 /** The own place a plan names (`spot=spot_2`: a slot of the thing itself, never a seat `<node>/<slot>`), or null. */
 const ownOf = (plan) => plan.act?.slice(1).map((a) => String(a).split('=')[1]).find((v) => v && !v.includes('/')) ?? null;
 
+// A sent step without an outcome must not trigger another step or a cleanup.
+const unresolved = (a) => a?.stillRunning || a?.receiptUnavailable;
+
 /** The world's refusal of a sit whose way another body stands in (`slots::way_taken`, P4e: a Soul idle by the bench):
  *  the seat is free but cannot be reached now, so the join passes it over for the next free seat, nearest first, while
  *  one is left (#5795). */
@@ -1131,6 +1134,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     const now = await ask({ op: 'join', step: 'part', activity: plan.thing, field: r.field, is: r.is });
     if (now?.ok === true && now.holds) continue;
     const done = await end({ op: 'act', acts: [r.act] });
+    if (done?.receiptUnavailable) return done;
     if (done?.ok !== true || done.stillRunning) return { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.thing}) is as it was; ${r.act.split(':')[0]}, sent first, did not end` };
   }
   // souls#8012: a member moving to another place there leaves its own first; a leave that does not end leaves it as it was
@@ -1141,9 +1145,11 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
       const now = await ask({ op: 'join', step: 'part', activity: plan.thing, field: r.field, is: r.is });
       if (now?.ok === true && now.holds) continue;
       const done = await end({ op: 'act', acts: [r.act] });
+      if (done?.receiptUnavailable) return done;
       if (done?.ok !== true || done.stillRunning) return stay(done, `${r.act.split(':')[0]}, sent first, did not end`);
     }
     const left = await end({ op: 'act', acts: from.act });
+    if (unresolved(left)) return left;
     if (left?.ok !== true) return stay(left, `its leave was refused`);
   }
   const moved = (out) => (from ? { ...out, left_place: from.role, moved: `left the ${from.role} place, then took the ${out.role ?? plan.place} place` } : out);
@@ -1157,6 +1163,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     const as = `the ${plan.word} (${plan.thing})`, also = passed.length ? { passed_over: passed } : {};
     // souls#6710: a form still going when the wait ended has not joined (or left) yet: the world writes the role's link
     // when the enter form ends (and takes it down when the exit form ends). Never said joined.
+    if (done?.receiptUnavailable) return done;
     if (done?.ok === true && done.stillRunning) {
       const seq = done.sequence, doing = req.leave ? `leaving the ${plan.role} place` : `on its way to the ${plan.role} place`;
       return { ...done, ok: false, code: 'still-going', ...(req.leave ? { left: false } : { joined: false }), ...(from ? { left_place: from.role } : {}),
@@ -1164,7 +1171,14 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     }
     if (done?.ok === true) {
       if (req.leave) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
-      return moved(await joinedAnswer(ask, req, plan, also));
+      // A lookup for moves, a turn or a part can time out after a confirmed join.
+      try {
+        return moved(await joinedAnswer(ask, req, plan, also));
+      } catch (error) {
+        if (error?.code !== 'daemon-not-answering') throw error;
+        return moved({ ...done, joined: plan.thing, word: plan.word, role: plan.role,
+          next: 'Your join was confirmed. Check `look` for your next move.' });
+      }
     }
     const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);
     if (!req.leave && place && (raced || (plan.seat && code === WAY_TAKEN))) {
@@ -1337,6 +1351,7 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
   // souls#6498: an activity the world runs: exactly one `activity:join`, waited for to its end; no walk, retry or start
   if (plan?.ok === true && plan.world_run && !plan.send) {
     const j = await end({ op: 'join', step: 'take', activity: plan.activity, role: plan.role });
+    if (j?.receiptUnavailable) return j;
     // a join the world has not answered yet is not a membership: said as asked, never joined
     if (j?.ok === true && j.stillRunning) return { ...j, ok: true, joined: false, pending: true, note: `join asked: not in ${plan.word} (${plan.activity}) yet: \`receipt ${j.sequence} --wait\`, then \`look\`` };
     return j?.ok === true ? { ok: true, joined: plan.activity, word: plan.word, place: plan.place, next: WORLD_RUN_NEXT }
@@ -1345,6 +1360,7 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
   // souls#6477: a leave of an activity, a crew, a conversation or an offer: its own command's leave, always taken
   if (plan?.ok === true && plan.send) {
     const done = await end(plan.send);
+    if (done?.receiptUnavailable) return done;
     // souls#6498: a leave the world has not answered yet (it lets a member of one it runs go at its next safe point)
     // is pending: this Soul is in it until its receipt, and is never told it is free before then
     if (done?.ok === true && done.stillRunning) return { ...done, ok: true, left: false, pending: true, word: plan.word, next: leavePending(done.sequence) };
@@ -1357,12 +1373,14 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
     if (plan.walk) {
       const w = await end(plan.walk.carry ? { op: 'carry', do: 'grip', thing: plan.walk.carry.thing, end: plan.walk.carry.end }
         : { op: 'act', acts: [`walk:${(plan.walk.point[0] / 1e6).toFixed(2)},${(plan.walk.point[1] / 1e6).toFixed(2)}`] });
+      if (unresolved(w)) return w;
       // A walk that ended short of its place (a crowd, `walk.stopped-short`) still joins: the world checks the
       // distance itself (`together.too-far`). Any other refusal (refused before it moved) joins nothing.
       if (w?.ok !== true && !/^walk\.stopped-short$|^move\.held-off/.test(String(w?.code ?? ''))) return { ...w, ok: false, joined: false, note: `could not walk to the ${plan.place} place: not joined, and ${as} is as it was` };
       if (w?.ok !== true) short = w.code;
     }
     const j = await end({ op: 'join', step: 'take', activity: plan.activity, role: plan.role });
+    if (unresolved(j)) return j;
     if (j?.ok === true) break;
     const any = req.place === undefined || req.place === 'any';
     if (tries === 0 && any && j?.code === 'role-taken') { plan = await ask({ ...asked, place: 'any' }); continue; }
@@ -1373,9 +1391,11 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
   for (let k = 0; short && plan.walk?.carry && k < 2; k++) {
     await sleep(1500);
     const w = await end({ op: 'carry', do: 'grip', thing: plan.walk.carry.thing, end: plan.walk.carry.end });
+    if (unresolved(w)) return { ...w, joined: plan.activity };
     if (w?.ok === true) short = null;
   }
   const s = await end({ op: 'join', step: 'start', activity: plan.activity });
+  if (unresolved(s)) return { ...s, joined: plan.activity };
   const started = s?.started === true || (s?.ok === true && s.sequence !== undefined);
   return {
     ok: true, joined: plan.activity, word: plan.word, place: plan.place,
@@ -1393,8 +1413,10 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
  */
 export async function openSteps(ask, req, end, { tries = 25, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
   const g = await end({ op: 'carry', do: 'grip', thing: req.load, end: 'front' });
+  if (unresolved(g)) return g;
   if (g?.ok !== true) return { ...g, ok: false, opened: false, note: 'could not walk to its front: nothing opened' };
   const p = await end({ op: 'carry', do: 'open', load: req.load });
+  if (unresolved(p)) return p;
   if (p?.ok !== true) return { ...p, ok: false, opened: false, note: 'nothing opened' };
   let fresh = [];
   for (let i = 0; i < tries && !fresh.length; i++) {
@@ -1405,12 +1427,15 @@ export async function openSteps(ask, req, end, { tries = 25, sleep = (t) => new 
   let crew = null, j = null;
   for (const c of fresh.sort().reverse()) {
     j = await end({ op: 'join', step: 'take', activity: c, role: 'front' });
+    if (unresolved(j)) return j;
     if (j?.ok === true) { crew = c; break; }
   }
   if (!crew) return { ...(j ?? {}), ok: false, opened: false, note: fresh.length ? 'the crew opened, but you could not join it at the front: it lapses by itself' : 'the crew is not in the copy yet: `carry list` names it' };
   const goal = await end({ op: 'carry', do: 'goal', crew, into: req.bay, slot: req.slot, load: req.load });
+  if (unresolved(goal)) return { ...goal, crew };
   if (goal?.ok !== true) {
     const left = await end({ op: 'carry', do: 'leave', crew });
+    if (unresolved(left)) return { ...left, crew };
     return { ...goal, ok: false, opened: false, crew, note: `the goal was refused: ${left?.ok === true ? 'you left the crew you opened, so nothing is left open' : `you could not leave the crew you opened (${left?.code ?? 'no answer'}): \`leave ${crew}\``}` };
   }
   return { ok: true, crew, load: req.load, goal: { bay: req.bay, slot: req.slot }, next: goal.next ?? `you lead it: hold \`wait\` until its hands have joined` };
