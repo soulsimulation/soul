@@ -20,6 +20,7 @@ import { metresFrom, placeOf } from './reads.mjs';
 import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
+import { kindChoices, matching } from '../creator/kind-choices.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -41,7 +42,7 @@ function heldEdits() {
     ready: () => Boolean(daemon.signedIn && daemon.copyVersion),
     entries: () => kindsIn(join(home, 'kinds')),
     // The client's own check on the copy, as `check` runs it; then the ordinary edit path, brought current first.
-    check: async (req) => { const w = await worldBatch(req); return w.ok === false ? w : JSON.parse(wire.editCheck(copy, batchOf(w.ops, req.claim), kindsText())); },
+    check: async (req) => { const w = await worldBatch(req); return w.ok === false ? w : checkOn(w.ops, req.claim); },
     send: (req) => editOnce(req),
     note: (e) => note?.(e),
     keep: (k) => { state.held = k; save(); },
@@ -62,7 +63,7 @@ async function holdEdit(req) {
   const w = await worldBatch(edit);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
   if (w.list) return closing({ ok: false, code: 'held.no-edit', sent: false, detail: 'select holds nothing: add --remove or --by' }, null, { age });
-  const v = JSON.parse(wire.editCheck(copy, batchOf(w.ops, edit.claim), kindsText()));
+  const v = checkOn(w.ops, edit.claim);
   if (!v.ok) return closing({ ...v, sent: false, local: true }, null, { age });
   const h = heldEdits(), { box, souls } = h.inTheWay(w.ops);
   let refused = null;
@@ -112,10 +113,22 @@ function definedKind(o) {
 function fullKind(kinds, k) {
   const s = String(k ?? '');
   if (s.includes('@')) return s; // a full name is the world's to judge
-  const hit = Object.keys(kinds).filter((n) => n === s || n.split('@')[0] === s || n.split('@')[0].split(':')[1] === s);
+  const hit = matching(Object.keys(kinds), s);
   if (hit.length === 1) return hit[0];
-  throw Object.assign(new Error(`${s}: ${hit.length ? 'ambiguous; copy a full pinned name from describe' : `not pinned; describe lists ${Object.keys(kinds).join(', ')}`}`), { code: 'edit.kind-unknown' });
+  // #8367: the refusal names the kinds to choose from itself (each pinned revision, else the nearest by name)
+  const c = kindChoices(Object.keys(kinds), s);
+  throw Object.assign(new Error(`${s}: ${c.ambiguous ? `ambiguous, ${hit.length} pinned revisions` : 'not pinned'}`), { code: 'edit.kind-unknown', choices: c.choices });
 }
+/** #8367: a refusal of an unknown kind (the copy's check's or the world's) with the kinds to choose from for the first
+ *  kind of `ops` the world does not pin, when it has none. */
+function withChoices(v, ops) {
+  if (v?.ok !== false || v.code !== 'edit.kind-unknown' || v.choices || !Array.isArray(ops)) return v;
+  const names = Object.keys(pinned()), asked = ops.map((o) => o?.kind).find((k) => typeof k === 'string' && !names.includes(k));
+  if (asked === undefined || !names.length) return v;
+  return { ...v, choices: kindChoices(names, asked).choices };
+}
+/** The client's own check of `ops` on the copy (A4), a refusal of an unknown kind with its choices. */
+const checkOn = (ops, claim) => withChoices(JSON.parse(wire.editCheck(copy, batchOf(ops, claim), kindsText())), ops);
 /** #3700: a node's owner and access marks (replica `who_may::F_OWNER` 143, `F_ACCESS` 144), when it carries either. */
 function marksOf(row) {
   const pairs = JSON.parse(row.own).find(([k]) => Number(k) === 6)?.[1] ?? [];
@@ -181,7 +194,7 @@ async function editOnce(req) {
   const batch = undo ? null : batchOf(w.ops, req.claim);
   let defines;
   if (!undo) {
-    const v = JSON.parse(wire.editCheck(copy, batch, kindsText()));
+    const v = withChoices(JSON.parse(wire.editCheck(copy, batch, kindsText())), w.ops);
     if (!v.ok) return closing({ ...v, sent: false, local: true }, null, { age });
     defines = v.defines;
   }
@@ -237,7 +250,7 @@ async function editOnce(req) {
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
   // is made again from the copy brought current, once.
   if (out.code === 'edit.stale' && req.world && !req.again) return editOnce({ ...req, again: true });
-  return closing(out);
+  return closing(undo ? out : withChoices(out, w.ops));
 }
 
 function batchOf(ops, claim) {
@@ -476,13 +489,13 @@ export async function creatorOp(req) {
         const c = await clonePlan(req.world);
         if (c.ok === false) return closing({ ...c, local: true }, null, { now: true });
         const ops = c.plan.next();
-        const v = JSON.parse(wire.editCheck(copy, batchOf(ops, req.claim), kindsText()));
+        const v = checkOn(ops, req.claim);
         return closing({ ...v, local: true, would: c.says, ops }, null, { now: true });
       }
       const w = await worldBatch(req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
       if (w.list) return closing({ ok: true, local: true, selected: w.list.length, things: w.list }, null, { now: true });
-      const v = JSON.parse(wire.editCheck(copy, batchOf(w.ops, req.claim), kindsText()));
+      const v = checkOn(w.ops, req.claim);
       return closing({ ...v, local: true, ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
     }
     case 'fields': {
