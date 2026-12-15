@@ -635,6 +635,30 @@ export function rolePlaces(rows, thing, { entryOf, at, from, slotOf }) {
  *  speaker) or one with a single holder that another may take over (`replaceable`, a moderator). */
 export const plainTakes = (r) => r.open ?? r.need === 'optional';
 
+/** #8392: the places of a thing's roles, read as `look`'s `to_join` reads them (`rolePlaces`: the entry's roles and the
+ *  copy's holders): each role, how many its link admits (`most`), how many places it has here (`room`: held and free,
+ *  its seats and own places counted), and its holders by name (`you` for this Soul). None for a thing with no roles.
+ *  → [{role, most, room, held: [name], apart?}] | null */
+export function openPlaces(rows, thing, { entryOf, at, mine = [], slotOf }) {
+  if (!thing || thing.members) return null;
+  const roles = rolePlaces(rows, thing, { entryOf, at, slotOf });
+  return roles.length ? roles.map((r) => ({ role: r.role, most: r.most, room: r.held.length + r.free, held: r.held.map((b) => nameIn(rows, b, mine)), ...(r.apart?.length ? { apart: r.apart } : {}) })) : null;
+}
+
+/** #8392: `openPlaces` as one line, a place one Soul holds by its holder or as free with the command that takes it, a
+ *  role several hold counted: `dj: free (\`join <id> dj\`); dancer: 3 of 24`. `me`: the role this Soul has just taken,
+ *  counted as held by `you` though the copy may not show it yet; a free place held apart from it (`apart`) is taken by
+ *  leaving it first. */
+export function placesText(places, id, { me = null } = {}) {
+  if (!places?.length) return null;
+  return places.map((p) => {
+    const held = p.role === me && !p.held.includes('you') ? [...p.held, 'you'] : p.held;
+    if (p.most > 1) return `${p.role}: ${held.length} of ${Math.max(p.room ?? p.most, held.length)}`;
+    const take = me && p.apart?.includes(me) ? `\`leave ${id}\`, then \`join ${id} ${p.role}\`` : `\`join ${id} ${p.role}\``;
+    return `${p.role}: ${held.length ? andList(held) : `free (${take})`}`;
+  }).join('; ');
+}
+
 /** Names in a line: `Ada`, `Ada and Bo`, `Ada, Bo and Cy`. */
 const andList = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs.join(''));
 
@@ -1209,7 +1233,9 @@ export async function joinedAnswer(ask, req, plan, also = {}) {
   const joined = { ok: true, joined: plan.thing, word: plan.word, role: plan.role, ...(plan.seat ? { seat: plan.seat } : {}), ...also,
     next: roleNext(plan.role, { own: Boolean(yours), talk: Boolean(talk), use: Boolean(use), step }), step: step.step, to_go: `leave ${plan.thing}`, ...(yours ? { yours } : {}), ...(talk ? { talk } : {}), ...(use ? { use } : {}),
     // souls#7922: a lead role nobody holds, named in its own field with the commands that take it
-    ...(plan.leads?.length ? { lead: leadText(plan.leads, plan.thing) } : {}) };
+    ...(plan.leads?.length ? { lead: leadText(plan.leads, plan.thing) } : {}),
+    // #8392: every place there, this Soul's own counted, so a free one nobody holds reads as a choice
+    ...(placesText(plan.places, plan.thing, { me: plan.role }) ? { places: placesText(plan.places, plan.thing, { me: plan.role }) } : {}) };
   // souls#7326: a place that waits on others: what for, and its end, the leave; never a wait with no end in sight
   if (plan.waits_for?.length) {
     // souls#7912: what is there to use meanwhile is one choice too

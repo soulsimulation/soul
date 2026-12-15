@@ -323,7 +323,7 @@ export function programmeBlock(item, parts, { led = new Set(), hours = 3 } = {})
  * it only `later` gives it as `joinAtStart` while the item has not started; one where this Soul holds a place already
  * says `joined`; any other row is as it was.
  */
-export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = new Set(), joins = () => null }) {
+export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = new Set(), joins = () => null, places = () => null }) {
   const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs }));
   const groupsOf = partsByProgramme(shown), inProgramme = new Set([...groupsOf.keys(), ...[...groupsOf.values()].flat().map((p) => p.id)]);
   const byId = new Map(shown.map((r) => [r.id, r]));
@@ -336,6 +336,9 @@ export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = n
     if (when === 'now') r.join = `join ${r.placeId}`;
     else if (when === 'held') r.joined = true;
     else if (when === 'later' && r.phase === 'soon') r.joinAtStart = `join ${r.placeId}`;
+    // #8392: the places there, a free one with its command
+    const open = r.placeId ? places(r.placeId) : null;
+    if (open) r.places = open;
   }
   // An activity whose lead role is held is on now, with or without an item: one row for each such thing no item on now
   // names as its place.
