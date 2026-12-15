@@ -32,6 +32,7 @@ import { matches } from '../match/match.mjs';
 import { ON_TIME_MS } from './schedule.mjs';
 import { STEPS_MOST, advance, go, handBack, newPlan, overdueAt, readPlan, stateOf, stopPlan, waitEnd, writePlan } from './plan.mjs';
 import { Refused } from '../match/match.mjs';
+import { stoppedWords } from '../check/words.mjs';
 
 /** A world's refusals of a move whose body is held where it is: a rise may free it (soul#196). */
 const HELD = ['resource-held', 'place-already-held'];
@@ -159,7 +160,8 @@ export function planRunner(file, self, deps) {
     copyWait = null;
     const { keep, dropped, resolved } = checked;
     if (resolved?.length) cur.resolved = resolved.length === 1 ? resolved[0] : resolved;
-    if (!keep.length) { refused({ reason: 'stopped-locally', detail: dropped.map((d) => d.reason).join('; ').slice(0, 300) }, now); return false; }
+    // #8435: each dropped act in words, by its form; the reasons as they are in `reasons`
+    if (!keep.length) { refused({ reason: 'stopped-locally', detail: stoppedWords(dropped), reasons: dropped.map((d) => d.reason) }, now); return false; }
     const rise = cur.rise ? null : await deps.rise?.(keep, { refused: cur.held !== undefined });
     if (plan !== p || p.status !== 'running' || p.current !== cur || cur.sequence !== undefined || (rise && cur.rise)) return false;
     if (cur.held && !cur.rise && !rise) {
