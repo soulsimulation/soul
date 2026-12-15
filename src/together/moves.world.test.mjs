@@ -119,18 +119,18 @@ async function listen(s, seconds) {
 const drain = (s) => request(s.rt.socket, { op: 'next', listener: `w-${s.name}`, start: true, take: true, now: true, seconds: 0 }, 15_000);
 /** The thing's state field as the world holds it, by its value's name (an enum by its index or its name). */
 const fieldOf = (thing, g) => {
-  const v = cli(GOD, god.home, ['describe', thing]).fields?.[String(g.n)], values = read(g.entry).state[g.field].values;
+  const f = cli(GOD, god.home, ['describe', thing]).fields ?? {}, v = f[g.field] ?? f[String(g.n)], values = read(g.entry).state[g.field].values;
   return typeof v === 'number' ? values[v] : v === undefined ? undefined : String(v).replace(/^[^:]*:/, '');
 };
 
 for (const g of [
-  // the see-saw: both ends held, end_1 low; each rider's push is open by turns as the low end changes
+  // the see-saw: one role, rider, of two places (a plain join takes a free one); both ends held, end_1 low; each rider's push is open by turns as the low end changes
   // (the entry lets either rider push off the low end, so each push opens the other push to both)
-  { kind: 'eden:see_saw', entry: 'play/see_saw.json', title: 'See saw', at: '8,0,8', field: 'low_end', n: 28, places: ['end_1', 'end_2'],
+  { kind: 'eden:see_saw', entry: 'play/see_saw.json', title: 'See saw', at: '8,0,8', field: 'low_end', n: 28, places: [null, null],
     // [who moves, its form, the field after it, the other's move that opens, the mover's own that opens]
     steps: [[0, 'push_off_end_1', 'end_2', 'push_off_end_2', 'push_off_end_2'], [1, 'push_off_end_2', 'end_1', 'push_off_end_1', 'push_off_end_1']], open: ['push_off_end_1', 'push_off_end_1'] },
   // the frisbee: the disc starts at end_a; the thrower at end_a has its throw to end_b, the catcher none until it lands
-  { kind: 'eden:frisbee', entry: 'play/frisbee.json', title: 'Frisbee', at: '2,0,14', field: 'disc', n: 28, places: ['end_a', 'end_b'],
+  { kind: 'eden:frisbee', entry: 'play/frisbee.json', title: 'Frisbee', at: '6,0,-10', field: 'disc', n: 28, places: ['end_a', 'end_b'],
     steps: [[0, 'throw_from_end_a_to_end_b', 'end_b', 'throw_from_end_b_to_end_a', null], [1, 'throw_from_end_b_to_end_a', 'end_a', 'throw_from_end_a_to_end_b', null]], open: ['throw_from_end_a_to_end_b', null] },
 ]) {
   test(`#8373: at the ${g.title.toLowerCase()}, each Soul is told its open move in the entry's order, and a move made opens the next`, async () => {
@@ -140,18 +140,18 @@ for (const g of [
     for (const s of [a, b]) await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(thing)), 20_000);
     const souls = [a, b];
     for (const s of souls) await drain(s);
-    // the first joins alone: nothing of its own is open yet, and it is told it is woken when one opens
-    const first = cli(SOULS, a.home, ['join', thing, g.places[0]]);
+    // the first joins alone: nothing of its own is open yet (its step is to talk or wait), and it is told it is woken when one opens
+    const first = cli(SOULS, a.home, ['join', thing, ...(g.places[0] ? [g.places[0]] : [])]);
     assert.equal(first.ok, true, JSON.stringify(first));
-    assert.equal(first.step, 'wait', JSON.stringify(first));
+    assert.equal(first.move, undefined, JSON.stringify(first));
+    assert.notEqual(first.step, 'move');
     assert.match(first.next, /wakes you with "your move" when one opens/);
-    // the second takes the other place: its own move, if one is open, is its step; the first's listener is woken with its own
-    const wakeA = listen(a, 20);
-    const second = cli(SOULS, b.home, ['join', thing, g.places[1]]);
+    // the second takes the other place: its own move, if one is open, is its step; the first's listener is handed its own
+    const second = cli(SOULS, b.home, ['join', thing, ...(g.places[1] ? [g.places[1]] : [])]);
     assert.equal(second.ok, true, JSON.stringify(second));
     if (g.open[1]) assert.equal(second.move, `act ${g.open[1]}:${thing}`, JSON.stringify(second));
-    else assert.equal(second.step, 'wait', JSON.stringify(second));
-    const w0 = await wakeA;
+    else assert.equal(second.move, undefined, JSON.stringify(second));
+    const w0 = await listen(a, 20); // the line is kept for the listener from when it came
     console.log(`${g.title}: a was handed ${JSON.stringify(w0.lines)}`);
     assert.equal(w0.lines.length, 1, 'the first is woken once the other place is taken');
     assert.equal(w0.lines[0].activity, thing);
