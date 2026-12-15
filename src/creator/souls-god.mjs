@@ -1607,6 +1607,15 @@ const fail = (code, detail) => ({ ok: false, code, detail });
  * gateway for a helper (#3727): `{ helper, token, home }`, the helper's home written with its token. */
 export async function runBuild(b, ask, mint) {
   if (b.act === 'rewind') return ask({ op: 'undo', build: b.build, to: b.to, ...(b.dry ? { dry: true } : {}) });
+  // soulsimulation#8482: a plan, a claim and a release set a field of the world node, which the world's own sky timers
+  // write too, so one planned just before a fire is `edit.stale`. It is made again once, from the fields read again,
+  // as a stale world verb is (ops-creator's `editOnce`); a claim keeps its id and the helper it minted.
+  const kept = {};
+  const out = await buildOnce(b, ask, mint, kept);
+  return out?.code === 'edit.stale' ? buildOnce(b, ask, mint, kept) : out;
+}
+
+async function buildOnce(b, ask, mint, kept) {
   const root = await ask({ op: 'fields' });
   if (root.ok === false) return root;
   const plans = rowsIn(root.fields[F_DISTRICTS]), claims = claimsIn(root.fields[F_CLAIMS]);
@@ -1635,9 +1644,9 @@ export async function runBuild(b, ask, mint) {
     if (rows.some((x) => !x)) return fail('district.plot', `${b.district} has no plot ${ids[rows.findIndex((x) => !x)]}`);
     area = areaOf(rows);
   }
-  const id = `c:k${randomBytes(4).toString('hex')}`; // a name part starts with a letter
+  const id = (kept.id ??= `c:k${randomBytes(4).toString('hex')}`); // a name part starts with a letter
   // A helper (#3727): minted first, so the claim names it; its token goes to this home's seats, never to this output.
-  const h = b.helper ? await mint(b.ttl, id) : null;
+  const h = b.helper ? (kept.helper ??= await mint(b.ttl, id)) : null;
   const out = await set(F_CLAIMS, [...rowsIn(root.fields[F_CLAIMS]), [id, named('part', b.part), ...area, ...(h ? [`helper:h${h.helper}`] : [])]]);
   if (out.ok === false) return out;
   return {

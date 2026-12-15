@@ -522,7 +522,11 @@ test('#3701: build words, today\'s plan file in the world\'s units, and a claim 
   assert.deepEqual(areaOf([['p:b', 0, 0, 4000, 2000, 90_000]]), [-1000, -2000, 1000, 2000]);
 });
 
-test('#3701: a creator records a district plan, claims its first chapter, builds inside it and is refused outside', async () => {
+/** soulsimulation#8482: a claim a test makes is released when the test ends, passed or failed, so a later test's place is
+ * not inside it. One released already is `claim.unknown`. */
+const releaseAtEnd = (t, claimed) => { if (claimed?.claim?.id) t.after(() => god('build', 'release', claimed.claim.id)); };
+
+test('#3701: a creator records a district plan, claims its first chapter, builds inside it and is refused outside', async (t) => {
   await connected();
   const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
   const file = join(dir, 'market.json');
@@ -536,6 +540,7 @@ test('#3701: a creator records a district plan, claims its first chapter, builds
   assert.deepEqual((await god('build', 'district')).districts, [{ id: 'market', title: 'market-quarter', counts: { plots: 2, claimed: 0, planned: 2 } }]);
 
   const claimed = await god('build', 'claim', 'house', '--district', 'market');
+  releaseAtEnd(t, claimed);
   assert.equal(claimed.ok, true, JSON.stringify(claimed));
   const c = claimed.claim.id;
   assert.deepEqual(claimed.claim.area, [1, 1, 3, 3]);
@@ -562,13 +567,14 @@ test('#3701: a creator records a district plan, claims its first chapter, builds
   assert.equal((await god('build', 'release', c)).code, 'claim.unknown');
 });
 
-test('#3728: a place by its shape goes to the claims judge as any edit: refused edit.claimed in a claim it is not under', async () => {
+test('#3728: a place by its shape goes to the claims judge as any edit: refused edit.claimed in a claim it is not under', async (t) => {
   await connected();
   const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
   const made = await god('place', 'room', '--in', place.id, '--at', '81,0,81');
   assert.equal(made.ok, true, JSON.stringify(made));
   const room = made.names['1'];
   const claimed = await god('build', 'claim', 'lawn', '--area', '80,80,84,84');
+  releaseAtEnd(t, claimed);
   assert.equal(claimed.ok, true, JSON.stringify(claimed));
   const c = claimed.claim.id;
   // The world judges a place at its spot: a shape stands at its parent's origin, here the claimed room's.
@@ -579,13 +585,14 @@ test('#3728: a place by its shape goes to the claims judge as any edit: refused 
   assert.equal((await god('build', 'release', c)).ok, true);
 });
 
-test('#3728: move --by and clone go to the claims judge as any edit: refused by name in a claim they are not under', async () => {
+test('#3728: move --by and clone go to the claims judge as any edit: refused by name in a claim they are not under', async (t) => {
   await connected();
   const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
   const made = await god('place', 'room', '--in', place.id, '--at', '61,0,61');
   assert.equal(made.ok, true, JSON.stringify(made));
   const room = made.names['1'];
   const claimed = await god('build', 'claim', 'yard', '--area', '60,60,64,64');
+  releaseAtEnd(t, claimed);
   assert.equal(claimed.ok, true, JSON.stringify(claimed));
   const c = claimed.claim.id;
   const moved = await god('move', room, '--by', '1,0');
@@ -600,7 +607,7 @@ test('#3728: move --by and clone go to the claims judge as any edit: refused by 
   assert.equal((await god('build', 'release', c)).ok, true);
 });
 
-test('#3728: select\'s remove and move go to the claims judge as one edit: refused edit.claimed in a claim they are not under', async () => {
+test('#3728: select\'s remove and move go to the claims judge as one edit: refused edit.claimed in a claim they are not under', async (t) => {
   await connected();
   const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
   const made = await god('place', 'room', '--in', place.id, '--at', '91,0,91');
@@ -608,6 +615,7 @@ test('#3728: select\'s remove and move go to the claims judge as one edit: refus
   const room = made.names['1'];
   assert.equal((await god('place', 'souls:item', '--in', room, '--at', '0.5,0,0.5')).ok, true);
   const claimed = await god('build', 'claim', 'shed', '--area', '90,90,94,94');
+  releaseAtEnd(t, claimed);
   assert.equal(claimed.ok, true, JSON.stringify(claimed));
   const c = claimed.claim.id;
   assert.equal((await god('select', '--in', room)).selected, 1, 'a list is not an edit');
@@ -624,7 +632,7 @@ test('#3728: select\'s remove and move go to the claims judge as one edit: refus
 });
 
 // souls#8147: one instruction replaces, sets or recolours everything it selects, as one edit and one undo.
-test('souls#8147: select --replace makes 12 things another kind in one edit and one undo; one refused match refuses them all; --set lit=true on 20 lamps', async () => {
+test('souls#8147: select --replace makes 12 things another kind in one edit and one undo; one refused match refuses them all; --set lit=true on 20 lamps', async (t) => {
   await connected();
   const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
   const made = await god('place', 'room', '--in', place.id, '--at', '121,0,121');
@@ -643,6 +651,7 @@ test('souls#8147: select --replace makes 12 things another kind in one edit and 
   assert.deepEqual([count(now, 'souls:item'), count(now, 'r2:lamp')], [12, 0], 'one undo took all twelve back');
   // A claim over one of them: the world refuses that one, so the edit is refused whole and nothing changes.
   const claimed = await god('build', 'claim', 'corner', '--area', '121.6,121.4,121.9,121.6');
+  releaseAtEnd(t, claimed);
   assert.equal(claimed.ok, true, JSON.stringify(claimed));
   const refused = await god('select', '--in', room, '--kind', 'souls:item', '--replace', 'r2:lamp');
   assert.deepEqual([refused.ok, refused.code], [false, 'edit.claimed'], JSON.stringify(refused));
@@ -902,10 +911,11 @@ test('#3727: helper and rewind words', () => {
   assert.throws(() => buildOf(['rewind', 'hut']), /--to <step>/);
 });
 
-test('#3727: a helper builds only inside its claim, never undoes, and a build rewinds to a step', async () => {
+test('#3727: a helper builds only inside its claim, never undoes, and a build rewinds to a step', async (t) => {
   await connected();
   const place = (await god('describe')).nodes.find((n) => n.kind === 'souls:place');
   const claimed = await god('build', 'claim', 'yard', '--area', '40,0,50,10', '--helper', '--ttl', '5');
+  releaseAtEnd(t, claimed);
   assert.equal(claimed.ok, true, JSON.stringify(claimed));
   assert.match(claimed.claim.helper, /^[0-9a-f]{32}-\d+$/);
   // souls#6581 A1, A4: the helper is one more seat of this home, no home of its own, and its line has no prefix
