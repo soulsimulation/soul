@@ -832,13 +832,16 @@ export async function putFromAdmitted(answer, req, ask) {
   const held = crewHolds(await ask({ op: 'carry', do: 'list' }), req.crew);
   // #5501: a short walk to where the put is admitted, sent as it is (its answer is not followed by a second step).
   const walked = await ask({ op: 'carry', do: 'to', crew: req.crew, where: `${at[0]},${at[1]}`, clear: false });
+  if (walked?.stillRunning || walked?.receiptUnavailable) return walked;
   // #5375: a walk there that is refused moves nothing: the crew is as it was, and the answer says so.
   if (walked?.ok !== true) return { ...answer, retried: `could not move to ${at[0]},${at[1]} (${walked?.code ?? 'no answer'}): nothing moved; ${held === false ? 'set down' : 'still holding'} as before` };
   const again = await ask(req);
+  if (again?.stillRunning || again?.receiptUnavailable) return again;
   if (again?.ok === true) return { ...again, moved: PUT_MOVED, from: at };
   let state = 'still holding';
   if (held === false && crewHolds(await ask({ op: 'carry', do: 'list' }), req.crew) !== false) {
     const down = await ask({ op: 'carry', do: 'set-down', crew: req.crew });
+    if (down?.stillRunning || down?.receiptUnavailable) return down;
     state = down?.ok === true ? 'set down again' : `not set down again: ${down?.code ?? 'no answer'}`;
   } else if (held === false) state = 'set down again';
   return { ...again, retried: `moved to ${at[0]},${at[1]} and asked again; refused again: ${again?.code ?? 'no answer'}; ${state}` };

@@ -213,7 +213,9 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
     if (row.paired !== 'kept' && body) {
       const req = s.body ? { op: 'wear', body: s.body } : { op: 'look-set', params: JSON.stringify(typeof s.look === 'string' ? { preset: s.look } : s.look) };
       const r = await io.dress(id, req).catch((e) => ({ ok: false, code: e.code ?? 'dress-failed' }));
-      row.dressed = r?.ok === true ? true : { refused: r?.code ?? 'failed' };
+      if (r?.stillRunning) row.dressed = { pending: true, sequence: r.sequence };
+      else if (r?.receiptUnavailable) row.dressed = { unknown: r.code, sequence: r.sequence };
+      else row.dressed = r?.ok === true ? true : { refused: r?.code ?? 'failed' };
     }
     row.ms = now() - t;
     rows.push(row);
@@ -226,9 +228,10 @@ export async function castUp({ home, cast, owner, names, io, now = Date.now, joi
     try { writeFileSync(notesFile, notesText({ world: cast.world, story: cast.story, rows: rows.filter((r) => r.id), now: now() }), { flag: 'wx' }); notes = 'written'; } catch { notes = 'kept'; }
   }
   const failed = rows.filter((r) => r.paired === 'failed' || r.joined === false || (r.dressed && r.dressed !== true));
-  const ready = rows.filter((r) => r.joined).length;
+  const ready = rows.filter((r) => r.joined && !failed.includes(r)).length;
+  const reason = (r) => r.dressed?.pending ? `receipt ${r.dressed.sequence} --wait` : r.code ?? r.dressed?.unknown ?? r.dressed?.refused ?? 'failed';
   return { ok: failed.length === 0, world: cast.world, souls: rows.map(({ character, ...r }) => r), notes, ms: now() - t0, exit: failed.length ? 1 : 0,
-    say: `${ready} of ${rows.length} Souls ready in the world${failed.length ? `; not ready: ${failed.map((r) => `${r.name} (${r.code ?? r.dressed?.refused ?? 'failed'})`).join(', ')}` : ''}. ` +
+    say: `${ready} of ${rows.length} Souls ready in the world${failed.length ? `; not ready: ${failed.map((r) => `${r.name} (${reason(r)})`).join(', ')}` : ''}. ` +
       `Kept: ${rows.filter((r) => r.paired === 'kept').length}. Notes: .souls/director/NOTES.md (${notes}). Next: \`help director\`.` };
 }
 
