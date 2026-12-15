@@ -15,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from './client.mjs';
-import { runtimeOf } from '../home/home.mjs';
+import { atSocket, runtimeOf } from '../home/home.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -94,7 +94,7 @@ test('#8391: a command the daemon does not answer in time names how to read what
   // A daemon that reads its commands and answers none (its loop held).
   const path = join(dir, 'held.sock');
   const server = createServer((c) => c.on('data', () => {}));
-  await new Promise((ok) => server.listen(path, ok));
+  await new Promise((ok) => atSocket(path, (at) => server.listen(at, ok))); // a named pipe on Windows
   try {
     const e = await request(path, { op: 'act', acts: ['walk'], asked: 'a-0123abcd' }, 300).then(() => null, (x) => x);
     assert.equal(e?.code, 'daemon-not-answering');
