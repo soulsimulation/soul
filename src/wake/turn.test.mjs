@@ -45,7 +45,7 @@ test('turn: wishes, messages and items whole and first; the largest parts go fir
   const answer = {
     ok: true, connected: true, at: 7,
     open: [{ id: 'm1', text: 'go and say hello to Bo', at: 1 }],
-    items: [{ kind: 'invite', what: 'invited', from: 'Bo', offer: 'o-1', item: 'invite-1', untrusted: true }],
+    items: [{ kind: 'invite', what: 'invited', from: 'Bo', offer: 'o-1', qid: 'invite-1', untrusted: true }],
     brief: { room: 'the meadow', things: Array.from({ length: 200 }, (_, k) => `a stone ${k} (t${k})`) },
   };
   const t = turnOf({ home, soul: A, name: 'Mira', answer });
@@ -53,7 +53,7 @@ test('turn: wishes, messages and items whole and first; the largest parts go fir
   assert.equal(t.wishes.from, 'your owner');
   assert.deepEqual(t.wishes.words.map((w) => w.n), [1, 3, 4, 5, 6]);
   assert.deepEqual(t.open.map((m) => m.id), ['m1']);
-  assert.deepEqual(t.items.map((i) => i.item), ['invite-1']);
+  assert.deepEqual(t.items.map((i) => i.qid), ['invite-1']);
   assert.ok(Buffer.byteLength(t.self) <= 1500 && t.left_out.some((l) => l.part === 'self' && l.show.endsWith('SOUL.md in the home')));
   assert.ok(t.left_out.some((l) => l.part === 'promises' && l.cut));
   assert.match(t.goals, /a hive by the pond/);
