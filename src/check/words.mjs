@@ -1,0 +1,219 @@
+// A local refusal in words (soulsimulation/soulsimulation#8435). The client's own check refuses before anything is sent,
+// with R2's verdict, whose `detail` is R2's object; the world says the same refusal in words (worldd `needs::words`,
+// `changes_said`, `with_wait`). Every refusal the client makes locally is said the same way: what is wrong, the kind's
+// own words for it, then the next step (`; next: ...`). The verdict's machine fields stay, as `facts`, for what reads
+// them (a wait's `met_in_s`).
+//
+// `at` is what R2 decided on, as `judge` has it: `form` and `args` (the act), `need` (the form's need R2 refused, the
+// object), `entry` (the thing's kind entry), `state` (R2's input: `actor`, `nodes`) and `kinds`.
+
+/** An id in its short form, `aa:3`, as every refusal shows one; any other text as it is (worldd `needs::short`). */
+function short(s) {
+  const m = /^([0-9a-fA-F]{32}):(\d+)$/.exec(s);
+  return m ? `${m[1].slice(0, 2)}:${m[2]}` : s;
+}
+
+/** A value of a detail as words: text bare, ids short, a list by commas, a timed field by its value (`needs::said`). */
+function said(v) {
+  if (v === null || v === undefined) return 'nothing';
+  if (typeof v === 'boolean') return v ? 'yes' : 'no';
+  if (typeof v === 'string') return short(v);
+  if (typeof v !== 'object') return String(v);
+  if (Array.isArray(v)) return v.length ? v.map(said).join(', ') : 'none';
+  if ('value' in v && 'per_s' in v) return said(v.value);
+  return Object.entries(v).map(([k, x]) => `${spaced(k)} ${said(x)}`).join(', ');
+}
+
+/** A value as `changes_said` gives it: text bare, anything else as its JSON (`true`, `3`). */
+const plain = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
+const spaced = (s) => String(s).replace(/_/g, ' ');
+const text = (v) => (v === undefined ? '' : said(v));
+
+/** Several names as words: "back left, back right and front left". */
+function listed(names) {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/** What a field is wanted to be (`is`, `not`, `at_least`, `at_most`): "be silent", "be at least 101". */
+function wanted(w) {
+  const parts = Object.entries(w && typeof w === 'object' ? w : {}).map(([k, v]) => ({ is: `be ${said(v)}`, not: `not be ${said(v)}`, at_least: `be at least ${said(v)}`, at_most: `be at most ${said(v)}` })[k] ?? `${spaced(k)} ${said(v)}`);
+  return parts.length ? parts.join(' and ') : 'be otherwise';
+}
+
+/** What R2's input says of the world, as `needs::Asked` reads it. */
+function asked(at) {
+  const nodes = at.state?.nodes ?? {}, actor = at.state?.actor;
+  const node = (id) => (typeof id === 'string' ? nodes[id] : undefined);
+  return {
+    node,
+    isThis: (id) => id !== undefined && id === at.this,
+    isAmong: (ends) => actor !== undefined && ends.includes(actor),
+    ends: (id, map, name) => { const e = node(id)?.[map]?.[name]; return Array.isArray(e) ? e : []; },
+    hands: () => { const h = node(actor)?.hands; if (!h || typeof h !== 'object' || Array.isArray(h)) return null; const all = Object.values(h); return [all.filter((x) => x === null).length, all.length]; },
+    fills: (kind) => { const how = (at.kinds ?? {})[kind]?.motion?.how; return how === undefined || how === 'one_hand' ? 1 : how === 'two_hands' ? 2 : null; },
+    arg: (v) => (v && typeof v === 'object' && 'node' in v && 'slot' in v ? (v.node === at.this ? said(v.slot) : `${said(v.slot)} of ${said(v.node)}`) : said(v)),
+  };
+}
+
+/** R2's fix as the next step: the form, with the arguments it names or needs, or a hand or walk step (`Asked::next`). */
+function next(fix, at, a) {
+  if (!fix || typeof fix !== 'object') return null;
+  if (typeof fix.form === 'string') {
+    const other = Object.entries(fix.args ?? {}).filter(([k, v]) => JSON.stringify(at.args?.[k]) !== JSON.stringify(v)).map(([k, v]) => `${k} ${a.arg(v)}`);
+    if (other.length) return `${fix.form} with ${listed(other)}`;
+    const takes = (Array.isArray(fix.takes) ? fix.takes : []).filter((t) => typeof t === 'string').map(spaced);
+    return takes.length ? `${fix.form} (give its ${takes.join(' and ')})` : fix.form;
+  }
+  if (typeof fix.step !== 'string') return null;
+  const of = (k) => (k in fix ? said(fix[k]) : undefined);
+  if (fix.step === 'put') return 'put down what you hold';
+  if (fix.step === 'take') {
+    if (at.holder) return null;
+    const kind = typeof fix.kind === 'string' ? fix.kind : a.node(fix.thing)?.kind;
+    const fills = typeof kind === 'string' ? a.fills(kind) : 1;
+    if (fills === null) return null;
+    const take = `pick_up ${of('thing') ?? of('kind') ?? 'it'}`;
+    const hands = a.hands();
+    if (hands && hands[1] < fills) return null;
+    return hands && hands[0] < fills ? `put down what you hold, then ${take}` : take;
+  }
+  if (fix.step === 'walk_to') return `walk to ${of('point') ?? of('thing') ?? 'it'}`;
+  return spaced(fix.step);
+}
+
+/**
+ * When the world itself changes a refused need's field (R2's `changes`), as words, and the wait that meets the need;
+ * or, when a form the world starts will be refused on the way (`stops`), what it lacks (`needs::changes_said`). Null
+ * when `changes` says neither, or says `stops` only in part.
+ */
+function changesSaid(field, c) {
+  if (!c || typeof c !== 'object') return null;
+  const whole = (k) => (Number.isInteger(c[k]) ? c[k] : undefined);
+  let out = '', wait = null;
+  if (whole('in_s') !== undefined && 'to' in c) {
+    const inS = whole('in_s'), met = whole('met_in_s');
+    out = `; its ${spaced(field)} becomes ${plain(c.to)} in ${inS} s, ${typeof c.form === 'string' ? `by the world's ${c.form}` : 'when its trip ends'}`;
+    if (met !== undefined && met > inS) { out += `, and as needed in ${met} s`; wait = `wait ${met} s, then ask again`; }
+    else if (met !== undefined) wait = `wait ${inS} s, then ask again`;
+    else out += ', which is not as needed';
+  }
+  const s = c.stops;
+  if (s !== undefined) {
+    if (!s || typeof s.form !== 'string' || !Number.isInteger(s.in_s) || typeof s.field !== 'string' || !('found' in s)) return null;
+    const want = Object.entries(s.wanted && typeof s.wanted === 'object' ? s.wanted : {}).map(([k, v]) => (k === 'is' ? plain(v) : `${spaced(k)} ${plain(v)}`));
+    out += `; the world's ${s.form} in ${s.in_s} s will be refused: its ${spaced(s.field)} will be ${plain(s.found)} then, and must be ${want.join(' and ')}`;
+  }
+  return out ? { said: out, wait } : null;
+}
+
+/** The client's own move refusals (replica's `move_check`, and the client's own), by reason. */
+const MOVES = {
+  'move.no-target': 'the copy holds no such thing to move to; next: look, then name a thing it shows',
+  'move.unknown-gait': 'that gait is not one a body moves at; next: walk with no gait named',
+  'not-seated': 'you are not seated, so there is nothing to rise from',
+  'boarding-frame-away': 'what you ride is away from its stop; next: wait until it is back at its stop, then rise',
+  'resource-held': 'another Soul\'s act holds it; next: wait until it is free, then send it again',
+  'place-already-held': 'that place is held; next: send it with no place named',
+};
+
+/** The words of an unmet need (`needs::words`), before the kind's own words and the next step. */
+function needWords(v, at, a, d) {
+  const reason = String(v.reason ?? 'refused'), need = at.need && typeof at.need === 'object' ? at.need : null;
+  const get = (k) => d?.[k], ofNeed = (k) => (typeof need?.[k] === 'string' ? need[k] : undefined);
+  const byActor = ofNeed('end') === 'actor', link = text(get('link'));
+  switch (reason) {
+    case 'field_differs': {
+      if (get('fields') !== undefined) {
+        const names = listed((Array.isArray(get('fields')) ? get('fields') : []).map((f) => spaced(said(f)))), want = wanted(get('wanted'));
+        return Array.isArray(get('found')) ? `its ${names} are each ${get('found').length ? said(get('found')[0]) : ''}; at least one must ${want}`
+          : `its ${names} together ${get('after_moves') !== undefined ? 'would be' : 'are'} ${text(get('found'))}; they must ${want}`;
+      }
+      const l = ofNeed('link'), n = get('node');
+      const [whose, it] = l ? [`its ${spaced(l)}'s`, `its ${spaced(l)}`] : n !== undefined ? [`${said(n)}'s`, said(n)] : ['its', 'it'];
+      const field = spaced(text(get('field'))), found = get('found'), w = get('wanted'), already = get('already') === true;
+      if (already && typeof found === 'boolean') return `${it} is already ${found ? '' : 'not '}${field}; nothing needs doing`;
+      if (already && (found === null || found === undefined)) return `${whose} ${field} is already empty; nothing needs doing`;
+      if (already) return `${whose} ${field} is already ${said(found)}; nothing needs doing`;
+      if (typeof found === 'boolean') {
+        const want = w && 'is' in w ? w.is === true : w && 'not' in w ? w.not !== true : !found;
+        return `${it} is ${found ? '' : 'not '}${field}; it must ${want ? '' : 'not '}be`;
+      }
+      return `${whose} ${field} is ${found === undefined ? 'unset' : said(found)}; it must ${wanted(w)}`;
+    }
+    case 'bad_input':
+      return text(get('what')) === 'argument_missing' ? `it needs its ${text(get('arg'))} argument` : `the form's need cannot be decided here: ${spaced(text(get('what')))}`;
+    case 'not_linked':
+      if (ofNeed('need') === 'state') return `it has no ${link} to read its ${spaced(ofNeed('field') ?? 'state')} from`;
+      return byActor ? `you are not its ${link}` : `it has no ${link} yet`;
+    case 'already_linked': {
+      if (get('most_per') !== undefined) return `you are already its ${link} on ${text(get('most_per'))} of these here: ${text(get('on'))}`;
+      if (byActor) return `you are already its ${link}`;
+      const ends = a.ends(at.this, 'links', link);
+      if (!ends.length) return `its ${link} place is taken`;
+      return a.isAmong(ends) ? `you are already its ${link}` : `its ${link} place is taken by ${ends.map(said).join(', ')}`;
+    }
+    case 'slot_taken': {
+      const n = get('node'), whose = n !== undefined && !a.isThis(n) ? `${said(n)}'s` : 'its';
+      return at.ownSlot ? `you are already in ${whose} ${text(get('slot'))}` : `${whose} ${text(get('slot'))} is taken`;
+    }
+    case 'not_held': {
+      const what = get('thing') !== undefined ? said(get('thing')) : 'it';
+      return at.holder ? `${what} is not in your hand: ${at.holder} holds it` : `${what} is not in your hand`;
+    }
+    case 'not_holding_kind': return `you hold no ${text(get('kind'))}`;
+    case 'in_hand': return `it is in the hand of ${text(get('node'))}`;
+    case 'no_free_hand': {
+      const what = get('thing') !== undefined ? said(get('thing')) : 'it';
+      const takes = Number.isInteger(get('hands')) && get('hands') !== 1 ? `${get('hands')} free hands` : 'a free hand';
+      const hands = a.hands();
+      return `${what} takes ${takes}; you have ${hands && hands[0] > 0 ? hands[0] : 'none'}`;
+    }
+    case 'hand_not_empty': return 'your hands must be empty';
+    default: {
+      const what = spaced(reason), s = d !== undefined && d !== null ? said(d) : '';
+      if (s) return `${what}: ${s}`;
+      return v.need === undefined || v.need === null ? `the form: ${what}` : what;
+    }
+  }
+}
+
+/** A local `no` verdict in words: what is wrong, the kind's own words, then the next step (`needs::words`). */
+export function refusalWords(v, at = {}) {
+  const reason = String(v?.reason ?? 'refused');
+  if (typeof v?.detail === 'string' && v.detail) return v.detail;
+  if (MOVES[reason] && (v.detail === undefined || v.detail === null)) return MOVES[reason];
+  const d = v?.detail ?? undefined, a = asked(at);
+  const ownSlot = reason === 'slot_taken' && a.isAmong(a.ends(d?.node, 'slots', text(d?.slot)));
+  let out = needWords(v, { ...at, ownSlot }, a, d);
+  // The kind's own words for the need (its `says`, from the entry's `text`); not said of a link that ends nowhere.
+  const need = at.need && typeof at.need === 'object' ? at.need : null;
+  if (typeof v?.says === 'string' && !(reason === 'not_linked' && need?.need === 'state')) {
+    const t = at.entry?.text?.[v.says];
+    out += `: ${typeof t === 'string' ? t : v.says}`;
+  }
+  const step = ownSlot ? null : next(v?.fix, at, a);
+  if (step) out += `; next: ${step}`;
+  // The world's own change after the words (`with_wait`): one `next:`, last, the fix's step and then the wait.
+  const when = reason === 'field_differs' ? changesSaid(text(d?.field) || 'state', d?.changes) : null;
+  if (!when) return out;
+  const [words, fixStep] = out.includes('; next: ') ? [out.slice(0, out.indexOf('; next: ')), out.slice(out.indexOf('; next: ') + 8)] : [out, null];
+  if (fixStep && when.wait) return `${words}${when.said}; next: ${fixStep}, or ${when.wait}`;
+  if (fixStep) return `${words}${when.said}; next: ${fixStep}`;
+  return when.wait ? `${words}${when.said}; next: ${when.wait}` : `${words}${when.said}`;
+}
+
+/**
+ * A local `no` as the client answers with it: `detail` in words (those `judge` worked out with the kind and the copy,
+ * else from the verdict alone), the verdict's own detail kept as `facts`.
+ */
+export function worded(v, at = {}) {
+  if (v?.verdict !== 'no' && v?.can !== 'no') return v;
+  const { detail, words, ...rest } = v;
+  return { ...rest, detail: typeof words === 'string' ? words : refusalWords(v, at), ...(detail && typeof detail === 'object' ? { facts: detail } : {}) };
+}
+
+/** The acts a local check dropped, each by its form in its words: "fresh on l1: its mark is 1; it must be 0". */
+export function stoppedWords(dropped) {
+  const one = (d) => `${String(d.form ?? d.verb ?? 'act').replace(/^.*:/, '')}${d.this ? ` on ${d.this}` : ''}: ${typeof d.detail === 'string' && d.detail ? d.detail : refusalWords(d)}`;
+  return `not sent: ${(dropped ?? []).map(one).join('; and ')}`.slice(0, 300);
+}

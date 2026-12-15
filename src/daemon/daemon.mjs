@@ -194,6 +194,7 @@ import { mapOf } from '../home/map.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
+import { stoppedWords } from '../check/words.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
@@ -2773,12 +2774,12 @@ async function answer(req, conn = null) {
         // Aboard a thing on a course that is away from its stop, a rise is refused until it is back: say when.
         const aboard = aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() });
         if (aboard && moveForm(intent?.verb) === 'rise' && !aboard.atStop) v = { verdict: 'no', reason: 'boarding-frame-away' };
-        return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS)), ...(aboard && v.verdict !== 'yes' ? { aboard: aboardWords(aboard, { refused: true }) } : {}) }, null, { age });
+        return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS), intent), ...(aboard && v.verdict !== 'yes' ? { aboard: aboardWords(aboard, { refused: true }) } : {}) }, null, { age });
       }
       const c = Array.isArray(req.acts) ? actsOf(req.acts)[0] ?? candidateOf(null) : candidateOf(req.intent);
       const age = await ageAfter();
       const [v] = verdicts([c]);
-      return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS)) }, null, { age });
+      return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS), c) }, null, { age });
     }
     case 'act': {
       // Q1: an errand's later step (`walk`, then `sit --for`) on a message an earlier step's end already closed goes
@@ -2823,8 +2824,8 @@ async function answer(req, conn = null) {
       if (keep.length === 0) {
         trace.write({ k: 'send', seq: `local-${++stopped}`, ranked: candidates.length, cause: 'stopped-locally' });
         // #8184: a need the world itself meets in time: the act again once it is met.
-        const wait = dropped.map((d) => waitTry(d.detail, `${String(d.form ?? d.verb).replace(/^.*:/, '')}:${d.this}`)).find(Boolean);
-        return closing({ ok: false, code: 'stopped-locally', sent: false, dropped, ...(wait ? { try: wait } : {}), basis: sequenceOf(basis) }, null, { age });
+        const wait = dropped.map((d) => waitTry(d.facts ?? d.detail, `${String(d.form ?? d.verb).replace(/^.*:/, '')}:${d.this}`)).find(Boolean);
+        return closing({ ok: false, code: 'stopped-locally', detail: stoppedWords(dropped), sent: false, dropped, ...(wait ? { try: wait } : {}), basis: sequenceOf(basis) }, null, { age });
       }
       // Each candidate on its own target (C10), else all on `target`; the first one's thing arguments in parameter 1.
       const target = Array.isArray(req.acts) ? keep.map((c) => c.this ?? '').join(' ') : req.target;

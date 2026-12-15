@@ -13,6 +13,7 @@
 //   which thing it means. A bare verb names no form and is never checked.
 
 import { deferred } from './changes.mjs';
+import { refusalWords, worded } from './words.mjs';
 
 /** The declared bound: a copy confirmed current longer ago than this is not used to refuse. */
 export const CURRENT_MS = 1000;
@@ -75,15 +76,20 @@ export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unse
   // #8184: a field the world changes in time, refused with no time it changes (a timer set before this Soul came
   // near is in no copy): the world's answer says when.
   if (deferred(v, kinds[node.kind])) return { verdict: 'unknown', why: 'not-seen:changes-in-time' };
+  // #8435: a no in the world's words, worked out here, where the kind, its refused need and the copy are known.
+  const entry = kinds[node.kind];
+  if (v.verdict === 'no') v.words = refusalWords(v, { this: c.this, form: c.form, args: c.args, need: Number.isInteger(v.need) ? entry.forms?.[c.form]?.needs?.[v.need] : undefined, entry, state, kinds });
   return v;
 }
 
 /** Whether an `already_linked` is on a link the actor is an end of: here, or (`most_per`) on the things `on` lists. */
 const ownLink = (v, node, actor) => (node.links?.[v.detail?.link] ?? []).includes(actor) || (Array.isArray(v.detail?.on) && v.detail.on.length > 0);
 
-/** `can`'s answer: the verdict and whether the copy was current enough to refuse with it. */
-export function canOf({ verdict, ...rest }, current) {
-  return { can: verdict, ...rest, current };
+/** `can`'s answer: the verdict and whether the copy was current enough to refuse with it; a `no` in words (#8435). */
+export function canOf({ verdict, ...rest }, current, c = {}) {
+  const v = verdict === 'no' ? worded({ verdict, ...rest }, { form: c.form, args: c.args }) : { verdict, ...rest };
+  delete v.verdict;
+  return { can: verdict, ...v, current };
 }
 
 /**
@@ -94,8 +100,10 @@ export function sift(candidates, verdicts, current) {
   const keep = [], dropped = [];
   candidates.forEach((c, k) => {
     const v = verdicts[k];
-    if (current && v?.verdict === 'no') dropped.push({ verb: c.verb, this: c.this, form: c.form, reason: v.reason, detail: v.detail, fix: v.fix ?? null });
-    else keep.push(c);
+    if (current && v?.verdict === 'no') {
+      const { detail, facts } = worded(v, { form: c.form, args: c.args });
+      dropped.push({ verb: c.verb, this: c.this, form: c.form, reason: v.reason, detail, ...(facts ? { facts } : {}), fix: v.fix ?? null });
+    } else keep.push(c);
   });
   return { keep, dropped };
 }
