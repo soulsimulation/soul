@@ -221,7 +221,10 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
   let why = null;
   for (let tries = 0; tries < START_TRIES; tries++) {
     try {
-      return await request(rt.socket, req, ms);
+      // A process an earlier try started that answers only now (it listened, then was slow to answer its first
+      // request) was still started by this command: said so, as `Started`, not `Already running`.
+      const said = await request(rt.socket, req, ms);
+      return why ? { ...said, started: true } : said;
     } catch (e) {
       // A process already running that answers late is said as it is; one this command started counts as a try.
       if (tries > 0 && e.code === 'daemon-not-answering') { why = e; continue; }

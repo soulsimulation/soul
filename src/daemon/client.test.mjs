@@ -63,6 +63,25 @@ test('a start that says nothing twice and answers the third time succeeds', asyn
   assert.deepEqual([said.ok, said.soul, said.started, tries], [true, 's_third', true, 3]);
 });
 
+test('a daemon this command started that listens, then answers its first request late, is still said as started', async () => {
+  // soulsimulation/soul#346's windows run: the first answer came on the next try, and `started` was lost with it
+  const home = makeHome('late');
+  let starts = 0;
+  const startReady = async (h, soul) => {
+    starts++;
+    let first = true;
+    const server = createServer((c) => c.on('data', async () => {
+      if (first) { first = false; await sleep(400); }
+      if (!c.destroyed) c.end(JSON.stringify({ ok: true, soul }) + '\n');
+    }));
+    servers.push(server);
+    await new Promise((ok) => atSocket(runtimeOf(h, soul).socket, (p) => server.listen(p, ok)));
+    return { ready: true };
+  };
+  const said = await call(home, 's_late', { op: 'status' }, { startReady, ms: 200 });
+  assert.deepEqual([said.ok, said.soul, said.started, starts], [true, 's_late', true, 1]);
+});
+
 test('three silences: the command says which Soul is down and the last line of its log', async () => {
   const home = makeHome('silent', { s_quiet: { name: 'Quill' } });
   writeFileSync(runtimeOf(home, 's_quiet').log, '2026-12-07T10:00:00.000Z loading the library\n2026-12-07T10:00:01.000Z syncing the copy\n');
