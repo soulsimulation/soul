@@ -156,3 +156,15 @@ test('a Soul that does not join or is refused its body is named, and the rest st
   assert.equal(a.souls.filter((s) => s.dressed === true).length, 4);
   assert.match(a.say, /not ready: Bo \(wear\.unknown-preset\)/);
 });
+
+test('#8396 a sent change of look needs confirmation before the Soul is ready', async () => {
+  const { home, io } = rig();
+  io.dress = async (soul, req) => req.body === 'kweku'
+    ? { ok: true, stillRunning: true, sequence: 8 }
+    : { ok: true };
+  const cast = readCast('picnic', { world: LOCAL });
+  const a = await castUp({ home, cast, names: NAMES, io, every: 1 });
+  assert.equal(a.ok, false);
+  assert.deepEqual(a.souls.find((s) => s.name === 'Bo').dressed, { pending: true, sequence: 8 });
+  assert.match(a.say, /4 of 5 Souls ready.*Bo .*receipt 8 --wait/);
+});

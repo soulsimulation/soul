@@ -1240,7 +1240,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (asked.wait && req.op === 'carry') answer = await goOn(answer, ended);
       if (asked.wait && req.op === 'carry') answer = await putFromAdmitted(answer, req, async (r) => actEnd(ask, await ask(r, ms), { ms: actWaitMs(r), mail: false }));
       // 0.135 C: an offered crew is named once its node is in the copy, for the steps that follow.
-      if (req.op === 'carry' && req.do === 'offer' && answer?.ok && answer.before) Object.assign(answer, await newCrew(ask, answer.before));
+      if (req.op === 'carry' && req.do === 'offer' && answer?.ok && !answer.stillRunning && answer.before) Object.assign(answer, await newCrew(ask, answer.before));
       if (req.op === 'carry' && req.do !== 'open') await nextOf(ask, req, answer);
       // C14: a --now line is set once the command has answered, and its outcome added to the answer.
       if (asked.now !== undefined && answer && typeof answer === 'object') answer.now = await ask({ op: 'now', text: asked.now }, DAEMON_PATIENCE_MS);

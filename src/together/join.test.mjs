@@ -20,7 +20,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
-import { ARRIVE_M, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { ARRIVE_M, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -974,7 +974,7 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
   const firstFree = panelOf(MOD_FIRST);
   for (const place of [undefined, 'any']) assert.equal(joinPlan(firstFree.rows, { activity: panel, place }, firstFree.ctx()).role, 'listener', `${place ?? 'plain'}: a listener`);
   const heard = panelOf(MOD_FIRST, { 'eden:listener': [ada, bo] }, [], [[ada, benchL, 1], [bo, benchL, 2]]);
-  const refused = { code: 'seats-full', detail: `the listener places at the hall panel (${panel}) are full; a plain join never takes the moderator or speaker place; free: moderator, speaker (4): \`join ${panel} moderator\` or \`join ${panel} speaker\`` };
+  const refused = { code: 'seats-full', detail: `the listener places at the hall panel (${panel}) are full, held by Ada and Bo; a plain join never takes the moderator or speaker place; free: moderator, speaker (4): \`join ${panel} moderator\` or \`join ${panel} speaker\`` };
   for (const place of [undefined, 'any']) assert.deepEqual(joinPlan(heard.rows, { activity: panel, place }, heard.ctx()), refused);
   assert.equal(joinPlan(heard.rows, { activity: panel, place: 'moderator' }, heard.ctx()).form, 'moderate', 'asked by name, the moderator\'s form');
   assert.equal(lineOf(heard).match(/`join [^`]*`/g).join(), `\`join ${panel} moderator\`,\`join ${panel} speaker\``, 'no plain join on the line');
@@ -1033,7 +1033,7 @@ test('souls#6477 A1: a plain join at the chess table seats the first as white an
   const eve = id(46);
   both.rows.set(eve, { id: eve, name: 'Eve', kind: 'souls:body', soul: id(146), parent: ground, pos: [5e6, 0, 0] });
   assert.equal(joinPlan(both.rows, { activity: table }, both.ctx(eve, [id(146), eve])).detail,
-    `the white and black places at the chess table (${table}) are full; free: none; a place frees when its holder leaves: \`wait\`, then \`join ${table}\``);
+    `the white and black places at the chess table (${table}) are full, held by Ada and Me; free: none; a place frees when its holder leaves: \`wait\`, then \`join ${table}\``);
 });
 
 // souls#6488's rehearsal: two Souls joined the chess table with a plain `join` a second apart. The first walked to
@@ -1137,6 +1137,22 @@ test('souls#6477 A4: leave with no id leaves a dance floor, an offered dance, a 
   }
   const no = recorder((r) => (r.op === 'join' ? { ok: true, leave: crew, word: 'carry', send: { op: 'carry', do: 'leave', crew } } : { ok: false, code: 'x' }));
   assert.equal((await joinSteps(no.ask, { activity: crew, leave: true }, no.end)).note, `not left: the carry (${crew}) is as it was`);
+});
+
+test('#8392: the join answer names every place there, this Soul\'s own counted: the deck free with its command, then by its holder', async () => {
+  const floor = id(51), plan = { ok: true, thing: floor, word: 'dance floor', role: 'dancer', place: 'dancer', form: 'join_the_dance', act: [`join_the_dance:${floor}`, 'spot=on_the_floor'] };
+  const run = async (dj) => {
+    const p = { ...plan, places: [{ role: 'dj', most: 1, room: 1, held: dj }, { role: 'dancer', most: 120, room: 24, held: ['Bo'] }] };
+    const d = recorder((r) => (r.step === 'plan' ? p : { ok: true, phase: 'done', sequence: 3 }));
+    return { a: await joinSteps(d.ask, { activity: floor }, d.end), asked: d.asked };
+  };
+  const free = await run([]);
+  assert.equal(free.a.places, `dj: free (\`join ${floor} dj\`); dancer: 2 of 24`);
+  assert.equal(free.asked.length, 2, 'the plan and the join only: the places come with the plan');
+  assert.equal((await run(['Ada'])).a.places, 'dj: Ada; dancer: 2 of 24');
+  // a plan with no places (a thing with no roles, or an older daemon): nothing said
+  const d = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'done', sequence: 3 }));
+  assert.equal((await joinSteps(d.ask, { activity: floor }, d.end)).places, undefined);
 });
 
 test('souls#7120: after a join the client sends no act of its own for the role\'s part; the answer says the world keeps it, and when', async () => {
@@ -1399,6 +1415,25 @@ test('souls#6498: the in line says the filled places, the members and wait, or t
   const leaving = worldRunLine(rows, run, { mine, leaving: 14 });
   assert.match(leaving, /you are in it until the world lets you go at its next safe point: hold `wait`, or `receipt 14 --wait`$/);
   assert.doesNotMatch(leaving, /free|leave \S+`/, 'never free, and no second leave, while the first is pending');
+});
+
+test('souls#8395: filled places end the work, while a member still has its own leave', () => {
+  const wk = runs('assembly'), ctx = { kinds: wk, entryOf: (r) => (r ? wk[r.entry ?? r.kind] : null) };
+  const rows = rowsOf([buildRow([member])]), run = worldRunIn(rows, mine, ctx);
+  const card = { id: bay, status: 'built', filled: '8 of 8 places filled' };
+  const next = worldRunNext(run.row, { kinds: wk, card });
+  assert.match(next, /all places are filled.*still joined/);
+  assert.ok(next.includes(`\`leave ${crew}\``));
+  const line = worldRunLine(rows, run, { mine, kinds: wk, card });
+  assert.ok(line.includes(card.filled) && line.endsWith(next));
+  assert.doesNotMatch(line, /hold \`wait\`|you are free/);
+  const pending = worldRunLine(rows, run, { mine, kinds: wk, card, leaving: 14 });
+  assert.match(pending, /receipt 14 --wait/);
+  assert.ok(!pending.includes(`leave ${crew}`));
+  for (const other of [null, { ...card, status: undefined }, { ...card, id: ground }]) {
+    assert.equal(worldRunNext(run.row, { kinds: wk, card: other }), WORLD_RUN_NEXT);
+  }
+  assert.equal(worldRunNext(run.row, { kinds: runs('moves'), card }), WORLD_RUN_NEXT);
 });
 
 test('souls#6498: a leave is pending until its receipt: never said free before the world lets this Soul go', async () => {
@@ -1693,4 +1728,61 @@ test('#8306: holdsPlaceAt reads a held role at a thing, or membership of an acti
   assert.equal(holdsPlaceAt(rows, 'hall', ['b-third'], entryOf), false, 'no role there');
   assert.equal(holdsPlaceAt(rows, 'pair', [me], entryOf), true, 'a member');
   assert.equal(holdsPlaceAt(rows, 'gone', [me], entryOf), false, 'a thing not in the copy');
+});
+
+// #8373: a member is told when a move of its own opens at a thing where it holds a role, read from the copy and the
+// entry alone: the other place taken, the state its move needs come, the calendar item tied to the thing begun. Checked
+// on the see-saw and on the frisbee (three places, throws that need the disc at the thrower's place and a catcher there).
+test('#8373: the see-saw\'s and the frisbee\'s moves open from the entry\'s needs, once another member is there and its event has begun', async () => {
+  const { movesNow, movesHeld } = await import('./join.mjs');
+  const { moveNotes } = await import('./members.mjs');
+  const seesaw = entryAt('play/see_saw.json'), frisbee = entryAt('play/frisbee.json'), saw = id(91), disc = id(92);
+  const at = (e, tid, linked, fields) => { const { rows } = thingAt(e, tid, { linked }); rows.get(tid).fields = new Map(fields); return rows; };
+  const low = (end, riders) => at(seesaw, saw, { 'eden:rider': riders }, [[28, `eden:${end}`]]);
+  const forms = (rows, tid, e, as = mine, later) => movesNow(rows.get(tid), e, as, later ? { later } : {}).map((m) => m.form);
+  assert.deepEqual(forms(low('end_1', [me]), saw, seesaw), [], 'alone on a thing for two: nothing open yet');
+  assert.deepEqual(forms(low('end_1', [me, ada]), saw, seesaw), ['push_off_end_1'], 'the other end taken: the push its low end allows');
+  assert.deepEqual(forms(low('end_1', [me, ada]), saw, seesaw, [ada]), ['push_off_end_1'], 'and the other rider is told the same');
+  assert.deepEqual(forms(low('end_2', [me, ada]), saw, seesaw), ['push_off_end_2'], 'the other end down: the other push');
+  assert.deepEqual(forms(low('end_1', [me, ada]), saw, seesaw, mine, (k) => k === saw), [], 'its event starts later: nothing yet');
+  assert.deepEqual(forms(low('end_1', [ada, bo]), saw, seesaw), [], 'no role of mine there: none');
+  // the frisbee: the thrower holds the disc, a catcher stands at the end it throws to; the corner is nobody's
+  const field = (where, holders) => at(frisbee, disc, Object.fromEntries(Object.entries(holders).map(([k, v]) => [`eden:${k}`, [v]])), [[28, `eden:${where}`]]);
+  const two = { end_a: me, end_b: ada };
+  assert.deepEqual(forms(field('end_a', two), disc, frisbee), ['throw_from_end_a_to_end_b'], 'the disc at my end, a catcher at the other: the throw to it');
+  assert.deepEqual(forms(field('end_a', two), disc, frisbee, [ada]), [], 'the catcher waits for it');
+  assert.deepEqual(forms(field('end_b', two), disc, frisbee, [ada]), ['throw_from_end_b_to_end_a'], 'caught: its throw back');
+  assert.deepEqual(forms(field('end_b', { end_a: me, end_b: ada, corner: bo }), disc, frisbee, [ada]), ['throw_from_end_b_to_end_a', 'throw_from_end_b_to_corner'], 'the corner held too: both throws, in the entry\'s order');
+  // `your move` is told once a move opens, and again only for one newly open
+  const ctxOf = (rows) => ({ mine, entryOf: (r) => ({ 'eden:see_saw': seesaw, 'eden:frisbee': frisbee })[r.kind] ?? null });
+  const r1 = low('end_1', [me, ada]), m1 = movesHeld(r1, ctxOf(r1));
+  assert.deepEqual([...m1], [[saw, ['push_off_end_1']]]);
+  const n1 = moveNotes(r1, new Map(), m1);
+  assert.deepEqual(n1.map((n) => [n.what, n.thing, n.command]), [['your-move', saw, `act push_off_end_1:${saw}`]]);
+  assert.deepEqual(moveNotes(r1, m1, m1), [], 'still open: not told again');
+  const r2 = low('end_2', [me, ada]);
+  assert.deepEqual(moveNotes(r2, m1, movesHeld(r2, ctxOf(r2))).map((n) => n.command), [`act push_off_end_2:${saw}`], 'the see-saw moved: the next push');
+});
+
+test('#8373: a join where a move of its own is open names that move as its step; else it says it is woken with "your move"', async () => {
+  const { joinedAnswer, hasMoves } = await import('./join.mjs');
+  assert.equal(hasMoves(entryAt('play/see_saw.json'), 'rider'), true);
+  assert.equal(hasMoves(entryAt('play/see_saw.json'), 'nobody'), false);
+  const plan = { thing: id(91), word: 'see saw', role: 'rider', acts: ['push_off_end_1', 'push_off_end_2'] };
+  const askWith = (moves) => async (r) => (r.step === 'moves' ? { ok: true, moves, waits: true } : { ok: true });
+  const open = await joinedAnswer(askWith(['push_off_end_1']), {}, plan);
+  assert.equal(open.step, 'move');
+  assert.equal(open.move, `act push_off_end_1:${plan.thing}`);
+  assert.ok(open.next.includes(`a move of yours is open now: \`act push_off_end_1:${plan.thing}\``), open.next);
+  const none = await joinedAnswer(askWith([]), {}, plan);
+  assert.equal(none.step, 'wait');
+  assert.match(none.next, /it wakes you with "your move" when one opens/);
+});
+
+test('#8373: a see-saw with both ends held refuses a third by name, and says who holds them', () => {
+  const seesaw = opened(entryAt('play/see_saw.json')), saw = id(91);
+  const { rows, ctx } = thingAt(seesaw, saw, { linked: { 'eden:rider': [ada, bo] } });
+  const p = joinPlan(rows, { activity: saw }, ctx());
+  assert.equal(p.code, 'seats-full');
+  assert.match(p.detail, /are full, held by Ada and Bo;/);
 });

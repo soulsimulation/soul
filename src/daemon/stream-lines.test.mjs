@@ -139,6 +139,20 @@ test('souls#7921: a turn that came to this Soul is a member line with its comman
   assert.equal(unchargedWhy([l]), 'its turn in a game');
 });
 
+test('#8373: a move of this Soul\'s that opened is a member line with its command, which `next` hands once', async () => {
+  const { NextQueue } = await import('./next-queue.mjs');
+  const { unchargedWhy } = await import('../wake/turns.mjs');
+  const thing = `${'ab'.repeat(16)}-91`;
+  const l = lineOf({ kind: 'move', what: 'your-move', thing, name: 'see saw', moves: ['push_off_end_1'], command: `act push_off_end_1:${thing}`, note: 'your move' });
+  assert.deepEqual(l, { kind: 'member', what: 'your-move', activity: thing, name: 'see saw', moves: ['push_off_end_1'], untrusted: true, try: `your move: \`act push_off_end_1:${thing}\`` });
+  assert.equal(needsTurn(l), true);
+  const q = new NextQueue();
+  assert.equal(q.add(l, 0), true);
+  assert.equal(q.hand(1).length, 1);
+  assert.deepEqual(q.hand(2), [], 'handed once');
+  assert.equal(unchargedWhy([l]), 'its move at a thing it holds a place at');
+});
+
 test('soulsimulation/soulsimulation#8310: sit, rise, dance, then the sit\'s late act-end: the line says a newer act came after it', () => {
   // The acts this Soul sent, as the daemon keeps them: a sit (3), a rise (4), a word said (5, no act) and a dance (6).
   const sent = [{ sequence: 3, verbs: ['eden:sit'] }, { sequence: 4, verbs: ['eden:rise'] }, { sequence: 5, verbs: ['souls:say'], words: true }, { sequence: 6, verbs: ['eden:dance'] }];
@@ -156,4 +170,19 @@ test('soulsimulation/soulsimulation#8310: sit, rise, dance, then the sit\'s late
   assert.equal(early.newer, undefined);
   assert.deepEqual(markNewer(early, ctx.newer).newer, { sequence: 6, act: 'dance' });
   assert.equal(markNewer({ kind: 'mail', id: 'm_1' }, ctx.newer).newer, undefined);
+});
+
+test('#8395: a world-run child ending is news, unless the world directs a leave', async () => {
+  const { memberNotes } = await import('../together/members.mjs');
+  const { NextQueue } = await import('./next-queue.mjs');
+  const [ended] = memberNotes({ node: 'child', removed: ['child'], events: [{ name: 'souls:activity-left' }] }, []);
+  const ctx = { memberActivity: (id) => id === 'child' ? 'parent' : undefined };
+  assert.deepEqual(lineOf(ended, ctx),
+    { kind: 'member', what: 'ended', activity: 'child', parent_activity: 'parent', untrusted: true });
+  assert.equal(needsTurn(lineOf(ended, ctx)), false);
+  const queue = new NextQueue();
+  assert.equal(queue.add(lineOf(ended, ctx)), false);
+  assert.deepEqual(queue.hand(), []);
+  assert.equal(lineOf({ ...ended, activity: 'ordinary' }, ctx).try, 'tell your owner how it went, or end the turn');
+  assert.equal(lineOf({ ...ended, next: 'it is over' }, ctx).try, 'leave child');
 });

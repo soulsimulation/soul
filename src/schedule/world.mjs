@@ -225,6 +225,25 @@ export function calendarRow(item, { rows, me, clock, cal, nowMs }) {
   };
 }
 
+/** #8373: the places whose calendar item starts within the join-ahead window (`JOIN_AHEAD_MIN`, the time a Soul may
+ *  join it before it starts) and that have none on now: place id → the earliest such start, in real ms. A member's
+ *  moves at such a place open when its item starts; an item further off holds nothing back. */
+export function startsLater(copy, kinds, { rows, me, clock, nowMs = Date.now() }) {
+  const out = new Map(), on = new Set();
+  if (!clock) return out;
+  const cal = calendarOf(copy);
+  for (const i of calendarItems(copy, kinds)) {
+    const r = calendarRow(i, { rows, me, clock, cal, nowMs });
+    if (!r.placeId || i.start === null) continue;
+    if (r.phase === 'on') { on.add(r.placeId); continue; }
+    if (r.phase !== 'soon' || !(r.startsInMinutes <= JOIN_AHEAD_MIN)) continue;
+    const at = realDeadline(clock, i.start);
+    if (!out.has(r.placeId) || at < out.get(r.placeId)) out.set(r.placeId, at);
+  }
+  for (const p of on) out.delete(p);
+  return out;
+}
+
 /** souls#8136: how soon an event starts for its `join` to be `whatson`'s next command, in minutes: one who joins waits
  *  there until it starts. */
 export const JOIN_AHEAD_MIN = 15;
@@ -304,7 +323,7 @@ export function programmeBlock(item, parts, { led = new Set(), hours = 3 } = {})
  * it only `later` gives it as `joinAtStart` while the item has not started; one where this Soul holds a place already
  * says `joined`; any other row is as it was.
  */
-export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = new Set(), joins = () => null }) {
+export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = new Set(), joins = () => null, places = () => null }) {
   const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs }));
   const groupsOf = partsByProgramme(shown), inProgramme = new Set([...groupsOf.keys(), ...[...groupsOf.values()].flat().map((p) => p.id)]);
   const byId = new Map(shown.map((r) => [r.id, r]));
@@ -317,6 +336,9 @@ export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = n
     if (when === 'now') r.join = `join ${r.placeId}`;
     else if (when === 'held') r.joined = true;
     else if (when === 'later' && r.phase === 'soon') r.joinAtStart = `join ${r.placeId}`;
+    // #8392: the places there, a free one with its command
+    const open = r.placeId ? places(r.placeId) : null;
+    if (open) r.places = open;
   }
   // An activity whose lead role is held is on now, with or without an item: one row for each such thing no item on now
   // names as its place.

@@ -96,8 +96,10 @@ export function lineOf(e, ctx = {}) {
     // still holds its place (`ctx.holds`) as the line is handed over; already out, it is an end like any other
     case 'activity': {
       const out = e.over === true && ctx.holds?.(e.activity) === false, what = out ? 'ended' : e.what, leave = e.over === true ? !out : Boolean(e.next);
-      return { kind: 'member', what, activity: e.activity, ...(e.who ? { who: e.who } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}), untrusted: true,
-        ...(what === 'ended' || what === 'expired' || what === 'not-released' ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
+      const parent = ctx.memberActivity?.(e.activity);
+      // A world-run child can finish while its parent keeps working. Its end is news, unless the world gives a command.
+      return { kind: 'member', what, activity: e.activity, ...(parent ? { parent_activity: parent } : {}), ...(e.who ? { who: e.who } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}), untrusted: true,
+        ...((parent === undefined || leave) && (what === 'ended' || what === 'expired' || what === 'not-released') ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
     }
     // souls#7976: the lead of a thing this Soul holds a role at began it (a talk's speaker took the lectern) or acted on it
     case 'lead': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), lead: e.role, untrusted: true,
@@ -106,6 +108,10 @@ export function lineOf(e, ctx = {}) {
     case 'turn': return { kind: 'member', what: 'your-turn', activity: e.thing, ...(e.name ? { name: e.name } : {}), ...(e.role ? { role: e.role } : {}),
       ...(e.yours ? { yours: e.yours } : {}), note: 'your turn', untrusted: true,
       ...TRY(e.yours ? 'your turn: send one of yours now (the commands are in yours)' : `your turn: \`look\`, then send your move at ${e.thing}`) };
+    // #8373: a move of this Soul's opened at a thing it holds a role at (the other place taken, its event begun, the
+    // state its move needs come): the move's command, as a word said to it
+    case 'move': return { kind: 'member', what: 'your-move', activity: e.thing, ...(e.name ? { name: e.name } : {}), moves: e.moves, untrusted: true,
+      ...TRY(`your move: \`${e.command}\``) };
     default:
       if (!OFFERS.has(e.kind)) return null;
       return { kind: 'invite', what: e.what, word: e.touch ?? e.word ?? e.kind, ...(e.from ? { from: e.from } : {}), ...(e.offer ? { offer: e.offer } : {}),

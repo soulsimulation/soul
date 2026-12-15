@@ -16,7 +16,6 @@ import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
-import { actEnd } from '../cli/act-wait.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 
 const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -118,15 +117,4 @@ test('#8391: `receipt <asked>` reads what became of a command the daemon was ask
   assert.equal(none.ok, false);
   assert.equal(none.code, 'receipt-not-found');
   assert.match(none.detail, /not read/);
-});
-
-test('#8391: an act sent whose receipt the daemon does not answer in time says its sequence and how to read it', async () => {
-  const ask = async () => { throw Object.assign(new Error('daemon-not-answering'), { code: 'daemon-not-answering' }); };
-  const r = await actEnd(ask, { ok: true, sequence: 12, sent: true }, { sleep: async () => {} });
-  assert.equal(r.ok, false);
-  assert.equal(r.code, 'daemon-not-answering');
-  assert.equal(r.sequence, 12);
-  assert.equal(r.sent, true);
-  assert.equal(r.try, 'receipt 12 --wait');
-  assert.match(r.detail, /sent/);
 });

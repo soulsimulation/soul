@@ -277,6 +277,8 @@ export const RESERVES = 'souls:reserves';
 export const F_WAITS = 147;
 /** A crew activity's field (#5373, T3 of #5269): its goal, `[bay id, slot number]`. */
 export const F_GOAL = 148;
+// worldd::steps::F_MEMBER_ACTIVITY, set on each crew the world creates for a build.
+const F_MEMBER_ACTIVITY = 158;
 /** A crew activity's field (#5412, T3b of #5269): the load its goal names before the crew holds one, `[load id]`. */
 export const F_LOAD = 149;
 /** An assembly's field (sim `structure::F_BRACED`, E209): its filled places whose standing parts are braced now. */
@@ -338,6 +340,10 @@ export function definedNames(copy, read = (h) => { const bytes = copy.record(h);
   return out;
 }
 
+// #8395: the two optional ids used for world-run membership guidance are never printed as row data.
+const activityId = (v) => Array.isArray(v) && v.length === 2 && v[0] instanceof Uint8Array
+  && v[0].length === 16 && (typeof v[1] === 'number' || typeof v[1] === 'bigint');
+
 /** An activity node's (`replica::activity`, a `<kind>_activity`, a conversation, a give) members and whether it has
  *  started, as its fields hold them (2: 1 proposed, 2 started; 4: [[role, body, soul, link, intent], ...]):
  *  `{members: [{role, body, soul}], started}`, or nothing for any other node. */
@@ -345,7 +351,12 @@ function membersAt(kind, fields) {
   if (!/_activity$|^souls:(conversation|give)$/.test(kind)) return {};
   const ms = fields.get(4) ?? fields.get(4n), state = Number(fields.get(2) ?? fields.get(2n));
   if (!Array.isArray(ms) || !ms.every((m) => Array.isArray(m) && m.length === 5 && typeof m[0] === 'string')) return {};
-  return { members: ms.map(([role, body, soul]) => ({ role, body: idText(body), soul: idText(soul) })), started: state === 2 };
+  const members = ms.map(([role, body, soul, , intent]) => {
+    const member = { role, body: idText(body), soul: idText(soul) };
+    if (activityId(intent)) Object.defineProperty(member, 'intent', { value: idText(intent) });
+    return member;
+  });
+  return { members, started: state === 2 };
 }
 
 /**
@@ -567,6 +578,8 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   if (Array.isArray(goal) && goal.length === 2) Object.defineProperty(row, 'goal', { value: { bay: idText(goal[0]), slot: Number(goal[1]) } });
   // #5412: the load a crew's goal names (sim `carry::F_LOAD`), before it holds one (not enumerable)
   if (Array.isArray(load) && load.length === 1) Object.defineProperty(row, 'load', { value: idText(load[0]) });
+  const memberActivity = members.members ? num(F_MEMBER_ACTIVITY) : null;
+  if (activityId(memberActivity)) Object.defineProperty(row, 'memberActivity', { value: idText(memberActivity) });
   // E303: an assembly's braced places (sim `structure::F_BRACED`), by number (not enumerable); absent: not stated
   const braced = num(F_BRACED);
   if (Array.isArray(braced)) Object.defineProperty(row, 'braced', { value: new Set(braced.map(Number)) });

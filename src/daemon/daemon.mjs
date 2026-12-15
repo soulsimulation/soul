@@ -214,12 +214,12 @@ import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
-import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
+import { MEMBER_EVENTS, doingLines, memberNotes, moveNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
-import { calendarItems, calendarOf, calendarRow, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
+import { calendarItems, calendarOf, calendarRow, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
@@ -512,7 +512,7 @@ function endLine(req, sequence) {
 }
 // souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
 const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
-const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow });
+const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow, memberActivity: (id) => activityParents.get(id) });
 /** soulsimulation/soulsimulation#8310: the newest act this Soul sent after act `s` (a word said is none). */
 const newer = (s) => newerActOf(receipts.values(), s);
 /** #8306: whether this Soul holds a place at `id` now, as the copy has it; undefined while the copy has no body of its. */
@@ -664,7 +664,11 @@ function receiptSent(sequence, ranked, { target, replaces, words }) {
   // answers say it pending until the world lets this Soul go
   if (ranked.includes('activity:leave') && target) {
     const rows = rowsOf(copy), row = rows.get(String(target));
-    if (row && worldRunOf(rows, row, runCtx())) Object.defineProperty(receipts.get(sequence), 'runLeave', { value: true });
+    if (row && worldRunOf(rows, row, runCtx())) {
+      // A later join of this same activity has its own intent. A leave only answers the earlier membership.
+      const join = row.members.find((m) => m.soul === ME)?.intent;
+      Object.defineProperties(receipts.get(sequence), { runLeave: { value: true }, runJoin: { value: join } });
+    }
   }
   entriesAt.set(sequence, keeper.entrySeq); // 0.133: the newest entry seen when it went; its own entries come after it
   if (receipts.size > RECEIPTS_KEPT) { const old = receipts.keys().next().value; receipts.delete(old); entriesAt.delete(old); }
@@ -1662,18 +1666,42 @@ let myGatherings = new Map();
 function turnsSeen() {
   turnsVersion = copyAt();
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
+  // #8395: a later sync can remove a crew before its addressed end arrives.
+  keepKinds(rows);
   const roles = roleTurnsHeld(rows, { mine, entryOf });
   const now = new Set([...turnsHeld(rows, { mine, entryOf }), ...roles.keys()]);
   const info = new Map([...roles].map(([id, t]) => [id, { role: t.role, ...(actsText(t.acts, id) ? { yours: actsText(t.acts, id) } : {}) }]));
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
+  // #8373: a move of its own opened where this Soul holds a role: the other place taken, the state its move needs come,
+  // or the calendar item tied to that thing begun (read again at the first start to come)
+  // (the calendar is read only where a move is open, so a copy with none costs nothing more)
+  const open = movesHeld(rows, { mine, entryOf }), soon = open.size ? calendarSoon(rows, kinds) : new Map();
+  const moves = soon.size ? new Map([...open].filter(([id]) => !soon.has(id))) : open;
+  for (const n of moveNotes(rows, myMoves, moves)) note(n);
+  myMoves = moves;
+  movesAtStart(soon);
   // souls#7976: a thing this Soul holds a role at began (its lead role came to be held), showed something, or stopped
   const leads = leadsWatched(rows, { mine, entryOf });
   for (const n of leadNotes(rows, myLeads, leads)) note(n);
   myLeads = leads;
   myGatherings = gatheringsOf(rows, { mine, entryOf });
 }
+/** #8373: the moves open to this Soul, as `turnsSeen` last read them (id → [form]). */
+let myMoves = new Map(), movesDue = null;
+/** #8373: the places of the calendar items that start later, by id → the item's start, in real ms. */
+const calendarSoon = (rows, kinds) => startsLater(copy, kinds, { rows, me: ME, clock: clockOf(copy) });
+/** #8373: the copy is read again for moves once the first of those items starts (a start is no change to the copy). */
+function movesAtStart(soon) {
+  if (movesDue) { clearTimeout(movesDue); movesDue = null; }
+  const first = Math.min(...soon.values());
+  if (!Number.isFinite(first)) return;
+  const fire = () => { if (syncing) { movesDue = setTimeout(fire, MOVES_AFTER_START_MS); movesDue.unref?.(); return; } movesDue = null; turnsSeen(); };
+  movesDue = setTimeout(fire, Math.max(0, first - Date.now()) + MOVES_AFTER_START_MS);
+  movesDue.unref?.();
+}
+const MOVES_AFTER_START_MS = 500;
 /** souls#7921: a change the stream applied to the copy is read for turns a moment after it, once for a burst of them. */
 function turnsSoon() {
   if (turnsDue) return;
@@ -1687,12 +1715,19 @@ const named = (rows, hs) => hs.map((e) => ({ ...e, ...(rows.get(e.from)?.name ? 
 /** This Soul's ids in the copy: its Soul's, and its body's once born (a joined body is minted, not the Soul's id). */
 const mineIn = (rows) => [ME, ...[...rows.values()].filter((r) => r.soul === ME && r.id !== ME).map((r) => r.id)];
 /** 0.135: the kinds of the activities seen in the copy, by id, so an event of one gone since is still named. */
-const activityKinds = new Map(), ACTIVITY_KINDS_KEPT = 500;
+const activityKinds = new Map(), activityParents = new Map(), ACTIVITY_KINDS_KEPT = 500;
 function keepKinds(rows) {
   for (const r of rows.values()) {
-    if (!r.members || activityKinds.has(r.id)) continue;
+    if (!r.members) continue;
+    // #8395: the child's goal can be cleared and its node removed before its end is read.
+    if (r.memberActivity) activityParents.set(r.id, r.memberActivity);
+    if (activityKinds.has(r.id)) continue;
     activityKinds.set(r.id, r.kind);
-    if (activityKinds.size > ACTIVITY_KINDS_KEPT) activityKinds.delete(activityKinds.keys().next().value);
+    if (activityKinds.size > ACTIVITY_KINDS_KEPT) {
+      const oldest = activityKinds.keys().next().value;
+      activityKinds.delete(oldest);
+      activityParents.delete(oldest);
+    }
   }
 }
 /** An entry's answers are noted once, however it came (addressed, and as a body's entry near this Soul). */
@@ -1708,7 +1743,10 @@ function notedEntry(sequence) {
 function shownOf(rows, e) {
   if (e.kind === 'heard') return named(rows, [e])[0];
   keepKinds(rows);
-  const shownE = shownEvent(rows, e, { mine: mineIn(rows), kinds: activityKinds });
+  const parent = e.kind === 'activity' ? activityParents.get(e.activity) : undefined;
+  const mine = mineIn(rows), run = e.kind === 'activity' && worldRunIn(rows, mine, runCtx());
+  const inRun = run && (e.activity === run.row.id || parent === run.row.id);
+  const shownE = shownEvent(rows, e, { mine, kinds: activityKinds, worldSteps: parent !== undefined || inRun });
   // #5375: a member event's one next command: `wait` for one who does not lead, the take for a crew's opener once
   // every hand is in.
   if (e.kind === 'activity' && shownE.activity) {
@@ -1718,12 +1756,15 @@ function shownOf(rows, e) {
     const told = shownE.next ?? (shownE.over && holdsNow(shownE.activity) !== false ? `it is over and you still hold your place: \`leave ${shownE.activity}\`` : undefined), because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
     if (typeof because === 'string') shownE.because = because;
     // souls#6498: in an activity the world runs, its events and those of the crews it forms for its steps leave one
-    // command, `wait`: the world takes, carries and lets go of each part, never this Soul's own take or leave
-    const run = worldRunIn(rows, mineIn(rows), runCtx());
-    if (run && (shownE.activity === run.row.id || isCrew(rows.get(shownE.activity)?.kind))) {
-      if (told) return shownE;
-      return { ...shownE, next: `you are in ${run.row.id}: ${WORLD_RUN_NEXT}` };
+    // command for the parent. A child ending does not say that every place is filled.
+    if (parent !== undefined) shownE.parent_activity = parent;
+    if (inRun) {
+      const leaving = runLeaving(run.row);
+      if (told || leaving?.done) return shownE;
+      const next = worldRunNext(run.row, { kinds, card: runCard(rows, run.assembly, kinds), leaving: leaving?.sequence ?? null });
+      return { ...shownE, next: `you are in ${run.row.id}: ${next}` };
     }
+    if (parent !== undefined && !told) return shownE;
     let next = told ?? memberNext(rows, shownE.activity, e.what, { mine: mineIn(rows), opened: (id) => state.opened?.[id] ?? rows.get(id)?.load ?? null, entryOf: (r) => (r ? kinds[r.entry ?? r.kind] : null), kinds });
     // #5377: this Soul now leads a crew that holds nothing and whose goal slot is filled (its opener left, another
     // crew seated the part): nothing is left for it, and the one command is to leave
@@ -1866,18 +1907,31 @@ function runAssemblies(rows) {
   const ctx = runCtx();
   return new Set([...rows.values()].map((r) => worldRunOf(rows, r, ctx)?.assembly?.id).filter(Boolean));
 }
+// A receipt can arrive before the copy drops this membership (events --since and pending read it as held).
+function runLeaving(row) {
+  const leave = [...receipts.values()].findLast((r) => r.runLeave && r.target === row.id);
+  if (!leave) return null;
+  if (leave.runJoin && row.members.some((m) => m.soul === ME && m.intent && m.intent !== leave.runJoin)) return null;
+  const status = leaveStatus(leave).leave;
+  return status === 'refused' ? null : { done: status === 'done', sequence: leave.sequence };
+}
+// The same slot numbers used by assemblyLook, already on the current rows. Avoid walking the copy
+// again for every member event. A vanished child is never evidence of a completed build.
+function runCard(rows, row, kinds) {
+  return row ? assemblyLook(rows, row, kinds[row.entry ?? row.kind], { slotOf: (id) => rows.get(id)?.slot ?? null, kinds }) : null;
+}
 /** The brief's `in` lines (`doingLines`). souls#6498: in an activity the world runs, its one line (`worldRunLine`: its
  *  filled places, members, and `wait`, or its leave pending until the world answers it) in place of its own and of
  *  the crews the world forms for its steps. */
 function doingOf(rows) {
   const mine = mineIn(rows), run = worldRunIn(rows, mine, runCtx());
   if (!run) return doingLines(rows, mine);
-  const poses = posesOf(copy), kinds = heldKinds(), slotOf = (id) => poses.get(id)?.slot ?? null;
-  const filled = run.assembly ? assemblyLook(rows, run.assembly, kinds[run.assembly.entry ?? run.assembly.kind], { slotOf, kinds })?.filled ?? null : null;
-  const leave = [...receipts.values()].findLast((r) => r.runLeave && r.target === run.row.id);
-  const leaving = leave && leaveStatus(leave).leave === 'pending' ? leave.sequence : null;
-  const rest = new Map([...rows].filter(([id, r]) => id !== run.row.id && !(isCrew(r.kind) && r.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)))));
-  return [worldRunLine(rows, run, { mine, filled, leaving }), ...doingLines(rest, mine)];
+  const kinds = heldKinds(), card = runCard(rows, run.assembly, kinds);
+  const leave = runLeaving(run.row);
+  const rest = new Map([...rows].filter(([id, r]) => id !== run.row.id && (r.memberActivity ?? activityParents.get(id)) !== run.row.id));
+  const lines = doingLines(rest, mine);
+  if (!leave?.done) lines.unshift(worldRunLine(rows, run, { mine, card, kinds, leaving: leave?.sequence ?? null }));
+  return lines;
 }
 /** #5375: `look`'s `to_join` (`../together/join.mjs`): each open activity near this Soul and each wanted step, a line
  *  each ending in its command. */
@@ -2458,8 +2512,10 @@ async function answer(req, conn = null) {
       const fill = card ? fillableLines(rows, row, meNow(rows).metres) : [];
       // souls#6498: an activity the world runs on it: its members and its one join
       const run = card && [...rows.values()].find((r) => worldRunOf(rows, r, runCtx())?.assembly?.id === row.id);
-      const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mineIn(rows)), body: m.body, role: m.role })),
-        ...(run.members.some((m) => mineIn(rows).includes(m.body) || mineIn(rows).includes(m.soul)) ? { next: WORLD_RUN_NEXT } : { join: `join ${run.id}` }) } : null;
+      const mine = mineIn(rows), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
+      const leave = joined && runLeaving(run);
+      const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
+        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }) }) } : null;
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookExtra = req.away ? awayControl.brief(req.away) : inboxNews(), lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0);
