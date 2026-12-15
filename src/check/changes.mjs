@@ -51,32 +51,38 @@ export function timersOf(held, id, now) {
 }
 
 /**
- * When a ride's trip ends, world µs, from its seats' courses `courses` (field 88 as decoded: seat → course) at `now`:
- * each seat stopped now counts as now, else its next stop; the latest of them. Null with no course or no stop in view.
+ * When a ride's trip ends, world µs, from its seats' courses `courses` (field 88 as decoded: seat → course) at `now`,
+ * as the world finds it (`sim::slots::trip_ends_at`): the first time after `now` that every seat stands still together,
+ * after one has moved. Every seat standing now is a trip not yet set off (one just ended has its under way set back
+ * within a tick): the next sets off as the first seat leaves, and ends when every seat stands again
+ * (soulsimulation/soulsimulation#8184: a ride under way at its stop read as ending now, again and again). A seat that
+ * stops first may leave again before another arrives, so the time is when all stand at once. Null with no course, or
+ * no departure or end in view.
  */
 export function tripEndsAt(courses, { courseAt, now }) {
   const all = courses instanceof Map ? [...courses.values()] : [];
   if (!all.length || typeof courseAt !== 'function' || !Number.isFinite(now)) return null;
-  let end = now;
-  for (const c of all) {
-    let field;
-    try { field = encodeCourse(c); } catch { return null; }
-    const still = (t) => { try { const v = courseAt(field, BigInt(Math.floor(t))); return Number(v[3]) === 0 && Number(v[4]) === 0 && Number(v[5]) === 0; } catch { return null; } };
-    const here = still(now);
-    if (here === null) return null;
-    if (here) continue;
-    let at = null;
-    for (let t = now + STEP_US; t <= now + LOOK_US; t += STEP_US) {
-      if (!still(t)) continue;
+  const fields = [];
+  for (const c of all) { try { fields.push(encodeCourse(c)); } catch { return null; } }
+  const stillOne = (field, t) => { try { const v = courseAt(field, BigInt(Math.floor(t))); return Number(v[3]) === 0 && Number(v[4]) === 0 && Number(v[5]) === 0; } catch { return null; } };
+  // every seat still at `t` (true), one moving (false), or a course that cannot be read (null)
+  const allStill = (t) => { for (const f of fields) { const s = stillOne(f, t); if (s !== true) return s; } return true; };
+  // the first time in (from, from + LOOK_US] that `want(allStill(t))` holds, to 0.1 s; null past it
+  const first = (from, want) => {
+    for (let t = from + STEP_US; t <= from + LOOK_US; t += STEP_US) {
+      const s = allStill(t);
+      if (s === null) return null;
+      if (!want(s)) continue;
       let lo = t - STEP_US, hi = t;
-      while (hi - lo > 100_000) { const mid = Math.floor((lo + hi) / 2); if (still(mid)) hi = mid; else lo = mid; }
-      at = hi;
-      break;
+      while (hi - lo > 100_000) { const mid = Math.floor((lo + hi) / 2); if (want(allStill(mid))) hi = mid; else lo = mid; }
+      return hi;
     }
-    if (at === null) return null;
-    end = Math.max(end, at);
-  }
-  return end;
+    return null;
+  };
+  const here = allStill(now);
+  if (here === null) return null;
+  const off = here ? first(now, (s) => s === false) : now;
+  return off === null ? null : first(off, (s) => s === true);
 }
 
 /** `state` with what the world publishes of when node `id` next changes: its timers and, for a ride, its trip end. */

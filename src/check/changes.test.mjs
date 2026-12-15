@@ -92,15 +92,24 @@ test('#8184: the stream\'s timer records set and clear a thing\'s timers; one lo
   assert.equal(held.size, 0, 'an entry with no timer records changes none');
 });
 
-test('#8184: a ride\'s trip ends when its last moving seat next stands still', () => {
+test('#8184: a ride\'s trip ends when every seat next stands still together, after one has moved', () => {
   // A seat course still from 20 s on, another from 50 s on (`courseAt` gives a velocity in places 3 to 5).
   const courseAt = (field, t) => { const stillFrom = field.length > 3 ? 50e6 : 20e6; const v = Number(t) - NOW >= stillFrom ? 0 : 1; return [0, 0, 0, v, 0, 0]; };
   const courses = new Map([[1, [1]], [2, [1, 2, 3, 4]]]);
   const at = tripEndsAt(courses, { courseAt, now: NOW });
   assert.ok(Math.abs(at - (NOW + 50e6)) <= 100_000, String(at - NOW));
-  assert.equal(tripEndsAt(new Map([[1, [1]]]), { courseAt: () => [0, 0, 0, 0, 0, 0], now: NOW }), NOW, 'every seat stands still: it ends now');
+  assert.equal(tripEndsAt(new Map([[1, [1]]]), { courseAt: () => [0, 0, 0, 0, 0, 0], now: NOW }), null, 'every seat stands and none ever leaves: no end in view');
   assert.equal(tripEndsAt(null, { courseAt, now: NOW }), null);
   assert.equal(tripEndsAt(courses, { courseAt: () => [0, 0, 0, 1, 0, 0], now: NOW }), null, 'no stop in view');
+  // soulsimulation/soulsimulation#8184: under way and standing at its stop (a carousel, a locomotive between trips):
+  // not an end now, again and again, but the next trip's: off at 30 s, every seat back at 90 s
+  const waiting = (field, t) => { const s = (Number(t) - NOW) / 1e6, v = s > 30 && s < (field.length > 3 ? 90 : 75) ? 1 : 0; return [0, 0, 0, v, 0, 0]; };
+  const next = tripEndsAt(courses, { courseAt: waiting, now: NOW });
+  assert.ok(Math.abs(next - (NOW + 90e6)) <= 100_000, String(next - NOW));
+  // a seat that stands first and leaves again before the other arrives: the end is when both stand at once
+  const outOfStep = (field, t) => { const s = (Number(t) - NOW) / 1e6, v = field.length > 3 ? (s < 50 ? 1 : 0) : (s < 20 || (s > 40 && s < 70) ? 1 : 0); return [0, 0, 0, v, 0, 0]; };
+  const both = tripEndsAt(courses, { courseAt: outOfStep, now: NOW });
+  assert.ok(Math.abs(both - (NOW + 70e6)) <= 100_000, String(both - NOW));
 });
 
 test('#8184: the try waits only for a change that meets the need, from R2\'s detail or the world\'s words', () => {
