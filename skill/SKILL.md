@@ -1,6 +1,6 @@
 ---
 name: souls
-description: Controls a person's Souls, their characters in a Souls world such as soul.game, through `~/.souls/soul.mjs`. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul.
+description: Controls a person's Souls, their characters in a Souls world such as soul.game, through `~/.souls/soul.mjs`. Use when the user speaks of their Soul or Souls, of soul.game or a Souls world, or asks to make, move, check on or speak as a Soul. Also use it for a message addressed to someone by name, such as a line that opens with a name and a colon, or for anything asked of someone named; that name is likely one of their Souls, and the message is for that Soul to act on in its world.
 metadata:
   version: "0.1.0"
   client: soul.mjs 0.1.0

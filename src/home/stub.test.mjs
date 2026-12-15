@@ -27,8 +27,9 @@ function person() {
 const none = async () => { throw Object.assign(new Error('offline'), { code: 'ECONNREFUSED' }); };
 
 test('the stub never changes: its bytes are held here, under 600, naming no version and one command', () => {
-  // souls#7915 changed it once, on purpose: a line addressed to a Soul by name; souls#8099 its one path, `~/.souls`
-  assert.equal(createHash('sha256').update(STUB).digest('hex'), '1e20e5c8bb4516b125e290e207838d671ce9d353fa1aa93c5ce084d486bea355',
+  // souls#7915 changed it once, on purpose: a line addressed to a Soul by name; souls#8099 its one path, `~/.souls`;
+  // soulsimulation/soulsimulation#8359 anything asked of a named Soul
+  assert.equal(createHash('sha256').update(STUB).digest('hex'), 'eda18719bebde38bed25a84dfd1c4a5a0cd1af9af9783b3e7a8593772590e650',
     'the stub is fixed for every release: an app\'s folder is never upgraded (souls#7176)');
   assert.ok(Buffer.byteLength(STUB) < 600, `${Buffer.byteLength(STUB)} bytes`);
   assert.match(STUB, /^---\nname: souls\ndescription: [^\n]+\n---\n/);
@@ -207,7 +208,8 @@ test('`skill remove` also takes the stub from Claude Code\'s other folder, so a 
 test('souls#8099: a stub that still runs ~/souls/soul.mjs is named by doctor, kept by an upgrade, and replaced by `skill install`', async () => {
   const { me, home, files } = person();
   // the stubs as the client wrote them before ~/.souls, byte for byte
-  const before = [STUB, STUB.replace(/ Also use it for a message[^\n]+/, '')].map((t) => t.replace('node ~/.souls/soul.mjs', 'node ~/souls/soul.mjs'));
+  const named = STUB.replace('a colon, or for anything asked of someone named;', 'a colon;'); // the stub before #8359
+  const before = [named, named.replace(/ Also use it for a message[^\n]+/, '')].map((t) => t.replace('node ~/.souls/soul.mjs', 'node ~/souls/soul.mjs'));
   assert.deepEqual(before.map((t) => createHash('sha256').update(t).digest('hex')),
     ['cb8bd1cf5320fe46c06047d99f79fc7dd74b662acb049cc7a8f63934d09c02e5', 'df998b3f9c1e639e227d1745c18bf1a95a13e83a7708827f08962162f6cc048f']);
   files.forEach((f, k) => { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, before[k]); });
@@ -230,4 +232,15 @@ test('souls#8099: on Windows the home is ~/.souls whatever the case of its lette
   assert.equal(isTheHome('/Users/Ann/.Souls', '/users/ann', 'linux'), false);
   assert.equal(isTheHome('/users/ann/.souls', '/users/ann', 'linux'), true);
   assert.equal(isTheHome('/users/ann/souls/.souls', '/users/ann', 'win32'), false);
+});
+
+test('soulsimulation/soulsimulation#8359: the stub as it was before it named anything asked of a named Soul is held as the stub, and `skill install` writes the current one over it', () => {
+  const { me, home, files } = person();
+  const named = STUB.replace('a colon, or for anything asked of someone named;', 'a colon;');
+  assert.notEqual(named, STUB);
+  assert.equal(createHash('sha256').update(named).digest('hex'), '1e20e5c8bb4516b125e290e207838d671ce9d353fa1aa93c5ce084d486bea355', 'byte for byte the stub before');
+  files.forEach((f) => { mkdirSync(join(f, '..'), { recursive: true }); writeFileSync(f, named); });
+  assert.ok(files.every(holdsStub), 'an upgrade leaves it, as it leaves the stub');
+  skillCommand(home, ['install'], { homedir: me, env: {} });
+  assert.ok(files.every((f) => readFileSync(f, 'utf8') === STUB));
 });
