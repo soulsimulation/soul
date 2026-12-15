@@ -106,6 +106,10 @@ export function lineOf(e, ctx = {}) {
     case 'turn': return { kind: 'member', what: 'your-turn', activity: e.thing, ...(e.name ? { name: e.name } : {}), ...(e.role ? { role: e.role } : {}),
       ...(e.yours ? { yours: e.yours } : {}), note: 'your turn', untrusted: true,
       ...TRY(e.yours ? 'your turn: send one of yours now (the commands are in yours)' : `your turn: \`look\`, then send your move at ${e.thing}`) };
+    // #8373: a move of this Soul's opened at a thing it holds a role at (the other place taken, its event begun, the
+    // state its move needs come): the move's command, as a word said to it
+    case 'move': return { kind: 'member', what: 'your-move', activity: e.thing, ...(e.name ? { name: e.name } : {}), moves: e.moves, untrusted: true,
+      ...TRY(`your move: \`${e.command}\``) };
     default:
       if (!OFFERS.has(e.kind)) return null;
       return { kind: 'invite', what: e.what, word: e.touch ?? e.word ?? e.kind, ...(e.from ? { from: e.from } : {}), ...(e.offer ? { offer: e.offer } : {}),

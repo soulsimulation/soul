@@ -7,7 +7,8 @@ import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
-import { ARRIVE_M, fieldIs, fillsLast, gatheringHere, joinPlan, joinsIn, requiredRoles, roleThingsNear, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
+import { ARRIVE_M, fieldIs, fillsLast, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, requiredRoles, roleThingsNear, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
+import { startsLater } from '../schedule/world.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { stateOf } from '../check/state.mjs';
@@ -220,6 +221,12 @@ export async function joinActivity(req) {
   if (req.step === 'turn') {
     const now = row ? turnsNow(row, entryOf(row)) : [];
     return closing({ ok: true, mine: now.some((t) => t.role === req.role && t.held.some((b) => mine.includes(b))), now: now.map((t) => t.role), ...(row && sidesHeld(row, entryOf(row)) ? { held: true } : {}) }, null, { age });
+  }
+  // #8373: the moves open to this Soul at a thing where it holds a role now (`movesNow`), its calendar item considered
+  if (req.step === 'moves') {
+    const later = startsLater(copy, kinds, { rows, me: ME, clock: clockOf(copy) });
+    const moves = row ? movesNow(row, entryOf(row), mine, { later: (id) => later.has(id) }).map((m) => m.form) : [];
+    return closing({ ok: true, moves, ...(row && req.role && hasMoves(entryOf(row), req.role) ? { waits: true } : {}) }, null, { age });
   }
   // souls#7916: the gathering nearest this Soul within ARRIVE_M (a walk's answer names its next step from it), or null
   if (req.step === 'here') return closing({ ok: true, near: nearbyGathering(rows, kinds, posesOf(copy), mine) }, null, { age });

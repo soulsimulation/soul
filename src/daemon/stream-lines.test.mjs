@@ -139,6 +139,20 @@ test('souls#7921: a turn that came to this Soul is a member line with its comman
   assert.equal(unchargedWhy([l]), 'its turn in a game');
 });
 
+test('#8373: a move of this Soul\'s that opened is a member line with its command, which `next` hands once', async () => {
+  const { NextQueue } = await import('./next-queue.mjs');
+  const { unchargedWhy } = await import('../wake/turns.mjs');
+  const thing = `${'ab'.repeat(16)}-91`;
+  const l = lineOf({ kind: 'move', what: 'your-move', thing, name: 'see saw', moves: ['push_off_end_1'], command: `act push_off_end_1:${thing}`, note: 'your move' });
+  assert.deepEqual(l, { kind: 'member', what: 'your-move', activity: thing, name: 'see saw', moves: ['push_off_end_1'], untrusted: true, try: `your move: \`act push_off_end_1:${thing}\`` });
+  assert.equal(needsTurn(l), true);
+  const q = new NextQueue();
+  assert.equal(q.add(l, 0), true);
+  assert.equal(q.hand(1).length, 1);
+  assert.deepEqual(q.hand(2), [], 'handed once');
+  assert.equal(unchargedWhy([l]), 'its move at a thing it holds a place at');
+});
+
 test('soulsimulation/soulsimulation#8310: sit, rise, dance, then the sit\'s late act-end: the line says a newer act came after it', () => {
   // The acts this Soul sent, as the daemon keeps them: a sit (3), a rise (4), a word said (5, no act) and a dance (6).
   const sent = [{ sequence: 3, verbs: ['eden:sit'] }, { sequence: 4, verbs: ['eden:rise'] }, { sequence: 5, verbs: ['souls:say'], words: true }, { sequence: 6, verbs: ['eden:dance'] }];

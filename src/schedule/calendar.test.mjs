@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { publicWordsOf, rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { joinsIn } from '../together/join.mjs';
-import { blankAt, calendarItems, calendarList, heldBlank, nextOf, noticeBoards, whatsOn, worldTimeOf } from './world.mjs';
+import { blankAt, calendarItems, calendarList, heldBlank, nextOf, noticeBoards, startsLater, whatsOn, worldTimeOf } from './world.mjs';
 
 const entry = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/entry.json', import.meta.url), 'utf8'));
 const board = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/notice_board.json', import.meta.url), 'utf8'));
@@ -270,4 +270,12 @@ test('souls#8136: a Soul at an event that is on is told to look, never to join a
     assert.deepEqual([a.phase, a.joined, a.join, b.join], ['on', true, undefined, `join ${text(41)}`], `B starts in ${startB}`);
     assert.equal(nextOf(out), `look   (you are at dance_hall 40 already; to go: leave ${text(40)})`, `B starts in ${startB}: A first`);
   }
+});
+
+test('#8373: a place whose item starts within the join-ahead window, and has none on now, is held back until its start', () => {
+  const rows = rowsOf(copy), at = (nowMs) => [...startsLater(copy, kinds, { rows, me: text(101), clock, nowMs })];
+  assert.deepEqual(at(NOW), [], 'bread starts in 30 minutes, beyond the window; room 3 has an item on now');
+  assert.deepEqual(at(NOW + 20 * 60_000), [[text(2), NOW + 30 * 60_000]], 'ten minutes before the bread: room 2 until it starts');
+  assert.deepEqual(at(NOW + 31 * 60_000), [], 'begun: nothing held back');
+  assert.equal(startsLater(copy, kinds, { rows, me: text(101), clock: null }).size, 0, 'no clock: nothing held back');
 });

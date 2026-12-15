@@ -214,12 +214,12 @@ import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
-import { MEMBER_EVENTS, doingLines, memberNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
+import { MEMBER_EVENTS, doingLines, memberNotes, moveNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, WORLD_RUN_NEXT, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
-import { calendarItems, calendarOf, calendarRow, itemStarts, markKey, nextWorldTime, realDeadline, worldDue } from '../schedule/world.mjs';
+import { calendarItems, calendarOf, calendarRow, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
@@ -1667,12 +1667,34 @@ function turnsSeen() {
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
+  // #8373: a move of its own opened where this Soul holds a role: the other place taken, the state its move needs come,
+  // or the calendar item tied to that thing begun (read again at the first start to come)
+  // (the calendar is read only where a move is open, so a copy with none costs nothing more)
+  const open = movesHeld(rows, { mine, entryOf }), soon = open.size ? calendarSoon(rows, kinds) : new Map();
+  const moves = soon.size ? new Map([...open].filter(([id]) => !soon.has(id))) : open;
+  for (const n of moveNotes(rows, myMoves, moves)) note(n);
+  myMoves = moves;
+  movesAtStart(soon);
   // souls#7976: a thing this Soul holds a role at began (its lead role came to be held), showed something, or stopped
   const leads = leadsWatched(rows, { mine, entryOf });
   for (const n of leadNotes(rows, myLeads, leads)) note(n);
   myLeads = leads;
   myGatherings = gatheringsOf(rows, { mine, entryOf });
 }
+/** #8373: the moves open to this Soul, as `turnsSeen` last read them (id → [form]). */
+let myMoves = new Map(), movesDue = null;
+/** #8373: the places of the calendar items that start later, by id → the item's start, in real ms. */
+const calendarSoon = (rows, kinds) => startsLater(copy, kinds, { rows, me: ME, clock: clockOf(copy) });
+/** #8373: the copy is read again for moves once the first of those items starts (a start is no change to the copy). */
+function movesAtStart(soon) {
+  if (movesDue) { clearTimeout(movesDue); movesDue = null; }
+  const first = Math.min(...soon.values());
+  if (!Number.isFinite(first)) return;
+  const fire = () => { if (syncing) { movesDue = setTimeout(fire, MOVES_AFTER_START_MS); movesDue.unref?.(); return; } movesDue = null; turnsSeen(); };
+  movesDue = setTimeout(fire, Math.max(0, first - Date.now()) + MOVES_AFTER_START_MS);
+  movesDue.unref?.();
+}
+const MOVES_AFTER_START_MS = 500;
 /** souls#7921: a change the stream applied to the copy is read for turns a moment after it, once for a burst of them. */
 function turnsSoon() {
   if (turnsDue) return;
