@@ -655,21 +655,34 @@ export const plainTakes = (r) => r.open ?? r.need === 'optional';
 export function openPlaces(rows, thing, { entryOf, at, mine = [], slotOf }) {
   if (!thing || thing.members) return null;
   const roles = rolePlaces(rows, thing, { entryOf, at, slotOf });
-  return roles.length ? roles.map((r) => ({ role: r.role, most: r.most, room: r.held.length + r.free, held: r.held.map((b) => nameIn(rows, b, mine)), ...(r.apart?.length ? { apart: r.apart } : {}) })) : null;
+  // #8448: the roles a single place leads (the entry's `leads`), each with its part's act: what waits on its holder
+  const led = (r) => (r.most === 1 ? (r.leads ?? []).map((l) => ({ role: l, ...(roles.find((x) => x.role === l)?.part?.act ? { act: roles.find((x) => x.role === l).part.act } : {}) })) : []);
+  return roles.length ? roles.map((r) => ({ role: r.role, most: r.most, room: r.held.length + r.free, held: r.held.map((b) => nameIn(rows, b, mine)), ...(r.apart?.length ? { apart: r.apart } : {}), ...(led(r).length ? { leads: led(r) } : {}) })) : null;
 }
 
 /** #8392: `openPlaces` as one line, a place one Soul holds by its holder or as free with the command that takes it, a
  *  role several hold counted: `dj: free (\`join <id> dj\`); dancer: 3 of 24`. `me`: the role this Soul has just taken,
  *  counted as held by `you` though the copy may not show it yet; a free place held apart from it (`apart`) is taken by
- *  leaving it first. */
+ *  leaving it first. A free place that leads others (#8448) says what waits on it: `dj: no one holds it yet, and dancers
+ *  dance only once someone does (\`join <id> dj\`)`. */
 export function placesText(places, id, { me = null } = {}) {
   if (!places?.length) return null;
   return places.map((p) => {
     const held = p.role === me && !p.held.includes('you') ? [...p.held, 'you'] : p.held;
     if (p.most > 1) return `${p.role}: ${held.length} of ${Math.max(p.room ?? p.most, held.length)}`;
     const take = me && p.apart?.includes(me) ? `\`leave ${id}\`, then \`join ${id} ${p.role}\`` : `\`join ${id} ${p.role}\``;
-    return `${p.role}: ${held.length ? andList(held) : `free (${take})`}`;
+    if (held.length) return `${p.role}: ${andList(held)}`;
+    // #8448: a place others wait on, said as the fact it is: the choice to take it stays the agent's
+    if (p.leads?.length) return `${p.role}: no one holds it yet, and ${andList(p.leads.map(waitsWords))} only once someone does (${take})`;
+    return `${p.role}: free (${take})`;
   }).join('; ');
+}
+
+/** #8448: what a led role does only once its lead is held, in words: its holders by the role's name, and its part's act
+ *  (`dancers dance`, `diners dine`), else that they wait (`listeners wait`). */
+function waitsWords({ role, act }) {
+  const who = role.replace(/_/g, ' '), many = /(s|x|ch|sh)$/.test(who) ? `${who}es` : /[^aeiou]y$/.test(who) ? `${who.slice(0, -1)}ies` : `${who}s`;
+  return `${many} ${act ? act.replace(/_/g, ' ') : 'wait'}`;
 }
 
 /** Names in a line: `Ada`, `Ada and Bo`, `Ada, Bo and Cy`. */

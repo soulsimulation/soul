@@ -283,11 +283,22 @@ test('#8373: a place whose item starts within the join-ahead window, and has non
 
 test('#8392: an event\'s row names the places at its thing: the deck free with the command that takes it, then by who holds it', () => {
   const free = danceRow()(undefined, 3, true).row;
-  assert.match(free.places, new RegExp(`^dj: free \\(\`join ${text(40)} dj\`\\); dancer: 0 of \\d+$`), free.places);
+  // #8448: the deck leads the dancers, so its free place says what waits on it
+  assert.match(free.places, new RegExp(`^dj: no one holds it yet, and dancers dance only once someone does \\(\`join ${text(40)} dj\`\\); dancer: 0 of \\d+$`), free.places);
   const held = danceRow({ floor: [['eden:dj', 40, 12]] })(undefined, 3, true).row;
   assert.match(held.places, /^dj: (?!free)[^;]+; dancer: 0 of \d+$/, held.places);
   const mine = danceRow({ floor: [['eden:dj', 40, 10]] })(undefined, 3, true).row;
   assert.match(mine.places, /^dj: you; /, mine.places);
   // a place with no roles: no places said
   assert.equal(danceRow({ place: 2 })(undefined, 3, true).row.places, undefined);
+});
+
+test('#8448: a free place another role waits on says so, from the entry alone: a shared meal\'s cook, as the deck', () => {
+  const meal = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/food/shared_meal.json', import.meta.url), 'utf8'));
+  const c = copyOf([{ n: 1, kind: 'souls:world' }, { n: 2, kind: 'eden:ground', parent: 1 }, { n: 41, kind: meal.kind, parent: 2 }]);
+  const rows = rowsOf(c), opts = { mine: [], at: () => null, entryOf: (r) => (r?.kind === meal.kind ? meal : null) };
+  const line = placesText(openPlaces(rows, rows.get(text(41)), opts), text(41));
+  assert.match(line, new RegExp(`^cook: no one holds it yet, and diners dine only once someone does \\(\`join ${text(41)} cook\`\\); diner: 0 of \\d+$`), line);
+  const source = readFileSync(new URL('../together/join.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /shared_meal|dance_floor|dance_hall|'dj'|'cook'/, 'the rule reads the entry\'s leads, never a kind or a role by name');
 });
