@@ -4,7 +4,9 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { bind, gestureOf, isNamespace } from './intents.mjs';
+import { createHash } from 'node:crypto';
+import { encode } from 'cborg';
+import { actsOf, bind, gestureOf, isNamespace } from './intents.mjs';
 
 bind({ NS: 'eden', heldKinds: () => ({ 'eden:bench': { forms: { sit: {} } }, 'carrier:boat': { forms: {} } }) });
 
@@ -26,4 +28,17 @@ test('souls#8059: a gesture with no --to is the body\'s own form toward no one; 
   assert.equal(gestureOf(me, 'no-such').code, 'gesture-unknown');
   assert.equal(gestureOf(me, 'dance').code, 'gesture-unknown', 'a held activity is not a gesture');
   assert.equal(gestureOf(null, 'wave').code, 'gesture-unknown', 'no body in the copy: nothing sent');
+});
+
+test('soulsimulation#8277: a bare word several things offer stays in a list beside an act that names its thing; a list of bare words alone is refused as before', () => {
+  // records as the copy holds them: a room with this Soul's body and two chairs in it
+  const scope = Buffer.from('scope'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
+  const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const node = (n, kind, children = [], links = []) => put([[1, ref(n)], [2, kind], ...(n === 9 ? [] : [[3, ref(9)], [7, new Map([[2, [n * 1e6, 0, 0]]])]]), [9, links], [10, children]]);
+  const hall = node(9, 'eden:room', [node(1, 'eden:humanoid', [], [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]), node(2, 'eden:chair'), node(3, 'eden:chair')]);
+  const kinds = { 'eden:humanoid': { forms: {} }, 'eden:room': { forms: {} }, 'eden:chair': { forms: {}, slots: { seat: { admits: 'body', stances: ['sitting'] } } } };
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, findRows: () => [], findOne: () => null });
+  assert.deepEqual(actsOf(['walk', `walk:${id(2)}`]).map((c) => [c.verb, c.this]), [['eden:walk', undefined], ['eden:walk', id(2)]]);
+  assert.throws(() => actsOf(['walk']), (e) => e.code === 'act-word-ambiguous');
+  assert.throws(() => actsOf(['walk', 'gait=run']), (e) => e.code === 'act-word-ambiguous', 'a gait is no other alternative');
 });

@@ -24,6 +24,7 @@ import { listSouls } from '../home/commands.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { claimNotice } from '../upgrade/auto.mjs';
 import { readAutomation } from './turns.mjs';
+import { keepAddressed } from '../home/acting.mjs';
 import { offerOnce } from '../home/first-day.mjs';
 
 export const HOOK_EVENTS = ['start', 'prompt', 'stop'];
@@ -184,6 +185,8 @@ export async function hookMain(event, { stdin = '', env = process.env, cwd = pro
   try { input = JSON.parse(stdin || '{}') ?? {}; } catch { /* not the app's: read as nothing */ }
   try {
     const home = given ?? findHome({ cwd, env, homedir: homedir(), adds: false });
+    // soulsimulation/soulsimulation#8283: which Soul this line of the owner's is addressed to, whatever their listening
+    if (event === 'prompt') quietSync(() => keepAddressed(home, input));
     const paired = new Set(soulsWithTokens(home));
     const souls = listSouls(home).filter((s) => paired.has(s.id))
       .map((s) => ({ id: s.id, name: s.name, listening: listeningOf(soulDirOf(home, s.id))?.answer ?? null }))

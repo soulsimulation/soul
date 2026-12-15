@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { publicWordsOf, rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
-import { blankAt, calendarItems, calendarList, heldBlank, noticeBoards, whatsOn, worldTimeOf } from './world.mjs';
+import { joinsIn } from '../together/join.mjs';
+import { blankAt, calendarItems, calendarList, heldBlank, nextOf, noticeBoards, whatsOn, worldTimeOf } from './world.mjs';
 
 const entry = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/entry.json', import.meta.url), 'utf8'));
 const board = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/notice_board.json', import.meta.url), 'utf8'));
@@ -197,3 +198,76 @@ test('souls#6483 A5: whatson for a four-part programme is under 700 bytes', () =
 });
 
 const hh = (min) => new Date(NOW + min * 60_000).toISOString().slice(11, 16);
+
+// souls#8136: the rehearsal's event, as the Soul read it: posted at the dance floor, two minutes off, no poster.
+const hall = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/together/dance_hall.json', import.meta.url), 'utf8'));
+const danceRow = ({ start = 2, place = 40, links = [], floor = [] } = {}) => {
+  const c = copyOf([
+    { n: 1, kind: 'souls:world' },
+    { n: 2, kind: 'eden:ground', parent: 1 },
+    { n: 40, kind: 'eden:dance_hall', parent: 2, links: floor },
+    { n: 10, kind: 'souls:body', parent: 2, links: [['souls:body-of', 10, 100]] },
+    { n: 12, kind: 'souls:body', parent: 2, links: [['souls:body-of', 12, 102]] },
+    { n: 80, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(start)], [n('end'), world(start + 4)], [n('words'), words('A short dance at the hall.')]],
+      links: [['eden:place', 80, place], ...links] },
+  ]);
+  const rows = rowsOf(c), kindsNow = { ...kinds, [hall.kind]: hall };
+  const read = (applies = () => null, hours = 3) => {
+    const joins = joinsIn(rows, { mine: [text(100), text(10)], me: text(10), at: () => null, entryOf: (r) => kindsNow[r?.kind] ?? null, kinds: kindsNow, served: [], applies });
+    const out = whatsOn(calendarItems(c, kindsNow), { rows, me: text(100), clock, cal, nowMs: NOW, hours, joins });
+    return { row: out.on[0], next: nextOf(out) };
+  };
+  return read;
+};
+const JOIN = `join ${text(40)}`, COMING = 'calendar interest <id>   (say you will come)';
+
+test('souls#8136: a single event at a thing Souls can join gives its join, and that join is the next', () => {
+  const { row, next } = danceRow()();
+  assert.deepEqual(row, { id: text(80), title: 'A short dance at the hall.', placeId: text(40), place: 'dance_hall 40', phase: 'soon', startsInMinutes: 2, forMinutes: 4, at: hh(2), coming: 0, untrusted: true, join: JOIN });
+  assert.equal(next, `${JOIN}   (it starts in 2 minutes; you can join now)`);
+  assert.equal(danceRow({ start: -1 })().next, JOIN, 'on now: the bare command');
+});
+
+test('souls#8136: an event at a place that cannot be joined keeps its row and next; one where this Soul has its place says so', () => {
+  const room = danceRow({ place: 2 })();
+  assert.deepEqual([room.row.join, room.row.joinAtStart, room.row.joined, room.next], [undefined, undefined, undefined, COMING]);
+  for (const start of [2, -1]) {
+    const there = danceRow({ start, floor: [['eden:dancer', 40, 10]] })();
+    assert.deepEqual([there.row.join, there.row.joinAtStart, there.row.joined], [undefined, undefined, true]);
+    assert.equal(there.next, `look   (you are at dance_hall 40 already; to go: leave ${text(40)})`, 'never a join that answers already-joined');
+  }
+});
+
+test('souls#8136: an event that takes no joiner yet, or is far off, says when to join, after a command that works now', () => {
+  const refused = (id, form) => (id === text(40) && form === 'join_the_dance' ? false : null);
+  const early = danceRow()(refused);
+  assert.deepEqual([early.row.join, early.row.joinAtStart], [undefined, JOIN]);
+  assert.equal(early.next, `calendar interest ${text(80)}   (say you will come; at ${hh(2)}, in 2 minutes: try \`${JOIN}\` when it starts)`);
+  const coming = danceRow({ links: [['eden:interested', 100, 80]] })(refused);
+  assert.equal(coming.next, `wait   (you said you will come; at ${hh(2)}, in 2 minutes: try \`${JOIN}\` when it starts)`, 'interest said once is refused a second time');
+  const far = danceRow({ start: 120 })();
+  assert.equal(far.row.join, JOIN);
+  assert.equal(far.next, `calendar interest ${text(80)}   (say you will come; at ${hh(120)}, in 120 minutes: ${JOIN})`);
+  const on = danceRow({ start: -1 })(refused);
+  assert.deepEqual([on.row.join, on.row.joinAtStart, on.next], [undefined, undefined, COMING], 'on now and refused: as it was');
+});
+
+test('souls#8136: a Soul at an event that is on is told to look, never to join another (souls#8012 would take it out)', () => {
+  for (const startB of [-1, 2]) {
+    const c = copyOf([
+      { n: 1, kind: 'souls:world' },
+      { n: 2, kind: 'eden:ground', parent: 1 },
+      { n: 40, kind: 'eden:dance_hall', parent: 2, links: [['eden:dancer', 40, 10]] },
+      { n: 41, kind: 'eden:dance_hall', parent: 2 },
+      { n: 10, kind: 'souls:body', parent: 40, links: [['souls:body-of', 10, 100]] },
+      { n: 80, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(-1)], [n('end'), world(30)], [n('words'), words('Dance A.')]], links: [['eden:place', 80, 40]] },
+      { n: 81, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(startB)], [n('end'), world(30)], [n('words'), words('Dance B.')]], links: [['eden:place', 81, 41]] },
+    ]);
+    const rows = rowsOf(c), kindsNow = { ...kinds, [hall.kind]: hall };
+    const joins = joinsIn(rows, { mine: [text(100), text(10)], me: text(10), at: () => null, entryOf: (r) => kindsNow[r?.kind] ?? null, kinds: kindsNow, served: [], applies: () => null });
+    const out = whatsOn(calendarItems(c, kindsNow), { rows, me: text(100), clock, cal, nowMs: NOW, hours: 3, joins });
+    const [a, b] = ['Dance A.', 'Dance B.'].map((t) => out.on.find((r) => r.title === t));
+    assert.deepEqual([a.phase, a.joined, a.join, b.join], ['on', true, undefined, `join ${text(41)}`], `B starts in ${startB}`);
+    assert.equal(nextOf(out), `look   (you are at dance_hall 40 already; to go: leave ${text(40)})`, `B starts in ${startB}: A first`);
+  }
+});
