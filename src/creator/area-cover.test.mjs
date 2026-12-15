@@ -2,7 +2,7 @@
 // their own. A small Eden-shaped export: the festival meadow (a named place) holding its wildflowers and a wood.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GROUND_COVER, areaCoverOps, areaOf, coversOf, inside, keptCovers } from './area-cover.mjs';
+import { areaCoverOps, areaOf, coversOf, groundCover, inside, keptCovers, laying } from './area-cover.mjs';
 
 const hex = (s) => ({ hex: Buffer.from(s).toString('hex') });
 const box = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => [x * 1000, z * 1000]);
@@ -20,10 +20,19 @@ const nodes = [
   { id: 'w-14', kind: 'eden:footpath@1', parent: G, fields: { 11: box(255, 50, 300, 52), 16: [[255000, 51000], [300000, 51000]] } },
 ];
 const names = new Map([['w-11213', 'place-region-festival-meadow'], ['w-11214', 'place-region-festival-meadow-helter-skelter'], ['w-8965', 'land-festival-meadow-borders'], ['w-9568', 'trees-old-14-1'], ['w-9000', 'land-east-hills-groves']]);
-const kinds = ['eden:sand_patch@1220aa', 'eden:lawn@1220bb', 'eden:wildflowers@1220cc'];
+// The world's kinds as `describe` gives them (soulsimulation#8371): each cover kind says what it is, and the palettes
+// whose ground it lays. The nodes hold other revisions of the meadow and the wood (things placed before).
+const thing = { owner: 'thing', admits: ['thing'], slots: {} };
+const kinds = {
+  'eden:sand_patch@1220aa': { ...thing, ground: { cover: 'ground', palettes: ['desert', 'sand', 'playa'] } },
+  'eden:lawn@1220bb': { ...thing, ground: { cover: 'ground', palettes: ['grass', 'garden'] } },
+  'eden:wildflowers@1220cc': { ...thing, ground: { cover: 'plants', palettes: ['meadow'] } },
+  'eden:woodland@1220dd': { ...thing, ground: { cover: 'plants', palettes: [] } },
+  'eden:football_pitch@1220ee': thing, 'eden:place@1220ff': { owner: 'place', admits: [], slots: {} },
+};
 
 test('cover is the plants and ground laid on an outline: never a place, a zone, water, a path or anything built', () => {
-  assert.deepEqual(coversOf(nodes, G).map((c) => c.node.id), ['w-8965', 'w-9568', 'w-9000']);
+  assert.deepEqual(coversOf(nodes, G, kinds).map((c) => c.node.id), ['w-8965', 'w-9568', 'w-9000']);
   assert.equal(inside(box(0, 0, 10, 10), [5000, 5000]), true);
   assert.equal(inside(box(0, 0, 10, 10), [11000, 5000]), false);
 });
@@ -46,22 +55,36 @@ test('the meadow is a desert in one edit: its wildflowers and wood removed, sand
 });
 
 test('an area names one place, else it is refused with the choices; a palette the world has no ground for is refused', () => {
-  assert.equal(areaOf(nodes, G, 'helter-skelter', names).node.id, 'w-11214');
+  assert.equal(areaOf(nodes, G, 'helter-skelter', names, kinds).node.id, 'w-11214');
   const two = [...nodes, { id: 'w-20', kind: 'eden:place@1', parent: G, fields: { 11: box(0, 0, 5, 5), 20: hex('eden:area') } }];
-  const amb = areaOf(two, G, 'meadow', new Map([...names, ['w-20', 'east-meadow']]));
+  const amb = areaOf(two, G, 'meadow', new Map([...names, ['w-20', 'east-meadow']]), kinds);
   assert.equal(amb.code, 'ground.area-ambiguous');
   assert.equal(amb.choices.length, 2);
-  const unknown = areaOf(nodes, G, 'lake', names);
+  const unknown = areaOf(nodes, G, 'lake', names, kinds);
   assert.equal(unknown.code, 'ground.area-unknown');
   const snow = areaCoverOps(nodes, G, { palette: 'snow', area: 'meadow' }, kinds, names);
   assert.equal(snow.code, 'ground.area-kind');
-  assert.match(snow.detail, /no snow_patch to lay for snow: an area here can be desert, sand, playa, grass, garden, meadow/);
-  assert.equal(areaCoverOps(nodes, G, { palette: 'lava', area: 'meadow' }, kinds, names).code, 'ground.palette-unknown');
-  assert.deepEqual(Object.keys(GROUND_COVER.lays).sort(), ['desert', 'dust', 'garden', 'grass', 'meadow', 'playa', 'rock', 'sand', 'snow']);
+  assert.match(snow.detail, /no kind of this world lays snow's ground: an area here can be desert, sand, playa, grass, garden, meadow$/);
+  assert.equal(areaCoverOps(nodes, G, { palette: 'lava', area: 'meadow' }, kinds, names).code, 'ground.area-kind');
+  assert.equal(areaCoverOps(nodes, G, { area: 'meadow' }, kinds, names).code, 'ground.palette-unknown');
+  assert.equal(areaCoverOps(nodes, G, { palette: 'desert', area: 'meadow' }, {}, names).code, 'ground.area-kind', 'a world whose kinds say nothing');
 });
 
 test('the whole-world answer names the areas that keep their own cover, and how to change one', () => {
-  const said = keptCovers(nodes, G, 'desert', names);
+  const said = keptCovers(nodes, G, 'desert', names, kinds);
   assert.match(said, /^; 2 areas keep their own cover over it \(land-east-hills-groves: woodland; place-region-festival-meadow: wildflowers, woodland\): to change one, ground --palette desert --area <place>$/);
-  assert.equal(keptCovers(nodes.filter((n) => !coversOf(nodes, G).some((c) => c.node.id === n.id)), G, 'desert', names), '');
+  assert.equal(keptCovers(nodes.filter((n) => !coversOf(nodes, G, kinds).some((c) => c.node.id === n.id)), G, 'desert', names, kinds), '');
+});
+
+test('the world\'s own plants, by another name, are cover once their kind says so; a palette is laid by the kinds that say it', () => {
+  const prairie = [...nodes, { id: 'w-30', kind: 'mars:prairie_grass@1220ab', parent: G, fields: { 11: box(260, 30, 270, 36) } }];
+  assert.ok(!coversOf(prairie, G, kinds).some((c) => c.node.id === 'w-30'), 'its kind says nothing');
+  const own = { ...kinds, 'mars:prairie_grass@1220ab': { ...thing, ground: { cover: 'plants' } }, 'mars:dune@1220ac': { ...thing, ground: { cover: 'ground', palettes: ['desert'] } } };
+  assert.deepEqual(coversOf(prairie, G, own).map((c) => c.node.id), ['w-8965', 'w-9568', 'w-9000', 'w-30']);
+  const w = areaCoverOps(prairie, G, { palette: 'desert', area: 'meadow' }, own, names);
+  assert.deepEqual(w.ops.filter((o) => o.op === 'remove').map((o) => o.node), ['w-8965', 'w-9568', 'w-30']);
+  assert.equal(w.ops.at(-1).kind, 'eden:sand_patch@1220aa', 'the area\'s own namespace first');
+  assert.deepEqual(laying(groundCover(own), 'desert', 'mars'), ['mars:dune@1220ac', 'eden:sand_patch@1220aa']);
+  assert.deepEqual(laying(groundCover(own), 'desert', 'eden'), ['eden:sand_patch@1220aa', 'mars:dune@1220ac']);
+  assert.equal(groundCover({ 'w:x@1': { ground: { cover: 'water' } } }).size, 0, 'only plants or ground');
 });
