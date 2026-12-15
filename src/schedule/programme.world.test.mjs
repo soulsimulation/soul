@@ -116,6 +116,9 @@ test('souls#6483: one programme file posts one block whatson shows; an activity 
   };
   lectern('North lectern', '12,0,12');
   lectern('South lectern', '12,0,-12');
+  // Two parts of one programme at one place stand through each other (`edit.overlaps-thing`, since
+  // soulsimulation/soulsimulation#8010): the break has a lectern of its own.
+  lectern('West lectern', '-12,0,0');
   const ids = await waitFor(() => {
     const nodes = cli(GOD, godHome, ['describe']).nodes;
     const [n, s] = ['North lectern', 'South lectern'].map((t) => nodes.find((x) => x.name === t)?.id);
@@ -130,7 +133,7 @@ test('souls#6483: one programme file posts one block whatson shows; an activity 
   const posted = cli(GOD, godHome, ['event', '--programme', file([
     { title: 'First talk', place: 'North lectern', in_min: 0, for_min: 15 },
     { title: 'Second talk', place: ids.s, in_min: 15, for_min: 15 },
-    { title: 'Break', place: 'North lectern', in_min: 30, for_min: 10 }])]);
+    { title: 'Break', place: 'West lectern', in_min: 30, for_min: 10 }])]);
   assert.equal(posted.ok, true, JSON.stringify(posted));
 
   const block = await waitFor(() => cli(SOULS, soulHome, ['whatson']).programmes?.[0], 20_000);
