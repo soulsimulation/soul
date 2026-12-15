@@ -423,8 +423,9 @@ export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => n
   const out = [];
   for (const r of shown) {
     if (programmes.has(r.id) || !r.placeId || !(r.phase === 'on' || (r.phase === 'soon' && startMs.get(r.id) - nowMs <= minutes * 60_000))) continue;
-    // A place a plain join takes, or one with a free place of its own (a lecture's speaker: `join <id> speaker`).
-    const can = joins(r.placeId), open = places(r.placeId), free = typeof open === 'string' && /free \(`/.test(open);
+    // A place a plain join takes, or one with a free place of its own (a lecture's speaker: `join <id> speaker`): only
+    // a free place carries its command, as `free (…)` or, when others wait on it, `no one holds it yet, … (…)` (#8448).
+    const can = joins(r.placeId), open = places(r.placeId), free = typeof open === 'string' && /\(`(?:join|leave) /.test(open);
     if (!can && !free) continue;
     const row = rows.get(r.placeId), m = metres && row ? metres(row) : undefined, of = r.partOf ? byId.get(r.partOf) : null;
     out.push({

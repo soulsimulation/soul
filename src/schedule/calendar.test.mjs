@@ -284,13 +284,24 @@ test('#8373: a place whose item starts within the join-ahead window, and has non
 
 test('#8392: an event\'s row names the places at its thing: the deck free with the command that takes it, then by who holds it', () => {
   const free = danceRow()(undefined, 3, true).row;
-  assert.match(free.places, new RegExp(`^dj: free \\(\`join ${text(40)} dj\`\\); dancer: 0 of \\d+$`), free.places);
+  // #8448: the deck leads the dancers, so its free place says what waits on it
+  assert.match(free.places, new RegExp(`^dj: no one holds it yet, and dancers dance only once someone does \\(\`join ${text(40)} dj\`\\); dancer: 0 of \\d+$`), free.places);
   const held = danceRow({ floor: [['eden:dj', 40, 12]] })(undefined, 3, true).row;
   assert.match(held.places, /^dj: (?!free)[^;]+; dancer: 0 of \d+$/, held.places);
   const mine = danceRow({ floor: [['eden:dj', 40, 10]] })(undefined, 3, true).row;
   assert.match(mine.places, /^dj: you; /, mine.places);
   // a place with no roles: no places said
   assert.equal(danceRow({ place: 2 })(undefined, 3, true).row.places, undefined);
+});
+
+test('#8448: a free place another role waits on says so, from the entry alone: a shared meal\'s cook, as the deck', () => {
+  const meal = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/food/shared_meal.json', import.meta.url), 'utf8'));
+  const c = copyOf([{ n: 1, kind: 'souls:world' }, { n: 2, kind: 'eden:ground', parent: 1 }, { n: 41, kind: meal.kind, parent: 2 }]);
+  const rows = rowsOf(c), opts = { mine: [], at: () => null, entryOf: (r) => (r?.kind === meal.kind ? meal : null) };
+  const line = placesText(openPlaces(rows, rows.get(text(41)), opts), text(41));
+  assert.match(line, new RegExp(`^cook: no one holds it yet, and diners dine only once someone does \\(\`join ${text(41)} cook\`\\); diner: 0 of \\d+$`), line);
+  const source = readFileSync(new URL('../together/join.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /shared_meal|dance_floor|dance_hall|'dj'|'cook'/, 'the rule reads the entry\'s leads, never a kind or a role by name');
 });
 
 // soulsimulation/soulsimulation#8452: the rehearsal's conference. The Soul told to give the talk read `pending`, whose
@@ -327,7 +338,7 @@ test('#8452: the brief names an event starting within 30 minutes at a place this
   // The lecture's listener seats are none here, so a plain join takes nothing; its speaker place is free, by its own join.
   assert.deepEqual({ ...talk, places: undefined }, { title: 'The talk', of: 'Conference tonight', place: rows.get(text(33)).name, place_id: text(33), m: 42,
     starts_in_s: 120, at: hh(2), places: undefined });
-  assert.match(talk.places, new RegExp(`speaker: free \\(\`join ${text(33)} speaker\`\\)`), 'the places there, each free one with its exact command');
+  assert.match(talk.places, new RegExp(`speaker: no one holds it yet, and listeners \\w+ only once someone does \\(\`join ${text(33)} speaker\`\\)`), 'the places there, each free one with its exact command (#8448: and what waits on it)');
   assert.equal(soon.some((e) => e.title === 'The panel'), false, 'one that starts in 40 minutes is not named');
   assert.equal(soon.some((e) => e.title === 'A party'), false, 'one at a place that takes no joiner is not named');
   assert.equal(soon.some((e) => e.title === 'Conference tonight'), false, 'the programme is named by its part, not apart');

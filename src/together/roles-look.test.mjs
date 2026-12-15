@@ -90,7 +90,8 @@ test('#8392: the band\'s places, its one leader by name or free with the command
   const was = rows.get(band), row = Object.defineProperty({ ...was }, 'linked', { value: Object.fromEntries(Object.entries(was.linked).filter(([k]) => !k.endsWith('leader'))) });
   const free = new Map(rows).set(band, row);
   const open = openPlaces(free, row, { entryOf, at, mine });
-  assert.equal(placesText(open, band).split('; ')[0], `leader: free (\`join ${band} leader\`)`);
+  // #8448: the leader leads the players and listeners (its entry's `leads`), so its free place says what waits on it
+  assert.equal(placesText(open, band).split('; ')[0], `leader: no one holds it yet, and players play music and listeners wait only once someone does (\`join ${band} leader\`)`);
   // a role this Soul has just taken counts it, though the copy may not show it yet; one held apart is left first
   assert.equal(placesText([{ role: 'leader', most: 1, room: 1, held: [], apart: ['listener'] }, { role: 'listener', most: 60, room: 60, held: ['Fi'] }], band, { me: 'listener' }),
     `leader: free (\`leave ${band}\`, then \`join ${band} leader\`); listener: 2 of 60`);
