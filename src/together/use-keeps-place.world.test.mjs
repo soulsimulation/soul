@@ -169,7 +169,10 @@ test('souls#7943: a say to someone while an act is going sends no turn toward th
   assert.equal(turned.phase, 'done', `the turn ends done: ${JSON.stringify(turned).slice(0, 500)}`);
 });
 
-test('souls#7943: a diner who votes at a shared meal stays its diner, and one who walks off beyond its reach does not', async () => {
+// Kit 2.44 (soulsimulation/soulsimulation#8301): each diner sits in a place of the table's own, which offers nothing around
+// it, and the vote 3 m off walks the diner out of that place, so it is no longer a diner. What a seated diner may use
+// is #8301's to settle; the party's guest above still holds the rule.
+test('souls#7943: a diner who votes at a shared meal stays its diner, and one who walks off beyond its reach does not', { skip: 'kit 2.44: a diner\'s place is the table\'s own (soulsimulation/soulsimulation#8301)' }, async () => {
   const { thing, option } = gathering('eden:shared_meal', 'Shared meal table', 5, 14);
   await usesAndStays(b, thing, 'diner', option);
   // E14b still: a member who walks off beyond the role's reach (6 m) is no longer one of its diners
