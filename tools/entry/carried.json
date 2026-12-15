@@ -1,7 +1,7 @@
 {
   "files": {
-    "tools/entry/format.mjs": "3581f4bfa2369f14b5d118f64510420bcfc91fcc31287ebb6270c95eeb9736b0",
-    "tools/entry/activity.mjs": "f11a5764489fa876ca55602c08d0143a9308c33c1f8048959f0afe379b6de82c",
+    "tools/entry/format.mjs": "e4da13fadf64178acf320c69ce848a1b8b3c21c2a16f717554e6a69e0ee9134c",
+    "tools/entry/activity.mjs": "e2d896cbf7fff326317bbf970a693374891af76752bed52e32ff83741081d57a",
     "packages/form-rules/placements.json": "7e1ed69f46a7d8b7ecb6068c50246f77c916eb88662d90305b45cb4321b23c2e",
     "content/ground/palettes.json": "11376ac3c5707c6056d8b793aaf8360c525d4b2eef9610ba3acb01feebd9e9e0"
   }

@@ -1097,7 +1097,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
   const moved = (out) => (from ? { ...out, left_place: from.role, moved: `left the ${from.role} place, then took the ${out.role ?? plan.place} place` } : out);
   // a refused join after the leave: said plainly, never rejoined silently
   const thing = plan?.thing, word = plan?.word, wanted = plan?.place;
-  const bare = (out) => (from && out?.ok !== true ? { ...out, joined: false, left: true, left_place: from.role, note: `you left the ${from.role} place at the ${word} (${thing}) and hold no place there now: the ${wanted} join was refused, ${out.code ?? 'refused'}${out.detail ? ` (${out.detail})` : ''}; \`join ${thing}\` takes a place again` } : out);
+  const bare = (out) => (from && out?.ok !== true ? { ...out, ok: false, joined: false, left: true, left_place: from.role, note: `you left the ${from.role} place at the ${word} (${thing}) and hold no place there now: the ${wanted} join was refused, ${out.code ?? 'refused'}${out.detail ? ` (${out.detail})` : ''}; \`join ${thing}\` takes a place again` } : out);
   for (let races = 0; ;) {
     if (plan?.ok !== true) return bare(plan);
     let done = await end({ op: 'act', acts: plan.act });

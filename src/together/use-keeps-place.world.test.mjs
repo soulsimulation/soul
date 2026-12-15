@@ -169,10 +169,33 @@ test('souls#7943: a say to someone while an act is going sends no turn toward th
   assert.equal(turned.phase, 'done', `the turn ends done: ${JSON.stringify(turned).slice(0, 500)}`);
 });
 
+// soulsimulation/soulsimulation#8301 (kit 2.44): a diner sits in a place of the table's own, and walking out of it ends
+// being a diner. So the option is put in reach of a place: just west of the west bench, between its first two places
+// (the table is 1.76 m across x and 3 m along z; the option's box, 0.9 m along x, ends 5 cm short of it). The diner comes
+// from the west side first, so its join takes a west place, and votes from there: no walk, so it stays seated and a diner.
 test('souls#7943: a diner who votes at a shared meal stays its diner, and one who walks off beyond its reach does not', async () => {
-  const { thing, option } = gathering('eden:shared_meal', 'Shared meal table', 5, 14);
-  await usesAndStays(b, thing, 'diner', option);
-  // E14b still: a member who walks off beyond the role's reach (6 m) is no longer one of its diners
+  const [x, z] = [5, 14];
+  const ground = cli(GOD, god.home, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+  const thing = placed(cli(GOD, god.home, ['place', 'eden:shared_meal', '--in', ground.id, '--at', `${x},0,${z}`, '--title', 'Shared meal table']));
+  const option = placed(cli(GOD, god.home, ['place', 'eden:poll_option', '--in', ground.id, '--at', `${x - 1.38},0,${z - 0.05}`, '--title', 'Shared meal table choice']));
+  const came = cli(SOULS, b.home, ['act', `walk:${x - 1.8},${z - 0.7}`, '--wait']);
+  assert.equal(came.ok, true, JSON.stringify(came).slice(0, 400));
+  await waitFor(() => (cli(SOULS, b.home, ['look']).to_join ?? []).some((l) => String(l).includes(thing)), 30_000);
+  await waitFor(() => cli(SOULS, b.home, ['inspect', option]).ok, 30_000);
+  const joined = cli(SOULS, b.home, ['join', thing, 'diner']);
+  assert.equal(joined.ok, true, JSON.stringify(joined).slice(0, 600));
+  assert.equal(joined.role, 'diner');
+  const seated = () => cli(GOD, god.home, ['describe']).nodes.find((n) => n.id === b.body)?.parent;
+  assert.equal(await waitFor(() => (seated() === thing ? thing : null), 10_000).catch(() => seated()), thing, 'seated in a place of the table\'s own');
+  const used = cli(SOULS, b.home, ['act', `vote:${option}`, '--wait']);
+  assert.equal(used.ok, true, `the vote is made from the place: ${JSON.stringify(used).slice(0, 600)}`);
+  assert.equal(used.phase, 'done');
+  assert.notEqual(used.reason, 'left');
+  const line = await waitFor(() => memberLine(b, thing), 10_000).catch(() => null);
+  assert.ok(line?.startsWith('you are the diner at '), `still the diner: ${JSON.stringify(cli(SOULS, b.home, ['look']).to_join)}`);
+  assert.equal(seated(), thing, 'still seated: the vote needed no walk');
+  assert.equal(cli(SOULS, b.home, ['join', thing, 'diner']).code, 'already-joined');
+  // E14b still: a member who walks off beyond the role's reach is no longer one of its diners
   const away = cli(SOULS, b.home, ['act', 'walk:5,30', '--wait']);
   assert.equal(away.ok, true, JSON.stringify(away).slice(0, 400));
   await waitFor(() => !memberLine(b, thing), 10_000).catch(() => {});
