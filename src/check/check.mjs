@@ -13,7 +13,7 @@
 //   which thing it means. A bare verb names no form and is never checked.
 
 import { deferred } from './changes.mjs';
-import { worded } from './words.mjs';
+import { refusalWords, worded } from './words.mjs';
 
 /** The declared bound: a copy confirmed current longer ago than this is not used to refuse. */
 export const CURRENT_MS = 1000;
@@ -76,6 +76,9 @@ export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unse
   // #8184: a field the world changes in time, refused with no time it changes (a timer set before this Soul came
   // near is in no copy): the world's answer says when.
   if (deferred(v, kinds[node.kind])) return { verdict: 'unknown', why: 'not-seen:changes-in-time' };
+  // #8435: a no in the world's words, worked out here, where the kind, its refused need and the copy are known.
+  const entry = kinds[node.kind];
+  if (v.verdict === 'no') v.words = refusalWords(v, { this: c.this, form: c.form, args: c.args, need: Number.isInteger(v.need) ? entry.forms?.[c.form]?.needs?.[v.need] : undefined, entry, state, kinds });
   return v;
 }
 

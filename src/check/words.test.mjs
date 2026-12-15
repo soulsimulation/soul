@@ -75,6 +75,49 @@ test('every local refusal reason reads as words: fixes, waits, links, slots and 
     assert.equal(can.can, 'no');
     assert.ok(words(can.detail) && !can.detail.includes('move.'), `${v.reason}: ${can.detail}`);
   }
-  // A reason the client has no words for is still words: the reason and its detail spelled out.
-  assert.equal(refusalWords({ reason: 'not_held', detail: { thing: 'cup_1' } }), 'not held: thing cup_1');
+  // A reason the client has no words for is still words: the reason and its detail spelled out, or the form's.
+  assert.equal(refusalWords({ reason: 'too_far', need: 0, detail: { metres: 4 } }), 'too far: metres 4');
+  assert.equal(refusalWords({ reason: 'not_now' }), 'the form: not now');
+  assert.equal(refusalWords({ reason: 'bad_input', detail: { what: 'argument_missing', arg: 'seat' } }), 'it needs its seat argument');
+});
+
+test('the kind\'s own words for a need follow what is wrong, as the world says them', () => {
+  const kind = { ...FEEDER, text: { full: 'the trough is full to the brim' },
+    forms: { feed: { ...FEEDER.forms.feed, needs: [{ ...FEEDER.forms.feed.needs[0], says: 'full' }] } } };
+  const v = judge(r.rules_decide, { verb: 'eden:feed', this: 'f1', form: 'feed' }, { kinds: { [kind.kind]: kind }, state: state({ fed: 2 }), asker: { sees: [] }, seen: SEEN_ALL });
+  assert.equal(v.says, 'full'); // R2's, by its key
+  assert.equal(canOf(v, true, { form: 'feed' }).detail, 'its fed is 2; it must be 0: the trough is full to the brim');
+  // An entry with no text for the key: the key itself.
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'fed', found: 2, wanted: { is: 0 } }, says: 'full' }), 'its fed is 2; it must be 0: full');
+});
+
+test('a form the world starts that will be refused on the way is said, with its values as the world gives them', () => {
+  const stops = { form: 'refill', in_s: 6, field: 'open', found: false, wanted: { is: true } };
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'fed', found: 2, wanted: { is: 0 }, changes: { stops } } }),
+    'its fed is 2; it must be 0; the world\'s refill in 6 s will be refused: its open will be false then, and must be true');
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'gate', found: 'shut', wanted: { is: 'open' }, changes: { in_s: 2, to: 'open', met_in_s: 9, form: 'swing', stops: { ...stops, wanted: { at_least: 3 } } } }, fix: { form: 'push' } }),
+    'its gate is shut; it must be open; its gate becomes open in 2 s, by the world\'s swing, and as needed in 9 s; the world\'s refill in 6 s will be refused: its open will be false then, and must be at least 3; next: push, or wait 9 s, then ask again');
+  // A `stops` said only in part says no change at all, as the world's.
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'fed', found: 2, wanted: { is: 0 }, changes: { in_s: 2, to: 0, met_in_s: 2, stops: { form: 'refill' } } } }), 'its fed is 2; it must be 0');
+});
+
+test('hands, a Soul\'s own link and its own slot read as the world says them', () => {
+  const me = (hands) => ({ actor: 'me', nodes: { me: { hands }, f1: { links: { rider: ['me'] }, slots: { seat_1: ['me'] } } } });
+  assert.equal(refusalWords({ reason: 'no_free_hand', detail: { thing: 'f1', hands: 2 } }, { this: 'f1', state: me({ left: 'c1', right: null }) }), 'f1 takes 2 free hands; you have 1');
+  assert.equal(refusalWords({ reason: 'no_free_hand', detail: { thing: 'f1' } }, { this: 'f1', state: me({ left: 'c1', right: 'c2' }) }), 'f1 takes a free hand; you have none');
+  assert.equal(refusalWords({ reason: 'hand_not_empty' }), 'your hands must be empty');
+  assert.equal(refusalWords({ reason: 'not_holding_kind', detail: { kind: 'eden:cup' } }), 'you hold no eden:cup');
+  assert.equal(refusalWords({ reason: 'in_hand', detail: { node: 'b7' } }), 'it is in the hand of b7');
+  assert.equal(refusalWords({ reason: 'not_held', detail: { thing: 'cup_1' } }), 'cup_1 is not in your hand');
+  // A take that needs both hands, one full: put down first.
+  assert.equal(refusalWords({ reason: 'hand_not_empty', fix: { step: 'take', thing: 'f1', kind: 'eden:crate' } }, { this: 'f1', state: me({ left: 'c1', right: null }), kinds: { 'eden:crate': { motion: { how: 'two_hands' } } } }),
+    'your hands must be empty; next: put down what you hold, then pick_up f1');
+  const link = { need: 'unlinked', link: 'rider', end: 'actor' };
+  assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }, { this: 'f1', need: link, state: me({}) }), 'you are already its rider');
+  assert.equal(refusalWords({ reason: 'not_linked', detail: { link: 'rider' } }, { this: 'f1', need: { ...link, need: 'linked' }, state: me({}) }), 'you are not its rider');
+  assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }, { this: 'f1', state: me({}) }), 'you are already its rider');
+  assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }, { this: 'f1', state: { actor: 'me', nodes: { f1: { links: { rider: ['b2', 'b3'] } } } } }), 'its rider place is taken by b2, b3');
+  // The Soul's own slot is taken by itself: no other place is its next step.
+  assert.equal(refusalWords({ reason: 'slot_taken', detail: { node: 'f1', slot: 'seat_1' }, fix: { form: 'sit', args: { seat: 'seat_2' } } }, { this: 'f1', state: me({}) }), 'you are already in its seat_1');
+  assert.equal(refusalWords({ reason: 'slot_taken', detail: { node: 'f1', slot: 'seat_2' }, fix: { form: 'sit', args: { seat: 'seat_3' } } }, { this: 'f1', state: me({}) }), 'its seat_2 is taken; next: sit with seat seat_3');
 });
