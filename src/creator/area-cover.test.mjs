@@ -2,7 +2,7 @@
 // their own. A small Eden-shaped export: the festival meadow (a named place) holding its wildflowers and a wood.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AREA_COVER, areaCoverOps, areaOf, coversOf, inside, keptCovers } from './area-cover.mjs';
+import { GROUND_COVER, areaCoverOps, areaOf, coversOf, inside, keptCovers } from './area-cover.mjs';
 
 const hex = (s) => ({ hex: Buffer.from(s).toString('hex') });
 const box = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => [x * 1000, z * 1000]);
@@ -57,7 +57,7 @@ test('an area names one place, else it is refused with the choices; a palette th
   assert.equal(snow.code, 'ground.area-kind');
   assert.match(snow.detail, /no snow_patch to lay for snow: an area here can be desert, sand, playa, grass, garden, meadow/);
   assert.equal(areaCoverOps(nodes, G, { palette: 'lava', area: 'meadow' }, kinds, names).code, 'ground.palette-unknown');
-  assert.deepEqual(Object.keys(AREA_COVER).sort(), ['desert', 'dust', 'garden', 'grass', 'meadow', 'playa', 'rock', 'sand', 'snow']);
+  assert.deepEqual(Object.keys(GROUND_COVER.lays).sort(), ['desert', 'dust', 'garden', 'grass', 'meadow', 'playa', 'rock', 'sand', 'snow']);
 });
 
 test('the whole-world answer names the areas that keep their own cover, and how to change one', () => {

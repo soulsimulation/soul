@@ -11,11 +11,19 @@ import { removeOps } from './things.mjs';
 import { shapeOps } from './shapes.mjs';
 
 const ORIGIN = 1, OUTLINE = 11, SOLIDS = 12, LINE = 16, WATER = 18, PLACE_OF = 20;
-/** The cover an area's own ground is made of, by bare kind name in any namespace: plants grown over an outline and the
- *  ground laid on one. A named place, water, a path or anything built is never cover. */
-export const COVER = /^(wildflowers|woodland|reedbed|orchard|rock_field|lawn|ground_paint|[a-z]+_patch)$/;
-/** The kind an area is laid with for each palette, by bare name: the world's own of that name. */
-export const AREA_COVER = { desert: 'sand_patch', sand: 'sand_patch', playa: 'sand_patch', dust: 'dirt_patch', snow: 'snow_patch', rock: 'gravel_patch', grass: 'lawn', garden: 'lawn', meadow: 'wildflowers' };
+/** STAND-IN for a fact the world does not publish (soulsimulation#8371): which kinds are ground cover, and which kind
+ *  lays each palette's ground. The page decides cover from its own library's def tags (`cover`, `meadow`, `forest`, the
+ *  `lawn/1` maker); kind entries and the catalog carry nothing like it, so this one table names today's cover kinds by
+ *  bare name, in any namespace: plants grown over an outline and the ground laid on one. A world whose plants go by
+ *  other names is not covered until #8371 lets the client read the fact. A named place, water, a path or anything
+ *  built is never cover, whatever its name. */
+export const GROUND_COVER = {
+  /** Cover kinds, by bare name. */
+  kinds: new Set(['wildflowers', 'woodland', 'reedbed', 'orchard', 'rock_field', 'lawn', 'ground_paint', 'sand_patch', 'gravel_patch', 'dirt_patch', 'mud_patch', 'snow_patch']),
+  /** The kind, by bare name, an area is laid with for each palette: the world's own of that name. */
+  lays: { desert: 'sand_patch', sand: 'sand_patch', playa: 'sand_patch', dust: 'dirt_patch', snow: 'snow_patch', rock: 'gravel_patch', grass: 'lawn', garden: 'lawn', meadow: 'wildflowers' },
+};
+const AREA_COVER = GROUND_COVER.lays;
 /** The most areas the whole-world answer names. */
 export const KEEPS_MOST = 6;
 
@@ -46,7 +54,7 @@ export function inside(ring, [x, z]) {
 
 /** The cover things laid on the open ground `ground`: `{ node, ring }`. */
 export function coversOf(nodes, ground) {
-  return nodes.filter((n) => n.parent === ground && COVER.test(bare(n.kind)) && ![SOLIDS, WATER, PLACE_OF].some((f) => n.fields?.[f] !== undefined))
+  return nodes.filter((n) => n.parent === ground && GROUND_COVER.kinds.has(bare(n.kind)) && ![SOLIDS, WATER, PLACE_OF].some((f) => n.fields?.[f] !== undefined))
     .map((node) => ({ node, ring: ringOf(node) })).filter((c) => c.ring);
 }
 /** The named places on the open ground with an outline: `{ node, ring }`. */
