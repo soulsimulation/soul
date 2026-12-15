@@ -199,6 +199,7 @@ import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../che
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, satInOf } from './afar.mjs';
+import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
 import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
@@ -1584,6 +1585,17 @@ const MOVE_ENDED = 'souls:move-ended', awayEnded = [];
 const afarEnded = [];
 /** #5152 follow-up: my sits by kind's ends from the open ground, naming the place of the seat, newest last ({sequence, words}). */
 const satEnded = [];
+/** soulsimulation#8470: the world's restart that left this Soul's body held in a place it cannot rise from (`restartedOf`),
+ *  for the brief while it is held there; and the restart entries already noted, by sequence, so each is said once. */
+let restartBoxed = null;
+const restartsNoted = new Set();
+/** The brief's `held_in_place` while a restart's hold of my body in a place it cannot rise from lasts (`boxedFact`). */
+function boxedIn(b, rows) {
+  const body = [...rows.values()].find((x) => x.soul === ME), f = boxedFact(restartBoxed, rows, body);
+  if (f) b.held_in_place = f;
+  else if (restartBoxed && body) restartBoxed = null; // out of it now: no longer said
+  return b;
+}
 /** souls#7183: the follows seen open, by their order's intent ({ who, whom }), so their ends are told. */
 const follows = new Map();
 /** 0.133: the receipts waiting for an entry (the newest entry seen is `keeper.entrySeq`). */
@@ -1634,6 +1646,15 @@ function onEntry(e, raw = null) {
   if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended')) {
     const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
     for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...n, sequence: e.sequence });
+  }
+  // soulsimulation#8470: a restart left my body held in a place it cannot rise from, or let it out of one: said once,
+  // in `pending` and `events`; a held one is in the brief while it is held there
+  for (const ev of events) {
+    const r = ev.name === RESTARTED ? restartedOf(ev, [ME, [...rowsOf(copy).values()].find((x) => x.soul === ME)?.id].filter(Boolean)) : null;
+    if (!r || restartsNoted.has(e.sequence)) continue;
+    restartsNoted.add(e.sequence);
+    restartBoxed = r.how === 'resume-boxed-in' ? r : null;
+    note(restartNote(r, rowsOf(copy), e.sequence));
   }
   // A walk of mine the world's ladder ended (N1): what it waited for, for that walk's receipt (stuck.mjs).
   for (const ev of events) {
@@ -2417,6 +2438,7 @@ async function answer(req, conn = null) {
         // turn needs no `look` first. What was heard is in `events` above, so not again in the brief.
         const mn = meNow(rows), b = brief(rows, { me: ME, changes, doing: doingOf(rows), ...mn, events: eventsNear(rows, mn.metres), ageMs: performance.now() - (confirmedAt ?? heldSince) });
         delete b.changed; // the answer's own closes it
+        boxedIn(b, rows);
         return { events: got.map((e) => shownOf(rows, e)), brief: b };
       }, { now: true });
     }
@@ -2446,6 +2468,7 @@ async function answer(req, conn = null) {
         const mn = meNow(rows), b = brief(rows, { me: ME, changes, heard: named(rows, heardSince.splice(0)), doing: doingOf(rows), ...mn, events: eventsNear(rows, mn.metres),
           ageMs: performance.now() - (confirmedAt ?? heldSince), most: Math.min(Number(req.most) || BRIEF_MOST, BRIEF_MOST) });
         delete b.changed; // the answer's own closes it
+        boxedIn(b, rows);
         return { brief: b };
       }, { now: true });
     }
@@ -2545,6 +2568,7 @@ async function answer(req, conn = null) {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
       const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), events: eventsNear(rows, mn.metres), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
       delete b.changed; // the answer's own closes it
+      boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.
       const away = (arrive(), arrival());
       if (away) b.not_in_world = away.say;
