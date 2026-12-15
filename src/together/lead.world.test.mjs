@@ -125,8 +125,8 @@ test('souls#8012: a lone dancer becomes the dj with one join: its leave, then th
   assert.equal(dancer.role, 'dancer');
   // nobody at the deck: the one command that starts it comes first
   assert.ok(dancer.next.startsWith(`nobody holds the dj: \`join ${floor} dj\` starts it`), dancer.next);
-  // #8392: and every place there: the deck free, with its command, this dancer counted
-  assert.match(dancer.places ?? '', new RegExp(`^dj: free \\(\`join ${floor} dj\`\\); dancer: 1 of \\d+$`), JSON.stringify(dancer));
+  // #8392: and every place there: the deck free, with its command, this dancer counted; #8448: and what waits on it
+  assert.match(dancer.places ?? '', new RegExp(`^dj: no one holds it yet, and dancers dance only once someone does \\(\`join ${floor} dj\`\\); dancer: 1 of \\d+$`), JSON.stringify(dancer));
   const dj = cli(SOULS, b.home, ['join', floor, 'dj']);
   assert.equal(dj.ok, true, JSON.stringify(dj));
   assert.deepEqual([dj.role, dj.left_place], ['dj', 'dancer'], JSON.stringify(dj));
@@ -171,8 +171,9 @@ test('souls#7922: a listener is told the lectern is nobody\'s and how to take it
   const listener = await waitFor(() => { const j = cli(SOULS, b.home, ['join', lecture]); return j.ok ? j : null; }, 20_000);
   assert.equal(listener.role, 'listener');
   assert.ok(listener.lead?.includes(`\`leave ${lecture}\`, then \`join ${lecture} speaker\``), JSON.stringify(listener));
-  // #8392: the same reading at another activity with a one-holder role: the lectern free, left apart first
-  assert.match(listener.places ?? '', new RegExp(`^speaker: free \\(\`leave ${lecture}\`, then \`join ${lecture} speaker\`\\); listener: 1 of \\d+$`), JSON.stringify(listener));
+  // #8392: the same reading at another activity with a one-holder role: the lectern free, left apart first; #8448: and
+  // what waits on it (a listener's part names no act, so listeners wait)
+  assert.match(listener.places ?? '', new RegExp(`^speaker: no one holds it yet, and listeners wait only once someone does \\(\`leave ${lecture}\`, then \`join ${lecture} speaker\`\\); listener: 1 of \\d+$`), JSON.stringify(listener));
   const line = cli(SOULS, b.home, ['look']).to_join?.find((l) => l.startsWith('you are the listener'));
   assert.match(line ?? '', new RegExp(`nobody holds the speaker, which leads it: ask a Soul near to take it, or lead it yourself: \`leave ${lecture}\`, then \`join ${lecture} speaker\``));
   const speaker = cli(SOULS, a.home, ['join', lecture, '--told']);
