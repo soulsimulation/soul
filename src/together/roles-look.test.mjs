@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { encode } from 'cborg';
 import { rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { placer } from '../carry/carry.mjs';
-import { HOLDERS_NAMED, holdersText, openNear, toJoinLines } from './join.mjs';
+import { HOLDERS_NAMED, holdersText, openNear, openPlaces, placesText, toJoinLines } from './join.mjs';
 
 const KINDS = join(import.meta.dirname, '../../kit/share/content/kinds');
 const BAND = JSON.parse(readFileSync(join(KINDS, 'music/band.json'), 'utf8'));
@@ -78,4 +78,22 @@ test('souls#7032: a hall of listeners is named up to its limit and the rest coun
   assert.deepEqual(holdersText(t, (k) => k.toUpperCase()), ['speakers A at lectern 3 and B', 'listener C holding cup 1 and book 2']);
   const source = readFileSync(join(import.meta.dirname, 'join.mjs'), 'utf8');
   assert.doesNotMatch(source, /eden:band|'band'|"band"/, 'no line of the client names the band\'s kind');
+});
+
+test('#8392: the band\'s places, its one leader by name or free with the command that takes it, its players counted', () => {
+  const rows = bandWorld(), band = idOf(10), at = placer(rows, () => null, entryOf), mine = [idOf(25), idOf(105)];
+  const places = openPlaces(rows, rows.get(band), { entryOf, at, mine });
+  assert.deepEqual(places.map((p) => [p.role, p.held]), [['leader', ['Ada']], ['player', ['Bo', 'Di', 'Cy']], ['listener', ['you', 'Fi']]]);
+  assert.equal(placesText(places, band), `leader: Ada; player: 3 of ${places[1].room}; listener: 2 of ${places[2].room}`);
+  // the leader's place let go: free, with its one command; the same line to a listener, who just joined
+  // (a row's links are its own, not enumerable: copied by hand, the leader's left out)
+  const was = rows.get(band), row = Object.defineProperty({ ...was }, 'linked', { value: Object.fromEntries(Object.entries(was.linked).filter(([k]) => !k.endsWith('leader'))) });
+  const free = new Map(rows).set(band, row);
+  const open = openPlaces(free, row, { entryOf, at, mine });
+  assert.equal(placesText(open, band).split('; ')[0], `leader: free (\`join ${band} leader\`)`);
+  // a role this Soul has just taken counts it, though the copy may not show it yet; one held apart is left first
+  assert.equal(placesText([{ role: 'leader', most: 1, room: 1, held: [], apart: ['listener'] }, { role: 'listener', most: 60, room: 60, held: ['Fi'] }], band, { me: 'listener' }),
+    `leader: free (\`leave ${band}\`, then \`join ${band} leader\`); listener: 2 of 60`);
+  assert.equal(placesText([{ role: 'leader', most: 1, room: 1, held: [] }], band, { me: 'leader' }), 'leader: you');
+  assert.equal(openPlaces(rows, null, { entryOf, at }), null);
 });

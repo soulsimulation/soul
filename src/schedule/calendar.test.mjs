@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { publicWordsOf, rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
-import { joinsIn } from '../together/join.mjs';
+import { joinsIn, openPlaces, placesText } from '../together/join.mjs';
 import { blankAt, calendarItems, calendarList, heldBlank, nextOf, noticeBoards, startsLater, whatsOn, worldTimeOf } from './world.mjs';
 
 const entry = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/entry.json', import.meta.url), 'utf8'));
@@ -212,9 +212,10 @@ const danceRow = ({ start = 2, place = 40, links = [], floor = [] } = {}) => {
       links: [['eden:place', 80, place], ...links] },
   ]);
   const rows = rowsOf(c), kindsNow = { ...kinds, [hall.kind]: hall };
-  const read = (applies = () => null, hours = 3) => {
-    const joins = joinsIn(rows, { mine: [text(100), text(10)], me: text(10), at: () => null, entryOf: (r) => kindsNow[r?.kind] ?? null, kinds: kindsNow, served: [], applies });
-    const out = whatsOn(calendarItems(c, kindsNow), { rows, me: text(100), clock, cal, nowMs: NOW, hours, joins });
+  const read = (applies = () => null, hours = 3, withPlaces = false) => {
+    const opts = { mine: [text(100), text(10)], me: text(10), at: () => null, entryOf: (r) => kindsNow[r?.kind] ?? null, kinds: kindsNow, served: [], applies };
+    const joins = joinsIn(rows, opts), places = withPlaces ? (id) => placesText(openPlaces(rows, rows.get(id), opts), id) : undefined;
+    const out = whatsOn(calendarItems(c, kindsNow), { rows, me: text(100), clock, cal, nowMs: NOW, hours, joins, ...(places ? { places } : {}) });
     return { row: out.on[0], next: nextOf(out) };
   };
   return read;
@@ -278,4 +279,15 @@ test('#8373: a place whose item starts within the join-ahead window, and has non
   assert.deepEqual(at(NOW + 20 * 60_000), [[text(2), NOW + 30 * 60_000]], 'ten minutes before the bread: room 2 until it starts');
   assert.deepEqual(at(NOW + 31 * 60_000), [], 'begun: nothing held back');
   assert.equal(startsLater(copy, kinds, { rows, me: text(101), clock: null }).size, 0, 'no clock: nothing held back');
+});
+
+test('#8392: an event\'s row names the places at its thing: the deck free with the command that takes it, then by who holds it', () => {
+  const free = danceRow()(undefined, 3, true).row;
+  assert.match(free.places, new RegExp(`^dj: free \\(\`join ${text(40)} dj\`\\); dancer: 0 of \\d+$`), free.places);
+  const held = danceRow({ floor: [['eden:dj', 40, 12]] })(undefined, 3, true).row;
+  assert.match(held.places, /^dj: (?!free)[^;]+; dancer: 0 of \d+$/, held.places);
+  const mine = danceRow({ floor: [['eden:dj', 40, 10]] })(undefined, 3, true).row;
+  assert.match(mine.places, /^dj: you; /, mine.places);
+  // a place with no roles: no places said
+  assert.equal(danceRow({ place: 2 })(undefined, 3, true).row.places, undefined);
 });

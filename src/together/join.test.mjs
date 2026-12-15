@@ -1139,6 +1139,22 @@ test('souls#6477 A4: leave with no id leaves a dance floor, an offered dance, a 
   assert.equal((await joinSteps(no.ask, { activity: crew, leave: true }, no.end)).note, `not left: the carry (${crew}) is as it was`);
 });
 
+test('#8392: the join answer names every place there, this Soul\'s own counted: the deck free with its command, then by its holder', async () => {
+  const floor = id(51), plan = { ok: true, thing: floor, word: 'dance floor', role: 'dancer', place: 'dancer', form: 'join_the_dance', act: [`join_the_dance:${floor}`, 'spot=on_the_floor'] };
+  const run = async (dj) => {
+    const p = { ...plan, places: [{ role: 'dj', most: 1, room: 1, held: dj }, { role: 'dancer', most: 120, room: 24, held: ['Bo'] }] };
+    const d = recorder((r) => (r.step === 'plan' ? p : { ok: true, phase: 'done', sequence: 3 }));
+    return { a: await joinSteps(d.ask, { activity: floor }, d.end), asked: d.asked };
+  };
+  const free = await run([]);
+  assert.equal(free.a.places, `dj: free (\`join ${floor} dj\`); dancer: 2 of 24`);
+  assert.equal(free.asked.length, 2, 'the plan and the join only: the places come with the plan');
+  assert.equal((await run(['Ada'])).a.places, 'dj: Ada; dancer: 2 of 24');
+  // a plan with no places (a thing with no roles, or an older daemon): nothing said
+  const d = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'done', sequence: 3 }));
+  assert.equal((await joinSteps(d.ask, { activity: floor }, d.end)).places, undefined);
+});
+
 test('souls#7120: after a join the client sends no act of its own for the role\'s part; the answer says the world keeps it, and when', async () => {
   const FLOOR = structuredClone(entryAt('together/dance_floor.json'));
   FLOOR.roles.dancer.part = { act: 'dance', while: { field: 'playing', is: true }, on_beat: true };
