@@ -1,13 +1,13 @@
 // soulsimulation/soulsimulation#8368: `select --in <area name>` selects what stands inside a named area, read from the
 // client's copy (its outlines and its rows' names), and combines with --kind. On Eden: the park's benches swapped in
-// one call. The fixture (`eden-park.json`) is Eden 2026's areas and benches as the copy's export holds them.
+// one call. The fixture (`test/fixtures/eden-park.json`) is Eden 2026's areas and benches as the copy's export holds them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AREA_CHOICES_MOST, areaNamed, replaceOps, selectIn, selectOf } from './things.mjs';
 import { requestOf } from './souls-god.mjs';
 
-const eden = JSON.parse(readFileSync(new URL('./eden-park.json', import.meta.url), 'utf8'));
+const eden = JSON.parse(readFileSync(new URL('../../test/fixtures/eden-park.json', import.meta.url), 'utf8'));
 const { nodes } = eden, names = new Map(Object.entries(eden.names));
 /** What the daemon's selectBatch does with a request's `world` (`select` with --in, --kind, --replace). */
 function selectBatch(w) {
