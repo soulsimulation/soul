@@ -25,7 +25,8 @@
 // Not here: `smooth` (a brush that samples its neighbours is not folded onto tiles) and `move` of a landform. Each is
 // refused by name.
 
-import { allFields, childrenOf, decode, idText, plainKind } from '../../brief/copy.mjs';
+import { endianness } from 'node:os';
+import { allFields, childrenOf, decode, decodeKeys, idText, plainKind } from '../../brief/copy.mjs';
 import { F, bodiesUnder, changedCells, expand, grownTiles, heightAt, tileRange } from './terrain.mjs';
 
 /** A body's radius and margin on the open ground (`sim::ground::HUMAN_RADIUS + MARGIN`), µm: the world's own. */
@@ -42,56 +43,100 @@ const no = (code, detail) => ({ ok: false, code, detail });
 const num = (v) => (typeof v === 'bigint' ? Number(v) : v);
 const big = (v) => (typeof v === 'bigint' ? v : BigInt(v));
 
+/** The keys of a record `groundOf` reads of each thing on the ground: id, kind, parent, pose, links. */
+const HEAD = new Set([1, 2, 3, 7, 9]);
+/** Whether record `m` holds field `n`, in its own fields or as a field record of its own (as `allFields` reads). */
+const holds = (m, n) => (m.get(6) instanceof Map && m.get(6).has(n)) || (m.get(0) ?? []).some(([k]) => k === n);
+/** A tile's heights, little-endian i32 mm: a view of a copy of its bytes on a little-endian machine. */
+const LE = endianness() === 'LE';
+function heightsOf(h) {
+  if (LE) { const b = new Uint8Array(h); return new Int32Array(b.buffer, 0, b.length >> 2); }
+  const b = Buffer.from(h), out = new Int32Array(b.length / 4);
+  for (let i = 0; i < out.length; i++) out[i] = b.readInt32LE(i * 4);
+  return out;
+}
+
+/** What `groundOf` reads of each child record but a place, by its hash: a hash names its record for good, so what was
+ *  read of it stands in any copy. Let go of whole past CHILDREN_KEPT. */
+const children = new Map();
+const CHILDREN_KEPT = 50_000;
+/** A child of the ground as `groundOf` reads it: its id and parent, and a place's kind, water level and extent, a
+ *  body's position, or a resting thing's pose and support; null for a record the copy does not hold. */
+function childOf(copy, hash) {
+  if (children.has(hash)) return children.get(hash);
+  const bytes = copy.record(hash);
+  if (!bytes) return null;
+  // a child's id, kind, parent, pose and links; a place's fields too
+  const m = decodeKeys(bytes, HEAD);
+  const id = idText(m.get(1)), parent = m.get(3) === undefined ? null : idText(m.get(3));
+  const kind = String(m.get(2));
+  let c = { id, parent };
+  if (plainKind(kind) === 'eden:place') {
+    const f = allFields(copy, decode(bytes));
+    c.place = { kind, ...(f.has(F.WATER_LEVEL) ? { water: num(f.get(F.WATER_LEVEL)) } : {}),
+      ...(f.get(F.PLACE_OF) === EXTENT ? { extent: (f.get(F.OUTLINE) ?? []).map(([x, z]) => [num(x) / 1000, num(z) / 1000]) } : {}) };
+  } else {
+    const pose = m.get(7), frame = pose instanceof Map ? pose.get(1) : null;
+    // in a slot of the ground: not resting on it
+    if (pose instanceof Map && !(Array.isArray(frame) && frame.length > 1)) {
+      const position = (pose.get(2) ?? [0, 0, 0]).map(big);
+      const link = (m.get(9) ?? []).map(([, l]) => l).find((l) => l instanceof Map && plainKind(l.get(1)) === 'souls:body-of');
+      if (link) c.body = position;
+      else {
+        const s = pose.get(4) instanceof Map ? pose.get(4) : new Map([[1, 0]]);
+        const support = { which: num(s.get(1)), ...(s.has(2) ? { node: idText(s.get(2)) } : {}), ...(s.has(3) ? { height: num(s.get(3)) } : {}) };
+        c.thing = { position, orientation: (pose.get(3) ?? [1_000_000, 0, 0, 0]).map(num), support };
+      }
+    }
+  }
+  // a place's fields may be in field records the copy does not hold yet: read again each time (they are few)
+  if (c.place) return c;
+  if (children.size >= CHILDREN_KEPT) children.clear();
+  children.set(hash, c);
+  return c;
+}
+
 /** The open ground and what stands on it, from the copy: its id and tiles, the place kind its places use, the things
- *  resting on it (with their facing and support, as a move must keep them) and the bodies standing on it. */
+ *  resting on it (with their facing and support, as a move must keep them) and the bodies standing on it.
+ *  #8466: the ground is the node with tiles nearest the roots, and only its own children are read: what rests on it
+ *  and its places. Nothing else of the copy is decoded (on Eden, 2,400 of 10,400 records). */
 export function groundOf(copy) {
   const roots = Object.values(JSON.parse(copy.roots()));
-  const todo = [...roots], seen = new Set();
-  let ground = null;
-  const records = new Map();
-  while (todo.length) {
-    const hash = todo.pop();
-    if (seen.has(hash)) continue;
-    seen.add(hash);
-    const bytes = copy.record(hash);
-    if (!bytes) continue;
-    const m = decode(bytes);
-    const id = idText(m.get(1));
-    records.set(id, m);
-    const f = allFields(copy, m);
-    if (!ground && f.has(F.TILES)) ground = { id, m, f };
-    todo.push(...childrenOf(copy, m));
+  const read = (h) => { const b = copy.record(h); return b ? decode(b) : null; };
+  // breadth first, each level's nodes in the order a walk from the last root and last child first takes them
+  let level = [...roots].reverse(), ground = null;
+  const seen = new Set();
+  while (level.length && !ground) {
+    const next = [];
+    for (const hash of level) {
+      if (seen.has(hash)) continue;
+      seen.add(hash);
+      const m = read(hash);
+      if (!m) continue;
+      if (holds(m, F.TILES)) {
+        const f = allFields(copy, m);
+        if (f.has(F.TILES)) { ground = { id: idText(m.get(1)), m, f }; break; }
+      }
+      next.push(...childrenOf(copy, m, read).reverse());
+    }
+    level = next;
   }
   if (!ground) return null;
-  const tiles = (ground.f.get(F.TILES) ?? []).map(([tx, tz, h, c]) => {
-    const b = Buffer.from(h);
-    const heights = new Int32Array(b.length / 4);
-    for (let i = 0; i < heights.length; i++) heights[i] = b.readInt32LE(i * 4);
-    return { tx: num(tx), tz: num(tz), heights, classes: new Uint8Array(c) };
-  });
+  const tiles = (ground.f.get(F.TILES) ?? []).map(([tx, tz, h, c]) => ({ tx: num(tx), tz: num(tz), heights: heightsOf(h), classes: new Uint8Array(c) }));
   const things = [], bodies = [], waters = new Map();
   let placeKind = null, extent = null;
-  for (const [id, m] of records) {
-    if (m.get(3) === undefined || idText(m.get(3)) !== ground.id) continue;
-    const kind = String(m.get(2));
-    const f = allFields(copy, m);
-    if (plainKind(kind) === 'eden:place') {
-      placeKind ??= kind;
-      if (f.has(F.WATER_LEVEL)) waters.set(id, { level: num(f.get(F.WATER_LEVEL)) });
-      if (f.get(F.PLACE_OF) === EXTENT) extent = { id, outline: (f.get(F.OUTLINE) ?? []).map(([x, z]) => [num(x) / 1000, num(z) / 1000]) };
-      continue;
-    }
-    const pose = m.get(7);
-    if (!(pose instanceof Map)) continue;
-    const frame = pose.get(1);
-    if (Array.isArray(frame) && frame.length > 1) continue; // in a slot of the ground: not resting on it
-    const position = (pose.get(2) ?? [0, 0, 0]).map(big);
-    const link = (m.get(9) ?? []).map(([, l]) => l).find((l) => l instanceof Map && plainKind(l.get(1)) === 'souls:body-of');
-    if (link) { bodies.push({ id, position }); continue; }
-    const s = pose.get(4) instanceof Map ? pose.get(4) : new Map([[1, 0]]);
-    const which = num(s.get(1));
-    const support = { which, ...(s.has(2) ? { node: idText(s.get(2)) } : {}), ...(s.has(3) ? { height: num(s.get(3)) } : {}) };
-    things.push({ id, position, orientation: (pose.get(3) ?? [1_000_000, 0, 0, 0]).map(num), support });
+  const mine = new Set();
+  for (const hash of childrenOf(copy, ground.m, read).reverse()) {
+    if (mine.has(hash)) continue;
+    mine.add(hash);
+    const c = childOf(copy, hash);
+    if (!c || c.parent !== ground.id) continue;
+    if (c.place) {
+      placeKind ??= c.place.kind;
+      if (c.place.water) waters.set(c.id, { level: c.place.water });
+      if (c.place.extent) extent = { id: c.id, outline: c.place.extent.map((p) => [...p]) };
+    } else if (c.body) bodies.push({ id: c.id, position: [...c.body] });
+    else if (c.thing) things.push({ id: c.id, position: [...c.thing.position], orientation: [...c.thing.orientation], support: { ...c.thing.support } });
   }
   return { id: ground.id, tileMm: num(ground.f.get(TILE_SIZE)), tiles, things, bodies, placeKind: placeKind ?? 'eden:place', waters, extent };
 }
