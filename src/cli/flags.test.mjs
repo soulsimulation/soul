@@ -67,3 +67,14 @@ test('souls#7922: join <id> --told asks the plain join of a Soul its owner told 
   assert.deepEqual(requestOf(['join', 'ab-1']).req, { op: 'join', activity: 'ab-1' });
   assert.equal(requestOf(['join', '--told']).refused, 'join-usage');
 });
+
+// soulsimulation/soulsimulation#8359: after `whatson` named `join <id>`, three chats of three sent `act "join <id>" --wait`
+// and were refused (`act-needs-an-id`: a walk to a thing named "join <id>"). Such an act is that join.
+test('soulsimulation/soulsimulation#8359: act join <id>, quoted or not, is the join; act leave <id> the leave; any other act is an act', () => {
+  assert.deepEqual(requestOf(['act', 'join ab-1', '--wait']).req, { op: 'join', activity: 'ab-1' });
+  assert.deepEqual(requestOf(['act', 'join', 'ab-1', '--wait']).req, { op: 'join', activity: 'ab-1' });
+  assert.deepEqual(requestOf(['act', 'join ab-1 dj', '--soul', 'Pip']), { req: { op: 'join', activity: 'ab-1', place: 'dj' }, soul: 'Pip' });
+  assert.deepEqual(requestOf(['act', 'leave ab-1']).req, { op: 'join', activity: 'ab-1', leave: true });
+  // with no thing named, or a form of a thing, it stays an act, as before
+  for (const argv of [['act', 'join'], ['act', 'join', '--wait'], ['act', 'join_the_dance:ab-1'], ['act', 'sit:ab-1', '--wait'], ['act', 'ab-1']]) assert.equal(requestOf(argv).req.op, 'act', argv.join(' '));
+});

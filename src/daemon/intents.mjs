@@ -240,7 +240,12 @@ export function actsOf(words, { resolve = false } = {}) {
           if (m) throw Object.assign(m, { was: e.code ?? 'refused' });
           // souls#7903: one of this client's own commands sent as an act (`act wait`) is that command, never a walk to
           // a thing its word happens to name (a member walked out of a party to the chess table)
-          if (e.code === 'act-word-unknown' && COMMANDS.has(w)) throw Object.assign(new Error(`${w} is a command, not an act: send \`${w}\` alone, not through act`), { code: 'act-is-a-command', try: { command: w } });
+          // soulsimulation/soulsimulation#8359: with the words that follow it as its own (`act join <id>`): `join <id>`
+          if (e.code === 'act-word-unknown' && COMMANDS.has(w)) {
+            const own = []; for (let j = i + 1; j < list.length && !/[:=]/.test(list[j]) && !list[j].startsWith('--'); j++) own.push(list[j]);
+            const said = [w, ...own].join(' ');
+            throw Object.assign(new Error(`${w} is a command, not an act: send \`${said}\` alone, not through act`), { code: 'act-is-a-command', try: { command: said } });
+          }
           // souls#6429: a bare name no act goes by walks to the one thing it names (`act library`)
           const act = e.code === 'act-word-unknown' ? named('walk', w) : null;
           if (act) { list.splice(i, 1, act); i--; continue; }
@@ -249,6 +254,10 @@ export function actsOf(words, { resolve = false } = {}) {
         }
         if (b.words) { list.splice(i, 1, ...b.words); i--; } else out.push({ verb: b.verb, ...(b.this ? { this: b.this } : {}) });
       } else if (/\s/.test(w.trim()) && !w.includes(':')) {
+        // soulsimulation/soulsimulation#8359: one of this client's own commands with its words, sent as one act
+        // (`act "join <id>"`, the join `whatson` names): that command, said exactly, never a walk to a thing by those words
+        const said = w.trim().replace(/\s+/g, ' '), first = said.split(' ')[0];
+        if (COMMANDS.has(first)) throw Object.assign(new Error(`${first} is a command, not an act: send \`${said}\` alone, not through act`), { code: 'act-is-a-command', try: { command: said } });
         // souls#6429: a bare name of several words (`act "notice board"`) walks to the one thing it names
         const act = named('walk', w.trim());
         if (act) { list.splice(i, 1, act); i--; continue; }
