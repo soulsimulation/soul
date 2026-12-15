@@ -232,7 +232,7 @@ import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
-import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
+import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
@@ -3767,6 +3767,7 @@ atSocket(rt.socket, (path) => server.listen(path, () => {
   log(`listening for ${soul}, pid ${process.pid}`);
   // soulsimulation/soulsimulation#8243: how this client keeps its copy, in its log as `status` and `doctor` say it
   log(`copy: ${APPLY ? `kept by applying the stream's entries, compared every ${APPLY_COMPARE_MS / 1000} s` : `followed by hash${seat.grant.actor === 'creator' ? ' (a creator\'s)' : ' (SOULS_APPLY_ENTRIES=0)'}`}`);
+  if (seat.grant.actor === 'creator') setImmediate(preloadLand);
   if (READY_FD === undefined) return;
   try { writeSync(Number(READY_FD), 'ready\n'); closeSync(Number(READY_FD)); } catch { /* the command is gone */ }
 }));

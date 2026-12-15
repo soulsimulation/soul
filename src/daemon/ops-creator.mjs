@@ -276,6 +276,9 @@ const summary = (plan, edits, started) => ({
 
 /** World time now: the copy's clock mapping (E7b), else the machine's clock, as a world without a mapping runs on it
  *  (`worldd::answers::now`). For the creator's weather end and strike time (#3695). */
+/** soulsimulation/soulsimulation#8471: a creator's daemon loads the land verbs (terrain/land.mjs, about 90 ms) once it
+ *  listens, not at its first land edit; a load that fails is said by that edit, as before. */
+export const preloadLand = () => import('../creator/terrain/land.mjs').catch(() => {});
 export const worldNowOrReal = () => worldNow(clockOf(copy)) ?? Date.now() * 1000;
 
 /** #3728: today's furnish recipes on the copy (`creator/furnish.mjs`), as one edit, checked on the copy under the
