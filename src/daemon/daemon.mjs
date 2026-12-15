@@ -348,11 +348,33 @@ if (seat.grant.actor !== 'creator' && state.sent !== undefined && state.sequence
   state.sent = state.sequence;
 }
 // Flushed before the rename (souls#6348): a power cut leaves the old file or the new one, never one cut short.
+// soul#328: a save never ends the daemon. On Windows a rename fails (EPERM, EACCES or EBUSY) while another program, a
+// virus scanner or an indexer, holds daemon.json open for a moment: it is tried again over about 0.3 s, and one try
+// that is held and then made is logged. A save that still fails is logged once, until a save is made again; the daemon
+// runs on, its state in memory, and the next save writes all of it.
+const RENAME_HELD = ['EPERM', 'EACCES', 'EBUSY'], RENAME_WAITS_MS = [10, 20, 40, 80, 160];
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+let saveFailing = false;
+function writeState() {
+  const tmp = `${rt.state}.tmp`, fd = openSync(tmp, 'w', 0o600);
+  try { writeSync(fd, JSON.stringify(state) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
+  for (let tries = 0; ; tries++) {
+    try { renameSync(tmp, rt.state); return tries; } catch (e) {
+      if (!RENAME_HELD.includes(e.code) || tries >= RENAME_WAITS_MS.length) throw Object.assign(e, { tries: tries + 1 });
+      pause(RENAME_WAITS_MS[tries]);
+    }
+  }
+}
 const save = () => {
   if (ended) return;
-  const fd = openSync(`${rt.state}.tmp`, 'w', 0o600);
-  try { writeSync(fd, JSON.stringify(state) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
-  renameSync(`${rt.state}.tmp`, rt.state);
+  try {
+    const held = writeState();
+    if (held || saveFailing) log(`save: daemon.json made${held ? ` after ${held} held tries` : ''}${saveFailing ? '; saves had failed before it' : ''}`);
+    saveFailing = false;
+  } catch (e) {
+    if (!saveFailing) log(`save-failed: daemon.json not replaced (${e.code ?? e.message}${e.tries ? `, ${e.tries} tries` : ''}); the daemon runs on and the next save tries again`);
+    saveFailing = true;
+  }
 };
 const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
@@ -3790,6 +3812,8 @@ bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mine
 process.on('SIGTERM', () => stop());
 process.on('SIGINT', () => stop());
 process.on('SIGHUP', () => {}); // the terminal that started it closing is not a reason to stop
+// soul#328: a promise nothing waited on that failed does not end the Soul's daemon; it is logged, with where it was.
+process.on('unhandledRejection', (e) => log(`unhandled: ${String(e?.stack ?? e).split('\n').slice(0, 3).map((l) => l.trim()).join(' | ').slice(0, 400)}`));
 
 server.on('error', (e) => {
   log(`not started: the command socket: ${e.code ?? e.message}`);
