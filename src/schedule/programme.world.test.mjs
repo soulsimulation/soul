@@ -192,3 +192,29 @@ test('souls#7159: a calendar item followed as a wake rule wakes the Soul at its 
   assert.ok(at - start < 10_000_000, `within 10 s of its start: ${(at - start) / 1e6} s`);
   assert.equal(woke.intentionId, added.added.id);
 });
+
+test('soulsimulation/soulsimulation#8452: pending names a talk starting soon at a lectern, its place and join; a Soul that said it will come is woken at its start', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
+  const placed = cli(GOD, godHome, ['place', 'eden:hall_lecture', '--in', ground.id, '--at', '-12,0,-12', '--title', 'West lectern']);
+  assert.equal(placed.ok, true, JSON.stringify(placed));
+  const west = await waitFor(() => cli(GOD, godHome, ['describe']).nodes.find((x) => x.name === 'West lectern')?.id);
+  const { worldUs } = await request(daemons[0].socket, { op: 'status' });
+  const start = worldUs + 30_000_000; // 30 s on (this world's clock runs at real speed)
+  const posted = cli(GOD, godHome, ['event', west, 'The evening talk', '--when', `${start}us`, '--for', '5']);
+  assert.equal(posted.ok, true, JSON.stringify(posted));
+  // The brief a turn starts from names it: its place, how soon, and the join of its place (or its places' own joins).
+  const soon = await waitFor(() => cli(SOULS, soulHome, ['pending']).brief?.events_soon?.find((e) => e.title === 'The evening talk'), 20_000);
+  assert.equal(soon.place_id, west, JSON.stringify(soon));
+  assert.equal(soon.place, 'West lectern');
+  assert.ok(soon.starts_in_s > 0 && soon.starts_in_s <= 30, JSON.stringify(soon));
+  assert.match(JSON.stringify([soon.join, soon.join_at_start, soon.places]), new RegExp(`join ${west}`), JSON.stringify(soon));
+  assert.equal(cli(SOULS, soulHome, ['look']).events_soon?.some((e) => e.title === 'The evening talk'), true, 'look names it too');
+  // Said it will come: one wake at the start, naming the join.
+  const item = cli(SOULS, soulHome, ['calendar']).items.find((i) => i.title === 'The evening talk');
+  const coming = cli(SOULS, soulHome, ['calendar', 'interest', item.id]);
+  assert.equal(coming.ok, true, JSON.stringify(coming));
+  const woke = await waitFor(async () => (await request(daemons[0].socket, { op: 'wait', seconds: 2 }, 5000)).wakes?.find((w) => /"The evening talk" starts now/.test(w.why)), 90_000);
+  assert.match(woke.why, new RegExp(`at West lectern, which you said you will come to; its join: \`join ${west}\``));
+  const { worldUs: at } = await request(daemons[0].socket, { op: 'status' });
+  assert.ok(at >= start && at - start < 15_000_000, `woken at world ${at}, its start ${start}`);
+});
