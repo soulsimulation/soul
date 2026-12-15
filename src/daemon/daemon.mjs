@@ -162,7 +162,7 @@
 //   node v2/client/src/daemon/daemon.mjs --home <.souls> --soul <id> --pkg <replica wasm-bindgen pkg> [--ready-fd <n>]
 //   (--ready-fd: a pipe it writes `ready` to once it listens, then closes: how the command that started it knows)
 
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Away } from './away.mjs';
@@ -239,6 +239,8 @@ import { converse, followSoul, give, joinActivity, mendCrossings, nearbyGatherin
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
+import { makeBusy } from './busy.mjs';
+import { makeSaver, writeFlushed } from './state-saver.mjs';
 import { CHECK_TICK_MS, clientUpdate, clientVersions } from '../upgrade/served.mjs';
 import { afterCheck, claimNotice } from '../upgrade/auto.mjs';
 export { nowLine } from './ops-prayers.mjs';
@@ -267,6 +269,8 @@ const rt = runtimeOf(home, soul);
 let ended = false;
 const logLine = makeLog(rt.log); // capped, one older file, a repeated line counted (souls#6351)
 const log = (line) => ended || logLine(line);
+// soulsimulation/soulsimulation#8391: where the loop is held, by section (`status`'s `busy`).
+const busy = makeBusy({ log });
 
 // --- One per Soul ---------------------------------------------------------------------------------------------
 function alive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } }
@@ -352,29 +356,29 @@ if (seat.grant.actor !== 'creator' && state.sent !== undefined && state.sequence
 // virus scanner or an indexer, holds daemon.json open for a moment: it is tried again over about 0.3 s, and one try
 // that is held and then made is logged. A save that still fails is logged once, until a save is made again; the daemon
 // runs on, its state in memory, and the next save writes all of it.
-const RENAME_HELD = ['EPERM', 'EACCES', 'EBUSY'], RENAME_WAITS_MS = [10, 20, 40, 80, 160];
-const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+// soulsimulation/soulsimulation#8391: written by the saver's own thread (`state-saver.mjs`): the loop that answers
+// commands makes the JSON and never waits for the disk. A stop writes the newest state at once.
 let saveFailing = false;
-function writeState() {
-  const tmp = `${rt.state}.tmp`, fd = openSync(tmp, 'w', 0o600);
-  try { writeSync(fd, JSON.stringify(state) + '\n'); fsyncSync(fd); } finally { closeSync(fd); }
-  for (let tries = 0; ; tries++) {
-    try { renameSync(tmp, rt.state); return tries; } catch (e) {
-      if (!RENAME_HELD.includes(e.code) || tries >= RENAME_WAITS_MS.length) throw Object.assign(e, { tries: tries + 1 });
-      pause(RENAME_WAITS_MS[tries]);
-    }
-  }
-}
-const save = () => {
-  if (ended) return;
-  try {
-    const held = writeState();
-    if (held || saveFailing) log(`save: daemon.json made${held ? ` after ${held} held tries` : ''}${saveFailing ? '; saves had failed before it' : ''}`);
-    saveFailing = false;
-  } catch (e) {
-    if (!saveFailing) log(`save-failed: daemon.json not replaced (${e.code ?? e.message}${e.tries ? `, ${e.tries} tries` : ''}); the daemon runs on and the next save tries again`);
+function saveDone({ tries, error }) {
+  if (error) {
+    if (!saveFailing) log(`save-failed: daemon.json not replaced (${error.code ?? error.message}${error.tries ? `, ${error.tries} tries` : ''}); the daemon runs on and the next save tries again`);
     saveFailing = true;
+    return;
   }
+  if (tries || saveFailing) log(`save: daemon.json made${tries ? ` after ${tries} held tries` : ''}${saveFailing ? '; saves had failed before it' : ''}`);
+  saveFailing = false;
+}
+const saver = makeSaver(rt.state, { log, done: saveDone });
+const stateJson = () => JSON.stringify(state) + '\n';
+/** Hands the state to the saver. → a promise of the write that holds it (await it where an answer must be on disk). */
+const save = () => {
+  if (ended) return Promise.resolve();
+  const json = busy.time('save', stateJson);
+  const written = saver.save(json);
+  if (written) return written;
+  // The saver's thread is gone: written here, as before it.
+  try { saveDone({ tries: writeFlushed(rt.state, json).tries, error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
+  return Promise.resolve();
 };
 const queued = []; // intents made while no socket was signed in, not yet sent
 const events = []; // what happened since the last read
@@ -404,7 +408,7 @@ let viewGrants = 0;
 const reflexes = new Table(soul); // R9: onEvent(event, now) per named event, from the stream (R9b)
 const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
 const wakeState = () => JSON.stringify([wakes.snapshot(), reflexes.rules, reflexes.next]);
-const saveWakes = () => { state.wake = wakes.snapshot(); state.reflex = { rules: reflexes.rules, next: reflexes.next }; wakesWritten = wakeState(); save(); };
+const saveWakes = () => { state.wake = wakes.snapshot(); state.reflex = { rules: reflexes.rules, next: reflexes.next }; wakesWritten = wakeState(); return save(); };
 if (state.reflex) Object.assign(reflexes, state.reflex);
 let wakesWritten = wakeState(); // the wakes and reflexes as last written: an answer that changed neither writes nothing
 const saveWakesIfChanged = () => { if (wakeState() !== wakesWritten) saveWakes(); };
@@ -1289,7 +1293,7 @@ function connect() {
   };
   sock.onopen = () => { if (ended) sock.close(); else sock.send(wire.wireHello()); };
   sock.heardAt = performance.now();
-  sock.onmessage = (m) => {
+  sock.onmessage = (m) => busy.time(typeof m.data === 'string' ? 'text' : 'frame', () => {
     sock.heardAt = performance.now(); // progress: what keeps a socket alive while a sync's answer is behind (#4979)
     if (ended) { sock.close(); return; } // given up: it must not sign in and take the grant from its successor
     if (typeof m.data === 'string') { onText(m.data, sock); return; }
@@ -1330,8 +1334,8 @@ function connect() {
         else startSync(sock, a === 'stream.cannot-resume' ? 'resync' : 'snapshot');
         return;
       }
-      if (kind === 'sync') { syncAnswer(sock, Number(a), b, bytes); return; }
-      if (kind === 'item') { onItem(bytes); return; }
+      if (kind === 'sync') { busy.time('frame:sync', () => syncAnswer(sock, Number(a), b, bytes)); return; }
+      if (kind === 'item') { busy.time('frame:item', () => onItem(bytes)); return; }
       if (kind === 'view-refused') { log(`hearing refused: ${a}`); note({ kind: 'hearing-refused', reason: a }); granted(); return; }
       // The frames applied at the cursor's version (#3346): a refusal does not move the version, so on a resume the
       // gateway replays those at the cursor after the ones counted here, and none twice.
@@ -1405,7 +1409,7 @@ function connect() {
       log(`frame refused: ${String(e.message ?? e).slice(0, 200)}`);
       if (syncing) { note({ kind: 'sync-refused', reason: String(e.message ?? e).slice(0, 200) }); sock.giveUp('sync refused; reconnecting'); }
     }
-  };
+  });
   sock.onclose = (ev) => closed(ev.code, ev.reason);
   /** This socket is done with, once: by its close, or given up first. */
   function closed(code, reason = '') {
@@ -2498,6 +2502,7 @@ async function answer(req, conn = null) {
         upMs: Date.now() - since, now: state.now ?? null, daemonClient: CLIENT, lastCommand: lastAsked,
         going: going.length, // #6436: this Soul's acts still going; the client installs itself only while every Soul has none
         beatLateMs: Math.max(beatLate.worst, beatLate.last),
+        busy: { ...busy.snapshot(), saver: saver.snapshot() },
         ...(req.map === true ? { map: mapOf(rowsOf(copy), ME) } : {}), // #6110: the dashboard's overhead map
         ...(req.cast === true ? { cast: castOf(), waiting: waitingOf() } : {}), // K51 (#6203): `cast`'s one line; souls#6439: what waits for a listener
         ...(req.where === true ? { where: spotNow() } : {}), // souls#7892: who and where, for the first answer after pairing
@@ -2957,8 +2962,9 @@ async function answer(req, conn = null) {
     }
     case 'read': return { ok: true, events: events.splice(0) };
     case 'stats': return stats(trace.read(), { transcript: transcriptOf(home) });
-    case 'reflex': { const out = reflexes.op(req, Date.now()); saveWakes(); return out; }
-    case 'wake': { const out = wakes.op(req, Date.now()); saveWakes(); return out; }
+    // soulsimulation/soulsimulation#8391: answered once written, as `rule` lists them from daemon.json
+    case 'reflex': { const out = reflexes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
+    case 'wake': { const out = wakes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
     case 'plan': {
       // souls#7174: a plan set for an owner's message serves it (`--for`), as an act does
       if (req.do === 'set' && req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
@@ -2996,6 +3002,15 @@ async function answer(req, conn = null) {
       return { ok: true, sequence: s };
     }
     case 'receipt': {
+      // soulsimulation/soulsimulation#8391: a command named by the CLI (`receipt <asked>`): what became of it, and the
+      // receipt of the intent it sent.
+      if (typeof req.asked === 'string') {
+        const a = askedOf.get(req.asked);
+        if (!a) return { ok: false, code: 'receipt-not-found', detail: `command ${String(req.asked).slice(0, 20)} was not read by this daemon: not yet (ask again), or asked before it last started`, ...ageNow() };
+        if (a.sequence === undefined) return { ok: true, asked: { ...a }, ...ageNow() };
+        const { asked: _a, ...rest } = req;
+        return { ...(await answer({ ...rest, sequence: a.sequence })), asked: { ...a } };
+      }
       // #3705: an intent's receipt, as this daemon had its answers; the newest sent when none is named.
       const which = req.sequence !== undefined ? Number(req.sequence) : [...receipts.keys()].at(-1);
       const r = receipts.get(which);
@@ -3117,6 +3132,23 @@ function riseBefore(candidates, { refused = false } = {}) {
 
 const groundIn = (rows) => [...rows.values()].find((r) => r.kind?.split('@')[0] === 'eden:ground')?.id ?? null;
 
+// soulsimulation/soulsimulation#8391: what became of each command given a name (`asked`, the CLI's), the newest
+// ASKED_KEPT: read, then answered, with its sequence when it sent an intent. A command answered after its caller had
+// stopped waiting (`daemon-not-answering`) is read with `receipt <asked>`.
+const ASKED_KEPT = 200, askedOf = new Map();
+const ASKED = /^a-[0-9a-f]{8}$/;
+function askedRead(id, op) {
+  askedOf.set(id, { id, op, readAt: new Date().toISOString(), answered: false });
+  if (askedOf.size > ASKED_KEPT) askedOf.delete(askedOf.keys().next().value);
+}
+function askedAnswered(id, out) {
+  const a = askedOf.get(id);
+  if (!a) return;
+  Object.assign(a, { answered: true, answeredAt: new Date().toISOString(), ok: out?.ok !== false,
+    ...(out?.ok === false && typeof out.code === 'string' ? { code: out.code.slice(0, 60) } : {}),
+    ...(Number.isInteger(out?.sequence) ? { sequence: out.sequence } : {}) });
+}
+
 const server = createServer((c) => {
   let buf = '';
   c.on('data', (d) => {
@@ -3129,6 +3161,7 @@ const server = createServer((c) => {
       Promise.resolve().then(() => {
         const req = JSON.parse(line);
         asked = req;
+        if (typeof req.asked === 'string' && ASKED.test(req.asked) && req.op !== 'receipt') askedRead(req.asked, String(req.op));
         // souls#6351: a command from the agent while a drop's retry waits dials now; the owner never waits out a
         // back-off. Not `status` or `stop`, nor what Away asks for itself (its checks, its leases, its bell).
         if (dropRetry && !ws && !stopping && !['status', 'stop', 'away', 'presence', 'bell', 'log'].includes(req.op) && !req.away) connect();
@@ -3137,7 +3170,7 @@ const server = createServer((c) => {
           throw Object.assign(new Error(`this client is ${tooOld.have ?? 'unknown'} and the world refused it as older than it accepts; run: upgrade`), { code: 'client-too-old', try: 'upgrade' });
         }
         op = !OPS.has(req.op) ? 'unknown' : req.op === 'pending' && req.list ? 'pending-list' : req.op; // a listing is the agent's
-        return requestAuthority.run(req.away ?? null, () => answer(req, c));
+        return requestAuthority.run(req.away ?? null, () => busy.time(`cmd:${op}`, () => answer(req, c)));
       })
         // K49: a wrong act form keeps the shape the same act was answered in before, its help on top (`answerOf`)
         .catch((e) => (WRONG_FORMS.includes(e.code) ? answerOf(e) : { ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 200), ...(e.try ? { try: e.try } : {}), ...(e.choices ? { choices: e.choices } : {}), ...(e.did_you_mean ? { did_you_mean: e.did_you_mean } : {}) }))
@@ -3150,6 +3183,7 @@ const server = createServer((c) => {
           // either, so that is served at the next turn's start or by the listener; the owner's words still ride in it.
           const takes = !check && !(op === 'status' && asked?.keep === true);
           saveWakesIfChanged();
+          if (typeof asked?.asked === 'string' && op !== 'receipt') askedAnswered(asked.asked, out);
           // R9: the reflexes that fired since the answer before, in this one's `changed`.
           const fired = takes ? reflexes.changed() : [];
           if (fired.length) out.changed = { ...(out.changed ?? {}), reflexes: fired };
@@ -3596,6 +3630,7 @@ function stop(c, said, quit = false) {
     ws?.close();
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save
+    try { saveDone({ tries: saver.stopSync(stateJson()), error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
     releaseLock();
     ended = true;
   }
@@ -3693,7 +3728,7 @@ let copySaver;
 }
 rmSync(rt.socket, { force: true });
 beat(); // before the first answer, so it lists what was missed while off
-const beating = setInterval(beat, BEAT_MS);
+const beating = setInterval(() => busy.time('beat', beat), BEAT_MS);
 // #4700: the command that started it waits for this word on the pipe it named, not for a fixed time.
 const READY_FD = arg('--ready-fd');
 atSocket(rt.socket, (path) => server.listen(path, () => {

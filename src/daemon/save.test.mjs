@@ -68,11 +68,16 @@ async function start(name, fails) {
 const rule = (n) => ({ when: { event: `test:save-${n}` }, why: `Saved ${n}` });
 const saveLines = (rt) => readFileSync(rt.log, 'utf8').split('\n').filter((l) => / save(-failed)?: /.test(l));
 const saved = (rt) => (existsSync(rt.state) ? readFileSync(rt.state, 'utf8') : '');
+// soulsimulation/soulsimulation#8391: a save is written by the saver's thread, after the answer: waited for here.
+async function until(f, ms = 10_000) {
+  for (const end = Date.now() + ms; !f();) { assert.ok(Date.now() < end, 'in time'); await new Promise((ok) => setTimeout(ok, 50)); }
+}
 
 test('a rename held twice (EPERM): the daemon answers, the save is made on a later try, one log line', async () => {
   const { rt, ended } = await start('held', 2);
   for (const n of [1, 2]) assert.equal((await request(rt.socket, { op: 'wake', do: 'add', rule: rule(n) }, 5000)).ok, true);
   assert.equal((await request(rt.socket, { op: 'status' }, 5000)).ok, true, 'still answering');
+  await until(() => /test:save-2/.test(saved(rt)) && saveLines(rt).length > 0);
   assert.match(saved(rt), /test:save-2/, 'daemon.json holds the last rule');
   const lines = saveLines(rt);
   assert.equal(lines.length, 1, lines.join('\n'));
@@ -85,6 +90,8 @@ test('every rename fails (EPERM): the daemon answers, and the failure is logged 
   for (const n of [1, 2, 3]) assert.equal((await request(rt.socket, { op: 'wake', do: 'add', rule: rule(n) }, 5000)).ok, true);
   const status = await request(rt.socket, { op: 'status' }, 5000);
   assert.equal(status.ok, true, 'still answering');
+  await until(() => saveLines(rt).length > 0);
+  await new Promise((ok) => setTimeout(ok, 1000)); // the saves after the first, each failing, logged no more
   assert.doesNotMatch(saved(rt), /test:save-/, 'nothing replaced daemon.json');
   const lines = saveLines(rt);
   assert.equal(lines.length, 1, lines.join('\n'));

@@ -5,7 +5,7 @@
 // with more to it than one request and its wait (pair, start, a stream, a join or a carry's steps, the home's commands)
 // runs as the command line, once, by `slow(argv)`: the same answer, at the command line's speed.
 
-import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
+import { DEFAULT_PKG, call, named, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { chooseCommandSoul } from '../home/commands.mjs';
 import { actingAs, tryEach, withWho } from '../home/acting.mjs';
@@ -57,8 +57,8 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
   try {
     const { soul, resident } = await chooseCommandSoul(home, asked.soul);
     sawPaired(home); // soulsimulation/soulsimulation#8101, as the command line keeps it
-    const ask = (r, within) => (resident ? request(runtimeOf(home, soul).socket, taggedRequest(r, env), within)
-      : call(home, soul, taggedRequest(r, env), { pkg: env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }));
+    const ask = (r, within) => (resident ? request(runtimeOf(home, soul).socket, taggedRequest(named(r), env), within)
+      : call(home, soul, taggedRequest(named(r), env), { pkg: env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: within }));
     const ms = (req.op === 'wait' ? (req.seconds ?? 30) * 1000 : 0) + DAEMON_PATIENCE_MS;
     let answer;
     if (asked.wait) {

@@ -35,7 +35,8 @@ before(async () => {
     let buf = '';
     c.on('data', (d) => {
       buf += d; const k = buf.indexOf('\n'); if (k < 0) return;
-      const req = JSON.parse(buf.slice(0, k)); asked.push(req); seenAt.push(performance.now());
+      // soulsimulation/soulsimulation#8391: each request's own name (`asked`) is new each time; the rest is compared
+      const { asked: _name, ...req } = JSON.parse(buf.slice(0, k)); asked.push(req); seenAt.push(performance.now());
       c.end(JSON.stringify(req.do === 'snapshot' ? { ok: true, ownerPresent: false, pending: [] } : { ok: true, got: req }) + '\n');
     });
   });

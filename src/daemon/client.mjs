@@ -10,6 +10,7 @@
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { spawn } from 'node:child_process';
 import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -20,12 +21,25 @@ import { takeHomeLock } from '../home/lock.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PKG = resolve(here, '../../kit/lib');
 
+/** soulsimulation/soulsimulation#8391: a new name for one command, `asked`: a daemon that answers it late keeps what
+ *  became of it under that name, for `receipt <asked>`. */
+export const askedId = () => `a-${randomBytes(4).toString('hex')}`;
+/** `req` with a new `asked` name, unless it has one or reads a receipt itself. */
+export const named = (req) => (req && typeof req === 'object' && req.asked === undefined && req.op !== 'receipt' ? { ...req, asked: askedId() } : req);
+/** A request the daemon did not answer within `ms`: its loop was held (a busy machine). A command it was given may still
+ *  be carried out, so the refusal says how to read what became of it (`receipt <asked>`), never only that it timed out. */
+function notAnswering(req, ms) {
+  const s = Math.round(ms / 1000), named = typeof req?.asked === 'string';
+  return Object.assign(new Error(`the Soul's daemon did not answer in ${s} s (its machine is busy), and may still carry it out${named ? `: \`receipt ${req.asked}\` says what became of it` : ''}`),
+    { code: 'daemon-not-answering', ...(named ? { asked: req.asked, try: `receipt ${req.asked}` } : {}) });
+}
+
 /** One request to the daemon at `socket`; its answer. Rejects if no daemon listens there. */
 export function request(socket, req, ms = 5000) {
   return new Promise((ok, fail) => {
     const c = atSocket(socket, (path) => createConnection(path));
     let buf = '';
-    const timer = setTimeout(() => { c.destroy(); fail(Object.assign(new Error('daemon-not-answering'), { code: 'daemon-not-answering' })); }, ms);
+    const timer = setTimeout(() => { c.destroy(); fail(notAnswering(req, ms)); }, ms);
     c.on('connect', () => c.write(JSON.stringify(req) + '\n'));
     c.on('data', (d) => {
       buf += d;
