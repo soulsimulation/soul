@@ -333,3 +333,23 @@ test('souls#7822: a node named only by its import name goes by the live title of
   assert.equal(rows.get('73636f7065-3').name, 'Canal Basin', 'the title changed: so does its twin');
   assert.equal(find(rows.values(), 'garden bench', { path: true }).found[0].path, 'Canal Basin / garden bench');
 });
+
+test('#8395: a crew names its world-run parent and each membership has its own join intent', () => {
+  const scope = Buffer.alloc(16, 0x73), id = (n) => `${scope.toString('hex')}-${n}`;
+  function crew(join, parent) {
+    const member = ['mars:front', [scope, 9], [scope, 8], [scope, 7], [scope, join]];
+    const fields = new Map([[2, 2], [4, [member]]]);
+    if (parent) fields.set(158, parent);
+    const wire = encode(new Map([[1, [scope, 3]], [2, 'mars:carry_activity'], [3, [scope, 1]], [6, fields], [10, []]]));
+    return rowsOf({ roots: () => '{"0":"crew"}', record: () => wire }).get(id(3));
+  }
+  const first = crew(20, [scope, 2]), later = crew(21, [scope, 2]);
+  assert.equal(first.parent, id(1));
+  assert.equal(first.memberActivity, id(2));
+  assert.equal(first.members[0].intent, id(20));
+  assert.equal(later.members[0].intent, id(21));
+  assert.equal(crew(22).memberActivity, undefined);
+  assert.equal(crew(23, [[scope, 2], 1]).memberActivity, undefined);
+  assert.equal(JSON.parse(JSON.stringify(first)).memberActivity, undefined);
+  assert.deepEqual(first.members, [{ role: 'mars:front', body: id(9), soul: id(8) }]);
+});
