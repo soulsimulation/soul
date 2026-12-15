@@ -61,9 +61,9 @@ export function candidateOf(c) {
  * asker}`, reduced to what a client may act on: `{verdict, reason?, need?, detail?, fix?, node?, field?}`.
  * `unsettled`: an act of the actor's own is not answered yet, or the copy does not hold what it changed (#8259). A link
  * of the actor's own may be gone by then (it leaves a side and takes it again at once), so `already_linked` on one is
- * unknown; another's link is still a no.
+ * unknown; another's link is still a no. `holderOf(thing)`: the id of the other body whose hand holds `thing`, or null.
  */
-export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unsettled = false }) {
+export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unsettled = false, holderOf = () => null }) {
   if (!c.form) return { verdict: 'unknown', why: 'no-form' };
   const node = state.nodes?.[c.this];
   if (!node) return { verdict: 'unknown', why: 'not-in-copy' };
@@ -76,9 +76,11 @@ export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unse
   // #8184: a field the world changes in time, refused with no time it changes (a timer set before this Soul came
   // near is in no copy): the world's answer says when.
   if (deferred(v, kinds[node.kind])) return { verdict: 'unknown', why: 'not-seen:changes-in-time' };
-  // #8435: a no in the world's words, worked out here, where the kind, its refused need and the copy are known.
+  // #8435: a no in the world's words, worked out here, where the kind, its refused need and the copy are known. The
+  // other body whose hand holds the thing a `take` fix names (`holderOf`, from the copy) is named, and no take is.
   const entry = kinds[node.kind];
-  if (v.verdict === 'no') v.words = refusalWords(v, { this: c.this, form: c.form, args: c.args, need: Number.isInteger(v.need) ? entry.forms?.[c.form]?.needs?.[v.need] : undefined, entry, state, kinds });
+  const holder = v.verdict === 'no' && typeof v.fix?.thing === 'string' ? holderOf(v.fix.thing) : null;
+  if (v.verdict === 'no') v.words = refusalWords(v, { this: c.this, form: c.form, args: c.args, need: Number.isInteger(v.need) ? entry.forms?.[c.form]?.needs?.[v.need] : undefined, entry, state, kinds, holder });
   return v;
 }
 

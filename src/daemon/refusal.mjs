@@ -129,6 +129,13 @@ export function handsAt(rows, me, target, entryOf) {
   };
 }
 
+/** The body other than `me` (this Soul's body) whose hand holds thing `thing`, by its id, or null: the thing's parent row
+ *  is a body's (worldd's `holder_other_than`). Its holder alone gives it on; a take by another is no next step. */
+export function holderOf(rows, me, thing) {
+  const up = rows.get(rows.get(thing)?.parent);
+  return isBody(up) && up.id !== me ? up.id : null;
+}
+
 /** The offer of `offers` whose form (its thing's kind `entry`) puts the thing itself in the actor's hand, by its effect
  *  and not its name, when `free` hands are enough for its `hand` needs; else null. */
 export const takeOf = (entry, offers, free) => offers.find((o) => {

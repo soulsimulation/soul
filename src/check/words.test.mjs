@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { SEEN_ALL, canOf, judge, sift } from './check.mjs';
 import { refusalWords, stoppedWords } from './words.mjs';
+import { holderOf } from '../daemon/refusal.mjs';
 
 const lib = join(import.meta.dirname, '../../kit/lib');
 const r = await import(pathToFileURL(join(lib, 'replica.js')).href);
@@ -120,4 +121,20 @@ test('hands, a Soul\'s own link and its own slot read as the world says them', (
   // The Soul's own slot is taken by itself: no other place is its next step.
   assert.equal(refusalWords({ reason: 'slot_taken', detail: { node: 'f1', slot: 'seat_1' }, fix: { form: 'sit', args: { seat: 'seat_2' } } }, { this: 'f1', state: me({}) }), 'you are already in its seat_1');
   assert.equal(refusalWords({ reason: 'slot_taken', detail: { node: 'f1', slot: 'seat_2' }, fix: { form: 'sit', args: { seat: 'seat_3' } } }, { this: 'f1', state: me({}) }), 'its seat_2 is taken; next: sit with seat seat_3');
+});
+
+test('#8435: a thing in another body\'s hand: a local not_held names its holder, as the world does, and no take is the next step', () => {
+  // The copy's rows: cup c1 in body b7's hand (another Soul's), cup c2 on the table, this Soul's body b1.
+  const rows = new Map([
+    ['b1', { id: 'b1', kind: 'souls:body', soul: 's_me' }], ['b7', { id: 'b7', kind: 'souls:body', soul: 's_other' }],
+    ['t1', { id: 't1', kind: 'eden:table' }],
+    ['c1', { id: 'c1', kind: 'eden:cup', parent: 'b7' }], ['c2', { id: 'c2', kind: 'eden:cup', parent: 't1' }], ['c3', { id: 'c3', kind: 'eden:cup', parent: 'b1' }],
+  ]);
+  assert.deepEqual(['c1', 'c2', 'c3', 'nope'].map((t) => holderOf(rows, 'b1', t)), ['b7', null, null, null]);
+  const kinds = { 'eden:cup': { kind: 'eden:cup', forms: { drink: { needs: [{ need: 'held_by_actor', thing: 'this' }] } } } };
+  const state = { actor: 's_me', nodes: { s_me: { hands: { left: null, right: null } }, c1: { kind: 'eden:cup' }, c2: { kind: 'eden:cup' } } };
+  const decide = (text) => { const { act } = JSON.parse(text); return JSON.stringify({ verdict: 'no', need: 0, reason: 'not_held', detail: { thing: act.this }, fix: { step: 'take', thing: act.this } }); };
+  const ask = (id) => judge(decide, { verb: 'drink', this: id, form: 'drink' }, { kinds, state, asker: { sees: [] }, seen: new Set(['not_held']), holderOf: (t) => holderOf(rows, 'b1', t) }).words;
+  assert.equal(ask('c1'), 'c1 is not in your hand: b7 holds it');
+  assert.equal(ask('c2'), 'c2 is not in your hand; next: pick_up c2');
 });

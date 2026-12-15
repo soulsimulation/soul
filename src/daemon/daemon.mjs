@@ -226,7 +226,7 @@ import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
-import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
+import { answerParts, holderOf, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
@@ -2156,7 +2156,10 @@ let verdictsTook = null; // G-late: the last verdicts' parts, ms, for the act ch
 /** R2's verdict on each candidate, on the copy as it is now (R8). */
 function verdicts(candidates) {
   const t0 = performance.now(), kinds = heldKinds(), t1 = performance.now(), state = stateWithChanges(heldState(kinds), candidates), t2 = performance.now();
-  const unsettled = ownUnsettled(), out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD, unsettled }));
+  // #8435: the other body whose hand holds a take fix's thing, from the copy's rows (read once, only when asked)
+  let rows = null;
+  const holder = (thing) => { rows ??= rowsOf(copy); return holderOf(rows, [...rows.values()].find((r) => r.soul === ME)?.id, thing); };
+  const unsettled = ownUnsettled(), out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD, unsettled, holderOf: holder }));
   verdictsTook = { kinds: Math.round(t1 - t0), state: Math.round(t2 - t1), nodes: Object.keys(state.nodes).length, decide: Math.round(performance.now() - t2) };
   return out;
 }

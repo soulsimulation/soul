@@ -158,7 +158,7 @@ function needWords(v, at, a, d) {
     }
     case 'not_held': {
       const what = get('thing') !== undefined ? said(get('thing')) : 'it';
-      return at.holder ? `${what} is not in your hand: ${at.holder} holds it` : `${what} is not in your hand`;
+      return at.holder ? `${what} is not in your hand: ${said(at.holder)} holds it` : `${what} is not in your hand`;
     }
     case 'not_holding_kind': return `you hold no ${text(get('kind'))}`;
     case 'in_hand': return `it is in the hand of ${text(get('node'))}`;
