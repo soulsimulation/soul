@@ -687,13 +687,31 @@ test('#5673: join and leave send the one form, waited for to its end; a seat tak
   assert.deepEqual(requestOf(['join', talk, 'speaker']).req, { op: 'join', activity: talk, place: 'speaker' });
   const out = recorder((r) => (r.op === 'join' ? { ok: true, thing: talk, word: 'hall lecture', role: 'speaker', form: 'step_down', act: [`step_down:${talk}`] } : { ok: true, phase: 'done' }));
   assert.deepEqual(await joinSteps(out.ask, { activity: talk, leave: true }, out.end), { ok: true, left: talk, role: 'speaker', next: 'you are free: `look`' });
-  assert.deepEqual(out.asked, [{ op: 'join', step: 'plan', activity: talk, leave: true }, { op: 'act', acts: [`step_down:${talk}`] }]);
+  // soulsimulation#8451: then whether the body is still in a place of the thing, before it is told it is free
+  assert.deepEqual(out.asked, [{ op: 'join', step: 'plan', activity: talk, leave: true }, { op: 'act', acts: [`step_down:${talk}`] }, { op: 'join', step: 'in', activity: talk }]);
   // Three listeners leaving at once: the world holds the thing for one act at a time (`thing-reserved`); asked again.
   let held = 2;
   const busy = recorder((r) => (r.op === 'join' ? { ok: true, thing: talk, word: 'hall lecture', role: 'listener', form: 'leave', act: [`leave:${talk}`] }
     : held-- > 0 ? { ok: false, code: 'thing-reserved', detail: 'held' } : { ok: true, phase: 'done' }));
   assert.equal((await joinSteps(busy.ask, { activity: talk, leave: true }, busy.end, { sleep: async () => {} })).left, talk);
   assert.equal(busy.asked.filter((r) => r.op === 'act').length, 3);
+});
+
+// soulsimulation#8451: a leave the world ended `done` while the body still holds its place there (its way out blocked
+// by bodies for the whole way-out wait, #7973) is never "you are free": the plain fact and the rise to try again. Let
+// out, and when the copy cannot say, it is free as before.
+test('soulsimulation#8451: a leave done with the body still in its place says so, never free', async () => {
+  const plan = { ok: true, thing: talk, word: 'band', role: 'leader', form: 'leave_leader', act: [`leave_leader:${talk}`] };
+  const kept = recorder((r) => (r.op === 'join' ? (r.step === 'in' ? { ok: true, in: true } : plan) : { ok: true, phase: 'done' }));
+  const a = await joinSteps(kept.ask, { activity: talk, leave: true }, kept.end);
+  assert.deepEqual(a, { ok: false, code: 'still-in-place', left: false, left_role: 'leader', held: talk,
+    note: `you gave up the leader at the band (${talk}), but you still hold its place: the way out was blocked, so the world kept you standing there`,
+    next: 'once a way is open: `act rise`, then `look`' });
+  assert.doesNotMatch(JSON.stringify(a), /you are free/);
+  const out = recorder((r) => (r.op === 'join' ? (r.step === 'in' ? { ok: true, in: false } : plan) : { ok: true, phase: 'done' }));
+  assert.deepEqual(await joinSteps(out.ask, { activity: talk, leave: true }, out.end), { ok: true, left: talk, role: 'leader', next: 'you are free: `look`' });
+  const unknown = recorder((r) => { if (r.step === 'in') throw Object.assign(new Error('x'), { code: 'daemon-not-answering' }); return r.op === 'join' ? plan : { ok: true, phase: 'done' }; });
+  assert.equal((await joinSteps(unknown.ask, { activity: talk, leave: true }, unknown.end)).left, talk);
 });
 
 // #5795: the world refuses a sit whose way another body stands in (`place-way-taken`, P4e), as the stage 3 hall did

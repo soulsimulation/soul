@@ -13,7 +13,7 @@ import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
 import { metresFrom } from './reads.mjs';
-import { activityTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf } from './refusal.mjs';
+import { activityTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -45,6 +45,10 @@ export function suggestionFor(r) {
   if (!ID.test(target)) return null;
   const t = thingOf(target);
   if (!t.ok) return null;
+  // soulsimulation#8451: a refused join of one of the thing's roles: only the refusal's own next step, never another
+  // of its offers (a `leave_<role>` of a role the Soul does not hold)
+  const joined = joinTry(r, t.entry);
+  if (joined !== undefined) return joined;
   const verb = String(r.verbs[0] ?? '').replace(/^.*:/, ''), again = verb === 'walk' ? target : `${verb}:${target}`;
   // A hand rule (a book's `read` needs it in hand, a croissant's `bite` is its holder's, a plant's `water` needs a can,
   // #8186): take the thing, or find or take the kind it needs, then send it again; never a sibling refused the same way.
