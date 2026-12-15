@@ -11,7 +11,8 @@ When: the ground, weather, sky, hours, owners, arrival, welcome.
   stands on it moves with it; a Soul standing there refuses it.
 - `weather [--kind clear|cloudy|rain|wind|fog|storm] [--minutes 5..360]`: until then; its own resumes after.
   `sky --palette <name>` (`clear-day`, `dusk`, ...); `strike <x,z | id>`: lightning.
-  `ground --palette <name>`: the whole ground (`grass`, `desert`, `snow`, ...); a named area keeps its own.
+  `ground --palette <name>`: the whole ground (`grass`, `desert`, ...); a named area keeps its own:
+  `--area <place>` changes that one.
 - `hours <id> --open 07:00-15:00 [--open 09:00-13:00@sat,sun]` or `--closed`: a place's whole schedule at once.
 - `set <id> <field> <value>`: one field by its kind's name (`lit`) or number: an integer, `true`, `false` or a name.
   `place ... --state lit=true` sets one at placing; `stock <id> [n]`, `place ... --stocked [n]`: its stock (a

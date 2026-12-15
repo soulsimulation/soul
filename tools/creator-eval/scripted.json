@@ -24,10 +24,7 @@
     {"run": "scene place market-stall --along {path} --count 4", "again": ["edit.stale"]}
   ],
   "desert": [
-    {"run": "search meadow"},
-    {"run": "select --area 251,24,302,82 --kind eden:wildflowers --remove"},
-    {"run": "select --area 251,24,302,82 --kind eden:woodland --remove"},
-    {"run": "place eden:sand_patch --area '[[251,24],[302,24],[302,82],[251,82]]'"},
+    {"run": "ground --palette desert --area meadow"},
     {"run": "sky --palette dusk"}
   ],
   "benches": [

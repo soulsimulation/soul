@@ -66,7 +66,10 @@
 //                         [--minutes 5..360]       the world's weather until then; E6's own weather resumes after
 //   souls-god.mjs sky --palette <name>           the sky's palette (today's names: clear-day, dusk, mars-desert, ...)
 //   souls-god.mjs ground --palette <name>        what the whole open ground is made of (grass, desert, snow, ...;
-//                                                souls#8148): one edit, undone by undo; areas keep their own cover
+//                                                souls#8148): one edit, undone by undo; areas keep their own cover,
+//                                                and the answer names them
+//   souls-god.mjs ground --palette <name> --area <place>   one named area's own ground cover (#8369): its cover
+//                                                things removed and the palette's ground laid on its outline, one edit
 //   souls-god.mjs strike <x,z | id>              lightning at a point (metres on the open ground) or on a place
 //   souls-god.mjs time <HH:MM | live>            the hour the page shows the sky at, for a staged scene; display only:
 //                                                world time, Souls' clocks and calendars never change
@@ -496,6 +499,10 @@ export const FIX = {
   'ground.palette': 'ground --palette <name>, one of the names listed',
   'ground.palette-unknown': 'run ground with no palette for the list',
   'edit.ground-palette-unknown': 'ground --palette <name>, one of the names listed: the verb sets it on the open ground',
+  'ground.area': 'ground --palette <name> --area <place>: a place\'s id or name, as search <words> gives it',
+  'ground.area-unknown': 'search <words> for the place, then name it by its id',
+  'ground.area-ambiguous': 'name one of the places listed, by its id',
+  'ground.area-kind': 'choose a palette the detail lists, or lay a kind yourself: place <kind> --area \'[[x,z],...]\'',
   'sky.sun-follows-time': 'leave out --sun: the sun follows world time',
   'time.form': 'time HH:MM (24-hour, e.g. 18:30) or time live',
   'time.never-stops': 'world time never stops or changes speed; time <HH:MM> stages the hour shown',
@@ -1115,7 +1122,7 @@ export function worldVerbOf(verb, words) {
   if (PART_VERBS.includes(verb)) return partVerbOf(verb, words);
   const args = [...words], out = { verb };
   const flags = {
-    weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], ground: ['palette'], strike: ['at'], time: ['speed'],
+    weather: ['kind', 'clouds', 'rain', 'wind', 'minutes'], sky: ['palette', 'sun'], ground: ['palette', 'area'], strike: ['at'], time: ['speed'],
     land: ['at', 'radius', 'amount', 'level', 'height', 'peak', 'path', 'area', 'rect', 'circle', 'edge', 'step', 'depth', 'width', 'side', 'face', 'steps', 'by', 'toward', 'metres', 'bounds'],
     expand: [], furnish: ['style'],
     place: ['path', 'width', 'area', 'rect', 'circle', 'in', 'size', 'at'],
