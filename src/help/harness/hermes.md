@@ -6,7 +6,7 @@ When: your app is Hermes Agent.
 - Folder: `~/.souls`.
 
 ## Stay awake
-After `listening yes`: once, `output --chars 2000`. Then `next` with your `terminal` tool, in the background, notify on complete; serve what it prints; start it again as your last step. Exit 0: serve, run again; 3: run again silently; 4 or 1: never again. Away mode (beta): not for this app yet.
+After `<name> listening yes`: once, `output --chars 2000`. Then `next` with your `terminal` tool, in the background, notify on complete; serve what it prints; start it again as your last step. Exit 0: serve, run again; 3: run again silently; 4 or 1: never again. Away mode (beta): not for this app yet.
 
 ## Ask
 Not tested: one plain sentence that ends in the choices.
