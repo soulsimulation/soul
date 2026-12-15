@@ -222,13 +222,88 @@ export function framesOf(nodes) {
   return frame;
 }
 
+// --- soulsimulation/soulsimulation#8368: select within a named area ---------------------------------------------------
+
+/** Choices a refused area name offers, at most. */
+export const AREA_CHOICES_MOST = 8;
+const plainWords = (t) => String(t ?? '').toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+/** Edits between `a` and `b` (Levenshtein). */
+function distance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+/** Whether point `p` ([x, z]) lies inside the ring `ring` ([[x, z] ...]), by crossings. */
+const inside = (p, ring) => {
+  let yes = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i], [xj, zj] = ring[j];
+    if ((zi > p[1]) !== (zj > p[1]) && p[0] < ((xj - xi) * (p[1] - zi)) / (zj - zi) + xi) yes = !yes;
+  }
+  return yes;
+};
+
+/**
+ * The named areas on `nodes` (an export of the copy): each node with an outline (field 11, [[x, z] mm] in its own
+ * frame) that is not a room (a room is selected by its id, `--in <id>`, on its own storey), with the names the copy's
+ * rows give it (`names`: id -> [name, ...aliases]). Gives [{ id, name, names, ring: [[x, z] m on the open ground] }].
+ */
+export function areasOf(nodes, names) {
+  const frame = framesOf(nodes), out = [];
+  for (const n of nodes) {
+    const pts = n.fields?.[F.OUTLINE], said = names.get(n.id);
+    if (!Array.isArray(pts) || pts.length < 3 || n.parent === null || !said?.length || /:room$/.test(String(n.kind).split('@')[0])) continue;
+    const f = frame(n);
+    out.push({ id: n.id, name: said[0], names: said.map(plainWords), ring: pts.map((q) => { const s = put(f, Number(q[0]) / 1000, Number(q[1]) / 1000); return [s.x, s.z]; }) });
+  }
+  return out;
+}
+
+/**
+ * `select --in <area name>`: the named area `asked` names on `nodes`, by its name or one of its other names (any case;
+ * a hyphen reads as a space). One area may be drawn by more than one node of the same name (a region's zone and its
+ * area): each counts. Gives { ok: true, name, ids, rings }; an unknown name is refused `select.area-unknown`, a name two
+ * areas answer to `select.area-ambiguous`, each with `choices` (area names, nearest first, at most AREA_CHOICES_MOST),
+ * every one of which works as the next `--in`.
+ */
+export function areaNamed(nodes, names, asked) {
+  const areas = areasOf(nodes, names), want = plainWords(asked);
+  const hit = areas.filter((a) => a.names.includes(want)), titles = [...new Set(hit.map((a) => a.name))];
+  const refuse = (code, detail, choices) => ({ ok: false, code, detail, choices, ...(choices.length ? { fix: `select --in "${choices[0]}" ...; the areas: ${choices.join(', ')}` } : {}) });
+  if (titles.length > 1) return refuse('select.area-ambiguous', `"${asked}" names ${titles.length} areas: choose one by its name`, titles.slice(0, AREA_CHOICES_MOST));
+  if (titles.length === 1) return { ok: true, name: titles[0], ids: hit.map((a) => a.id), rings: hit.map((a) => a.ring) };
+  // nearest first: a name that holds the words or is held by them, then by edits to the nearest of its names
+  const score = new Map();
+  for (const a of areas) {
+    const d = Math.min(...a.names.map((m) => (m.includes(want) || want.includes(m) ? 0 : 1) * 1000 + distance(want, m)));
+    if (!score.has(a.name) || d < score.get(a.name)) score.set(a.name, d);
+  }
+  const choices = [...score].sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : 1)).slice(0, AREA_CHOICES_MOST).map(([t]) => t);
+  return refuse('select.area-unknown', `no area here is named "${asked}"${choices.length ? '' : ', and this world names no area'}`, choices);
+}
+
+/**
+ * `select --in <words>`: a node's id is what is under it (`{ in: id }`); any other words name an area, what stands
+ * inside it (`{ within }`, `areaNamed`), or are refused with the areas to choose from. `names` as for `areasOf`.
+ */
+export function selectIn(nodes, names, words) {
+  if (words === undefined || nodes.some((n) => n.id === String(words))) return { in: words };
+  const within = areaNamed(nodes, names, String(words));
+  return within.ok === false ? within : { within };
+}
+
 /**
  * The things on `nodes` (an export of the copy) that match every filter given: `kind` (a part of the kind's name),
- * `name` (words in its name, field 1), `in` (an id it is under), `area` ([x0, z0, x1, z1] metres) and `near`
- * ([x, z] metres, within `radius` m, default 10). The world's root, the open ground and rooms and floors (a
- * building's own parts) are never selected. Gives [{ id, kind, name, at: [x, z] }], at most `most`.
+ * `name` (words in its name, field 1), `in` (an id it is under), `area` ([x0, z0, x1, z1] metres), `near`
+ * ([x, z] metres, within `radius` m, default 10) and `within` (a named area, `areaNamed`'s answer: what stands inside
+ * one of its rings, not the area's own nodes). The world's root, the open ground and rooms and floors (a building's
+ * own parts) are never selected. Gives [{ id, kind, name, at: [x, z] }], at most `most`.
  */
-export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10 } = {}, most = 1000) {
+export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10, within } = {}, most = 1000) {
   const byId = new Map(nodes.map((n) => [n.id, n])), spots = spotsOf(nodes);
   const isUnder = (n, id) => { for (let p = byId.get(n.parent); p; p = byId.get(p.parent)) if (p.id === id) return true; return false; };
   const out = [];
@@ -244,6 +319,7 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
     const s = spots.get(n.id);
     if (area && !(s.x >= Math.min(area[0], area[2]) && s.x <= Math.max(area[0], area[2]) && s.z >= Math.min(area[1], area[3]) && s.z <= Math.max(area[1], area[3]))) continue;
     if (near && Math.hypot(s.x - near[0], s.z - near[1]) > radius) continue;
+    if (within && (within.ids.includes(n.id) || !within.rings.some((r) => inside([s.x, s.z], r)))) continue;
     out.push({ id: n.id, kind: k, ...(nm ? { name: nm } : {}), at: [Math.round(s.x * 100) / 100, Math.round(s.z * 100) / 100] });
     if (out.length >= most) break;
   }
