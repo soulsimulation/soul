@@ -1,0 +1,58 @@
+{
+  "_": "souls:restarted entries on a body as the daemon gets them (bytes as the hex of their encoding), as worldd climb_restart i8470 writes them",
+  "boxed_in": {
+    "name": "souls:restarted",
+    "fields": {
+      "1": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d-1",
+      "2": "4f726573756d652d626f7865642d696e",
+      "3": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d-50",
+      "4": [
+        0,
+        0,
+        0
+      ],
+      "5": [
+        0,
+        0,
+        0
+      ],
+      "7": "5882706c6163652d6e6f2d7761792d6f75743a2033643a35303a206e6f20726973652c206e6f20636c696d62206f757420616e64206e6f20737472616967687420776179206f757420746f2069747320666c6f6f722077697468696e203330303030303020c2b56d206f662033643a31277320706c6163653b2068656c64207468657265"
+    }
+  },
+  "let_out": {
+    "name": "souls:restarted",
+    "fields": {
+      "1": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d-1",
+      "2": "4e726573756d652d6c65742d6f7574",
+      "3": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d-7",
+      "4": [
+        -14400000,
+        450000,
+        42800000
+      ],
+      "5": [
+        -15541049,
+        0,
+        42800998
+      ]
+    }
+  },
+  "placed": {
+    "name": "souls:restarted",
+    "fields": {
+      "1": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d-1",
+      "2": "4d726573756d652d706c61636564",
+      "3": "3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d-7",
+      "4": [
+        0,
+        0,
+        0
+      ],
+      "5": [
+        1000000,
+        0,
+        0
+      ]
+    }
+  }
+}

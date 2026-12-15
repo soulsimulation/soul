@@ -186,10 +186,10 @@ const scripted = (soul, reads) => {
 
 test('next: blocks through empty reads and a restarted daemon, prints the items once with its Soul, exits 0', async () => {
   const s = scripted('s_a', [{ ok: true, lines: [], timedOut: true }, Object.assign(new Error('gone'), { code: 'ECONNREFUSED' }),
-    { ok: true, lines: [{ kind: 'mail', id: 'm1', text: 'hi', item: 'm1', n: 4 }] }]);
+    { ok: true, lines: [{ kind: 'mail', id: 'm1', text: 'hi', qid: 'm1', n: 4 }] }]);
   const { code, printed } = await nextRun([s]);
   assert.equal(code, NEXT_EXIT.items);
-  assert.deepEqual(printed, [{ v: 1, kind: 'mail', id: 'm1', text: 'hi', item: 'm1', soul: 's_a', clientNowUtc: AT.toISOString() }]);
+  assert.deepEqual(printed, [{ v: 1, kind: 'mail', id: 'm1', text: 'hi', qid: 'm1', soul: 's_a', clientNowUtc: AT.toISOString() }]);
   // A listener's first read starts it; after a restart it starts again (the new daemon has not seen it).
   assert.deepEqual(s.asked.map((r) => [r.op, r.listener, r.start]), [['next', 'L1', true], ['next', 'L1', false], ['next', 'L1', true]]);
 });
@@ -220,7 +220,7 @@ test('next: --within gives up with 3 and asks no longer than it has left', async
 });
 
 test('next: with several Souls the first to answer wins and the other reads are dropped', async () => {
-  const a = scripted('s_a', []), b = scripted('s_b', [{ ok: true, lines: [{ kind: 'called', from: 'Otto', words: 'Wren!', untrusted: true, item: 'called-1' }] }]);
+  const a = scripted('s_a', []), b = scripted('s_b', [{ ok: true, lines: [{ kind: 'called', from: 'Otto', words: 'Wren!', untrusted: true, qid: 'called-1' }] }]);
   const { code, printed } = await nextRun([a, b]);
   assert.equal(code, NEXT_EXIT.items);
   assert.deepEqual(printed.map((l) => [l.soul, l.kind]), [['s_b', 'called']]);
@@ -243,11 +243,11 @@ test('next\'s words: Souls by --soul each or one bare word, --within, --now; any
 // `lost`. Either drops that Soul alone; only a run left with no Soul ends (4).
 test('next: a held Soul is left to its listener and the others are still listened for; the delivery names it first', async () => {
   const a = scripted('s_a', [{ ok: true, held: true, since: '2026-12-04T06:00:00.000Z', lines: [] }]);
-  const b = scripted('s_b', [{ ok: true, lines: [], timedOut: true }, { ok: true, lines: [{ kind: 'mail', id: 'm2', text: 'hi', item: 'm2' }] }]);
+  const b = scripted('s_b', [{ ok: true, lines: [], timedOut: true }, { ok: true, lines: [{ kind: 'mail', id: 'm2', text: 'hi', qid: 'm2' }] }]);
   const { code, printed } = await nextRun([{ ...a, name: 'Juniper' }, { ...b, name: 'Mira' }]);
   assert.equal(code, NEXT_EXIT.items);
   assert.deepEqual(printed.map((l) => [l.kind, l.soul ?? null]), [['listener', null], ['mail', 's_b']]);
-  assert.deepEqual([printed[0].held, printed[0].lost, printed[0].item], [['Juniper'], [], undefined], 'the listener line is no item');
+  assert.deepEqual([printed[0].held, printed[0].lost, printed[0].qid], [['Juniper'], [], undefined], 'the listener line is no queue item');
   assert.match(printed[0].say, /Juniper/);
   // A plain run takes nothing: no read says take.
   assert.ok([...a.asked, ...b.asked].every((r) => r.take === undefined));
@@ -261,7 +261,7 @@ test('next: a Soul taken later by a newer listener is lost; the run keeps waitin
   const running = nextRun([{ ...a, name: 'Juniper' }, { ...b, name: 'Mira' }]);
   await new Promise((ok) => setTimeout(ok, 20));
   assert.equal(a.asked.length, 2, 'Juniper\'s reads ended');
-  release({ ok: true, lines: [{ kind: 'called', from: 'Otto', words: 'Mira!', untrusted: true, item: 'called-2' }] });
+  release({ ok: true, lines: [{ kind: 'called', from: 'Otto', words: 'Mira!', untrusted: true, qid: 'called-2' }] });
   const { code, printed } = await running;
   assert.equal(code, NEXT_EXIT.items);
   assert.deepEqual(printed.map((l) => l.kind), ['listener', 'called']);
@@ -281,7 +281,7 @@ test('next: a run left with no Soul ends 4, naming the Souls and `next <soul>`; 
 });
 
 test('next: a run that named its Souls asks to take them on every read', async () => {
-  const a = scripted('s_a', [{ ok: true, lines: [{ kind: 'mail', id: 'm3', text: 'x', item: 'm3' }] }]);
+  const a = scripted('s_a', [{ ok: true, lines: [{ kind: 'mail', id: 'm3', text: 'x', qid: 'm3' }] }]);
   await nextRun([a], { take: true });
   assert.equal(a.asked[0].take, true);
 });

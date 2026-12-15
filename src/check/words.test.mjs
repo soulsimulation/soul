@@ -1,0 +1,140 @@
+// soulsimulation/soulsimulation#8435: every refusal the client makes before sending says its detail in words, as the
+// world does (what is wrong, then `; next:`), never R2's JSON; R2's own detail stays as `facts`. One test per family:
+// a `can` answer, an act's dropped alternatives, a plan step stopped locally, and a move the copy refuses. The verdicts
+// are R2's own, from the kit's library.
+
+import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { SEEN_ALL, canOf, judge, sift } from './check.mjs';
+import { refusalWords, stoppedWords } from './words.mjs';
+import { holderOf } from '../daemon/refusal.mjs';
+
+const lib = join(import.meta.dirname, '../../kit/lib');
+const r = await import(pathToFileURL(join(lib, 'replica.js')).href);
+r.initSync({ module: readFileSync(join(lib, 'replica_bg.wasm')) });
+
+const field = (n, type) => ({ n, type, default: type === 'bool' ? false : 0, audience: { rule: 'everyone' } });
+const FEEDER = { format: 'souls-entry/1', kind: 'r2:feeder', owner: 'thing', state: { fed: field(1, 'int'), open: field(2, 'bool') },
+  forms: { feed: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'fed', is: 0 }], effects: [] },
+    board: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'open', is: true }], effects: [] } } };
+const kinds = { [FEEDER.kind]: FEEDER };
+const state = (fields) => ({ actor: 'me', nodes: { me: {}, f1: { kind: FEEDER.kind, fields, links: {} } } });
+const verdict = (form, fields) => judge(r.rules_decide, { verb: `eden:${form}`, this: 'f1', form }, { kinds, state: state(fields), asker: { sees: [] }, seen: SEEN_ALL });
+// Words, not JSON: no braces, no quoted keys.
+const words = (s) => typeof s === 'string' && s.length > 0 && !/[{}[\]"]/.test(s);
+
+test('a can answer says its no in words and keeps R2\'s detail as facts', () => {
+  const v = verdict('feed', { fed: 2 });
+  assert.equal(v.verdict, 'no');
+  assert.equal(typeof v.detail, 'object'); // R2's own, before the client answers with it
+  const can = canOf(v, true, { form: 'feed' });
+  assert.equal(can.can, 'no');
+  assert.equal(can.reason, 'field_differs');
+  assert.equal(can.detail, 'its fed is 2; it must be 0');
+  assert.deepEqual(can.facts, v.detail);
+  assert.equal('verdict' in can, false);
+  // A yes is as it was.
+  assert.deepEqual(canOf({ verdict: 'yes' }, true, { form: 'feed' }), { can: 'yes', current: true });
+  // A yes-or-no field reads as what the thing is.
+  assert.equal(canOf(verdict('board', { open: false }), true, { form: 'board' }).detail, 'it is not open; it must be');
+});
+
+test('an act stopped locally names each dropped alternative in words, with its facts and the whole in detail', () => {
+  const c = [{ verb: 'eden:feed', this: 'f1', form: 'feed' }, { verb: 'eden:board', this: 'f1', form: 'board' }];
+  const { keep, dropped } = sift(c, [verdict('feed', { fed: 1 }), verdict('board', { open: false })], true);
+  assert.equal(keep.length, 0);
+  assert.ok(dropped.every((d) => words(d.detail) && typeof d.facts === 'object'), JSON.stringify(dropped));
+  assert.deepEqual(dropped.map((d) => d.reason), ['field_differs', 'field_differs']);
+  assert.equal(stoppedWords(dropped), 'not sent: feed on f1: its fed is 1; it must be 0; and board on f1: it is not open; it must be');
+});
+
+test('a plan step stopped locally says the dropped acts in words', () => {
+  // The words the plan hands back are stoppedWords over sift's dropped (plan-run's stop): an alternative already in
+  // words (an act that names no thing) is said as it is, one with R2's detail from its facts.
+  const { dropped } = sift([{ verb: 'eden:feed', this: 'f1', form: 'feed' }], [verdict('feed', { fed: 3 })], true);
+  const all = [{ verb: 'eden:sit', reason: 'act-names-no-thing', detail: 'sit names no thing: beside other acts it needs one' }, ...dropped];
+  const said = stoppedWords(all);
+  assert.ok(words(said), said);
+  assert.match(said, /^not sent: sit: sit names no thing: beside other acts it needs one; and feed on f1: its fed is 3; it must be 0$/);
+  // The plan's own run hands these words back: ../schedule/plan.test.mjs, 'a refused step pauses the plan'.
+});
+
+test('every local refusal reason reads as words: fixes, waits, links, slots and moves', () => {
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'lit', found: true, wanted: { is: false } }, fix: { form: 'switch_off' } }), 'it is lit; it must not be; next: switch_off');
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'gate', found: 'shut', wanted: { is: 'open' }, changes: { in_s: 4, to: 'open', met_in_s: 4 } } }),
+    'its gate is shut; it must be open; its gate becomes open in 4 s, when its trip ends; next: wait 4 s, then ask again');
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'lit', found: true, already: true } }), 'it is already lit; nothing needs doing');
+  assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }), 'its rider place is taken');
+  assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider', most_per: 1, on: ['b2'] } }), 'you are already its rider on 1 of these here: b2');
+  assert.equal(refusalWords({ reason: 'slot_taken', detail: { slot: 'seat_1' } }), 'its seat_1 is taken');
+  for (const i of [{ verb: 'eden:sit', has: false, this: 'x1' }, { verb: 'eden:walk', has: false, gait: 'fly' }, { verb: 'eden:rise', has: false, seated: false }]) {
+    const v = JSON.parse(r.move_check(JSON.stringify(i)));
+    const can = canOf(v, true, i);
+    assert.equal(can.can, 'no');
+    assert.ok(words(can.detail) && !can.detail.includes('move.'), `${v.reason}: ${can.detail}`);
+  }
+  // A reason the client has no words for is still words: the reason and its detail spelled out, or the form's.
+  assert.equal(refusalWords({ reason: 'too_far', need: 0, detail: { metres: 4 } }), 'too far: metres 4');
+  assert.equal(refusalWords({ reason: 'not_now' }), 'the form: not now');
+  assert.equal(refusalWords({ reason: 'bad_input', detail: { what: 'argument_missing', arg: 'seat' } }), 'it needs its seat argument');
+});
+
+test('the kind\'s own words for a need follow what is wrong, as the world says them', () => {
+  const kind = { ...FEEDER, text: { full: 'the trough is full to the brim' },
+    forms: { feed: { ...FEEDER.forms.feed, needs: [{ ...FEEDER.forms.feed.needs[0], says: 'full' }] } } };
+  const v = judge(r.rules_decide, { verb: 'eden:feed', this: 'f1', form: 'feed' }, { kinds: { [kind.kind]: kind }, state: state({ fed: 2 }), asker: { sees: [] }, seen: SEEN_ALL });
+  assert.equal(v.says, 'full'); // R2's, by its key
+  assert.equal(canOf(v, true, { form: 'feed' }).detail, 'its fed is 2; it must be 0: the trough is full to the brim');
+  // An entry with no text for the key: the key itself.
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'fed', found: 2, wanted: { is: 0 } }, says: 'full' }), 'its fed is 2; it must be 0: full');
+});
+
+test('a form the world starts that will be refused on the way is said, with its values as the world gives them', () => {
+  const stops = { form: 'refill', in_s: 6, field: 'open', found: false, wanted: { is: true } };
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'fed', found: 2, wanted: { is: 0 }, changes: { stops } } }),
+    'its fed is 2; it must be 0; the world\'s refill in 6 s will be refused: its open will be false then, and must be true');
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'gate', found: 'shut', wanted: { is: 'open' }, changes: { in_s: 2, to: 'open', met_in_s: 9, form: 'swing', stops: { ...stops, wanted: { at_least: 3 } } } }, fix: { form: 'push' } }),
+    'its gate is shut; it must be open; its gate becomes open in 2 s, by the world\'s swing, and as needed in 9 s; the world\'s refill in 6 s will be refused: its open will be false then, and must be at least 3; next: push, or wait 9 s, then ask again');
+  // A `stops` said only in part says no change at all, as the world's.
+  assert.equal(refusalWords({ reason: 'field_differs', detail: { field: 'fed', found: 2, wanted: { is: 0 }, changes: { in_s: 2, to: 0, met_in_s: 2, stops: { form: 'refill' } } } }), 'its fed is 2; it must be 0');
+});
+
+test('hands, a Soul\'s own link and its own slot read as the world says them', () => {
+  const me = (hands) => ({ actor: 'me', nodes: { me: { hands }, f1: { links: { rider: ['me'] }, slots: { seat_1: ['me'] } } } });
+  assert.equal(refusalWords({ reason: 'no_free_hand', detail: { thing: 'f1', hands: 2 } }, { this: 'f1', state: me({ left: 'c1', right: null }) }), 'f1 takes 2 free hands; you have 1');
+  assert.equal(refusalWords({ reason: 'no_free_hand', detail: { thing: 'f1' } }, { this: 'f1', state: me({ left: 'c1', right: 'c2' }) }), 'f1 takes a free hand; you have none');
+  assert.equal(refusalWords({ reason: 'hand_not_empty' }), 'your hands must be empty');
+  assert.equal(refusalWords({ reason: 'not_holding_kind', detail: { kind: 'eden:cup' } }), 'you hold no eden:cup');
+  assert.equal(refusalWords({ reason: 'in_hand', detail: { node: 'b7' } }), 'it is in the hand of b7');
+  assert.equal(refusalWords({ reason: 'not_held', detail: { thing: 'cup_1' } }), 'cup_1 is not in your hand');
+  // A take that needs both hands, one full: put down first.
+  assert.equal(refusalWords({ reason: 'hand_not_empty', fix: { step: 'take', thing: 'f1', kind: 'eden:crate' } }, { this: 'f1', state: me({ left: 'c1', right: null }), kinds: { 'eden:crate': { motion: { how: 'two_hands' } } } }),
+    'your hands must be empty; next: put down what you hold, then pick_up f1');
+  const link = { need: 'unlinked', link: 'rider', end: 'actor' };
+  assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }, { this: 'f1', need: link, state: me({}) }), 'you are already its rider');
+  assert.equal(refusalWords({ reason: 'not_linked', detail: { link: 'rider' } }, { this: 'f1', need: { ...link, need: 'linked' }, state: me({}) }), 'you are not its rider');
+  assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }, { this: 'f1', state: me({}) }), 'you are already its rider');
+  assert.equal(refusalWords({ reason: 'already_linked', detail: { link: 'rider' } }, { this: 'f1', state: { actor: 'me', nodes: { f1: { links: { rider: ['b2', 'b3'] } } } } }), 'its rider place is taken by b2, b3');
+  // The Soul's own slot is taken by itself: no other place is its next step.
+  assert.equal(refusalWords({ reason: 'slot_taken', detail: { node: 'f1', slot: 'seat_1' }, fix: { form: 'sit', args: { seat: 'seat_2' } } }, { this: 'f1', state: me({}) }), 'you are already in its seat_1');
+  assert.equal(refusalWords({ reason: 'slot_taken', detail: { node: 'f1', slot: 'seat_2' }, fix: { form: 'sit', args: { seat: 'seat_3' } } }, { this: 'f1', state: me({}) }), 'its seat_2 is taken; next: sit with seat seat_3');
+});
+
+test('#8435: a thing in another body\'s hand: a local not_held names its holder, as the world does, and no take is the next step', () => {
+  // The copy's rows: cup c1 in body b7's hand (another Soul's), cup c2 on the table, this Soul's body b1.
+  const rows = new Map([
+    ['b1', { id: 'b1', kind: 'souls:body', soul: 's_me' }], ['b7', { id: 'b7', kind: 'souls:body', soul: 's_other' }],
+    ['t1', { id: 't1', kind: 'eden:table' }],
+    ['c1', { id: 'c1', kind: 'eden:cup', parent: 'b7' }], ['c2', { id: 'c2', kind: 'eden:cup', parent: 't1' }], ['c3', { id: 'c3', kind: 'eden:cup', parent: 'b1' }],
+  ]);
+  assert.deepEqual(['c1', 'c2', 'c3', 'nope'].map((t) => holderOf(rows, 'b1', t)), ['b7', null, null, null]);
+  const kinds = { 'eden:cup': { kind: 'eden:cup', forms: { drink: { needs: [{ need: 'held_by_actor', thing: 'this' }] } } } };
+  const state = { actor: 's_me', nodes: { s_me: { hands: { left: null, right: null } }, c1: { kind: 'eden:cup' }, c2: { kind: 'eden:cup' } } };
+  const decide = (text) => { const { act } = JSON.parse(text); return JSON.stringify({ verdict: 'no', need: 0, reason: 'not_held', detail: { thing: act.this }, fix: { step: 'take', thing: act.this } }); };
+  const ask = (id) => judge(decide, { verb: 'drink', this: id, form: 'drink' }, { kinds, state, asker: { sees: [] }, seen: new Set(['not_held']), holderOf: (t) => holderOf(rows, 'b1', t) }).words;
+  assert.equal(ask('c1'), 'c1 is not in your hand: b7 holds it');
+  assert.equal(ask('c2'), 'c2 is not in your hand; next: pick_up c2');
+});

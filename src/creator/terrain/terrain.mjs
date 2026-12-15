@@ -14,16 +14,40 @@ export const F = { OUTLINE: 11, WATER_LEVEL: 18, PLACE_OF: 20, TILE_SIZE: 24, TI
 
 const div = (a, b) => (a >= 0n ? a / b : -((-a + b - 1n) / b));
 
-/** The ground's height at (x, z) µm on `tiles` (each `tileMm` a side), µm, as the engine reads it; null off them. */
-export function heightAt(tiles, tileMm, x, z) {
+/** `tiles` by "tx,tz", the first of each key as `find` gives it; kept per array (built again if its length changed). */
+const indexes = new WeakMap();
+function indexOf(tiles) {
+  let ix = indexes.get(tiles);
+  if (!ix || ix.length !== tiles.length) {
+    const byKey = new Map();
+    for (const t of tiles) { const k = `${t.tx},${t.tz}`; if (!byKey.has(k)) byKey.set(k, t); }
+    ix = { length: tiles.length, byKey };
+    indexes.set(tiles, ix);
+  }
+  return ix.byKey;
+}
+
+/** The tile of `tiles` that `heightAt` reads at (x, z) µm, with its origin; null off them. */
+export function tileAt(tiles, tileMm, x, z) {
   const side = BigInt(tileMm) * 1000n;
   const key = (p) => div(p, side);
+  const byKey = indexOf(tiles);
   let tx = key(x), tz = key(z);
-  const at = (a, b) => tiles.find((t) => BigInt(t.tx) === a && BigInt(t.tz) === b);
+  const at = (a, b) => byKey.get(`${a},${b}`);
   if (!at(tx, tz) && x - tx * side === 0n) tx -= 1n;
   if (!at(tx, tz) && z - tz * side === 0n) tz -= 1n;
   const t = at(tx, tz);
-  if (!t) return null;
+  return t ? { t, tx, tz, side } : null;
+}
+
+/** The ground's height at (x, z) µm on `tiles` (each `tileMm` a side), µm, as the engine reads it; null off them. */
+export function heightAt(tiles, tileMm, x, z) {
+  const found = tileAt(tiles, tileMm, x, z);
+  return found ? heightOn(found, x, z) : null;
+}
+
+/** The height at (x, z) µm on the tile `tileAt` found. */
+function heightOn({ t, tx, tz, side }, x, z) {
   const n = BigInt(samplesOf(t)), cell = side / n, last = n - 1n;
   const fx = x - tx * side, fz = z - tz * side;
   const i = fx / cell < last ? fx / cell : last, j = fz / cell < last ? fz / cell : last;
@@ -44,7 +68,8 @@ export function changedCells(before, after, tileMm) {
   const byKey = new Map(before.map((t) => [`${t.tx},${t.tz}`, t]));
   for (const t of after) {
     const b = byKey.get(`${t.tx},${t.tz}`);
-    if (!b) continue;
+    // a tile kept as it was (the same tile, as `expand` keeps every one it does not patch) changes no cell
+    if (!b || b === t) continue;
     const n = samplesOf(t), w = n + 1;
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
@@ -97,8 +122,12 @@ export function expand({ ground, landform, water, things = [], placeKind, outlin
   ];
   for (const th of things) {
     const [x, y, z] = th.position.map(BigInt);
-    const before = heightAt(ground.tiles, ground.tileMm, x, z) ?? 0n;
-    const after = heightAt(tiles, ground.tileMm, x, z) ?? 0n;
+    // #8466: a thing on a tile the landform keeps as it was reads the same height after: only those on a patched
+    // tile are read (the tiles before and after have the same keys, so both read a tile at the same key)
+    const was = tileAt(ground.tiles, ground.tileMm, x, z), now = tileAt(tiles, ground.tileMm, x, z);
+    if (was?.t === now?.t) continue;
+    const before = was ? heightOn(was, x, z) : 0n;
+    const after = now ? heightOn(now, x, z) : 0n;
     if (after === before) continue;
     ops.push({ op: 'move', node: th.id, atUm: [Number(x), Number(y + after - before), Number(z)], orientation: th.orientation, support: th.support });
   }

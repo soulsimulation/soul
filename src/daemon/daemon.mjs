@@ -194,10 +194,12 @@ import { mapOf } from '../home/map.mjs';
 import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
+import { stoppedWords } from '../check/words.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, satInOf } from './afar.mjs';
+import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
 import { activityHelp } from '../help/activity.mjs';
 import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
@@ -219,23 +221,23 @@ import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
-import { calendarItems, calendarOf, calendarRow, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
+import { calendarItems, calendarOf, calendarRow, comingWakes, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
-import { answerParts, progressTimes, readableDetail } from './refusal.mjs';
+import { answerParts, holderOf, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
-import { creatorOp, EDIT_WITHIN, heldStatus, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
+import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
-import { converse, followSoul, give, joinActivity, mendCrossings, nearbyGathering, bind as bindTogether } from './ops-together.mjs';
+import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
@@ -521,7 +523,7 @@ const newer = (s) => newerActOf(receipts.values(), s);
 /** #8306: whether this Soul holds a place at `id` now, as the copy has it; undefined while the copy has no body of its. */
 const holdsNow = (id) => { const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows); return mine.length > 1 ? holdsPlaceAt(rows, id, mine, (r) => kinds[r.entry ?? r.kind]) : undefined; };
 /** #8306: what `next` hands, each end of a gathering whose time is up said as it stands now: held still, or let out. */
-const handNext = (opts) => nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), item: l.item } : l));
+const handNext = (opts) => nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l));
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
@@ -1583,6 +1585,17 @@ const MOVE_ENDED = 'souls:move-ended', awayEnded = [];
 const afarEnded = [];
 /** #5152 follow-up: my sits by kind's ends from the open ground, naming the place of the seat, newest last ({sequence, words}). */
 const satEnded = [];
+/** soulsimulation#8470: the world's restart that left this Soul's body held in a place it cannot rise from (`restartedOf`),
+ *  for the brief while it is held there; and the restart entries already noted, by sequence, so each is said once. */
+let restartBoxed = null;
+const restartsNoted = new Set();
+/** The brief's `held_in_place` while a restart's hold of my body in a place it cannot rise from lasts (`boxedFact`). */
+function boxedIn(b, rows) {
+  const body = [...rows.values()].find((x) => x.soul === ME), f = boxedFact(restartBoxed, rows, body);
+  if (f) b.held_in_place = f;
+  else if (restartBoxed && body) restartBoxed = null; // out of it now: no longer said
+  return b;
+}
 /** souls#7183: the follows seen open, by their order's intent ({ who, whom }), so their ends are told. */
 const follows = new Map();
 /** 0.133: the receipts waiting for an entry (the newest entry seen is `keeper.entrySeq`). */
@@ -1633,6 +1646,15 @@ function onEntry(e, raw = null) {
   if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended')) {
     const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
     for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...n, sequence: e.sequence });
+  }
+  // soulsimulation#8470: a restart left my body held in a place it cannot rise from, or let it out of one: said once,
+  // in `pending` and `events`; a held one is in the brief while it is held there
+  for (const ev of events) {
+    const r = ev.name === RESTARTED ? restartedOf(ev, [ME, [...rowsOf(copy).values()].find((x) => x.soul === ME)?.id].filter(Boolean)) : null;
+    if (!r || restartsNoted.has(e.sequence)) continue;
+    restartsNoted.add(e.sequence);
+    restartBoxed = r.how === 'resume-boxed-in' ? r : null;
+    note(restartNote(r, rowsOf(copy), e.sequence));
   }
   // A walk of mine the world's ladder ended (N1): what it waited for, for that walk's receipt (stuck.mjs).
   for (const ev of events) {
@@ -1831,6 +1853,21 @@ function holdingOf(rows, quote = () => true) {
  * thing, with the most seconds the world gives it; else seated in its seat, or standing), what it holds, and how far
  * each row is from it (the brief's things, nearest first).
  */
+/** #8452: the copy's calendar items, read once per copy version (a brief, the coming wakes and item entries share it). */
+let calendarRead = { version: null, items: null };
+function calendarNow() {
+  if (calendarRead.version !== copyAt() || !calendarRead.items) calendarRead = { version: copyAt(), items: calendarItems(copy, kindsHeld(join(home, 'kinds'), copy)) };
+  return calendarRead.items;
+}
+
+/** soulsimulation/soulsimulation#8452: the posted events on now or starting soon at a place this Soul can join, as the
+ *  brief names them (`eventsSoon`): published facts, never what to do. */
+function eventsNear(rows, metres) {
+  const clock = clockOf(copy);
+  if (!clock) return [];
+  return eventsSoon(calendarNow(), { rows, me: ME, clock, cal: calendarOf(copy), nowMs: Date.now(), joins: joinsNow(rows), places: placesNow(rows), metres });
+}
+
 function meNow(rows) {
   const body = [...rows.values()].find((r) => r.soul === ME);
   if (!body) return {};
@@ -2140,7 +2177,10 @@ let verdictsTook = null; // G-late: the last verdicts' parts, ms, for the act ch
 /** R2's verdict on each candidate, on the copy as it is now (R8). */
 function verdicts(candidates) {
   const t0 = performance.now(), kinds = heldKinds(), t1 = performance.now(), state = stateWithChanges(heldState(kinds), candidates), t2 = performance.now();
-  const unsettled = ownUnsettled(), out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD, unsettled }));
+  // #8435: the other body whose hand holds a take fix's thing, from the copy's rows (read once, only when asked)
+  let rows = null;
+  const holder = (thing) => { rows ??= rowsOf(copy); return holderOf(rows, [...rows.values()].find((r) => r.soul === ME)?.id, thing); };
+  const unsettled = ownUnsettled(), out = candidates.map((c) => judge(wire.rules_decide, c, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD, unsettled, holderOf: holder }));
   verdictsTook = { kinds: Math.round(t1 - t0), state: Math.round(t2 - t1), nodes: Object.keys(state.nodes).length, decide: Math.round(performance.now() - t2) };
   return out;
 }
@@ -2350,7 +2390,7 @@ async function answer(req, conn = null) {
   if (req.away && ['pending', 'listen', 'wait'].includes(req.op)) {
     const age = await ageAfter();
     return closing({ ok: true, connected: signedIn, ...awayControl.brief(req.away) },
-      (rows, changes) => ({ brief: brief(rows, { me: ME, changes, ...meNow(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) }) }), { age });
+      (rows, changes) => { const mn = meNow(rows); return { brief: brief(rows, { me: ME, changes, ...mn, events: eventsNear(rows, mn.metres), ageMs: performance.now() - (confirmedAt ?? heldSince) }) }; }, { age });
   }
   if (req.key !== undefined && !PASSIVE.has(req.op)) takeBack();
   if (req.key !== undefined) {
@@ -2396,8 +2436,9 @@ async function answer(req, conn = null) {
       (rows, changes) => {
         // #3782: the brief `look` gives, after the messages and arrivals (today's `pending` carries it, N-C18), so the
         // turn needs no `look` first. What was heard is in `events` above, so not again in the brief.
-        const b = brief(rows, { me: ME, changes, doing: doingOf(rows), ...meNow(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) });
+        const mn = meNow(rows), b = brief(rows, { me: ME, changes, doing: doingOf(rows), ...mn, events: eventsNear(rows, mn.metres), ageMs: performance.now() - (confirmedAt ?? heldSince) });
         delete b.changed; // the answer's own closes it
+        boxedIn(b, rows);
         return { events: got.map((e) => shownOf(rows, e)), brief: b };
       }, { now: true });
     }
@@ -2424,9 +2465,10 @@ async function answer(req, conn = null) {
       return closing({ ok: true, connected: signedIn, open, items: queued.filter((l) => l.kind !== 'mail'), wakes: woke,
         ...(kept ? { inbox: { kept, read: 'pending' } } : {}) },
       (rows, changes) => {
-        const b = brief(rows, { me: ME, changes, heard: named(rows, heardSince.splice(0)), doing: doingOf(rows), ...meNow(rows),
+        const mn = meNow(rows), b = brief(rows, { me: ME, changes, heard: named(rows, heardSince.splice(0)), doing: doingOf(rows), ...mn, events: eventsNear(rows, mn.metres),
           ageMs: performance.now() - (confirmedAt ?? heldSince), most: Math.min(Number(req.most) || BRIEF_MOST, BRIEF_MOST) });
         delete b.changed; // the answer's own closes it
+        boxedIn(b, rows);
         return { brief: b };
       }, { now: true });
     }
@@ -2524,8 +2566,9 @@ async function answer(req, conn = null) {
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0);
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
-      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
+      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), events: eventsNear(rows, mn.metres), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
       delete b.changed; // the answer's own closes it
+      boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.
       const away = (arrive(), arrival());
       if (away) b.not_in_world = away.say;
@@ -2758,12 +2801,12 @@ async function answer(req, conn = null) {
         // Aboard a thing on a course that is away from its stop, a rise is refused until it is back: say when.
         const aboard = aboardOf({ rows, me: ME, courseAt: wire.courseAt, now: worldNowOrReal() });
         if (aboard && moveForm(intent?.verb) === 'rise' && !aboard.atStop) v = { verdict: 'no', reason: 'boarding-frame-away' };
-        return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS)), ...(aboard && v.verdict !== 'yes' ? { aboard: aboardWords(aboard, { refused: true }) } : {}) }, null, { age });
+        return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS), intent), ...(aboard && v.verdict !== 'yes' ? { aboard: aboardWords(aboard, { refused: true }) } : {}) }, null, { age });
       }
       const c = Array.isArray(req.acts) ? actsOf(req.acts)[0] ?? candidateOf(null) : candidateOf(req.intent);
       const age = await ageAfter();
       const [v] = verdicts([c]);
-      return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS)) }, null, { age });
+      return closing({ ok: true, ...canOf(v, isCurrent(age, CURRENT_MS), c) }, null, { age });
     }
     case 'act': {
       // Q1: an errand's later step (`walk`, then `sit --for`) on a message an earlier step's end already closed goes
@@ -2808,8 +2851,8 @@ async function answer(req, conn = null) {
       if (keep.length === 0) {
         trace.write({ k: 'send', seq: `local-${++stopped}`, ranked: candidates.length, cause: 'stopped-locally' });
         // #8184: a need the world itself meets in time: the act again once it is met.
-        const wait = dropped.map((d) => waitTry(d.detail, `${String(d.form ?? d.verb).replace(/^.*:/, '')}:${d.this}`)).find(Boolean);
-        return closing({ ok: false, code: 'stopped-locally', sent: false, dropped, ...(wait ? { try: wait } : {}), basis: sequenceOf(basis) }, null, { age });
+        const wait = dropped.map((d) => waitTry(d.facts ?? d.detail, `${String(d.form ?? d.verb).replace(/^.*:/, '')}:${d.this}`)).find(Boolean);
+        return closing({ ok: false, code: 'stopped-locally', detail: stoppedWords(dropped), sent: false, dropped, ...(wait ? { try: wait } : {}), basis: sequenceOf(basis) }, null, { age });
       }
       // Each candidate on its own target (C10), else all on `target`; the first one's thing arguments in parameter 1.
       const target = Array.isArray(req.acts) ? keep.map((c) => c.this ?? '').join(' ') : req.target;
@@ -3248,6 +3291,19 @@ function intentions() {
     ...wakes.rules.map(r => ({ intentionId: r.id, kind: 'wake', reason: r.why ?? 'Event wake', setAt: r.setAt ?? null, status: 'watching' }))];
 }
 
+/** #8452: the schedule's entries with a wake at the start of each event this Soul said it will come to (`comingWakes`),
+ *  for the paths that time `item` entries; `schedule list` shows the file's own. */
+let comingRead = { version: null, wakes: [] };
+function dueNow() {
+  if (!signedIn || !clockOf(copy)) return scheduleNow();
+  // Read once per copy version, and the rows only when this Soul is coming to something (the beat asks every second).
+  if (comingRead.version !== copyAt()) {
+    const mine = calendarNow().filter((i) => i.links.interested?.includes(ME));
+    comingRead = { version: copyAt(), wakes: mine.length ? comingWakes(mine, { rows: rowsOf(copy), me: ME }) : [] };
+  }
+  return comingRead.wakes.length ? [...scheduleNow(), ...comingRead.wakes] : scheduleNow();
+}
+
 function scheduleNow() {
   let s = null;
   try { const st = statSync(SCHEDULE); s = `${st.mtimeMs} ${st.size}`; } catch { /* no file: no entries */ }
@@ -3437,8 +3493,8 @@ function beat() {
 /** #5892: the calendar items' starts, read from the copy only while an unmarked `item` entry waits, once per version. */
 let itemsRead = { version: null, starts: null };
 function itemsNow(s) {
-  if (!scheduleNow().some((e) => e.item && !s.marks[e.key])) return null;
-  if (itemsRead.version !== copyAt() || !itemsRead.starts) itemsRead = { version: copyAt(), starts: itemStarts(calendarItems(copy, kindsHeld(join(home, 'kinds'), copy))) };
+  if (!dueNow().some((e) => e.item && !s.marks[e.key])) return null;
+  if (itemsRead.version !== copyAt() || !itemsRead.starts) itemsRead = { version: copyAt(), starts: itemStarts(calendarNow()) };
   return itemsRead.starts;
 }
 
@@ -3455,7 +3511,7 @@ function scheduleWorld(now = Date.now(), off = null) {
   worldTimer = prepareTimer = null;
   if (!signedIn) return;
   const s = state.schedule;
-  const { fire, missed, next, resolved, cancelled } = worldDue(scheduleNow(), s.marks, s.targets, clockOf(copy), calendarOf(copy), now, off, itemsNow(s));
+  const { fire, missed, next, resolved, cancelled } = worldDue(dueNow(), s.marks, s.targets, clockOf(copy), calendarOf(copy), now, off, itemsNow(s));
   // #5892: an entry whose calendar item is gone, or no longer posted, never fires.
   for (const e of cancelled) { s.marks[e.key] = { at: now, cancelled: true }; log(`schedule: ${e.id} dropped: its calendar item is cancelled`); }
   for (const m of missed) {
@@ -3496,7 +3552,7 @@ function atMoment(at) {
   if (now < at) { worldTimer = setTimeout(() => atMoment(at), at - now); return; } // a timer may wake a millisecond early
   if (signedIn) {
     const s = state.schedule;
-    for (const e of scheduleNow()) {
+    for (const e of dueNow()) {
       const k = markKey(e, s.targets[e.key]);
       if (!s.marks[k] && s.targets[e.key]?.realMs === at && (e.until === null || now <= e.until)) fireEntry({ ...e, key: k }, now, now - at, true);
     }
@@ -3735,6 +3791,7 @@ atSocket(rt.socket, (path) => server.listen(path, () => {
   log(`listening for ${soul}, pid ${process.pid}`);
   // soulsimulation/soulsimulation#8243: how this client keeps its copy, in its log as `status` and `doctor` say it
   log(`copy: ${APPLY ? `kept by applying the stream's entries, compared every ${APPLY_COMPARE_MS / 1000} s` : `followed by hash${seat.grant.actor === 'creator' ? ' (a creator\'s)' : ' (SOULS_APPLY_ENTRIES=0)'}`}`);
+  if (seat.grant.actor === 'creator') setImmediate(preloadLand);
   if (READY_FD === undefined) return;
   try { writeSync(Number(READY_FD), 'ready\n'); closeSync(Number(READY_FD)); } catch { /* the command is gone */ }
 }));

@@ -142,7 +142,7 @@ export function stateOf(p) {
     ...(p.current?.until !== undefined ? { until: iso(p.current.until) } : {}),
     ...(p.current?.limitAt !== undefined ? { limit: iso(p.current.limitAt) } : {}),
     ...(p.paused?.note ? { note: p.paused.note } : {}), ...(p.paused?.reason ? { reason: p.paused.reason } : {}),
-    ...(p.paused?.detail ? { detail: p.paused.detail } : {}), ...(p.paused?.try ? { try: p.paused.try } : {}),
+    ...(p.paused?.detail ? { detail: p.paused.detail } : {}), ...(p.paused?.reasons ? { reasons: p.paused.reasons } : {}), ...(p.paused?.try ? { try: p.paused.try } : {}),
     ...(p.paused?.choices ? { choices: p.paused.choices } : {}),
     ...(p.paused?.lateMs ? { lateMs: p.paused.lateMs } : {}),
     done: p.done.map((d) => ({ step: d.n + 1, ...(d.skipped ? { skipped: true } : {}), ...(d.lateMs ? { lateMs: d.lateMs } : {}), ...(d.found ? { found: d.found } : {}),

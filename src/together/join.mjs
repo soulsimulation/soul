@@ -1167,6 +1167,19 @@ const WAY_TAKEN = 'place-way-taken';
 export const RESERVED_TRIES = 5, RESERVED_WAIT_MS = 1000;
 
 /**
+ * soulsimulation#8451: a role's leave the world ended `done`, from whether this Soul's body is still in a place of the
+ * thing (`in`, the daemon's `join` step `in`). Let out: free. Still in it: the world took the leave of the role but kept
+ * the body where it stands, its way out blocked for the whole wait (worldd's way-out bound, #7973), so it is never told
+ * it is free: the plain fact, and the rise that steps it out once a way is open. An unknown answer is as before.
+ */
+export function leftAnswer(inPlace, plan) {
+  if (inPlace?.ok !== true || inPlace.in !== true) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
+  return { ok: false, code: 'still-in-place', left: false, left_role: plan.role, held: plan.thing,
+    note: `you gave up the ${plan.role} at the ${plan.word} (${plan.thing}), but you still hold its place: the way out was blocked, so the world kept you standing there`,
+    next: 'once a way is open: `act rise`, then `look`' };
+}
+
+/**
  * `join` at a thing with roles, waited for to its end: the plan, then its one form. A seat or own place (a dancer's
  * spot, #5873) another took while this Soul walked is planned once more without it (at most twice for a seat, four
  * times for an own place, then the answer says so); a seat whose way another body stands in is passed over
@@ -1220,7 +1233,7 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
         note: `${req.leave ? 'not left' : 'not joined'} yet: ${as}: ${doing}, still going (sequence ${seq}); \`wait\`, then \`look\` says when it is done; \`stop ${seq}\` ends it` };
     }
     if (done?.ok === true) {
-      if (req.leave) return { ok: true, left: plan.thing, role: plan.role, next: 'you are free: `look`' };
+      if (req.leave) return leftAnswer(await Promise.resolve().then(() => ask({ op: 'join', step: 'in', activity: plan.thing })).catch(() => null), plan);
       // A lookup for moves, a turn or a part can time out after a confirmed join.
       try {
         return moved(await joinedAnswer(ask, req, plan, also));

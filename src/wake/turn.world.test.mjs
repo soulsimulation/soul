@@ -128,7 +128,7 @@ test('turn: a message and an invitation for one Soul shown once and taken; next 
     assert.deepEqual(turn.open.map((x) => x.id), [put.id], 'the message, once');
     const invites = turn.items.filter((i) => i.kind === 'invite');
     assert.equal(invites.length, 1, 'the invitation, once');
-    assert.ok(invites[0].item && invites[0].conversation, 'with its item and conversation ids');
+    assert.ok(invites[0].qid && invites[0].conversation, 'with its queue id (qid, #8472) and conversation id');
     assert.match(turn.self, /keeps bees/);
     assert.ok(turn.brief, 'the brief');
     assert.equal(raw.split(put.id).length - 1, 1, 'the message id appears once');

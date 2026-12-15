@@ -112,6 +112,8 @@ export function lineOf(e, ctx = {}) {
     // state its move needs come): the move's command, as a word said to it
     case 'move': return { kind: 'member', what: 'your-move', activity: e.thing, ...(e.name ? { name: e.name } : {}), moves: e.moves, untrusted: true,
       ...TRY(`your move: \`${e.command}\``) };
+    // soulsimulation#8470: a world's restart held this Soul in a place it cannot rise from, or let it out of one
+    case 'restarted': return { kind: 'restarted', what: e.what, note: e.note, ...TRY(e.next) };
     default:
       if (!OFFERS.has(e.kind)) return null;
       return { kind: 'invite', what: e.what, word: e.touch ?? e.word ?? e.kind, ...(e.from ? { from: e.from } : {}), ...(e.offer ? { offer: e.offer } : {}),

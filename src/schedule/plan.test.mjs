@@ -23,7 +23,7 @@ function client(file, world, { found = null, check = null, rise = undefined } = 
   c.runner = planRunner(file, 's_me', {
     now: () => world.now,
     paused: () => c.paused,
-    check: check ?? (async (acts) => ({ keep: acts.filter((a) => !a.startsWith('bad:')).map((a) => ({ verb: a })), dropped: acts.filter((a) => a.startsWith('bad:')).map((a) => ({ reason: `${a} is not here` })) })),
+    check: check ?? (async (acts) => ({ keep: acts.filter((a) => !a.startsWith('bad:')).map((a) => ({ verb: a })), dropped: acts.filter((a) => a.startsWith('bad:')).map((a) => ({ verb: a, this: a.slice(4), form: 'open', reason: 'field_differs', detail: 'it is not open; it must be', facts: { field: 'open', found: false, wanted: { is: true } } })) })),
     send: (keep) => {
       world.numbers.sequence++;
       if (world.online) { world.numbers.sent = world.numbers.sequence; world.numbers.unanswered.push(world.numbers.sequence); }
@@ -251,6 +251,9 @@ test('a refused step pauses the plan and hands it back; plan go sends it again, 
   // The local check drops every act of step 2: handed back, nothing sent.
   assert.equal(c.items.at(-1).plan.what, 'refused');
   assert.equal(c.items.at(-1).plan.reason, 'stopped-locally');
+  // #8435: the dropped acts in words, by form and thing; their reasons apart, never R2's JSON
+  assert.equal(c.items.at(-1).plan.detail, 'not sent: open on door: it is not open; it must be');
+  assert.deepEqual(c.items.at(-1).plan.reasons, ['field_differs']);
   assert.equal(world.sent.length, 2);
   c.runner.op({ do: 'go', skip: true });
   await settle();

@@ -129,6 +129,13 @@ export function handsAt(rows, me, target, entryOf) {
   };
 }
 
+/** The body other than `me` (this Soul's body) whose hand holds thing `thing`, by its id, or null: the thing's parent row
+ *  is a body's (worldd's `holder_other_than`). Its holder alone gives it on; a take by another is no next step. */
+export function holderOf(rows, me, thing) {
+  const up = rows.get(rows.get(thing)?.parent);
+  return isBody(up) && up.id !== me ? up.id : null;
+}
+
 /** The offer of `offers` whose form (its thing's kind `entry`) puts the thing itself in the actor's hand, by its effect
  *  and not its name, when `free` hands are enough for its `hand` needs; else null. */
 export const takeOf = (entry, offers, free) => offers.find((o) => {
@@ -175,6 +182,18 @@ export function handTry(r, entry, { offers, nearest, hands }) {
 
 /** A kind's own words, as an agent would say them: `eden:watering_can` → `watering can`. */
 export const kindWords = (kind) => String(kind).split('@')[0].split(':').at(-1).replace(/[_-]+/g, ' ').trim();
+
+/**
+ * soulsimulation#8451: the next step after a refused join (act `r` is the enter form of one of `entry`'s roles): only
+ * what the refusal itself says next (its detail's `next:`), as `{next}`, else null; never another of the thing's offers
+ * (a `leave_<role>` the Soul does not hold). `undefined`: not a role's join.
+ */
+export function joinTry(r, entry) {
+  const form = String(r?.verbs?.[0] ?? '').replace(/^.*:/, '');
+  if (!form || !rolesOf(entry).some((x) => x.enter === form)) return undefined;
+  const next = /\bnext:\s*(.+)$/s.exec(String(r.answers?.at(-1)?.detail ?? ''))?.[1]?.trim();
+  return next ? { next } : null;
+}
 
 /**
  * souls#7920: what a refused move (`r`: walk, sit, lie or rise) on thing `row` (its kind's `entry`) may suggest about

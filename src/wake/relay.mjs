@@ -41,7 +41,7 @@ export function relayOf(name, env = process.env, relays = RELAYS) {
 /** One printed line of `next` as the message carries it: an owner's message whole, any other line its kind, Soul and id. */
 export function carried(l) {
   if (l?.kind === 'mail') return l;
-  return { kind: l?.kind ?? null, soul: l?.soul ?? null, id: l?.id ?? l?.item ?? l?.wakeId ?? null };
+  return { kind: l?.kind ?? null, soul: l?.soul ?? null, id: l?.id ?? l?.qid ?? l?.wakeId ?? null };
 }
 
 /** The message for `lines` (what `next` would print), within `chars` characters (a very long message keeps its start). */

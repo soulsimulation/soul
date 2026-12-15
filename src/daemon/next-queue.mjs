@@ -74,14 +74,14 @@ export class NextQueue {
    * was handed to the same reader and not taken is due again at once), `via` ('next' or 'stream': the two readers of
    * this queue, so a message one handed is not handed by the other until it is due again), `open(id)` (a message is
    * still open here; one the world has not given this process yet is kept back, not dropped) and `serving(id)` (an act
-   * serves the message). Each line carries its `item` id and, when handed before, `again: true`.
+   * serves the message). Each line carries the queue's id for it in `qid` (#8472: its own `item`, a calendar line's, is left as it was) and, when handed before, `again: true`.
    */
   hand(now = Date.now(), opts = {}) {
     this.#expire(now);
     const due = this.#dueNow(now, opts);
     for (const i of due) this.#handed(i, now, opts.via);
     return due.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))
-      .map((i) => ({ ...i.line, item: i.id, ...(i.hands > 1 ? { again: true } : {}) }));
+      .map((i) => ({ ...i.line, qid: i.id, ...(i.hands > 1 ? { again: true } : {}) }));
   }
 
   /** Whether reader `via` may print the owner's message `id` now (and it is marked handed if so): a message is
@@ -161,14 +161,14 @@ export class NextQueue {
 }
 
 /**
- * K47 (#6181): one `next` read within a reader's character budget. `lines` were handed (queue items carry `item`,
+ * K47 (#6181): one `next` read within a reader's character budget. `lines` were handed (queue items carry `qid`,
  * wakes `wakeId`); those that do not fit go back, unhanded, to `queue` and `wakes`, so the next read hands them again
  * and none is lost or handed twice. Returns `{ lines, left }` (`left`: counts by kind, or null when nothing was cut).
  */
 export function cutToFit(lines, chars, soul, { queue, wakes }) {
   const picked = pickLines(lines, chars, soul);
   if (!picked.cut.length) return { lines, left: null, wakesBack: 0 };
-  queue.unhand(picked.cut.map((l) => l.item).filter(Boolean));
+  queue.unhand(picked.cut.map((l) => l.qid).filter(Boolean));
   const wakesBack = wakes?.unhand(picked.cut.map((l) => l.wakeId).filter(Boolean)) ?? 0;
   return { lines: picked.kept, left: picked.left, wakesBack };
 }

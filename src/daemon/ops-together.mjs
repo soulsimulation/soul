@@ -235,6 +235,13 @@ export async function joinActivity(req) {
   }
   // souls#7916: the gathering nearest this Soul within ARRIVE_M (a walk's answer names its next step from it), or null
   if (req.step === 'here') return closing({ ok: true, near: nearbyGathering(rows, kinds, posesOf(copy), mine) }, null, { age });
+  // soulsimulation#8451: whether this Soul's body still stands or sits in a place of the thing (a slot of it that admits
+  // bodies), as the copy brought current holds it: a leave the world ended `done` with the body kept in its place
+  if (req.step === 'in') {
+    const body = [...rows.values()].find((r) => r.soul === ME);
+    const slots = Object.values(kinds[row?.entry ?? row?.kind]?.slots ?? {});
+    return closing({ ok: true, in: Boolean(row && body?.parent === row.id && slots.some((x) => x?.admits === 'body')) }, null, { age });
+  }
   if (!row?.members) return refused('activity-missing', `no activity ${req.activity} in the copy: \`look\` lists the open ones near (to_join)`);
   const roles = servedOf(served, row.kind)?.roles?.map((r) => r.role) ?? [];
   const basis = daemon.shownVersion ?? state.cursor;

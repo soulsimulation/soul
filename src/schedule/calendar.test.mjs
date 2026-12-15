@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import { publicWordsOf, rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { joinsIn, openPlaces, placesText } from '../together/join.mjs';
-import { blankAt, calendarItems, calendarList, heldBlank, nextOf, noticeBoards, startsLater, whatsOn, worldTimeOf } from './world.mjs';
+import { blankAt, calendarItems, calendarList, comingWakes, eventsSoon, heldBlank, nextOf, noticeBoards, realDeadline, startsLater, whatsOn, worldDue, worldTimeOf } from './world.mjs';
+import { brief } from '../brief/brief.mjs';
 
 const entry = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/entry.json', import.meta.url), 'utf8'));
 const board = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/notice_board.json', import.meta.url), 'utf8'));
@@ -301,4 +302,74 @@ test('#8448: a free place another role waits on says so, from the entry alone: a
   assert.match(line, new RegExp(`^cook: no one holds it yet, and diners dine only once someone does \\(\`join ${text(41)} cook\`\\); diner: 0 of \\d+$`), line);
   const source = readFileSync(new URL('../together/join.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /shared_meal|dance_floor|dance_hall|'dj'|'cook'/, 'the rule reads the entry\'s leads, never a kind or a role by name');
+});
+
+// soulsimulation/soulsimulation#8452: the rehearsal's conference. The Soul told to give the talk read `pending`, whose
+// brief named no event, and stepped up at the nearest podium. A programme of two parts at two lecterns: the talk in 2
+// minutes, the panel in 40; a party on now at a place that takes no joiner.
+const lecture = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/hall/lecture.json', import.meta.url), 'utf8'));
+const conference = (interested = []) => {
+  const c = copyOf([
+    { n: 1, kind: 'souls:world' },
+    { n: 2, kind: 'eden:ground', parent: 1 },
+    { n: 33, kind: lecture.kind, parent: 2 },
+    { n: 34, kind: lecture.kind, parent: 2 },
+    { n: 35, kind: 'eden:party', parent: 2 },
+    { n: 10, kind: 'souls:body', parent: 2, links: [['souls:body-of', 10, 100]] },
+    { n: 90, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(2)], [n('end'), world(90)], [n('words'), words('Conference tonight')]] },
+    { n: 91, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(2)], [n('end'), world(30)], [n('words'), words('The talk')]],
+      links: [['eden:part_of', 91, 90], ['eden:place', 91, 33], ...interested.map((s) => ['eden:interested', s, 91])] },
+    { n: 92, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(40)], [n('end'), world(70)], [n('words'), words('The panel')]],
+      links: [['eden:part_of', 92, 90], ['eden:place', 92, 34]] },
+    { n: 93, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(-5)], [n('end'), world(60)], [n('words'), words('A party')]],
+      links: [['eden:place', 93, 35]] },
+  ]);
+  const rows = rowsOf(c), kindsNow = { ...partKinds, [lecture.kind]: lecture };
+  const opts = { mine: [text(100), text(10)], me: text(10), at: () => null, entryOf: (r) => kindsNow[r?.kind] ?? null, kinds: kindsNow, served: [], applies: () => null };
+  const metres = (r) => ({ [text(33)]: 42.4, [text(34)]: 80 })[r.id];
+  return { c, rows, items: calendarItems(c, kindsNow), joins: joinsIn(rows, opts), places: (id) => placesText(openPlaces(rows, rows.get(id), opts), id), metres };
+};
+
+test('#8452: the brief names an event starting within 30 minutes at a place this Soul can join: title, place, distance, start, join', () => {
+  const { rows, items, joins, places, metres } = conference();
+  const soon = eventsSoon(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, places, metres });
+  assert.equal(soon.length, 1, JSON.stringify(soon));
+  const [talk] = soon;
+  // The lecture's listener seats are none here, so a plain join takes nothing; its speaker place is free, by its own join.
+  assert.deepEqual({ ...talk, places: undefined }, { title: 'The talk', of: 'Conference tonight', place: rows.get(text(33)).name, place_id: text(33), m: 42,
+    starts_in_s: 120, at: hh(2), places: undefined });
+  assert.match(talk.places, new RegExp(`speaker: no one holds it yet, and listeners \\w+ only once someone does \\(\`join ${text(33)} speaker\`\\)`), 'the places there, each free one with its exact command (#8448: and what waits on it)');
+  assert.equal(soon.some((e) => e.title === 'The panel'), false, 'one that starts in 40 minutes is not named');
+  assert.equal(soon.some((e) => e.title === 'A party'), false, 'one at a place that takes no joiner is not named');
+  assert.equal(soon.some((e) => e.title === 'Conference tonight'), false, 'the programme is named by its part, not apart');
+  // At the talk's start it is on; with a wider horizon the panel comes after it.
+  const later = eventsSoon(items, { rows, me: text(100), clock, cal, nowMs: NOW + 3 * 60_000, joins, places, metres, minutes: 40 });
+  assert.deepEqual(later.map((e) => [e.title, e.on ?? false, e.starts_in_s]), [['The talk', true, undefined], ['The panel', false, 37 * 60]]);
+  // The brief carries them as they are, as `events_soon`; with none, no such block.
+  const b = brief(rowsOf(copyOf([{ n: 1, kind: 'souls:world' }, { n: 2, kind: 'eden:room', parent: 1 }, { n: 10, kind: 'souls:body', parent: 2, links: [['souls:body-of', 10, 100]] }])),
+    { me: text(10), events: soon });
+  assert.deepEqual(b.events_soon, soon);
+  assert.equal('events_soon' in brief(rows, { me: text(10) }), false);
+  assert.equal(eventsSoon(items, { rows, me: text(100), clock: null, cal, nowMs: NOW, joins }).length, 0, 'no clock, no times: nothing named');
+});
+
+test('#8452: a Soul that said it will come is woken once at the start, with the event, its place and its join', () => {
+  const { rows, items } = conference([100]);
+  assert.deepEqual(comingWakes(conference().items, { rows, me: text(100) }), [], 'no interest, no wake');
+  const [wake] = comingWakes(items, { rows, me: text(100) });
+  assert.equal(wake.item, text(91));
+  assert.equal(wake.wake, `"The talk" starts now at ${rows.get(text(33)).name}, which you said you will come to; its join: \`join ${text(33)}\``);
+  assert.equal(comingWakes(items, { rows, me: text(101) }).length, 0, 'another Soul\'s interest wakes this one not');
+  // Through the schedule's own timing: nothing before the start, one wake at it, none again once marked.
+  const starts = new Map(items.filter((i) => i.start !== null).map((i) => [i.id, i.start])), marks = {}, targets = {};
+  const at = realDeadline(clock, world(2));
+  const before = worldDue([wake], marks, targets, clock, cal, at - 1000, null, starts);
+  assert.deepEqual([before.fire.length, before.next], [0, at]);
+  const due = worldDue([wake], marks, targets, clock, cal, at, null, starts);
+  assert.deepEqual(due.fire.map((f) => f.e.wake), [wake.wake]);
+  marks[due.fire[0].e.key] = { at, wake: true };
+  assert.equal(worldDue([wake], marks, targets, clock, cal, at + 1000, null, starts).fire.length, 0);
+  // A daemon down at the start still wakes within 15 minutes of it; later it is told as missed.
+  assert.equal(worldDue([wake], {}, {}, clock, cal, at + 10 * 60_000, null, starts).fire.length, 1);
+  assert.equal(worldDue([wake], {}, {}, clock, cal, at + 20 * 60_000, null, starts).missed.length, 1);
 });

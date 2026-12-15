@@ -117,10 +117,12 @@ test('souls#7944: look names the meal near and the party on far by what each is,
   await waitFor(() => toJoin(c).some((l) => l.includes(meal)), 20_000);
   const cooks = cli(SOULS, c.home, ['join', meal, 'cook', '--wait']);
   assert.equal(cooks.ok, true, JSON.stringify(cooks).slice(0, 400));
-  const mealLine = await waitFor(() => toJoin(a).find((l) => l.includes(meal) && l.includes('cook ')), 30_000);
-  // what it is for, in the kit's own words for a shared meal (its card)
+  // what it is for, in the kit's own words for a shared meal (its card), and then who holds its roles: the cook. The
+  // card's own words name a cook, so the line is waited for until the cook's holder follows them, not by "cook ".
   const mealFor = purposeOf(JSON.parse(readFileSync(join(KINDS, 'food/shared_meal.json'), 'utf8')));
-  assert.ok(mealFor && mealLine.startsWith('the shared meal "Shared meal table" (') && mealLine.includes(`, ${mealFor}) has `), `${mealLine} names the meal and ${mealFor}`);
+  assert.ok(mealFor, 'the kit says what a shared meal is for');
+  const mealLine = await waitFor(() => toJoin(a).find((l) => l.includes(meal) && l.includes(`, ${mealFor}, cook `)), 30_000);
+  assert.ok(mealLine.startsWith('the shared meal "Shared meal table" ('), `${mealLine} names the meal by its own name`);
   assert.match(mealLine, /you are not a member/i);
   const near = cli(SOULS, a.home, ['status']).gathering;
   assert.equal(near?.id, meal);

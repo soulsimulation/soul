@@ -15,7 +15,11 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const KIT = join(ROOT, 'kit');
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 
-/** The pin: { version, sha256, url }. */
+/** This machine's platform, as the kit names one: `linux-x64`, `darwin-arm64`. */
+export const HOST = `${process.platform}-${process.arch}`;
+
+/** The pin: { version, sha256, url, programs? }. `programs.<platform>` ({ url, sha256 }) is a tarball of `bin/<platform>/`,
+ *  the world programs for a machine the kit itself has none for (soulsimulation/soulsimulation#8449). */
 export const pin = () => JSON.parse(readFileSync(join(ROOT, 'kit.pin.json'), 'utf8'));
 
 /** kit/kit.json, or null when no kit is unpacked. */
@@ -37,6 +41,41 @@ export function verify(dir = KIT) {
   return problems;
 }
 
+/** The pin's programs for `host`, `{ url, sha256 }`, or null: it names none for that machine. */
+export function hostPrograms(p, host = HOST) {
+  const e = p?.programs?.[host];
+  return e && typeof e.url === 'string' && typeof e.sha256 === 'string' ? e : null;
+}
+
+/**
+ * Why the tests that start a world program cannot run on this machine from the kit, in words, or null when the kit has
+ * its programs (`has`: kit/bin/<host> is there).
+ */
+export function noProgramsWhy(kit, { host = HOST, has = existsSync(join(KIT, 'bin', host)) } = {}) {
+  if (has) return null;
+  if (!kit) return 'no kit is fetched (npm run kit)';
+  return `kit ${kit.version} has no world programs for ${host}, this machine (it has them for ${kit.platforms?.join(', ') || 'none'}); `
+    + `WORLDD, GATEWAYD, DIRECTORYD and TESTWORLD naming a build for ${host} run them`;
+}
+
+/** Download `url` into `cache` once, checked against `want` (sha256). */
+async function cached(url, want, cache) {
+  if (existsSync(cache) && sha256(readFileSync(cache)) === want) return cache;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`kit: ${url} answered ${res.status}`);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  if (sha256(bytes) !== want) throw new Error(`kit: ${url} is not the file kit.pin.json names (sha256 ${sha256(bytes)})`);
+  mkdirSync(dirname(cache), { recursive: true });
+  writeFileSync(cache, bytes);
+  return cache;
+}
+
+/** A programs tarball (`bin/<host>/…`) unpacked into the kit folder `into`; throws unless it brings `bin/<host>/`. */
+export function unpackPrograms(tarball, { into = KIT, host = HOST } = {}) {
+  const r = spawnSync('tar', ['-xzf', tarball, '-C', into, `bin/${host}`], { encoding: 'utf8' });
+  if (r.status !== 0 || !existsSync(join(into, 'bin', host))) throw new Error(`kit: ${tarball} holds no bin/${host}/ (tar exited ${r.status}: ${String(r.stderr).trim().split('\n')[0]})`);
+}
+
 function unpack(tarball) {
   rmSync(KIT, { recursive: true, force: true });   // kit/ is this script's own folder, made again from the tarball
   mkdirSync(KIT, { recursive: true });
@@ -55,17 +94,11 @@ export async function fetchKit() {
   } else {
     const p = pin();
     if (!p.version) throw new Error('kit: kit.pin.json names no kit yet. Publish one from soulsimulation/soulsimulation (kit.yml) and pin it, or set SOULS_KIT');
-    if (current()?.version === p.version && existsSync(join(KIT, '.sha256')) && readFileSync(join(KIT, '.sha256'), 'utf8').trim() === p.sha256) return current();
-    const cache = join(ROOT, '.cache', `souls-kit-${p.version}.tar.gz`);
-    if (!existsSync(cache) || sha256(readFileSync(cache)) !== p.sha256) {
-      const res = await fetch(p.url);
-      if (!res.ok) throw new Error(`kit: ${p.url} answered ${res.status}`);
-      const bytes = Buffer.from(await res.arrayBuffer());
-      if (sha256(bytes) !== p.sha256) throw new Error(`kit: ${p.url} is not the kit kit.pin.json names (sha256 ${sha256(bytes)})`);
-      mkdirSync(dirname(cache), { recursive: true });
-      writeFileSync(cache, bytes);
-    }
-    unpack(cache);
+    const extra = hostPrograms(p), hasHost = () => existsSync(programs());
+    if (current()?.version === p.version && existsSync(join(KIT, '.sha256')) && readFileSync(join(KIT, '.sha256'), 'utf8').trim() === p.sha256 && (!extra || hasHost())) return current();
+    unpack(await cached(p.url, p.sha256, join(ROOT, '.cache', `souls-kit-${p.version}.tar.gz`)));
+    // The pin's programs for this machine, where the kit itself has none for it.
+    if (extra && !hasHost()) unpackPrograms(await cached(extra.url, extra.sha256, join(ROOT, '.cache', `souls-kit-${p.version}-${HOST}.tar.gz`)));
     writeFileSync(join(KIT, '.sha256'), p.sha256 + '\n');
   }
   const problems = verify();
@@ -84,14 +117,16 @@ export function newerKits(version, tags) {
 }
 
 /** The folder with the kit's world programs for this machine. */
-export const programs = () => join(KIT, 'bin', `${process.platform}-${process.arch}`);
+export const programs = () => join(KIT, 'bin', HOST);
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const cmd = process.argv[2];
   try {
     if (cmd === 'fetch') {
       const k = await fetchKit();
-      console.log(`kit ${k.version} (protocol ${k.protocol}, from ${k.commit.slice(0, 12)}): ${k.files.length} files checked, programs for ${k.platforms.join(', ')}`);
+      const none = noProgramsWhy(k);
+      console.log(`kit ${k.version} (protocol ${k.protocol}, from ${k.commit.slice(0, 12)}): ${k.files.length} files checked, programs for ${existsSync(programs()) ? HOST : k.platforms.join(', ')}`);
+      if (none) console.log(`${none}; the tests that start a world program are set aside here`);
     } else if (cmd === 'where') {
       const k = current();
       console.log(k ? `kit ${k.version}: ${programs()}` : 'no kit: npm run kit');
