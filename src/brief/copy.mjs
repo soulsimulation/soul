@@ -15,34 +15,68 @@ const SIMPLE = { 20: false, 21: true, 22: null };
 /** Names in the order a person reads them (`brief.mjs` `byName`, which imports this module). */
 const byName = new Intl.Collator('en', { numeric: true }).compare;
 
-/** One CBOR item in T0's profile, as plain values: integers as numbers (BigInt past 2^53), bytes as Uint8Array. */
-export function decode(bytes) {
-  let at = 0;
+/** A reader of the CBOR item in `bytes`, from `at`: `item()` reads one as plain values, `skip()` passes one by. */
+function reader(bytes) {
+  const r = { at: 0 };
   const arg = (info) => {
     if (info < 24) return info;
     const n = 1 << (info - 24);
     if (info > 27) throw new Error('cbor: not in the profile');
+    // #8466: up to 4 bytes is exact as a number; only 8 bytes can pass 2^53
+    if (n <= 4) { let v = 0; for (let k = 0; k < n; k++) v = v * 256 + bytes[r.at++]; return v; }
     let v = 0n;
-    for (let k = 0; k < n; k++) v = (v << 8n) | BigInt(bytes[at++]);
+    for (let k = 0; k < n; k++) v = (v << 8n) | BigInt(bytes[r.at++]);
     return v <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(v) : v;
   };
-  const item = () => {
-    const b = bytes[at++], major = b >> 5, info = b & 31;
+  const text = (at, n) => (bytes.buffer ? Buffer.from(bytes.buffer, bytes.byteOffset + at, n) : Buffer.from(bytes.slice(at, at + n))).toString('utf8');
+  r.item = () => {
+    const b = bytes[r.at++], major = b >> 5, info = b & 31;
     if (major === 7) { if (!(info in SIMPLE)) throw new Error('cbor: not in the profile'); return SIMPLE[info]; }
     const n = arg(info);
     switch (major) {
       case 0: return n;
       case 1: return typeof n === 'bigint' ? -1n - n : -1 - n;
-      case 2: { const out = bytes.slice(at, at + n); at += n; return out; }
-      case 3: { const out = Buffer.from(bytes.subarray(at, at + n)).toString('utf8'); at += n; return out; }
-      case 4: return Array.from({ length: n }, item);
-      case 5: { const m = new Map(); for (let k = 0; k < n; k++) { const key = item(); m.set(key, item()); } return m; }
+      case 2: { const out = bytes.slice(r.at, r.at + n); r.at += n; return out; }
+      case 3: { const out = text(r.at, n); r.at += n; return out; }
+      case 4: return Array.from({ length: n }, r.item);
+      case 5: { const m = new Map(); for (let k = 0; k < n; k++) { const key = r.item(); m.set(key, r.item()); } return m; }
       default: throw new Error('cbor: not in the profile');
     }
   };
-  const v = item();
-  if (at !== bytes.length) throw new Error('cbor: bytes after the item');
+  /** An item's head: its count (an array's or a map's length, a string's bytes) or value. */
+  r.head = () => arg(bytes[r.at++] & 31);
+  r.skip = () => {
+    const b = bytes[r.at++], major = b >> 5, info = b & 31;
+    if (major === 7) { if (!(info in SIMPLE)) throw new Error('cbor: not in the profile'); return; }
+    const n = arg(info);
+    if (major === 2 || major === 3) r.at += Number(n);
+    else if (major === 4) for (let k = 0; k < n; k++) r.skip();
+    else if (major === 5) for (let k = 0; k < 2 * n; k++) r.skip();
+    else if (major > 5) throw new Error('cbor: not in the profile');
+  };
+  return r;
+}
+
+/** One CBOR item in T0's profile, as plain values: integers as numbers (BigInt past 2^53), bytes as Uint8Array. */
+export function decode(bytes) {
+  const r = reader(bytes);
+  const v = r.item();
+  if (r.at !== bytes.length) throw new Error('cbor: bytes after the item');
   return v;
+}
+
+/** #8466: a record (a CBOR map) with only the keys in `keys`, each as `decode` gives it; the rest are passed by. */
+export function decodeKeys(bytes, keys) {
+  if (bytes[0] >> 5 !== 5) return decode(bytes);
+  const r = reader(bytes), n = r.head();
+  const m = new Map();
+  for (let k = 0; k < n; k++) {
+    const key = r.item();
+    if (keys.has(key)) m.set(key, r.item());
+    else r.skip();
+  }
+  if (r.at !== bytes.length) throw new Error('cbor: bytes after the item');
+  return m;
 }
 
 const hex = (b) => Buffer.from(b).toString('hex');

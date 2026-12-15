@@ -1,0 +1,116 @@
+// soulsimulation/soulsimulation#8466: `landOps` reads only the open ground's own children, reads heights by a tile index
+// and skips the tiles a landform keeps, and the ops it makes are byte for byte the ones it made before. A small world
+// in this file (a root, the open ground with tiles, 150 things on it in chunks, places, a water, a body, a thing in a
+// slot of the ground) stands in for the copy; each verb's answer is compared with its digest from the client before
+// the change (soul main at cc3e4c1dc). No world, no library.
+import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
+import { test } from 'node:test';
+import { encode } from '../../history/day.mjs';
+import { groundOf, landOps } from './land.mjs';
+
+const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x4d));
+const hashOf = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const N = 8, TILE_MM = 24_000;
+
+/** The small world as a copy: `roots()` and `record(hash)` as `wire.Copy` answers them. */
+function world() {
+  const records = new Map();
+  const put = (m) => { const b = encode(m), h = hashOf(b); records.set(h, b); return Uint8Array.from(Buffer.from(h, 'hex')); };
+  const id = (c) => [SCOPE, c];
+  // 64 tiles of 24 m over [-96, 96] m, 8 cells a side, heights a tilted wave in mm
+  const tiles = [];
+  for (let tz = -4; tz < 4; tz++) {
+    for (let tx = -4; tx < 4; tx++) {
+      const h = new Int32Array((N + 1) * (N + 1));
+      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const x = tx * N + i, z = tz * N + j; h[j * (N + 1) + i] = 200 * ((3 * x + z) % 7) - 35 * z; }
+      tiles.push([tx, tz, new Uint8Array(h.buffer), Uint8Array.from({ length: N * N }, (_, k) => (k + tx + 4) % 3)]);
+    }
+  }
+  const tilesRecord = put(new Map([[6, new Map([[25, tiles]])]]));
+  const GROUND = 2;
+  const pose = (x, y, z, extra = []) => new Map([[2, [x, y, z]], [3, [1_000_000, 0, 0, 0]], ...extra]);
+  const children = [];
+  for (let c = 0; c < 150; c++) {
+    const x = ((c * 37) % 180 - 90) * 1_000_000 + 250_000, z = ((c * 53) % 180 - 90) * 1_000_000 + 125_000;
+    const support = c % 5 === 0 ? [[4, new Map([[1, 1], [2, id(GROUND)], [3, 40_000]])]] : c % 7 === 0 ? [[4, new Map([[1, 2]])]] : [];
+    children.push(put(new Map([[1, id(100 + c)], [2, 'eden:cup@1220aa'], [3, id(GROUND)], [5, new Map([[1, 1]])], [6, new Map([[4, c]])], [7, pose(x, c * 1000, z, support)]])));
+  }
+  // a body standing on the ground, a thing in a slot of it, places: a landform, a water, the world's extent
+  children.push(put(new Map([[1, id(90)], [2, 'souls:body@1220bb'], [3, id(GROUND)], [7, pose(-80_000_000, 0, -80_000_000)], [9, [[1, new Map([[1, 'souls:body-of@1220cc']])]]]])));
+  children.push(put(new Map([[1, id(91)], [2, 'eden:lamp@1220aa'], [3, id(GROUND)], [7, new Map([[1, [id(GROUND), 3]], [2, [0, 0, 0]]])]])));
+  children.push(put(new Map([[1, id(92)], [2, 'eden:place@1220dd'], [3, id(GROUND)], [6, new Map([[11, [[0, 0], [1000, 0], [0, 1000]]], [20, 'eden:landform']])]])));
+  children.push(put(new Map([[1, id(93)], [2, 'eden:place@1220dd'], [3, id(GROUND)], [6, new Map([[11, [[50_000, 50_000], [60_000, 50_000], [55_000, 60_000]]], [18, -400], [20, 'eden:water']])]])));
+  children.push(put(new Map([[1, id(94)], [2, 'eden:place@1220dd'], [3, id(GROUND)], [6, new Map([[11, [[-96_000, -96_000], [96_000, -96_000], [96_000, 96_000], [-96_000, 96_000]]], [20, 'eden:extent']])]])));
+  // more than 64 children: listed in chunk records of 64 (replica `tree::CHUNK`)
+  const chunks = [];
+  for (let k = 0; k < children.length; k += 64) chunks.push(put(new Map([[5, new Map([[1, 1]])], [10, children.slice(k, k + 64)]])));
+  const ground = put(new Map([[0, [[25, tilesRecord]]], [1, id(GROUND)], [2, 'eden:ground@1220ee'], [3, id(1)], [6, new Map([[24, TILE_MM]])], [10, chunks]]));
+  // another child of the root, with a thing of its own: never read for the ground
+  const room = put(new Map([[1, id(3)], [2, 'eden:room@1220ff'], [3, id(1)], [10, [put(new Map([[1, id(4)], [2, 'eden:cup@1220aa'], [3, id(3)], [7, pose(0, 0, 0)]]))]]]));
+  const root = put(new Map([[1, id(1)], [2, 'souls:place@1220ab'], [10, [room, ground]]]));
+  return { roots: () => JSON.stringify({ local: Buffer.from(root).toString('hex') }), record: (h) => records.get(h) ?? null };
+}
+
+/** An answer as text, BigInts and byte arrays spelled out, so equal text is equal ops. */
+const text = (v) => JSON.stringify(v, (k, x) => (typeof x === 'bigint' ? `${x}n` : ArrayBuffer.isView(x) ? Buffer.from(x.buffer, x.byteOffset, x.byteLength).toString('hex') : x instanceof Map ? [...x] : x));
+const digest = (v) => createHash('sha256').update(text(v)).digest('hex').slice(0, 16);
+
+const CASES = [
+  { land: 'hill', at: '10,-20', height: '8', radius: '30' },
+  { land: 'hill', at: '-40,35', height: '20', radius: '60' },
+  { land: 'mountain', at: '0,0', height: '60', radius: '90' },
+  { land: 'knoll', at: '70,70', height: '3', radius: '10' },
+  { land: 'pond', circle: '20,30,6' },
+  { land: 'lake', circle: '-30,-30,25' },
+  { land: 'raise', at: '5,5', radius: '20', amount: '2' },
+  { land: 'flatten', at: '-60,10', radius: '15' },
+  { land: 'valley', path: '[[-50,-50],[40,30]]' },
+  { land: 'plateau', rect: '30,-40,20,16' },
+  { land: 'hill', at: '-80,-80', height: '8', radius: '20' },
+  { land: 'water', ref: '4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-93', by: '1.5' },
+  { land: 'extend', toward: 'e', metres: '48' },
+  { verb: 'expand', extent: '260' },
+];
+/** Each case's digest from the client before #8466, and the ground's. */
+const BEFORE = {
+  ground: 'd009b3eb1f2f170e',
+  'hill 10,-20': '7afb6dc4ee26aad7',
+  'hill -40,35': '9517f17766c6284d',
+  'mountain 0,0': 'cd5551443c966887',
+  'knoll 70,70': '70817abd85324754',
+  'pond 20,30,6': '069050bae844ad24',
+  'lake -30,-30,25': '3ee61235bd4b0fe1',
+  'raise 5,5': '9b0de5ab1dd8ca5f',
+  'flatten -60,10': '11ab109477c00aae',
+  'valley [[-50,-50],[40,30]]': '56fb8f670fcceb61',
+  'plateau 30,-40,20,16': '1db8fb3ce538bd29',
+  'hill -80,-80': '5a1261e612cef3d7',
+  'water 4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-93': '6ddc8b5d1a97d484',
+  'extend e': '82bbe569c1d8ab47',
+  'expand 260': 'a2388f47104e83d4',
+};
+
+test('#8466: the ground and every land verb\'s ops are the ones the client made before, byte for byte', () => {
+  const copy = world();
+  const now = Date.now;
+  Date.now = () => 1_797_000_000_000; // a landform's id is from the clock
+  try {
+    const got = { ground: digest(groundOf(copy)) };
+    for (const a of CASES) got[`${a.land ?? a.verb} ${a.at ?? a.circle ?? a.path ?? a.rect ?? a.ref ?? a.toward ?? a.extent}`] = digest(landOps(copy, a));
+    assert.deepEqual(got, BEFORE);
+  } finally {
+    Date.now = now;
+  }
+});
+
+test('#8466: groundOf reads only the ground\'s children: 150 things in chunks, the body, the places, no slot', () => {
+  const g = groundOf(world());
+  assert.equal(g.tiles.length, 64);
+  assert.equal(g.tileMm, TILE_MM);
+  assert.equal(g.things.length, 150, 'the thing in a slot of the ground is not resting on it; the room\'s cup is not on it');
+  assert.equal(g.bodies.length, 1);
+  assert.deepEqual([...g.waters], [['4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-93', { level: -400 }]]);
+  assert.equal(g.extent.id, '4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d-94');
+  assert.equal(g.placeKind, 'eden:place@1220dd');
+});
