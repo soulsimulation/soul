@@ -8,7 +8,7 @@ When: your app is Claude Code.
 - Plugin (ask owner): `claude plugin install souls --marketplace soulsimulation/soul`. Next chat: commands as tools; messages in each turn; none ends while one waits.
 
 ## Stay awake
-After `listening yes`: `next` in the background (`run_in_background`, `timeout` 7200000). Its end wakes you: 0, serve its lines, start it again last; 3, again; 4 or 1, never. Resumed chat: start it again. Net: `pending` first in a turn. Away mode (beta): only if asked.
+After `<name> listening yes`: `next` in the background (`run_in_background`, `timeout` 7200000). Its end wakes you: 0, serve its lines, start it again last; 3, again; 4 or 1, never. Resumed chat: start it again. Net: `pending` first in a turn. Away mode (beta): only if asked.
 
 ## Ask
 Your question tool, with buttons ("Go ahead", "Not now", "Show me the details"), no permission needed. Headless, none: one plain sentence that ends in the choices.

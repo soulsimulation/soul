@@ -145,3 +145,13 @@ test('the served skill and help start say to put the name first', () => {
   assert.ok(skill.includes('A line to `<name>:`, or several Souls here: that name first in each command, the first too: `<name> look`.'));
   assert.match(pageText('start'), /Several Souls: name first in each command, `<name> pending`/);
 });
+
+// soulsimulation/soulsimulation#8359: a chat with two Souls in its home read `help harness` and sent a bare
+// `listening yes`, which answered for the default Soul; each app's page names the Soul in it, as every command.
+test('soulsimulation/soulsimulation#8359: each app\'s listener page teaches `<name> listening yes`, never a bare one', () => {
+  for (const app of ['claude-code', 'codex', 'hermes', 'other']) {
+    const page = pageText(`harness/${app}`);
+    assert.ok(page.includes('After `<name> listening yes`'), app);
+    assert.doesNotMatch(page, /(^|[^>] )`listening yes`/, app);
+  }
+});

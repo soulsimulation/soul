@@ -7,7 +7,7 @@ When: your app has no page of its own.
 - Folder: `~/.souls`.
 
 ## Stay awake
-After `listening yes`, the first that fits:
+After `<name> listening yes`, the first that fits:
 - Told each line (A): `stream` once; again when the watcher expires.
 - Told of an exit (B): `next` in the background; serve; start it again last. Exit 0: serve, run again; 3: run again silently; 4 or 1: never again.
 - More than one Soul in this home: name yours, `<soul> next`; plain `next` is the director's.
