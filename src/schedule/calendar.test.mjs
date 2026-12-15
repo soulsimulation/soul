@@ -7,8 +7,11 @@ import { test } from 'node:test';
 import { publicWordsOf, rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { joinsIn, openNear, openPlaces, placesText, toJoinLines } from '../together/join.mjs';
-import { blankAt, calendarItems, calendarList, comingWakes, endedAt, eventFacts, eventsEnded, eventsSoon, markEnded, heldBlank, nextOf, noticeBoards, realDeadline, startsLater, whatsOn, worldDue, worldTimeOf } from './world.mjs';
+import { blankAt, calendarItems, calendarList, comingWakes, endedAt, eventFacts, eventsEnded, eventsSoon, markEnded, heldBlank, nextOf, noticeBoards, realDeadline, startsLater, startWakes, whatsOn, worldDue, worldTimeOf } from './world.mjs';
 import { brief } from '../brief/brief.mjs';
+import { lineOf } from '../daemon/stream-lines.mjs';
+import { NextQueue } from '../daemon/next-queue.mjs';
+import { unchargedWhy } from '../wake/turns.mjs';
 
 const entry = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/entry.json', import.meta.url), 'utf8'));
 const board = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/notice_board.json', import.meta.url), 'utf8'));
@@ -372,6 +375,57 @@ test('#8452: a Soul that said it will come is woken once at the start, with the 
   // A daemon down at the start still wakes within 15 minutes of it; later it is told as missed.
   assert.equal(worldDue([wake], {}, {}, clock, cal, at + 10 * 60_000, null, starts).fire.length, 1);
   assert.equal(worldDue([wake], {}, {}, clock, cal, at + 20 * 60_000, null, starts).missed.length, 1);
+// #8450: the band rehearsal (#8139): a one-part programme, "The band plays" at the band stand. Pip found it with
+// `whatson` two minutes ahead and was offered only `calendar interest`; at the stand, nothing woke it when it began.
+const band = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/music/band.json', import.meta.url), 'utf8'));
+const bandKinds = { ...partKinds, [band.kind]: band };
+const bandCopy = ({ start = 2, interested = [], partInterested = [], stand = [] } = {}) => copyOf([
+  { n: 1, kind: 'souls:world' },
+  { n: 2, kind: 'eden:ground', parent: 1 },
+  { n: 40, kind: band.kind, parent: 2, links: stand },
+  { n: 10, kind: 'souls:body', parent: 2, links: [['souls:body-of', 10, 100]] },
+  { n: 70, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(start)], [n('end'), world(start + 5)], [n('words'), words('Music tonight')]],
+    links: interested.map((s) => ['eden:interested', s, 70]) },
+  { n: 71, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(start)], [n('end'), world(start + 5)], [n('words'), words('The band plays')]],
+    links: [['eden:part_of', 71, 70], ['eden:place', 71, 40], ...partInterested.map((x) => ['eden:interested', x, 71])] },
+]);
+const bandRead = (c) => {
+  const rows = rowsOf(c), opts = { mine: [text(100), text(10)], me: text(10), at: () => null, entryOf: (r) => bandKinds[r?.kind] ?? null, kinds: bandKinds, served: [], applies: () => null };
+  const roles = (pid) => { const free = (openPlaces(rows, rows.get(pid), opts) ?? []).filter((p) => p.room > p.held.length).map((p) => p.role); return free.length ? free : null; };
+  return { rows, items: calendarItems(c, bandKinds), joins: joinsIn(rows, opts), roles };
+};
+// (a listener sits: with no seat in this copy, its place is not free, and it is not named)
+const STAND = text(40), BY_ROLE = `or by role: \`join ${STAND} leader\` or \`join ${STAND} player\``;
+
+test('#8450: whatson names a programme part\'s join with its roles, before its start and while it is on', () => {
+  for (const [start, said] of [[2, `join ${STAND}   (it starts in 2 minutes; you can join now; ${BY_ROLE})`], [-1, `join ${STAND}   (it is on now; ${BY_ROLE})`]]) {
+    const { rows, items, joins, roles } = bandRead(bandCopy({ start }));
+    const out = whatsOn(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles });
+    assert.equal(nextOf(out), said, `starts in ${start}`);
+    const part = start > 0 ? out.programmes[0].next : out.programmes[0].now;
+    assert.deepEqual([part.join, part.roles], [`join ${STAND}`, ['leader', 'player']]);
+  }
+  // one that holds its place there already is told so, never another join
+  const { rows, items, joins, roles } = bandRead(bandCopy({ start: -1, stand: [['eden:listener', 40, 10]] }));
+  assert.equal(nextOf(whatsOn(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles })), `look   (you are at band 40 already; to go: leave ${STAND})`);
+});
+
+test('#8450: an event\'s start wakes, once, a Soul that said it will come or stands at its place, with the join', () => {
+  const at = (c, { nowMs = NOW, near = () => false, woken = new Set() } = {}) => { const { rows, items, joins, roles } = bandRead(c); return startWakes(items, { rows, me: text(100), clock, cal, nowMs, joins, roles, near, woken }); };
+  const before = at(bandCopy({ start: 2 }), { near: () => true });
+  assert.deepEqual([before.wake, before.nextAt], [[], NOW + 2 * 60_000], 'not begun: none, and when to read again');
+  const woken = new Set(), there = at(bandCopy({ start: -1 }), { near: (id) => id === STAND, woken });
+  assert.deepEqual(there.wake, [{ item: text(71), title: 'The band plays', placeId: STAND, place: 'band 40', join: `join ${STAND}`, roles: ['leader', 'player'] }]);
+  assert.deepEqual(at(bandCopy({ start: -1 }), { near: () => true, woken }).wake, [], 'once');
+  assert.equal(at(bandCopy({ start: -1, interested: [100] })).wake[0].coming, true, 'interest said on its programme, standing anywhere');
+  assert.deepEqual(at(bandCopy({ start: -1, partInterested: [100] })).wake, [], 'interest said on the event itself: its own coming wake (#8452), not a second');
+  assert.deepEqual(at(bandCopy({ start: -1 })).wake, [], 'neither there nor coming: none');
+  assert.deepEqual(at(bandCopy({ start: -3 }), { near: () => true }).wake, [], 'begun three minutes ago: the walk and whatson say it');
+  assert.deepEqual(at(bandCopy({ start: -1, stand: [['eden:listener', 40, 10]] }), { near: () => true }).wake, [], 'a member already: none');
+  const line = lineOf({ kind: 'event-start', what: 'started', ...there.wake[0] });
+  assert.equal(line.try, `it has begun at band 40 and you are not in it: by role: \`join ${STAND} leader\`, \`join ${STAND} player\`; or join it: \`join ${STAND}\``);
+  assert.equal(new NextQueue().add(line), true, 'it wakes next');
+  assert.equal(unchargedWhy([line]), 'an event it said it would come to, or stands at, began');
 });
 
 // soulsimulation/soulsimulation#8522: the #8136 rehearsal's dance, ended three minutes ago, its places free again.

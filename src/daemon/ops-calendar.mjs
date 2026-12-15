@@ -6,9 +6,9 @@ import { rowsOf } from '../brief/copy.mjs';
 import { kindsHeld, kindsIn } from '../check/state.mjs';
 import { nearestIds } from '../check/offers.mjs';
 import { leadOf } from '../together/join.mjs';
-import { joinsNow, placesNow } from './ops-together.mjs';
+import { joinsNow, nearNow, placesNow, rolesNow } from './ops-together.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
-import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, heldBlank, nextOf, noticeBoards, whatsOn, worldTimeOf } from '../schedule/world.mjs';
+import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, heldBlank, nextOf, noticeBoards, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are.
@@ -30,7 +30,7 @@ export async function calendar(req) {
     if (!(hours > 0 && hours <= 168)) return { ok: false, code: 'whatson-usage', detail: 'whatson [--hours n]   (real hours, up to 168; default 3)' };
     return closing({ ok: true }, (rows) => {
       const t = worldTimeOf(cal, worldNow(clock));
-      const out = whatsOn(calendarItems(copy, kinds), { ...view(rows), hours, led: ledThings(rows, kinds), joins: joinsNow(rows), places: placesNow(rows) });
+      const out = whatsOn(calendarItems(copy, kinds), { ...view(rows), hours, led: ledThings(rows, kinds), joins: joinsNow(rows), places: placesNow(rows), roles: rolesNow(rows) });
       return { ...(t ? { worldTime: t } : {}), ...out, calendarNote: CALENDAR_NOTE, next: nextOf(out) };
     });
   }
@@ -65,6 +65,25 @@ export async function calendar(req) {
   if (first && first.ok !== true) return first;
   putUp({ first: first?.sequence ?? null, body, words, start, end }).catch((e) => note({ kind: 'calendar', what: 'failed', step: 'put-up', detail: String(e?.message ?? e).slice(0, 200) }));
   return { ok: true, sent: first ? `${board.form}:${board.id}` : null, ...(first ? { sequence: first.sequence } : {}), board: board?.id ?? null, then: 'the notice is written and put up as each step lands; wait reports a calendar event (posted, or failed and why)' };
+}
+
+/**
+ * #8450: an event's start wakes this Soul with its place's join when it said it will come, or stands there
+ * (`startWakes`): a `started` event, which `next` and `stream` hand as a member line with its join. The beat calls this
+ * each second; the copy is read again every STARTS_READ_MS, and at the next start to come.
+ */
+const STARTS_READ_MS = 30_000, START_LATE_MS = 500;
+const starts = { readAt: 0, nextAt: null, woken: new Set() };
+export function startsSeen(now = Date.now()) {
+  if (now - starts.readAt < STARTS_READ_MS && !(starts.nextAt !== null && now >= starts.nextAt + START_LATE_MS)) return;
+  starts.readAt = now;
+  const clock = clockOf(copy);
+  if (!clock) return;
+  const rows = rowsOf(copy), kinds = kindsHeld(join(home, 'kinds'), copy);
+  const { wake, nextAt } = startWakes(calendarItems(copy, kinds), { rows, me: ME, clock, cal: calendarOf(copy), nowMs: now,
+    joins: joinsNow(rows), roles: rolesNow(rows), near: nearNow(rows), woken: starts.woken });
+  starts.nextAt = nextAt;
+  for (const w of wake) note({ kind: 'event-start', what: 'started', ...w });
 }
 
 /** souls#6483: the things in the copy whose lead role is held (`leadOf`): an activity under way there, anywhere in

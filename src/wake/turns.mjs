@@ -154,8 +154,8 @@ export function chargeTurn(home, row, { soul } = {}) {
  *  first, then a person (`called`, `invite`, souls#8006 `heard` where it is gathered), then an act's end; null when it handed none of these. */
 export function unchargedWhy(lines) {
   const kinds = new Set(lines.filter((l) => !l.again).map((l) => l.kind));
-  const member = lines.filter((l) => !l.again && l.kind === 'member' && l.try !== undefined), turn = member.some((l) => l.what === 'your-turn'), move = member.some((l) => l.what === 'your-move');
-  return kinds.has('mail') ? 'with an owner message' : kinds.has('called') || kinds.has('invite') || kinds.has('heard') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : turn ? 'its turn in a game' : move ? 'its move at a thing it holds a place at' : member.length ? 'an activity\'s end' : null;
+  const member = lines.filter((l) => !l.again && l.kind === 'member' && l.try !== undefined), turn = member.some((l) => l.what === 'your-turn'), move = member.some((l) => l.what === 'your-move'), began = member.some((l) => l.what === 'event-started');
+  return kinds.has('mail') ? 'with an owner message' : kinds.has('called') || kinds.has('invite') || kinds.has('heard') ? 'a person' : kinds.has('act-end') ? 'an act\'s end' : turn ? 'its turn in a game' : move ? 'its move at a thing it holds a place at' : began ? 'an event it said it would come to, or stands at, began' : member.length ? 'an activity\'s end' : null;
 }
 
 /**

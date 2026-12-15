@@ -7,7 +7,7 @@ import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
-import { ARRIVE_M, fieldIs, fillsLast, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, placesText, requiredRoles, roleThingsNear, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
+import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, placesText, requiredRoles, roleThingsNear, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
 import { startsLater } from '../schedule/world.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
@@ -196,6 +196,16 @@ export const joinsNow = (rows) => joinsIn(rows, joinOptions(rows));
 
 /** #8392: the places at a calendar item's place, as one line (`openPlaces`, `placesText`), for `whatson`'s row. */
 export const placesNow = (rows) => { const o = joinOptions(rows); return (id) => placesText(openPlaces(rows, rows.get(id), o), id); };
+
+/** #8450: whether this Soul's body stands within ARRIVE_M of a thing (its place in the copy), as a walk's answer reads
+ *  a gathering near. */
+export const nearNow = (rows) => {
+  const { at, me } = joinOptions(rows), from = me ? at(me)?.pos : null;
+  return (id) => { const p = from ? at(id)?.pos : null; return Boolean(p) && Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 <= ARRIVE_M; };
+};
+
+/** #8450: the roles with a free place at a calendar item's place (`openPlaces`), for the join `whatson` names. */
+export const rolesNow = (rows) => { const o = joinOptions(rows); return (id) => freeRoles(openPlaces(rows, rows.get(id), o)); };
 
 /**
  * #5375 (T5 of #5269): `join <activity> [place]`'s steps, each sent once and waited for by the command

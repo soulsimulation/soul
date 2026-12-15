@@ -464,10 +464,11 @@ export async function local({ local: op, soul: named, since, refs, force, ...ask
 
 /** souls#7916: an act that arrives somewhere: `act walk:<id>`, `act sit:<id>`, a bare target (`act <id>`, which walks
  *  to it), or (`at`, a gathering's id) any act on that gathering itself (its own enter form). A use of a thing there
- *  (a vote) is not one, so a step to use it never names itself again. */
-export const arrivesBy = (req, at = null) => {
+ *  (a vote) is not one, so a step to use it never names itself again. #8450: and a walk by a thing's name (`act "Band
+ *  stand"`), which its done answer shows by how far from its target the walk ended (`away_m`, a walk's only). */
+export const arrivesBy = (req, at = null, answer = null) => {
   const first = String(req?.acts?.[0] ?? '');
-  return /^(walk:\S|sit:\S|[a-z0-9]+-\d+$)/.test(first) || (at !== null && first.endsWith(`:${at}`));
+  return /^(walk:\S|sit:\S|[a-z0-9]+-\d+$)/.test(first) || (at !== null && first.endsWith(`:${at}`)) || (answer?.away_m != null && !first.includes(':'));
 };
 
 /** souls#6417: the Soul's name for its command lines when the home holds several Souls (its id if another shares it). */
@@ -1222,7 +1223,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // join's own step (greet those there, else use what is there)
       if (asked.wait && !asked.exact && req.op === 'act' && !asJoin && !byForm && answer?.ok === true && answer.phase === 'done' && !answer.next) {
         const here = await ask({ op: 'join', step: 'here' }, ms).catch(() => null);
-        const arrived = here?.near && arrivesBy(req, here.near.id) ? arrivedNext(here, { me }) : null;
+        const arrived = here?.near && arrivesBy(req, here.near.id, answer) ? arrivedNext(here, { me }) : null;
         if (arrived) Object.assign(answer, arrived);
       }
       // soulsimulation/soulsimulation#8101: an act or a say the client accepted may be the owner speaking
