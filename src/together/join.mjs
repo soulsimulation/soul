@@ -459,6 +459,56 @@ export function roleTurnsHeld(rows, { mine, entryOf }) {
 }
 
 /**
+ * #8373: the moves open to this Soul at a thing where it holds a role, read from the copy and the thing's entry alone:
+ * each of the role's own acts (`rolesOf`'s `acts`: sent by its holder, its leave apart) whose needs on the thing hold
+ * now. A need on the thing's state (`state`: its field is, or is not, a value) and on its links (`linked`, `unlinked`:
+ * another role held or free) is read from the copy; a need on the body or the hands is the world's to decide when the
+ * act is sent and closes nothing here. An act with no need of the thing's is no move that opens (a role's own `stop`).
+ * A thing several bodies use together (its roles' places hold two or more) has its moves open once another member is
+ * there; a thing a calendar item is tied to (`later(id)`: it starts later) once that item has started. Roles with a
+ * turn are told theirs as `your turn` (`roleTurnsHeld`) and are left out. In the entry's order of its forms.
+ * `mine`: this Soul's ids. → [{role, form}]
+ */
+export function movesNow(row, entry, mine, { later = () => false } = {}) {
+  if (!row || !entry?.forms || row.members) return [];
+  const roles = rolesOf(entry), held = roles.filter((r) => !r.turn && holdersOf(row, r.role).some((b) => mine.includes(b)));
+  if (!held.length || later(row.id)) return [];
+  const slots = entry.slots ?? {}, places = roles.reduce((n, r) => n + (r.slots ?? []).reduce((m, k) => m + (slots[k]?.admits === 'body' ? slots[k].most ?? 1 : 0), 0), 0);
+  const others = roles.some((r) => holdersOf(row, r.role).some((b) => !mine.includes(b)));
+  if (places >= 2 && !others) return [];
+  const st = stateOf(row, { fields: stateDefsOf(entry).fields });
+  const linked = (n) => (n.end === 'actor' ? holdersOf(row, n.link).some((b) => mine.includes(b)) : holdersOf(row, n.link).length > 0);
+  const thingNeed = (n) => n?.need === 'state' || ((n?.need === 'linked' || n?.need === 'unlinked') && typeof n.link === 'string');
+  const holds = (n) => (n.need === 'linked' ? linked(n) : n.need === 'unlinked' ? !linked(n)
+    : st[n.field] === undefined ? false : 'is' in n ? fieldIs(st[n.field], n.is) : 'not' in n ? !fieldIs(st[n.field], n.not) : false);
+  const out = [];
+  for (const k of Object.keys(entry.forms)) {
+    const r = held.find((x) => x.acts?.includes(k));
+    if (!r) continue;
+    const needs = (entry.forms[k].needs ?? []).filter(thingNeed);
+    if (needs.length && needs.every(holds)) out.push({ role: r.role, form: k });
+  }
+  return out;
+}
+
+/** #8373: whether one of a role's own acts waits on the thing (a need `movesNow` reads): a role that has a move to open. */
+export function hasMoves(entry, role) {
+  const r = rolesOf(entry).find((x) => x.role === role);
+  return Boolean(r && !r.turn && (r.acts ?? []).some((k) => (entry.forms?.[k]?.needs ?? []).some((n) => n?.need === 'state' || ((n?.need === 'linked' || n?.need === 'unlinked') && typeof n.link === 'string'))));
+}
+
+/** #8373: the things where a move is open to this Soul now (`movesNow`): id → [form], for each such row of the copy. */
+export function movesHeld(rows, { mine, entryOf, later }) {
+  const out = new Map();
+  for (const r of rows.values()) {
+    if (!r.linked || r.members) continue;
+    const m = movesNow(r, entryOf(r), mine, { later });
+    if (m.length) out.set(r.id, m.map((x) => x.form));
+  }
+  return out;
+}
+
+/**
  * souls#7921: the other holders of the things where this Soul holds a role with a turn (their ids as the links say them,
  * and each one's body or Soul beside): an act of one of them that ended may have passed the turn, so the copy is read
  * again for it. A thing the world changes with no body's step (a game begun) is not in the entries a Soul hears.
@@ -886,7 +936,9 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
     return `free: ${free || 'none'}${plain ? `: \`join ${id}\`` : ones.length ? `: ${ones.map((x) => `\`join ${id} ${x.role}\``).join(' or ')}` : again}`;
   };
   const closed = roles.filter((x) => !plainTakes(x)).map((x) => x.role).join(' or ');
-  if (!r) return no('seats-full', `the ${open.map((x) => x.role).join(' and ') || 'open'} places at the ${word} (${id}) are full; ${closed ? `a plain join never takes the ${closed} place; ` : ''}${other(null)}`);
+  // #8373: and who holds them, by name
+  const holders = [...new Set(open.flatMap((x) => x.held).map(nameOf))];
+  if (!r) return no('seats-full', `the ${open.map((x) => x.role).join(' and ') || 'open'} places at the ${word} (${id}) are full${holders.length ? `, held by ${andList(holders)}` : ''}; ${closed ? `a plain join never takes the ${closed} place; ` : ''}${other(null)}`);
   if (r.free === 0) {
     const by = r.held.map(nameOf).join(', ');
     return no('role-taken', `${r.role} ${by ? `by ${by}` : 'has no free seat'}; ${other(r)}`);
@@ -1179,6 +1231,12 @@ export async function joinedAnswer(ask, req, plan, also = {}) {
       // souls#7916: a turn's own step replaces the gathering's one
       if (!plan.waits_for?.length) joined.step = 'turn';
     }
+  }
+  // #8373: a role with moves of its own and no turn: the first move open now is its step, else it is woken with one
+  if (!plan.turn && !plan.waits_for?.length && plan.acts?.length) {
+    const m = await ask({ op: 'join', step: 'moves', activity: plan.thing, role: plan.role });
+    if (m?.ok === true && m.moves?.length) Object.assign(joined, { step: 'move', move: `act ${m.moves[0]}:${plan.thing}`, next: `you are the ${plan.role}: a move of yours is open now: \`act ${m.moves[0]}:${plan.thing}\`; after it, you are woken with "your move" when one opens again` });
+    else if (m?.ok === true && m.waits === true) joined.next = `you are the ${plan.role}: none of yours is open yet: end your turn with your listener running (it wakes you with "your move" when one opens), or talk meanwhile`;
   }
   // a role's part (the world keeps its act going) says its own next step
   const out = plan.part ? { ...joined, ...(await partSteps(ask, plan)), step: 'part' } : joined;

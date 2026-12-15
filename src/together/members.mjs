@@ -104,6 +104,18 @@ export function turnNotes(rows, before, now, info = new Map()) {
   return [...now].filter((id) => !before.has(id)).map((id) => ({ kind: 'turn', what: 'your-turn', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}), ...info.get(id), note: 'your turn' }));
 }
 
+/** #8373: the `your move` notes for `wait`: one for each thing where a move became open to this Soul since `before`
+ *  (`movesHeld`: id → [form]), naming the first such move in the entry's order and its command. */
+export function moveNotes(rows, before, now) {
+  const out = [];
+  for (const [id, forms] of now) {
+    const was = before.get(id) ?? [], opened = forms.filter((f) => !was.includes(f));
+    if (!opened.length) continue;
+    out.push({ kind: 'move', what: 'your-move', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}), moves: forms, command: `act ${opened[0]}:${id}`, note: 'your move' });
+  }
+  return out;
+}
+
 /** A Soul's or a thing's name in the copy: `you` for this Soul; a Soul by its body's name; else the id itself. */
 export function nameIn(rows, id, mine = []) {
   if (mine.includes(id)) return 'you';

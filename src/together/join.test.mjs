@@ -974,7 +974,7 @@ test('#6090: look names every speaker and who has the floor; a plain join never 
   const firstFree = panelOf(MOD_FIRST);
   for (const place of [undefined, 'any']) assert.equal(joinPlan(firstFree.rows, { activity: panel, place }, firstFree.ctx()).role, 'listener', `${place ?? 'plain'}: a listener`);
   const heard = panelOf(MOD_FIRST, { 'eden:listener': [ada, bo] }, [], [[ada, benchL, 1], [bo, benchL, 2]]);
-  const refused = { code: 'seats-full', detail: `the listener places at the hall panel (${panel}) are full; a plain join never takes the moderator or speaker place; free: moderator, speaker (4): \`join ${panel} moderator\` or \`join ${panel} speaker\`` };
+  const refused = { code: 'seats-full', detail: `the listener places at the hall panel (${panel}) are full, held by Ada and Bo; a plain join never takes the moderator or speaker place; free: moderator, speaker (4): \`join ${panel} moderator\` or \`join ${panel} speaker\`` };
   for (const place of [undefined, 'any']) assert.deepEqual(joinPlan(heard.rows, { activity: panel, place }, heard.ctx()), refused);
   assert.equal(joinPlan(heard.rows, { activity: panel, place: 'moderator' }, heard.ctx()).form, 'moderate', 'asked by name, the moderator\'s form');
   assert.equal(lineOf(heard).match(/`join [^`]*`/g).join(), `\`join ${panel} moderator\`,\`join ${panel} speaker\``, 'no plain join on the line');
@@ -1033,7 +1033,7 @@ test('souls#6477 A1: a plain join at the chess table seats the first as white an
   const eve = id(46);
   both.rows.set(eve, { id: eve, name: 'Eve', kind: 'souls:body', soul: id(146), parent: ground, pos: [5e6, 0, 0] });
   assert.equal(joinPlan(both.rows, { activity: table }, both.ctx(eve, [id(146), eve])).detail,
-    `the white and black places at the chess table (${table}) are full; free: none; a place frees when its holder leaves: \`wait\`, then \`join ${table}\``);
+    `the white and black places at the chess table (${table}) are full, held by Ada and Me; free: none; a place frees when its holder leaves: \`wait\`, then \`join ${table}\``);
 });
 
 // souls#6488's rehearsal: two Souls joined the chess table with a plain `join` a second apart. The first walked to
@@ -1693,4 +1693,61 @@ test('#8306: holdsPlaceAt reads a held role at a thing, or membership of an acti
   assert.equal(holdsPlaceAt(rows, 'hall', ['b-third'], entryOf), false, 'no role there');
   assert.equal(holdsPlaceAt(rows, 'pair', [me], entryOf), true, 'a member');
   assert.equal(holdsPlaceAt(rows, 'gone', [me], entryOf), false, 'a thing not in the copy');
+});
+
+// #8373: a member is told when a move of its own opens at a thing where it holds a role, read from the copy and the
+// entry alone: the other place taken, the state its move needs come, the calendar item tied to the thing begun. Checked
+// on the see-saw and on the frisbee (three places, throws that need the disc at the thrower's place and a catcher there).
+test('#8373: the see-saw\'s and the frisbee\'s moves open from the entry\'s needs, once another member is there and its event has begun', async () => {
+  const { movesNow, movesHeld } = await import('./join.mjs');
+  const { moveNotes } = await import('./members.mjs');
+  const seesaw = entryAt('play/see_saw.json'), frisbee = entryAt('play/frisbee.json'), saw = id(91), disc = id(92);
+  const at = (e, tid, linked, fields) => { const { rows } = thingAt(e, tid, { linked }); rows.get(tid).fields = new Map(fields); return rows; };
+  const low = (end, riders) => at(seesaw, saw, { 'eden:rider': riders }, [[28, `eden:${end}`]]);
+  const forms = (rows, tid, e, as = mine, later) => movesNow(rows.get(tid), e, as, later ? { later } : {}).map((m) => m.form);
+  assert.deepEqual(forms(low('end_1', [me]), saw, seesaw), [], 'alone on a thing for two: nothing open yet');
+  assert.deepEqual(forms(low('end_1', [me, ada]), saw, seesaw), ['push_off_end_1'], 'the other end taken: the push its low end allows');
+  assert.deepEqual(forms(low('end_1', [me, ada]), saw, seesaw, [ada]), ['push_off_end_1'], 'and the other rider is told the same');
+  assert.deepEqual(forms(low('end_2', [me, ada]), saw, seesaw), ['push_off_end_2'], 'the other end down: the other push');
+  assert.deepEqual(forms(low('end_1', [me, ada]), saw, seesaw, mine, (k) => k === saw), [], 'its event starts later: nothing yet');
+  assert.deepEqual(forms(low('end_1', [ada, bo]), saw, seesaw), [], 'no role of mine there: none');
+  // the frisbee: the thrower holds the disc, a catcher stands at the end it throws to; the corner is nobody's
+  const field = (where, holders) => at(frisbee, disc, Object.fromEntries(Object.entries(holders).map(([k, v]) => [`eden:${k}`, [v]])), [[28, `eden:${where}`]]);
+  const two = { end_a: me, end_b: ada };
+  assert.deepEqual(forms(field('end_a', two), disc, frisbee), ['throw_from_end_a_to_end_b'], 'the disc at my end, a catcher at the other: the throw to it');
+  assert.deepEqual(forms(field('end_a', two), disc, frisbee, [ada]), [], 'the catcher waits for it');
+  assert.deepEqual(forms(field('end_b', two), disc, frisbee, [ada]), ['throw_from_end_b_to_end_a'], 'caught: its throw back');
+  assert.deepEqual(forms(field('end_b', { end_a: me, end_b: ada, corner: bo }), disc, frisbee, [ada]), ['throw_from_end_b_to_end_a', 'throw_from_end_b_to_corner'], 'the corner held too: both throws, in the entry\'s order');
+  // `your move` is told once a move opens, and again only for one newly open
+  const ctxOf = (rows) => ({ mine, entryOf: (r) => ({ 'eden:see_saw': seesaw, 'eden:frisbee': frisbee })[r.kind] ?? null });
+  const r1 = low('end_1', [me, ada]), m1 = movesHeld(r1, ctxOf(r1));
+  assert.deepEqual([...m1], [[saw, ['push_off_end_1']]]);
+  const n1 = moveNotes(r1, new Map(), m1);
+  assert.deepEqual(n1.map((n) => [n.what, n.thing, n.command]), [['your-move', saw, `act push_off_end_1:${saw}`]]);
+  assert.deepEqual(moveNotes(r1, m1, m1), [], 'still open: not told again');
+  const r2 = low('end_2', [me, ada]);
+  assert.deepEqual(moveNotes(r2, m1, movesHeld(r2, ctxOf(r2))).map((n) => n.command), [`act push_off_end_2:${saw}`], 'the see-saw moved: the next push');
+});
+
+test('#8373: a join where a move of its own is open names that move as its step; else it says it is woken with "your move"', async () => {
+  const { joinedAnswer, hasMoves } = await import('./join.mjs');
+  assert.equal(hasMoves(entryAt('play/see_saw.json'), 'rider'), true);
+  assert.equal(hasMoves(entryAt('play/see_saw.json'), 'nobody'), false);
+  const plan = { thing: id(91), word: 'see saw', role: 'rider', acts: ['push_off_end_1', 'push_off_end_2'] };
+  const askWith = (moves) => async (r) => (r.step === 'moves' ? { ok: true, moves, waits: true } : { ok: true });
+  const open = await joinedAnswer(askWith(['push_off_end_1']), {}, plan);
+  assert.equal(open.step, 'move');
+  assert.equal(open.move, `act push_off_end_1:${plan.thing}`);
+  assert.ok(open.next.includes(`a move of yours is open now: \`act push_off_end_1:${plan.thing}\``), open.next);
+  const none = await joinedAnswer(askWith([]), {}, plan);
+  assert.equal(none.step, 'wait');
+  assert.match(none.next, /it wakes you with "your move" when one opens/);
+});
+
+test('#8373: a see-saw with both ends held refuses a third by name, and says who holds them', () => {
+  const seesaw = opened(entryAt('play/see_saw.json')), saw = id(91);
+  const { rows, ctx } = thingAt(seesaw, saw, { linked: { 'eden:rider': [ada, bo] } });
+  const p = joinPlan(rows, { activity: saw }, ctx());
+  assert.equal(p.code, 'seats-full');
+  assert.match(p.detail, /are full, held by Ada and Bo;/);
 });
