@@ -8,6 +8,7 @@ import { kindsIn } from '../check/state.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { worldOf, worldOps } from '../creator/world.mjs';
 import { shapeOps } from '../creator/shapes.mjs';
+import { areaCoverOps, keptCovers } from '../creator/area-cover.mjs';
 import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { exportOf, importOf } from '../creator/genesis.mjs';
@@ -425,6 +426,14 @@ async function worldBatch(req) {
   if (req.world.verb === 'furnish') return furnishBatch(req.world, req.claim);
   if (req.world.verb === 'move') return ridden(await moveBatch(req.world));
   if (req.world.verb === 'select') return ridden(await selectBatch(req.world));
+  // soulsimulation#8369: one area's own ground cover, as one edit; the whole ground's answer names the areas that
+  // keep their own cover over it, so a seat that set the palette is told what still draws over it
+  if (req.world.verb === 'ground' && req.world.palette !== undefined) {
+    const ground = worldOf(copy).ground?.id, nodes = exportOf(copy).nodes, names = new Map([...rowsOf(copy).values()].map((r) => [r.id, r.name]));
+    if (req.world.area !== undefined) return ridden(areaCoverOps(nodes, ground, req.world, [...Object.keys(pinned()), ...nodes.map((n) => String(n.kind))], names));
+    const w = worldOps(copy, req.world, worldNowOrReal());
+    return w.ok === false || !ground ? w : { ...w, says: w.says + keptCovers(nodes, ground, String(req.world.palette).replace(/^souls:/, ''), names) };
+  }
   return worldOps(copy, req.world, worldNowOrReal());
 }
 
