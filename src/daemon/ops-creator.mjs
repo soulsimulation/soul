@@ -12,7 +12,7 @@ import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
-import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_MOST, selectOf, setOps } from '../creator/things.mjs';
+import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_MOST, selectIn, selectOf, setOps } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
 import { SENT_MS, TRACE_MOST } from '../creator/trace.mjs';
 import { checkRows, todoRows } from '../creator/names.mjs';
@@ -184,7 +184,7 @@ async function editOnce(req) {
   // #3695: weather, sky and strike are sets on the world node, made from the copy as it is now, after the sync.
   const w = undo ? { ops: [] } : await worldBatch(req);
   if (w.ok === false) return closing({ ...w, sent: false, local: true }, null, { age });
-  if (w.list) return closing({ ok: true, sent: false, selected: w.list.length, things: w.list }, null, { age });
+  if (w.list) return closing({ ok: true, sent: false, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { age });
   // K3: a definition whose look is an uploaded model names an allowed upload of this world, else nothing is sent
   if (!undo) {
     const m = modelsOf(w.ops);
@@ -345,9 +345,15 @@ async function selectBatch(w) {
   const acts = ['remove', 'by', 'replace', 'set', 'recolor'].filter((k) => w[k] !== undefined && w[k] !== false);
   if (acts.length > 1) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set or --recolor, not ${acts.map((a) => `--${a}`).join(' and ')}` };
   const { nodes, words } = exportOf(copy);
-  const rows = selectOf(nodes, { kind: w.kind, name: w.name, in: w.in, area, near, radius });
-  if (!acts.length) return { list: rows };
-  if (!rows.length) return { ok: false, code: 'select.nothing', detail: 'nothing matches; nothing changed' };
+  // soulsimulation/soulsimulation#8368: `--in` is a node's id (what is under it), else a named area's name (what
+  // stands inside it), its bounds read from the copy's outline and its names from the copy's rows: no world call
+  const inside = w.in === undefined ? {} : selectIn(nodes, new Map([...rowsOf(copy).values()].map((r) => [r.id, [r.name, ...(r.aliases ?? [])]])), w.in);
+  if (inside.ok === false) return inside;
+  const { within } = inside;
+  const rows = selectOf(nodes, { kind: w.kind, name: w.name, area, near, radius, ...inside });
+  const where = within ? ` in ${within.name}` : '';
+  if (!acts.length) return { list: rows, ...(within ? { area: within.name } : {}) };
+  if (!rows.length) return { ok: false, code: 'select.nothing', detail: `nothing matches${where}; nothing changed` };
   const ids = rows.map((r) => r.id);
   if (rows.length > SELECT_MOST) return { ok: false, code: 'select.too-many', count: rows.length, detail: `${rows.length} selected: one edit changes at most ${SELECT_MOST}; nothing changed` };
   let out;
@@ -364,7 +370,7 @@ async function selectBatch(w) {
   }
   if (out.ok === false) return out;
   if (out.ops.length > 256) return { ok: false, code: 'select.too-many', count: rows.length, detail: `${rows.length} selected, ${out.ops.length} operations: one edit holds at most 256` };
-  return { ...out, says: `${out.says}: ${rows.length} selected` };
+  return { ...out, says: `${out.says}: ${rows.length} selected${where}` };
 }
 
 /** #3728: `clone <id> [--at x,z] [--count n] [--step dx,dz] [--yaw r]` as an import plan of the copies. */
@@ -494,7 +500,7 @@ export async function creatorOp(req) {
       }
       const w = await worldBatch(req);
       if (w.ok === false) return closing({ ...w, local: true }, null, { now: true });
-      if (w.list) return closing({ ok: true, local: true, selected: w.list.length, things: w.list }, null, { now: true });
+      if (w.list) return closing({ ok: true, local: true, selected: w.list.length, ...(w.area ? { area: w.area } : {}), things: w.list }, null, { now: true });
       const v = checkOn(w.ops, req.claim);
       return closing({ ...v, local: true, ...(w.says ? { would: w.says, ops: w.ops } : {}) }, null, { now: true });
     }
