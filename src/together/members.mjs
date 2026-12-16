@@ -74,7 +74,8 @@ export function memberNotes(entry, mine) {
       ...(what === 'ended' && local(f[3] ?? '') === 'leave' ? { next: `it is over: \`leave ${activity}\`` } : {}),
       // #8306: the end of a timed thing tied to where it is held (field 2 `souls:entry-ended`), told to each holder
       // before the world starts its role's own exit; or the world's word that the exit was refused (`not-released`).
-      ...((what === 'ended' && local(f[2] ?? '') === 'entry-ended') || what === 'not-released' ? { over: true } : {}),
+      // #8522: field 5 the timed thing whose end it was (a calendar item), so the notice can name it and its end.
+      ...((what === 'ended' && local(f[2] ?? '') === 'entry-ended') || what === 'not-released' ? { over: true, ...(ID.test(String(f[5] ?? '')) ? { event: f[5] } : {}) } : {}),
       // #5412: the step the crew is ready for (`carry:lift`, `part:take`, `part:unseat`)
       ...(what === 'ready' && typeof f[3] === 'string' ? { step: f[3] } : {}),
     });

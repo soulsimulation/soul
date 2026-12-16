@@ -218,3 +218,32 @@ test('soulsimulation/soulsimulation#8452: pending names a talk starting soon at 
   const { worldUs: at } = await request(daemons[0].socket, { op: 'status' });
   assert.ok(at >= start && at - start < 15_000_000, `woken at world ${at}, its start ${start}`);
 });
+
+test('soulsimulation/soulsimulation#8522: after an event ends, whatson and look say it ended, with its title and time, and offer nothing at its place as its', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
+  const placed = cli(GOD, godHome, ['place', 'eden:chess_table', '--in', ground.id, '--at', '8,0,2', '--title', 'Late table']);
+  assert.equal(placed.ok, true, JSON.stringify(placed));
+  const table = await waitFor(() => cli(GOD, godHome, ['describe']).nodes.find((x) => x.name === 'Late table')?.id);
+  assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
+  await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
+  // the places earlier tests left this Soul at are left first: `to_join` lists nothing while it holds one
+  for (const id of new Set(cli(SOULS, soulHome, ['whatson']).on.filter((x) => x.joined).map((x) => x.placeId))) assert.equal(cli(SOULS, soulHome, ['leave', id]).ok, true);
+  const { worldUs } = await request(daemons[0].socket, { op: 'status' });
+  const posted = cli(GOD, godHome, ['event', table, 'A late game', '--when', `${worldUs + 3_000_000}us`, '--for', '1']);
+  assert.equal(posted.ok, true, JSON.stringify(posted));
+  assert.equal((await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.title === 'A late game'), 20_000)).join, `join ${table}`, 'on: its join');
+  // Once its minute is over: whatson names it under `ended`, with no join, and not under `on`.
+  const w = await waitFor(() => { const x = cli(SOULS, soulHome, ['whatson']); return x.ended?.some((e) => e.title === 'A late game') ? x : null; }, 120_000);
+  const ended = w.ended.find((e) => e.title === 'A late game');
+  assert.equal(ended.place_id, table);
+  assert.match(ended.ended_at, /^\d\d:\d\d$/);
+  assert.equal(ended.join, undefined);
+  assert.equal(w.on.some((r) => r.title === 'A late game'), false);
+  // look and pending name it under `events_ended`; look's line for the table says its event ended.
+  const look = cli(SOULS, soulHome, ['look']);
+  assert.deepEqual(look.events_ended?.find((e) => e.title === 'A late game'), ended);
+  assert.equal(cli(SOULS, soulHome, ['pending']).brief?.events_ended?.some((e) => e.title === 'A late game'), true);
+  const line = (look.to_join ?? []).find((x) => x.includes(table));
+  assert.ok(line, JSON.stringify(look.to_join));
+  assert.match(line, new RegExp(`its event "A late game" ended at ${ended.ended_at}`));
+});

@@ -94,12 +94,18 @@ export function lineOf(e, ctx = {}) {
     // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)
     // #8306: one whose time is up (`over`): the world lets each holder out, so it leaves by its own turn only while it
     // still holds its place (`ctx.holds`) as the line is handed over; already out, it is an end like any other
+    // soulsimulation/soulsimulation#8522: an end the world lets each holder out at itself (`what` ended, `over`) is
+    // never this Soul's `leave` (refused `not-joined` once the world has let it out): the line says in words that the
+    // event ended, when, and that the world lets this Soul out; only a refused exit (`not-released`) asks for `leave`
     case 'activity': {
-      const out = e.over === true && ctx.holds?.(e.activity) === false, what = out ? 'ended' : e.what, leave = e.over === true ? !out : Boolean(e.next);
+      const held = e.over === true ? ctx.holds?.(e.activity) : undefined, out = held === false, what = out ? 'ended' : e.what;
+      const leave = e.over === true ? !out && what === 'not-released' : Boolean(e.next);
       const parent = ctx.memberActivity?.(e.activity);
+      const note = e.over === true && what === 'ended' ? overNote(e, held) : null;
       // A world-run child can finish while its parent keeps working. Its end is news, unless the world gives a command.
-      return { kind: 'member', what, activity: e.activity, ...(parent ? { parent_activity: parent } : {}), ...(e.who ? { who: e.who } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}), untrusted: true,
-        ...((parent === undefined || leave) && (what === 'ended' || what === 'expired' || what === 'not-released') ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
+      return { kind: 'member', what, activity: e.activity, ...(parent ? { parent_activity: parent } : {}), ...(e.who ? { who: e.who } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}),
+        ...(e.event ? { event: e.event } : {}), ...(note ? { note } : {}), untrusted: true,
+        ...((parent === undefined || leave || note) && (what === 'ended' || what === 'expired' || what === 'not-released') ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
     }
     // souls#7976: the lead of a thing this Soul holds a role at began it (a talk's speaker took the lectern) or acted on it
     case 'lead': return { kind: 'member', what: e.what, activity: e.thing, ...(e.name ? { name: e.name } : {}), lead: e.role, untrusted: true,
@@ -122,6 +128,18 @@ export function lineOf(e, ctx = {}) {
         // souls#7903: two offers of a conversation crossed: the one joined, the one taken back
         ...(e.what === 'crossed' ? { left: e.left, note: e.note } : {}), untrusted: true };
   }
+}
+
+/**
+ * soulsimulation/soulsimulation#8522: what an end the world lets each holder out at says, in words: the event (`e.event`:
+ * `{id, title, ended_at}`, its title a Soul's words) and when it ended, and that the world lets this Soul out of its
+ * place at `e.activity`: done (`held` false), or under way (its exit runs as its own; a refused one comes as
+ * `not-released`, with its `leave`).
+ */
+export function overNote(e, held) {
+  const ev = e.event, name = ev?.title !== undefined ? `the event "${ev.title}"` : ev ? 'the event held there' : 'the time of what was held there';
+  const out = held === false ? 'you have been let out of your place' : 'the world is letting you out of your place (your own exit, as a leave would)';
+  return `${name} ended${ev?.ended_at ? ` at ${ev.ended_at}` : ''}, so it is over for everyone there: ${out} at ${e.activity}; nothing to send to leave`;
 }
 
 /**

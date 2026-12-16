@@ -97,17 +97,37 @@ test('souls#7174: a line that needs a turn carries its command (`try`); news car
   assert.equal(needsTurn(lineOf({ kind: 'token-refused' })), true, 'a fatal error');
   // An activity this Soul joined ended: its turn, the world's `leave` when it names one; another's join is news.
   assert.equal(lineOf({ kind: 'activity', what: 'ended', activity: 'a-1', next: 'it is over: `leave a-1`' }).try, 'leave a-1');
-  // #8306: a gathering whose time is up, or an exit the world refused: `leave` while this Soul still holds its place as
-  // the line is handed over; already out, it is an ordinary end.
-  for (const [what, why] of [['ended', 'entry-ended'], ['not-released', 'field_differs']]) {
-    const e = { kind: 'activity', what, activity: 'a-1', why, over: true }, home = 'tell your owner how it went, or end the turn';
+  // #8306: an exit the world refused: `leave` while this Soul still holds its place as the line is handed over;
+  // already out, it is an ordinary end.
+  {
+    const e = { kind: 'activity', what: 'not-released', activity: 'a-1', why: 'field_differs', over: true }, home = 'tell your owner how it went, or end the turn';
     const held = lineOf(e, { holds: (id) => id === 'a-1' }), out = lineOf(e, { holds: () => false });
-    assert.deepEqual([held.what, held.why, held.try], [what, why, 'leave a-1']);
-    assert.deepEqual([out.what, out.try], ['ended', home]);
-    assert.equal(out.why, what === 'ended' ? why : undefined, 'no refusal named to one that is out');
+    assert.deepEqual([held.what, held.why, held.try], ['not-released', 'field_differs', 'leave a-1']);
+    assert.deepEqual([out.what, out.try, out.why], ['ended', home, undefined], 'no refusal named to one that is out');
     assert.equal(lineOf(e).try, 'leave a-1', 'not asked yet (the queue): as held');
-    assert.deepEqual(lineOf({ ...lineOf(e), kind: 'activity' }, { holds: () => false }), out, 'a queued line is asked again as it is handed');
   }
+  assert.equal(needsTurn(lineOf({ kind: 'activity', what: 'ended', activity: 'a-1' })), true);
+  assert.equal(needsTurn(lineOf({ kind: 'activity', what: 'joined', activity: 'a-1', who: 'b' })), false);
+});
+
+test('soulsimulation#8522: an event\'s end the world lets each holder out at says so in words, names the event and its end, and never asks for leave', () => {
+  const event = { id: 'ev-1', title: 'A dance tonight', ended_at: '18:52' }, home = 'tell your owner how it went, or end the turn';
+  const e = { kind: 'activity', what: 'ended', activity: 'a-1', why: 'entry-ended', over: true, event };
+  for (const holds of [undefined, () => true, () => false]) {
+    const l = lineOf(e, holds ? { holds } : {});
+    assert.equal(l.try, home, 'no `leave`: the world lets the holder out itself, and refuses a leave once it has (`not-joined`)');
+    assert.deepEqual(l.event, event);
+    assert.match(l.note, /^the event "A dance tonight" ended at 18:52, so it is over for everyone there: /);
+    assert.match(l.note, holds?.() === false ? /you have been let out of your place at a-1/ : /the world is letting you out of your place/);
+    assert.doesNotMatch(l.note, /`leave/);
+    assert.equal(needsTurn(l), true, 'a turn: the agent is told');
+  }
+  // A queued line asked again as it is handed: let out by then, and still the event's words.
+  const out = lineOf({ ...lineOf(e), kind: 'activity' }, { holds: () => false });
+  assert.deepEqual(out, lineOf(e, { holds: () => false }));
+  // An end whose timed thing the copy holds no calendar item for still says the time is up, with no `leave`.
+  const bare = lineOf({ ...e, event: undefined }, { holds: () => true });
+  assert.deepEqual([bare.try, bare.note.startsWith('the time of what was held there ended, so it is over')], [home, true]);
   assert.equal(needsTurn(lineOf({ kind: 'activity', what: 'ended', activity: 'a-1' })), true);
   assert.equal(needsTurn(lineOf({ kind: 'activity', what: 'joined', activity: 'a-1', who: 'b' })), false);
 });
