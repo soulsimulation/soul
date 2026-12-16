@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { publicWordsOf, rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
-import { joinsIn, openNear, openPlaces, placesText, toJoinLines } from '../together/join.mjs';
+import { freeRoles, joinsIn, openNear, openPlaces, placesText, toJoinLines } from '../together/join.mjs';
 import { blankAt, calendarItems, calendarList, comingWakes, endedAt, eventFacts, eventsEnded, eventsSoon, markEnded, heldBlank, nextOf, noticeBoards, realDeadline, startsLater, startsWindow, startWakes, whatsOn, worldDue, worldTimeOf } from './world.mjs';
 import { brief } from '../brief/brief.mjs';
 import { lineOf } from '../daemon/stream-lines.mjs';
@@ -288,7 +288,7 @@ test('#8373: a place whose item starts within the join-ahead window, and has non
 test('#8392: an event\'s row names the places at its thing: the deck free with the command that takes it, then by who holds it', () => {
   const free = danceRow()(undefined, 3, true).row;
   // #8448: the deck leads the dancers, so its free place says what waits on it
-  assert.match(free.places, new RegExp(`^dj: no one holds it yet, and dancers dance only once someone does \\(\`join ${text(40)} dj\`\\); dancer: 0 of \\d+$`), free.places);
+  assert.match(free.places, new RegExp(`^dj: free, and dancers dance only while someone holds it \\(\`join ${text(40)} dj\`\\); dancer: 0 of \\d+$`), free.places);
   const held = danceRow({ floor: [['eden:dj', 40, 12]] })(undefined, 3, true).row;
   assert.match(held.places, /^dj: (?!free)[^;]+; dancer: 0 of \d+$/, held.places);
   const mine = danceRow({ floor: [['eden:dj', 40, 10]] })(undefined, 3, true).row;
@@ -302,7 +302,7 @@ test('#8448: a free place another role waits on says so, from the entry alone: a
   const c = copyOf([{ n: 1, kind: 'souls:world' }, { n: 2, kind: 'eden:ground', parent: 1 }, { n: 41, kind: meal.kind, parent: 2 }]);
   const rows = rowsOf(c), opts = { mine: [], at: () => null, entryOf: (r) => (r?.kind === meal.kind ? meal : null) };
   const line = placesText(openPlaces(rows, rows.get(text(41)), opts), text(41));
-  assert.match(line, new RegExp(`^cook: no one holds it yet, and diners dine only once someone does \\(\`join ${text(41)} cook\`\\); diner: 0 of \\d+$`), line);
+  assert.match(line, new RegExp(`^cook: free, and diners dine only while someone holds it \\(\`join ${text(41)} cook\`\\); diner: 0 of \\d+$`), line);
   const source = readFileSync(new URL('../together/join.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /shared_meal|dance_floor|dance_hall|'dj'|'cook'/, 'the rule reads the entry\'s leads, never a kind or a role by name');
 });
@@ -330,23 +330,24 @@ const conference = (interested = []) => {
   const rows = rowsOf(c), kindsNow = { ...partKinds, [lecture.kind]: lecture };
   const opts = { mine: [text(100), text(10)], me: text(10), at: () => null, entryOf: (r) => kindsNow[r?.kind] ?? null, kinds: kindsNow, served: [], applies: () => null };
   const metres = (r) => ({ [text(33)]: 42.4, [text(34)]: 80 })[r.id];
-  return { c, rows, items: calendarItems(c, kindsNow), joins: joinsIn(rows, opts), places: (id) => placesText(openPlaces(rows, rows.get(id), opts), id), metres };
+  return { c, rows, items: calendarItems(c, kindsNow), joins: joinsIn(rows, opts), places: (id) => placesText(openPlaces(rows, rows.get(id), opts), id),
+    roles: (id) => freeRoles(openPlaces(rows, rows.get(id), opts)), metres };
 };
 
 test('#8452: the brief names an event starting within 30 minutes at a place this Soul can join: title, place, distance, start, join', () => {
-  const { rows, items, joins, places, metres } = conference();
-  const soon = eventsSoon(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, places, metres });
+  const { rows, items, joins, places, roles, metres } = conference();
+  const soon = eventsSoon(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, places, roles, metres });
   assert.equal(soon.length, 1, JSON.stringify(soon));
   const [talk] = soon;
   // The lecture's listener seats are none here, so a plain join takes nothing; its speaker place is free, by its own join.
   assert.deepEqual({ ...talk, places: undefined }, { title: 'The talk', of: 'Conference tonight', place: rows.get(text(33)).name, place_id: text(33), m: 42,
-    starts_in_s: 120, at: hh(2), places: undefined });
-  assert.match(talk.places, new RegExp(`speaker: no one holds it yet, and listeners \\w+ only once someone does \\(\`join ${text(33)} speaker\`\\)`), 'the places there, each free one with its exact command (#8448: and what waits on it)');
+    starts_in_s: 120, at: hh(2), places: undefined, roles: ['speaker'] });
+  assert.match(talk.places, new RegExp(`speaker: free, and listeners wait until someone holds it \\(\`join ${text(33)} speaker\`\\)`), 'the places there, each free one with its exact command (#8448: and what waits on it)');
   assert.equal(soon.some((e) => e.title === 'The panel'), false, 'one that starts in 40 minutes is not named');
   assert.equal(soon.some((e) => e.title === 'A party'), false, 'one at a place that takes no joiner is not named');
   assert.equal(soon.some((e) => e.title === 'Conference tonight'), false, 'the programme is named by its part, not apart');
   // At the talk's start it is on; with a wider horizon the panel comes after it.
-  const later = eventsSoon(items, { rows, me: text(100), clock, cal, nowMs: NOW + 3 * 60_000, joins, places, metres, minutes: 40 });
+  const later = eventsSoon(items, { rows, me: text(100), clock, cal, nowMs: NOW + 3 * 60_000, joins, places, roles, metres, minutes: 40 });
   assert.deepEqual(later.map((e) => [e.title, e.on ?? false, e.starts_in_s]), [['The talk', true, undefined], ['The panel', false, 37 * 60]]);
   // The brief carries them as they are, as `events_soon`; with none, no such block.
   const b = brief(rowsOf(copyOf([{ n: 1, kind: 'souls:world' }, { n: 2, kind: 'eden:room', parent: 1 }, { n: 10, kind: 'souls:body', parent: 2, links: [['souls:body-of', 10, 100]] }])),
@@ -354,6 +355,21 @@ test('#8452: the brief names an event starting within 30 minutes at a place this
   assert.deepEqual(b.events_soon, soon);
   assert.equal('events_soon' in brief(rows, { me: text(10) }), false);
   assert.equal(eventsSoon(items, { rows, me: text(100), clock: null, cal, nowMs: NOW, joins }).length, 0, 'no clock, no times: nothing named');
+});
+
+test('#8452: the brief finds a free place from the roles and the copy\'s holders, never from the words of a places line', () => {
+  const { rows, items, joins, places, roles, metres } = conference();
+  const view = { rows, me: text(100), clock, cal, nowMs: NOW, joins, metres };
+  // the talk's speaker place is free by the facts, though no places line is given: it is named, with its free role
+  const bare = eventsSoon(items, { ...view, places: () => null, roles });
+  assert.deepEqual(bare.map((e) => [e.title, e.places, e.roles]), [['The talk', undefined, ['speaker']]]);
+  // a line that reads like a free place, where the facts say none is free: nothing is named
+  const words = (id) => `speaker: free (\`join ${id} speaker\`)`;
+  assert.deepEqual(eventsSoon(items, { ...view, places: words, roles: () => null }), []);
+  assert.deepEqual(eventsSoon(items, { ...view, places, roles: () => null }), [], 'no free role and no plain join: not named');
+  const source = readFileSync(new URL('./world.mjs', import.meta.url), 'utf8');
+  const body = source.slice(source.indexOf('export function eventsSoon'), source.indexOf('export function comingWakes'));
+  assert.doesNotMatch(body, /\.test\(|\.match\(|\.includes\('/, 'eventsSoon parses no words');
 });
 
 test('#8452: a Soul that said it will come is woken once at the start, with the event, its place and its join', () => {

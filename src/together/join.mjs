@@ -663,8 +663,8 @@ export function openPlaces(rows, thing, { entryOf, at, mine = [], slotOf }) {
 /** #8392: `openPlaces` as one line, a place one Soul holds by its holder or as free with the command that takes it, a
  *  role several hold counted: `dj: free (\`join <id> dj\`); dancer: 3 of 24`. `me`: the role this Soul has just taken,
  *  counted as held by `you` though the copy may not show it yet; a free place held apart from it (`apart`) is taken by
- *  leaving it first. A free place that leads others (#8448) says what waits on it: `dj: no one holds it yet, and dancers
- *  dance only once someone does (\`join <id> dj\`)`. */
+ *  leaving it first. A free place that leads others (#8448) says what waits on it: `dj: free, and dancers dance only
+ *  while someone holds it (\`join <id> dj\`)`. */
 export function placesText(places, id, { me = null } = {}) {
   if (!places?.length) return null;
   return places.map((p) => {
@@ -673,16 +673,16 @@ export function placesText(places, id, { me = null } = {}) {
     const take = me && p.apart?.includes(me) ? `\`leave ${id}\`, then \`join ${id} ${p.role}\`` : `\`join ${id} ${p.role}\``;
     if (held.length) return `${p.role}: ${andList(held)}`;
     // #8448: a place others wait on, said as the fact it is: the choice to take it stays the agent's
-    if (p.leads?.length) return `${p.role}: no one holds it yet, and ${andList(p.leads.map(waitsWords))} only once someone does (${take})`;
+    if (p.leads?.length) return `${p.role}: free, and ${andList(p.leads.map(waitsWords))} (${take})`;
     return `${p.role}: free (${take})`;
   }).join('; ');
 }
 
-/** #8448: what a led role does only once its lead is held, in words: its holders by the role's name, and its part's act
- *  (`dancers dance`, `diners dine`), else that they wait (`listeners wait`). */
+/** #8448: what a led role does only while its lead is held, in words: its holders by the role's name, and its part's
+ *  act (`dancers dance only while someone holds it`), else that they wait (`listeners wait until someone holds it`). */
 function waitsWords({ role, act }) {
   const who = role.replace(/_/g, ' '), many = /(s|x|ch|sh)$/.test(who) ? `${who}es` : /[^aeiou]y$/.test(who) ? `${who.slice(0, -1)}ies` : `${who}s`;
-  return `${many} ${act ? act.replace(/_/g, ' ') : 'wait'}`;
+  return act ? `${many} ${act.replace(/_/g, ' ')} only while someone holds it` : `${many} wait until someone holds it`;
 }
 
 /** #8450: the roles of `openPlaces` with a place nobody holds, in the entry's order; null with none. */

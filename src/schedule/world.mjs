@@ -494,14 +494,16 @@ export const COMING_LATE_MS = 15 * 60_000;
 
 /**
  * #8452: the posted events the brief (`pending`, `look`, a wake) names: each on now or starting within `minutes`, at
- * a place this Soul can join (`joins(place id)`: `now`, `later` or `held`, as `whatsOn`; or one whose places name a free
- * one by its own join, as a lecture's speaker), on now first, then soonest,
+ * a place this Soul can join (`joins(place id)`: `now`, `later` or `held`, as `whatsOn`; or one with a role a place of
+ * which no one holds, `roles(place id)`, as a lecture's speaker, read from the entry's roles and the copy's holders as
+ * the join reads them), on now first, then soonest,
  * at most `most`. A programme's part is named as itself, with the programme it is `of`; the programme is not named
  * apart. Each is the calendar's published facts: its title (a Soul's words), its place and how far away
  * (`metres(row)`), when it starts (`starts_in_s`, `at`, local time), and the join of its place, with the places there
- * (`places(place id)`). Never what this Soul should do.
+ * (`places(place id)`), and, with no plain join there, its free roles (`roles`), each taken by \`join <id> <role>\`. Never
+ * what this Soul should do.
  */
-export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => null, places = () => null, metres = null, minutes = SOON_MIN, most = SOON_SHOWN }) {
+export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => null, places = () => null, roles = () => null, metres = null, minutes = SOON_MIN, most = SOON_SHOWN }) {
   if (!clock) return [];
   const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs })), byId = new Map(shown.map((r) => [r.id, r]));
   const programmes = new Set(shown.filter((r) => r.partOf && byId.has(r.partOf)).map((r) => r.partOf));
@@ -509,10 +511,10 @@ export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => n
   const out = [];
   for (const r of shown) {
     if (programmes.has(r.id) || !r.placeId || !(r.phase === 'on' || (r.phase === 'soon' && startMs.get(r.id) - nowMs <= minutes * 60_000))) continue;
-    // A place a plain join takes, or one with a free place of its own (a lecture's speaker: `join <id> speaker`): only
-    // a free place carries its command, as `free (…)` or, when others wait on it, `no one holds it yet, … (…)` (#8448).
-    const can = joins(r.placeId), open = places(r.placeId), free = typeof open === 'string' && /\(`(?:join|leave) /.test(open);
-    if (!can && !free) continue;
+    // A place a plain join takes, or one with a role free of its own (a lecture's speaker: `join <id> speaker`)
+    const can = joins(r.placeId), free = can ? null : roles(r.placeId);
+    if (!can && !free?.length) continue;
+    const open = places(r.placeId);
     const row = rows.get(r.placeId), m = metres && row ? metres(row) : undefined, of = r.partOf ? byId.get(r.partOf) : null;
     out.push({
       ...(r.title !== undefined ? { title: r.title } : { wordsWithheld: true }),
@@ -520,7 +522,7 @@ export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => n
       place: r.place, place_id: r.placeId, ...(Number.isFinite(m) ? { m: Math.round(m) } : {}),
       ...(r.phase === 'on' ? { on: true } : { starts_in_s: Math.max(0, Math.round((startMs.get(r.id) - nowMs) / 1000)) }), ...(r.at ? { at: r.at } : {}),
       ...(can === 'held' ? { joined: true } : can === 'later' && r.phase === 'soon' ? { join_at_start: `join ${r.placeId}` } : can ? { join: `join ${r.placeId}` } : {}),
-      ...(open ? { places: open } : {}),
+      ...(open ? { places: open } : {}), ...(free?.length ? { roles: free } : {}),
       ...(r.youAreComing ? { you_said_you_will_come: true } : {}),
     });
   }
