@@ -9,7 +9,7 @@ import { actEnd } from './act-wait.mjs';
 test('#8261: a sit answered at once gives its own length, and the world\'s limit only as a limit', async () => {
   const at = (s) => new Date(Date.now() + s * 1000).toISOString();
   const ask = (accepted) => async (r) => (r.op === 'act-end-line' ? { ok: true, sequence: 7 }
-    : { ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted', ...accepted }, ...(r.quiet ? [] : [{ answer: 'receipt' }])] }, ...(r.quiet ? { mail: [], listener: true } : {}) });
+    : { ok: true, receipt: { sequence: 7, answers: [{ answer: 'accepted', ...(typeof accepted === 'function' ? accepted() : accepted) }, ...(r.quiet ? [] : [{ answer: 'receipt' }])] }, ...(r.quiet ? { mail: [], listener: true } : {}) });
   const limit = { left_s: 1800, ends_by: at(1800) };
   // a sit whose form sits 45 s: about 45 s, the limit by its end
   const sit = await actEnd(ask(limit), { ok: true, sequence: 7, sent: true, lasts_s: 45 }, { early: true, sleep: async () => {} });
@@ -18,7 +18,8 @@ test('#8261: a sit answered at once gives its own length, and the world\'s limit
   assert.doesNotMatch(sit.detail, /1800|1799/);
   assert.equal(sit.ends_by, limit.ends_by, 'the limit, as the latest it ends');
   // the world says nothing of its length: none is claimed, the limit is only a limit
-  const plain = await actEnd(ask(limit), { ok: true, sequence: 7, sent: true }, { early: true, sleep: async () => {} });
+  // (its deadline set as the world answers: one set before the first act's wait read 1798 s on a slow Windows runner)
+  const plain = await actEnd(ask(() => ({ left_s: 1800, ends_by: at(1800) })), { ok: true, sequence: 7, sent: true }, { early: true, sleep: async () => {} });
   assert.equal(plain.left_s, undefined, JSON.stringify(plain));
   assert.ok(Math.abs(plain.limit_s - 1800) <= 1);
   assert.match(plain.detail, /at the latest/);

@@ -109,7 +109,10 @@ before(async () => {
     assert.equal(r.code, 0, r.stdout + r.stderr);
   }
   for (const s of SOULS) {
-    assert.equal((await statusOf(s))?.daemonClient?.version, '1.0.0');
+    // Started, a daemon answers once its loop is free: five starting at once on a loaded machine took past one 3 s ask.
+    let st = null;
+    for (const until = Date.now() + 30_000; !(st = await statusOf(s)) && Date.now() < until;) await sleep(100);
+    assert.equal(st?.daemonClient?.version, '1.0.0');
     await ask(s, { op: 'wake', do: 'add', rule: { when: { event: 'test:ring' }, why: 'The bell rang' } });
   }
 });
@@ -334,7 +337,9 @@ test('#6644: a file of the wrong length again and again backs off, doubling, and
   const h = await homeOn1('backoff'), still = async () => ({ ok: true, going: 0 });
   serving = served.v2;
   mode = 'cut';
-  const t1 = Date.now(), one = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still });
+  // The wait is counted from inside the install, a download after t1: measured from its end (t1end) it is never
+  // longer than it was, so the doubled wait is compared with no allowance (a slow Windows runner overran one of 1 s).
+  const t1 = Date.now(), one = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still }), t1end = Date.now();
   assert.deepEqual([one.waiting, one.why, one.tries], [true, 'short', 1], JSON.stringify(one));
   const wait1 = Date.parse(one.retryAt) - t1;
   assert.ok(wait1 > 0, one.retryAt);
@@ -349,7 +354,7 @@ test('#6644: a file of the wrong length again and again backs off, doubling, and
   const t2 = Date.now(), two = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still });
   mode = null;
   assert.equal(two.tries, 2);
-  assert.ok(Date.parse(two.retryAt) - t2 >= 2 * wait1 - 1000, `${two.retryAt}: the wait doubled`);
+  assert.ok(Date.parse(two.retryAt) - t2 >= 2 * (Date.parse(one.retryAt) - t1end), `${two.retryAt}: the wait doubled`);
   assert.equal(claimNotice(h), null, 'said once');
   // After the wait, the next check goes on to the lock (held here, so no installer starts).
   assert.equal(takeInstallLock(h), true);
