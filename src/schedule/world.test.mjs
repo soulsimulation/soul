@@ -255,7 +255,9 @@ test('A1/A2: the pub at 08:00 and published shop opening fire within one world t
     timing.after = clockOf(after);
     assert.deepEqual(clockOf(after), w.clock, 'new actual published mapping after restart');
     for (const [field, value] of fixture.fields) assert.deepEqual(rootRecord(after).get(6).get(field), value, `field ${field} survives restart`);
-    const current = JSON.parse(readFileSync(rt.state, 'utf8')).schedule.targets[pub.key];
+    // The status shows the new rate as soon as the daemon holds it; its state file has the occurrence moved to the new
+    // mapping only once the daemon next saves (the beat's save): read the file then, not at once (a race, 1 in 8 runs).
+    const current = await waitFor(() => { const t = JSON.parse(readFileSync(rt.state, 'utf8')).schedule.targets[pub.key]; return t.realMs !== prior.realMs ? t : null; });
     assert.equal(current.worldUs, prior.worldUs);
     assert.ok(current.realMs < prior.realMs, 'rate two advances the real deadline');
     const answers = [];
