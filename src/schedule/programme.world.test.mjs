@@ -141,7 +141,7 @@ test('souls#6483: one programme file posts one block whatson shows; an activity 
   assert.equal(block.next.title, 'Second talk');
   assert.equal(block.next.place, 'South lectern');
   const on = cli(SOULS, soulHome, ['whatson']);
-  assert.equal(on.next, `join ${ids.n}`, 'the first command is the join of the part on now (its places name each role\'s join)');
+  assert.equal(on.next, `join ${ids.n}   (it is on now; or by role: \`join ${ids.n} speaker\`)`, 'the first command is the join of the part on now, with its free roles (#8450)');
   assert.ok(Buffer.byteLength(JSON.stringify(on)) < 700, `${Buffer.byteLength(JSON.stringify(on))} bytes`);
   const listed = cli(SOULS, soulHome, ['calendar']);
   assert.deepEqual(listed.items.map((i) => i.title), ['Morning talks'], 'calendar lists the programme once, its parts under it');

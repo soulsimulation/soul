@@ -418,7 +418,7 @@ export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = n
   const groupsOf = partsByProgramme(shown), inProgramme = new Set([...groupsOf.keys(), ...[...groupsOf.values()].flat().map((p) => p.id)]);
   const byId = new Map(shown.map((r) => [r.id, r]));
   // #8450: a programme's parts on now or soon are joined as a single event is: its next part's join, before it starts
-  for (const p of [...groupsOf.values()].flat()) if (p.phase === 'on' || (p.phase === 'soon' && p.startsInMinutes <= hours * 60)) joinFacts(p, { joins, places, roles, onNow: true });
+  for (const p of [...groupsOf.values()].flat()) if (p.phase === 'on' || (p.phase === 'soon' && p.startsInMinutes <= hours * 60)) joinFacts(p, { joins, places: () => null, roles, onNow: true }) // a part names its roles; its places, at its place's own row (whatson stays small);
   const programmes = [...groupsOf].map(([id, parts]) => programmeBlock(byId.get(id), parts, { led, hours })).filter(Boolean)
     .sort((a, b) => (a.now ? -1e9 : a.next.startsInMinutes) - (b.now ? -1e9 : b.next.startsInMinutes));
   const on = shown.filter((r) => !inProgramme.has(r.id) && (r.phase === 'on' || (r.phase === 'soon' && r.startsInMinutes <= hours * 60)))
