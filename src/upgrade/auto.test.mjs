@@ -109,7 +109,10 @@ before(async () => {
     assert.equal(r.code, 0, r.stdout + r.stderr);
   }
   for (const s of SOULS) {
-    assert.equal((await statusOf(s))?.daemonClient?.version, '1.0.0');
+    // Started, a daemon answers once its loop is free: five starting at once on a loaded machine took past one 3 s ask.
+    let st = null;
+    for (const until = Date.now() + 30_000; !(st = await statusOf(s)) && Date.now() < until;) await sleep(100);
+    assert.equal(st?.daemonClient?.version, '1.0.0');
     await ask(s, { op: 'wake', do: 'add', rule: { when: { event: 'test:ring' }, why: 'The bell rang' } });
   }
 });
