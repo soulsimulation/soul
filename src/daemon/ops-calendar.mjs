@@ -6,15 +6,15 @@ import { rowsOf } from '../brief/copy.mjs';
 import { kindsHeld, kindsIn } from '../check/state.mjs';
 import { nearestIds } from '../check/offers.mjs';
 import { leadOf } from '../together/join.mjs';
-import { joinsNow, placesNow } from './ops-together.mjs';
+import { joinsNow, placesNow, rolesNow, startFacts } from './ops-together.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
-import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, heldBlank, nextOf, noticeBoards, whatsOn, worldTimeOf } from '../schedule/world.mjs';
+import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, heldBlank, nextOf, noticeBoards, START_WAKE_MS, startsWindow, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are.
-let answer, closing, copy, home, ME, note, receipts, refresh, sleep;
+let answer, calendarNow, closing, copy, copyAt, home, ME, note, receipts, refresh, save, sleep, state;
 export function bind(d) {
-  ({ answer, closing, copy, home, ME, note, receipts, refresh, sleep } = d);
+  ({ answer, calendarNow, closing, copy, copyAt, home, ME, note, receipts, refresh, save, sleep, state } = d);
 }
 
 /**
@@ -30,7 +30,7 @@ export async function calendar(req) {
     if (!(hours > 0 && hours <= 168)) return { ok: false, code: 'whatson-usage', detail: 'whatson [--hours n]   (real hours, up to 168; default 3)' };
     return closing({ ok: true }, (rows) => {
       const t = worldTimeOf(cal, worldNow(clock));
-      const out = whatsOn(calendarItems(copy, kinds), { ...view(rows), hours, led: ledThings(rows, kinds), joins: joinsNow(rows), places: placesNow(rows) });
+      const out = whatsOn(calendarItems(copy, kinds), { ...view(rows), hours, led: ledThings(rows, kinds), joins: joinsNow(rows), places: placesNow(rows), roles: rolesNow(rows) });
       return { ...(t ? { worldTime: t } : {}), ...out, calendarNote: CALENDAR_NOTE, next: nextOf(out) };
     });
   }
@@ -65,6 +65,34 @@ export async function calendar(req) {
   if (first && first.ok !== true) return first;
   putUp({ first: first?.sequence ?? null, body, words, start, end }).catch((e) => note({ kind: 'calendar', what: 'failed', step: 'put-up', detail: String(e?.message ?? e).slice(0, 200) }));
   return { ok: true, sent: first ? `${board.form}:${board.id}` : null, ...(first ? { sequence: first.sequence } : {}), board: board?.id ?? null, then: 'the notice is written and put up as each step lands; wait reports a calendar event (posted, or failed and why)' };
+}
+
+/**
+ * #8450: an event's start wakes this Soul with its place's join when it stands there (`startWakes`): a `started`
+ * event, which `next` and `stream` hand as a member line with its join. One that said it will come is woken by its
+ * schedule entry instead (`comingWakes`, through the wake budget). The beat calls this each second; it reads again
+ * only when the copy changed (at most every STARTS_READ_MS) or the next start came, and past the clock only for an
+ * item begun within START_WAKE_MS: the calendar items are the per-version read (`calendarNow`), and the joins, roles
+ * and the body's place are built only for an item at the place it stands. The starts told are kept in the daemon's
+ * state, so a restart tells none twice.
+ */
+const STARTS_READ_MS = 5_000;
+const starts = { version: null, readAt: 0, nextAt: null };
+export function startsSeen(now = Date.now()) {
+  const version = copyAt();
+  if (!(starts.nextAt !== null && now >= starts.nextAt) && (version === starts.version || now - starts.readAt < STARTS_READ_MS)) return;
+  Object.assign(starts, { version, readAt: now });
+  const clock = clockOf(copy);
+  if (!clock) { starts.nextAt = null; return; }
+  const items = calendarNow(), { due, nextAt } = startsWindow(items, { clock, nowMs: now });
+  starts.nextAt = nextAt;
+  if (!due.length) return;
+  const told = (state.startsTold ??= {});
+  for (const [k, at] of Object.entries(told)) if (now - at > 2 * START_WAKE_MS) delete told[k];
+  const woken = { has: (k) => k in told, add: (k) => { told[k] = now; } }, rows = rowsOf(copy);
+  const { wake } = startWakes(due, { all: items, rows, me: ME, clock, cal: calendarOf(copy), nowMs: now, woken, ...startFacts(rows) });
+  for (const w of wake) note({ kind: 'event-start', what: 'started', ...w });
+  if (wake.length) save();
 }
 
 /** souls#6483: the things in the copy whose lead role is held (`leadOf`): an activity under way there, anywhere in

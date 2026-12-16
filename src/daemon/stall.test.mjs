@@ -9,7 +9,7 @@ import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -121,9 +121,13 @@ test('#8391: `receipt <asked>` reads what became of a command the daemon was ask
 // answer's detail and `try`, as the answer had them.
 test('#8523: `receipt <asked>` of a refused command answered late gives its detail and try, as its answer had them', async () => {
   const rt = await start('late');
-  // The caller stops waiting at once; the daemon answers after it.
-  const late = await request(rt.socket, { op: 'act', acts: ['say hello there'], asked: 'a-00d00d1e' }, 1).then(() => null, (x) => x);
-  assert.equal(late?.code, 'daemon-not-answering', JSON.stringify(late));
+  // The caller stops waiting once its request is written; the daemon answers after it. (A 1 ms timeout could close the
+  // socket before the line was written, and then the daemon never read the command: 3 in 10 runs failed so.)
+  await new Promise((ok, fail) => {
+    const c = atSocket(rt.socket, (path) => createConnection(path));
+    c.on('error', fail);
+    c.on('connect', () => c.write(JSON.stringify({ op: 'act', acts: ['say hello there'], asked: 'a-00d00d1e' }) + '\n', () => { c.destroy(); ok(); }));
+  });
   const onTime = await request(rt.socket, { op: 'act', acts: ['say hello there'] }, 10_000);
   assert.equal(onTime.ok, false, JSON.stringify(onTime));
   assert.ok(onTime.detail && onTime.try, `the refusal has a detail and a try: ${JSON.stringify(onTime)}`);

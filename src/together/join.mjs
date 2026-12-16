@@ -685,6 +685,9 @@ function waitsWords({ role, act }) {
   return `${many} ${act ? act.replace(/_/g, ' ') : 'wait'}`;
 }
 
+/** #8450: the roles of `openPlaces` with a place nobody holds, in the entry's order; null with none. */
+export const freeRoles = (places) => { const out = (places ?? []).filter((p) => p.room > p.held.length).map((p) => p.role); return out.length ? out : null; };
+
 /** Names in a line: `Ada`, `Ada and Bo`, `Ada, Bo and Cy`. */
 const andList = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs.join(''));
 
@@ -1107,7 +1110,9 @@ export function arrivedNext(here, { me = null } = {}) {
   if (!g?.id) return null;
   if (!g.mine) {
     if (!g.join) return null;
-    return { next: `you are at the ${g.word} (${g.id}) and not in it: ${g.free ? `free places: ${g.free}; ` : ''}join it: \`${g.join}\``, step: 'join' };
+    // #8450: each free role by the command that takes it, the plain join last (a line's last command is the one run)
+    const by = g.roles?.length > 1 ? `by role: ${g.roles.map((r) => `\`join ${g.id} ${r}\``).join(', ')}; or ` : '';
+    return { next: `you are at the ${g.word} (${g.id}) and not in it: ${g.free ? `free places: ${g.free}; ` : ''}${by}join it: \`${g.join}\``, step: 'join' };
   }
   const step = gatheringStep({ talk: [...(g.talk ?? []), ...(g.present ?? [])], uses: g.uses, me });
   const then = step.step === 'wait' ? 'hold `wait` for whoever comes' : `your next step: \`${step.command}\``;
@@ -1121,8 +1126,8 @@ export function gatheringHere(things, { within = ARRIVE_M } = {}) {
   const t = things.find((x) => x.m <= within);
   if (!t) return null;
   const any = t.roles.find((r) => r.free > 0 && plainTakes(r)), lead = t.roles.find((r) => r.free > 0);
-  const join = any ? `join ${t.id}` : lead ? `join ${t.id} ${lead.role}` : null;
-  return { id: t.id, word: t.word, m: t.m, mine: t.mine ?? null, free: roleFree(t.roles) || null, join, ...(t.talk ? { talk: t.talk } : {}), ...(t.present?.length ? { present: t.present } : {}), ...(t.uses ? { uses: t.uses } : {}) };
+  const join = any ? `join ${t.id}` : lead ? `join ${t.id} ${lead.role}` : null, roles = t.roles.filter((r) => r.free > 0).map((r) => r.role);
+  return { id: t.id, word: t.word, m: t.m, mine: t.mine ?? null, free: roleFree(t.roles) || null, join, ...(roles.length ? { roles } : {}), ...(t.talk ? { talk: t.talk } : {}), ...(t.present?.length ? { present: t.present } : {}), ...(t.uses ? { uses: t.uses } : {}) };
 }
 
 /**
