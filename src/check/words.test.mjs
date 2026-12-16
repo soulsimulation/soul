@@ -20,7 +20,11 @@ const field = (n, type) => ({ n, type, default: type === 'bool' ? false : 0, aud
 const FEEDER = { format: 'souls-entry/1', kind: 'r2:feeder', owner: 'thing', state: { fed: field(1, 'int'), open: field(2, 'bool') },
   forms: { feed: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'fed', is: 0 }], effects: [] },
     board: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'open', is: true }], effects: [] } } };
-const kinds = { [FEEDER.kind]: FEEDER };
+// #8532: another kind's form fills a feeder and opens it, so a refusal here names no way of its own and is not final.
+const KEEPER = { format: 'souls-entry/1', kind: 'r2:keeper', owner: 'thing', state: {},
+  forms: { tend: { who: 'anyone', starts: 'act', takes: { feeder: { type: 'thing' } }, needs: [],
+    effects: [{ change: 'transfer', field: 'fed', from: 'this', into: { arg: 'feeder' } }, { change: 'set', of: { arg: 'feeder' }, field: 'open', to: true }] } } };
+const kinds = { [FEEDER.kind]: FEEDER, [KEEPER.kind]: KEEPER };
 const state = (fields) => ({ actor: 'me', nodes: { me: {}, f1: { kind: FEEDER.kind, fields, links: {} } } });
 const verdict = (form, fields) => judge(r.rules_decide, { verb: `eden:${form}`, this: 'f1', form }, { kinds, state: state(fields), asker: { sees: [] }, seen: SEEN_ALL });
 // Words, not JSON: no braces, no quoted keys.
@@ -85,7 +89,7 @@ test('every local refusal reason reads as words: fixes, waits, links, slots and 
 test('the kind\'s own words for a need follow what is wrong, as the world says them', () => {
   const kind = { ...FEEDER, text: { full: 'the trough is full to the brim' },
     forms: { feed: { ...FEEDER.forms.feed, needs: [{ ...FEEDER.forms.feed.needs[0], says: 'full' }] } } };
-  const v = judge(r.rules_decide, { verb: 'eden:feed', this: 'f1', form: 'feed' }, { kinds: { [kind.kind]: kind }, state: state({ fed: 2 }), asker: { sees: [] }, seen: SEEN_ALL });
+  const v = judge(r.rules_decide, { verb: 'eden:feed', this: 'f1', form: 'feed' }, { kinds: { ...kinds, [kind.kind]: kind }, state: state({ fed: 2 }), asker: { sees: [] }, seen: SEEN_ALL });
   assert.equal(v.says, 'full'); // R2's, by its key
   assert.equal(canOf(v, true, { form: 'feed' }).detail, 'its fed is 2; it must be 0: the trough is full to the brim');
   // An entry with no text for the key: the key itself.

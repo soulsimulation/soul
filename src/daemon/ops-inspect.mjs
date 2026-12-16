@@ -53,6 +53,10 @@ export function suggestionFor(r) {
   const joined = joinTry(r, t.entry);
   if (joined !== undefined) return joined;
   const verb = String(r.verbs[0] ?? '').replace(/^.*:/, ''), again = verb === 'walk' ? target : `${verb}:${target}`;
+  // #8532: refused on a state the world named no fix for (a fish not yet cooked, a game not begun): the form that sets
+  // it, from the published forms, decided on the copy on the act's state needs alone (its hands are the world's).
+  const state = verb === 'walk' || r.answers.at(-1)?.reason !== 'field_differs' ? undefined : stateTry(again);
+  if (state !== undefined) return state;
   // A hand rule (a book's `read` needs it in hand, a croissant's `bite` is its holder's, a plant's `water` needs a can,
   // #8186): take the thing, or find or take the kind it needs, then send it again; never a sibling refused the same way.
   const hand = verb === 'walk' ? undefined : handTry(r, t.entry, { offers: t.offers, nearest: (kinds) => nearestOfKinds(kinds, target), hands: handsOn(target) });
@@ -90,6 +94,20 @@ export function suggestionFor(r) {
     if (v.verdict !== 'no' && !unknown) unknown = { act: o.act, name: o.name, checked: 'unknown' };
   }
   return unknown;
+}
+
+/** #8532: the `try` for act `again` refused on a state: its fix as an act, then the act again; or undefined. */
+function stateTry(again) {
+  let c;
+  try { [c] = actsOf([again]); } catch { return undefined; }
+  if (!c?.form) return undefined;
+  const v = verdicts([c], { stateOnly: true })[0], fix = v?.verdict === 'no' && v.reason === 'field_differs' ? v.fix : null;
+  if (!fix?.form || fix.step) return undefined;
+  const why = typeof v.words === 'string' ? v.words : undefined;
+  // another Soul's role: the act again once they have; else the fix on its thing, with the arguments it names
+  if (fix.by) return { act: again, name: c.verb.replace(/^.*:/, ''), checked: 'unknown', ...(why ? { why } : {}) };
+  const args = Object.entries(fix.args ?? {}).map(([k, x]) => ` ${k}=${typeof x === 'object' ? JSON.stringify(x) : x}`).join('');
+  return { act: `${fix.form}:${fix.this ?? c.this}${args}`, name: fix.form, checked: fix.first ? 'no' : 'unknown', then: again, ...(why ? { why } : {}) };
 }
 
 /** The nearest thing in the copy that offers act `word` (`sit`, `eat`), as `{act, name}`, or null: none offers it, or
