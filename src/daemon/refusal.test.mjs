@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, answerParts, handsAt, handTry, joinTry, moveRoles, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
+import { activityTry, answerParts, goneTry, handsAt, handTry, joinTry, moveRoles, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -252,4 +252,13 @@ test('soulsimulation#8451: a refused join is told only its refusal\'s own next s
   assert.deepEqual(joinTry(refused('place.none-free', 'place; next: wait until one is free, or ask for another place'), band), { next: 'wait until one is free, or ask for another place' });
   assert.equal(joinTry({ ...refused('x', 'y'), verbs: ['eden:call_tune'] }, band), undefined, 'not a join: the other suggestions as before');
   assert.equal(joinTry({ ...refused('x', 'y'), verbs: ['eden:read'] }, { forms: { read: { who: 'anyone' } } }), undefined, 'a thing with no roles');
+});
+
+test('soulsimulation#8531: an act on a thing gone since it was seen tries the nearest that offers it, or a find', () => {
+  const loaf = `${'cd'.repeat(16)}-11402`, other = `${'cd'.repeat(16)}-11500`;
+  const r = (reason) => ({ verbs: ['eden:bite'], target: loaf, answers: [{ answer: 'refused', reason }] });
+  assert.deepEqual(goneTry(r('thing-missing'), { nearest: (w) => ({ act: `${w}:${other}`, name: 'Loaf' }) }).act, `bite:${other}`);
+  const find = goneTry(r('thing-missing'), { nearest: () => null });
+  assert.equal(find.command, 'find bite');
+  assert.equal(goneTry(r('not_held'), { nearest: () => null }), undefined, 'another refusal is not this one');
 });

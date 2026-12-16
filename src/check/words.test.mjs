@@ -138,3 +138,33 @@ test('#8435: a thing in another body\'s hand: a local not_held names its holder,
   assert.equal(ask('c1'), 'c1 is not in your hand: b7 holds it');
   assert.equal(ask('c2'), 'c2 is not in your hand; next: pick_up c2');
 });
+
+// soulsimulation/soulsimulation#8531: an amount the act moves, refused `no_room` or `not_enough`, says what the thing
+// has or has room for, what the act asks, and the act that empties or refills it, or that none does (`needs::words`).
+test('an amount refused says what it holds, what the act asks, and the act that empties or refills it', () => {
+  const int = (n, max) => ({ n, type: 'int', unit: 'count', default: 0, min: 0, max, audience: { rule: 'everyone' } });
+  const creel = { format: 'souls-entry/1', kind: 'r2:creel', owner: 'thing', state: { fish: int(1, 1) }, forms: {} };
+  const select = { creel: { type: 'thing', select: { of: 'things', kind: 'r2:creel', in: 'here', anchor: 'me', order: 'nearest', rank: 1 } } };
+  const pool = { format: 'souls-entry/1', kind: 'r2:pool', owner: 'thing', state: { fish: int(1, 3) },
+    text: { creel_full: 'This creel already holds one fish.' },
+    forms: {
+      catch: { who: 'anyone', starts: 'act', takes: select, needs: [{ need: 'enough' }, { need: 'room', says: 'creel_full' }],
+        effects: [{ change: 'transfer', field: 'fish', from: 'this', into: { arg: 'creel' }, amount: 1 }] },
+      release: { who: 'anyone', starts: 'act', takes: select, needs: [{ need: 'enough' }, { need: 'room' }],
+        effects: [{ change: 'transfer', field: 'fish', from: { arg: 'creel' }, into: 'this', amount: 1 }] } } };
+  const press = { format: 'souls-entry/1', kind: 'r2:press', owner: 'thing', state: { cutter_uses: int(1, 4) }, forms: {} };
+  const panel = { format: 'souls-entry/1', kind: 'r2:panel', owner: 'thing', state: { cutter_uses: int(1, 4) },
+    forms: { bore: { who: 'anyone', starts: 'act', takes: { press: { type: 'thing' } }, needs: [{ need: 'enough' }],
+      effects: [{ change: 'transfer', field: 'cutter_uses', from: { arg: 'press' }, into: 'this', amount: 1 }] } } };
+  const kinds = { 'r2:creel': creel, 'r2:pool': pool, 'r2:press': press, 'r2:panel': panel };
+  const nodes = { me: {}, p1: { kind: 'r2:pool', fields: { fish: 3 }, links: {} }, c1: { kind: 'r2:creel', fields: { fish: 1 }, links: {} },
+    d1: { kind: 'r2:panel', fields: {}, links: {} }, x1: { kind: 'r2:press', fields: { cutter_uses: 0 }, links: {} } };
+  const v = (thing, form, args) => judge(r.rules_decide, { verb: `r2:${form}`, this: thing, form, args }, { kinds, state: { actor: 'me', nodes }, asker: { sees: [] }, seen: new Set([...SEEN_ALL, 'not_enough']) });
+  const caught = v('p1', 'catch', { creel: 'c1' });
+  assert.equal(caught.reason, 'no_room');
+  assert.equal(caught.words, "c1's fish has room for 0; the act puts in 1: This creel already holds one fish.; next: release");
+  assert.equal(v('p1', 'release', { creel: 'c1' }).words, 'its fish has room for 0; the act puts in 1; next: catch');
+  const bored = v('d1', 'bore', { press: 'x1' });
+  assert.equal(bored.reason, 'not_enough');
+  assert.equal(bored.words, "x1's cutter uses is 0; the act takes 1, and no act here refills it");
+});

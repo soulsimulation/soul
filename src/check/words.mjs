@@ -55,6 +55,39 @@ function asked(at) {
   };
 }
 
+/**
+ * soulsimulation/soulsimulation#8531: the act offered here that moves field `field` of thing `node` up (`up`: refills
+ * it) or down (empties it), as the next step (`Asked::moves_field`): a form of this thing that moves an amount into or
+ * out of `node` (itself, or the thing an argument names, as this act gives it or the form selects one of its kind), or
+ * sets its own field by a step that way; else a form of `node` itself, said with the thing it is done on. Never the
+ * form asked; only forms an actor starts. Null: no act here does.
+ */
+function movesField(at, a, node, field, up) {
+  const kind = a.node(node)?.kind;
+  const end = (e, me, f) => {
+    if (e === 'this') return me;
+    const arg = e && typeof e === 'object' && typeof e.arg === 'string' ? e.arg : null;
+    if (arg === null) return undefined;
+    if (at.args && arg in at.args) return at.args[arg];
+    const sel = f.takes?.[arg]?.select;
+    return kind !== undefined && sel?.kind === kind ? node : undefined;
+  };
+  const moves = (f, me) => (Array.isArray(f.effects) ? f.effects : []).some((e) => {
+    if (e?.change === 'transfer') {
+      const from = e.field, into = e.into_field ?? from;
+      return (up ? into : from) === field && end(up ? e.into : e.from, me, f) === node;
+    }
+    return e?.change === 'set' && me === node && e.field === field && Number.isInteger(e.by) && e.by !== 0 && (e.by > 0) === up;
+  });
+  const offered = (entry, me, own) => Object.keys(entry?.forms ?? {}).sort()
+    .find((name) => !(own && name === at.form) && entry.forms[name]?.starts === 'act' && moves(entry.forms[name], me));
+  const own = offered(at.entry, at.this, true);
+  if (own) return own;
+  if (node === at.this || kind === undefined) return null;
+  const other = offered((at.kinds ?? {})[kind], node, false);
+  return other ? `${other} on ${said(node)}` : null;
+}
+
 /** R2's fix as the next step: the form, with the arguments it names or needs, or a hand or walk step (`Asked::next`). */
 function next(fix, at, a) {
   if (!fix || typeof fix !== 'object') return null;
@@ -169,6 +202,18 @@ function needWords(v, at, a, d) {
       return `${what} takes ${takes}; you have ${hands && hands[0] > 0 ? hands[0] : 'none'}`;
     }
     case 'hand_not_empty': return 'your hands must be empty';
+    // soulsimulation/soulsimulation#8531: an amount the act moves: what the thing has, or has room for, what the act
+    // asks, and the act that refills or empties it (the next step) when one here does, else that none does
+    case 'not_enough':
+    case 'no_room': {
+      const n = get('node');
+      if (n === undefined) { const s = d !== undefined && d !== null ? said(d) : ''; return s ? `${spaced(reason)}: ${s}` : v.need === undefined || v.need === null ? `the form: ${spaced(reason)}` : spaced(reason); }
+      const whose = a.isThis(n) ? 'its' : `${said(n)}'s`, field = text(get('field')), up = reason === 'not_enough';
+      at.way.step = movesField(at, a, n, field, up);
+      const out = up ? `${whose} ${spaced(field)} is ${text(get('has'))}; the act takes ${text(get('amount'))}`
+        : `${whose} ${spaced(field)} has room for ${text(get('room'))}; the act puts in ${text(get('amount'))}`;
+      return at.way.step ? out : `${out}, and no act here ${up ? 'refills' : 'empties'} it`;
+    }
     default: {
       const what = spaced(reason), s = d !== undefined && d !== null ? said(d) : '';
       if (s) return `${what}: ${s}`;
@@ -184,14 +229,15 @@ export function refusalWords(v, at = {}) {
   if (MOVES[reason] && (v.detail === undefined || v.detail === null)) return MOVES[reason];
   const d = v?.detail ?? undefined, a = asked(at);
   const ownSlot = reason === 'slot_taken' && a.isAmong(a.ends(d?.node, 'slots', text(d?.slot)));
-  let out = needWords(v, { ...at, ownSlot }, a, d);
+  const way = { step: null };
+  let out = needWords(v, { ...at, ownSlot, way }, a, d);
   // The kind's own words for the need (its `says`, from the entry's `text`); not said of a link that ends nowhere.
   const need = at.need && typeof at.need === 'object' ? at.need : null;
   if (typeof v?.says === 'string' && !(reason === 'not_linked' && need?.need === 'state')) {
     const t = at.entry?.text?.[v.says];
     out += `: ${typeof t === 'string' ? t : v.says}`;
   }
-  const step = ownSlot ? null : next(v?.fix, at, a);
+  const step = ownSlot ? null : way.step ?? next(v?.fix, at, a);
   if (step) out += `; next: ${step}`;
   // The world's own change after the words (`with_wait`): one `next:`, last, the fix's step and then the wait.
   const when = reason === 'field_differs' ? changesSaid(text(d?.field) || 'state', d?.changes) : null;

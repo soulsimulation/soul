@@ -13,7 +13,7 @@ import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
 import { metresFrom } from './reads.mjs';
-import { activityTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry } from './refusal.mjs';
+import { activityTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -42,6 +42,9 @@ export function suggestionFor(r) {
   // soulsimulation#8277: refused for naming no thing: the act on one, never nothing
   const named = namedTry(r, { nearest: nearestOffering });
   if (named !== undefined) return named;
+  // soulsimulation#8531: the thing is gone since it was seen: the same act on the nearest that offers it, or a find
+  const gone = goneTry(r, { nearest: nearestOffering });
+  if (gone !== undefined) return gone;
   if (!ID.test(target)) return null;
   const t = thingOf(target);
   if (!t.ok) return null;
