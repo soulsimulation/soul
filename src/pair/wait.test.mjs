@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PAIR_ANSWER_MOST, WHERE_WITHIN_MS, pairAnswer, startedAnswer } from '../cli/souls.mjs';
+import { DEFAULT_PKG } from '../daemon/client.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 
@@ -26,7 +27,10 @@ after(async () => {
 });
 const grant = `soul-${'ab'.repeat(16)}-0`, id = `s_${'ab'.repeat(16)}-0`;
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
-const library = !!process.env.SOULS_REPLICA_PKG;
+// The library the client loads: SOULS_REPLICA_PKG, else the checkout's kit (DEFAULT_PKG), as the client itself chooses. A
+// kit fetched by an earlier `npm run check` is found with no SOULS_REPLICA_PKG set, so whether it is there decides, not the env.
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+const library = existsSync(join(PKG, 'replica.js'));
 
 /**
  * A directory whose polls answer `state.answer` ('pending', 'approved' or a refusal) and hand the token over once
@@ -65,7 +69,7 @@ async function directory() {
 
 /** The CLI from `cwd`: `p`, and `done`, its JSON lines, stderr, exit code and signal. */
 function cli(home, args, { cwd = dir, env = {} } = {}) {
-  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, ...(library ? { SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG } : {}), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.on('data', (d) => { err += d; });
