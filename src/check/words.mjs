@@ -59,6 +59,16 @@ function asked(at) {
 function next(fix, at, a) {
   if (!fix || typeof fix !== 'object') return null;
   if (typeof fix.form === 'string') {
+    // #8532: a fix another Soul's role starts, one on another thing, one taken more than once or that needs a step first
+    if (typeof fix.by === 'string') return `wait for its ${spaced(fix.by)} to ${fix.form}, then ask again`;
+    const on = typeof fix.this === 'string' && fix.this !== at.this ? ` on ${short(fix.this)}` : '';
+    if (on || fix.times > 1 || fix.again || fix.first) {
+      let s = on ? `${fix.form}${on}` : next({ form: fix.form, args: fix.args, takes: fix.takes }, at, a);
+      if (fix.times > 1) s += `, ${fix.times} times`;
+      else if (fix.again) s += ', then ask again';
+      if (fix.first?.said) s += ` (not yet: ${fix.first.said}${fix.first.next ? `; first ${fix.first.next}` : ''})`;
+      return s;
+    }
     const other = Object.entries(fix.args ?? {}).filter(([k, v]) => JSON.stringify(at.args?.[k]) !== JSON.stringify(v)).map(([k, v]) => `${k} ${a.arg(v)}`);
     if (other.length) return `${fix.form} with ${listed(other)}`;
     const takes = (Array.isArray(fix.takes) ? fix.takes : []).filter((t) => typeof t === 'string').map(spaced);
@@ -193,6 +203,8 @@ export function refusalWords(v, at = {}) {
   }
   const step = ownSlot ? null : next(v?.fix, at, a);
   if (step) out += `; next: ${step}`;
+  // #8532: no form of any kind held sets it, so it stays so: the act cannot be done on this thing
+  else if (v?.final === true) out += '; nothing any act does makes it so: it cannot be done on this one; next: use another one';
   // The world's own change after the words (`with_wait`): one `next:`, last, the fix's step and then the wait.
   const when = reason === 'field_differs' ? changesSaid(text(d?.field) || 'state', d?.changes) : null;
   if (!when) return out;

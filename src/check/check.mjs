@@ -13,6 +13,7 @@
 //   which thing it means. A bare verb names no form and is never checked.
 
 import { deferred } from './changes.mjs';
+import { stateFix } from './state-fix.mjs';
 import { refusalWords, worded } from './words.mjs';
 
 /** The declared bound: a copy confirmed current longer ago than this is not used to refuse. */
@@ -79,6 +80,11 @@ export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unse
   // #8435: a no in the world's words, worked out here, where the kind, its refused need and the copy are known. The
   // other body whose hand holds the thing a `take` fix names (`holderOf`, from the copy) is named, and no take is.
   const entry = kinds[node.kind];
+  // #8532: a state no form of R2's choosing sets now: the form that sets it, with what it needs first, or that none does.
+  if (v.verdict === 'no' && v.reason === 'field_differs' && !v.fix) {
+    const s = stateFix(decide, v, c, { kinds, state, asker });
+    if (s?.final) v.final = true; else if (s) v.fix = s;
+  }
   const holder = v.verdict === 'no' && typeof v.fix?.thing === 'string' ? holderOf(v.fix.thing) : null;
   if (v.verdict === 'no') v.words = refusalWords(v, { this: c.this, form: c.form, args: c.args, need: Number.isInteger(v.need) ? entry.forms?.[c.form]?.needs?.[v.need] : undefined, entry, state, kinds, holder });
   return v;
@@ -104,7 +110,7 @@ export function sift(candidates, verdicts, current) {
     const v = verdicts[k];
     if (current && v?.verdict === 'no') {
       const { detail, facts } = worded(v, { form: c.form, args: c.args });
-      dropped.push({ verb: c.verb, this: c.this, form: c.form, reason: v.reason, detail, ...(facts ? { facts } : {}), fix: v.fix ?? null });
+      dropped.push({ verb: c.verb, this: c.this, form: c.form, reason: v.reason, detail, ...(facts ? { facts } : {}), fix: v.fix ?? null, ...(v.final ? { final: true } : {}) });
     } else keep.push(c);
   });
   return { keep, dropped };

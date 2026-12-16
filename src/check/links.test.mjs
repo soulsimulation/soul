@@ -52,7 +52,9 @@ function worldState(kind, { fields = {}, links = {}, away = [] } = {}) {
   return { actor: id(BODY), nodes: { [id(THING)]: { kind, fields, links: all }, ...Object.fromEntries([1, 2, 3, 4].map((n) => [id(n), body(n)])) } };
 }
 
-const tell = (v) => [v.verdict, v.reason ?? null, v.fix ?? null, v.detail?.already ?? null];
+// #8532: where R2 names no fix, the client reads one from the forms (`from: 'forms'`: another Soul's role, say); R2's
+// own answer is the world's.
+const tell = (v) => [v.verdict, v.reason ?? null, v.fix?.from === 'forms' ? null : v.fix ?? null, v.detail?.already ?? null];
 
 test('#8259: a thing\'s links in the copy are its entry\'s, by type, with this Soul\'s body as itself, and none stated empty', { skip: !kinds['eden:piano'] }, () => {
   const s = stateOf(copyOf('eden:piano', { links: { player: [2] } }), kinds, ME);
