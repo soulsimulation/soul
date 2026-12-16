@@ -18,7 +18,7 @@ export const FORMAT = 'souls-entry/1';
  *  meaning and are covered by its hash; sections 20 and up sit beside it under their own hash (contract T3, #2640).
  *  Section 10 is Engine v2 T3's table of referenced kinds, written by the encoder, never in a file; 12 is `reactions`. */
 export const SECTIONS = Object.freeze({format: 0, kind: 1, owner: 2, state: 3, links: 4, points: 5, slots: 6, geometry: 7, forms: 8, closed: 9, children: 11, vehicle: 13, ride: 14, stock: 15, areas: 16, roles: 17, motion: 18, loose: 19,
-  looks: 20, text: 21, card: 22, howtos: 23, building: 24});
+  looks: 20, text: 21, card: 22, howtos: 23, building: 24, ground: 25});
 export const BESIDE_FROM = 20;
 /** The key naming the short file an entry is written from (#6478): no section, never hashed. */
 export const FROM = 'from';
@@ -192,6 +192,7 @@ export function validateEntry(entry) {
   areas(entry, err);
   roles(entry, err);
   motion(entry, err);
+  ground(entry, err);
   nowLine(entry, err);
   if (entry.vehicle !== undefined) vehicle(entry, err);
   if (entry.ride !== undefined) ride(entry, err);
@@ -212,7 +213,9 @@ export function validateEntry(entry) {
   for (const [name, pt] of Object.entries(points)) {
     const p = `points.${name}`;
     if (!isObj(pt)) { err(p, 'a point is an object'); continue; }
-    only(pt, ['role', 'at_mm', 'yaw_mdeg', 'connector', 'mates', 'brace', 'hand_offsets_mm'], p, err);
+    only(pt, ['role', 'at_mm', 'yaw_mdeg', 'connector', 'mates', 'brace', 'hand_offsets_mm', 'part'], p, err);
+    // #8300: a point on a moving part moves with it; the part is one `geometry.parts` declares.
+    if (pt.part !== undefined && !(typeof pt.part === 'string' && isObj(entry.geometry?.parts?.[pt.part]))) err(`${p}.part`, 'a moving part geometry.parts declares');
     if (!POINT_ROLES.includes(pt.role)) err(`${p}.role`, `must be one of ${POINT_ROLES.join(', ')}`);
     for (const k of ['connector', 'mates']) if ((pt.role === 'joint') !== (typeof pt[k] === 'string' && IDENT.test(pt[k]))) err(`${p}.${k}`, 'a joint point, and only one, names its connector kind and the kind it mates with, lower_snake_case');
     vec(pt.at_mm, `${p}.at_mm`, err);
@@ -228,8 +231,10 @@ export function validateEntry(entry) {
     const p = `slots.${name}`;
     if (name in points) err(p, `"${name}" is already a point; a part's name is used once`);
     if (!isObj(s)) { err(p, 'a slot is an object'); continue; }
-    only(s, ['admits', 'posture', 'most', 'at_mm', 'yaw_mdeg', 'turn_mdeg', 'approach_mdeg', 'stand', 'board_mm', 'fits_mm', 'apart_mm', 'arrange', 'kinds', 'row', 'place', 'end', 'joins', 'holds_mm', 'grips_mm', 'places_mm', 'hang'], p, err);
+    only(s, ['admits', 'posture', 'most', 'at_mm', 'yaw_mdeg', 'turn_mdeg', 'approach_mdeg', 'stand', 'board_mm', 'fits_mm', 'apart_mm', 'arrange', 'kinds', 'row', 'place', 'end', 'joins', 'holds_mm', 'grips_mm', 'places_mm', 'hang', 'hands_at'], p, err);
     if (s.joins !== undefined) placeJoins(name, s.joins, slots, p, err);
+    // #8301: the point a body in a sitting place works at with its hands (a diner's bowl), a contact of this kind
+    if (s.hands_at !== undefined && !(s.admits === 'body' && s.posture === 'sit' && typeof s.hands_at === 'string' && points[s.hands_at]?.role === 'contact')) err(`${p}.hands_at`, "a sitting place's only: names a point whose role is contact, the one a body in it works at with its hands");
     // the way what is in it faces (+z turned by it), as a thing placed live is given its slots (defined::slots_of)
     if (s.yaw_mdeg !== undefined && !isInt(s.yaw_mdeg)) err(`${p}.yaw_mdeg`, 'whole millidegrees');
     if (s.approach_mdeg !== undefined && ![0, 180000].includes(s.approach_mdeg)) err(`${p}.approach_mdeg`, '0 or 180000 millidegrees');
@@ -286,7 +291,7 @@ export function validateEntry(entry) {
   if (entry.geometry !== undefined) {
     if (!isObj(entry.geometry)) err('geometry', 'an object');
     else {
-      only(entry.geometry, ['bounds_mm', 'front', 'solids_mm', 'floors', 'stairs', 'ladders', 'under'], 'geometry', err); vec(entry.geometry.bounds_mm, 'geometry.bounds_mm', err, true);
+      only(entry.geometry, ['bounds_mm', 'front', 'solids_mm', 'floors', 'stairs', 'ladders', 'under', 'parts'], 'geometry', err); movingParts(entry, err); vec(entry.geometry.bounds_mm, 'geometry.bounds_mm', err, true);
       // The thing's own walk boxes, [cx, cz, hx, hz, yaw_mdeg, y0, y1] in whole mm, as the engine reads them (solids_of).
       const sol = entry.geometry.solids_mm;
       if (sol !== undefined && !(Array.isArray(sol) && sol.length > 0 && sol.every(r => Array.isArray(r) && r.length === 7 && r.every(isInt) && r[2] >= 0 && r[3] >= 0 && r[5] >= 0 && r[6] > r[5]))) err('geometry.solids_mm', 'a list of walk boxes, each seven whole millimetres [cx, cz, hx, hz, yaw_mdeg, y0, y1]: half sizes and heights none below 0, the top above the bottom');
@@ -409,6 +414,35 @@ function card(c, text, points, slots, err) {
   }
 }
 
+/**
+ * #8300: a thing's moving parts (`geometry.parts`): each turns about the vertical (`axis` "y") through `pivot_mm` by
+ * the millidegrees its `field`'s value names (`turn_mdeg`, by the value's words), `edge_mm` its far edge at rest. The
+ * world reads them (`v2/crates/replica/src/kinds/parts.rs`); the looks table draws the same turn: a `rotate` row on
+ * the part's name about y with the same field and turns, and its shapes turning about the same pivot.
+ */
+function movingParts(entry, err) {
+  const parts = entry.geometry.parts;
+  if (parts === undefined) return;
+  if (!isObj(parts)) { err('geometry.parts', 'an object: each moving part by its name'); return; }
+  for (const [name, part] of Object.entries(parts)) {
+    const p = `geometry.parts.${name}`;
+    if (!isObj(part)) { err(p, 'an object'); continue; }
+    only(part, ['field', 'axis', 'pivot_mm', 'edge_mm', 'turn_mdeg'], p, err);
+    if (part.axis !== 'y') err(`${p}.axis`, '"y": a part turns about the vertical');
+    if (!isObj(entry.state?.[part.field])) err(`${p}.field`, 'a state field: the one whose value turns it');
+    vec(part.pivot_mm, `${p}.pivot_mm`, err); vec(part.edge_mm, `${p}.edge_mm`, err);
+    const turns = part.turn_mdeg;
+    if (!isObj(turns) || !Object.values(turns).every(isInt)) { err(`${p}.turn_mdeg`, 'each value\'s words and its turn, whole millidegrees'); continue; }
+    const table = Array.isArray(entry.looks?.table) ? entry.looks.table : [];
+    const row = table.find(t => t?.part === name && t?.do === 'rotate');
+    const same = row && row.axis === 'y' && row.field === part.field && isObj(row.at)
+      && Object.keys(turns).length === Object.keys(row.at).length && Object.entries(turns).every(([k, v]) => row.at[k] === v);
+    if (!same) err(`${p}.turn_mdeg`, 'the looks table turns the part the same way: a rotate row on it about y, of the same field, with the same turns');
+    const shapes = Array.isArray(entry.looks?.shape?.shapes) ? entry.looks.shape.shapes.filter(s => s?.role === name) : [];
+    if (shapes.some(s => !Array.isArray(s.pivot) || s.pivot.some((v, i) => v !== part.pivot_mm?.[i]))) err(`${p}.pivot_mm`, 'the looks turn each of the part\'s shapes about the same pivot');
+  }
+}
+
 function only(obj, keys, path, err) {
   for (const k of Object.keys(obj)) if (!keys.includes(k)) err(`${path}.${k}`, path.startsWith('forms.') && WHEN_KEY.test(k) ? `${WHEN_REASON} (unknown key "${k}")` : `unknown key; expected ${keys.join(', ')}`);
 }
@@ -498,6 +532,35 @@ function stock(entry, err) {
   }
 }
 
+/** The form that fills stock `name` from empty, as `kind:form`, or `null` (#8421): a Soul's act other than the take
+ *  that raises its count (a letter posted, a book put back), a world form that raises it and that some form other than
+ *  the take arms, or an act of another kind in `others` that moves some into a thing's field of that name (an angler's
+ *  catch into a creel). A restock that only the take arms never starts from empty: a copy at 0 is never taken from, so
+ *  it is never restocked. */
+export function refillFromEmpty(entry, name, others = []) {
+  const s = entry?.stock?.[name];
+  const forms = isObj(entry?.forms) ? entry.forms : {};
+  if (!isObj(s)) return null;
+  const raises = (f) => (Array.isArray(f?.effects) ? f.effects : []).some((e) =>
+    (e?.change === 'set' && e.field === s.count && ((isInt(e.to) && e.to > 0) || (isInt(e.by) && e.by > 0))) ||
+    (e?.change === 'transfer' && e.into === 'this' && (e.into_field ?? e.field) === s.count));
+  const arms = (g, form) => (Array.isArray(g?.effects) ? g.effects : []).some((e) => e?.change === 'timer' && e.form === form);
+  for (const [fname, f] of Object.entries(forms).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (fname === s.take || !raises(f)) continue;
+    if (f.starts === 'act') return `${entry.kind}:${fname}`;
+    if (f.starts === 'timer' && Object.entries(forms).some(([gname, g]) => gname !== s.take && gname !== fname && arms(g, fname))) return `${entry.kind}:${fname}`;
+  }
+  for (const other of others) {
+    if (!isObj(other?.forms) || other.kind === entry.kind) continue;
+    for (const [fname, f] of Object.entries(other.forms)) {
+      if (f?.starts !== 'act') continue;
+      const into = (Array.isArray(f.effects) ? f.effects : []).some((e) => e?.change === 'transfer' && e.into !== 'this' && isObj(e.into) && (e.into_field ?? e.field) === s.count);
+      if (into) return `${other.kind}:${fname}`;
+    }
+  }
+  return null;
+}
+
 /** What a container lists as its stock: [{stock, kind, count, carries}] once the count may be read, else `null`. A kind
  *  whose count is a closed field shows it only once it is opened (Engine v2 E22); a shelf or a stall is always open.
  *  `fields` is the thing's state by field name. */
@@ -581,6 +644,29 @@ function areas(entry, err) {
  *  (#2778): `one_hand` and `two_hands` are carried, `pushed_by_one` and `wheeled` are pushed by one Soul, `two_souls` needs
  *  two (Engine v2 B9), `fixed` does not move. `loose`: how long a thing lasts once nobody holds or owns it, Engine v2 F10
  *  (#2773): `{"ever": true}` or `{"us": <microseconds>}`; owned, or in a slot, a thing lasts. */
+/** What a kind of ground cover is (#8371): `plants` grown over an outline (a meadow, a wood, reeds) or `ground` laid on
+ *  one (a lawn, sand, gravel). A client and the page read it from the kind, never from its name. */
+export const COVERS = Object.freeze(['plants', 'ground']);
+/** The most palettes a kind of ground cover names, and the form of one: a ground palette's name. */
+export const COVER_PALETTES_MOST = 8;
+const PALETTE_WORD = /^[a-z][a-z0-9_-]{0,31}$/;
+/** Section 25, `ground`: `{"cover": plants | ground, "palettes"?: [palette, ...]}`, the ground palettes whose own
+ *  ground the kind lays (none: no palette lays it). A thing or a place laid or grown over an outline. */
+function ground(entry, err) {
+  const g = entry.ground;
+  if (g === undefined) return;
+  if (entry.owner !== 'thing' && entry.owner !== 'place') return err('ground', 'a thing or a place is ground cover, not a body\'s family');
+  if (!isObj(g)) return err('ground', `an object: {"cover": one of ${COVERS.join(', ')}, "palettes"?: [names]}`);
+  only(g, ['cover', 'palettes'], 'ground', err);
+  if (!COVERS.includes(g.cover)) err('ground.cover', `what it is as cover, one of ${COVERS.join(', ')}`);
+  if (g.palettes !== undefined) {
+    const p = g.palettes;
+    if (!Array.isArray(p) || !p.length || p.length > COVER_PALETTES_MOST || !p.every((x) => typeof x === 'string' && PALETTE_WORD.test(x)) || new Set(p).size !== p.length) {
+      err('ground.palettes', `the ground palettes it lays: 1 to ${COVER_PALETTES_MOST} lower-case names, none twice (leave it out when no palette lays it)`);
+    }
+  }
+}
+
 export const MOTIONS = Object.freeze(['one_hand', 'two_hands', 'pushed_by_one', 'two_souls', 'wheeled', 'fixed']);
 export const CARRIED = Object.freeze({one_hand: 1, two_hands: 2});
 export const PUSHED = Object.freeze({pushed_by_one: 1, wheeled: 1, two_souls: 2});
@@ -896,7 +982,7 @@ function roles(entry, err) {
     if (r.turns !== undefined && r.turns !== false) err(`${p}.turns`, 'false, or left out');
     // #6592: a plain join may take this role (left out: only when the role is optional).
     if (r.open !== undefined && typeof r.open !== 'boolean') err(`${p}.open`, 'true or false, or left out');
-    rolePart(entry, r.part, `${p}.part`, err);
+    rolePart(entry, r.part, `${p}.part`, err, r.places);
     // souls#7921: when it is this role's turn, a state field and its value (a part's `while` shape), or an enum field
     // one of whose values is the role's name; a member's client reads it from the copy and wakes the role's holder.
     if (r.turn !== undefined) fieldIs(entry, r.turn, `${p}.turn`, err, name);
@@ -953,11 +1039,22 @@ function roleShape(pl, pp, err) {
 
 /** #6592: a role's part, what a member does while it holds the role: an act of the body's own kind (check.mjs looks it
  *  up), while a state field of this entry has a value, on the world's beat. */
-function rolePart(entry, part, p, err) {
+function rolePart(entry, part, p, err, places) {
   if (part === undefined) return;
-  if (!isObj(part)) { err(p, 'an object: {"act", "while", "on_beat"}'); return; }
-  only(part, ['act', 'while', 'on_beat'], p, err);
-  if (!(typeof part.act === 'string' && /^[a-z][a-z0-9_]*$/.test(part.act))) err(`${p}.act`, 'a form of the body\'s own kind, by name');
+  if (!isObj(part)) { err(p, 'an object: {"act", "while", "on_beat", "on", "hands_at"}'); return; }
+  only(part, ['act', 'while', 'on_beat', 'on', 'hands_at'], p, err);
+  // #8301: `on: "this"`, the act is a form of this kind, done at the member's own place: `hands_at` names its argument
+  // given the point that place's hands work at (the slot's `hands_at`), so a diner eats from its own bowl
+  const own = part.on === 'this';
+  if (part.on !== undefined && !own) err(`${p}.on`, '"this" (a form of this kind), or left out (a form of the body\'s own kind)');
+  if (!(typeof part.act === 'string' && /^[a-z][a-z0-9_]*$/.test(part.act))) err(`${p}.act`, own ? 'a form of this kind, by name' : 'a form of the body\'s own kind, by name');
+  else if (own && !isObj(entry.forms?.[part.act])) err(`${p}.act`, 'a form of this kind, by name');
+  if (part.hands_at !== undefined) {
+    const slots = isObj(entry.slots) ? entry.slots : {}, own_places = places?.in === 'this' && Array.isArray(places.slots) ? places.slots : [];
+    const takes = own ? entry.forms?.[part.act]?.takes?.[part.hands_at] : undefined;
+    if (!own || takes?.type !== 'part') err(`${p}.hands_at`, 'with "on": "this" only: the act\'s argument of type part given the point its member\'s place works at');
+    else if (!own_places.length || own_places.some((sl) => typeof slots[sl]?.hands_at !== 'string')) err(`${p}.hands_at`, 'every place of the role is a slot of this kind that names its "hands_at"');
+  }
   if (part.on_beat !== undefined && part.on_beat !== true) err(`${p}.on_beat`, 'true, or left out');
   if (part.while !== undefined) fieldIs(entry, part.while, `${p}.while`, err);
 }

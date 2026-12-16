@@ -13,9 +13,10 @@
 // into the place); a role near the activity with no posture and no slots stays where it is: link and unlink alone. A role standing on open ground near the activity (`in: "here"` with `slots`) gets its places and
 // stands and no form: it is joined through the activity's offer and accept. A role's `join` and `leave` add needs, steps and effects after the written ones and name their
 // events. `howto` writes the role's how-to line; `card`, `category` and `synonyms` the card. Everything else in the
-// entry (state, geometry, extra points, extra forms, looks, text) is carried as written. The cases: per role (casesOf),
+// entry (state, geometry, extra points, extra slots (a place a thing rests in, #8301's bread), extra forms, looks, text) is carried as written. The cases: per role (casesOf),
 // and for each form the file adds, every need met, each need unmet and done (ownFormCases, #7244); a form it cannot
-// write them for is named under `cases_not_written` with why, and one with rule cases in another file is left to them.
+// write them for is named under `cases_not_written` with why, and one whose every-need-met and effect cases another file
+// gives is left to them.
 //
 // --check: an entry written by this tool (first key "from") must equal the expansion byte for byte. A hand-written
 // entry of the same kind (the four the short files were made from) must equal it apart from form names and key order:
@@ -35,7 +36,7 @@ export const ACTIVITIES_DIR = join(ROOT, 'content/activities');
 export const KINDS_DIR = join(ROOT, 'content/kinds');
 export const CASES_DIR = join(ROOT, 'packages/form-rules/cases');
 
-const TOP = ['format', 'kind', 'owner', 'card', 'category', 'synonyms', 'state', 'points', 'geometry', 'roles', 'forms', 'motion', 'loose', 'looks', 'text'];
+const TOP = ['format', 'kind', 'owner', 'card', 'category', 'synonyms', 'state', 'points', 'slots', 'geometry', 'roles', 'forms', 'motion', 'loose', 'looks', 'text'];
 /** A role's keys carried into the entry as written (format.mjs `roles` checks them). */
 const CARRIED = ['need', 'least', 'turns', 'open', 'part', 'turn', 'leads', 'move', 'on_beat', 'follows'];
 const ROLE = [...CARRIED, 'most', 'places', 'join', 'leave', 'howto'];
@@ -62,6 +63,14 @@ export function shortErrors(s) {
   if (!(typeof s.category === 'string' && NAME.test(s.category))) err('category', 'the card\'s category, one word of lower-case letters and "_"');
   if (s.synonyms !== undefined && !(Array.isArray(s.synonyms) && s.synonyms.every((w) => typeof w === 'string' && NAME.test(w)))) err('synonyms', 'a list of words of lower-case letters and "_", or left out');
   if (!isObj(s.geometry)) err('geometry', 'the entry\'s geometry, as written in an entry');
+  // #8301: a short file's own slots come after the roles' places and never stand in for one of them
+  if (s.slots !== undefined) {
+    if (!isObj(s.slots)) err('slots', 'an object: each place of the thing\'s own that no role takes, by its name');
+    else {
+      const placed = new Set(Object.values(isObj(s.roles) ? s.roles : {}).flatMap((r) => (isObj(r?.places?.slots) ? Object.keys(r.places.slots) : [])));
+      for (const k of Object.keys(s.slots)) if (placed.has(k)) err(`slots.${k}`, 'a role\'s place has this name already; name it apart');
+    }
+  }
   if (!isObj(s.roles) || !Object.keys(s.roles).some((r) => !NOT_ROLES.includes(r))) { err('roles', 'an object of at least one role'); return errors; }
   const verbs = new Set();
   const anyShape = Object.entries(s.roles).some(([n, r]) => !NOT_ROLES.includes(n) && r?.places?.shape !== undefined);
@@ -80,9 +89,10 @@ export function shortErrors(s) {
         const sp = `${p}.places.slots.${slot}`;
         if (!NAME.test(slot)) err(sp, 'a slot\'s name is lower-case letters, digits and "_"');
         if (!isObj(d)) { err(sp, 'an object: {"at_mm", "stand", "yaw_mdeg"}'); continue; }
-        only(d, ['at_mm', 'stand', 'yaw_mdeg', ...(sits ? ['stand_mm'] : [])], sp, err);
+        only(d, ['at_mm', 'stand', 'yaw_mdeg', ...(sits ? ['stand_mm', 'hands_at'] : [])], sp, err);
         if (!(Array.isArray(d.at_mm) && d.at_mm.length === 3 && d.at_mm.every(isInt))) err(`${sp}.at_mm`, 'where the slot is, [x, y, z] whole millimetres');
-        // #8301: a seat of the activity's own is got onto from its stand point, which stands apart from it on the floor.
+        // #8301: a seat of the activity's own is got onto from its stand point, which stands apart from it on the floor;
+        // `hands_at` names the contact its member's hands work at (a diner's bowl), checked by the entry format
         if (sits && !(Array.isArray(d.stand_mm) && d.stand_mm.length === 3 && d.stand_mm.every(isInt) && d.stand_mm[1] === 0)) err(`${sp}.stand_mm`, 'where a body stands to sit on the seat, [x, 0, z] whole millimetres on the floor');
         if (d.stand !== undefined && !(typeof d.stand === 'string' && NAME.test(d.stand))) err(`${sp}.stand`, 'the stand point\'s name, or left out for "by_<slot>"');
       }
@@ -166,7 +176,7 @@ export function expand(s, {from} = {}) {
         const stand = d.stand ?? `by_${slot}`;
         const yaw = d.yaw_mdeg !== undefined && {yaw_mdeg: d.yaw_mdeg};
         points[stand] = {role: 'stand', at_mm: d.stand_mm ?? d.at_mm, ...yaw};
-        slots[slot] = own ? {admits: 'body', posture: 'sit', most: 1, at_mm: d.at_mm, ...yaw, stand} : {admits: 'body', most: 1, at_mm: d.at_mm, stand};
+        slots[slot] = own ? {admits: 'body', posture: 'sit', most: 1, at_mm: d.at_mm, ...yaw, stand, ...(d.hands_at !== undefined && {hands_at: d.hands_at})} : {admits: 'body', most: 1, at_mm: d.at_mm, stand};
       }
       role.places = standing ? {in: 'here', slots: Object.keys(r.places.slots), within_mm: r.places.within_mm} : {in: 'this', slots: Object.keys(r.places.slots), ...(own && {posture: 'sit'})};
     }
@@ -215,7 +225,7 @@ export function expand(s, {from} = {}) {
     ...(s.state !== undefined && {state: s.state}),
     links,
     points: {...points, ...s.points},
-    slots,
+    slots: {...slots, ...s.slots},
     geometry: s.geometry,
     roles: entryRoles,
     forms: {...forms, ...s.forms},
@@ -382,16 +392,18 @@ export function casesOf(entry, {written = new Set()} = {}) {
   return {rules: {format: 'souls-form-cases/1', about, cases: rules}, effects: {format: 'souls-effect-cases/1', about, cases: effects}, skipped: own.skipped};
 }
 
-/** The forms of `kind` that rule cases in `dir` already name, but in the file `mine` (this tool's own). */
+/** The forms of `kind` whose cases other files in `dir` (not `mine`, this tool's own) already give as prove asks for
+ *  them: a rule case where every need is met (verdict yes) and an effect case under `dir/effects` that does the form.
+ *  A form another file names only in passing (a refusal in a theme's file, the meal's `finish` in #8183's) is still
+ *  written here (#8533), so this tool and prove agree. */
 function formsWithCases(dir, kind, mine) {
-  const out = new Set();
-  if (!existsSync(dir)) return out;
-  for (const f of readdirSync(dir).filter((n) => n.endsWith('.json') && n !== mine)) {
-    let file;
-    try { file = JSON.parse(readFileSync(join(dir, f), 'utf8')); } catch { continue; }
-    for (const c of Array.isArray(file?.cases) ? file.cases : []) if (c?.state?.nodes?.[c.act?.this]?.kind === kind) out.add(c.act.form);
-  }
-  return out;
+  const read = (d) => (existsSync(d) ? readdirSync(d).filter((n) => n.endsWith('.json') && n !== mine) : []).flatMap((f) => {
+    try { const file = JSON.parse(readFileSync(join(d, f), 'utf8')); return Array.isArray(file?.cases) ? file.cases : []; } catch { return []; }
+  });
+  const yes = new Set(), done = new Set();
+  for (const c of read(dir)) if (c?.state?.nodes?.[c.act?.this]?.kind === kind && c.expect?.verdict === 'yes') yes.add(c.act.form);
+  for (const c of read(join(dir, 'effects'))) for (const d of Array.isArray(c?.do) ? c.do : []) if (c?.state?.nodes?.[d?.act?.this]?.kind === kind && d.expect?.verdict === 'yes') done.add(d.act.form);
+  return new Set([...yes].filter((f) => done.has(f)));
 }
 
 /** Write a short file's entry under `out` and its cases under `cases`. Refuses to overwrite a hand-written entry. */
