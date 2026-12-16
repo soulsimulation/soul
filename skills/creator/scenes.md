@@ -17,5 +17,6 @@ When: working places in one verb, saving your own, staged hours, events.
   event on the world's calendar there, by its notice board, for everyone; `whatson` lists it. HH:MM: its next, world
   time. With `--place <thing id>` it is tied to that thing (a party's table): when its time ends, the world ends what
   is held there, and its guests stand and are told why. A thing only: tied to a room or the ground, it ends nothing.
+  `event <thing id> ...` for a thing a Soul joins (a table with seats, a dance floor) is the same as `--place` it.
 - `node ~/.souls/soul.mjs god announce <id> '<words>'`, or `place ... --announce '<words>'`: the same at the thing,
   from now (`--for` too); with `place`, one edit.

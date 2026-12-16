@@ -219,7 +219,7 @@ test('soulsimulation/soulsimulation#8452: pending names a talk starting soon at 
   assert.ok(at >= start && at - start < 15_000_000, `woken at world ${at}, its start ${start}`);
 });
 
-test('soulsimulation/soulsimulation#8522: after an event ends, whatson and look say it ended, with its title and time, and offer nothing at its place as its', async () => {
+test('soulsimulation/soulsimulation#8522, #8543: an event posted at a table ends there: its member is told and let out, and whatson and look say it ended, with its title and time, and offer nothing at its place as its', async () => {
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
   const placed = cli(GOD, godHome, ['place', 'eden:chess_table', '--in', ground.id, '--at', '8,0,2', '--title', 'Late table']);
   assert.equal(placed.ok, true, JSON.stringify(placed));
@@ -229,9 +229,23 @@ test('soulsimulation/soulsimulation#8522: after an event ends, whatson and look 
   // the places earlier tests left this Soul at are left first: `to_join` lists nothing while it holds one
   for (const id of new Set(cli(SOULS, soulHome, ['whatson']).on.filter((x) => x.joined).map((x) => x.placeId))) assert.equal(cli(SOULS, soulHome, ['leave', id]).ok, true);
   const { worldUs } = await request(daemons[0].socket, { op: 'status' });
+  // #8543: posted at the table it is linked to it (its place), so the world ends what is held there when its time does
   const posted = cli(GOD, godHome, ['event', table, 'A late game', '--when', `${worldUs + 3_000_000}us`, '--for', '1']);
   assert.equal(posted.ok, true, JSON.stringify(posted));
+  const entry = posted.names['1'];
+  assert.equal(posted.names['2'] !== undefined && posted.chose?.in, ground.id, 'linked to the table, and on the ground beside it');
   assert.equal((await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.title === 'A late game'), 20_000)).join, `join ${table}`, 'on: its join');
+  // The Soul takes a seat at the table while it is on; at its end the world tells it why and lets it out.
+  assert.equal(cli(SOULS, soulHome, ['join', table]).ok, true);
+  const seated = () => cli(GOD, godHome, ['describe']).nodes.some((x) => /body/.test(x.kind) && x.parent === table);
+  await waitFor(seated, 30_000);
+  await request(daemons[0].socket, { op: 'wait', seconds: 0 }); // what came before the end
+  const told = await waitFor(async () => (await request(daemons[0].socket, { op: 'wait', seconds: 2 }, 5000)).events?.find((e) => e.kind === 'activity' && e.what === 'ended' && e.why === 'entry-ended'), 120_000);
+  assert.deepEqual([told.activity, told.event?.id, told.event?.title], [table, entry, 'A late game'], JSON.stringify(told));
+  // let out: up from its seat, and no longer holding its place there (look's line for the table says so)
+  const toldAt = Date.now(), lineAt = (l) => (l.to_join ?? []).find((x) => x.includes(table)) ?? '';
+  await waitFor(() => !seated() && /You are not a member/.test(lineAt(cli(SOULS, soulHome, ['look']))), 10_000);
+  console.log(`let out ${Date.now() - toldAt} ms after the notice`);
   // Once its minute is over: whatson names it under `ended`, with no join, and not under `on`.
   const w = await waitFor(() => { const x = cli(SOULS, soulHome, ['whatson']); return x.ended?.some((e) => e.title === 'A late game') ? x : null; }, 120_000);
   const ended = w.ended.find((e) => e.title === 'A late game');

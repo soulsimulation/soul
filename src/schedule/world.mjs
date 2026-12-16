@@ -202,13 +202,21 @@ const soulName = (rows, soul) => [...rows.values()].find((r) => r.soul === soul 
 export const isPosted = (item) => item.links.poster?.length > 0 || (item.words !== null && item.start !== null);
 
 /**
+ * soulsimulation/soulsimulation#8543: an item's place is its `place` link alone, the one link by which the world ends
+ * what is held there when its time does. Never the node it stands in: an entry inside a table with no link is shown as
+ * at that table, offers its join, and is never ended there. A posted item with no link is an event with no place.
+ */
+export const placeOfItem = (item) => item.links.place?.[0] ?? null;
+
+/**
  * One calendar item as today's row: its title (the Soul's words), where, when in real minutes from `nowMs`, how long,
  * who posted it, how many are coming and whether `me` is. `phase` is `on`, `soon` or `over`; an item never posted is
  * `blank` (a notice nobody has written yet).
  */
 export function calendarRow(item, { rows, me, clock, cal, nowMs }) {
   const posted = isPosted(item);
-  const placeId = item.links.place?.[0] ?? item.parent;
+  // a blank notice is no event: where it is is where it hangs, for `calendar add` to post on
+  const placeId = posted ? placeOfItem(item) : item.links.place?.[0] ?? item.parent;
   const startMs = clock && item.start !== null ? realDeadline(clock, item.start) : null;
   const endMs = clock && item.end !== null ? realDeadline(clock, item.end) : null;
   const phase = !posted ? 'blank' : startMs === null ? 'unknown' : nowMs < startMs ? 'soon' : endMs !== null && nowMs >= endMs ? 'over' : 'on';
@@ -450,7 +458,7 @@ export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => n
  */
 export function comingWakes(items, { rows, me }) {
   return items.filter((i) => isPosted(i) && i.start !== null && i.links.interested?.includes(me)).map((i) => {
-    const placeId = i.links.place?.[0] ?? i.parent, place = placeId ? rows.get(placeId)?.name ?? placeId : null;
+    const placeId = placeOfItem(i), place = placeId ? rows.get(placeId)?.name ?? placeId : null;
     const title = i.words === null ? 'an event (its words withheld)' : `"${i.words}"`;
     const wake = `${title} starts now${place ? ` at ${place}` : ''}, which you said you will come to${placeId ? `; its join: \`join ${placeId}\`` : ''}`;
     // A daemon that was down at the start still wakes within COMING_LATE_MS of it (the event is on); later, it is told as missed.
