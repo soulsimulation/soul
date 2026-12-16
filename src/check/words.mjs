@@ -60,7 +60,7 @@ function asked(at) {
  * it) or down (empties it), as the next step (`Asked::moves_field`): a form of this thing that moves an amount into or
  * out of `node` (itself, or the thing an argument names, as this act gives it or the form selects one of its kind), or
  * sets its own field by a step that way; else a form of `node` itself, said with the thing it is done on. Never the
- * form asked; only forms an actor starts. Null: no act here does.
+ * form asked; only forms an actor starts. Null: none of these does (a third thing is not searched).
  */
 function movesField(at, a, node, field, up) {
   const kind = a.node(node)?.kind;
@@ -77,7 +77,16 @@ function movesField(at, a, node, field, up) {
       const from = e.field, into = e.into_field ?? from;
       return (up ? into : from) === field && end(up ? e.into : e.from, me, f) === node;
     }
-    return e?.change === 'set' && me === node && e.field === field && Number.isInteger(e.by) && e.by !== 0 && (e.by > 0) === up;
+    // a set of the field (by name, or by an argument naming one), on this thing or the thing an argument names: a
+    // step that way (`by`), or a value (`to`): above 0 refills, 0 empties, one an argument gives may do either
+    if (e?.change !== 'set' || e.rate !== undefined) return false;
+    const on = ['of', 'node', 'on'].map((k) => e[k]).find((v) => v !== undefined);
+    const target = on === undefined ? me : end(on, me, f);
+    const named = e.field === field || (e.field && typeof e.field === 'object' && 'arg' in e.field);
+    const way = Number.isInteger(e.by) ? e.by !== 0 && (e.by > 0) === up
+      : Number.isInteger(e.to) ? (up ? e.to > 0 : e.to === 0)
+        : !!(e.to && typeof e.to === 'object' && 'arg' in e.to);
+    return named && way && target === node;
   });
   const offered = (entry, me, own) => Object.keys(entry?.forms ?? {}).sort()
     .find((name) => !(own && name === at.form) && entry.forms[name]?.starts === 'act' && moves(entry.forms[name], me));
@@ -203,7 +212,7 @@ function needWords(v, at, a, d) {
     }
     case 'hand_not_empty': return 'your hands must be empty';
     // soulsimulation/soulsimulation#8531: an amount the act moves: what the thing has, or has room for, what the act
-    // asks, and the act that refills or empties it (the next step) when one here does, else that none does
+    // asks, and the act that refills or empties it (the next step) when one here does
     case 'not_enough':
     case 'no_room': {
       const n = get('node');
@@ -212,7 +221,8 @@ function needWords(v, at, a, d) {
       at.way.step = movesField(at, a, n, field, up);
       const out = up ? `${whose} ${spaced(field)} is ${text(get('has'))}; the act takes ${text(get('amount'))}`
         : `${whose} ${spaced(field)} has room for ${text(get('room'))}; the act puts in ${text(get('amount'))}`;
-      return at.way.step ? out : `${out}, and no act here ${up ? 'refills' : 'empties'} it`;
+      // with none found, nothing more is said: a refill another thing offers (a fire, a tap) is not searched
+      return out;
     }
     default: {
       const what = spaced(reason), s = d !== undefined && d !== null ? said(d) : '';

@@ -76,8 +76,8 @@ export function namedTry(r, { nearest }) {
 }
 
 /**
- * soulsimulation/soulsimulation#8531: the next step after refused act `r` whose thing is gone from the world since it
- * was seen (`thing-missing`: a loaf quartered, then asked to be bitten): the same act on the nearest thing that offers
+ * soulsimulation/soulsimulation#8531: the next step after refused act `r` whose thing is not in the world (`thing-missing`:
+ * gone since it was seen, a loaf quartered then asked to be bitten, or an id that never was): the same act on the nearest thing that offers
  * it (`nearest(word)`: `{act, name}` or null), else a find of it. `undefined`: another refusal.
  */
 export function goneTry(r, { nearest }) {
@@ -85,8 +85,8 @@ export function goneTry(r, { nearest }) {
   const word = String(r.verbs[0] ?? '').replace(/^.*:/, '');
   if (!word) return null;
   const near = nearest(word);
-  if (near) return { act: near.act, name: near.name, checked: 'unknown', why: `the thing ${word} was asked of is gone: the nearest that offers it` };
-  return { command: `find ${word.replace(/_/g, ' ')}`, name: 'find', checked: 'unknown', why: `the thing ${word} was asked of is gone: find another, then act ${word}:<id>` };
+  if (near) return { act: near.act, name: near.name, checked: 'unknown', why: `the thing ${word} was asked of is not in the world: the nearest that offers it` };
+  return { command: `find ${word.replace(/_/g, ' ')}`, name: 'find', checked: 'unknown', why: `the thing ${word} was asked of is not in the world: find one, then act ${word}:<id>` };
 }
 
 /**

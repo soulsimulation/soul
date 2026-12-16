@@ -166,5 +166,11 @@ test('an amount refused says what it holds, what the act asks, and the act that 
   assert.equal(v('p1', 'release', { creel: 'c1' }).words, 'its fish has room for 0; the act puts in 1; next: catch');
   const bored = v('d1', 'bore', { press: 'x1' });
   assert.equal(bored.reason, 'not_enough');
-  assert.equal(bored.words, "x1's cutter uses is 0; the act takes 1, and no act here refills it");
+  assert.equal(bored.words, "x1's cutter uses is 0; the act takes 1", 'none found: no claim that none is offered');
+  // a set to a value, and a set on the thing an argument names, are ways too
+  press.forms.reset = { who: 'anyone', starts: 'act', effects: [{ change: 'set', field: 'cutter_uses', to: 4 }] };
+  assert.equal(v('d1', 'bore', { press: 'x1' }).words, "x1's cutter uses is 0; the act takes 1; next: reset on x1");
+  delete press.forms.reset;
+  panel.forms.fit = { who: 'anyone', starts: 'act', takes: { press: { type: 'thing' } }, effects: [{ change: 'set', of: { arg: 'press' }, field: 'cutter_uses', by: 4 }] };
+  assert.equal(v('d1', 'bore', { press: 'x1' }).words, "x1's cutter uses is 0; the act takes 1; next: fit");
 });
