@@ -82,13 +82,14 @@ test('pair asks and returns at once, nothing running; start waits for the answer
   assert.match((await cli(home, ['look'])).lines[0].say, /waiting for your owner to approve.*BCDF-GHJ1.*`node soul.mjs start`/);
 
   // start waits here for the answer; a pair or a second start meanwhile is refused by name.
-  let pending = true;
-  const waiting = cli(home, ['start', '--within', '30']).then((r) => { pending = false; return r; });
+  let pending = true, ended = null;
+  const waiting = cli(home, ['start', '--within', '30']).then((r) => { pending = false; ended = r; return r; });
   // Busy once start has written its pid into pairing.json (here.mjs `startWait`), not after a fixed sleep: a slow
   // start under a full run's load was still before that write at 700 ms.
   const holder = () => { try { return JSON.parse(readFileSync(join(home, 'pairing.json'), 'utf8')).pid; } catch { return undefined; } };
   while (pending && !Number.isInteger(holder())) await new Promise((ok) => setTimeout(ok, 20));
-  assert.ok(pending, 'start is still waiting for the answer');
+  // A start that ended here says why (a Windows run once saw it end within this wait, its output not kept).
+  assert.ok(pending, `start is still waiting for the answer: ${JSON.stringify({ status: ended?.status, lines: ended?.lines, err: ended?.err?.slice(-800) })}`);
   assert.deepEqual((await cli(home, ['start'])).lines[0].code, 'pairing-busy');
   assert.deepEqual((await cli(home, ['pair', d.url, '--name', 'Fern'])).lines[0].code, 'pairing-busy');
   d.state.answer = 'approved';

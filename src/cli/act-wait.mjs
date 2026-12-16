@@ -106,7 +106,7 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
     // souls#6621: the time left is the world's expected end where it says one (a walk); soulsimulation/soulsimulation
     // #8261: else the length the act's form repeats for (`lasts_s`), never past the deadline. The deadline alone is a
     // limit (a sit's 30 minutes), not its length: an answer gives it only as the latest it ends.
-    const secondsTo = (by) => Math.max(0, Math.round((Date.parse(by) - Date.now()) / 1000));
+    const secondsTo = (by) => Math.max(0, Math.round((Date.parse(by) - now()) / 1000));
     const limit_s = last?.ends_by ? secondsTo(last.ends_by) : last?.left_s;
     const own_s = last?.expected_by ? secondsTo(last.expected_by) : sent.lasts_s !== undefined ? Math.min(sent.lasts_s, limit_s ?? Infinity) : undefined;
     if (early && last?.answer === 'accepted' && (own_s ?? limit_s) > EARLY_OVER_S && polled.listener === true) {

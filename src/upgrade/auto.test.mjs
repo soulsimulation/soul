@@ -334,7 +334,9 @@ test('#6644: a file of the wrong length again and again backs off, doubling, and
   const h = await homeOn1('backoff'), still = async () => ({ ok: true, going: 0 });
   serving = served.v2;
   mode = 'cut';
-  const t1 = Date.now(), one = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still });
+  // The wait is counted from inside the install, a download after t1: measured from its end (t1end) it is never
+  // longer than it was, so the doubled wait is compared with no allowance (a slow Windows runner overran one of 1 s).
+  const t1 = Date.now(), one = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still }), t1end = Date.now();
   assert.deepEqual([one.waiting, one.why, one.tries], [true, 'short', 1], JSON.stringify(one));
   const wait1 = Date.parse(one.retryAt) - t1;
   assert.ok(wait1 > 0, one.retryAt);
@@ -349,7 +351,7 @@ test('#6644: a file of the wrong length again and again backs off, doubling, and
   const t2 = Date.now(), two = await installOnce(h, { to: '1.1.0', version: '1.0.0', ask: still });
   mode = null;
   assert.equal(two.tries, 2);
-  assert.ok(Date.parse(two.retryAt) - t2 >= 2 * wait1 - 1000, `${two.retryAt}: the wait doubled`);
+  assert.ok(Date.parse(two.retryAt) - t2 >= 2 * (Date.parse(one.retryAt) - t1end), `${two.retryAt}: the wait doubled`);
   assert.equal(claimNotice(h), null, 'said once');
   // After the wait, the next check goes on to the lock (held here, so no installer starts).
   assert.equal(takeInstallLock(h), true);
