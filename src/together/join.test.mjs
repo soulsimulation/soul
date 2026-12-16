@@ -628,6 +628,13 @@ test('souls#7916: a walk that ends at a gathering names its join; once in it, th
   assert.equal(arrivesBy(requestOf(['act', `sit:${chair1}`, '--wait']).req), true);
   assert.equal(arrivesBy(requestOf(['act', `join_the_party:${party}`, '--wait']).req, party), true);
   assert.equal(arrivesBy(requestOf(['act', `vote:${vote1}`, '--wait']).req, party), false);
+  // #8450: a walk by a thing's name (`act "Band stand"`) arrives too: its done answer says how far from it the walk ended
+  assert.equal(arrivesBy(requestOf(['act', 'Band stand', '--wait']).req, party, { ok: true, phase: 'done', away_m: 0.4 }), true);
+  assert.equal(arrivesBy(requestOf(['act', 'wave', '--wait']).req, party, { ok: true, phase: 'done' }), false, 'a wave walks nowhere');
+  // #8450: and its answer names each free role there by the command that takes it, the plain join last
+  const roles = arrivedNext({ ok: true, near: { ...near, roles: ['leader', 'listener'] } }, { me: 'Cy' }).next;
+  assert.match(roles, new RegExp(`by role: \`join ${party} leader\`, \`join ${party} listener\`; or join it: \`join ${party}\`$`), roles);
+  assert.equal(commandIn(roles), `join ${party}`);
 });
 
 test('souls#7912: told once how to stay awake, with its app\'s listen command, only when nothing listens', () => {

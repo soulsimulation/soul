@@ -487,6 +487,7 @@ export const FIX = {
   'relation-unknown': 'describe, and name an id it lists with an `at`',
   'place.no-free-slot': 'each slot it tried is held or admits another sort: name one with --slot, give --at to stand it there, or take out what holds one',
   'place.no-room': 'no free spot there on your copy, so nothing was sent: `nearest` is the nearest free spot the finder saw (x, z metres in the world); place there with --at, or name another thing or a larger --dist',
+  'place.blocks-stand': 'every free spot found stands where a Soul stands to take a seat or use a thing (`blocks` names each), so nothing was sent: name another thing, give a larger --dist, or move what is in the way',
   'edit.no-copy': 'the daemon has no copy yet: run status until connected is true',
   'edit.weather-level': 'levels are 0 to 1',
   'edit.weather-ended': 'give --minutes from 5 to 360',
@@ -962,7 +963,13 @@ export function programmeNear(ops, places, world) {
   const space = [...world.space];
   return ops.map((o, i) => {
     if (o.op !== 'place') return o;
-    const { name: _, ...got } = resolve({ op: 'edit', ops: [o] }, { near: o.name === 1 ? places[0] : places[o.name - 2] }, { ...world, space }).ops[0];
+    // soulsimulation#8526: clear of where Souls stand to use what is there (`relationSpots`); none clear refuses the post
+    let placed;
+    try { placed = resolve({ op: 'edit', ops: [o] }, { near: o.name === 1 ? places[0] : places[o.name - 2], dist: EVENT_NEAR_M }, { ...world, space }).ops[0]; } catch (e) {
+      e.message = `${o.fields?.[ENTRY.words]?.words ?? `item ${o.name}`}: ${e.message}${e.code === 'place.blocks-stand' ? '' : '; nothing was posted'}`;
+      throw e;
+    }
+    const { name: _, ...got } = placed;
     // taken: its footprint from its entry's bounds, the longer side both ways (it may be turned), else half a metre; as
     // a thing of its own, since the plan leaves notices out (space.mjs NOT_THINGS) and the world does not
     const b = world.entries?.[o.kind]?.geometry?.bounds_mm, r = Array.isArray(b) ? Math.ceil(Math.max(b[0], b[2]) / 2) : 500;
@@ -2096,7 +2103,7 @@ if (isMain(import.meta.url)) {
       if (s.ok === false) { out(withFix(s)); process.exit(1); }
       try {
         asked.req = { op: 'edit', ops: programmeNear(programmeOps({ ...e.programme, places: found.places, at, into }), found.places, { ...d, space: s.nodes ?? [], entries: kindsIn(join(home, 'kinds')) }) };
-      } catch (err) { out(withFix({ ok: false, code: err.code ?? 'failed', detail: err.message })); process.exit(1); }
+      } catch (err) { out(withFix({ ok: false, code: err.code ?? 'failed', detail: err.message, ...(err.blocks ? { blocks: err.blocks } : {}), ...(err.nearest ? { nearest: err.nearest } : {}) })); process.exit(1); }
     } else if (asked.event) {
       // HH:MM is its next one on the world's published calendar, read from the creator's copy.
       const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });

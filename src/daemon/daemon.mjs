@@ -237,7 +237,7 @@ import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeats
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
-import { calendar, bind as bindCalendar } from './ops-calendar.mjs';
+import { calendar, bind as bindCalendar, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
@@ -3324,8 +3324,8 @@ function dueNow() {
   if (!signedIn || !clockOf(copy)) return scheduleNow();
   // Read once per copy version, and the rows only when this Soul is coming to something (the beat asks every second).
   if (comingRead.version !== copyAt()) {
-    const mine = calendarNow().filter((i) => i.links.interested?.includes(ME));
-    comingRead = { version: copyAt(), wakes: mine.length ? comingWakes(mine, { rows: rowsOf(copy), me: ME }) : [] };
+    const all = calendarNow(), mine = all.filter((i) => i.links.interested?.includes(ME));
+    comingRead = { version: copyAt(), wakes: mine.length ? comingWakes(mine, { rows: rowsOf(copy), me: ME, all }) : [] };
   }
   return comingRead.wakes.length ? [...scheduleNow(), ...comingRead.wakes] : scheduleNow();
 }
@@ -3514,6 +3514,8 @@ function beat() {
   filterWakes(now);
   stateWakes();
   if (signedIn && !syncing && copyVersion !== null && copyAt() !== turnsVersion) turnsSeen();
+  // #8450: an event this Soul said it will come to, or stands at, begun: its join
+  if (signedIn && !syncing && copyVersion !== null) { try { startsSeen(); } catch (e) { log(`calendar starts: ${String(e?.message ?? e).slice(0, 200)}`); } }
 }
 
 /** #5892: the calendar items' starts, read from the copy only while an unmarked `item` entry waits, once per version. */
@@ -3768,7 +3770,7 @@ bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home,
 bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,
   unreachedNow, verdicts, daemon });
-bindCalendar({ answer, closing, copy, home, ME, note, receipts, refresh, sleep });
+bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, receipts, refresh, save, sleep, state });
 bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,
