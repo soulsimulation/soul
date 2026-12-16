@@ -9,23 +9,29 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PAIR_ANSWER_MOST, pairAnswer } from '../cli/souls.mjs';
+import { DEFAULT_PKG } from '../daemon/client.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(here, '../cli/souls.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-another-'));
-const homes = [];
-after(async () => {
-  for (const home of homes) for (const name of ['Fern', 'Oriel', 'Ada', 'Bo']) await cli(home, ['quit', '--soul', name]).catch(() => {});
-  rmSync(dir, { recursive: true, force: true });
-});
-const library = !!process.env.SOULS_REPLICA_PKG;
+after(() => rmSync(dir, { recursive: true, force: true }));
+/** Every Soul a home holds, quit: its background client ends before the test's stand-in closes. */
+async function quitAll(home) {
+  let souls = {};
+  try { souls = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).souls ?? {}; } catch {}
+  for (const { name } of Object.values(souls)) await cli(home, ['quit', '--soul', name]).catch(() => {});
+}
+// The library the client loads: SOULS_REPLICA_PKG, else the checkout's kit (DEFAULT_PKG), as the client itself chooses. A
+// kit fetched by an earlier `npm run check` is found with no SOULS_REPLICA_PKG set, so whether it is there decides, not the env.
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
+const library = existsSync(join(PKG, 'replica.js'));
 const hex = (n) => String(n).padStart(2, '0').repeat(16);
 const idOf = (n) => `s_${hex(n)}-0`;
 
@@ -66,14 +72,20 @@ async function directory() {
     });
   });
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-  after(() => { server.closeAllConnections(); server.close(); });
+  // The test's own clients are quit first, then the stand-in closes. Closed while they still ran, they would keep
+  // calling its port, which the system hands to the next server that asks, perhaps another test file's.
+  const homes = [];
+  after(async () => {
+    for (const home of homes) await quitAll(home);
+    server.closeAllConnections(); server.close();
+  });
   const port = server.address().port, gateway = `ws://127.0.0.1:${port}/v2/ws`;
-  return { state, directory: `http://127.0.0.1:${port}`, url: `http://127.0.0.1:${port}/w?gateway=${gateway}`, other: `http://127.0.0.1:${port}/garden?gateway=${gateway}` };
+  return { state, homes, directory: `http://127.0.0.1:${port}`, url: `http://127.0.0.1:${port}/w?gateway=${gateway}`, other: `http://127.0.0.1:${port}/garden?gateway=${gateway}` };
 }
 
 /** The CLI from `cwd`: its last JSON line, every JSON line, and its exit code. */
 function cli(home, args, { cwd = dir } = {}) {
-  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, USERPROFILE: TEST_HOME, SOULS_HOME: home, ...(library ? { SOULS_REPLICA_PKG: process.env.SOULS_REPLICA_PKG } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, [CLI, ...args], { cwd, env: { PATH: process.env.PATH, HOME: TEST_HOME, USERPROFILE: TEST_HOME, SOULS_HOME: home, SOULS_REPLICA_PKG: PKG }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '';
   p.stdout.on('data', (d) => { out += d; });
   p.stderr.resume();
@@ -87,7 +99,7 @@ function cli(home, args, { cwd = dir } = {}) {
 function homeWithFern(d, name, { login = false } = {}) {
   const home = join(dir, name, '.souls');
   mkdirSync(home, { recursive: true, mode: 0o700 });
-  homes.push(home);
+  d.homes.push(home);
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { w: { url: d.url, gateway: `${d.directory.replace('http', 'ws')}/v2/ws` } },
     souls: { [idOf(1)]: { id: idOf(1), name: 'Fern', world: 'w' } },
     ...(login ? { accounts: { main: { origin: d.directory, url: d.url, accountId: 'acct_owner' } }, activeAccount: 'main' } : {}) }));
@@ -149,7 +161,7 @@ test('A1, A2, A4: one Soul, then the same command refused soul-here; with --anot
 
 test('soulsimulation#8102 A1, A2: pair Ada, a command with no name is Ada\'s; pair Bo, it is still Ada\'s; with no default, which-soul names both', async () => {
   const d = await directory(), home = join(dir, 'ada', '.souls');
-  homes.push(home);
+  d.homes.push(home);
   const chat = join(dir, 'ada-chat');
   mkdirSync(chat, { recursive: true });
   const ada = await cli(home, ['pair', d.url, '--name', 'Ada', '--wait'], { cwd: chat });
@@ -171,7 +183,6 @@ test('soulsimulation#8102 A1, A2: pair Ada, a command with no name is Ada\'s; pa
   await cli(home, ['pair', d.url, '--name', 'Dee', '--wait', '--another'], { cwd: chat });
   assert.equal((await unnamed()).code, 'which-soul');
   assert.equal(JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).default, undefined);
-  for (const name of ['Cy', 'Dee']) await cli(home, ['quit', '--soul', name], { cwd: chat }).catch(() => {});
 });
 
 test('A1: with a login on this computer, --another makes the second with no card; soul-here says so', async () => {
