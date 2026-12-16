@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { SEEN_HELD, canOf, judge, sift } from './check.mjs';
+import { stateNeedsOnly } from './state-fix.mjs';
 import { stoppedWords } from './words.mjs';
 
 const kit = join(import.meta.dirname, '../../kit');
@@ -15,8 +16,9 @@ const r = await import(pathToFileURL(join(kit, 'lib/replica.js')).href);
 r.initSync({ module: readFileSync(join(kit, 'lib/replica_bg.wasm')) });
 const entry = (path) => JSON.parse(readFileSync(join(kit, 'share/content/kinds', path), 'utf8'));
 const CHECKERS = entry('games/checkers_table.json'), BLANK = entry('wood_carving/wooden_blank.json'), LINEN = entry('fibre/camp_linen.json');
+const FISH = entry('food/camp_fish.json'), GRILL = entry('food/camp_grill.json');
 const LANTERN = entry('lights/oil_lantern.json'), STATION = entry('lights/lantern_oil_station.json'), PIANO = entry('rest/piano.json');
-const kinds = Object.fromEntries([CHECKERS, BLANK, LINEN, LANTERN, STATION, PIANO].map((e) => [e.kind, e]));
+const kinds = Object.fromEntries([CHECKERS, BLANK, LINEN, LANTERN, STATION, PIANO, FISH, GRILL].map((e) => [e.kind, e]));
 
 /** R2's verdict on `form` of thing t1 (kind `e`, `fields`, `links`), with `more` other things in the copy. */
 const ask = (e, form, { fields = {}, links = {}, args, more = {} } = {}) => {
@@ -63,4 +65,13 @@ test('a state another Soul\'s role changes names their form: wait for the player
   const v = ask(PIANO, 'play', { fields: { music: 'sad' }, links: { player: ['other'] } });
   assert.deepEqual([v.fix?.form, v.fix?.by], ['stop', 'player']);
   assert.match(v.words, /next: wait for its player to stop, then ask again$/);
+});
+
+test('a world refusal on a state the copy cannot check whole (a hand need first) is answered on its state needs alone', () => {
+  const nodes = { me: {}, t1: { kind: FISH.kind, fields: { heat: 0 }, links: {} }, g1: { kind: GRILL.kind, fields: {}, links: {} } };
+  const state = { actor: 'me', nodes }, c = { verb: 'bite', this: 't1', form: 'bite' };
+  const whole = judge(r.rules_decide, c, { kinds, state, asker: { sees: [] }, seen: SEEN_HELD });
+  assert.equal(whole.verdict, 'unknown', 'the copy holds no hands');
+  const v = judge(r.rules_decide, c, { kinds: stateNeedsOnly(kinds, state, [c]), state, asker: { sees: [] }, seen: SEEN_HELD });
+  assert.deepEqual([v.reason, v.fix?.form, v.fix?.this, v.fix?.args], ['field_differs', 'cook', 'g1', { fish: 't1' }]);
 });

@@ -210,6 +210,7 @@ import { STATE_CHANGED, Wakes, addressedWords } from '../wake/wake.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { F_SEAT_COURSES, keepTimers, waitTry, withChanges } from '../check/changes.mjs';
+import { stateNeedsOnly } from '../check/state-fix.mjs';
 import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
 import { feederFor } from '../memory/feeder.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
@@ -2174,9 +2175,11 @@ const stateWithChanges = (state, candidates) => {
 const ownUnsettled = () => going.length > 0 || !ownHeld();
 
 let verdictsTook = null; // G-late: the last verdicts' parts, ms, for the act check's log line
-/** R2's verdict on each candidate, on the copy as it is now (R8). */
-function verdicts(candidates) {
-  const t0 = performance.now(), kinds = heldKinds(), t1 = performance.now(), state = stateWithChanges(heldState(kinds), candidates), t2 = performance.now();
+/** R2's verdict on each candidate, on the copy as it is now (R8); `stateOnly`: on its state needs alone (#8532: a world
+ *  refusal on a state, whose hand needs the copy cannot see). */
+function verdicts(candidates, { stateOnly = false } = {}) {
+  const t0 = performance.now(), held = heldKinds(), t1 = performance.now(), state = stateWithChanges(heldState(held), candidates), t2 = performance.now();
+  const kinds = stateOnly ? stateNeedsOnly(held, state, candidates) : held;
   // #8435: the other body whose hand holds a take fix's thing, from the copy's rows (read once, only when asked)
   let rows = null;
   const holder = (thing) => { rows ??= rowsOf(copy); return holderOf(rows, [...rows.values()].find((r) => r.soul === ME)?.id, thing); };

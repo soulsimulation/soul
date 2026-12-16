@@ -60,6 +60,15 @@ function applied(f, fields, state, targets, bind) {
       if (targets.includes(field)) touched = true;
     } else if (e.change === 'transfer') {
       const into = e.into_field ?? e.field;
+      // within this thing: as much as the source has, the room takes and the amount says
+      if (e.into === 'this' && e.from === 'this' && typeof into === 'string' && state?.[into] && state?.[e.field]) {
+        const has = get(e.field), at = get(into), room = Number.isInteger(state[into].max) ? state[into].max - at : Infinity;
+        if (!Number.isInteger(has) || !Number.isInteger(at)) continue;
+        const moved = Math.max(0, Math.min(has, room, Number.isInteger(e.amount) ? e.amount : has));
+        out[e.field] = has - moved; out[into] = at + moved;
+        if (targets.includes(into) || targets.includes(e.field)) touched = true;
+        continue;
+      }
       if (e.into === 'this' && typeof into === 'string' && state?.[into]) {
         const max = state[into].max;
         if (Number.isInteger(max)) out[into] = max; else if (Number.isInteger(e.amount) && Number.isInteger(get(into))) out[into] = get(into) + e.amount; else continue;
@@ -209,9 +218,30 @@ export function stateFix(decide, v, c, { kinds, state, asker }) {
     const elsewhere = Object.values(kinds).some((k) => k !== entry && Object.values(k?.forms ?? {}).some((f) => (f?.effects ?? []).some((e) => (isArg(e?.into) && targets.includes(e.into_field ?? e.field)) || (isArg(e?.of) && targets.includes(e.field)))));
     // Nor when the world's own form (one it starts, not an act) sets such a field in time.
     const inTime = Object.values(entry.forms ?? {}).some((f) => f?.starts !== 'act' && (f?.effects ?? []).some((e) => targets.includes(e?.field) || targets.includes(e?.into_field)));
-    return elsewhere || blocked || inTime ? null : { final: true };
+    // Nor when one of this kind's forms changes it in a way not tried here (by a count, a transfer, a value given), or
+    // sets a value that would meet the need: only a kind whose forms set it to other values alone is final.
+    const could = Object.values(entry.forms ?? {}).some((f) => (f?.effects ?? []).some((e) => {
+      const field = typeof e?.field === 'string' ? e.field : null;
+      if (isArg(e?.field)) return true;
+      if (!(targets.includes(field) || targets.includes(e?.into_field))) return false;
+      if (e.change !== 'set' || e.by !== undefined || isArg(e.to) || (e.to !== null && typeof e.to === 'object')) return true;
+      return need.need !== 'state' || one(i, { ...now, [field]: e.to }).verdict !== 'no';
+    }));
+    return elsewhere || blocked || inTime || could ? null : { final: true };
   }
   // Best: one the actor may start and that is not refused now, met at once, on this thing; then the rest in name order.
   const rank = (f) => (f.by ? 8 : 0) + (f.first ? 4 : 0) + (f.again ? 2 : 0) + (f.this ? 1 : 0);
   return found.sort((a, b) => rank(a) - rank(b))[0];
+}
+
+/** `kinds` with each candidate's form on its thing in `state` needing only its state needs (#8532): a world refusal on
+ *  a state is answered with the form that sets it, though the copy holds no hands to decide the form's other needs. */
+export function stateNeedsOnly(kinds, state, candidates) {
+  const out = { ...kinds };
+  for (const c of candidates) {
+    const kind = state.nodes?.[c.this]?.kind, e = out[kind], f = e?.forms?.[c.form];
+    if (!f || !Array.isArray(f.needs)) continue;
+    out[kind] = { ...e, forms: { ...e.forms, [c.form]: { ...f, needs: f.needs.filter((n) => STATE_NEEDS.has(n?.need)) } } };
+  }
+  return out;
 }
