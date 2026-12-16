@@ -48,7 +48,7 @@ const copy = copyOf([
   { n: 11, kind: 'souls:body', parent: 2, links: [['souls:body-of', 11, 101]] },
   // Posted by Soul 100, on in 30 minutes for an hour, Soul 101 coming.
   { n: 20, kind: 'eden:calendar_entry@abc', parent: 2, fields: [[n('start'), world(30)], [n('end'), world(90)], [n('words'), words('Bread at the oven')]],
-    links: [['eden:poster', 100, 20], ['eden:interested', 101, 20]] },
+    links: [['eden:poster', 100, 20], ['eden:interested', 101, 20], ['eden:place', 20, 2]] },
   // On now, words withheld from this copy.
   { n: 21, kind: 'eden:calendar_entry', parent: 3, fields: [[n('start'), world(-10)], [n('end'), world(20)], [n('words'), new Map([[21, id(5001)]])]],
     links: [['eden:poster', 101, 21]] },
@@ -138,6 +138,29 @@ test("#3699: a creator's event (words and a start, no poster link) is posted and
   assert.equal('by' in out.on[0], false, 'no Soul posted it');
   assert.deepEqual(calendarList(items, { rows, me: text(100), clock, cal, nowMs: NOW }).blank.map((b) => b.id), [text(61)]);
   assert.equal(blankAt(items, rows, text(3))?.id, text(61), 'calendar add never writes over the creator\'s event');
+});
+
+test('soulsimulation/soulsimulation#8543: an event\'s place is its place link alone; one inside a table with no link has no place and no join', () => {
+  const c = copyOf([
+    { n: 1, kind: 'souls:world' },
+    { n: 2, kind: 'eden:ground', parent: 1 },
+    { n: 5, kind: 'eden:chess_table', parent: 2 },
+    // inside the table, unlinked: the world never ends what is held there when its time does
+    { n: 70, kind: 'eden:calendar_entry', parent: 5, fields: [[n('start'), world(5)], [n('end'), world(65)], [n('words'), words('Untied game')]],
+      links: [['eden:interested', 101, 70]] },
+    // on the ground beside it, linked place to it, as the creator posts it
+    { n: 71, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(5)], [n('end'), world(65)], [n('words'), words('Tied game')]],
+      links: [['eden:place', 71, 5], ['eden:interested', 101, 71]] },
+  ]);
+  const rows = rowsOf(c), items = calendarItems(c, kinds), joins = () => 'now';
+  const on = whatsOn(items, { rows, me: text(101), clock, cal, nowMs: NOW, hours: 3, joins }).on;
+  const untied = on.find((r) => r.title === 'Untied game'), tied = on.find((r) => r.title === 'Tied game');
+  assert.deepEqual([untied.placeId, untied.place, untied.join], [undefined, undefined, undefined], 'listed, with no place and no join');
+  assert.deepEqual([tied.placeId, tied.join], [text(5), `join ${text(5)}`]);
+  assert.deepEqual(eventsSoon(items, { rows, me: text(101), clock, cal, nowMs: NOW, joins }).map((e) => e.title), ['Tied game']);
+  const wakes = Object.fromEntries(comingWakes(items, { rows, me: text(101) }).map((w) => [w.item, w.wake]));
+  assert.doesNotMatch(wakes[text(70)], /join|at /);
+  assert.match(wakes[text(71)], new RegExp(`its join: \`join ${text(5)}\``));
 });
 
 // souls#6483: a programme is calendar items with one parent. The entry's new revision declares `part_of`; these tests

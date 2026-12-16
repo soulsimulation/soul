@@ -226,6 +226,34 @@ test('souls#7997: an event for a place with no --at stands beside it at a free s
   assert.equal(eventRelation(requestOf(['event', 'g-1', 'party', '--when', '5us']).event), null);
 });
 
+test('soulsimulation/soulsimulation#8543: an event at a thing a Soul joins is linked to it and stands beside it, as --place; other first ids keep theirs', async () => {
+  const { eventAtThing, eventOps, eventRelation } = await import('./souls-god.mjs');
+  // the table with a seat for a body (a party's table): a Soul joins it
+  const seated = { ...WORLD, kinds: { ...WORLD.kinds, 'eden:table@1': { admits: [], slots: { 0: { admits: 'body', posture: 'sit' } } } } };
+  const kind = eventOps({ into: 'g-1', words: 'x', start: 5 })[0].kind.replace(/@.*$/, '');
+  const world = { ...seated, entries: { ...WORLD.entries, [kind]: { kind, geometry: { bounds_mm: [700, 1120, 640] } } } };
+  const e = eventAtThing(requestOf(['event', 't-2', 'party', '--when', '5us', '--for', '1']).event, seated);
+  assert.equal(e.place, 't-2');
+  const sent = resolve({ op: 'edit', ops: eventOps({ ...e, start: 5 }) }, eventRelation(e), world);
+  const placed = resolve({ op: 'edit', ops: eventOps({ ...requestOf(['event', 'g-1', 'party', '--when', '5us', '--for', '1', '--place', 't-2']).event, start: 5 }) },
+    eventRelation({ place: 't-2' }), world);
+  assert.deepEqual(sent.ops, placed.ops, 'the same batch as --place t-2: on the ground beside it, linked place to it');
+  assert.deepEqual([sent.ops[0].in, sent.ops[1].op, sent.ops[1].type, sent.ops[1].ends], ['g-1', 'link', 'eden:place', [1, 't-2']]);
+  // a thing nobody joins (a bare table), the ground, or an unknown id: as today, in it and unlinked
+  for (const [w, id] of [[WORLD, 't-2'], [seated, 'g-1'], [seated, 'zz-1']]) {
+    const plain = requestOf(['event', id, 'party', '--when', '5us']).event;
+    assert.equal(eventAtThing(plain, w), plain, id);
+    assert.equal(eventRelation(plain), null);
+    assert.deepEqual(eventOps({ ...plain, start: 5 }).map((o) => o.op), ['place']);
+  }
+  // known by the world's entry the home keeps, when the pins say nothing (a home with no kinds text): roles, or a seat
+  assert.equal(eventAtThing(requestOf(['event', 't-2', 'party', '--when', '5us']).event, { ...WORLD, kinds: {}, entries: { 'eden:table': { roles: { guest: {} } } } }).place, 't-2');
+  assert.equal(eventAtThing(requestOf(['event', 't-2', 'party', '--when', '5us']).event, { ...WORLD, kinds: {} }).place, undefined);
+  // --place given wins as given
+  const given = requestOf(['event', 't-2', 'party', '--when', '5us', '--place', 'c-10']).event;
+  assert.equal(eventAtThing(given, seated).place, 'c-10');
+});
+
 test('#8306: an event for a place ringed by other things still stands beside it, the nearest free spot, its link kept', async () => {
   const { eventOps, eventRelation } = await import('./souls-god.mjs');
   // a 6 m floor at 60,0, with a wall 2 m thick along each side: nothing is free within 1.5 m of it

@@ -199,7 +199,8 @@
 //                                                time ends, the world ends what is held there (a party table's guests
 //                                                stand and go); a thing only: tied to a room or the ground it ends
 //                                                nothing. Without --at it stands beside that thing, at the nearest
-//                                                free spot (as place --near; souls#7997)
+//                                                free spot (as place --near; souls#7997). A first id that is a thing a
+//                                                Soul joins (a place for a body) is its own --place (#8543)
 //   souls-god.mjs place|batch ... --announce '<words>' [--for <minutes>]   and a notice at the (first) placed thing, in
 //                                                its parent at its spot, from now for an hour (or --for): the same
 //                                                edit, so one undo takes both; `whatson` lists it (souls#6475)
@@ -873,6 +874,23 @@ export function eventOps({ into, words, start, minutes = 60, at, place }) {
  * across every way off it). The answer's `chose` says how far from the thing it stands (`from`: edge to edge).
  */
 export const EVENT_NEAR_M = 10;
+
+/**
+ * soulsimulation/soulsimulation#8543: `event <thing> ...` with no `--place` for a thing a Soul joins (its kind has a
+ * place for a body, in `describe`'s copy) is that thing's event: linked `place` to it and standing beside it, as
+ * `--place <thing>` makes it. Without the link the world never ends what is held there, though the calendar was read as
+ * if it did. Any other first id (a room, the ground, a thing nobody joins) keeps the entry in it, unlinked.
+ */
+export function eventAtThing(e, { nodes = [], kinds = {}, entries = {} } = {}) {
+  if (e.place !== undefined) return e;
+  const n = nodes.find((x) => String(x.id) === String(e.into));
+  if (!n) return e;
+  const plain = String(n.kind).split('@')[0], forBody = (s) => !Array.isArray(s) && (s?.admits === 'body' || !!s?.posture);
+  // the pinned kind's slots (describe's), else the world's entry for it the home keeps: a place for a body, or roles
+  const pin = Object.entries(kinds).find(([k]) => k === n.kind || k.split('@')[0] === plain)?.[1], entry = entries[plain];
+  const joins = [pin, entry].some((k) => Object.values(k?.slots ?? {}).some(forBody)) || Object.keys(entry?.roles ?? {}).length > 0;
+  return joins ? { ...e, place: String(e.into) } : e;
+}
 export const eventRelation = ({ place, at }) => (place !== undefined && !at ? { near: place, dist: EVENT_NEAR_M, from: true } : null);
 
 /** souls#6483: the most parts one programme file holds. */
@@ -1007,14 +1025,16 @@ export function announceVerbOf(words) {
 /**
  * souls#6475: the batch with a notice at its first placed thing appended: a calendar entry in that thing's parent at its
  * spot (always `at`: a notice is at the thing, not beside a notice board), from `start` (world µs) for `minutes`, under
- * the next free name. The place must have a spot (`--at`, or a relation that chose one).
+ * the next free name, linked `place` to the thing (#8543). The place must have a spot (`--at`, or a relation that chose one).
  */
 export function withAnnounce(ops, { words, minutes, start }) {
   const thing = Array.isArray(ops) ? ops.find((o) => o?.op === 'place') : undefined;
   if (!thing) throw usage('--announce goes with a place: it puts the notice at the placed thing');
   if (!Array.isArray(thing.at)) throw usage('--announce puts the notice at the thing\'s spot: give it --at x,y,z (or --beside, --near, ...)');
   const name = Math.max(0, ...ops.map((o) => (Number.isInteger(o?.name) ? o.name : 0))) + 1;
-  return [...ops, ...eventOps({ into: thing.in, words, start, minutes, at: thing.at }).map((o) => ({ ...o, name }))];
+  // #8543: tied to the thing (its place link), as an event at it is: the calendar names a notice's place by that link
+  const tie = Number.isInteger(thing.name) ? [{ op: 'link', name: name + 1, type: `${ENTRY.kind.split(':')[0]}:place`, ends: [name, thing.name], owner: 0, bare: true }] : [];
+  return [...ops, ...eventOps({ into: thing.in, words, start, minutes, at: thing.at }).map((o) => ({ ...o, name })), ...tie];
 }
 
 /** souls#6475: the notice at a thing in `nodes` (describe's, mm): in its parent at its spot, or at its nearest holder's with one. */
@@ -2087,10 +2107,13 @@ if (isMain(import.meta.url)) {
     } else if (asked.event) {
       // HH:MM is its next one on the world's published calendar, read from the creator's copy.
       const e = asked.event, ask = (r) => call(home, creator, r, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
-      const when = e.start === undefined ? await ask({ op: 'when', at: e.when }) : { ok: true, worldUs: e.start };
-      asked.req = when.ok ? { op: 'edit', ops: eventOps({ ...e, start: when.worldUs }) } : null;
+      const d = e.place === undefined ? await ask({ op: 'describe' }) : null;
+      if (d?.ok === false) { out(withFix(d)); process.exit(1); }
+      const at = d ? eventAtThing(e, { ...d, entries: kindsIn(join(home, 'kinds')) }) : e;
+      const when = at.start === undefined ? await ask({ op: 'when', at: at.when }) : { ok: true, worldUs: at.start };
+      asked.req = when.ok ? { op: 'edit', ops: eventOps({ ...at, start: when.worldUs }) } : null;
       if (!asked.req) { out(withFix(when)); process.exit(1); }
-      asked.relation ??= eventRelation(e);
+      asked.relation ??= eventRelation(at);
     }
     // souls#6475: the world's time now, as the daemon's copy maps it (status), else the machine's, as a world without a
     // mapping runs on it (the daemon's worldNowOrReal)
@@ -2100,7 +2123,7 @@ if (isMain(import.meta.url)) {
       // souls#7997): the world refuses one that stands through the thing (`edit.overlaps-thing`)
       const a = asked.announce, d = await call(home, creator, { op: 'describe' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
       if (d.ok === false) { out(withFix(d)); process.exit(1); }
-      try { asked.req = { op: 'edit', ops: eventOps({ ...announceAt(a.node, d.nodes ?? []), words: a.words, start: await nowOf(), minutes: a.minutes }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'failed', detail: e.message })); process.exit(1); }
+      try { asked.req = { op: 'edit', ops: eventOps({ ...announceAt(a.node, d.nodes ?? []), place: String(a.node), words: a.words, start: await nowOf(), minutes: a.minutes }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'failed', detail: e.message })); process.exit(1); }
       asked.relation ??= { near: String(a.node) };
     }
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
