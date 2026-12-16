@@ -54,3 +54,27 @@ test('soulsimulation/soulsimulation#8359: a command sent as an act, with its wor
     assert.ok(r.said.includes(`send \`${command}\` alone`), r.said);
   }
 });
+
+// soulsimulation/soulsimulation#8523: an act with its params in one quoted word (`act "post_question:<stand> words=…"`)
+// was read as an act on a thing named "<stand> words=…" and refused `intent.not-a-form-on-a-node`, while the same
+// seat's `act "join <id>"` worked. It is read as the act and its params, as the separate words are; a word that could be
+// read two ways is refused here, nothing sent, with the separate-word spelling to send.
+test('soulsimulation/soulsimulation#8523: an act and its params in one quoted word are read as the separate words are', () => {
+  const scope = Buffer.from('stand'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
+  const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const node = (n, kind, children = [], links = []) => put([[1, ref(n)], [2, kind], ...(n === 9 ? [] : [[3, ref(9)], [7, new Map([[2, [n * 1e6, 0, 0]]])]]), [9, links], [10, children]]);
+  const hall = node(9, 'eden:room', [node(1, 'eden:humanoid', [], [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]), node(2, 'eden:question_stand')]);
+  const kinds = { 'eden:humanoid': { forms: {} }, 'eden:room': { forms: {} }, 'eden:question_stand': { forms: { post_question: { takes: { words: { type: 'text' }, anonymous: { type: 'int' } } } } } };
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, findRows: () => [], findOne: () => null, readyChoices: () => [] });
+  const words = 'What is one thing you changed your mind about while preparing this talk?';
+  const apart = actsOf([`post_question:${id(2)}`, `words=${words}`]);
+  assert.deepEqual(actsOf([`post_question:${id(2)} words=${words}`]), apart, 'one quoted word is read as the separate words');
+  assert.deepEqual(apart.map((c) => [c.verb, c.this, c.args?.words]), [['eden:post_question', id(2), { 23: words }]]);
+  assert.deepEqual(actsOf([`post_question:${id(2)}  words=${words} anonymous=1`]), actsOf([`post_question:${id(2)}`, `words=${words}`, 'anonymous=1']), 'params the form takes, each');
+  // words that hold what reads as another param the form does not take: two readings, so refused here, never sent
+  let e = null;
+  try { actsOf([`post_question:${id(2)} words=is e=mc2 true?`]); } catch (x) { e = x; }
+  assert.equal(e?.code, 'act-params-quoted', String(e?.message));
+  assert.deepEqual(e.try, { command: `act post_question:${id(2)} "words=is e=mc2 true?"` });
+  assert.match(e.message, /separate words/);
+});

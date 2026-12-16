@@ -3184,11 +3184,16 @@ function askedRead(id, op) {
   askedOf.set(id, { id, op, readAt: new Date().toISOString(), answered: false });
   if (askedOf.size > ASKED_KEPT) askedOf.delete(askedOf.keys().next().value);
 }
+// soulsimulation/soulsimulation#8523: and a refusal's words and way out as its answer had them, each bounded, so a
+// command answered after its caller stopped waiting reads back as useful as one answered in time.
+const ASKED_PARTS = ['reason', 'wrong', 'detail', 'try', 'choices', 'did_you_mean', 'help', 'sent'], ASKED_PART_MOST = 2000;
 function askedAnswered(id, out) {
   const a = askedOf.get(id);
   if (!a) return;
+  const parts = out?.ok !== false ? [] : ASKED_PARTS.filter((k) => out[k] !== undefined && (JSON.stringify(out[k])?.length ?? Infinity) <= ASKED_PART_MOST);
   Object.assign(a, { answered: true, answeredAt: new Date().toISOString(), ok: out?.ok !== false,
     ...(out?.ok === false && typeof out.code === 'string' ? { code: out.code.slice(0, 60) } : {}),
+    ...Object.fromEntries(parts.map((k) => [k, structuredClone(out[k])])),
     ...(Number.isInteger(out?.sequence) ? { sequence: out.sequence } : {}) });
 }
 
