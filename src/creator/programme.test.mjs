@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { programmeNear, programmeOf, programmeOps, programmePlaces, requestOf } from './souls-god.mjs';
+import { withRiders } from './places.mjs';
 
 const PARTY = { title: 'Birthday party', parts: [
   { title: 'Meal', place: 'Shared meal table', in_min: 0, for_min: 20 },
@@ -88,4 +89,76 @@ test('each item stands beside its place, apart from the others: none at the grou
   for (const [o, p] of items.map((o, i) => [o, [[12, 12], [12, 12], [12, -12], [12, 12]][i]])) assert.ok(by(o, p) < 2.5, `${o.name} at ${o.at} beside ${p}`);
   // no two stand through each other (each about 0.7 m across)
   for (const a of items) for (const b of items) if (a !== b) assert.ok(by(a, [b.at[0] / 1000, b.at[2] / 1000]) >= 0.7, `${a.name} and ${b.name}: ${a.at} ${b.at}`);
+});
+
+// soulsimulation#8526: a part's notice stood 0.3 m from a chess table's black stand point, and no Soul reached that seat
+// (`souls:no-way`) all evening; removing the programme left its parts' notices standing.
+const CHESS = { kind: 'eden:chess_table', points: { white_stand: { role: 'stand', at_mm: [-500, 0, -580] }, black_stand: { role: 'stand', at_mm: [500, 0, 580] }, board: { role: 'contact', at_mm: [0, 724, 0] } },
+  slots: { white_seat: { admits: 'body', posture: 'sit', most: 1, at_mm: [0, 460, -580], stand: 'white_stand' }, black_seat: { admits: 'body', posture: 'sit', most: 1, at_mm: [0, 460, 580], stand: 'black_stand' } },
+  geometry: { bounds_mm: [700, 940, 1600] } };
+const BENCH = { kind: 'eden:bench', points: { front_left: { role: 'stand', at_mm: [-400, 0, 574] }, front_right: { role: 'stand', at_mm: [400, 0, 574] } },
+  slots: { left: { admits: 'body', posture: 'sit', most: 1, at_mm: [-400, 465, 20], stand: 'front_left' }, right: { admits: 'body', posture: 'sit', most: 1, at_mm: [400, 465, 20], stand: 'front_right' } },
+  geometry: { bounds_mm: [1600, 871, 549] } };
+const NOTICE = { kind: 'eden:calendar_entry', geometry: { bounds_mm: [700, 1120, 640] } };
+const ENTRIES = { 'eden:chess_table': CHESS, 'eden:bench': BENCH, 'eden:calendar_entry': NOTICE };
+const worldOf = (space) => ({ nodes: space.map((n) => ({ id: n.id, kind: n.kind, parent: n.parent, ...(n.name ? { name: n.name } : {}), ...(n.pos ? { at: n.pos.map((c) => c / 1000) } : {}) })), kinds: {}, space, entries: ENTRIES });
+const GROUND = [{ id: 'w-0', kind: 'eden:world@1', parent: null }, { id: 'g-1', kind: 'eden:ground@1', parent: 'w-0', pos: [0, 0, 0] }];
+/** Each stand point of `entry` for a thing at `pos` (µm) turned `yaw` (radians), on the plan, m. */
+const standsAt = (entry, pos, yaw = 0) => Object.values(entry.points).filter((p) => p.role === 'stand')
+  .map(({ at_mm: [x, , z] }) => [pos[0] / 1e6 + (x * Math.cos(yaw) + z * Math.sin(yaw)) / 1000, pos[2] / 1e6 + (-x * Math.sin(yaw) + z * Math.cos(yaw)) / 1000]);
+/** How near a notice placed at `o` (mm in the ground, unturned; its bounds 0.7 by 0.64 m) comes to `p` along x or z, m. */
+const gapTo = (o, [x, z]) => Math.max(Math.abs(o.at[0] / 1000 - x) - 0.35, Math.abs(o.at[2] / 1000 - z) - 0.32, 0);
+
+test('#8526: each notice stands clear of every stand point near it, a chess table\'s two and a bench\'s, so each seat stays reachable', () => {
+  const chessAt = [4e6, 0, 0], benchAt = [-4e6, 0, 0];
+  const SPACE = [...GROUND,
+    { id: 'c-2', name: 'Chess table', kind: 'eden:chess_table@1', parent: 'g-1', pos: chessAt, solids: [[0, 0, 350, 800, 0]] },
+    { id: 'b-3', name: 'Bench', kind: 'eden:bench@1', parent: 'g-1', pos: benchAt, solids: [[0, 0, 800, 275, 0]] }];
+  const parts = [{ title: 'Chess' }, { title: 'Songs on the bench' }, { title: 'More chess' }], places = ['c-2', 'b-3', 'c-2'];
+  const ops = programmeNear(programmeOps({ title: 'Games night', parts, places, at: parts.map(() => [1, 2]), into: 'g-1' }), places, worldOf(SPACE));
+  const items = ops.filter((o) => o.op === 'place');
+  assert.equal(items.length, 4);
+  const stands = [...standsAt(CHESS, chessAt), ...standsAt(BENCH, benchAt)];
+  // a body there (0.34 m with its walking margin) and one walking up to it: 0.68 m round each stand point is clear
+  for (const o of items) for (const s of stands) assert.ok(gapTo(o, s) >= 0.68 - 1e-6, `${o.fields[30].words} at ${o.at} is ${gapTo(o, s).toFixed(2)} m from the stand point at ${s}`);
+  // and still beside its place
+  for (const [o, p] of items.map((o, i) => [o, [chessAt, chessAt, benchAt, chessAt][i]])) assert.ok(Math.hypot(o.at[0] / 1000 - p[0] / 1e6, o.at[2] / 1000 - p[2] / 1e6) < 4, `${o.name} at ${o.at}`);
+});
+
+test('#8526: a turned chess table\'s stand points are kept clear where they are, not where an unturned one\'s would be', () => {
+  const at = [0, 0, 0], yaw = Math.PI / 2, q = [Math.cos(yaw / 2) * 2 ** 30, 0, Math.sin(yaw / 2) * 2 ** 30, 0].map(Math.round);
+  const SPACE = [...GROUND, { id: 'c-2', name: 'Chess table', kind: 'eden:chess_table@1', parent: 'g-1', pos: at, rot: q, solids: [[0, 0, 350, 800, 0]] }];
+  const ops = programmeNear(programmeOps({ title: 'Chess', parts: [{ title: 'Game' }], places: ['c-2'], at: [[1, 2]], into: 'g-1' }), ['c-2'], worldOf(SPACE));
+  for (const o of ops.filter((x) => x.op === 'place')) for (const s of standsAt(CHESS, at, yaw)) assert.ok(gapTo(o, s) >= 0.68 - 1e-6, `${o.at} near ${s}`);
+});
+
+test('#8526: with no spot clear of the stand points, the post is refused in words naming the seat it would block', () => {
+  // the chess table in a pen 2.6 by 1.4 m, its walls reaching past the 10 m searched: the only free ground in it, beside
+  // the table's long sides, is where its Souls stand to take its seats
+  const wall = (id, x, z, hx, hz) => ({ id, kind: 'eden:wall@1', parent: 'g-1', pos: [x * 1e6, 0, z * 1e6], solids: [[0, 0, hx, hz, 0]] });
+  const SPACE = [...GROUND, { id: 'c-2', name: 'Chess table', kind: 'eden:chess_table@1', parent: 'g-1', pos: [0, 0, 0], solids: [[0, 0, 350, 800, 0]] },
+    wall('w-3', 0, -7.7, 14000, 7000), wall('w-4', 0, 7.7, 14000, 7000), wall('w-5', -8.3, 0, 7000, 14000), wall('w-6', 8.3, 0, 7000, 14000)];
+  const world = worldOf(SPACE);
+  // without the stand points kept, a notice fits beside the table
+  assert.ok(programmeNear(programmeOps({ title: 'Games night', parts: [{ title: 'Chess' }], places: ['c-2'], at: [[1, 2]], into: 'g-1' }), ['c-2'], { ...world, entries: { 'eden:calendar_entry': NOTICE } }).length);
+  assert.throws(() => programmeNear(programmeOps({ title: 'Games night', parts: [{ title: 'Chess' }], places: ['c-2'], at: [[1, 2]], into: 'g-1' }), ['c-2'], world), (e) => {
+    assert.equal(e.code, 'place.blocks-stand');
+    assert.match(e.message, /^Games night: .*Chess table \(c-2\)'s (white_seat|black_seat).*nothing was placed$/);
+    assert.ok(e.blocks.every((b) => b.id === 'c-2' && b.stand.slots.length === 1), JSON.stringify(e.blocks));
+    return true;
+  });
+});
+
+test('#8526: removing a programme removes its parts\' notices with it, and nothing else', () => {
+  const nodes = [
+    { id: 'g-1', kind: 'eden:ground@1', parent: 'w-0', fields: {} },
+    { id: 'p-1', kind: 'eden:calendar_entry@1', parent: 'g-1', fields: {} },
+    { id: 'p-2', kind: 'eden:calendar_entry@1', parent: 'g-1', fields: {}, links: [{ id: 'l-1', type: 'eden:part_of@1', ends: ['p-2', 'p-1'], owner: 0 }, { id: 'l-2', type: 'eden:place@1', ends: ['p-2', 'c-2'], owner: 0 }] },
+    { id: 'p-3', kind: 'eden:calendar_entry@1', parent: 'g-1', fields: {}, links: [{ id: 'l-3', type: 'eden:part_of@1', ends: ['p-3', 'p-1'], owner: 0 }] },
+    { id: 'p-4', kind: 'eden:calendar_entry@1', parent: 'g-1', fields: {}, links: [{ id: 'l-4', type: 'eden:part_of@1', ends: ['p-4', 'p-9'], owner: 0 }] },
+    { id: 'c-2', kind: 'eden:chess_table@1', parent: 'g-1', fields: {} },
+  ];
+  assert.deepEqual(withRiders(nodes, [{ op: 'remove', node: 'p-1' }]), [{ op: 'remove', node: 'p-1' }, { op: 'remove', node: 'p-2' }, { op: 'remove', node: 'p-3' }]);
+  assert.deepEqual(withRiders(nodes, [{ op: 'remove', node: 'p-2' }]), [{ op: 'remove', node: 'p-2' }], 'a part goes alone; its programme and place stay');
+  assert.deepEqual(withRiders(nodes, [{ op: 'remove', node: 'c-2' }]), [{ op: 'remove', node: 'c-2' }], 'a place\'s removal takes no notice with it');
 });
