@@ -1018,14 +1018,16 @@ export function announceVerbOf(words) {
 /**
  * souls#6475: the batch with a notice at its first placed thing appended: a calendar entry in that thing's parent at its
  * spot (always `at`: a notice is at the thing, not beside a notice board), from `start` (world µs) for `minutes`, under
- * the next free name. The place must have a spot (`--at`, or a relation that chose one).
+ * the next free name, linked `place` to the thing (#8543). The place must have a spot (`--at`, or a relation that chose one).
  */
 export function withAnnounce(ops, { words, minutes, start }) {
   const thing = Array.isArray(ops) ? ops.find((o) => o?.op === 'place') : undefined;
   if (!thing) throw usage('--announce goes with a place: it puts the notice at the placed thing');
   if (!Array.isArray(thing.at)) throw usage('--announce puts the notice at the thing\'s spot: give it --at x,y,z (or --beside, --near, ...)');
   const name = Math.max(0, ...ops.map((o) => (Number.isInteger(o?.name) ? o.name : 0))) + 1;
-  return [...ops, ...eventOps({ into: thing.in, words, start, minutes, at: thing.at }).map((o) => ({ ...o, name }))];
+  // #8543: tied to the thing (its place link), as an event at it is: the calendar names a notice's place by that link
+  const tie = Number.isInteger(thing.name) ? [{ op: 'link', name: name + 1, type: `${ENTRY.kind.split(':')[0]}:place`, ends: [name, thing.name], owner: 0, bare: true }] : [];
+  return [...ops, ...eventOps({ into: thing.in, words, start, minutes, at: thing.at }).map((o) => ({ ...o, name })), ...tie];
 }
 
 /** souls#6475: the notice at a thing in `nodes` (describe's, mm): in its parent at its spot, or at its nearest holder's with one. */
@@ -2114,7 +2116,7 @@ if (isMain(import.meta.url)) {
       // souls#7997): the world refuses one that stands through the thing (`edit.overlaps-thing`)
       const a = asked.announce, d = await call(home, creator, { op: 'describe' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: 15_000 });
       if (d.ok === false) { out(withFix(d)); process.exit(1); }
-      try { asked.req = { op: 'edit', ops: eventOps({ ...announceAt(a.node, d.nodes ?? []), words: a.words, start: await nowOf(), minutes: a.minutes }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'failed', detail: e.message })); process.exit(1); }
+      try { asked.req = { op: 'edit', ops: eventOps({ ...announceAt(a.node, d.nodes ?? []), place: String(a.node), words: a.words, start: await nowOf(), minutes: a.minutes }) }; } catch (e) { out(withFix({ ok: false, code: e.code ?? 'failed', detail: e.message })); process.exit(1); }
       asked.relation ??= { near: String(a.node) };
     }
     const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;

@@ -109,7 +109,7 @@ const ground = () => cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground$
 test('A1: place --announce is one edit of two places; the seeded Soul\'s whatson lists the notice where the thing is', async () => {
   const g = ground(), before = notices().length;
   const names = placed(cli(GOD, godHome, ['place', 'eden:dance_floor', '--in', g.id, '--at', '24,0,24', '--announce', 'Dancing here tonight']));
-  assert.deepEqual(Object.keys(names).sort(), ['1', '2'], 'the thing and its notice, in one edit');
+  assert.deepEqual(Object.keys(names).sort(), ['1', '2', '3'], 'the thing, its notice and the notice\'s place link (#8543), in one edit');
   const floor = cli(GOD, godHome, ['describe', names[1]]), notice = cli(GOD, godHome, ['describe', names[2]]);
   assert.match(notice.kind, /:calendar_entry/);
   assert.deepEqual([notice.in?.[0]?.id ?? notice.in, notice.at], [floor.in?.[0]?.id ?? floor.in, floor.at], 'the notice is in the thing\'s parent, at its spot');
@@ -118,7 +118,7 @@ test('A1: place --announce is one edit of two places; the seeded Soul\'s whatson
   console.log(`whatson: ${JSON.stringify(row)}`);
   assert.equal(row.phase, 'on');
   assert.equal(row.forMinutes, 60);
-  assert.equal(row.placeId, g.id);
+  assert.equal(row.placeId, names[1], 'at the dance floor: the notice is tied to it (#8543)');
   assert.equal(row.untrusted, true, 'the god\'s words reach the Soul as data');
   // whatson's row says the place; how far the notice is, the Soul's find says of the thing it stands at, once it has a body
   assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
@@ -139,12 +139,12 @@ test('A2: announce <id> puts the notice beside a thing already there; undo after
   assert.ok(apart > 0 && apart < 3, `beside the table's spot, ${apart} m off`);
   const row = await onFor('Tea at the table');
   assert.equal(row.forMinutes, 30);
-  assert.equal(row.placeId, g.id);
+  assert.equal(row.placeId, table, 'at the table: the notice is tied to it (#8543)');
 
   const before = cli(GOD, godHome, ['describe']).nodes.length;
   const names = placed(cli(GOD, godHome, ['place', 'eden:dance_floor', '--in', g.id, '--at', '-24,0,24', '--announce', 'Last dance']));
   await onFor('Last dance');
-  assert.equal(cli(GOD, godHome, ['describe']).nodes.length, before + 2);
+  assert.equal(cli(GOD, godHome, ['describe']).nodes.length, before + 2, 'the thing and its notice (the link is no node)');
   const undone = cli(GOD, godHome, ['undo']);
   assert.equal(undone.ok, true, JSON.stringify(undone));
   const left = await waitFor(() => { const ids = new Set(cli(GOD, godHome, ['describe']).nodes.map((x) => x.id)); return !ids.has(names[1]) && !ids.has(names[2]) ? ids : null; }, 10_000);
