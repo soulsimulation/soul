@@ -150,6 +150,23 @@ export function actsOf(words, { resolve = false } = {}) {
   for (let i = 0; i < list.length; i++) {
     attach();
     const w = list[i];
+    // soulsimulation/soulsimulation#8523: `<act>:<id> k=v …` in one quoted word is that act and its params, as the
+    // separate words are; one that could be read two ways is refused here, nothing sent
+    const quoted = /^(\S+):(\S+)\s+([A-Za-z0-9_]+=[\s\S]*)$/.exec(w.trim());
+    if (quoted && ID.test(quoted[2])) {
+      const params = quoted[3].trim().split(/\s+(?=[A-Za-z0-9_]+=)/), keys = params.map((p) => p.slice(0, p.indexOf('=')));
+      if (params.length > 1) {
+        kinds ??= heldKinds(); rows ??= rowsOf(copy);
+        const form = quoted[1].replace(/^.*:/, '').replace(/-/g, '_'), takes = kinds[rows.get(quoted[2])?.entry ?? rows.get(quoted[2])?.kind]?.forms?.[form]?.takes;
+        if (!takes || new Set(keys).size < keys.length || keys.some((key) => !Object.hasOwn(takes, key))) {
+          const command = `act ${quoted[1]}:${quoted[2]} "${quoted[3].trim().replace(/["\\]/g, '\\$&')}"`;
+          throw Object.assign(new Error(`${quoted[1]}:${quoted[2]} and its params came as one word, which reads as ${keys.join(', ')} or as ${keys[0]} alone: send the act and each param as separate words, as \`${command}\``),
+            { code: 'act-params-quoted', try: { command } });
+        }
+      }
+      list.splice(i, 1, `${quoted[1]}:${quoted[2]}`, ...params);
+      i--; continue;
+    }
     const k = w.lastIndexOf(':'), tail = w.slice(k + 1), arg = /^([A-Za-z0-9_]+)=(.*)$/.exec(w);
     // Q1: a bare id after a plain walk is the next fallback (a walk takes no thing), as the skill's ranked list has it
     if (out.length && ID.test(w) && out.at(-1).verb === `${NS}:walk` && !out.at(-1).form) { out.push({ verb: `${NS}:walk`, this: w }); continue; }

@@ -115,3 +115,25 @@ test('#8391: `receipt <asked>` reads what became of a command the daemon was ask
   assert.equal(none.code, 'receipt-not-found');
   assert.match(none.detail, /not read/);
 });
+
+// soulsimulation/soulsimulation#8523: a command answered after its caller stopped waiting kept only its code, so
+// `receipt <asked>` gave a refusal with no detail and no way out (#8137: the seat guessed for 4 minutes). It keeps the
+// answer's detail and `try`, as the answer had them.
+test('#8523: `receipt <asked>` of a refused command answered late gives its detail and try, as its answer had them', async () => {
+  const rt = await start('late');
+  // The caller stops waiting at once; the daemon answers after it.
+  const late = await request(rt.socket, { op: 'act', acts: ['say hello there'], asked: 'a-00d00d1e' }, 1).then(() => null, (x) => x);
+  assert.equal(late?.code, 'daemon-not-answering', JSON.stringify(late));
+  const onTime = await request(rt.socket, { op: 'act', acts: ['say hello there'] }, 10_000);
+  assert.equal(onTime.ok, false, JSON.stringify(onTime));
+  assert.ok(onTime.detail && onTime.try, `the refusal has a detail and a try: ${JSON.stringify(onTime)}`);
+  let r;
+  for (const until = Date.now() + 10_000; !(r = await request(rt.socket, { op: 'receipt', asked: 'a-00d00d1e' }, 10_000)).asked?.answered;) {
+    assert.ok(Date.now() < until, JSON.stringify(r));
+    await new Promise((ok) => setTimeout(ok, 50));
+  }
+  assert.equal(r.asked.ok, false);
+  assert.equal(r.asked.code, onTime.code);
+  assert.equal(r.asked.detail, onTime.detail);
+  assert.deepEqual(r.asked.try, onTime.try);
+});
