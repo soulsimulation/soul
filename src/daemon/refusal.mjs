@@ -76,6 +76,20 @@ export function namedTry(r, { nearest }) {
 }
 
 /**
+ * soulsimulation/soulsimulation#8531: the next step after refused act `r` whose thing is not in the world (`thing-missing`:
+ * gone since it was seen, a loaf quartered then asked to be bitten, or an id that never was): the same act on the nearest thing that offers
+ * it (`nearest(word)`: `{act, name}` or null), else a find of it. `undefined`: another refusal.
+ */
+export function goneTry(r, { nearest }) {
+  if (r.answers.at(-1)?.reason !== 'thing-missing') return undefined;
+  const word = String(r.verbs[0] ?? '').replace(/^.*:/, '');
+  if (!word) return null;
+  const near = nearest(word);
+  if (near) return { act: near.act, name: near.name, checked: 'unknown', why: `the thing ${word} was asked of is not in the world: the nearest that offers it` };
+  return { command: `find ${word.replace(/_/g, ' ')}`, name: 'find', checked: 'unknown', why: `the thing ${word} was asked of is not in the world: find one, then act ${word}:<id>` };
+}
+
+/**
  * soulsimulation/soulsimulation#8185: the next step after refused act `r` (its receipt) whose argument the world selects
  * found none (`thing.none-selected`, its detail `<argument>: <what it looked for and where>: none; next: ...`): a take of
  * the nearest thing of the selector's kind, when the copy has one that offers it, else `find <the kind's words>`, then
