@@ -247,3 +247,46 @@ test('soulsimulation/soulsimulation#8522: after an event ends, whatson and look 
   assert.ok(line, JSON.stringify(look.to_join));
   assert.match(line, new RegExp(`its event "A late game" ended at ${ended.ended_at}`));
 });
+
+test('soulsimulation/soulsimulation#8526: a part\'s notice at a chess table leaves both its seats reachable; removing the programme removes its parts', async () => {
+  // the god's home keeps the world's entries, as a pairing does: they say where Souls stand to take each seat
+  writeFileSync(join(godHome, 'kinds', 'chess-table.json'), readFileSync(join(KINDS, 'games/chess_table.json')));
+  writeFileSync(join(godHome, 'kinds', 'calendar-entry.json'), JSON.stringify(calendarEntry()));
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
+  const placed = cli(GOD, godHome, ['place', 'eden:chess_table', '--in', ground.id, '--at', '0,0,-14', '--title', 'Games table']);
+  assert.equal(placed.ok, true, JSON.stringify(placed));
+  const table = await waitFor(() => cli(GOD, godHome, ['describe']).nodes.find((x) => x.name === 'Games table')?.id);
+  const file = join(dir, 'games-night.json');
+  writeFileSync(file, JSON.stringify({ title: 'Games night', parts: [{ title: 'Chess', place: 'Games table', in_min: 0, for_min: 30 }, { title: 'More chess', place: 'Games table', in_min: 30, for_min: 30 }] }));
+  const notices = () => cli(GOD, godHome, ['describe']).nodes.filter((n) => /:calendar_entry/.test(n.kind));
+  const before = new Set(notices().map((n) => n.id));
+  const posted = cli(GOD, godHome, ['event', '--programme', file]);
+  assert.equal(posted.ok, true, JSON.stringify(posted));
+  const mine = await waitFor(() => { const n = notices().filter((x) => !before.has(x.id)); return n.length === 3 ? n : null; });
+  // each notice is clear of both stand points (the table unturned at 0, -14, well inside the test world's ground: white's
+  // at -0.5, -14.58, black's at 0.5, -13.42)
+  for (const n of mine) for (const [x, z] of [[-0.5, -14.58], [0.5, -13.42]]) assert.ok(Math.hypot(n.at[0] - x, n.at[2] - z) > 0.68, `${n.id} at ${n.at}`);
+
+  // removing the programme takes its parts' notices with it, and the same programme posts again at once
+  const programme = posted.names?.[1];
+  assert.ok(mine.some((n) => n.id === programme), JSON.stringify(posted.names));
+  const gone = cli(GOD, godHome, ['remove', programme]);
+  assert.equal(gone.ok, true, JSON.stringify(gone));
+  await waitFor(() => !notices().some((n) => mine.some((m) => m.id === n.id)), 20_000);
+  const again = cli(GOD, godHome, ['event', '--programme', file]);
+  assert.equal(again.ok, true, JSON.stringify(again));
+  const repost = await waitFor(() => { const n = notices().filter((x) => !before.has(x.id)); return n.length === 3 ? n : null; });
+  for (const n of repost) for (const [x, z] of [[-0.5, -14.58], [0.5, -13.42]]) assert.ok(Math.hypot(n.at[0] - x, n.at[2] - z) > 0.68, `${n.id} at ${n.at}`);
+
+  // with the reposted programme's notices standing, the Soul takes the black seat, then the white one. Seats last: a god
+  // edit made while a body stands where it rose beside this table is refused `off-surface` by the world (an engine matter)
+  assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
+  await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
+  for (const id of new Set(cli(SOULS, soulHome, ['whatson']).on.filter((x) => x.joined || x.started).map((x) => x.placeId))) assert.equal(cli(SOULS, soulHome, ['leave', id]).ok, true);
+  for (const side of ['black', 'white']) {
+    const sat = cli(SOULS, soulHome, ['act', `play_${side}:${table}`, '--wait']);
+    assert.equal(sat.phase ?? sat.final ?? sat.result, 'done', JSON.stringify(sat).slice(0, 800));
+    const rose = cli(SOULS, soulHome, ['act', 'rise', '--wait']);
+    assert.equal(rose.phase ?? rose.final ?? rose.result, 'done', JSON.stringify(rose).slice(0, 800));
+  }
+});

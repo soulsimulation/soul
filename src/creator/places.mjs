@@ -226,6 +226,25 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
 }
 
 /**
+ * soulsimulation#8526: `ops` with, for each removal of a node, the removal of every node that is `part_of` it (a
+ * programme's parts, each its own notice, `event --programme`), at any depth. Removing a programme left its parts'
+ * notices standing, and the next programme at those places was refused `edit.overlaps-thing`.
+ */
+export function withParts(nodes, ops) {
+  const of = new Map();
+  for (const n of nodes) for (const l of n.links ?? []) {
+    if (!/:part_of$/.test(plain(l.type)) || l.ends?.[0] !== n.id || l.ends[1] === undefined) continue;
+    of.set(l.ends[1], [...(of.get(l.ends[1]) ?? []), n.id]);
+  }
+  if (!of.size) return ops;
+  const removed = new Set(ops.filter((o) => o?.op === 'remove').map((o) => String(o.node))), out = [...ops];
+  for (const todo = [...removed]; todo.length;) {
+    for (const id of of.get(todo.pop()) ?? []) if (!removed.has(id)) { removed.add(id); todo.push(id); out.push({ op: 'remove', node: id }); }
+  }
+  return out;
+}
+
+/**
  * `ops` with, for each move or removal of a node, the same for every named place whose field 107 names that node or
  * a building under it (a kiosk on a hall's floor, a building on a deck); a place stands under the open ground, so it
  * does not ride with its building by itself. A removal removes it; a move carries its outline rigidly as the moved
@@ -235,6 +254,7 @@ export function placeOps(kind, w, { nodes, rows = [], ground }) {
  */
 export function withRiders(nodes, ops) {
   if (!Array.isArray(ops) || !ops.some((o) => o?.op === 'move' || o?.op === 'remove')) return ops;
+  ops = withParts(nodes, ops);
   const tied = (n) => Array.isArray(n.fields?.[F.IN]) && n.fields[F.IN][0]?.id;
   const places = nodes.filter((n) => plain(n.kind) === 'eden:place' && tied(n)), parts = nodes.filter((n) => plain(n.kind) === 'eden:part' && tied(n) && n.pose);
   if (!places.length && !parts.length) return ops;
