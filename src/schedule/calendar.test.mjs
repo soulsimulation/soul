@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { publicWordsOf, rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
-import { joinsIn, openPlaces, placesText } from '../together/join.mjs';
-import { blankAt, calendarItems, calendarList, comingWakes, eventsSoon, heldBlank, nextOf, noticeBoards, realDeadline, startsLater, whatsOn, worldDue, worldTimeOf } from './world.mjs';
+import { joinsIn, openNear, openPlaces, placesText, toJoinLines } from '../together/join.mjs';
+import { blankAt, calendarItems, calendarList, comingWakes, endedAt, eventFacts, eventsEnded, eventsSoon, markEnded, heldBlank, nextOf, noticeBoards, realDeadline, startsLater, whatsOn, worldDue, worldTimeOf } from './world.mjs';
 import { brief } from '../brief/brief.mjs';
 
 const entry = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/calendar/entry.json', import.meta.url), 'utf8'));
@@ -372,4 +372,46 @@ test('#8452: a Soul that said it will come is woken once at the start, with the 
   // A daemon down at the start still wakes within 15 minutes of it; later it is told as missed.
   assert.equal(worldDue([wake], {}, {}, clock, cal, at + 10 * 60_000, null, starts).fire.length, 1);
   assert.equal(worldDue([wake], {}, {}, clock, cal, at + 20 * 60_000, null, starts).missed.length, 1);
+});
+
+// soulsimulation/soulsimulation#8522: the #8136 rehearsal's dance, ended three minutes ago, its places free again.
+const afterDance = ({ start = -7, length = 4 } = {}) => {
+  const c = copyOf([
+    { n: 1, kind: 'souls:world' },
+    { n: 2, kind: 'eden:ground', parent: 1 },
+    { n: 40, kind: 'eden:dance_hall', parent: 2 },
+    { n: 10, kind: 'souls:body', parent: 2, links: [['souls:body-of', 10, 100]] },
+    { n: 80, kind: 'eden:calendar_entry', parent: 2, fields: [[n('start'), world(start)], [n('end'), world(start + length)], [n('words'), words('A dance tonight')]],
+      links: [['eden:place', 80, 40]] },
+  ]);
+  const rows = rowsOf(c), kindsNow = { ...kinds, [hall.kind]: hall }, items = calendarItems(c, kindsNow);
+  const opts = { mine: [text(100), text(10)], me: text(10), at: () => null, entryOf: (r) => kindsNow[r?.kind] ?? null, kinds: kindsNow, served: [], applies: () => null };
+  return { rows, items, opts, view: { rows, me: text(100), clock, cal, nowMs: NOW } };
+};
+
+test('#8522: an end\'s notice names its event by the calendar\'s facts: its title and the time it ended', () => {
+  const { items } = afterDance();
+  assert.deepEqual(eventFacts(items, text(80), cal), { id: text(80), title: 'A dance tonight', ended_at: hh(-3) });
+  assert.equal(eventFacts(items, text(99), cal), null, 'a timed thing that is no calendar item: none');
+});
+
+test('#8522: look, pending and whatson say an event ended and offer nothing at its place as its', () => {
+  const { rows, items, opts, view } = afterDance();
+  const ended = { title: 'A dance tonight', event_id: text(80), place: rows.get(text(40)).name, place_id: text(40), ended_at: hh(-3), ended_s_ago: 180 };
+  assert.deepEqual([...endedAt(items, view)], [[text(40), ended]]);
+  // whatson: not on, nothing to join as the event's; the end said, with no join
+  const joins = joinsIn(rows, opts), out = whatsOn(items, { ...view, joins });
+  assert.deepEqual([out.on, out.ended], [[], [ended]]);
+  assert.doesNotMatch(nextOf(out), /join/);
+  // pending and look (the brief): no event soon, the end named
+  assert.deepEqual(eventsSoon(items, { ...view, joins }), []);
+  assert.deepEqual(brief(rows, { me: text(10), ended: eventsEnded(items, view) }).events_ended, [ended]);
+  // look's to_join: the hall's free places are said with its event's end, never as that event's
+  const open = openNear(rows, { ...opts, metres: () => 3 }).filter((a) => a.id === text(40));
+  assert.equal(open.length, 1, 'the hall is open near');
+  const [line] = toJoinLines(markEnded(open, endedAt(items, view)), [], { nameOf: (k) => k });
+  assert.match(line, new RegExp(`its event "A dance tonight" ended at ${hh(-3)}.*has free places`));
+  // Ended over an hour ago, or on now: not said to have ended
+  assert.equal(endedAt(afterDance({ start: -70 }).items, view).size, 0, 'long over');
+  assert.equal(endedAt(afterDance({ start: -7, length: 10 }).items, view).size, 0, 'on now');
 });

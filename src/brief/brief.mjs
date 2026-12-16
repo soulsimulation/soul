@@ -179,9 +179,9 @@ export function roomOf(rows, me) {
  * is what my body is doing (a line), `holding` what is in its hands, `metres(row)` how far a row is from my body
  * (undefined when the copy does not place it): then the room's things go nearest first, each `<name> (<id>, <n> m)`.
  * `events`: the posted events on now or starting soon that this Soul can join (`../schedule/world.mjs` `eventsSoon`), as
- * `events_soon`.
+ * `events_soon`; `ended`: those that ended lately (`eventsEnded`), as `events_ended`.
  */
-export function brief(rows, { me, places, changes = [], heard = [], doing = [], souls = [], work = [], toJoin = [], events = [], now, holding, metres, ageMs = 0, version, most = BRIEF_MOST } = {}) {
+export function brief(rows, { me, places, changes = [], heard = [], doing = [], souls = [], work = [], toJoin = [], events = [], ended = [], now, holding, metres, ageMs = 0, version, most = BRIEF_MOST } = {}) {
   const at = whereOf(rows, me), room = roomOf(rows, me), mine = at?.body.id ?? me;
   const said = heard.length ? { heard: heardBlock(heard) } : {};
   if (!room) return { room: null, note: 'The copy holds nothing yet.', ...said, age: ageText(ageMs), changed: changedBlock(changes) };
@@ -221,6 +221,8 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
     ...(toJoin.length ? { to_join: toJoin } : {}),
     // #8452: the posted events on now or starting soon at a place this Soul can join (`eventsSoon`), as published
     ...(events.length ? { events_soon: events } : {}),
+    // #8522: the events that ended lately (`eventsEnded`): what was held there is no longer theirs
+    ...(ended.length ? { events_ended: ended } : {}),
     ...(work.length ? { work: work.slice(0, WORK_SHOWN) } : {}),
     ...said,
     ...(near.length ? { souls_near: near } : {}),

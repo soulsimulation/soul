@@ -180,7 +180,7 @@ import { publicNameHydration } from '../find/public-names.mjs';
 import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
-import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, serveOf, setListening, wakeLine } from './stream-lines.mjs';
+import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
 import { GATHERING_WAKE_MS, NextQueue, cutToFit } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
@@ -221,7 +221,7 @@ import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
-import { calendarItems, calendarOf, calendarRow, comingWakes, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
+import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
@@ -1674,7 +1674,8 @@ function onEntry(e, raw = null) {
       const was = n?.from ? logged.findLast((x) => (x.what === 'offered' ? x.offer : x.what === 'invited' ? x.conversation : null) === n.conversation) : null;
       if (n) note({ ...n, ...((n.what === 'declined' || n.what === 'lapsed') && !n.from && ev.fields?.[3] !== undefined ? { who: ev.fields[3] } : {}), ...(was ? { word: was.kind === 'together' ? was.touch : was.kind } : {}), sequence: e.sequence });
     }
-    for (const n of memberNotes(e, mine)) note({ ...n, sequence: e.sequence });
+    // #8522: an end's notice names its event (field 5) by the calendar's facts: its title and when it ended
+    for (const n of memberNotes(e, mine)) note({ ...n, ...(n.event ? { event: eventOf(n.event) } : {}), sequence: e.sequence });
     if (offers.length) mendCrossings();
   }
   if (events.length) remember([{ sequence: e.sequence, at: e.at, actor, events }]);
@@ -1778,7 +1779,9 @@ function shownOf(rows, e) {
     const kinds = heldKinds();
     // souls#6929: the world's own next command (an activity it says is over: `leave <id>`) comes first, with the
     // entry's words of why.
-    const told = shownE.next ?? (shownE.over && holdsNow(shownE.activity) !== false ? `it is over and you still hold your place: \`leave ${shownE.activity}\`` : undefined), because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
+    // #8522: an end the world lets each holder out at says so in words, never `leave`; a refused exit asks for it
+    const held = shownE.over ? holdsNow(shownE.activity) : undefined;
+    const told = shownE.next ?? (shownE.over && shownE.what === 'ended' ? overNote(shownE, held) : shownE.over && held !== false ? `it is over and you still hold your place: \`leave ${shownE.activity}\`` : undefined), because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
     if (typeof because === 'string') shownE.because = because;
     // souls#6498: in an activity the world runs, its events and those of the crews it forms for its steps leave one
     // command for the parent. A child ending does not say that every place is filled.
@@ -1867,6 +1870,20 @@ function eventsNear(rows, metres) {
   if (!clock) return [];
   return eventsSoon(calendarNow(), { rows, me: ME, clock, cal: calendarOf(copy), nowMs: Date.now(), joins: joinsNow(rows), places: placesNow(rows), metres });
 }
+
+/** soulsimulation/soulsimulation#8522: the events that ended lately (`eventsEnded`), as the brief names them: what
+ *  was held there is no longer theirs. */
+function endedNear(rows) {
+  const clock = clockOf(copy);
+  return clock ? eventsEnded(calendarNow(), { rows, me: ME, clock, cal: calendarOf(copy), nowMs: Date.now() }) : [];
+}
+/** #8522: the places of the events that ended lately, by id (`endedAt`), for `to_join`. */
+function endedPlaces(rows) {
+  const clock = clockOf(copy);
+  return clock ? endedAt(calendarNow(), { rows, me: ME, clock, cal: calendarOf(copy), nowMs: Date.now() }) : new Map();
+}
+/** #8522: the event a notice of an end names (its field 5), as the copy's calendar has it: id, title, end time. */
+const eventOf = (id) => (id ? eventFacts(calendarNow(), id, calendarOf(copy)) ?? { id } : null);
 
 function meNow(rows) {
   const body = [...rows.values()].find((r) => r.soul === ME);
@@ -2033,7 +2050,8 @@ function toJoinOf(rows, metres) {
   const cards = [...rows.values()].filter((r) => r.waits instanceof Map && from(r.id) <= 40 && entryOf(r)?.slots && !runs.has(r.id))
     .map((r) => ({ row: r, entry: entryOf(r), card: slotsCard(rows, r, entryOf(r), (id) => poses.get(id)?.slot ?? null, (k) => kinds[k]) }));
   // souls#7944: each thing with roles by its own name and what it is for; then the named gatherings on now too far to list
-  const lines = toJoinLines(toldApart(open, { rows, entryOf }), wantedNear(rows, cards, { metres: from, entryOf, kinds, claimed: claimedLoads(rows, at, entryOf) }), { nameOf: (id) => nameIn(rows, id, mine) });
+  // #8522: a thing whose event ended lately says so in its line: what is free there is no longer that event's
+  const lines = toJoinLines(markEnded(toldApart(open, { rows, entryOf }), endedPlaces(rows)), wantedNear(rows, cards, { metres: from, entryOf, kinds, claimed: claimedLoads(rows, at, entryOf) }), { nameOf: (id) => nameIn(rows, id, mine) });
   return [...lines, ...onElsewhere(rows, { mine, metres: from, entryOf, on: calendarOnAt(rows, kinds) })];
 }
 
@@ -2390,7 +2408,7 @@ async function answer(req, conn = null) {
   if (req.away && ['pending', 'listen', 'wait'].includes(req.op)) {
     const age = await ageAfter();
     return closing({ ok: true, connected: signedIn, ...awayControl.brief(req.away) },
-      (rows, changes) => { const mn = meNow(rows); return { brief: brief(rows, { me: ME, changes, ...mn, events: eventsNear(rows, mn.metres), ageMs: performance.now() - (confirmedAt ?? heldSince) }) }; }, { age });
+      (rows, changes) => { const mn = meNow(rows); return { brief: brief(rows, { me: ME, changes, ...mn, events: eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) }) }; }, { age });
   }
   if (req.key !== undefined && !PASSIVE.has(req.op)) takeBack();
   if (req.key !== undefined) {
@@ -2436,7 +2454,7 @@ async function answer(req, conn = null) {
       (rows, changes) => {
         // #3782: the brief `look` gives, after the messages and arrivals (today's `pending` carries it, N-C18), so the
         // turn needs no `look` first. What was heard is in `events` above, so not again in the brief.
-        const mn = meNow(rows), b = brief(rows, { me: ME, changes, doing: doingOf(rows), ...mn, events: eventsNear(rows, mn.metres), ageMs: performance.now() - (confirmedAt ?? heldSince) });
+        const mn = meNow(rows), b = brief(rows, { me: ME, changes, doing: doingOf(rows), ...mn, events: eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) });
         delete b.changed; // the answer's own closes it
         boxedIn(b, rows);
         return { events: got.map((e) => shownOf(rows, e)), brief: b };
@@ -2465,7 +2483,7 @@ async function answer(req, conn = null) {
       return closing({ ok: true, connected: signedIn, open, items: queued.filter((l) => l.kind !== 'mail'), wakes: woke,
         ...(kept ? { inbox: { kept, read: 'pending' } } : {}) },
       (rows, changes) => {
-        const mn = meNow(rows), b = brief(rows, { me: ME, changes, heard: named(rows, heardSince.splice(0)), doing: doingOf(rows), ...mn, events: eventsNear(rows, mn.metres),
+        const mn = meNow(rows), b = brief(rows, { me: ME, changes, heard: named(rows, heardSince.splice(0)), doing: doingOf(rows), ...mn, events: eventsNear(rows, mn.metres), ended: endedNear(rows),
           ageMs: performance.now() - (confirmedAt ?? heldSince), most: Math.min(Number(req.most) || BRIEF_MOST, BRIEF_MOST) });
         delete b.changed; // the answer's own closes it
         boxedIn(b, rows);
@@ -2566,7 +2584,7 @@ async function answer(req, conn = null) {
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0);
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
-      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), events: eventsNear(rows, mn.metres), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
+      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), events: eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
       delete b.changed; // the answer's own closes it
       boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.

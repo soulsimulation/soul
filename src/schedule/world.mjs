@@ -321,7 +321,7 @@ export function programmeBlock(item, parts, { led = new Set(), hours = 3 } = {})
  * are in, from the copy). `calendar`: every posted item not over, and the blank notices one could post on.
  * souls#8136: `joins(place id)` (`joinsIn`): an item whose place takes a joiner `now` gives that `join`; one that takes
  * it only `later` gives it as `joinAtStart` while the item has not started; one where this Soul holds a place already
- * says `joined`; any other row is as it was.
+ * says `joined`; any other row is as it was. #8522: `ended`, the events that ended lately (`eventsEnded`), with no join.
  */
 export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = new Set(), joins = () => null, places = () => null }) {
   const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs }));
@@ -354,8 +354,10 @@ export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = n
     if (!groups.has(at)) groups.set(at, { place: at, ...(r.parent ? { placeId: r.parent } : {}), souls: [], untrusted: true });
     groups.get(at).souls.push(r.name);
   }
+  // #8522: an event that ended lately is said to have ended, with no join: what is held there is no longer its
+  const ended = eventsEnded(items, { rows, me, clock, cal, nowMs });
   return {
-    hours, ...(programmes.length ? { programmes } : {}), on,
+    hours, ...(programmes.length ? { programmes } : {}), on, ...(ended.length ? { ended } : {}),
     souls: [...groups.values()].sort((a, b) => b.souls.length - a.souls.length).slice(0, 20).map((g) => ({ ...g, souls: g.souls.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).slice(0, 12) })),
   };
 }
@@ -455,3 +457,51 @@ export function comingWakes(items, { rows, me }) {
     return { id: `coming-${i.id}`, item: i.id, wake, until: null, missed: { rule: 'late', ms: COMING_LATE_MS }, setAt: null, key: `coming:${i.id}`, coming: true };
   });
 }
+
+/** soulsimulation/soulsimulation#8522: how long after an event's end `look`, `pending` and `whatson` say it ended,
+ *  real minutes. */
+export const ENDED_SHOWN_MIN = 60;
+
+/**
+ * #8522: an event as its end is told: `{id, title}` (a Soul's words; `wordsWithheld` when the copy was not given
+ * them) and `ended_at`, the local time of its end on the published calendar. Null for an id that is no calendar item.
+ */
+export function eventFacts(items, id, cal) {
+  const i = items.find((x) => x.id === id);
+  if (!i) return null;
+  const at = i.end === null ? null : hhmm(cal, i.end);
+  return { id, ...(i.words !== null ? { title: i.words } : { wordsWithheld: true }), ...(at ? { ended_at: at } : {}) };
+}
+
+/**
+ * #8522: the posted events that ended within `minutes` real minutes, at a place where no event is on now: place id →
+ * `{title | wordsWithheld, event_id, place, place_id, ended_at, ended_s_ago}`, the newest end at each place. What was
+ * held there is no longer that event's: `look`, `pending` and `whatson` say it ended, and offer nothing as its.
+ */
+export function endedAt(items, { rows, me, clock, cal, nowMs, minutes = ENDED_SHOWN_MIN }) {
+  const out = new Map(), on = new Set();
+  if (!clock) return out;
+  for (const i of items) {
+    const r = calendarRow(i, { rows, me, clock, cal, nowMs });
+    if (!r.placeId) continue;
+    if (r.phase === 'on') { on.add(r.placeId); continue; }
+    if (r.phase !== 'over' || i.end === null) continue;
+    const endMs = realDeadline(clock, i.end);
+    if (nowMs - endMs > minutes * 60_000 || (out.get(r.placeId)?.endMs ?? -Infinity) >= endMs) continue;
+    out.set(r.placeId, { endMs, ...(r.title !== undefined ? { title: r.title } : { wordsWithheld: true }), event_id: i.id, place: r.place, place_id: r.placeId,
+      ...(cal ? { ended_at: hhmm(cal, i.end) } : {}), ended_s_ago: Math.max(0, Math.round((nowMs - endMs) / 1000)) });
+  }
+  for (const p of on) out.delete(p);
+  return new Map([...out].map(([k, { endMs: _, ...v }]) => [k, v]));
+}
+
+/** #8522: the events `endedAt` gives, newest end first, at most `most`: the brief's `events_ended`, whatson's `ended`. */
+export const eventsEnded = (items, view, most = SOON_SHOWN) => [...endedAt(items, view).values()].sort((a, b) => a.ended_s_ago - b.ended_s_ago).slice(0, most);
+
+/** #8522: the words a `to_join` line or an event's row says of an ended event: `its event "<title>" ended at 18:52`
+ *  (a title's brackets dropped: a line's brackets are read by them). */
+export const endedWords = (e) => `its event${e.title !== undefined ? ` "${String(e.title).replace(/[()]/g, '')}"` : ''} ended${e.ended_at ? ` at ${e.ended_at}` : ''}`;
+
+/** #8522: `to_join`'s things (`openNear`) with each at a place in `ended` (`endedAt`) that this Soul holds no place at
+ *  saying its event ended (`endedWords`) among the facts in its line's brackets. */
+export const markEnded = (open, ended) => open.map((a) => (a.thing && !a.mine && ended.has(a.id) ? { ...a, state: [...(a.state ?? []), endedWords(ended.get(a.id))] } : a));
