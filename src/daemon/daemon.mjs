@@ -238,7 +238,7 @@ import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind a
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, startsSeen } from './ops-calendar.mjs';
-import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, bind as bindTogether } from './ops-together.mjs';
+import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
@@ -1869,7 +1869,7 @@ function calendarNow() {
 function eventsNear(rows, metres) {
   const clock = clockOf(copy);
   if (!clock) return [];
-  return eventsSoon(calendarNow(), { rows, me: ME, clock, cal: calendarOf(copy), nowMs: Date.now(), joins: joinsNow(rows), places: placesNow(rows), metres });
+  return eventsSoon(calendarNow(), { rows, me: ME, clock, cal: calendarOf(copy), nowMs: Date.now(), joins: joinsNow(rows), places: placesNow(rows), roles: rolesNow(rows), metres });
 }
 
 /** soulsimulation/soulsimulation#8522: the events that ended lately (`eventsEnded`), as the brief names them: what
