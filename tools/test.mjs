@@ -22,7 +22,6 @@ const WORLD = /\b(WORLDD|GATEWAYD|DIRECTORYD|TESTWORLD|ASSETS[-_]CHECK)\b|\bbin\
  * soulsimulation/soulsimulation#6087). Each comes back when its fixture is copied here or the test stays there (K36b).
  */
 export const AWAY = {
-  'src/carry/carry.test.mjs': 'imports tools/playtest/arena/new-engine/strangers-policy.mjs (souls)',
   'src/hatch/hatch.test.mjs': 'reads the cases the world\'s own test writes (cargo test -p sim --test hatch, souls)',
   'src/together/assembly.test.mjs': 'two of its four tests fail on souls main at 1e93336b1 too, before the move',
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
