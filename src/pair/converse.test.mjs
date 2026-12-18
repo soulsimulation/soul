@@ -45,12 +45,12 @@ function run(path, args, ready, opts = {}) {
   });
 }
 
-async function waitFor(f, ms = 30_000) {
+async function waitFor(f, ms = 30_000, what = () => '') {
   const until = Date.now() + ms;
   for (;;) {
     const v = await f();
     if (v) return v;
-    if (Date.now() > until) throw new Error('timed out');
+    if (Date.now() > until) throw new Error(`timed out${what() && `: ${what()}`}`);
     await sleep(50);
   }
 }
@@ -83,13 +83,50 @@ const configuredWorld = () => configuration ??= process.env.C30_FACTS
   ? { facts: process.env.C30_FACTS, entries: process.env.C30_ENTRIES, at: process.env.C30_AT ?? '0,0', game: process.env.C30_GAME }
   : testWorld();
 
+/** A published file's bytes, or null while it is not there yet; any other read error is thrown. The world writes each
+ * of these files whole (a rename or a link), so one that is there is complete. */
+function published(path) {
+  try {
+    return readFileSync(path);
+  } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/**
+ * The header the world's public stream serves, read as the served stream's reader reads it: `views/world.json`, the
+ * pointer of the stream it names, and the header that pointer references. A world listens before its stream's first
+ * flush publishes them (#8424), so each is waited for, within `waitFor`'s bound, while the world that writes them runs.
+ * A world that has ended fails at once, with its status; so does a published file that is not what it should be.
+ */
+async function servedHeader(world, child) {
+  let missing = 'views/world.json';
+  return waitFor(() => {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(`worldd ended (${child.exitCode ?? child.signalCode}) before it published ${missing}`);
+    }
+    const descriptor = published(join(world, 'views/world.json'));
+    if (!descriptor) return (missing = 'views/world.json', null);
+    const { stream: named } = JSON.parse(descriptor.toString('utf8'));
+    assert.equal(typeof named, 'string', 'views/world.json names its stream');
+    const stream = resolve(world, named);
+    const pointerBytes = published(join(stream, 'pointer'));
+    if (!pointerBytes) return (missing = `${named}pointer`, null);
+    const hash = decode(pointerBytes).get(3);
+    assert.ok(hash instanceof Uint8Array && hash.length === 34, 'the stream points to a header hash');
+    const at = resolve(stream, '../../../headers', Buffer.from(hash).toString('hex'));
+    const headerBytes = published(at);
+    if (!headerBytes) return (missing = `the header ${at.slice(world.length)} its pointer references`, null);
+    const header = decode(headerBytes);
+    assert.ok(Array.isArray(header.get(6)), 'the served header lists its kinds');
+    return header;
+  }, undefined, () => `the world runs but has not published ${missing}`);
+}
+
 /** Follow the same pointer/header reference as the served stream's reader, not the log's header hash. */
-function activityPin(world, plain) {
-  const stream = resolve(world, JSON.parse(readFileSync(join(world, 'views/world.json'), 'utf8')).stream);
-  const pointer = decode(readFileSync(join(stream, 'pointer')));
-  const hash = pointer.get(3);
-  assert.ok(hash instanceof Uint8Array && hash.length === 34, 'the stream points to a header hash');
-  const header = decode(readFileSync(resolve(stream, '../../../headers', Buffer.from(hash).toString('hex'))));
+async function activityPin(world, child, plain) {
+  const header = await servedHeader(world, child);
   const pins = header.get(6).filter((name) => typeof name === 'string'
     && name.startsWith(`${plain}@`) && /^1220[0-9a-f]{64}$/.test(name.slice(plain.length + 1)));
   assert.equal(pins.length, 1, 'the exact activity kind has one pin in the served header');
@@ -104,7 +141,7 @@ test('the actual served header activity pin passes strict wire admission with ex
   const served = await run(bin('worldd'), ['serve', '--dir', world], /listening /);
   try {
     const plain = `${w.game}_activity`;
-    const pin = activityPin(world, plain);
+    const pin = await activityPin(world, served.p, plain);
     const roles = JSON.parse(readFileSync(join(world, 'entries', `${w.game.replace(':', '.')}.json`), 'utf8')).roles;
     const role = `${w.game.split(':')[0]}:${Object.keys(roles).find((k) => k !== 'now')}`;
     const scope = Buffer.from('11'.repeat(16), 'hex');
@@ -276,7 +313,7 @@ test('A1 to A3: two joined Souls converse, a bystander hears no private turn, an
       return r.ok && r;
     });
     assert.ok(full);
-    const kindName = activityPin(world, plainGame);
+    const kindName = await activityPin(world, served.p, plainGame);
     const ns = w.game.split(':')[0];
     const roles = JSON.parse(readFileSync(join(world, 'entries', `${w.game.replace(':', '.')}.json`), 'utf8')).roles;
     const [r1, r2] = Object.keys(roles).filter((k) => k !== 'now').map((k) => `${ns}:${k}`);
