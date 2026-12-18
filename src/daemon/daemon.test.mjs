@@ -215,14 +215,23 @@ test('R5b A2, A3: told stream.cannot-resume, it compares and descends through th
   // than the gateway keeps for a grant (256), then the connection is cut. The first switches the Soul's lamp on, so
   // the place changes while it is away; the rest find it on already and are refused.
   relay.deaf = true;
-  const n = 300, already = taken().length, was = placeHash();
-  for (let k = 0; k < n; k++) outputs.push(JSON.stringify(await request(rt.socket, { op: 'act', verb: 'r2:switch_on', target: LAMP })));
-  await waitFor(() => taken().length === already + n, 20_000);
-  await waitFor(() => placeHash() !== was);
-  await sleep(50);
-  const cut = performance.now();
-  relay.cut();
-  relay.deaf = false;
+  const n = 300, already = taken().length, was = placeHash(), t0 = performance.now();
+  let cut;
+  try {
+    for (let k = 0; k < n; k++) outputs.push(JSON.stringify(await request(rt.socket, { op: 'act', verb: 'r2:switch_on', target: LAMP })));
+    // On a starved machine the world takes them slowly: a timeout says how many it took, and when.
+    await waitFor(() => taken().length === already + n, 20_000).catch((e) => {
+      e.message = `the world took ${taken().length - already} of ${n} in ${Math.round(performance.now() - t0)} ms; ${e.message}`;
+      throw e;
+    });
+    await waitFor(() => placeHash() !== was);
+    await sleep(50);
+  } finally {
+    // Passed or not, the relay hears again: left deaf, no later test in this file could sign in (soulsimulation#8596).
+    cut = performance.now();
+    relay.cut();
+    relay.deaf = false;
+  }
   const s = await waitFor(async () => { const s = await status(); return s.connected && s.cannotResume > before.cannotResume && s; }, 30_000);
   const currentMs = performance.now() - cut;
   const resync = s.syncs.at(-1);
