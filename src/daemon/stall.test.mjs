@@ -26,13 +26,16 @@ const running = [];
 const SLOW_MS = 3000;
 
 // Loaded before the daemon (and any thread it starts): an fsync of daemon.json's new copy takes SLOW_FSYNC_MS, as
-// one behind a load test's writes did.
+// one behind a load test's writes did. Each such hold adds a line to SLOW_FSYNC_HOLDS as it begins.
 const STUB = `data:text/javascript,${encodeURIComponent(`
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-const slow = Number(process.env.SLOW_FSYNC_MS), open = fs.openSync, fsync = fs.fsyncSync, held = new Set();
+const slow = Number(process.env.SLOW_FSYNC_MS), holds = process.env.SLOW_FSYNC_HOLDS, open = fs.openSync, fsync = fs.fsyncSync, held = new Set();
 fs.openSync = (path, ...rest) => { const fd = open(path, ...rest); if (String(path).endsWith('daemon.json.tmp')) held.add(fd); else held.delete(fd); return fd; };
-fs.fsyncSync = (fd) => { if (held.has(fd)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow); return fsync(fd); };
+fs.fsyncSync = (fd) => {
+  if (held.has(fd)) { fs.appendFileSync(holds, 'held\\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow); }
+  return fsync(fd);
+};
 syncBuiltinESMExports();
 `)}`;
 
@@ -48,7 +51,7 @@ async function start(name) {
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: `soul-${'5f'.repeat(16)}-2.${randomBytes(32).toString('hex')}` } } } }), { mode: 0o600 });
   const rt = runtimeOf(home, SOUL), out = openSync(rt.log, 'a', 0o600);
   const child = spawn(process.execPath, ['--import', STUB, DAEMON, '--home', home, '--soul', SOUL, '--pkg', PKG],
-    { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', SLOW_FSYNC_MS: String(SLOW_MS) } });
+    { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', SLOW_FSYNC_MS: String(SLOW_MS), SLOW_FSYNC_HOLDS: holdsOf(name) } });
   closeSync(out);
   running.push(rt);
   for (const until = Date.now() + 60_000; ;) {
@@ -58,21 +61,33 @@ async function start(name) {
     await new Promise((ok) => setTimeout(ok, 100));
   }
 }
+const holdsOf = (name) => join(dir, name, 'fsync-holds');
+const holds = (name) => (existsSync(holdsOf(name)) ? readFileSync(holdsOf(name), 'utf8').split('\n').filter(Boolean).length : 0);
 const timed = async (f) => { const t0 = performance.now(), v = await f(); return { v, ms: performance.now() - t0 }; };
 const saved = (rt) => (existsSync(rt.state) ? readFileSync(rt.state, 'utf8') : '');
 
 test('#8391: a save held 3 s by the disk holds no other command; a rule change answers once it is on disk', async () => {
-  const rt = await start('slow');
+  const rt = await start('slow'), before = holds('slow');
   const rule = { when: { event: 'test:stall-1' }, why: 'Saved under a slow disk' };
-  // A rule added (which `rule` lists from daemon.json), and a command asked while its save is made.
-  const [added, status] = await Promise.all([
-    timed(async () => { const v = await request(rt.socket, { op: 'wake', do: 'add', rule }, 15_000); return { v, file: saved(rt) }; }),
-    timed(async () => { await new Promise((ok) => setTimeout(ok, 200)); return request(rt.socket, { op: 'status' }, 15_000); })]);
+  // A rule added (which `rule` lists from daemon.json), and a command asked once the disk holds its save. The daemon
+  // promises that command is not answered behind the save, not how fast a loaded machine answers it (#8624: 1771 ms on
+  // a Windows runner): its answer was made while the save was still being written (the saver's `writingMs`), and
+  // reached here before the add's.
+  let addAnswered = false;
+  const adding = timed(async () => { const v = await request(rt.socket, { op: 'wake', do: 'add', rule }, 15_000); addAnswered = true; return { v, file: saved(rt) }; });
+  for (const until = Date.now() + 15_000; holds('slow') === before && !addAnswered;) {
+    assert.ok(Date.now() < until, 'the add\'s save reaches the disk within 15 s');
+    await new Promise((ok) => setTimeout(ok, 10));
+  }
+  assert.equal(addAnswered, false, 'the add answered before its save reached the disk');
+  const status = await request(rt.socket, { op: 'status' }, 15_000), statusFirst = !addAnswered;
+  const added = await adding;
   assert.equal(added.v.v.ok, true, JSON.stringify(added.v.v));
-  assert.equal(status.v.ok, true);
+  assert.equal(status.ok, true);
   assert.match(added.v.file, /test:stall-1/, 'the rule is in daemon.json when its add answers');
   assert.ok(added.ms >= SLOW_MS - 100, `the add waited for its write: ${Math.round(added.ms)} ms`);
-  assert.ok(status.ms < 1000, `a command asked during the save answered in ${Math.round(status.ms)} ms`);
+  assert.equal(typeof status.busy?.saver?.writingMs, 'number', `a command asked during the save is answered while it is written: ${JSON.stringify(status.busy)}`);
+  assert.ok(statusFirst, 'a command asked during the save is answered before the save\'s own command');
   const s = await request(rt.socket, { op: 'status' }, 15_000);
   assert.ok(s.busy?.saver?.worstMs >= SLOW_MS - 100, `status gives the saver's longest write: ${JSON.stringify(s.busy)}`);
   assert.ok((s.busy?.sections?.save?.worstMs ?? 0) < 1000, `the loop's share of a save is the JSON alone: ${JSON.stringify(s.busy)}`);
