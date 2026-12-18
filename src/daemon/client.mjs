@@ -38,17 +38,21 @@ function notAnswering(req, ms) {
 export function request(socket, req, ms = 5000) {
   return new Promise((ok, fail) => {
     const c = atSocket(socket, (path) => createConnection(path));
-    let buf = '';
-    const timer = setTimeout(() => { c.destroy(); fail(notAnswering(req, ms)); }, ms);
+    let buf = '', late = null;
+    // soulsimulation/soulsimulation#8638: when this process was itself held past `ms` (a stalled disk, its own work),
+    // the loop runs its due timers before it reads what came meanwhile: an answer already here would be thrown away and
+    // the daemon said not to answer. So the time's end gives the loop one turn to read it, and only then fails.
+    const timer = setTimeout(() => { late = setImmediate(() => { c.destroy(); fail(notAnswering(req, ms)); }); }, ms);
+    const settle = () => { clearTimeout(timer); clearImmediate(late); };
     c.on('connect', () => c.write(JSON.stringify(req) + '\n'));
     c.on('data', (d) => {
       buf += d;
       const k = buf.indexOf('\n');
-      if (k >= 0) { clearTimeout(timer); c.end(); ok(JSON.parse(buf.slice(0, k))); }
+      if (k >= 0) { settle(); c.end(); ok(JSON.parse(buf.slice(0, k))); }
     });
-    c.on('error', (e) => { clearTimeout(timer); fail(e); });
+    c.on('error', (e) => { settle(); fail(e); });
     // K25: a daemon that ended mid-request (quit, a crash) closes the socket with no answer: said now, not at the timeout.
-    c.on('close', () => { clearTimeout(timer); fail(Object.assign(new Error('daemon-closed'), { code: 'daemon-closed' })); });
+    c.on('close', () => { settle(); fail(Object.assign(new Error('daemon-closed'), { code: 'daemon-closed' })); });
   });
 }
 
