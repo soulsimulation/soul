@@ -71,8 +71,8 @@ test('#8391: a save held 3 s by the disk holds no other command; a rule change a
   const rule = { when: { event: 'test:stall-1' }, why: 'Saved under a slow disk' };
   // A rule added (which `rule` lists from daemon.json), and a command asked once the disk holds its save. The daemon
   // promises that command is not answered behind the save, not how fast a loaded machine answers it (#8624: 1771 ms on
-  // a Windows runner): its answer was
-  // made while the save was still being written (the saver's `writingMs`), and reached here before the add's.
+  // a Windows runner): its answer was made while the save was still being written (the saver's `writingMs`), and
+  // reached here before the add's.
   let addAnswered = false;
   const adding = timed(async () => { const v = await request(rt.socket, { op: 'wake', do: 'add', rule }, 15_000); addAnswered = true; return { v, file: saved(rt) }; });
   for (const until = Date.now() + 15_000; holds('slow') === before && !addAnswered;) {
