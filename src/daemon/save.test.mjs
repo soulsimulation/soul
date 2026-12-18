@@ -2,6 +2,10 @@
 // EPERM while another program (a virus scanner, an indexer) holds the file open for a moment. Here the daemon runs
 // with its file system's renameSync stubbed to fail like that, for daemon.json only: a few times, then every time.
 // No gateway is needed: the daemon's gateway refuses, and its commands still answer.
+// soulsimulation/soulsimulation#8597: a write that takes SLOW_WRITE_MS or more is also logged as a timing notice ("took
+// N ms"), as one did on a busy CI runner beside the failure here. A notice says how long a write took, not how it
+// ended: outcomes are counted apart from notices, and with the fsync of daemon.json's new copy made slow
+// (SLOW_FSYNC_MS) each case is run again, its writes noticed beside its one outcome.
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
@@ -21,13 +25,17 @@ const DAEMON = join(dirname(fileURLToPath(import.meta.url)), 'daemon.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-save-'));
 const running = [];
 
-// Loaded before the daemon: a rename onto daemon.json fails with EPERM, as Windows says it, RENAME_FAILS times.
+// Loaded before the daemon (and the saver's thread): a rename onto daemon.json fails with EPERM, as Windows says it,
+// RENAME_FAILS times; an fsync of daemon.json's new copy takes SLOW_FSYNC_MS (0: as the disk takes it).
 const STUB = `data:text/javascript,${encodeURIComponent(`
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 const most = process.env.RENAME_FAILS === 'all' ? Infinity : Number(process.env.RENAME_FAILS);
 const real = fs.renameSync;
 let failed = 0;
+const slow = Number(process.env.SLOW_FSYNC_MS), open = fs.openSync, fsync = fs.fsyncSync, held = new Set();
+fs.openSync = (path, ...rest) => { const fd = open(path, ...rest); if (String(path).endsWith('daemon.json.tmp')) held.add(fd); else held.delete(fd); return fd; };
+fs.fsyncSync = (fd) => { if (slow > 0 && held.has(fd)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, slow); return fsync(fd); };
 fs.renameSync = (from, to) => {
   if (String(to).endsWith('daemon.json') && String(from).endsWith('.tmp') && failed < most) {
     failed++;
@@ -43,7 +51,7 @@ after(async () => {
   await removeDir(dir);
 });
 
-async function start(name, fails) {
+async function start(name, fails, slowFsyncMs = 0) {
   const home = join(dir, name, '.souls');
   mkdirSync(home, { recursive: true });
   // A gateway on a port nothing listens on: the daemon runs, reconnecting, and answers its socket.
@@ -51,7 +59,7 @@ async function start(name, fails) {
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: `soul-${'5e'.repeat(16)}-2.${randomBytes(32).toString('hex')}` } } } }), { mode: 0o600 });
   const rt = runtimeOf(home, SOUL), out = openSync(rt.log, 'a', 0o600);
   const child = spawn(process.execPath, ['--import', STUB, DAEMON, '--home', home, '--soul', SOUL, '--pkg', PKG],
-    { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', RENAME_FAILS: String(fails) } });
+    { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', RENAME_FAILS: String(fails), SLOW_FSYNC_MS: String(slowFsyncMs) } });
   closeSync(out);
   running.push(rt);
   let ended = null;
@@ -66,35 +74,56 @@ async function start(name, fails) {
 }
 
 const rule = (n) => ({ when: { event: `test:save-${n}` }, why: `Saved ${n}` });
-const saveLines = (rt) => readFileSync(rt.log, 'utf8').split('\n').filter((l) => / save(-failed)?: /.test(l));
+// A save's log lines, split: `outcomes`, each held, failed or otherwise said save line (the exact count asserted, so a
+// duplicate, a missing or an unexpected one fails), and `notices`, the saver's timing lines alone, matched whole. The
+// log writes a line repeated bar its milliseconds once (log.mjs), so notices are at least one, not one per write.
+const NOTICE = / save: daemon\.json (took \d+ ms to write|still being written after \d+ s), off the command path$/;
+const saveLog = (rt) => {
+  const lines = readFileSync(rt.log, 'utf8').split('\n').filter((l) => / save(-failed)?: /.test(l));
+  return { outcomes: lines.filter((l) => !NOTICE.test(l)), notices: lines.filter((l) => NOTICE.test(l)) };
+};
+const tookMs = (notice) => Number(/took (\d+) ms/.exec(notice)?.[1] ?? NaN);
 const saved = (rt) => (existsSync(rt.state) ? readFileSync(rt.state, 'utf8') : '');
 // soulsimulation/soulsimulation#8391: a save is written by the saver's thread, after the answer: waited for here.
 async function until(f, ms = 10_000) {
   for (const end = Date.now() + ms; !f();) { assert.ok(Date.now() < end, 'in time'); await new Promise((ok) => setTimeout(ok, 50)); }
 }
 
-test('a rename held twice (EPERM): the daemon answers, the save is made on a later try, one log line', async () => {
-  const { rt, ended } = await start('held', 2);
-  for (const n of [1, 2]) assert.equal((await request(rt.socket, { op: 'wake', do: 'add', rule: rule(n) }, 5000)).ok, true);
-  assert.equal((await request(rt.socket, { op: 'status' }, 5000)).ok, true, 'still answering');
-  await until(() => /test:save-2/.test(saved(rt)) && saveLines(rt).length > 0);
-  assert.match(saved(rt), /test:save-2/, 'daemon.json holds the last rule');
-  const lines = saveLines(rt);
-  assert.equal(lines.length, 1, lines.join('\n'));
-  assert.match(lines[0], /save: daemon\.json made after 2 held tries$/);
-  assert.equal(ended(), null);
-});
+// Each case on the disk as it is (a notice only if the machine is slow), and with every write made slow (noticed).
+for (const slowMs of [0, 1200]) {
+  const disk = slowMs ? `, each write slowed ${slowMs} ms by its fsync` : '';
 
-test('every rename fails (EPERM): the daemon answers, and the failure is logged once', async () => {
-  const { rt, ended } = await start('failing', 'all');
-  for (const n of [1, 2, 3]) assert.equal((await request(rt.socket, { op: 'wake', do: 'add', rule: rule(n) }, 5000)).ok, true);
-  const status = await request(rt.socket, { op: 'status' }, 5000);
-  assert.equal(status.ok, true, 'still answering');
-  await until(() => saveLines(rt).length > 0);
-  await new Promise((ok) => setTimeout(ok, 1000)); // the saves after the first, each failing, logged no more
-  assert.doesNotMatch(saved(rt), /test:save-/, 'nothing replaced daemon.json');
-  const lines = saveLines(rt);
-  assert.equal(lines.length, 1, lines.join('\n'));
-  assert.match(lines[0], /save-failed: daemon\.json not replaced \(EPERM, 6 tries\); the daemon runs on and the next save tries again$/);
-  assert.equal(ended(), null);
-});
+  test(`a rename held twice (EPERM): the daemon answers, the save is made on a later try, one outcome logged${disk}`, async () => {
+    const { rt, ended } = await start(`held-${slowMs}`, 2, slowMs);
+    for (const n of [1, 2]) assert.equal((await request(rt.socket, { op: 'wake', do: 'add', rule: rule(n) }, 5000 + 2 * slowMs)).ok, true);
+    assert.equal((await request(rt.socket, { op: 'status' }, 5000)).ok, true, 'still answering');
+    await until(() => /test:save-2/.test(saved(rt)) && saveLog(rt).outcomes.length > 0);
+    assert.match(saved(rt), /test:save-2/, 'daemon.json holds the last rule');
+    const { outcomes, notices } = saveLog(rt);
+    assert.equal(outcomes.length, 1, outcomes.join('\n'));
+    assert.match(outcomes[0], /save: daemon\.json made after 2 held tries$/);
+    if (slowMs) {
+      assert.ok(notices.length >= 1, 'the slowed writes are noticed');
+      for (const n of notices) assert.ok(tookMs(n) >= slowMs, n);
+    }
+    assert.equal(ended(), null);
+  });
+
+  test(`every rename fails (EPERM): the daemon answers, and the failure is logged once${disk}`, async () => {
+    const { rt, ended } = await start(`failing-${slowMs}`, 'all', slowMs);
+    for (const n of [1, 2, 3]) assert.equal((await request(rt.socket, { op: 'wake', do: 'add', rule: rule(n) }, 5000 + 2 * slowMs)).ok, true);
+    const status = await request(rt.socket, { op: 'status' }, 5000);
+    assert.equal(status.ok, true, 'still answering');
+    await until(() => saveLog(rt).outcomes.length > 0);
+    await new Promise((ok) => setTimeout(ok, 1000 + slowMs)); // the saves after the first, each failing, logged no more
+    assert.doesNotMatch(saved(rt), /test:save-/, 'nothing replaced daemon.json');
+    const { outcomes, notices } = saveLog(rt);
+    assert.equal(outcomes.length, 1, outcomes.join('\n'));
+    assert.match(outcomes[0], /save-failed: daemon\.json not replaced \(EPERM, 6 tries\); the daemon runs on and the next save tries again$/);
+    if (slowMs) {
+      assert.ok(notices.length >= 1, 'the slowed writes, failed too, are noticed');
+      for (const n of notices) assert.ok(tookMs(n) >= slowMs, n);
+    }
+    assert.equal(ended(), null);
+  });
+}

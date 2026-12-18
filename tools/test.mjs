@@ -23,17 +23,13 @@ const WORLD = /\b(WORLDD|GATEWAYD|DIRECTORYD|TESTWORLD|ASSETS[-_]CHECK)\b|\bbin\
  */
 export const AWAY = {
   'src/carry/carry.test.mjs': 'imports tools/playtest/arena/new-engine/strangers-policy.mjs (souls)',
-  'src/cli/converse.test.mjs': 'calls the library\'s test-only encode_diagnostic (replica feature `vectors`); the kit carries the release library',
-  'src/daemon/join-sync.test.mjs': 'calls the library\'s test-only encode_diagnostic (replica feature `vectors`); the kit carries the release library',
   'src/hatch/hatch.test.mjs': 'reads the cases the world\'s own test writes (cargo test -p sim --test hatch, souls)',
   'src/together/assembly.test.mjs': 'two of its four tests fail on souls main at 1e93336b1 too, before the move',
   'src/home/layout.test.mjs': 'reads v2/docs/home-layout.md (souls), which lists the writers of the client souls pins, not this one: a copy here lacks 35 of soul main\'s writers and file names (soulsimulation/soulsimulation#8449)',
   'tools/client-eval/errands.test.mjs': 'imports tools/playtest/ (souls)',
   'served/climb.test.mjs': 'its deck bay and kinds are soul\'s own now (test/fixtures/structure), and the frames go in; then its first beam walk is refused goal-unreachable: each beam end\'s spot is within 0.2 m of the Soul holding that frame, which the world keeps a body\'s distance from, so its places need redoing (soulsimulation/soulsimulation#8449)',
-  'src/together/part.world.test.mjs': 'kit 2.2\'s worldd does not keep a role\'s part yet; it runs with WORLDD, GATEWAYD and TESTWORLD naming a souls build with #6482 (soulsimulation/soulsimulation#7120)',
+  'src/together/part.world.test.mjs': 'passes alone on the pinned kit 2.45, but fails in the full world run under concurrent world-test load: the dancer\'s run ends more than 2 s after the music stops (line 190) (soulsimulation/soulsimulation#8599)',
   'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/soulsimulation#6468)',
-  'src/creator/define-activity.world.test.mjs': 'kit 2.2 predates a creator\'s kind holding roles; it runs with WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a souls build (soulsimulation/soulsimulation#7307); its souls#7319 test needs a world that makes a defined activity as it runs (soulsimulation/soulsimulation#7309)',
-  'src/creator/kind-words.world.test.mjs': 'kit 2.1 predates the cards\' named parts and the world\'s field 110; it runs with SOULS_KINDS and a souls build (soulsimulation/soulsimulation#6449)',
 };
 
 /**
