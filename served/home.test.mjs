@@ -230,7 +230,7 @@ test('A4: a copy with one byte changed is refused client-hash-differs on its fir
   appendFileSync(client, '\n');
   const r = await run(home, client, any, 'pair', world(), '--name', 'Fern');
   assert.equal(r.status, 1, r.text);
-  assert.deepEqual([r.last.code, r.last.detail], ['client-hash-differs', 'client-hash-differs: the download was cut or changed; fetch it again']);
+  assert.deepEqual([r.last.code, r.last.detail], ['client-hash-differs', 'client-hash-differs: the download was cut or changed; fetch it again'], r.text);
   const souls = join(home, '.souls');
   assert.equal(existsSync(join(souls, 'config.json')), false, 'no site kept');
   assert.equal(existsSync(join(souls, 'bin', 'eden.mjs')), false, 'no client installed');
@@ -238,7 +238,8 @@ test('A4: a copy with one byte changed is refused client-hash-differs on its fir
   // A copy of another version is not compared: what it installs is checked, and runs the command.
   const older = machine('a4-older'), other = fetchClient(join(older, '.souls', 'soul.mjs'), '2.6.0');
   appendFileSync(other, '\n');
-  assert.equal((await run(older, other, any, 'pair', world(), '--name', 'Fern')).last.step, 'approve');
+  const installs = await run(older, other, any, 'pair', world(), '--name', 'Fern');
+  assert.equal(installs.last.step, 'approve', `exit ${installs.status}: ${installs.text}`);
 });
 
 test('A6: after upgrade, ~/.souls/soul.mjs keeps its bytes and still runs every command', async () => {
