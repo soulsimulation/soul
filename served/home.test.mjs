@@ -79,6 +79,8 @@ function run(home, client, cwd, ...args) {
   });
 }
 const world = () => `${site}?gateway=ws://127.0.0.1:1/v2/ws`;
+/** A pair that asked the world: failing, it names the exit and all the command printed (soulsimulation/soulsimulation#8639). */
+const approves = (r) => assert.equal(r.last.step, 'approve', `exit ${r.status}: ${r.text}`);
 /** Every client command the answers name (`node <file>.mjs …`, in back-ticks or plain): its first words. */
 const commandsIn = (text) => [...text.matchAll(/\bnode\s+('[^']+'|\S+?\.mjs)/g)].map((m) => m[0]);
 
@@ -167,7 +169,7 @@ test('the fallback copy in the chat\'s folder, .souls/soul.mjs, is its own home 
 
 test('a home\'s own client finds that home from anywhere; a copy outside the working folder names its full path, quoted', async () => {
   const home = machine('bin'), client = fetchClient(join(home, '.souls', 'soul.mjs')), any = folder(dir, 'bin-anywhere');
-  assert.equal((await run(home, client, any, 'pair', world(), '--name', 'Fern')).last.step, 'approve');
+  approves(await run(home, client, any, 'pair', world(), '--name', 'Fern'));
   const installed = join(home, '.souls', 'bin', 'eden.mjs');
   const look = await run(home, installed, any, 'look');
   assert.match(look.last.say, /waiting for your owner to approve.*`node ~\/\.souls\/soul\.mjs start`/, 'run directly, it names the copy in its home');
@@ -197,7 +199,7 @@ test('a ~/.souls that is a link to another folder is still the one home, named n
 test('two first pairs at once in one home: one asks the world, the other is refused, and the request kept is the one given', async () => {
   const home = machine('twice'), client = fetchClient(join(home, '.souls', 'soul.mjs')), souls = join(home, '.souls');
   // The client installed and no request waiting: a first pair answered, then declined.
-  assert.equal((await run(home, client, folder(dir, 'twice-0'), 'pair', world(), '--name', 'Fern')).last.step, 'approve');
+  approves(await run(home, client, folder(dir, 'twice-0'), 'pair', world(), '--name', 'Fern'));
   assert.equal((await run(home, client, folder(dir, 'twice-0'), 'start')).status, 1);
   const asks = asked.length;
   const both = await Promise.all([['Oriel', 'twice-1'], ['Juniper', 'twice-2']].map(([name, f]) => run(home, client, folder(dir, f), 'pair', world(), '--name', name)));
@@ -238,13 +240,12 @@ test('A4: a copy with one byte changed is refused client-hash-differs on its fir
   // A copy of another version is not compared: what it installs is checked, and runs the command.
   const older = machine('a4-older'), other = fetchClient(join(older, '.souls', 'soul.mjs'), '2.6.0');
   appendFileSync(other, '\n');
-  const installs = await run(older, other, any, 'pair', world(), '--name', 'Fern');
-  assert.equal(installs.last.step, 'approve', `exit ${installs.status}: ${installs.text}`);
+  approves(await run(older, other, any, 'pair', world(), '--name', 'Fern'));
 });
 
 test('A6: after upgrade, ~/.souls/soul.mjs keeps its bytes and still runs every command', async () => {
   const home = machine('a6'), client = fetchClient(join(home, '.souls', 'soul.mjs')), any = folder(dir, 'a6-anywhere');
-  assert.equal((await run(home, client, any, 'pair', world(), '--name', 'Fern')).last.step, 'approve');
+  approves(await run(home, client, any, 'pair', world(), '--name', 'Fern'));
   const bytes = readFileSync(client);
   serving = '2.6.0';
   try {
@@ -347,7 +348,7 @@ test('souls#8052: a fresh ~/souls holding the client and the check file the worl
 
 test('souls#7061: a ~/souls that is already a home keeps working, whatever else it holds', async () => {
   const home = machine('kept'), any = folder(dir, 'kept-anywhere'), client = fetchClient(join(home, 'souls', 'soul.mjs'));
-  assert.equal((await run(home, client, any, 'pair', world(), '--name', 'Fern')).last.step, 'approve');
+  approves(await run(home, client, any, 'pair', world(), '--name', 'Fern'));
   writeFileSync(join(home, 'souls', 'notes.txt'), 'theirs');
   const look = await run(home, client, any, 'look');
   assert.match(look.last.say, /waiting for your owner to approve/, look.text);
