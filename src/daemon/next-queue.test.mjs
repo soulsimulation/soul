@@ -164,3 +164,25 @@ test('#8472: a line keeps its own item; the queue\'s id is its qid, and a line c
   const [again] = q.hand(1);
   assert.deepEqual([again.item, again.qid], ['cd5c-80', line.qid]);
 });
+
+test('#8472: a handed calendar line keeps its own item beside the queue\'s qid, and a cut one goes back by its qid', async () => {
+  const { lineOf } = await import('./stream-lines.mjs');
+  const { cutToFit } = await import('./next-queue.mjs');
+  const cal = lineOf({ kind: 'calendar', what: 'posted', item: 'cd5c-80' }, {});
+  assert.deepEqual(cal, { kind: 'calendar', what: 'posted', item: 'cd5c-80' });
+  // As the daemon logs it, a calendar line needs no turn: `add` refuses it, so `next` never hands it on this path.
+  assert.equal(new NextQueue().add(cal, 0), false);
+  // `hand` and `cutToFit` read no kind: a calendar line in a saved queue is handed as any line is.
+  const q = new NextQueue({ items: [{ id: 'calendar-1', kind: 'calendar', line: cal, state: 'waiting', at: 0, hands: 0 }], n: 1 });
+  q.add(mail('m1'), 0);
+  const handed = q.hand(1);
+  const line = handed.find((l) => l.kind === 'calendar');
+  assert.deepEqual([line.item, line.qid], ['cd5c-80', 'calendar-1'], 'its own item, and the queue\'s id beside it');
+  // A reader's budget that fits only the owner's message: the calendar line is cut and unhanded by its qid.
+  const fit = cutToFit(handed, 1, 's_me', { queue: q, wakes: null });
+  assert.deepEqual(fit.lines.map((l) => l.kind), ['mail']);
+  assert.deepEqual(fit.left, { calendar: 1 });
+  assert.deepEqual(q.view(), { waiting: 1, handed: 1, taken: 0 });
+  const [again] = q.hand(2);
+  assert.deepEqual([again.kind, again.item, again.qid], ['calendar', 'cd5c-80', 'calendar-1']);
+});
