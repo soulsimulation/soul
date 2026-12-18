@@ -9,24 +9,40 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PAIR_ANSWER_MOST, pairAnswer } from '../cli/souls.mjs';
-import { DEFAULT_PKG } from '../daemon/client.mjs';
+import { DEFAULT_PKG, released } from '../daemon/client.mjs';
+import { runtimeOf } from '../home/home.mjs';
+import { ended, removeDir, running } from '../../tools/lib/remove.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = resolve(here, '../cli/souls.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-another-'));
-after(() => rmSync(dir, { recursive: true, force: true }));
-/** Every Soul a home holds, quit: its background client ends before the test's stand-in closes. */
+// souls#6726: on Windows a scanner can hold a file its process just closed a moment longer (EBUSY on rmdir).
+after(() => removeDir(dir));
+/**
+ * Every Soul a home holds, quit: its background client ends before the test's stand-in closes. `quit` answers when
+ * the client has stopped, before its process has ended, and on Windows that process's working folder (the Soul's
+ * runtime folder) is held until it ends and a moment after: its end and then its folder's release (souls#7567) are
+ * waited for, so nothing removes the folder while it is held.
+ */
 async function quitAll(home) {
   let souls = {};
   try { souls = JSON.parse(readFileSync(join(home, 'config.json'), 'utf8')).souls ?? {}; } catch {}
-  for (const { name } of Object.values(souls)) await cli(home, ['quit', '--soul', name]).catch(() => {});
+  for (const [id, { name }] of Object.entries(souls)) {
+    let pid = null;
+    try { pid = JSON.parse(readFileSync(runtimeOf(home, id).lock, 'utf8')).pid ?? null; } catch { /* never started */ }
+    await cli(home, ['quit', '--soul', name]).catch(() => {});
+    if (pid !== null) await ended([pid]);
+    assert.ok(pid === null || !running(pid), `${name}'s client ${pid} still runs after quit`);
+    const held = await released(join(home, 'souls', id));
+    assert.equal(held, null, `${held} is still held after its client ended`);
+  }
 }
 // The library the client loads: SOULS_REPLICA_PKG, else the checkout's kit (DEFAULT_PKG), as the client itself chooses. A
 // kit fetched by an earlier `npm run check` is found with no SOULS_REPLICA_PKG set, so whether it is there decides, not the env.
