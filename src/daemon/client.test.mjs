@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { START_SLOTS, START_TRIES, call } from './client.mjs';
+import { START_SLOTS, START_TRIES, call, request } from './client.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-6437-'));
@@ -135,4 +135,30 @@ test('#8261: quit on a stopped home starts nothing and says it is already stoppe
   await listen(home, 's_up');
   assert.equal((await call(home, 's_up', { op: 'stop', quit: true }, { startReady })).soul, 's_up');
   assert.equal(starts, 0);
+});
+
+// soulsimulation/soulsimulation#8638: an asking process held past its time (a stalled disk; `cast`'s own file work for
+// the Soul that answered first) came back to an answer already here, and its timer, run first, threw it away: a running
+// client was said down. Here the answer is sent at once, then this process is held past the ask's time before it can
+// read it: the answer is taken. One that never comes still fails, at its time.
+test('#8638: an answer that came while the asking process was held past its time is taken, not said unanswered', async () => {
+  const home = makeHome('held'), ms = 1000;
+  let until = null;
+  const server = createServer((c) => c.on('data', () => {
+    c.end(JSON.stringify({ ok: true, soul: 's_held' }) + '\n');
+    // Held from the next turn of the loop, after this answer went: its read comes only after the ask's time is up.
+    setImmediate(() => { while (performance.now() < until) { /* held */ } });
+  }));
+  servers.push(server);
+  await new Promise((ok) => atSocket(runtimeOf(home, 's_held').socket, (p) => server.listen(p, ok)));
+  until = performance.now() + ms + 300;
+  const t0 = performance.now(), said = await request(runtimeOf(home, 's_held').socket, { op: 'status' }, ms);
+  assert.deepEqual([said.ok, said.soul], [true, 's_held']);
+  assert.ok(performance.now() - t0 >= ms, `held past the ask's time: ${Math.round(performance.now() - t0)} ms`);
+  const silent = createServer(() => {});
+  servers.push(silent);
+  await new Promise((ok) => atSocket(runtimeOf(home, 's_silent').socket, (p) => silent.listen(p, ok)));
+  const s0 = performance.now();
+  await assert.rejects(request(runtimeOf(home, 's_silent').socket, { op: 'status' }, 200), { code: 'daemon-not-answering' });
+  assert.ok(performance.now() - s0 < 1000, 'a silence still fails at its time');
 });
