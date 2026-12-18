@@ -55,12 +55,33 @@ function asked(at) {
   };
 }
 
+/** Whether a selector's kinds (one, or a list) include `kind`; null when the selector names none (`needs::Asked`). */
+function selects(of, kind) {
+  if (typeof of === 'string') return of === kind;
+  return Array.isArray(of) ? of.some((k) => k === kind) : null;
+}
+
+/**
+ * soulsimulation/soulsimulation#8531: whether form `form` of this thing, asked now with the same arguments, is refused on
+ * what R2 was given (`Asked::refused_now`): a step refused at once is no way out. Not refused where R2 cannot say (no
+ * `decide` or kinds, an argument or a thing the other form reads that this input lacks: `bad_input`), nor for a reason
+ * the copy does not hold the data for (`seen`, as `judge` counts a local no).
+ */
+function refusedNow(at, form) {
+  if (typeof at.decide !== 'function' || !at.kinds || typeof at.kinds !== 'object') return false;
+  const act = { this: at.this, form, ...(at.args ? { args: at.args } : {}) };
+  let v;
+  try { v = JSON.parse(at.decide(JSON.stringify({ kinds: at.kinds, act, state: at.state ?? {}, asker: { sees: 'all' } }))); } catch { return false; }
+  return v?.verdict === 'no' && v.reason !== 'bad_input' && (!at.seen || at.seen.has(v.reason));
+}
+
 /**
  * soulsimulation/soulsimulation#8531: the act offered here that moves field `field` of thing `node` up (`up`: refills
  * it) or down (empties it), as the next step (`Asked::moves_field`): a form of this thing that moves an amount into or
  * out of `node` (itself, or the thing an argument names, as this act gives it or the form selects one of its kind), or
  * sets its own field by a step that way; else a form of `node` itself, said with the thing it is done on. Never the
- * form asked; only forms an actor starts. Null: none of these does (a third thing is not searched).
+ * form asked, never a form of this thing R2 refuses now (`refusedNow`); only forms an actor starts. Null: none of these
+ * does (another kind's act is `movedElsewhere`'s to find).
  */
 function movesField(at, a, node, field, up) {
   const kind = a.node(node)?.kind;
@@ -69,8 +90,7 @@ function movesField(at, a, node, field, up) {
     const arg = e && typeof e === 'object' && typeof e.arg === 'string' ? e.arg : null;
     if (arg === null) return undefined;
     if (at.args && arg in at.args) return at.args[arg];
-    const sel = f.takes?.[arg]?.select;
-    return kind !== undefined && sel?.kind === kind ? node : undefined;
+    return kind !== undefined && selects(f.takes?.[arg]?.select?.kind, kind) ? node : undefined;
   };
   const moves = (f, me) => (Array.isArray(f.effects) ? f.effects : []).some((e) => {
     if (e?.change === 'transfer') {
@@ -89,12 +109,66 @@ function movesField(at, a, node, field, up) {
     return named && way && target === node;
   });
   const offered = (entry, me, own) => Object.keys(entry?.forms ?? {}).sort()
-    .find((name) => !(own && name === at.form) && entry.forms[name]?.starts === 'act' && moves(entry.forms[name], me));
+    .find((name) => !(own && name === at.form) && entry.forms[name]?.starts === 'act' && moves(entry.forms[name], me) && !(own && refusedNow(at, name)));
   const own = offered(at.entry, at.this, true);
   if (own) return own;
   if (node === at.this || kind === undefined) return null;
   const other = offered((at.kinds ?? {})[kind], node, false);
   return other ? `${other} on ${said(node)}` : null;
+}
+
+/**
+ * soulsimulation/soulsimulation#8531: where neither this thing nor `node` offers the act that moves `node`'s field
+ * `field` up or down (`movesField`), the act of another kind that does: one that takes a thing of `node`'s kind by an
+ * argument it selects by kind and moves the amount into or out of it (a fire's toast of a skewer), said with the kind
+ * that offers it (`Asked::moved_elsewhere`). Else `{ open }`: whether some form of the kinds may still change that
+ * field of such a thing in a way not judged here (an end no kind is selected for, a rate, a field or value an argument
+ * gives, a form no actor starts, a form of this thing passed over), or the kinds are not known; only `open: false` lets
+ * the words say that no act does. `at.kinds` are the kinds the client holds: the world's served entries and those it
+ * defines itself.
+ */
+function movedElsewhere(at, a, node, field, up) {
+  const kind = a.node(node)?.kind, kinds = at.kinds;
+  if (typeof kind !== 'string' || !kinds || typeof kinds !== 'object') return { open: true };
+  // whether an effect's end is a thing of `kind`, and an argument's; null where the entry does not say which kinds
+  const endOf = (e, of, f) => {
+    if (e === undefined || e === 'this') return [of === kind, false];
+    const arg = e && typeof e === 'object' && typeof e.arg === 'string' ? e.arg : null;
+    const is = arg === null ? null : selects(f.takes?.[arg]?.select?.kind, kind);
+    return is === null ? null : [is, true];
+  };
+  const thisKind = a.node(at.this)?.kind;
+  let open = false;
+  for (const of of Object.keys(kinds).sort()) {
+    const forms = kinds[of]?.forms ?? {};
+    for (const name of Object.keys(forms).sort()) {
+      const f = forms[name], byActor = f?.starts === 'act';
+      for (const e of Array.isArray(f?.effects) ? f.effects : []) {
+        let end, sure;
+        if (e?.change === 'transfer') {
+          const from = e.field, into = e.into_field ?? from;
+          if ((up ? into : from) !== field) continue;
+          [end, sure] = [up ? e.into : e.from, true];
+        } else if (e?.change === 'set') {
+          if (typeof e.field === 'string' ? e.field !== field : e.field === undefined) continue;
+          const named = e.field === field;
+          let way;
+          if (Number.isInteger(e.by)) { if (!(e.by !== 0 && (e.by > 0) === up)) continue; way = true; }
+          else if (Number.isInteger(e.to)) { if (!(up ? e.to > 0 : e.to === 0)) continue; way = true; }
+          else if (typeof e.to === 'boolean' || typeof e.to === 'string') continue;
+          else way = false;
+          end = ['of', 'node', 'on'].map((k) => e[k]).find((v) => v !== undefined);
+          sure = named && way && e.rate === undefined;
+        } else continue;
+        const at2 = endOf(end, of, f);
+        if (at2 && !at2[0]) continue;
+        // whether the world holds a thing of that kind is not read here: said as it is
+        if (at2 && at2[1] && sure && byActor && of !== thisKind) return `${name}, an act of ${of} (find one)`;
+        open = true;
+      }
+    }
+  }
+  return { open };
 }
 
 /** R2's fix as the next step: the form, with the arguments it names or needs, or a hand or walk step (`Asked::next`). */
@@ -222,17 +296,24 @@ function needWords(v, at, a, d) {
     }
     case 'hand_not_empty': return 'your hands must be empty';
     // soulsimulation/soulsimulation#8531: an amount the act moves: what the thing has, or has room for, what the act
-    // asks, and the act that refills or empties it (the next step) when one here does
+    // asks, and the way on (the next step): the act that refills or empties it, else another thing like it
     case 'not_enough':
     case 'no_room': {
       const n = get('node');
       if (n === undefined) { const s = d !== undefined && d !== null ? said(d) : ''; return s ? `${spaced(reason)}: ${s}` : v.need === undefined || v.need === null ? `the form: ${spaced(reason)}` : spaced(reason); }
       const whose = a.isThis(n) ? 'its' : `${said(n)}'s`, field = text(get('field')), up = reason === 'not_enough';
-      at.way.step = movesField(at, a, n, field, up);
-      const out = up ? `${whose} ${spaced(field)} is ${text(get('has'))}; the act takes ${text(get('amount'))}`
-        : `${whose} ${spaced(field)} has room for ${text(get('room'))}; the act puts in ${text(get('amount'))}`;
-      // with none found, nothing more is said: a refill another thing offers (a fire, a tap) is not searched
-      return out;
+      // the act that moves it: of this thing or of that one, else of another kind that takes such a thing; with none,
+      // another thing like it, by its own field, and that no act does only when every form was judged and none may
+      const found = movesField(at, a, n, field, up) ?? movedElsewhere(at, a, n, field, up);
+      let none = '';
+      if (typeof found === 'string') at.way.step = found;
+      else {
+        const like = a.isThis(n) ? 'it' : said(n);
+        at.way.step = up ? `find another like ${like} that has ${spaced(field)} left` : `find another like ${like} with room for ${spaced(field)}`;
+        if (!found.open) none = `, and no act the world's kinds offer ${up ? 'refills' : 'empties'} it`;
+      }
+      return up ? `${whose} ${spaced(field)} is ${text(get('has'))}; the act takes ${text(get('amount'))}${none}`
+        : `${whose} ${spaced(field)} has room for ${text(get('room'))}; the act puts in ${text(get('amount'))}${none}`;
     }
     default: {
       const what = spaced(reason), s = d !== undefined && d !== null ? said(d) : '';

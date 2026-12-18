@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, answerParts, goneTry, handsAt, handTry, joinTry, moveRoles, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
+import { activityTry, amountTry, answerParts, goneTry, handsAt, handTry, joinTry, moveRoles, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -261,4 +261,21 @@ test('soulsimulation#8531: an act on a thing gone since it was seen tries the ne
   const find = goneTry(r('thing-missing'), { nearest: () => null });
   assert.equal(find.command, 'find bite');
   assert.equal(goneTry(r('not_held'), { nearest: () => null }), undefined, 'another refusal is not this one');
+});
+
+test('soulsimulation#8631: an amount refused tries only the way the world names, never a sibling refused the same way now', () => {
+  const pool = `${'ab'.repeat(16)}-7`, offers = [{ name: 'catch', act: `catch:${pool}` }, { name: 'release', act: `release:${pool}` }, { name: 'walk', act: `walk:${pool}` }];
+  const r = (verb, reason, detail) => ({ verbs: [`eden:${verb}`], target: pool, answers: [{ answer: 'refused', reason, detail }] });
+  // the pool and the creel full: the world names another pool, and the try is no longer `catch`
+  const full = amountTry(r('release', 'no_room', "its fish has room for 0; the act puts in 1: The pool's fish stock is already full.; next: find another like it with room for fish"), offers);
+  assert.deepEqual(full, { next: 'find another like it with room for fish' });
+  // a form of this thing the world names (the creel's release, the pool with room): that act, then the act again
+  const own = amountTry(r('catch', 'no_room', "Creel (ab:9)'s fish has room for 0; the act puts in 1: This creel already holds one fish; release it before catching again.; next: release"), offers);
+  assert.deepEqual([own.act, own.then], [`release:${pool}`, `catch:${pool}`]);
+  // another kind's act: said as the world says it
+  assert.deepEqual(amountTry(r('turn', 'not_enough', 'its heat is 0; the act takes 1: Toast the side facing the fire before turning the skewer.; next: toast, an act of eden:marshmallow_fire (find one)'), offers),
+    { next: 'toast, an act of eden:marshmallow_fire (find one)' });
+  // words naming no way (a world before soulsimulation#8536): no try, never another offer that may be refused the same way
+  assert.equal(amountTry(r('release', 'no_room', 'no room: node Angling pool, field fish, room 0, amount 1'), offers), null);
+  assert.equal(amountTry(r('release', 'not_held', 'x'), offers), undefined, 'another refusal is not this one');
 });

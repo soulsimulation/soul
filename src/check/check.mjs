@@ -79,6 +79,7 @@ export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unse
   if (deferred(v, kinds[node.kind])) return { verdict: 'unknown', why: 'not-seen:changes-in-time' };
   // #8435: a no in the world's words, worked out here, where the kind, its refused need and the copy are known. The
   // other body whose hand holds the thing a `take` fix names (`holderOf`, from the copy) is named, and no take is.
+  // soulsimulation#8631: R2 itself (`decide`) and `seen` go with it, so a way that R2 refuses now is passed over.
   const entry = kinds[node.kind];
   // #8532: a state no form of R2's choosing sets now: the form that sets it, with what it needs first, or that none does.
   if (v.verdict === 'no' && v.reason === 'field_differs' && !v.fix) {
@@ -86,7 +87,7 @@ export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unse
     if (s?.final) v.final = true; else if (s) v.fix = s;
   }
   const holder = v.verdict === 'no' && typeof v.fix?.thing === 'string' ? holderOf(v.fix.thing) : null;
-  if (v.verdict === 'no') v.words = refusalWords(v, { this: c.this, form: c.form, args: c.args, need: Number.isInteger(v.need) ? entry.forms?.[c.form]?.needs?.[v.need] : undefined, entry, state, kinds, holder });
+  if (v.verdict === 'no') v.words = refusalWords(v, { this: c.this, form: c.form, args: c.args, need: Number.isInteger(v.need) ? entry.forms?.[c.form]?.needs?.[v.need] : undefined, entry, state, kinds, holder, decide, seen });
   return v;
 }
 

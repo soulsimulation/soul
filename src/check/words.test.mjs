@@ -164,17 +164,90 @@ test('an amount refused says what it holds, what the act asks, and the act that 
   const nodes = { me: {}, p1: { kind: 'r2:pool', fields: { fish: 3 }, links: {} }, c1: { kind: 'r2:creel', fields: { fish: 1 }, links: {} },
     d1: { kind: 'r2:panel', fields: {}, links: {} }, x1: { kind: 'r2:press', fields: { cutter_uses: 0 }, links: {} } };
   const v = (thing, form, args) => judge(r.rules_decide, { verb: `r2:${form}`, this: thing, form, args }, { kinds, state: { actor: 'me', nodes }, asker: { sees: [] }, seen: new Set([...SEEN_ALL, 'not_enough']) });
+  // the pool full and the creel full: each act that would empty the other is refused now, so neither is the way on
   const caught = v('p1', 'catch', { creel: 'c1' });
   assert.equal(caught.reason, 'no_room');
-  assert.equal(caught.words, "c1's fish has room for 0; the act puts in 1: This creel already holds one fish.; next: release");
-  assert.equal(v('p1', 'release', { creel: 'c1' }).words, 'its fish has room for 0; the act puts in 1; next: catch');
+  assert.equal(caught.words, "c1's fish has room for 0; the act puts in 1: This creel already holds one fish.; next: find another like c1 with room for fish");
+  assert.equal(v('p1', 'release', { creel: 'c1' }).words, 'its fish has room for 0; the act puts in 1; next: find another like it with room for fish');
+  // the pool with room: release empties the creel and is not refused now
+  nodes.p1.fields.fish = 2;
+  assert.equal(v('p1', 'catch', { creel: 'c1' }).words, "c1's fish has room for 0; the act puts in 1: This creel already holds one fish.; next: release");
+  nodes.p1.fields.fish = 3;
   const bored = v('d1', 'bore', { press: 'x1' });
   assert.equal(bored.reason, 'not_enough');
-  assert.equal(bored.words, "x1's cutter uses is 0; the act takes 1", 'none found: no claim that none is offered');
+  assert.equal(bored.words, "x1's cutter uses is 0; the act takes 1, and no act the world's kinds offer refills it; next: find another like x1 that has cutter uses left");
   // a set to a value, and a set on the thing an argument names, are ways too
   press.forms.reset = { who: 'anyone', starts: 'act', effects: [{ change: 'set', field: 'cutter_uses', to: 4 }] };
   assert.equal(v('d1', 'bore', { press: 'x1' }).words, "x1's cutter uses is 0; the act takes 1; next: reset on x1");
   delete press.forms.reset;
   panel.forms.fit = { who: 'anyone', starts: 'act', takes: { press: { type: 'thing' } }, effects: [{ change: 'set', of: { arg: 'press' }, field: 'cutter_uses', by: 4 }] };
   assert.equal(v('d1', 'bore', { press: 'x1' }).words, "x1's cutter uses is 0; the act takes 1; next: fit");
+});
+
+// soulsimulation/soulsimulation#8531 (world PR soulsimulation/soulsimulation#8536): the cases of the world's fixture
+// (worldd `tests/fixtures/needs-refusals.json`) on the kit's real kinds, said by the client as the world says them: a
+// step refused now is no way out; with none of this thing's, another kind's act; with none, another thing like it.
+test('#8531: an amount refused on real kinds reads as the world reads it, never naming a step refused now', () => {
+  const dir = join(import.meta.dirname, '../../kit/share/content/kinds');
+  const files = ['field/angling_pool', 'field/creel', 'food/marshmallow_fire', 'food/marshmallow_skewer', 'panel_drilling/camp_drill_press', 'panel_drilling/drilling_panel',
+    'food/tea_caddy', 'games/chess_table', 'gathering/lecture', 'kitchen/pot', 'land/sand_garden', 'music/guitar', 'puzzles/abacus', 'seating/bench', 'seating/sofa',
+    'storage/provision_rack', 'body/humanoid', 'water/pitcher', 'water/rain_collector'];
+  const kinds = Object.fromEntries(files.map((f) => JSON.parse(readFileSync(join(dir, `${f}.json`), 'utf8'))).map((e) => [e.kind, e]));
+  const hands = { hands: { left: null, right: null } };
+  const pool = (fish) => ({ kind: 'eden:angling_pool', ...(fish === undefined ? {} : { fields: { fish } }) });
+  const cases = [
+    [{ this: 'd1', form: 'bore_cell_4', args: { press: 'p1' } }, { d1: { kind: 'eden:drilling_panel', fields: { cell_1: true, cell_2: true, cell_3: true } }, p1: { kind: 'eden:camp_drill_press', fields: { cutter_uses: 0 } }, b1: hands },
+      "p1's cutter uses is 0; the act takes 1, and no act the world's kinds offer refills it; next: find another like p1 that has cutter uses left"],
+    [{ this: 'a1', form: 'catch', args: { creel: 'c1' } }, { a1: pool(), c1: { kind: 'eden:creel', fields: { fish: 1 } }, b1: hands },
+      "c1's fish has room for 0; the act puts in 1: This creel already holds one fish; release it before catching again.; next: find another like c1 with room for fish"],
+    [{ this: 'a1', form: 'release', args: { creel: 'c1' } }, { a1: pool(), c1: { kind: 'eden:creel', fields: { fish: 1 } }, b1: hands },
+      "its fish has room for 0; the act puts in 1: The pool's fish stock is already full.; next: find another like it with room for fish"],
+    [{ this: 'a1', form: 'catch', args: { creel: 'c1' } }, { a1: pool(2), c1: { kind: 'eden:creel', fields: { fish: 1 } }, b1: hands },
+      "c1's fish has room for 0; the act puts in 1: This creel already holds one fish; release it before catching again.; next: release"],
+    [{ this: 'a1', form: 'release', args: { creel: 'c1' } }, { a1: pool(2), c1: { kind: 'eden:creel', fields: { fish: 0 } }, b1: hands },
+      "c1's fish is 0; the act takes 1: Release needs one caught fish in the creel.; next: catch"],
+    [{ this: 'm1', form: 'turn' }, { m1: { kind: 'eden:marshmallow_skewer', fields: { heat: 0, back: 0 } }, b1: { hands: { left: 'm1', right: null } } },
+      "its heat is 0; the act takes 1: Toast the side facing the fire before turning the skewer.; next: toast, an act of eden:marshmallow_fire (find one)"],
+  ];
+  const seen = new Set([...SEEN_ALL, 'not_enough']);
+  for (const [act, nodes, says] of cases) {
+    const v = judge(r.rules_decide, { verb: act.form, ...act }, { kinds, state: { actor: 'b1', nodes }, asker: { sees: [] }, seen });
+    assert.equal(v.verdict, 'no', JSON.stringify(act));
+    assert.equal(v.words, says);
+  }
+});
+
+// soulsimulation/soulsimulation#8531: the world's own cases of a way (worldd `needs::tests`, `i8531_a_set_to_a_value_or_on_an_argument_is_the_way`):
+// a set to a value, a set on the thing an argument names, another kind's act, and the claim that none does only when
+// every form was judged and none may.
+test('#8531: a set to a value or on an argument is the way; another kind\'s act; none said only when every form was judged', () => {
+  const kettle = { forms: {
+    pour: { starts: 'act', effects: [{ change: 'transfer', field: 'water', from: 'this', into: 'this', into_field: 'spare', amount: 1 }] },
+    fill: { starts: 'act', effects: [{ change: 'set', field: 'water', to: 4 }] },
+    pour_out: { starts: 'act', effects: [{ change: 'set', field: 'water', to: 0 }] } } };
+  const say = (entry, act, nodes, verdict, kinds) => refusalWords(verdict, { this: act.this, form: act.form, args: act.args, entry, state: { nodes }, kinds });
+  const k1 = { k1: { kind: 't:kettle' } };
+  assert.equal(say(kettle, { this: 'k1', form: 'pour' }, k1, { reason: 'not_enough', detail: { node: 'k1', field: 'water', has: 0, amount: 1 } }), 'its water is 0; the act takes 1; next: fill');
+  assert.equal(say(kettle, { this: 'k1', form: 'pour' }, k1, { reason: 'no_room', detail: { node: 'k1', field: 'water', room: 0, amount: 1 } }), 'its water has room for 0; the act puts in 1; next: pour_out');
+  const tap = { forms: {
+    rinse: { starts: 'act', takes: { vessel: { type: 'thing' } }, effects: [{ change: 'transfer', field: 'water', from: { arg: 'vessel' }, into: 'this', amount: 1 }] },
+    fill: { starts: 'act', takes: { vessel: { type: 'thing' } }, effects: [{ change: 'set', of: { arg: 'vessel' }, field: 'water', by: 2 }] } } };
+  const act = { this: 't1', form: 'rinse', args: { vessel: 'v1' } }, nodes = { t1: { kind: 't:tap' }, v1: { kind: 't:jug' } };
+  const short = { reason: 'not_enough', detail: { node: 'v1', field: 'water', has: 0, amount: 1 } };
+  assert.equal(say(tap, act, nodes, short), "v1's water is 0; the act takes 1; next: fill");
+  // nothing of these two things refills it, and the kinds are not known: another like it, with no claim that none does
+  const dry = { forms: { rinse: { starts: 'act', effects: [] } } };
+  assert.equal(say(dry, act, nodes, short), "v1's water is 0; the act takes 1; next: find another like v1 that has water left");
+  // another kind's act that takes a jug by an argument refills it (a well's draw, the kinds it selects a list)
+  const well = (jug) => ({ forms: { draw: { starts: 'act', takes: { into: { type: 'thing', select: { of: 'things', kind: [jug] } } },
+    effects: [{ change: 'transfer', field: 'water', from: 'this', into: { arg: 'into' }, amount: 1 }] } } });
+  assert.equal(say(dry, act, nodes, short, { 't:tap': { forms: {} }, 't:well': well('t:jug') }), "v1's water is 0; the act takes 1; next: draw, an act of t:well (find one)");
+  // the kinds known and none of their acts refills a jug (the well's fills a pail): said, with the way on
+  const known = { 't:jug': { forms: {} }, 't:well': well('t:pail') };
+  assert.equal(say(dry, act, nodes, short, known), "v1's water is 0; the act takes 1, and no act the world's kinds offer refills it; next: find another like v1 that has water left");
+  assert.equal(say(dry, act, nodes, { reason: 'no_room', detail: { node: 'v1', field: 'water', room: 0, amount: 1 } }, known),
+    "v1's water has room for 0; the act puts in 1, and no act the world's kinds offer empties it; next: find another like v1 with room for water");
+  // an act that may refill it in a way not judged (rain's rate, on a thing of any kind it takes): no claim that none does
+  const rain = { 't:rain': { forms: { fall: { starts: 'timer', takes: { under: { type: 'thing' } }, effects: [{ change: 'set', of: { arg: 'under' }, field: 'water', rate: 1 }] } } } };
+  assert.equal(say(dry, act, nodes, short, rain), "v1's water is 0; the act takes 1; next: find another like v1 that has water left");
 });
