@@ -94,7 +94,7 @@ test('two steps on a thing that is no game: a caddy\'s restore needs a reserve, 
 
 test('two steps through a role nobody holds: take_the_pile needs four cards played, play_card is the turn\'s, and deal gives the turn', () => {
   const fields = { phase: 'playing', pile: 1, cards: 51 };
-  const v = ask(CARDS, 'take_the_pile', { fields, links: { player: [], turn: [], top: [], winner: [] } });
+  const v = ask(CARDS, 'take_the_pile', { fields, links: { player: ['me'], turn: [], top: [], winner: [] } });
   assert.deepEqual([v.verdict, v.reason, v.detail.field], ['no', 'field_differs', 'pile']);
   // deal clears the pile, so four cards, not the three the pile lacks now
   assert.deepEqual(v.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal' } });
@@ -102,6 +102,10 @@ test('two steps through a role nobody holds: take_the_pile needs four cards play
   // another Soul holds the turn: theirs to play, as before, and no deal is named
   const theirs = ask(CARDS, 'take_the_pile', { fields, links: { player: ['me', 'other'], turn: ['other'], top: ['me'], winner: [] } });
   assert.deepEqual(theirs.fix, { from: 'forms', form: 'play_card', times: 3, by: 'turn' });
+  // a Soul that has left the table: deal is a player's, and the world refuses it to anyone else, so the way is three
+  // steps (sit_in, deal, play_card) and nothing is named
+  const left = ask(CARDS, 'take_the_pile', { fields, links: { player: [], turn: [], top: [], winner: [] } });
+  assert.deepEqual([left.fix, left.final], [null, undefined]);
   // other Souls sit at the table and none holds the turn: dealing is theirs, not this Soul's, so it is not named
   const others = ask(CARDS, 'take_the_pile', { fields, links: { player: ['other'], turn: [], top: [], winner: [] } });
   assert.deepEqual([others.fix, others.final], [null, undefined]);
@@ -123,4 +127,17 @@ test('the chain ends at two steps: a state three steps away names no fix', () =>
   assert.equal(on({ c: 1 }).fix.form, 'c_to_d', 'one step');
   assert.deepEqual([on({ b: 1 }).fix?.form, on({ b: 1 }).fix?.first?.next], ['c_to_d', 'b_to_c'], 'two steps');
   assert.deepEqual([on({ a: 1 }).fix, on({ a: 1 }).final], [null, undefined], 'three steps: none named, and not final');
+});
+
+test('a form reached through a role is not named when it is refused once the actor holds that role', () => {
+  // a kind made for this: `quiet` is the primo's, `keep` is a player's and makes the actor primo and secondo, and
+  // `quiet` may need the actor not to be secondo
+  const flag = { n: 1, type: 'bool', default: true, audience: { rule: 'everyone' } };
+  const kind = (quietNeeds) => ({ format: CADDY.format, kind: 'test:role', owner: CADDY.owner, state: { loud: flag }, links: PIANO.links,
+    forms: { use: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'loud', is: false }], effects: [] },
+      quiet: { who: { link: 'primo' }, starts: 'act', needs: quietNeeds, effects: [{ change: 'set', field: 'loud', to: false, event: 'x' }] },
+      keep: { who: { link: 'player' }, starts: 'act', needs: [], effects: [{ change: 'link', link: 'primo', from: 'actor', event: 'x' }, { change: 'link', link: 'secondo', from: 'actor', event: 'x' }] } } });
+  const on = (K) => judge(r.rules_decide, { verb: 'use', this: 't1', form: 'use' }, { kinds: { [K.kind]: K }, state: { actor: 'me', nodes: { me: {}, t1: { kind: K.kind, fields: {}, links: { player: ['me'], primo: [], secondo: [] } } } }, asker: { sees: [] }, seen: SEEN_HELD });
+  assert.deepEqual(on(kind([])).fix, { from: 'forms', form: 'quiet', first: { said: 'it has no primo yet', next: 'keep' } });
+  assert.deepEqual(on(kind([{ need: 'unlinked', link: 'secondo', end: 'actor' }])).fix, null, 'quiet is refused once keep has made the actor secondo');
 });

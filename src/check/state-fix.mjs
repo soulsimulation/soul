@@ -188,19 +188,27 @@ export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
   // R2 on form `name` of this thing as it stands; its state needs alone on `fields`.
   const raw = (name, args) => JSON.parse(decide(JSON.stringify({ kinds, act: { this: c.this, form: name, ...(args ? { args } : {}) }, state, asker })));
   const stateNeedsHold = (name, fields) => (entry.forms[name].needs ?? []).every((n, j) => !STATE_NEEDS.has(n?.need) || one(j, fields, name, null).verdict !== 'no');
-  // The form of this thing that makes the actor the `role` nobody holds, and the fields it leaves: one that anyone
-  // may start, or a role's that no other Soul holds, that is not refused now and takes no other Soul off the thing.
+  // The form of this thing that makes the actor the `role` nobody holds, with the fields and links it leaves: one
+  // that anyone may start, or a role's that the actor holds (the world admits a role's form from its holder alone, and
+  // R2 does not read `who`), that is not refused now and takes no other Soul off the thing.
   const roleGiver = (role, but) => {
     for (const name of sorted(entry.forms)) {
       const g = entry.forms[name];
       if (!isAct(name) || name === but || !(g.effects ?? []).some((e) => e?.change === 'link' && e.link === role && e.from === 'actor')) continue;
       const by = g.who && typeof g.who === 'object' ? g.who.link : null, held = by ? node.links?.[by] : null;
-      if (by ? !Array.isArray(held) || (held.length > 0 && !held.includes(actor)) : !(g.who === 'anyone' || g.who === 'holder')) continue;
+      if (by ? !Array.isArray(held) || !held.includes(actor) : !(g.who === 'anyone' || g.who === 'holder')) continue;
       // an unlink of every end of a link another Soul holds, or one the copy does not state, would take them off
       const takes = (g.effects ?? []).some((e) => e?.change === 'unlink' && e.from === 'all' && !(Array.isArray(node.links?.[e.link]) && node.links[e.link].every((x) => x === actor)));
       // nor one whose field or value the agent chooses: what it leaves is not known here
       if (takes || (g.effects ?? []).some((e) => isArg(e?.field) || isArg(e?.to)) || raw(name).verdict === 'no') continue;
-      return { form: name, fields: stepFor(g, sorted(entry.state), null).step(now) ?? now };
+      const links = Object.fromEntries(Object.entries(node.links ?? {}).map(([l, ends]) => [l, Array.isArray(ends) ? [...ends] : ends]));
+      for (const e of g.effects ?? []) {
+        if (typeof e?.link !== 'string' || (e.change !== 'link' && e.change !== 'unlink')) continue;
+        const ends = Array.isArray(links[e.link]) ? links[e.link] : [];
+        if (e.change === 'unlink') links[e.link] = e.from === 'all' ? [] : e.from === 'actor' ? ends.filter((x) => x !== actor) : ends;
+        else if (e.from === 'actor' && !ends.includes(actor)) links[e.link] = [...ends, actor];
+      }
+      return { form: name, fields: stepFor(g, sorted(entry.state), null).step(now) ?? now, links };
     }
     return null;
   };
@@ -220,7 +228,9 @@ export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
     // Two steps: only a role nobody holds may start it, and a form of this thing gives the actor that role.
     if (who && !ends.length && depth === 0) {
       const giver = roleGiver(who, name);
-      const met = giver ? judgeAfter(step, giver.fields) : null;
+      // the form's own needs on this thing as the giver leaves it (its fields and links): refused then, it is no way
+      const then = giver ? JSON.parse(decide(JSON.stringify({ kinds, act: { this: c.this, form: name, ...(Object.keys(args).length ? { args } : {}) }, state: { ...state, nodes: { ...state.nodes, [c.this]: { ...node, fields: giver.fields, links: giver.links } } }, asker }))) : null;
+      const met = giver && !(then.verdict === 'no' && then.reason !== 'bad_input') ? judgeAfter(step, giver.fields) : null;
       if (met) {
         late.push({ ...named(), ...(met.times > 1 ? { times: met.times } : {}), ...(met.nearer ? { again: true } : {}), first: { said: `it has no ${String(who).replace(/_/g, ' ')} yet`, next: giver.form } });
         continue;
