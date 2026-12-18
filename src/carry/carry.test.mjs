@@ -9,8 +9,8 @@ import { requestOf } from '../cli/souls.mjs';
 import { BESIDE, CREW_WALK, MOUTH_CLEAR, REACH, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
 import { newCrew, nextOf } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
-// #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included)
-import { followUp } from '../../../../tools/playtest/arena/new-engine/strangers-policy.mjs';
+// #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
+import { followUp } from '../../test/strangers-follow-up.mjs';
 const commandIn = (next) => followUp({ ok: false, phase: 'refused', next })?.command ?? null;
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
