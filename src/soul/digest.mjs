@@ -32,7 +32,10 @@ export function readLog(soulDir) {
 }
 
 /** What happened after `since` (an ISO time, or null for all of memory) up to `until`, as at most DIGEST_WORDS words of
- *  lines `{text, refs}`. Goals and open promises are standing, so they are read up to `until` whatever `since` says. */
+ *  lines `{text, refs}`. Goals and open promises are standing, so they are read up to `until` whatever `since` says and
+ *  show beside the period's news ("Nothing new toward my goal", the `Next:` line). A period with no news is the one line
+ *  "Nothing recorded since …", however much stands (soulsimulation/soulsimulation#1979, A2): the brief and the day view
+ *  are where what is owed shows on a quiet day. */
 export function digest(records, { since = null, until }) {
   const inPeriod = (v) => (since === null || v.at > since) && v.at <= until;
   const met = new Map(), went = new Map(), heard = [], done = new Map(), failed = new Map(), promised = [], kept = [];
