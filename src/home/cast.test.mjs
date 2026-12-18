@@ -2,6 +2,7 @@
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ANSWER_MOST, LINE_MOST, castCommand, castLines, castView } from './cast.mjs';
@@ -55,6 +56,31 @@ test('a down Soul shows DOWN with its last known line, is not started, and count
   assert.deepEqual([s.client, s.place, s.missed, s.nextWake, s.copyAgeMs], ['down', 'the cafe', 2, at(NOW + 60 * MIN), null]);
   assert.equal(castLines(v, NOW).souls[0], 'Bo s_bo local: DOWN, last known 2h ago: the cafe; sitting | no plan | wake in 1h | 0 waiting | 2 missed | last turn never, 0 in 24h, 0 charged of its share 24');
   assert.equal(existsSync(runtimeOf(h, 's_bo').lock), false, 'no client was started');
+});
+
+test('soulsimulation#8629: no answer in time from a live lock is `not answering`; an ended lock or none is `down`', async () => {
+  const ids = ['s_slow', 's_gone', 's_none', 's_up'], h = home(ids), rows = ids.map((id) => ({ id, name: id.slice(2), world: 'local' }));
+  const ended = spawnSync(process.execPath, ['-e', '']).pid;
+  assert.ok(Number.isSafeInteger(ended) && ended > 1, 'a process that has ended');
+  for (const id of ids) {
+    mkdirSync(runtimeOf(h, id).dir, { recursive: true });
+    writeFileSync(join(h, 'souls', id, 'memory', 'schedule.md'), `- s1 · ${at(NOW - 10 * MIN)} · wake due\n`);
+    writeFileSync(join(runtimeOf(h, id).dir, 'cast.json'), JSON.stringify({ place: 'the cafe', doing: 'sitting', at: NOW - 2 * MIN }));
+  }
+  writeFileSync(runtimeOf(h, 's_slow').lock, JSON.stringify({ pid: process.pid, soul: 's_slow' }) + '\n');
+  writeFileSync(runtimeOf(h, 's_gone').lock, JSON.stringify({ pid: ended, soul: 's_gone' }) + '\n');
+  writeFileSync(runtimeOf(h, 's_up').lock, JSON.stringify({ pid: process.pid, soul: 's_up' }) + '\n');
+  // The slow client's ask fails as a timed-out ask does; the ended one's and the lockless one's as a missing socket.
+  const timedOut = async (soul) => { if (soul === 's_up') return status('s_up', { place: 'the square', doing: 'standing', ageMs: 0 }); throw Object.assign(new Error('timed out'), { code: soul === 's_slow' ? 'ETIMEDOUT' : 'ENOENT' }); };
+  const v = await castView({ home: h, souls: rows, askSoul: timedOut, now: NOW });
+  const by = Object.fromEntries(v.souls.map((s) => [s.id, s]));
+  assert.deepEqual(ids.map((id) => by[id].client), ['not answering', 'down', 'down', 'running']);
+  assert.deepEqual([by.s_slow.place, by.s_slow.lastKnownAt, by.s_slow.missed, by.s_gone.missed], ['the cafe', at(NOW - 2 * MIN), 0, 1], 'a client still running may yet send its due wake');
+  const lines = castLines(v, NOW).souls;
+  assert.match(lines[0], /^slow s_slow local: NOT ANSWERING, last known 2m ago: the cafe; sitting \| /);
+  assert.match(lines[1], /^gone s_gone local: DOWN, last known 2m ago: the cafe; sitting \| .*\| 1 missed \|/);
+  assert.match(lines[2], /^none s_none local: DOWN, /);
+  assert.match(lines[3], /^up s_up local: the square; standing \| /);
 });
 
 test('the home once: the budget left this hour and day, whether a listener is attached, and whether automation is paused', async () => {
