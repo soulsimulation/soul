@@ -104,14 +104,13 @@ test('two steps through a role nobody holds: take_the_pile needs four cards play
   assert.deepEqual(theirs.fix, { from: 'forms', form: 'play_card', times: 3, by: 'turn' });
   // a Soul that has left the table, with nobody at it: deal is a player's, the world refuses it to anyone else, and
   // sit_in makes this Soul a player. Three steps (sit_in, deal, play_card), each read on what the one before leaves
-  const nobody = { player: [], turn: [], top: [], winner: [] }, free = { hands: { left: null, right: null } };
-  const left = ask(CARDS, 'take_the_pile', { fields, links: nobody, me: free });
-  assert.deepEqual(left.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal (not yet: it has no player yet; first sit_in)' } });
-  assert.match(left.words, /; next: play_card, 4 times \(not yet: it has no turn yet; first deal \(not yet: it has no player yet; first sit_in\)\)$/);
-  // sit_in refused as the world would refuse it (full hands, or a copy that states no hand): nothing is named
-  for (const me of [{}, { hands: { left: 't1', right: 't1' } }]) {
-    const full = ask(CARDS, 'take_the_pile', { fields, links: nobody, me });
-    assert.deepEqual([full.fix, full.final], [null, undefined]);
+  // The daemon's copy holds no hands, so sit_in's free hand is not known here and does not refuse the chain: the world
+  // answers that with its own way out when sit_in is asked
+  const nobody = { player: [], turn: [], top: [], winner: [] };
+  for (const me of [{}, { hands: { left: null, right: null } }]) {
+    const left = ask(CARDS, 'take_the_pile', { fields, links: nobody, me });
+    assert.deepEqual(left.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal (not yet: it has no player yet; first sit_in)' } });
+    assert.match(left.words, /; next: play_card, 4 times \(not yet: it has no turn yet; first deal \(not yet: it has no player yet; first sit_in\)\)$/);
   }
   // other Souls sit at the table and none holds the turn: dealing is theirs, not this Soul's, so it is not named
   const others = ask(CARDS, 'take_the_pile', { fields, links: { player: ['other'], turn: [], top: [], winner: [] } });

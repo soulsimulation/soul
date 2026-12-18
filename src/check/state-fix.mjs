@@ -113,10 +113,11 @@ function takesAway(f, asked) {
 /**
  * The fix for local verdict `v` (a `field_differs` no with no fix) on candidate `c`, or `{final: true}` when no form
  * of any held kind sets the state, or null when this cannot tell (a need on another thing or the place, an argument).
- * `decide` is R2's; `kinds`, `state` and `asker` its input as `judge` has them. `depth` is 1 for the step before a
+ * `decide` is R2's; `kinds`, `state` and `asker` its input as `judge` has them, and `seen` the reasons whose data the
+ * copy holds (all of them when not given). `depth` is 1 for the step before a
  * step (the two-step chain), which looks no further.
  */
-export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
+export function stateFix(decide, v, c, { kinds, state, asker, seen }, depth = 0) {
   const node = state.nodes?.[c.this], entry = kinds[node?.kind], asked = entry?.forms?.[c.form];
   const needs = Array.isArray(asked?.needs) ? asked.needs : [], i = v.need, need = needs[i];
   if (!need || !STATE_NEEDS.has(need.need) || need.of !== undefined || need.link !== undefined || isArg(need.field)) return null;
@@ -191,10 +192,14 @@ export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
   const isAct = (name) => name !== c.form && entry.forms[name]?.starts === 'act';
   // R2 on form `name` of this thing as it stands; its state needs alone on `fields`.
   const raw = (name, args, at) => JSON.parse(decide(JSON.stringify({ kinds, act: { this: c.this, form: name, ...(args ? { args } : {}) }, state: at ? { ...state, nodes: { ...state.nodes, [c.this]: { ...node, fields: at.fields, links: at.links } } } : state, asker })));
+  // Whether R2's answer `r` refuses a step of a chain: a no the copy can give. One for a reason whose data the copy
+  // does not hold (a free hand, a free seat) is not known here, as `judge` has it; the world answers it with its own
+  // way out when the step is asked.
+  const refuses = (r) => r.verdict === 'no' && (!seen || r.reason === 'bad_input' || seen.has(r.reason));
   const stateNeedsHold = (name, fields) => (entry.forms[name].needs ?? []).every((n, j) => !STATE_NEEDS.has(n?.need) || one(j, fields, name, null).verdict !== 'no');
   // The form of this thing that makes the actor the `role` nobody holds, with the fields and links it leaves: one
   // that anyone may start, or a role's that the actor holds (the world admits a role's form from its holder alone, and
-  // R2 does not read `who`), that is not refused and takes no other Soul off the thing. `at`: the thing's fields and
+  // R2 does not read `who`), that the copy does not refuse and that takes no other Soul off the thing. `at`: the thing's fields and
   // links it starts from. Three steps: when nobody holds the giver's own role either, a form found by this same rule
   // that gives the actor that one runs before it (`first`), and the giver is read on what that form leaves (a table's
   // `deal` is a player's, and `sit_in` makes the actor a player). `more` false looks for no such form: the chain ends.
@@ -213,7 +218,7 @@ export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
       // an unlink of every end of a link another Soul holds, or one the copy does not state, would take them off
       const takes = (g.effects ?? []).some((e) => e?.change === 'unlink' && e.from === 'all' && !(Array.isArray(from.links[e.link]) && from.links[e.link].every((x) => x === actor)));
       // nor one whose field or value the agent chooses: what it leaves is not known here
-      if (takes || (g.effects ?? []).some((e) => isArg(e?.field) || isArg(e?.to)) || raw(name, undefined, from).verdict === 'no') continue;
+      if (takes || (g.effects ?? []).some((e) => isArg(e?.field) || isArg(e?.to)) || refuses(raw(name, undefined, from))) continue;
       const links = Object.fromEntries(Object.entries(from.links).map(([l, ends]) => [l, Array.isArray(ends) ? [...ends] : ends]));
       for (const e of g.effects ?? []) {
         if (typeof e?.link !== 'string' || (e.change !== 'link' && e.change !== 'unlink')) continue;
@@ -244,7 +249,7 @@ export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
       const giver = roleGiver(who, [name]);
       // the form's own needs on this thing as the giver leaves it (its fields and links): refused then, it is no way
       const then = giver ? raw(name, Object.keys(args).length ? args : undefined, giver) : null;
-      const met = giver && !(then.verdict === 'no' && then.reason !== 'bad_input') ? judgeAfter(step, giver.fields) : null;
+      const met = giver && !(then.reason !== 'bad_input' && refuses(then)) ? judgeAfter(step, giver.fields) : null;
       if (met) {
         late.push({ ...named(), ...(met.times > 1 ? { times: met.times } : {}), ...(met.nearer ? { again: true } : {}), first: { said: none(who), next: giver.first ? `${giver.form} (not yet: ${none(giver.first.role)}; first ${giver.first.form})` : giver.form } });
         continue;
@@ -299,7 +304,7 @@ export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
       const no = raw(name);
       if (no.verdict !== 'no' || no.reason !== 'field_differs' || !STATE_NEEDS.has(f.needs?.[no.need]?.need)) continue;
       delete no.read;
-      const before = no.fix?.form ? no.fix : stateFix(decide, no, { this: c.this, form: name }, { kinds, state, asker }, 1);
+      const before = no.fix?.form ? no.fix : stateFix(decide, no, { this: c.this, form: name }, { kinds, state, asker, seen }, 1);
       const g = before && !before.final && !before.this && !before.by && !before.first && !before.again ? entry.forms[before.form] : null;
       if (!g || before.form === c.form) continue;
       // the step before (an amount the agent gives: the least, then all there is), then this one, once
