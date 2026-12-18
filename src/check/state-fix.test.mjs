@@ -18,7 +18,8 @@ const entry = (path) => JSON.parse(readFileSync(join(kit, 'share/content/kinds',
 const CHECKERS = entry('games/checkers_table.json'), BLANK = entry('wood_carving/wooden_blank.json'), LINEN = entry('fibre/camp_linen.json');
 const FISH = entry('food/camp_fish.json'), GRILL = entry('food/camp_grill.json');
 const LANTERN = entry('lights/oil_lantern.json'), STATION = entry('lights/lantern_oil_station.json'), PIANO = entry('rest/piano.json');
-const kinds = Object.fromEntries([CHECKERS, BLANK, LINEN, LANTERN, STATION, PIANO, FISH, GRILL].map((e) => [e.kind, e]));
+const CARDS = entry('games/card_table.json'), CADDY = entry('food/tea_caddy.json');
+const kinds = Object.fromEntries([CHECKERS, BLANK, LINEN, LANTERN, STATION, PIANO, FISH, GRILL, CARDS, CADDY].map((e) => [e.kind, e]));
 
 /** R2's verdict on `form` of thing t1 (kind `e`, `fields`, `links`), with `more` other things in the copy. */
 const ask = (e, form, { fields = {}, links = {}, args, more = {} } = {}) => {
@@ -74,4 +75,52 @@ test('a world refusal on a state the copy cannot check whole (a hand need first)
   assert.equal(whole.verdict, 'unknown', 'the copy holds no hands');
   const v = judge(r.rules_decide, c, { kinds: stateNeedsOnly(kinds, state, [c]), state, asker: { sees: [] }, seen: SEEN_HELD });
   assert.deepEqual([v.reason, v.fix?.form, v.fix?.this, v.fix?.args], ['field_differs', 'cook', 'g1', { fish: 't1' }]);
+});
+
+// Two steps: the form that sets the state cannot do so until another form of the thing has run.
+
+test('two steps on a thing that is no game: a caddy\'s restore needs a reserve, recover fills it, and recover needs a well that blend fills', () => {
+  const v = ask(CADDY, 'restore');
+  assert.deepEqual([v.verdict, v.reason, v.detail.fields], ['no', 'field_differs', ['reserve_green', 'reserve_mint']]);
+  assert.deepEqual([v.fix?.from, v.fix?.form, v.fix?.first?.next], ['forms', 'recover', 'blend (give its green and mint)']);
+  assert.match(v.fix.first.said, /^its well green and well mint together are 0; they must be at least 1/);
+  assert.match(v.words, /; next: recover \(not yet: its well green and well mint together are 0; .*; first blend \(give its green and mint\)\)$/);
+  const { dropped } = sift([{ verb: 'restore', this: 't1', form: 'restore' }], [v], true);
+  assert.equal(dropped[0].fix.form, 'recover');
+  // one step where one is enough: a well with leaves in it, and recover alone
+  assert.deepEqual(ask(CADDY, 'restore', { fields: { green: 6, well_green: 2 } }).fix, { from: 'forms', form: 'recover' });
+  assert.deepEqual(ask(CADDY, 'recover').fix, { from: 'forms', form: 'blend', takes: ['green', 'mint'] });
+});
+
+test('two steps through a role nobody holds: take_the_pile needs four cards played, play_card is the turn\'s, and deal gives the turn', () => {
+  const fields = { phase: 'playing', pile: 1, cards: 51 };
+  const v = ask(CARDS, 'take_the_pile', { fields, links: { player: [], turn: [], top: [], winner: [] } });
+  assert.deepEqual([v.verdict, v.reason, v.detail.field], ['no', 'field_differs', 'pile']);
+  // deal clears the pile, so four cards, not the three the pile lacks now
+  assert.deepEqual(v.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal' } });
+  assert.match(v.words, /; next: play_card, 4 times \(not yet: it has no turn yet; first deal\)$/);
+  // another Soul holds the turn: theirs to play, as before, and no deal is named
+  const theirs = ask(CARDS, 'take_the_pile', { fields, links: { player: ['me', 'other'], turn: ['other'], top: ['me'], winner: [] } });
+  assert.deepEqual(theirs.fix, { from: 'forms', form: 'play_card', times: 3, by: 'turn' });
+  // other Souls sit at the table and none holds the turn: dealing is theirs, not this Soul's, so it is not named
+  const others = ask(CARDS, 'take_the_pile', { fields, links: { player: ['other'], turn: [], top: [], winner: [] } });
+  assert.deepEqual([others.fix, others.final], [null, undefined]);
+  // a link the copy does not state: nothing is said of who holds it
+  const unsaid = ask(CARDS, 'take_the_pile', { fields, links: { turn: [] } });
+  assert.deepEqual([unsaid.fix, unsaid.final], [null, undefined]);
+});
+
+test('the chain ends at two steps: a state three steps away names no fix', () => {
+  // fold needs wrung, wring needs washed: two steps were named before this rule and still are, by their own refusals
+  const v = ask(LINEN, 'fold', { fields: { stage: 'dirty' } });
+  assert.deepEqual([v.fix.form, v.fix.first.next], ['wring', 'wash']);
+  // a kind made for this test: d needs c's count, c moves b's, b moves a's, and a is empty with nothing but `fill`
+  const moves = (from, into) => ({ who: 'anyone', starts: 'act', needs: [{ need: 'state', field: from, at_least: 1 }], effects: [{ change: 'transfer', field: from, from: 'this', into: 'this', into_field: into, amount: 1 }] });
+  const int = (n, def = 0) => ({ n, type: 'int', unit: 'count', default: def, min: 0, max: 4, audience: { rule: 'everyone' } });
+  const CHAIN = { format: CADDY.format, kind: 'test:chain', owner: CADDY.owner, state: { a: int(1), b: int(2), c: int(3), d: int(4) },
+    forms: { use: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'd', at_least: 1 }], effects: [] }, c_to_d: moves('c', 'd'), b_to_c: moves('b', 'c'), a_to_b: moves('a', 'b') } };
+  const on = (fields) => judge(r.rules_decide, { verb: 'use', this: 't1', form: 'use' }, { kinds: { [CHAIN.kind]: CHAIN }, state: { actor: 'me', nodes: { me: {}, t1: { kind: CHAIN.kind, fields, links: {} } } }, asker: { sees: [] }, seen: SEEN_HELD });
+  assert.equal(on({ c: 1 }).fix.form, 'c_to_d', 'one step');
+  assert.deepEqual([on({ b: 1 }).fix?.form, on({ b: 1 }).fix?.first?.next], ['c_to_d', 'b_to_c'], 'two steps');
+  assert.deepEqual([on({ a: 1 }).fix, on({ a: 1 }).final], [null, undefined], 'three steps: none named, and not final');
 });
