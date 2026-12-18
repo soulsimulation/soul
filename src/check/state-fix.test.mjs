@@ -105,7 +105,7 @@ test('two steps through a role nobody holds: take_the_pile needs four cards play
   // a Soul that has left the table, with nobody at it: deal is a player's, the world refuses it to anyone else, and
   // sit_in makes this Soul a player. Three steps (sit_in, deal, play_card), each read on what the one before leaves
   // The daemon's copy holds no hands, so sit_in's free hand is not known here and does not refuse the chain: the world
-  // answers that with its own way out when sit_in is asked
+  // answers that with its own way out when sit_in is asked. Only the body's own data is left to the world so
   const nobody = { player: [], turn: [], top: [], winner: [] };
   for (const me of [{}, { hands: { left: null, right: null } }]) {
     const left = ask(CARDS, 'take_the_pile', { fields, links: nobody, me });
@@ -169,4 +169,19 @@ test('three steps through two roles nobody holds, on a thing that is no game, an
   // each step is read on what the one before leaves: take_top refused once take_turn has made the actor the winner too
   none(on(kind([{ need: 'unlinked', link: 'winner', end: 'actor' }], ['winner']), { player: ['me'] }));
   assert.equal(on(kind([{ need: 'unlinked', link: 'winner', end: 'actor' }]), { player: ['me'] }).fix?.form, 'quiet', 'and named when it is not');
+});
+
+test('a step the copy can refuse for any other reason is no way: a giver that needs a link no form makes', () => {
+  // a kind made for this: `quiet` is the top's, and `take_top` is anyone's, gives the top and needs the actor to be
+  // the winner, which no form makes. R2 refuses take_top (`not_linked`) on the links the copy states. (The body's own
+  // data stays the world's to refuse: the card table's sit_in above.)
+  const flag = { n: 1, type: 'bool', default: true, audience: { rule: 'everyone' } };
+  const K = (needs) => ({ format: CADDY.format, kind: 'test:giver', owner: CADDY.owner, state: { loud: flag }, links: CARDS.links,
+    forms: { use: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'loud', is: false }], effects: [] },
+      quiet: { who: { link: 'top' }, starts: 'act', needs: [], effects: [{ change: 'set', field: 'loud', to: false, event: 'x' }] },
+      take_top: { who: 'anyone', starts: 'act', needs, effects: [{ change: 'link', link: 'top', from: 'actor', event: 'x' }] } } });
+  const on = (k, links) => judge(r.rules_decide, { verb: 'use', this: 't1', form: 'use' }, { kinds: { [k.kind]: k }, state: { actor: 'me', nodes: { me: {}, t1: { kind: k.kind, fields: {}, links } } }, asker: { sees: [] }, seen: SEEN_HELD });
+  const winner = [{ need: 'linked', link: 'winner', end: 'actor' }], all = { player: [], turn: [], top: [], winner: [] };
+  assert.equal(JSON.parse(r.rules_decide(JSON.stringify({ kinds: { 'test:giver': K(winner) }, act: { this: 't1', form: 'take_top' }, state: { actor: 'me', nodes: { me: {}, t1: { kind: 'test:giver', fields: {}, links: all } } }, asker: { sees: [] } }))).reason, 'not_linked');
+  assert.deepEqual([on(K(winner), all).fix, on(K(winner), all).final], [null, undefined]);
 });

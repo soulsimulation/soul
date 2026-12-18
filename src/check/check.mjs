@@ -82,7 +82,7 @@ export function judge(decide, c, { kinds, state, asker, seen = SEEN_FIELDS, unse
   const entry = kinds[node.kind];
   // #8532: a state no form of R2's choosing sets now: the form that sets it, with what it needs first, or that none does.
   if (v.verdict === 'no' && v.reason === 'field_differs' && !v.fix) {
-    const s = stateFix(decide, v, c, { kinds, state, asker, seen });
+    const s = stateFix(decide, v, c, { kinds, state, asker });
     if (s?.final) v.final = true; else if (s) v.fix = s;
   }
   const holder = v.verdict === 'no' && typeof v.fix?.thing === 'string' ? holderOf(v.fix.thing) : null;
