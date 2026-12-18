@@ -322,6 +322,11 @@ export function nextOf(out) {
   const soon = rows.filter((x) => x.phase === 'soon').sort((a, b) => a.startsInMinutes - b.startsInMinutes);
   const r = soon.find((x) => x.join ?? x.joinAtStart), held = rows.find((x) => x.joined);
   if (held && !r) return `look   (you are at ${held.place} already; to go: leave ${held.placeId})`;
+  // #8621: interest is offered only while an event not over is shown; one that ended (`out.ended`) has none to come to
+  if (!r && !rows.some((x) => x.phase === 'on' || x.phase === 'soon')) {
+    const h = out.hours ?? 3;
+    return `calendar   (nothing is on or coming in the next ${h} ${h === 1 ? 'hour' : 'hours'}; it lists every event posted)`;
+  }
   if (!r) return 'calendar interest <id>   (say you will come)';
   const minutes = `in ${r.startsInMinutes} ${r.startsInMinutes === 1 ? 'minute' : 'minutes'}`;
   if (r.join && r.startsInMinutes <= JOIN_AHEAD_MIN) return `${r.join}   (it starts ${minutes}; you can join now${r.roles?.length ? `; ${rolesText(r)}` : ''})`;

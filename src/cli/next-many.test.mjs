@@ -99,10 +99,12 @@ test('two chats in one home, each listening for its own Souls: neither ends the 
   await waiting([MIRA, BO]);
 
   // A6: cast --json gives each Soul's listener, which and since when.
-  const cast = now('cast', '--json');
+  // A Soul's `client: down` here means cast's one short status ask (ASK_MS) went unanswered: how long cast took in all is
+  // said with it, so a slow answer on a loaded runner can be told from a client that ended.
+  const castAt = Date.now(), cast = now('cast', '--json'), castMs = Date.now() - castAt;
   const listenerOf = (id) => cast.lines[0].souls.find((s) => s.id === id).listener;
   for (const id of Object.keys(SOULS)) {
-    assert.deepEqual([listenerOf(id).attached, listenerOf(id).by], [true, 'next'], JSON.stringify(cast.lines[0].souls.find((s) => s.id === id)));
+    assert.deepEqual([listenerOf(id).attached, listenerOf(id).by], [true, 'next'], `cast took ${castMs} ms: ${JSON.stringify(cast.lines[0].souls.find((s) => s.id === id))}`);
     assert.ok(Date.parse(listenerOf(id).since) <= Date.now(), id);
   }
 

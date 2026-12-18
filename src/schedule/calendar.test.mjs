@@ -542,6 +542,11 @@ test('#8522: look, pending and whatson say an event ended and offer nothing at i
   const joins = joinsIn(rows, opts), out = whatsOn(items, { ...view, joins });
   assert.deepEqual([out.on, out.ended], [[], [ended]]);
   assert.doesNotMatch(nextOf(out), /join/);
+  // #8621: nothing on or coming, so no interest to say in the ended event; `calendar` lists what is posted
+  assert.equal(nextOf(out), 'calendar   (nothing is on or coming in the next 3 hours; it lists every event posted)');
+  // the same event still to come is offered interest (and its join)
+  const coming = afterDance({ start: 30 }), outComing = whatsOn(coming.items, { ...coming.view, joins: joinsIn(coming.rows, coming.opts) });
+  assert.match(nextOf(outComing), new RegExp(`^calendar interest ${text(80)} {3}\\(say you will come; at ${hh(30)}, in 30 minutes: join ${text(40)}\\)$`));
   // pending and look (the brief): no event soon, the end named
   assert.deepEqual(eventsSoon(items, { ...view, joins }), []);
   assert.deepEqual(brief(rows, { me: text(10), ended: eventsEnded(items, view) }).events_ended, [ended]);
