@@ -13,7 +13,7 @@ import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
 import { metresFrom } from './reads.mjs';
-import { activityTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry } from './refusal.mjs';
+import { activityTry, amountTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -52,6 +52,10 @@ export function suggestionFor(r) {
   // of its offers (a `leave_<role>` of a role the Soul does not hold)
   const joined = joinTry(r, t.entry);
   if (joined !== undefined) return joined;
+  // soulsimulation#8631: an amount refused (too little, no room): the way the world's words name, never a sibling offer
+  // refused the same way now (a full pool's catch when the creel is full too, a spent press's other cells)
+  const amount = amountTry(r, t.offers);
+  if (amount !== undefined) return amount;
   const verb = String(r.verbs[0] ?? '').replace(/^.*:/, ''), again = verb === 'walk' ? target : `${verb}:${target}`;
   // #8532: refused on a state the world named no fix for (a fish not yet cooked, a game not begun): the form that sets
   // it, from the published forms, decided on the copy on the act's state needs alone (its hands are the world's).

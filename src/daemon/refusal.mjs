@@ -89,6 +89,28 @@ export function goneTry(r, { nearest }) {
   return { command: `find ${word.replace(/_/g, ' ')}`, name: 'find', checked: 'unknown', why: `the thing ${word} was asked of is not in the world: find one, then act ${word}:<id>` };
 }
 
+/** The refusals of an amount the act moves: too little in a thing, or no room in one (soulsimulation/soulsimulation#8531). */
+const AMOUNT = new Set(['not_enough', 'no_room']);
+
+/**
+ * soulsimulation/soulsimulation#8631: the next step after refused act `r` (its receipt) on an amount (`not_enough`,
+ * `no_room`): only the way the world's words name (its detail's last `next:`), never another of the thing's offers,
+ * which may be refused the same way now (a full pool's `catch` when the creel is full too). The world names a way that
+ * is not refused now (soulsimulation/soulsimulation#8536): a form of this thing (`release`) is that act, then the act
+ * again; any other way (another kind's act, another thing like it) is `{next}`. `offers`: the thing's offers. Null when
+ * the words name none; `undefined` for any other refusal.
+ */
+export function amountTry(r, offers) {
+  if (!AMOUNT.has(r?.answers?.at(-1)?.reason)) return undefined;
+  const detail = String(r.answers.at(-1)?.detail ?? ''), at = detail.lastIndexOf('next:');
+  const next = at < 0 ? '' : detail.slice(at + 5).trim();
+  if (!next) return null;
+  const target = String(r.target ?? '').split(' ')[0], verb = String(r.verbs?.[0] ?? '').replace(/^.*:/, '');
+  const own = (offers ?? []).find((o) => o.name === next && o.act === `${next}:${target}`);
+  if (own) return { act: own.act, name: own.name, checked: 'unknown', then: `${verb}:${target}`, why: `the world's way on: ${next}, then send it again` };
+  return { next };
+}
+
 /**
  * soulsimulation/soulsimulation#8185: the next step after refused act `r` (its receipt) whose argument the world selects
  * found none (`thing.none-selected`, its detail `<argument>: <what it looked for and where>: none; next: ...`): a take of
