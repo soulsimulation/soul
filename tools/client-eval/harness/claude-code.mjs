@@ -7,7 +7,7 @@
 //   A: `stream` under Claude Code's Monitor tool; each line it prints is an event; when the monitor expires (at most
 //     10 minutes under `-p`, 30 in the terminal app) the chat starts it again: one idle turn per expiry.
 //
-// The model is real (the seat's own sign-in: SEAT_CONFIG_DIR, as tools/client-eval/errands.mjs; spend it sparingly);
+// The model is real (the seat's own sign-in: SEAT_CONFIG_DIR, as the engine repository's errands playtest; spend it sparingly);
 // the world's minds are fake. HOME is a folder of the seat's own, so nothing of the tester's (memory, settings,
 // instruction files, `~/.souls`) reaches the chat; `--setting-sources project` keeps user settings and hooks out. The
 // owner's licence is given for this chat only, by the app's own flag (`--allowedTools`): the client's command, and the

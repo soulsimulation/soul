@@ -1,7 +1,7 @@
 // What an upgrade may write (#6071): the one list. `upgrade` (served.mjs's install step, then upgrade.mjs's crossing
 // for Souls of the earlier client line) and `upgrade --rollback` write these and nothing else; writes.test.mjs runs
 // both on a home full of an owner's data and fails on a change to any path not named here. Everything else in a home
-// (docs: v2/docs/home-layout.md) is the owner's or another command's, and an upgrade leaves it byte for byte.
+// (docs/home-layout.md) is the owner's or another command's, and an upgrade leaves it byte for byte.
 //
 // A path in the home is relative to it; one beside it, relative to the folder that holds the home. `*` is one part of
 // a name (no `/`), `**` anything below a folder.

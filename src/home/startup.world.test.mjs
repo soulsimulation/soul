@@ -115,7 +115,9 @@ test('a routine whose first step is refused skips that run with no turn, and its
   assert.ok(run1.reason, 'the refusal is named');
   const run2 = await waitFor(runOf('skipper', [run1.id]), 100_000, 'the next repeat');
   assert.equal(run2.status, 'skipped');
-  const listed = await soul('rule');
+  // soulsimulation/soulsimulation#8630: `plan` asks the daemon; `rule` reads daemon.json, written by its own thread
+  // after the skip is counted in memory (#8391), so it may lag by a write. Wait until it lists this run, then check all.
+  const listed = await waitFor(async () => { const l = await soul('rule'); return l.skipped?.some((s) => s.plan === run2.id) && l; }, 30_000, 'rule to list the second skipped run');
   assert.equal(listed.rules.find((r) => r.name === 'skipper').skipped, 2, JSON.stringify(listed));
   assert.deepEqual(listed.skipped.map((s) => [s.routine, s.plan, s.step]), [['skipper', run1.id, 1], ['skipper', run2.id, 1]]);
   const s = await ask({ op: 'status' });

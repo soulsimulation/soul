@@ -161,16 +161,22 @@ test('souls#7120: a Soul joined with the client\'s one join dances while the mus
   assert.deepEqual([joined.role, joined.part?.act, joined.part?.by, joined.part?.now], ['dancer', 'dance', 'the world', true], JSON.stringify(joined));
   const joinedAt = Date.now();
 
-  // The world has the dancer dancing: a run of its body that starts after the join's own and is still going.
+  // The world has the dancer dancing: a run of its body that starts after the join's own and is still going. The
+  // join's own run (the kind's join_the_dance: the walk and its steps, 19.6 s) is the one that has ended; the stream
+  // can show it still going for a moment after the client's `join` has answered, and it is never taken for the dance
+  // (soulsimulation/soulsimulation#8607).
   const going = await waitFor(async () => {
     const ev = await streamEvents(), runs = runsOf(ev, dancer.body);
     const join = runs.findLast((r) => r.ended !== undefined);
-    const now = runs.filter((r) => r.ended === undefined && (!join || r.started >= join.ended));
+    const now = join ? runs.filter((r) => r.ended === undefined && r.started >= join.ended) : [];
     return now.length ? { runs, now } : null;
   }, 30_000);
   console.log(`dancing: ${JSON.stringify(going.now)}`);
   await sleep(Math.max(0, 3000 - (Date.now() - joinedAt)));
 
+  // The deck's runs so far: the walk to the deck and the world's play_music. The two that come after are the player's
+  // own, `stop_the_music` and `stop_playing`; play_music is never one of them (soulsimulation/soulsimulation#8607).
+  const deckBefore = new Set(runsOf(await streamEvents(), dj.body).map((r) => r.run));
   // The music stops: the dance ends, and none starts again while it is off.
   const off = cli(SOULS, dj.home, ['act', `stop_the_music:${floor}`]);
   assert.equal(off.ok, true, JSON.stringify(off));
@@ -181,7 +187,7 @@ test('souls#7120: a Soul joined with the client\'s one join dances while the mus
   const { ev, stop, steppedOff } = await waitFor(async () => {
     const all = await streamEvents(), deck = runsOf(all, dj.body);
     const [s, o] = deck.slice(-2);
-    return o && s?.started >= going.now[0].started && o.started - s.started >= 5_000_000 ? { ev: all, stop: s, steppedOff: o } : null;
+    return o && !deckBefore.has(s.run) && !deckBefore.has(o.run) && o.started - s.started >= 5_000_000 ? { ev: all, stop: s, steppedOff: o } : null;
   }, 20_000);
   // The music stops as the deck's `stop_the_music` run starts: no steps, its effect at once.
   const musicOff = { at: stop.started }, runs = runsOf(ev, dancer.body);

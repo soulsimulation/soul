@@ -68,7 +68,14 @@ async function cli(home, args, { cwd = dirname(home), entry = CLI, extra = {} } 
   const code = await new Promise((ok) => child.on('close', ok));
   const lines = out.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
   for (const id of [A, B]) assert.ok(!out.includes(token(id).split('.')[1]), 'no fabricated token secret in output');
-  return { code, out, err, lines, value: lines.at(-1) };
+  // soulsimulation/soulsimulation#8624: a command that printed no answer fails here with what it said on stderr and how
+  // it ended (once on Windows, `status` ended 1 with nothing on stdout, and only a TypeError was left to read).
+  const result = { code, out, err, lines };
+  Object.defineProperty(result, 'value', { enumerable: true, get: () => {
+    assert.ok(lines.length, `\`${args.join(' ')}\` ended ${code} and printed no answer; stderr: ${err.slice(-2000) || '(nothing)'}`);
+    return lines.at(-1);
+  } });
+  return result;
 }
 const durable = (home, id) => new Map(['MEMORY.md', 'memory/people/friend.md', 'runtime/daemon.json'].map((f) => [f, readFileSync(join(home, 'souls', id, f))]));
 
