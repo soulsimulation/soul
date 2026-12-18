@@ -107,6 +107,23 @@ async function waitFor(f, ms = 30_000) {
   }
 }
 
+// Waits until count() reaches target, bounded by lack of progress rather than by a total that load can exceed: it
+// fails when count() has not moved for stallMs, naming how far it got and how long since it last moved.
+async function waitForProgress(count, target, what, stallMs = 10_000) {
+  const t0 = performance.now();
+  let last = count(), moved = t0;
+  for (;;) {
+    const v = count(), now = performance.now();
+    if (v >= target) return v;
+    if (v !== last) { last = v; moved = now; }
+    if (now - moved > stallMs) {
+      throw new Error(`${what}: ${v} of ${target}, none more for ${Math.round(now - moved)} ms ` +
+        `(last progress ${Math.round(moved - t0)} ms after the start)\n${tails()}`);
+    }
+    await sleep(10);
+  }
+}
+
 const status = async () => { const s = await request(rt.socket, { op: 'status' }); outputs.push(JSON.stringify(s)); return s; };
 const taken = () => readFileSync(arrivals, 'utf8').split('\n').filter(Boolean);
 const changes = () => readFileSync(roots, 'utf8').split('\n').filter(Boolean); // one line per tick that changed the world
@@ -215,15 +232,13 @@ test('R5b A2, A3: told stream.cannot-resume, it compares and descends through th
   // than the gateway keeps for a grant (256), then the connection is cut. The first switches the Soul's lamp on, so
   // the place changes while it is away; the rest find it on already and are refused.
   relay.deaf = true;
-  const n = 300, already = taken().length, was = placeHash(), t0 = performance.now();
+  const n = 300, already = taken().length, was = placeHash();
   let cut;
   try {
     for (let k = 0; k < n; k++) outputs.push(JSON.stringify(await request(rt.socket, { op: 'act', verb: 'r2:switch_on', target: LAMP })));
-    // On a starved machine the world takes them slowly: a timeout says how many it took, and when.
-    await waitFor(() => taken().length === already + n, 20_000).catch((e) => {
-      e.message = `the world took ${taken().length - already} of ${n} in ${Math.round(performance.now() - t0)} ms; ${e.message}`;
-      throw e;
-    });
+    // On a starved machine the world takes them slowly but steadily: the wait ends only when it stops taking them
+    // (soulsimulation#8596), and then says how many it took and when it last took one.
+    await waitForProgress(() => taken().length - already, n, 'the world took');
     await waitFor(() => placeHash() !== was);
     await sleep(50);
   } finally {
