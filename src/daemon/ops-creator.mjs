@@ -437,9 +437,9 @@ async function worldBatch(req) {
   // keep their own cover over it, so a seat that set the palette is told what still draws over it
   if (req.world.verb === 'ground' && req.world.palette !== undefined) {
     const ground = worldOf(copy).ground?.id, nodes = exportOf(copy).nodes, names = new Map([...rowsOf(copy).values()].map((r) => [r.id, r.name]));
-    if (req.world.area !== undefined) return ridden(areaCoverOps(nodes, ground, req.world, [...Object.keys(pinned()), ...nodes.map((n) => String(n.kind))], names));
+    if (req.world.area !== undefined) return ridden(areaCoverOps(nodes, ground, req.world, pinned(), names));
     const w = worldOps(copy, req.world, worldNowOrReal());
-    return w.ok === false || !ground ? w : { ...w, says: w.says + keptCovers(nodes, ground, String(req.world.palette).replace(/^souls:/, ''), names) };
+    return w.ok === false || !ground ? w : { ...w, says: w.says + keptCovers(nodes, ground, String(req.world.palette).replace(/^souls:/, ''), names, pinned()) };
   }
   return worldOps(copy, req.world, worldNowOrReal());
 }
