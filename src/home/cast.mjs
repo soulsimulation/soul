@@ -13,7 +13,9 @@
 //
 // A read: each running client is asked `status` once (peek, cast), all at once, with a short timeout; it takes
 // nothing and sends nothing to a world, and a Soul whose client is down is never started: its last known place and
-// doing come from runtime/cast.json, kept here each time cast saw it running.
+// doing come from runtime/cast.json, kept here each time cast saw it running. soulsimulation#8629: a Soul whose client
+// does not answer within ASK_MS while its lock names a live process is `not answering` (a slow client on a loaded
+// machine), not `down`, which stays for no lock or an ended process; its facts are the last known, as for a down one.
 
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,6 +25,7 @@ import { listed, readSchedule } from '../schedule/schedule.mjs';
 import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
 import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, sharesOf } from '../wake/turns.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
+import { alive } from '../away/state.mjs';
 
 export const LINE_MOST = 200, ANSWER_MOST = 2000, ASK_MS = 700;
 const DAY_MS = 86_400_000;
@@ -59,14 +62,17 @@ async function soulFacts(home, row, { askSoul, now, turns, share }) {
   let status = null;
   try { status = await askSoul(soul, { op: 'status', peek: true, cast: true }); } catch { /* not running */ }
   const running = status?.ok === true && status.soul === soul;
+  // #8629: no answer in time, but its lock names a live process: running, not answering (else down).
+  const client = running ? 'running' : alive(readJson(rt.lock).pid) ? 'not answering' : 'down';
   const saved = readJson(rt.state);
   if (running && status.cast) remember(home, soul, { place: status.cast.place ?? null, doing: status.cast.doing ?? null, at: now });
   const known = running ? null : readJson(join(rt.dir, 'cast.json'));
   const entries = listed(readSchedule(join(home, 'souls', soul, 'memory', 'schedule.md')), saved.schedule?.marks ?? {}, now).entries;
   const waitingEntries = entries.filter((e) => e.status === 'waiting');
   const due = (e) => e.at !== undefined && Date.parse(e.at) <= now;
-  // Missed: marked so by the client, and, with no client running, those whose time came with nothing to send them.
-  const missed = entries.filter((e) => e.status === 'missed').length + (running ? 0 : waitingEntries.filter(due).length);
+  // Missed: marked so by the client, and, with no client running, those whose time came with nothing to send them
+  // (#8629: a client that is not answering is running and may still send them).
+  const missed = entries.filter((e) => e.status === 'missed').length + (client === 'down' ? waitingEntries.filter(due).length : 0);
   const next = waitingEntries.filter((e) => e.at !== undefined && !due(e)).map((e) => Date.parse(e.at)).sort((a, b) => a - b)[0];
   const plan = stateOf(readPlan(planFile(home, soul)));
   const mine = turns.filter((t) => Array.isArray(t.souls) && t.souls.includes(soul) && t.at <= now);
@@ -81,7 +87,7 @@ async function soulFacts(home, row, { askSoul, now, turns, share }) {
   const waiting = running && status.waiting ? { items: status.waiting.items ?? 0, wakes: status.waiting.wakes ?? 0 }
     : { items: (saved.next?.items ?? []).filter((i) => i.state === 'waiting' || i.state === 'handed').length, wakes: wakesSaved };
   return {
-    id: soul, name: row.name ?? null, world: row.world ?? status?.world ?? null, client: running ? 'running' : 'down',
+    id: soul, name: row.name ?? null, world: row.world ?? status?.world ?? null, client,
     place: running ? status.cast?.place ?? null : known.place ?? null, doing: running ? status.cast?.doing ?? null : known.doing ?? null,
     ...(running ? {} : { lastKnownAt: iso(known.at) }),
     plan: plan && (plan.status === 'running' || plan.status === 'paused')
@@ -118,7 +124,7 @@ function listenerWords(s, now) {
 /** One Soul's line, at most LINE_MOST bytes. */
 export function lineOf(s, now, homeClient = null) {
   const where = `${clip(s.place ?? 'place unknown', 48)}; ${clip(s.doing ?? 'doing unknown', 48)}`;
-  const state = s.client === 'running' ? where : `DOWN, last known ${s.lastKnownAt ? `${span(now - Date.parse(s.lastKnownAt))} ago: ${where}` : 'never'}`;
+  const state = s.client === 'running' ? where : `${s.client === 'not answering' ? 'NOT ANSWERING' : 'DOWN'}, last known ${s.lastKnownAt ? `${span(now - Date.parse(s.lastKnownAt))} ago: ${where}` : 'never'}`;
   const plan = s.plan ? `plan ${s.plan.status === 'paused' ? 'paused ' : ''}${s.plan.step ? `step ${s.plan.step} of ${s.plan.of}` : `of ${s.plan.of}`}${s.plan.ends ? `, ends in ${span(Date.parse(s.plan.ends) - now)}` : ''}` : 'no plan';
   const wake = s.nextWake ? `wake in ${span(Date.parse(s.nextWake) - now)}` : 'no wake';
   const last = `last turn ${s.lastTurn ? `${span(now - Date.parse(s.lastTurn))} ago` : 'never'}, ${s.turns24h} in 24h, ${s.share.charged} charged of its share ${s.share.n}`;
