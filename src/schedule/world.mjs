@@ -585,6 +585,8 @@ export function eventFacts(items, id, cal) {
  * #8522: the posted events that ended within `minutes` real minutes, at a place where no event is on now: place id →
  * `{title | wordsWithheld, event_id, place, place_id, ended_at, ended_s_ago}`, the newest end at each place. What was
  * held there is no longer that event's: `look`, `pending` and `whatson` say it ended, and offer nothing as its.
+ * `ended_s_ago` is whole real seconds from its end to `nowMs`, the moment of the reply: two replies differ by the time
+ * between them (soulsimulation/soulsimulation#8609).
  */
 export function endedAt(items, { rows, me, clock, cal, nowMs, minutes = ENDED_SHOWN_MIN }) {
   const out = new Map(), on = new Set();

@@ -247,15 +247,23 @@ test('soulsimulation/soulsimulation#8522, #8543: an event posted at a table ends
   await waitFor(() => !seated() && /You are not a member/.test(lineAt(cli(SOULS, soulHome, ['look']))), 10_000);
   console.log(`let out ${Date.now() - toldAt} ms after the notice`);
   // Once its minute is over: whatson names it under `ended`, with no join, and not under `on`.
-  const w = await waitFor(() => { const x = cli(SOULS, soulHome, ['whatson']); return x.ended?.some((e) => e.title === 'A late game') ? x : null; }, 120_000);
+  let askedAt = 0; // just before the whatson call that answered
+  const w = await waitFor(() => { askedAt = Date.now(); const x = cli(SOULS, soulHome, ['whatson']); return x.ended?.some((e) => e.title === 'A late game') ? x : null; }, 120_000);
   const ended = w.ended.find((e) => e.title === 'A late game');
   assert.equal(ended.place_id, table);
   assert.match(ended.ended_at, /^\d\d:\d\d$/);
   assert.equal(ended.join, undefined);
   assert.equal(w.on.some((r) => r.title === 'A late game'), false);
   // look and pending name it under `events_ended`; look's line for the table says its event ended.
-  const look = cli(SOULS, soulHome, ['look']);
-  assert.deepEqual(look.events_ended?.find((e) => e.title === 'A late game'), ended);
+  const look = cli(SOULS, soulHome, ['look']), lookedAt = Date.now();
+  const { ended_s_ago: lookAgo, ...lookRow } = look.events_ended?.find((e) => e.title === 'A late game') ?? {};
+  const { ended_s_ago: ago, ...row } = ended;
+  assert.deepEqual(lookRow, row);
+  // soulsimulation/soulsimulation#8609: `ended_s_ago` is counted at each reply's own moment, so look's is whatson's
+  // plus the whole seconds between the two replies, which fall inside the time from before the whatson call to after
+  // look's return
+  assert.ok(Number.isInteger(lookAgo) && lookAgo >= ago && lookAgo <= ago + Math.ceil((lookedAt - askedAt) / 1000),
+    `look's ended_s_ago ${lookAgo}, whatson's ${ago}, ${lookedAt - askedAt} ms between the two calls`);
   assert.equal(cli(SOULS, soulHome, ['pending']).brief?.events_ended?.some((e) => e.title === 'A late game'), true);
   const line = (look.to_join ?? []).find((x) => x.includes(table));
   assert.ok(line, JSON.stringify(look.to_join));
