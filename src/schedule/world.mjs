@@ -322,6 +322,11 @@ export function nextOf(out) {
   const soon = rows.filter((x) => x.phase === 'soon').sort((a, b) => a.startsInMinutes - b.startsInMinutes);
   const r = soon.find((x) => x.join ?? x.joinAtStart), held = rows.find((x) => x.joined);
   if (held && !r) return `look   (you are at ${held.place} already; to go: leave ${held.placeId})`;
+  // #8621: interest is offered only while an event not over is shown; one that ended (`out.ended`) has none to come to
+  if (!r && !rows.some((x) => x.phase === 'on' || x.phase === 'soon')) {
+    const h = out.hours ?? 3;
+    return `calendar   (nothing is on or coming in the next ${h} ${h === 1 ? 'hour' : 'hours'}; it lists every event posted)`;
+  }
   if (!r) return 'calendar interest <id>   (say you will come)';
   const minutes = `in ${r.startsInMinutes} ${r.startsInMinutes === 1 ? 'minute' : 'minutes'}`;
   if (r.join && r.startsInMinutes <= JOIN_AHEAD_MIN) return `${r.join}   (it starts ${minutes}; you can join now${r.roles?.length ? `; ${rolesText(r)}` : ''})`;
@@ -585,6 +590,8 @@ export function eventFacts(items, id, cal) {
  * #8522: the posted events that ended within `minutes` real minutes, at a place where no event is on now: place id →
  * `{title | wordsWithheld, event_id, place, place_id, ended_at, ended_s_ago}`, the newest end at each place. What was
  * held there is no longer that event's: `look`, `pending` and `whatson` say it ended, and offer nothing as its.
+ * `ended_s_ago` is whole real seconds from its end to `nowMs`, the moment of the reply: two replies differ by the time
+ * between them (soulsimulation/soulsimulation#8609).
  */
 export function endedAt(items, { rows, me, clock, cal, nowMs, minutes = ENDED_SHOWN_MIN }) {
   const out = new Map(), on = new Set();

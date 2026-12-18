@@ -1,4 +1,4 @@
-// #6074: v2/docs/home-layout.md lists every file the client keeps in a home. These checks hold the code to the page:
+// soulsimulation/soulsimulation#6074 and #8625: docs/home-layout.md lists every file the client keeps in a home. These checks hold the code to the page:
 // a module that writes files and is not on it, a file name a home's writer uses that the page never names, or a file
 // the client leaves in a home that no row of the page matches, each fails.
 import { strict as assert } from 'node:assert';
@@ -18,7 +18,7 @@ import { openTrace } from '../stats/trace.mjs';
 import { makeHome, runtimeOf } from './home.mjs';
 
 const CLIENT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const PAGE = readFileSync(join(CLIENT, '../docs/home-layout.md'), 'utf8');
+const PAGE = readFileSync(join(CLIENT, 'docs/home-layout.md'), 'utf8');
 const section = (heading) => PAGE.split(/^## /m).find((s) => s.startsWith(heading)) ?? '';
 
 // The rows of the page's two home tables: `path` → a pattern (`<name>` is one part of a name, `**` anything below).

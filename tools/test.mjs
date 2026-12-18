@@ -22,12 +22,9 @@ const WORLD = /\b(WORLDD|GATEWAYD|DIRECTORYD|TESTWORLD|ASSETS[-_]CHECK)\b|\bbin\
  * soulsimulation/soulsimulation#6087). Each comes back when its fixture is copied here or the test stays there (K36b).
  */
 export const AWAY = {
-  'src/carry/carry.test.mjs': 'imports tools/playtest/arena/new-engine/strangers-policy.mjs (souls)',
   'src/hatch/hatch.test.mjs': 'reads the cases the world\'s own test writes (cargo test -p sim --test hatch, souls)',
   'src/together/assembly.test.mjs': 'two of its four tests fail on souls main at 1e93336b1 too, before the move',
-  'src/home/layout.test.mjs': 'reads v2/docs/home-layout.md (souls), which lists the writers of the client souls pins, not this one: a copy here lacks 35 of soul main\'s writers and file names (soulsimulation/soulsimulation#8449)',
   'served/climb.test.mjs': 'its deck bay and kinds are soul\'s own now (test/fixtures/structure), and the frames go in; then its first beam walk is refused goal-unreachable: each beam end\'s spot is within 0.2 m of the Soul holding that frame, which the world keeps a body\'s distance from, so its places need redoing (soulsimulation/soulsimulation#8449)',
-  'src/together/part.world.test.mjs': 'passes alone on the pinned kit 2.45, but fails in the full world run under concurrent world-test load: the dancer\'s run ends more than 2 s after the music stops (line 190) (soulsimulation/soulsimulation#8599)',
   'src/creator/tops.world.test.mjs': 'worldd places no floor node for a god-defined kind\'s geometry.floors (with_buildings admits by boot kinds only); A1 waits on that world fix (soulsimulation/soulsimulation#6468)',
 };
 
