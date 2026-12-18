@@ -22,8 +22,8 @@ const CARDS = entry('games/card_table.json'), CADDY = entry('food/tea_caddy.json
 const kinds = Object.fromEntries([CHECKERS, BLANK, LINEN, LANTERN, STATION, PIANO, FISH, GRILL, CARDS, CADDY].map((e) => [e.kind, e]));
 
 /** R2's verdict on `form` of thing t1 (kind `e`, `fields`, `links`), with `more` other things in the copy. */
-const ask = (e, form, { fields = {}, links = {}, args, more = {} } = {}) => {
-  const nodes = { me: {}, t1: { kind: e.kind, fields, links }, ...Object.fromEntries(Object.entries(more).map(([id, k]) => [id, { kind: k.kind, fields: {}, links: {} }])) };
+const ask = (e, form, { fields = {}, links = {}, args, more = {}, me = {} } = {}) => {
+  const nodes = { me, t1: { kind: e.kind, fields, links }, ...Object.fromEntries(Object.entries(more).map(([id, k]) => [id, { kind: k.kind, fields: {}, links: {} }])) };
   return judge(r.rules_decide, { verb: form, this: 't1', form, ...(args ? { args } : {}) }, { kinds, state: { actor: 'me', nodes }, asker: { sees: [] }, seen: SEEN_HELD });
 };
 
@@ -102,10 +102,16 @@ test('two steps through a role nobody holds: take_the_pile needs four cards play
   // another Soul holds the turn: theirs to play, as before, and no deal is named
   const theirs = ask(CARDS, 'take_the_pile', { fields, links: { player: ['me', 'other'], turn: ['other'], top: ['me'], winner: [] } });
   assert.deepEqual(theirs.fix, { from: 'forms', form: 'play_card', times: 3, by: 'turn' });
-  // a Soul that has left the table: deal is a player's, and the world refuses it to anyone else, so the way is three
-  // steps (sit_in, deal, play_card) and nothing is named
-  const left = ask(CARDS, 'take_the_pile', { fields, links: { player: [], turn: [], top: [], winner: [] } });
-  assert.deepEqual([left.fix, left.final], [null, undefined]);
+  // a Soul that has left the table, with nobody at it: deal is a player's, the world refuses it to anyone else, and
+  // sit_in makes this Soul a player. Three steps (sit_in, deal, play_card), each read on what the one before leaves
+  // The daemon's copy holds no hands, so sit_in's free hand is not known here and does not refuse the chain: the world
+  // answers that with its own way out when sit_in is asked. Only the body's own data is left to the world so
+  const nobody = { player: [], turn: [], top: [], winner: [] };
+  for (const me of [{}, { hands: { left: null, right: null } }]) {
+    const left = ask(CARDS, 'take_the_pile', { fields, links: nobody, me });
+    assert.deepEqual(left.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal (not yet: it has no player yet; first sit_in)' } });
+    assert.match(left.words, /; next: play_card, 4 times \(not yet: it has no turn yet; first deal \(not yet: it has no player yet; first sit_in\)\)$/);
+  }
   // other Souls sit at the table and none holds the turn: dealing is theirs, not this Soul's, so it is not named
   const others = ask(CARDS, 'take_the_pile', { fields, links: { player: ['other'], turn: [], top: [], winner: [] } });
   assert.deepEqual([others.fix, others.final], [null, undefined]);
@@ -114,7 +120,7 @@ test('two steps through a role nobody holds: take_the_pile needs four cards play
   assert.deepEqual([unsaid.fix, unsaid.final], [null, undefined]);
 });
 
-test('the chain ends at two steps: a state three steps away names no fix', () => {
+test('a chain of state needs ends at two steps: a state three steps away names no fix', () => {
   // fold needs wrung, wring needs washed: two steps were named before this rule and still are, by their own refusals
   const v = ask(LINEN, 'fold', { fields: { stage: 'dirty' } });
   assert.deepEqual([v.fix.form, v.fix.first.next], ['wring', 'wash']);
@@ -140,4 +146,42 @@ test('a form reached through a role is not named when it is refused once the act
   const on = (K) => judge(r.rules_decide, { verb: 'use', this: 't1', form: 'use' }, { kinds: { [K.kind]: K }, state: { actor: 'me', nodes: { me: {}, t1: { kind: K.kind, fields: {}, links: { player: ['me'], primo: [], secondo: [] } } } }, asker: { sees: [] }, seen: SEEN_HELD });
   assert.deepEqual(on(kind([])).fix, { from: 'forms', form: 'quiet', first: { said: 'it has no primo yet', next: 'keep' } });
   assert.deepEqual(on(kind([{ need: 'unlinked', link: 'secondo', end: 'actor' }])).fix, null, 'quiet is refused once keep has made the actor secondo');
+});
+
+test('three steps through two roles nobody holds, on a thing that is no game, and no further', () => {
+  // a kind made for this: `quiet` is the top's, `take_top` is the turn's and gives the top, `take_turn` is a player's
+  // and gives the turn, and `join` makes anyone a player
+  const flag = { n: 1, type: 'bool', default: true, audience: { rule: 'everyone' } };
+  const gives = (who, link, needs = [], also = []) => ({ who, starts: 'act', needs, effects: [link, ...also].map((l) => ({ change: 'link', link: l, from: 'actor', event: 'x' })) });
+  const kind = (topNeeds = [], also = []) => ({ format: CADDY.format, kind: 'test:roles', owner: CADDY.owner, state: { loud: flag }, links: CARDS.links,
+    forms: { use: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'loud', is: false }], effects: [] },
+      quiet: { who: { link: 'top' }, starts: 'act', needs: [], effects: [{ change: 'set', field: 'loud', to: false, event: 'x' }] },
+      take_top: gives({ link: 'turn' }, 'top', topNeeds), take_turn: gives({ link: 'player' }, 'turn', [], also), join: gives('anyone', 'player') } });
+  const on = (K, links) => judge(r.rules_decide, { verb: 'use', this: 't1', form: 'use' }, { kinds: { [K.kind]: K }, state: { actor: 'me', nodes: { me: {}, t1: { kind: K.kind, fields: {}, links: { player: [], turn: [], top: [], winner: [], ...links } } } }, asker: { sees: [] }, seen: SEEN_HELD });
+  const none = (v) => assert.deepEqual([v.fix, v.final], [null, undefined]);
+  assert.deepEqual(on(kind(), { player: ['me'], turn: ['me'] }).fix, { from: 'forms', form: 'quiet', first: { said: 'it has no top yet', next: 'take_top' } }, 'two steps');
+  const three = on(kind(), { player: ['me'] });
+  assert.deepEqual(three.fix, { from: 'forms', form: 'quiet', first: { said: 'it has no top yet', next: 'take_top (not yet: it has no turn yet; first take_turn)' } });
+  assert.match(three.words, /; next: quiet \(not yet: it has no top yet; first take_top \(not yet: it has no turn yet; first take_turn\)\)$/);
+  none(on(kind(), {})); // four steps (join first): the chain ends at three
+  none(on(kind(), { player: ['me', 'other'], turn: ['other'] })); // another Soul holds the turn: take_top is theirs
+  none(on(kind(), { player: ['other'] })); // another Soul is the player: take_turn is theirs
+  // each step is read on what the one before leaves: take_top refused once take_turn has made the actor the winner too
+  none(on(kind([{ need: 'unlinked', link: 'winner', end: 'actor' }], ['winner']), { player: ['me'] }));
+  assert.equal(on(kind([{ need: 'unlinked', link: 'winner', end: 'actor' }]), { player: ['me'] }).fix?.form, 'quiet', 'and named when it is not');
+});
+
+test('a step the copy can refuse for any other reason is no way: a giver that needs a link no form makes', () => {
+  // a kind made for this: `quiet` is the top's, and `take_top` is anyone's, gives the top and needs the actor to be
+  // the winner, which no form makes. R2 refuses take_top (`not_linked`) on the links the copy states. (The body's own
+  // data stays the world's to refuse: the card table's sit_in above.)
+  const flag = { n: 1, type: 'bool', default: true, audience: { rule: 'everyone' } };
+  const K = (needs) => ({ format: CADDY.format, kind: 'test:giver', owner: CADDY.owner, state: { loud: flag }, links: CARDS.links,
+    forms: { use: { who: 'anyone', starts: 'act', needs: [{ need: 'state', field: 'loud', is: false }], effects: [] },
+      quiet: { who: { link: 'top' }, starts: 'act', needs: [], effects: [{ change: 'set', field: 'loud', to: false, event: 'x' }] },
+      take_top: { who: 'anyone', starts: 'act', needs, effects: [{ change: 'link', link: 'top', from: 'actor', event: 'x' }] } } });
+  const on = (k, links) => judge(r.rules_decide, { verb: 'use', this: 't1', form: 'use' }, { kinds: { [k.kind]: k }, state: { actor: 'me', nodes: { me: {}, t1: { kind: k.kind, fields: {}, links } } }, asker: { sees: [] }, seen: SEEN_HELD });
+  const winner = [{ need: 'linked', link: 'winner', end: 'actor' }], all = { player: [], turn: [], top: [], winner: [] };
+  assert.equal(JSON.parse(r.rules_decide(JSON.stringify({ kinds: { 'test:giver': K(winner) }, act: { this: 't1', form: 'take_top' }, state: { actor: 'me', nodes: { me: {}, t1: { kind: 'test:giver', fields: {}, links: all } } }, asker: { sees: [] } }))).reason, 'not_linked');
+  assert.deepEqual([on(K(winner), all).fix, on(K(winner), all).final], [null, undefined]);
 });

@@ -14,8 +14,12 @@
 //   whose own state need is refused now and whose own way out, found as above, leaves it able to meet the refused need
 //   (`restore` needs a reserve, `recover` fills it, and `recover` needs a well that `blend` fills); or one only a role
 //   nobody holds may start, when a form of this thing gives the actor that role (`play_card` is the turn's, and `deal`
-//   gives the turn). The fix names the nearer step, and the step before it as its `first`. The chain ends there: two
-//   steps, each read from the forms, and the next refusal names the next one.
+//   gives the turn). The fix names the nearer step, and the step before it as its `first`. The next refusal names
+//   the next one.
+// - **Three steps, and no more.** Only through roles: the form that gives the role is itself a role's that nobody
+//   holds, and a form of this thing gives the actor that one (`deal` is a player's, and `sit_in` makes a player). Each
+//   step is read on the fields and links the one before leaves, as the world would read it, and a role another Soul
+//   holds is never taken. A chain of state needs still ends at two, and nothing is searched past the third step.
 // - **None**: no form of any kind held sets it, so the act cannot be done on this thing; the answer says so and names
 //   no form (`final`).
 //
@@ -27,6 +31,8 @@ import { refusalWords } from './words.mjs';
 
 const MOST_TIMES = 8;
 const STATE_NEEDS = new Set(['state', 'sum', 'any']);
+/** R2's refusals on the acting body's own data: its hands, what they hold, its reach, the seat it would take. */
+const BODY_REASONS = new Set(['no_free_hand', 'hand_not_empty', 'too_many_hands', 'not_held', 'not_holding_kind', 'in_hand', 'not_in_hand', 'out_of_reach', 'slot_taken']);
 const isArg = (v) => !!v && typeof v === 'object' && !Array.isArray(v) && typeof v.arg === 'string';
 const plain = (k) => String(k).replace(/@.*$/, '');
 const sorted = (o) => Object.keys(o ?? {}).sort();
@@ -186,33 +192,48 @@ export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
   };
   const isAct = (name) => name !== c.form && entry.forms[name]?.starts === 'act';
   // R2 on form `name` of this thing as it stands; its state needs alone on `fields`.
-  const raw = (name, args) => JSON.parse(decide(JSON.stringify({ kinds, act: { this: c.this, form: name, ...(args ? { args } : {}) }, state, asker })));
+  const raw = (name, args, at) => JSON.parse(decide(JSON.stringify({ kinds, act: { this: c.this, form: name, ...(args ? { args } : {}) }, state: at ? { ...state, nodes: { ...state.nodes, [c.this]: { ...node, fields: at.fields, links: at.links } } } : state, asker })));
+  // Whether R2's answer `r` refuses a step of a chain read on `at` (its fields and links). Every no does, but one on
+  // the body's own data, which the daemon's copy does not hold (hands, what they hold, reach, a seat), and a
+  // `not_linked` on a link the copy does not state: those are not known here, and the world answers them with its own
+  // way out when the step is asked.
+  const refuses = (r, at) => r.verdict === 'no' && !BODY_REASONS.has(r.reason) && !(r.reason === 'not_linked' && !Array.isArray((at?.links ?? node.links)?.[r.detail?.link]));
   const stateNeedsHold = (name, fields) => (entry.forms[name].needs ?? []).every((n, j) => !STATE_NEEDS.has(n?.need) || one(j, fields, name, null).verdict !== 'no');
   // The form of this thing that makes the actor the `role` nobody holds, with the fields and links it leaves: one
   // that anyone may start, or a role's that the actor holds (the world admits a role's form from its holder alone, and
-  // R2 does not read `who`), that is not refused now and takes no other Soul off the thing.
-  const roleGiver = (role, but) => {
+  // R2 does not read `who`), that the copy does not refuse and that takes no other Soul off the thing. `at`: the thing's fields and
+  // links it starts from. Three steps: when nobody holds the giver's own role either, a form found by this same rule
+  // that gives the actor that one runs before it (`first`), and the giver is read on what that form leaves (a table's
+  // `deal` is a player's, and `sit_in` makes the actor a player). `more` false looks for no such form: the chain ends.
+  const roleGiver = (role, but, at = { fields: now, links: node.links ?? {} }, more = true) => {
     for (const name of sorted(entry.forms)) {
       const g = entry.forms[name];
-      if (!isAct(name) || name === but || !(g.effects ?? []).some((e) => e?.change === 'link' && e.link === role && e.from === 'actor')) continue;
-      const by = g.who && typeof g.who === 'object' ? g.who.link : null, held = by ? node.links?.[by] : null;
-      if (by ? !Array.isArray(held) || !held.includes(actor) : !(g.who === 'anyone' || g.who === 'holder')) continue;
+      if (!isAct(name) || but.includes(name) || !(g.effects ?? []).some((e) => e?.change === 'link' && e.link === role && e.from === 'actor')) continue;
+      const by = g.who && typeof g.who === 'object' ? g.who.link : null, held = by ? at.links[by] : null;
+      let first = null;
+      if (by) {
+        if (!Array.isArray(held)) continue;
+        // another Soul holds it: the form is theirs. Nobody: the actor may take the role first, if a form gives it.
+        if (!held.includes(actor) && (held.length || !more || !(first = roleGiver(by, [...but, name], at, false)))) continue;
+      } else if (!(g.who === 'anyone' || g.who === 'holder')) continue;
+      const from = first ?? at;
       // an unlink of every end of a link another Soul holds, or one the copy does not state, would take them off
-      const takes = (g.effects ?? []).some((e) => e?.change === 'unlink' && e.from === 'all' && !(Array.isArray(node.links?.[e.link]) && node.links[e.link].every((x) => x === actor)));
+      const takes = (g.effects ?? []).some((e) => e?.change === 'unlink' && e.from === 'all' && !(Array.isArray(from.links[e.link]) && from.links[e.link].every((x) => x === actor)));
       // nor one whose field or value the agent chooses: what it leaves is not known here
-      if (takes || (g.effects ?? []).some((e) => isArg(e?.field) || isArg(e?.to)) || raw(name).verdict === 'no') continue;
-      const links = Object.fromEntries(Object.entries(node.links ?? {}).map(([l, ends]) => [l, Array.isArray(ends) ? [...ends] : ends]));
+      if (takes || (g.effects ?? []).some((e) => isArg(e?.field) || isArg(e?.to)) || refuses(raw(name, undefined, from), from)) continue;
+      const links = Object.fromEntries(Object.entries(from.links).map(([l, ends]) => [l, Array.isArray(ends) ? [...ends] : ends]));
       for (const e of g.effects ?? []) {
         if (typeof e?.link !== 'string' || (e.change !== 'link' && e.change !== 'unlink')) continue;
         const ends = Array.isArray(links[e.link]) ? links[e.link] : [];
         if (e.change === 'unlink') links[e.link] = e.from === 'all' ? [] : e.from === 'actor' ? ends.filter((x) => x !== actor) : ends;
         else if (e.from === 'actor' && !ends.includes(actor)) links[e.link] = [...ends, actor];
       }
-      return { form: name, fields: stepFor(g, sorted(entry.state), null).step(now) ?? now, links };
+      return { form: name, fields: stepFor(g, sorted(entry.state), null).step(from.fields) ?? from.fields, links, ...(first ? { first: { role: by, form: first.form } } : {}) };
     }
     return null;
   };
 
+  const none = (role) => `it has no ${String(role).replace(/_/g, ' ')} yet`;
   const found = [], late = [];
   let blocked = false; // a form that would set it, but not one to name to this actor now
   // This thing's own forms.
@@ -227,12 +248,12 @@ export function stateFix(decide, v, c, { kinds, state, asker }, depth = 0) {
     const named = () => ({ from: 'forms', form: name, ...(Object.keys(args).length ? { args } : {}), ...(give().length ? { takes: give() } : {}) });
     // Two steps: only a role nobody holds may start it, and a form of this thing gives the actor that role.
     if (who && !ends.length && depth === 0) {
-      const giver = roleGiver(who, name);
+      const giver = roleGiver(who, [name]);
       // the form's own needs on this thing as the giver leaves it (its fields and links): refused then, it is no way
-      const then = giver ? JSON.parse(decide(JSON.stringify({ kinds, act: { this: c.this, form: name, ...(Object.keys(args).length ? { args } : {}) }, state: { ...state, nodes: { ...state.nodes, [c.this]: { ...node, fields: giver.fields, links: giver.links } } }, asker }))) : null;
-      const met = giver && !(then.verdict === 'no' && then.reason !== 'bad_input') ? judgeAfter(step, giver.fields) : null;
+      const then = giver ? raw(name, Object.keys(args).length ? args : undefined, giver) : null;
+      const met = giver && !(then.reason !== 'bad_input' && refuses(then, giver)) ? judgeAfter(step, giver.fields) : null;
       if (met) {
-        late.push({ ...named(), ...(met.times > 1 ? { times: met.times } : {}), ...(met.nearer ? { again: true } : {}), first: { said: `it has no ${String(who).replace(/_/g, ' ')} yet`, next: giver.form } });
+        late.push({ ...named(), ...(met.times > 1 ? { times: met.times } : {}), ...(met.nearer ? { again: true } : {}), first: { said: none(who), next: giver.first ? `${giver.form} (not yet: ${none(giver.first.role)}; first ${giver.first.form})` : giver.form } });
         continue;
       }
     }
