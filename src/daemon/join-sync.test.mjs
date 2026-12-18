@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { encode } from 'cborg';
 import { DEFAULT_PKG, call, request } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { decode } from '../brief/copy.mjs';
@@ -22,6 +23,10 @@ const pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const wire = await import(pathToFileURL(join(pkg, 'replica.js')).href);
 wire.initSync({ module: readFileSync(join(pkg, 'replica_bg.wasm')) });
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+// An unrelated receipt as the gateway frames an answer of its own, with no version (gatewayd's `{2: answer}`): a receipt
+// (3: 1) for sequence 999 (2), which this Soul never sent (the engine's v2/docs/intents.md, rule 8). Encoded with the
+// test dependency and checked against its bytes written out by hand (RFC 8949): a1 02 a2 02 19 03e7 03 01.
+const unrelatedReceipt = Buffer.from(encode(new Map([[2, new Map([[2, 999], [3, 1]])]])));
 // One observer clock for relay events and arrival of child stderr. Arrival is not the child's actual send epoch.
 const observedStart = process.hrtime.bigint();
 const observedUs = () => Number((process.hrtime.bigint() - observedStart) / 1000n);
@@ -244,7 +249,8 @@ test('R21: a held pre-birth sync cannot satisfy the successful join refresh; unr
       const before = await until(async () => { const s = await status(); return s.connected && !s.syncing && s.viewGrants === 1 && s; });
       assert.equal(before.hearing, principal(n));
       // An unrelated receipt fixture has no pending own join and grants no body or extra sync.
-      proxy.inject(wire.encode_diagnostic('{2: {2: 999, 3: 1}}'));
+      assert.equal(unrelatedReceipt.toString('hex'), 'a102a2021903e70301');
+      proxy.inject(unrelatedReceipt);
       await until(async () => (await request(rt.socket, { op: 'read' })).events?.some((e) => e.sequence === 999));
       assert.equal((await status()).follows, before.follows);
       assert.equal((await status()).hearing, principal(n));
