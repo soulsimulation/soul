@@ -22,6 +22,7 @@ import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
 import { kindChoices, matching } from '../creator/kind-choices.mjs';
+import { keptWords, turnedBy } from '../history/kept.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -171,6 +172,43 @@ async function modelAllowed(hash) {
   }
 }
 
+const KEPT_WITHIN = 3_000, KEPT_PAGES = 16;
+/** soulsimulation/soulsimulation#8862: one page of the edits the world still keeps for undo (64 at most), the newest, or
+ *  those before the edit of that `first`; null when nobody can say: a Soul's home, a kit or a world that cannot ask or
+ *  answer it, or no connection now. A question: nothing is written, and no edit is counted. */
+async function keptPage(before) {
+  if (seat?.grant?.actor !== 'creator' || typeof wire?.wireEditsKept !== 'function' || !daemon.copyVersion || !daemon.signedIn) return null;
+  const sequence = state.sequence = Math.max(state.sequence + 1, Date.now() * 1000);
+  const bytes = wire.wireEditsKept(scope, seat.grant.counter, BigInt(sequence), unhex(daemon.copyVersion), BigInt(before));
+  save();
+  const got = new Promise((ok) => {
+    const end = (a) => { clearTimeout(t); editsWaiting.delete(sequence); ok(a); };
+    const t = setTimeout(() => end(null), KEPT_WITHIN);
+    editsWaiting.set(sequence, Object.assign(end, { kept: true })); // a world before the question refuses it unread
+  });
+  send(bytes, sequence, 1);
+  return (await got)?.kept ?? null;
+}
+/** This creator's edits the world keeps for undo, newest first, back to world time `from` (µs), or null (`keptPage`). */
+export async function keptEdits(from = 0) {
+  const out = [];
+  for (let k = 0, before = 0; k < KEPT_PAGES; k++) {
+    const a = await keptPage(before);
+    if (!a) return k ? out : null;
+    out.push(...a.edits);
+    const last = a.edits.at(-1);
+    if (!a.older || !last || last.at < from) break;
+    before = last.first;
+  }
+  return out;
+}
+/** What an undo or a redo answered at `version` took back or brought back, by name, when the world says. */
+async function turnedWhat(op, version) {
+  const a = version ? await keptPage(0) : null;
+  const e = a && turnedBy(a.edits, op, sequenceOf(version));
+  return e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {};
+}
+
 /** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). */
 async function editOnce(req) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
@@ -245,7 +283,7 @@ async function editOnce(req) {
     save();
   }
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, a.version) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -572,13 +610,15 @@ export async function creatorOp(req) {
         return closing({ ok: false, code: 'undo.not-the-build', sent: false, detail: `the newest edit is ${newest()?.build ? `build ${newest().build}'s` : 'not a build\'s'}` }, null, { now: true });
       }
       let steps = 0, last = null;
+      const what = [];
       while (newest()?.build === build && !(to !== null && newest().step === to)) {
         last = await editOnce({ op: 'undo' });
         if (!last.ok) break;
+        if (last.what) what.push(last.what);
         steps++;
       }
       if (!last) return closing({ ok: true, build, to, steps: 0 }, null, { now: true });
-      return { ...last, ok: last.ok, build, steps, ...(to !== null ? { to } : {}) };
+      return { ...last, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...(to !== null ? { to } : {}) };
     }
   }
 }

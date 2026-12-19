@@ -167,7 +167,8 @@
 //     mars:two_by_four        lies along x, 1.83 by 0.04 m   --row 4 --along z --gap 0.3 | --grid 2x2 --gap 2.2,0.3
 //     mars:plywood_sheet      lies along x, 1.83 by 1.22 m   --row 4 --along z --gap 1.5 | --grid 2x2 --gap 2.2,1.5
 //   any edit verb --build <name> --step <name>  a build's step (#3694): one batch the world keeps under that name
-//   souls-god.mjs undo [--build <name>] | redo   the newest edit undone (a whole build, step by step), or redone
+//   souls-god.mjs undo [--build <name>] | redo   the newest edit undone (a whole build, step by step), or redone;
+//                                                `what` names what it took back or brought back
 //   souls-god.mjs build start <name> --steps a,b,c [--brief '<words>']   a build session (R8e): until `build done`,
 //                                                every edit carries its name and current step (see --build --step)
 //   souls-god.mjs build step <step> [<build>] | build show [<build>] | build done [<build>]   move on a step; its steps
@@ -248,7 +249,8 @@
 //                                                written, and gives the first it would take (`world: takes`; a spot it
 //                                                refused is in `passed`; `unasked` and `why` when it could not ask)
 //   souls-god.mjs history --at <place> | --thing <id> | --soul <name> [--since <µs>] [--until <µs>]   what happened
-//                                                there, from the world's public history, a day by default (R8c)
+//                                                there, from the world's public history, a day by default (R8c), and
+//                                                your own edits in closed containers while they can be undone
 //   souls-god.mjs trace [n]                      the creator's last n commands here (20, at most 200), newest first:
 //                                                time, verb, result and refusal; kept by the daemon across restarts
 //   souls-god.mjs arrival <place> | --clear       where new Souls arrive: a place of the world (an area or a line on

@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sendPlan } from '../creator/named.mjs';
-import { bind, creatorOp } from './ops-creator.mjs';
+import { encode } from 'cborg';
+import { bind, creatorOp, keptEdits } from './ops-creator.mjs';
 
 test('souls#8001: the world\'s own words for a refused edit reach the creator, and each refused op of a plan', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'souls-refused-edit-'));
@@ -60,4 +61,36 @@ test('soulsimulation/soulsimulation#8271: a check-only edit is asked by its own 
   const old = await creatorOp({ op: 'edit', check: true, ops });
   assert.deepEqual([old.ok, old.code, old.sent], [false, 'edit.check-unavailable', false]);
   assert.deepEqual(made.map(([k]) => k), ['check', 'check'], 'nothing sent');
+});
+
+test('soulsimulation/soulsimulation#8862: an undo says what it took back, from the edits the world keeps; a world or a kit that cannot say leaves the answer as it was', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'souls-kept-edits-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const editsWaiting = new Map(), asked = [], state = { sequence: 0 }, S = '1a'.repeat(16);
+  const mug = { did: 'placed', id: `${S}-7`, kind: 'eden:coffee_mug', in: `${S}-4`, in_kind: 'eden:chest', closed: true };
+  // the version after the undo is 12: entry 11 is the undo's, 14 one the creator's page undid since
+  const kept = { edits: [{ first: 14, at: 5, state: 'undone', turned: 9, things: [{ ...mug, kind: 'eden:bench' }] }, { first: 11, at: 4, state: 'undone', turned: 8, things: [mug] }], older: 0 };
+  let answer = () => ({ kept });
+  const wire = { wireEditAsked: () => new Uint8Array(8), wireEditsKept: (...a) => { asked.push(a.at(-1)); return new Uint8Array(9); } };
+  const version = Buffer.from(encode([new Uint8Array(16), [new Uint8Array(16), 0], 1, 12])).toString('hex');
+  const grant = { actor: 'creator', counter: 1 };
+  bind({
+    ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => '{}', record: () => null }, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
+    scope: '', seat: { world: 'local', grant }, state, unhex: () => new Uint8Array(),
+    send: (bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)(bytes.length === 9 ? answer() : { kind: 'answer', sequence, answer: 1, version })),
+    wire, daemon: { copyVersion: '00', signedIn: true },
+  });
+  const a = await creatorOp({ op: 'undo' });
+  assert.deepEqual([a.ok, a.undone, a.what, a.closed], [true, true, 'placed coffee mug in chest', true]);
+  assert.deepEqual([asked, state.edits], [[0n], { done: [], undone: [] }], 'the question is no edit');
+  assert.equal((await keptEdits(0)).length, 2);
+  answer = () => ({ kept: null }); // a world before the question
+  const old = await creatorOp({ op: 'undo' });
+  assert.deepEqual([old.ok, old.undone, 'what' in old, await keptEdits(0)], [true, true, false, null]);
+  grant.actor = 'soul';
+  const n = asked.length;
+  assert.deepEqual([await keptEdits(0), asked.length], [null, n], 'a Soul asks nothing');
+  grant.actor = 'creator';
+  delete wire.wireEditsKept;
+  assert.deepEqual([(await creatorOp({ op: 'undo' })).undone, asked.length], [true, n]);
 });
