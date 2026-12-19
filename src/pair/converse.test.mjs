@@ -324,7 +324,9 @@ test('A1 to A3: two joined Souls converse, a bystander hears no private turn, an
     const read = (f) => { try { return statSync(f).isFile() ? readFileSync(f) : null; } catch { return null; } };
     const files = (root) => (existsSync(root) ? readdirSync(root, { recursive: true }).map((f) => join(root, f)).filter((f) => read(f)) : []);
     const publicFiles = [...files(join(world, 'views')), ...files(join(world, 'history'))];
-    for (const f of publicFiles) assert.ok(!read(f)?.includes('blue key'), `the private words are in no public file: ${f.slice(world.length)}`);
+    const secrets = ['bring the blue key', ...ways.filter(([, , way]) => way === 'private').map(([words]) => words)];
+    assert.equal(secrets.length, 3, 'the three private lines');
+    for (const f of publicFiles) for (const words of secrets) assert.ok(!read(f)?.includes(words), `the private words are in no public file: ${words}, ${f.slice(world.length)}`);
     console.log('public files', publicFiles.length, ': no private words');
 
     // A3: the entry's two-role activity, offered by the first to the second, joined by the second.

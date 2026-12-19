@@ -60,7 +60,7 @@ export function converse(req) {
     state.conversationOffers = [...(state.conversationOffers ?? []), { to: req.with, before, at: Date.now() }].slice(-OFFERS_KEPT);
   }
   // #8720: the answer is read before the flag is kept; a flag stays until the other is given, and goes with a leave
-  const said = req.do === 'say' ? turnSaid(req, privateOf) : null;
+  const said = req.do === 'say' ? turnSaid(Boolean(intents[0].target)) : null;
   if (req.do === 'say' && req.private) state.conversations[req.conversation] = { private: true };
   if (req.do === 'say' && req.aloud) delete state.conversations[req.conversation];
   if (req.do === 'leave') delete state.conversations[req.conversation];

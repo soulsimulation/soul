@@ -8,8 +8,8 @@
 //                                                   conversation before the other joins
 //   converse accept|decline <conversation id>       joins it as its member, or declines; a decline is named to the
 //                                                   opener (`souls:offer-declined`, addressed to it alone)
-//   converse say <conversation id> "<text>" [--private|--aloud]   a turn. Aloud: ordinary talk, heard at talk's
-//                                                   reach. Private: a `say` into the conversation (E26a), its members'
+//   converse say <conversation id> "<text>" [--private|--aloud]   a turn. Aloud: ordinary talk, heard by the
+//                                                   conversation's members (#5880), its words on the public stream. Private: a `say` into the conversation (E26a), its members'
 //                                                   alone, refused `not-a-member` to anyone else. The flag is remembered
 //                                                   for that conversation until the other is given (#8720): a turn with
 //                                                   neither goes as the last flag said, aloud if none was ever given, and
@@ -83,12 +83,13 @@ export function isPrivate(req, privateOf = () => false) {
   return req.private ? true : req.aloud ? false : Boolean(privateOf(req.conversation));
 }
 
-/** #8720: what a `converse say` answer tells its Soul of the turn it sent: `said`, `aloud` or `private`, and a note of
- *  who hears it and how the next turn with no flag goes (the same way, until the other flag is given). */
-export function turnSaid(req, privateOf = () => false) {
-  return isPrivate(req, privateOf)
+/** #8720: what a `converse say` answer tells its Soul of the turn it sent (`privately`: whether its say was addressed
+ *  to the conversation): `said`, `aloud` or `private`, and a note of who hears it and how the next turn with no flag
+ *  goes (the same way, until the other flag is given). */
+export function turnSaid(privately) {
+  return privately
     ? { said: 'private', note: 'said in private: the members alone hear it, and the public stream shows a private line with no words. Your next turn here with no flag is private too; --aloud says it aloud' }
-    : { said: 'aloud', note: 'said aloud: heard by all near, its words on the public stream. Your next turn here with no flag is aloud too; --private says it to the members alone' };
+    : { said: 'aloud', note: 'said aloud: the conversation\'s members hear it, and its words go on the public stream. Your next turn here with no flag is aloud too; --private says it to the members alone' };
 }
 
 /**

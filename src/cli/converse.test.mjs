@@ -79,15 +79,16 @@ test('#8720: private, no flag, --aloud, no flag, --private: each flag holds unti
     const req = { do: 'say', conversation: conv, ...t };
     const sent = converseIntents(req, { ...ctx, privateOf });
     assert.deepEqual(sent, [way === 'private' ? { verb: 'eden:say', target: conv, words: t.words } : { verb: 'eden:say', words: t.words }], `${t.words}: ${way}`);
-    const answer = turnSaid(req, privateOf);
+    const answer = turnSaid(Boolean(sent[0].target));
     assert.equal(answer.said, way, `${t.words}: the answer says ${way}`);
     assert.match(answer.note, new RegExp(`next turn here with no flag is ${way} too`), `${t.words}: the note says how the next goes`);
     if (t.private) kept = true;
     if (t.aloud) kept = false;
   }
-  assert.equal(turnSaid({ do: 'say', conversation: conv }).said, 'aloud', 'a conversation never flagged is aloud');
-  assert.match(turnSaid({ do: 'say', conversation: conv, private: true }).note, /members alone hear it.*--aloud says it aloud/);
-  assert.match(turnSaid({ do: 'say', conversation: conv }).note, /public stream.*--private says it to the members alone/);
+  assert.equal(turnSaid(Boolean(converseIntents({ do: 'say', conversation: conv, words: 'hi' }, ctx)[0].target)).said, 'aloud', 'a conversation never flagged is aloud');
+  assert.match(turnSaid(true).note, /members alone hear it.*--aloud says it aloud/);
+  assert.match(turnSaid(false).note, /the conversation's members hear it, and its words go on the public stream.*--private says it to the members alone/);
+  assert.doesNotMatch(turnSaid(false).note, /all near/, 'a bystander hears no aloud turn (#5880)');
   assert.equal(converseIntents({ do: 'say', conversation: conv, words: 'which?', private: true, aloud: true }, ctx).code, 'converse-private-or-aloud');
 });
 
@@ -105,6 +106,8 @@ test('#8720: the help, the command header and the command table teach --aloud an
   assert.match(talk, /`--aloud`/);
   assert.match(talk, /remembered for that conversation until you pass the other flag/);
   assert.match(talk, /`said` is `aloud` or `private`/);
+  assert.doesNotMatch(talk, /converse say[^\n]*all near/);
+  for (const code of ['converse-private-or-aloud', 'converse-flag-on-say']) assert.match(talk, new RegExp(`\`${code}\``));
   const page = readFileSync(join(import.meta.dirname, '../../docs/commands.md'), 'utf8');
   const row = page.split('\n').find((l) => l.startsWith('| `converse` |'));
   assert.match(row, /\[--private\\\|--aloud\]/);
