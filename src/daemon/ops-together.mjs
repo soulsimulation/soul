@@ -2,7 +2,7 @@
 // by #6098).
 
 import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
-import { converseIntents, KIND_PLAIN, offerPlace } from '../converse/converse.mjs';
+import { converseIntents, KIND_PLAIN, offerPlace, turnSaid } from '../converse/converse.mjs';
 import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
@@ -25,7 +25,9 @@ export function bind(d) {
 
 /**
  * E26 (#3329): a conversation's intents (`../converse/converse.mjs`), each sent once as `act`'s are, in order; their
- * answers arrive as events. `list` names the conversations in the copy and those this Soul made private.
+ * answers arrive as events. `list` names the conversations in the copy and those this Soul made private. A turn's
+ * `--private` or `--aloud` is remembered for that conversation until the other is given, and its answer says which it
+ * went out as and how the next with no flag goes (#8720).
  */
 export function converse(req) {
   state.conversations ??= {};
@@ -47,7 +49,8 @@ export function converse(req) {
     if (theirs) as = `converse accept ${theirs}`;
     req = theirs ? { ...req, do: 'accept', conversation: theirs, with: to.id } : { ...req, with: to.id };
   }
-  let intents = converseIntents(req, { ns: NS, place, privateOf: (id) => Boolean(state.conversations[id]?.private) });
+  const privateOf = (id) => Boolean(state.conversations[id]?.private);
+  let intents = converseIntents(req, { ns: NS, place, privateOf });
   if (intents.code) return { ok: false, code: intents.code, detail: intents.detail };
   // the opening words, as a start gives them: to that Soul alone
   if (as && req.words !== undefined && String(req.words).trim()) intents = [...intents, { verb: `${NS}:whisper`, target: req.with, words: String(req.words) }];
@@ -56,11 +59,14 @@ export function converse(req) {
     const before = [...rowsOf(copy).values()].filter((r) => r.kind === KIND_PLAIN).map((r) => r.id);
     state.conversationOffers = [...(state.conversationOffers ?? []), { to: req.with, before, at: Date.now() }].slice(-OFFERS_KEPT);
   }
-  if (req.private && req.conversation) state.conversations[req.conversation] = { private: true };
+  // #8720: the answer is read before the flag is kept; a flag stays until the other is given, and goes with a leave
+  const said = req.do === 'say' ? turnSaid(Boolean(intents[0].target)) : null;
+  if (req.do === 'say' && req.private) state.conversations[req.conversation] = { private: true };
+  if (req.do === 'say' && req.aloud) delete state.conversations[req.conversation];
   if (req.do === 'leave') delete state.conversations[req.conversation];
   const basis = daemon.shownVersion ?? state.cursor;
   const sent = intents.map((i) => ({ verb: i.verb, ...sendIntent([i.verb], { target: i.target, words: i.words, params: i.params, basis }) }));
-  return closing({ ok: true, ...(as ? { as, conversation: req.conversation } : {}), sent, basis: sequenceOf(basis) }, null, { now: true });
+  return closing({ ok: true, ...(as ? { as, conversation: req.conversation } : {}), ...(said ?? {}), sent, basis: sequenceOf(basis) }, null, { now: true });
 }
 
 /** The conversations this daemon's copy has held, the newest CONVERSATIONS_SEEN, so one gone from it is known to be

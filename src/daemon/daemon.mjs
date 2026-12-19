@@ -83,8 +83,10 @@
 //   (0.135: an answer to an offer of another activity goes by that activity's kind and word, `together` and `touch`;
 //   each word of an activity this Soul is in, which the world addresses to its members, is `joined`, `started`,
 //   `left`, `ended`, `expired` or a carry's `set-down` with its `why`, every Soul by name: `../together/members.mjs`):
-//     {"op":"converse","do":"start","with":"<body id>","words":"..","private":bool}   the offer and the opening line
-//     {"op":"converse","do":"accept|decline|leave","conversation":"<id>"} | {"do":"say",...,"words":"..","private":bool}
+//     {"op":"converse","do":"start","with":"<body id>","words":".."}   the offer and the opening line
+//     {"op":"converse","do":"accept|decline|leave","conversation":"<id>"} | {"do":"say",...,"words":"..","private"|"aloud":true}
+//                                         a turn; either flag is kept for that conversation until the other (#8720),
+//                                         and the answer's `said` is `aloud` or `private`
 //     {"op":"converse","do":"list"}       the conversations in the copy
 //   and #3703's, today's calendar read from the calendar items the world publishes as things (`../schedule/world.mjs`):
 //     {"op":"whatson","hours":3}          what is on now or within that many real hours, and who is where

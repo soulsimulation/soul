@@ -94,6 +94,7 @@ export const CODE_PAGES = {
   'nothing-by-that-name': 'refusals', 'mail-closed': 'refusals', 'mail-not-found': 'refusals', 'receipt-not-found': 'refusals',
   'daemon-not-started': 'refusals', 'daemon-not-answering': 'refusals', 'token-refused': 'refusals', 'listening-off': 'refusals',
   'carry-crew-too-small': 'carry', 'eyes-need-capture': 'pictures', 'feedback-private': 'safety',
+  'converse-private-or-aloud': 'talk', 'converse-flag-on-say': 'talk',
 };
 
 /**
