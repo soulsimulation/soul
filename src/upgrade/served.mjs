@@ -277,7 +277,7 @@ function orPutBack(home, step) {
   let was;
   try { was = saved(home); return step(); } catch (e) {
     let left = [];
-    try { if (was) left = putBack(home, was); } catch (f) { throw new Refused('upgrade.failed', `${e.code ?? e.message}; putting the home back also failed (${f.code ?? f.message}): ${KEPT_CONFIG} holds config.json as it was`); }
+    try { if (was) left = putBack(home, was); } catch (f) { throw new Refused('upgrade.failed', `${e.code ?? e.message}; putting the home back also failed (${f.code ?? f.message}): ${KEPT_CONFIG} holds config.json as it was${heldSay(e) || '. Run the same command again'}`); }
     throw new Refused('upgrade.failed', `${e.code ?? e.message}; the home is as it was${left.length ? `, but for ${left.map((f) => basename(f)).join(', ')} left over in it` : ''}${heldSay(e)}`);
   }
 }

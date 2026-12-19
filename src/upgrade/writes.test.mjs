@@ -409,9 +409,12 @@ for (const file of ['bin/eden.mjs', 'bin/.eden.mjs.next', 'bin/skill.md', 'bin/.
 
 test('#8782: when the client in use cannot be put back either, the one kept back stays, and the words name the file', async (t) => {
   serving = TO;
-  const { home } = fullHome('held-twice');
-  await holding(t, { 'bin/.eden.mjs.next': 'program', 'bin/eden.mjs': 'kept' }, () => assert.rejects(upgradeBundle({ home, version: FROM }), { code: 'upgrade.failed', message: /putting the home back also failed \(eden\.mjs\)/ }));
+  const { folder, home } = fullHome('held-twice');
+  await holding(t, { 'bin/.eden.mjs.next': 'program', 'bin/eden.mjs': 'kept' }, () => assert.rejects(upgradeBundle({ home, version: FROM }), { code: 'upgrade.failed', message: /putting the home back also failed \(eden\.mjs\).*: run the same command again in a minute$/ }));
   assert.deepEqual(readFileSync(join(home, 'bin', `eden-${FROM}.mjs`)), readFileSync(join(out[FROM], 'eden.mjs')), 'the old client is still whole in the home');
+  const up = await eden(folder, 'upgrade');
+  assert.deepEqual([up.ok, up.upgraded, readConfig(home).client], [true, { from: FROM, to: TO }, TO], JSON.stringify(up));
+  assert.deepEqual(readFileSync(join(home, 'bin/eden.mjs')), readFileSync(join(out[TO], 'eden.mjs')));
 });
 
 for (const [back, run] of [
@@ -443,7 +446,17 @@ for (const [back, run] of [
 
 test('#8782: on Windows itself: another program has the client open past the tries, then a reader of ours does', { skip: process.platform !== 'win32' && 'a file that is open elsewhere stops a rename on Windows only' }, async () => {
   serving = TO;
-  const { folder, home } = fullHome('held-windows'), start = tree(folder), file = join(home, 'bin', 'eden.mjs');
+  const { folder, home } = fullHome('held-windows'), file = join(home, 'bin', 'eden.mjs');
+  // Every file by its content: the client in use and the one kept back, the skill and its copies, config, tokens and the
+  // Souls' folders among them, and none of ours half written. Left out are only the two paths that any command may write
+  // (its unpacked modules, the site's answer); the folder's soul.mjs is made by a client's first command, so one runs first.
+  const files = async () => {
+    await eden(folder, 'version');
+    const all = tree(folder);
+    assert.deepEqual(Object.keys(all).filter((p) => /\.(tmp|next)$/.test(p)), [], 'no file of ours half written or left over');
+    return Object.fromEntries(Object.entries(all).filter(([p]) => !p.startsWith('.souls/bin/client/') && p !== '.souls/.client-check.json'));
+  };
+  const start = await files();
   const hold = () => new Promise((ok, no) => {
     const c = spawn('powershell.exe', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${file}','Open','Read','Read'); 'held'; [Console]::In.ReadLine() | Out-Null; $f.Close()`], { stdio: ['pipe', 'pipe', 'inherit'] });
     c.once('error', no); c.once('close', (code) => no(new Error(`it did not hold the file (exit ${code})`)));
@@ -459,11 +472,12 @@ test('#8782: on Windows itself: another program has the client open past the tri
     } finally { await free(); }
   };
   await refused(['upgrade'], FROM);
-  assert.deepEqual(tree(folder), start);
+  assert.deepEqual(await files(), start);
   assert.deepEqual((await eden(folder, 'upgrade')).upgraded, { from: FROM, to: TO });
-  const upgraded = tree(folder);
+  const upgraded = await files();
+  for (const p of [`.souls/bin/eden-${FROM}.mjs`, `.souls/bin/skill-${FROM}.md`, '.souls/bin/eden.mjs', '.souls/config.json', '.souls/credentials.json', '.souls/souls/s_ada/MEMORY.md', 'SKILL.md', 'soul.mjs']) assert.ok(upgraded[p], `${p} is among what is compared`);
   await refused(['upgrade', '--rollback'], TO);
-  assert.deepEqual(tree(folder), upgraded);
+  assert.deepEqual(await files(), upgraded);
   // The failure seen on 19 Dec 2026: a rollback while the client's file was open.
   const fd = fs.openSync(file, 'r');
   try { const back = await eden(folder, 'upgrade', '--rollback'); assert.deepEqual([back.ok, back.to], [true, FROM], JSON.stringify(back)); } finally { fs.closeSync(fd); }
