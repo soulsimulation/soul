@@ -22,6 +22,7 @@ permissions:
 concurrency: { group: "check-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   check:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -57,6 +58,7 @@ jobs:
           test "$(ls -A .souls)" = soul.mjs
 
   world:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -77,6 +79,7 @@ jobs:
         run: npm test
 
   walk:
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -102,6 +105,20 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        probe:
+          - { name: start-quiet, load: "", run: "node tools/probe/start.mjs 6 1 stub" }
+          - { name: start-load, load: "2 1", run: "node tools/probe/start.mjs 7 4 stub" }
+          - { name: start-load-2, load: "4 2", run: "node tools/probe/start.mjs 7 4 stub" }
+          - { name: start-plain, load: "2 1", run: "node tools/probe/start.mjs 7 4 plain" }
+          - { name: stall-test, load: "2 1", run: "node tools/probe/repeat.mjs 8 src/daemon/stall.test.mjs" }
+          - { name: forward-load, load: "2 1", run: "node tools/probe/repeat.mjs 9 served/forward.test.mjs D1" }
+          - { name: forward-load-2, load: "4 2", run: "node tools/probe/repeat.mjs 9 served/forward.test.mjs D1" }
+          - { name: forward-disk, load: "0 4", run: "node tools/probe/repeat.mjs 9 served/forward.test.mjs D1" }
+          - { name: a3-quiet, load: "", run: "node tools/probe/a3.mjs 90" }
+          - { name: a3-load, load: "4 1", run: "node tools/probe/a3.mjs 120" }
     env:
       BRAIN_MODE: fake
     steps:
@@ -116,9 +133,9 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - name: The seat's privacy on Windows (souls#6347)
-        timeout-minutes: 3
-        run: node tools/test.mjs src/home/seat-private.test.mjs
-      - name: Tests that start no world program
-        timeout-minutes: 8
-        run: npm run check
+      - name: Probe ${{ matrix.probe.name }}
+        timeout-minutes: 12
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.probe.load }}" ]; then node tools/probe/load.mjs ${{ matrix.probe.load }} & fi
+          ${{ matrix.probe.run }}

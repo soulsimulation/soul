@@ -258,7 +258,16 @@ async function listen(h, soul, line) {
  */
 async function deliver(h, label) {
   const n = h.rings = (h.rings ?? 0) + 1, name = `test:ring${n}`, from = lines(h.listener).length;
-  const ask = (req) => request(runtimeOf(h.home, h.listenerSoul).socket, req, 3000);
+  const ask = async (req) => { // PROBE (temporary)
+    const rt = runtimeOf(h.home, h.listenerSoul), t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
+    try { const v = await request(rt.socket, req, 3000); console.log(`PROBE ask ${req.op} ${ms()} ms at ${label}`); return v; } catch (e) {
+      const at = ms(), read = (f) => { try { return readFileSync(join(rt.dir, f), 'utf8').slice(-2500); } catch (x) { return x.code; } };
+      const early = `log[${read('daemon.log')}] trace[${read('trace.jsonl')}]`;
+      const s = await request(rt.socket, { op: 'status' }, 60_000).catch((x) => ({ code: x.code }));
+      console.log(`PROBE SILENT ${req.op} ${e.code} at ${at} ms, ${label}; a status then answered at ${ms()} ms: pid ${s.pid} up ${s.upMs ?? s.startedAt ?? ''} busy ${JSON.stringify(s.busy ?? s)}\nEARLY ${early}\nLATER log[${read('daemon.log')}] trace[${read('trace.jsonl')}]\nPROBE END`);
+      throw e;
+    }
+  };
   assert.equal((await ask({ op: 'wake', do: 'add', rule: { when: { event: name }, why: `The bell rang (${n})` } }))?.ok, true);
   assert.ok((await ask({ op: 'event', event: { name } }))?.fired > 0, `${label}: the wake fired`);
   await waitFor(() => lines(h.listener).slice(from).some((l) => l.kind === 'wake' && /The bell rang \(\d+\)/.test(JSON.stringify(l)) && JSON.stringify(l).includes(`(${n})`)), 20_000, `${label}: the wake through the listener`)
