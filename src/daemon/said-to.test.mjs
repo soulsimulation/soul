@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { encode } from 'cborg';
 import { decode } from '../brief/copy.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { bodyIn, heardTo, intentBehind, intentOf, saidTo, toldOf } from './said-to.mjs';
+import { bodyIn, heardTo, intentBehind, intentOf, refusedSay, saidTo, toldOf } from './said-to.mjs';
 
 const S = '2b'.repeat(16), id = (n) => [Buffer.from(S, 'hex'), n], text = (n) => `${S}-${n}`;
 const map = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v]));
@@ -91,4 +91,16 @@ test('the answer: heard, not heard with what to do next, and as before when it i
   assert.equal(not.heard, false);
   assert.match(not.note, /Go nearer and say it again/);
   assert.ok(not.note.includes(`whisper ${text(2)} "<words>"`), not.note);
+});
+
+test('soulsimulation#8747: a refusal inside the wait is given with its reason and the next step, not only `sent`', async () => {
+  const t = saidTo(), told = t.wait(12), said = { kind: 'answer', answer: 2, reason: 'say.to-not-a-body' };
+  t.answered(12, intentOf(refused), said);
+  assert.deepEqual(await told, { refused: said });
+  const a = refusedSay(said, 'Bo');
+  assert.deepEqual([a.ok, a.phase, a.code], [false, 'refused', 'say.to-not-a-body']);
+  assert.match(a.next, /^nobody heard it: Bo is not there to be spoken to now: `look`/);
+  const other = refusedSay({ reason: 'words.too-long', detail: 'at most 500' }, 'Bo');
+  assert.deepEqual([other.code, other.detail], ['words.too-long', 'at most 500']);
+  assert.match(other.next, /mend what the detail says, then say it again/);
 });
