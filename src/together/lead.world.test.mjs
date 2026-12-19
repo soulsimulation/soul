@@ -133,6 +133,9 @@ test('souls#8012: a lone dancer becomes the dj with one join: its leave, then th
   await waitFor(() => fieldTrue(stateOf(b, floor).playing), 10_000);
   const line = cli(SOULS, b.home, ['look']).to_join?.find((l) => l.includes(floor));
   assert.match(line ?? '', /^you are the dj/, line);
+  // soulsimulation/soulsimulation#8733: each Soul answers from its own copy of the world, and a's copy takes b's deck on
+  // its own follow, later than b's on a busy machine: a asks once its own copy holds the deck taken, not b's
+  await waitFor(() => cli(SOULS, a.home, ['inspect', floor]).linked?.dj?.length, 10_000);
   // a second dancer asking for the deck now held: refused by name before anything is sent, still a dancer
   const second = cli(SOULS, a.home, ['join', floor]);
   assert.equal(second.role, 'dancer');
