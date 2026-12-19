@@ -61,7 +61,9 @@ export function noProgramsWhy(kit, { host = HOST, has = existsSync(join(KIT, 'bi
 /** Download `url` into `cache` once, checked against `want` (sha256). */
 async function cached(url, want, cache) {
   if (existsSync(cache) && sha256(readFileSync(cache)) === want) return cache;
-  const res = await fetch(url);
+  let res;
+  // A connection that fails says only "fetch failed": name the address, and the proxy switch Node's own fetch needs.
+  try { res = await fetch(url); } catch (e) { throw new Error(`kit: ${url} was not reached (${e.cause?.code ?? e.message}); behind a proxy, set NODE_USE_ENV_PROXY=1`); }
   if (!res.ok) throw new Error(`kit: ${url} answered ${res.status}`);
   const bytes = Buffer.from(await res.arrayBuffer());
   if (sha256(bytes) !== want) throw new Error(`kit: ${url} is not the file kit.pin.json names (sha256 ${sha256(bytes)})`);

@@ -15,7 +15,9 @@ export const INDEXED = ['find', 'acts', 'talk', 'together', 'time', 'awake', 'me
 /** Second-level pages: each named by an indexed page's `See also:` line; `start` by the core's own line. */
 // souls#7916: refusals (named by acts and by every refusal's `help`), pictures (by find), looks (by account) and
 // creator (by talk) left the index to make room for the core's "Your part".
-export const SECOND = ['start', 'refusals', 'pictures', 'looks', 'creator', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names', 'dashboard'];
+// soulsimulation/soulsimulation#8663: `develop` (by safety) is for an owner who asks to change Souls itself; the core,
+// `help start` and every answer's `help` leave it out, so a play session never reads it (develop.test.mjs).
+export const SECOND = ['start', 'refusals', 'pictures', 'looks', 'creator', 'approve', 'carry', 'build', 'parts', 'news', 'upkeep', 'away', 'away-turn', 'away-setup', 'harnesses', 'director-turn', 'director-notes', 'wakes', 'names', 'dashboard', 'develop'];
 /** souls#6427: one page per app, `harness/<page>.md`, from the table of apps; reached only through `help harness`. */
 export const HARNESS_PAGES = HARNESSES.map((h) => `harness/${h.page}`);
 export const PAGES = [...INDEXED, ...SECOND, ...HARNESS_PAGES];

@@ -32,9 +32,13 @@ Node 22.18 or newer.
     npm run walk         # one walk on a local fake-mind world
     node tools/test.mjs --list --no-world   # which tests the check runs, and which are set aside and why
 
-The kit's world programs are built for Linux. On another machine, point at a kit built from a Souls checkout:
-`SOULS_KIT=<folder or souls-kit-*.tar.gz> npm run kit` (souls: tools/kit/pack.mjs). Some tests still reach files
-that stayed in Souls when the client moved; they are set aside until their fixtures move here, and the walk with them.
+The kit's world programs are built for Linux x64. On another machine the check still runs; for the tests that start a
+world, name four programs built from a Souls checkout (`WORLDD`, `GATEWAYD`, `DIRECTORYD`, `TESTWORLD`), or point at a
+whole kit built there: `SOULS_KIT=<folder or souls-kit-*.tar.gz> npm run kit` (souls: tools/kit/pack.mjs). Some tests
+still reach files that stayed in Souls when the client moved; they are set aside, each with its reason (`--list`).
+
+Coming from a play session: [docs/developing.md](docs/developing.md) goes from the client in a home to the matching
+sources, a temporary world in a throwaway home, a scripted playtest and its removal, and says what a Mac can run.
 
 ## Rehearse a branch client
 
