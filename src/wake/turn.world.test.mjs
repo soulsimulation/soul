@@ -156,7 +156,7 @@ test('turn: a message and an invitation for one Soul shown once and taken; next 
     assert.equal((await bo.ask({ op: 'say', words: 'the kettle is on' })).ok, true);
     const known = await waitFor(async () => { const l = await mira.ask({ op: 'look' }); return /^Known people here:\n- "/m.test(l.memory ?? '') && l; });
     assert.match(known.memory, /only heard from/, known.memory);
-    assert.match(known.memory, /^Self:\n- I promised the beekeeper a jar of clover honey$/m, known.memory);
+    assert.match(known.memory, /^Self:\n- "I promised the beekeeper a jar of clover honey"$/m, known.memory);
     assert.ok(known.souls_near?.length, 'the world has him near');
     assert.doesNotMatch(JSON.stringify(await bo.ask({ op: 'look' })), /bees|clover/);
   } finally {

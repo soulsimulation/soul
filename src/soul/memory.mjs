@@ -106,18 +106,19 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
     return (Number.isSafeInteger(holder) && holder > 0 && !pidAlive(holder)) || lockGone(lock);
   }
   /** Reading a lock and removing it are two steps, so a takeover is itself one writer at a time, and looks again first. */
-  function passOver() {
+  function passOver(wait) {
     const steal = `${lock}.steal`;
     try { closeSync(openSync(steal, "wx", 0o600)); }
-    catch (e) { if (e.code !== "EEXIST") throw e; if (lockGone(steal)) { try { unlinkSync(steal); } catch { /* someone did */ } } else sleepMs(LOCK_WAIT_MS); return; }
+    catch (e) { if (e.code !== "EEXIST") throw e; if (lockGone(steal)) { try { unlinkSync(steal); } catch { /* someone did */ } } else if (wait) sleepMs(LOCK_WAIT_MS); return; }
     try { if (lockStale()) unlinkSync(lock); }
     catch (e) { if (e.code !== "ENOENT") throw e; }
     finally { try { unlinkSync(steal); } catch { /* someone did */ } }
   }
-  function takeLock() {
+  /** Without `wait`, a lock another live writer holds is reported at once; a dead one's is still passed over. */
+  function takeLock(wait) {
     const mine = `${process.pid}:${randomBytes(6).toString("hex")}`;
     mkdirSync(join(soulDir, "runtime"), { recursive: true, mode: 0o700 });
-    for (let i = 0; i < LOCK_TRIES; i++) {
+    for (let i = 0; i < (wait ? LOCK_TRIES : 3); i++) {
       let fd = null;
       try { fd = openSync(lock, "wx", 0o600); writeSync(fd, mine); closeSync(fd); return mine; }
       catch (e) {
@@ -127,14 +128,14 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
       let stale;
       try { stale = lockStale(); }
       catch (e) { if (e.code === "ENOENT") continue; throw new Error(`memory: ${e.message}`); }
-      if (stale) passOver(); else sleepMs(LOCK_WAIT_MS);
+      if (stale) passOver(wait); else if (wait) sleepMs(LOCK_WAIT_MS); else break;
     }
-    throw new Error("memory: another writer holds the lock; nothing was written");
+    throw new Error(`memory: another writer holds the lock; nothing was ${wait ? "written" : "read"}`);
   }
   const dropLock = (mine) => { try { if (readFileSync(lock, "utf8") === mine) unlinkSync(lock); } catch { /* gone already */ } };
   const stale = (e) => /another writer changed|changed outside remember/.test(e.message);
-  function withRecords(fn) {
-    const mine = takeLock();
+  function withRecords(fn, { wait = true } = {}) {
+    const mine = takeLock(wait);
     try {
       records ??= openRecords();
       try { return fn(records); }
@@ -405,11 +406,12 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
      *  the Soul, or name it again, after that; who a line was said to is read again under the new name. */
     called(name) { if (name && name !== soulName) { soulName = name; records = null; } },
     /** The pre-turn brief, within `bytes`. A Soul with no memory has none, and nothing is opened or made for it. `near`: the
-     *  ids of those near now, nearest first, where the caller's own copy of the world has them; else as last seen. */
+     *  ids of those near now, nearest first, where the caller's own copy of the world has them; else as last seen. It is
+     *  read on a daemon's own thread, so it never waits: while another writer holds the log's lock it throws, at once. */
     brief({ bytes, near = null } = {}) {
       if (!existsSync(join(soulDir, "memory", "log", "memory-events.jsonl"))) return "";
       presence = readPresence() ?? presence;   // another process may be the one watching the world
-      const facts = withRecords((r) => ({ ...r.digest({ place: typeof presence.place === "string" && presence.place ? worldKey(world, presence.place) : null, now: now() }), people: (near ?? presence.near ?? []).map((id) => people.view(id)).filter(Boolean), promises: people.promises() }));
+      const facts = withRecords((r) => ({ ...r.digest({ place: typeof presence.place === "string" && presence.place ? worldKey(world, presence.place) : null, now: now() }), people: (near ?? presence.near ?? []).map((id) => people.view(id)).filter(Boolean), promises: people.promises() }), { wait: false });
       const pinned = readLines(join(soulDir, "SOUL.md"), /^## Pinned\b/).map((l) => l.replace(/^- /, "")), schedule = readLines(join(soulDir, "memory", "schedule.md"), /^# Schedule\b/).filter((l) => l.startsWith("- ")).map((l) => l.slice(2));
       return buildBrief({ ...facts, schedule, earlier: lastSummary(join(soulDir, "MEMORY.md")), self: pinned.length ? pinned : facts.self }, Number.isSafeInteger(bytes) && bytes >= 0 ? { bytes } : {});
     },

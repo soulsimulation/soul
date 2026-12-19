@@ -3,14 +3,14 @@
 // field 6). The feeder keeps one of this Soul's own as an outcome at that place, so memory knows when and where; another's
 // is not this Soul's to remember. The log still opens through the shipping line's own validators.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { openMemoryFolder, PROJECTION_BUDGETS } from '../soul/memory-folder.mjs';
 import { readLog, statementOf } from '../soul/digest.mjs';
 import { feederFor } from './feeder.mjs';
-import { searchIn, soulDirOf } from './memory.mjs';
+import { openSoulMemory, searchIn, soulDirOf } from './memory.mjs';
 import { momentsOf } from '../shoot/moments.mjs';
 
 const SOUL = 's_k35', hex = (s) => Buffer.from([0x40 + s.length, ...Buffer.from(s)]).toString('hex');   // CBOR bytes, as the daemon's entry JSON gives them
@@ -106,7 +106,7 @@ test('#8730: an invitation by name is kept; a namesake, a quoted name and an imi
   // In the brief of a turn beside them, each is someone's words, quoted.
   const brief = feeder.brief({ near: ['ab-13'] });
   assert.match(brief, /^- "Wren": only heard from/m, brief);
-  assert.doesNotMatch(brief.replace(/"[^"]*"/g, '""'), /keys|consolidated|owner|song|I am you/i, brief);
+  assert.doesNotMatch(brief.replace(/"(?:[^"\\]|\\.)*"/g, '""'), /keys|consolidated|owner|song|I am you/i, brief);
 });
 
 test('#8730: a Soul named, or named again, while its daemon runs is invited by its new name from then on', () => {
@@ -122,4 +122,28 @@ test('#8730: a Soul named, or named again, while its daemon runs is invited by i
   feeder.memory.called('Linnet');
   assert.equal(invited('Wren, come to the pier tomorrow.'), 2);
   assert.equal(invited('Linnet, come to the pier.'), 3);
+});
+
+test('#8730: an ordinary sentence with one word of a Soul\'s name in it is no invitation; its whole name is, typed either way', () => {
+  for (const [name, ordinary, called] of [['The Weaver', 'Come to the pier, the tide is low.', 'The Weaver, come to the pier.'], ['May Lund', 'You may come to the pier.', 'May Lund, come to the pier.'], ['Zo\u00e9 O\'Dell', 'Come, the gate is open.', 'Zoe\u0301 O\u2019Dell, come to the pier.']]) {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), '8730-whole-'))), feeder = feederFor(home, SOUL, { world: 'dev', name, textOf: (w) => w });
+    feeder.feed([ordinary, called].map((text, n) => ({ sequence: n + 1, at: n + 1, actor: 'ab-12', events: [{ name: 'souls:said', fields: { 1: text, 2: 'Mara' } }] })));
+    assert.deepEqual(readLog(soulDirOf(home, SOUL)).filter((r) => r.value.type === 'engagement').map((r) => r.value.what), [called], name);
+  }
+});
+
+test('#8730: the brief never waits for another writer of the log: it throws at once, and passes over a dead one\'s lock', () => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), '8730-lock-'))), dir = soulDirOf(home, SOUL), lock = join(dir, 'runtime', '.memory.lock');
+  let slept = 0;
+  const memory = openSoulMemory(dir, { world: 'dev', soul: SOUL, name: 'Wren', sleepMs: () => { slept++; } });
+  memory.remember('self', 'self', 'I like the pier.');
+  writeFileSync(lock, `${process.pid}:other`);   // a live process holds it
+  assert.throws(() => memory.brief(), /another writer holds the lock/);
+  writeFileSync(`${lock}.steal`, '');            // and, its lock a dead one's, while someone else is passing it over
+  writeFileSync(lock, '999999999:other');
+  assert.throws(() => memory.brief(), /another writer holds the lock/);
+  assert.equal(slept, 0, 'it never slept');
+  rmSync(`${lock}.steal`);
+  assert.match(memory.brief(), /I like the pier/);
+  assert.equal(slept, 0);
 });

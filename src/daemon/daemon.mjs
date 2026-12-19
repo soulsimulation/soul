@@ -1587,15 +1587,16 @@ function remember(entries, { named = false } = {}) {
   }
 }
 /** soulsimulation/soulsimulation#8730: what this Soul remembers that bears on here and now (soul/brief.mjs), for the turn
- *  `look` starts: `{ memory }`, a field of its own, at most BRIEF_BYTES; `{}` with nothing to remember, or when the
- *  memory cannot be read (logged: a look never fails for it). */
+ *  `look` starts: `{ memory }`, a field of its own, at most BRIEF_BYTES; `{}` with nothing to remember. A memory that
+ *  cannot be read, or that another process is writing just now, never fails or holds up a look: the field says so. */
+const MEMORY_UNREAD = 'What you remember could not be read this time.';
 function remembered(rows, metres) {
   try {
     const memory = memoryFeeder().brief({ near: soulsAround(rows, metres).filter((s) => s.m <= NEAR_METRES).map((s) => s.id) });
     return memory ? { memory } : {};
   } catch (e) {
     log(`memory not read: ${String(e.message ?? e).slice(0, 200)}`);
-    return {};
+    return { memory: MEMORY_UNREAD };
   }
 }
 
