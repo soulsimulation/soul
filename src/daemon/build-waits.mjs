@@ -52,10 +52,17 @@ export function waitLine(rows, row, mine) {
   return `this build is waiting: ${w.waits}; ${w.clears} (${w.why})`;
 }
 
+/** What says why the build `row` waits, as a note; `act`: it asks for a turn. */
+function waitNote(rows, row, mine, act) {
+  const w = waitWords(rows, row.wait, mine);
+  return { kind: 'build', what: 'waiting', activity: row.id, why: w.why, note: `the build is waiting: ${w.waits}; ${w.clears}`,
+    ...(w.body ? { body: w.body, who: nameIn(rows, w.body, mine) } : {}), ...(w.thing ? { thing: w.thing } : {}), ...(w.loose ? { loose: true } : {}), ...(act ? { act: true } : {}) };
+}
+
 /**
  * The notes for `events`, from the copy as it is now and `before` (id → what was said of that build's wait; changed here): a wait once for
- * each reason it has, however often the world words it anew, and its end once. `act`: the world states what is in the way, and this Soul
- * has not been told of it at this build before, so the line asks for a turn. A build this Soul is no longer in is forgotten, silently.
+ * each reason it has, however often the world words it anew, and its end once. `act`: the line asks for a turn, at most one in a wait: the
+ * world states what is in the way, and no turn was asked for that at this build before. A build this Soul is no longer in is forgotten, silently.
  */
 export function waitNotes(rows, before, mine) {
   const out = [];
@@ -64,22 +71,40 @@ export function waitNotes(rows, before, mine) {
     const was = before.get(row.id);
     if (!joinedBuild(row, mine)) { if (was) before.delete(row.id); continue; }
     if (!row.wait) {
-      if (!was?.now.size) continue;
+      if (!was) continue;
+      was.turned = false;
+      if (!was.now.size) continue;
       was.now.clear();
       out.push({ kind: 'build', what: 'going-on', activity: row.id, note: 'the build waits no more: its work goes on' });
       continue;
     }
-    const w = waitWords(rows, row.wait, mine), key = JSON.stringify([w.why, row.wait.tested ?? null, w.body ?? w.thing ?? null, w.loose ?? false]);
-    const seen = was ?? { now: new Set(), told: new Set() };
+    const { name, tested = null, body, thing, loose = false } = row.wait, key = JSON.stringify([name, tested, body ?? thing ?? null, loose]);
+    const seen = was ?? { now: new Set(), told: new Set(), turned: false };
     if (!was) before.set(row.id, seen);
     if (seen.now.has(key)) continue;
     seen.now.add(key);
-    const act = row.wait.tested !== undefined && !seen.told.has(key);
-    seen.told.add(key);
-    out.push({ kind: 'build', what: 'waiting', activity: row.id, why: w.why, note: `the build is waiting: ${w.waits}; ${w.clears}`,
-      ...(w.body ? { body: w.body, who: nameIn(rows, w.body, mine) } : {}), ...(w.thing ? { thing: w.thing } : {}), ...(w.loose ? { loose: true } : {}), ...(act ? { act: true } : {}) });
+    const act = tested !== null && !seen.turned && !seen.told.has(key);
+    if (act) { seen.turned = true; seen.told.add(key); }
+    out.push(waitNote(rows, row, mine, act));
   }
   return out;
+}
+
+/** The turns asked for waits, as they are kept over a restart of the client (the newest 8 builds, 16 causes each): so the same wait asks for no second one. */
+export const keptWaits = (before) => Object.fromEntries([...before].filter(([, w]) => w.told.size).slice(-8).map(([id, w]) => [id, { told: [...w.told].slice(-16), turned: w.turned }]));
+export const waitsFrom = (kept) => new Map(Object.entries(kept ?? {}).map(([id, w]) => [id, { now: new Set(), told: new Set(w.told), turned: w.turned === true }]));
+
+/**
+ * A line kept for `next` or a stream, as it stands now: a wait in the words of this moment, or null once the build waits no more or this Soul
+ * has left it. Undefined, so it is kept back, while the copy does not hold this Soul's body, or the world states no cause just now. Any other
+ * line: itself.
+ */
+export function waitNow(rows, line, mine) {
+  if (line.kind !== 'member' || line.what !== 'waiting') return line;
+  if (mine.length < 2) return undefined;
+  const row = rows.get(line.activity);
+  if (!row?.wait || !joinedBuild(row, mine)) return null;
+  return row.wait.tested === undefined ? undefined : buildLine(waitNote(rows, row, mine, true));
 }
 
 /** Such a note as a stream's line: a wait whose cause the world states asks for a turn; the rest is news. */
@@ -89,6 +114,6 @@ export function buildLine(e) {
 }
 function tryOf(e) {
   if (e.who === 'you') return `\`leave ${e.activity}\`, walk out of the way, then \`join ${e.activity}\` again`;
-  if (e.who) return `ask ${e.who} to step aside: \`say --to "${e.who}" "<words>"\`, or end the turn: you are still in the build`;
+  if (e.body) return `ask ${e.who} to step aside: \`say --to ${e.body} "<words>"\`, or end the turn: you are still in the build`;
   return `tell your owner what it waits for, or end the turn: you are still in the build (to go: \`leave ${e.activity}\`)`;
 }

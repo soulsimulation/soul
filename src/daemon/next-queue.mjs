@@ -58,6 +58,22 @@ export class NextQueue {
     return true;
   }
 
+  /** #8743: what waits, as it stands now: `nowOf(line)` is the line to hand, null to drop it, or undefined to keep it back for the present.
+   *  Returns whether one kept back may be handed again. */
+  refresh(nowOf) {
+    let again = false;
+    this.items = this.items.filter((i) => {
+      if (i.state !== 'waiting' || i.kind === 'mail') return true;
+      const line = nowOf(i.line);
+      if (line === null) return false;
+      if (line === undefined) { i.held = true; return true; }
+      if (i.held) { again = true; delete i.held; }
+      i.line = line;
+      return true;
+    });
+    return again;
+  }
+
   /** Whether anything would be handed now (`start`: a new listener, which is given what was handed and not taken). */
   ready(now = Date.now(), opts = {}) { this.#expire(now); return this.#dueNow(now, opts).length > 0; }
 
@@ -118,7 +134,7 @@ export class NextQueue {
   }
 
   #due(i, now, { start = false, via = 'next', open = () => true, serving = () => false } = {}) {
-    if ((i.kind === 'mail' && !open(i.id)) || i.hands >= HANDS_MOST) return false;
+    if ((i.kind === 'mail' && !open(i.id)) || i.hands >= HANDS_MOST || i.held) return false;
     if (i.state === 'waiting') return true;
     const ten = now - (i.state === 'handed' ? i.handedAt : i.takenAt ?? now) >= HAND_AGAIN_MS;
     if (i.state === 'handed') return i.kind === 'mail' && (ten || (start && (i.via ?? 'next') === via));

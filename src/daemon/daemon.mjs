@@ -224,7 +224,7 @@ import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, doingLines, memberNotes, moveNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
-import { waitLine, waitNotes } from './build-waits.mjs';
+import { keptWaits, waitLine, waitNotes, waitNow, waitsFrom } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
@@ -536,12 +536,19 @@ const newer = (s) => newerActOf(receipts.values(), s);
 /** #8306: whether this Soul holds a place at `id` now, as the copy has it; undefined while the copy has no body of its. */
 const holdsNow = (id) => { const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows); return mine.length > 1 ? holdsPlaceAt(rows, id, mine, (r) => kinds[r.entry ?? r.kind]) : undefined; };
 /** #8306: what `next` hands, each end of a gathering whose time is up said as it stands now: held still, or let out. */
-const handNext = (opts) => nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l));
+const handNext = (opts) => (freshWaits(), nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l)));
+/** #8743: the waits of builds kept for `next`, as they stand now (`waitNow`); with no copy the world confirmed to this process, or no connection,
+ *  they are kept back. Whether one kept back may be handed again. */
+const waitsKnown = () => signedIn && confirmedAt !== null;
+const freshWaits = (rows = rowsOf(copy), mine = mineIn(rows)) => nextQueue.refresh((l) => waitNow(rows, l, waitsKnown() ? mine : []));
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
-  const ctx = lineCtx();
-  return logged.filter((e) => e.n > since).flatMap((e) => { const l = lineOf(e, ctx); return l && kinds.has(l.kind) && (!turns || needsTurn(l)) ? [{ ...l, n: e.n }] : []; });
+  const ctx = lineCtx(), rows = turns ? rowsOf(copy) : null, mine = turns && waitsKnown() ? mineIn(rows) : [];
+  return logged.filter((e) => e.n > since).flatMap((e) => {
+    const was = lineOf(e, ctx), l = was && turns && needsTurn(was) ? waitNow(rows, was, mine) : was; // #8743: a wait that is over calls no one
+    return l && kinds.has(l.kind) && (!turns || needsTurn(l)) ? [{ ...l, n: e.n }] : [];
+  });
 }
 /** souls#8006: a stream's lines, when all of them were said in a gathering this Soul is in (or say its time is up, #8306), wait as `next`'s do: until
  *  GATHERING_WAKE_MS after the first of them came (`gatheredAt`), so a burst wakes its reader once, with every line. */
@@ -1748,9 +1755,12 @@ function turnsSeen() {
   myLeads = leads;
   myGatherings = gatheringsOf(rows, { mine, entryOf });
   for (const n of waitNotes(rows, buildWaits, mine)) note(n);
+  const kept = keptWaits(buildWaits);
+  if (JSON.stringify(kept) !== JSON.stringify(state.waits ?? {})) { state.waits = kept; save(); }
+  if (freshWaits(rows, mine)) for (const w of wakers.splice(0)) w();
 }
-/** #8743: what was said of the waits of the builds this Soul is in (`waitNotes`). */
-const buildWaits = new Map();
+/** #8743: what was said of the waits of the builds this Soul is in (`waitNotes`); the turns asked for them are kept over a restart. */
+const buildWaits = waitsFrom(state.waits);
 /** #8373: the moves open to this Soul, as `turnsSeen` last read them (id → [form]). */
 let myMoves = new Map(), movesDue = null;
 /** #8373: the places of the calendar items that start later, by id → the item's start, in real ms. */

@@ -14,8 +14,9 @@ import { removeDir } from '../../tools/lib/remove.mjs';
 import { decode, waitOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { runtimeOf } from '../home/home.mjs';
-import { waitLine, waitNotes, waitWords } from './build-waits.mjs';
+import { keptWaits, waitLine, waitNotes, waitNow, waitWords, waitsFrom } from './build-waits.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
+import { NextQueue } from './next-queue.mjs';
 import { lineOf, needsTurn } from './stream-lines.mjs';
 import { unchargedWhy } from '../wake/turns.mjs';
 
@@ -63,7 +64,7 @@ test('events says a wait once for each reason, its end once, and nothing to a So
 
 test('a listener\'s line asks for a turn only where the world states what is in the way', () => {
   const line = (wait) => lineOf(waitNotes(rowsWith(wait), new Map(), mine)[0]);
-  assert.match(line(body).try, /^ask Bo to step aside: `say --to "Bo"/);
+  assert.match(line(body).try, new RegExp(`^ask Bo to step aside: \`say --to ${BO} `));
   assert.match(line({ ...body, body: ME }).try, new RegExp(`^\`leave ${BUILD}\`, walk out of the way`));
   assert.match(line(loose).try, /^tell your owner/);
   assert.equal(unchargedWhy([line(body)]), 'a build it is in waits');
@@ -71,11 +72,37 @@ test('a listener\'s line asks for a turn only where the world states what is in 
   assert.equal(lineOf({ kind: 'build', what: 'going-on', activity: BUILD, note: 'x' }).try, undefined);
 });
 
+test('at most one turn for each wait of a build, over a restart too', () => {
+  let told = new Map();
+  const acts = (wait) => waitNotes(rowsWith(wait), told, mine).map((n) => n.act === true);
+  assert.deepEqual([acts(bare), acts(body), acts(loose), acts(null)], [[false], [true], [false], [false]], 'the first cause the world states; a later one in the same wait is news');
+  assert.deepEqual([acts(loose), acts(body)], [[true], [false]], 'the next wait: its own one turn');
+  told = waitsFrom(JSON.parse(JSON.stringify(keptWaits(told))));
+  assert.deepEqual([acts(loose), acts({ ...body, body: undefined })], [[false], [false]], 'the client began again in the same wait');
+  assert.deepEqual([acts(null), acts({ ...body, body: undefined })], [[false], [true]]);
+  assert.deepEqual(waitNotes(rowsWith(null, []), told, mine), []);
+  assert.deepEqual(keptWaits(told), {}, 'left: nothing is kept');
+});
+
+test('a wait kept for `next` is handed as it stands then, or not at all', () => {
+  const queue = new NextQueue(), hand = (rows, as = mine) => { const again = queue.refresh((l) => waitNow(rows, l, as)); return [again, queue.hand().map((l) => l.note)]; };
+  const add = () => assert.ok(queue.add(lineOf(waitNotes(rowsWith(body), new Map(), mine)[0])));
+  const bo = 'the build is waiting: Bo stands in the way; it goes on when Bo moves';
+  add(); assert.deepEqual(hand(rowsWith(body)), [false, [bo]]);
+  add(); assert.deepEqual([hand(rowsWith(null)), hand(rowsWith(body))], [[false, []], [false, []]], 'over: dropped');
+  add(); assert.deepEqual([hand(rowsWith(body, [])), queue.view().waiting], [[false, []], 0], 'left: dropped');
+  add(); assert.deepEqual([hand(rowsWith(bare)), hand(new Map(), [MY_SOUL]), queue.view().waiting], [[false, []], [false, []], 1], 'no stated cause, or no copy yet: kept back');
+  assert.match(hand(rowsWith(loose))[1][0], /crate 6/, 'and handed in the words of now');
+  add(); hand(rowsWith(bare)); assert.deepEqual(hand(rowsWith(body)), [true, [bo]]);
+  queue.add({ kind: 'invite', note: 'hello' }); assert.deepEqual(hand(new Map()), [false, ['hello']], 'any other line as it is');
+});
+
 /** A gateway for one client: it signs it in and answers its syncs from `roots.now`, the records of a building. */
 async function gateway(t, wire, roots) {
   const held = new Set();
   const server = createServer((_req, res) => { res.statusCode = 404; res.end(); });
   server.on('upgrade', (req, socket) => {
+    if (roots.away) return socket.destroy();
     held.add(socket);
     socket.on('close', () => held.delete(socket)); socket.on('error', () => {});
     const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
@@ -115,7 +142,7 @@ async function gateway(t, wire, roots) {
 
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
 /** The building as the world's records: the site, its build with this Soul and Bo (or this Soul alone) in it, and the build's field 162 (`wait`, or none). */
-function building(version, wait, entries, { alone = false } = {}) {
+function building(version, wait, entries, { alone = false, left = false } = {}) {
   const records = new Map();
   const put = (n, kind, parent, fields = [], children = [], links = []) => {
     const bytes = encode(new Map([[1, [SCOPE, n]], [2, kind], ...(parent ? [[3, [SCOPE, parent]]] : []), [5, new Map([[1, 1]])], [6, new Map(fields)], [7, new Map([[2, [n * 1_000_000, 0, 0]]])], ...(links.length ? [[9, links]] : []), [10, children]]));
@@ -125,7 +152,7 @@ function building(version, wait, entries, { alone = false } = {}) {
   };
   const bodyAt = (n, soul) => put(n, 'souls:body', 1, [], [], [[1, new Map([[1, 'souls:body-of'], [2, [[SCOPE, n], [SCOPE, soul]]]])]]);
   const member = (role, n, soul) => [role, [SCOPE, n], [SCOPE, soul], 0, [SCOPE, 200 + n]];
-  const build = put(3, entries.activity, 2, [[2, 2], [4, [member('mars:front', 4, 90), ...(alone ? [] : [member('mars:back', 5, 91)])]], ...(wait === undefined ? [] : [[162, new Map(wait)]])]);
+  const build = put(3, entries.activity, 2, [[2, 2], [4, [...(left ? [] : [member('mars:front', 4, 90)]), ...(alone ? [] : [member('mars:back', 5, 91)])]], ...(wait === undefined ? [] : [[162, new Map(wait)]])]);
   const root = put(1, 'eden:ground', null, [], [put(2, entries.site, 1, [], [build]), bodyAt(4, 90), bodyAt(5, 91), put(6, 'eden:crate', 1)]);
   return { version, root: Uint8Array.from(root), records };
 }
@@ -142,10 +169,11 @@ test('the real client: look and events carry the reason while the build waits, a
   for (const [name, entry] of [['carry', carry], ['rack_bay', plan]]) writeFileSync(join(home, 'kinds', `${name}.json`), JSON.stringify(entry));
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: `http://127.0.0.1:${port}/`, gateway: `ws://127.0.0.1:${port}/` } }, souls: { [soul]: { name: 'Wren', world: 'local' } }, default: soul }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [soul]: { local: { token: `soul-${'2b'.repeat(16)}-90.${'cd'.repeat(32)}` } } } }), { mode: 0o600 });
-  const out = openSync(rt.log, 'a', 0o600);
-  const child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
-  closeSync(out);
-  const gone = new Promise((ok) => child.on('exit', ok)), ask = (req) => request(rt.socket, req, 15_000);
+  let child, gone;
+  const start = () => { const out = openSync(rt.log, 'a', 0o600); child = spawn(process.execPath, [fileURLToPath(new URL('./daemon.mjs', import.meta.url)), '--home', home, '--soul', soul, '--pkg', process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH, BRAIN_MODE: 'fake' } });
+  closeSync(out); gone = new Promise((ok) => child.on('exit', ok)); };
+  start();
+  const ask = (req) => request(rt.socket, req, 15_000);
   t.after(async () => { await ask({ op: 'stop' }).catch(() => child.kill()); await gone; await removeDir(root); });
   const until = async (what, f) => {
     for (const end = Date.now() + 30_000; ;) {
@@ -176,4 +204,36 @@ test('the real client: look and events carry the reason while the build waits, a
   const all = await until('the end said', async () => { const e = await told(); return e.length > 1 ? e : null; });
   assert.deepEqual(all.map((e) => e.what), ['waiting', 'going-on']);
   assert.equal((await ask({ op: 'look', this: SITE })).build.waiting, undefined);
+
+  // `next`: the wait above is over, so it calls no one; a new one does, once, as it stands when it is read
+  const next = async () => (await ask({ op: 'next', listener: 'one', now: true })).lines.filter((l) => l.what === 'waiting').map((l) => l.thing ?? l.body);
+  assert.deepEqual(await next(), [], 'after the end');
+  const crate = [[2, Buffer.from('part.way-blocked')], [4, 0], [6, [SCOPE, 6]], [7, 1]], bo = [[2, Buffer.from('part.way-blocked')], [4, 1], [5, [SCOPE, 5]]];
+  roots.now = building(5, crate, entries);
+  await shows('a new wait', (l) => l[1]?.includes(CRATE));
+  assert.deepEqual([await next(), await next()], [[CRATE], []]);
+  const stream = async () => (await ask({ op: 'stream', stream: 'two', since: 0, kinds: ['member'], turns: true, seconds: 0 })).lines.filter((l) => l.what === 'waiting').map((l) => l.thing ?? l.body);
+  assert.deepEqual(await stream(), [CRATE, CRATE], 'a stream that reads both calls again is told how it stands now');
+  roots.now = building(6, bo, entries);
+  await shows('another cause in the same wait', (l) => l.length === 2 && !l[1].includes(CRATE));
+  assert.deepEqual([(await told()).at(-1).body, await next()], [BO, []], 'news, and no turn');
+  await ask({ op: 'stop' }); await gone; start();
+  await until('the client again', async () => (await look()).in?.length === 2);
+  assert.deepEqual([(await until('said', async () => { const e = await told(); return e.length ? e : null; })).map((e) => [e.what, e.act]), await next()], [[['waiting', undefined]], []], 'begun again in the same wait');
+  roots.now = building(7, [], entries);
+  await shows('going on again', (l) => l.length === 1);
+  roots.now = building(8, [[2, Buffer.from('part.way-blocked')], [4, 1]], entries);
+  await shows('a third wait', (l) => l[1]?.includes('someone'));
+  assert.equal((await told()).at(-1).act, true, 'a turn is asked for');
+  await ask({ op: 'stop' }); await gone; Object.assign(roots, { away: true, now: building(9, [], entries) }); start();
+  assert.deepEqual(await until('a read with the world out of reach', next), [], 'whether it waits still, the client cannot say: kept back');
+  roots.away = false;
+  await shows('going on once more', (l) => l.length === 1);
+  const rest = [[2, Buffer.from('part.way-blocked')], [4, 0]];
+  roots.now = building(10, rest, entries);
+  await shows('a fourth wait', (l) => l[1]?.includes('at rest'));
+  assert.equal((await told()).at(-1).act, true);
+  roots.now = building(11, rest, entries, { left: true });
+  await until('left', async () => !(await look()).in?.length);
+  assert.deepEqual(await next(), [], 'after a leave');
 });
