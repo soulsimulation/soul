@@ -664,18 +664,21 @@ export function openPlaces(rows, thing, { entryOf, at, mine = [], slotOf }) {
  *  role several hold counted: `dj: free (\`join <id> dj\`); dancer: 3 of 24`. `me`: the role this Soul has just taken,
  *  counted as held by `you` though the copy may not show it yet; a free place held apart from it (`apart`) is taken by
  *  leaving it first. A free place that leads others (#8448) says what waits on it: `dj: free, and dancers dance only
- *  while someone holds it (\`join <id> dj\`)`. */
-export function placesText(places, id, { me = null } = {}) {
+ *  while someone holds it (\`join <id> dj\`)`. `before`: the places are from a copy older than this Soul's join
+ *  (soulsimulation#8747): a place nobody held then is said so, never as free, and the line ends saying it may differ now. */
+export function placesText(places, id, { me = null, before = false } = {}) {
   if (!places?.length) return null;
-  return places.map((p) => {
+  const said = places.map((p) => {
     const held = p.role === me && !p.held.includes('you') ? [...p.held, 'you'] : p.held;
     if (p.most > 1) return `${p.role}: ${held.length} of ${Math.max(p.room ?? p.most, held.length)}`;
     const take = me && p.apart?.includes(me) ? `\`leave ${id}\`, then \`join ${id} ${p.role}\`` : `\`join ${id} ${p.role}\``;
     if (held.length) return `${p.role}: ${andList(held)}`;
+    if (before) return `${p.role}: nobody seen there`;
     // #8448: a place others wait on, said as the fact it is: the choice to take it stays the agent's
     if (p.leads?.length) return `${p.role}: free, and ${andList(p.leads.map(waitsWords))} (${take})`;
     return `${p.role}: free (${take})`;
   }).join('; ');
+  return before ? `${said}; seen before you joined, so it may have changed: \`look\` says who is there now` : said;
 }
 
 /** #8448: what a led role does only while its lead is held, in words: its holders by the role's name, and its part's
@@ -965,7 +968,7 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   }
   // souls#7977: what a member is told (`member`: asked after an act on its role's own enter form made it one), as the
   // join that took that place would have told it (`joinedAnswer`)
-  if (held && req.member) return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf, applies }), form: held.enter, member: true };
+  if (held && req.member) return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf, applies, told: req.told }), form: held.enter, member: true };
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
   // souls#8012: a member that names another free place there moves to it with this one command: the client sends its own
   // place's leave, then that place's join (`from`), and reports both. A plain join, or its own place by name, is
@@ -1239,11 +1242,11 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     }
     if (done?.ok === true) {
       if (req.leave) return leftAnswer(await Promise.resolve().then(() => ask({ op: 'join', step: 'in', activity: plan.thing })).catch(() => null), plan);
-      // A lookup for moves, a turn or a part can time out after a confirmed join.
+      // What is asked after a confirmed join (the places, moves, a turn, a part) can fail for any reason: a time run
+      // out, a daemon that closes or restarts just then. The join happened, so it is never answered as a failure.
       try {
-        return moved(await joinedAnswer(ask, req, plan, also));
-      } catch (error) {
-        if (error?.code !== 'daemon-not-answering') throw error;
+        return moved(await joinedAnswer(ask, req, await sinceJoined(ask, req, plan), also));
+      } catch {
         return moved({ ...done, joined: plan.thing, word: plan.word, role: plan.role,
           next: 'Your join was confirmed. Check `look` for your next move.' });
       }
@@ -1285,6 +1288,22 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
 
 
 /**
+ * soulsimulation#8747: the facts of a join that has ended, from a copy no older than the join. `plan` was read before
+ * it was sent, and who holds what may have changed since: the thing is read again as its member (the plan's `member`
+ * reading). Its record names every role's holders, so one that names this Soul at its new role holds each change
+ * before it too. The daemon waits for this Soul's own change, and asks the world only when its copy has not got it. A
+ * copy that has not caught up in that time keeps `plan`'s facts without those that say a place is nobody's (`before`).
+ * A plan that does not say the version it was read `at` (an older daemon) is answered as it was.
+ */
+async function sinceJoined(ask, req, plan) {
+  if (plan.at === undefined) return plan;
+  const now = await ask({ op: 'join', step: 'plan', activity: plan.thing, member: true, ...(req.told ? { told: true } : {}) });
+  if (now?.ok === true && now.member && now.role === plan.role) return { ...now, ...(plan.seat ? { seat: plan.seat } : {}) };
+  const { leads, take_lead, waits_for, part, ...kept } = plan;
+  return { ...kept, ...(part ? { part: (({ starter, ...p }) => p)(part) } : {}), before: true };
+}
+
+/**
  * What a join that took `plan`'s place answers (#5673, souls#7326, #7903, #7912, #7916, #7921, #7922): the role, what
  * is its own to send, who is there to talk to and what to use, the leads nobody holds, what it waits for, whose turn
  * it is or its part, and the one next step. `also`: the join's own notes (the seats passed over). One builder for
@@ -1299,7 +1318,7 @@ export async function joinedAnswer(ask, req, plan, also = {}) {
     // souls#7922: a lead role nobody holds, named in its own field with the commands that take it
     ...(plan.leads?.length ? { lead: leadText(plan.leads, plan.thing) } : {}),
     // #8392: every place there, this Soul's own counted, so a free one nobody holds reads as a choice
-    ...(placesText(plan.places, plan.thing, { me: plan.role }) ? { places: placesText(plan.places, plan.thing, { me: plan.role }) } : {}) };
+    ...((p) => (p ? { places: p } : {}))(placesText(plan.places, plan.thing, { me: plan.role, before: plan.before })) };
   // souls#7326: a place that waits on others: what for, and its end, the leave; never a wait with no end in sight
   if (plan.waits_for?.length) {
     // souls#7912: what is there to use meanwhile is one choice too

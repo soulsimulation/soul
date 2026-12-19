@@ -246,7 +246,7 @@ import { calendar, bind as bindCalendar, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
-import { bodyIn, heardTo, intentBehind, intentOf, saidTo, toldOf } from './said-to.mjs';
+import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
@@ -1419,7 +1419,7 @@ function connect() {
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
       note(answered);
       keyAnswered(answered);
-      if (a !== '-' && saidToThem.waits(Number(a))) saidToThem.answered(Number(a), intentOf(decode(bytes)));
+      if (a !== '-' && saidToThem.waits(Number(a))) saidToThem.answered(Number(a), intentOf(decode(bytes)), Number(c) === 2 ? answered : null);
       if (a !== '-') editsWaiting.get(Number(a))?.(answered);
     } catch (e) {
       log(`frame refused: ${String(e.message ?? e).slice(0, 200)}`);
@@ -2423,7 +2423,7 @@ async function bellOp(req) {
 async function answer(req, conn = null) {
   if (req.away) {
     awayControl.authorize(req.away);
-    if (req.op === 'presence' || req.op === 'bell' || (req.op === 'away' && !['snapshot', 'confirm', 'release'].includes(req.do)))
+    if (['presence', 'bell', 'stop', 'stream-stop', 'stream', 'next'].includes(req.op) || (req.op === 'away' && !['snapshot', 'confirm', 'release'].includes(req.do)))
       throw Object.assign(new Error('Unattended turns cannot take owner authority.'), { code: 'away-owner-only' });
   }
   if (req.op === 'away') {
@@ -2988,7 +2988,10 @@ async function answer(req, conn = null) {
       // souls#8059: a gesture with no --to is made to whoever is near, after the words, as its own intent
       const gesture = t && !t.to ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, basis }).sequence } : null;
       // whether they heard it, once the world says (`said-to.mjs`); an older world does not, and the answer is as it was
-      if (told) Object.assign(toward, toldOf(await told, toward.id));
+      const heard = told ? await told : null;
+      // soulsimulation#8747: refused inside the wait: the world's refusal and the next step, not only `sent`
+      if (heard?.refused) return closing({ sequence, sent, verb: f.verb, basis: sequenceOf(basis), to: toward, ...refusedSay(heard.refused, toward.name) }, null, { now: true });
+      if (told) Object.assign(toward, toldOf(heard, toward.id));
       return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}), ...(gesture ? { gesture } : {}), ...(words !== f.words ? { said: words } : {}) }, null, { now: true });
     }
     case 'inspect': return inspect(req);
@@ -3076,7 +3079,7 @@ async function answer(req, conn = null) {
     case 'plan': {
       // souls#7174: a plan set for an owner's message serves it (`--for`), as an act does
       if (req.do === 'set' && req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
-      return { ...plans.op(req), ...ageNow() };
+      return { ...plans.op({ ...req, by: req.away ? 'me' : 'owner' }), ...ageNow() };
     }
     case 'event': {
       const e = req.event;
@@ -3330,7 +3333,7 @@ const server = createServer((c) => {
           const ms = Math.round(performance.now() - askedAt), code = out?.ok === false && typeof out.code === 'string' ? out.code.slice(0, 60) : null;
           if (op !== 'stats' && !check && !polled) { trace.write({ k: 'cmd', op, bytes: Buffer.byteLength(said), ms, ...(asked?.part === true ? { part: true } : {}), ...(code ? { code } : {}) }); seenCommand(op, asked, said, ms, code); }
           if (creatorTrace && asked && !UNTRACED.has(asked.op)) creatorTrace.add(rowOf(asked, out));
-          if (op === 'stop') stop(c, said, asked?.quit === true);
+          if (op === 'stop' && !asked?.away) stop(c, said, asked?.quit === true); // #8804: an away turn's is refused
           else {
             // soulsimulation/soulsimulation#8723: once the lines logged and traced before it are written, so a reader of
             // daemon.log or trace.jsonl after an answer finds them. The loop is free meanwhile; only this answer waits.
@@ -3502,7 +3505,7 @@ function startRoutine(e, now, late) {
   s.marks[e.key] = { at: now, plan: null, late };
   save();
   try {
-    const r = plans.op({ do: 'set', steps: e.plan, routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}), refused: e.refused ?? 'skip' } });
+    const r = plans.op({ do: 'set', steps: e.plan, by: ruleMaker(e), routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}), refused: e.refused ?? 'skip' } });
     s.marks[e.key].plan = r.plan.id;
     log(`schedule: routine ${e.name ?? e.id} started as plan ${r.plan.id} (${late} ms after its moment)`);
   } catch (err) {
@@ -3671,7 +3674,7 @@ function filterWakes(now) {
     if (!filterChanged(r, a)) continue;
     fired = true;
     wakes.fire(r, { rule: r.id, why: r.why ?? 'what a filter finds changed', count: 1, at: now, filter: { found: a.names, count: a.ids.length },
-      intention: { words: r.why, setAt: r.setAt }, priority: 'events' }, now);
+      intention: { words: r.why, setAt: r.setAt, ...(ruleMaker(r) ? { by: r.by } : {}) }, priority: 'events' }, now);
   }
   filterSeen = copyAt();
   saveWakesIfChanged();

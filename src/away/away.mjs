@@ -11,7 +11,10 @@ import { call } from '../daemon/client.mjs';
 import { soulsWithTokens } from '../home/home.mjs';
 import { BELL_HOW, bellUrl, bellView } from './bell.mjs';
 import { settingsCommand } from './settings.mjs';
+import { awayRefusal, unattended } from './owner.mjs';
 export async function awayCommand(args, options) {
+  // soulsimulation/soulsimulation#8804: only the owner turns Away on or off or changes it. An away turn reads its status; nothing else here is its own.
+  if (unattended(options.env ?? process.env) && (args[0] ?? 'status') !== 'status') return awayRefusal();
   if (['on', 'off'].includes(args[0]) && !options.setupLocked) return withControl(options.home, () => awayCommand(args, { ...options, setupLocked: true }), 'setup');
   const { home, env = process.env, script } = options;
   const [sub = 'status', ...rest] = args;

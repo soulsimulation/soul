@@ -243,7 +243,7 @@ export async function joinActivity(req) {
   const refused = (code, detail) => closing({ ok: false, code, detail }, null, { age });
   if (req.step === 'plan' || req.step === undefined) {
     const plan = joinPlan(rows, req, options);
-    // #8392: and every place there, as the copy holds them before this join
+    // #8392: and every place there, as the copy holds them: before this join, or (`member`) once it has ended (#8747)
     const places = plan.code ? null : openPlaces(rows, rows.get(plan.thing), options);
     return plan.code ? refused(plan.code, plan.detail) : closing({ ok: true, ...plan, ...(places ? { places } : {}) }, null, { age });
   }

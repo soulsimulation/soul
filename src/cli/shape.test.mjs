@@ -16,7 +16,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PAGES, pageText } from '../help/pages.mjs';
 import { guideText } from '../home/guide.mjs';
 import { FIRST_MESSAGE } from './help-text.mjs';
-import { homeSoulsNote, leadingSoul, requestOf, soulFlagFirst } from './souls.mjs';
+import { homeSoulsNote, leadingSoul, requestOf } from './souls.mjs';
+import { flagsBehind } from './request.mjs';
 import { creatorStart } from '../../served/build.mjs';
 
 export const SHAPE = 'node ~/.souls/soul.mjs';
@@ -100,11 +101,13 @@ test('A2: the first word names one Soul by its id or its name in any case; --sou
 });
 
 test('souls#7975: `--soul <soul>` in front is the same as after the command, `next` and `stream` included', () => {
-  assert.deepEqual(soulFlagFirst(['--soul', 'Juniper', 'next', '--within', '9m']), ['next', '--within', '9m', '--soul', 'Juniper']);
-  assert.deepEqual(soulFlagFirst(['--soul', 'Juniper', 'stream', '--next']), ['stream', '--next', '--soul', 'Juniper']);
-  assert.deepEqual(requestOf(soulFlagFirst(['--soul', 'Mira', 'look'])), { req: { op: 'look' }, soul: 'Mira' });
-  assert.deepEqual(requestOf(soulFlagFirst(['--soul', MIRA, 'history', '--soul', 'Juniper'])), { req: { op: 'history', soul: 'Juniper' }, soul: MIRA }, 'history\'s --soul is its question');
-  for (const as of [['next', '--soul', 'Mira'], ['--soul', 'Mira'], ['--soul', '--now', 'next'], ['--soul', 'Mira', '--now']]) assert.deepEqual(soulFlagFirst(as), as);
+  assert.deepEqual(flagsBehind(['--soul', 'Juniper', 'next', '--within', '9m']), ['next', '--within', '9m', '--soul', 'Juniper']);
+  assert.deepEqual(flagsBehind(['--soul', 'Juniper', 'stream', '--next']), ['stream', '--next', '--soul', 'Juniper']);
+  assert.deepEqual(requestOf(flagsBehind(['--soul', 'Mira', 'look'])), { req: { op: 'look' }, soul: 'Mira' });
+  assert.deepEqual(requestOf(flagsBehind(['--soul', MIRA, 'history', '--soul', 'Juniper'])), { req: { op: 'history', soul: 'Juniper' }, soul: MIRA }, 'history\'s --soul is its question');
+  for (const as of [['next', '--soul', 'Mira'], ['--soul', 'Mira'], ['--soul', '--now', 'next'], ['--soul', 'Mira', '--now'], ['--limit', '5'], ['--now', 'hi', 'now', 'there'], ['find', '--limit', '5']]) assert.deepEqual(flagsBehind(as), as);
+  // #8804: and so is every flag any command takes
+  assert.deepEqual(flagsBehind(['--limit', '5', '--wait', '--missed', 'late', '5m', '--soul', 'Mira', 'next', 'x']), ['next', 'x', '--limit', '5', '--wait', '--missed', 'late', '5m', '--soul', 'Mira']);
 });
 
 test('A2: through the program, in a home with two Souls, the name first answers for that Soul', (t) => {
