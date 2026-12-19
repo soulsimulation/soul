@@ -94,11 +94,13 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   const seat = made(god('place', 'eden:chair', '--in', ground, '--at', '37,0,-24'));
   await waitFor(() => { const o = soul('object', candle); return o.ok === true; });
   const spot = god('name-place', 'Spot', '--rect', '35,-2,4,4').place.id;
-  const held = () => (soul('status').holding ?? []).some((h) => h.id === candle);
+  // What is in its hands, as `look` says it: the things, or the word `nothing`.
+  const held = () => { const { holding } = soul('look', '--fresh'); assert.ok(holding === 'nothing' || Array.isArray(holding), JSON.stringify(holding)); return holding !== 'nothing' && holding.some((h) => h.id === candle); };
   const takeFar = () => {
     if (!held()) { soul('act', `walk:${candle}`, '--wait'); const took = soul('act', 'pick_up', candle, '--wait'); assert.equal(took.phase, 'done', JSON.stringify(took)); }
     const went = soul('act', 'walk:35,-24', 'gait=run', '--wait');
     assert.equal(went.phase, 'done', JSON.stringify(went));
+    assert.equal(held(), true, 'in its hand, 14 m away');
   };
 
   // Sent with no --wait, then its receipt: what a Soul reads.
