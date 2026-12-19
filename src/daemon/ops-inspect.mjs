@@ -13,8 +13,8 @@ import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
 import { planNow } from './ops-together.mjs';
-import { metresFrom } from './reads.mjs';
-import { activityTry, againTry, amountTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry } from './refusal.mjs';
+import { metresFrom, spotOf } from './reads.mjs';
+import { activityTry, againTry, amountTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -24,6 +24,12 @@ import { titledRows } from '../brief/brief.mjs';
 let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon;
 export function bind(d) {
   ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon } = d);
+}
+
+/** The middle of place `id` drawn as an area, [x, z] metres, from its outline in the copy; null for any other row. */
+function areaMiddle(id) {
+  const spot = spotOf(rowsOf(copy), id);
+  return spot?.ring ? [spot[0], spot[2]].map((um) => Math.round(um / 1e4) / 100) : null;
 }
 
 /**
@@ -45,6 +51,9 @@ export function suggestionFor(r) {
   // Held by an activity, or an activity's own verb: the activity's next step (`refusal.mjs`), not another offer.
   const held = activityTry(r, { rows: rowsOf(copy), logged });
   if (held !== undefined) return held;
+  // soulsimulation#8826: a set-down past the body's reach: walk to what it named, never another offer of the thing held
+  const put = putTry(r, { middle: areaMiddle });
+  if (put !== undefined) return put;
   // soulsimulation#8277: refused for naming no thing: the act on one, never nothing
   const named = namedTry(r, { nearest: nearestOffering });
   if (named !== undefined) return named;

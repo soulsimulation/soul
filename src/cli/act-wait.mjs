@@ -221,6 +221,24 @@ export async function riseFirst(ask, req, answer, { ms = ACT_WAIT_MS, end = actE
   return again && typeof again === 'object' ? { ...again, rose: { from: hint.from ?? null, sequence: rose.sequence } } : again;
 }
 
+/**
+ * soulsimulation/soulsimulation#8826: a set-down waited for and refused because the place is past the body's reach: the
+ * walk the refusal offers (`putTry`, to the thing or place named), then the same set-down, each once. Refused again,
+ * the answer is that refusal: its words name the spot to stand at, for the Soul to read, and no walk is offered again.
+ * A walk that did not end there puts nothing down: the first refusal stands, with how the walk ended.
+ */
+export async function putNear(ask, req, answer, { end = actEnd } = {}) {
+  const hint = answer?.try;
+  if (answer?.phase !== 'refused' || answer.reason !== 'out-of-reach' || !hint?.then || !/^walk:/.test(String(hint.act ?? ''))) return answer;
+  const went = await end(ask, await ask({ op: 'act', acts: [hint.act], part: true }, DAEMON_PATIENCE_MS), { ms: ACT_WAIT_LONGEST_MS, mail: false });
+  const walked = { to: hint.act.slice('walk:'.length), sequence: went?.sequence };
+  if (went?.phase !== 'done') return { ...answer, walked: { ...walked, arrived: false, ...(went?.reason ?? went?.code ? { reason: went.reason ?? went.code } : {}) } };
+  const again = await end(ask, await ask({ ...req, part: true }, DAEMON_PATIENCE_MS), { ms: ACT_WAIT_MS });
+  if (!again || typeof again !== 'object') return again;
+  if (again.reason === 'out-of-reach') { delete again.try; delete again.receipt?.try; }
+  return { ...again, walked };
+}
+
 /** What an agent does with an owner's message (the skill's "serve each open message in one call"). */
 const SERVE = (id) => `act <act> --for ${id}, or ack ${id} "<reply>" --close done|failed`;
 
