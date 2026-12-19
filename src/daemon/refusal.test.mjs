@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, amountTry, answerParts, goneTry, handsAt, handTry, joinTry, moveRoles, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
+import { activityTry, amountTry, answerParts, goneTry, handsAt, handTry, joinTry, moveRoles, namedTry, progressTimes, putTry, readableDetail, selectedTry } from './refusal.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -278,4 +278,16 @@ test('soulsimulation#8631: an amount refused tries only the way the world names,
   // words naming no way (a world before soulsimulation#8536): no try, never another offer that may be refused the same way
   assert.equal(amountTry(r('release', 'no_room', 'no room: node Angling pool, field fish, room 0, amount 1'), offers), null);
   assert.equal(amountTry(r('release', 'not_held', 'x'), offers), undefined, 'another refusal is not this one');
+});
+
+test('soulsimulation#8826: a set-down past the reach offers the walk to what it named, then the same set-down, from the reason alone', () => {
+  const lamp = `cd${'00'.repeat(15)}-5`, refused = (reason, detail, put = { word: 'next_to', anchor: basket.id }) => ({ verbs: ['hands:set-down'], target: lamp, put, answers: [{ answer: 'refused', reason, detail }] });
+  const offered = putTry(refused('out-of-reach', '14257 mm to where it would be put down, reach 1500 mm; next: stand at (-38977, 31444) mm, then ask again'));
+  assert.deepEqual([offered.act, offered.then], [`walk:${basket.id}`, `set-down ${lamp} next_to ${basket.id}`]);
+  // The words are for reading: the same offer with no spot named, and with none at all.
+  assert.deepEqual(putTry(refused('out-of-reach', '9000 mm to where it would be put down, reach 2520 mm; next: walk nearer to that place, then ask again')), offered);
+  assert.deepEqual(putTry(refused('out-of-reach')), offered);
+  assert.equal(putTry(refused('out-of-reach', '', { word: 'here', anchor: undefined })), null, 'nothing named to walk to');
+  assert.equal(putTry(refused('setdown.no-room')), undefined, 'another refusal');
+  assert.equal(putTry({ verbs: ['eden:post'], target: lamp, answers: [{ answer: 'refused', reason: 'out-of-reach' }] }), undefined, 'a form\'s own, no set-down');
 });

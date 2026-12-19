@@ -2959,6 +2959,7 @@ async function answer(req, conn = null) {
       const params = { 1: word(String(req.word ?? 'here')), ...(req.anchor ? { 2: String(req.anchor) } : {}), ...(req.facing ? { 3: word(String(req.facing)) } : {}) };
       const basis = shownVersion ?? state.cursor;
       const { sequence, sent } = sendIntent(['hands:set-down'], { target: req.this, params, basis, expiry: req.expiry });
+      receipts.get(sequence).put = { word: String(req.word ?? 'here'), anchor: req.anchor }; // soulsimulation#8826: its next step when refused out of reach
       return closing({ ok: true, sequence, sent, verb: 'hands:set-down', basis: sequenceOf(basis) }, null, { now: true });
     }
     case 'say': case 'whisper': case 'lie': {

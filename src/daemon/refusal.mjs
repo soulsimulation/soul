@@ -89,6 +89,19 @@ export function goneTry(r, { nearest }) {
   return { command: `find ${word.replace(/_/g, ' ')}`, name: 'find', checked: 'unknown', why: `the thing ${word} was asked of is not in the world: find one, then act ${word}:<id>` };
 }
 
+/**
+ * soulsimulation/soulsimulation#8826: the next step after a set-down `r` (its `put`: the word and the anchor it named)
+ * refused because the place is past the body's reach (`out-of-reach`): walk to the thing or place named, then the same
+ * set-down again. From the reason alone: a spot the world names is in its words, for the Soul to read. Null for one
+ * that named nothing to walk to; `undefined` for any other refusal.
+ */
+export function putTry(r) {
+  if (!r?.put || r.answers?.at(-1)?.reason !== 'out-of-reach') return undefined;
+  const { word, anchor } = r.put, thing = String(r.target ?? '').split(' ')[0];
+  if (!ID.test(String(anchor ?? ''))) return null;
+  return { act: `walk:${anchor}`, name: 'walk', checked: 'unknown', then: `set-down ${thing} ${word} ${anchor}`, why: 'a thing is put down only within reach: walk there first, then the same set-down' };
+}
+
 /** The refusals of an amount the act moves: too little in a thing, or no room in one (soulsimulation/soulsimulation#8531). */
 const AMOUNT = new Set(['not_enough', 'no_room']);
 
