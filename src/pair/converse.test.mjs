@@ -281,10 +281,30 @@ test('A1 to A3: two joined Souls converse, a bystander hears no private turn, an
     assert.equal(pub.outcome, 'receipt', 'the public turn lands');
     const [priv] = await b.act({ op: 'converse', do: 'say', conversation: conv, words: 'bring the blue key', private: true });
     assert.equal(priv.outcome, 'receipt', 'the private turn lands');
+    assert.equal(JSON.parse(outputs.at(-1)).said, 'private', '#8720: the private turn\'s answer says it went private');
+    // #8720: the flag is remembered for the conversation until the other is given, both ways: no flag stays private,
+    // --aloud goes aloud, no flag stays aloud, --private goes private again. Each answer says which, and how the next
+    // turn with no flag goes; `converse list` marks the conversation private while it is.
+    const ways = [['the key is under the mat', {}, 'private'], ['see you there', { aloud: true }, 'aloud'],
+      ['bring a coat too', {}, 'aloud'], ['and the key back after', { private: true }, 'private']];
+    for (const [words, flag, way] of ways) {
+      const [turn] = await b.act({ op: 'converse', do: 'say', conversation: conv, words, ...flag });
+      assert.equal(turn.outcome, 'receipt', `the turn lands: ${words}`);
+      const answer = JSON.parse(outputs.at(-1));
+      assert.equal(answer.said, way, `#8720: the answer says it went out ${way}: ${words}`);
+      assert.match(answer.note, new RegExp(`next turn here with no flag is ${way} too`), `#8720: the note says how the next goes: ${words}`);
+      const mark = (await b.ask({ op: 'converse', do: 'list' })).conversations.find((x) => x.id === conv);
+      assert.equal(Boolean(mark?.private), way === 'private', `converse list marks it private while it is: ${words}`);
+    }
     // The members hear each other's turns. #5880's no-overhearing rule: everyone in a conversation hears it and nobody
     // else does, however near, so the bystander hears neither turn (it used to hear the public one).
     await b.waitEvent((e) => e.kind === 'heard' && e.words === 'the bandstand at noon');
     await a.waitEvent((e) => e.kind === 'heard' && e.words === 'bring the blue key');
+    for (const [words, , way] of ways) {
+      const heard = await a.waitEvent((e) => e.kind === 'heard' && e.words === words);
+      assert.equal(heard.whisper, way === 'private', `#8720: the member hears it ${way}: ${words}`);
+    }
+    console.log('member heard', JSON.stringify(a.heard.map((e) => ({ words: e.words, whisper: e.whisper }))));
     await sleep(1500);
     await c.waitEvent(() => true, 3000).catch(() => {});
     console.log('bystander heard', JSON.stringify(c.heard.map((e) => ({ from: e.from, words: e.words, whisper: e.whisper }))));
@@ -296,6 +316,7 @@ test('A1 to A3: two joined Souls converse, a bystander hears no private turn, an
     assert.deepEqual([la.outcome, lb.outcome], ['receipt', 'receipt'], 'both leaves land');
     const log = readFileSync(join(world, 'log'));
     assert.ok(!log.includes('bring the blue key'), 'the private words are not in the log');
+    for (const [words, , way] of ways) if (way === 'private') assert.ok(!log.includes(words), `nor a later private turn's: ${words}`);
     console.log('log', log.length, 'bytes: no private words in it');
     // #3775: spectators see who is in the private conversation, never its words: the words are in no public part, no
     // views/ file and no history/ file (the record itself is read by the page's worker in the served e2e gate).
@@ -303,7 +324,9 @@ test('A1 to A3: two joined Souls converse, a bystander hears no private turn, an
     const read = (f) => { try { return statSync(f).isFile() ? readFileSync(f) : null; } catch { return null; } };
     const files = (root) => (existsSync(root) ? readdirSync(root, { recursive: true }).map((f) => join(root, f)).filter((f) => read(f)) : []);
     const publicFiles = [...files(join(world, 'views')), ...files(join(world, 'history'))];
-    for (const f of publicFiles) assert.ok(!read(f)?.includes('blue key'), `the private words are in no public file: ${f.slice(world.length)}`);
+    const secrets = ['bring the blue key', ...ways.filter(([, , way]) => way === 'private').map(([words]) => words)];
+    assert.equal(secrets.length, 3, 'the three private lines');
+    for (const f of publicFiles) for (const words of secrets) assert.ok(!read(f)?.includes(words), `the private words are in no public file: ${words}, ${f.slice(world.length)}`);
     console.log('public files', publicFiles.length, ': no private words');
 
     // A3: the entry's two-role activity, offered by the first to the second, joined by the second.
