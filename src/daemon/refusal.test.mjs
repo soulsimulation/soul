@@ -6,7 +6,9 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, amountTry, answerParts, goneTry, handsAt, handTry, joinTry, moveRoles, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
+import { activityTry, amountTry, answerParts, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
+import { UNKNOWN_HERE } from '../together/members.mjs';
+import { KIT } from '../../tools/kit.mjs';
 
 test('continuous activities: an act\'s progress answer reads as accepted with how long the world gives it, left_us', async () => {
   const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
@@ -47,7 +49,7 @@ test('a refusal line keeps its seven fields and its detail, spaces and all; othe
 test('the detail reads in metres and names the bodies it means, when the copy has one row for the short id', () => {
   assert.equal(readableDetail('souls:hug: ab:7 stands 7550000 µm from its place, it steps at most 700000 µm', rows.values()),
     `souls:hug: Ada (${ada.id}) stands 7.55 m from its place, it steps at most 0.70 m`);
-  assert.equal(readableDetail('cd:9 and ee:5', rows.values()), `the basket (${basket.id}) and ee:5`, 'an id the copy lacks stays as it is');
+  assert.equal(readableDetail('cd:9 and ee:5', rows.values()), `the basket (${basket.id}) and ${UNKNOWN_HERE} (ee:5)`, 'an id the copy lacks is said to be unknown, never left bare (#8796)');
   assert.equal(readableDetail('x'.repeat(500), []).length, 400);
 });
 
@@ -56,7 +58,7 @@ test('soulsimulation#8188: a Soul\'s short id, counter 0, reads as its body\'s n
   const all = [...rows.values(), bea];
   assert.equal(readableDetail('who may: its player, a2:0', all), `who may: its player, Bea (${bea.id})`);
   assert.equal(readableDetail('its secondo place is taken by a2:0', all), `its secondo place is taken by Bea (${bea.id})`);
-  assert.equal(readableDetail('who may: its player, a2:0', rows.values()), 'who may: its player, a2:0', 'no body of that Soul: kept');
+  assert.equal(readableDetail('who may: its player, a2:0', rows.values()), `who may: its player, ${UNKNOWN_HERE} (a2:0)`, 'no body of that Soul: said so (#8796)');
 });
 
 test('after an activity refusal the next step is the activity\'s: walk to the offerer or its thing, or leave first', () => {
@@ -278,4 +280,54 @@ test('soulsimulation#8631: an amount refused tries only the way the world names,
   // words naming no way (a world before soulsimulation#8536): no try, never another offer that may be refused the same way
   assert.equal(amountTry(r('release', 'no_room', 'no room: node Angling pool, field fish, room 0, amount 1'), offers), null);
   assert.equal(amountTry(r('release', 'not_held', 'x'), offers), undefined, 'another refusal is not this one');
+});
+
+// soulsimulation#8796: the rehearsal's refusal named Kofi as `54:0`: Hana's Soul id began with 54 too.
+test('soulsimulation#8796: two Souls whose ids begin alike are both named, and a time of day is no id', () => {
+  const hana = { id: `91${'01'.repeat(15)}-0`, name: 'Hana', soul: `54c3${'05'.repeat(14)}-0` };
+  const kofi = { id: `91${'01'.repeat(15)}-6`, name: 'Kofi', soul: `5479${'06'.repeat(14)}-0` };
+  assert.equal(readableDetail('who may: its player, 54:0', [hana, kofi]), `who may: its player, Hana (${hana.id}) or Kofi (${kofi.id})`);
+  assert.equal(readableDetail('who may: its player, 54:0', [kofi]), `who may: its player, Kofi (${kofi.id})`);
+  assert.equal(readableDetail('open again at 12:30', [hana, kofi]), 'open again at 12:30');
+});
+
+const kindAt = (f) => JSON.parse(readFileSync(join(KIT, 'share/content/kinds', f), 'utf8'));
+const refused = (verb, reason) => ({ verbs: [verb], target: 'f'.repeat(32) + '-3', answers: [{ answer: 'refused', reason }] });
+const rowAt = (linked) => Object.defineProperty({ id: 'f'.repeat(32) + '-3' }, 'linked', { value: linked });
+/** The join as the client would plan it: `free`, the roles with a free place, in order. */
+const planOf = (free) => (place) => { const role = place ?? free[0]; return free.includes(role) ? { role, word: 'table' } : { code: 'role-taken' }; };
+
+test('soulsimulation#8796: an act only a role\'s holder sends suggests its join to one who is not, at a game, a piano and a dance floor', () => {
+  const none = { mine: ['me'], plan: planOf(['player']) }, card = kindAt('games/card_table.json'), row = rowAt({ 'eden:player': ['ada', 'bo'] });
+  assert.deepEqual(memberTry(refused('eden:deal', 'not-permitted'), row, card, none),
+    { command: `join ${row.id}`, name: 'join', checked: 'unknown', why: 'only the player at the table may: join first' });
+  // a card played by one who does not play: the turn is no role, the join is the way to it
+  assert.equal(memberTry(refused('eden:play_card', 'not-permitted'), row, card, none).command, `join ${row.id}`);
+  // no free place: no step that can succeed
+  assert.equal(memberTry(refused('eden:deal', 'not-permitted'), row, card, { mine: ['me'], plan: planOf([]) }), null);
+  // a player whose turn it is not waits: never told to leave, nor to join
+  assert.equal(memberTry(refused('eden:play_card', 'not-permitted'), rowAt({ 'eden:player': ['me'], 'eden:turn': ['ada'] }), card, none), null);
+  // the deck is not what a plain join takes: its join is named
+  assert.equal(memberTry(refused('eden:stop_the_music', 'not-permitted'), rowAt({}), FLOOR, { mine: ['me'], plan: planOf(['dancer', 'dj']) }).command, `join ${row.id} dj`);
+  const piano = kindAt('rest/piano.json'), act = Object.entries(piano.forms).find(([, f]) => f.who?.link === 'secondo')[0];
+  assert.equal(memberTry(refused(`eden:${act}`, 'not-permitted'), rowAt({}), piano, { mine: ['me'], plan: planOf(['primo', 'secondo']) }).command, `join ${row.id} secondo`);
+  // another refusal, or an act anyone may send, is not its to answer
+  assert.equal(memberTry(refused('eden:deal', 'round_on'), row, card, none), undefined);
+  assert.equal(memberTry(refused('eden:sit_in', 'not-permitted'), row, card, none), undefined);
+});
+
+test('soulsimulation#8796: a form only a link\'s holder sends is no next step for one who is not', () => {
+  const card = kindAt('games/card_table.json');
+  assert.equal(mayBySelf(card.forms.leave, rowAt({ 'eden:player': ['ada'] }), ['me']), false);
+  assert.equal(mayBySelf(card.forms.leave, rowAt({ 'eden:player': ['ada', 'me'] }), ['me']), true);
+  assert.equal(mayBySelf(card.forms.sit_in, rowAt({}), ['me']), true);
+  assert.equal(mayBySelf(undefined, rowAt({}), ['me']), true, 'a walk');
+});
+
+test('soulsimulation#8796: a thing not moved so is moved the way the body\'s own acts allow, never waved at', () => {
+  const body = kindAt('body/humanoid.json'), thing = 'f'.repeat(32) + '-3';
+  assert.deepEqual(movesTry(refused('eden:pick_up', 'moves_by'), body, thing), [{ act: `push:${thing}`, name: 'push' }]);
+  assert.deepEqual(movesTry(refused('eden:push', 'moves_by'), body, thing), [{ act: `pick_up:${thing}`, name: 'pick_up' }]);
+  assert.equal(movesTry(refused('eden:pick_up', 'no_free_hand'), body, thing), undefined);
+  assert.equal(movesTry(refused('eden:pick_up', 'moves_by'), body, undefined), undefined);
 });
