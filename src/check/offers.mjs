@@ -258,14 +258,15 @@ const leaves = (entry, form) => {
 /**
  * souls#8884: those of a thing's own `offers` near act `asked`, which it does not offer, nearest spelling first
  * (`turn_off` for `switch_off`). Read from the acts alone, `entry`'s and those of `kinds` that go by `asked`: near is
- * one that begins or ends with the same word and sets a field the same way, true or false. One alike in a word only
- * never is (a loaf's `tear_off`, a kettle's `switch_on`), so none is where `asked` sets nothing or is no kind's act.
+ * one whose last word is the same, or where all the words of the shorter begin the longer (`light`, `light_fire`), and
+ * that sets a field the same way, true or false. One alike in a word only never is (a loaf's `tear_off`, a fire's
+ * `put_out` for `put_back`), so none is where `asked` sets nothing or is no kind's act.
  */
 export function nearActs(offers, asked, entry, kinds = {}) {
   const a = String(asked).replace(/-/g, '_').toLowerCase(), words = a.split('_');
   const meant = new Set(Object.values(kinds).flatMap((k) => leaves(k, a)));
-  const shares = (n) => { const w = n.split('_'); return w[0] === words[0] || w.at(-1) === words.at(-1); };
-  return offers.filter((o) => shares(o.name) && leaves(entry, o.name).some((v) => meant.has(v)))
+  const alike = (n) => { const w = n.split('_'); return w.at(-1) === words.at(-1) || `${n}_`.startsWith(`${a}_`) || `${a}_`.startsWith(`${n}_`); };
+  return offers.filter((o) => alike(o.name) && leaves(entry, o.name).some((v) => meant.has(v)))
     .sort((x, y) => distance(a, x.name) - distance(a, y.name));
 }
 

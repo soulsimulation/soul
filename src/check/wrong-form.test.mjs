@@ -81,7 +81,7 @@ test('an act the thing does not offer: the nearest thing that does is the try, t
 const floorLamp = kind('lights/floor_lamp'), { switch_on, switch_off, ...dims } = floorLamp.forms;
 const home = { 'eden:reading_lamp': { ...floorLamp, forms: { ...dims, turn_on: switch_on, turn_off: switch_off } }, 'eden:radio': kind('music/radio'),
   'eden:washbasin': kind('washing/washbasin'), 'eden:campfire': kind('camp/campfire'), 'eden:kettle': kind('kitchen/kettle'), 'eden:chest': kind('storage/chest'),
-  'eden:locomotive': kind('vehicles/locomotive'), 'eden:bread_loaf': kind('kitchen/bread_loaf'), 'eden:mosaic_board': kind('art/mosaic_board'), 'eden:lectern': kind('lectern/lectern'), 'eden:podium': kind('signage/podium'), 'eden:humanoid': kind('body/humanoid') };
+  'eden:locomotive': kind('vehicles/locomotive'), 'eden:bread_loaf': kind('kitchen/bread_loaf'), 'eden:mosaic_board': kind('art/mosaic_board'), 'eden:lectern': kind('lectern/lectern'), 'eden:podium': kind('signage/podium'), 'eden:golf_flag': kind('signage/golf_flag'), 'eden:humanoid': kind('body/humanoid') };
 const inHome = (...things) => {
   const all = things.map(([k, name], i) => ({ id: id(30 + i), name, kind: `eden:${k}` })), r = new Map(all.map((x) => [x.id, x]));
   return { all, ctx: { ...ctx, rows: r, kinds: home, find: (_, verb) => all.filter((x) => !verb || Object.hasOwn(home[x.kind].forms, verb)) } };
@@ -124,6 +124,13 @@ test('souls#8884: an act alike in a word only is not near: it sets nothing the w
   }
   // an act no kind here goes by has no near act: the thing's own acts, as its entry has them
   assert.deepEqual(notOffered('shut_off', radio.id, c).choices.map((x) => x.act.split(':')[0]), Object.keys(home['eden:radio'].forms).slice(0, 4));
+});
+
+test('souls#8884: a fire asked put_back: the golf flag that offers it comes first, not the fire\'s put_out, alike in its first word only', () => {
+  const { all: [fire, flag], ctx: c } = inHome(['campfire', 'fire'], ['golf_flag', 'flag']);
+  const e = notOffered('put_back', fire.id, c);
+  assert.deepEqual(e.try, { act: `put_back:${flag.id}`, name: 'flag', checked: 'unknown' });
+  assert.ok(e.message.endsWith(`: try put_back:${flag.id} (another thing, flag)`), e.message);
 });
 
 // souls#7325: a thing `to_join` lists (one with roles) is joined by the `join` command, not by `act join:<id>`: the
