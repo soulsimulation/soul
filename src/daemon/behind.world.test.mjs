@@ -102,36 +102,36 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
-const LOOKS = 24;
-/** a's looks while b does `act` again and again: how many said behind, plain and `--fresh`, and the events heard. */
+const LOOKS = 24, EVENTS = 10;
+/** a's looks while b does `act` again and again, at least LOOKS of each kind and until EVENTS events came to a: how many
+ *  were taken, and how many said behind, plain and `--fresh`. */
 async function looksWhile(act) {
   let going = true;
   const entries = async () => (await request(a.rt.socket, { op: 'status' })).entries;
   const before = await entries();
   const acts = (async () => { for (let k = 0; going; k++) await done(b.home, ['act', act(k), '--wait']); })();
-  const behind = { plain: 0, fresh: 0 };
-  for (let k = 0; k < LOOKS; k++) for (const how of ['plain', 'fresh']) {
+  const behind = { plain: 0, fresh: 0 }, until = Date.now() + 60_000;
+  let looks = 0, heard = 0;
+  for (; looks < LOOKS || heard < EVENTS; looks++, heard = await entries() - before) for (const how of ['plain', 'fresh']) {
     const seen = await request(a.rt.socket, { op: 'look', ...(how === 'fresh' ? { fresh: true } : {}) }, 20_000);
+    assert.ok(Date.now() < until, `${heard} events heard in ${looks} looks`);
     assert.equal(seen.ok, true, JSON.stringify(seen).slice(0, 300));
     if (seen.behind) behind[how]++;
     await sleep(120);
   }
   going = false;
   await acts;
-  const heard = await entries() - before;
-  console.log(`${act(0)}: of ${LOOKS} looks each, behind: ${JSON.stringify(behind)}; ${heard} events heard`);
-  return { behind, heard };
+  console.log(`${act(0)}: of ${looks} looks each, behind: ${JSON.stringify(behind)}; ${heard} events heard`);
+  return { behind, looks };
 }
 
 test('soulsimulation#8796: looks beside a Soul that nods never say behind', async () => {
-  const { behind, heard } = await looksWhile(() => 'nod');
-  assert.ok(heard >= 10, `${heard} events heard: the nods reached a's stream`);
+  const { behind } = await looksWhile(() => 'nod');
   assert.deepEqual(behind, { plain: 0, fresh: 0 });
 });
 
 test('soulsimulation#8796: looks beside a Soul that walks are behind at times at most, and never once it is still', async () => {
-  const { behind, heard } = await looksWhile((k) => `walk:${k % 2 ? '5,5' : '9,5'}`);
-  assert.ok(heard >= 10, `${heard} events heard: the walk reached a's stream`);
-  assert.ok(behind.plain + behind.fresh < LOOKS, JSON.stringify(behind));
+  const { behind, looks } = await looksWhile((k) => `walk:${k % 2 ? '5,5' : '9,5'}`);
+  assert.ok(behind.plain + behind.fresh < looks, JSON.stringify(behind));
   await waitFor(async () => !(await request(a.rt.socket, { op: 'look', fresh: true })).behind, 5_000);
 });
