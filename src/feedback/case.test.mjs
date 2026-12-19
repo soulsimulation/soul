@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
 import { HARNESSES } from '../help/harness.mjs';
 import { caseCommand, DRAFT_MS, EXPORTS, findingsOf, stepsOf } from './case.mjs';
@@ -166,7 +166,7 @@ test('the case module sends nothing, and ordinary play never loads it', () => {
   const probe = `import { registerHooks } from 'node:module';
 const seen = [];
 registerHooks({ resolve(s, c, next) { const r = next(s, c); seen.push(r.url); return r; } });
-await import(${JSON.stringify(join(here, '../cli/souls.mjs'))});
+await import(${JSON.stringify(pathToFileURL(join(here, '../cli/souls.mjs')).href)});
 process.stdout.write(JSON.stringify({ n: seen.length, cased: seen.some((u) => u.endsWith('/feedback/case.mjs')), report: seen.some((u) => u.endsWith('/feedback/report.mjs')) }));`;
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8', env: { ...process.env, HOME: home, SOULS_HOME: home } });
   const got = JSON.parse(r.stdout.trim().split('\n').at(-1));
