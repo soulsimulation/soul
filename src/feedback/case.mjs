@@ -6,17 +6,25 @@
 //   report case draft (--from <time> --to <time> | --last <n>m) [--said <file in .souls/cases/>] [--title "<t>"]
 //     reads this Soul's own trace (../stats/trace.mjs: command names, answer codes and times; no words) between the
 //     two times, and, if named, a file in which the agent wrote what the player said (the client never reads an app's
-//     transcript). It writes a draft (.souls/cases/<draftId>.draft.json, 0600) and prints the exact text that would be
-//     kept (`show`), each item with an id, the player's words apart from what timing and receipts suggest, and the
-//     consent words naming this one session. Another Soul's words (a `heard` line) are left out; private details
-//     (../feedback/tidy.mjs) are masked; trace records outside the session are left out. A draft not kept goes after 15
-//     minutes. With no `--said`, the case is receipts and timing only.
+//     transcript), one line per thing said, each the speaker's then a colon: `player: <words>`. Only `player:` lines
+//     are kept: what a line is comes from its speaker, never from its wording, so another Soul's words, the agent's,
+//     the world's and any unmarked line (a quote's second line) are left out and counted. The words file is removed
+//     once read, kept or not: only its masked player lines go on, in the draft. The draft
+//     (.souls/cases/<draftId>.draft.json, 0600) holds the exact text that would be kept (`show`), each item with an id,
+//     the player's words apart from what timing and receipts suggest, and the consent words naming this one session.
+//     Private details (../feedback/tidy.mjs) are masked; Soul and world ids (`s_<hex>-<n>`) stay as written, as they
+//     open nothing; trace records outside the session are left out. With no `--said`, it is receipts and timing only.
+//     A draft can be kept for 15 minutes; one not kept is removed by `report case delete <draftId>` (the agent runs it
+//     on the owner's no), or else by the next `report case` command after those 15 minutes. No process runs to sweep.
 //   report case remove <draftId> <item id>...
 //     takes items out; a finding that rests on a removed step goes with it. Prints the new text and a new keep code.
 //   report case keep <draftId> <keep code>
-//     keeps the draft as shown, once, as .souls/cases/<caseId>.json (0600): only on the owner's yes to that exact text
-//     (the keep code is the start of its hash), never under an away turn, never a stale draft.
-//   report case list | report case show <caseId> | report case delete <caseId>
+//     keeps the draft as shown, once, as .souls/cases/<caseId>.json (0600): the text is built again from the draft's
+//     items and must be the bytes shown, and the keep code is the start of its hash; never under an away turn, never a
+//     stale draft. The client cannot know that a human said yes: the keep code comes back to the agent with the
+//     draft, so it makes keeping a fresh, text-bound, single-use step that only the agent's own command takes, never
+//     an away turn, and the agent runs it only on its owner's yes (as `report send`, ./report.mjs).
+//   report case list | report case show <caseId> | report case delete <caseId | draftId>
 //
 // Nothing here touches the network: a case is never sent, posted or uploaded. It stays until the owner deletes it.
 import { createHash, randomBytes } from 'node:crypto';
@@ -34,7 +42,7 @@ export const SESSION_MOST_MS = 3 * 60 * 60 * 1000;
 export const SAID_MOST = 16 * 1024;
 /** A command this slow, or an ask answered this late, is friction worth naming. */
 export const SLOW_COMMAND_MS = 3000, SLOW_ANSWER_MS = 10_000;
-export const USAGE = 'report case exports | report case draft (--from <time> --to <time> | --last <n>m) [--said <file in .souls/cases/>] [--title "<t>"] | report case remove <draftId> <id>... | report case keep <draftId> <keep code> | report case list | report case show <caseId> | report case delete <caseId>';
+export const USAGE = 'report case exports | report case draft (--from <time> --to <time> | --last <n>m) [--said <file in .souls/cases/>] [--title "<t>"] | report case remove <draftId> <id>... | report case keep <draftId> <keep code> | report case list | report case show <caseId> | report case delete <caseId | draftId>';
 const fail = (code, detail) => { throw new Refused(code, detail); };
 const flag = (args, name) => { const k = args.indexOf(name); return k < 0 ? undefined : args[k + 1]; };
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
@@ -46,7 +54,7 @@ const sha256 = (s) => createHash('sha256').update(s).digest('hex');
  */
 export const EXPORTS = Object.freeze({
   'claude-code': { exports: 'each session is a JSONL transcript in the app\'s own projects folder; `/export` writes the conversation as text to a file or the clipboard',
-    lacks: 'nothing the case needs: the agent copies the player\'s lines into the `--said` file',
+    lacks: 'nothing the case needs: the agent copies the player\'s lines into the `--said` file, as `player:` lines',
     from: 'its docs; the transcript\'s shape is the one `stats` and `dashboard --trace` read when the owner names the file (souls#7173)' },
   codex: { exports: 'each session is a JSONL "rollout" file under ~/.codex/sessions/<date>/; `codex resume` lists them',
     lacks: 'nothing the case needs; the client does not read the rollout\'s shape, so the agent copies the player\'s lines',
@@ -166,14 +174,21 @@ export function findingsOf(steps) {
   return found.map((f, k) => ({ id: `i${k + 1}`, ...f }));
 }
 
-/** The player's own lines from the `--said` text: tidied, another Soul's words left out, blank lines dropped. */
+/** A line the player said: `player: <words>`, by its speaker alone. */
+const PLAYER = /^\s*player\s*:\s?(.*)$/i;
+
+/**
+ * The player's own lines from the `--said` text, tidied: a line is kept only if its speaker is `player`; any other
+ * line (another speaker's, or unmarked, such as the second line of a quote) is left out and counted, whatever it says.
+ */
 export function saidOf(text, secrets, masked) {
   let heard = 0;
   const lines = [];
   for (const raw of String(text).split('\n')) {
     if (!raw.trim()) continue;
-    if (/\bheard\b/i.test(raw)) { heard++; continue; }
-    const t = tidy(raw.trim(), { secrets });
+    const m = PLAYER.exec(raw);
+    if (!m || !m[1].trim()) { heard++; continue; }
+    const t = tidy(m[1].trim(), { secrets });
     for (const [k, n] of Object.entries(t.found)) masked[k] = (masked[k] ?? 0) + n;
     lines.push(t.text);
   }
@@ -193,7 +208,7 @@ export function showOf(d) {
   lines.push('', 'Steps, in order, to reproduce (the trace keeps act names, not their targets):');
   lines.push(...(d.steps.length ? d.steps.map((s) => `  ${s.id}  ${stepText(s)}`) : ['  (none)']));
   lines.push('', 'Context:', ...(d.context.length ? d.context.map((x) => `  ${x.id}  ${x.text}`) : ['  (none)']));
-  const left = [d.left.heard ? `${d.left.heard} line(s) of another Soul's words` : '', d.left.outside ? `${d.left.outside} trace record(s) outside this session` : '',
+  const left = [d.left.heard ? `${d.left.heard} line(s) not the player's own (another speaker's, or unmarked)` : '', d.left.outside ? `${d.left.outside} trace record(s) outside this session` : '',
     d.left.ordinary ? `${d.left.ordinary} ordinary command(s), counted only` : '', d.left.removed.length ? `removed by you: ${d.left.removed.join(', ')}` : ''].filter(Boolean);
   if (left.length) lines.push('', `Left out: ${left.join('; ')}.`);
   if (Object.keys(d.masked).length) lines.push(`Masked: ${foundWords(d.masked)}.`);
@@ -203,7 +218,7 @@ export function showOf(d) {
 /** The consent words: what the case holds, where it stays, and that this yes covers this one session. */
 export function consentWords(d) {
   const parts = [d.said.length ? `${d.said.length} line(s) of what you said` : 'none of your words (receipts and timing only)', `${d.inferred.length} finding(s)`, `${d.steps.length} step(s)`];
-  return `May I keep this as a private case on this computer? It covers this one session, ${clock(d.session.from)} to ${clock(d.session.to)} UTC, and holds ${parts.join(', ')}; the exact text is below. Tell me any item to remove first (by its id). It stays in .souls/cases/ on this computer: nothing is sent, uploaded or posted, and only you can share it. You can delete it any time (\`report case delete <id>\`). Nothing is kept unless you choose Keep.`;
+  return `May I keep this as a private case on this computer? It covers this one session, ${clock(d.session.from)} to ${clock(d.session.to)} UTC, and holds ${parts.join(', ')} and this Soul's id; Soul and world ids in your words stay as written (they open nothing). The exact text is below; tell me any item to remove first (by its id). It stays in .souls/cases/ on this computer: nothing is sent, uploaded or posted, and only you can share it. You can delete it any time (\`report case delete <id>\`). The file I wrote your words to is already removed; this draft is the only copy, and if you say no I delete it now (left alone, it can no longer be kept after 15 minutes and goes with the next case command). I keep it only on your yes: the client itself cannot tell who said yes.`;
 }
 
 /** The draft's derived fields: preview, consent and keep code, from its items. */
@@ -226,6 +241,16 @@ function sweep(dir, now) {
 /** A whole file, written beside and renamed over, so a crash leaves the old one whole. */
 const write = (file, value) => { writeFileSync(`${file}.next`, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 }); renameSync(`${file}.next`, file); };
 
+/** The words file, read once and removed, kept or not: its masked player lines go on in the draft only. */
+function readSaid(home, name) {
+  const file = saidFile(home, name);
+  try {
+    const raw = readFileSync(file, 'utf8');
+    if (Buffer.byteLength(raw) > SAID_MOST) fail('case-said', `the player's words are at most ${SAID_MOST} bytes; write the part about this session again (the file was removed)`);
+    return raw;
+  } finally { rmSync(file, { force: true }); }
+}
+
 /** `report case draft …`: the draft, from this Soul's trace and the player's words; nothing is kept yet. */
 export function draftCase(home, soul, args, { now = Date.now(), secrets = homeSecrets(home), client = clientOf(), env = process.env, id = randomBytes(4).toString('hex'),
   records = () => openTrace(runtimeOf(home, soul).dir).read() } = {}) {
@@ -234,12 +259,10 @@ export function draftCase(home, soul, args, { now = Date.now(), secrets = homeSe
   const masked = {}, name = flag(args, '--said');
   let said = [], heard = 0;
   if (name !== undefined) {
-    const raw = readFileSync(saidFile(home, name), 'utf8');
-    if (Buffer.byteLength(raw) > SAID_MOST) fail('case-said', `the player's words are at most ${SAID_MOST} bytes; keep the part about this session`);
-    ({ said, heard } = saidOf(raw, secrets, masked));
+    ({ said, heard } = saidOf(readSaid(home, name), secrets, masked));
   }
   const { steps, ordinary, outside } = stepsOf(records(), session);
-  if (!steps.length && !said.length) fail('case-empty', 'nothing of this Soul happened in that session; check the times (UTC)');
+  if (!steps.length && !said.length) fail('case-empty', `nothing of this Soul happened in that session; check the times (UTC)${name !== undefined ? '; the words file was removed, write it again' : ''}`);
   const inferred = findingsOf(steps);
   // The owner's own title, or none: the preview names the case by its first finding or line still kept, so a removed
   // item never survives as the title.
@@ -248,7 +271,7 @@ export function draftCase(home, soul, args, { now = Date.now(), secrets = homeSe
   const d = sealed({ draftId: `d_${id}`, createdAt: now, soul, title, session, said, inferred, steps, context,
     left: { heard, outside, ordinary, removed: [] }, masked });
   write(join(dir, `${d.draftId}.draft.json`), d);
-  return answerOf(soul, d, `show both and ask, "Don't keep" an equal choice; remove what they name: report case remove ${d.draftId} <id>...; only on their yes to this text: report case keep ${d.draftId} ${keepCode(d)}`);
+  return answerOf(soul, d, `show both and ask, "Don't keep" an equal choice; remove what they name: report case remove ${d.draftId} <id>...; only on their yes to this text: report case keep ${d.draftId} ${keepCode(d)}; on their no: report case delete ${d.draftId}. The client cannot know that your owner said yes: that is yours to ask`);
 }
 
 function readDraft(home, draftId, now) {
@@ -272,7 +295,7 @@ export function removeItems(home, soul, [draftId, ...ids], { now = Date.now() } 
   const next = sealed({ ...d, said: keep(d.said), inferred: keep(d.inferred), steps: keep(d.steps), context: keep(d.context),
     left: { ...d.left, removed: [...d.left.removed, ...[...out].filter((i) => all.has(i))] } });
   write(file, next);
-  return { ...answerOf(soul, next, `show the new text; only on their yes to it: report case keep ${next.draftId} ${keepCode(next)}`), removed: [...out] };
+  return { ...answerOf(soul, next, `show the new text; only on their yes to it: report case keep ${next.draftId} ${keepCode(next)}; on their no: report case delete ${next.draftId}`), removed: [...out] };
 }
 
 /** `report case keep <draftId> <keep code>`: the draft as shown, kept once on this computer. */
@@ -280,12 +303,13 @@ export function keepCase(home, soul, [draftId, code, ...rest], { now = Date.now(
   if (env.SOULS_AWAY_TURN_ID || env.SOULS_AWAY_GENERATION) fail('case-owner-only', 'only your owner, in a chat, says yes to keeping a case; an away turn cannot');
   if (!code || rest.length) fail('case-usage', USAGE);
   const { d, file } = readDraft(home, draftId, now);
+  // What is kept is built again from the items, and must be the very text, consent and hash the draft showed.
   const again = sealed(d);
-  if (again.hash !== d.hash) fail('case-edited', 'the draft changed after it was shown; make a new draft and ask again');
-  if (code !== keepCode(d)) fail('case-edited', 'that keep code is not this draft\'s text; show the latest text and ask again');
-  if (![...d.said, ...d.inferred, ...d.steps].length) fail('case-empty', 'every item was removed; nothing to keep');
-  const caseId = `c_${id}`, kept = { caseId, keptAt: now, soul: d.soul, title: d.show.split('\n')[0].replace(/^Private case: /, ''), session: d.session, said: d.said, inferred: d.inferred, steps: d.steps,
-    context: d.context, left: d.left, masked: d.masked, show: d.show, consent: { hash: d.hash, at: now, session: d.session } };
+  if (again.show !== d.show || again.consent !== d.consent || again.hash !== d.hash) fail('case-edited', 'the draft changed after it was shown; make a new draft and ask again');
+  if (code !== keepCode(again)) fail('case-edited', 'that keep code is not this draft\'s text; show the latest text and ask again');
+  if (![...again.said, ...again.inferred, ...again.steps].length) fail('case-empty', 'every item was removed; nothing to keep');
+  const caseId = `c_${id}`, kept = { caseId, keptAt: now, soul: again.soul, title: again.show.split('\n')[0].replace(/^Private case: /, ''), session: again.session, said: again.said,
+    inferred: again.inferred, steps: again.steps, context: again.context, left: again.left, masked: again.masked, show: again.show, consent: { hash: again.hash, at: now, session: again.session } };
   write(join(casesDir(home), `${caseId}.json`), kept);
   rmSync(file, { force: true });
   return { ok: true, soul, caseId, kept: 'on this computer only, in .souls/cases/; nothing was sent', then: `report case show ${caseId}; report case delete ${caseId} removes it` };
@@ -314,6 +338,11 @@ export function caseCommand(home, soul, args = [], made = {}) {
     return { ok: true, soul, cases };
   }
   if (verb === 'show' && rest.length === 1) { const c = JSON.parse(readFileSync(caseFile(home, rest[0]), 'utf8')); return { ok: true, soul, caseId: c.caseId, show: c.show }; }
+  if (verb === 'delete' && rest.length === 1 && /^d_[0-9a-f]{8}$/.test(rest[0])) {
+    const file = join(casesDir(home), `${rest[0]}.draft.json`);
+    if (!existsSync(file)) fail('case-no-draft', 'no such draft here');
+    rmSync(file); return { ok: true, soul, deleted: rest[0] };
+  }
   if (verb === 'delete' && rest.length === 1) { rmSync(caseFile(home, rest[0])); return { ok: true, soul, deleted: rest[0] }; }
   fail('case-usage', USAGE);
 }
