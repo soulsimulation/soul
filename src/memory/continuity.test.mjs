@@ -72,9 +72,9 @@ test('a promise to a known person stays one promise across fresh processes and d
     // before the interval, so it is not told again as new, but it stands in what is next.
     step({ op: 'feed', soul: A, at: DAY2, entries: [thanked], words: WORDS });
     const owed = read(A, DAY2, MIDNIGHT2).digest;
-    assert.ok(!owed.text.includes('I promised Maya'), owed.text);
+    assert.ok(!owed.text.includes('I promised "Maya"'), owed.text);
     const next = owed.lines.find((l) => l.text.startsWith('Next:'));
-    assert.ok(next?.text.includes('keep my promise to Maya') && next.refs.includes(ID), owed.text);
+    assert.ok(next?.text.includes('keep my promise to "Maya"') && next.refs.includes(ID), owed.text);
 
     // Kept, by her own turn in that conversation, through the supported path; the same call again writes nothing new.
     assert.deepEqual(step({ op: 'remember', soul: A, at: DAY2_LATER, args: ['--kept', ID, '--evidence', 'conv-atlas'] }), { kept: ID, evidence: 'conv-atlas' });
@@ -101,11 +101,11 @@ test('a promise to a known person stays one promise across fresh processes and d
       const keptEntries = later.day.days.flatMap((d) => d.entries).filter((e) => e.text === 'Kept its promise to Maya: Bring her the atlas.');
       assert.deepEqual(keptEntries.map((e) => e.refs), [[ID, 'conv-atlas', `kept:${ID}`]]);
       // Day 2's digest tells the keeping with its evidence and owes nothing; day 3's has nothing new and no reminder.
-      const kept = later.digest.lines.find((l) => l.text === 'I kept my promise to Maya.');
+      const kept = later.digest.lines.find((l) => l.text === 'I kept my promise to "Maya".');
       assert.deepEqual(kept?.refs, [ID, 'conv-atlas'], later.digest.text);
       assert.ok(!later.digest.text.includes('keep my promise'), later.digest.text);
       const today = read(A, DAY3, MIDNIGHT3).digest;
-      assert.ok(today.text.includes('I went to Library.') && !today.text.includes('keep my promise') && !today.text.includes('Maya'), today.text);
+      assert.ok(today.text.includes('I went to "Library".') && !today.text.includes('keep my promise') && !today.text.includes('Maya'), today.text);
     }
 
     // The second Soul: Maya is known to it, but the promise and its keeping are not in its memory anywhere.

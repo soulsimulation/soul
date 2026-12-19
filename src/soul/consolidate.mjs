@@ -10,6 +10,8 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, r
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readLog } from "./digest.mjs";
+import { OWNER_LABEL } from "./quoted.mjs";
 
 /** Defaults an owner can set under `consolidation` in config.json. A pass past either cap is skipped, before any call. `everyHours`
  *  is how often an idle `serve` looks, 0 for never. */
@@ -21,6 +23,10 @@ const REPLY_TOKENS = 600, PASS_USD = 0.05, ASK_MS = 120_000;
 const KEEP_DAYS = 2, STUCK_TRIES = 2, LINES_MAX = 20, LINE_MAX = 200, MIN_DATA_BYTES = 256, LOCK_OLD_MS = 10 * 60_000, EVERY_HOURS_MAX = 480, MARK = "<!-- consolidated: below this line is rewritten by consolidation -->";
 /** A summary of what worlds said is a world's words: `memory` and the brief read this heading and treat it as data. */
 export const SUMMARY = "a summary of what worlds said, UNTRUSTED";
+/** Under it, the owner's corrections made on the days a pass summarized, copied from the log word for word. The model never writes here, and a line
+ *  under it is the owner's only where a `correction` record in the log makes exactly that line (`memory` checks; soulsimulation/soulsimulation#8730). */
+export const OWNERS = "your owner's corrections, word for word from the log";
+export const ownerLine = (c) => `${OWNER_LABEL} ${JSON.stringify(c.note).replace(/[\u0085\u2028\u2029]/g, (x) => `\\u${x.charCodeAt(0).toString(16).padStart(4, "0")}`)} (${c.at.slice(0, 10)}, ${c.closes ? "closes" : "of"} ${c.corrects.join(", ")}) [${c.id}]`;
 const tokensOf = (text) => Math.ceil(Buffer.byteLength(text) / 4);
 const today = (now) => now().slice(0, 10);
 const clean = (l) => l.replace(/<!--|-->/g, " ").replace(/^[-*#>\s]+/, "").replace(/\s+/g, " ").trim().slice(0, LINE_MAX);
@@ -209,8 +215,10 @@ function writeMemoryMd(soulDir, { lines, taken, notes }) {
   const file = join(soulDir, "MEMORY.md"), was = existsSync(file) ? readFileSync(file, "utf8") : "# Memory\n\nAbove the line below is yours; consolidation keeps it.\n\n", at = was.indexOf(MARK);
   const owner = at < 0 ? was : was.slice(0, at), kept = at < 0 ? "" : was.slice(at + MARK.length).trim();
   const section = `## ${taken[0].day} to ${taken.at(-1).day}${taken[0].clipped ? ", in part" : ""} — ${SUMMARY}\n${lines.map((l) => `- ${l}`).join("\n")}`;
+  const days = new Set(taken.map((d) => d.day)), words = readLog(soulDir).map((r) => r.value).filter((e) => e.type === "correction" && days.has(e.at.slice(0, 10))).map(ownerLine);
+  const owners = words.length ? `## ${taken[0].day} to ${taken.at(-1).day} — ${OWNERS}\n${words.join("\n")}` : "";
   const repeated = notes.length ? `## Noted more than once\n${notes.map((l) => `- ${l}`).join("\n")}` : "";
-  const body = [kept.replace(/^## Noted more than once[\s\S]*$/m, "").trim(), section, repeated].filter(Boolean).join("\n\n"), tmp = `${file}.${process.pid}.tmp`;
+  const body = [kept.replace(/^## Noted more than once[\s\S]*$/m, "").trim(), section, owners, repeated].filter(Boolean).join("\n\n"), tmp = `${file}.${process.pid}.tmp`;
   mkdirSync(soulDir, { recursive: true });
   writeFileSync(tmp, `${owner}${MARK}\n\n${body}\n`, { mode: 0o600 });
   renameSync(tmp, file);

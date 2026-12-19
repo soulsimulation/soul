@@ -11,9 +11,11 @@ import { createHash, randomBytes } from "node:crypto";
 import { join, relative } from "node:path";
 import { PROJECTION_BUDGETS, openMemoryFolder } from "./memory-folder.mjs";
 import { buildBrief } from "./brief.mjs";
-import { SUMMARY } from "./consolidate.mjs";
-import { INVITING, addressed, createPeople } from "./people.mjs";
-import { readLog, sourceOf } from "./digest.mjs";
+import { OWNERS, SUMMARY, ownerLine } from "./consolidate.mjs";
+import { CORRECTION_SIZES, INVITING, addressed, correctionLine, createPeople } from "./people.mjs";
+import { correctionsOf, readLog, sourceOf } from "./digest.mjs";
+import { isOpen, promisesOf } from "./promises.mjs";
+import { OWNER_LABEL } from "./quoted.mjs";
 
 const TERMINAL = new Set(["completed", "failed", "replaced"]);
 /** Acts that take a body away from whoever was near: a place's id doesn't always change on the way. */
@@ -67,6 +69,7 @@ function lastSummary(file) {
   const end = lines.findIndex((l, i) => i > start && l.startsWith("## "));
   return lines.slice(start + 1, end < 0 ? undefined : end).filter((l) => l.startsWith("- ")).map((l) => l.slice(2)).slice(0, 3);
 }
+const endOf = (p) => (p.kept ? `kept, ${p.kept.evidence}` : p.closed ? "closed by the owner" : p.replaced ? `replaced by ${p.replaced.by}` : "open");
 function pidAlive(pid) { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } }
 
 /** `world` is this home's key for the world the Soul is in, `role` home or visiting. */
@@ -326,15 +329,22 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
         fold(r, `calendar:${world}:${clip(id, 200)}`, { type: "engagement", kind: "calendar", personIds: by, what: clip(title, 300) || clip(id, 300), startsAt: start, placeId: where, source: `${world}:${clip(id, 200)}`, when, seen: seenOf([...(where ? [[where, nameOf(r, where, place)]] : []), ...by.map((p) => [p, people.view(p)?.name])]) });
       });
     },
-    /** A promise, to or from someone this Soul knows. `by` is me or them. */
-    promise(target, what, by = "me") {
+    /** A promise, to or from someone this Soul knows. `by` is me or them. `replaces`: the id of the open promise this one is made in place of, which
+     *  only the Soul can say (soulsimulation/soulsimulation#8730): taken for the same person and the same side, never guessed from the words. */
+    promise(target, what, by = "me", { replaces = null } = {}) {
       const at = now(), when = clockAt({ real: at, tick: null, time: null });
       return withRecords((r) => {
         const row = people.find(target);
         if (!row) throw new Error(`I have no record of ${target}.`);
+        if (replaces !== null) {
+          const old = people.commitment(replaces);
+          if (!old) throw new Error(`No promise ${replaces}.`);
+          if (old.key !== row.key || old.by !== by) throw new Error(`${replaces} is ${old.by === "me" ? "my promise to" : "a promise to me from"} ${old.row.name}: a promise replaces only one with the same person, by the same side. Without --replaces both stand.`);
+          if (!isOpen(old)) throw new Error(`${replaces} is not open: ${endOf(old)}.`);
+        }
         const id = `promise:${sha([row.key, what, at]).slice(0, 16)}`;
-        r.fold({ id, at, world, when, type: "commitment", personId: row.id, of: row.key, by, what: clip(what, 300), seen: seenOf([[row.id, row.name]]) });
-        return { promised: id, with: row.name, key: row.key, by };
+        r.fold({ id, at, world, when, type: "commitment", personId: row.id, of: row.key, by, what: clip(what, 300), ...(replaces !== null ? { replaces } : {}), seen: seenOf([[row.id, row.name]]) });
+        return { promised: id, with: row.name, key: row.key, by, ...(replaces !== null ? { replaces } : {}) };
       });
     },
     /** A promise kept, by what happened since with that person: their own turn in a conversation, or for a promise of mine a
@@ -344,6 +354,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
       return withRecords((r) => {
         const c = people.commitment(commitmentId);
         if (!c) throw new Error(`No promise ${commitmentId}.`);
+        if (c.closed || c.replaced) throw new Error(`${commitmentId} is not open: ${endOf(c)}.`);
         const proof = people.proof(c, evidence, worldKey(world, evidence));
         if (!proof) throw new Error(`${evidence} is not ${c.by === "me" ? "a completed act shared with them, or a conversation turn of theirs," : "a conversation turn of theirs"} since the promise. A promise is kept by what happened, not by saying so.`);
         r.fold({ id: `kept:${commitmentId}`, at, world, when, type: "commitment.kept", personId: c.row.id, of: c.row.key, commitmentId, evidence: proof, seen: {} });
@@ -352,16 +363,22 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
     },
     /** soulsimulation/soulsimulation#8650: the owner's correction of a record this memory holds (`ref`: a record, receipt, goal or
      *  promise id, or a person's key, as a digest line names it), in the owner's words. Nothing kept is rewritten: the digest
-     *  and the day view show the correction beside what it corrects. A ref that names no record is refused. */
-    correct(ref, note) {
+     *  and the day view show the correction beside what it corrects. A ref that names no record is refused.
+     *  `closes` (soulsimulation/soulsimulation#8730): the owner says the promise `ref` names is over. Without it a corrected promise is still owed. */
+    correct(ref, note, { closes = false } = {}) {
       const at = now(), when = clockAt({ real: at, tick: null, time: null }), words = clip(note, 300);
       if (typeof ref !== "string" || !ref || !words) throw new Error("A correction names a record and says what is right.");
       return withRecords((r) => {
         const found = sourceOf(readLog(soulDir), ref);
         if (!found.length) throw new Error(`No record ${ref} in this memory: correct a ref a digest line names (digest --refs).`);
+        if (closes) {
+          const c = people.commitment(ref);
+          if (!c) throw new Error(`${ref} is no promise: only a promise is closed, by its own id.`);
+          if (!isOpen(c)) throw new Error(`${ref} is not open: ${endOf(c)}.`);
+        }
         const id = `correction:${sha([ref, words, at]).slice(0, 16)}`;
-        r.fold({ id, at, world, when, type: "correction", corrects: [ref], note: words, seen: {} });
-        return { corrected: ref, id, records: found.map((f) => f.id) };
+        r.fold({ id, at, world, when, type: "correction", corrects: [ref], note: words, ...(closes ? { closes: true } : {}), seen: {} });
+        return { corrected: ref, ...(closes ? { closed: true } : {}), id, records: found.map((f) => f.id) };
       });
     },
     /** Standing in this world, written when a Soul arrives by travel. */
@@ -413,7 +430,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
       presence = readPresence() ?? presence;   // another process may be the one watching the world
       const facts = withRecords((r) => ({ ...r.digest({ place: typeof presence.place === "string" && presence.place ? worldKey(world, presence.place) : null, now: now() }), people: (near ?? presence.near ?? []).map((id) => people.view(id)).filter(Boolean), promises: people.promises() }), { wait: false });
       const pinned = readLines(join(soulDir, "SOUL.md"), /^## Pinned\b/).map((l) => l.replace(/^- /, "")), schedule = readLines(join(soulDir, "memory", "schedule.md"), /^# Schedule\b/).filter((l) => l.startsWith("- ")).map((l) => l.slice(2));
-      return buildBrief({ ...facts, schedule, earlier: lastSummary(join(soulDir, "MEMORY.md")), self: pinned.length ? pinned : facts.self }, Number.isSafeInteger(bytes) && bytes >= 0 ? { bytes } : {});
+      return buildBrief({ ...facts, schedule, earlier: lastSummary(join(soulDir, "MEMORY.md")), pinned }, Number.isSafeInteger(bytes) && bytes >= 0 ? { bytes } : {});
     },
     /** Consolidate under the log's lock is not needed: a pass reads projections and writes only its own files. Reopen after it. */
     reopen() { records = null; },
@@ -424,10 +441,18 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
       const consolidated = join(soulDir, "MEMORY.md"), walk = (dir) => readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? 1 : -1)).flatMap((d) => (d.isDirectory() ? (d.name === "log" ? [] : walk(join(dir, d.name))) : d.name.endsWith(".md") ? [join(dir, d.name)] : []));
       const plain = (l) => l.replace(/\\(.)/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
       let more = 0;
-      // soulsimulation/soulsimulation#8650: a journal line is the owner's correction only where a `correction` record in the log
-      // writes exactly that line; words that only look like one (a name a world gave) stay what their own line says they are.
-      const owned = new Set(readLog(soulDir).flatMap(({ value: c }) => (c.type === "correction"
-        ? [`journal/${c.at.slice(0, 10)}.md\n- ${`${c.at.slice(11, 19)}Z Owner's correction: ${c.note} (of ${c.corrects.join(", ")}).`.replace(/[\r\n]+/g, " ")}`] : [])));
+      // soulsimulation/soulsimulation#8650, #8730: a line is the owner's correction only where a `correction` record in the log makes exactly
+      // that line, in that file; words that only look like one (a name a world gave, a promise, a summary) stay what their own line says they are.
+      const records = readLog(soulDir), { out: fixes } = correctionsOf(records), owned = new Map(), besides = [];
+      const inFile = (where, l) => `${where}\n${l}`, fixedBy = (id) => (fixes.has(id) ? { corrected: fixes.get(id) } : {});
+      for (const { value: c } of records) {
+        if (c.type === "correction") {
+          owned.set(inFile(`journal/${c.at.slice(0, 10)}.md`, `- ${`${c.at.slice(11, 19)}Z Owner's correction: ${c.note} (of ${c.corrects.join(", ")}).`.replace(/[\r\n]+/g, " ")}`), c);
+          owned.set(inFile("MEMORY.md", plain(ownerLine(c))), c);
+          for (const max of CORRECTION_SIZES) owned.set(inFile("people", plain(correctionLine(c.note, max))), c);
+        } else if (c.type === "outcome" && fixes.has(c.id)) besides.push([inFile(`journal/${c.at.slice(0, 10)}.md`, `- ${c.at.slice(11, 19)}Z ${c.phase}: ${c.summary}`), c.id]);
+      }
+      const told = new Set();   // the corrections some line already gave
       const hits = [];   // every projection line that matched, shown or only counted
       for (const file of [...walk(root), ...(existsSync(consolidated) ? [consolidated] : [])]) {
         let title = null, section = null;
@@ -442,31 +467,34 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
           const where = file === consolidated ? "MEMORY.md" : relative(root, file), from = where.startsWith("people") ? section ?? "name" : [title, section].filter(Boolean).join(" / ");
           // A place's own line is the world's; the Soul's note under it (`  Judgment: …`, from `remember --place`) is its own.
           // soulsimulation/soulsimulation#8650: an owner's correction is the owner's word, as the digest has it: not a world's, not the Soul's own.
-          const owners = where.startsWith("journal") && owned.has(`${where.replace(/\\/g, "/")}\n${line}`);
-          const mine = !owners && (OWN_FILES.has(where) || OWN_SECTION.test(section ?? "") || (where === "places.md" && /^ {2}Judgment: /.test(raw)) || (where === "MEMORY.md" && !/untrusted/i.test(section ?? "")) || (where.startsWith("journal") && OWN_JOURNAL.test(raw) && !/untrusted/i.test(raw)));
+          const place = where.startsWith("people") ? "people" : where.replace(/\\/g, "/"), fix = owned.get(inFile(place, line)), owners = !!fix;
+          if (fix) told.add(fix.id);
+          // A promise's own line, or a receipt's, is never given bare when the owner corrected it: its id is ours there, since brackets in anyone's words are escaped.
+          const about = place === "people" ? / \[(promise:[\w-]+)\] — /.exec(raw)?.[1] : besides.find(([start]) => inFile(place, line).startsWith(start))?.[1];
+          const mine = !owners && (OWN_FILES.has(where) || OWN_SECTION.test(section ?? "") || (where === "places.md" && /^ {2}Judgment: /.test(raw)) || (where === "MEMORY.md" && !/untrusted/i.test(section ?? "") && !section?.endsWith(OWNERS)) || (where.startsWith("journal") && OWN_JOURNAL.test(raw) && !/untrusted/i.test(raw)));
           // #6062: a line from a person's file names that person's id (its title's `[<world>/<id>]`), for `find` or `inspect`.
           const person = where.startsWith("people") ? /\[(?:[^\]]*\/)?([^\]/]+)\]$/.exec(title ?? "")?.[1] : null;
-          matches.push({ text: line.replace(/^[-> ]+/, ""), file: where, provenance: owners ? "the owner's correction" : from, untrusted: !mine && !owners, ...(owners ? { by: "owner" } : {}), ...(person ? { id: person } : {}) });
+          matches.push({ text: line.replace(/^[-> ]+/, ""), file: where, provenance: owners ? "the owner's correction" : from, untrusted: !mine && !owners, ...(owners ? { by: "owner", corrects: fix.corrects } : about ? fixedBy(about) : {}), ...(person ? { id: person } : {}) });
         }
       }
       // A projection keeps only its newest entries (PROJECTION_BUDGETS); what it dropped is still in the log, and found there.
       const has = (t) => hits.some((l) => l.includes(t)) || matches.some((m) => m.text.includes(t)), hit = (t) => terms.every((w) => t.toLowerCase().includes(w)), logged = new Set();
-      const older = (text, provenance, { untrusted = true, shown = text } = {}) => {
-        if (logged.has(text) || !hit(text) || has(shown)) return;
+      const older = (text, provenance, { untrusted = true, shown = text, more: also = {}, known = has(shown), from = `${provenance}, older, in the log only` } = {}) => {
+        if (logged.has(text) || !hit(text) || known) return;
         logged.add(text);
-        if (matches.length >= SEARCH_MAX) more++; else matches.push({ text, file: "log", provenance: `${provenance}, older, in the log only`, untrusted });
+        if (matches.length >= SEARCH_MAX) more++; else matches.push({ text, file: "log", provenance: from, untrusted, ...also });
       };
-      let log = ""; try { log = readFileSync(join(root, "log", "memory-events.jsonl"), "utf8"); } catch { /* no log yet */ }
-      const judged = new Map();   // the Soul's own note on a place, the latest kept, as places.md would show it
-      for (const raw of log.split("\n")) {
-        if (!raw) continue;
-        let r; try { r = JSON.parse(raw); } catch { continue; }
-        const e = r?.value;
-        if (r?.kind === "remember") { if (typeof e?.place === "string" && typeof e.note === "string") { judged.delete(e.place); judged.set(e.place, e.note); } continue; }
-        if (e?.type === "outcome") {
+      const judged = new Map(), promises = promisesOf(records);   // judged: the Soul's own note on a place, the latest kept, as places.md would show it
+      for (const { kind, value: e } of records) {
+        if (kind === "remember") { if (typeof e.place === "string" && typeof e.note === "string") { judged.delete(e.place); judged.set(e.place, e.note); } continue; }
+        if (e.type === "outcome") {
           for (const f of e.learned ?? []) older(`${f.fact} — about ${f.about}; source ${f.source}; provenance ${f.provenance}`, "Knowledge — attributable reports");
           for (const o of e.produced ?? []) older(`${o.id}: ${o.title} (${o.kind}), at ${o.where}`, "Ledger / Produced");
-        } else if (e?.type === "arrival" && e.placeId) older(`${e.placeId} | ${e.seen?.[e.placeId] ?? e.placeId}`, "Places");
+          // #8730: a receipt's words and the owner's corrections outlive their journal page here, each with its own label.
+          older(`${e.phase}: ${e.summary} [${e.receiptId}]`, "Receipts", { shown: `${e.phase}: ${e.summary}`, untrusted: e.untrusted !== false, more: fixedBy(e.id) });
+        } else if (e.type === "arrival" && e.placeId) older(`${e.placeId} | ${e.seen?.[e.placeId] ?? e.placeId}`, "Places");
+        else if (e.type === "correction") older(`${OWNER_LABEL} ${e.note}`, "", { untrusted: false, known: told.has(e.id), more: { by: "owner", corrects: e.corrects }, from: "the owner's correction, older, in the log only" });
+        else if (e.type === "commitment") older(`${e.by === "me" ? "I promised" : "They promised"} ${e.seen?.[e.personId] ?? e.personId}: ${e.what} [${e.id}] — ${endOf(promises.get(e.id))}`, "Commitments", { shown: `[${e.id}] — `, untrusted: e.by !== "me", more: fixedBy(e.id) });
       }
       for (const [place, note] of judged) older(`${place} — Judgment: ${note}`, "Places / my judgment", { untrusted: false, shown: `Judgment: ${note}` });
       return { query, matches, ...(more ? { more } : {}) };
