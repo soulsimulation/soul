@@ -22,7 +22,6 @@ permissions:
 concurrency: { group: "check-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   check:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -58,7 +57,6 @@ jobs:
           test "$(ls -A .souls)" = soul.mjs
 
   world:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -79,7 +77,6 @@ jobs:
         run: npm test
 
   walk:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -104,24 +101,7 @@ jobs:
 
   windows:
     runs-on: windows-2025
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        probe:
-          - { name: forward-new-1, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
-          - { name: forward-new-2, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
-          - { name: forward-new-3, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
-          - { name: forward-new-4, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
-          - { name: forward-new-5, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
-          - { name: forward-new-6, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
-          - { name: forward-old-1, load: "16 1", run: "bash tools/probe/arm.sh old 13 - served/forward.test.mjs" }
-          - { name: forward-old-2, load: "16 1", run: "bash tools/probe/arm.sh old 13 - served/forward.test.mjs" }
-          - { name: stall-new, load: "16 1", run: "bash tools/probe/arm.sh new 20 - src/daemon/stall.test.mjs" }
-          - { name: stall-ends, load: "", run: "bash tools/probe/stall-ends.sh" }
-          - { name: a3-new-1, load: "12 2", run: "bash tools/probe/arm.sh new 18 - src/memory/commands.test.mjs" }
-          - { name: a3-new-2, load: "12 2", run: "bash tools/probe/arm.sh new 18 - src/memory/commands.test.mjs" }
-          - { name: a3-old, load: "12 2", run: "bash tools/probe/arm.sh old 6 - src/memory/commands.test.mjs" }
+    timeout-minutes: 20
     env:
       BRAIN_MODE: fake
     steps:
@@ -136,14 +116,9 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - name: Suite ${{ matrix.probe.name }}
-        if: matrix.probe.suite
-        timeout-minutes: 17
-        run: ${{ matrix.probe.suite }}
-      - name: Probe ${{ matrix.probe.name }}
-        if: matrix.probe.run
-        timeout-minutes: 25
-        shell: bash
-        run: |
-          if [ -n "${{ matrix.probe.load }}" ]; then node tools/probe/load.mjs ${{ matrix.probe.load }} & fi
-          ${{ matrix.probe.run }}
+      - name: The seat's privacy on Windows (souls#6347)
+        timeout-minutes: 3
+        run: node tools/test.mjs src/home/seat-private.test.mjs
+      - name: Tests that start no world program
+        timeout-minutes: 8
+        run: npm run check
