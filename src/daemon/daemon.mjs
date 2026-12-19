@@ -215,6 +215,7 @@ import { F_SEAT_COURSES, keepTimers, waitTry, withChanges } from '../check/chang
 import { stateNeedsOnly } from '../check/state-fix.mjs';
 import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
 import { feederFor } from '../memory/feeder.mjs';
+import { NEAR_METRES } from '../soul/memory.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
@@ -232,6 +233,7 @@ import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } fro
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { answerParts, holderOf, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
+import { makeAppender } from './appender.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
@@ -272,7 +274,12 @@ const rt = runtimeOf(home, soul);
 // Set by `stop` once its last write is done: nothing writes into the Soul's home after it, so `stop`'s answer means
 // the home can be removed at once (`souls retire`, a test's teardown). Every writer below checks it.
 let ended = false;
-const logLine = makeLog(rt.log); // capped, one older file, a repeated line counted (souls#6351)
+// soulsimulation/soulsimulation#8723: the log's and the trace's lines are appended by a thread of their own, so a slow
+// disk never holds the beat; an answer goes out once the lines logged before it are written (the server, below).
+const appender = makeAppender();
+/** Answers waiting for their lines to be written, then sent: a stop sends them before the process ends. */
+const sending = new Set();
+const logLine = makeLog(rt.log, { appender }); // capped, one older file, a repeated line counted (souls#6351)
 const log = (line) => ended || logLine(line);
 // soulsimulation/soulsimulation#8391: where the loop is held, by section (`status`'s `busy`).
 const busy = makeBusy({ log });
@@ -730,7 +737,7 @@ const SLOW_QUIET = 60_000;
 // A frame heard within this of a sync's start was on its way before an answer could be late, as on any link: it shows
 // the socket was alive when it asked, not that frames still arrive ahead of a late answer (`awaitAnswer`).
 const IN_FLIGHT = 1_000;
-const traceFile = openTrace(rt.dir);
+const traceFile = openTrace(rt.dir, { appender });
 const trace = { ...traceFile, write: (record) => ended || traceFile.write(record) };
 // A creator's recent commands, refused or not (`souls-god trace`): kept on disk beside the state, so a restart keeps them.
 const creatorTrace = seat.grant.actor === 'creator' ? openCreatorTrace(rt.dir) : null;
@@ -1530,7 +1537,7 @@ function onItem(bytes) {
 function rememberLine(e) {
   if (!e.words) return;
   heardWords.set('words', e.words).set('name', shown.get(e.from)?.name || e.from);
-  remember([{ sequence: e.sequence, at: e.at, actor: e.from, events: [{ name: SAID, fields: { 1: 'words', 2: 'name' } }] }]);
+  remember([{ sequence: e.sequence, at: e.at, actor: e.from, events: [{ name: SAID, fields: { 1: 'words', 2: 'name' } }] }], { named: true });
   heardWords.clear();
 }
 
@@ -1561,17 +1568,35 @@ function fire(event) {
 /** R14's feeder, opened on first use; a memory that cannot be written is logged and never stops the daemon. */
 let feeder = null;
 const heardWords = new Map(); // a heard utterance's words, by the reference the feeder is given
-function remember(entries) {
+function memoryFeeder() {
+  // The world names this Soul by its body's id (status's `body`) as often as by its grant's; a thing's name is the copy's.
+  return feeder ??= feederFor(home, soul, {
+    world: seat.world, name: givenName(), textOf: (ref) => heardWords.get(ref) ?? null, mine: (id) => mineIn(rowsOf(copy)).includes(id),
+    placeOf: (id) => { const r = namedRows(rowsOf(copy)).get(id); return r ? r.page ?? r.name ?? null : null; },
+  });
+}
+/** `named`: the entries hold a line someone said, so this Soul's name, which says whom it was for, is read as it is now. */
+function remember(entries, { named = false } = {}) {
   if (ended) return;
   try {
-    // The world names this Soul by its body's id (status's `body`) as often as by its grant's; a thing's name is the copy's.
-    feeder ??= feederFor(home, soul, {
-      world: seat.world, textOf: (ref) => heardWords.get(ref) ?? null, mine: (id) => mineIn(rowsOf(copy)).includes(id),
-      placeOf: (id) => { const r = namedRows(rowsOf(copy)).get(id); return r ? r.page ?? r.name ?? null : null; },
-    });
-    feeder.feed(entries);
+    const f = memoryFeeder();
+    if (named) f.memory.called(givenName());
+    f.feed(entries);
   } catch (e) {
     log(`memory not written: ${String(e.message ?? e).slice(0, 200)}`);
+  }
+}
+/** soulsimulation/soulsimulation#8730: what this Soul remembers that bears on here and now (soul/brief.mjs), for the turn
+ *  `look` starts: `{ memory }`, a field of its own, at most BRIEF_BYTES; `{}` with nothing to remember. A memory that
+ *  cannot be read, or that another process is writing just now, never fails or holds up a look: the field says so. */
+const MEMORY_UNREAD = 'What you remember could not be read this time.';
+function remembered(rows, metres) {
+  try {
+    const memory = memoryFeeder().brief({ near: soulsAround(rows, metres).filter((s) => s.m <= NEAR_METRES).map((s) => s.id) });
+    return memory ? { memory } : {};
+  } catch (e) {
+    log(`memory not read: ${String(e.message ?? e).slice(0, 200)}`);
+    return { memory: MEMORY_UNREAD };
   }
 }
 
@@ -2595,7 +2620,7 @@ async function answer(req, conn = null) {
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.
       const away = (arrive(), arrival());
       if (away) b.not_in_world = away.say;
-      return b;
+      return { ...b, ...remembered(rows, mn.metres) };
     }, { age: await readAge(req) });
     case 'find': {
       const limit = findLimit(req.limit);
@@ -3031,7 +3056,7 @@ async function answer(req, conn = null) {
       return { ok: true, real, worldUs: worldNow(clock, real * 1000), clock, body: [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id ?? null };
     }
     case 'read': return { ok: true, events: events.splice(0) };
-    case 'stats': return stats(trace.read(), { transcript: transcriptOf(home) });
+    case 'stats': await appender.flushed(); return stats(trace.read(), { transcript: transcriptOf(home) });
     // soulsimulation/soulsimulation#8391: answered once written, as `rule` lists them from daemon.json
     case 'reflex': { const out = reflexes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
     case 'wake': { const out = wakes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
@@ -3293,7 +3318,16 @@ const server = createServer((c) => {
           if (op !== 'stats' && !check && !polled) { trace.write({ k: 'cmd', op, bytes: Buffer.byteLength(said), ms, ...(asked?.part === true ? { part: true } : {}), ...(code ? { code } : {}) }); seenCommand(op, asked, said, ms, code); }
           if (creatorTrace && asked && !UNTRACED.has(asked.op)) creatorTrace.add(rowOf(asked, out));
           if (op === 'stop') stop(c, said, asked?.quit === true);
-          else if (!c.destroyed) c.write(said);
+          else {
+            // soulsimulation/soulsimulation#8723: once the lines logged and traced before it are written, so a reader of
+            // daemon.log or trace.jsonl after an answer finds them. The loop is free meanwhile; only this answer waits.
+            const written = appender.flushed();
+            if (!written) { if (!c.destroyed) c.write(said); } else {
+              const send = written.then(() => new Promise((ok) => { if (c.destroyed) ok(); else c.write(said, () => ok()); }));
+              sending.add(send);
+              send.finally(() => sending.delete(send));
+            }
+          }
         });
     }
   });
@@ -3721,12 +3755,18 @@ function stop(c, said, quit = false) {
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save
     try { saveDone({ tries: saver.stopSync(stateJson()), error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
+    // #8723: what the log and trace still hold, written in order while the lock is still held, so a daemon started
+    // next never writes or trims the same files beside this one's last lines.
+    appender.stopSync();
     releaseLock();
     ended = true;
   }
-  if (!c || c.destroyed) process.exit(0);
-  setTimeout(() => process.exit(0), 1000).unref(); // a caller gone before its answer is not waited for
-  c.end(said, () => process.exit(0));
+  // #8723: answers made before the stop and waiting for their lines (`sending`) go out first; a caller gone before its
+  // answer is not waited for.
+  setTimeout(() => process.exit(0), 1000).unref();
+  const sent = Promise.allSettled([...sending]);
+  if (!c || c.destroyed) sent.then(() => process.exit(0));
+  else sent.then(() => c.end(said, () => process.exit(0)));
 }
 // --- The files beside this one: their names given once (bind) -------------------------------------------------------
 // The values the files below change or read as they are now (their `bind`).

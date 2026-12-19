@@ -5,6 +5,7 @@
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
 import { createHash } from "node:crypto";
+import { saysName } from "./says-name.mjs";
 
 const BELIEFS = 8, WHAT_BYTES = 60, LINE_BYTES = 200, NAME_BYTES = 100, ONCE_BYTES = 2048, RECORD_BYTES = 8192, OPEN_MAX = 8, CLAIMS_SHOWN = 4;
 /** A record bounds itself: fewer rows of each list until the file fits. */
@@ -16,11 +17,9 @@ const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : undefined);
 
 /** Words that ask the listener to come or join: an invitation, as a world's text can be read without a model. */
 export const INVITING = /\b(?:come|join|see you|invit\w*|would you like|do you want|want to|let'?s|you should|(?:is|are) welcome)\b/i;
-/** A line said to this Soul: it names them (their first name, as a word). A private conversation is always to them. */
-export function addressed(text, name) {
-  const first = String(name ?? "").trim().split(/[\s,]+/)[0];
-  return first.length >= 2 && new RegExp(`(?<![\\p{L}\\p{N}])${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(String(text ?? ""));
-}
+/** A line said to this Soul: it says its whole name, by the rule that wakes it (says-name.mjs). A private conversation is always to them. */
+export const addressed = (text, name) => saysName(text, name);
+const firstOf = (name) => String(name ?? "").trim().split(/[\s,]+/)[0].toLowerCase();
 /** The lines worth keeping of what someone said: each line once, those said to this Soul first, then questions and
  *  invitations, then the newest. */
 function quotes(words, n) {
@@ -94,6 +93,9 @@ export function createPeople({ world = null, me = null } = {}) {
       }
       case "commitment": { const row = mine(e, e.personId); row?.commitments.set(e.id, { id: e.id, at: e.at, seq, by: e.by, what: e.what, kept: null }); break; }
       case "commitment.kept": { const c = mine(e, e.personId)?.commitments.get(e.commitmentId); if (c) c.kept = { at: e.at, evidence: e.evidence }; break; }
+      // soulsimulation/soulsimulation#8651: the owner's correction of a promise stands beside it, in the person's record and the
+      // brief, as the digest shows it (#8650). The promise itself is not rewritten.
+      case "correction": for (const row of rows.values()) for (const ref of e.corrects) { const c = row.commitments.get(ref); if (c) { c.corrected = e.note; dirty.add(groupOf(row)); } } break;
     }
   }
   const open = (row) => [...row.commitments.values()].filter((c) => !c.kept);
@@ -106,7 +108,7 @@ export function createPeople({ world = null, me = null } = {}) {
     const beliefs = [...row.beliefs.filter((b) => b.mine).reduce((m, b) => { const n = (m.get(b.text)?.n ?? 0) + 1; m.delete(b.text); return m.set(b.text, { ...b, n }); }, new Map()).values()], said = row.beliefs.filter((b) => !b.mine), commitments = [...open(row).slice(-OPEN_MAX), ...[...row.commitments.values()].filter((c) => c.kept).slice(-keep)], what = keep > 2 ? LINE_BYTES : WHAT_BYTES;
     return [
       // First, and every open one: it is what a mind has to be able to name, whatever a world has said since.
-      ...list("Commitments", commitments.map((c) => `- ${promised(c)}: ${short(md(c.what), what)} [${md(c.id)}]${c.kept ? ` — kept, ${md(c.kept.evidence)}` : " — open"}`)),
+      ...list("Commitments", commitments.map((c) => `- ${promised(c)}: ${short(md(c.what), what)} [${md(c.id)}]${c.kept ? ` — kept, ${md(c.kept.evidence)}` : " — open"}${c.corrected ? `; owner's correction: ${short(md(c.corrected), what)}` : ""}`)),
       ...list("What I believe", last(beliefs, Math.min(keep, BELIEFS)).map((b) => `- ${short(md(b.text))} — my judgment${b.n > 1 ? `, noted ${b.n} times` : ""}`)),
       ...list("First met — place as a world named it, UNTRUSTED", row.first ? [`- ${place(row.first)}`] : []),
       ...list("Last contact — place as a world named it, UNTRUSTED", row.last ? [`- ${place(row.last)}`] : []),
@@ -153,13 +155,21 @@ export function createPeople({ world = null, me = null } = {}) {
       const row = rows.get(local(id));
       if (!row) return null;
       const c = open(row).at(-1), said = row.claims ? rows.get(row.claims) : null;
-      return { name: row.name, met: row.met, last: row.last ? { world: row.last.world, worldDay: row.last.worldDay, place: row.last.place } : null, note: row.beliefs.filter((b) => b.mine).at(-1)?.text ?? null, open: c ? `${promised(c)}: ${c.what}` : null, claimed: said?.name ?? null };
+      return { name: row.name, met: row.met, last: row.last ? { world: row.last.world, worldDay: row.last.worldDay, place: row.last.place } : null, note: row.beliefs.filter((b) => b.mine).at(-1)?.text ?? null, open: c ? { id: c.id, by: c.by, what: c.what, corrected: c.corrected ?? null } : null, claimed: said?.name ?? null };
     },
     /** Every open promise, whoever is near. Oldest first: they have waited longest. */
-    promises() { return [...rows.values()].flatMap((row) => open(row).map((c) => ({ id: c.id, with: row.name, by: c.by, what: c.what, seq: c.seq }))).sort((a, b) => a.seq - b.seq).slice(0, OPEN_MAX); },
+    promises() { return [...rows.values()].flatMap((row) => open(row).map((c) => ({ id: c.id, with: row.name, by: c.by, what: c.what, seq: c.seq, ...(c.corrected ? { corrected: c.corrected } : {}) }))).sort((a, b) => a.seq - b.seq).slice(0, OPEN_MAX); },
     commitment(id) { for (const row of rows.values()) if (row.commitments.has(id)) return { row, ...row.commitments.get(id) }; return null; },
-    /** Souls of this world met here whose first name the text says, as a word: who a line of this Soul's was for. */
-    named: (text) => [...rows.values()].filter((r) => r.world === world && r.met > 0 && addressed(text, r.name)).map((r) => r.id).slice(0, 16),
+    /** Souls of this world met here whose first name the text says, as a word: who a line of this Soul's was for. Where two of
+     *  them share that first name (soulsimulation/soulsimulation#8651), the line was for the one whose whole name it says, and
+     *  for neither when it says only the first: it is never put on the record of someone it may not have been for. */
+    named(text) {
+      const near = [...rows.values()].filter((r) => r.world === world && r.met > 0 && firstOf(r.name).length >= 2 && saysName(text, firstOf(r.name))), whole = (r) => r.name.trim().toLowerCase().replace(/\s+/g, " ");
+      return near.filter((r) => {
+        const same = near.filter((o) => o !== r && firstOf(o.name) === firstOf(r.name));
+        return !same.length || (saysName(text, r.name) && !same.some((o) => whole(o) === whole(r) || (whole(o).startsWith(`${whole(r)} `) && saysName(text, o.name))));
+      }).map((r) => r.id).slice(0, 16);
+    },
     /** Who has spoken in a conversation here. */
     conversation: (id) => [...(conversations.get(local(id))?.keys() ?? [])],
     /** The id that proves this promise kept, or null: since it was made, their own turn, or for a promise of mine a shared act. */

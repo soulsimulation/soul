@@ -63,7 +63,7 @@ test('a promise to a known person stays one promise across fresh processes and d
     assert.equal(found.length, 1, JSON.stringify(morning.search));
     assert.equal(found[0].id, MAYA);
     assert.ok(found[0].text.includes(`[${ID}]`) && found[0].text.endsWith('— open'), found[0].text);
-    assert.ok(morning.brief.includes(`[${ID}] I promised "Maya": Bring her the atlas.`), morning.brief);
+    assert.ok(morning.brief.includes(`[${ID}] I promised "Maya": "Bring her the atlas."`), morning.brief);
     assert.deepEqual(morning.day.promises.map((p) => [p.id, p.by, p.person, p.what, p.at, p.kept]), [[ID, 'me', 'Maya', 'Bring her the atlas.', DAY1, null]]);
     const day1 = morning.day.days.find((d) => d.day === '2026-11-02').entries.find((e) => e.text === 'Promised Maya: Bring her the atlas.');
     assert.deepEqual(day1?.refs, [ID]);
