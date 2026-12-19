@@ -1,11 +1,23 @@
-// repeat.mjs <minutes> <test file> [name pattern]: the file again and again (at most 20 times); each failure's own words
+// repeat.mjs <minutes> <name pattern or -> <files, or folders ending in />...: again and again, at most 20 times; failures in their own words
 import { spawnSync } from 'node:child_process';
-const [minutes, file, pattern] = process.argv.slice(2), until = Date.now() + Number(minutes) * 60000; let pass = 0, fail = 0;
+const [minutes, pattern, ...named] = process.argv.slice(2), until = Date.now() + Number(minutes) * 60000;
+const run = (args, env = {}) => spawnSync(process.execPath, ['tools/test.mjs', ...args], { encoding: 'utf8', maxBuffer: 256 << 20, env: { ...process.env, ...env } });
+const all = run(['--no-world', '--list']).stdout.split(/\r?\n/).filter((l) => l.startsWith('run ')).map((l) => l.slice(6).trim());
+const files = named.flatMap((n) => (n.endsWith('/') ? all.filter((f) => f.startsWith(n)) : [n]));
+console.log(`${files.length} files`);
+let pass = 0, fail = 0; const failed = {};
 while (Date.now() < until && pass + fail < 20) {
-  const t0 = Date.now(), r = spawnSync(process.execPath, ['tools/test.mjs', ...(pattern ? [] : []), file], { encoding: 'utf8', maxBuffer: 64 << 20, env: { ...process.env, ...(pattern ? { NODE_OPTIONS: `--test-name-pattern=${pattern}` } : {}) } });
+  const t0 = Date.now(), r = run(files, { R19_REPORT: '1', ...(pattern === '-' ? {} : { NODE_OPTIONS: `--test-name-pattern=${pattern}` }) });
   if (r.status) fail++; else pass++;
   console.log(`run ${pass + fail}: exit ${r.status} in ${Date.now() - t0} ms`);
-  for (const l of r.stdout.split('\n')) if (/PROBE ask/.test(l)) console.log(l);
-  if (r.status) console.log(r.stdout.slice(-14000), r.stderr.slice(-1500));
+  let show = 0, block = false;
+  for (const l of r.stdout.split(/\r?\n/)) {
+    const bad = /^\s*(not ok \d+ - |✖ )(.*)/.exec(l);
+    if (bad) { failed[bad[2]] = (failed[bad[2]] ?? 0) + 1; show = 24; }
+    if (/PROBE SILENT/.test(l)) block = true;
+    if (show-- > 0 || block || /PROBE (ask|start)|A3 in-process/.test(l)) console.log(l.slice(0, 3000));
+    if (/PROBE END/.test(l)) block = false;
+  }
+  if (r.status && !r.stdout.includes('not ok')) console.log(r.stderr.slice(-1500));
 }
-console.log(`${file}: ${pass} pass, ${fail} fail`);
+console.log(`TOTAL ${named.join(' ')} ${pattern}: ${pass} pass, ${fail} fail ${JSON.stringify(failed)}`);

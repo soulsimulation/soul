@@ -109,16 +109,16 @@ jobs:
       fail-fast: false
       matrix:
         probe:
-          - { name: start-quiet, load: "", run: "node tools/probe/start.mjs 6 1 stub" }
-          - { name: start-load, load: "2 1", run: "node tools/probe/start.mjs 7 4 stub" }
-          - { name: start-load-2, load: "4 2", run: "node tools/probe/start.mjs 7 4 stub" }
-          - { name: start-plain, load: "2 1", run: "node tools/probe/start.mjs 7 4 plain" }
-          - { name: stall-test, load: "2 1", run: "node tools/probe/repeat.mjs 8 src/daemon/stall.test.mjs" }
-          - { name: forward-load, load: "2 1", run: "node tools/probe/repeat.mjs 9 served/forward.test.mjs D1" }
-          - { name: forward-load-2, load: "4 2", run: "node tools/probe/repeat.mjs 9 served/forward.test.mjs D1" }
-          - { name: forward-disk, load: "0 4", run: "node tools/probe/repeat.mjs 9 served/forward.test.mjs D1" }
-          - { name: a3-quiet, load: "", run: "node tools/probe/a3.mjs 90" }
-          - { name: a3-load, load: "4 1", run: "node tools/probe/a3.mjs 120" }
+          - { name: a3-old-heavy, load: "12 2", run: "bash tools/probe/a3-arms.sh old 7" }
+          - { name: a3-new-heavy, load: "12 2", run: "bash tools/probe/a3-arms.sh new 9" }
+          - { name: a3-slow3-heavy, load: "12 2", run: "bash tools/probe/a3-arms.sh slow3 7" }
+          - { name: a3-quiet, load: "", run: "bash tools/probe/a3-arms.sh new 2 && bash tools/probe/a3-arms.sh slow2 2 && bash tools/probe/a3-arms.sh slow3 2" }
+          - { name: forward-cpu, load: "12 2", run: "node tools/probe/repeat.mjs 8 D1 served/forward.test.mjs" }
+          - { name: forward-cpu-2, load: "24 1", run: "node tools/probe/repeat.mjs 8 D1 served/forward.test.mjs" }
+          - { name: served-suite, load: "4 1", run: "node tools/probe/repeat.mjs 8 - served/" }
+          - { name: daemon-suite, load: "4 2", run: "node tools/probe/repeat.mjs 8 - src/daemon/" }
+          - { name: daemon-suite-2, load: "12 2", run: "node tools/probe/repeat.mjs 8 - src/daemon/" }
+          - { name: stall-cpu, load: "16 2", run: "node tools/probe/repeat.mjs 9 - src/daemon/stall.test.mjs" }
     env:
       BRAIN_MODE: fake
     steps:
@@ -134,7 +134,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - name: Probe ${{ matrix.probe.name }}
-        timeout-minutes: 12
+        timeout-minutes: 15
         shell: bash
         run: |
           if [ -n "${{ matrix.probe.load }}" ]; then node tools/probe/load.mjs ${{ matrix.probe.load }} & fi

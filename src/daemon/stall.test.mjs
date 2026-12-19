@@ -50,13 +50,15 @@ async function start(name) {
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { local: { url: 'http://127.0.0.1/', gateway: 'ws://127.0.0.1:1/v2/ws' } } }));
   writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { local: { token: `soul-${'5f'.repeat(16)}-2.${randomBytes(32).toString('hex')}` } } } }), { mode: 0o600 });
   const rt = runtimeOf(home, SOUL), out = openSync(rt.log, 'a', 0o600);
-  const child = spawn(process.execPath, ['--import', STUB, DAEMON, '--home', home, '--soul', SOUL, '--pkg', PKG],
-    { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', SLOW_FSYNC_MS: String(SLOW_MS), SLOW_FSYNC_HOLDS: holdsOf(name) } });
+  const child = spawn(process.execPath, ['--import', STUB, '--import', new URL('../../tools/probe/marks.mjs', import.meta.url).href, DAEMON, '--home', home, '--soul', SOUL, '--pkg', PKG],
+    { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', SLOW_FSYNC_MS: String(SLOW_MS), SLOW_FSYNC_HOLDS: holdsOf(name), PROBE_MARKS: join(dir, name, 'marks') } });
+  const t0 = Date.now(), errs = {}; let ended = 'still running'; child.on('exit', (c, sig) => { ended = `exit ${c} ${sig} at ${Date.now() - t0} ms`; }); // PROBE (temporary)
   closeSync(out);
   running.push(rt);
   for (const until = Date.now() + 60_000; ;) {
-    const s = await request(rt.socket, { op: 'status' }, 10_000).catch(() => null);
-    if (s?.ok) return rt;
+    const s = await request(rt.socket, { op: 'status' }, 10_000).catch((e) => { errs[e.code] = (errs[e.code] ?? 0) + 1; return null; });
+    if (s?.ok) { console.log(`PROBE start ${name} ${Date.now() - t0} ms ${JSON.stringify(errs)}`); return rt; }
+    if (Date.now() >= until) console.log(`PROBE SILENT start ${name}: ${ended}; pid ${child.pid}; errs ${JSON.stringify(errs)}\nmarks\n${existsSync(join(dir, name, 'marks')) ? readFileSync(join(dir, name, 'marks'), 'utf8') : 'none'}\nPROBE END`);
     assert.ok(Date.now() < until, `the daemon answers its status within 60 s: ${existsSync(rt.log) ? readFileSync(rt.log, 'utf8').slice(-800) : ''}`);
     await new Promise((ok) => setTimeout(ok, 100));
   }
