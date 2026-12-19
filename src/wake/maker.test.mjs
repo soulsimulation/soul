@@ -14,7 +14,8 @@ import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { automationOf } from '../home/dashboard-data.mjs';
 import { automationView } from '../home/automation.mjs';
 import { runtimeOf } from '../home/home.mjs';
-import { Wakes } from './wake.mjs';
+import { wakeLine } from '../daemon/stream-lines.mjs';
+import { QUEUE_MOST, Wakes } from './wake.mjs';
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url)), CLI = at('../cli/souls.mjs'), SOUL = 's_maker';
 const AWAY = { SOULS_AWAY_TURN_ID: 't1', SOULS_AWAY_GENERATION: 'g1' };
@@ -79,4 +80,28 @@ test('a rule made before rules said whose they are still wakes, and a wake says 
   w.op({ do: 'add', rule: { when: { event: 'test:old' }, why: 'theirs' } }, 1000);
   assert.equal(w.onEvent({ name: 'test:old', actor: null, fields: {} }, 2000), true);
   assert.deepEqual(w.queue.map((q) => [q.rule, q.intention.by]), [['w1', undefined], ['w2', 'me'], ['w3', 'owner']]);
+});
+
+test('a full queue keeps the owner\'s wakes before the Soul\'s own, the newest of each first, and says what it dropped (#8804)', () => {
+  const w = new Wakes('s_me'), away = { turnId: 't1', generation: 'g1' }, add = (event, by) => w.op({ do: 'add', rule: { when: { event }, every: '0s' }, ...(by === 'me' ? { away } : {}) }, 1000).added;
+  const event = (name, at) => w.onEvent({ name, actor: null, fields: {} }, at), own = Array.from({ length: QUEUE_MOST + 5 }, () => add('test:a', 'me')), theirs = add('test:a', 'owner');
+  event('test:a', 2000);
+  assert.deepEqual([w.queue.length, w.queue.filter((q) => q.rule === theirs).length], [QUEUE_MOST, 1], 'one event fires them all: the owner\'s still waits');
+  assert.deepEqual(w.queue.filter((q) => q.rule !== theirs).map((q) => q.rule), own.slice(6), 'and the newest of its own');
+  assert.equal(w.view(2000).discarded, 6);
+
+  const saved = new Wakes('s_me', { saved: JSON.parse(JSON.stringify(w.snapshot())) }).deliver(3000);
+  assert.equal(saved.length, QUEUE_MOST);
+  assert.equal(wakeLine(saved[0]).dropped, '6 waiting wakes were dropped, as at most 50 wait: 6 of your own rules', 'kept over a restart, and said as they are handed');
+  assert.equal(saved.filter((q) => q.dropped).length, 1);
+  assert.equal(w.deliver(3000).length, QUEUE_MOST); w.confirm();
+  event('test:a', 4000); w.queue.length = 1; assert.equal(w.deliver(5000)[0].dropped, '6 waiting wakes were dropped, as at most 50 wait: 6 of your own rules', 'each time, only what went since');
+
+  // The Soul's own never cost the owner's one, whatever they are about and whenever they came; nor a rule that does not say whose it is.
+  const q = new Wakes('s_me'), wake = (rule, at, by, priority = 'events') => q.merge([{ rule, why: rule, count: 1, at, priority, ...(by ? { intention: { by } } : {}) }]);
+  wake('theirs', 1, 'owner'); wake('unsaid', 2, null);
+  for (let k = 0; k < 60; k++) wake(`own-${k}`, 10 + k, 'me', 'people');
+  assert.ok(q.queue.some((x) => x.rule === 'theirs') && q.queue.some((x) => x.rule === 'unsaid'), q.queue.map((x) => x.rule).join());
+  for (let k = 0; k < 60; k++) wake(`owner-${k}`, 100 + k, 'owner');
+  assert.deepEqual(q.queue.map((x) => x.rule), Array.from({ length: QUEUE_MOST }, (_, k) => `owner-${k + 10}`), 'of the owner\'s, the newest');
 });

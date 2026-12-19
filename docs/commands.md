@@ -30,6 +30,12 @@ How to read a row:
 of one Soul's also carries `who` (its name); one that named none also carries `soul` (its id), and its `who` says it went
 to the home's default and how to name another.
 
+**In an away turn** (one the Soul takes while its owner is not there) what is the owner's is refused and changes nothing:
+Away and automation settings, the owner's rules, reflexes and wishes, Souls and logins, `quit`, `upgrade`, what is sent
+to the developers, and the creator's client. The code ends in `owner-only`; `src/away/owner.mjs` and the commands
+themselves say which forms, and `src/away/owner.test.mjs` lists every one. A wake handed after others were dropped, as at
+most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
+
 **The wait fields**, on a row that says so (an act waited for to its end, `cli/act-wait.mjs`): `phase`, `reason`,
 `receipt`, `holding`, `held`, `away_m`, `held_off_by`, `from_afar`, `sat_in`, `aboard`, `in_place`, `why`,
 `stillRunning`, `arrived`, `message`, `ends_by`.

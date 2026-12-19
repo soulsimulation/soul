@@ -276,7 +276,7 @@ test("the digest's word limit: every owed promise keeps its line and its newest 
   let boat = make(LUND, "Lend Mara the boat."); const net = make(PIM, "Mend the net.");
   for (let k = 1; k <= 6; k++) { h.set(at(1 + k)); all.push(long(k)); h.remember("--correct", boat, long(k)); boat = make(LUND, `Lend Mara the boat, plan ${k}.`, "--replaces", boat); }
   h.remember("--correct", net, "With the blue twine.");
-  const d = h.digest(at(1, 1), at(9)), next = d.lines.filter((l) => l.text.startsWith("Next")), line = (id) => next.find((l) => l.refs.includes(id));
+  const d = h.digest(at(7, 1), at(9)), next = d.lines.filter((l) => l.text.startsWith("Next")), line = (id) => next.find((l) => l.refs.includes(id));
   assert.ok(d.words <= 200, `${d.words}`);
   assert.deepEqual(line(net)?.corrected.map((c) => c.note), ["With the blue twine."], d.text);
   const given = line(boat).corrected.map((c) => c.note);
@@ -284,4 +284,26 @@ test("the digest's word limit: every owed promise keeps its line and its newest 
   assert.deepEqual(given, all.slice(-given.length), "the newest, oldest first");
   assert.ok(d.text.includes(`${line(boat).moreCorrected} older corrections of it: memory ${boat}.`), d.text);
   assert.deepEqual(h.find(boat).find((m) => m.text.includes("— open")).corrected.map((c) => c.note), all, "memory has every one");
+});
+
+test("older corrections take only the words the rest of the digest leaves: what the owner closed is still said (#8804)", (t) => {
+  const h = home(t), make = (who, what, ...more) => h.remember("--person", who, "--promise", what, ...more).promised;
+  let boat = make(LUND, "Lend Mara the boat."); const net = make(PIM, "Mend the net."), all = [];
+  for (let k = 1; k <= 6; k++) { all.push(`Correction ${k}: ${"keep the boat dry and near the pier ".repeat(4)}`.trim()); h.set(at(1 + k)); h.remember("--correct", boat, all.at(-1)); boat = make(LUND, `Lend the boat, plan ${k}.`, "--replaces", boat); }
+  h.remember("--correct", net, "--closed", "Pim has a new net.");
+  const d = h.digest(at(1, 1), at(9)), closed = d.lines.find((l) => l.refs.includes(net)), next = d.lines.find((l) => l.text.startsWith("Next"));
+  assert.match(closed?.text ?? "", /It is closed since, and not owed/, d.text);
+  assert.deepEqual(closed.corrected.map((c) => c.note), ["Pim has a new net."]);
+  assert.equal(next.corrected.at(-1).note, all.at(-1), "the newest of what is owed stays");
+  assert.equal(next.corrected.length + (next.moreCorrected ?? 0), all.length, "and the rest are counted");
+  assert.ok(d.words <= 200, `${d.words}`);
+});
+
+test("what the owner closed stands before the other promises when the words run out (#8804)", (t) => {
+  const h = home(t), make = (who, what) => h.remember("--person", who, "--promise", what).promised, ids = [];
+  for (let k = 1; k <= 9; k++) { h.set(at(1, k)); ids.push(make(k % 2 ? LUND : PIM, `Job ${k}: ${"carry the long planks to the pier ".repeat(3)}`.trim())); }
+  const last = ids.at(-1); h.set(at(2)); h.remember("--correct", last, "--closed", "The planks are sold.");
+  const d = h.digest(at(1, 0), at(3)), made = d.lines.filter((l) => !l.text.startsWith("Next") && l.refs.some((r) => ids.includes(r)));
+  assert.ok(made.length < ids.length, `not all fit: ${d.text}`);
+  assert.deepEqual(made.find((l) => l.refs.includes(last))?.corrected?.map((c) => c.note), ["The planks are sold."], d.text);
 });

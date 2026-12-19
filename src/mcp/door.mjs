@@ -9,7 +9,7 @@ import { DEFAULT_PKG, call, named, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { chooseCommandSoul } from '../home/commands.mjs';
 import { actingAs, tryEach, withWho } from '../home/acting.mjs';
-import { taggedRequest } from '../away/runner.mjs';
+import { ownerOnly, taggedRequest } from '../away/owner.mjs';
 import { helpFor } from '../help/pages.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, riseFirst } from '../cli/act-wait.mjs';
 import { local, nextCommand, pendingOffers, requestOf } from '../cli/souls.mjs';
@@ -36,6 +36,8 @@ export async function runFast(argv, opts) {
   return r;
 }
 async function answered(argv, { home, env = process.env, slow, signal = null }) {
+  const theirs = ownerOnly(argv, env); // soulsimulation/soulsimulation#8804, as the command line
+  if (theirs) return { fast: true, answer: theirs };
   if (argv[0] === 'next') {
     const lines = [];
     const code = await nextCommand(home, argv.slice(1), null, { write: (text) => lines.push(...text.split('\n').filter(Boolean).map((l) => JSON.parse(l))), signal });

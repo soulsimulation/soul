@@ -4,6 +4,7 @@
 // quiet hours. These are the owner's own wake turns on the owner's own agent login; no world's model budget is touched.
 import { OWNER_DAY, OWNER_HOUR } from './budget.mjs';
 import { readState, writeState, withControl } from './state.mjs';
+import { awayRefusal, unattended } from './owner.mjs';
 import { soulsWithTokens } from '../home/home.mjs';
 
 export const TURN_MINUTES = 20, TURN_MOST = 60, COST_MOST = 1_000_000_000;
@@ -29,7 +30,7 @@ const USAGE = 'away budget <per hour> <per day> | away budget default | away cos
 /** `away budget|quiet|limit|model|skip ...`: one setting changed, kept across away off and on. */
 export async function settingsCommand(sub, args, { home, souls, env = process.env }) {
   // Only the owner tunes Away: an unattended turn can never raise its own budget or lift its quiet hours.
-  if (env.SOULS_AWAY_TURN_ID || env.SOULS_AWAY_GENERATION) return refuse('away-owner-only', 'Away settings are the owner\'s; an away turn cannot change them.');
+  if (unattended(env)) return awayRefusal();
   const rest = [...args], take = (flag) => { const k = rest.indexOf(flag); if (k < 0) return undefined; const v = rest[k + 1]; rest.splice(k, 2); return v; };
   const soul = take('--soul'), harnessNamed = take('--harness');
   let change;

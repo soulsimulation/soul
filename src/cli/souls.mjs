@@ -276,7 +276,7 @@ import { skillOffer } from '../home/stub.mjs';
 import { offerOnce, sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { harnessOf } from '../help/harness.mjs';
 import { awayCommand, awayServesOthers } from '../away/away.mjs';
-import { taggedRequest } from '../away/runner.mjs';
+import { ownerOnly, taggedRequest } from '../away/owner.mjs';
 import { holdPresence } from '../away/presence.mjs';
 import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
@@ -1007,6 +1007,9 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       process.argv = [...process.argv.slice(0, 2), ...leadingSoul(process.argv.slice(2), listSouls(home))];
     } catch { /* no home to read: the words stay as they came */ }
   }
+  // soulsimulation/soulsimulation#8804: before anything is read or asked, what is the owner's is refused to an away turn.
+  const theirs = ownerOnly(process.argv.slice(2));
+  if (theirs) { out(theirs); process.exit(1); }
   const asked = requestOf(process.argv.slice(2)), { req, soul: named, refused, detail } = asked;
   // K32 (#6083): a help page prints as text (`help safety` is the page a world serves at /safety.md, from the same file);
   // souls#6426: `help skill` prints this home's core.

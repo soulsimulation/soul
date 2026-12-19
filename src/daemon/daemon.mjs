@@ -2423,7 +2423,7 @@ async function bellOp(req) {
 async function answer(req, conn = null) {
   if (req.away) {
     awayControl.authorize(req.away);
-    if (req.op === 'presence' || req.op === 'bell' || (req.op === 'away' && !['snapshot', 'confirm', 'release'].includes(req.do)))
+    if (['presence', 'bell', 'stop', 'stream-stop', 'stream', 'next'].includes(req.op) || (req.op === 'away' && !['snapshot', 'confirm', 'release'].includes(req.do)))
       throw Object.assign(new Error('Unattended turns cannot take owner authority.'), { code: 'away-owner-only' });
   }
   if (req.op === 'away') {
@@ -3326,7 +3326,7 @@ const server = createServer((c) => {
           const ms = Math.round(performance.now() - askedAt), code = out?.ok === false && typeof out.code === 'string' ? out.code.slice(0, 60) : null;
           if (op !== 'stats' && !check && !polled) { trace.write({ k: 'cmd', op, bytes: Buffer.byteLength(said), ms, ...(asked?.part === true ? { part: true } : {}), ...(code ? { code } : {}) }); seenCommand(op, asked, said, ms, code); }
           if (creatorTrace && asked && !UNTRACED.has(asked.op)) creatorTrace.add(rowOf(asked, out));
-          if (op === 'stop') stop(c, said, asked?.quit === true);
+          if (op === 'stop' && !asked?.away) stop(c, said, asked?.quit === true); // #8804: an away turn's is refused
           else {
             // soulsimulation/soulsimulation#8723: once the lines logged and traced before it are written, so a reader of
             // daemon.log or trace.jsonl after an answer finds them. The loop is free meanwhile; only this answer waits.
@@ -3667,7 +3667,7 @@ function filterWakes(now) {
     if (!filterChanged(r, a)) continue;
     fired = true;
     wakes.fire(r, { rule: r.id, why: r.why ?? 'what a filter finds changed', count: 1, at: now, filter: { found: a.names, count: a.ids.length },
-      intention: { words: r.why, setAt: r.setAt }, priority: 'events' }, now);
+      intention: { words: r.why, setAt: r.setAt, ...(ruleMaker(r) ? { by: r.by } : {}) }, priority: 'events' }, now);
   }
   filterSeen = copyAt();
   saveWakesIfChanged();
