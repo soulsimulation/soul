@@ -136,12 +136,6 @@ export class BuildWaits {
       || (now - t.at < CALL_AGAIN_MS && t.cause === cause && (t.part === null || part === null || t.part === part))));
   }
 
-  /** When these are to be read again with no change to the copy: a wait that is gone is over, or one kept quiet may call. Infinity for never. */
-  due(now) {
-    const at = [...this.now].flatMap(([id, w]) => [...(w.gone === null ? [] : [w.gone + GONE_MS]), ...this.told.filter((t) => t.build === id).flatMap((t) => [t.at + CALL_EVERY_MS, t.at + CALL_AGAIN_MS])]);
-    return Math.min(Infinity, ...at.filter((t) => t > now));
-  }
-
   /** What a restart needs: the calls of the last ten minutes, so that nothing is told twice. */
   kept(now) {
     this.told = this.told.filter((t) => now >= t.at && now - t.at < CALL_AGAIN_MS).slice(-64);

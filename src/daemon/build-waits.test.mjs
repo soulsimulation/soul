@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -111,7 +112,6 @@ test('the same cause at the same part calls again after ten minutes; at another 
   assert.deepEqual(c.next(), ['unnamed']);
   c.over();
   assert.deepEqual([c.see(still, 1, 9 * 60).next(), c.events.at(-1)], [[], 'waiting'], 'nine minutes: news, and no turn');
-  assert.equal(c.waits.due(c.now), 1_000_000 + 600_000, 'a wait kept quiet is read again when it may call');
   assert.deepEqual(c.see(still, 1, 2 * 60).next(), ['unnamed'], 'eleven minutes, in the wait that goes on');
   assert.deepEqual(c.over().see(still, 2, 60).next(), ['unnamed'], 'another part: another thing in the way');
   assert.deepEqual([c.over().see(still, 1, 60).next(), c.over().see(still).next()], [[], []], 'a part that is not known is not known to be another');
@@ -122,10 +122,8 @@ test('a wait that flickers for a minute, as #8717 saw, is one begin, one end and
   const c = client(), turns = [];
   for (let k = 0; k < 80; k++) for (const wait of [still, still, null]) { c.see(wait, wait ? 1 : undefined, 0.25); turns.push(...c.next()); }
   assert.deepEqual([c.events, turns], [['waiting'], ['unnamed']]);
-  assert.deepEqual([c.waits.due(c.now), c.waits.due(c.now + 1000)], [1_000_250 + 60_000, c.now + 5000], 'read again a minute after the call, and when it is over');
   c.see(null, undefined, 4); assert.deepEqual(c.events, ['waiting']);
   c.see(null, undefined, 1); assert.deepEqual(c.events, ['waiting', 'going-on']);
-  assert.equal(c.waits.due(c.now), Infinity);
   c.see(still, 2).see(null).see(still, 2, 6); assert.deepEqual(c.events.slice(2), ['waiting', 'going-on', 'waiting'], 'gone for 6 s, and only read again when it is back');
 });
 
@@ -300,6 +298,12 @@ test('the real client: look and events carry the reason while the build waits, a
   // a plain stream that waits already is woken by time alone, in the same wait, and what it is given has called
   assert.deepEqual([(await told()).map((e) => e.what), await next(), await stream(20), await next(), await stream()], [['waiting'], [], [CRATE], [], []]);
   await over(); await later(61_000);
+  // a stream whose reader is gone before the line came has told nobody: the next reader is given it
+  const dead = createConnection(rt.socket);
+  await new Promise((ok, no) => dead.once('connect', ok).once('error', no));
+  dead.write(JSON.stringify({ op: 'stream', stream: 'three', since: 0, kinds: ['member'], turns: true, seconds: 20 }) + '\n');
+  await until('it listens', async () => (await ask({ op: 'status' })).listener?.streams === 1);
+  dead.destroy();
   await gives('a wait after it', rest, (l) => l[1]?.includes('at rest'));
   roots.away = true; roots.cut();
   assert.deepEqual(await next(), [], 'the connection lost: whether it waits still, the client cannot say');
