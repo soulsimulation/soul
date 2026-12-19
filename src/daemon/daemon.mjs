@@ -247,7 +247,7 @@ import { calendar, bind as bindCalendar, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
-import { bodyIn, heardTo, intentBehind, intentOf, saidTo, toldOf } from './said-to.mjs';
+import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
@@ -1427,7 +1427,7 @@ function connect() {
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
       note(answered);
       keyAnswered(answered);
-      if (a !== '-' && saidToThem.waits(Number(a))) saidToThem.answered(Number(a), intentOf(decode(bytes)));
+      if (a !== '-' && saidToThem.waits(Number(a))) saidToThem.answered(Number(a), intentOf(decode(bytes)), Number(c) === 2 ? answered : null);
       if (a !== '-') editsWaiting.get(Number(a))?.(answered);
     } catch (e) {
       log(`frame refused: ${String(e.message ?? e).slice(0, 200)}`);
@@ -2999,7 +2999,10 @@ async function answer(req, conn = null) {
       // souls#8059: a gesture with no --to is made to whoever is near, after the words, as its own intent
       const gesture = t && !t.to ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, basis }).sequence } : null;
       // whether they heard it, once the world says (`said-to.mjs`); an older world does not, and the answer is as it was
-      if (told) Object.assign(toward, toldOf(await told, toward.id));
+      const heard = told ? await told : null;
+      // soulsimulation#8747: refused inside the wait: the world's refusal and the next step, not only `sent`
+      if (heard?.refused) return closing({ sequence, sent, verb: f.verb, basis: sequenceOf(basis), to: toward, ...refusedSay(heard.refused, toward.name) }, null, { now: true });
+      if (told) Object.assign(toward, toldOf(heard, toward.id));
       return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}), ...(gesture ? { gesture } : {}), ...(words !== f.words ? { said: words } : {}) }, null, { now: true });
     }
     case 'inspect': return inspect(req);
