@@ -315,6 +315,18 @@ export const F_GOAL = 148;
 const F_MEMBER_ACTIVITY = 158;
 /** A crew activity's field (#5412, T3b of #5269): the load its goal names before the crew holds one, `[load id]`. */
 export const F_LOAD = 149;
+/** A joined build's field (sim `activity::F_MEMBER_WAIT`, soulsimulation/soulsimulation#8717): why its work waits now; an empty map once it goes on. */
+export const F_MEMBER_WAIT = 162;
+/** That field as `{name, tested?: 'body' | 'at-rest', body?, thing?, loose?}`, or null: none, emptied, or not read. */
+export function waitOf(v) {
+  const get = (n) => v.get(n) ?? v.get(BigInt(n)), name = v instanceof Map ? get(2) : null;
+  const word = name instanceof Uint8Array ? Buffer.from(name).toString('utf8') : name;
+  if (typeof word !== 'string' || !word) return null;
+  const is = (n) => get(n) !== undefined && Number(get(n)), id = (n) => (activityId(get(n)) ? idText(get(n)) : null);
+  if (is(4) === 1) return { name: word, tested: 'body', ...(id(5) ? { body: id(5) } : {}) };
+  if (is(4) === 0) return { name: word, tested: 'at-rest', ...(id(6) ? { thing: id(6) } : {}), ...(is(7) === 1 ? { loose: true } : {}) };
+  return { name: word };
+}
 /** An assembly's field (sim `structure::F_BRACED`, E209): its filled places whose standing parts are braced now. */
 export const F_BRACED = 150;
 /** A node's Soul Actions entry field (import-eden `F_ENTRY`): the entry its world's map names for its kind. */
@@ -614,6 +626,9 @@ function nodeOf(copy, d, at, own, kindOf, bodyAt = () => false, readM = undefine
   if (Array.isArray(load) && load.length === 1) Object.defineProperty(row, 'load', { value: idText(load[0]) });
   const memberActivity = members.members ? num(F_MEMBER_ACTIVITY) : null;
   if (activityId(memberActivity)) Object.defineProperty(row, 'memberActivity', { value: idText(memberActivity) });
+  // #8743: why a joined build's work waits now (not enumerable: never printed)
+  const wait = members.members ? waitOf(num(F_MEMBER_WAIT)) : null;
+  if (wait) Object.defineProperty(row, 'wait', { value: wait });
   // E303: an assembly's braced places (sim `structure::F_BRACED`), by number (not enumerable); absent: not stated
   const braced = num(F_BRACED);
   if (Array.isArray(braced)) Object.defineProperty(row, 'braced', { value: new Set(braced.map(Number)) });

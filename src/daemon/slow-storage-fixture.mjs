@@ -14,8 +14,9 @@
 //                                               held the loop, the time since the beat before, the event loop's worst
 //                                               delay since then, and the held calls made inside it, by the client's
 //                                               source line that made them
-//   { k: 'call', thread, call, site, ms }       each held call made outside a beat, on the loop or on a thread
-//   { k: 'holding', thread, call, site }        the same call as its hold begins
+//   { k: 'call', thread, call, site, file, ms } each held call made outside a beat, on the loop or on a thread, and the
+//                                               name of the file it was for
+//   { k: 'holding', thread, call, site, file }  the same call as its hold begins
 // It measures; the daemon runs unchanged.
 
 import { spawn } from 'node:child_process';
@@ -43,7 +44,8 @@ const hold = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBu
 const spare = (process.env.SLOW_STORAGE_SPARE || '').split(',').filter(Boolean);
 const named = (p) => typeof p === 'string' ? p : p instanceof URL ? p.pathname : Buffer.isBuffer(p) ? p.toString() : '';
 const mine = (p) => { const n = named(p); return n.startsWith(under) && !spare.some((e) => n.endsWith(e)); };
-const fds = new Map(); // fd -> 'write' | 'read', for the files under the folder
+const fds = new Map(); // fd -> its file's name, for the files under the folder
+const nameOf = (p) => named(p).split(/[\\\\/]/).pop();
 const writing = (flags) => typeof flags === 'string' ? /[wa+]/.test(flags) : typeof flags === 'number' && (flags & 3) !== 0;
 // The client's source line that made the call: the first frame in the client's own files.
 const site = () => {
@@ -57,14 +59,14 @@ let inBeat = null, depth = 0;
 // A call made inside another held one (appendFileSync opens, writes and closes through the same module) is the outer
 // call's own work: held once, as the outer call.
 const once = (f) => { depth++; try { return f(); } finally { depth--; } };
-function held(call, kind) {
+function held(call, kind, file) {
   if (depth > 0) return;
   const ms = kind === 'write' ? writeMs : readMs;
   // soulsimulation/soulsimulation#8723: a held call outside a beat is said as it begins too, so a test can act while it is held.
-  if (!inBeat) emit({ k: 'holding', thread, call, site: site() });
+  if (!inBeat) emit({ k: 'holding', thread, call, site: site(), file });
   const t0 = performance.now();
   hold(ms);
-  const r = { call, site: site(), ms: Math.round(performance.now() - t0) };
+  const r = { call, site: site(), file, ms: Math.round(performance.now() - t0) };
   if (inBeat) inBeat.push(r.call + ' ' + r.site);
   else emit({ k: 'call', thread, ...r });
 }
@@ -72,15 +74,15 @@ const byPath = { readFileSync: 'read', statSync: 'read', lstatSync: 'read', exis
   writeFileSync: 'write', appendFileSync: 'write', renameSync: 'write', rmSync: 'write', unlinkSync: 'write', copyFileSync: 'write',
   truncateSync: 'write', mkdirSync: 'write', chmodSync: 'write' };
 for (const [name, kind] of Object.entries(byPath)) {
-  fs[name] = function (p, ...rest) { if (mine(p) || (name === 'renameSync' || name === 'copyFileSync') && mine(rest[0])) held(name, kind); return once(() => real[name].call(this, p, ...rest)); };
+  fs[name] = function (p, ...rest) { if (mine(p) || (name === 'renameSync' || name === 'copyFileSync') && mine(rest[0])) held(name, kind, nameOf(p)); return once(() => real[name].call(this, p, ...rest)); };
 }
 fs.openSync = function (p, flags, ...rest) {
   const fd = once(() => real.openSync.call(this, p, flags, ...rest));
-  if (mine(p)) { const kind = writing(flags) ? 'write' : 'read'; fds.set(fd, kind); held('openSync', kind); } else fds.delete(fd);
+  if (mine(p)) { fds.set(fd, nameOf(p)); held('openSync', writing(flags) ? 'write' : 'read', nameOf(p)); } else fds.delete(fd);
   return fd;
 };
 for (const [name, kind] of Object.entries({ writeSync: 'write', fsyncSync: 'write', fdatasyncSync: 'write', ftruncateSync: 'write', readSync: 'read', fstatSync: 'read' })) {
-  fs[name] = function (fd, ...rest) { if (fds.has(fd)) held(name, kind); return once(() => real[name].call(this, fd, ...rest)); };
+  fs[name] = function (fd, ...rest) { if (fds.has(fd)) held(name, kind, fds.get(fd)); return once(() => real[name].call(this, fd, ...rest)); };
 }
 fs.closeSync = function (fd) { fds.delete(fd); return once(() => real.closeSync.call(this, fd)); };
 // Callback calls: answered later, the thread left free.

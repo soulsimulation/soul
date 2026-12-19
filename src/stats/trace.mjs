@@ -14,8 +14,9 @@
 // `t` is this machine's wall clock, to line the trace up with a harness's transcript on the same machine; an answer's
 // age never comes from it (`../daemon/age.mjs`).
 
-import { appendFileSync, existsSync, readFileSync, renameSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { appendEach } from '../daemon/log.mjs';
 
 export const SCHEMA = 'souls-v2-trace/1';
 /** The trace is kept to about this size: past it, the file becomes `trace.old.jsonl`, and the one before goes. */
@@ -41,17 +42,13 @@ export const achievedOf = (kind, name) => kind === 1 || (kind === 4 && name === 
 
 /**
  * Appends `text` (whole lines) to the trace `file`; a file already past `most` becomes `trace.old.jsonl` first (the
- * one before goes). A trace that cannot be written never stops an answer.
+ * one before goes). A write that fails is `appendEach`'s; a trace that cannot be written never stops an answer.
  */
 export function writeTraceLines(file, text, most) {
   try {
     if (existsSync(file) && statSync(file).size > most) renameSync(file, join(dirname(file), 'trace.old.jsonl'));
   } catch { /* kept whole: rotated at the next write */ }
-  // One write; one that fails is tried again line by line, so it loses its own line, never the batch's others.
-  try { appendFileSync(file, text, { mode: 0o600 }); return; } catch { /* again, line by line */ }
-  for (const line of text.split(/(?<=\n)/)) {
-    try { appendFileSync(file, line, { mode: 0o600 }); } catch { /* a trace that cannot be written never stops an answer */ }
-  }
+  appendEach(file, text);
 }
 
 /**
