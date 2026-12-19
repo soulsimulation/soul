@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -13,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { removeDir } from '../../tools/lib/remove.mjs';
 import { decode, waitOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
-import { runtimeOf } from '../home/home.mjs';
+import { atSocket, runtimeOf } from '../home/home.mjs';
 import { BuildWaits, waitLine, waitWords } from './build-waits.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { lineOf, needsTurn } from './stream-lines.mjs';
@@ -98,10 +99,10 @@ test('a wait calls once, when its line is handed over; one nobody read leaves no
   c.over();
   assert.deepEqual(c.next(), [], 'over: it calls no one');
   assert.deepEqual([c.see(body, 1).next(), c.next()], [[BO], []], 'the same cause again: handed over, once');
-  assert.deepEqual([c.see(loose, 1).next(), c.see(loose, 2).next()], [[], []], 'a later cause, or another part, in the same wait is news');
-  assert.deepEqual(c.over().see(loose, 1).next(), [CRATE], 'the next wait: its own one turn');
-  assert.deepEqual([c.over().see(bare).next(), c.see(loose, 2).next()], [[], [CRATE]], 'no stated cause calls no one, and does not use the wait up');
-  assert.deepEqual(c.over().see(body, 3).waits.calls(rowsWith(body, []), mine, c.now), [], 'left, and not yet read for its waits');
+  assert.deepEqual([c.see(loose, 1, 59).next(), c.see(loose, 1, 1).next(), c.next()], [[], [CRATE], []], 'a later cause in the same wait: a call too, a minute after the last');
+  assert.deepEqual([c.see(loose, 2, 60).next(), c.see(loose, 1, 60).next()], [[CRATE], []], 'and so is another part; the first again is not');
+  assert.deepEqual([c.over().see(bare, 3, 60).next(), c.see(loose, 3).next()], [[], [CRATE]], 'no stated cause calls no one, and uses nothing up');
+  assert.deepEqual(c.over().see(body, 3, 60).waits.calls(rowsWith(body, []), mine, c.now), [], 'left, and not yet read for its waits');
   assert.deepEqual(c.waits.notes(rowsWith(null, []), mine, c.now), []);
   assert.deepEqual(c.next(), [], 'left');
 });
@@ -111,35 +112,57 @@ test('the same cause at the same part calls again after ten minutes; at another 
   assert.deepEqual(c.next(), ['unnamed']);
   c.over();
   assert.deepEqual([c.see(still, 1, 9 * 60).next(), c.events.at(-1)], [[], 'waiting'], 'nine minutes: news, and no turn');
-  assert.equal(c.waits.due(), 1_000_000 + 600_000, 'a wait kept quiet is read again when it may call');
   assert.deepEqual(c.see(still, 1, 2 * 60).next(), ['unnamed'], 'eleven minutes, in the wait that goes on');
-  assert.deepEqual(c.over().see(still, 2).next(), ['unnamed'], 'another part: another thing in the way');
-  assert.deepEqual([c.over().see(still, 1).next(), c.over().see(still).next()], [[], []], 'a part that is not known is not known to be another');
-  assert.deepEqual(c.over().see({ ...still, name: 'part.out-of-reach' }, 2).next(), ['unnamed'], 'another cause');
+  assert.deepEqual(c.over().see(still, 2, 60).next(), ['unnamed'], 'another part: another thing in the way');
+  assert.deepEqual([c.over().see(still, 1, 60).next(), c.over().see(still).next()], [[], []], 'a part that is not known is not known to be another');
+  assert.deepEqual(c.over().see({ ...still, name: 'part.out-of-reach' }, 2, 60).next(), ['unnamed'], 'another cause');
 });
 
 test('a wait that flickers for a minute, as #8717 saw, is one begin, one end and one turn', () => {
   const c = client(), turns = [];
   for (let k = 0; k < 80; k++) for (const wait of [still, still, null]) { c.see(wait, wait ? 1 : undefined, 0.25); turns.push(...c.next()); }
   assert.deepEqual([c.events, turns], [['waiting'], ['unnamed']]);
-  assert.equal(c.waits.due(), c.now + 5000, 'read again when it is over');
   c.see(null, undefined, 4); assert.deepEqual(c.events, ['waiting']);
   c.see(null, undefined, 1); assert.deepEqual(c.events, ['waiting', 'going-on']);
-  assert.equal(c.waits.due(), Infinity);
   c.see(still, 2).see(null).see(still, 2, 6); assert.deepEqual(c.events.slice(2), ['waiting', 'going-on', 'waiting'], 'gone for 6 s, and only read again when it is back');
 });
 
-test('a client that begins again: the same wait calls no second time, another one does, and the ten minutes hold', () => {
-  let c = client().see(body, 1);
-  c.next(); c.see(loose, 1);
-  c = c.again().see(loose, 1);
-  assert.deepEqual([c.events, c.next()], [['waiting'], []], 'a cause of the wait that called');
-  c = c.again().see(body, 1, 11 * 60);
-  assert.deepEqual(c.next(), [], 'the same wait, however long');
-  assert.deepEqual(c.again().see(still, 1).next(), ['unnamed'], 'a cause that wait did not have');
-  const d = client().see(body, 1); d.next(); d.over();
-  assert.deepEqual([d.again().see(body, 1).next(), d.again().see(body, 2).next()], [[], [BO]]);
-  d.see(null, undefined, 11 * 60); assert.deepEqual(d.waits.kept(d.now), { now: {}, told: [] }, 'nothing is kept for longer');
+test('#8834: inside one wait that never stops, what stands in the way now calls: a crate after a person, each part, and a steady cause every ten minutes', () => {
+  const crate = client().see(body, 1);
+  assert.deepEqual(crate.next(), [BO]);
+  assert.deepEqual(crate.see(loose, 1, 60).next(), [CRATE], 'the person moved, and a crate is in the way with no gap');
+  const steady = client(), at = [];
+  for (let s = 0; s < 3600; s++) if (steady.see(still, 1, 1).next().length) at.push(s);
+  assert.deepEqual(at, [0, 600, 1200, 1800, 2400, 3000], 'also what makes good a listener that died with the line');
+  const parts = client(), turns = [];
+  for (let m = 1; m <= 9; m++) turns.push(...parts.see(still, m, 60).next());
+  assert.equal(turns.length, 9, 'a wait whose part changes every minute');
+  for (const c of [crate, steady, parts]) assert.equal(c.events.filter((e) => e !== 'waiting').length, 0, 'one wait');
+});
+
+test('#8834: a cause that changes every second for an hour costs at most a turn a minute, and events stays readable', () => {
+  const c = client(), turns = [], said = [];
+  for (let s = 0; s < 3600; s++) {
+    const was = c.events.length;
+    for (const _ of c.see({ ...still, thing: id(1000 + s) }, 1, 1).next()) turns.push(s);
+    for (let k = was; k < c.events.length; k++) said.push(s);
+  }
+  assert.equal(turns.length, 60);
+  assert.ok(turns.every((s, k) => k === 0 || s - turns[k - 1] >= 60));
+  assert.ok(said.every((s, k) => k < 3 || s - said[k - 3] >= 60) && said.length === 180, 'three causes a minute');
+  const two = client(); // two causes in turn: each said once, and each calls once in ten minutes
+  let calls = 0;
+  for (let s = 0; s < 600; s++) calls += two.see(s % 2 ? body : loose, 1, 1).next().length;
+  assert.deepEqual([calls, two.events], [2, ['waiting', 'waiting']]);
+});
+
+test('a client that begins again: nothing is told twice, and the minute and the ten minutes hold', () => {
+  const c = client().see(body, 1);
+  c.next();
+  const again = c.again().see(body, 1);
+  assert.deepEqual([[...again.events], again.next(), again.see(loose, 1, 59).next(), again.see(loose, 1, 1).next()], [['waiting'], [], [], [CRATE]]);
+  assert.deepEqual([c.again().see(body, 1, 599).next(), c.again().see(body, 1, 600).next(), c.again().see(body, 2, 60).next()], [[], [BO], [BO]]);
+  c.over().see(null, undefined, 11 * 60); assert.deepEqual(c.waits.kept(c.now), { told: [] }, 'nothing is kept for longer');
 });
 
 /** A gateway for one client: it signs it in and answers its syncs from `roots.now`, the records of a building. */
@@ -262,29 +285,34 @@ test('the real client: look and events carry the reason while the build waits, a
   await gives('the same cause again', bo, (l) => l.length === 2);
   assert.deepEqual([await next(), await next(), await stream()], [[BO], [], []], 'once, over both kinds of listener');
   await gives('another cause in the same wait', crate, (l) => l[1]?.includes(CRATE));
-  assert.deepEqual([(await told()).at(-1).thing, await next()], [CRATE, []], 'news, and no turn');
-  await ask({ op: 'stop' }); await gone; start();
-  await until('the client again', async () => (await look()).in?.length === 2);
-  assert.deepEqual([(await until('said', async () => { const e = await told(); return e.length ? e : null; })).map((e) => e.what), await next()], [['waiting'], []], 'begun again in the same wait');
-  await over();
-  // a plain stream that waits already is woken, and what it is given has called
-  const open = stream(20);
-  await gives('a third wait', crate, (l) => l[1]?.includes(CRATE));
-  assert.deepEqual([await open, await next(), await stream()], [[CRATE], [], []]);
-  await over();
-  await gives('a fourth', rest, (l) => l[1]?.includes('at rest'));
+  assert.deepEqual([(await told()).at(-1).thing, await next()], [CRATE, []], 'news, and no second turn in a minute');
+  // the client begun again, its calls `ms` older
+  const later = async (ms) => {
+    await ask({ op: 'stop' }); await gone;
+    const kept = JSON.parse(readFileSync(rt.state, 'utf8'));
+    for (const c of kept.waits.told) c.at -= ms;
+    writeFileSync(rt.state, JSON.stringify(kept)); start();
+    await until('the client again', async () => (await look()).in?.length > 0);
+  };
+  await later(50_000);
+  await until('said', async () => (await told()).length > 0);
+  // a plain stream that waits already is woken by time alone, in the same wait, and what it is given has called
+  assert.deepEqual([(await told()).map((e) => e.what), await next(), await stream(20), await next(), await stream()], [['waiting'], [], [CRATE], [], []]);
+  await over(); await later(61_000);
+  // a stream whose reader is gone before the line came has told nobody: the next reader is given it
+  const dead = atSocket(rt.socket, (path) => createConnection(path));
+  await new Promise((ok, no) => dead.once('connect', ok).once('error', no));
+  dead.write(JSON.stringify({ op: 'stream', stream: 'three', since: 0, kinds: ['member'], turns: true, seconds: 20 }) + '\n');
+  await until('it listens', async () => (await ask({ op: 'status' })).listener?.streams === 1);
+  dead.destroy();
+  await gives('a wait after it', rest, (l) => l[1]?.includes('at rest'));
   roots.away = true; roots.cut();
   assert.deepEqual(await next(), [], 'the connection lost: whether it waits still, the client cannot say');
   roots.away = false;
   await shows('the world again', (l) => l[1]?.includes('at rest'));
-  assert.deepEqual(await next(), ['unnamed']);
-  // ten minutes after that call, by the state it kept: a stream that waits already is woken by time alone
-  await over(); await ask({ op: 'stop' }); await gone;
-  const kept = JSON.parse(readFileSync(rt.state, 'utf8'));
-  for (const c of kept.waits.told) c.at = Date.now() - 594_000;
-  writeFileSync(rt.state, JSON.stringify(kept)); start();
-  await gives('the same cause, nearly ten minutes after', rest, (l) => l[1]?.includes('at rest'));
-  assert.deepEqual([await next(), await stream(20)], [[], ['unnamed']]);
+  assert.deepEqual([await next(), await next()], [['unnamed'], []]);
+  await later(592_000);
+  assert.deepEqual([await next(), await stream(20)], [[], ['unnamed']], 'the same wait, ten minutes after that call');
   await ask({ op: 'stop' }); await gone; Object.assign(roots, { away: true, now: building(++version, [], entries) }); start();
   assert.deepEqual(await until('a read with the world out of reach', next), [], 'whether it waits still, the client cannot say');
   roots.away = false;

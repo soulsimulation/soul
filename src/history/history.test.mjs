@@ -92,3 +92,41 @@ test('A4: no answer carries words the asker did not hear; what it heard comes fr
   assert.deepEqual(kofi.memory, ['2026-11-18 09:02 met Kofi', '2026-11-18 09:01 I said: "sorry, I will bring it back"']);
   assert.equal(kofi.memoryMore, 1);
 });
+
+/** The answer about `ask` from an index of these acts, all in one day. */
+const ofActs = (acts, ask, more = {}) => {
+  const files = objects(acts);
+  return history(ask, { get: async (k) => files.get(k) ?? null, rows: s.rows, names, me: ME, ...more });
+};
+const BO = soulId(7), GOD = `${'c0'.repeat(16)}-3`;
+
+test('souls#8801: a thing\'s changes of holder are told once each, a crew by its carriers\' names, a creator as the creator', async () => {
+  const [bowl, crates] = s.things(s.room), at = (m) => DAY + m * 60e6, named = new Map([...names, [BO, 'Bo']]);
+  const acts = [
+    { at: at(1), kind: 'souls:taken', node: bowl, actor: KOFI }, { at: at(2), kind: 'souls:set-down', node: bowl, actor: KOFI },
+    { at: at(3), kind: 'souls:moved', node: bowl, actor: GOD, by: 2 },
+    ...['souls:lifted', 'souls:set-down'].flatMap((kind, k) => [KOFI, BO].map((actor) => ({ at: at(4 + k), kind, node: crates, actor }))),
+    // two Souls at one moment, each with a thing of its own, are two acts
+    { at: at(6), kind: 'souls:set-down', node: crates, actor: BO }, { at: at(6), kind: 'souls:set-down', node: bowl, actor: ME },
+    { at: at(7), kind: 'souls:set-down', node: bowl, by: 3 },
+  ];
+  const tell = async (id, more) => { const a = await ofActs(acts, { by: 'thing', id }, { names: named, ...more }); return [a.found, a.lines.map((l) => l.slice(9))]; };
+  assert.deepEqual(await tell(bowl), [5, ['the world set down', 'me set down', 'the creator moved', 'Kofi set down', 'Kofi took']]);
+  assert.deepEqual(await tell(crates), [3, ['Bo set down', 'Kofi and Bo set down', 'Kofi and Bo lifted']]);
+  assert.equal((await tell(bowl, { me: GOD }))[1][2], 'me moved', 'to the creator itself');
+  const room = await ofActs(acts, { by: 'place', id: s.room }, { names: named });
+  assert.equal(room.found, 8);
+  assert.deepEqual(room.kinds, { taken: 1, 'set-down': 5, moved: 1, lifted: 1 });
+});
+
+test('souls#8801: an edit that makes things in a place is told by the things, not at the place as well', async () => {
+  const [a, b, c] = s.things(s.room), at = DAY + 1e6, by = 2, actor = GOD;
+  const placed = [a, b].flatMap((node) => [{ at, kind: 'souls:placed', node: s.room, actor, by }, { at, kind: 'souls:made', node, actor, by }]);
+  const undone = [{ at: at + 1e6, kind: 'souls:undone', node: s.room, actor, by }, { at: at + 1e6, kind: 'souls:undone', node: c, actor, by }, { at: at + 1e6, kind: 'souls:made', node: b, actor, by }];
+  const place = await ofActs([...placed, ...undone], { by: 'place', id: s.room });
+  assert.deepEqual(place.kinds, { made: 3, undone: 1 });
+  assert.deepEqual((await ofActs([...placed, ...undone], { by: 'thing', id: b })).lines.map((l) => l.slice(9)), ['the creator placed', 'the creator placed']);
+  // An index written before souls#8801 has the edit's rows alone: they are told as they were.
+  const before = await ofActs(placed.filter((x) => x.kind !== 'souls:made'), { by: 'place', id: s.room });
+  assert.deepEqual(before.kinds, { placed: 2 });
+});

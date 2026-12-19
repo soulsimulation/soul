@@ -1368,6 +1368,20 @@ function connect() {
       // The frames applied at the cursor's version (#3346): a refusal does not move the version, so on a resume the
       // gateway replays those at the cursor after the ones counted here, and none twice.
       if (b !== '-') { state.seen = b === state.cursor ? (state.seen ?? 1) + 1 : 1; state.cursor = b; }
+      // soulsimulation/soulsimulation#8862: the edits the world keeps for undo, answered to the question alone: no
+      // receipt, no event. A world before the question refuses its bytes unread, under no sequence.
+      const asked = c === '6' ? [Number(a)] : a === '-' && d === 'intent.edit-not-a-batch' ? [...editsWaiting].filter(([, f]) => f.kept).map(([s]) => s) : [];
+      if (asked.length) {
+        const kept = c === '6' ? JSON.parse(wire.wireKept(bytes)) : null;
+        for (const s of asked) {
+          const k = state.unanswered.indexOf(s);
+          if (k >= 0) { state.unanswered.splice(k, 1); counts.answered++; }
+          rankedOf.delete(s);
+          editsWaiting.get(s)?.({ kept });
+        }
+        save();
+        return;
+      }
       // #4978: an answer to another client of this Soul is not this one's; an own intent sent under a later sequence
       // is answered under the one its agent was told.
       if (a !== '-' && state.alias[a] === undefined && foreign(Number(a))) { counts.foreign++; save(); return; }
@@ -1433,7 +1447,7 @@ function connect() {
       note(answered);
       keyAnswered(answered);
       if (a !== '-' && saidToThem.waits(Number(a))) saidToThem.answered(Number(a), intentOf(decode(bytes)), Number(c) === 2 ? answered : null);
-      if (a !== '-') editsWaiting.get(Number(a))?.(answered);
+      if (a !== '-') editsWaiting.get(Number(a))?.(answered, Number(c) === 1 ? decode(bytes) : null);
     } catch (e) {
       log(`frame refused: ${String(e.message ?? e).slice(0, 200)}`);
       if (syncing) { note({ kind: 'sync-refused', reason: String(e.message ?? e).slice(0, 200) }); sock.giveUp('sync refused; reconnecting'); }
@@ -1761,23 +1775,13 @@ function turnsSeen() {
   myGatherings = gatheringsOf(rows, { mine, entryOf });
   for (const n of buildWaits.notes(rows, mine, Date.now())) note(n);
   keepWaits();
-  waitsAgain();
-  if (waitCalls().length) for (const w of wakers.splice(0)) w();
+  if (waitCalls().length) for (const w of wakers.splice(0)) w(); // also one that time alone lets call: this runs at each compare with the world, every 5 s
 }
-/** #8743: the waits of the builds this Soul is in; which of them called is kept over a restart. */
+/** #8743: the waits of the builds this Soul is in; what they called for, and when, is kept over a restart. */
 const buildWaits = new BuildWaits(state.waits);
 function keepWaits() {
   const kept = buildWaits.kept(Date.now());
-  if (JSON.stringify(kept) !== JSON.stringify(state.waits ?? { now: {}, told: [] })) { state.waits = kept; save(); }
-}
-let waitsDue = null;
-/** #8743: the copy is read again for waits when one that is gone is over, or one kept quiet may call (time alone is no change to the copy). */
-function waitsAgain() {
-  if (waitsDue) { clearTimeout(waitsDue); waitsDue = null; }
-  const at = buildWaits.due();
-  if (!Number.isFinite(at)) return;
-  waitsDue = setTimeout(() => { waitsDue = null; if (signedIn && !syncing) turnsSeen(); }, Math.max(0, at - Date.now()) + 50);
-  waitsDue.unref?.();
+  if (JSON.stringify(kept) !== JSON.stringify(state.waits ?? { told: [] })) { state.waits = kept; save(); }
 }
 /** #8373: the moves open to this Soul, as `turnsSeen` last read them (id → [form]). */
 let myMoves = new Map(), movesDue = null;

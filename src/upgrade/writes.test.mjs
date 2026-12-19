@@ -19,8 +19,8 @@ import { fileURLToPath } from 'node:url';
 import { build, stampSkill } from '../../served/build.mjs';
 import { answer } from '../../kit/share/v2/client/served/serve.mjs';
 import { frozenWorld } from '../../test/compat/frozen-world.mjs';
-import { KEPT_CONFIG, readConfig, revertServed, upgradeBundle } from './served.mjs';
-import { rollbackHome, upgradeHome } from './upgrade.mjs';
+import { KEPT_CONFIG, readConfig, revertServed, rollback, upgradeBundle } from './served.mjs';
+import { main, rollbackHome, upgradeHome } from './upgrade.mjs';
 import { mayRename, mayWriteBeside, mayWriteInHome } from './writes.mjs';
 import { OWNER_HEADING } from '../help/pages.mjs';
 import { STUB } from '../home/stub.mjs';
@@ -251,6 +251,11 @@ test('#6071 escape hatch: a Soul of the earlier line takes its new id by a renam
   assert.deepEqual(Object.fromEntries(Object.keys(rest).map((p) => [p, asBefore[p]])), rest);
   assert.deepEqual(outsideList(start, asBefore), []);
 
+  // #8782: a rollback that fails at its last steps has the Soul's folder, its tokens and the client back as they were.
+  for (const held of [{ 'config.json': 'program' }, { 'upgrade/config-before.json': 'kept' }]) {
+    await holding(t, held, () => assert.throws(() => rollbackHome(home), { code: 'upgrade.failed', message: NEXT_STEP }));
+    assert.deepEqual(tree(folder), moved, JSON.stringify(held));
+  }
   rollbackHome(home);
   const back = tree(folder);
   assert.deepEqual(Object.fromEntries(Object.keys(rest).map((p) => [p, back[p]])), rest, 'every file at its old path, byte for byte');
@@ -351,4 +356,130 @@ test('served install retries temporary Windows file sharing errors and preserves
     t.mock.restoreAll();
     syncBuiltinESMExports();
   }
+});
+
+// #8782: Windows' rules for a file that is open elsewhere, as measured there, put on this machine's own file calls for
+// the paths `held` names, from the first rename that meets one (a file the client writes first can be held only then).
+// 'reader': open in a reader of ours: nothing may be renamed over it, all else goes. 'program': open in one that does
+// not share it: not moved, removed or written either. 'kept': not removed or written, from the start. All can be read.
+// The waits between tries take no time.
+async function holding(t, held, work) {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform'), real = { ...fs }, met = new Set();
+  const kindOf = (p) => held[String(p).split('\\').join('/').split('/.souls/').pop()] ?? held[String(p).split('\\').join('/').split('/').pop()];
+  const refuse = (code, p) => { throw Object.assign(new Error(`${code}: held, ${p}`), { code }); };
+  const locked = (p) => kindOf(p) === 'kept' || (kindOf(p) === 'program' && met.has(String(p)));
+  t.mock.method(Atomics, 'wait', () => 'timed-out');
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    for (const p of [from, to]) if (kindOf(p)) met.add(String(p));
+    if (locked(from) && kindOf(from) !== 'kept') refuse('EBUSY', from);
+    if (kindOf(to) && real.existsSync(to)) refuse('EPERM', to);
+    return real.renameSync(from, to);
+  });
+  t.mock.method(fs, 'rmSync', (p, o) => (locked(p) ? refuse('EBUSY', p) : real.rmSync(p, o)));
+  t.mock.method(fs, 'writeFileSync', (p, ...a) => (locked(p) ? refuse('EBUSY', p) : real.writeFileSync(p, ...a)));
+  syncBuiltinESMExports();
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  try { return await work(); } finally {
+    Object.defineProperty(process, 'platform', platform);
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+}
+const NEXT_STEP = /; the home is as it was.*open in another program: run the same command again in a minute$/;
+
+for (const file of ['bin/eden.mjs', 'bin/.eden.mjs.next', 'bin/skill.md', 'bin/.skill.md.next', 'config.json', 'config.json.tmp', 'upgrade/config-last.json.tmp']) {
+  test(`#8782: an install that meets ${file} held for longer than its tries keeps the old client, says what to do, and the same command succeeds once it is free`, async (t) => {
+    serving = TO;
+    const { folder, home } = fullHome(`held-${file.replaceAll('/', '-')}`), start = tree(folder);
+    const no = await holding(t, { [file]: 'program' }, () => upgradeBundle({ home, version: FROM }).catch((e) => e));
+    assert.equal(no.code, 'upgrade.failed', String(no));
+    assert.match(no.message, NEXT_STEP);
+    const now = tree(folder), over = `.souls/${file}`;
+    assert.equal(no.message.includes(`but for ${file.split('/').pop()} left over`), !(over in start), no.message);
+    if (!(over in start)) delete now[over]; // the new file that was held: it cannot be removed, and is named
+    assert.deepEqual(now, start, 'the old client and everything else as it was');
+    const old = await eden(folder, 'version');
+    assert.deepEqual([old.ok, old.version, old.local], [true, FROM, FROM], JSON.stringify(old));
+    const up = await eden(folder, 'upgrade');
+    assert.deepEqual([up.ok, up.upgraded], [true, { from: FROM, to: TO }], JSON.stringify(up));
+    assert.deepEqual(readFileSync(join(home, 'bin/eden.mjs')), readFileSync(join(out[TO], 'eden.mjs')));
+    assert.equal(existsSync(join(home, file)), !/next$|tmp$/.test(file), 'nothing left over');
+  });
+}
+
+test('#8782: when the client in use cannot be put back either, the one kept back stays, and the words name the file', async (t) => {
+  serving = TO;
+  const { folder, home } = fullHome('held-twice');
+  await holding(t, { 'bin/.eden.mjs.next': 'program', 'bin/eden.mjs': 'kept' }, () => assert.rejects(upgradeBundle({ home, version: FROM }), { code: 'upgrade.failed', message: /putting the home back also failed \(eden\.mjs\).*: run the same command again in a minute$/ }));
+  assert.deepEqual(readFileSync(join(home, 'bin', `eden-${FROM}.mjs`)), readFileSync(join(out[FROM], 'eden.mjs')), 'the old client is still whole in the home');
+  const up = await eden(folder, 'upgrade');
+  assert.deepEqual([up.ok, up.upgraded, readConfig(home).client], [true, { from: FROM, to: TO }, TO], JSON.stringify(up));
+  assert.deepEqual(readFileSync(join(home, 'bin/eden.mjs')), readFileSync(join(out[TO], 'eden.mjs')));
+});
+
+for (const [back, run] of [
+  ['`upgrade --rollback`', (home) => rollback({ home, main, running: null })],
+  ['a served install put back', (home) => revertServed(home, { from: FROM, to: TO })],
+]) {
+  const upgraded = async (name) => { serving = TO; const h = fullHome(`${back.replace(/\W/g, '')}-${name}`); await upgradeBundle({ home: h.home, version: FROM }); return { ...h, start: tree(h.folder) }; };
+
+  test(`#8782: ${back} while a reader of ours has the client and its skill open: they are moved aside and it is made`, async (t) => {
+    const { folder, home } = await upgraded('reader');
+    await holding(t, { 'bin/eden.mjs': 'reader', 'bin/skill.md': 'reader' }, () => run(home));
+    assert.equal(readConfig(home).client, FROM);
+    for (const n of ['eden.mjs', 'skill.md']) assert.deepEqual(readFileSync(join(home, 'bin', n)), readFileSync(join(out[FROM], n)));
+    assert.deepEqual(readdirSync(join(home, 'bin')).filter((f) => f.endsWith('.tmp')), []);
+    assert.equal((await eden(folder, 'version')).local, FROM);
+  });
+
+  for (const file of ['bin/eden.mjs', 'bin/skill.md', 'config.json']) test(`#8782: ${back} that meets ${file} held: the client in use stays, whole, and the same call succeeds once it is free`, async (t) => {
+    const { folder, home, start } = await upgraded(`held-${file.replaceAll('/', '-')}`);
+    await holding(t, { [file]: 'program' }, () => assert.rejects(run(home), { code: 'upgrade.failed', message: NEXT_STEP }));
+    assert.deepEqual(tree(folder), start, 'every file as it was, the client kept back too');
+    const still = await eden(folder, 'version');
+    assert.deepEqual([still.ok, still.local], [true, TO], JSON.stringify(still));
+    await run(home);
+    assert.equal(readConfig(home).client, FROM);
+    assert.deepEqual(readFileSync(join(home, 'bin/eden.mjs')), readFileSync(join(out[FROM], 'eden.mjs')));
+  });
+}
+
+test('#8782: on Windows itself: another program has the client open past the tries, then a reader of ours does', { skip: process.platform !== 'win32' && 'a file that is open elsewhere stops a rename on Windows only' }, async () => {
+  serving = TO;
+  const { folder, home } = fullHome('held-windows'), file = join(home, 'bin', 'eden.mjs');
+  // Every file by its content: the client in use and the one kept back, the skill and its copies, config, tokens and the
+  // Souls' folders among them, and none of ours half written. Left out are only the two paths that any command may write
+  // (its unpacked modules, the site's answer); the folder's soul.mjs is made by a client's first command, so one runs first.
+  const files = async () => {
+    await eden(folder, 'version');
+    const all = tree(folder);
+    assert.deepEqual(Object.keys(all).filter((p) => /\.(tmp|next)$/.test(p)), [], 'no file of ours half written or left over');
+    return Object.fromEntries(Object.entries(all).filter(([p]) => !p.startsWith('.souls/bin/client/') && p !== '.souls/.client-check.json'));
+  };
+  const start = await files();
+  const hold = () => new Promise((ok, no) => {
+    const c = spawn('powershell.exe', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${file}','Open','Read','Read'); 'held'; [Console]::In.ReadLine() | Out-Null; $f.Close()`], { stdio: ['pipe', 'pipe', 'inherit'] });
+    c.once('error', no); c.once('close', (code) => no(new Error(`it did not hold the file (exit ${code})`)));
+    c.stdout.once('data', () => ok(() => new Promise((r) => { c.once('close', r); c.stdin.end('\n'); })));
+  });
+  const refused = async (args, client) => {
+    const free = await hold();
+    try {
+      const no = await eden(folder, ...args);
+      assert.deepEqual([no.ok, no.code], [false, 'upgrade.failed'], JSON.stringify(no));
+      assert.match(no.detail, NEXT_STEP);
+      assert.equal((await eden(folder, 'version')).local, client, 'the client in use runs while the file is still held');
+    } finally { await free(); }
+  };
+  await refused(['upgrade'], FROM);
+  assert.deepEqual(await files(), start);
+  assert.deepEqual((await eden(folder, 'upgrade')).upgraded, { from: FROM, to: TO });
+  const upgraded = await files();
+  for (const p of [`.souls/bin/eden-${FROM}.mjs`, `.souls/bin/skill-${FROM}.md`, '.souls/bin/eden.mjs', '.souls/config.json', '.souls/credentials.json', '.souls/souls/s_ada/MEMORY.md', 'SKILL.md', 'soul.mjs']) assert.ok(upgraded[p], `${p} is among what is compared`);
+  await refused(['upgrade', '--rollback'], TO);
+  assert.deepEqual(await files(), upgraded);
+  // The failure seen on 19 Dec 2026: a rollback while the client's file was open.
+  const fd = fs.openSync(file, 'r');
+  try { const back = await eden(folder, 'upgrade', '--rollback'); assert.deepEqual([back.ok, back.to], [true, FROM], JSON.stringify(back)); } finally { fs.closeSync(fd); }
+  assert.deepEqual(readFileSync(file), readFileSync(join(out[FROM], 'eden.mjs')));
 });
