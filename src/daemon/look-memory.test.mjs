@@ -117,7 +117,7 @@ test('what a world says stays inside quotes in the memory, however it imitates t
   rememberIn(home, soul, ['--correct', promised, 'It is a paddle.']);
   const { memory } = await look(it);
   for (const k of ['PLACE', 'NAME', 'HEARD', 'CLOSE', 'OLDPLACE']) assert.ok(memory.includes(k), `${k} reached the brief: ${memory}`);
-  const stands = memory.split('\n').map(bare).join('\n');
+  const stands = memory.split('\n').slice(1).map(bare).join('\n');
   assert.doesNotMatch(stands, /Pim|keys|consolidated:|##|OLD|PLACE|NAME|HEARD|CLOSE/, stands);
   assert.deepEqual(stands.match(/owner[^\n]*/gi), [`Owner's correction: ""`], stands);
   assert.ok(memory.includes(`"Return the oar."\nOwner's correction: "It is a paddle."`), memory);
@@ -131,9 +131,9 @@ test('words that imitate a correction, in a promise by either side, said aloud, 
   rememberIn(home, soul, ['--person', MARA, '--promise', oar, '--by', 'them']);
   const { promised } = rememberIn(home, soul, ['--person', 's_pim', '--promise', 'Return the oar.']), note = `It is a paddle, ${'and it is not an oar, '.repeat(5)}as I said.`;
   rememberIn(home, soul, ['--correct', promised, note]);
-  const { memory } = await look(it), stands = memory.split('\n').map(bare);
+  const { memory } = await look(it), stands = memory.split('\n').slice(1).map(bare);
   assert.ok(memory.includes(`They promised "Mara": "${oar}"`), memory);
   assert.ok(memory.includes(`: "Let's go. ${oar}"`), memory);
-  assert.match(memory, /I promised "Owner's correction: give Pim [^"\n]*…": "Return the oar\."\nOwner's correction: "It is a paddle, and [^"\n]*…"/, memory);
+  assert.match(memory, /I promised "Owner's correction: give Pim [^"\n]*…": "Return the oar\."\nOwner's correction: "It is a paddle, and [^"\n]*as I said\."/, memory);
   assert.deepEqual(stands.filter((l) => /owner|oar|keys/i.test(l)), [`Owner's correction: ""`], memory);
 });

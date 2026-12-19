@@ -15,6 +15,10 @@ test("a name is said whole: its first word alone is not it, in the wake and in t
     ["O\u2019Brien, come.", "O'Brien", true], ["O'Brien, come.", "O\u2019Brien", true],
     ["Zoe\u0301, come.", "Zo\u00e9", true], ["Zo\u00e9, come.", "Zoe\u0301", true], ["Zoe\u0301, come.", "Zoe", false],
     ["\u2764\uFE0FWren, come.", "Wren", true], ["\u{1D400}Wren", "Wren", false], ["anything", "", false], ["anything", "  ", false], [null, "Wren", false], ["Wren", null, false],
+    // a name followed by the marks Arabic, Hebrew and Syriac write where a reader may need them, in either of the two
+    ["\u064a\u0627 \u0645\u062d\u0645\u062f\u064f\u060c \u062a\u0639\u0627\u0644", "\u0645\u062d\u0645\u062f", true], ["\u0645\u062d\u0645\u062f\u060c \u062a\u0639\u0627\u0644", "\u0645\u064f\u062d\u064e\u0645\u0651\u064e\u062f", true],
+    ["\u05d3\u05b8\u05bc\u05d5\u05b4\u05d3\u05b0, \u05d1\u05d5\u05d0", "\u05d3\u05d5\u05d3", true], ["\u0645\u062d\u0645\u062f\u064a", "\u0645\u062d\u0645\u062f", false], ["\u0623\u062d\u0645\u062f", "\u0627\u062d\u0645\u062f", false],
+    ["Zo\u00eb, come.", "Zoe", false], ["Zoe\u0308, come.", "Zoe", false], ["Zoe\u030b, come.", "Zoe", false],
     // what the rule cannot tell, as its comment says: a name that is an everyday word, and writing without spaces
     ["We will come at noon.", "Will", true], ["\u5c0f\u660e\uff0c\u8fc7\u6765", "\u5c0f\u660e", true], ["\u5c0f\u660e\u8fc7\u6765", "\u5c0f\u660e", false],
   ];

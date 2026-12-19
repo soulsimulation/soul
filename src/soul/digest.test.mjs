@@ -40,5 +40,5 @@ test('beside a period\'s news, the standing goal and the open promise still show
   clock.now = () => new Date((at += 1000)).toISOString();
   m.sawHere({ tick: 900, clock: '09:00', now: '· world day 4', me: { place: 'mill', placePath: ['the mill'], posture: 'standing' }, near: [] });
   const text = digest(readLog(dir), { since: END1, until: END2 }).lines.map((l) => l.text);
-  assert.deepEqual(text, ['I went to the mill.', 'Nothing new toward my goal: Learn when the ferry runs.', 'Next: Ask at the pier; keep my promise to Ana (Be at the mill at dawn, promised 2026-11-07).']);
+  assert.deepEqual(text, ['I went to "the mill".', 'Nothing new toward my goal: "Learn when the ferry runs".', 'Next: "Ask at the pier"; keep my promise to "Ana" ("Be at the mill at dawn", promised 2026-11-07).']);
 });

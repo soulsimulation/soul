@@ -5,7 +5,7 @@
 // **One file**, `<home>/souls/<soul>/memory/schedule.md`, the owner's to read and edit (the file today's client
 // already keeps; this gives it a form the daemon runs). Each entry is one list line:
 //
-//   - <id> · <when> · <do> [· until <real time>] [· missed drop|tell|late <n>s|m|h]
+//   - <id> · <when> · <do> [· until <real time>] [· missed drop|tell|late <n>s|m|h] [· by owner|me]
 //
 //   <when>  a real time, ISO with its zone (`2026-11-19T20:00:00Z`); a change, R9's pattern as JSON
 //           (`{"event":"eden:light-changed","fields":{"70":"dusk"}}`); or a world time (`world 20:00`, local on
@@ -24,6 +24,10 @@
 // souls#7216: a refused step does what its `refused skip|stop|wake` says. `skip` (the default, not written): that run
 // ends, is counted and listed, and the next repeat runs, with no turn. `wake`: the run pauses and asks for a turn.
 // `stop`: the same, and the routine's next repeats wait (held) until the agent goes on or stops the run.
+//
+// soulsimulation/soulsimulation#8730: `by owner|me` is who made the entry, written by the command that adds it: `me` in a turn the Soul takes
+// by itself (an away turn), else `owner`. Every reader shows an entry as the owner's only by that mark (`makerOf`); one without it is shown
+// as the Soul's. It is never read from an entry's words, which hold no separator. An away turn removes only what is marked the Soul's.
 //
 // Any other line (a heading, a note) is left alone. A list line that does not parse is named in `schedule list` and
 // is inert. Entries are one-off, each firing at most once, except `every`, which fires once per occurrence.
@@ -58,8 +62,8 @@ export const REFUSED = ['skip', 'stop', 'wake'];
 export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const DURATION = /^(\d{1,6})(s|m|h)$/;
 const UNIT = { s: 1000, m: 60_000, h: 3_600_000 };
-const HEADER = '# Schedule\n\nEach entry: `- <id> · <when> · <do> [· until <time>] [· missed drop|tell|late <n>m]`. '
-  + 'Written by `soul.mjs rule add`; yours to edit.\n\n';
+const HEADER = '# Schedule\n\nEach entry: `- <id> · <when> · <do> [· until <time>] [· missed drop|tell|late <n>m] [· by owner|me]`. '
+  + 'Written by `soul.mjs rule add`; yours to edit (`by owner` marks an entry as yours).\n\n';
 
 const realTime = (text, code) => {
   if (!ISO.test(text) || Number.isNaN(Date.parse(text))) throw new Refused(code, `${text.slice(0, 40)}: an ISO time with its zone`);
@@ -125,7 +129,10 @@ export function parseLine(line) {
   for (const o of opts) {
     if (o.startsWith('set ')) e.setAt = realTime(o.slice(4).trim(), 'set-not-a-time');
     else if (o.startsWith('until ')) e.until = realTime(o.slice(6).trim(), 'until-not-a-time');
-    else if (o === 'missed drop' || o === 'missed tell') e.missed = { rule: o.slice(7) };
+    else if (o === 'by owner' || o === 'by me') {
+      if (e.by) throw new Refused('entry-option', 'an entry has one maker: by owner or by me');
+      e.by = o.slice(3);
+    } else if (o === 'missed drop' || o === 'missed tell') e.missed = { rule: o.slice(7) };
     else if (o.startsWith('name ')) {
       if (!NAME.test(o.slice(5).trim())) throw new Refused('routine-name', 'a name is a lowercase word: letters, digits and -, up to 32');
       e.name = o.slice(5).trim();
@@ -145,6 +152,17 @@ export function parseLine(line) {
   e.key = `${id}@${createHash('sha256').update(line).digest('hex').slice(0, 12)}`;
   e.line = line;
   return e;
+}
+
+/** Who made an entry, as every reader shows it: the owner only by the entry's own mark; with none, the Soul (#8730). */
+export const makerOf = (e) => (e?.by === 'owner' ? 'owner' : 'me');
+/** Who adds an entry now: the Soul, in a turn it takes by itself (an away turn); else the owner, in whose chat the command runs. */
+export const addingAs = (env = process.env) => (env.SOULS_AWAY_TURN_ID || env.SOULS_AWAY_GENERATION ? 'me' : 'owner');
+/** A list line as a reader shows it: `{text, by}`, its words without the mark. A line that does not parse has no maker. */
+export function planOf(line) {
+  let e = null;
+  try { e = parseLine(line.trimEnd()); } catch { /* inert: shown as it is written */ }
+  return { text: line.trimEnd().slice(2).split(SEP).filter((p) => !e?.by || p.trim() !== `by ${e.by}`).join(SEP), by: makerOf(e) };
 }
 
 /** The file's entries, and the list lines that do not parse (named, inert). A missing file has none. */
@@ -172,9 +190,10 @@ const writeAtomic = (file, text) => {
  * `schedule add`: one entry appended. `when` is a real time, `in <n>s|m|h`, a world time (`world 20:00`, or
  * `at 20:00`, `20:00`, or `world <µs>us` from published hours), `item <calendar id>`, `every <weekday> HH:MM`, or a
  * pattern as JSON; `does` the words after it.
- * A real time already passed is refused.
+ * A real time already passed is refused. `by` is who adds it (`addingAs`); the words given can't say it: none may hold the separator.
  */
-export function addEntry(file, { when, does, until, missed, name, tellEnd, refused }, now) {
+export function addEntry(file, { when, does, until, missed, name, tellEnd, refused, by }, now) {
+  for (const v of [when, does, until, missed, name]) if (v && (/[\r\n]/.test(v) || `${v} `.includes(SEP))) throw new Refused('entry-separator', 'an entry is one line and its words hold no " · ": write a comma or - in its place');
   let w = String(when ?? '').trim();
   const rel = /^in (\d{1,6})(s|m|h)$/.exec(w);
   if (rel) w = new Date(now + Number(rel[1]) * UNIT[rel[2]]).toISOString();
@@ -193,6 +212,7 @@ export function addEntry(file, { when, does, until, missed, name, tellEnd, refus
   if (name !== undefined) line += `${SEP}name ${name}`;
   if (tellEnd) line += `${SEP}tell end`;
   if (refused && refused !== REFUSED[0]) line += `${SEP}refused ${refused}`;
+  if (by) line += `${SEP}by ${by}`;
   const e = parseLine(line);
   if (e.name && readSchedule(file).entries.some((x) => x.name === e.name)) throw new Refused('routine-name-taken', `${e.name}: a rule has that name (rule remove ${e.name} first)`);
   if (e.real !== undefined && e.real < now - 1000) throw new Refused('when-passed', `${w} has passed: a passed time never fires`);
@@ -201,11 +221,15 @@ export function addEntry(file, { when, does, until, missed, name, tellEnd, refus
   return e;
 }
 
-/** `schedule remove <id>` (or a routine's name): its line taken out; the rest of the file as it was. */
-export function removeEntry(file, id) {
+/** `schedule remove <id>` (or a routine's name): its line taken out; the rest of the file as it was. In an away turn (`as` 'me')
+ *  only an entry marked the Soul's: one with no mark may be the owner's. */
+export function removeEntry(file, id, { as = 'owner' } = {}) {
   const { entries } = readSchedule(file);
   const e = entries.find((x) => x.id === id || (x.name !== undefined && x.name === id));
   if (!e) throw new Refused('entry-not-found', `no entry ${String(id).slice(0, 20)}: rule lists them`);
+  if (as !== 'owner' && e.by !== 'me') {
+    throw new Refused('schedule-owner-only', `${e.id} ${e.by === 'owner' ? 'is your owner\'s plan' : 'does not say who made it, and may be your owner\'s'}: an away turn cannot change or remove it. Leave it, and ask your owner in a chat; rule add "<when>" <do> adds one of your own`);
+  }
   const lines = readFileSync(file, 'utf8').split('\n');
   const next = Math.max(Number(/^# Next intention number: (\d+)$/m.exec(lines.join('\n'))?.[1] ?? 1), ...entries.map(x => Number(x.id.slice(1)) + 1));
   writeAtomic(file, `# Next intention number: ${next}\n` + lines.filter((l) => l.trimEnd() !== e.line && !/^# Next intention number: \d+$/.test(l)).join('\n'));
@@ -220,7 +244,7 @@ export const shown = (e) => ({
   ...(e.item ? { item: e.item } : {}), ...(e.every ? { every: `${e.every.day === null ? 'day' : WEEKDAYS[e.every.day]} ${e.every.time}` } : {}),
   ...(e.interval ? { every: intervalWords(e.interval) } : {}), ...(e.name ? { name: e.name } : {}),
   ...(e.acts ? { acts: e.acts } : e.plan ? { plan: e.plan, ...(e.tellEnd ? { tellEnd: true } : {}), refused: e.refused ?? REFUSED[0] } : { wake: e.wake }),
-  ...(e.until !== null ? { until: new Date(e.until).toISOString() } : {}), missed: e.missed.rule,
+  ...(e.until !== null ? { until: new Date(e.until).toISOString() } : {}), missed: e.missed.rule, by: makerOf(e),
 });
 
 const intervalWords = (ms) => (ms % UNIT.h === 0 ? `${ms / UNIT.h}h` : `${ms / UNIT.m}m`);

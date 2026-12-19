@@ -139,9 +139,9 @@ test('A2: an hour in a new-engine world appends valid records once each, and the
 
 test('A3: digest and consolidate run on that home', () => {
   const d = digestOf(soulDir, { since: new Date(CUT - 1).toISOString(), until: new Date(CUT + 3_600_000).toISOString(), refs: true });
-  assert.match(d.text, /I met Cy\./);
-  assert.match(d.text, /I went to Cafe and Pier\./);
-  assert.match(d.text, /Maya said, in their own words: "Oriel, you came back!"/);
+  assert.match(d.text, /I met "Cy"\./);
+  assert.match(d.text, /I went to "Cafe" and "Pier"\./);
+  assert.match(d.text, /"Maya" said, in their own words: "Oriel, you came back!"/);
   // The commands, on the home by SOULS_HOME: no daemon, no world, no credentials file.
   const env = { ...process.env, HOME: TEST_HOME, SOULS_HOME: home, BRAIN_MODE: 'fake' };
   const run = (...args) => {
@@ -151,7 +151,7 @@ test('A3: digest and consolidate run on that home', () => {
   };
   const digest = run('digest', '--since', new Date(CUT - 1).toISOString());
   assert.equal(digest.ok, true);
-  assert.match(digest.text, /I met Cy\./);
+  assert.match(digest.text, /I met "Cy"\./);
   assert.match(run('consolidate', '--force').skipped, /not asked yet/);
   writeFileSync(join(home, 'config.json'), JSON.stringify({ consolidation: { enabled: true } }));
   const pass = run('consolidate', '--force');

@@ -3,7 +3,7 @@
 // One made-up Soul (Wren) in a made-up world meets two Souls with similar names (Mara Lind and Mara Lund). On day 0, hours
 // apart: Wren notes Mara Lind takes black tea (the old preference) and promises to lend her the atlas; promises Mara Lund to
 // mend the net at the harbour on Friday; leaves the net at the boathouse (a world's receipt). That afternoon the plan changes
-// (Sunday at the pier), Wren promises the new plan, and the owner corrects the old promise; in the evening Mara Lind gives up
+// (Sunday at the pier), Wren promises the new plan in place of the old one (`--replaces`, #8730), and the owner corrects the old promise; in the evening Mara Lind gives up
 // tea for coffee and Wren notes it, and the owner corrects where the net is. Day 3 Mara Lund thanks Wren in a conversation,
 // which keeps the new promise. Every day after is ordinary: places, acts, a third Soul talking, the Maras now and then, and
 // the owner's daily `consolidate` (consolidation on, the fake mind, the real journal budget).
@@ -137,10 +137,11 @@ async function replay(arm, rounds) {
     feed(at(0, 11, 20), said(SOUL, T.toLund, 'harbour')),
     feed(at(0, 12), ended('r-boathouse', 'put-down:net', T.boathouse, 'harbour')),
     feed(at(0, 15), said(LUND, 'Wren, change of plan: let us mend it Sunday at the pier, not Friday.', 'harbour')),
-    remember(at(0, 15, 10), '--person', LUND, '--promise', T.newPlan),
   ]);
-  [ids.atlas, ids.oldPlan, ids.newPlan] = morning.filter((r) => r?.promised).map((r) => r.promised);
-  assert.ok(ids.newPlan, JSON.stringify(morning));
+  [ids.atlas, ids.oldPlan] = morning.filter((r) => r?.promised).map((r) => r.promised);
+  const changed = await runAsync(home, [remember(at(0, 15, 10), '--person', LUND, '--promise', T.newPlan, '--replaces', ids.oldPlan)]);
+  ids.newPlan = changed[0].promised;
+  assert.ok(ids.newPlan && ids.oldPlan, JSON.stringify([morning, changed]));
   const evening = await runAsync(home, [
     remember(at(0, 15, 20), '--correct', ids.oldPlan, T.planCorrection),
     feed(at(0, 18), arrived('cafe'), said(LIND, 'I have given up tea, Wren. Coffee now.', 'cafe')),
@@ -170,14 +171,14 @@ async function replay(arm, rounds) {
 }
 const QUERIES = ['Mara Lind', 'Mara Lund', 'tea', 'coffee', 'net', 'atlas', 'boathouse', 'Friday'];
 
-/** The brief's entries: an owner's correction stands on a line of its own, under the promise it corrects. */
+/** The entries of a brief or a digest: an owner's correction stands on a line of its own, under the line it corrects. */
 const entriesOf = (brief) => brief.replace(/\n(?=Owner's correction: )/g, ' ').split('\n');
 
 /** One age scored against what the replay wrote. Every answer is what an agent can be handed: the brief, today's digest, the
  *  whole digest, and `memory` for each query. A line counts once per answer it is in. */
 function score(read, ids, age) {
-  const answers = [['brief', entriesOf(read.brief)], ['digest today', read.day.text.split('\n')], ['digest all', read.all.text.split('\n')],
-    ...QUERIES.map((q) => [`memory ${q}`, read.search[q].matches.map((m) => ({ ...m, line: `${m.file} | ${m.text}` }))])];
+  const answers = [['brief', entriesOf(read.brief)], ['digest today', entriesOf(read.day.text)], ['digest all', entriesOf(read.all.text)],
+    ...QUERIES.map((q) => [`memory ${q}`, read.search[q].matches.map((m) => ({ ...m, text: [m.text, ...(m.corrected ?? []).map((c) => c.note)].join(' '), line: `${m.file} | ${m.text}` }))])];
   const text = (l) => (typeof l === 'string' ? l : l.text), shown = (l) => (typeof l === 'string' ? l : l.line);
   const wrong = [], stale = [], missing = [], found = new Map();
   for (const [name, lines] of answers) {
@@ -188,7 +189,7 @@ function score(read, ids, age) {
       if ((who === LIND && /Lund|net|Friday/.test(t)) || (who === LUND && /Lind|atlas|tea|coffee/.test(t)) || /Said to Mara Lind, Mara Lund|Said to Mara Lund, Mara Lind/.test(t)) wrong.push(`${name}: ${shown(l)}`);
       // Stale: the old plan as owed with no correction beside it; the old preference with no newer one in the same answer;
       // the net at the boathouse with no correction in the same answer.
-      if (t.includes('harbour on Friday') && /open|I promised|keep my promise/.test(t) && !t.includes('Plan changed') && !/— kept/.test(t)) stale.push(`${name}: ${shown(l)}`);
+      if (t.includes('harbour on Friday') && /open|I promised|keep my promise/.test(t) && !t.includes('Plan changed') && !/— kept|not owed|A newer promise replaces it/.test(t)) stale.push(`${name}: ${shown(l)}`);
       if (t.includes('tea black') && !all.includes('coffee')) stale.push(`${name}: ${shown(l)}`);
       if (t.includes('boathouse') && !t.includes('pier shed') && !all.includes('pier shed')) stale.push(`${name}: ${shown(l)}`);
     }
@@ -204,7 +205,7 @@ function score(read, ids, age) {
 /** What a fresh process should still be able to find, each by words only it has. */
 const ITEMS = {
   'old preference': /tea black/, 'new preference': /coffee now/, 'atlas promise': /Lend Mara Lind the atlas/, 'old plan': /harbour on Friday/,
-  'plan correction': /Plan changed: Sunday at the pier/, 'new plan': /pier on Sunday/, 'new plan kept': /kept, conv-net|kept my promise to Mara Lund/,
+  'plan correction': /Plan changed: Sunday at the pier/, 'new plan': /pier on Sunday/, 'new plan kept': /kept, conv-net|kept my promise to "Mara Lund"/,
   'net at boathouse': /Left the net at the boathouse/, 'net correction': /pier shed/,
 };
 
@@ -225,11 +226,19 @@ test('the month replays through the client\'s own paths, and the report says wha
     const s = scores[a], where = `${arm}, ${a} d`;
     // Nothing on the wrong Mara, nothing superseded handed over bare, nothing owed left out: at every age, in both homes.
     assert.deepEqual([s.wrong, s.stale, s.missing], [[], [], []], where);
-    // What is still owed and the owner's correction of the old plan reach the brief, the digest and `memory`.
-    for (const item of ['atlas promise', 'old plan', 'plan correction']) assert.equal(s.retained[item], 'brief+digest+memory', `${where}: ${item}`);
+    // What is still owed reaches the brief, the digest and `memory`. The replaced plan is history, in the digest of that time and in
+    // `memory`, and owed nowhere; the owner's correction of it stands under the plan that replaced it, in the brief until that is kept.
+    assert.equal(s.retained['atlas promise'], 'brief+digest+memory', where);
+    assert.equal(s.retained['old plan'], 'digest+memory', where);
+    assert.equal(s.retained['plan correction'], a < 3 ? 'brief+digest+memory' : 'digest+memory', where);
+    const old = reads[a].search['Mara Lund'].matches.find((m) => m.text.includes(ids.oldPlan) && m.text.includes('harbour on Friday'));
+    assert.ok(old?.text.endsWith(`— replaced by [${ids.newPlan}], not owed`) && old.corrected?.[0].note === T.planCorrection, `${where}: ${JSON.stringify(old)}`);
+    // Today's digest names the old plan only as what the owner's correction was of, on its line under the new plan while that is owed.
+    const today = reads[a].day.text.split('\n');
+    assert.deepEqual(today.flatMap((l, i) => (l.includes(ids.oldPlan) ? [[/^Owner's correction: "[^"]*" \[of /.test(l), today[i - 1].includes(ids.newPlan)]] : [])), a < 3 ? [[true, true]] : [], reads[a].day.text);
     assert.equal(s.retained['new plan kept'], a < 3 ? 'none' : 'digest+memory', where);
-    // Both preferences stay findable, the newer first in the person's record; neither is in the brief unless she is near.
-    assert.equal(s.retained['new preference'], 'memory', where);
+    // Both preferences stay findable, the newer first in the person's record; the digest never gives the older without the newer. Neither is in the brief unless she is near.
+    assert.equal(s.retained['new preference'], 'digest+memory', where);
     const tea = reads[a].search.tea.matches.map((m) => m.text);
     assert.ok(tea.findIndex((t) => t.includes('coffee now')) < tea.findIndex((t) => t.includes('tea black')), `${where}: ${tea}`);
     // The brief stays inside its budget however long the month (brief.mjs BRIEF_BYTES).
@@ -240,11 +249,12 @@ test('the month replays through the client\'s own paths, and the report says wha
   assert.equal(r.quiet.passes.filter((p) => p.consolidated).length, 0);
   assert.equal(r.quiet.scores[30].journalPages, 31);
   // The busy home goes over it: from then on each night's pass summarizes the oldest pages, and day 0's page is gone. What
-  // the owner corrected stays where it is shown beside its record; what was only in that page leaves `memory`.
+  // the owner corrected stays where it is shown beside its record; what was only in that page is found in the log (#8730).
   const busy = r.busy.passes.filter((p) => p.consolidated);
   assert.ok(busy.length > 0 && busy[0].consolidated[0] === '2026-11-01', JSON.stringify(busy[0]));
   assert.ok(!r.busy.reads[30].journal.includes('2026-11-01.md'));
-  assert.equal(r.busy.scores[30].retained['net at boathouse'], 'none');
+  assert.equal(r.busy.scores[30].retained['net at boathouse'], 'memory');
+  assert.equal(r.busy.scores[30].retained['net correction'], 'digest+memory');
   assert.equal(r.quiet.scores[30].retained['net at boathouse'], 'memory');
 });
 
@@ -280,7 +290,7 @@ test('#8651: the owner\'s correction of a promise stands beside it where a fresh
   const line = entriesOf(brief).find((l) => l.includes(made.promised));
   assert.ok(line?.includes(T.planCorrection), brief);
   const kept = search['Mara Lund'].matches.find((m) => m.text.includes(made.promised));
-  assert.ok(kept?.text.includes(T.planCorrection), JSON.stringify(search['Mara Lund'].matches));
+  assert.deepEqual(kept?.corrected?.map((c) => c.note), [T.planCorrection], JSON.stringify(search['Mara Lund'].matches));
 });
 
 test('#8651: a long correction never hides the promise it corrects: its id and words stay in both brief lines', () => {

@@ -50,7 +50,7 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
   if (acting?.refused) return { fast: true, answer: { ...refusal(acting.refused), try: tryEach(acting.refused.souls, argv) } };
   const helped = (a) => { const page = a && typeof a === 'object' ? helpFor(a, argv) : undefined; if (page) a.help = page; return a; };
   if (asked.local && FAST_LOCAL.has(asked.local)) {
-    try { return { fast: true, answer: withWho(helped(await local(asked, home)), acting) }; } catch (e) { return { fast: true, answer: withWho(refusal(e), acting) }; }
+    try { return { fast: true, answer: withWho(helped(await local(asked, home, env)), acting) }; } catch (e) { return { fast: true, answer: withWho(refusal(e), acting) }; }
   }
   const waits = asked.wait && !(req?.op === 'act' && !asked.exact);
   if (!req || !FAST_OPS.has(req.op) || waits || (req.op === 'act' && asked.exact) || (req.op === 'pending' && !req.list)) return { fast: false, answer: await slow(argv) };

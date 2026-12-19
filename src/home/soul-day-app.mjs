@@ -94,8 +94,8 @@ export function dayView(section, day, node, { soul = null, api = null, picture =
     record(card, g.refs); section.append(card);
   }
   for (const c of day.promises) {
-    const card = node('div', undefined, `known promise ${c.kept ? 'kept' : 'open'}`);
-    card.append(node('strong', c.by === 'me' ? `To ${c.person}: ${c.what}` : `From ${c.person}: ${c.what}`), node('p', `${c.kept ? `kept ${date(c.kept.at)}` : 'open'} · made ${date(c.at)}`, 'muted'));
-    record(card, [c.id, c.kept?.evidence].filter(Boolean)); section.append(card);
+    const card = node('div', undefined, `known promise ${c.kept ? 'kept' : c.closed ? 'closed' : c.replaced ? 'replaced' : 'open'}`);
+    card.append(node('strong', c.by === 'me' ? `To ${c.person}: ${c.what}` : `From ${c.person}: ${c.what}`), node('p', `${c.kept ? `kept ${date(c.kept.at)}` : c.closed ? `closed by you ${date(c.closed.at)}` : c.replaced ? `replaced by a newer promise ${date(c.replaced.at)}` : 'open'} · made ${date(c.at)}`, 'muted'));
+    record(card, [c.id, c.kept?.evidence, c.closed?.ref, c.replaced?.by].filter(Boolean)); section.append(card);
   }
 }

@@ -26,7 +26,7 @@ async function refresh() {
       // souls#6433: the last 24 hours: fired, turns it caused, firings held by the budget or its cooldown.
       list(section, 'Wake rules', s.wakeRules.map((w) => `${w.why ?? JSON.stringify(w.when)} · today: fired ${w.today?.fired ?? 0}, ${w.today?.turns ?? 0} turns, ${w.today?.held ?? 0} held · every ${w.every ?? '10m'}${w.expiresAt ? ` · until ${when(w.expiresAt)}` : ''}`), 'None.');
       section.append(node('p', `${s.waiting} waiting to be handed.`, 'muted'));
-      list(section, 'Scheduled', s.schedule.map((e) => `${e.at ? when(e.at) : e.world ?? e.every ?? e.when ?? e.item ?? ''} · ${e.acts ? e.acts.join(' ') : `wake: ${e.wake}`}`), 'Nothing scheduled.');
+      list(section, 'Scheduled', s.schedule.map((e) => `${e.by === 'owner' ? 'Your plan' : 'Its own plan'}: ${e.at ? when(e.at) : e.world ?? e.every ?? e.when ?? e.item ?? ''} · ${e.acts ? e.acts.join(' ') : `wake: ${e.wake}`}`), 'Nothing scheduled.');
       list(section, 'Plan', s.plan ? [JSON.stringify(s.plan)] : [], 'No plan.');
       list(section, 'Reflexes', s.reflexes.map((x) => `${JSON.stringify(x.send)} on ${JSON.stringify(x.when)} · fired ${x.fired} of ${x.max}${x.lastFired ? `, last ${when(x.lastFired)}` : ''} · until ${when(x.expiresAt)}`), 'None.');
       list(section, 'Your messages still open', s.openMessages.map((m) => `since ${when(m.since)}`), 'None.');
