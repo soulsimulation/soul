@@ -1,6 +1,7 @@
 // What the thin command waits for once a request is sent (part of the thin command, souls.mjs, moved here by #6098):
 // an act's end (`act --wait`), `listen`, and a carry's next step.
 
+import { createHash } from 'node:crypto';
 import { clearNext, nextStep } from '../carry/carry.mjs';
 import { STREAM_FATAL } from '../daemon/stream-lines.mjs';
 
@@ -201,6 +202,13 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
 }
 
 /**
+ * soulsimulation/soulsimulation#8826: the `--key` of a later step of a command sent with key `key`: one of its own, since
+ * the daemon answers a key it knows with that key's first answer and sends nothing, and the same each time, so the whole
+ * command given again with its key sends no step twice. Nothing for a command with no key.
+ */
+const stepKey = (key, step) => (key === undefined ? {} : { key: `${step}.${createHash('sha256').update(String(key)).digest('hex').slice(0, 40)}` });
+
+/**
  * First day (28 Nov): an act sent with `--wait` while this Soul sits or lies is refused `resource-held`, and the daemon's
  * own hint says to rise first (`try: {act: '<ns>:rise', then, from}`). The client follows that hint once, in the same
  * call: rise, wait for it to be done, send the same act again, and answer with that second act's end and
@@ -208,16 +216,18 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
  * other refusal is returned unchanged. Never more than one rise. `end` waits for an act's end (actEnd).
  * An act the daemon's own check knows would be refused so (`rise-first`, not sent: the copy shows the body seated, the
  * act a walk or a sit elsewhere) rises first the same way, so its first send is never refused for it.
+ * With a `--key`, an act the world refused has used its key: the rise and the act sent again have theirs (`stepKey`).
  */
-export async function riseFirst(ask, req, answer, { ms = ACT_WAIT_MS, end = actEnd } = {}) {
+export async function riseFirst(ask, req, answer, { ms = ACT_WAIT_MS, mail = true, end = actEnd } = {}) {
   const hint = answer?.try;
   // Refused by the world, or not sent: the daemon's copy shows it seated and its check would refuse the act (`rise-first`).
   const held = (answer?.phase === 'refused' && answer.reason === 'resource-held') || (answer?.code === 'rise-first' && answer.sent === false);
   if (!held || !/^[^\s:]+:rise$/.test(String(hint?.act ?? '')) || !hint.then) return answer;
   // #5670: the rise waits to its end whatever arrives, so the act asked is always sent; that act's wait may end early.
-  const rose = await end(ask, await ask({ op: 'act', acts: [hint.act], part: true }, DAEMON_PATIENCE_MS), { ms: ACT_WAIT_MS, mail: false });
+  const own = (step) => (answer.phase === 'refused' ? stepKey(req.key, step) : {});
+  const rose = await end(ask, await ask({ op: 'act', acts: [hint.act], part: true, ...own('rise') }, DAEMON_PATIENCE_MS), { ms: ACT_WAIT_MS, mail: false });
   if (rose?.phase !== 'done') return rose;
-  const again = await end(ask, await ask({ ...req, rise: undefined, part: true }, DAEMON_PATIENCE_MS), { ms });
+  const again = await end(ask, await ask({ ...req, rise: undefined, part: true, ...own('risen') }, DAEMON_PATIENCE_MS), { ms, mail });
   return again && typeof again === 'object' ? { ...again, rose: { from: hint.from ?? null, sequence: rose.sequence } } : again;
 }
 
@@ -225,18 +235,23 @@ export async function riseFirst(ask, req, answer, { ms = ACT_WAIT_MS, end = actE
  * soulsimulation/soulsimulation#8826: a set-down waited for and refused because the place is past the body's reach: the
  * walk the refusal offers (`putTry`, to the thing or place named), then the same set-down, each once. Refused again,
  * the answer is that refusal: its words name the spot to stand at, for the Soul to read, and no walk is offered again.
- * A walk that did not end there puts nothing down: the first refusal stands, with how the walk ended.
+ * A walk that did not end there puts nothing down: the first refusal stands, with how the walk ended. Seated, the Soul
+ * rises for the walk first, as for any act waited for (`riseFirst`; `rose`). With a `--key`, the walk and the second
+ * set-down have keys of their own, so the whole command given again walks no more and puts nothing down again.
  */
 export async function putNear(ask, req, answer, { end = actEnd } = {}) {
   const hint = answer?.try;
   if (answer?.phase !== 'refused' || answer.reason !== 'out-of-reach' || !hint?.then || !/^walk:/.test(String(hint.act ?? ''))) return answer;
-  const went = await end(ask, await ask({ op: 'act', acts: [hint.act], part: true }, DAEMON_PATIENCE_MS), { ms: ACT_WAIT_LONGEST_MS, mail: false });
-  const walked = { to: hint.act.slice('walk:'.length), sequence: went?.sequence };
-  if (went?.phase !== 'done') return { ...answer, walked: { ...walked, arrived: false, ...(went?.reason ?? went?.code ? { reason: went.reason ?? went.code } : {}) } };
-  const again = await end(ask, await ask({ ...req, part: true }, DAEMON_PATIENCE_MS), { ms: ACT_WAIT_MS });
+  const walk = { op: 'act', acts: [hint.act], part: true, ...stepKey(req.key, 'walk') }, o = { ms: ACT_WAIT_LONGEST_MS, mail: false };
+  const first = await end(ask, await ask({ ...walk, rise: true }, DAEMON_PATIENCE_MS), o), went = await riseFirst(ask, walk, first, { ...o, end });
+  // Another answer than the walk's, with no `rose`: the rise was refused, so there was no walk to name
+  const rose = went?.rose ? { rose: went.rose } : {}, sequence = went === first || went?.rose ? { sequence: went?.sequence } : {};
+  const walked = { to: hint.act.slice('walk:'.length), ...sequence };
+  if (went?.phase !== 'done') return { ...answer, ...rose, walked: { ...walked, arrived: false, ...(went?.reason ?? went?.code ? { reason: went.reason ?? went.code } : {}) } };
+  const again = await end(ask, await ask({ ...req, part: true, ...stepKey(req.key, 'put') }, DAEMON_PATIENCE_MS), { ms: ACT_WAIT_MS });
   if (!again || typeof again !== 'object') return again;
   if (again.reason === 'out-of-reach') { delete again.try; delete again.receipt?.try; }
-  return { ...again, walked };
+  return { ...again, ...rose, walked };
 }
 
 /** What an agent does with an owner's message (the skill's "serve each open message in one call"). */

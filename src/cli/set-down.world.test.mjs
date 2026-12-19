@@ -1,9 +1,10 @@
 // soulsimulation/soulsimulation#8826 on a real local world: a Soul 14 m from a chair puts the candle it holds next to it.
 // A world that puts things down only within reach refuses; the refusal's next step, followed as it stands, ends with the
 // candle put down, and `set-down --wait` does the same with one walk and one put. A world from before that rule puts it
-// down at once, as before, and nothing walks. Which of the two this world is, its first answer says. Run as
-// places.world.test.mjs is run (the kit's world programs, or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a
-// build). Fake minds; its own folder under the OS temp dir.
+// down at once, as before, and nothing walks. Which of the two this world is, its first answer says. With a key the
+// whole command is one put, however often it is sent; seated, the Soul rises for the walk. Run as places.world.test.mjs
+// is run (the kit's world programs, or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a build). Fake minds;
+// its own folder under the OS temp dir.
 
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
@@ -90,6 +91,7 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   await waitFor(() => soul('status').body);
   const ground = god('describe').nodes.find((n) => /:ground$/.test(n.kind)).id, made = (o) => { assert.equal(o.ok, true, JSON.stringify(o)); return Object.values(o.names)[0]; };
   const chair = made(god('place', 'eden:chair', '--in', ground, '--at', '35,0,-10')), candle = made(god('place', 'eden:candle', '--in', ground, '--at', '31.5,0,-10'));
+  const seat = made(god('place', 'eden:chair', '--in', ground, '--at', '37,0,-24'));
   await waitFor(() => { const o = soul('object', candle); return o.ok === true; });
   const spot = god('name-place', 'Spot', '--rect', '35,-2,4,4').place.id;
   const held = () => (soul('status').holding ?? []).some((h) => h.id === candle);
@@ -120,4 +122,18 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   assert.deepEqual([area.ok, area.phase], [true, 'done'], JSON.stringify(area));
   if (reach) assert.match(area.walked.to, /^3[3-7](\.\d+)?,-[0-4](\.\d+)?$/);
   if (reach) assert.equal(whole.sequence - first.sequence > 0 && whole.walked.sequence < whole.sequence, true);
+
+  // With a key, from afar: put down once; the same command again sends nothing, also with the thing back in the hand.
+  takeFar();
+  const keyed = ['set-down', candle, 'next_to', chair, '--wait', '--key', 'k1'], once = soul(...keyed);
+  assert.deepEqual([once.ok, once.phase, held()], [true, 'done', false], JSON.stringify(once));
+  takeFar();
+  const again = soul(...keyed);
+  assert.deepEqual([again.ok, again.phase, again.sequence, again.repeat, held()], [true, 'done', once.sequence, true, true], JSON.stringify(again));
+  // Seated 14 m away: it rises for the walk, and puts the thing down.
+  const sat = soul('act', `sit:${seat}`, '--wait');
+  assert.equal(sat.phase, 'done', JSON.stringify(sat));
+  const risen = soul('set-down', candle, 'next_to', chair, '--wait');
+  assert.deepEqual([risen.ok, risen.phase, held()], [true, 'done', false], JSON.stringify(risen));
+  assert.deepEqual([Boolean(risen.rose), risen.walked?.to], reach ? [true, chair] : [false, undefined], JSON.stringify(risen));
 });
