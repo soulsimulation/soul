@@ -196,11 +196,13 @@ test('away claims survive restart, readers cannot steal them, and owner return r
 test('missed-only work survives repeated snapshots and a restart; off keeps intentions and the owner\'s scheduled acts', async () => {
   const memory = join(soulDirOf(home, SOUL), 'memory'); mkdirSync(memory, { recursive: true });
   const file = join(memory, 'schedule.md'), at = new Date(Date.now() - 10_000).toISOString();
-  writeFileSync(file, `- s90 · ${at} · wake check the missed dinner · missed tell\n`);
+  writeFileSync(file, `- s90 · ${at} · wake check the missed dinner · missed tell · by owner\n`);
   const snap = await waitFor(async () => {
     const s = await ask({ op: 'away', do: 'snapshot' }); return s.pending.some(w => w.missed?.id === 's90') && s;
   });
-  const id = snap.pending.find(w => w.missed?.id === 's90').wakeId;
+  const { wakeId: id, missed, intention } = snap.pending.find(w => w.missed?.id === 's90');
+  // soulsimulation/soulsimulation#8730: the wake an entry makes says whose plan it is.
+  assert.deepEqual([missed.by, intention.by, snap.intentions.find(i => i.intentionId === 's90')?.by], ['owner', 'owner', 'owner']);
   assert.equal((await ask({ op: 'pending' })).due, true);
   await ask({ op: 'stop' }); await waitFor(() => !existsSync(rt.lock));
   await call(home, SOUL, { op: 'status' }, { pkg: PKG });

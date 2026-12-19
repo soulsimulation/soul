@@ -63,7 +63,7 @@ test('a Soul whose client is not running shows what is on disk, and says so', as
   assert.deepEqual(a.automation.wakes, [{ id: 'w1', why: 'someone speaks to me', called: true, fired: 3, expiresAt: null }]);
   assert.deepEqual([a.automation.budget, a.automation.queued, a.automation.deliveredLastDay], [{ hour: 'quiet', day: 24 }, 1, 1]);
   assert.deepEqual(a.automation.reflexes, [{ id: 'r1', when: '{"name":"souls:waved"}', send: 'souls:wave', fired: 1 }]);
-  assert.deepEqual([a.automation.schedule, a.automation.scheduleUnread], [[{ id: 's1', line: 's1 · 2030-01-01T09:00:00.000Z · wake Breakfast', status: 'waiting' }], 1]);
+  assert.deepEqual([a.automation.schedule, a.automation.scheduleUnread], [[{ id: 's1', line: 's1 · 2030-01-01T09:00:00.000Z · wake Breakfast', by: 'me', status: 'waiting' }], 1]);
   assert.deepEqual(a.journal.lines.map((l) => [l.day, l.line]), [['2026-12-04', '09:59:00Z Said to Oriel: hello'], ['2026-12-04', '09:00:00Z completed: wave completed at field.'], ['2026-12-03', '08:00:00Z Arrived at Green field [eden:field].']]);
   assert.deepEqual([b.where, b.automation.saved, b.automation.wakes, b.journal.lines, b.client.running], [null, false, [], [], false]);
 });

@@ -60,7 +60,7 @@ function basicsOf(section, b, meta, after) {
   section.append(node('p', `Wake rules: ${a.wakes.length} · budget ${budget} · ${a.deliveredLastDay} delivered in the last 24 hours${a.queued ? ` · ${a.queued} waiting` : ''}`));
   for (const r of a.wakes) section.append(node('p', `${r.id} · ${r.why}${r.called ? ' · when its name is said' : ''} · fired ${r.fired}${r.expiresAt ? ` · until ${time(r.expiresAt)}` : ''}`, 'rule'));
   section.append(node('p', `Schedule: ${a.schedule.length ? `${a.schedule.length} entries` : 'nothing scheduled'}${a.scheduleUnread ? ` · ${a.scheduleUnread} lines could not be read` : ''}`));
-  for (const e of a.schedule) section.append(node('p', `${e.line} · ${e.status}`, 'rule'));
+  for (const e of a.schedule) section.append(node('p', `${e.by === 'owner' ? 'Your plan' : 'Its own plan'}: ${e.line} · ${e.status}`, 'rule'));
   section.append(node('p', `Reflexes: ${a.reflexes.length || 'none'}`));
   for (const r of a.reflexes) section.append(node('p', `${r.id} · when ${r.when} · send ${r.send ?? '?'} · fired ${r.fired}`, 'rule'));
   section.append(node('h3', 'Journal'));

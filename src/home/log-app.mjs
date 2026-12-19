@@ -45,7 +45,7 @@ function stateView(root) {
       c.append(node('p', `Wake rules: ${v.wakeRules.length || 'none'}`));
       for (const r of v.wakeRules) c.append(node('p', `${r.id} · ${r.why ?? JSON.stringify(r.when)} · fired ${r.today.fired} today · every ${r.every}`, 'rule'));
       c.append(node('p', `Scheduled: ${v.schedule.length || 'nothing'}`));
-      for (const e of v.schedule) c.append(node('p', `${e.id} · ${e.at ? new Date(e.at).toLocaleString() : e.every ?? e.world ?? (e.when ? JSON.stringify(e.when) : '')} · ${e.acts ? `acts ${[].concat(e.acts).join(', ')}` : `wake ${e.wake ?? ''}`}`, 'rule'));
+      for (const e of v.schedule) c.append(node('p', `${e.by === 'owner' ? 'Your plan' : 'Its own plan'}: ${e.id} · ${e.at ? new Date(e.at).toLocaleString() : e.every ?? e.world ?? (e.when ? JSON.stringify(e.when) : '')} · ${e.acts ? `acts ${[].concat(e.acts).join(', ')}` : `wake ${e.wake ?? ''}`}`, 'rule'));
       c.append(node('p', `Routines (reflexes): ${v.reflexes.length || 'none'}`));
       for (const r of v.reflexes) c.append(node('p', `${r.id} · when ${typeof r.when === 'string' ? r.when : JSON.stringify(r.when)} · fired ${r.fired} of ${r.max}`, 'rule'));
       if (v.openMessages.length) c.append(node('p', `${v.openMessages.length} open message${v.openMessages.length === 1 ? '' : 's'} from you`, 'bad'));

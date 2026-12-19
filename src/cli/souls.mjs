@@ -259,7 +259,7 @@ import { keepGoodSettings, withDoctor } from '../home/doctor.mjs';
 import { feedbackCommand } from '../feedback/feedback.mjs';
 import { reportCommand } from '../feedback/report.mjs';
 import { consolidateIn, digestOf, rememberIn, searchIn, soulDirOf } from '../memory/memory.mjs';
-import { addEntry, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
+import { addEntry, addingAs, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
 import { newPlan } from '../schedule/plan.mjs';
 import { startupAsk } from '../home/startup.mjs';
 import { runShoot } from '../shoot/shoot.mjs';
@@ -448,10 +448,10 @@ export function approvalText({ link, code }) {
 }
 
 /** A local command: the Soul named, else the home's only Soul with a memory folder. */
-export async function local({ local: op, soul: named, since, refs, force, source = null, ...asked }, home) {
-  if (op === 'schedule') return schedule(home, named, asked);
-  if (op === 'routine') return routine(home, named, asked);
-  if (op === 'rule') return rule(home, named, asked);
+export async function local({ local: op, soul: named, since, refs, force, source = null, ...asked }, home, env = process.env) {
+  if (op === 'schedule') return schedule(home, named, asked, env);
+  if (op === 'routine') return routine(home, named, asked, env);
+  if (op === 'rule') return rule(home, named, asked, env);
   // K12: an activity's words go first to the Soul's running client, which holds the creator's own kinds too.
   if (op === 'help') return (asked.topic !== undefined && !pageOf(asked.topic) && await clientHelp(home, named, asked.topic)) || help(home, named, asked.topic);
   if (op === 'listening') return listening(home, named, asked.args);
@@ -461,7 +461,7 @@ export async function local({ local: op, soul: named, since, refs, force, source
   const souls = op === 'remember' ? [...new Set([...kept, ...soulsWithTokens(home)])] : kept;
   const soul = chooseSoul(home, named, souls);
   if (op === 'memory') return { ok: true, soul, ...searchIn(home, soul, asked.args) };
-  if (op === 'remember') return { ok: true, soul, ...rememberIn(home, soul, asked.args) };
+  if (op === 'remember') return { ok: true, soul, ...rememberIn(home, soul, asked.args, { env }) };
   if (op === 'digest') return { ok: true, soul, ...digestOf(soulDirOf(home, soul), { since, refs, source }) };
   return { ok: true, soul, ...(await consolidateIn(home, soulDirOf(home, soul), { force })) };
 }
@@ -817,17 +817,17 @@ async function hereAnswer(home, { soul, name }, req) {
     say: `${who} already lives here; nothing new was asked. ${running ? 'Its client runs on this computer.' : `Its client did not start: \`${sameCommand(req)}\` tries again.`}` }) };
 }
 
-async function schedule(home, named, { sub, args, until, missed }) {
+async function schedule(home, named, { sub, args, until, missed }, env) {
   const souls = soulsWithTokens(home);
   const soul = chooseSoul(home, named, souls);
   const file = join(soulDirOf(home, soul), 'memory', 'schedule.md');
   if (sub === 'add') {
     const [when, ...does] = scheduleAddArgs(args);
-    const e = addEntry(file, { when, does: does[0] === 'wake' ? `wake ${does.slice(1).join(' ')}` : `act ${does.join(' ')}`, until, missed }, Date.now());
+    const e = addEntry(file, { when, does: does[0] === 'wake' ? `wake ${does.slice(1).join(' ')}` : `act ${does.join(' ')}`, until, missed, by: addingAs(env) }, Date.now());
     await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
     return { ok: true, soul, added: shown(e), then: e.wake ? 'end your turn: it wakes you then, within your budget' : 'end your turn: your daemon sends it then, with no turn of yours' };
   }
-  if (sub === 'remove') return { ok: true, soul, removed: shown(removeEntry(file, args[0])) };
+  if (sub === 'remove') return { ok: true, soul, removed: shown(removeEntry(file, args[0], { as: addingAs(env) })) };
   if (sub !== 'list') throw Object.assign(new Error('schedule add "<when>" <do> | schedule add --item <calendar id> <do> | schedule add "every <mon..sun> HH:MM" <do> | schedule list | schedule remove <id>'), { code: 'schedule-unknown' });
   let marks = {};
   try { marks = JSON.parse(readFileSync(runtimeOf(home, soul).state, 'utf8')).schedule?.marks ?? {}; } catch { /* no daemon yet */ }
@@ -835,9 +835,9 @@ async function schedule(home, named, { sub, args, until, missed }) {
 }
 
 /** souls#7215: `rule`'s own part (./rule.mjs): the Soul's schedule; an add tells its running client to read it again. */
-async function rule(home, named, asked) {
+async function rule(home, named, asked, env) {
   const soul = chooseSoul(home, named, soulsWithTokens(home));
-  const answer = ruleLocal(asked, { soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state });
+  const answer = ruleLocal(asked, { soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env });
   if (asked.do === 'add') await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
   return { ok: true, soul, ...answer };
 }
@@ -847,7 +847,7 @@ const ROUTINE_USAGE = 'routine add <name> "<when>" \'<step>\' ... [--tell-end] |
  * souls#7159: a routine, a named schedule entry whose `do` is a plan (`../schedule/schedule.mjs`): kept in the Soul's
  * memory/schedule.md, so it outlives the daemon and the machine's sleep; its daemon starts the plan at each occurrence.
  */
-async function routine(home, named, { sub, args, tellEnd, until, missed }) {
+async function routine(home, named, { sub, args, tellEnd, until, missed }, env) {
   const soul = chooseSoul(home, named, soulsWithTokens(home));
   const file = join(soulDirOf(home, soul), 'memory', 'schedule.md');
   if (sub === 'add') {
@@ -855,14 +855,14 @@ async function routine(home, named, { sub, args, tellEnd, until, missed }) {
     const [when, ...steps] = scheduleAddArgs(rest);
     if (!name || when === undefined || !steps.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
     newPlan(steps, Date.now()); // each step read now, so a wrong one is refused here by name, not at its first run
-    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd }, Date.now());
+    const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd, by: addingAs(env) }, Date.now());
     await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
     return { ok: true, soul, added: shown(e), then: `end your turn: your client starts it ${e.interval || e.every ? 'each time' : 'then'}, with no turn of yours; you are woken if a step is refused${tellEnd ? ' and at its end' : ''}` };
   }
   if (sub === 'remove') {
     const e = readSchedule(file).entries.find((x) => x.name === args[0] && x.plan);
     if (!e || args.length !== 1) throw Object.assign(new Error(`no routine ${String(args[0] ?? '').slice(0, 32)}: routine lists them`), { code: 'routine-not-found' });
-    return { ok: true, soul, removed: shown(removeEntry(file, e.id)) };
+    return { ok: true, soul, removed: shown(removeEntry(file, e.id, { as: addingAs(env) })) };
   }
   if (sub !== 'list' || args.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
   let marks = {}, missedRuns = [];

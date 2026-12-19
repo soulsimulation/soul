@@ -16,6 +16,7 @@ import { CORRECTION_SIZES, INVITING, addressed, correctionLine, createPeople } f
 import { correctionsOf, readLog, sourceOf } from "./digest.mjs";
 import { isOpen, promisesOf } from "./promises.mjs";
 import { OWNER_LABEL } from "./quoted.mjs";
+import { planOf } from "../schedule/schedule.mjs";
 
 const TERMINAL = new Set(["completed", "failed", "replaced"]);
 /** Acts that take a body away from whoever was near: a place's id doesn't always change on the way. */
@@ -54,12 +55,12 @@ export function presences(soulDir) {
 
 function dayFrom(text) { const m = /\bworld day (\d{1,12})\b/i.exec(String(text ?? "")); return m ? count(Number(m[1])) : null; }
 /** The lines under a heading, up to the next one. */
-function readLines(file, heading) {
+function readLines(file, heading, most = 12) {
   let text; try { text = readFileSync(file, "utf8"); } catch { return []; }
   const lines = text.split("\n"), start = lines.findIndex((l) => heading.test(l));
   if (start < 0) return [];
   const end = lines.findIndex((l, i) => i > start && /^#{1,2} /.test(l));
-  return lines.slice(start + 1, end < 0 ? undefined : end).map((l) => l.trim()).filter(Boolean).slice(0, 12);
+  return lines.slice(start + 1, end < 0 ? undefined : end).map((l) => l.trim()).filter(Boolean).slice(0, most);
 }
 /** The newest summary consolidation wrote. Its lines are a model's reading of what worlds said, so the brief quotes them. */
 function lastSummary(file) {
@@ -429,7 +430,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
       if (!existsSync(join(soulDir, "memory", "log", "memory-events.jsonl"))) return "";
       presence = readPresence() ?? presence;   // another process may be the one watching the world
       const facts = withRecords((r) => ({ ...r.digest({ place: typeof presence.place === "string" && presence.place ? worldKey(world, presence.place) : null, now: now() }), people: (near ?? presence.near ?? []).map((id) => people.view(id)).filter(Boolean), promises: people.promises() }), { wait: false });
-      const pinned = readLines(join(soulDir, "SOUL.md"), /^## Pinned\b/).map((l) => l.replace(/^- /, "")), schedule = readLines(join(soulDir, "memory", "schedule.md"), /^# Schedule\b/).filter((l) => l.startsWith("- ")).map((l) => l.slice(2));
+      const pinned = readLines(join(soulDir, "SOUL.md"), /^## Pinned\b/).map((l) => l.replace(/^- /, "")), schedule = readLines(join(soulDir, "memory", "schedule.md"), /^# Schedule\b/, Infinity).filter((l) => l.startsWith("- ")).map(planOf);
       return buildBrief({ ...facts, schedule, earlier: lastSummary(join(soulDir, "MEMORY.md")), pinned }, Number.isSafeInteger(bytes) && bytes >= 0 ? { bytes } : {});
     },
     /** Consolidate under the log's lock is not needed: a pass reads projections and writes only its own files. Reopen after it. */
@@ -467,6 +468,8 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
           const where = file === consolidated ? "MEMORY.md" : relative(root, file), from = where.startsWith("people") ? section ?? "name" : [title, section].filter(Boolean).join(" / ");
           // A place's own line is the world's; the Soul's note under it (`  Judgment: …`, from `remember --place`) is its own.
           // soulsimulation/soulsimulation#8650: an owner's correction is the owner's word, as the digest has it: not a world's, not the Soul's own.
+          // #8730: a schedule entry is whoever's its own mark says; one with no mark is the Soul's.
+          const plan = where === "schedule.md" && raw.startsWith("- ") ? planOf(raw) : null;
           const place = where.startsWith("people") ? "people" : where.replace(/\\/g, "/"), fix = owned.get(inFile(place, line)), owners = !!fix;
           if (fix) told.add(fix.id);
           // A promise's own line, or a receipt's, is never given bare when the owner corrected it: its id is ours there, since brackets in anyone's words are escaped.
@@ -474,7 +477,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
           const mine = !owners && (OWN_FILES.has(where) || OWN_SECTION.test(section ?? "") || (where === "places.md" && /^ {2}Judgment: /.test(raw)) || (where === "MEMORY.md" && !/untrusted/i.test(section ?? "") && !section?.endsWith(OWNERS)) || (where.startsWith("journal") && OWN_JOURNAL.test(raw) && !/untrusted/i.test(raw)));
           // #6062: a line from a person's file names that person's id (its title's `[<world>/<id>]`), for `find` or `inspect`.
           const person = where.startsWith("people") ? /\[(?:[^\]]*\/)?([^\]/]+)\]$/.exec(title ?? "")?.[1] : null;
-          matches.push({ text: line.replace(/^[-> ]+/, ""), file: where, provenance: owners ? "the owner's correction" : from, untrusted: !mine && !owners, ...(owners ? { by: "owner", corrects: fix.corrects } : about ? fixedBy(about) : {}), ...(person ? { id: person } : {}) });
+          matches.push({ text: plan?.text ?? line.replace(/^[-> ]+/, ""), file: where, provenance: owners ? "the owner's correction" : plan ? (plan.by === "owner" ? "the owner's plan" : "my plan") : from, untrusted: !mine && !owners, ...(plan ? { by: plan.by } : {}), ...(owners ? { by: "owner", corrects: fix.corrects } : about ? fixedBy(about) : {}), ...(person ? { id: person } : {}) });
         }
       }
       // A projection keeps only its newest entries (PROJECTION_BUDGETS); what it dropped is still in the log, and found there.
