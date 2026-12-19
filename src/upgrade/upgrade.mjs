@@ -20,12 +20,12 @@
 // memory file is written either way. A token never reaches an argument, a log line, an error or any file but credentials.json.
 
 import { isMain } from '../../tools/lib/is-main.mjs';
-import { replaceFile } from './replace.mjs';
+import { heldSay, putFilesBack, replaceFile } from './replace.mjs';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, folderOf } from '../home/home.mjs';
@@ -61,12 +61,12 @@ function readJson(file, fallback = {}) {
     throw new Refused('home-unreadable', `${file.endsWith(CREDENTIALS) ? CREDENTIALS : file} cannot be read`);
   }
 }
-function put(file, bytes, mode) {
+function put(file, bytes, mode, how) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, bytes, { mode });
   chmodSync(tmp, mode);
-  replaceFile(tmp, file);
+  try { replaceFile(tmp, file, how); } catch (e) { rmSync(tmp, { force: true }); throw e; }
 }
 const putJson = (file, value, mode = 0o600) => put(file, JSON.stringify(value, null, 2) + '\n', mode);
 const credentialsOf = (home) => ({ souls: {}, ...readJson(join(home, CREDENTIALS)) });
@@ -253,32 +253,47 @@ export function rollbackHome(home, { running } = {}) {
   const kept = prev ? join(home, 'bin', `eden-${prev}.mjs`) : null;
   if (!kept || !existsSync(kept)) throw new Refused('nothing-to-roll-back', 'this home keeps no previous client');
   const record = recordOf(home), creds = credentialsOf(home), left = config.client;
-  let changed = false;
-  for (const [old, now] of Object.entries(record.souls)) {
-    if (creds.formerly?.souls?.[old]) { creds.souls[old] = creds.formerly.souls[old]; delete creds.formerly.souls[old]; changed = true; }
-    if (creds.souls[now]) { creds.upgraded = { souls: { ...creds.upgraded?.souls, [now]: creds.souls[now] } }; delete creds.souls[now]; changed = true; }
-    move(home, now, old);
-  }
-  // #6071: credentials.json is written only when a token moves; a home with no crossing keeps it byte for byte.
-  if (changed) putJson(join(home, CREDENTIALS), creds);
-  const restored = existsSync(join(home, BEFORE)) ? readJson(join(home, BEFORE)) : config;
-  Object.assign(restored, { skippedClient: left, client: prev });
-  delete restored.previousClient;
-  delete restored.previousSkill;
-  putJson(configFile, restored, 0o600);
-  rmSync(join(home, BEFORE), { force: true });
   // The bundle, and the folder's copies under each name (or the one running) while they hold the client left.
-  const bytes = readFileSync(kept), folder = folderOf(home);
+  const bytes = readFileSync(kept), folder = folderOf(home), inUse = join(home, 'bin', 'eden.mjs');
   const holdsLeft = (f) => { try { return VERSION_LINE.exec(readFileSync(f, 'utf8'))?.[1] === left; } catch { return false; } };
-  put(join(home, 'bin', 'eden.mjs'), bytes, 0o755);
-  for (const f of new Set([...FOLDER_COPIES.map((n) => join(folder, n)), running].filter(Boolean))) if (holdsLeft(f)) put(f, bytes, 0o755);
-  // The skill the upgrade replaced, where a copy holds a newer one.
-  const skill = config.previousSkill ? join(home, 'bin', `skill-${config.previousSkill}.md`) : null;
-  if (skill && existsSync(skill)) {
-    for (const rel of SKILL_COPIES) if (existsSync(join(folder, rel)) && !holdsStub(join(folder, rel))) copyFileSync(skill, join(folder, rel));
-    rmSync(skill, { force: true });
+  const clients = [...new Set([inUse, ...[...FOLDER_COPIES.map((n) => join(folder, n)), running].filter((f) => f && holdsLeft(f))])];
+  // The skill the upgrade replaced: the home's, and, for a home that crossed (BEFORE), the copies beside it. After any other
+  // install those copies stay as they are, which a rollback has always done (served/forward.test.mjs D1).
+  const skill = config.previousSkill ? join(home, 'bin', `skill-${config.previousSkill}.md`) : null, skillInUse = join(home, 'bin', 'skill.md');
+  const skillBytes = skill && existsSync(skill) ? readFileSync(skill) : null;
+  const copies = skillBytes && existsSync(join(home, BEFORE)) ? SKILL_COPIES.map((rel) => join(folder, rel)).filter((f) => existsSync(f) && !holdsStub(f)) : [];
+  const swap = (f, b) => put(f, b, 0o755, { aside: true });
+  // #8782: a file that is held fails the step it is in, so everything is put back and the same command can run again.
+  const was = new Map([...clients, skillInUse, ...copies, configFile, join(home, CREDENTIALS)].map((f) => [f, existsSync(f) ? readFileSync(f) : null]));
+  const moved = [];
+  let changed = false;
+  try {
+    for (const f of clients) swap(f, bytes);
+    if (skillBytes) {
+      put(skillInUse, skillBytes, 0o644, { aside: true });
+      for (const f of copies) writeFileSync(f, skillBytes);
+    }
+    for (const [old, now] of Object.entries(record.souls)) {
+      if (creds.formerly?.souls?.[old]) { creds.souls[old] = creds.formerly.souls[old]; delete creds.formerly.souls[old]; changed = true; }
+      if (creds.souls[now]) { creds.upgraded = { souls: { ...creds.upgraded?.souls, [now]: creds.souls[now] } }; delete creds.souls[now]; changed = true; }
+      if (move(home, now, old)) moved.push([old, now]);
+    }
+    // #6071: credentials.json is written only when a token moves; a home with no crossing keeps it byte for byte.
+    if (changed) putJson(join(home, CREDENTIALS), creds);
+    const restored = existsSync(join(home, BEFORE)) ? readJson(join(home, BEFORE)) : config;
+    Object.assign(restored, { skippedClient: left, client: prev });
+    delete restored.previousClient;
+    delete restored.previousSkill;
+    putJson(configFile, restored, 0o600);
+    rmSync(join(home, BEFORE), { force: true }); // in here: one left behind would be a later rollback's config
+  } catch (e) {
+    const stuck = moved.filter(([old, now]) => { try { return !move(home, old, now); } catch { return true; } }).map(([old]) => old);
+    const { broken } = putFilesBack(was, (f, b) => (copies.includes(f) ? writeFileSync(f, b) : put(f, b, existsSync(f) ? statSync(f).mode & 0o777 : 0o600, { aside: f !== configFile && !f.endsWith(CREDENTIALS) })));
+    const not = [...broken.map((f) => basename(f)), ...stuck.map((old) => `souls/${old}`)];
+    throw new Refused('upgrade.failed', `${e.code ?? e.message}; ${not.length ? `not put back: ${not.join(', ')}` : 'the home is as it was'}${heldSay(e)}`);
   }
-  rmSync(kept, { force: true });
+  // The rollback is made: what it no longer needs goes, and one that is held stays until the next install removes it.
+  for (const f of [skillBytes && skill, kept]) if (f) try { rmSync(f, { force: true }); } catch { /* held */ }
   return { rolledBack: true, from: left, to: prev, souls: Object.keys(record.souls).length, skipping: left };
 }
 
