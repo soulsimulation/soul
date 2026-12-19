@@ -179,6 +179,8 @@ test('souls#7922: a listener is told the lectern is nobody\'s and how to take it
   assert.match(listener.places ?? '', new RegExp(`^speaker: free, and listeners wait until someone holds it \\(\`leave ${lecture}\`, then \`join ${lecture} speaker\`\\); listener: 1 of \\d+$`), JSON.stringify(listener));
   const line = cli(SOULS, b.home, ['look']).to_join?.find((l) => l.startsWith('you are the listener'));
   assert.match(line ?? '', new RegExp(`nobody holds the speaker, which leads it: ask a Soul near to take it, or lead it yourself: \`leave ${lecture}\`, then \`join ${lecture} speaker\``));
+  // soulsimulation/soulsimulation#8733: a's join answers from a's own copy: asked once that copy holds b's listener place
+  await waitFor(() => cli(SOULS, a.home, ['inspect', lecture]).linked?.listener?.length, 10_000);
   const speaker = cli(SOULS, a.home, ['join', lecture, '--told']);
   assert.equal(speaker.ok, true, JSON.stringify(speaker));
   assert.equal(speaker.role, 'speaker');
