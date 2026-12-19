@@ -185,3 +185,13 @@ test('A asks B to come by name: B\'s memory keeps the invitation, as A\'s words,
   const { memory } = souls(B, 'look');
   assert.ok(memory?.includes(`invited me: "${asked}"`), memory);
 });
+
+test('#8719: a line said to a named Soul beside this one is never called unheard, and an older world\'s answer stays as it was', async () => {
+  const t0 = performance.now();
+  const say = souls(A, 'say', '--to', body(1), 'is the lamp yours?');
+  assert.deepEqual([say.ok, say.sent, say.to?.id], [true, true, body(1)], JSON.stringify(say));
+  // true where the world says who heard; a world from before that says nothing, and neither does the answer
+  assert.ok(say.to.heard === true || !('heard' in say.to), JSON.stringify(say.to));
+  assert.ok(!('note' in say.to), JSON.stringify(say.to));
+  if (process.env.C6_REPORT) console.log(`say --to: ${JSON.stringify(say.to)} in ${Math.round(performance.now() - t0)} ms`);
+});
