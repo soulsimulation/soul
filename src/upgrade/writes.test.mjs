@@ -391,8 +391,11 @@ for (const file of ['bin/eden.mjs', 'bin/.eden.mjs.next', 'bin/skill.md', 'bin/.
   test(`#8782: an install that meets ${file} held for longer than its tries keeps the old client, says what to do, and the same command succeeds once it is free`, async (t) => {
     serving = TO;
     const { folder, home } = fullHome(`held-${file.replaceAll('/', '-')}`), start = tree(folder);
-    await holding(t, { [file]: 'program' }, () => assert.rejects(upgradeBundle({ home, version: FROM }), { code: 'upgrade.failed', message: NEXT_STEP }));
+    const no = await holding(t, { [file]: 'program' }, () => upgradeBundle({ home, version: FROM }).catch((e) => e));
+    assert.equal(no.code, 'upgrade.failed', String(no));
+    assert.match(no.message, NEXT_STEP);
     const now = tree(folder), over = `.souls/${file}`;
+    assert.equal(no.message.includes(`but for ${file.split('/').pop()} left over`), !(over in start), no.message);
     if (!(over in start)) delete now[over]; // the new file that was held: it cannot be removed, and is named
     assert.deepEqual(now, start, 'the old client and everything else as it was');
     const old = await eden(folder, 'version');
