@@ -63,3 +63,26 @@ test('an act refused because something changed at the same moment is told to be 
     assert.equal(suggestionFor(refused('eden:push', id(1), reason, { thing: id(3) })).act, undefined);
   }
 });
+
+// soulsimulation#8826: a place's middle is walked to as a point, which names no storey: only on this Soul's own.
+test('a set-down in a place past the reach walks to its middle on this Soul\'s storey, and offers no walk on another', () => {
+  const body = kindAt('body/humanoid.json'), held = new Map();
+  const put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const outline = [[0, 0], [8_000, 0], [8_000, 4_000], [0, 4_000]];
+  // This Soul on floor `stands` (a level of house 10), or on the open ground; the place in the house at `level`, or on the ground.
+  const tryIn = (stands, within) => {
+    const me = (up) => put([[1, ref(1)], [2, body.kind], [3, ref(up)], [7, new Map([[2, [0, 0, 0]]])], [9, [[1, new Map([[1, 'souls:body-of'], [2, [ref(1), ref(101)]]])]]], [10, []]]);
+    const floor = (n, level) => put([[1, ref(n)], [2, 'eden:floor'], [3, ref(10)], [6, new Map([[5, level]])], [10, stands === level ? [me(n)] : []]]);
+    const house = put([[1, ref(10)], [2, 'eden:building'], [3, ref(9)], [10, [floor(11, 0), floor(12, 1)]]]);
+    const place = put([[1, ref(3)], [2, 'eden:place'], [3, ref(9)], [6, new Map([[11, outline], ...(within ? [[107, [ref(10), ...within]]] : [])])], [10, []]]);
+    const root = put([[1, ref(9)], [2, 'eden:ground'], [10, [house, place, ...(stands === undefined ? [me(9)] : [])]]]);
+    const copy = { roots: () => JSON.stringify({ 0: root.toString('hex') }), record: (h) => held.get(h) };
+    const d = { NS: 'eden', ME: id(101), home, seat: { world: 'w' }, copy, logged: [], heldKinds: () => ({ [body.kind]: body }), heldState: () => ({ nodes: {} }), mineIn: () => [id(1), id(101)], findRows: () => [], findOne: () => null, readyChoices: () => [], unreachedNow: () => null, verdicts: () => [] };
+    bind(d); bindTogether(d); bindIntents(d);
+    return suggestionFor({ ...refused('hands:set-down', id(5), 'out-of-reach'), command: `set-down ${id(5)} in ${id(3)}` })?.act ?? null;
+  };
+  const there = 'walk:4,2';
+  assert.deepEqual([tryIn(undefined), tryIn(0, [0]), tryIn(1, [1])], [there, there, there], 'its own storey, or both on the ground');
+  assert.deepEqual([tryIn(undefined, [1]), tryIn(0, [1]), tryIn(1, [0]), tryIn(1)], [null, null, null, null], 'another storey');
+  assert.equal(tryIn(1, []), there, 'a place of every storey');
+});

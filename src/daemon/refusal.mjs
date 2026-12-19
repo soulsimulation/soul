@@ -94,6 +94,25 @@ export function goneTry(r, { nearest }) {
   return { command: `find ${word.replace(/_/g, ' ')}`, name: 'find', checked: 'unknown', why: `the thing ${word} was asked of is not in the world: find one, then act ${word}:<id>` };
 }
 
+/**
+ * soulsimulation/soulsimulation#8826: the next step after a set-down `r` (its `command`, as it was sent)
+ * refused because the place is past the body's reach (`out-of-reach`): walk to the thing or place named, then the same
+ * set-down again. From the reason alone: a spot the world names is in its words, for the Soul to read. `in` and
+ * `middle` of a place drawn as an area put the thing in its middle, and a walk to the place ends just inside its edge:
+ * there the walk is to the middle (`middle(id)`, [x, z] metres, from the copy's outline; null for anything else). Null
+ * for one that named nothing to walk to, and for such a place on another storey (`middle` says false): a point names no
+ * storey, so a walk there ends on the Soul's own. `undefined` for any other refusal.
+ */
+export function putTry(r, { middle = () => null } = {}) {
+  const [op, , word, anchor] = String(r?.command ?? '').split(' ');
+  if (op !== 'set-down' || r.answers?.at(-1)?.reason !== 'out-of-reach') return undefined;
+  if (!ID.test(String(anchor ?? ''))) return null;
+  const at = ['in', 'middle'].includes(word) ? middle(anchor) : null;
+  if (at === false) return null;
+  const to = at?.join() ?? anchor;
+  return { act: `walk:${to}`, name: 'walk', checked: 'unknown', then: r.command, why: 'a thing is put down only within reach: walk there first, then the same set-down' };
+}
+
 /** The refusals of an amount the act moves: too little in a thing, or no room in one (soulsimulation/soulsimulation#8531). */
 const AMOUNT = new Set(['not_enough', 'no_room']);
 
