@@ -78,6 +78,10 @@ always counts as older than the served one; its bundle is kept as `bin/eden-<ver
 | `.move.lock` | held while a Soul moves to or from this home | `home/commands.mjs` | client | no | none |
 | `builds.json` | a world creator's build sessions: brief, steps, edits sent | `creator/session.mjs` | owner | no | none |
 | `reports/<draft>.json` | a feedback report the owner drafted, then its sent mark | `feedback/report.mjs` | owner | no | none |
+| `cases/` | mode 0700, the owner's private cases (`report case`); kept on this computer only, never sent | `feedback/case.mjs` | owner | no | none |
+| `cases/<draft>.draft.json` | mode 0600, a case's draft: the exact text shown, its items and keep code; removed when kept, or after 15 minutes | `feedback/case.mjs` | owner | no | none |
+| `cases/<case>.json` | mode 0600, a kept case: what the player said, what timing and receipts suggest, the steps, and the owner's yes to that text; removed only by `report case delete` | `feedback/case.mjs` | owner | no | none |
+| `cases/<file>` | what the player said in a session, written by the owner's agent for `report case draft --said`; read, never written, by the client | the owner's agent | owner | no | text |
 | `director/NOTES.md` | the director's notes on several Souls of this home: the cast, the owner's standing directions, the story so far, moments worth a picture (its template is `help director-notes`) | the owner's agent, as director; the client only when `cast up` starts a cast and none is there (`home/cast-up.mjs`) | owner | no (no upgrade step writes it) | markdown |
 | `bin/eden.mjs` | the client in use | `upgrade/served.mjs`, `upgrade/replace.mjs` (the rename, retried on Windows), `served/loader.mjs` | client | yes | the client's `VERSION` line |
 | `bin/skill.md` | the skill in use | `upgrade/served.mjs` | client | yes | the skill's version stamp |
@@ -227,7 +231,7 @@ that writes and is not here fails it.
 - `account/account.mjs`, `account/photo.mjs`; `away/install.mjs`, `away/log.mjs`, `away/process.mjs`,
   `away/runner.mjs`, `away/state.mjs`; `creator/adopt.mjs`, `creator/scenes.mjs`, `creator/session.mjs`,
   `creator/souls-god.mjs`, `creator/trace.mjs`; `daemon/client.mjs`, `daemon/daemon.mjs`, `daemon/log.mjs`,
-  `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/stream-lines.mjs`; `feedback/report.mjs`;
+  `daemon/saved-copy.mjs`, `daemon/state-saver.mjs`, `daemon/stream-lines.mjs`; `feedback/case.mjs`, `feedback/report.mjs`;
   `home/acting.mjs`, `home/cast-up.mjs`, `home/cast.mjs`, `home/commands.mjs`, `home/doctor.mjs`,
   `home/elsewhere.mjs`, `home/guide.mjs`, `home/home.mjs`, `home/lock.mjs`, `home/map-read.mjs`, `home/news.mjs`,
   `home/output.mjs`, `home/startup.mjs`; `pair/first.mjs`, `pair/here.mjs`, `pair/pair.mjs`; `schedule/plan.mjs`,

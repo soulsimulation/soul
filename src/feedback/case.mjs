@@ -20,7 +20,7 @@
 //
 // Nothing here touches the network: a case is never sent, posted or uploaded. It stays until the owner deletes it.
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { HARNESSES, harnessOf } from '../help/harness.mjs';
 import { Refused, runtimeOf } from '../home/home.mjs';
@@ -223,7 +223,8 @@ function sweep(dir, now) {
   }
 }
 
-const write = (file, value) => writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
+/** A whole file, written beside and renamed over, so a crash leaves the old one whole. */
+const write = (file, value) => { writeFileSync(`${file}.next`, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 }); renameSync(`${file}.next`, file); };
 
 /** `report case draft …`: the draft, from this Soul's trace and the player's words; nothing is kept yet. */
 export function draftCase(home, soul, args, { now = Date.now(), secrets = homeSecrets(home), client = clientOf(), env = process.env, id = randomBytes(4).toString('hex'),
