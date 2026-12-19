@@ -135,6 +135,8 @@ export class Table {
   /** The daemon's `{"op":"reflex"}`: `{do: "add", rule}`, `{do: "remove", id}` or `{do: "list"}` (the default). */
   op(req, now) {
     if (req.do === 'add') return { ok: true, added: this.add(req.rule, now).id, reflexes: this.list(now) };
+    // soulsimulation/soulsimulation#8783: every reflex is on the owner's yes, so an away turn removes none, as it adds none.
+    if (req.do === 'remove' && req.away != null) throw new Refused('reflex-owner-only', 'a reflex is your owner\'s yes: an away turn cannot remove it. Leave it, and ask your owner in a chat');
     if (req.do === 'remove') return { ok: true, removed: this.remove(req.id).id, reflexes: this.list(now) };
     if (req.do === undefined || req.do === 'list') return { ok: true, reflexes: this.list(now) };
     throw new Refused('reflex-unknown-do', 'add, remove or list');

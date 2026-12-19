@@ -209,7 +209,7 @@ import { folderStamp, keptKinds, keptOne } from '../check/kept.mjs';
 import { actWords, nearestOffers, offerNamed } from '../check/offers.mjs';
 import { answerOf, CODES as WRONG_FORMS } from '../check/wrong-form.mjs';
 import { Table } from '../reflex/reflex.mjs';
-import { STATE_CHANGED, Wakes, addressedWords } from '../wake/wake.mjs';
+import { STATE_CHANGED, Wakes, addressedWords, ruleMaker } from '../wake/wake.mjs';
 import { soulDirOf } from '../memory/memory.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { F_SEAT_COURSES, keepTimers, waitTry, withChanges } from '../check/changes.mjs';
@@ -3363,7 +3363,7 @@ const inFlight = new Set();
 function intentions() {
   return [...scheduleNow().map(e => ({ intentionId: e.id, kind: 'schedule', reason: doWords(e), setAt: e.setAt ?? null, by: makerOf(e),
     status: state.schedule.marks[e.key]?.missed ? 'missed' : state.schedule.marks[e.key] ? 'due-or-sent' : 'waiting' })),
-    ...wakes.rules.map(r => ({ intentionId: r.id, kind: 'wake', reason: r.why ?? 'Event wake', setAt: r.setAt ?? null, status: 'watching' }))];
+    ...wakes.rules.map(r => ({ intentionId: r.id, kind: 'wake', reason: r.why ?? 'Event wake', setAt: r.setAt ?? null, by: ruleMaker(r), status: 'watching' }))];
 }
 
 /** #8452: the schedule's entries with a wake at the start of each event this Soul said it will come to (`comingWakes`),

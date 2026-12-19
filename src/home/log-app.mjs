@@ -43,7 +43,7 @@ function stateView(root) {
       c.append(node('p', `Turns today: ${v.turnsToday.charged} of its share of ${v.turnsToday.share}${v.turnsToday.set ? '' : ' (an even split)'}`));
       c.append(node('p', `Plan: ${v.plan ? `${v.plan.id} · ${v.plan.status}${v.plan.step ? ` · step ${v.plan.step} of ${v.plan.of}: ${v.plan.on}` : ''}` : 'none'}`));
       c.append(node('p', `Wake rules: ${v.wakeRules.length || 'none'}`));
-      for (const r of v.wakeRules) c.append(node('p', `${r.id} · ${r.why ?? JSON.stringify(r.when)} · fired ${r.today.fired} today · every ${r.every}`, 'rule'));
+      for (const r of v.wakeRules) c.append(node('p', `${r.by === 'owner' ? 'Your rule' : r.by === 'me' ? 'Its own rule' : 'Made before rules said whose they are'}: ${r.id} · ${r.why ?? JSON.stringify(r.when)} · fired ${r.today.fired} today · every ${r.every}`, 'rule'));
       c.append(node('p', `Scheduled: ${v.schedule.length || 'nothing'}`));
       for (const e of v.schedule) c.append(node('p', `${e.by === 'owner' ? 'Your plan' : 'Its own plan'}: ${e.id} · ${e.at ? new Date(e.at).toLocaleString() : e.every ?? e.world ?? (e.when ? JSON.stringify(e.when) : '')} · ${e.acts ? `acts ${[].concat(e.acts).join(', ')}` : `wake ${e.wake ?? ''}`}`, 'rule'));
       c.append(node('p', `Routines (reflexes): ${v.reflexes.length || 'none'}`));

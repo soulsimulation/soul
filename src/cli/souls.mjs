@@ -825,7 +825,7 @@ async function hereAnswer(home, { soul, name }, req) {
 async function runsIt(home, soul, then) {
   const s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => null);
   if (s?.ok !== true || s.scheduleMakers === true) return { then };
-  return { then: 'run `quit`, then `status`: that starts the installed client, and this entry runs from then on', running: 'older-client',
+  return { then: 'once no act of yours is going, run `quit`, then `status`: that starts the installed client, and this entry runs from then on', running: 'older-client',
     say: 'Kept, but it does not run yet: this Soul\'s client is still running as an older version, which cannot read this entry.' };
 }
 
