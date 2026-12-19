@@ -272,7 +272,7 @@ const rt = runtimeOf(home, soul);
 // the home can be removed at once (`souls retire`, a test's teardown). Every writer below checks it.
 let ended = false;
 // soulsimulation/soulsimulation#8723: the log's and the trace's lines are appended by a thread of their own, so a slow
-// disk never holds the beat; an answer goes out once the lines logged before it are written (`answered` below).
+// disk never holds the beat; an answer goes out once the lines logged before it are written (the server, below).
 const appender = makeAppender();
 const logLine = makeLog(rt.log, { appender }); // capped, one older file, a repeated line counted (souls#6351)
 const log = (line) => ended || logLine(line);
