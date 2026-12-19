@@ -224,6 +224,7 @@ import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, doingLines, memberNotes, moveNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { waitLine, waitNotes } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
@@ -1746,7 +1747,10 @@ function turnsSeen() {
   for (const n of leadNotes(rows, myLeads, leads)) note(n);
   myLeads = leads;
   myGatherings = gatheringsOf(rows, { mine, entryOf });
+  for (const n of waitNotes(rows, buildWaits, mine)) note(n);
 }
+/** #8743: what was said of the waits of the builds this Soul is in (`waitNotes`). */
+const buildWaits = new Map();
 /** #8373: the moves open to this Soul, as `turnsSeen` last read them (id → [form]). */
 let myMoves = new Map(), movesDue = null;
 /** #8373: the places of the calendar items that start later, by id → the item's start, in real ms. */
@@ -2020,7 +2024,8 @@ function doingOf(rows) {
   const leave = runLeaving(run.row);
   const rest = new Map([...rows].filter(([id, r]) => id !== run.row.id && (r.memberActivity ?? activityParents.get(id)) !== run.row.id));
   const lines = doingLines(rest, mine);
-  if (!leave?.done) lines.unshift(worldRunLine(rows, run, { mine, card, kinds, leaving: leave?.sequence ?? null }));
+  const waiting = leave?.done ? null : waitLine(rows, run.row, mine); // #8743: why it waits, while it does
+  if (!leave?.done) lines.unshift(worldRunLine(rows, run, { mine, card, kinds, leaving: leave?.sequence ?? null }), ...(waiting ? [waiting] : []));
   return lines;
 }
 /** #5375: `look`'s `to_join` (`../together/join.mjs`): each open activity near this Soul and each wanted step, a line
@@ -2614,7 +2619,7 @@ async function answer(req, conn = null) {
       const mine = mineIn(rows), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
       const leave = joined && runLeaving(run);
       const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
-        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }) }) } : null;
+        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine) ? { waiting: waitLine(rows, run, mine) } : {}) }) } : null;
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookExtra = req.away ? awayControl.brief(req.away) : inboxNews(), lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0);

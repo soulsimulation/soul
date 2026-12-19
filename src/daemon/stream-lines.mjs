@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { achievedOf } from '../stats/trace.mjs';
 import { saysName } from '../wake/wake.mjs';
+import { buildLine } from './build-waits.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
 export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error'];
@@ -122,6 +123,8 @@ export function lineOf(e, ctx = {}) {
     // state its move needs come): the move's command, as a word said to it
     case 'move': return { kind: 'member', what: 'your-move', activity: e.thing, ...(e.name ? { name: e.name } : {}), moves: e.moves, untrusted: true,
       ...TRY(`your move: \`${e.command}\``) };
+    // #8743: a build this Soul is in waits, and why, or goes on
+    case 'build': return buildLine(e);
     // soulsimulation#8470: a world's restart held this Soul in a place it cannot rise from, or let it out of one
     case 'restarted': return { kind: 'restarted', what: e.what, note: e.note, ...TRY(e.next) };
     default:
