@@ -117,10 +117,14 @@ export function moveNotes(rows, before, now) {
   return out;
 }
 
-/** A Soul's or a thing's name in the copy: `you` for this Soul; a Soul by its body's name; else the id itself. */
+/** What a thing or Soul the copy holds no name of is called: never its bare id (soulsimulation#8796). */
+export const UNKNOWN_HERE = 'one your copy does not name';
+
+/** A Soul's or a thing's name in the copy: `you` for this Soul; a Soul by its body's name; else
+ *  that the copy does not name it. */
 export function nameIn(rows, id, mine = []) {
   if (mine.includes(id)) return 'you';
-  return rows.get(id)?.name ?? [...rows.values()].find((r) => r.soul === id)?.name ?? id;
+  return rows.get(id)?.name ?? [...rows.values()].find((r) => r.soul === id)?.name ?? UNKNOWN_HERE;
 }
 
 /**
