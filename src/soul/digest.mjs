@@ -127,30 +127,43 @@ export function digest(records, { since = null, until }) {
     const text = `Nothing recorded since ${since ?? "my memory began"}.`;
     return { since, until, words: count(text), lines: [{ text, refs: [], source: "witnessed" }] };
   }
-  const open = [...promises.values()].filter((p) => p.by === "me" && isOpen(p)).map((p) => p.record);
+  const open = [...promises.values()].filter((p) => p.by === "me" && isOpen(p)).sort((a, b) => a.place - b.place).map((p) => p.record);
   // What is owed says what, and the day it was promised: "tomorrow" in its words is the day after that.
   const next = [...[...goals.values()].filter((g) => flat(g.next)).map((g) => ({ text: quoted(g.next), ref: g.goal })),
     ...open.map((c) => ({ text: `keep my promise to ${called(c, c.personId)} (${quoted(c.what, Infinity, { words: OWED_WORDS })}, promised ${c.at.slice(0, 10)})`, ref: c.id }))];
   const shown = next.slice(0, NAMES), more = next.length - shown.length;
   // What the owner corrected has a line of its own, so the correction under it is plainly of that one.
   // One that came down from a replaced promise is said where it still binds, under the open one: once that is kept, the old line has it.
-  const { out, idsOf } = correctionsOf(records, { stands: (p) => isOpen(promises.get(p.id) ?? p) }), fixed = (n) => idsOf([n.ref]).some((id) => out.has(id)), rest = shown.filter((n) => !fixed(n));
+  const { out, chain, idsOf } = correctionsOf(records, { stands: (p) => isOpen(promises.get(p.id) ?? p) }), fixed = (n) => idsOf([n.ref]).some((id) => out.has(id)), rest = shown.filter((n) => !fixed(n));
   const say = (items, left = 0) => ({ text: `Next: ${items.map((n) => n.text).join("; ")}${left ? `; and ${left} more` : ""}.`, refs: items.map((n) => n.ref), source: "own" });
   const nextLines = [...(rest.length ? [say(rest, more)] : []), ...shown.filter(fixed).map((n, i) => say([n], rest.length || i ? 0 : more))], display = [...lines, ...nextLines];
   corrected(out, idsOf, display);
+  // What is owed gives every correction of the promises it came from, not only the newest: an earlier one still binds (#8783).
+  corrected(chain, idsOf, nextLines);
+  // Each line of what is owed has its newest correction first of all; older ones take the room left, newest first. What did not fit is counted.
+  const owed = new Map(nextLines.map((l) => [l, l.corrected ?? []])), size = () => nextLines.reduce((n, l) => n + count(shownAs(l)), 0);
+  for (const [l, all] of owed) if (all.length) l.corrected = all.slice(-1);
+  for (const [l, all] of owed) for (let k = 2; k <= all.length; k++) {
+    l.corrected = all.slice(-k);
+    if (size() > DIGEST_WORDS) { l.corrected = all.slice(1 - k); l.moreCorrected = all.length - k + 1; break; }
+  }
   // Within the word budget, what is owed and what is next go first, what others said and my own views last, the newest
   // of each first: an older view never stands without the one that came after it.
   const rank = (l) => (nextLines.includes(l) ? 0 : promised.includes(l) || kept.includes(l) ? 1 : goalLines.includes(l) ? 2 : heard.includes(l) ? 4 : views.includes(l) ? 5 : 3);
   let words = 0;
   const keep = new Set();
-  for (const line of [...display].sort((a, b) => rank(a) - rank(b) || (rank(a) > 3 ? display.indexOf(b) - display.indexOf(a) : 0))) { const n = count(shownAs(line)); if (words + n <= DIGEST_WORDS) { keep.add(line); words += n; } }
-  return { since, until, words, lines: display.filter((l) => keep.has(l)).map(({ text, refs, moreRefs, source, corrected: c }) => ({ text, refs, ...(moreRefs ? { moreRefs } : {}), source: source ?? "witnessed", ...(c ? { corrected: c } : {}) })) };
+  for (const line of [...display].sort((a, b) => rank(a) - rank(b) || (rank(a) > 3 ? display.indexOf(b) - display.indexOf(a) : 0))) {
+    const n = count(shownAs(line));
+    if (words + n <= DIGEST_WORDS) { keep.add(line); words += n; }
+  }
+  return { since, until, words, lines: display.filter((l) => keep.has(l)).map(({ text, refs, moreRefs, source, corrected: c, moreCorrected: n }) => ({ text, refs, ...(moreRefs ? { moreRefs } : {}), source: source ?? "witnessed", ...(c ? { corrected: c } : {}), ...(n ? { moreCorrected: n } : {}) })) };
 }
 
 /** The owner's corrections by the id of each record they name (by any of its names), oldest first: what a reader puts
  *  beside a line made from that record. Those of a replaced promise stand under the one that replaced it as well, through any
  *  number of replacements, until the owner corrects that one by its own id: a Soul's new promise never takes them away (#8730).
- *  `stands(promise)`: where a reader wants them so; they pass through the others all the same. */
+ *  `stands(promise)`: where a reader wants them so; they pass through the others all the same.
+ *  `chain`: the same, with every correction of the promises it came from, its own among them (#8783). */
 export function correctionsOf(records, { stands = () => true } = {}) {
   const byName = new Map(), out = new Map();
   for (const r of records) for (const n of namesOf(r)) (byName.get(n) ?? byName.set(n, new Set()).get(n)).add(r.value.id);
@@ -159,12 +172,14 @@ export function correctionsOf(records, { stands = () => true } = {}) {
     for (const id of new Set(c.corrects.flatMap((ref) => [...(byName.get(ref) ?? [])]))) (out.get(id) ?? out.set(id, []).get(id)).push({ note: flat(c.note), ref: c.id, of: c.corrects, at: c.at, ...(c.closes ? { closes: true } : {}) });
   }
   const named = new Set(records.flatMap(({ value: c }) => (c.type === "correction" ? c.corrects : [])));
-  const under = new Map(out);
-  for (const p of promisesOf(records).values()) if (p.from && under.has(p.from) && !named.has(p.id)) {   // in the log's order, so the one before has its own by now
-    under.set(p.id, [...new Map([...under.get(p.from), ...(out.get(p.id) ?? [])].map((c) => [c.ref, c])).values()].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)));
+  const under = new Map(out), chain = new Map(out), joined = (a, b) => [...new Map([...a, ...(b ?? [])].map((c) => [c.ref, c])).values()].sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : 0));
+  for (const p of promisesOf(records).values()) if (p.from && chain.has(p.from)) {   // in the log's order, so the one before has its own by now
+    chain.set(p.id, joined(chain.get(p.from), out.get(p.id)));
+    if (named.has(p.id)) continue;
+    under.set(p.id, joined(under.get(p.from), out.get(p.id)));
     if (stands(p)) out.set(p.id, under.get(p.id));
   }
-  return { out, idsOf: (refs) => [...new Set(refs.flatMap((ref) => [...(byName.get(ref) ?? [])]))] };
+  return { out, chain, idsOf: (refs) => [...new Set(refs.flatMap((ref) => [...(byName.get(ref) ?? [])]))] };
 }
 
 /** A line made from many records names the newest of them, and how many more: what it costs to read does not grow with the month (#8730). */
@@ -185,5 +200,5 @@ const shownAs = (l) => [l.text, ...(l.corrected ?? []).map((c) => `${OWNER_LABEL
 /** Plain lines for the owner's agent to read; with `refs`, each ends with the records it came from. */
 export function renderDigest(d, { refs = false } = {}) {
   const from = (ids, more) => (refs && ids.length ? ` [${ids.join(", ")}${more ? ` and ${more} more` : ""}]` : "");
-  return d.lines.map((l) => shownAs(l).split("\n").map((t, i) => t + (i ? from([`of ${l.corrected[i - 1].of.join(", ")}`, l.corrected[i - 1].ref]) : from(l.refs, l.moreRefs))).join("\n")).join("\n") + "\n";
+  return d.lines.map((l) => shownAs(l).split("\n").map((t, i) => t + (i ? from([`of ${l.corrected[i - 1].of.join(", ")}`, l.corrected[i - 1].ref]) : `${l.moreCorrected ? ` ${l.moreCorrected} older correction${l.moreCorrected > 1 ? "s" : ""} of it: memory ${l.refs[0]}.` : ""}${from(l.refs, l.moreRefs)}`)).join("\n")).join("\n") + "\n";
 }

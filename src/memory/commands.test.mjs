@@ -1,5 +1,5 @@
 // `memory` and `remember` on the new client (Engine v2 R19, #3327). A home with 30 days of memory, written by the
-// shipping line's client, is searched for a person, a place and a line within 200 ms (A3); each kind of `remember`
+// shipping line's client, is searched for a person, a place and a line by reading each of its files about twice (A3); each kind of `remember`
 // writes one record that the record's validators accept on reopening (A4); a line a world wrote reads as untrusted and
 // the owner's own lines do not (A5). The home is under the repository's ignored .local/; its credentials file holds a
 // made-up token, only so the home knows which world the Soul is in. R19_REPORT=1 prints the timings, for the PR.
@@ -8,7 +8,8 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { after, test } from 'node:test';
@@ -58,14 +59,51 @@ const cli = (...args) => {
   return { ...JSON.parse(r.stdout.trim().split('\n').at(-1)), ms: performance.now() - t, code: r.status };
 };
 
-test('A3: memory finds a person, a place and a line in a 30-day home in under 200 ms', () => {
+/**
+ * A3 counts the work of a search, which no load on the machine changes (soulsimulation/soulsimulation#8757: 200 ms was
+ * passed by a loaded runner alone). A search reads each file of the memory twice and looks at the Soul's folder three
+ * times for each (44 files: 91 reads, 129 looks): half as much again fails.
+ */
+const READS_A_FILE = 2.5, LOOKS_A_FILE = 3.5;
+const filesUnder = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(d, e.name)) : [join(d, e.name)]));
+function counted(f) {
+  const { lstatSync: look, readFileSync: read } = fs, n = { reads: 0, looks: 0 };
+  fs.readFileSync = (...a) => { n.reads++; return read(...a); };
+  fs.lstatSync = (path, ...a) => { if (path === soulDir) n.looks++; return look(path, ...a); };
+  syncBuiltinESMExports();
+  try { f(); } finally { fs.lstatSync = look; fs.readFileSync = read; syncBuiltinESMExports(); }
+  return n;
+}
+/**
+ * What counting cannot see, a search that computes or waits: its time against the same looks and reads made here with
+ * none of the client's code, in turn, in this run. A slow search is slow in every round, and a load interrupts some:
+ * so the round that went best is judged (the rounds' mean passed 4 on a loaded Linux runner). The 200 ms this replaces
+ * were 4.5 to 5.4 searches on an idle Windows runner.
+ */
+const LOOKS = 1900, READS = 90, ROUNDS = 8, TIMES = 4;
+function sameWork() {
+  const files = filesUnder(join(soulDir, 'memory')), log = join(soulDir, 'memory/log/memory-events.jsonl');
+  for (let n = 0; n < 3; n++) {
+    for (let k = 0; k < LOOKS; k++) lstatSync(files[k % files.length]);
+    for (let k = 0; k < READS; k++) readFileSync(files[k % files.length], 'utf8');
+    for (let k = 0; k < 2; k++) readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  }
+}
+
+test('A3: memory finds a person, a place and a line in a 30-day home by reading each of its files about twice', () => {
   searchIn(home, SOUL, ['warm']); // the first open regenerates the projections, as the shipping line's does
-  const timed = {};
+  sameWork();
+  const timed = {}, files = filesUnder(join(soulDir, 'memory')).length;
+  const took = (f) => { const t = performance.now(); f(); return performance.now() - t; };
   for (const [what, words] of [['person', ['Maya']], ['place', ['Library']], ['line', ['morning', 'day', '29']]]) {
-    const t = performance.now(), out = searchIn(home, SOUL, words), ms = performance.now() - t;
-    timed[what] = Math.round(ms * 10) / 10;
+    let out, ms = 0, times = Infinity;
+    const n = counted(() => { out = searchIn(home, SOUL, words); });
     assert.ok(out.matches.length > 0, `${what}: ${words.join(' ')} found`);
-    assert.ok(ms < 200, `${what}: ${ms} ms`);
+    assert.ok(n.reads > 0 && n.looks > 0, `${what}: the search's reads and looks are counted`);
+    assert.ok(n.reads <= READS_A_FILE * files && n.looks <= LOOKS_A_FILE * files, `${what}: ${JSON.stringify(n)} over ${files} files`);
+    for (let k = 0; k < ROUNDS; k++) { const work = took(sameWork), search = took(() => searchIn(home, SOUL, words)); ms += search; times = Math.min(times, search / work); }
+    timed[what] = { ...n, ms: Math.round(ms / ROUNDS), times: Math.round(times * 100) / 100 };
+    assert.ok(times < TIMES, `${what}: ${JSON.stringify(timed[what])}`);
   }
   assert.ok(searchIn(home, SOUL, ['morning', 'day', '29']).matches.some((m) => m.text.includes('Good morning from') && m.text.includes('day 29')));
   // And through the command itself, as an agent runs it: a whole process, start to answer.

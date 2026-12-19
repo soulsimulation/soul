@@ -451,7 +451,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
       let more = 0;
       // soulsimulation/soulsimulation#8650, #8730: a line is the owner's correction only where a `correction` record in the log makes exactly
       // that line, in that file; words that only look like one (a name a world gave, a promise, a summary) stay what their own line says they are.
-      const records = readLog(soulDir), { out: fixes } = correctionsOf(records), owned = new Map(), besides = [];
+      const records = readLog(soulDir), { chain: fixes } = correctionsOf(records), owned = new Map(), besides = [];
       const inFile = (where, l) => `${where}\n${l}`, fixedBy = (id) => (fixes.has(id) ? { corrected: fixes.get(id) } : {});
       for (const { value: c } of records) {
         if (c.type === "correction") {
