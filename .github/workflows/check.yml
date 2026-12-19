@@ -109,16 +109,17 @@ jobs:
       fail-fast: false
       matrix:
         probe:
-          - { name: a3-old-heavy, load: "12 2", run: "bash tools/probe/a3-arms.sh old 7" }
+          - { name: suite-1, suite: "node tools/probe/repeat.mjs 11 - all" }
+          - { name: suite-2, suite: "node tools/probe/repeat.mjs 11 - all" }
+          - { name: suite-3, suite: "node tools/probe/repeat.mjs 11 - all" }
+          - { name: suite-4, suite: "node tools/probe/repeat.mjs 11 - all" }
+          - { name: suite-5, suite: "node tools/probe/repeat.mjs 11 - all" }
+          - { name: suite-6, suite: "node tools/probe/repeat.mjs 11 - all" }
+          - { name: suite-7, suite: "node tools/probe/repeat.mjs 11 - all" }
+          - { name: suite-8, suite: "node tools/probe/repeat.mjs 11 - all" }
           - { name: a3-new-heavy, load: "12 2", run: "bash tools/probe/a3-arms.sh new 9" }
-          - { name: a3-slow3-heavy, load: "12 2", run: "bash tools/probe/a3-arms.sh slow3 7" }
-          - { name: a3-quiet, load: "", run: "bash tools/probe/a3-arms.sh new 2 && bash tools/probe/a3-arms.sh slow2 2 && bash tools/probe/a3-arms.sh slow3 2" }
-          - { name: forward-cpu, load: "12 2", run: "node tools/probe/repeat.mjs 8 D1 served/forward.test.mjs" }
-          - { name: forward-cpu-2, load: "24 1", run: "node tools/probe/repeat.mjs 8 D1 served/forward.test.mjs" }
-          - { name: served-suite, load: "4 1", run: "node tools/probe/repeat.mjs 8 - served/" }
-          - { name: daemon-suite, load: "4 2", run: "node tools/probe/repeat.mjs 8 - src/daemon/" }
-          - { name: daemon-suite-2, load: "12 2", run: "node tools/probe/repeat.mjs 8 - src/daemon/" }
-          - { name: stall-cpu, load: "16 2", run: "node tools/probe/repeat.mjs 9 - src/daemon/stall.test.mjs" }
+          - { name: a3-slow-heavy, load: "12 2", run: "bash tools/probe/a3-arms.sh slow2 5 && bash tools/probe/a3-arms.sh slow3 5" }
+          - { name: a3-rest, load: "4 1", run: "bash tools/probe/a3-arms.sh new 4 && bash tools/probe/a3-arms.sh slow2 3 && bash tools/probe/a3-arms.sh slow3 3" }
     env:
       BRAIN_MODE: fake
     steps:
@@ -133,7 +134,12 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
+      - name: Suite ${{ matrix.probe.name }}
+        if: matrix.probe.suite
+        timeout-minutes: 17
+        run: ${{ matrix.probe.suite }}
       - name: Probe ${{ matrix.probe.name }}
+        if: matrix.probe.run
         timeout-minutes: 15
         shell: bash
         run: |

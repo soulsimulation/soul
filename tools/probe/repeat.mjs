@@ -7,7 +7,7 @@ const files = named.flatMap((n) => (n.endsWith('/') ? all.filter((f) => f.starts
 console.log(`${files.length} files`);
 let pass = 0, fail = 0; const failed = {};
 while (Date.now() < until && pass + fail < 20) {
-  const t0 = Date.now(), r = run(files, { R19_REPORT: '1', ...(pattern === '-' ? {} : { NODE_OPTIONS: `--test-name-pattern=${pattern}` }) });
+  const t0 = Date.now(), r = run(named[0] === 'all' ? ['--no-world'] : files, { R19_REPORT: '1', ...(pattern === '-' ? {} : { NODE_OPTIONS: `--test-name-pattern=${pattern}` }) });
   if (r.status) fail++; else pass++;
   console.log(`run ${pass + fail}: exit ${r.status} in ${Date.now() - t0} ms`);
   let show = 0, block = false;
