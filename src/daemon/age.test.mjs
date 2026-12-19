@@ -3,7 +3,7 @@
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { ASLEEP_AFTER_MS, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, followsAgain } from './age.mjs';
+import { ASLEEP_AFTER_MS, BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, behindOf, followsAgain } from './age.mjs';
 
 test('A1: age is the steady time since the copy was confirmed, and a gap says since when and why', () => {
   const at = { startedAt: 0, confirmedAt: 1000, changedAt: 1000, cutAt: null, why: null };
@@ -41,4 +41,15 @@ test('#1960: a follow that ends behind the version a receipt named follows again
   // A version that never comes (a world restarted under it) stops after FOLLOW_AGAIN_MOST tries in a row.
   assert.equal(followsAgain({ at: 41, owed: 42, again: FOLLOW_AGAIN_MOST - 1 }), true);
   assert.equal(followsAgain({ at: 41, owed: 42, again: FOLLOW_AGAIN_MOST }), false);
+});
+
+test('soulsimulation#8796: a look says so while its copy lacks a change it was told of, and nothing once it holds it', () => {
+  const late = behindOf({ applies: false, lacking: Infinity, at: 41, owed: 42 }); // the copy is followed by hash
+  assert.match(late.behind, /may have moved or gone; `look --fresh`/);
+  assert.equal(Buffer.byteLength(JSON.stringify({ a: 1, ...late })) - Buffer.byteLength(JSON.stringify({ a: 1 })), BEHIND_BYTES, 'the room kept for it');
+  assert.deepEqual(behindOf({ applies: false, lacking: Infinity, at: 42, owed: 42 }), {});
+  assert.deepEqual(behindOf({ applies: false, lacking: Infinity, at: 0, owed: 0 }), {}, 'no change named yet');
+  // entries applied: the version a change lacks says it, not how far the last compare is behind the newest named
+  assert.deepEqual(behindOf({ applies: true, lacking: 42, at: 41, owed: 42 }), late);
+  assert.deepEqual(behindOf({ applies: true, lacking: Infinity, at: 41, owed: 42 }), {});
 });
