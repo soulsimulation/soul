@@ -125,7 +125,7 @@ test('an entry added while an older client still runs is said not to run yet, wi
       const a = await run(...args), where = `${client}, ${args[0]}: ${JSON.stringify(a)}`;
       assert.ok(a.ok && a.added, where);
       if (client === 'current') { assert.match(a.then, plain, where); assert.equal(a.running, undefined, where); continue; }
-      assert.deepEqual([a.running, a.then.startsWith('run `quit`, then `status`'), plain.test(a.then)], ['older-client', true, false], where);
+      assert.deepEqual([a.running, a.then.startsWith('once no act of yours is going, run `quit`, then `status`'), plain.test(a.then)], ['older-client', true, false], where);
       assert.match(a.say, /^Kept, but it does not run yet/, where);
     }
     assert.equal(readSchedule(h.file).entries.length, 3, 'each is kept either way');

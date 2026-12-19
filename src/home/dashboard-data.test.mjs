@@ -60,7 +60,7 @@ test('a Soul whose client is not running shows what is on disk, and says so', as
   assert.deepEqual(a.where, { world: 'eden', place: 'eden:field', placeName: 'Green field', posture: 'standing', seenAt: '2026-12-04T10:00:00.000Z', worldDay: 45, time: '21:01' });
   assert.deepEqual([a.doing.status, a.doing.lastActAt, a.doing.inWorld], ['Resting by the fire', '2026-12-04T09:59:00.000Z', null]);
   assert.deepEqual([a.client.running, a.client.connected, a.client.current], [false, false, 'not running']);
-  assert.deepEqual(a.automation.wakes, [{ id: 'w1', why: 'someone speaks to me', called: true, fired: 3, expiresAt: null }]);
+  assert.deepEqual(a.automation.wakes, [{ id: 'w1', by: null, why: 'someone speaks to me', called: true, fired: 3, expiresAt: null }]);
   assert.deepEqual([a.automation.budget, a.automation.queued, a.automation.deliveredLastDay], [{ hour: 'quiet', day: 24 }, 1, 1]);
   assert.deepEqual(a.automation.reflexes, [{ id: 'r1', when: '{"name":"souls:waved"}', send: 'souls:wave', fired: 1 }]);
   assert.deepEqual([a.automation.schedule, a.automation.scheduleUnread], [[{ id: 's1', line: 's1 · 2030-01-01T09:00:00.000Z · wake Breakfast', by: 'me', status: 'waiting' }], 1]);
