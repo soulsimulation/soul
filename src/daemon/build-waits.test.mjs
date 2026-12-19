@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { removeDir } from '../../tools/lib/remove.mjs';
 import { decode, waitOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
-import { runtimeOf } from '../home/home.mjs';
+import { atSocket, runtimeOf } from '../home/home.mjs';
 import { BuildWaits, waitLine, waitWords } from './build-waits.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { lineOf, needsTurn } from './stream-lines.mjs';
@@ -299,7 +299,7 @@ test('the real client: look and events carry the reason while the build waits, a
   assert.deepEqual([(await told()).map((e) => e.what), await next(), await stream(20), await next(), await stream()], [['waiting'], [], [CRATE], [], []]);
   await over(); await later(61_000);
   // a stream whose reader is gone before the line came has told nobody: the next reader is given it
-  const dead = createConnection(rt.socket);
+  const dead = atSocket(rt.socket, (path) => createConnection(path));
   await new Promise((ok, no) => dead.once('connect', ok).once('error', no));
   dead.write(JSON.stringify({ op: 'stream', stream: 'three', since: 0, kinds: ['member'], turns: true, seconds: 20 }) + '\n');
   await until('it listens', async () => (await ask({ op: 'status' })).listener?.streams === 1);
