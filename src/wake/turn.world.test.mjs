@@ -150,6 +150,15 @@ test('turn: a message and an invitation for one Soul shown once and taken; next 
     assert.equal(b.soul.id, bo.id);
     assert.ok(!('wishes' in b) && !('self' in b));
     assert.doesNotMatch(braw, /feast|bees|clover|say hello/);
+
+    // soulsimulation/soulsimulation#8730: Mira's `look` carries what she remembers, and whom she knows among those near
+    // her by the world's own places: Bo, beside her, once she has heard him. Bo's carries none of hers.
+    assert.equal((await bo.ask({ op: 'say', words: 'the kettle is on' })).ok, true);
+    const known = await waitFor(async () => { const l = await mira.ask({ op: 'look' }); return /^Known people here:\n- "/m.test(l.memory ?? '') && l; });
+    assert.match(known.memory, /only heard from/, known.memory);
+    assert.match(known.memory, /^Self:\n- "I promised the beekeeper a jar of clover honey"$/m, known.memory);
+    assert.ok(known.souls_near?.length, 'the world has him near');
+    assert.doesNotMatch(JSON.stringify(await bo.ask({ op: 'look' })), /bees|clover/);
   } finally {
     for (const s of [mira, bo]) await request(s.rt.socket, { op: 'stop' }).catch(() => {});
     if (existsSync(mira.rt.log)) console.log('Mira daemon tail', JSON.stringify(readFileSync(mira.rt.log, 'utf8').split('\n').slice(-8)));

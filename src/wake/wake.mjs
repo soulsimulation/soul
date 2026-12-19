@@ -45,6 +45,7 @@ import { Refused, matches, parseWhen } from '../match/match.mjs';
 import { GIVE_WAY_MS, HomeTurns, LEVELS, SHARE_LOOK_MS, WANT_GRACE_MS, setAutomation } from './turns.mjs';
 import { parseFilter } from '../schedule/filter.mjs';
 import { durationMs } from '../schedule/plan.mjs';
+import { saysName } from '../soul/says-name.mjs';
 
 /** Deliveries an hour per budget name. Until the owner chooses, `quiet` with a 24-a-day cap. K29: no unlimited. */
 export const BUDGETS = { ...LEVELS };
@@ -208,7 +209,6 @@ export function parseBudget({ hour, day }) {
   return out;
 }
 
-/** Whether heard words say `name` as a whole word, in any case. */
 /** souls#7976: words said to `name` (`say --to`) as they are sent: with the name before them when they do not say it
  *  already, so the one they are said to is called (`saysName`) by each line, not only the first. A name that is an id,
  *  or none, leaves them as they are. */
@@ -216,14 +216,9 @@ export function addressedWords(words, name) {
   if (typeof words !== 'string' || !words.trim() || typeof name !== 'string' || !name.trim() || /^(s_)?[0-9a-f]{32}-\d+$/.test(name.trim()) || saysName(words, name)) return words;
   return `${name.trim()}, ${words}`;
 }
-export function saysName(words, name) {
-  if (typeof words !== 'string' || typeof name !== 'string' || !name.trim()) return false;
-  const n = name.trim().toLowerCase(), w = words.toLowerCase();
-  for (let k = w.indexOf(n); k >= 0; k = w.indexOf(n, k + 1)) {
-    if (!/[\p{L}\p{N}]/u.test(w[k - 1] ?? '') && !/[\p{L}\p{N}]/u.test(w[k + n.length] ?? '')) return true;
-  }
-  return false;
-}
+
+/** Whether heard words say `name`, whole and in any case: the rule the Soul's memory keeps an invitation by too. */
+export { saysName };
 
 /** One Soul's wake rules, queue, held wakes and deliveries. `nameOf()`: the Soul's own name now, or null.
  *  `thingsOf(question)`: the ids a find question finds in the copy now, or null while it cannot say (souls#7157). */

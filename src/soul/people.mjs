@@ -5,6 +5,7 @@
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
 import { createHash } from "node:crypto";
+import { saysName } from "./says-name.mjs";
 
 const BELIEFS = 8, WHAT_BYTES = 60, LINE_BYTES = 200, NAME_BYTES = 100, ONCE_BYTES = 2048, RECORD_BYTES = 8192, OPEN_MAX = 8, CLAIMS_SHOWN = 4;
 /** A record bounds itself: fewer rows of each list until the file fits. */
@@ -16,14 +17,9 @@ const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : undefined);
 
 /** Words that ask the listener to come or join: an invitation, as a world's text can be read without a model. */
 export const INVITING = /\b(?:come|join|see you|invit\w*|would you like|do you want|want to|let'?s|you should|(?:is|are) welcome)\b/i;
-/** A line said to this Soul: it names them (their first name, as a word). A private conversation is always to them. */
-export function addressed(text, name) {
-  const first = String(name ?? "").trim().split(/[\s,]+/)[0];
-  return first.length >= 2 && new RegExp(`(?<![\\p{L}\\p{N}])${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "iu").test(String(text ?? ""));
-}
+/** A line said to this Soul: it says its whole name, by the rule that wakes it (says-name.mjs). A private conversation is always to them. */
+export const addressed = (text, name) => saysName(text, name);
 const firstOf = (name) => String(name ?? "").trim().split(/[\s,]+/)[0].toLowerCase();
-/** The whole of a name, said as words: "Mara Lund" in "Mara Lund, bring the twine". */
-const says = (text, name) => new RegExp(`(?<![\\p{L}\\p{N}])${String(name).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}(?![\\p{L}\\p{N}])`, "iu").test(String(text ?? ""));
 /** The lines worth keeping of what someone said: each line once, those said to this Soul first, then questions and
  *  invitations, then the newest. */
 function quotes(words, n) {
@@ -159,7 +155,7 @@ export function createPeople({ world = null, me = null } = {}) {
       const row = rows.get(local(id));
       if (!row) return null;
       const c = open(row).at(-1), said = row.claims ? rows.get(row.claims) : null;
-      return { name: row.name, met: row.met, last: row.last ? { world: row.last.world, worldDay: row.last.worldDay, place: row.last.place } : null, note: row.beliefs.filter((b) => b.mine).at(-1)?.text ?? null, open: c ? `${promised(c)}: ${c.what}` : null, ...(c ? { openId: c.id } : {}), ...(c?.corrected ? { openCorrected: c.corrected } : {}), claimed: said?.name ?? null };
+      return { name: row.name, met: row.met, last: row.last ? { world: row.last.world, worldDay: row.last.worldDay, place: row.last.place } : null, note: row.beliefs.filter((b) => b.mine).at(-1)?.text ?? null, open: c ? { id: c.id, by: c.by, what: c.what, corrected: c.corrected ?? null } : null, claimed: said?.name ?? null };
     },
     /** Every open promise, whoever is near. Oldest first: they have waited longest. */
     promises() { return [...rows.values()].flatMap((row) => open(row).map((c) => ({ id: c.id, with: row.name, by: c.by, what: c.what, seq: c.seq, ...(c.corrected ? { corrected: c.corrected } : {}) }))).sort((a, b) => a.seq - b.seq).slice(0, OPEN_MAX); },
@@ -168,10 +164,10 @@ export function createPeople({ world = null, me = null } = {}) {
      *  them share that first name (soulsimulation/soulsimulation#8651), the line was for the one whose whole name it says, and
      *  for neither when it says only the first: it is never put on the record of someone it may not have been for. */
     named(text) {
-      const near = [...rows.values()].filter((r) => r.world === world && r.met > 0 && addressed(text, r.name)), whole = (r) => r.name.trim().toLowerCase().replace(/\s+/g, " ");
+      const near = [...rows.values()].filter((r) => r.world === world && r.met > 0 && firstOf(r.name).length >= 2 && saysName(text, firstOf(r.name))), whole = (r) => r.name.trim().toLowerCase().replace(/\s+/g, " ");
       return near.filter((r) => {
         const same = near.filter((o) => o !== r && firstOf(o.name) === firstOf(r.name));
-        return !same.length || (says(text, r.name) && !same.some((o) => whole(o) === whole(r) || (whole(o).startsWith(`${whole(r)} `) && says(text, o.name))));
+        return !same.length || (saysName(text, r.name) && !same.some((o) => whole(o) === whole(r) || (whole(o).startsWith(`${whole(r)} `) && saysName(text, o.name))));
       }).map((r) => r.id).slice(0, 16);
     },
     /** Who has spoken in a conversation here. */

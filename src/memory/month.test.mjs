@@ -11,7 +11,7 @@
 // Each day is written by its own node process, through the client's own paths: the feeder (`feederFor`, as the daemon
 // feeds it), `remember` (`rememberIn`, as the command runs it) and `consolidate` (`consolidateIn`, BRAIN_MODE=fake). After
 // 1, 7 and 30 days a fresh process reads what an agent can be handed: `memory <words>` (`searchIn`), `digest` (`digestOf`)
-// and the memory brief (`openSoulMemory(...).brief`; the v2 daemon does not put it in a turn today). The test pins what each
+// and the memory brief (`openSoulMemory(...).brief`, which the daemon's `look` carries). The test pins what each
 // age shows; MONTH_REPORT=1 prints the table for the issue.
 //
 // What the fake mind shows: what the client stores, keeps, drops and hands over at each age, and what a consolidation pass
@@ -170,10 +170,13 @@ async function replay(arm, rounds) {
 }
 const QUERIES = ['Mara Lind', 'Mara Lund', 'tea', 'coffee', 'net', 'atlas', 'boathouse', 'Friday'];
 
+/** The brief's entries: an owner's correction stands on a line of its own, under the promise it corrects. */
+const entriesOf = (brief) => brief.replace(/\n(?=Owner's correction: )/g, ' ').split('\n');
+
 /** One age scored against what the replay wrote. Every answer is what an agent can be handed: the brief, today's digest, the
  *  whole digest, and `memory` for each query. A line counts once per answer it is in. */
 function score(read, ids, age) {
-  const answers = [['brief', read.brief.split('\n')], ['digest today', read.day.text.split('\n')], ['digest all', read.all.text.split('\n')],
+  const answers = [['brief', entriesOf(read.brief)], ['digest today', read.day.text.split('\n')], ['digest all', read.all.text.split('\n')],
     ...QUERIES.map((q) => [`memory ${q}`, read.search[q].matches.map((m) => ({ ...m, line: `${m.file} | ${m.text}` }))])];
   const text = (l) => (typeof l === 'string' ? l : l.text), shown = (l) => (typeof l === 'string' ? l : l.line);
   const wrong = [], stale = [], missing = [], found = new Map();
@@ -274,7 +277,7 @@ test('#8651: the owner\'s correction of a promise stands beside it where a fresh
   const [made] = run(home, [remember(at(0, 11, 10), '--person', LUND, '--promise', T.oldPlan)]);
   run(home, [remember(at(0, 15, 20), '--correct', made.promised, T.planCorrection)]);
   const [{ search, brief }] = run(home, [{ op: 'read', at: at(1, 9), since: at(1, 0), queries: ['Mara Lund'] }]);
-  const line = brief.split('\n').find((l) => l.includes(made.promised));
+  const line = entriesOf(brief).find((l) => l.includes(made.promised));
   assert.ok(line?.includes(T.planCorrection), brief);
   const kept = search['Mara Lund'].matches.find((m) => m.text.includes(made.promised));
   assert.ok(kept?.text.includes(T.planCorrection), JSON.stringify(search['Mara Lund'].matches));
@@ -288,9 +291,9 @@ test('#8651: a long correction never hides the promise it corrects: its id and w
   // Mara Lund stands near, so the brief has her person line as well as its open commitments.
   run(home, [remember(at(0, 15, 20), '--correct', made.promised, long), { op: 'here', at: at(1, 9), frame: { tick: 900, clock: '09:00', me: { place: 'harbour' }, near: [{ id: LUND, name: 'Mara Lund', dist: 2 }] } }]);
   const [{ brief }] = run(home, [{ op: 'read', at: at(1, 9, 1), since: at(1, 0), queries: ['net'] }]);
-  const lines = brief.split('\n'), open = lines.find((l) => l.startsWith(`- [${made.promised}]`)), near = lines.find((l) => l.startsWith('- "Mara Lund"'));
+  const lines = entriesOf(brief), open = lines.find((l) => l.startsWith(`- [${made.promised}]`)), near = lines.find((l) => l.startsWith('- "Mara Lund"'));
   for (const line of [open, near]) {
-    assert.ok(line?.includes(made.promised) && line.includes('Mend the net with Mara') && line.includes("Owner's correction: Plan changed again"), `${line}\n${brief}`);
+    assert.ok(line?.includes(made.promised) && line.includes('Mend the net with Mara') && line.includes(`Owner's correction: "Plan changed again`), `${line}\n${brief}`);
   }
   assert.ok(Buffer.byteLength(brief) <= 1500, brief);
 });
