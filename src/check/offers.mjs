@@ -248,40 +248,33 @@ export function offerNamed(offers, action) {
   return offers.find((o) => o.name === name) ?? null;
 }
 
-/** The most edits by which a name is still a slip of word `a`, not another word. */
-const SLIP = (a) => Math.max(2, Math.floor(a.length / 3));
-
-/** How far name `n` is from word `a` by spelling: one that begins the other is nearest (`turn_of`, `turn_off`). */
-const spelt = (a, n) => (n.startsWith(a) || a.startsWith(n) ? 0 : distance(a, n));
-
-/** souls#8884: each true or false act form `f` sets a field to: a lamp's `switch_off`, [false]. */
-const leaves = (f) => (Array.isArray(f?.effects) ? f.effects : []).filter((e) => e?.change === 'set' && typeof e.to === 'boolean').map((e) => e.to);
+/** souls#8884: which way act `form` of kind entry `entry` sets each field it sets, true or false: a radio's `switch_off`,
+ *  [false]. A count is false at 0 and true above it: a floor lamp's `switch_off` sets its `level` to 0. */
+const leaves = (entry, form) => {
+  const f = Object.hasOwn(entry?.forms ?? {}, form) ? entry.forms[form] : null;
+  return (Array.isArray(f?.effects) ? f.effects : []).filter((e) => e?.change === 'set' && ['boolean', 'number'].includes(typeof e.to)).map((e) => Boolean(e.to));
+};
 
 /**
- * souls#8884: a thing's own `offers` in the order they are near act `asked`, which it does not offer: `near`, those
- * that begin or end with the word `asked` begins or ends with (`turn_off` for `switch_off`), nearest spelling first,
- * and `rest`, the others, a slip of the pen first (`unroll` for `unrol`), then as the entry has them. Read from the
- * acts alone, `entry`'s and those of `kinds` that go by `asked`: one that sets true where they set false is the
- * opposite act, and never near (a kettle's `switch_on` for `switch_off`).
+ * souls#8884: those of a thing's own `offers` near act `asked`, which it does not offer, nearest spelling first
+ * (`turn_off` for `switch_off`). Read from the acts alone, `entry`'s and those of `kinds` that go by `asked`: near is
+ * one that begins or ends with the same word and sets a field the same way, true or false. One alike in a word only
+ * never is (a loaf's `tear_off`, a kettle's `switch_on`), so none is where `asked` sets nothing or is no kind's act.
  */
 export function nearActs(offers, asked, entry, kinds = {}) {
   const a = String(asked).replace(/-/g, '_').toLowerCase(), words = a.split('_');
-  const meant = new Set(Object.values(kinds).flatMap((k) => leaves(Object.hasOwn(k?.forms ?? {}, a) ? k.forms[a] : null)));
-  const opposite = (o) => { const l = leaves(entry?.forms?.[o.name]); return meant.size > 0 && l.length > 0 && !l.some((v) => meant.has(v)); };
-  const shares = (o) => { const w = o.name.split('_'); return w[0] === words[0] || w.at(-1) === words.at(-1); };
-  const ranked = offers.map((o) => ({ o, d: spelt(a, o.name), far: opposite(o) }));
-  const near = ranked.filter((r) => !r.far && shares(r.o)).sort((x, y) => x.d - y.d);
-  const slip = (r) => (!r.far && r.d <= SLIP(a) ? r.d : Infinity);
-  const rest = ranked.filter((r) => !near.includes(r)).sort((x, y) => (slip(x) === slip(y) ? 0 : slip(x) - slip(y)));
-  return { near: near.map((r) => r.o), rest: rest.map((r) => r.o) };
+  const meant = new Set(Object.values(kinds).flatMap((k) => leaves(k, a)));
+  const shares = (n) => { const w = n.split('_'); return w[0] === words[0] || w.at(-1) === words.at(-1); };
+  return offers.filter((o) => shares(o.name) && leaves(entry, o.name).some((v) => meant.has(v)))
+    .sort((x, y) => distance(a, x.name) - distance(a, y.name));
 }
 
 /** Up to three offer names nearest `action`, nearest first; every name when the thing has few. */
 export function nearestOffers(offers, action) {
   const a = String(action ?? '').replace(/^[^:]*:/, '').toLowerCase();
-  const ranked = offers.map((o) => ({ name: o.name, d: spelt(a, o.name) }));
+  const ranked = offers.map((o) => ({ name: o.name, d: o.name.startsWith(a) || a.startsWith(o.name) ? 0 : distance(a, o.name) }));
   ranked.sort((x, y) => x.d - y.d || x.name.localeCompare(y.name));
-  const near = ranked.filter((r) => r.d <= SLIP(a));
+  const near = ranked.filter((r) => r.d <= Math.max(2, Math.floor(a.length / 3)));
   return (near.length ? near : ranked).slice(0, 3).map((r) => r.name);
 }
 

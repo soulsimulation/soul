@@ -149,8 +149,8 @@ export function notOffered(form, id, ctx) {
   }
   const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
   const elsewhere = actsOnFound(form, '', ctx, true).filter((a) => !a.act.endsWith(`:${id}`));
-  const { near, rest } = nearActs(own, form, entry, ctx.kinds), mine = (o) => ({ act: o.act, name });
-  const acts = [...near.map(mine), ...elsewhere, ...rest.map(mine)].slice(0, CHOICES_MOST);
+  const near = nearActs(own, form, entry, ctx.kinds), mine = (o) => ({ act: o.act, name });
+  const acts = [...near.map(mine), ...elsewhere, ...own.filter((o) => !near.includes(o)).map(mine)].slice(0, CHOICES_MOST);
   // whose each act is: another thing's is said to be, since two things may go by one name
   const other = elsewhere[0] && `${elsewhere[0].act} (another thing, ${elsewhere[0].name})`;
   const tries = !other ? said(acts) : near.length ? `${said(acts)}; or ${other}` : `: try ${other}`;
