@@ -25,8 +25,11 @@ after(async () => {
 
 const BEATS = 12, WRITE_MS = 1000, LATE_MS = 500;
 // A stop under held writes: the saver's last state (its open, write, flush and rename, each held) and the log's and
-// trace's last appends, each held, the lock released: about 8 s measured here; the bound leaves room for a busy runner.
+// trace's last appends (the open and the write each held), the lock released: about 11 s measured here; the bound leaves
+// room for a busy runner.
 const STOP_MS = 20_000;
+/** Whether `r` is a held call of an append of log or trace lines: `appendEach` opens the file and writes (#8737). */
+const isAppend = (r) => (r.call === 'openSync' || r.call === 'writeSync') && r.site.startsWith('daemon/log.mjs:');
 const stamps = (text) => text.split('\n').filter(Boolean).map((l) => l.slice(0, 24));
 
 test('#8668, #8723: with every write held 1 s, the beat keeps its second, idle and answering; a stop ends in time and loses nothing', async () => {
@@ -58,7 +61,7 @@ test('#8668, #8723: with every write held 1 s, the beat keeps its second, idle a
     JSON.stringify(records.filter((r) => r.k === 'call' && r.thread === 'loop').map((r) => `${r.call} ${r.site}`).slice(-12))}`);
   // The holds were real: the saver's writes, on its own thread, each took the stall.
   assert.ok(records.some((r) => r.k === 'call' && r.thread !== 'loop' && r.call === 'fsyncSync' && r.ms >= WRITE_MS - 50), 'the saver\'s flush was held');
-  assert.ok(records.some((r) => r.k === 'call' && r.thread !== 'loop' && r.call === 'appendFileSync' && r.ms >= WRITE_MS - 50), 'the log\'s appends were held, off the loop');
+  assert.ok(records.some((r) => r.k === 'call' && r.thread !== 'loop' && isAppend(r) && r.call === 'writeSync' && r.file === 'daemon.log' && r.ms >= WRITE_MS - 50), 'the log\'s appends were held, off the loop');
 
   // A stop under the same holds: answered within STOP_MS, its own line last, every line in the order written.
   const mark = d.records().length, t0 = performance.now();
@@ -76,7 +79,7 @@ test('#8668, #8723: with every write held 1 s, the beat keeps its second, idle a
   // beside them. The lock's removal is the stop's first removal from daemon.mjs.
   const after = d.records().slice(mark);
   const unlock = after.findIndex((r) => r.k === 'holding' && r.call === 'rmSync' && r.site.startsWith('daemon/daemon.mjs:'));
-  const appends = after.map((r, k) => [r, k]).filter(([r]) => r.call === 'appendFileSync' && /^(daemon\/log|stats\/trace)\.mjs:/.test(r.site));
+  const appends = after.map((r, k) => [r, k]).filter(([r]) => isAppend(r));
   assert.ok(unlock > 0 && appends.length > 0, `the stop's held calls: ${JSON.stringify(after.map((r) => `${r.k} ${r.call} ${r.site}`))}`);
   assert.deepEqual(appends.filter(([, k]) => k > unlock).map(([r]) => `${r.k} ${r.thread} ${r.site}`), [], 'no log or trace append after the lock is released');
   console.log(JSON.stringify({ issue: 8723, idle, answering: gaps, stopMs }));
@@ -87,7 +90,7 @@ const TERM_ENDS_OUTRIGHT = process.platform === 'win32' && 'a TERM on Windows en
 test('#8723: a stop by TERM sends the answers already made, waiting for their lines, before the process ends', { skip: TERM_ENDS_OUTRIGHT }, async () => {
   const d = await startSlow(join(dir, 'term', '.souls'), { writeMs: WRITE_MS });
   kills.push(d.kill);
-  const traceHolds = () => d.records().filter((r) => r.k === 'holding' && r.thread !== 'loop' && r.call === 'appendFileSync' && r.site.startsWith('stats/trace.mjs:')).length;
+  const traceHolds = () => d.records().filter((r) => r.k === 'holding' && r.thread !== 'loop' && isAppend(r) && r.file === 'trace.jsonl').length;
   const before = traceHolds();
   // A status asked: its answer is made at once and waits for its trace line, whose append the disk holds 1 s.
   const asked = request(d.rt.socket, { op: 'status' }, 60_000);
@@ -105,7 +108,7 @@ test('#8723: a stop by TERM sends the answers already made, waiting for their li
 test('#8723: a stop asked on another connection sends the answer already made, waiting for its lines, before the process ends', async () => {
   const d = await startSlow(join(dir, 'asked-stop', '.souls'), { writeMs: WRITE_MS });
   kills.push(d.kill);
-  const traceHolds = () => d.records().filter((r) => r.k === 'holding' && r.thread !== 'loop' && r.call === 'appendFileSync' && r.site.startsWith('stats/trace.mjs:')).length;
+  const traceHolds = () => d.records().filter((r) => r.k === 'holding' && r.thread !== 'loop' && isAppend(r) && r.file === 'trace.jsonl').length;
   const before = traceHolds();
   // A status asked: its answer is made at once and waits for its trace line, whose append the disk holds 1 s.
   const asked = request(d.rt.socket, { op: 'status' }, 60_000);

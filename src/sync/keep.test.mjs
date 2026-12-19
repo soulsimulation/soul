@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { decode } from '../brief/copy.mjs';
 import { DEFAULT_PKG } from '../daemon/client.mjs';
+import { behindOf } from '../daemon/age.mjs';
 import { encode, hashOf } from './apply.mjs';
 import { Keep } from './keep.mjs';
 
@@ -92,6 +93,25 @@ test('an entry heard during a compare is held, and applied after it on the copy 
   assert.equal(k.keep.entry(entry(41, [set(1, 8)]), { seq: 41, changes: 1 }), 'applied');
   assert.equal(rootOf(k.copy), w42.root);
   assert.deepEqual(k.follows, []);
+});
+
+test('soulsimulation#8796: `look` is behind for a change the copy lacks, never for an event that changes no record', () => {
+  const w = sealed(still), k = kept(w), said = () => behindOf({ applies: true, lacking: k.keep.lacking() }).behind !== undefined;
+  // A neighbour nods: an event, no change; also while a body has come near, when no entry counts toward the copy's version.
+  k.keep.entry(entry(41, []), { seq: 41, changes: 0 });
+  k.keep.item(2, came(2));
+  k.keep.entry(entry(42, []), { seq: 42, changes: 0 });
+  assert.deepEqual([k.keep.entrySeq, said()], [42, false]);
+  // It walks: the change is applied, so the copy has it.
+  assert.equal(k.keep.entry(entry(43, [set(1, 7)]), { seq: 43, changes: 1 }), 'applied');
+  assert.equal(said(), false);
+  // A change the copy was told of and could not apply: behind until a compare brings it.
+  assert.equal(k.keep.entry(null, { seq: 44, changes: 1 }), 'follow');
+  assert.equal(said(), true);
+  k.keep.entry(entry(45, []), { seq: 45, changes: 0 });
+  assert.equal(said(), true, 'a later event does not make up for it');
+  k.compare(sealed((j) => (j === 1 ? { ...still(j), f: 8 } : still(j)), 46));
+  assert.equal(said(), false);
 });
 
 test('a body that leaves and comes back while it is fetched is fetched again', async () => {
