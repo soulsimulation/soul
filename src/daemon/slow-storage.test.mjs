@@ -1,5 +1,5 @@
 // soulsimulation/soulsimulation#8668: on a runner whose disk stalled (#8638) each client's beat came 3.5 to 4.1 s
-// apart. With every write under the Soul's home held 1000 ms (slow-storage.fixture.mjs) the daemon's beat comes as far
+// apart. With every write under the Soul's home held 1000 ms (slow-storage-fixture.mjs) the daemon's beat comes as far
 // apart (median 2 s, worst 4 s over 60 beats), and the loop is held only by the lines it appends to its own log
 // (`daemon.log`) and trace (`trace.jsonl`): with those two files left as the disk takes them, every other write still
 // held 1000 ms, the beat keeps its second. That is what this test keeps: a new write on the loop's way (in the beat or
@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { request } from './client.mjs';
-import { beatCalls, spread, startSlow } from './slow-storage.fixture.mjs';
+import { beatCalls, spread, startSlow } from './slow-storage-fixture.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-slow-storage-'));

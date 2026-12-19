@@ -265,6 +265,8 @@ Modules that write but not to a home:
   named (the same file as the last row of [Outside the home](#outside-the-home)); it writes nothing else.
 - `mcp/tools.mjs`: writes `docs/site/mcp.md` in the repository, a build step.
 - `sync/library.mjs`: a probe's own cache folder, named on its command line.
+- `daemon/slow-storage-fixture.mjs`: a test fixture, never run by the client. It writes a test home in the test's own
+  temporary folder, and its record of beats and held file calls beside that home.
 - `soul/home.mjs`: the earlier client's home code, carried over; this client calls only its guide merge
   (`mergeSoulGuide`, `importsAgents`), which writes nothing. Its other writers (`pending/`, `gods/`, a `homes.json`,
   `export` and `import`) are not called by this client.
