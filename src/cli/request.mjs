@@ -9,6 +9,7 @@ import { durationMs } from './stream.mjs';
 import { reflexRequest } from './reflex.mjs';
 import { ruleOf } from './rule.mjs';
 import { followArgs } from '../together/follow.mjs';
+import { ownerOnly } from '../away/owner.mjs';
 
 export const OPS = [
   'ack',
@@ -122,10 +123,64 @@ export function argsOf(words) {
   return words;
 }
 
-/** The daemon request the arguments make, or a refusal by name. */
+/** The flags any command's words may hold, anywhere, each with its value (`--missed late <n>m` with two); and those with none. */
+export const VALUE_FLAGS = ['--now', '--soul', '--limit', '--since', '--until', '--at', '--thing', '--as', '--missed', '--for', '--close', '--to', '--gesture', '--budget', '--cursor', '--key'];
+export const BARE_FLAGS = ['--wait', '--fresh'];
+/** A command's words without the flags that carry a value: `{args, opts, asking}`, or `{refused, detail, args}`. */
+function takeFlags(argv) {
+  const args = [...argv], opts = {};
+  // C14: `--now "<line>"` rides on any daemon command, set after it (today's flag).
+  const at = args.indexOf('--now');
+  if (at >= 0 && args[0] !== 'now') {
+    if (args[at + 1] === undefined || args[at + 1].startsWith('--')) return { refused: 'now-usage', detail: '--now "<one short first-person line, at most 140 characters>"', args };
+    opts.now = args[at + 1];
+    args.splice(at, 2);
+  }
+  const asking = args.includes('history');
+  // #3703: whatson's and calendar's own flags are theirs alone (`remember --place` is another command's).
+  const own = ['whatson', 'calendar'].includes(args[0]) ? ['--hours', '--place', '--in'] : args[0] === 'find' ? ['--in', '--verb', '--state'] : args[0] === 'browse' ? ['--kind'] : [];
+  for (const name of [...VALUE_FLAGS.slice(1), ...own]) {
+    const k = args.indexOf(name);
+    if (k >= 0) { opts[name.slice(2)] = args[k + 1]; args.splice(k, 2); }
+    if (name === '--missed' && opts.missed === 'late') { opts.missed = `late ${args[k]}`; args.splice(k, 1); }
+  }
+  return { args, opts, asking };
+}
+/** The command and its words as `requestOf` finally reads them, whatever flags stood before or between them. */
+export function wordsRead(argv) {
+  const { args } = takeFlags(argv);
+  for (const name of BARE_FLAGS) if (args.includes(name)) args.splice(args.indexOf(name), 1);
+  return args;
+}
+/**
+ * soulsimulation/soulsimulation#8804: the one decision whether an away turn may run these words, asked by the command line and the tool server
+ * before anything else: of the words as they came (some commands read them so) and as `requestOf` reads them. Its refusal, or null.
+ */
+export const refusedAway = (argv, env = process.env) => ownerOnly(argv, env) ?? ownerOnly(wordsRead(argv), env);
+
+/**
+ * souls#7975, soulsimulation/soulsimulation#8804: a flag any command takes is the same in front of the command as after it: `next` and the
+ * other commands handled by their first word read it where it ends up. history's `--soul` is its question, so there it is `--as`. Words with
+ * no command after such flags stay as they came.
+ */
+export function flagsBehind(words) {
+  const front = [];
+  let k = 0;
+  for (; k < words.length && (VALUE_FLAGS.includes(words[k]) || BARE_FLAGS.includes(words[k]));) {
+    const n = BARE_FLAGS.includes(words[k]) ? 1 : words[k] === '--missed' && words[k + 1] === 'late' ? 3 : 2, value = words[k + 1];
+    if (n > 1 && (value === undefined || value.startsWith(words[k] === '--soul' ? '-' : '--'))) return words;
+    front.push(words.slice(k, k + n));
+    k += n;
+  }
+  const command = words[k];
+  if (!front.length || command === undefined || command.startsWith('-') || (command === 'now' && front.some(([f]) => f === '--now'))) return words;
+  return [command, ...words.slice(k + 1), ...front.flatMap(([f, ...v]) => [f === '--soul' && command === 'history' ? '--as' : f, ...v])];
+}
+
 /** This client's commands that take part in something, by the thing's id (`join`, `leave`): as an act too (#8359). */
 const TAKE_PART = new Set(['join', 'leave']);
 
+/** The daemon request the arguments make, or a refusal by name. */
 export function requestOf(argv, env = process.env) {
   if (argv[0] === 'away' && ['snapshot', 'claim', 'confirm', 'release', 'cancel'].includes(argv[1])) {
     const args = [...argv.slice(2)], k = args.indexOf('--soul'), soul = k >= 0 ? args[k + 1] : undefined;
@@ -197,23 +252,10 @@ export function requestOf(argv, env = process.env) {
     const at = argv.indexOf('--soul');
     return { [argv[0]]: at < 0 ? argv.slice(1) : argv.slice(1).filter((_, k) => k + 1 !== at && k + 1 !== at + 1), named: at < 0 ? undefined : argv[at + 1] };
   }
-  const args = [...argv], opts = {};
-  // C14: `--now "<line>"` rides on any daemon command, set after it (today's flag).
-  const at = args.indexOf('--now');
-  if (at >= 0 && args[0] !== 'now') {
-    if (args[at + 1] === undefined || args[at + 1].startsWith('--')) return { refused: 'now-usage', detail: '--now "<one short first-person line, at most 140 characters>"' };
-    opts.now = args[at + 1];
-    args.splice(at, 2);
-  }
+  const taken = takeFlags(argv), { args, opts } = taken;
+  if (taken.refused) return { refused: taken.refused, detail: taken.detail };
   // history's --soul is its question; --as is the Soul asking.
-  const asking = args.includes('history');
-  // #3703: whatson's and calendar's own flags are theirs alone (`remember --place` is another command's).
-  const own = ['whatson', 'calendar'].includes(args[0]) ? ['--hours', '--place', '--in'] : args[0] === 'find' ? ['--in', '--verb', '--state'] : args[0] === 'browse' ? ['--kind'] : [];
-  for (const name of ['--soul', '--limit', '--since', '--until', '--at', '--thing', '--as', '--missed', '--for', '--close', '--to', '--gesture', '--budget', '--cursor', '--key', ...own]) {
-    const k = args.indexOf(name);
-    if (k >= 0) { opts[name.slice(2)] = args[k + 1]; args.splice(k, 2); }
-    if (name === '--missed' && opts.missed === 'late') { opts.missed = `late ${args[k]}`; args.splice(k, 1); }
-  }
+  const asking = taken.asking;
   if (asking) [opts.of, opts.soul] = [opts.soul, opts.as];
   // FOR-FABLE 14: `walk <x>,<z> [<fallback>...]` is `act walk:<x>,<z> ...`: a walk to that point, metres.
   if (args[0] === 'walk') {

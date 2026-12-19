@@ -12,7 +12,8 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { removeDir } from '../../tools/lib/remove.mjs';
-import { COMMAND_WORDS } from '../cli/souls.mjs';
+import { BARE_FLAGS, VALUE_FLAGS, refusedAway, requestOf, wordsRead } from '../cli/request.mjs';
+import { COMMAND_WORDS, commandFirst } from '../cli/souls.mjs';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { runFast } from '../mcp/door.mjs';
@@ -27,6 +28,9 @@ const DEAD = 'http://127.0.0.1:1';   // no world, and nothing answers
 const LOCAL_ONLY = `--import data:text/javascript,${encodeURIComponent(`import net from 'node:net'; const connect = net.Socket.prototype.connect;
 net.Socket.prototype.connect = function (...a) { const o = Array.isArray(a[0]) ? a[0][0] : a[0]; if (o?.path || !o?.host || ['127.0.0.1', 'localhost'].includes(o.host)) return connect.apply(this, a);
 process.nextTick(() => this.destroy(new Error('no network in this test'))); return this; };`).replaceAll("'", '%27')}`;
+
+/** Every flag the client takes away from any place in a command's words, from its own list, as it may stand in front of one. */
+const FLAGS = [...VALUE_FLAGS.map((f) => [f, ['--soul', '--as'].includes(f) ? SOUL : '5']), ['--missed', 'late', '5m'], ...BARE_FLAGS.map((f) => [f])];
 
 /** Commands whose every form an away turn may run: they read, or are the Soul's own acts, words, plans and memory. */
 const MAY = new Set(['ack', 'act', 'batch', 'browse', 'calendar', 'can', 'carry', 'catalog', 'consolidate', 'context', 'conversations', 'converse', 'daemons', 'digest',
@@ -78,6 +82,26 @@ test('every command the client answers is listed: the owner\'s, in some form, or
   for (const words of [['direct', SOUL, '--soul', SOUL, 'x'], ['stream', '--soul', SOUL, 'stop'], ['listening', '--soul', SOUL, 'no']]) assert.equal(ownerOnly(words, AWAY)?.code, 'owner-only', words.join(' '));
 });
 
+test('no flag in front of a command, or between its words, gets it past the owner', () => {
+  const here = [{ id: SOUL, name: 'Wren' }], asTyped = (words) => refusedAway(commandFirst(words, () => here), AWAY)?.code;
+  const decided = THEIRS.filter(([words]) => refusedAway(words, AWAY));
+  assert.ok(decided.length > 60, `${decided.length}`);
+  for (const [words, code] of decided) for (const flag of FLAGS) {
+    for (const typed of [[...flag, ...words], [...flag, ...FLAGS[1], ...words], ['Wren', ...flag, ...words], [...flag, 'Wren', ...words]]) assert.equal(asTyped(typed), code, typed.join(' '));
+    // Asked of the words as they came too, were they ever not put in order first: every command `requestOf` reads behind a flag.
+    if (wordsRead([...flag, ...words])[0] === words[0]) assert.equal(refusedAway([...flag, ...words], AWAY)?.code, code, `${flag.join(' ')} ${words.join(' ')}`);
+  }
+  // A command that reads its own words sees what `requestOf` would have taken for a flag's value: the words as they came count too.
+  for (const words of [['doctor', '--key', '--fix'], ['doctor', '--limit', '5', '--fix']]) assert.equal(refusedAway(words, AWAY)?.code, 'owner-only', words.join(' '));
+  assert.equal(refusedAway(['--limit', '--x', 'pair', 'https://directory.example/w'], AWAY)?.code, 'owner-only', 'a flag whose value is a flag');
+  for (const flag of FLAGS) for (const words of [['look'], ['act', 'wave'], ['listening'], ['rule']]) {
+    const typed = commandFirst([...flag, ...words], () => here);
+    assert.equal(typed[0], words[0]);
+    if (words[0] !== 'listening') assert.equal(refusedAway(typed, AWAY), null, typed.join(' '));
+    assert.deepEqual(requestOf(typed, {}), requestOf([...words, ...flag], {}), 'a flag in front is the flag behind');
+  }
+});
+
 test('only the owner turns Away on or off: an away turn is refused before the scheduler, the switch or a Soul is asked', async (t) => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), '8804-'))); t.after(() => removeDir(home));
   writeState(home, { enabled: true, generation: 'g1', failedStarts: 0, job: { id: 'game.soul.away.test', platform: 'linux' } });
@@ -119,24 +143,33 @@ test('every form that is the owner\'s is refused to a claimed away turn, by the 
   assert.ok((await owner('routine', 'add', 'round', 'every day 09:00', 'act wave')).ok);
   assert.equal((await owner('rule', 'add', 'offer from s_bo', 'accept', 'souls:give', '--yes')).added, 'r1');
   assert.ok((await owner('direct', SOUL, 'Stay near the pier')).ok);
+  assert.equal((await owner('listening', 'yes')).answer, 'yes');
 
   /** Everything the owner set, as the files hold it, and what the Soul's client says it keeps. */
   const files = ['config.json', 'credentials.json', 'automation.json', 'away/state.json', `souls/${SOUL}/listening.json`, `souls/${SOUL}/memory/schedule.md`, `souls/${SOUL}/director.json`, `souls/${SOUL}/wishes.json`];
   const kept = async () => JSON.stringify([files.map((f) => (existsSync(join(home, f)) ? readFileSync(join(home, f), 'utf8') : null)), (await wakes()).rules.map((r) => [r.id, r.by]),
     (await request(rt.socket, { op: 'reflex', do: 'list' }, 5000)).reflexes.map((r) => r.id), (await owner('direct', SOUL)).souls[0].wishes]);
   const before = await kept();
-  // (The tool server has no `turn`.)
   const jobs = THEIRS.flatMap(([words, code]) => [
     [`${words.join(' ')} (command line)`, code, () => run(AWAY, CLI, words)],
-    [`${words.join(' ')} (tool server)`, words[0] === 'turn' ? 'unknown-command' : code, async () => (await runFast(words, { home, env: { ...base, ...AWAY }, slow: async (w) => run(AWAY, CLI, w) })).answer]]);
+    [`${words.join(' ')} (tool server)`, code, async () => (await runFast(words, { home, env: { ...base, ...AWAY }, slow: async (w) => run(AWAY, CLI, w) })).answer]]);
+  // And with a flag in front, each in turn: what it makes of the words, no form runs.
+  const behind = /owner-only$|^fresh-usage$/; // (`--fresh` goes on a read alone)
+  THEIRS.forEach(([words, code], k) => {
+    for (const flag of [FLAGS[k % FLAGS.length], ['--limit', '5'], ['--soul', SOUL]]) {
+      const typed = [...flag, ...words], want = refusedAway(words, AWAY) ? code : behind;
+      jobs.push([`${typed.join(' ')} (command line)`, want, () => run(AWAY, CLI, typed)], [`${typed.join(' ')} (tool server)`, want, async () => (await runFast(typed, { home, env: { ...base, ...AWAY }, slow: async (w) => run(AWAY, CLI, w) })).answer]);
+    }
+  });
   // The other programs the client is made of, run by themselves.
   jobs.push(['the creator\'s client', 'owner-only', () => run(AWAY, at('../creator/souls-god.mjs'), ['describe'])], ['pairing by itself', 'owner-only', () => run(AWAY, at('../pair/pair.mjs'), ['--directory', DEAD])],
-    ['upgrade by itself', 'owner-only', () => run(AWAY, at('../upgrade/upgrade.mjs'), ['--rollback'])], ['a Soul named first', 'owner-only', () => run(AWAY, CLI, ['Wren', 'quit'])], ['a home named first', 'owner-only', () => run(AWAY, CLI, ['--home', home, 'quit'])]);
+    ['upgrade by itself', 'owner-only', () => run(AWAY, at('../upgrade/upgrade.mjs'), ['--rollback'])], ['a Soul named first', 'owner-only', () => run(AWAY, CLI, ['Wren', 'quit'])],
+    ['a Soul named first (tool server)', 'owner-only', async () => (await runFast(['Wren', 'quit'], { home, env: { ...base, ...AWAY }, slow: async (w) => run(AWAY, CLI, w) })).answer], ['a home named first', 'owner-only', () => run(AWAY, CLI, ['--home', home, 'quit'])]);
   for (const op of ['stop', 'stream-stop', 'stream', 'next', 'presence', 'bell']) jobs.push([`the client asked directly: ${op}`, 'away-owner-only', () => run(AWAY, at('../daemon/client.mjs'), [op])]);
   const wrong = [];
   const work = async () => { for (let j; (j = jobs.shift());) {
     const a = await j[2](), words = `${a?.detail ?? ''} ${a?.say ?? ''}`;
-    if (a?.ok !== false || a.code !== j[1]) wrong.push(`${j[0]}: ${JSON.stringify(a).slice(0, 240)}`);
+    if (a?.ok !== false || !(j[1] instanceof RegExp ? j[1].test(a.code) : a.code === j[1])) wrong.push(`${j[0]}: ${JSON.stringify(a).slice(0, 240)}`);
     else if (j[1] === 'owner-only' && !NEXT.test(words)) wrong.push(`${j[0]}: no next step: ${words}`);
   } };
   await Promise.all([work(), work(), work(), work()]);

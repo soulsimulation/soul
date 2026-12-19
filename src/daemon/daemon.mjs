@@ -3072,7 +3072,7 @@ async function answer(req, conn = null) {
     case 'plan': {
       // souls#7174: a plan set for an owner's message serves it (`--for`), as an act does
       if (req.do === 'set' && req.for !== undefined && !mail.has(req.for)) return { ok: false, code: 'mail-not-found', detail: 'for names an open message this daemon was given' };
-      return { ...plans.op(req), ...ageNow() };
+      return { ...plans.op({ ...req, by: req.away ? 'me' : 'owner' }), ...ageNow() };
     }
     case 'event': {
       const e = req.event;
@@ -3498,7 +3498,7 @@ function startRoutine(e, now, late) {
   s.marks[e.key] = { at: now, plan: null, late };
   save();
   try {
-    const r = plans.op({ do: 'set', steps: e.plan, routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}), refused: e.refused ?? 'skip' } });
+    const r = plans.op({ do: 'set', steps: e.plan, by: ruleMaker(e), routine: { name: e.name ?? e.id, entry: e.id, ...(e.tellEnd ? { tellEnd: true } : {}), refused: e.refused ?? 'skip' } });
     s.marks[e.key].plan = r.plan.id;
     log(`schedule: routine ${e.name ?? e.id} started as plan ${r.plan.id} (${late} ms after its moment)`);
   } catch (err) {

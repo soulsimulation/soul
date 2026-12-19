@@ -16,6 +16,7 @@ import { automationView } from '../home/automation.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { wakeLine } from '../daemon/stream-lines.mjs';
 import { QUEUE_MOST, Wakes } from './wake.mjs';
+import { handBack, newPlan } from '../schedule/plan.mjs';
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url)), CLI = at('../cli/souls.mjs'), SOUL = 's_maker';
 const AWAY = { SOULS_AWAY_TURN_ID: 't1', SOULS_AWAY_GENERATION: 'g1' };
@@ -104,4 +105,10 @@ test('a full queue keeps the owner\'s wakes before the Soul\'s own, the newest o
   assert.ok(q.queue.some((x) => x.rule === 'theirs') && q.queue.some((x) => x.rule === 'unsaid'), q.queue.map((x) => x.rule).join());
   for (let k = 0; k < 60; k++) wake(`owner-${k}`, 100 + k, 'owner');
   assert.deepEqual(q.queue.map((x) => x.rule), Array.from({ length: QUEUE_MOST }, (_, k) => `owner-${k + 10}`), 'of the owner\'s, the newest');
+});
+
+test('a plan\'s hand-back is as much the owner\'s as the plan is (#8804)', () => {
+  const back = (by) => { const p = newPlan(['wait 1s'], 1000); if (by) p.by = by; return handBack(p, 'overdue', {}, 2000); };
+  const full = (by) => { const w = new Wakes('s_me'); w.merge([back(by)]); for (let k = 0; k < QUEUE_MOST; k++) w.merge([{ rule: `o${k}`, why: 'x', count: 1, at: 3000 + k, priority: 'events', intention: { by: 'owner' } }]); return w.queue.some((q) => q.plan); };
+  assert.deepEqual([full('owner'), full('me'), full(null)], [true, false, false]);
 });
