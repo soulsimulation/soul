@@ -46,8 +46,12 @@ export const achievedOf = (kind, name) => kind === 1 || (kind === 4 && name === 
 export function writeTraceLines(file, text, most) {
   try {
     if (existsSync(file) && statSync(file).size > most) renameSync(file, join(dirname(file), 'trace.old.jsonl'));
-    appendFileSync(file, text, { mode: 0o600 });
-  } catch { /* a trace that cannot be written never stops an answer */ }
+  } catch { /* kept whole: rotated at the next write */ }
+  // One write; one that fails is tried again line by line, so it loses its own line, never the batch's others.
+  try { appendFileSync(file, text, { mode: 0o600 }); return; } catch { /* again, line by line */ }
+  for (const line of text.split(/(?<=\n)/)) {
+    try { appendFileSync(file, line, { mode: 0o600 }); } catch { /* a trace that cannot be written never stops an answer */ }
+  }
 }
 
 /**

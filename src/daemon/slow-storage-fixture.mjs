@@ -15,6 +15,7 @@
 //                                               delay since then, and the held calls made inside it, by the client's
 //                                               source line that made them
 //   { k: 'call', thread, call, site, ms }       each held call made outside a beat, on the loop or on a thread
+//   { k: 'holding', thread, call, site }        the same call as its hold begins
 // It measures; the daemon runs unchanged.
 
 import { spawn } from 'node:child_process';
@@ -59,6 +60,8 @@ const once = (f) => { depth++; try { return f(); } finally { depth--; } };
 function held(call, kind) {
   if (depth > 0) return;
   const ms = kind === 'write' ? writeMs : readMs;
+  // soulsimulation/soulsimulation#8723: a held call outside a beat is said as it begins too, so a test can act while it is held.
+  if (!inBeat) emit({ k: 'holding', thread, call, site: site() });
   const t0 = performance.now();
   hold(ms);
   const r = { call, site: site(), ms: Math.round(performance.now() - t0) };
@@ -126,7 +129,7 @@ if (isMainThread) {
 /**
  * Starts a Soul's daemon in `home` (made here: a config whose gateway refuses, a credential of its own) with storage
  * under `home` held as `{ writeMs, readMs }` say, but the files named by an ending in `spare`. → `{ rt, stop, kill,
- * records() }`.
+ * signal(name), ended, records() }`; `ended` is a promise of its exit code.
  */
 export async function startSlow(home, { soul = 's_slowstorage', writeMs = 0, readMs = 0, spare = [], out = join(home, '..', 'slow-storage.jsonl') } = {}) {
   mkdirSync(home, { recursive: true });
@@ -158,7 +161,8 @@ export async function startSlow(home, { soul = 's_slowstorage', writeMs = 0, rea
   };
   // Ended at once, its folder about to be removed: a stop under held writes waits out its last saves (7 to 40 s here).
   const kill = async () => { if (child.exitCode === null) { child.kill('SIGKILL'); await ended; } };
-  return { rt, stop, kill, records };
+  const signal = (name) => child.kill(name);
+  return { rt, stop, kill, signal, ended, records };
 }
 
 /** Median, 95th percentile and worst of `xs`, and how many. */

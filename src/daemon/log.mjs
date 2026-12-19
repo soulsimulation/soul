@@ -27,6 +27,17 @@ function spanOf(ms) {
 export const olderOf = (file) => file.replace(/(\.log)?$/, '.1$1');
 
 /**
+ * Appends `text` (whole lines) to `file` in one write; one that fails is tried again line by line, so a write that
+ * fails loses its own line, never the lines beside it in the batch.
+ */
+export function appendEach(file, text) {
+  try { appendFileSync(file, text, { mode: 0o600 }); return; } catch { /* again, line by line */ }
+  for (const line of text.split(/(?<=\n)/)) {
+    try { appendFileSync(file, line, { mode: 0o600 }); } catch { /* this line only */ }
+  }
+}
+
+/**
  * Appends `text` (whole lines) to `file`, kept to `cap`: a line that would take it past the cap is first preceded by
  * the file's content copied to the older file and the file emptied in place. `kept` holds each file's size as last
  * known, taken again once RESTAT_EVERY lines have been appended since (the daemon's own streams write there too).
@@ -38,14 +49,14 @@ export function writeLogLines(file, text, cap, kept) {
   for (const line of text.split(/(?<=\n)/)) {
     const bytes = Buffer.byteLength(line);
     if (k.size > 0 && k.size + bytes > cap) {
-      if (chunk) { appendFileSync(file, chunk, { mode: 0o600 }); chunk = ''; }
+      if (chunk) { appendEach(file, chunk); chunk = ''; }
       try { copyFileSync(file, olderOf(file)); } catch { /* the older file is a convenience */ }
       try { truncateSync(file, 0); } catch { /* gone: the append makes it again */ }
       k.size = 0;
     }
     chunk += line; k.size += bytes; k.since++;
   }
-  if (chunk) appendFileSync(file, chunk, { mode: 0o600 });
+  if (chunk) appendEach(file, chunk);
 }
 
 /**

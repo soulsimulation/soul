@@ -61,7 +61,7 @@ test('#8668, #8723: with every write held 1 s, the beat keeps its second, idle a
   assert.ok(records.some((r) => r.k === 'call' && r.thread !== 'loop' && r.call === 'appendFileSync' && r.ms >= WRITE_MS - 50), 'the log\'s appends were held, off the loop');
 
   // A stop under the same holds: answered within STOP_MS, its own line last, every line in the order written.
-  const t0 = performance.now();
+  const mark = d.records().length, t0 = performance.now();
   const stopped = await request(d.rt.socket, { op: 'stop' }, 60_000);
   const stopMs = Math.round(performance.now() - t0);
   assert.equal(stopped.ok, true);
@@ -72,5 +72,30 @@ test('#8668, #8723: with every write held 1 s, the beat keeps its second, idle a
     const at = stamps(text);
     assert.deepEqual(at, [...at].sort(), `${name}: its lines in the order they were written`);
   }
+  // The lock is released only once the stop's lines are written: a daemon started next never writes the same files
+  // beside them. The lock's removal is the stop's first removal from daemon.mjs.
+  const after = d.records().slice(mark);
+  const unlock = after.findIndex((r) => r.k === 'holding' && r.call === 'rmSync' && r.site.startsWith('daemon/daemon.mjs:'));
+  const appends = after.map((r, k) => [r, k]).filter(([r]) => r.call === 'appendFileSync' && /^(daemon\/log|stats\/trace)\.mjs:/.test(r.site));
+  assert.ok(unlock > 0 && appends.length > 0, `the stop's held calls: ${JSON.stringify(after.map((r) => `${r.k} ${r.call} ${r.site}`))}`);
+  assert.deepEqual(appends.filter(([, k]) => k > unlock).map(([r]) => `${r.k} ${r.thread} ${r.site}`), [], 'no log or trace append after the lock is released');
   console.log(JSON.stringify({ issue: 8723, idle, answering: gaps, stopMs }));
+});
+
+test('#8723: a stop by TERM sends the answers already made, waiting for their lines, before the process ends', async () => {
+  const d = await startSlow(join(dir, 'term', '.souls'), { writeMs: WRITE_MS });
+  kills.push(d.kill);
+  const traceHolds = () => d.records().filter((r) => r.k === 'holding' && r.thread !== 'loop' && r.call === 'appendFileSync' && r.site.startsWith('stats/trace.mjs:')).length;
+  const before = traceHolds();
+  // A status asked: its answer is made at once and waits for its trace line, whose append the disk holds 1 s.
+  const asked = request(d.rt.socket, { op: 'status' }, 60_000);
+  for (const until = Date.now() + 30_000; traceHolds() === before;) {
+    assert.ok(Date.now() < until, 'the status\'s trace line was being written within 30 s');
+    await new Promise((ok) => setTimeout(ok, 20));
+  }
+  d.signal('SIGTERM');
+  const answer = await asked;
+  assert.equal(answer.ok, true, 'the answer made before the stop was sent');
+  assert.equal(await d.ended, 0);
+  assert.match(readFileSync(d.rt.log, 'utf8'), / stopping\n$/);
 });

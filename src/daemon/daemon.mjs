@@ -274,6 +274,8 @@ let ended = false;
 // soulsimulation/soulsimulation#8723: the log's and the trace's lines are appended by a thread of their own, so a slow
 // disk never holds the beat; an answer goes out once the lines logged before it are written (the server, below).
 const appender = makeAppender();
+/** Answers waiting for their lines to be written, then sent: a stop sends them before the process ends. */
+const sending = new Set();
 const logLine = makeLog(rt.log, { appender }); // capped, one older file, a repeated line counted (souls#6351)
 const log = (line) => ended || logLine(line);
 // soulsimulation/soulsimulation#8391: where the loop is held, by section (`status`'s `busy`).
@@ -3295,7 +3297,11 @@ const server = createServer((c) => {
             // soulsimulation/soulsimulation#8723: once the lines logged and traced before it are written, so a reader of
             // daemon.log or trace.jsonl after an answer finds them. The loop is free meanwhile; only this answer waits.
             const written = appender.flushed();
-            if (written) written.then(() => { if (!c.destroyed) c.write(said); }); else if (!c.destroyed) c.write(said);
+            if (!written) { if (!c.destroyed) c.write(said); } else {
+              const send = written.then(() => new Promise((ok) => { if (c.destroyed) ok(); else c.write(said, () => ok()); }));
+              sending.add(send);
+              send.finally(() => sending.delete(send));
+            }
           }
         });
     }
@@ -3724,13 +3730,18 @@ function stop(c, said, quit = false) {
     server.close();
     copySaver?.stop(); // K07: what the copy took since its last save
     try { saveDone({ tries: saver.stopSync(stateJson()), error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
+    // #8723: what the log and trace still hold, written in order while the lock is still held, so a daemon started
+    // next never writes or trims the same files beside this one's last lines.
+    appender.stopSync();
     releaseLock();
-    appender.stopSync(); // #8723: what the log and trace still hold, written before the answer, in order
     ended = true;
   }
-  if (!c || c.destroyed) process.exit(0);
-  setTimeout(() => process.exit(0), 1000).unref(); // a caller gone before its answer is not waited for
-  c.end(said, () => process.exit(0));
+  // #8723: answers made before the stop and waiting for their lines (`sending`) go out first; a caller gone before its
+  // answer is not waited for.
+  setTimeout(() => process.exit(0), 1000).unref();
+  const sent = Promise.allSettled([...sending]);
+  if (!c || c.destroyed) sent.then(() => process.exit(0));
+  else sent.then(() => c.end(said, () => process.exit(0)));
 }
 // --- The files beside this one: their names given once (bind) -------------------------------------------------------
 // The values the files below change or read as they are now (their `bind`).

@@ -13,9 +13,11 @@
 // The loop is free meanwhile; only that answer waits.
 //
 // A stop (`stopSync`, also run as the process exits) waits for the append under way (at most `within`), then
-// appends what is left itself, in order, on the loop; from then on each line is written where it is handed over. A
+// appends what is left itself, in order, on the loop; from then on each line is written where it is handed over. An
+// append still held past `within` is left to the thread: it may land after the lines written here, or not at all. A
 // kill (or a crash that takes the process before its exit runs) loses the lines handed over and not yet written:
 // at most what came since the append under way began. A thread that ends leaves the appends to the loop likewise.
+// Nothing bounds the lines waiting while a disk stalls (the daemon logs well under 50 KB a minute).
 
 import { Worker } from 'node:worker_threads';
 import { writeLogLines } from './log.mjs';
@@ -26,6 +28,7 @@ const WRITERS = { log: writeLogLines, trace: writeTraceLines };
 /** Writes each job `{ file, kind, limit, text }` with its file's writer; `kept` holds what a writer keeps between appends. */
 export function writeJobs(jobs, kept) {
   for (const j of jobs) {
+    // Each writer tries a failed append again line by line (a bad write loses its own line); this is a last guard.
     try { WRITERS[j.kind](j.file, j.text, j.limit, kept); } catch { /* a line that cannot be written never stops the Soul */ }
   }
 }
