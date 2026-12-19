@@ -959,3 +959,29 @@ test('souls#7205: a taken seat drops out without moving the rest; with no asker 
   const ms = [{ row: { id: 'a' }, m: 1 }, { row: { id: 'b' }, m: 2 }];
   assert.deepEqual(spreadNear(ms, null), ms, 'no asker: as it was');
 });
+
+test('souls#8866: a way named for a place comes after the place, unless a way is asked for', () => {
+  const kinds = {
+    'eden:footpath': { kind: 'eden:footpath', card: { category: 'path', synonyms: ['trail'] }, text: { trail: 'trail' } },
+    'eden:flower_garden': { kind: 'eden:flower_garden', card: { category: 'place' } },
+    'eden:place': { kind: 'eden:place', card: { category: 'place' } },
+  };
+  /** A named place, with the kind of place its record holds (field 15), as the world writes it. */
+  const place = (id, name, of) => ({ ...row(id, name, 'eden:place'), scale: 'region', fields: new Map([[15, of]]) });
+  const world = [
+    { ...row('w1', 'walk-abbey-lavender', 'eden:footpath'), scale: 'thing' }, place('w2', 'walk-abbey-lavender', 'eden:footpath'),
+    { ...row('p1', 'land-abbey-lavender', 'eden:flower_garden'), scale: 'thing' }, place('p2', 'land-abbey-lavender', 'eden:flower_garden'),
+    { ...row('p3', 'land-resort-promenade', 'eden:footpath'), scale: 'thing' }, { ...row('b1', 'promenade-bench-1', 'eden:bench'), scale: 'thing' },
+  ];
+  for (const rows of [world, new Map(world.map((r) => [r.id, r]))]) {
+    const ids = (words, k = kinds) => find(rows, words, { kinds: k }).found.map((r) => r.id);
+    assert.deepEqual(ids('the lavender'), ['p2', 'p1', 'w2', 'w1']);
+    // "walk" is no word searched, so these are the way's whole name, and only words of the place's
+    assert.deepEqual(ids('abbey lavender'), ['p2', 'p1', 'w2', 'w1']);
+    assert.deepEqual(ids('the path to the lavender'), ['w1'], 'asked for by its kind\'s category');
+    assert.deepEqual(ids('lavender trail'), ['w1'], 'and by another word of its kind');
+    assert.equal(ids('the promenade')[0], 'p3', 'a way\'s own name: the bench is named for it');
+    // read from the facts: the same names, of a kind that is no way, stand as before
+    assert.equal(ids('abbey lavender', { ...kinds, 'eden:footpath': { ...kinds['eden:footpath'], card: { category: 'ground' } } })[0], 'w2', 'the control');
+  }
+});
