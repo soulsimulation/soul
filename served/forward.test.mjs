@@ -31,7 +31,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { request } from '../src/daemon/client.mjs';
+import { named, request } from '../src/daemon/client.mjs';
 import { processes } from '../src/home/daemons.mjs';
 import { runtimeOf, soulsWithTokens } from '../src/home/home.mjs';
 import { CHECK_EVERY_MS as DEFAULT_CHECK_MS, CHECK_TICK_MS as DEFAULT_TICK_MS } from '../src/upgrade/served.mjs';
@@ -201,6 +201,25 @@ function oneOfEach(h, inv, version, { skill = version } = {}) {
 }
 
 const statusOf = (h, s) => request(runtimeOf(h.home, s).socket, { op: 'status' }, 3000).catch(() => null);
+/**
+ * One request to a Soul's process, and its answer. soulsimulation/soulsimulation#8757: a runner whose processors and disk
+ * are taken answers some requests past ANSWER_MS with nothing held in the process itself. So an answer that is late is
+ * not failed by the clock: it is followed as the client tells its caller to, by `receipt <asked>`, and judged by the
+ * process's own measure (`status`'s `busy`): no work of its own held its loop for ANSWER_MS. One that answers nothing
+ * within LATE_MS, the wait a wake already has here, fails.
+ */
+const ANSWER_MS = 3000, LATE_MS = 20_000;
+async function ask(h, soul, req, label) {
+  const { socket } = runtimeOf(h.home, soul), sent = named(req);
+  const inTime = await request(socket, sent, ANSWER_MS).catch((e) => { if (e.code !== 'daemon-not-answering') throw e; return null; });
+  if (inTime) return inTime;
+  const became = await waitFor(async () => { const r = (await request(socket, { op: 'receipt', asked: sent.asked }, ANSWER_MS)).asked; return r?.answered ? r : null; },
+    LATE_MS, `${label}: what became of \`${req.op}\`, not answered in ${ANSWER_MS} ms`);
+  const status = await waitFor(() => statusOf(h, soul), LATE_MS, `${label}: a status after it`);
+  const held = [status.busy.sections, status.busy.last].flatMap((m) => Object.entries(m)).filter(([, x]) => x.worstMs >= ANSWER_MS);
+  assert.deepEqual(held, [], `${label}: \`${req.op}\` was late because the process's own work held its loop`);
+  return req.op === 'status' ? status : { ok: became.ok, late: true };
+}
 const lines = (out) => out.stdout.trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
 async function waitFor(f, ms, what) {
   for (const until = Date.now() + ms; ;) {
@@ -258,21 +277,12 @@ async function listen(h, soul, line) {
  */
 async function deliver(h, label) {
   const n = h.rings = (h.rings ?? 0) + 1, name = `test:ring${n}`, from = lines(h.listener).length;
-  const ask = async (req) => { // PROBE (temporary)
-    const rt = runtimeOf(h.home, h.listenerSoul), t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
-    try { const v = await request(rt.socket, req, 3000); console.log(`PROBE ask ${req.op} ${ms()} ms at ${label}`); return v; } catch (e) {
-      const at = ms(), read = (f) => { try { return readFileSync(join(rt.dir, f), 'utf8').slice(-2500); } catch (x) { return x.code; } };
-      const early = `log[${read('daemon.log')}] trace[${read('trace.jsonl')}]`;
-      const s = await request(rt.socket, { op: 'status' }, 60_000).catch((x) => ({ code: x.code }));
-      console.log(`PROBE SILENT ${req.op} ${e.code} at ${at} ms, ${label}; a status then answered at ${ms()} ms: pid ${s.pid} up ${s.upMs ?? s.startedAt ?? ''} busy ${JSON.stringify(s.busy ?? s)}\nEARLY ${early}\nLATER log[${read('daemon.log')}] trace[${read('trace.jsonl')}]\nPROBE END`);
-      throw e;
-    }
-  };
-  assert.equal((await ask({ op: 'wake', do: 'add', rule: { when: { event: name }, why: `The bell rang (${n})` } }))?.ok, true);
-  assert.ok((await ask({ op: 'event', event: { name } }))?.fired > 0, `${label}: the wake fired`);
+  assert.equal((await ask(h, h.listenerSoul, { op: 'wake', do: 'add', rule: { when: { event: name }, why: `The bell rang (${n})` } }, label)).ok, true);
+  const rung = await ask(h, h.listenerSoul, { op: 'event', event: { name } }, label);
+  assert.ok(rung.late ? rung.ok : rung.fired > 0, `${label}: the wake fired`); // a late one by the wake itself, next
   await waitFor(() => lines(h.listener).slice(from).some((l) => l.kind === 'wake' && /The bell rang \(\d+\)/.test(JSON.stringify(l)) && JSON.stringify(l).includes(`(${n})`)), 20_000, `${label}: the wake through the listener`)
     .catch((e) => { throw new Error(`${e.message}: ${h.listener.stdout.slice(-1500)}${h.listener.stderr}`); });
-  assert.ok((await statusOf(h, h.listenerSoul))?.listener?.streams > 0, `${label}: the listener is attached to the new process`);
+  assert.ok((await ask(h, h.listenerSoul, { op: 'status' }, label)).listener?.streams > 0, `${label}: the listener is attached to the new process`);
 }
 
 /** Serves `version` and waits, with no command typed, for every Soul's process and the listener to be on it. */
@@ -410,7 +420,7 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   const cfg = JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8'));
   assert.equal(cfg.client, V[4], 'the line itself upgraded the home in place');
   assert.equal(pairs.requests.length, asked, 'nothing asked of the directory: no second pairing');
-  for (const s of was.keep.souls) assert.equal((await statusOf(h, s))?.daemonClient?.version, V[4], 'each Soul\'s process handed over');
+  for (const s of was.keep.souls) assert.equal((await ask(h, s, { op: 'status' }, 'D2')).daemonClient?.version, V[4], 'each Soul\'s process handed over');
   await waitFor(() => lines(h.listener).slice(before).some((l) => l.kind === 'update' && l.running === V[4]), WITHIN_S * 1000, 'the listener on the line\'s build');
   const now = inventory(h);
   assert.deepEqual(now.keep, was.keep, 'D2: the same Souls, pairings, files and settings');
@@ -423,7 +433,7 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   const at = inventory(h);
   serving[h.p.world] = OLDER;
   await sleep(3 * CHECK_MS + 1000);
-  for (const s of at.keep.souls) assert.equal((await statusOf(h, s))?.daemonClient?.version, V[4], 'no process went back');
+  for (const s of at.keep.souls) assert.equal((await ask(h, s, { op: 'status' }, 'D3')).daemonClient?.version, V[4], 'no process went back');
   const up = await h.p.sh('node ~/.souls/soul.mjs upgrade', { cwd: h.cwd });
   assert.equal(up.answer?.refused, 'upgrade.older-served', up.stdout + up.stderr);
   assert.match(up.answer.say, new RegExp(`${V[4].replaceAll('.', '\\.')} is newer than the ${OLDER.replaceAll('.', '\\.')} its world serves.*never goes back`));
@@ -437,7 +447,7 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
 
   // D2, a failed upgrade: the line again with a build whose client does not match what its world describes. The line
   // stops, saying why; the home stays on its client and the copy downloaded starts no Soul's process.
-  const kept = inventory(h), pids = await Promise.all(kept.keep.souls.map(async (s) => (await statusOf(h, s))?.pid));
+  const kept = inventory(h), pids = await Promise.all(kept.keep.souls.map(async (s) => (await ask(h, s, { op: 'status' }, 'D2')).pid));
   writeFileSync(join(h.home, 'upgrade', 'auto.json'), JSON.stringify({ at: new Date().toISOString(), from: V[4], to: BAD, ok: false, reason: 'held off by the test' }) + '\n');
   serving[h.p.world] = BAD;
   assert.equal((await h.p.sh(h.fetchLine)).code, 0);
@@ -446,7 +456,7 @@ test('D1, D2, D3: installed as the start page says, two Souls; three later build
   assert.equal(failed.answer?.code, 'upgrade-failed', failed.stdout + failed.stderr);
   assert.match(failed.answer.detail, new RegExp(`newer than the home's ${V[4].replaceAll('.', '\\.')}; the home and this copy stay on ${V[4].replaceAll('.', '\\.')} .*run the command again later\\. Installing ${BAD.replaceAll('.', '\\.')} failed: upgrade\\.mismatch`));
   assert.equal(JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8')).client, V[4], 'the home is on its client');
-  const after = await Promise.all(kept.keep.souls.map((s) => statusOf(h, s)));
+  const after = await Promise.all(kept.keep.souls.map((s) => ask(h, s, { op: 'status' }, 'D2')));
   assert.deepEqual(after.map((x) => [x?.pid, x?.daemonClient?.version]), pids.map((p) => [p, V[4]]), 'the same processes, on the home\'s client');
   const procs = processesOf(h);
   assert.deepEqual(procs.map((x) => x.client?.version ?? x.client), kept.keep.souls.map(() => V[4]), 'no process of the downloaded copy');
