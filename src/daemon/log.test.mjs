@@ -1,10 +1,13 @@
 // The daemon's log (souls#6351): capped at 512 KB with one older file, and a line that repeats is written once.
 import { strict as assert } from 'node:assert';
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { LOG_CAP, makeLog, olderOf } from './log.mjs';
+import { makeAppender } from './appender.mjs';
+import { openTrace } from '../stats/trace.mjs';
 import { lastLine } from './client.mjs';
 import { reconnectWait } from './reconnect.mjs';
 
@@ -88,4 +91,55 @@ test('A4: a failed start\'s last line is read from the log\'s tail', () => {
   assert.ok(statSync(file).size > 400_000);
   assert.equal(lastLine(file), 'not started: no-seat');
   assert.equal(lastLine(join(dir, 'none.log')), 'no log');
+});
+
+// soulsimulation/soulsimulation#8723: the daemon hands its lines to a thread that appends them (`appender.mjs`).
+const numbers = (file) => lines(file).map((l) => Number(/ line (\d+)$/.exec(l)[1]));
+const consecutive = (xs) => xs.every((x, k) => k === 0 || x === xs[k - 1] + 1);
+
+test('#8723: lines handed to the thread are written in order, the cap and older file kept; flushed() once all are on disk', async () => {
+  const file = fresh(), appender = makeAppender(), log = makeLog(file, { appender, cap: 16 * 1024 });
+  for (let k = 0; k < 5000; k++) log(`line ${k}`);
+  assert.ok(appender.pending > 0, 'handed over, not written on the loop');
+  await appender.flushed();
+  assert.equal(appender.pending, 0);
+  assert.equal(appender.flushed(), null, 'nothing waits');
+  const now = numbers(file), older = numbers(olderOf(file));
+  assert.ok(consecutive(now) && consecutive(older), 'each file in the order written');
+  assert.equal(now.at(-1), 4999, 'the last line written');
+  assert.equal(older.at(-1) + 1, now[0], 'the older file ends where the log begins');
+  for (const f of [file, olderOf(file)]) assert.ok(statSync(f).size <= 16 * 1024, `${f}: ${statSync(f).size} B`);
+  appender.stopSync();
+});
+
+test('#8723: a stop writes what the thread has not, in order, on the loop; a line after it is written at once', () => {
+  const file = fresh(), appender = makeAppender(), log = makeLog(file, { appender });
+  for (let k = 0; k < 3000; k++) log(`line ${k}`);
+  appender.stopSync();
+  assert.equal(appender.pending, 0);
+  assert.deepEqual(numbers(file), Array.from({ length: 3000 }, (_, k) => k), 'every line, once, in order');
+  log('line 3000');
+  assert.equal(numbers(file).at(-1), 3000);
+});
+
+test('#8723: the trace through the thread: read after flushed() gives every record, in order', async () => {
+  const rt = mkdtempSync(join(dir, 'trace-')), appender = makeAppender(), tr = openTrace(rt, { appender });
+  for (let k = 0; k < 200; k++) tr.write({ k: 'cmd', op: 'look', bytes: k });
+  await appender.flushed();
+  assert.deepEqual(tr.read().map((r) => r.bytes), Array.from({ length: 200 }, (_, k) => k));
+  appender.stopSync();
+});
+
+test('#8723: a process that exits with lines still handed over writes them first', () => {
+  const file = fresh();
+  const child = `
+    import { makeAppender } from ${JSON.stringify(new URL('./appender.mjs', import.meta.url).href)};
+    import { makeLog } from ${JSON.stringify(new URL('./log.mjs', import.meta.url).href)};
+    const log = makeLog(${JSON.stringify(file)}, { appender: makeAppender() });
+    for (let k = 0; k < 2000; k++) log('line ' + k);
+    process.exit(5);
+  `;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', child], { encoding: 'utf8' });
+  assert.equal(r.status, 5, r.stderr);
+  assert.deepEqual(numbers(file), Array.from({ length: 2000 }, (_, k) => k));
 });

@@ -159,8 +159,8 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/recordings/<hash>.part.webm` | a clip while it is written; renamed into place | `shoot/clip.mjs` | client | no | WebM |
 | `souls/<id>/memory/.consolidate.lock` | held during a consolidation pass | `soul/consolidate.mjs` | client | no | a process id |
 | `souls/<id>/runtime/daemon.lock` | the running daemon's process | `daemon/daemon.mjs`, `home/commands.mjs` | client | stopped, not edited | none |
-| `souls/<id>/runtime/daemon.log` | the daemon's log, with no token, capped; a line that repeats is counted | `daemon/log.mjs`, `daemon/daemon.mjs`, `daemon/client.mjs` (the daemon's output when it starts) | client | no | text |
-| `souls/<id>/runtime/daemon.1.log` | the log's older part, copied there at the cap | `daemon/log.mjs` | client | no | text |
+| `souls/<id>/runtime/daemon.log` | the daemon's log, with no token, capped; a line that repeats is counted. Appended by a thread of its own, in the order logged, so a slow disk never holds the beat; a stop or an exit writes every line first, a kill loses at most the lines not yet written (those logged since the append under way began) | `daemon/log.mjs` (through `daemon/appender.mjs`), `daemon/daemon.mjs`, `daemon/client.mjs` (the daemon's output when it starts) | client | no | text |
+| `souls/<id>/runtime/daemon.1.log` | the log's older part, copied there at the cap | `daemon/log.mjs` (through `daemon/appender.mjs`) | client | no | text |
 | `souls/<id>/runtime/daemon.json` | the daemon's cursor and intent sequences, on disk before each intent is sent; written beside, flushed and renamed by a thread of its own | `daemon/daemon.mjs`, `daemon/state-saver.mjs` | client | no (a handed-over daemon keeps it) | none |
 | `souls/<id>/runtime/daemon.damaged-<when>.json` | a `daemon.json` that did not read, set aside; the daemon starts from an empty state | `daemon/daemon.mjs` | client | no | as `daemon.json` |
 | `souls/<id>/runtime/copy.records` | the saved copy of the world (K07): every record it held, appended by hash | `daemon/saved-copy.mjs` | client | no | `souls-copy/1` (in `copy.json`) |
@@ -170,8 +170,8 @@ Everything here is the Soul's own context except `runtime/`, which is the runnin
 | `souls/<id>/runtime/wanting.json` | a Soul whose delivery waits: when, and until when (`{at, until}`); its next look renews it | `wake/turns.mjs` | client | no | none |
 | `souls/<id>/runtime/quit.json` | the owner quit the daemon; its next start removes it | `daemon/daemon.mjs` | client | no | none |
 | `souls/<id>/runtime/daemon.sock` | the daemon's socket (Windows uses a named pipe instead) | `daemon/daemon.mjs` | client | no | socket |
-| `souls/<id>/runtime/trace.jsonl` | one line per act and its end, for `stats` and reports | `stats/trace.mjs` | client | no | `souls-v2-trace/1` (lines unversioned) |
-| `souls/<id>/runtime/trace.old.jsonl` | the trace before its last rotation | `stats/trace.mjs` | client | no | as `trace.jsonl` |
+| `souls/<id>/runtime/trace.jsonl` | one line per act and its end, for `stats` and reports. Appended by the daemon's log thread, as `daemon.log` is: a kill loses at most the lines not yet written | `stats/trace.mjs` (through `daemon/appender.mjs`) | client | no | `souls-v2-trace/1` (lines unversioned) |
+| `souls/<id>/runtime/trace.old.jsonl` | the trace before its last rotation | `stats/trace.mjs` (through `daemon/appender.mjs`) | client | no | as `trace.jsonl` |
 | `souls/<id>/runtime/map.json` | the last overhead map the dashboard read from the Soul's client (its body, the Souls near it, the named places), shown when the client is not running | `home/map-read.mjs` | client | no | none |
 | `souls/<id>/runtime/creator-trace.json` | a world creator's last commands | `creator/trace.mjs` | client | no | none |
 | `souls/<id>/runtime/.memory.lock` | held while memory is written | `soul/memory.mjs` | client | no | none |
