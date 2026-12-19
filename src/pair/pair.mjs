@@ -29,6 +29,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeGuide } from '../home/guide.mjs';
 import { historyOf, worldNameOf } from './address.mjs';
+import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome } from '../home/home.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
@@ -343,6 +344,8 @@ if (isMain(import.meta.url)) {
   const opt = (n) => { const k = args.indexOf(n); return k >= 0 ? args[k + 1] : undefined; };
   const say = (v) => console.log(JSON.stringify(v));
   try {
+    const theirs = ownerOnly(['pair']);
+    if (theirs) throw new Refused(theirs.code, theirs.detail);
     for (const n of ['--directory', '--world', '--gateway']) if (!opt(n)) throw new Refused('usage', `${n} is needed`);
     // 0.133 Q2: a pairing never lands in a parent folder's home, unless `--home` names it
     const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: true, named: opt('--home') ?? null });

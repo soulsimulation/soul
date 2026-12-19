@@ -664,18 +664,21 @@ export function openPlaces(rows, thing, { entryOf, at, mine = [], slotOf }) {
  *  role several hold counted: `dj: free (\`join <id> dj\`); dancer: 3 of 24`. `me`: the role this Soul has just taken,
  *  counted as held by `you` though the copy may not show it yet; a free place held apart from it (`apart`) is taken by
  *  leaving it first. A free place that leads others (#8448) says what waits on it: `dj: free, and dancers dance only
- *  while someone holds it (\`join <id> dj\`)`. */
-export function placesText(places, id, { me = null } = {}) {
+ *  while someone holds it (\`join <id> dj\`)`. `before`: the places are from a copy older than this Soul's join
+ *  (soulsimulation#8747): a place nobody held then is said so, never as free, and the line ends saying it may differ now. */
+export function placesText(places, id, { me = null, before = false } = {}) {
   if (!places?.length) return null;
-  return places.map((p) => {
+  const said = places.map((p) => {
     const held = p.role === me && !p.held.includes('you') ? [...p.held, 'you'] : p.held;
     if (p.most > 1) return `${p.role}: ${held.length} of ${Math.max(p.room ?? p.most, held.length)}`;
     const take = me && p.apart?.includes(me) ? `\`leave ${id}\`, then \`join ${id} ${p.role}\`` : `\`join ${id} ${p.role}\``;
     if (held.length) return `${p.role}: ${andList(held)}`;
+    if (before) return `${p.role}: nobody seen there`;
     // #8448: a place others wait on, said as the fact it is: the choice to take it stays the agent's
     if (p.leads?.length) return `${p.role}: free, and ${andList(p.leads.map(waitsWords))} (${take})`;
     return `${p.role}: free (${take})`;
   }).join('; ');
+  return before ? `${said}; seen before you joined, so it may have changed: \`look\` says who is there now` : said;
 }
 
 /** #8448: what a led role does only while its lead is held, in words: its holders by the role's name, and its part's
@@ -965,7 +968,7 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   }
   // souls#7977: what a member is told (`member`: asked after an act on its role's own enter form made it one), as the
   // join that took that place would have told it (`joinedAnswer`)
-  if (held && req.member) return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf, applies }), form: held.enter, member: true };
+  if (held && req.member) return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf, applies, told: req.told }), form: held.enter, member: true };
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
   // souls#8012: a member that names another free place there moves to it with this one command: the client sends its own
   // place's leave, then that place's join (`from`), and reports both. A plain join, or its own place by name, is
@@ -1002,8 +1005,8 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   // the thing that admits a body; never another role's place (#5430: a joiner who comes first is not put at the deck)
   const ownSlots = Object.entries(entryOf(row)?.slots ?? {}), taken = new Set([...rows.values()].filter((x) => x.parent === id).map((x) => (slotOf ?? ((k) => rows.get(k)?.slot ?? null))(x.id)));
   // #5873: a place another took on the way (in `skip`) is passed over, as a seat is
-  const own = !r.own ? null : r.places ? r.places.find((p) => !skip.includes(p)) : ownSlots.find(([, s], k) => s?.admits === 'body' && !taken.has(k + 1))?.[0];
-  if (r.own && r.places && !own) return no('role-taken', `${r.role} has no free place on the ${word}; ${other(r)}`);
+  const own = !r.own ? null : r.places ? r.places.find((p) => !skip.includes(p)) : ownSlots.find(([n, s], k) => s?.admits === 'body' && !taken.has(k + 1) && !skip.includes(n))?.[0];
+  if (r.own && (r.places || ownSlots.some(([n]) => skip.includes(n))) && !own) return no('role-taken', `${r.role} has no free place on the ${word}; ${other(r)}`);
   // souls#8012: the place it holds there, left first (its exit form, and what that exit needs sent first, as `leave` sends)
   const from = held ? { role: held.role, act: [`${held.exit}:${id}`], ...((held.ready ?? []).length ? { ready: held.ready.map((x) => ({ field: x.field, is: x.is, act: `${x.form}:${id}` })) } : {}) } : null;
   return { ...memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, applies, told: req.told }), ...(from ? { from } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}) };
@@ -1163,8 +1166,8 @@ const ownOf = (plan) => plan.act?.slice(1).map((a) => String(a).split('=')[1]).f
 const unresolved = (a) => a?.stillRunning || a?.receiptUnavailable;
 
 /** The world's refusal of a sit whose way another body stands in (`slots::way_taken`, P4e: a Soul idle by the bench):
- *  the seat is free but cannot be reached now, so the join passes it over for the next free seat, nearest first, while
- *  one is left (#5795). */
+ *  the seat is free but cannot be reached now, so the join passes it over for the next free one while one is left: a
+ *  seat near the thing (#5795) or a place of the thing's own (a game table's, a meal's, soulsimulation#8796). */
 const WAY_TAKEN = 'place-way-taken';
 
 /** How often a form refused `thing-reserved` (another Soul's act on the same thing is running: three listeners who
@@ -1187,8 +1190,8 @@ export function leftAnswer(inPlace, plan) {
 /**
  * `join` at a thing with roles, waited for to its end: the plan, then its one form. A seat or own place (a dancer's
  * spot, #5873) another took while this Soul walked is planned once more without it (at most twice for a seat, four
- * times for an own place, then the answer says so); a seat whose way another body stands in is passed over
- * for the next free one while one is left (`passed_over` names each); a form refused `thing-reserved` is sent again a
+ * times for an own place, then the answer says so); one whose way another body stands in is passed over for the next
+ * free one while one is left, of that role or, for a plain join, of another it may take (`passed_over` names each); a form refused `thing-reserved` is sent again a
  * moment later. `leave <thing>`: its one exit form. Every other refusal is the answer, with a note that the thing is
  * as it was.
  */
@@ -1239,24 +1242,31 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     }
     if (done?.ok === true) {
       if (req.leave) return leftAnswer(await Promise.resolve().then(() => ask({ op: 'join', step: 'in', activity: plan.thing })).catch(() => null), plan);
-      // A lookup for moves, a turn or a part can time out after a confirmed join.
+      // What is asked after a confirmed join (the places, moves, a turn, a part) can fail for any reason: a time run
+      // out, a daemon that closes or restarts just then. The join happened, so it is never answered as a failure.
       try {
-        return moved(await joinedAnswer(ask, req, plan, also));
-      } catch (error) {
-        if (error?.code !== 'daemon-not-answering') throw error;
+        return moved(await joinedAnswer(ask, req, await sinceJoined(ask, req, plan), also));
+      } catch {
         return moved({ ...done, joined: plan.thing, word: plan.word, role: plan.role,
           next: 'Your join was confirmed. Check `look` for your next move.' });
       }
     }
     const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);
-    if (!req.leave && place && (raced || (plan.seat && code === WAY_TAKEN))) {
+    const plain = req.place === undefined || req.place === 'any' || req.place === ANY;
+    if (!req.leave && (place ? raced || code === WAY_TAKEN : code === WAY_TAKEN && plan.role)) {
       if (raced) races++;
-      else passed.push({ seat: plan.seat, code, detail: done.detail });
-      skip.push(place);
-      const next = await ask({ ...asked, skip: [...skip] });
-      // every free seat left has its way taken: the world's last refusal, and the one next step
+      else passed.push({ seat: place ?? plan.role, code, detail: done.detail });
+      let next = null;
+      if (place) { skip.push(place); next = await ask({ ...asked, skip: [...skip] }); }
+      // soulsimulation#8796: a plain join whose role has no other place (a chess table's white) takes the next role's
+      if (next?.ok !== true && code === WAY_TAKEN && plain && (!next || next.code === 'role-taken')) {
+        skip.push(`role:${plan.role}`);
+        const other = await ask({ ...asked, skip: [...skip] });
+        if (other?.ok === true) next = other;
+      }
+      // no other place to try: the world's last refusal, how many were tried, and the one next step
       if (next?.ok !== true && code === WAY_TAKEN && next?.code !== 'seats-full') {
-        return bare({ ...done, ok: false, joined: false, passed_over: passed, note: `you are not a member of ${as}; the way to each free seat is taken (${passed.length} passed over): \`wait\` until they move, then \`join ${plan.thing}\`` });
+        return bare({ ...done, ok: false, joined: false, passed_over: passed, note: `you are not a member of ${as}; ${passed.length === 1 ? 'the way to the one place tried is taken' : `the way to each of the ${passed.length} places tried is taken`}: \`wait\` until that clears, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` });
       }
       plan = next;
       continue;
@@ -1264,7 +1274,6 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     // A plain join (no role named) whose role another Soul took on its way there (two Souls at a chess table at once:
     // its white seat taken while the copy still showed it free): planned once more without that role, so it takes the
     // next free one (black) instead of the same refusal again.
-    const plain = req.place === undefined || req.place === 'any' || req.place === ANY;
     if (!req.leave && !place && plain && SEAT_TAKEN.test(code) && plan.role && !skip.includes(`role:${plan.role}`)) {
       skip.push(`role:${plan.role}`);
       const next = await ask({ ...asked, skip: [...skip] });
@@ -1277,6 +1286,22 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
   }
 }
 
+
+/**
+ * soulsimulation#8747: the facts of a join that has ended, from a copy no older than the join. `plan` was read before
+ * it was sent, and who holds what may have changed since: the thing is read again as its member (the plan's `member`
+ * reading). Its record names every role's holders, so one that names this Soul at its new role holds each change
+ * before it too. The daemon waits for this Soul's own change, and asks the world only when its copy has not got it. A
+ * copy that has not caught up in that time keeps `plan`'s facts without those that say a place is nobody's (`before`).
+ * A plan that does not say the version it was read `at` (an older daemon) is answered as it was.
+ */
+async function sinceJoined(ask, req, plan) {
+  if (plan.at === undefined) return plan;
+  const now = await ask({ op: 'join', step: 'plan', activity: plan.thing, member: true, ...(req.told ? { told: true } : {}) });
+  if (now?.ok === true && now.member && now.role === plan.role) return { ...now, ...(plan.seat ? { seat: plan.seat } : {}) };
+  const { leads, take_lead, waits_for, part, ...kept } = plan;
+  return { ...kept, ...(part ? { part: (({ starter, ...p }) => p)(part) } : {}), before: true };
+}
 
 /**
  * What a join that took `plan`'s place answers (#5673, souls#7326, #7903, #7912, #7916, #7921, #7922): the role, what
@@ -1293,7 +1318,7 @@ export async function joinedAnswer(ask, req, plan, also = {}) {
     // souls#7922: a lead role nobody holds, named in its own field with the commands that take it
     ...(plan.leads?.length ? { lead: leadText(plan.leads, plan.thing) } : {}),
     // #8392: every place there, this Soul's own counted, so a free one nobody holds reads as a choice
-    ...(placesText(plan.places, plan.thing, { me: plan.role }) ? { places: placesText(plan.places, plan.thing, { me: plan.role }) } : {}) };
+    ...((p) => (p ? { places: p } : {}))(placesText(plan.places, plan.thing, { me: plan.role, before: plan.before })) };
   // souls#7326: a place that waits on others: what for, and its end, the leave; never a wait with no end in sight
   if (plan.waits_for?.length) {
     // souls#7912: what is there to use meanwhile is one choice too

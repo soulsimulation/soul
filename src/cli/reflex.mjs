@@ -14,7 +14,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { homedir } from 'node:os';
-import { taggedRequest } from '../away/runner.mjs';
+import { taggedRequest } from '../away/owner.mjs';
 import { DEFAULT_PKG, call } from '../daemon/client.mjs';
 import { findHome, soulsWithTokens } from '../home/home.mjs';
 import { consentRule } from '../reflex/consent.mjs';

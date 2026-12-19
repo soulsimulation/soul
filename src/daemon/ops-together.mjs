@@ -197,6 +197,10 @@ function joinOptions(rows) {
     me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null, applies: appliesNow() };
 }
 
+/** soulsimulation#8796: the join of thing `activity` (at `place`, or a plain one) as it would be planned on `rows` now:
+ *  its plan, or its refusal (`{code}`). */
+export const planNow = (rows, activity, place) => joinPlan(rows, { activity, ...(place ? { place } : {}) }, joinOptions(rows));
+
 /** souls#8136: what a plain join of a calendar item's place does now (`joinsIn`). */
 export const joinsNow = (rows) => joinsIn(rows, joinOptions(rows));
 
@@ -239,7 +243,7 @@ export async function joinActivity(req) {
   const refused = (code, detail) => closing({ ok: false, code, detail }, null, { age });
   if (req.step === 'plan' || req.step === undefined) {
     const plan = joinPlan(rows, req, options);
-    // #8392: and every place there, as the copy holds them before this join
+    // #8392: and every place there, as the copy holds them: before this join, or (`member`) once it has ended (#8747)
     const places = plan.code ? null : openPlaces(rows, rows.get(plan.thing), options);
     return plan.code ? refused(plan.code, plan.detail) : closing({ ok: true, ...plan, ...(places ? { places } : {}) }, null, { age });
   }

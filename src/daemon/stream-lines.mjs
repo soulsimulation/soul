@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { achievedOf } from '../stats/trace.mjs';
 import { saysName } from '../wake/wake.mjs';
+import { buildLine } from './build-waits.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
 export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error'];
@@ -44,7 +45,7 @@ const planTry = (plan) => PLAN_TRY[plan.what] ?? 'decide what comes next: plan \
 /** A wake handed to the owner's reader as a line: its id (stable across restarts), what fired it and why. */
 export function wakeLine(w, { replay = false } = {}) {
   return { kind: 'wake', wakeId: w.wakeId ?? null, ...(w.rule ? { rule: w.rule } : {}), ...(w.intentionId && w.intentionId !== w.rule ? { intention: w.intentionId } : {}),
-    why: w.why ?? null, count: w.count ?? 1, ...(w.untrusted ? { untrusted: true } : {}), ...(replay ? { replay: true } : {}),
+    why: w.why ?? null, count: w.count ?? 1, ...(w.untrusted ? { untrusted: true } : {}), ...(w.dropped ? { dropped: w.dropped } : {}), ...(replay ? { replay: true } : {}),
     // K28: a plan's hand-back is a `plan` item with the plan's state; a filter's wake says what it finds now.
     ...(w.plan ? { kind: 'plan', plan: w.plan } : {}), ...(w.filter ? { filter: w.filter } : {}),
     // souls#7174: a wake is a change the agent asked to hear of; a plan's hand-back says what it asks
@@ -122,6 +123,8 @@ export function lineOf(e, ctx = {}) {
     // state its move needs come): the move's command, as a word said to it
     case 'move': return { kind: 'member', what: 'your-move', activity: e.thing, ...(e.name ? { name: e.name } : {}), moves: e.moves, untrusted: true,
       ...TRY(`your move: \`${e.command}\``) };
+    // #8743: a build this Soul is in waits, and why, or goes on
+    case 'build': return buildLine(e);
     // soulsimulation#8470: a world's restart held this Soul in a place it cannot rise from, or let it out of one
     case 'restarted': return { kind: 'restarted', what: e.what, note: e.note, ...TRY(e.next) };
     default:
