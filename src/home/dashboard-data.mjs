@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from '../daemon/client.mjs';
-import { readSchedule } from '../schedule/schedule.mjs';
+import { planOf, readSchedule } from '../schedule/schedule.mjs';
 import { clientVersions } from '../upgrade/served.mjs';
 import { openTrace } from '../stats/trace.mjs';
 import { runtimeOf } from './home.mjs';
@@ -96,7 +96,7 @@ export function automationOf(dir, state, now) {
     queued: Array.isArray(wake.queue) ? wake.queue.length : 0,
     deliveredLastDay: Array.isArray(wake.delivered) ? wake.delivered.filter((t) => Number.isFinite(t) && now - t < 86_400_000).length : 0,
     reflexes: (Array.isArray(reflex.rules) ? reflex.rules : []).map((r) => ({ id: text(r.id, 40), when: when(r.when), send: text(r.send?.verb, 80), fired: Number(r.fired) || 0 })),
-    schedule: read.entries.map((e) => ({ id: text(e.id, 40), line: text(e.line.replace(/^- /, ''), 300), status: marks[e.key]?.missed ? 'missed' : marks[e.key] ? 'due or sent' : 'waiting' })),
+    schedule: read.entries.map((e) => ({ id: text(e.id, 40), line: text(planOf(e.line).text, 300), by: planOf(e.line).by, status: marks[e.key]?.missed ? 'missed' : marks[e.key] ? 'due or sent' : 'waiting' })),
     scheduleUnread: read.bad.length,
   };
 }

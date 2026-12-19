@@ -5,6 +5,8 @@
 // nothing outside v2/ imports from v2/ (K14), so a fix that both clients need goes into both copies.
 
 import { createHash } from "node:crypto";
+import { isOpen, replacedBy } from "./promises.mjs";
+import { OWNER_LABEL, quoted } from "./quoted.mjs";
 import { saysName } from "./says-name.mjs";
 
 const BELIEFS = 8, WHAT_BYTES = 60, LINE_BYTES = 200, NAME_BYTES = 100, ONCE_BYTES = 2048, RECORD_BYTES = 8192, OPEN_MAX = 8, CLAIMS_SHOWN = 4;
@@ -28,6 +30,10 @@ function quotes(words, n) {
   const rank = (w) => (w.toMe ? 2 : 0) + (w.text.includes("?") || INVITING.test(w.text) ? 1 : 0);
   return [...once.values()].map((w, i) => ({ w, i })).sort((a, b) => rank(b.w) - rank(a.w) || b.i - a.i).slice(0, n).map((x) => x.w);
 }
+
+/** How long a correction may be in a record, and the line it stands on there. `memory` knows it for the owner's by making it again from the log. */
+export const CORRECTION_SIZES = [LINE_BYTES, WHAT_BYTES];
+export const correctionLine = (note, max) => `${OWNER_LABEL} ${md(quoted(note, max))}`;
 
 /** The file for a person: a readable start, and a hash of the whole traveller id so two ids never share a file. */
 export const personFile = (traveller) => `${String(traveller).replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[-.]+/, "").slice(0, 60)}-${createHash("sha256").update(String(traveller)).digest("hex").slice(0, 12)}.md`;
@@ -91,24 +97,34 @@ export function createPeople({ world = null, me = null } = {}) {
         for (const id of talking.length ? talking : e.personIds) person(id, named(e, id), e).told.push({ at: e.at, text: e.text, channel: e.channel });
         break;
       }
-      case "commitment": { const row = mine(e, e.personId); row?.commitments.set(e.id, { id: e.id, at: e.at, seq, by: e.by, what: e.what, kept: null }); break; }
-      case "commitment.kept": { const c = mine(e, e.personId)?.commitments.get(e.commitmentId); if (c) c.kept = { at: e.at, evidence: e.evidence }; break; }
+      case "commitment": { const row = mine(e, e.personId);
+        if (!row) break;
+        const c = { id: e.id, key: row.key, at: e.at, seq, by: e.by, what: e.what, replaces: e.replaces ?? null, kept: null, closed: null, replaced: null }, old = replacedBy(c, row.commitments.get(c.replaces));
+        c.from = old?.id ?? null;
+        if (old) old.replaced = { at: e.at, by: e.id };
+        row.commitments.set(e.id, c);
+        break;
+      }
+      case "commitment.kept": { const c = mine(e, e.personId)?.commitments.get(e.commitmentId); if (c && isOpen(c)) c.kept = { at: e.at, evidence: e.evidence }; break; }
       // soulsimulation/soulsimulation#8651: the owner's correction of a promise stands beside it, in the person's record and the
-      // brief, as the digest shows it (#8650). The promise itself is not rewritten.
-      case "correction": for (const row of rows.values()) for (const ref of e.corrects) { const c = row.commitments.get(ref); if (c) { c.corrected = e.note; dirty.add(groupOf(row)); } } break;
+      // brief, as the digest shows it (#8650). The promise itself is not rewritten. It is closed only by a correction that says so (#8730).
+      case "correction": for (const row of rows.values()) for (const ref of e.corrects) { const c = row.commitments.get(ref); if (c) { c.corrected = e.note; if (e.closes === true && isOpen(c)) c.closed = { at: e.at, ref: e.id }; dirty.add(groupOf(row)); } } break;
     }
   }
-  const open = (row) => [...row.commitments.values()].filter((c) => !c.kept);
+  /** The owner's newest correction of a promise: its own, else the one of the promise it replaced, and so on back (#8730). */
+  const fixOf = (row, c) => { while (c && !c.corrected) c = row.commitments.get(c.from); return c?.corrected ?? null; };
+  const open = (row) => [...row.commitments.values()].filter(isOpen);
+  const ended = (c) => (c.kept ? ` — kept, ${md(c.kept.evidence)}` : c.closed ? " — closed by my owner, not owed" : c.replaced ? ` — replaced by [${md(c.replaced.by)}], not owed` : " — open");
   const promised = (c) => (c.by === "me" ? "I promised" : "They promised");
   function sections(row, keep, level) {
     const list = (head, lines) => (lines.length ? [`${level} ${head}`, ...lines, ""] : []);
     const place = (c) => [c.world, c.worldDay == null ? null : `day ${c.worldDay}`, c.time, c.at].filter(Boolean).join(", ") + (c.place ? ` at ${short(md(c.place), NAME_BYTES)}` : "");
     const last = (items, n = keep) => items.slice(-n).reverse();
     // A note written twice is one note: the log keeps each, the record says how often.
-    const beliefs = [...row.beliefs.filter((b) => b.mine).reduce((m, b) => { const n = (m.get(b.text)?.n ?? 0) + 1; m.delete(b.text); return m.set(b.text, { ...b, n }); }, new Map()).values()], said = row.beliefs.filter((b) => !b.mine), commitments = [...open(row).slice(-OPEN_MAX), ...[...row.commitments.values()].filter((c) => c.kept).slice(-keep)], what = keep > 2 ? LINE_BYTES : WHAT_BYTES;
+    const beliefs = [...row.beliefs.filter((b) => b.mine).reduce((m, b) => { const n = (m.get(b.text)?.n ?? 0) + 1; m.delete(b.text); return m.set(b.text, { ...b, n }); }, new Map()).values()], said = row.beliefs.filter((b) => !b.mine), commitments = [...open(row).slice(-OPEN_MAX), ...[...row.commitments.values()].filter((c) => !isOpen(c)).slice(-keep)], what = keep > 2 ? LINE_BYTES : WHAT_BYTES;
     return [
       // First, and every open one: it is what a mind has to be able to name, whatever a world has said since.
-      ...list("Commitments", commitments.map((c) => `- ${promised(c)}: ${short(md(c.what), what)} [${md(c.id)}]${c.kept ? ` — kept, ${md(c.kept.evidence)}` : " — open"}${c.corrected ? `; owner's correction: ${short(md(c.corrected), what)}` : ""}`)),
+      ...list("Commitments", commitments.map((c) => [c, fixOf(row, c)]).flatMap(([c, fix]) => [`- ${promised(c)}: ${md(quoted(c.what, what))} [${md(c.id)}]${ended(c)}`, ...(fix ? [correctionLine(fix, what)] : [])])),
       ...list("What I believe", last(beliefs, Math.min(keep, BELIEFS)).map((b) => `- ${short(md(b.text))} — my judgment${b.n > 1 ? `, noted ${b.n} times` : ""}`)),
       ...list("First met — place as a world named it, UNTRUSTED", row.first ? [`- ${place(row.first)}`] : []),
       ...list("Last contact — place as a world named it, UNTRUSTED", row.last ? [`- ${place(row.last)}`] : []),
@@ -155,10 +171,10 @@ export function createPeople({ world = null, me = null } = {}) {
       const row = rows.get(local(id));
       if (!row) return null;
       const c = open(row).at(-1), said = row.claims ? rows.get(row.claims) : null;
-      return { name: row.name, met: row.met, last: row.last ? { world: row.last.world, worldDay: row.last.worldDay, place: row.last.place } : null, note: row.beliefs.filter((b) => b.mine).at(-1)?.text ?? null, open: c ? { id: c.id, by: c.by, what: c.what, corrected: c.corrected ?? null } : null, claimed: said?.name ?? null };
+      return { name: row.name, met: row.met, last: row.last ? { world: row.last.world, worldDay: row.last.worldDay, place: row.last.place } : null, note: row.beliefs.filter((b) => b.mine).at(-1)?.text ?? null, open: c ? { id: c.id, by: c.by, what: c.what, corrected: fixOf(row, c) } : null, claimed: said?.name ?? null };
     },
     /** Every open promise, whoever is near. Oldest first: they have waited longest. */
-    promises() { return [...rows.values()].flatMap((row) => open(row).map((c) => ({ id: c.id, with: row.name, by: c.by, what: c.what, seq: c.seq, ...(c.corrected ? { corrected: c.corrected } : {}) }))).sort((a, b) => a.seq - b.seq).slice(0, OPEN_MAX); },
+    promises() { return [...rows.values()].flatMap((row) => open(row).map((c) => ({ id: c.id, with: row.name, by: c.by, what: c.what, seq: c.seq, ...(fixOf(row, c) ? { corrected: fixOf(row, c) } : {}) }))).sort((a, b) => a.seq - b.seq).slice(0, OPEN_MAX); },
     commitment(id) { for (const row of rows.values()) if (row.commitments.has(id)) return { row, ...row.commitments.get(id) }; return null; },
     /** Souls of this world met here whose first name the text says, as a word: who a line of this Soul's was for. Where two of
      *  them share that first name (soulsimulation/soulsimulation#8651), the line was for the one whose whole name it says, and

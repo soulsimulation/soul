@@ -48,7 +48,7 @@ function validateContext(e) {
 
 function validateEvent(input) {
   // Reject credentials/raw transport fields instead of retaining arbitrary state.
-  const fields = {gazetteer: ['places'], 'public.references':['references'], 'place.observed':['place'], conversation:['conversationId','personId'], 'idle.sample':['milliseconds'], scorecard:['clock','period','from','to','metrics'], arrival: ['placeId'], 'act.accepted': ['receiptId', 'act'], meet: ['person', 'placeId'], communication:['person','channel','recipientPlace','conversationId'], speech: ['personId', 'text', 'untrusted', 'channel', 'conversationId', 'placeId'], outcome: ['receiptId', 'act', 'phase', 'summary', 'learned', 'produced', 'met', 'placeId', 'untrusted', 'messageId'], refusal: ['act', 'code'], lesson: ['attempt', 'fix', 'refusalId', 'successId'], cost: ['usd', 'modelCalls'], ledger: ['holding', 'marks'], queue: ['steps'], told: ['personIds', 'text', 'channel', 'conversationId'], engagement: ['kind', 'personIds', 'what', 'startsAt', 'placeId', 'source'], commitment: ['personId', 'by', 'what'], 'commitment.kept': ['personId', 'commitmentId', 'evidence'], correction: ['corrects', 'note']};
+  const fields = {gazetteer: ['places'], 'public.references':['references'], 'place.observed':['place'], conversation:['conversationId','personId'], 'idle.sample':['milliseconds'], scorecard:['clock','period','from','to','metrics'], arrival: ['placeId'], 'act.accepted': ['receiptId', 'act'], meet: ['person', 'placeId'], communication:['person','channel','recipientPlace','conversationId'], speech: ['personId', 'text', 'untrusted', 'channel', 'conversationId', 'placeId'], outcome: ['receiptId', 'act', 'phase', 'summary', 'learned', 'produced', 'met', 'placeId', 'untrusted', 'messageId'], refusal: ['act', 'code'], lesson: ['attempt', 'fix', 'refusalId', 'successId'], cost: ['usd', 'modelCalls'], ledger: ['holding', 'marks'], queue: ['steps'], told: ['personIds', 'text', 'channel', 'conversationId'], engagement: ['kind', 'personIds', 'what', 'startsAt', 'placeId', 'source'], commitment: ['personId', 'by', 'what', 'replaces'], 'commitment.kept': ['personId', 'commitmentId', 'evidence'], correction: ['corrects', 'note', 'closes']};
   if (!input || !Object.hasOwn(fields, input.type)) fail('unknown public event type');
   keys(input, ['type', 'id', 'at', ...CONTEXT, ...fields[input.type]]);
   id(input.id); instant(input.at); validateContext(input); const e = structuredClone(input);
@@ -77,11 +77,13 @@ function validateEvent(input) {
       list(e.met, 32).forEach(p => {keys(p, ['id', 'name', 'where']); id(p.id); text(p.name, 200); if(p.where!==null)id(p.where);}); break;
     case 'told': list(e.personIds, 16).forEach(id); text(e.text, 500); if (!['private-conversation', 'public-speech'].includes(e.channel)) fail('invalid communication channel'); if (e.conversationId !== undefined) id(e.conversationId); break;
     case 'engagement': if (!ENGAGEMENTS.includes(e.kind)) fail('invalid engagement kind'); list(e.personIds, 16).forEach(id); text(e.what, 300); if (e.startsAt !== null) instant(e.startsAt); if (e.placeId !== null) id(e.placeId); source(e.source); break;
-    case 'commitment': id(e.personId); if (!['me', 'them'].includes(e.by)) fail('invalid commitment party'); text(e.what, 300); break;
+    case 'commitment': id(e.personId); if (!['me', 'them'].includes(e.by)) fail('invalid commitment party'); text(e.what, 300); if (e.replaces !== undefined) id(e.replaces); break;
     case 'commitment.kept': id(e.personId); id(e.commitmentId); id(e.evidence); break;
     // soulsimulation/soulsimulation#8650: the owner's correction of records already kept, in the owner's words. The records stay as
     // they were; a reader shows the correction beside them.
-    case 'correction': list(e.corrects, 8).forEach(publicId); if (!e.corrects.length) fail('a correction names what it corrects'); text(e.note, 300); break;
+    case 'correction': list(e.corrects, 8).forEach(publicId); if (!e.corrects.length) fail('a correction names what it corrects'); text(e.note, 300);
+      // soulsimulation/soulsimulation#8730: the owner's word that the one promise it names is over.
+      if (e.closes !== undefined && (e.closes !== true || e.corrects.length !== 1)) fail('a closing names one promise'); break;
     case 'refusal': text(e.act, 160); text(e.code, 100); break;
     case 'lesson': text(e.attempt, 160); text(e.fix, 160); id(e.refusalId); id(e.successId); break;
     case 'cost': if (e.usd !== null && !(Number.isFinite(e.usd) && e.usd >= 0 && e.usd <= 1_000_000)) fail('USD must be known nonnegative or null'); count(e.modelCalls); break;
@@ -354,7 +356,7 @@ export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = 
       // A calendar item until an hour after it starts, soonest first; an invitation for a day after it was said, newest first.
       const soon=[...engagements.values()].filter(e=>e.startsAt?Date.parse(e.startsAt)>=t-STARTED_MS:Date.parse(e.at)>=t-INVITE_FRESH_MS);
       const upcoming=[...soon.filter(e=>e.startsAt).sort((a,b)=>lexical(a.startsAt,b.startsAt)),...soon.filter(e=>!e.startsAt).sort((a,b)=>lexical(b.at,a.at))].slice(0,UPCOMING_MAX)
-        .map(e=>({kind:e.kind,source:e.source,what:e.what,who:whoOf(e),place:e.placeId?asSeen(e.placeId,e):null,inMinutes:e.startsAt?Math.round((Date.parse(e.startsAt)-t)/60000):null}));
+        .map(e=>({kind:e.kind,source:e.source,what:e.what,who:whoOf(e),place:e.placeId?asSeen(e.placeId,e):null,inMinutes:e.startsAt?Math.round((Date.parse(e.startsAt)-t)/60000):null,agoMinutes:e.startsAt?null:Math.max(0,Math.floor((t-Date.parse(e.at))/60000))}));
       return {
         place:p?{name:p.name,visits:p.visits,note:impressions.get(p.id)??null}:null,
         people:near.flatMap(personId=>{const row=people.get(personId);if(!row)return [];const m=row.meetings.at(-1);return [{id:row.id,name:row.name,met:row.meetings.length,last:m?{world:m.world??null,worldDay:m.day??null,place:m.seenAs??null}:null,note:row.impressions.at(-1)??null}];}),

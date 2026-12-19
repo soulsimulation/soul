@@ -133,31 +133,35 @@ export function searchIn(home, soul, words) {
   return memoryOf(home, soul).search(words.join(' '));
 }
 
-const REMEMBER_USAGE = 'remember --person <id|name> "<note>" | --place <id|name> "<note>" | --goal <id> "<note>" [--horizon today|week|month] [--metric "..."] [--next "..."] | --self "<line>" | --person <id> --promise "<what>" [--by me|them] | --kept <promise id> --evidence <receipt or conversation id> | --correct <ref from digest --refs> "<what is right, in the owner\'s words>"';
+const REMEMBER_USAGE = 'remember --person <id|name> "<note>" | --place <id|name> "<note>" | --goal <id> "<note>" [--horizon today|week|month] [--metric "..."] [--next "..."] | --self "<line>" | --person <id> --promise "<what>" [--by me|them] [--replaces <promise id>] | --kept <promise id> --evidence <receipt or conversation id> | --correct <ref from digest --refs> "<what is right, in the owner\'s words>" [--closed: the promise <ref> is over]';
 
 /**
  * `remember ...`: one record through the record's validators. A person or place may be named by a new id: an id with
  * an alias is written as its old one, as the feeder writes it, so it lands on the row the Soul already has.
  */
-export function rememberIn(home, soul, argv, { now } = {}) {
+export function rememberIn(home, soul, argv, { now, env = process.env } = {}) {
   const picked = {}, words = [];
   for (let i = 0; i < argv.length; i++) {
-    const flag = /^--(person|place|goal|horizon|metric|next|by|kept|evidence|correct)$/.exec(argv[i]);
+    const flag = /^--(person|place|goal|horizon|metric|next|by|kept|evidence|correct|replaces)$/.exec(argv[i]);
     if (flag) picked[flag[1]] = argv[++i];
     else if (argv[i] === '--self') picked.self = true;
     else if (argv[i] === '--promise') picked.promise = true;
+    else if (argv[i] === '--closed') picked.closed = true;
     else words.push(argv[i]);
   }
   const usage = () => Object.assign(new Error(REMEMBER_USAGE), { code: 'remember-usage' });
   const { toOld } = readAliases(home), old = (id) => (typeof id === 'string' ? toOld.get(id) ?? id : id);
   for (const k of ['person', 'place']) if (picked[k] !== undefined) picked[k] = old(picked[k]);
+  // soulsimulation/soulsimulation#8730: the owner's word is the owner's to give. A turn the Soul takes by itself (an away turn) has no owner in it.
+  if (picked.correct !== undefined && (env.SOULS_AWAY_TURN_ID || env.SOULS_AWAY_GENERATION)) throw Object.assign(new Error('only your owner, in a chat, corrects a record or closes a promise; an away turn cannot'), { code: 'correction-owner-only' });
   const memory = memoryOf(home, soul, { now });
   if (picked.kept) { if (!picked.evidence) throw usage(); return memory.kept(picked.kept, picked.evidence); }
   // soulsimulation/soulsimulation#8650: the owner's correction of a line, by the ref the line names.
-  if (picked.correct !== undefined) { if (!picked.correct || !words.length || Object.keys(picked).length > 1) throw usage(); return memory.correct(picked.correct, words.join(' ')); }
+  if (picked.correct !== undefined) { if (!picked.correct || !words.length || Object.keys(picked).some((k) => k !== 'correct' && k !== 'closed')) throw usage(); return memory.correct(picked.correct, words.join(' '), { closes: picked.closed === true }); }
+  if (picked.closed || (picked.replaces !== undefined && (!picked.promise || !picked.replaces))) throw usage();
   if (picked.promise) {
     if (!picked.person || !words.length || !['me', 'them', undefined].includes(picked.by)) throw usage();
-    return memory.promise(picked.person, words.join(' '), picked.by ?? 'me');
+    return memory.promise(picked.person, words.join(' '), picked.by ?? 'me', { replaces: picked.replaces ?? null });
   }
   const selectors = ['person', 'place', 'goal', 'self'].filter((k) => picked[k] !== undefined), note = words.join(' ');
   if (selectors.length !== 1 || !note) throw usage();

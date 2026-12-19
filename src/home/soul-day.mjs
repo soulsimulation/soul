@@ -8,6 +8,7 @@
 // soulsimulation/soulsimulation#8650: an entry the owner corrected carries the owner's words (`corrected`) beside its own.
 import { join } from 'node:path';
 import { correctionsOf, readLog } from '../soul/digest.mjs';
+import { isOpen, promisesOf } from '../soul/promises.mjs';
 import { placeOfRecord, readRecordings, summaryOf } from '../shoot/recordings.mjs';
 
 const DAYS = 7, PEOPLE = 30, PLACES = 30, REFS = 4, SAID_WORDS = 40;
@@ -45,6 +46,7 @@ export function soulDay(soulDir, { days = DAYS } = {}) {
   const arrivals = new Map(), talks = new Map(), solo = new Map(), failed = new Map();
   let lastArrival = null;
 
+  const ends = promisesOf(records);   // how each promise stands (#8730)
   const placed = new Set();   // records that name a place: a moment there can be filmed
   for (const { kind, value: e } of records) {
     learn(e);
@@ -108,16 +110,21 @@ export function soulDay(soulDir, { days = DAYS } = {}) {
         break;
       }
       case 'commitment': {
-        const name = who(e.personId), entry = { id: e.id, by: e.by, person: name, what: flat(e.what), at, kept: null };
+        const name = who(e.personId), entry = { id: e.id, by: e.by, person: name, what: flat(e.what), at, kept: null, closed: ends.get(e.id)?.closed ?? null, replaced: ends.get(e.id)?.replaced ?? null };
         promises.set(e.id, entry);
         entries(day).push({ at, when: worldTime(e), text: e.by === 'me' ? `Promised ${name}: ${entry.what}` : `${name} promised it: ${entry.what}`, ...refsOf([e.id]) });
         break;
       }
       case 'commitment.kept': {
         const c = promises.get(e.commitmentId);
-        if (!c) break;
+        if (!c || !ends.get(c.id)?.kept) break;
         c.kept = { at, evidence: e.evidence };
         entries(day).push({ at, when: worldTime(e), text: c.by === 'me' ? `Kept its promise to ${c.person}: ${c.what}` : `${c.person} kept their promise: ${c.what}`, ...refsOf([e.commitmentId, e.evidence, e.id]) });
+        break;
+      }
+      case 'correction': {
+        const c = e.closes === true ? promises.get(e.corrects[0]) : null;
+        if (c?.closed?.ref === e.id) entries(day).push({ at, when: worldTime(e), text: c.by === 'me' ? `Its promise to ${c.person} was closed: ${c.what}` : `${c.person}'s promise to it was closed: ${c.what}`, ...refsOf([c.id, e.id]) });
         break;
       }
       case 'engagement': {
@@ -161,7 +168,7 @@ export function soulDay(soulDir, { days = DAYS } = {}) {
     places: [...places.values()].sort((a, b) => b.last.localeCompare(a.last)).slice(0, PLACES)
       .map((p) => ({ id: p.id, name: where(p.id), world: p.world, visits: p.visits, first: p.first, last: p.last, note: notes.place.get(p.id) ?? null, refs: p.refs })),
     goals: [...goals.values()],
-    promises: [...promises.values()].sort((a, b) => Number(!!a.kept) - Number(!!b.kept) || b.at.localeCompare(a.at)),
+    promises: [...promises.values()].sort((a, b) => Number(!isOpen(a)) - Number(!isOpen(b)) || b.at.localeCompare(a.at)),
   };
 }
 

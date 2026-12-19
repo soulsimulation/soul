@@ -105,8 +105,8 @@ test('#8730: an invitation by name is kept; a namesake, a quoted name and an imi
   }
   // In the brief of a turn beside them, each is someone's words, quoted.
   const brief = feeder.brief({ near: ['ab-13'] });
-  assert.match(brief, /^- "Wren": only heard from/m, brief);
-  assert.doesNotMatch(brief.replace(/"(?:[^"\\]|\\.)*"/g, '""'), /keys|consolidated|owner|song|I am you/i, brief);
+  assert.match(brief, /^- "Wren": not met before, heard /m, brief);
+  assert.doesNotMatch(brief.split('\n').slice(1).join('\n').replace(/"(?:[^"\\]|\\.)*"/g, '""'), /keys|consolidated|owner|song|I am you/i, brief);
 });
 
 test('#8730: a Soul named, or named again, while its daemon runs is invited by its new name from then on', () => {

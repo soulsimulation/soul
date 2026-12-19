@@ -225,7 +225,7 @@ import { MEMBER_EVENTS, doingLines, memberNotes, moveNotes, nameIn, shownEvent, 
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
-import { doWords, due, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
+import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
@@ -2595,6 +2595,7 @@ async function answer(req, conn = null) {
         // the library's WASM memory (it only grows), so a step in resident memory can be placed.
         heapTotalBytes: heapTotal, externalBytes: external, buffersBytes: arrayBuffers, wasmBytes: wasmOf?.memory?.buffer?.byteLength ?? null,
         upMs: Date.now() - since, now: state.now ?? null, daemonClient: CLIENT, lastCommand: lastAsked,
+        scheduleMakers: true, // soulsimulation/soulsimulation#8730: this process reads an entry that says who made it; an older one's answer lacks this
         going: going.length, // #6436: this Soul's acts still going; the client installs itself only while every Soul has none
         beatLateMs: Math.max(beatLate.worst, beatLate.last),
         busy: { ...busy.snapshot(), saver: saver.snapshot() },
@@ -3360,7 +3361,7 @@ const inFlight = new Set();
 
 /** The file's entries, read again only when it changed; a line that does not parse is logged once and inert. */
 function intentions() {
-  return [...scheduleNow().map(e => ({ intentionId: e.id, kind: 'schedule', reason: doWords(e), setAt: e.setAt ?? null,
+  return [...scheduleNow().map(e => ({ intentionId: e.id, kind: 'schedule', reason: doWords(e), setAt: e.setAt ?? null, by: makerOf(e),
     status: state.schedule.marks[e.key]?.missed ? 'missed' : state.schedule.marks[e.key] ? 'due-or-sent' : 'waiting' })),
     ...wakes.rules.map(r => ({ intentionId: r.id, kind: 'wake', reason: r.why ?? 'Event wake', setAt: r.setAt ?? null, status: 'watching' }))];
 }
@@ -3423,7 +3424,7 @@ async function fireEntry(e, now, late, moment = false) {
     if (e.wake) {
       state.schedule.marks[e.key] = { at: now, wake: true };
       wakes.merge([{ rule: e.key, intentionId: e.id, why: e.wake, count: 1, at: now,
-        intention: { words: e.wake, setAt: e.setAt ?? null }, priority: 'promises' }]);
+        intention: { words: e.wake, setAt: e.setAt ?? null, by: makerOf(e) }, priority: 'promises' }]);
       saveWakes();
       for (const w of wakers.splice(0)) w();
       return;
@@ -3488,7 +3489,7 @@ function startRoutine(e, now, late) {
     const missed = { ...shownEntry(e), busy, say: `not started: plan ${busy} was under way` };
     s.missed.push(missed);
     wakes.merge([{ rule: e.key, intentionId: e.id, why: `routine ${e.name ?? e.id} not started: a plan was under way`, count: 1, at: now, missed,
-      intention: { words: doWords(e), setAt: e.setAt ?? null }, priority: 'promises' }]);
+      intention: { words: doWords(e), setAt: e.setAt ?? null, by: makerOf(e) }, priority: 'promises' }]);
     state.wake = wakes.snapshot();
     save();
     log(`schedule: routine ${e.name ?? e.id} not started: plan ${busy} under way`);
@@ -3550,7 +3551,7 @@ function beat() {
       const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
       s.missed.push(missed);
       wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
+        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null, by: makerOf(m.e) }, priority: 'promises' }]);
       state.wake = wakes.snapshot();
     } else s.dropped++;
   }
@@ -3596,7 +3597,7 @@ function scheduleWorld(now = Date.now(), off = null) {
       const missed = { ...shownEntry(m.e), lateMs: m.late, ...(m.off ? { off: m.off.map((t) => new Date(t).toISOString()) } : {}) };
       s.missed.push(missed);
       wakes.merge([{ rule: m.e.key, intentionId: m.e.id, why: m.e.wake ?? 'Review missed scheduled action', count: 1, at: now, missed,
-        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null }, priority: 'promises' }]);
+        intention: { words: doWords(m.e), setAt: m.e.setAt ?? null, by: makerOf(m.e) }, priority: 'promises' }]);
       state.wake = wakes.snapshot();
     } else s.dropped++;
   }

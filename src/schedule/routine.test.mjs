@@ -29,7 +29,7 @@ test('a routine is one schedule line: a name, a repeating when and a plan; remov
   assert.match(readFileSync(file, 'utf8'), /^- s1 · every day 08:00 · plan \["act walk:cafe","wait 20m","act 'walk:reading room'"\] · set \S+ · name morning$/m);
   const often = addEntry(file, { when: 'every 2m', does: 'plan ["act wave"]', name: 'often', tellEnd: true }, T0);
   assert.equal(often.interval, 2 * M);
-  assert.deepEqual(shown(often), { setAt: new Date(T0).toISOString(), id: 's2', every: '2m', name: 'often', plan: ['act wave'], tellEnd: true, refused: 'skip', missed: 'tell' });
+  assert.deepEqual(shown(often), { setAt: new Date(T0).toISOString(), id: 's2', every: '2m', name: 'often', plan: ['act wave'], tellEnd: true, refused: 'skip', missed: 'tell', by: 'me' });
   assert.equal(shown(r).every, 'day 08:00');
   assert.throws(() => addEntry(file, { when: 'every 1h', does: 'plan ["act wave"]', name: 'morning' }, T0), { code: 'routine-name-taken' });
   assert.throws(() => addEntry(file, { when: 'every 1h', does: 'plan []', name: 'x' }, T0), { code: 'do-plan-steps' });
