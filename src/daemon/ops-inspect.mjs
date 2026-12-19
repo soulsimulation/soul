@@ -27,9 +27,12 @@ export function bind(d) {
   ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon } = d);
 }
 
-/** The middle of place `id` drawn as an area, [x, z] metres, from its outline in the copy; null for any other row. */
+/** The middle of place `id` drawn as an area, [x, z] metres, from its outline in the copy; null for any other row, and
+ *  false for a place on a storey (its `within`, the ground 0) this Soul's body is not on. */
 function areaMiddle(id) {
-  const spot = spotOf(rowsOf(copy), id);
+  const rows = rowsOf(copy), spot = spotOf(rows, id), body = [...rows.values()].find((x) => x.soul === ME);
+  const storey = rows.get(id)?.within;
+  if (spot?.ring && !(storey && storey.level === undefined) && (storey?.level ?? 0) !== (body?.level ?? 0)) return false;
   return spot?.ring ? [spot[0], spot[2]].map((um) => Math.round(um / 1e4) / 100) : null;
 }
 

@@ -100,13 +100,16 @@ export function goneTry(r, { nearest }) {
  * set-down again. From the reason alone: a spot the world names is in its words, for the Soul to read. `in` and
  * `middle` of a place drawn as an area put the thing in its middle, and a walk to the place ends just inside its edge:
  * there the walk is to the middle (`middle(id)`, [x, z] metres, from the copy's outline; null for anything else). Null
- * for one that named nothing to walk to; `undefined` for any other refusal.
+ * for one that named nothing to walk to, and for such a place on another storey (`middle` says false): a point names no
+ * storey, so a walk there ends on the Soul's own. `undefined` for any other refusal.
  */
 export function putTry(r, { middle = () => null } = {}) {
   const [op, , word, anchor] = String(r?.command ?? '').split(' ');
   if (op !== 'set-down' || r.answers?.at(-1)?.reason !== 'out-of-reach') return undefined;
   if (!ID.test(String(anchor ?? ''))) return null;
-  const to = ['in', 'middle'].includes(word) ? middle(anchor)?.join() ?? anchor : anchor;
+  const at = ['in', 'middle'].includes(word) ? middle(anchor) : null;
+  if (at === false) return null;
+  const to = at?.join() ?? anchor;
   return { act: `walk:${to}`, name: 'walk', checked: 'unknown', then: r.command, why: 'a thing is put down only within reach: walk there first, then the same set-down' };
 }
 

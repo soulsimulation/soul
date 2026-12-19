@@ -294,6 +294,9 @@ test('soulsimulation#8826: a set-down past the reach offers the walk to what it 
   assert.deepEqual(['in', 'middle', 'next_to'].map((w) => area(w).act), ['walk:35,-10.25', 'walk:35,-10.25', `walk:${ground.id}`]);
   assert.deepEqual([area('in').then, area('in', basket.id).act], [`set-down ${lamp} in ${ground.id}`, `walk:${basket.id}`]);
   assert.equal(putTry(refused('out-of-reach', '', { word: 'here', anchor: undefined })), null, 'nothing named to walk to');
+  // On another storey, a point in the plan would end on this one: no walk is offered; beside it, the walk names the place.
+  const upstairs = (word) => putTry(refused('out-of-reach', '', { word, anchor: ground.id }), { middle: () => false });
+  assert.deepEqual([upstairs('in'), upstairs('middle'), upstairs('next_to').act], [null, null, `walk:${ground.id}`]);
   assert.equal(putTry(refused('setdown.no-room')), undefined, 'another refusal');
   assert.equal(putTry({ verbs: ['eden:post'], target: lamp, answers: [{ answer: 'refused', reason: 'out-of-reach' }] }), undefined, 'a form\'s own, no set-down');
 });
