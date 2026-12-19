@@ -279,6 +279,7 @@ export function planRunner(file, self, deps) {
         const old = plan && (plan.status === 'running' || plan.status === 'paused') ? plan.id : null;
         const next = newPlan(req.steps, now, req.endsMs ? { endsMs: req.endsMs } : {});
         if (req.routine) next.routine = req.routine;
+        if (req.by) next.by = req.by; // #8804: `owner`, or `me` (the Soul, in an away turn)
         plan = next;
         save();
         if (req.for !== undefined) { plan.for = req.for; save(); } // souls#7174: the owner's message it serves

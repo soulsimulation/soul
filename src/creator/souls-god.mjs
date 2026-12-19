@@ -288,6 +288,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve as absolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, call, request } from '../daemon/client.mjs';
+import { unattended } from '../away/owner.mjs';
 import { CREDENTIALS, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
@@ -2013,6 +2014,8 @@ if (isMain(import.meta.url)) {
       else process.stdout.write(inShape(text));
       process.exit(0);
     }
+    // soulsimulation/soulsimulation#8804: the creator's login is the owner's, and an away turn is a Soul's.
+    if (unattended()) throw Object.assign(new Error('a world\'s creator is your owner: an away turn is a Soul\'s, and cannot use the creator\'s client. Leave it, and ask your owner in a chat.'), { code: 'owner-only' });
     // 0.133 Q2: a creator's pairing adds to a home, so it never takes a parent folder's
     const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: asked.pair !== undefined });
     if (asked.pair !== undefined && asked.wait) {
