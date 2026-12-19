@@ -23,12 +23,12 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { request } from '../daemon/client.mjs';
 import { Refused, folderOf, makeHome, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { SKILL_COPIES } from './writes.mjs';
 import { holdsStub } from '../home/stub.mjs';
-import { replaceFile } from './replace.mjs';
+import { heldSay, putFilesBack, replaceFile } from './replace.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
 
 export const LIB = ['replica.js', 'replica_bg.wasm'];
@@ -251,17 +251,19 @@ function saved(home) {
   const bytes = (f) => { try { return readFileSync(f); } catch (e) { if (e.code === 'ENOENT') return null; if (e.code === 'EISDIR') return undefined; throw e; } };
   return { files: new Map(files.map((f) => [f, bytes(f)]).filter(([, b]) => b !== undefined)), bin: existsSync(bin), libs: at(join(bin, 'lib')), upgrade: existsSync(join(home, 'upgrade')) };
 }
+/** The home as `was` (saved) has it. Returns the added files it could not remove; throws when a file could not be put back. */
 function putBack(home, was) {
   const bin = join(home, 'bin'), at = (d) => { try { return readdirSync(d); } catch { return []; } };
-  for (const f of at(bin)) if (KEPT_FILE.test(f) && !was.files.has(join(bin, f))) rmSync(join(bin, f), { force: true });
-  for (const [f, b] of was.files) {
-    if (b === null) rmSync(f, { force: true });
-    else if (!existsSync(f) || !readFileSync(f).equals(b)) writeFileSync(f, b);
-  }
+  const added = at(bin).filter((f) => KEPT_FILE.test(f) && !was.files.has(join(bin, f))).map((f) => join(bin, f));
+  const { broken, left } = putFilesBack(was.files);
+  // #8782: the client kept back goes only once the one in use is there again.
+  if (broken.length) throw new Error(broken.map((f) => basename(f)).join(', '));
+  left.push(...putFilesBack(new Map(added.map((f) => [f, null]))).left);
   for (const d of at(join(bin, 'lib'))) if (!was.libs.includes(d)) rmSync(join(bin, 'lib', d), { recursive: true, force: true });
   if (!was.libs.length && existsSync(join(bin, 'lib')) && !at(join(bin, 'lib')).length) rmSync(join(bin, 'lib'), { recursive: true });
   if (!was.bin && existsSync(bin) && !at(bin).length) rmSync(bin, { recursive: true });
   if (!was.upgrade && existsSync(join(home, 'upgrade')) && !at(join(home, 'upgrade')).length) rmSync(join(home, 'upgrade'), { recursive: true });
+  return left;
 }
 
 /**
@@ -269,11 +271,14 @@ function putBack(home, was) {
  * the client and skill replaced kept back, the new ones, the client record and the skill's copies. A step that fails
  * puts every file back as it was and is refused (`upgrade.failed`); nothing the owner keeps is written (writes.mjs).
  */
-function install(home, site, c, got) {
-  const was = saved(home);
-  try { return installing(home, site, c, got); } catch (e) {
-    try { putBack(home, was); } catch (f) { throw new Refused('upgrade.failed', `${e.code ?? e.message}; putting the home back also failed (${f.code ?? f.message}): ${KEPT_CONFIG} holds config.json as it was`); }
-    throw new Refused('upgrade.failed', `${e.code ?? e.message}; the home is as it was`);
+const install = (home, site, c, got) => orPutBack(home, () => installing(home, site, c, got));
+/** `step`, or the home as it was before it and `upgrade.failed`, saying why and, for a held file, what to do (#8782). */
+function orPutBack(home, step) {
+  let was;
+  try { was = saved(home); return step(); } catch (e) {
+    let left = [];
+    try { if (was) left = putBack(home, was); } catch (f) { throw new Refused('upgrade.failed', `${e.code ?? e.message}; putting the home back also failed (${f.code ?? f.message}): ${KEPT_CONFIG} holds config.json as it was`); }
+    throw new Refused('upgrade.failed', `${e.code ?? e.message}; the home is as it was${left.length ? `, but for ${left.map((f) => basename(f)).join(', ')} left over in it` : ''}${heldSay(e)}`);
   }
 }
 function installing(home, site, c, got) {
@@ -298,7 +303,7 @@ function installing(home, site, c, got) {
   const edited = existsSync(skill) && was.skillSha256 && sha256(readFileSync(skill)) !== was.skillSha256;
   if (edited) { mkdirSync(join(home, 'upgrade'), { recursive: true, mode: 0o700 }); writeFileSync(join(home, SKILL_EDITED), readFileSync(skill)); }
   if (keptSkill) replaceFile(skill, join(bin, `skill-${keptSkill}.md`));
-  for (const n of ['eden.mjs', 'skill.md']) replaceFile(join(bin, `.${n}.next`), join(bin, n));
+  for (const n of ['eden.mjs', 'skill.md']) replaceFile(join(bin, `.${n}.next`), join(bin, n), { aside: true });
   const cfg = updateConfig(home, (x) => {
     x.client = c.version;
     x.previousClient = keep ? prior : null;
@@ -568,18 +573,20 @@ export async function revertServed(home, { from, to, still = null }) {
   const bin = join(home, 'bin'), kept = join(bin, `eden-${from}.mjs`), cfg = readConfig(home);
   if (cfg.client !== to || !existsSync(kept) || !existsSync(join(home, KEPT_CONFIG))) throw new Refused('upgrade.not-kept', `the client ${from} was not kept back`);
   const was = JSON.parse(readFileSync(join(home, KEPT_CONFIG), 'utf8'));
-  replaceFile(kept, join(bin, 'eden.mjs'));
-  const skill = cfg.previousSkill ? join(bin, `skill-${cfg.previousSkill}.md`) : null;
-  if (skill && existsSync(skill)) {
-    const bytes = readFileSync(skill);
-    for (const rel of SKILL_COPIES) { const f = join(folderOf(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, bytes); }
-    replaceFile(skill, join(bin, 'skill.md'));
-  }
-  // The client the install found kept back is gone (one version is kept): the record names none then.
-  if (was.previousClient && !existsSync(join(bin, `eden-${was.previousClient}.mjs`))) { was.previousClient = null; delete was.previousSkill; }
-  updateConfig(home, (x) => {
-    for (const k of INSTALL_FIELDS) { if (k in was) x[k] = was[k]; else delete x[k]; }
-    x.clientLib = { ...was.clientLib, ...cfg.clientLib };
+  orPutBack(home, () => {
+    replaceFile(kept, join(bin, 'eden.mjs'), { aside: true });
+    const skill = cfg.previousSkill ? join(bin, `skill-${cfg.previousSkill}.md`) : null;
+    if (skill && existsSync(skill)) {
+      const bytes = readFileSync(skill);
+      for (const rel of SKILL_COPIES) { const f = join(folderOf(home), rel); if (existsSync(f) && !holdsStub(f)) writeFileSync(f, bytes); }
+      replaceFile(skill, join(bin, 'skill.md'), { aside: true });
+    }
+    // The client the install found kept back is gone (one version is kept): the record names none then.
+    if (was.previousClient && !existsSync(join(bin, `eden-${was.previousClient}.mjs`))) { was.previousClient = null; delete was.previousSkill; }
+    updateConfig(home, (x) => {
+      for (const k of INSTALL_FIELDS) { if (k in was) x[k] = was[k]; else delete x[k]; }
+      x.clientLib = { ...was.clientLib, ...cfg.clientLib };
+    });
   });
   return { revertedTo: from, handedOver: await handOver(home, { still }) };
 }
@@ -708,9 +715,6 @@ export async function installFrom({ home, dir }) {
  * Souls); the skill it kept goes back to `bin/skill.md` too, and the daemons hand over.
  */
 export async function rollback({ home, main, running }) {
-  const cfg = readConfig(home), kept = cfg.previousSkill ? join(home, 'bin', `skill-${cfg.previousSkill}.md`) : null;
-  const skill = kept && existsSync(kept) ? readFileSync(kept) : null;
   const out = await main(['--rollback'], { running, env: { ...process.env, SOULS_HOME: home } });
-  if (skill) writeFileSync(join(home, 'bin', 'skill.md'), skill);
   return { ...out, handedOver: await handOver(home) };
 }
