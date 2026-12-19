@@ -224,6 +224,7 @@ import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, memberNotes, moveNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
 import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
@@ -535,12 +536,23 @@ const newer = (s) => newerActOf(receipts.values(), s);
 /** #8306: whether this Soul holds a place at `id` now, as the copy has it; undefined while the copy has no body of its. */
 const holdsNow = (id) => { const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows); return mine.length > 1 ? holdsPlaceAt(rows, id, mine, (r) => kinds[r.entry ?? r.kind]) : undefined; };
 /** #8306: what `next` hands, each end of a gathering whose time is up said as it stands now: held still, or let out. */
-const handNext = (opts) => nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l));
+const handNext = (opts) => [...nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l)), ...waitCalls()];
+/** #8743: the waits of builds that call a listener now, for `next` and a plain stream alike; none while the world has not confirmed the copy to this process. */
+function waitCalls() {
+  if (!signedIn || confirmedAt === null) return [];
+  const rows = rowsOf(copy);
+  return buildWaits.calls(rows, mineIn(rows), Date.now());
+}
+/** #8743: a listener was given `lines`: the waits among them have called. */
+function waitsHanded(lines) { if (buildWaits.handed(lines, rowsOf(copy), Date.now())) keepWaits(); }
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
   const ctx = lineCtx();
-  return logged.filter((e) => e.n > since).flatMap((e) => { const l = lineOf(e, ctx); return l && kinds.has(l.kind) && (!turns || needsTurn(l)) ? [{ ...l, n: e.n }] : []; });
+  return logged.filter((e) => e.n > since && !(turns && e.kind === 'build')).flatMap((e) => { // #8743: a build's wait calls by `waitCalls`
+    const l = lineOf(e, ctx);
+    return l && kinds.has(l.kind) && (!turns || needsTurn(l)) ? [{ ...l, n: e.n }] : [];
+  });
 }
 /** souls#8006: a stream's lines, when all of them were said in a gathering this Soul is in (or say its time is up, #8306), wait as `next`'s do: until
  *  GATHERING_WAKE_MS after the first of them came (`gatheredAt`), so a burst wakes its reader once, with every line. */
@@ -559,6 +571,7 @@ const nextReads = new Set(); // the connections of the `next` reads open now (on
 /** An event that needs a turn (an owner's message, an act's end while its message is open, an activity this Soul is in
  *  ended, an invitation, a name called) is queued for `next`, so a run that starts later still has it. */
 function queueForNext(e) {
+  if (e.kind === 'build') return; // #8743: `waitCalls`
   const l = lineOf(e, { ...lineCtx(), holds: undefined }); // #8306: asked as it is handed (`handNext`)
   if (!l || (l.kind === 'act-end' && l.closed !== null)) return;
   if (nextQueue.add(l)) saveNext();
@@ -1746,6 +1759,25 @@ function turnsSeen() {
   for (const n of leadNotes(rows, myLeads, leads)) note(n);
   myLeads = leads;
   myGatherings = gatheringsOf(rows, { mine, entryOf });
+  for (const n of buildWaits.notes(rows, mine, Date.now())) note(n);
+  keepWaits();
+  waitsAgain();
+  if (waitCalls().length) for (const w of wakers.splice(0)) w();
+}
+/** #8743: the waits of the builds this Soul is in; which of them called is kept over a restart. */
+const buildWaits = new BuildWaits(state.waits);
+function keepWaits() {
+  const kept = buildWaits.kept(Date.now());
+  if (JSON.stringify(kept) !== JSON.stringify(state.waits ?? { now: {}, told: [] })) { state.waits = kept; save(); }
+}
+let waitsDue = null;
+/** #8743: the copy is read again for waits when one that is gone is over, or one kept quiet may call (time alone is no change to the copy). */
+function waitsAgain() {
+  if (waitsDue) { clearTimeout(waitsDue); waitsDue = null; }
+  const at = buildWaits.due();
+  if (!Number.isFinite(at)) return;
+  waitsDue = setTimeout(() => { waitsDue = null; if (signedIn && !syncing) turnsSeen(); }, Math.max(0, at - Date.now()) + 50);
+  waitsDue.unref?.();
 }
 /** #8373: the moves open to this Soul, as `turnsSeen` last read them (id → [form]). */
 let myMoves = new Map(), movesDue = null;
@@ -2020,7 +2052,8 @@ function doingOf(rows) {
   const leave = runLeaving(run.row);
   const rest = new Map([...rows].filter(([id, r]) => id !== run.row.id && (r.memberActivity ?? activityParents.get(id)) !== run.row.id));
   const lines = doingLines(rest, mine);
-  if (!leave?.done) lines.unshift(worldRunLine(rows, run, { mine, card, kinds, leaving: leave?.sequence ?? null }));
+  const waiting = leave?.done ? null : waitLine(rows, run.row, mine); // #8743: why it waits, while it does
+  if (!leave?.done) lines.unshift(worldRunLine(rows, run, { mine, card, kinds, leaving: leave?.sequence ?? null }), ...(waiting ? [waiting] : []));
   return lines;
 }
 /** #5375: `look`'s `to_join` (`../together/join.mjs`): each open activity near this Soul and each wanted step, a line
@@ -2506,6 +2539,7 @@ async function answer(req, conn = null) {
       while (!signedIn && Date.now() < until) await sleep(50);
       while (signedIn && mail.size === 0 && Date.now() - signedInAt < MAILBOX_FIRST_MS && Date.now() < until) await sleep(50);
       const now = Date.now(), queued = handNext({ all: true }), woke = handWakes();
+      waitsHanded(queued);
       const served = servedNow();
       const open = [...mail.values()].map((m) => ({ id: m.id, text: String(m.text), at: m.at, ...(served.has(m.id) ? { serving: true } : {}), ...meantFor(m) }));
       // Taken, as R13 takes for any other command of the turn.
@@ -2614,7 +2648,7 @@ async function answer(req, conn = null) {
       const mine = mineIn(rows), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
       const leave = joined && runLeaving(run);
       const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
-        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }) }) } : null;
+        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine) ? { waiting: waitLine(rows, run, mine) } : {}) }) } : null;
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookExtra = req.away ? awayControl.brief(req.away) : inboxNews(), lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;
@@ -2716,6 +2750,7 @@ async function answer(req, conn = null) {
       if (stopped()) { streams.delete(id); return { ok: true, stopped: true, cursor: eventN, daemon: process.pid, lines: [] }; }
       const ms = Math.min(Math.max(Number(req.seconds ?? 30), 0), WAIT_MOST_S) * 1000, until = Date.now() + ms;
       const replay = req.since === undefined || Number(req.since) > eventN;
+      const calls = () => (req.turns === true && kinds.has('member') ? waitCalls().map((l) => ({ ...l, n: null })) : []); // #8743
       const since = replay ? eventN : Math.max(Number(req.since) || 0, 0);
       listened();
       let lines = [];
@@ -2725,6 +2760,7 @@ async function answer(req, conn = null) {
         if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine({ ...m, ...meantFor(m) }, { serving: served.has(m.id), replay: true })), true));
         if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
       } else if (!replay) lines = streamClaims(gatheredHeld(streamLines(since, kinds, req.turns === true)), false);
+      lines.push(...calls());
       const gone = () => conn?.destroyed === true;
       let handed = gone() || !kinds.has('wake') ? [] : handWakes();
       readerOpened();
@@ -2735,11 +2771,12 @@ async function answer(req, conn = null) {
           const left = Math.min(until, gatheredAt(streamLines(since, kinds, req.turns === true)) ?? until) - Date.now();
           await new Promise((ok) => { const t = setTimeout(ok, Math.max(left, 0)); w = () => { clearTimeout(t); ok(); }; wakers.push(w); streamStops.push(w); });
           streamStops = streamStops.filter((x) => x !== w);
-          lines = streamClaims(gatheredHeld(streamLines(since, kinds, req.turns === true)), false);
+          lines = [...streamClaims(gatheredHeld(streamLines(since, kinds, req.turns === true)), false), ...calls()];
           handed = gone() || !kinds.has('wake') ? [] : handWakes();
         }
       } finally { readerClosed(); listened(); }
       for (const l of lines) if (l.kind === 'mail') handedMail.add(l.id);
+      if (req.turns === true && !gone()) waitsHanded(lines);
       if (handed.length) saveWakes(); else listDelivery(lines);
       lines.push(...handed.map((w) => wakeLine(w, { replay })));
       if (lines.length && kinds.has('update')) told(lines);
@@ -2826,7 +2863,7 @@ async function answer(req, conn = null) {
       if (gone()) return { ok: false, code: 'reader-gone' };
       if (streamGen !== gen) return { ok: true, stopped: true, lines: [], daemon: process.pid };
       if (superseded()) return { ok: true, superseded: true, lines: [], daemon: process.pid };
-      if (lines.length) told(lines);
+      if (lines.length) { told(lines); waitsHanded(lines); }
       return { ok: true, lines, ...(left ? { left } : {}), daemon: process.pid, queue: nextQueue.view(), ...(lines.length ? {} : { timedOut: true }) };
     }
     case 'stream-stop': {
