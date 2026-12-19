@@ -20,6 +20,8 @@
 //                                question (`{"find":"kettle","near":"me","within":20}`, as a filter takes it) names the
 //                                things it finds when the rule is added or tried.
 //   wake                         the rules, the queue and the budget
+//                                soulsimulation/soulsimulation#8783: a rule keeps who made it (`by`: `owner`, or `me` in an away turn), from the
+//                                request alone. An away turn removes only its own; one with no `by` may be the owner's.
 //   wake remove <id>
 //   wake budget quiet|normal|lively|<n per hour> [--day <n>]   the home's one turn budget (./turns.mjs, K29)
 //
@@ -220,6 +222,9 @@ export function addressedWords(words, name) {
 /** Whether heard words say `name`, whole and in any case: the rule the Soul's memory keeps an invitation by too. */
 export { saysName };
 
+/** soulsimulation/soulsimulation#8783: who made a rule: `owner`, `me` (the Soul, in an away turn), or null where it does not say (one made before). */
+export const ruleMaker = (r) => (r?.by === 'owner' || r?.by === 'me' ? r.by : null);
+
 /** One Soul's wake rules, queue, held wakes and deliveries. `nameOf()`: the Soul's own name now, or null.
  *  `thingsOf(question)`: the ids a find question finds in the copy now, or null while it cannot say (souls#7157). */
 export class Wakes {
@@ -252,15 +257,20 @@ export class Wakes {
     return typeof h === 'number' ? h : BUDGETS[h];
   }
 
-  add(rule, now) {
-    const r = { id: `w${this.next++}`, ...parseWake(rule, now, this.thingsOf), fired: 0, setAt: now };
+  add(rule, now, by = null) {
+    const r = { id: `w${this.next++}`, ...parseWake(rule, now, this.thingsOf), fired: 0, setAt: now, ...(by ? { by } : {}) };
     this.rules.push(r);
     return r;
   }
 
-  remove(id) {
+  /** `as`: 'me' in an away turn, which takes only a rule marked the Soul's, as `removeEntry` does (../schedule/schedule.mjs). */
+  remove(id, { as = 'owner' } = {}) {
     const k = this.rules.findIndex((r) => r.id === id);
     if (k < 0) throw new Refused('wake-not-found', `no wake rule ${String(id).slice(0, 40)}: rule lists them`);
+    const by = ruleMaker(this.rules[k]);
+    if (as !== 'owner' && by !== 'me') {
+      throw new Refused('wake-owner-only', `${id} ${by === 'owner' ? 'is your owner\'s rule' : 'does not say who made it, and may be your owner\'s'}: an away turn cannot change or remove it. Leave it, and ask your owner in a chat; rule add "<when>" wake "<why>" adds one of your own`);
+    }
     return this.rules.splice(k, 1)[0];
   }
 
@@ -275,7 +285,7 @@ export class Wakes {
       any = true;
       const why = r.why ?? (r.when.thing ? stateWhy(event.fields) : `${event.name}${event.actor ? ` from ${event.actor}` : ''}`);
       const untrusted = event.actor != null && event.actor !== this.self;
-      this.fire(r, { rule: r.id, why, count: 1, at: now, intention: { words: r.why, setAt: r.setAt },
+      this.fire(r, { rule: r.id, why, count: 1, at: now, intention: { words: r.why, setAt: r.setAt, ...(ruleMaker(r) ? { by: r.by } : {}) },
         priority: untrusted ? 'people' : 'events', ...(untrusted ? { untrusted: true } : {}) }, now);
     }
     return any;
@@ -466,7 +476,7 @@ export class Wakes {
 
   listed(now) {
     return {
-      rules: this.rules.map((r) => ({ id: r.id, when: r.when, ...(r.filter ? { filter: r.filter } : {}), why: r.why, fired: r.fired, ...(r.called ? { called: true } : {}),
+      rules: this.rules.map((r) => ({ id: r.id, by: ruleMaker(r), when: r.when, ...(r.filter ? { filter: r.filter } : {}), why: r.why, fired: r.fired, ...(r.called ? { called: true } : {}),
         every: everyText(everyOf(r)), today: todayOf(r, now), ...(this.coolsUntil(r.id, now) ? { coolsUntil: new Date(this.coolsUntil(r.id, now)).toISOString() } : {}),
         expiresAt: r.expiresAt === null ? null : new Date(r.expiresAt).toISOString() })),
       discarded: this.discarded, queued: this.queue, held: this.held.reduce((n, g) => n + g.wakes.length, 0),
@@ -475,8 +485,9 @@ export class Wakes {
 
   /** The daemon's `{"op":"wake"}`: `{do: "add", rule}`, `{do: "remove", id}`, `{do: "budget", hour, day}`, or a list. */
   op(req, now) {
-    if (req.do === 'add') return { ok: true, added: this.add(req.rule, now).id, ...this.view(now) };
-    if (req.do === 'remove') return { ok: true, removed: this.remove(req.id).id, ...this.view(now) };
+    const as = req.away != null ? 'me' : 'owner';
+    if (req.do === 'add') return { ok: true, added: this.add(req.rule, now, as).id, ...this.view(now) };
+    if (req.do === 'remove') return { ok: true, removed: this.remove(req.id, { as }).id, ...this.view(now) };
     if (req.do === 'try') return { ok: true, tried: this.try(req.rule, now) };
     if (req.do === 'budget' && this.turns) {
       // K29: the home's one budget; asked from an Away turn (`away` on the request), refused.

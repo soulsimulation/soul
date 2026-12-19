@@ -24,7 +24,7 @@ async function refresh() {
       section.append(node('p', `Listening: ${s.listening.how ?? 'none'}${s.listening.answer ? ` (owner said ${s.listening.answer})` : ''}`));
       if (s.listening.warning) section.append(node('p', s.listening.warning, 'warning'));
       // souls#6433: the last 24 hours: fired, turns it caused, firings held by the budget or its cooldown.
-      list(section, 'Wake rules', s.wakeRules.map((w) => `${w.why ?? JSON.stringify(w.when)} · today: fired ${w.today?.fired ?? 0}, ${w.today?.turns ?? 0} turns, ${w.today?.held ?? 0} held · every ${w.every ?? '10m'}${w.expiresAt ? ` · until ${when(w.expiresAt)}` : ''}`), 'None.');
+      list(section, 'Wake rules', s.wakeRules.map((w) => `${w.by === 'owner' ? 'Your rule' : w.by === 'me' ? 'Its own rule' : 'Made before rules said whose they are'}: ${w.why ?? JSON.stringify(w.when)} · today: fired ${w.today?.fired ?? 0}, ${w.today?.turns ?? 0} turns, ${w.today?.held ?? 0} held · every ${w.every ?? '10m'}${w.expiresAt ? ` · until ${when(w.expiresAt)}` : ''}`), 'None.');
       section.append(node('p', `${s.waiting} waiting to be handed.`, 'muted'));
       list(section, 'Scheduled', s.schedule.map((e) => `${e.by === 'owner' ? 'Your plan' : 'Its own plan'}: ${e.at ? when(e.at) : e.world ?? e.every ?? e.when ?? e.item ?? ''} · ${e.acts ? e.acts.join(' ') : `wake: ${e.wake}`}`), 'Nothing scheduled.');
       list(section, 'Plan', s.plan ? [JSON.stringify(s.plan)] : [], 'No plan.');

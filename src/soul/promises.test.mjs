@@ -182,14 +182,16 @@ test("the owner's correction stands under whatever replaces the promise, until t
   const AWAY = { SOULS_AWAY_TURN_ID: "t1", SOULS_AWAY_GENERATION: "g1" }, OWNERS_WORD = "Only the small boat, and never at night.";
   for (const env of [AWAY, {}]) {   // a turn the Soul takes by itself, and a chat
     const h = home(t), make = (what, old) => h.as(env, "--person", LUND, "--promise", what, ...(old ? ["--replaces", old] : [])).promised;
-    const under = (id, what, words) => {   // the line after the promise's own, in each place that shows it
+    // The brief has the newest, on the line after the promise's own; the digest and `memory` every one of the chain, oldest first (#8783).
+    const under = (id, what, ...chain) => {
+      const words = chain.at(-1);
       const own = `${LABEL} ${JSON.stringify(words)}`, brief = h.brief().split("\n");
       for (const [i, l] of brief.entries()) if (l.includes(id)) assert.equal(brief[i + 1], own, `brief: ${brief.join("\n")}`);
       assert.ok(brief.some((l) => l.includes(id)), brief.join("\n"));
       const digest = h.digest(at(1, 1), at(9)), next = digest.lines.find((l) => l.text.startsWith("Next") && l.refs.includes(id));
-      assert.deepEqual(next.corrected.map((c) => c.note), [words], digest.text);
+      assert.deepEqual(next.corrected.map((c) => c.note), chain, digest.text);
       const hit = h.find(...what.replace(/\W+/g, " ").trim().split(" ")).filter((m) => m.text.includes(`[${id}] — open`));
-      assert.deepEqual(hit.map((m) => m.corrected?.map((c) => c.note)), [[words]], JSON.stringify(hit));
+      assert.deepEqual(hit.map((m) => m.corrected?.map((c) => c.note)), [chain], JSON.stringify(hit));
       const file = readdirSync(join(h.soulDir, "memory", "people")).find((f) => f.includes(LUND)), page = readFileSync(join(h.soulDir, "memory", "people", file), "utf8").split("\n");
       assert.ok(page[page.findIndex((l) => l.includes(`[${id}] — open`)) + 1].startsWith(LABEL), page.join("\n"));
     };
@@ -204,9 +206,9 @@ test("the owner's correction stands under whatever replaces the promise, until t
     assert.deepEqual(h.digest(at(1, 1), at(9)).lines.find((l) => l.text.startsWith("Next") && l.refs.includes(last)).corrected.map((c) => c.note), [OWNERS_WORD, "The small boat, by day."]);
     // The owner's word on the newest takes its place, and goes on from there.
     h.set(at(6)); h.remember("--correct", last, "Any boat now.");
-    under(last, "boat night 4", "Any boat now.");
+    under(last, "boat night 4", OWNERS_WORD, "The small boat, by day.", "Any boat now.");
     h.set(at(7)); const next = make("Lend Mara a boat at noon.", last);
-    under(next, "boat noon", "Any boat now.");
+    under(next, "boat noon", OWNERS_WORD, "The small boat, by day.", "Any boat now.");
     h.set(at(8)); h.remember("--correct", next, "--closed", "She has her own.");
     assert.ok(!h.brief().includes("boat"), h.brief());
     // A promise that replaced nothing has none of it.
@@ -254,4 +256,32 @@ test("what a Soul proposes about itself never lands in the owner's pinned sectio
     assert.equal((now.match(/^## Pinned/gm) ?? []).length, (soul?.match(/^## Pinned/gm) ?? []).length, where);
     let at_ = 0; for (const l of (soul ?? "").split("\n")) { const k = now.indexOf(l, at_); assert.ok(k >= 0, `${where}: the owner's line ${l} stays`); at_ = k + l.length; }
   }
+});
+
+test("a promise that replaces another keeps its place: with five owed, it and the owner's correction stay in the brief (soulsimulation/soulsimulation#8783)", (t) => {
+  const h = home(t), make = (who, what, ...more) => h.remember("--person", who, "--promise", what, ...more).promised, ids = [];
+  for (const [k, what] of ["Lend Mara the boat.", "Sweep the dock.", "Mend the net.", "Paint the sign.", "Bake the bread."].entries()) { h.set(at(1, k + 1)); ids.push(make(k % 2 ? PIM : LUND, what)); }
+  h.remember("--correct", ids[0], "Never at night.");
+  const order = () => [...h.brief().matchAll(/\[(promise:\w+)\] I promised/g)].map((m) => ids.indexOf(m[1])), was = order();
+  assert.equal(was[0], 0, h.brief());
+  for (let k = 0; k < 3; k++) { h.set(at(2 + k)); ids[0] = make(LUND, `Lend Mara the boat, plan ${k}.`, "--replaces", ids[0]); assert.deepEqual(order(), was, h.brief()); assert.match(h.brief(), /plan \d\."\nOwner's correction: "Never at night\."/); }
+  const next = h.digest(at(1, 0), at(9)).lines.filter((l) => l.text.startsWith("Next"));
+  assert.ok(next.some((l) => l.refs.includes(ids[0])), JSON.stringify(next));
+  // Standing next to her, the line of her own shows the promise it showed before: her latest, not the one just put in another's place.
+  assert.match(h.brief([LUND]).split("\n").find((l) => l.includes("Open:")), new RegExp(ids[4]));
+});
+
+test("the digest's word limit: every owed promise keeps its line and its newest correction, older ones fill what is left and the rest are counted", (t) => {
+  const h = home(t), long = (k) => `Correction ${k}: ${"keep the boat dry and near the pier ".repeat(6)}`.trim(), all = [], make = (who, what, ...more) => h.remember("--person", who, "--promise", what, ...more).promised;
+  let boat = make(LUND, "Lend Mara the boat."); const net = make(PIM, "Mend the net.");
+  for (let k = 1; k <= 6; k++) { h.set(at(1 + k)); all.push(long(k)); h.remember("--correct", boat, long(k)); boat = make(LUND, `Lend Mara the boat, plan ${k}.`, "--replaces", boat); }
+  h.remember("--correct", net, "With the blue twine.");
+  const d = h.digest(at(1, 1), at(9)), next = d.lines.filter((l) => l.text.startsWith("Next")), line = (id) => next.find((l) => l.refs.includes(id));
+  assert.ok(d.words <= 200, `${d.words}`);
+  assert.deepEqual(line(net)?.corrected.map((c) => c.note), ["With the blue twine."], d.text);
+  const given = line(boat).corrected.map((c) => c.note);
+  assert.ok(given.length >= 2 && line(boat).moreCorrected === all.length - given.length, d.text);
+  assert.deepEqual(given, all.slice(-given.length), "the newest, oldest first");
+  assert.ok(d.text.includes(`${line(boat).moreCorrected} older corrections of it: memory ${boat}.`), d.text);
+  assert.deepEqual(h.find(boat).find((m) => m.text.includes("— open")).corrected.map((c) => c.note), all, "memory has every one");
 });
