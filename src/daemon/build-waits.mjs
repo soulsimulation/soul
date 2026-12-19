@@ -61,8 +61,12 @@ function waitNote(rows, row, mine, act) {
 
 /** A wait is over once it has been gone this long. #8717: the world can give one wait for two readings, none for the next, over and over, every 0.75 s: one wait. */
 export const GONE_MS = 5000;
-/** The same cause at the same part of a build calls a Soul again this long after its line was handed over. */
+/** The same cause at the same part of a build calls a Soul again this long after its line was handed over, as long as it stands. */
 export const CALL_AGAIN_MS = 600_000;
+/** #8834: one build calls at most once in this time, whatever its causes do. What was left out is in the words of the next call, or in `look`. */
+export const CALL_EVERY_MS = 60_000;
+/** #8834: at most this many causes of one build's wait are said in `events` in a minute; a further one once there is room, if it still stands. */
+export const SAID_A_MINUTE = 3;
 
 const causeOf = ({ name, tested = null, body, thing, loose = false }) => JSON.stringify([name, tested, body ?? thing ?? null, loose]);
 /** The part the build `id` is at: the one place its crews work on (`goal`); null while it has none, or several, as the world does not say which of them waits. */
@@ -72,14 +76,14 @@ function partOf(rows, id) {
 }
 
 /**
- * The waits of the builds this Soul is in: what was said of each, and which called a listener. A wait calls at most once, when its line is
- * handed over, and only where the world states what is in the way; one that ends with nobody called leaves no mark. `saved`: a former `kept()`.
+ * The waits of the builds this Soul is in: what was said of each, and what called a listener and when. The calls alone decide the next one
+ * (#8834), not the wait: another cause, or another part, calls within the same wait too. A call counts when its line is handed over, and only a
+ * wait where the world states what is in the way calls; one that ends with nobody called leaves no mark. `saved`: a former `kept()`.
  */
 export class BuildWaits {
   constructor(saved = null) {
-    // build → its wait: the causes said, whether it called, since when it is gone, its part. `from`: the causes of a wait that called before this client began.
-    this.now = new Map(Object.entries(saved?.now ?? {}).map(([id, from]) => [id, { said: new Set(), called: true, gone: null, part: null, from }]));
-    this.told = Array.isArray(saved?.told) ? saved.told : []; // [{build, cause, part, at}]
+    this.now = new Map(); // build → its wait: the causes said (cause → when), since when it is gone, its part
+    this.told = Array.isArray(saved?.told) ? saved.told : []; // the calls: [{build, cause, part, at}]
   }
 
   /**
@@ -98,13 +102,11 @@ export class BuildWaits {
       if (!row.wait) { if (w && gone(w)) end(row.id, w); continue; }
       const cause = causeOf(row.wait);
       if (w && w.gone !== null && gone(w)) { end(row.id, w); w = undefined; }
-      if (w?.from && !w.from.includes(cause)) w = undefined; // not the wait that called before this client began
-      if (!w) w = { said: new Set(), called: false, gone: null, part: null };
+      if (!w) w = { said: new Map(), gone: null, part: null };
       this.now.set(row.id, w);
       Object.assign(w, { gone: null, part: partOf(rows, row.id) ?? w.part });
-      if (w.from) { w.before = w.from; delete w.from; }
-      if (w.said.has(cause)) continue;
-      w.said.add(cause);
+      if (w.said.has(cause) || [...w.said.values()].filter((at) => now - at < 60_000).length >= SAID_A_MINUTE) continue;
+      w.said.set(cause, now);
       out.push(waitNote(rows, row, mine, row.wait.tested !== undefined));
     }
     return out;
@@ -114,8 +116,8 @@ export class BuildWaits {
   calls(rows, mine, now) {
     return [...this.now].flatMap(([id, w]) => {
       const row = rows.get(id);
-      if (w.called || row?.wait?.tested === undefined || !joinedBuild(row, mine)) return [];
-      return this.#quiet(id, causeOf(row.wait), partOf(rows, id) ?? w.part, now).length ? [] : [buildLine(waitNote(rows, row, mine, true))];
+      if (row?.wait?.tested === undefined || !joinedBuild(row, mine)) return [];
+      return this.#quiet(id, causeOf(row.wait), partOf(rows, id) ?? w.part, now) ? [] : [buildLine(waitNote(rows, row, mine, true))];
     });
   }
 
@@ -123,28 +125,21 @@ export class BuildWaits {
   handed(lines, rows, now) {
     const waits = lines.filter((l) => l.kind === 'member' && l.what === 'waiting' && this.now.has(l.activity) && rows.get(l.activity)?.wait);
     for (const { activity: id } of waits) {
-      const w = this.now.get(id);
-      w.called = true;
-      this.told.push({ build: id, cause: causeOf(rows.get(id).wait), part: partOf(rows, id) ?? w.part, at: now });
+      this.told.push({ build: id, cause: causeOf(rows.get(id).wait), part: partOf(rows, id) ?? this.now.get(id).part, at: now });
     }
     return waits.length > 0;
   }
 
-  /** The calls of the last ten minutes for `cause` at `part`. A part that is not known is not known to be another. */
+  /** Whether `cause` at `part` is not to call now. A part that is not known is not known to be another. */
   #quiet(id, cause, part, now) {
-    return this.told.filter((t) => t.build === id && t.cause === cause && now >= t.at && now - t.at < CALL_AGAIN_MS && (t.part === null || part === null || t.part === part));
+    return this.told.some((t) => t.build === id && now >= t.at && (now - t.at < CALL_EVERY_MS
+      || (now - t.at < CALL_AGAIN_MS && t.cause === cause && (t.part === null || part === null || t.part === part))));
   }
 
-  /** When these are to be read again with no change to the copy: a wait that is gone is over, or one kept quiet may call. Infinity for never. */
-  due() {
-    return Math.min(Infinity, ...[...this.now].flatMap(([id, w]) => [...(w.gone === null ? [] : [w.gone + GONE_MS]), ...(w.called ? [] : this.told.filter((t) => t.build === id).map((t) => t.at + CALL_AGAIN_MS))]));
-  }
-
-  /** What a restart needs: the waits that called, by the causes they had, and the calls of the last ten minutes. */
+  /** What a restart needs: the calls of the last ten minutes, so that nothing is told twice. */
   kept(now) {
     this.told = this.told.filter((t) => now >= t.at && now - t.at < CALL_AGAIN_MS).slice(-64);
-    const called = [...this.now].filter(([, w]) => w.called).slice(-8).map(([id, w]) => [id, w.from ?? [...new Set([...(w.before ?? []), ...w.said])].slice(-16)]);
-    return { now: Object.fromEntries(called), told: this.told };
+    return { told: this.told };
   }
 }
 
