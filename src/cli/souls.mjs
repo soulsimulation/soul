@@ -175,10 +175,13 @@
 //   souls.mjs view [--alt-only] [--out f.jpg] [--map]  |  map   this Soul's sight as words and its picture, or a map
 //                                             from overhead (#3687, view/view.mjs), drawn here in shoot's browser
 //   souls.mjs digest [--since <time>] [--refs]   the owner's update from the Soul's memory log (R14); no daemon
+//   souls.mjs digest --source <ref>             the records a digest line's ref names, each witnessed, claim, own or
+//                                             owner (#8650)
 //   souls.mjs consolidate [--force]           the owner's opt-in pass over the memory's journal (R14); no daemon
 //   souls.mjs memory <words...>               every memory line holding every word, `untrusted` when a world wrote it (R19)
 //   souls.mjs remember --person|--place <id> "<note>" | --goal <id> "<note>" | --self "<line>"
 //                    | --person <id> --promise "<what>" [--by me|them] | --kept <promise id> --evidence <id>
+//                    | --correct <ref> "<what is right>"   the owner's correction, shown beside the line (#8650)
 //                                             one record of the Soul's own in its memory (R19); no daemon
 //   souls.mjs schedule add "<when>" <act> [<act>...] | wake "<why>"  [--until <time>] [--missed drop|tell|late <n>m]
 //                                             an entry in memory/schedule.md (R15): <when> is a real time (ISO, or
@@ -444,7 +447,7 @@ export function approvalText({ link, code }) {
 }
 
 /** A local command: the Soul named, else the home's only Soul with a memory folder. */
-export async function local({ local: op, soul: named, since, refs, force, ...asked }, home) {
+export async function local({ local: op, soul: named, since, refs, force, source = null, ...asked }, home) {
   if (op === 'schedule') return schedule(home, named, asked);
   if (op === 'routine') return routine(home, named, asked);
   if (op === 'rule') return rule(home, named, asked);
@@ -458,7 +461,7 @@ export async function local({ local: op, soul: named, since, refs, force, ...ask
   const soul = chooseSoul(home, named, souls);
   if (op === 'memory') return { ok: true, soul, ...searchIn(home, soul, asked.args) };
   if (op === 'remember') return { ok: true, soul, ...rememberIn(home, soul, asked.args) };
-  if (op === 'digest') return { ok: true, soul, ...digestOf(soulDirOf(home, soul), { since, refs }) };
+  if (op === 'digest') return { ok: true, soul, ...digestOf(soulDirOf(home, soul), { since, refs, source }) };
   return { ok: true, soul, ...(await consolidateIn(home, soulDirOf(home, soul), { force })) };
 }
 

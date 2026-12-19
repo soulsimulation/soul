@@ -13,6 +13,7 @@ import { PROJECTION_BUDGETS, openMemoryFolder } from "./memory-folder.mjs";
 import { buildBrief } from "./brief.mjs";
 import { SUMMARY } from "./consolidate.mjs";
 import { INVITING, addressed, createPeople } from "./people.mjs";
+import { readLog, sourceOf } from "./digest.mjs";
 
 const TERMINAL = new Set(["completed", "failed", "replaced"]);
 /** Acts that take a body away from whoever was near: a place's id doesn't always change on the way. */
@@ -23,7 +24,7 @@ export const NEAR_METRES = 8;
 export const SETTLE_MS = 15_000;
 const SEARCH_MAX = 20, OPEN_FOR_MAX = 32, RECORD_BYTES = 56 * 1024, LOCK_TRIES = 150, LOCK_WAIT_MS = 20, LOCK_OLD_MS = 10_000, PLACE_ID_MAX = 200;
 /** `memory` fails closed: a line is the Soul's own only where nothing else writes. */
-const OWN_FILES = new Set(["self.md", "goals.md", "schedule.md"]), OWN_SECTION = /^(?:What I believe|What I have told them|Commitments|Judgments|Noted more than once)\b/, OWN_JOURNAL = /^- \S+ (?:completed|failed): /;
+const OWN_FILES = new Set(["self.md", "goals.md", "schedule.md"]), OWN_SECTION = /^(?:What I believe|What I have told them|Commitments|Judgments|Noted more than once)\b/, OWN_JOURNAL = /^- \S+ (?:completed: |failed: |Owner's correction: )/;
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,159}$/, TRAVELLER = /^[a-z0-9][a-z0-9-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
 const sha = (v) => createHash("sha256").update(typeof v === "string" ? v : JSON.stringify(v)).digest("hex");
 const clip = (v, max) => { const t = String(v ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t; };
@@ -346,6 +347,20 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
         if (!proof) throw new Error(`${evidence} is not ${c.by === "me" ? "a completed act shared with them, or a conversation turn of theirs," : "a conversation turn of theirs"} since the promise. A promise is kept by what happened, not by saying so.`);
         r.fold({ id: `kept:${commitmentId}`, at, world, when, type: "commitment.kept", personId: c.row.id, of: c.row.key, commitmentId, evidence: proof, seen: {} });
         return { kept: commitmentId, evidence: proof };
+      });
+    },
+    /** soulsimulation/soulsimulation#8650: the owner's correction of a record this memory holds (`ref`: a record, receipt, goal or
+     *  promise id, or a person's key, as a digest line names it), in the owner's words. Nothing kept is rewritten: the digest
+     *  and the day view show the correction beside what it corrects. A ref that names no record is refused. */
+    correct(ref, note) {
+      const at = now(), when = clockAt({ real: at, tick: null, time: null }), words = clip(note, 300);
+      if (typeof ref !== "string" || !ref || !words) throw new Error("A correction names a record and says what is right.");
+      return withRecords((r) => {
+        const found = sourceOf(readLog(soulDir), ref);
+        if (!found.length) throw new Error(`No record ${ref} in this memory: correct a ref a digest line names (digest --refs).`);
+        const id = `correction:${sha([ref, words, at]).slice(0, 16)}`;
+        r.fold({ id, at, world, when, type: "correction", corrects: [ref], note: words, seen: {} });
+        return { corrected: ref, id, records: found.map((f) => f.id) };
       });
     },
     /** Standing in this world, written when a Soul arrives by travel. */

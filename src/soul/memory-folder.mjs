@@ -48,7 +48,7 @@ function validateContext(e) {
 
 function validateEvent(input) {
   // Reject credentials/raw transport fields instead of retaining arbitrary state.
-  const fields = {gazetteer: ['places'], 'public.references':['references'], 'place.observed':['place'], conversation:['conversationId','personId'], 'idle.sample':['milliseconds'], scorecard:['clock','period','from','to','metrics'], arrival: ['placeId'], 'act.accepted': ['receiptId', 'act'], meet: ['person', 'placeId'], communication:['person','channel','recipientPlace','conversationId'], speech: ['personId', 'text', 'untrusted', 'channel', 'conversationId', 'placeId'], outcome: ['receiptId', 'act', 'phase', 'summary', 'learned', 'produced', 'met', 'placeId', 'untrusted', 'messageId'], refusal: ['act', 'code'], lesson: ['attempt', 'fix', 'refusalId', 'successId'], cost: ['usd', 'modelCalls'], ledger: ['holding', 'marks'], queue: ['steps'], told: ['personIds', 'text', 'channel', 'conversationId'], engagement: ['kind', 'personIds', 'what', 'startsAt', 'placeId', 'source'], commitment: ['personId', 'by', 'what'], 'commitment.kept': ['personId', 'commitmentId', 'evidence']};
+  const fields = {gazetteer: ['places'], 'public.references':['references'], 'place.observed':['place'], conversation:['conversationId','personId'], 'idle.sample':['milliseconds'], scorecard:['clock','period','from','to','metrics'], arrival: ['placeId'], 'act.accepted': ['receiptId', 'act'], meet: ['person', 'placeId'], communication:['person','channel','recipientPlace','conversationId'], speech: ['personId', 'text', 'untrusted', 'channel', 'conversationId', 'placeId'], outcome: ['receiptId', 'act', 'phase', 'summary', 'learned', 'produced', 'met', 'placeId', 'untrusted', 'messageId'], refusal: ['act', 'code'], lesson: ['attempt', 'fix', 'refusalId', 'successId'], cost: ['usd', 'modelCalls'], ledger: ['holding', 'marks'], queue: ['steps'], told: ['personIds', 'text', 'channel', 'conversationId'], engagement: ['kind', 'personIds', 'what', 'startsAt', 'placeId', 'source'], commitment: ['personId', 'by', 'what'], 'commitment.kept': ['personId', 'commitmentId', 'evidence'], correction: ['corrects', 'note']};
   if (!input || !Object.hasOwn(fields, input.type)) fail('unknown public event type');
   keys(input, ['type', 'id', 'at', ...CONTEXT, ...fields[input.type]]);
   id(input.id); instant(input.at); validateContext(input); const e = structuredClone(input);
@@ -79,6 +79,9 @@ function validateEvent(input) {
     case 'engagement': if (!ENGAGEMENTS.includes(e.kind)) fail('invalid engagement kind'); list(e.personIds, 16).forEach(id); text(e.what, 300); if (e.startsAt !== null) instant(e.startsAt); if (e.placeId !== null) id(e.placeId); source(e.source); break;
     case 'commitment': id(e.personId); if (!['me', 'them'].includes(e.by)) fail('invalid commitment party'); text(e.what, 300); break;
     case 'commitment.kept': id(e.personId); id(e.commitmentId); id(e.evidence); break;
+    // soulsimulation/soulsimulation#8650: the owner's correction of records already kept, in the owner's words. The records stay as
+    // they were; a reader shows the correction beside them.
+    case 'correction': list(e.corrects, 8).forEach(publicId); if (!e.corrects.length) fail('a correction names what it corrects'); text(e.note, 300); break;
     case 'refusal': text(e.act, 160); text(e.code, 100); break;
     case 'lesson': text(e.attempt, 160); text(e.fix, 160); id(e.refusalId); id(e.successId); break;
     case 'cost': if (e.usd !== null && !(Number.isFinite(e.usd) && e.usd >= 0 && e.usd <= 1_000_000)) fail('USD must be known nonnegative or null'); count(e.modelCalls); break;
@@ -241,6 +244,7 @@ export function openMemoryFolder(directory, {logs: logFolder = 'log', observe = 
         journal(e.at, `${e.phase}: ${e.summary}${e.untrusted ? ' [untrusted content]' : ''}${stamp(e)}`); break;
       case 'told': journal(e.at, `Said${e.personIds.length ? ` to ${whoOf(e).join(', ')}` : ''}: ${e.text}${stamp(e)}`); break;
       case 'engagement': engagements.set(e.id, e); journal(e.at, `${engagementSaid(e)}${stamp(e)}`); break;
+      case 'correction': journal(e.at, `Owner's correction: ${e.note} (of ${e.corrects.join(', ')}).`); break;
       case 'refusal':scoreEvents.push({at:e.at,refusals:1}); refusals.set(e.id, e); journal(e.at, `Refused ${e.act}: ${e.code}.`); break;
       case 'lesson': lessons.push(e); journal(e.at, `Working fix: ${e.attempt} → ${e.fix}.`); break;
       case 'cost': {scoreEvents.push({at:e.at,modelCalls:e.modelCalls,usd:e.usd});const day = e.at.slice(0, 10), c = costs.get(day) ?? {knownUSD: 0, unknown: 0, calls: 0}; if (e.usd === null) c.unknown++; else c.knownUSD += e.usd; c.calls += e.modelCalls; costs.set(day, c); break;}

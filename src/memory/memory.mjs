@@ -19,7 +19,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { PROJECTION_BUDGETS, openMemoryFolder } from '../soul/memory-folder.mjs';
 import { openSoulMemory } from '../soul/memory.mjs';
-import { digest, readLog, renderDigest } from '../soul/digest.mjs';
+import { digest, readLog, renderDigest, sourceOf } from '../soul/digest.mjs';
 import { answerOf, consolidate, fakeMind, ownerMind, settingsOf } from '../soul/consolidate.mjs';
 import { worldsOf } from '../home/home.mjs';
 
@@ -79,8 +79,14 @@ export function knownThrough(soulDir, { aliases, current = () => false }) {
   };
 }
 
-/** `digest [--since <time>] [--refs]`: at most 200 words for the owner from the log alone; no request, no model. */
-export function digestOf(soulDir, { since = null, until = new Date().toISOString(), refs = false } = {}) {
+/** `digest [--since <time>] [--refs]`: at most 200 words for the owner from the log alone; no request, no model.
+ *  `digest --source <ref>` (soulsimulation/soulsimulation#8650): the records a line's ref names, each with what kind of
+ *  statement it is, so the owner can check a line against what was kept. */
+export function digestOf(soulDir, { since = null, until = new Date().toISOString(), refs = false, source = null } = {}) {
+  if (source !== null) {
+    const records = sourceOf(readLog(soulDir), source);
+    return { source, records, ...(records.length ? {} : { note: `no record ${source} in this memory` }) };
+  }
   const d = digest(readLog(soulDir), { since, until });
   return { ...d, text: renderDigest(d, { refs }) };
 }
@@ -127,7 +133,7 @@ export function searchIn(home, soul, words) {
   return memoryOf(home, soul).search(words.join(' '));
 }
 
-const REMEMBER_USAGE = 'remember --person <id|name> "<note>" | --place <id|name> "<note>" | --goal <id> "<note>" [--horizon today|week|month] [--metric "..."] [--next "..."] | --self "<line>" | --person <id> --promise "<what>" [--by me|them] | --kept <promise id> --evidence <receipt or conversation id>';
+const REMEMBER_USAGE = 'remember --person <id|name> "<note>" | --place <id|name> "<note>" | --goal <id> "<note>" [--horizon today|week|month] [--metric "..."] [--next "..."] | --self "<line>" | --person <id> --promise "<what>" [--by me|them] | --kept <promise id> --evidence <receipt or conversation id> | --correct <ref from digest --refs> "<what is right, in the owner\'s words>"';
 
 /**
  * `remember ...`: one record through the record's validators. A person or place may be named by a new id: an id with
@@ -136,7 +142,7 @@ const REMEMBER_USAGE = 'remember --person <id|name> "<note>" | --place <id|name>
 export function rememberIn(home, soul, argv, { now } = {}) {
   const picked = {}, words = [];
   for (let i = 0; i < argv.length; i++) {
-    const flag = /^--(person|place|goal|horizon|metric|next|by|kept|evidence)$/.exec(argv[i]);
+    const flag = /^--(person|place|goal|horizon|metric|next|by|kept|evidence|correct)$/.exec(argv[i]);
     if (flag) picked[flag[1]] = argv[++i];
     else if (argv[i] === '--self') picked.self = true;
     else if (argv[i] === '--promise') picked.promise = true;
@@ -147,6 +153,8 @@ export function rememberIn(home, soul, argv, { now } = {}) {
   for (const k of ['person', 'place']) if (picked[k] !== undefined) picked[k] = old(picked[k]);
   const memory = memoryOf(home, soul, { now });
   if (picked.kept) { if (!picked.evidence) throw usage(); return memory.kept(picked.kept, picked.evidence); }
+  // soulsimulation/soulsimulation#8650: the owner's correction of a line, by the ref the line names.
+  if (picked.correct !== undefined) { if (!picked.correct || !words.length || Object.keys(picked).length > 1) throw usage(); return memory.correct(picked.correct, words.join(' ')); }
   if (picked.promise) {
     if (!picked.person || !words.length || !['me', 'them', undefined].includes(picked.by)) throw usage();
     return memory.promise(picked.person, words.join(' '), picked.by ?? 'me');
