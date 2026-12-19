@@ -117,6 +117,9 @@ const placed = async (kind, at, title) => {
   return id;
 };
 const stateOf = (s, id) => cli(SOULS, s.home, ['inspect', id]).state ?? {};
+// soulsimulation/soulsimulation#8733: who holds a role at a thing as Soul s's own copy has it, read as its join reads it (the
+// join's plan, which sends nothing). Each Soul answers from its own copy, which takes another Soul's join on its own follow.
+const heldIn = async (s, id, role) => (await request(s.rt.socket, { op: 'join', step: 'plan', activity: id })).places?.find((p) => p.role === role)?.held ?? [];
 
 test('souls#8012: a lone dancer becomes the dj with one join: its leave, then the deck, and the music plays', async () => {
   const floor = await placed('eden:dance_floor', '-5,0,16', 'Lone floor');
@@ -133,6 +136,8 @@ test('souls#8012: a lone dancer becomes the dj with one join: its leave, then th
   await waitFor(() => fieldTrue(stateOf(b, floor).playing), 10_000);
   const line = cli(SOULS, b.home, ['look']).to_join?.find((l) => l.includes(floor));
   assert.match(line ?? '', /^you are the dj/, line);
+  // #8733: a asks once its own copy holds the deck taken, not only b's (on a busy machine a's follows later)
+  await waitFor(async () => (await heldIn(a, floor, 'dj')).length, 10_000);
   // a second dancer asking for the deck now held: refused by name before anything is sent, still a dancer
   const second = cli(SOULS, a.home, ['join', floor]);
   assert.equal(second.role, 'dancer');
@@ -176,6 +181,8 @@ test('souls#7922: a listener is told the lectern is nobody\'s and how to take it
   assert.match(listener.places ?? '', new RegExp(`^speaker: free, and listeners wait until someone holds it \\(\`leave ${lecture}\`, then \`join ${lecture} speaker\`\\); listener: 1 of \\d+$`), JSON.stringify(listener));
   const line = cli(SOULS, b.home, ['look']).to_join?.find((l) => l.startsWith('you are the listener'));
   assert.match(line ?? '', new RegExp(`nobody holds the speaker, which leads it: ask a Soul near to take it, or lead it yourself: \`leave ${lecture}\`, then \`join ${lecture} speaker\``));
+  // #8733: a asks once its own copy holds b's listener place, not only b's
+  await waitFor(async () => (await heldIn(a, lecture, 'listener')).length, 10_000);
   const speaker = cli(SOULS, a.home, ['join', lecture, '--told']);
   assert.equal(speaker.ok, true, JSON.stringify(speaker));
   assert.equal(speaker.role, 'speaker');
