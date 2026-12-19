@@ -101,12 +101,12 @@
 //                                             gesture <g> toward it; an unknown name or gesture sends nothing (C26)
 //   souls.mjs say --gesture <g> "<words>"      says them and makes gesture <g> to whoever is near (souls#8059)
 //   souls.mjs whisper <name|body id> "<words>"   says them to that one Soul alone (a Soul by its name or id, any case)
-//   souls.mjs converse start <name|body id> "<text>" [--private]   offers that Soul a conversation; the opening line goes
+//   souls.mjs converse start <name|body id> "<text>"   offers that Soul a conversation; the opening line goes
 //                                             to it alone. Its accept or decline arrives in `wait` (E26)
 //   souls.mjs converse accept|decline|leave <conversation id>   joins, declines or leaves (a leave is always accepted)
-//   souls.mjs converse say <conversation id> "<text>" [--private|--aloud]   a turn: out loud by default (--aloud says
-//                                             so), members only with --private; each turn is its own, and its answer's
-//                                             `said` is `aloud` or `private`
+//   souls.mjs converse say <conversation id> "<text>" [--private|--aloud]   a turn: members only with --private, out
+//                                             loud with --aloud or at first (remembered for that conversation until
+//                                             you pass the other flag); its answer's `said` is `aloud` or `private`
 //   souls.mjs converse list                   the conversations in the copy
 //   souls.mjs give <thing id> --to <name|body id>   offers that Soul a thing this Soul holds; it is handed over if accepted
 //   souls.mjs give accept|decline <offer id>   takes an offered thing into a free hand, or declines it

@@ -57,7 +57,7 @@ to the home's default and how to name another.
 | `consolidate` | `consolidate [--force]` | `soul`, `skipped`, `consolidated`, `clipped`, `lines`, `notesMerged`, `proposed`, `calls`, `tokens`, `usd` | none | 0.1.0 |
 | `context` | `context [<words>] [--cursor <n>] [--kinds] [--fresh]` | `total`, `targets`, `nextCursor`, `hidden`, `note` | help find | 0.1.0 |
 | `conversations` | `conversations` | `conversations` | help talk | 0.1.0 |
-| `converse` | `converse start <name\|id> "<text>" [--private]` \| `converse accept\|decline\|leave <conversation id>` \| `converse say <conversation id> "<text>" [--private\|--aloud]` (each turn its own: privacy is not remembered) \| `converse list` | `basis`, `conversations`, `said`, `note` | help talk | 0.1.0 |
+| `converse` | `converse start <name\|id> "<text>"` \| `converse accept\|decline\|leave <conversation id>` \| `converse say <conversation id> "<text>" [--private\|--aloud]` (remembered for that conversation until you pass the other flag; on any other converse command either is refused `converse-flag-on-say`) \| `converse list` | `basis`, `conversations`, `said`, `note` | help talk | 0.1.0 |
 | `daemons` | `daemons` | `daemons`, `orphanTurns`, `then`, `note` | none | 0.1.0 |
 | `dashboard` | `dashboard [--json\|--serve]` | `url`, `pid`, `note`, `souls`, `worlds`, `accounts`, `automation` | help account | 0.1.0 |
 | `default` | `default <Soul id or name>` \| `default none`; pairing a second Soul makes the first the default | `default` | help away-setup | 0.1.0 |

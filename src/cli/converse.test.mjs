@@ -28,8 +28,6 @@ const map = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v]));
 test('the command words: start, accept, decline, say (public and private), leave, list', () => {
   assert.deepEqual(requestOf(['converse', 'start', other, 'got', 'a', 'minute?']).req,
     { op: 'converse', do: 'start', with: other, words: 'got a minute?' });
-  assert.deepEqual(requestOf(['converse', 'start', other, 'just us', '--private']).req,
-    { op: 'converse', do: 'start', with: other, words: 'just us', private: true });
   for (const d of ['accept', 'decline', 'leave']) {
     assert.deepEqual(requestOf(['converse', d, conv]).req, { op: 'converse', do: d, conversation: conv });
   }
@@ -54,49 +52,69 @@ test('accept, decline and leave name the conversation; a turn is public unless p
   assert.deepEqual(converseIntents({ do: 'say', conversation: conv, words: 'hi all' }, ctx), [{ verb: 'eden:say', words: 'hi all' }]);
   assert.deepEqual(converseIntents({ do: 'say', conversation: conv, words: 'just us', private: true }, ctx),
     [{ verb: 'eden:say', target: conv, words: 'just us' }]);
+  assert.deepEqual(converseIntents({ do: 'say', conversation: conv, words: 'still us' }, { ...ctx, privateOf: (id) => id === conv }),
+    [{ verb: 'eden:say', target: conv, words: 'still us' }], 'a conversation made private stays so');
   assert.equal(converseIntents({ do: 'say', conversation: conv, words: ' ' }, ctx).code, 'words-empty-or-long');
   assert.equal(converseIntents({ do: 'dance' }, ctx).code, 'converse-unknown');
   assert.equal(MEMBER, 'souls:member');
 });
 
-// #8720: a private turn made every later turn of that conversation private, with no way back and no word of it in the
-// answer. Each turn is now its own: `--aloud` (or no flag) says it aloud after a private one, and the answer says which.
-test('#8720: a turn after a private one goes out aloud with --aloud, or with no flag; both flags are refused', () => {
+// #8720: after a private turn there was no way back to aloud, and the answer did not say which a turn went out as.
+// Now the flag is remembered for that conversation until the other is given, both ways, and every answer says which
+// this turn was and how the next with no flag goes. `remember` keeps the flag as the daemon does (ops-together.mjs).
+test('#8720: private, no flag, --aloud, no flag, --private: each flag holds until the other, and each answer says so', () => {
   assert.deepEqual(requestOf(['converse', 'say', conv, 'all', 'of', 'you', '--aloud']).req,
     { op: 'converse', do: 'say', conversation: conv, words: 'all of you', aloud: true });
   assert.equal(requestOf(['converse', 'say', conv, 'hi', '--loud']).refused, 'unknown-flag', 'a flag the command does not take');
-  const turns = [{ words: 'just us', private: true }, { words: 'all of you', aloud: true }, { words: 'still all of you' }];
-  assert.deepEqual(turns.map((t) => converseIntents({ do: 'say', conversation: conv, ...t }, ctx)), [
-    [{ verb: 'eden:say', target: conv, words: 'just us' }],
-    [{ verb: 'eden:say', words: 'all of you' }],
-    [{ verb: 'eden:say', words: 'still all of you' }],
-  ], 'private, then aloud: a private turn makes no later one private');
+  let kept = false;
+  const privateOf = (id) => id === conv && kept;
+  const turns = [
+    [{ words: 'just us', private: true }, 'private'],
+    [{ words: 'still just us' }, 'private'],
+    [{ words: 'all of you', aloud: true }, 'aloud'],
+    [{ words: 'still all of you' }, 'aloud'],
+    [{ words: 'us again', private: true }, 'private'],
+  ];
+  for (const [t, way] of turns) {
+    const req = { do: 'say', conversation: conv, ...t };
+    const sent = converseIntents(req, { ...ctx, privateOf });
+    assert.deepEqual(sent, [way === 'private' ? { verb: 'eden:say', target: conv, words: t.words } : { verb: 'eden:say', words: t.words }], `${t.words}: ${way}`);
+    const answer = turnSaid(req, privateOf);
+    assert.equal(answer.said, way, `${t.words}: the answer says ${way}`);
+    assert.match(answer.note, new RegExp(`next turn here with no flag is ${way} too`), `${t.words}: the note says how the next goes`);
+    if (t.private) kept = true;
+    if (t.aloud) kept = false;
+  }
+  assert.equal(turnSaid({ do: 'say', conversation: conv }).said, 'aloud', 'a conversation never flagged is aloud');
+  assert.match(turnSaid({ do: 'say', conversation: conv, private: true }).note, /members alone hear it.*--aloud says it aloud/);
+  assert.match(turnSaid({ do: 'say', conversation: conv }).note, /public stream.*--private says it to the members alone/);
   assert.equal(converseIntents({ do: 'say', conversation: conv, words: 'which?', private: true, aloud: true }, ctx).code, 'converse-private-or-aloud');
 });
 
-test('#8720: every converse say answer names whether the line went out aloud or private', () => {
-  const priv = turnSaid({ do: 'say', private: true }), aloud = turnSaid({ do: 'say', aloud: true }), plain = turnSaid({ do: 'say' });
-  assert.equal(priv.said, 'private');
-  assert.match(priv.note, /members alone/);
-  assert.match(priv.note, /without --private is said aloud/, 'the private answer says the next turn is aloud unless private');
-  assert.equal(aloud.said, 'aloud');
-  assert.deepEqual(plain, aloud, 'no flag and --aloud are the same turn');
-  assert.match(aloud.note, /public stream/);
+test('#8720: --private and --aloud on any converse command but say, and on conversations, are refused, not ignored', () => {
+  for (const words of [['converse', 'start', other, 'just us', '--private'], ['converse', 'accept', conv, '--aloud'], ['converse', 'list', '--private']]) {
+    const r = requestOf(words);
+    assert.equal(r.refused, 'converse-flag-on-say', words.join(' '));
+    assert.match(r.detail, /converse say/);
+  }
+  assert.equal(requestOf(['conversations', '--private']).refused, 'unknown-flag');
 });
 
-test('#8720: the help, the command header and the command table say each turn is its own and teach --aloud', () => {
+test('#8720: the help, the command header and the command table teach --aloud and that the flag is remembered', () => {
   const talk = pageText('talk');
   assert.match(talk, /`--aloud`/);
-  assert.match(talk, /privacy is not remembered/);
+  assert.match(talk, /remembered for that conversation until you pass the other flag/);
   assert.match(talk, /`said` is `aloud` or `private`/);
   const page = readFileSync(join(import.meta.dirname, '../../docs/commands.md'), 'utf8');
   const row = page.split('\n').find((l) => l.startsWith('| `converse` |'));
   assert.match(row, /\[--private\\\|--aloud\]/);
-  assert.match(row, /privacy is not remembered/);
+  assert.match(row, /remembered for that conversation until you pass the other flag/);
   assert.match(row, /`said`/);
+  assert.doesNotMatch(row, /converse start <name\\\|id> "<text>" \[--private\]/);
   const header = readFileSync(join(import.meta.dirname, 'souls.mjs'), 'utf8');
   assert.match(header, /converse say <conversation id> "<text>" \[--private\|--aloud\]/);
-  assert.doesNotMatch(header, /remembered for that conversation/);
+  assert.match(header, /remembered for that conversation until\s+\/\/\s+you pass the other flag/);
+  assert.doesNotMatch(header, /converse start <name\|body id> "<text>" \[--private\]/);
 });
 
 test('an invitation reaches the body asked; a decline or a lapse is named to the opener', () => {

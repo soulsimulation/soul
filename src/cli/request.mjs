@@ -91,7 +91,6 @@ const OWN_FLAGS = {
   browse: ['--all'],
   carry: ['--on', '--from', '--out', '--go', '--joins', '--via'],
   context: ['--kinds'],
-  conversations: ['--private'],
   converse: ['--private', '--aloud'],
   find: ['--kinds', '--path'],
   follow: ['--gap'],
@@ -428,6 +427,10 @@ export function requestOf(argv, env = process.env) {
   if (op === 'converse') {
     const words = rest.filter((w) => w !== '--private' && w !== '--aloud');
     const [does = 'list', who, ...said] = words;
+    // #8720: --private and --aloud choose how a turn is said; on any other converse command they would do nothing
+    if (does !== 'say' && (rest.includes('--private') || rest.includes('--aloud'))) {
+      return { refused: 'converse-flag-on-say', detail: '--private and --aloud go with converse say <conversation id> "<text>" only; a start\'s opening line goes to that Soul alone' };
+    }
     Object.assign(req, { do: does, ...(rest.includes('--private') ? { private: true } : {}), ...(rest.includes('--aloud') ? { aloud: true } : {}) });
     if (does === 'start') req.with = who;
     else if (who !== undefined) req.conversation = who;
