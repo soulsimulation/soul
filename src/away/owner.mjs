@@ -18,15 +18,18 @@ const ASK = 'Leave it, and ask your owner in a chat.';
 /** The one answer for each of Away's own settings, its switch among them. */
 export const awayRefusal = () => ({ ok: false, code: 'away-owner-only', say: `Away settings are the owner's; an away turn cannot change them. ${ASK}` });
 
-/** A command's own words: without the flags that name a home, a Soul or an account. */
+/** A command's own words: without the flags that name a home, a Soul or an account, each with its value (a value is never another flag). */
 function wordsOf(args) {
   const out = [];
-  for (let k = 0; k < args.length; k++) if (['--soul', '--home', '--as'].includes(args[k])) k++; else out.push(args[k]);
+  for (let k = 0; k < args.length; k++) if (!['--soul', '--home', '--as'].includes(args[k])) out.push(args[k]); else if (!args[k + 1]?.startsWith('--')) k++;
   return out;
 }
 const always = () => true, some = (w) => w.length > 0, first = (...names) => (w) => names.includes(w[0]), flag = (...names) => (w) => names.some((n) => w.includes(n));
 
-/** Command → what it would change, which of its forms (by their words) do, and the refusal's name where it is not `owner-only`; its other
+/** The words that are no flag: where a command reads its verb past any flag before it. */
+const said = (w) => w.filter((x) => !x.startsWith('--'));
+
+/** Command → what it would change, which of its forms (by their words, and by all that was typed) do, and the refusal's name where it is not `owner-only`; its other
  *  forms only read. */
 export const OWNER_ONLY = {
   accounts: ['which account this computer uses', flag('--use')],
@@ -39,7 +42,7 @@ export const OWNER_ONLY = {
   direct: ['the owner\'s wishes to a Soul', (w) => w.length > 1],
   doctor: ['the files of this home', flag('--fix', '--drop')],
   export: ['a Soul\'s files and its login', always],
-  feedback: ['what is sent to the developers, on the owner\'s yes', (w) => some(w) && w[0] !== 'list'],
+  feedback: ['what is sent to the developers, on the owner\'s yes', (w, typed) => (some(w) && w[0] !== 'list') || typed.includes('--as')], // (it sends every word it does not know)
   import: ['which Souls live on this computer', always],
   listening: ['the owner\'s answer to live listening', some],
   login: ['the owner\'s login', always],
@@ -51,8 +54,8 @@ export const OWNER_ONLY = {
   presence: ['whether the owner is here', always, 'away-owner-only'],
   quit: ['whether a Soul\'s client runs', always],
   reap: ['which clients run on this computer', always],
-  recordings: ['what is recorded on this computer', (w) => first('on', 'off', 'setup')(w) || w.includes('--limit-mb')],
-  report: ['what the owner keeps and has sent', (w) => first('send', 'delete')(w) || (w[0] === 'case' && ['keep', 'delete'].includes(w[1])), (w) => (w[0] === 'send' ? 'report-owner-only' : w[1] === 'keep' ? 'case-owner-only' : 'owner-only')],
+  recordings: ['what is recorded on this computer', (_w, typed) => flag('on', 'off', 'setup', '--limit-mb')(typed)], // (its verb may stand behind any flag, and behind a page's or a day's value)
+  report: ['what the owner keeps and has sent', (w) => first('send', 'delete')(said(w)) || (said(w)[0] === 'case' && ['keep', 'delete'].includes(said(w)[1])), (w) => (said(w)[0] === 'send' ? 'report-owner-only' : said(w)[1] === 'keep' ? 'case-owner-only' : 'owner-only')],
   retire: ['which Souls the owner has', always],
   revoke: ['which Souls the owner has', always],
   skill: ['the skill in the owner\'s agent apps', first('install', 'remove')],
@@ -67,6 +70,6 @@ export function ownerOnly([command, ...args], env = process.env) {
   if (!unattended(env) || !Object.hasOwn(OWNER_ONLY, command ?? '')) return null;
   const [what, changes, code = 'owner-only'] = OWNER_ONLY[command];
   const words = wordsOf(args);
-  if (!changes(words)) return null;
+  if (!changes(words, args)) return null;
   return command === 'away' ? awayRefusal() : { ok: false, code: typeof code === 'function' ? code(words) : code, detail: `${command} changes ${what}, so it is your owner's alone: an away turn cannot run it. ${ASK}` };
 }

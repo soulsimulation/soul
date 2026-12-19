@@ -67,10 +67,14 @@ const THEIRS = [
   // what is sent to the developers or kept, on the owner's yes
   [['feedback', 'It is fine'], 'owner-only'], [['feedback', 'delete', 'f1'], 'owner-only'], [['report', 'send', 'd_00000000'], 'report-owner-only'], [['report', 'delete', 'r1'], 'owner-only'],
   [['report', 'case', 'keep', 'd_00000000', 'x'], 'case-owner-only'], [['report', 'case', 'delete', 'c1'], 'owner-only'],
+  // a verb behind a flag, and a flag where another's value should be: each command reads past them
+  [['recordings', '--json', 'on'], 'owner-only'], [['recordings', '--json', 'off'], 'owner-only'], [['recordings', '--notable', 'off'], 'owner-only'], [['recordings', '--page', 'x', 'off'], 'owner-only'], [['recordings', '--as', 'off'], 'owner-only'],
+  [['doctor', '--soul', '--fix'], 'owner-only'], [['doctor', '--as', '--fix'], 'owner-only'], [['accounts', '--soul', '--use', 'other'], 'owner-only'],
+  [['report', '--soul', '--json', 'send', 'd_00000000'], 'report-owner-only'], [['feedback', '--as', 'hello'], 'owner-only'],
 ];
 /** The other forms of those commands, which an away turn may run: they read, or touch only what is its own. */
 const OTHER = [['accounts'], ['automation'], ['away', 'status'], ['cast'], ['dashboard', '--json'], ['direct', SOUL], ['doctor'], ['feedback', 'list'], ['listening'], ['output'], ['profile'],
-  ['recordings'], ['remember', '--self', 'I like the pier.'], ['report', 'list'], ['report', 'case', 'list'], ['reflex'], ['routine'], ['rule'], ['schedule'], ['skill', 'status'], ['wake'], ['wake', 'try', '{"when":{"event":"test:x"}}']];
+  ['recordings'], ['recordings', '--json'], ['doctor', '--soul', SOUL], ['feedback', '--soul', SOUL, 'list'], ['remember', '--self', 'I like the pier.'], ['report', 'list'], ['report', 'case', 'list'], ['reflex'], ['routine'], ['rule'], ['schedule'], ['skill', 'status'], ['wake'], ['wake', 'try', '{"when":{"event":"test:x"}}']];
 
 test('every command the client answers is listed: the owner\'s, in some form, or the Soul\'s to run in an away turn', () => {
   const theirs = new Set(THEIRS.map(([w]) => w[0]));
@@ -89,7 +93,8 @@ test('no flag in front of a command, or between its words, gets it past the owne
   for (const [words, code] of decided) for (const flag of FLAGS) {
     for (const typed of [[...flag, ...words], [...flag, ...FLAGS[1], ...words], ['Wren', ...flag, ...words], [...flag, 'Wren', ...words]]) assert.equal(asTyped(typed), code, typed.join(' '));
     // Asked of the words as they came too, were they ever not put in order first: every command `requestOf` reads behind a flag.
-    if (wordsRead([...flag, ...words])[0] === words[0]) assert.equal(refusedAway([...flag, ...words], AWAY)?.code, code, `${flag.join(' ')} ${words.join(' ')}`);
+    // (`recordings --as off`, `feedback --as hello`: read so, nothing of the owner's is left in them, and those commands never read behind a flag.)
+    if (wordsRead([...flag, ...words])[0] === words[0] && ownerOnly(wordsRead(words), AWAY)) assert.equal(refusedAway([...flag, ...words], AWAY)?.code, code, `${flag.join(' ')} ${words.join(' ')}`);
   }
   // A command that reads its own words sees what `requestOf` would have taken for a flag's value: the words as they came count too.
   for (const words of [['doctor', '--key', '--fix'], ['doctor', '--limit', '5', '--fix']]) assert.equal(refusedAway(words, AWAY)?.code, 'owner-only', words.join(' '));
