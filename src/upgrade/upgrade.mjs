@@ -257,10 +257,11 @@ export function rollbackHome(home, { running } = {}) {
   const bytes = readFileSync(kept), folder = folderOf(home), inUse = join(home, 'bin', 'eden.mjs');
   const holdsLeft = (f) => { try { return VERSION_LINE.exec(readFileSync(f, 'utf8'))?.[1] === left; } catch { return false; } };
   const clients = [...new Set([inUse, ...[...FOLDER_COPIES.map((n) => join(folder, n)), running].filter((f) => f && holdsLeft(f))])];
-  // The skill the upgrade replaced: the home's, and where a copy holds a newer one.
+  // The skill the upgrade replaced: the home's, and, for a home that crossed (BEFORE), the copies beside it. After any other
+  // install those copies stay as they are, which a rollback has always done (served/forward.test.mjs D1).
   const skill = config.previousSkill ? join(home, 'bin', `skill-${config.previousSkill}.md`) : null, skillInUse = join(home, 'bin', 'skill.md');
   const skillBytes = skill && existsSync(skill) ? readFileSync(skill) : null;
-  const copies = skillBytes ? SKILL_COPIES.map((rel) => join(folder, rel)).filter((f) => existsSync(f) && !holdsStub(f)) : [];
+  const copies = skillBytes && existsSync(join(home, BEFORE)) ? SKILL_COPIES.map((rel) => join(folder, rel)).filter((f) => existsSync(f) && !holdsStub(f)) : [];
   const swap = (f, b) => put(f, b, 0o755, { aside: true });
   // #8782: a file that is held fails the step it is in, so everything is put back and the same command can run again.
   const was = new Map([...clients, skillInUse, ...copies, configFile, join(home, CREDENTIALS)].map((f) => [f, existsSync(f) ? readFileSync(f) : null]));
