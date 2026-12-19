@@ -1764,17 +1764,17 @@ function turnsSeen() {
   waitsAgain();
   if (waitCalls().length) for (const w of wakers.splice(0)) w();
 }
-/** #8743: the waits of the builds this Soul is in; which of them called is kept over a restart. */
+/** #8743: the waits of the builds this Soul is in; what they called for, and when, is kept over a restart. */
 const buildWaits = new BuildWaits(state.waits);
 function keepWaits() {
   const kept = buildWaits.kept(Date.now());
-  if (JSON.stringify(kept) !== JSON.stringify(state.waits ?? { now: {}, told: [] })) { state.waits = kept; save(); }
+  if (JSON.stringify(kept) !== JSON.stringify(state.waits ?? { told: [] })) { state.waits = kept; save(); }
 }
 let waitsDue = null;
 /** #8743: the copy is read again for waits when one that is gone is over, or one kept quiet may call (time alone is no change to the copy). */
 function waitsAgain() {
   if (waitsDue) { clearTimeout(waitsDue); waitsDue = null; }
-  const at = buildWaits.due();
+  const at = buildWaits.due(Date.now());
   if (!Number.isFinite(at)) return;
   waitsDue = setTimeout(() => { waitsDue = null; if (signedIn && !syncing) turnsSeen(); }, Math.max(0, at - Date.now()) + 50);
   waitsDue.unref?.();
