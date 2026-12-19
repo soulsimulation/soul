@@ -15,7 +15,7 @@
 // age never comes from it (`../daemon/age.mjs`).
 
 import { appendFileSync, existsSync, readFileSync, renameSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export const SCHEMA = 'souls-v2-trace/1';
 /** The trace is kept to about this size: past it, the file becomes `trace.old.jsonl`, and the one before goes. */
@@ -39,16 +39,34 @@ export function causeOf(kind, name, ranked = 1) {
 /** Achieved: the act ended `completed`. Until acts' ends are on the wire (I4), a receipt is the end the client sees. */
 export const achievedOf = (kind, name) => kind === 1 || (kind === 4 && name === 'completed');
 
-/** The trace in runtime folder `dir`: `write(record)` appends one line, `read()` gives every record kept. */
-export function openTrace(dir, { most = TRACE_MOST } = {}) {
+/**
+ * Appends `text` (whole lines) to the trace `file`; a file already past `most` becomes `trace.old.jsonl` first (the
+ * one before goes). A trace that cannot be written never stops an answer.
+ */
+export function writeTraceLines(file, text, most) {
+  try {
+    if (existsSync(file) && statSync(file).size > most) renameSync(file, join(dirname(file), 'trace.old.jsonl'));
+  } catch { /* kept whole: rotated at the next write */ }
+  // One write; one that fails is tried again line by line, so it loses its own line, never the batch's others.
+  try { appendFileSync(file, text, { mode: 0o600 }); return; } catch { /* again, line by line */ }
+  for (const line of text.split(/(?<=\n)/)) {
+    try { appendFileSync(file, line, { mode: 0o600 }); } catch { /* a trace that cannot be written never stops an answer */ }
+  }
+}
+
+/**
+ * The trace in runtime folder `dir`: `write(record)` appends one line, `read()` gives every record kept. With an
+ * `appender` (`../daemon/appender.mjs`, soulsimulation/soulsimulation#8723) the line is handed to it, written off the
+ * daemon's loop; `read()` then gives what is on disk, so a reader that needs the lines just written awaits
+ * `appender.flushed()` first.
+ */
+export function openTrace(dir, { most = TRACE_MOST, appender = null } = {}) {
   const file = join(dir, 'trace.jsonl'), old = join(dir, 'trace.old.jsonl');
   return {
     file,
     write(record) {
-      try {
-        if (existsSync(file) && statSync(file).size > most) renameSync(file, old);
-        appendFileSync(file, JSON.stringify({ t: Date.now(), ...record }) + '\n', { mode: 0o600 });
-      } catch { /* a trace that cannot be written never stops an answer */ }
+      const line = JSON.stringify({ t: Date.now(), ...record }) + '\n';
+      if (appender) appender.append(file, 'trace', most, line); else writeTraceLines(file, line, most);
     },
     read: () => [old, file].flatMap((f) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n') : []))
       .filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }),
