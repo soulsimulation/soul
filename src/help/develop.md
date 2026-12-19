@@ -16,9 +16,9 @@ folder).
    Follow it step by step; this page does not repeat it.
 3. **Keep it apart.** Every step runs in a throwaway home, as the guide's first lines set it: never in `~/.souls`,
    never against your owner's world, with no credentials copied and no model called.
-4. **The machine.** The temporary world's programs are for Linux x64. On a Mac or Windows the sources, the kit and
-   the client's check still run; the temporary world does not, until one of the guide's three ways. Say which
-   applies before starting.
+4. **The machine.** The temporary world's programs are for Linux x64. On a Mac the sources, the kit and the
+   client's check still run; the temporary world does not, until one of the guide's three ways. On Windows, work in
+   WSL: the guide is POSIX shell and the world's programs are Unix-only. Say which applies before starting.
 5. **Afterwards.** Remove the folder as the guide ends. A change goes back as a pull request your owner reads and
    sends; nothing is posted for them.
 

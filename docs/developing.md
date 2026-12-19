@@ -139,7 +139,11 @@ Seen on the walk, and how to see it yourself:
 
 The kit's library runs anywhere Node does. Its world programs are built for Linux x64 only.
 
-| | Linux x64 | Any other machine |
+**On Windows, work in WSL**, which on an x64 PC is a Linux x64 machine (the first way below; WSL itself was not
+walked). This guide's commands are POSIX shell, and the world programs are Unix programs: they do not build for
+Windows. Outside WSL, `npm run check` is the part that runs there.
+
+| | Linux x64 | Another Unix machine (a Mac, Linux on ARM) |
 |---|---|---|
 | Steps 1 to 3: the sources, the clone, the kit | yes | yes |
 | `npm run check`, the required check | yes | yes |
@@ -151,10 +155,11 @@ Three ways to the walk from such a machine, cheapest first:
 1. **Use a Linux x64 machine** for steps 3 to 5: one you have, or a rented one. Nothing else changes.
 2. **Let the repository's check run it.** A pull request's `walk` and `world` jobs run the walk and every world test
    on Linux, from the same commands.
-3. **Build the four world programs for your machine**, in the world side's checkout, and name them. This needs Rust
-   (`rustup`; the toolchain is pinned in `v2/rust-toolchain.toml`), a C compiler and about 1.2 GB of disk (the clone
-   162 MB, the build 826 MB, cargo's downloads 151 MB). A cold build took 2 min on Linux x64 with 8 jobs; it was not
-   timed on a Mac.
+3. **Build the four world programs for your machine**, in the world side's checkout, and name them. Unix only (a
+   Mac, Linux on ARM), never Windows. This needs Rust (`rustup`; the toolchain is pinned in
+   `v2/rust-toolchain.toml`), a C compiler and about 1.2 GB of disk (the clone 162 MB, the build 826 MB, cargo's
+   downloads 151 MB). A cold build of the tag took 2 min on Linux x64 with 8 jobs. **Building the tag on a Mac is
+   untested.**
 
    ```sh
    cd "$R" && git clone --depth 1 --branch v0.195 https://github.com/soulsimulation/soulsimulation.git   # the world's release
@@ -164,8 +169,9 @@ Three ways to the walk from such a machine, cheapest first:
    cd "$R/soul" && npm run walk
    ```
 
-   With programs built this way the walk passed on an Apple silicon Mac in under 40 s (programs of the world side's main)
-   and the build above produced all four on Linux. `rustup` and `cargo` look under `HOME`: install Rust first, then
+   What was tested: on Linux x64 the build above, at `v0.195`, produced all four programs and the walk passed on
+   them. On an Apple silicon Mac the walk passed in under 40 s on four programs built from the world side's main, not
+   from this tag and not by these lines. `rustup` and `cargo` look under `HOME`: install Rust first, then
    in the rehearsal shell name your own with `RUSTUP_HOME=<your home>/.rustup` and `<your home>/.cargo/bin` on
    `PATH`, and `CARGO_HOME="$R/cargo"` to keep cargo's downloads in the rehearsal's folder.
 
@@ -181,7 +187,8 @@ pgrep -f "$R"        # nothing: no program of the rehearsal is running
 cd / && rm -rf "$R"  # the clone, the kit, npm's cache, the temporary folder: all of it
 ```
 
-Nothing was installed outside `$R`, so nothing else is left. Close the shell, or set `HOME` back, before you play.
+Nothing was installed outside `$R`, so nothing else is left, except by the third way of section 6: `rustup` puts the
+pinned Rust toolchain in your own `RUSTUP_HOME`. Close the shell, or set `HOME` back, before you play.
 
 ## Where a change goes
 
