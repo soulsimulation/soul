@@ -27,6 +27,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, re
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, folderOf } from '../home/home.mjs';
 import { localId } from '../pair/pair.mjs';
 import { pairAddress } from '../pair/address.mjs';
@@ -369,6 +370,8 @@ export async function main(argv, { cwd = process.cwd(), env = process.env, runni
 if (isMain(import.meta.url)) {
   const argv = process.argv.slice(2);
   try {
+    const theirs = ownerOnly(['upgrade']);
+    if (theirs) throw new Refused(theirs.code, theirs.detail);
     process.stdout.write(JSON.stringify(await main(argv)) + '\n');
   } catch (e) {
     process.stdout.write(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }) + '\n');

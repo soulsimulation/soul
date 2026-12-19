@@ -15,6 +15,7 @@ import { createConnection } from 'node:net';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { taggedRequest } from '../away/owner.mjs';
 import { Refused, atSocket, clientOf, findHome, outdated, runtimeOf, soulsWithTokens } from '../home/home.mjs';
 import { takeHomeLock } from '../home/lock.mjs';
 
@@ -309,7 +310,7 @@ if (isMain(import.meta.url)) {
     const req = { op: args[0] ?? 'status', ...(opt('--verb') ? { verb: opt('--verb') } : {}),
       ...(opt('--for') ? { for: opt('--for') } : {}), ...(opt('--seconds') ? { seconds: Number(opt('--seconds')) } : {}) };
     const ms = 5000 + (req.op === 'wait' ? 1000 * Math.min(Number(req.seconds ?? 30), 600) : 0);
-    console.log(JSON.stringify(await call(home, soul, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms })));
+    console.log(JSON.stringify(await call(home, soul, taggedRequest(req), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms })));
   } catch (e) {
     console.log(JSON.stringify({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200) }));
     process.exitCode = 1;
