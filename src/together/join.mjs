@@ -1261,9 +1261,9 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
         const other = await ask({ ...asked, skip: [...skip] });
         if (other?.ok === true) next = other;
       }
-      // every free place left has its way taken: the world's last refusal, and the one next step
+      // no other place to try: the world's last refusal, how many were tried, and the one next step
       if (next?.ok !== true && code === WAY_TAKEN && next?.code !== 'seats-full') {
-        return bare({ ...done, ok: false, joined: false, passed_over: passed, note: `you are not a member of ${as}; the way to each free seat is taken (${passed.length} passed over): \`wait\` until they move, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` });
+        return bare({ ...done, ok: false, joined: false, passed_over: passed, note: `you are not a member of ${as}; ${passed.length === 1 ? 'the way to the one place tried is taken' : `the way to each of the ${passed.length} places tried is taken`}: \`wait\` until that clears, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` });
       }
       plan = next;
       continue;

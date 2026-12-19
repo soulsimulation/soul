@@ -2626,7 +2626,7 @@ async function answer(req, conn = null) {
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.
       const away = (arrive(), arrival());
       if (away) b.not_in_world = away.say;
-      return { ...b, ...remembered(rows, mn.metres), ...behindOf({ at: atNow(), newest: keeper.entrySeq }) };
+      return { ...b, ...remembered(rows, mn.metres), ...behindOf({ applies: APPLY, lacking: lacking(), at: atNow(), owed }) };
     }, { age: await readAge(req) });
     case 'find': {
       const limit = findLimit(req.limit);

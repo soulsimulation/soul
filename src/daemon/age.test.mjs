@@ -43,10 +43,13 @@ test('#1960: a follow that ends behind the version a receipt named follows again
   assert.equal(followsAgain({ at: 41, owed: 42, again: FOLLOW_AGAIN_MOST }), false);
 });
 
-test('soulsimulation#8796: a look says so while its copy lacks the newest event heard, and nothing once it holds it', () => {
-  const late = behindOf({ at: 41, newest: 41 }); // the version after event 41 is 42
+test('soulsimulation#8796: a look says so while its copy lacks a change it was told of, and nothing once it holds it', () => {
+  const late = behindOf({ applies: false, lacking: Infinity, at: 41, owed: 42 }); // the copy is followed by hash
   assert.match(late.behind, /may have moved or gone; `look --fresh`/);
   assert.equal(Buffer.byteLength(JSON.stringify({ a: 1, ...late })) - Buffer.byteLength(JSON.stringify({ a: 1 })), BEHIND_BYTES, 'the room kept for it');
-  assert.deepEqual(behindOf({ at: 42, newest: 41 }), {});
-  assert.deepEqual(behindOf({ at: 0, newest: -1 }), {}, 'no event heard yet');
+  assert.deepEqual(behindOf({ applies: false, lacking: Infinity, at: 42, owed: 42 }), {});
+  assert.deepEqual(behindOf({ applies: false, lacking: Infinity, at: 0, owed: 0 }), {}, 'no change named yet');
+  // entries applied: the version a change lacks says it, not how far the last compare is behind the newest named
+  assert.deepEqual(behindOf({ applies: true, lacking: 42, at: 41, owed: 42 }), late);
+  assert.deepEqual(behindOf({ applies: true, lacking: Infinity, at: 41, owed: 42 }), {});
 });

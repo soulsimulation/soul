@@ -759,7 +759,7 @@ test('#5795: four Souls join the lecture one after another and each gets its own
   assert.equal(none.code, 'place-way-taken');
   assert.equal(none.passed_over.length, 4, 'each free seat tried once');
   assert.match(none.note, /you are not a member of the hall lecture/);
-  assert.match(none.note, new RegExp(`the way to each free seat is taken \\(4 passed over\\): \`wait\` until they move, then \`join ${talk}\``));
+  assert.match(none.note, new RegExp(`the way to each of the 4 places tried is taken: \`wait\` until that clears, then \`join ${talk}\``));
   assert.deepEqual(blocked.seated, []);
 });
 
@@ -777,7 +777,7 @@ for (const [kind, role, word] of [['games/card_table.json', 'player', 'card tabl
     tried.length = 0;
     const none = await join(() => true);
     assert.deepEqual([none.ok, none.joined, none.code, tried], [false, false, 'place-way-taken', [...places]], JSON.stringify(none));
-    assert.match(none.note, new RegExp(`the way to each free seat is taken \\(${places.length} passed over\\): \`wait\` until they move, then \`join ${table}\``));
+    assert.match(none.note, new RegExp(`the way to each of the ${places.length} places tried is taken: \`wait\` until that clears, then \`join ${table}\``));
   });
 }
 
@@ -794,6 +794,7 @@ test('soulsimulation#8796: a plain join whose role has one place, its way taken,
   assert.deepEqual([(await join({})).role, (await join({ place: 'black' })).role], ['black', 'black']);
   const white = await join({ place: 'white' });
   assert.deepEqual([white.ok, white.code, white.passed_over.length], [false, 'place-way-taken', 1], JSON.stringify(white));
+  assert.match(white.note, /; the way to the one place tried is taken: /);
   assert.ok(white.note.endsWith(`then \`join ${table} white\``), `the place asked for stays in the next step: ${white.note}`);
 });
 
