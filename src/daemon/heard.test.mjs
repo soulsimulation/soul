@@ -195,3 +195,11 @@ test('#8719: a line said to a named Soul beside this one is never called unheard
   assert.ok(!('note' in say.to), JSON.stringify(say.to));
   if (process.env.C6_REPORT) console.log(`say --to: ${JSON.stringify(say.to)} in ${Math.round(performance.now() - t0)} ms`);
 });
+
+test('#8719: a line said to what is no body, a lamp or an id of nothing, is still said, and nothing is claimed of it', async () => {
+  for (const [id, words] of [[`${WORLD_SCOPE}-3`, 'hello, lamp'], [`${WORLD_SCOPE}-999999`, 'hello, whoever you are']]) {
+    const say = souls(A, 'say', '--to', id, words);
+    assert.deepEqual([say.ok, say.sent, 'heard' in say.to, 'note' in say.to], [true, true, false, false], JSON.stringify(say));
+    await waitFor(() => (souls(B, 'events').events ?? []).some((e) => e.kind === 'heard' && String(e.words ?? '').endsWith(words)));
+  }
+});

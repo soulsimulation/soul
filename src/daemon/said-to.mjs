@@ -18,6 +18,9 @@ export const intentBehind = (entry) => { const c = entry?.get(3); return c insta
 /** Whether the Soul named heard the line, from the speaker's own copy of it; null when the world does not say. */
 export const heardTo = (item) => ({ 1: true, 0: false })[item.get(HEARD_TO)] ?? null;
 
+/** Whether a copy's row is a body, which a line can be said to: the world refuses one said to anything else. */
+export const bodyIn = (row) => String(row?.kind ?? '').split('@')[0] === 'souls:body';
+
 /** What `say --to` answers of it: nothing when it is not known. */
 export function toldOf(heard, to) {
   if (heard === null) return {};

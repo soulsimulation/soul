@@ -246,7 +246,7 @@ import { calendar, bind as bindCalendar, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
-import { heardTo, intentBehind, intentOf, saidTo, toldOf } from './said-to.mjs';
+import { bodyIn, heardTo, intentBehind, intentOf, saidTo, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
@@ -2970,8 +2970,8 @@ async function answer(req, conn = null) {
       const words = req.to !== undefined ? addressedWords(f.words, t?.to?.name) : f.words;
       // soulsimulation/soulsimulation#8719: the Soul it is said to goes with the words (parameter 2, its body's id), so
       // the world records it and that Soul hears it within the say's reach, in an activity or not. An older world
-      // ignores it.
-      const to = req.op === 'say' && ID.test(String(t?.to?.id ?? '')) ? { params: { 2: t.to.id } } : {};
+      // ignores it. An id the copy holds as no body (a thing's) is not named: the world would refuse the line.
+      const to = bodyIn(rowsOf(copy).get(t?.to?.id)) ? { params: { 2: t.to.id } } : {};
       const { sequence, sent } = sendIntent([f.verb], { target: f.target, words, basis, ...to });
       const told = to.params && sent ? saidToThem.wait(sequence) : null;
       // C26: the turn or gesture toward them goes after the words, as its own intent; its answer is its own.

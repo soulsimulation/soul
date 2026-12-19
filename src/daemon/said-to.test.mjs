@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { encode } from 'cborg';
 import { decode } from '../brief/copy.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { heardTo, intentBehind, intentOf, saidTo, toldOf } from './said-to.mjs';
+import { bodyIn, heardTo, intentBehind, intentOf, saidTo, toldOf } from './said-to.mjs';
 
 const S = '2b'.repeat(16), id = (n) => [Buffer.from(S, 'hex'), n], text = (n) => `${S}-${n}`;
 const map = (o) => new Map(Object.entries(o).map(([k, v]) => [Number(k), v]));
@@ -75,6 +75,13 @@ test('not known: an older world, a refusal and silence each end the wait with no
   assert.equal(await c, null);
   quiet.copied(text(70), true); // too late: nothing waits, nothing is kept
   assert.equal(quiet.any(), false);
+});
+
+test('only a body is named to the world: a thing, or an id the copy does not hold, is not', () => {
+  assert.equal(bodyIn({ kind: 'souls:body' }), true);
+  assert.equal(bodyIn({ kind: `souls:body@1220${'ab'.repeat(32)}` }), true);
+  assert.equal(bodyIn({ kind: 'eden:bench' }), false);
+  assert.equal(bodyIn(undefined), false);
 });
 
 test('the answer: heard, not heard with what to do next, and as before when it is not known', () => {
