@@ -20,8 +20,7 @@
 
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
-import { execFile, spawnSync } from 'node:child_process';
-import { promisify } from 'node:util';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -41,7 +40,8 @@ after(() => { if (!report) rmSync(root, { recursive: true, force: true }); });
 const STEP = `
 const [{ feederFor }, { consolidateIn, digestOf, memoryOf, rememberIn, searchIn, soulDirOf }, { readLog }] = await Promise.all(
   [${JSON.stringify(src('memory/feeder.mjs'))}, ${JSON.stringify(src('memory/memory.mjs'))}, ${JSON.stringify(src('soul/digest.mjs'))}].map((u) => import(u)));
-const { home, soul, ops } = JSON.parse(process.argv[1]), dir = soulDirOf(home, soul), out = [], words = {};
+// The ops come on stdin: a month of them is far longer than one argument may be (128 KiB on Linux, 32K on Windows).
+const { home, soul, ops } = JSON.parse((await import('node:fs')).readFileSync(0, 'utf8')), dir = soulDirOf(home, soul), out = [], words = {};
 // One feeder for the process, as the daemon keeps one (daemon.mjs remember()); the time is each op's own.
 let clock = null, feeder = null;
 const now = () => clock;
@@ -49,6 +49,7 @@ for (const o of ops) {
   clock = o.at;
   if (o.op === 'feed') { Object.assign(words, o.words); out.push((feeder ??= feederFor(home, soul, { world: '${WORLD}', textOf: (ref) => words[ref] ?? null, realOf: () => Date.parse(clock), now })).feed(o.entries)); }
   else if (o.op === 'remember') { try { out.push(rememberIn(home, soul, o.args, { now })); } catch (e) { out.push({ error: e.message }); } }
+  else if (o.op === 'here') memoryOf(home, soul, { now }).sawHere(o.frame);
   else if (o.op === 'consolidate') out.push(await consolidateIn(home, dir, { env: { BRAIN_MODE: 'fake' }, now }));
   else {
     const search = Object.fromEntries(o.queries.map((q) => [q, searchIn(home, soul, q.split(' '))]));
@@ -58,14 +59,23 @@ for (const o of ops) {
 }
 process.stdout.write(JSON.stringify(out));
 `;
-const env = (home) => ({ PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, BRAIN_MODE: 'fake', TZ: 'UTC' }), args = (home, ops) => ['--input-type=module', '-e', STEP, JSON.stringify({ home, soul: SOUL, ops })];
+const env = (home) => ({ PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, BRAIN_MODE: 'fake', TZ: 'UTC' }), ARGS = ['--input-type=module', '-e', STEP];
+const input = (home, ops) => JSON.stringify({ home, soul: SOUL, ops });
 const run = (home, ops) => {
-  const r = spawnSync(process.execPath, args(home, ops), { env: env(home), encoding: 'utf8', maxBuffer: 64 << 20 });
+  const r = spawnSync(process.execPath, ARGS, { env: env(home), input: input(home, ops), encoding: 'utf8', maxBuffer: 64 << 20 });
   assert.equal(r.status, 0, r.stderr);
   return JSON.parse(r.stdout);
 };
 /** The same, without holding this process: the two homes of the month are written side by side. */
-const runAsync = async (home, ops) => JSON.parse((await promisify(execFile)(process.execPath, args(home, ops), { env: env(home), encoding: 'utf8', maxBuffer: 64 << 20 })).stdout);
+const runAsync = (home, ops) => new Promise((done, failed) => {
+  const child = spawn(process.execPath, ARGS, { env: env(home) });
+  let out = '', err = '';
+  child.stdout.on('data', (c) => { out += c; });
+  child.stderr.on('data', (c) => { err += c; });
+  child.on('error', failed);
+  child.on('close', (code) => (code === 0 ? done(JSON.parse(out)) : failed(new Error(`step exited ${code}: ${err}`))));
+  child.stdin.end(input(home, ops));
+});
 
 // The world's entries, as the client receives them (feeder.mjs): a Soul came near, one said a line, Wren's own act ended,
 // Wren arrived. Words travel by reference.
@@ -268,4 +278,19 @@ test('#8651: the owner\'s correction of a promise stands beside it where a fresh
   assert.ok(line?.includes(T.planCorrection), brief);
   const kept = search['Mara Lund'].matches.find((m) => m.text.includes(made.promised));
   assert.ok(kept?.text.includes(T.planCorrection), JSON.stringify(search['Mara Lund'].matches));
+});
+
+test('#8651: a long correction never hides the promise it corrects: its id and words stay in both brief lines', () => {
+  const home = smallHome('long-correction');
+  const [made] = run(home, [remember(at(0, 11, 10), '--person', LUND, '--promise', T.oldPlan)]);
+  const long = `Plan changed again and again: ${'not Friday, not the harbour, '.repeat(4)}but Sunday at the pier.`;
+  assert.ok(Buffer.byteLength(long) > 135);
+  // Mara Lund stands near, so the brief has her person line as well as its open commitments.
+  run(home, [remember(at(0, 15, 20), '--correct', made.promised, long), { op: 'here', at: at(1, 9), frame: { tick: 900, clock: '09:00', me: { place: 'harbour' }, near: [{ id: LUND, name: 'Mara Lund', dist: 2 }] } }]);
+  const [{ brief }] = run(home, [{ op: 'read', at: at(1, 9, 1), since: at(1, 0), queries: ['net'] }]);
+  const lines = brief.split('\n'), open = lines.find((l) => l.startsWith(`- [${made.promised}]`)), near = lines.find((l) => l.startsWith('- "Mara Lund"'));
+  for (const line of [open, near]) {
+    assert.ok(line?.includes(made.promised) && line.includes('Mend the net with Mara') && line.includes("Owner's correction: Plan changed again"), `${line}\n${brief}`);
+  }
+  assert.ok(Buffer.byteLength(brief) <= 1500, brief);
 });

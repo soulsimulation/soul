@@ -159,7 +159,7 @@ export function createPeople({ world = null, me = null } = {}) {
       const row = rows.get(local(id));
       if (!row) return null;
       const c = open(row).at(-1), said = row.claims ? rows.get(row.claims) : null;
-      return { name: row.name, met: row.met, last: row.last ? { world: row.last.world, worldDay: row.last.worldDay, place: row.last.place } : null, note: row.beliefs.filter((b) => b.mine).at(-1)?.text ?? null, open: c ? `${c.corrected ? `Owner's correction: ${c.corrected} ` : ""}${promised(c)}: ${c.what}` : null, claimed: said?.name ?? null };
+      return { name: row.name, met: row.met, last: row.last ? { world: row.last.world, worldDay: row.last.worldDay, place: row.last.place } : null, note: row.beliefs.filter((b) => b.mine).at(-1)?.text ?? null, open: c ? `${promised(c)}: ${c.what}` : null, ...(c ? { openId: c.id } : {}), ...(c?.corrected ? { openCorrected: c.corrected } : {}), claimed: said?.name ?? null };
     },
     /** Every open promise, whoever is near. Oldest first: they have waited longest. */
     promises() { return [...rows.values()].flatMap((row) => open(row).map((c) => ({ id: c.id, with: row.name, by: c.by, what: c.what, seq: c.seq, ...(c.corrected ? { corrected: c.corrected } : {}) }))).sort((a, b) => a.seq - b.seq).slice(0, OPEN_MAX); },
@@ -168,7 +168,7 @@ export function createPeople({ world = null, me = null } = {}) {
      *  them share that first name (soulsimulation/soulsimulation#8651), the line was for the one whose whole name it says, and
      *  for neither when it says only the first: it is never put on the record of someone it may not have been for. */
     named(text) {
-      const near = [...rows.values()].filter((r) => r.world === world && r.met > 0 && addressed(text, r.name)), whole = (r) => r.name.trim().toLowerCase();
+      const near = [...rows.values()].filter((r) => r.world === world && r.met > 0 && addressed(text, r.name)), whole = (r) => r.name.trim().toLowerCase().replace(/\s+/g, " ");
       return near.filter((r) => {
         const same = near.filter((o) => o !== r && firstOf(o.name) === firstOf(r.name));
         return !same.length || (says(text, r.name) && !same.some((o) => whole(o) === whole(r) || (whole(o).startsWith(`${whole(r)} `) && says(text, o.name))));
