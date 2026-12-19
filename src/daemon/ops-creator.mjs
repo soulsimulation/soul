@@ -197,7 +197,8 @@ export async function keptEdits(from = 0) {
     if (!a) return k ? out : null;
     out.push(...a.edits);
     const last = a.edits.at(-1);
-    if (!a.older || !last || (last.turned ?? last.at) < from) break;
+    // the undone ones come first: one before `from` says nothing of the redone and made ones after them (soulsimulation/soulsimulation#8881)
+    if (!a.older || !last || (last.state !== 'undone' && (last.turned ?? last.at) < from)) break;
     before = last.first;
   }
   return out;
