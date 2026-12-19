@@ -1180,6 +1180,32 @@ test('#8392: the join answer names every place there, this Soul\'s own counted: 
   assert.equal((await joinSteps(d.ask, { activity: floor }, d.end)).places, undefined);
 });
 
+// soulsimulation#8747: the plan's copy may be older than the join: a dj who came while this dancer walked was "free".
+for (const [word, lead, role, form] of [['dance floor', 'dj', 'dancer', 'join_the_dance'], ['hall lecture', 'speaker', 'listener', 'sit_down_to_listen']]) {
+  test(`soulsimulation#8747: a join's answer never says the ${lead}'s place is free from a copy older than the join`, async () => {
+    const thing = id(51), places = (held) => [{ role: lead, most: 1, room: 1, held }, { role, most: 120, room: 24, held: ['Bo'] }];
+    const part = (by) => ({ act: 'dance', while: { field: 'playing', is: true }, starter: lead, starter_by: by });
+    const plan = { ok: true, at: 90, thing, word, role, place: role, form, act: [`${form}:${thing}`], places: places([]), part: part([]), leads: [{ role: lead, leads: [role] }], waits_for: [lead], others_near: 0, take_lead: lead };
+    const run = async (now, req = {}) => {
+      const d = recorder((r) => (r.step === 'plan' ? (r.member ? now : plan) : r.step === 'part' ? { ok: true, holds: false } : { ok: true, phase: 'done', sequence: 3 }));
+      return { a: await joinSteps(d.ask, { activity: thing, ...req }, d.end), asked: d.asked };
+    };
+    const { leads, waits_for, take_lead, ...held } = plan;
+    const fresh = await run({ ...held, member: true, at: 95, places: places(['Ada']), part: part(['Ada']) });
+    assert.equal(fresh.a.places, `${lead}: Ada; ${role}: 2 of 24`);
+    assert.equal(fresh.a.lead, undefined);
+    assert.ok(!/nobody holds/.test(JSON.stringify(fresh.a)), JSON.stringify(fresh.a));
+    assert.equal(fresh.asked.filter((r) => r.member).length, 1, 'read once more, after the join');
+    // the copy has not caught up (this Soul is in no place of it yet): said so, and nothing called free
+    for (const late of [plan, { ok: false, code: 'activity-missing' }]) {
+      const { a } = await run(late, { told: true });
+      assert.deepEqual([a.ok, a.role], [true, role]);
+      assert.match(a.places, new RegExp(`^${lead}: nobody seen there; ${role}: 2 of 24; seen before you joined, so it may have changed`));
+      assert.ok(!/\bfree\b|nobody holds/.test(JSON.stringify(a)), JSON.stringify(a));
+    }
+  });
+}
+
 test('souls#7120: after a join the client sends no act of its own for the role\'s part; the answer says the world keeps it, and when', async () => {
   const FLOOR = structuredClone(entryAt('together/dance_floor.json'));
   FLOOR.roles.dancer.part = { act: 'dance', while: { field: 'playing', is: true }, on_beat: true };
