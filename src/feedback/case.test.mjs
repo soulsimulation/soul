@@ -1,0 +1,160 @@
+// soulsimulation/soulsimulation#8662: an awkward session becomes a private case on this computer, on a fictional
+// session only: a Soul asked three times to sit before it found a chair. The player's words stay apart from what
+// timing and receipts suggest; the owner sees the exact text, removes items, and keeps it only by its keep code; the
+// no-words path keeps receipts and timing only; nothing is sent, and ordinary play never loads the module.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { after, test } from 'node:test';
+import { HARNESSES } from '../help/harness.mjs';
+import { caseCommand, DRAFT_MS, EXPORTS, findingsOf, stepsOf } from './case.mjs';
+import { reportCommand } from './report.mjs';
+import { assertMode } from '../../tools/lib/mode.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const T0 = Date.parse('2026-12-18T14:00:00Z');
+const at = (s) => T0 + s * 1000;
+const TOKEN = `soul-${'c'.repeat(32)}-1.${'d'.repeat(64)}`;
+const SOUL = 's_fiction';
+
+/** The fictional trace: names, codes and times only, as the client writes them. */
+const TRACE = [
+  { t: at(-600), k: 'cmd', op: 'look', bytes: 700, ms: 30 }, // before the session
+  { t: at(0), k: 'cmd', op: 'find', bytes: 400, ms: 50, code: 'find-no-match' },
+  { t: at(8), k: 'cmd', op: 'find', bytes: 900, ms: 60 },
+  { t: at(12), k: 'send', seq: 1, ranked: 1, verbs: ['souls:sit'] },
+  { t: at(13), k: 'answer', seq: 1, cause: 'refused-never', code: 'place-taken' },
+  { t: at(20), k: 'cmd', op: 'look', bytes: 1800, ms: 4200 },
+  { t: at(41), k: 'send', seq: 2, ranked: 1, verbs: ['souls:sit'] },
+  { t: at(42), k: 'answer', seq: 2, cause: 'refused-never', code: 'place-out-of-reach' },
+  { t: at(55), k: 'cmd', op: 'inspect', bytes: 300, ms: 20 },
+  { t: at(70), k: 'send', seq: 3, ranked: 1, verbs: ['souls:sit'] },
+  { t: at(71), k: 'answer', seq: 3, cause: 'accepted-first' },
+  { t: at(84), k: 'answer', seq: 3, cause: 'completed', achieved: true },
+  { t: at(400), k: 'send', seq: 4, verbs: ['souls:walk'] }, // after the session
+];
+/** What the agent wrote of the player's words (fictional), with another Soul's line and a private detail. */
+const homeDir = ['', 'Users', 'someone'].join('/');
+const SAID = [
+  'can you sit down somewhere near the fire?',
+  'heard Mira: "the bench by the door is free"',
+  'finding a chair took three attempts, that felt clumsy',
+  `my notes are in ${homeDir}/notes and my mail is pat@example.com`,
+].join('\n');
+
+const home = mkdtempSync(join(tmpdir(), 'souls-8662-'));
+writeFileSync(join(home, 'credentials.json'), JSON.stringify({ souls: { [SOUL]: { meadow: { token: TOKEN } } } }), { mode: 0o600 });
+writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { meadow: { url: 'https://soul.example/w/meadow' } } }));
+mkdirSync(join(home, 'cases'), { recursive: true });
+writeFileSync(join(home, 'cases', 'said.txt'), SAID);
+after(() => rmSync(home, { recursive: true, force: true }));
+
+const client = { version: '0.0.0', build: 'checkout', os: 'test-os' };
+const env = { CLAUDECODE: '1' };
+const made = (extra = {}) => ({ now: at(120), env, client, records: () => TRACE, secrets: [TOKEN], ...extra });
+const session = ['--from', '2026-12-18T14:00:00Z', '--to', '2026-12-18T14:05:00Z'];
+const noSend = () => { throw new Error('nothing may be sent'); };
+
+test('the trace becomes steps of this session only, and findings that name the steps they rest on', () => {
+  const { steps, ordinary, outside } = stepsOf(TRACE, { from: T0, to: at(300) });
+  assert.equal(outside, 2, 'the records before and after the session are left out');
+  assert.equal(ordinary, 2, 'ordinary commands are counted, not kept');
+  assert.deepEqual(steps.map((s) => s.kind), ['command', 'intent', 'command', 'intent', 'intent']);
+  const found = findingsOf(steps);
+  assert.match(found[0].text, /^asked 3 times for souls:sit; answered place-taken, place-out-of-reach; achieved on ask 3, 72 s after the first$/);
+  assert.deepEqual(found[0].basis, ['s2', 's4', 's5']);
+  assert.ok(found.some((f) => /find refused find-no-match once/.test(f.text)));
+  assert.ok(found.some((f) => /look took 4.2 s/.test(f.text)));
+});
+
+let draft;
+test('a draft shows the player\'s words apart from what timing suggests, masks private details and leaves another Soul\'s words out', async () => {
+  draft = await reportCommand(home, SOUL, ['case', 'draft', ...session, '--said', 'said.txt'], { send: noSend, ...made() });
+  const { show, consent } = draft;
+  const said = show.split('What timing')[0], inferred = show.split('What timing')[1].split('Steps')[0];
+  assert.match(said, /p1 {2}"can you sit down somewhere near the fire\?"/);
+  assert.match(said, /p2 {2}"finding a chair took three attempts, that felt clumsy"/);
+  assert.match(inferred, /i1 {2}asked 3 times for souls:sit/);
+  assert.ok(!said.includes('asked 3 times') && !inferred.includes('clumsy'), 'direct and inferred stay apart');
+  assert.ok(!show.includes('Mira') && !show.includes('bench'), 'another Soul\'s words are left out');
+  assert.ok(!show.includes('pat@example.com') && !show.includes(homeDir), 'private details are masked');
+  assert.match(show, /Left out: 1 line\(s\) of another Soul's words; 2 trace record\(s\) outside this session; 2 ordinary command\(s\), counted only\./);
+  assert.match(show, /Masked: an email address \(1\), a home folder path \(1\)\./);
+  assert.ok(!show.includes(TOKEN));
+  assert.match(consent, /this one session, 2026-12-18 14:00 to 2026-12-18 14:05 UTC/);
+  assert.match(consent, /nothing is sent, uploaded or posted/);
+  assert.match(draft.keepCode, /^[0-9a-f]{8}$/);
+  assertMode(join(home, 'cases'), 0o700);
+  assertMode(join(home, 'cases', `${draft.draftId}.draft.json`), 0o600);
+  assert.ok(!readdirSync(join(home, 'cases')).some((f) => f.startsWith('c_')), 'a draft keeps nothing');
+});
+
+test('removing items changes the text and the keep code; a finding resting on a removed step goes with it', () => {
+  const r = caseCommand(home, SOUL, ['remove', draft.draftId, 'p1', 's4'], made());
+  assert.deepEqual(r.removed.sort(), ['i1', 'p1', 's4']);
+  assert.ok(!r.show.includes('near the fire') && !r.show.includes('asked 3 times'));
+  assert.match(r.show, /removed by you: p1, s4, i1/);
+  assert.notEqual(r.keepCode, draft.keepCode);
+  assert.throws(() => caseCommand(home, SOUL, ['remove', draft.draftId, 'z9'], made()), { code: 'case-no-item' });
+  // The old code was for the text before the removal: refused.
+  assert.throws(() => caseCommand(home, SOUL, ['keep', draft.draftId, draft.keepCode], made()), { code: 'case-edited' });
+  assert.throws(() => caseCommand(home, SOUL, ['keep', draft.draftId, r.keepCode], made({ env: { ...env, SOULS_AWAY_TURN_ID: 't1' } })), { code: 'case-owner-only' });
+  const kept = caseCommand(home, SOUL, ['keep', draft.draftId, r.keepCode], made({ id: 'aaaa0001' }));
+  assert.equal(kept.caseId, 'c_aaaa0001');
+  const file = join(home, 'cases', 'c_aaaa0001.json'), c = JSON.parse(readFileSync(file, 'utf8'));
+  assertMode(file, 0o600);
+  assert.equal(c.show, r.show, 'what is kept is exactly what was shown');
+  assert.deepEqual(c.consent.session, { from: T0, to: at(300) });
+  assert.ok(!existsSync(join(home, 'cases', `${draft.draftId}.draft.json`)), 'the draft goes once kept');
+  assert.throws(() => caseCommand(home, SOUL, ['keep', draft.draftId, r.keepCode], made()), { code: 'case-no-draft' });
+  assert.deepEqual(caseCommand(home, SOUL, ['list'], made()).cases.map((x) => x.caseId), ['c_aaaa0001']);
+  assert.equal(caseCommand(home, SOUL, ['show', 'c_aaaa0001'], made()).show, r.show);
+  caseCommand(home, SOUL, ['delete', 'c_aaaa0001'], made());
+  assert.ok(!existsSync(file));
+});
+
+test('with no words at all, the case is receipts and timing only', () => {
+  const d = caseCommand(home, SOUL, ['draft', ...session], made({ id: 'bbbb0002' }));
+  assert.match(d.show, /What the player said \(their words\):\n {2}\(none: receipts and timing only\)/);
+  assert.match(d.show, /i1 {2}asked 3 times for souls:sit/);
+  assert.match(d.consent, /none of your words \(receipts and timing only\)/);
+  assert.ok(!/said\.txt|clumsy/.test(JSON.stringify(d)));
+});
+
+test('a draft not kept goes after 15 minutes; one consent covers one session of at most 3 hours', () => {
+  const d = caseCommand(home, SOUL, ['draft', ...session], made({ id: 'cccc0003' }));
+  assert.throws(() => caseCommand(home, SOUL, ['keep', d.draftId, d.keepCode], made({ now: at(120) + DRAFT_MS + 1 })), { code: 'case-no-draft' });
+  assert.ok(!readdirSync(join(home, 'cases')).some((f) => f.includes('cccc0003')));
+  assert.throws(() => caseCommand(home, SOUL, ['draft', '--from', '2026-12-18T10:00:00Z', '--to', '2026-12-18T14:00:01Z'], made()), { code: 'case-too-long' });
+  assert.throws(() => caseCommand(home, SOUL, ['draft', '--from', '2026-12-18T09:00:00Z', '--to', '2026-12-18T09:30:00Z'], made()), { code: 'case-empty' });
+  assert.throws(() => caseCommand(home, SOUL, ['draft', ...session, '--said', join(home, 'credentials.json')], made()), { code: 'case-said' });
+});
+
+test('the export inventory covers every agent app, this one first, and says what is missing', () => {
+  const rows = caseCommand(home, SOUL, ['exports'], made()).exports;
+  assert.equal(rows.length, HARNESSES.length);
+  assert.equal(rows[0].app, 'Claude Code');
+  assert.equal(rows[0].here, true);
+  for (const h of HARNESSES) assert.ok(EXPORTS[h.page], `${h.page} has a row`);
+  for (const r of rows) for (const k of ['exports', 'lacks', 'from']) assert.ok(r[k], `${r.app}: ${k}`);
+  assert.match(rows.find((r) => r.app === 'A chat app').lacks, /no trace/);
+});
+
+test('the case module sends nothing, and ordinary play never loads it', () => {
+  const source = readFileSync(join(here, 'case.mjs'), 'utf8');
+  assert.ok(!/\bfetch\(|node:(https?|net|tls|dgram)|['"]\.\.\/daemon\//.test(source), 'no network code');
+  assert.ok(!/^import .*case\.mjs/m.test(readFileSync(join(here, 'report.mjs'), 'utf8')), 'report.mjs loads it only when asked');
+  // Every module the command line imports at start, by a resolve hook: case.mjs is not among them.
+  const probe = `import { registerHooks } from 'node:module';
+const seen = [];
+registerHooks({ resolve(s, c, next) { const r = next(s, c); seen.push(r.url); return r; } });
+await import(${JSON.stringify(join(here, '../cli/souls.mjs'))});
+process.stdout.write(JSON.stringify({ n: seen.length, cased: seen.some((u) => u.endsWith('/feedback/case.mjs')), report: seen.some((u) => u.endsWith('/feedback/report.mjs')) }));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', probe], { encoding: 'utf8', env: { ...process.env, HOME: home, SOULS_HOME: home } });
+  const got = JSON.parse(r.stdout.trim().split('\n').at(-1));
+  assert.ok(got.n > 10 && got.report, `the command line was loaded (${got.n} modules)`);
+  assert.equal(got.cased, false);
+});

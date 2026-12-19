@@ -12,6 +12,8 @@
 //     authority (`report-owner-only`), when the draft was changed (`report-edited`: the hash, and a seal keyed by the
 //     Soul's token, no longer match), past 15 minutes (`report-stale`), or sent already (`report-sent`).
 //   report list [<id>] | report delete <id>
+//   report case …
+//     a private case on this computer only, never sent (soulsimulation/soulsimulation#8662, ./case.mjs).
 //
 // The client cannot know that a human said yes; it makes each send a fresh, hash-bound, single-use step that only the
 // agent's own command takes, never an unattended turn and never a world.
@@ -119,6 +121,8 @@ export async function reportCommand(home, soul, args = [], { send = fetch, ...ma
   const [verb, ...rest] = args;
   if (verb === 'draft') return draftReport(home, soul, rest, made);
   if (verb === 'send') { if (rest.length !== 1) fail('report-usage', USAGE); return sendReport(home, soul, rest[0], { send, ...made }); }
+  // soulsimulation/soulsimulation#8662: a private case, kept on this computer; loaded only when asked, never sent.
+  if (verb === 'case') return (await import('./case.mjs')).caseCommand(home, soul, rest, made);
   const seat = seatOf(home, soul);
   if (!seat) fail('not-paired', 'this Soul has no token here; adopt it first');
   if (verb === 'list' && rest.length <= 1) {
