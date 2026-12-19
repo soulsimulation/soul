@@ -8,7 +8,7 @@
 // same search's whole answer (`found`, `tied`, `unmatched`, `read`), and `extra`, the act words no kind names (the
 // world's moves, the hands' words).
 
-import { offersOf } from './offers.mjs';
+import { nearActs, offersOf } from './offers.mjs';
 import { unreachedForms } from './no-reach.mjs';
 import { rolesOf } from '../together/join.mjs';
 
@@ -134,7 +134,8 @@ export function missingColon(verb, rest, ctx) {
   return helped('act-missing-colon', `${verb} and its thing are one word, ${one}, with an id, not "${words.join(' ')}"${said(acts)}`, acts);
 }
 
-/** `<form>:<id>` whose thing offers no such form: the nearest things that do, then the thing's own offers. A `join` or
+/** `<form>:<id>` whose thing offers no such form: the thing's own acts near it (souls#8884, `nearActs`: a lamp's
+ *  `turn_off` for `switch_off`), then the nearest things that do offer it, then the thing's other offers. A `join` or
  *  `leave` of a thing with roles (souls#7325: what `to_join` lists, from the same roles, `rolesOf`) is the `join` or
  *  `leave` command, as `to_join` gives it: its `try`, each role's own command among its choices. */
 export function notOffered(form, id, ctx) {
@@ -148,6 +149,10 @@ export function notOffered(form, id, ctx) {
   }
   const own = offersOf(id, entry, { unreached: unreachedForms(ctx.unreached, id) }).filter((o) => o.name !== 'walk' && !o.act.startsWith('carrier:'));
   const elsewhere = actsOnFound(form, '', ctx, true).filter((a) => !a.act.endsWith(`:${id}`));
-  const acts = [...elsewhere, ...own.map((o) => ({ act: o.act, name }))].slice(0, CHOICES_MOST);
-  return helped('act-not-offered', `${name} offers no ${form} (it offers walk${own.map((o) => `, ${o.name}`).join('')})${said(acts)}`, acts, 'bad_input');
+  const near = nearActs(own, form, entry, ctx.kinds), mine = (o) => ({ act: o.act, name });
+  const acts = [...near.map(mine), ...elsewhere, ...own.filter((o) => !near.includes(o)).map(mine)].slice(0, CHOICES_MOST);
+  // whose each act is: another thing's is said to be, since two things may go by one name
+  const other = elsewhere[0] && `${elsewhere[0].act} (another thing, ${elsewhere[0].name})`;
+  const tries = !other ? said(acts) : near.length ? `${said(acts)}; or ${other}` : `: try ${other}`;
+  return helped('act-not-offered', `${name} offers no ${form} (it offers walk${own.map((o) => `, ${o.name}`).join('')})${tries}`, acts, 'bad_input');
 }
