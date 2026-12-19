@@ -22,7 +22,7 @@ import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
 import { kindChoices, matching } from '../creator/kind-choices.mjs';
-import { keptWords, turnedBy } from '../history/kept.mjs';
+import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -197,15 +197,15 @@ export async function keptEdits(from = 0) {
     if (!a) return k ? out : null;
     out.push(...a.edits);
     const last = a.edits.at(-1);
-    if (!a.older || !last || last.at < from) break;
+    if (!a.older || !last || (last.turned ?? last.at) < from) break;
     before = last.first;
   }
   return out;
 }
-/** What an undo or a redo answered at `version` took back or brought back, by name, when the world says. */
-async function turnedWhat(op, version) {
-  const a = version ? await keptPage(0) : null;
-  const e = a && turnedBy(a.edits, op, sequenceOf(version));
+/** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says. */
+async function turnedWhat(op, frame) {
+  const entries = frame ? entriesOf(frame) : [], a = entries.length ? await keptPage(0) : null;
+  const e = a && turnedBy(a.edits, op, entries);
   return e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {};
 }
 
@@ -260,9 +260,10 @@ async function editOnce(req) {
   // A bulk edit (#3695, a landform: the open ground rebuilt off the clock for its walkers) is answered in under a
   // minute on full Eden; its answer is awaited that long.
   const within = bytes.length > INTENT_MOST ? EDIT_BULK_WITHIN : EDIT_WITHIN;
+  let frame = null; // the receipt as it came, for the entries an undo or a redo made
   const got = new Promise((ok) => {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
-    editsWaiting.set(sequence, (a) => { clearTimeout(t); editsWaiting.delete(sequence); ok(a); });
+    editsWaiting.set(sequence, (a, f) => { clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); });
   });
   const sent = performance.now();
   if (bytes.length > INTENT_MOST) {
@@ -283,7 +284,7 @@ async function editOnce(req) {
     save();
   }
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, a.version) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and

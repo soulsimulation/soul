@@ -1,6 +1,6 @@
 // The creator's own edits the world still keeps for undo (soulsimulation/soulsimulation#8862), as the kit's `wireKept`
-// reads them: `{first, at, state: made|undone|redone, turned?, things: [{did, id, kind, in?, in_kind?, closed?}],
-// more?}`, newest first. The public history says nothing of what is in a closed container, so `history` puts these in
+// reads them: `{first, at, state: made|undone|redone, turned?, by, turned_by?, things: [{did, id, kind, in?, in_kind?,
+// closed?}], more?}`, newest first; `by` made it and `turned_by` last undid or redid it, a creator before this one perhaps. The public history says nothing of what is in a closed container, so `history` puts these in
 // its place, and an undo and a redo say what they took back or brought back. Told to the world's creator alone.
 
 /** Said with a creator's `history`, so a gap has its reason. */
@@ -19,17 +19,21 @@ export function keptWords(e, rows = new Map()) {
   return `${all.slice(0, 3).join('; ')}${rest > 0 ? ` and ${rest} more` : ''}` || 'edited';
 }
 
-/** What the undo (or redo) whose receipt came at version `at` turned: the newest so turned before it, or null. */
-export const turnedBy = (edits, op, at) =>
-  edits.filter((e) => e.state === (op === 'undo' ? 'undone' : 'redone') && e.first < at).sort((a, b) => b.first - a.first)[0] ?? null;
+/** The log entries a receipt's frame lists (its field 5); a world before this lists none for an undo or a redo. */
+export const entriesOf = (frame) => { const e = frame.get(2)?.get?.(5); return Array.isArray(e) ? e.map(Number) : []; };
+
+/** What the undo (or redo) whose receipt lists `entries` turned: the edit whose last write is among them, or null when
+ *  that is not known. Never one guessed by its time: the creator's page may have turned others since. */
+export const turnedBy = (edits, op, entries) =>
+  edits.find((e) => e.state === (op === 'undo' ? 'undone' : 'redone') && entries.includes(e.first)) ?? null;
 
 /** The edits of things in a closed container as rows of `history`: one a thing when it was made, one when it was undone
- *  or redone. The rest are in the public history. */
-export function ownRows(edits, me) {
+ *  or redone, each by who did it. The rest are in the public history. */
+export function ownRows(edits) {
   return edits.flatMap((e) => e.things.filter((t) => t.closed).flatMap((t) => {
-    const row = { node: t.id, thing: t.kind, parent: t.in ?? null, parentKind: t.in_kind, actor: me, actors: [me], by: 2, closed: true };
+    const row = { node: t.id, thing: t.kind, parent: t.in ?? null, parentKind: t.in_kind, actor: e.by, actors: [e.by], by: 2, closed: true };
     return [{ ...row, at: e.at, kind: t.did, did: t.did },
-      ...(e.turned !== undefined && e.state !== 'made' ? [{ ...row, at: e.turned, kind: e.state, did: `${e.state === 'undone' ? 'undid' : 'redid'}: ${t.did}` }] : [])];
+      ...(e.turned !== undefined && e.state !== 'made' ? [{ ...row, actor: e.turned_by, actors: [e.turned_by], at: e.turned, kind: e.state, did: `${e.state === 'undone' ? 'undid' : 'redid'}: ${t.did}` }] : [])];
   }));
 }
 

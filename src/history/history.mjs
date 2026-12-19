@@ -228,7 +228,7 @@ export async function history(ask, { get, rows = new Map(), names = new Map(), m
   const nameOf = (x) => (x === me ? 'me' : names.get(x) ?? rows.get(x)?.name ?? x);
   const nodes = by === 'place' ? under(rows, id) : new Set([id]);
   const [{ end, byDay }, edits] = await Promise.all([recordEnd(get, now), kept(ask.since ?? now - LOOK_BACK_MOST * DAY)]);
-  const own = ownRows(edits ?? [], me).filter((f) => nodes.has(f.node) || nodes.has(f.parent) || (by === 'soul' && id === me));
+  const own = ownRows(edits ?? []).filter((f) => nodes.has(f.node) || nodes.has(f.parent) || (by === 'soul' && f.actor === id));
   const last = [end, ...own.map((f) => f.at)].filter((at) => at !== null);
   const to = ask.until ?? (last.length ? Math.max(...last) : null);
   const mine = memoryLines(memory, { by, id, me, nameOf });
