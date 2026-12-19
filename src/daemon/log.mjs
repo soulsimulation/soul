@@ -6,6 +6,10 @@
 // renamed: the daemon's own output and error streams are open on it in append mode (`launch`, client.mjs), so a
 // crash trace still lands in `daemon.log`. Those streams also write to it, so the size is taken again every
 // RESTAT_EVERY appends.
+//
+// soulsimulation/soulsimulation#8723: in the daemon the lines are handed to a thread that appends them
+// (`appender.mjs`), so a slow disk never holds its beat; the repeat rule stays here, the cap goes with the lines
+// (`writeLogLines`, where they are written). Without an appender each line is written where it is logged.
 
 import { appendFileSync, copyFileSync, statSync, truncateSync } from 'node:fs';
 
@@ -23,28 +27,40 @@ function spanOf(ms) {
 export const olderOf = (file) => file.replace(/(\.log)?$/, '.1$1');
 
 /**
+ * Appends `text` (whole lines) to `file`, kept to `cap`: a line that would take it past the cap is first preceded by
+ * the file's content copied to the older file and the file emptied in place. `kept` holds each file's size as last
+ * known, taken again once RESTAT_EVERY lines have been appended since (the daemon's own streams write there too).
+ */
+export function writeLogLines(file, text, cap, kept) {
+  let k = kept.get(file);
+  if (!k || k.since >= RESTAT_EVERY) kept.set(file, k = { size: sizeOf(file), since: 0 });
+  let chunk = '';
+  for (const line of text.split(/(?<=\n)/)) {
+    const bytes = Buffer.byteLength(line);
+    if (k.size > 0 && k.size + bytes > cap) {
+      if (chunk) { appendFileSync(file, chunk, { mode: 0o600 }); chunk = ''; }
+      try { copyFileSync(file, olderOf(file)); } catch { /* the older file is a convenience */ }
+      try { truncateSync(file, 0); } catch { /* gone: the append makes it again */ }
+      k.size = 0;
+    }
+    chunk += line; k.size += bytes; k.since++;
+  }
+  if (chunk) appendFileSync(file, chunk, { mode: 0o600 });
+}
+
+/**
  * The writer of `file`: `log(line)` appends one timestamped line. A line equal (bar its `<n> ms`) to one of the two
  * written before, within REPEAT_SPAN of the first of them, is counted, not written; the run is closed by one line
- * `… the same, <n> times in <span>` when a different line comes, the span has passed, or `log.flush()`.
+ * `… the same, <n> times in <span>` when a different line comes, the span has passed, or `log.flush()`. With an
+ * `appender` (`appender.mjs`) the line is handed to it, written off the loop.
  */
-export function makeLog(file, { cap = LOG_CAP, now = Date.now } = {}) {
-  const older = olderOf(file);
-  let size = sizeOf(file), appends = 0;
+export function makeLog(file, { cap = LOG_CAP, now = Date.now, appender = null } = {}) {
+  const kept = new Map();
   // The run: the last one or two lines written (a drop is often two: `not signed in …` then `socket closed …`), each
   // {key, at}, and the lines since that were one of them, counted: {count, last}.
   let recent = [], count = 0, last = 0;
 
-  function append(text) {
-    if (++appends % RESTAT_EVERY === 0) size = sizeOf(file);
-    const bytes = Buffer.byteLength(text);
-    if (size > 0 && size + bytes > cap) {
-      try { copyFileSync(file, older); } catch { /* the older file is a convenience */ }
-      try { truncateSync(file, 0); } catch { /* gone: the append makes it again */ }
-      size = 0;
-    }
-    appendFileSync(file, text, { mode: 0o600 });
-    size += bytes;
-  }
+  const append = appender ? (text) => appender.append(file, 'log', cap, text) : (text) => writeLogLines(file, text, cap, kept);
   const stamped = (t, line) => append(`${new Date(t).toISOString()} ${line}\n`);
 
   function flush() {

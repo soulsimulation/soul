@@ -230,6 +230,7 @@ import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } fro
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { answerParts, holderOf, progressTimes, readableDetail } from './refusal.mjs';
 import { makeLog } from './log.mjs';
+import { makeAppender } from './appender.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
@@ -270,7 +271,10 @@ const rt = runtimeOf(home, soul);
 // Set by `stop` once its last write is done: nothing writes into the Soul's home after it, so `stop`'s answer means
 // the home can be removed at once (`souls retire`, a test's teardown). Every writer below checks it.
 let ended = false;
-const logLine = makeLog(rt.log); // capped, one older file, a repeated line counted (souls#6351)
+// soulsimulation/soulsimulation#8723: the log's and the trace's lines are appended by a thread of their own, so a slow
+// disk never holds the beat; an answer goes out once the lines logged before it are written (`answered` below).
+const appender = makeAppender();
+const logLine = makeLog(rt.log, { appender }); // capped, one older file, a repeated line counted (souls#6351)
 const log = (line) => ended || logLine(line);
 // soulsimulation/soulsimulation#8391: where the loop is held, by section (`status`'s `busy`).
 const busy = makeBusy({ log });
@@ -728,7 +732,7 @@ const SLOW_QUIET = 60_000;
 // A frame heard within this of a sync's start was on its way before an answer could be late, as on any link: it shows
 // the socket was alive when it asked, not that frames still arrive ahead of a late answer (`awaitAnswer`).
 const IN_FLIGHT = 1_000;
-const traceFile = openTrace(rt.dir);
+const traceFile = openTrace(rt.dir, { appender });
 const trace = { ...traceFile, write: (record) => ended || traceFile.write(record) };
 // A creator's recent commands, refused or not (`souls-god trace`): kept on disk beside the state, so a restart keeps them.
 const creatorTrace = seat.grant.actor === 'creator' ? openCreatorTrace(rt.dir) : null;
@@ -3025,7 +3029,7 @@ async function answer(req, conn = null) {
       return { ok: true, real, worldUs: worldNow(clock, real * 1000), clock, body: [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id ?? null };
     }
     case 'read': return { ok: true, events: events.splice(0) };
-    case 'stats': return stats(trace.read(), { transcript: transcriptOf(home) });
+    case 'stats': await appender.flushed(); return stats(trace.read(), { transcript: transcriptOf(home) });
     // soulsimulation/soulsimulation#8391: answered once written, as `rule` lists them from daemon.json
     case 'reflex': { const out = reflexes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
     case 'wake': { const out = wakes.op(req, Date.now()), written = saveWakes(); if (req.do !== 'list') await written; return out; }
@@ -3287,7 +3291,12 @@ const server = createServer((c) => {
           if (op !== 'stats' && !check && !polled) { trace.write({ k: 'cmd', op, bytes: Buffer.byteLength(said), ms, ...(asked?.part === true ? { part: true } : {}), ...(code ? { code } : {}) }); seenCommand(op, asked, said, ms, code); }
           if (creatorTrace && asked && !UNTRACED.has(asked.op)) creatorTrace.add(rowOf(asked, out));
           if (op === 'stop') stop(c, said, asked?.quit === true);
-          else if (!c.destroyed) c.write(said);
+          else {
+            // soulsimulation/soulsimulation#8723: once the lines logged and traced before it are written, so a reader of
+            // daemon.log or trace.jsonl after an answer finds them. The loop is free meanwhile; only this answer waits.
+            const written = appender.flushed();
+            if (written) written.then(() => { if (!c.destroyed) c.write(said); }); else if (!c.destroyed) c.write(said);
+          }
         });
     }
   });
@@ -3716,6 +3725,7 @@ function stop(c, said, quit = false) {
     copySaver?.stop(); // K07: what the copy took since its last save
     try { saveDone({ tries: saver.stopSync(stateJson()), error: null }); } catch (e) { saveDone({ tries: 0, error: { code: e.code, message: e.message, tries: e.tries } }); }
     releaseLock();
+    appender.stopSync(); // #8723: what the log and trace still hold, written before the answer, in order
     ended = true;
   }
   if (!c || c.destroyed) process.exit(0);
