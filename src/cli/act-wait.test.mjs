@@ -1,7 +1,8 @@
 // soulsimulation/soulsimulation#8261: what an act's answer says of its length (`actEnd`, act-wait.mjs), with no world.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { actEnd } from './act-wait.mjs';
+import { actEnd, putNear } from './act-wait.mjs';
+import { requestOf } from './request.mjs';
 
 // A short sit was answered "about 1800 s left": the world's 30-minute limit read as
 // its length, so an agent told it sat for half an hour saw it stand after seconds. The answer gives the length the act
@@ -210,4 +211,101 @@ test('#8396 a second timeout looking for moves or a crew keeps the confirmed out
   assert.equal(offer.crew, null);
   assert.match(offer.note, /carry list/);
   await assert.rejects(newCrew(async () => { throw new Error('different'); }, []), /different/);
+});
+
+test('soulsimulation#8826: a set-down --wait past the reach walks to what it named once and puts it down once; refused again, the world\'s words', async () => {
+  const asked = requestOf(['set-down', 'ab-5', 'next_to', 'ab-7', '--wait']), { req } = asked;
+  assert.deepEqual([asked.wait, requestOf(['set-down', 'ab-5', 'next_to', 'ab-7']).wait], [true, undefined], 'waited for when asked');
+  const hint = { act: 'walk:ab-7', name: 'walk', checked: 'unknown', then: 'set-down ab-5 next_to ab-7' }, words = '1900 mm to where it would be put down, reach 1500 mm; next: stand at (1000, 2000) mm, then ask again';
+  const far = [{ answer: 'refused', reason: 'out-of-reach', detail: words }, { try: hint }], done = [{ answer: 'receipt' }, {}];
+  const world = (...ends) => {
+    const sent = [], ask = async (r) => {
+      if (r.op === 'act' || r.op === 'set-down') { sent.push(r.op === 'act' ? r.acts.join(' ') : `${r.op} ${r.this} ${r.word} ${r.anchor}`); return { ok: true, sequence: sent.length, sent: true }; }
+      const [answer, extra] = ends[r.sequence - 1];
+      return { ok: true, receipt: { sequence: r.sequence, answers: [answer], ...(r.quiet ? {} : extra) } };
+    };
+    return { sent, ask };
+  };
+  const end = (ask, s, o) => actEnd(ask, s, { ...o, sleep: async () => {} });
+  const put = async (w) => putNear(w.ask, req, await end(w.ask, await w.ask(req)), { end });
+  const PUT = 'set-down ab-5 next_to ab-7';
+  const near = world(far, done, done), out = await put(near);
+  assert.deepEqual(near.sent, [PUT, 'walk:ab-7', PUT]);
+  assert.deepEqual([out.ok, out.phase, out.walked], [true, 'done', { to: 'ab-7', sequence: 2 }]);
+  const still = world(far, done, far), no = await put(still);
+  assert.equal(still.sent.length, 3, 'one walk, one put, no more');
+  assert.deepEqual([no.ok, no.code, no.detail, no.try, no.receipt.try], [false, 'out-of-reach', words, undefined, undefined], 'the same walk is not offered again');
+  const stuck = world(far, [{ answer: 'refused', reason: 'goal-unreachable' }, {}]), held = await put(stuck);
+  assert.equal(stuck.sent.length, 2, 'nothing put down from where the walk failed');
+  assert.deepEqual([held.ok, held.code, held.walked], [false, 'out-of-reach', { to: 'ab-7', sequence: 2, arrived: false, reason: 'goal-unreachable' }]);
+  // Put down at once (an older world, or near enough), or refused for another reason: nothing more is sent.
+  for (const first of [done, [{ answer: 'refused', reason: 'setdown.no-room' }, {}]]) { const w = world(first); await put(w); assert.deepEqual(w.sent, [PUT]); }
+});
+
+// A daemon for the two below: each act or put gets the next sequence, a key it knows gets its first answer and sends
+// nothing (intents.mjs `keyed`), and the world answers by where the body is: put down only near, held while seated.
+function near8826({ seated = false, sees = true, aboard = false } = {}) {
+  const hint = { act: 'eden:rise', name: 'rise', checked: 'unknown', then: 'ab-7', from: 'the oak bench' };
+  const w = { sent: [], near: false, down: 0, seated }, ends = new Map(), kept = new Map();
+  const act = (r) => {
+    if (r.op === 'set-down') {
+      if (w.near) { w.down++; return [{ answer: 'receipt' }]; }
+      return [{ answer: 'refused', reason: 'out-of-reach' }, { act: 'walk:ab-7', name: 'walk', checked: 'unknown', then: 'set-down ab-5 next_to ab-7' }];
+    }
+    if (r.acts[0] === 'eden:rise') { if (aboard) return [{ answer: 'refused', reason: 'boarding-frame-away' }]; w.seated = false; return [{ answer: 'receipt' }]; }
+    if (w.seated) return [{ answer: 'refused', reason: 'resource-held' }, hint];
+    w.near = true;
+    return [{ answer: 'receipt' }];
+  };
+  w.ask = async ({ key, ...r }) => {
+    if (r.op === 'receipt') { const [answer, hinted] = ends.get(r.sequence); return { ok: true, receipt: { sequence: r.sequence, answers: [answer], ...(hinted && !r.quiet ? { try: hinted } : {}) } }; }
+    const k = key === undefined ? null : `${r.op} ${key}`;
+    if (k) assert.match(key, /^[\x21-\x7e]{1,100}$/, 'a key the daemon takes');
+    if (k && kept.has(k)) return { ...kept.get(k), sent: false, repeat: true };
+    if (r.op === 'act' && r.rise && w.seated && sees) return { ok: false, code: 'rise-first', sent: false, try: hint };
+    w.sent.push(r.op === 'act' ? r.acts[0] : r.op);
+    ends.set(w.sent.length, act(r));
+    const first = { ok: true, sequence: w.sent.length, sent: true };
+    if (k) kept.set(k, first);
+    return first;
+  };
+  const end = (ask, s, o) => actEnd(ask, s, { ...o, sleep: async () => {} });
+  w.put = async (...more) => { const { req } = requestOf(['set-down', 'ab-5', 'next_to', 'ab-7', '--wait', ...more]); return putNear(w.ask, req, await end(w.ask, await w.ask(req)), { end }); };
+  return w;
+}
+
+test('soulsimulation#8826: a set-down --wait with a --key puts down once from afar, and the same command again puts nothing more', async () => {
+  for (const key of ['k1', 'k'.repeat(100)]) {
+    const w = near8826(), out = await w.put('--key', key);
+    assert.deepEqual([w.sent, w.down, out.ok, out.phase, out.sequence], [['set-down', 'walk:ab-7', 'set-down'], 1, true, 'done', 3]);
+    const again = await w.put('--key', key);
+    assert.deepEqual([w.sent.length, w.down, again.ok, again.phase, again.sequence, again.repeat], [3, 1, true, 'done', 3, true], 'nothing sent again: the first answer');
+    // Also from where the first refusal would be given again, and another key is another command.
+    w.near = false;
+    await w.put('--key', key);
+    assert.equal(w.sent.length, 3);
+    await w.put('--key', `${key.slice(0, 99)}x`);
+    assert.deepEqual([w.sent.length, w.down], [6, 2]);
+  }
+  // Seated, its walk refused by the world or not sent: still once each, and nothing on the same command again.
+  for (const sees of [true, false]) {
+    const w = near8826({ seated: true, sees }), out = await w.put('--key', 'k1'), sent = w.sent.length;
+    assert.deepEqual([out.phase, w.down], ['done', 1], JSON.stringify(out));
+    const again = await w.put('--key', 'k1');
+    assert.deepEqual([w.sent.length, w.down, again.phase], [sent, 1, 'done']);
+  }
+});
+
+test('soulsimulation#8826: seated, a set-down --wait past the reach rises for its walk, once, and says rose', async () => {
+  const PUT = ['eden:rise', 'walk:ab-7', 'set-down'];
+  // The daemon's own check holds the walk back; or its copy does not show the seat, and the world refuses it.
+  for (const [sees, sent] of [[true, ['set-down', ...PUT]], [false, ['set-down', 'walk:ab-7', ...PUT]]]) {
+    const w = near8826({ seated: true, sees }), out = await w.put(), n = sent.length;
+    assert.deepEqual(w.sent, sent);
+    assert.deepEqual([out.ok, out.phase, w.down, out.rose, out.walked], [true, 'done', 1, { from: 'the oak bench', sequence: n - 2 }, { to: 'ab-7', sequence: n - 1 }]);
+  }
+  // It cannot rise (aboard, away from the stop): nothing is put down, and no walk is claimed.
+  const w = near8826({ seated: true, aboard: true }), out = await w.put();
+  assert.deepEqual(w.sent, ['set-down', 'eden:rise']);
+  assert.deepEqual([out.ok, out.code, out.rose, out.walked], [false, 'out-of-reach', undefined, { to: 'ab-7', arrived: false, reason: 'boarding-frame-away' }]);
 });

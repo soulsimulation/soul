@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, amountTry, answerParts, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, readableDetail, selectedTry } from './refusal.mjs';
+import { activityTry, amountTry, answerParts, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, putTry, readableDetail, selectedTry } from './refusal.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { KIT } from '../../tools/kit.mjs';
 
@@ -280,6 +280,25 @@ test('soulsimulation#8631: an amount refused tries only the way the world names,
   // words naming no way (a world before soulsimulation#8536): no try, never another offer that may be refused the same way
   assert.equal(amountTry(r('release', 'no_room', 'no room: node Angling pool, field fish, room 0, amount 1'), offers), null);
   assert.equal(amountTry(r('release', 'not_held', 'x'), offers), undefined, 'another refusal is not this one');
+});
+
+test('soulsimulation#8826: a set-down past the reach offers the walk to what it named, then the same set-down, from the reason alone', () => {
+  const lamp = `cd${'00'.repeat(15)}-5`, refused = (reason, detail, { word, anchor } = { word: 'next_to', anchor: basket.id }) => ({ verbs: ['hands:set-down'], target: lamp, command: ['set-down', lamp, word, anchor].filter(Boolean).join(' '), answers: [{ answer: 'refused', reason, detail }] });
+  const offered = putTry(refused('out-of-reach', '14257 mm to where it would be put down, reach 1500 mm; next: stand at (-38977, 31444) mm, then ask again'));
+  assert.deepEqual([offered.act, offered.then], [`walk:${basket.id}`, `set-down ${lamp} next_to ${basket.id}`]);
+  // The words are for reading: the same offer with no spot named, and with none at all.
+  assert.deepEqual(putTry(refused('out-of-reach', '9000 mm to where it would be put down, reach 2520 mm; next: walk nearer to that place, then ask again')), offered);
+  assert.deepEqual(putTry(refused('out-of-reach')), offered);
+  // A place drawn as an area: in its middle, so the walk is there; beside it, or in a thing, to what it named.
+  const middle = (id) => (id === ground.id ? [35, -10.25] : null), area = (word, anchor = ground.id) => putTry(refused('out-of-reach', '', { word, anchor }), { middle });
+  assert.deepEqual(['in', 'middle', 'next_to'].map((w) => area(w).act), ['walk:35,-10.25', 'walk:35,-10.25', `walk:${ground.id}`]);
+  assert.deepEqual([area('in').then, area('in', basket.id).act], [`set-down ${lamp} in ${ground.id}`, `walk:${basket.id}`]);
+  assert.equal(putTry(refused('out-of-reach', '', { word: 'here', anchor: undefined })), null, 'nothing named to walk to');
+  // On another storey, a point in the plan would end on this one: no walk is offered; beside it, the walk names the place.
+  const upstairs = (word) => putTry(refused('out-of-reach', '', { word, anchor: ground.id }), { middle: () => false });
+  assert.deepEqual([upstairs('in'), upstairs('middle'), upstairs('next_to').act], [null, null, `walk:${ground.id}`]);
+  assert.equal(putTry(refused('setdown.no-room')), undefined, 'another refusal');
+  assert.equal(putTry({ verbs: ['eden:post'], target: lamp, answers: [{ answer: 'refused', reason: 'out-of-reach' }] }), undefined, 'a form\'s own, no set-down');
 });
 
 // soulsimulation#8796: the rehearsal's refusal named Kofi as `54:0`: Hana's Soul id began with 54 too.
