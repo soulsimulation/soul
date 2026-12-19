@@ -3,15 +3,17 @@
 // for itself, and can neither touch the owner's entry nor make its own the owner's. The client's own commands, on a made-up home.
 
 import { strict as assert } from 'node:assert';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { requestOf } from '../cli/request.mjs';
 import { ruleLocal } from '../cli/rule.mjs';
 import { automationOf } from '../home/dashboard-data.mjs';
+import { atSocket, runtimeOf } from '../home/home.mjs';
 import { feederFor } from '../memory/feeder.mjs';
 import { digestOf, memoryOf, searchIn, soulDirOf } from '../memory/memory.mjs';
 import { turnOf } from '../wake/turn.mjs';
@@ -109,4 +111,24 @@ test('the owner\'s plans keep their place however many the Soul makes', (t) => {
   for (let k = 0; k < 14; k++) h.away('add', 'every day 08:00', 'wake', `own plan ${k}`);
   h.owner('add', 'every day 09:00', 'wake', 'water the garden');
   assert.match(h.brief(), /^Owner's plan: "s15 · every day 09:00 · wake water the garden/m);
+});
+
+test('an entry added while an older client still runs is said not to run yet, with the next step', async (t) => {
+  for (const [client, more] of [['older', {}], ['current', { scheduleMakers: true }]]) {
+    const h = made(t), rt = runtimeOf(h.home, SOUL), asked = [];
+    const server = createServer((c) => { let buf = ''; c.on('data', (d) => { buf += d; if (!buf.includes('\n')) return; asked.push(JSON.parse(buf).op); c.end(`${JSON.stringify({ ok: true, soul: SOUL, pid: 1, connected: true, ...more })}\n`); }); });
+    mkdirSync(dirname(rt.state), { recursive: true });
+    await new Promise((ok) => atSocket(rt.socket, (p) => server.listen(p, ok)));
+    t.after(() => server.close());
+    const run = (...args) => new Promise((ok) => execFile(process.execPath, [CLI, ...args, '--soul', SOUL], { env: { PATH: process.env.PATH, HOME: dirname(h.home), SOULS_HOME: h.home, BRAIN_MODE: 'fake' } }, (_e, out) => ok(JSON.parse(out))));
+    for (const [args, plain] of [[['rule', 'add', 'every day 08:00', 'wake', 'rest'], /it wakes you/], [['schedule', 'add', 'every day 09:00', 'wake', 'rest'], /it wakes you/], [['routine', 'add', 'round', 'every day 10:00', 'act wave'], /your client starts it/]]) {
+      const a = await run(...args), where = `${client}, ${args[0]}: ${JSON.stringify(a)}`;
+      assert.ok(a.ok && a.added, where);
+      if (client === 'current') { assert.match(a.then, plain, where); assert.equal(a.running, undefined, where); continue; }
+      assert.deepEqual([a.running, a.then.startsWith('run `quit`, then `status`'), plain.test(a.then)], ['older-client', true, false], where);
+      assert.match(a.say, /^Kept, but it does not run yet/, where);
+    }
+    assert.equal(readSchedule(h.file).entries.length, 3, 'each is kept either way');
+    assert.ok(asked.length >= 3 && asked.every((op) => op === 'status'), asked.join());
+  }
 });

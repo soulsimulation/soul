@@ -31,6 +31,13 @@ const OWN_FILES = new Set(["self.md", "goals.md", "schedule.md"]), OWN_SECTION =
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,159}$/, TRAVELLER = /^[a-z0-9][a-z0-9-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
 const sha = (v) => createHash("sha256").update(typeof v === "string" ? v : JSON.stringify(v)).digest("hex");
 const clip = (v, max) => { const t = String(v ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t; };
+/** Words kept whole or not at all: a promise or the owner's correction cut to fit would read as if all of it was kept (#8730). */
+const WORDS_MAX = 300;
+function whole(v, what) {
+  const t = clip(v, Infinity), next = what === "promise" ? "two promises" : "two corrections (the brief shows the newest one, digest and memory both)";
+  if (t.length > WORDS_MAX) throw Object.assign(new Error(`That ${what} is ${t.length} characters, and one holds ${WORDS_MAX}: nothing was kept. Shorten it, or split it into ${next}.`), { code: "words-too-long", length: t.length, limit: WORDS_MAX });
+  return t;
+}
 const safeId = (v) => typeof v === "string" && SAFE_ID.test(v);
 const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
 const rows = (v, max) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object").slice(0, max) : []);
@@ -333,7 +340,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
     /** A promise, to or from someone this Soul knows. `by` is me or them. `replaces`: the id of the open promise this one is made in place of, which
      *  only the Soul can say (soulsimulation/soulsimulation#8730): taken for the same person and the same side, never guessed from the words. */
     promise(target, what, by = "me", { replaces = null } = {}) {
-      const at = now(), when = clockAt({ real: at, tick: null, time: null });
+      const at = now(), when = clockAt({ real: at, tick: null, time: null }), words = whole(what, "promise");
       return withRecords((r) => {
         const row = people.find(target);
         if (!row) throw new Error(`I have no record of ${target}.`);
@@ -344,7 +351,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
           if (!isOpen(old)) throw new Error(`${replaces} is not open: ${endOf(old)}.`);
         }
         const id = `promise:${sha([row.key, what, at]).slice(0, 16)}`;
-        r.fold({ id, at, world, when, type: "commitment", personId: row.id, of: row.key, by, what: clip(what, 300), ...(replaces !== null ? { replaces } : {}), seen: seenOf([[row.id, row.name]]) });
+        r.fold({ id, at, world, when, type: "commitment", personId: row.id, of: row.key, by, what: words, ...(replaces !== null ? { replaces } : {}), seen: seenOf([[row.id, row.name]]) });
         return { promised: id, with: row.name, key: row.key, by, ...(replaces !== null ? { replaces } : {}) };
       });
     },
@@ -367,7 +374,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
      *  and the day view show the correction beside what it corrects. A ref that names no record is refused.
      *  `closes` (soulsimulation/soulsimulation#8730): the owner says the promise `ref` names is over. Without it a corrected promise is still owed. */
     correct(ref, note, { closes = false } = {}) {
-      const at = now(), when = clockAt({ real: at, tick: null, time: null }), words = clip(note, 300);
+      const at = now(), when = clockAt({ real: at, tick: null, time: null }), words = whole(note, "correction");
       if (typeof ref !== "string" || !ref || !words) throw new Error("A correction names a record and says what is right.");
       return withRecords((r) => {
         const found = sourceOf(readLog(soulDir), ref);

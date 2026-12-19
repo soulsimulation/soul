@@ -133,7 +133,8 @@ export function digest(records, { since = null, until }) {
     ...open.map((c) => ({ text: `keep my promise to ${called(c, c.personId)} (${quoted(c.what, Infinity, { words: OWED_WORDS })}, promised ${c.at.slice(0, 10)})`, ref: c.id }))];
   const shown = next.slice(0, NAMES), more = next.length - shown.length;
   // What the owner corrected has a line of its own, so the correction under it is plainly of that one.
-  const { out, idsOf } = correctionsOf(records), fixed = (n) => idsOf([n.ref]).some((id) => out.has(id)), rest = shown.filter((n) => !fixed(n));
+  // One that came down from a replaced promise is said where it still binds, under the open one: once that is kept, the old line has it.
+  const { out, idsOf } = correctionsOf(records, { stands: (p) => isOpen(promises.get(p.id) ?? p) }), fixed = (n) => idsOf([n.ref]).some((id) => out.has(id)), rest = shown.filter((n) => !fixed(n));
   const say = (items, left = 0) => ({ text: `Next: ${items.map((n) => n.text).join("; ")}${left ? `; and ${left} more` : ""}.`, refs: items.map((n) => n.ref), source: "own" });
   const nextLines = [...(rest.length ? [say(rest, more)] : []), ...shown.filter(fixed).map((n, i) => say([n], rest.length || i ? 0 : more))], display = [...lines, ...nextLines];
   corrected(out, idsOf, display);
@@ -147,13 +148,21 @@ export function digest(records, { since = null, until }) {
 }
 
 /** The owner's corrections by the id of each record they name (by any of its names), oldest first: what a reader puts
- *  beside a line made from that record. */
-export function correctionsOf(records) {
+ *  beside a line made from that record. Those of a replaced promise stand under the one that replaced it as well, through any
+ *  number of replacements, until the owner corrects that one by its own id: a Soul's new promise never takes them away (#8730).
+ *  `stands(promise)`: where a reader wants them so; they pass through the others all the same. */
+export function correctionsOf(records, { stands = () => true } = {}) {
   const byName = new Map(), out = new Map();
   for (const r of records) for (const n of namesOf(r)) (byName.get(n) ?? byName.set(n, new Set()).get(n)).add(r.value.id);
   for (const { value: c } of records) {
     if (c.type !== "correction") continue;
     for (const id of new Set(c.corrects.flatMap((ref) => [...(byName.get(ref) ?? [])]))) (out.get(id) ?? out.set(id, []).get(id)).push({ note: flat(c.note), ref: c.id, of: c.corrects, at: c.at, ...(c.closes ? { closes: true } : {}) });
+  }
+  const named = new Set(records.flatMap(({ value: c }) => (c.type === "correction" ? c.corrects : [])));
+  const under = new Map(out);
+  for (const p of promisesOf(records).values()) if (p.from && under.has(p.from) && !named.has(p.id)) {   // in the log's order, so the one before has its own by now
+    under.set(p.id, [...new Map([...under.get(p.from), ...(out.get(p.id) ?? [])].map((c) => [c.ref, c])).values()].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)));
+    if (stands(p)) out.set(p.id, under.get(p.id));
   }
   return { out, idsOf: (refs) => [...new Set(refs.flatMap((ref) => [...(byName.get(ref) ?? [])]))] };
 }

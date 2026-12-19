@@ -201,14 +201,22 @@ function repeatedNotes(memory) {
   return [...seen].slice(0, LINES_MAX);
 }
 
-/** The self lines not yet in SOUL.md, as a diff the owner can apply or ignore: new lines at the end, so pinned lines are never in it. */
+/** The self lines not yet in SOUL.md, as a diff the owner can apply or ignore. They go at the end, or above `## Pinned` where the
+ *  end is inside that section: what stands there is the owner's word (memory.mjs reads it so), and no line of the Soul's may come to
+ *  be it (#8730). For the same reason a line of its own is never a heading. */
 function proposeSoul(soulDir, memory) {
   const soulFile = join(soulDir, "SOUL.md"), soul = existsSync(soulFile) ? readFileSync(soulFile, "utf8") : "";
-  let self = []; try { self = readFileSync(join(memory, "self.md"), "utf8").split("\n").map((l) => l.replace(/\\(.)/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").trim()).filter(Boolean); } catch { /* none */ }
+  let self = []; try { self = readFileSync(join(memory, "self.md"), "utf8").split("\n").map((l) => l.replace(/\\(.)/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/^[#\s]+/, "").trim()).filter(Boolean); } catch { /* none */ }
   const added = self.filter((l) => !soul.includes(l)).slice(0, 8), lines = soul.replace(/\n$/, "").split("\n"), n = soul ? lines.length : 0;
   if (!added.length) return "";
-  const last = lines.at(-1), hunk = !n ? `@@ -0,0 +1,${added.length} @@\n` : soul.endsWith("\n") ? `@@ -${n},1 +${n},${added.length + 1} @@\n ${last}\n` : `@@ -${n},1 +${n},${added.length + 1} @@\n-${last}\n\\ No newline at end of file\n+${last}\n`;
-  return `--- a/SOUL.md\n+++ b/SOUL.md\n${hunk}${added.map((l) => `+${l}`).join("\n")}\n`;
+  // The heading the end stands under, then up past every Pinned one: -1 is the file's start, before any heading.
+  const heads = lines.flatMap((l, i) => (n && /^#{1,2} /.test(l) ? [i] : [])), pinned = (i) => /^## Pinned\b/.test(lines[i]);
+  let at = n; while (heads.length && pinned(heads.at(-1))) at = heads.pop();
+  const put = at < n ? [...added, ""] : added, from = Math.max(0, at - 3), to = Math.min(n, at + 3), old = to - from;
+  // A last line with no newline at its end is said to have none; where lines follow it, it is written again with one.
+  const line = (i) => (i === n - 1 && !soul.endsWith("\n") ? (at < n ? ` ${lines[i]}\n\\ No newline at end of file\n` : `-${lines[i]}\n\\ No newline at end of file\n+${lines[i]}\n`) : ` ${lines[i]}\n`);
+  const said = (a, b) => lines.slice(a, b).map((_, k) => line(a + k)).join("");
+  return `--- a/SOUL.md\n+++ b/SOUL.md\n@@ -${old ? from + 1 : 0},${old} +${from + 1},${old + put.length} @@\n${said(from, at)}${put.map((l) => `+${l}`).join("\n")}\n${said(at, to)}`;
 }
 
 function writeMemoryMd(soulDir, { lines, taken, notes }) {

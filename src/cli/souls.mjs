@@ -817,6 +817,18 @@ async function hereAnswer(home, { soul, name }, req) {
     say: `${who} already lives here; nothing new was asked. ${running ? 'Its client runs on this computer.' : `Its client did not start: \`${sameCommand(req)}\` tries again.`}` }) };
 }
 
+/**
+ * soulsimulation/soulsimulation#8730: after an entry is added, the Soul's running client reads the schedule again. `then` is what to
+ * say of it, unless that client is an older one, still running since before an upgrade: it skips an entry that says who made it, so
+ * the answer says that and what to do, never that the entry will run.
+ */
+async function runsIt(home, soul, then) {
+  const s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => null);
+  if (s?.ok !== true || s.scheduleMakers === true) return { then };
+  return { then: 'run `quit`, then `status`: that starts the installed client, and this entry runs from then on', running: 'older-client',
+    say: 'Kept, but it does not run yet: this Soul\'s client is still running as an older version, which cannot read this entry.' };
+}
+
 async function schedule(home, named, { sub, args, until, missed }, env) {
   const souls = soulsWithTokens(home);
   const soul = chooseSoul(home, named, souls);
@@ -824,8 +836,7 @@ async function schedule(home, named, { sub, args, until, missed }, env) {
   if (sub === 'add') {
     const [when, ...does] = scheduleAddArgs(args);
     const e = addEntry(file, { when, does: does[0] === 'wake' ? `wake ${does.slice(1).join(' ')}` : `act ${does.join(' ')}`, until, missed, by: addingAs(env) }, Date.now());
-    await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
-    return { ok: true, soul, added: shown(e), then: e.wake ? 'end your turn: it wakes you then, within your budget' : 'end your turn: your daemon sends it then, with no turn of yours' };
+    return { ok: true, soul, added: shown(e), ...await runsIt(home, soul, e.wake ? 'end your turn: it wakes you then, within your budget' : 'end your turn: your daemon sends it then, with no turn of yours') };
   }
   if (sub === 'remove') return { ok: true, soul, removed: shown(removeEntry(file, args[0], { as: addingAs(env) })) };
   if (sub !== 'list') throw Object.assign(new Error('schedule add "<when>" <do> | schedule add --item <calendar id> <do> | schedule add "every <mon..sun> HH:MM" <do> | schedule list | schedule remove <id>'), { code: 'schedule-unknown' });
@@ -838,8 +849,7 @@ async function schedule(home, named, { sub, args, until, missed }, env) {
 async function rule(home, named, asked, env) {
   const soul = chooseSoul(home, named, soulsWithTokens(home));
   const answer = ruleLocal(asked, { soulDir: soulDirOf(home, soul), stateFile: runtimeOf(home, soul).state, env });
-  if (asked.do === 'add') await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
-  return { ok: true, soul, ...answer };
+  return { ok: true, soul, ...answer, ...(asked.do === 'add' ? await runsIt(home, soul, answer.then) : {}) };
 }
 
 const ROUTINE_USAGE = 'routine add <name> "<when>" \'<step>\' ... [--tell-end] | routine add <name> --item <calendar id> \'<step>\' ... | routine | routine remove <name>';
@@ -856,8 +866,7 @@ async function routine(home, named, { sub, args, tellEnd, until, missed }, env) 
     if (!name || when === undefined || !steps.length) throw Object.assign(new Error(ROUTINE_USAGE), { code: 'routine-usage' });
     newPlan(steps, Date.now()); // each step read now, so a wrong one is refused here by name, not at its first run
     const e = addEntry(file, { when, does: `plan ${JSON.stringify(steps)}`, until, missed, name, tellEnd, by: addingAs(env) }, Date.now());
-    await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => {});
-    return { ok: true, soul, added: shown(e), then: `end your turn: your client starts it ${e.interval || e.every ? 'each time' : 'then'}, with no turn of yours; you are woken if a step is refused${tellEnd ? ' and at its end' : ''}` };
+    return { ok: true, soul, added: shown(e), ...await runsIt(home, soul, `end your turn: your client starts it ${e.interval || e.every ? 'each time' : 'then'}, with no turn of yours; you are woken if a step is refused${tellEnd ? ' and at its end' : ''}`) };
   }
   if (sub === 'remove') {
     const e = readSchedule(file).entries.find((x) => x.name === args[0] && x.plan);

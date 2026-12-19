@@ -2595,6 +2595,7 @@ async function answer(req, conn = null) {
         // the library's WASM memory (it only grows), so a step in resident memory can be placed.
         heapTotalBytes: heapTotal, externalBytes: external, buffersBytes: arrayBuffers, wasmBytes: wasmOf?.memory?.buffer?.byteLength ?? null,
         upMs: Date.now() - since, now: state.now ?? null, daemonClient: CLIENT, lastCommand: lastAsked,
+        scheduleMakers: true, // soulsimulation/soulsimulation#8730: this process reads an entry that says who made it; an older one's answer lacks this
         going: going.length, // #6436: this Soul's acts still going; the client installs itself only while every Soul has none
         beatLateMs: Math.max(beatLate.worst, beatLate.last),
         busy: { ...busy.snapshot(), saver: saver.snapshot() },

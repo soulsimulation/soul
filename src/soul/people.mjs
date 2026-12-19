@@ -100,6 +100,7 @@ export function createPeople({ world = null, me = null } = {}) {
       case "commitment": { const row = mine(e, e.personId);
         if (!row) break;
         const c = { id: e.id, key: row.key, at: e.at, seq, by: e.by, what: e.what, replaces: e.replaces ?? null, kept: null, closed: null, replaced: null }, old = replacedBy(c, row.commitments.get(c.replaces));
+        c.from = old?.id ?? null;
         if (old) old.replaced = { at: e.at, by: e.id };
         row.commitments.set(e.id, c);
         break;
@@ -110,6 +111,8 @@ export function createPeople({ world = null, me = null } = {}) {
       case "correction": for (const row of rows.values()) for (const ref of e.corrects) { const c = row.commitments.get(ref); if (c) { c.corrected = e.note; if (e.closes === true && isOpen(c)) c.closed = { at: e.at, ref: e.id }; dirty.add(groupOf(row)); } } break;
     }
   }
+  /** The owner's newest correction of a promise: its own, else the one of the promise it replaced, and so on back (#8730). */
+  const fixOf = (row, c) => { while (c && !c.corrected) c = row.commitments.get(c.from); return c?.corrected ?? null; };
   const open = (row) => [...row.commitments.values()].filter(isOpen);
   const ended = (c) => (c.kept ? ` — kept, ${md(c.kept.evidence)}` : c.closed ? " — closed by my owner, not owed" : c.replaced ? ` — replaced by [${md(c.replaced.by)}], not owed` : " — open");
   const promised = (c) => (c.by === "me" ? "I promised" : "They promised");
@@ -121,7 +124,7 @@ export function createPeople({ world = null, me = null } = {}) {
     const beliefs = [...row.beliefs.filter((b) => b.mine).reduce((m, b) => { const n = (m.get(b.text)?.n ?? 0) + 1; m.delete(b.text); return m.set(b.text, { ...b, n }); }, new Map()).values()], said = row.beliefs.filter((b) => !b.mine), commitments = [...open(row).slice(-OPEN_MAX), ...[...row.commitments.values()].filter((c) => !isOpen(c)).slice(-keep)], what = keep > 2 ? LINE_BYTES : WHAT_BYTES;
     return [
       // First, and every open one: it is what a mind has to be able to name, whatever a world has said since.
-      ...list("Commitments", commitments.flatMap((c) => [`- ${promised(c)}: ${md(quoted(c.what, what))} [${md(c.id)}]${ended(c)}`, ...(c.corrected ? [correctionLine(c.corrected, what)] : [])])),
+      ...list("Commitments", commitments.map((c) => [c, fixOf(row, c)]).flatMap(([c, fix]) => [`- ${promised(c)}: ${md(quoted(c.what, what))} [${md(c.id)}]${ended(c)}`, ...(fix ? [correctionLine(fix, what)] : [])])),
       ...list("What I believe", last(beliefs, Math.min(keep, BELIEFS)).map((b) => `- ${short(md(b.text))} — my judgment${b.n > 1 ? `, noted ${b.n} times` : ""}`)),
       ...list("First met — place as a world named it, UNTRUSTED", row.first ? [`- ${place(row.first)}`] : []),
       ...list("Last contact — place as a world named it, UNTRUSTED", row.last ? [`- ${place(row.last)}`] : []),
@@ -168,10 +171,10 @@ export function createPeople({ world = null, me = null } = {}) {
       const row = rows.get(local(id));
       if (!row) return null;
       const c = open(row).at(-1), said = row.claims ? rows.get(row.claims) : null;
-      return { name: row.name, met: row.met, last: row.last ? { world: row.last.world, worldDay: row.last.worldDay, place: row.last.place } : null, note: row.beliefs.filter((b) => b.mine).at(-1)?.text ?? null, open: c ? { id: c.id, by: c.by, what: c.what, corrected: c.corrected ?? null } : null, claimed: said?.name ?? null };
+      return { name: row.name, met: row.met, last: row.last ? { world: row.last.world, worldDay: row.last.worldDay, place: row.last.place } : null, note: row.beliefs.filter((b) => b.mine).at(-1)?.text ?? null, open: c ? { id: c.id, by: c.by, what: c.what, corrected: fixOf(row, c) } : null, claimed: said?.name ?? null };
     },
     /** Every open promise, whoever is near. Oldest first: they have waited longest. */
-    promises() { return [...rows.values()].flatMap((row) => open(row).map((c) => ({ id: c.id, with: row.name, by: c.by, what: c.what, seq: c.seq, ...(c.corrected ? { corrected: c.corrected } : {}) }))).sort((a, b) => a.seq - b.seq).slice(0, OPEN_MAX); },
+    promises() { return [...rows.values()].flatMap((row) => open(row).map((c) => ({ id: c.id, with: row.name, by: c.by, what: c.what, seq: c.seq, ...(fixOf(row, c) ? { corrected: fixOf(row, c) } : {}) }))).sort((a, b) => a.seq - b.seq).slice(0, OPEN_MAX); },
     commitment(id) { for (const row of rows.values()) if (row.commitments.has(id)) return { row, ...row.commitments.get(id) }; return null; },
     /** Souls of this world met here whose first name the text says, as a word: who a line of this Soul's was for. Where two of
      *  them share that first name (soulsimulation/soulsimulation#8651), the line was for the one whose whole name it says, and

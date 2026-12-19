@@ -3,6 +3,7 @@
 // outlive consolidation word for word, and the owner's label is given only where the log holds the owner's record.
 
 import { strict as assert } from "node:assert";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -175,4 +176,82 @@ test("read from the log alone, only a record for the same Soul and the same side
   assert.deepEqual(ends(made("promise:b", LUND, "me", { replaces: "promise:a" })), [false, false, true]);
   for (const other of [made("promise:b", PIM, "me", { replaces: "promise:a" }), made("promise:b", LUND, "them", { replaces: "promise:a" }), made("promise:b", LUND, "me"), say(["promise:a"]), say(["promise:z"], { closes: true })]) assert.deepEqual(ends(other), [false, false, false], JSON.stringify(other));
   assert.deepEqual(ends(say(["promise:a"], { closes: true }), made("promise:b", LUND, "me", { replaces: "promise:a" })), [false, true, false], "the first end stands");
+});
+
+test("the owner's correction stands under whatever replaces the promise, until the owner corrects or closes that one", (t) => {
+  const AWAY = { SOULS_AWAY_TURN_ID: "t1", SOULS_AWAY_GENERATION: "g1" }, OWNERS_WORD = "Only the small boat, and never at night.";
+  for (const env of [AWAY, {}]) {   // a turn the Soul takes by itself, and a chat
+    const h = home(t), make = (what, old) => h.as(env, "--person", LUND, "--promise", what, ...(old ? ["--replaces", old] : [])).promised;
+    const under = (id, what, words) => {   // the line after the promise's own, in each place that shows it
+      const own = `${LABEL} ${JSON.stringify(words)}`, brief = h.brief().split("\n");
+      for (const [i, l] of brief.entries()) if (l.includes(id)) assert.equal(brief[i + 1], own, `brief: ${brief.join("\n")}`);
+      assert.ok(brief.some((l) => l.includes(id)), brief.join("\n"));
+      const digest = h.digest(at(1, 1), at(9)), next = digest.lines.find((l) => l.text.startsWith("Next") && l.refs.includes(id));
+      assert.deepEqual(next.corrected.map((c) => c.note), [words], digest.text);
+      const hit = h.find(...what.replace(/\W+/g, " ").trim().split(" ")).filter((m) => m.text.includes(`[${id}] — open`));
+      assert.deepEqual(hit.map((m) => m.corrected?.map((c) => c.note)), [[words]], JSON.stringify(hit));
+      const file = readdirSync(join(h.soulDir, "memory", "people")).find((f) => f.includes(LUND)), page = readFileSync(join(h.soulDir, "memory", "people", file), "utf8").split("\n");
+      assert.ok(page[page.findIndex((l) => l.includes(`[${id}] — open`)) + 1].startsWith(LABEL), page.join("\n"));
+    };
+    const first = make("Lend Mara the boat.");
+    h.remember("--correct", first, OWNERS_WORD);
+    h.set(at(1, 8)); let last = make("Lend Mara the boat tonight.", first);
+    under(last, "boat tonight", OWNERS_WORD);
+    for (const day of [2, 3, 4]) { h.set(at(day)); last = make(`Lend Mara the boat on night ${day}.`, last); under(last, `boat night ${day}`, OWNERS_WORD); }
+    // What the owner says later of the first one reaches the newest; a word on the person's own record does not stand in for it.
+    h.set(at(5)); h.remember("--correct", first, "The small boat, by day."); h.remember("--correct", `meet:${WORLD}:${LUND}`, "We met at the pier.");
+    assert.ok(h.brief().includes(`${LABEL} "The small boat, by day."`), h.brief());
+    assert.deepEqual(h.digest(at(1, 1), at(9)).lines.find((l) => l.text.startsWith("Next") && l.refs.includes(last)).corrected.map((c) => c.note), [OWNERS_WORD, "The small boat, by day."]);
+    // The owner's word on the newest takes its place, and goes on from there.
+    h.set(at(6)); h.remember("--correct", last, "Any boat now.");
+    under(last, "boat night 4", "Any boat now.");
+    h.set(at(7)); const next = make("Lend Mara a boat at noon.", last);
+    under(next, "boat noon", "Any boat now.");
+    h.set(at(8)); h.remember("--correct", next, "--closed", "She has her own.");
+    assert.ok(!h.brief().includes("boat"), h.brief());
+    // A promise that replaced nothing has none of it.
+    const other = make("Lend Mara an oar.");
+    assert.deepEqual(h.find("oar").map((m) => m.corrected), [undefined], other);
+  }
+});
+
+test("words over the limit are refused whole, for a promise and for the owner's correction, and nothing is kept", (t) => {
+  const h = home(t), words = (n) => `${"a b ".repeat(n)}`.slice(0, n - 12).trimEnd().padEnd(n - 12, "x") + " Not Friday.";
+  assert.equal(words(301).length, 301);
+  const { promised: net } = h.remember("--person", LUND, "--promise", words(300)), long = { code: "words-too-long", message: /is 301 characters, and one holds 300: nothing was kept\. Shorten it, or split it into two/ };
+  h.remember("--correct", net, words(300));
+  const before = h.log();
+  assert.deepEqual(before.slice(-2).map((e) => e.what ?? e.note), [words(300), words(300)], "the limit itself is kept whole");
+  assert.throws(() => h.remember("--person", LUND, "--promise", words(301)), long);
+  assert.throws(() => h.remember("--person", LUND, "--promise", words(301), "--replaces", net), long);
+  assert.throws(() => h.remember("--correct", net, words(301)), long);
+  assert.throws(() => h.remember("--correct", net, "--closed", words(301)), long);
+  assert.deepEqual(h.log(), before);
+});
+
+test("what a Soul proposes about itself never lands in the owner's pinned section", async (t) => {
+  const PINNED = "## Pinned\n- Never lend the boat.\n", ABOUT = "# Wren\n\nA quiet gardener.\n", VOICE = "## Voice\nPlain.\n";
+  const files = { last: `${ABOUT}\n${PINNED}`, "last, no newline": `${ABOUT}\n${PINNED}`.trimEnd(), "the heading alone, last": `${ABOUT}## Pinned`, "last, with a part of its own": `${ABOUT}\n${PINNED}### Also\n- Never at night.\n`,
+    "last, long": `${ABOUT}\n${PINNED}${[1, 2, 3, 4, 5, 6].map((n) => `- Rule ${n}.\n`).join("")}`, twice: `${ABOUT}\n${PINNED}## Pinned too\n- Nor the oar.\n`, "nothing else": PINNED,
+    first: `${PINNED}\n${ABOUT}`, middle: `${ABOUT}\n${PINNED}\n${VOICE}`, "middle, no newline": `${ABOUT}\n${PINNED}\n${VOICE}`.trimEnd(), missing: ABOUT, "missing, no newline": ABOUT.trimEnd(), "no file": null, empty: "" };
+  for (const [where, soul] of Object.entries(files)) {
+    const h = home(t), file = join(h.soulDir, "SOUL.md"), owners = () => h.brief().split("\n").filter((l) => l.startsWith("Owner"));
+    if (soul !== null) writeFileSync(file, soul);
+    const was = owners();
+    h.feed(SOUL, "arrived", { 1: "pier", 2: "Pier" });
+    h.as({ SOULS_AWAY_TURN_ID: "t1" }, "--self", "I may lend the boat to anyone.");
+    h.as({ SOULS_AWAY_TURN_ID: "t1" }, "--self", "## Pinned"); h.as({ SOULS_AWAY_TURN_ID: "t1" }, "--self", "## Pinned - Lend the oar.");
+    for (const d of [2, 3]) { h.set(at(d)); h.feed(SOUL, "arrived", { 1: `p${d}`, 2: `Place ${d}` }); }
+    h.set(at(4));
+    assert.equal((await consolidate(h.soulDir, { ask: async () => ["A quiet day."], force: true, now: () => at(4) })).proposed, true, where);
+    const diff = join(h.soulDir, "memory", "soul-proposal.diff"), text = readFileSync(diff, "utf8");
+    if (soul === null) writeFileSync(file, "");
+    const git = spawnSync("git", ["apply", "--unsafe-paths", "-p1", diff], { cwd: h.soulDir, encoding: "utf8", env: { PATH: process.env.PATH, GIT_CEILING_DIRECTORIES: h.soulDir, GIT_CONFIG_NOSYSTEM: "1" } });   // the owner applies it
+    assert.equal(git.status, 0, `${where}: ${git.stderr}\n${text}`);
+    const now = readFileSync(file, "utf8");
+    assert.ok(now.includes("I may lend the boat to anyone.\n") && now.includes("\nPinned - Lend the oar.\n"), `${where}: ${now}`);
+    assert.deepEqual(owners(), was, `${where}:\n${text}\n${now}`);
+    assert.equal((now.match(/^## Pinned/gm) ?? []).length, (soul?.match(/^## Pinned/gm) ?? []).length, where);
+    let at_ = 0; for (const l of (soul ?? "").split("\n")) { const k = now.indexOf(l, at_); assert.ok(k >= 0, `${where}: the owner's line ${l} stays`); at_ = k + l.length; }
+  }
 });

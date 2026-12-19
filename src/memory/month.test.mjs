@@ -226,13 +226,16 @@ test('the month replays through the client\'s own paths, and the report says wha
     const s = scores[a], where = `${arm}, ${a} d`;
     // Nothing on the wrong Mara, nothing superseded handed over bare, nothing owed left out: at every age, in both homes.
     assert.deepEqual([s.wrong, s.stale, s.missing], [[], [], []], where);
-    // What is still owed reaches the brief, the digest and `memory`. The replaced plan is history, with the owner's correction of it: in
-    // the digest of that time and in `memory`, and owed nowhere.
+    // What is still owed reaches the brief, the digest and `memory`. The replaced plan is history, in the digest of that time and in
+    // `memory`, and owed nowhere; the owner's correction of it stands under the plan that replaced it, in the brief until that is kept.
     assert.equal(s.retained['atlas promise'], 'brief+digest+memory', where);
-    for (const item of ['old plan', 'plan correction']) assert.equal(s.retained[item], 'digest+memory', `${where}: ${item}`);
+    assert.equal(s.retained['old plan'], 'digest+memory', where);
+    assert.equal(s.retained['plan correction'], a < 3 ? 'brief+digest+memory' : 'digest+memory', where);
     const old = reads[a].search['Mara Lund'].matches.find((m) => m.text.includes(ids.oldPlan) && m.text.includes('harbour on Friday'));
     assert.ok(old?.text.endsWith(`— replaced by [${ids.newPlan}], not owed`) && old.corrected?.[0].note === T.planCorrection, `${where}: ${JSON.stringify(old)}`);
-    assert.ok(!reads[a].day.text.includes(ids.oldPlan), reads[a].day.text);
+    // Today's digest names the old plan only as what the owner's correction was of, on its line under the new plan while that is owed.
+    const today = reads[a].day.text.split('\n');
+    assert.deepEqual(today.flatMap((l, i) => (l.includes(ids.oldPlan) ? [[/^Owner's correction: "[^"]*" \[of /.test(l), today[i - 1].includes(ids.newPlan)]] : [])), a < 3 ? [[true, true]] : [], reads[a].day.text);
     assert.equal(s.retained['new plan kept'], a < 3 ? 'none' : 'digest+memory', where);
     // Both preferences stay findable, the newer first in the person's record; the digest never gives the older without the newer. Neither is in the brief unless she is near.
     assert.equal(s.retained['new preference'], 'digest+memory', where);
