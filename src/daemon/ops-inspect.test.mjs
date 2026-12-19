@@ -36,7 +36,8 @@ test('a pick_up of a thing that is pushed suggests its push, and never a gesture
   const asked = roomWith(kindAt('games/card_table.json'));
   assert.deepEqual(suggestionFor(refused('eden:pick_up', id(1), 'moves_by', { thing: id(3) })), { act: `push:${id(3)}`, name: 'push', checked: 'yes' });
   assert.deepEqual(asked.map((c) => [c.verb, c.this, c.args]), [['eden:push', id(1), { thing: id(3) }]], 'the rules were asked of the push, on that thing');
-  // any other refusal of an act on a thing: nothing, rather than an act of the body's that leaves the thing as it is
+  // any other refusal of an act of its own body: nothing, rather than a gesture that changes nothing of why
+  assert.equal(suggestionFor(refused('eden:lie_down', id(1), 'no-room')), null);
   assert.equal(suggestionFor(refused('eden:point', id(1), 'target-moving', { target: id(3) })), null);
 });
 
@@ -49,4 +50,16 @@ test('a deal by one who does not play suggests the join, at a card table, and th
   // this Soul plays, and the turn is Ada's: to wait is its own to see, never a leave
   roomWith(kindAt('games/card_table.json'), { player: [101, 102], turn: [102] });
   assert.equal(suggestionFor(refused('eden:play_card', id(3), 'not-permitted')), null);
+});
+
+test('an act refused because something changed at the same moment is told to be sent again, as it was sent', () => {
+  roomWith(kindAt('games/card_table.json'));
+  for (const reason of ['edit.stale', 'edit.body-stale']) {
+    const put = suggestionFor({ ...refused('hands:set-down', id(3), reason), command: `set-down ${id(3)} on ${id(2)}` });
+    assert.deepEqual([put.command, put.name], [`set-down ${id(3)} on ${id(2)}`, 'set-down']);
+    assert.match(put.why, /nothing is wrong with what you sent: send the same again/);
+    // the same of an act on a thing; one with arguments this cannot write out is said in words alone
+    assert.equal(suggestionFor(refused('eden:sit_in', id(3), reason)).act, `sit_in:${id(3)}`);
+    assert.equal(suggestionFor(refused('eden:push', id(1), reason, { thing: id(3) })).act, undefined);
+  }
 });

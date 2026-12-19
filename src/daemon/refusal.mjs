@@ -295,3 +295,15 @@ export function movesTry(r, entry, thing) {
   if (!need) return undefined;
   return Object.entries(entry.forms).filter(([, f]) => moves(f) && moves(f).by !== need.by).map(([name]) => ({ act: `${name}:${thing}`, name }));
 }
+
+/** The world's refusals of an act that was right when it was sent: what it was worked out on changed at that moment. */
+export const CHANGED_MEANWHILE = new Set(['edit.stale', 'edit.body-stale']);
+
+/** soulsimulation#8796: the next step after act `r` was refused because something there changed at the same moment (two
+ *  Souls setting down at once, a set-down right after a walk): the same again, as it was sent (`r.command`, a set-down;
+ *  else the act on its thing when it had no arguments). `undefined`: another refusal. */
+export function againTry(r) {
+  if (!CHANGED_MEANWHILE.has(r?.answers?.at(-1)?.reason)) return undefined;
+  const name = String(r.verbs?.[0] ?? '').replace(/^.*:/, ''), one = !r.args && /^\S+$/.test(String(r.target ?? ''));
+  return { ...(r.command ? { command: r.command } : one ? { act: `${name}:${r.target}` } : {}), name, checked: 'unknown', why: 'something there changed at the same moment; nothing is wrong with what you sent: send the same again' };
+}

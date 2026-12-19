@@ -43,6 +43,16 @@ export const FOLLOW_AGAIN_MS = 250;
 export const FOLLOW_AGAIN_MOST = 8;
 
 /**
+ * soulsimulation#8796: what `look` adds when its copy (complete to version `at`) lacks the newest event the world has
+ * told this Soul of (`newest`, its sequence; -1: none; the version after an event is its sequence and one): a thing
+ * taken away at that moment may still be listed. Nothing when the copy holds it, or holds nothing yet to say.
+ */
+export const behindOf = ({ at, newest }) => (newest >= 0 && at <= newest ? { behind: BEHIND } : {});
+const BEHIND = 'the world has changed since this copy: a thing listed may have moved or gone; `look --fresh` waits for it';
+/** The most `behindOf` adds to an answer, bytes, kept free in `look`'s bound. */
+export const BEHIND_BYTES = Buffer.byteLength(JSON.stringify({ behind: BEHIND })) - 1;
+
+/**
  * Whether a follow that ended at sequence `at` follows again: the copy is behind `owed` (the newest version a receipt
  * or an entry named since sign-in), and fewer than FOLLOW_AGAIN_MOST follows again were made in a row (`again`).
  */

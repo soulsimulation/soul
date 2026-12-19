@@ -14,7 +14,7 @@ import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom } from './reads.mjs';
-import { activityTry, amountTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry } from './refusal.mjs';
+import { activityTry, againTry, amountTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -40,6 +40,8 @@ export function bind(d) {
  */
 export function suggestionFor(r) {
   const target = String(r.target ?? '').split(' ')[0];
+  const same = againTry(r);
+  if (same !== undefined) return same;
   // Held by an activity, or an activity's own verb: the activity's next step (`refusal.mjs`), not another offer.
   const held = activityTry(r, { rows: rowsOf(copy), logged });
   if (held !== undefined) return held;
@@ -95,7 +97,8 @@ export function suggestionFor(r) {
   // an act of a role it does not hold (a dancer's walk to the floor is not pointed at the deck)
   const roles = moveRoles(r, t.row, t.entry, { mine });
   if (roles?.join) return roles.join;
-  if (thing) return null;
+  // an act of this Soul's own body (a `pick_up`, a `lie_down`): another of its gestures changes nothing of why it was refused
+  if (body) return null;
   const refused = new Set(r.verbs.map((v) => String(v).replace(/^.*:/, '')));
   const free = (o) => !Object.values(o.params ?? {}).some((p) => !p.optional && p.default === undefined);
   const offers = t.offers.filter((o) => !refused.has(o.name) && !roles?.foreign.has(o.form) && mayBySelf(t.entry?.forms?.[o.form], t.row, mine) && !o.act.startsWith('carrier:') && free(o));
