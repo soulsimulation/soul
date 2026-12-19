@@ -1370,7 +1370,7 @@ function connect() {
       if (b !== '-') { state.seen = b === state.cursor ? (state.seen ?? 1) + 1 : 1; state.cursor = b; }
       // soulsimulation/soulsimulation#8862: the edits the world keeps for undo, answered to the question alone: no
       // receipt, no event. A world before the question refuses its bytes unread, under no sequence.
-      const asked = c === '6' ? [Number(a)] : a === '-' && d === 'edit-not-a-batch' ? [...editsWaiting].filter(([, f]) => f.kept).map(([s]) => s) : [];
+      const asked = c === '6' ? [Number(a)] : a === '-' && d === 'intent.edit-not-a-batch' ? [...editsWaiting].filter(([, f]) => f.kept).map(([s]) => s) : [];
       if (asked.length) {
         const kept = c === '6' ? JSON.parse(wire.wireKept(bytes)) : null;
         for (const s of asked) {
