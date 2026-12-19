@@ -101,3 +101,21 @@ test('#8723: a stop by TERM sends the answers already made, waiting for their li
   assert.equal(await d.ended, 0);
   assert.match(readFileSync(d.rt.log, 'utf8'), / stopping\n$/);
 });
+
+test('#8723: a stop asked on another connection sends the answer already made, waiting for its lines, before the process ends', async () => {
+  const d = await startSlow(join(dir, 'asked-stop', '.souls'), { writeMs: WRITE_MS });
+  kills.push(d.kill);
+  const traceHolds = () => d.records().filter((r) => r.k === 'holding' && r.thread !== 'loop' && r.call === 'appendFileSync' && r.site.startsWith('stats/trace.mjs:')).length;
+  const before = traceHolds();
+  // A status asked: its answer is made at once and waits for its trace line, whose append the disk holds 1 s.
+  const asked = request(d.rt.socket, { op: 'status' }, 60_000);
+  for (const until = Date.now() + 30_000; traceHolds() === before;) {
+    assert.ok(Date.now() < until, 'the status\'s trace line was being written within 30 s');
+    await new Promise((ok) => setTimeout(ok, 20));
+  }
+  const stopped = await request(d.rt.socket, { op: 'stop' }, 60_000);
+  assert.equal(stopped.ok, true);
+  assert.equal((await asked).ok, true, 'the answer made before the stop was sent');
+  assert.equal(await d.ended, 0);
+  assert.match(readFileSync(d.rt.log, 'utf8'), / stopping\n$/);
+});
