@@ -119,7 +119,7 @@ export function digest(records, { since = null, until }) {
   const goalLines = [...goals.values()].map((g) => ({ text: `${g.fresh ? "I worked on my goal" : "Nothing new toward my goal"}: ${flat(g.note)}.`, refs: [g.goal], fresh: g.fresh, source: "own" }));
   const views = judged.slice(-JUDGED).map((l) => ({ ...l, text: `${l.text.replace(/[.!?]?$/, "")}.` }));
   const lines = [...group(met, (n) => `I met ${n}.`), ...group(went, (n) => `I went to ${n}.`), ...heard.slice(-HEARD), ...group(done, (n) => `I did ${n}.`),
-    ...group(failed, (n) => `I tried to ${n}; ${failed.size > 1 ? "neither worked" : "it did not work"}.`), ...views, ...goalLines, ...promised, ...kept];
+    ...group(failed, (n) => `I tried to ${n}; ${failed.size > 2 ? "none worked" : failed.size > 1 ? "neither worked" : "it did not work"}.`), ...views, ...goalLines, ...promised, ...kept];
   if (!lines.some((l) => l.fresh !== false)) {
     const text = `Nothing recorded since ${since ?? "my memory began"}.`;
     return { since, until, words: count(text), lines: [{ text, refs: [], source: "witnessed" }] };

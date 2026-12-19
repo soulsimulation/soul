@@ -24,7 +24,7 @@ export const NEAR_METRES = 8;
 export const SETTLE_MS = 15_000;
 const SEARCH_MAX = 20, OPEN_FOR_MAX = 32, RECORD_BYTES = 56 * 1024, LOCK_TRIES = 150, LOCK_WAIT_MS = 20, LOCK_OLD_MS = 10_000, PLACE_ID_MAX = 200;
 /** `memory` fails closed: a line is the Soul's own only where nothing else writes. */
-const OWN_FILES = new Set(["self.md", "goals.md", "schedule.md"]), OWN_SECTION = /^(?:What I believe|What I have told them|Commitments|Judgments|Noted more than once)\b/, OWN_JOURNAL = /^- \S+ (?:completed|failed): /, OWNER_JOURNAL = /^- \S+ Owner's correction: /;
+const OWN_FILES = new Set(["self.md", "goals.md", "schedule.md"]), OWN_SECTION = /^(?:What I believe|What I have told them|Commitments|Judgments|Noted more than once)\b/, OWN_JOURNAL = /^- \S+ (?:completed|failed): /;
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,159}$/, TRAVELLER = /^[a-z0-9][a-z0-9-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
 const sha = (v) => createHash("sha256").update(typeof v === "string" ? v : JSON.stringify(v)).digest("hex");
 const clip = (v, max) => { const t = String(v ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t; };
@@ -418,6 +418,10 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
       const consolidated = join(soulDir, "MEMORY.md"), walk = (dir) => readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? 1 : -1)).flatMap((d) => (d.isDirectory() ? (d.name === "log" ? [] : walk(join(dir, d.name))) : d.name.endsWith(".md") ? [join(dir, d.name)] : []));
       const plain = (l) => l.replace(/\\(.)/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
       let more = 0;
+      // soulsimulation/soulsimulation#8650: a journal line is the owner's correction only where a `correction` record in the log
+      // writes exactly that line; words that only look like one (a name a world gave) stay what their own line says they are.
+      const owned = new Set(readLog(soulDir).flatMap(({ value: c }) => (c.type === "correction"
+        ? [`journal/${c.at.slice(0, 10)}.md\n- ${`${c.at.slice(11, 19)}Z Owner's correction: ${c.note} (of ${c.corrects.join(", ")}).`.replace(/[\r\n]+/g, " ")}`] : [])));
       const hits = [];   // every projection line that matched, shown or only counted
       for (const file of [...walk(root), ...(existsSync(consolidated) ? [consolidated] : [])]) {
         let title = null, section = null;
@@ -432,7 +436,7 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
           const where = file === consolidated ? "MEMORY.md" : relative(root, file), from = where.startsWith("people") ? section ?? "name" : [title, section].filter(Boolean).join(" / ");
           // A place's own line is the world's; the Soul's note under it (`  Judgment: …`, from `remember --place`) is its own.
           // soulsimulation/soulsimulation#8650: an owner's correction is the owner's word, as the digest has it: not a world's, not the Soul's own.
-          const owners = where.startsWith("journal") && OWNER_JOURNAL.test(raw);
+          const owners = where.startsWith("journal") && owned.has(`${where.replace(/\\/g, "/")}\n${line}`);
           const mine = !owners && (OWN_FILES.has(where) || OWN_SECTION.test(section ?? "") || (where === "places.md" && /^ {2}Judgment: /.test(raw)) || (where === "MEMORY.md" && !/untrusted/i.test(section ?? "")) || (where.startsWith("journal") && OWN_JOURNAL.test(raw) && !/untrusted/i.test(raw)));
           // #6062: a line from a person's file names that person's id (its title's `[<world>/<id>]`), for `find` or `inspect`.
           const person = where.startsWith("people") ? /\[(?:[^\]]*\/)?([^\]/]+)\]$/.exec(title ?? "")?.[1] : null;
