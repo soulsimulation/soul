@@ -30,8 +30,8 @@ test('a period with nothing new is one line, though a goal and an open promise s
   assert.ok(records.some((r) => r.value.type === 'commitment' && r.value.by === 'me'), 'an open promise of mine stands');
   assert.ok(records.some((r) => r.kind === 'remember' && r.value.next === 'Ask at the pier'), 'a goal with a next step stands');
   assert.deepEqual(digest(records, { since: END1, until: END2 }),
-    { since: END1, until: END2, words: 4, lines: [{ text: `Nothing recorded since ${END1}.`, refs: [] }] });
-  assert.deepEqual(digest([], { since: null, until: END2 }).lines, [{ text: 'Nothing recorded since my memory began.', refs: [] }]);
+    { since: END1, until: END2, words: 4, lines: [{ text: `Nothing recorded since ${END1}.`, refs: [], source: 'witnessed' }] });
+  assert.deepEqual(digest([], { since: null, until: END2 }).lines, [{ text: 'Nothing recorded since my memory began.', refs: [], source: 'witnessed' }]);
 });
 
 test('beside a period\'s news, the standing goal and the open promise still show', (t) => {
@@ -40,5 +40,5 @@ test('beside a period\'s news, the standing goal and the open promise still show
   clock.now = () => new Date((at += 1000)).toISOString();
   m.sawHere({ tick: 900, clock: '09:00', now: '· world day 4', me: { place: 'mill', placePath: ['the mill'], posture: 'standing' }, near: [] });
   const text = digest(readLog(dir), { since: END1, until: END2 }).lines.map((l) => l.text);
-  assert.deepEqual(text, ['I went to the mill.', 'Nothing new toward my goal: Learn when the ferry runs.', 'Next: Ask at the pier; keep my promise to Ana.']);
+  assert.deepEqual(text, ['I went to the mill.', 'Nothing new toward my goal: Learn when the ferry runs.', 'Next: Ask at the pier; keep my promise to Ana (Be at the mill at dawn, promised 2026-11-07).']);
 });

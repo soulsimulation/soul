@@ -5,8 +5,9 @@
 // follow `digest` (../soul/digest.mjs); fewer, better entries.
 // #6086 (K35): it also reads the Soul's recordings index (../shoot/recordings.mjs): an entry whose records name a place
 // can be filmed (`film`, the record to ask for), and one already filmed carries its picture's record (`recording`).
+// soulsimulation/soulsimulation#8650: an entry the owner corrected carries the owner's words (`corrected`) beside its own.
 import { join } from 'node:path';
-import { readLog } from '../soul/digest.mjs';
+import { correctionsOf, readLog } from '../soul/digest.mjs';
 import { placeOfRecord, readRecordings, summaryOf } from '../shoot/recordings.mjs';
 
 const DAYS = 7, PEOPLE = 30, PLACES = 30, REFS = 4, SAID_WORDS = 40;
@@ -144,7 +145,8 @@ export function soulDay(soulDir, { days = DAYS } = {}) {
     entries(day).push({ at, when: null, text: `Also did, on its own: ${all.map(([a, i]) => (i.length > 1 ? `${a} (${i.length} times)` : a)).join(', ')}.`, ...refsOf(ids) });
   }
   const recordings = summaryOf(readRecordings(soulDir), soulDir), filmed = new Set(recordings.items.map((r) => r.record));
-  const shape = (e) => ({ at: e.at, when: e.when ?? null, text: e.text, ...(e.said ? { said: e.said } : {}), refs: e.refs, moreRefs: e.moreRefs,
+  const fixes = correctionsOf(records), fixesOf = (refs) => [...new Map(fixes.idsOf(refs).flatMap((id) => fixes.out.get(id) ?? []).map((c) => [c.ref, c])).values()];
+  const shape = (e) => ({ at: e.at, when: e.when ?? null, text: e.text, ...(e.said ? { said: e.said } : {}), ...(fixes.out.size && fixesOf(e.refs).length ? { corrected: fixesOf(e.refs) } : {}), refs: e.refs, moreRefs: e.moreRefs,
     film: e.refs.find((r) => placed.has(r)) ?? null, recording: e.refs.find((r) => filmed.has(r)) ?? null });
   for (const r of arrivals.values()) if (r.passing) { const d = dayOf(r.at), left = byDay.get(d).filter((x) => x !== r); if (left.length) byDay.set(d, left); else byDay.delete(d); }
   const dayList = [...byDay.entries()].sort(([a], [b]) => b.localeCompare(a)).slice(0, days)

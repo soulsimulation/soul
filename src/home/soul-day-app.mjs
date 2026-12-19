@@ -57,7 +57,9 @@ export function dayView(section, day, node, { soul = null, api = null, picture =
     for (const e of d.entries) {
       const li = node('li');
       li.append(node('span', `${clock(e.at)}${e.when ? ` · world day ${e.when.worldDay}${e.when.time ? `, ${e.when.time}` : ''}` : ''}`, 'at'), node('p', e.text));
-      said(li, e.said); recording(li, e); record(li, e.refs, e.moreRefs); list.append(li);
+      said(li, e.said);
+      for (const c of e.corrected ?? []) li.append(node('p', `Your correction: ${c.note}`, 'corrected'));
+      recording(li, e); record(li, e.refs, e.moreRefs); list.append(li);
     }
     box.append(list); section.append(box);
   });

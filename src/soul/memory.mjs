@@ -13,6 +13,7 @@ import { PROJECTION_BUDGETS, openMemoryFolder } from "./memory-folder.mjs";
 import { buildBrief } from "./brief.mjs";
 import { SUMMARY } from "./consolidate.mjs";
 import { INVITING, addressed, createPeople } from "./people.mjs";
+import { readLog, sourceOf } from "./digest.mjs";
 
 const TERMINAL = new Set(["completed", "failed", "replaced"]);
 /** Acts that take a body away from whoever was near: a place's id doesn't always change on the way. */
@@ -348,6 +349,20 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
         return { kept: commitmentId, evidence: proof };
       });
     },
+    /** soulsimulation/soulsimulation#8650: the owner's correction of a record this memory holds (`ref`: a record, receipt, goal or
+     *  promise id, or a person's key, as a digest line names it), in the owner's words. Nothing kept is rewritten: the digest
+     *  and the day view show the correction beside what it corrects. A ref that names no record is refused. */
+    correct(ref, note) {
+      const at = now(), when = clockAt({ real: at, tick: null, time: null }), words = clip(note, 300);
+      if (typeof ref !== "string" || !ref || !words) throw new Error("A correction names a record and says what is right.");
+      return withRecords((r) => {
+        const found = sourceOf(readLog(soulDir), ref);
+        if (!found.length) throw new Error(`No record ${ref} in this memory: correct a ref a digest line names (digest --refs).`);
+        const id = `correction:${sha([ref, words, at]).slice(0, 16)}`;
+        r.fold({ id, at, world, when, type: "correction", corrects: [ref], note: words, seen: {} });
+        return { corrected: ref, id, records: found.map((f) => f.id) };
+      });
+    },
     /** Standing in this world, written when a Soul arrives by travel. */
     entered(extra = {}) { writePresence({ lastSeen: clockAt({ real: now(), tick: null, time: null }), ...extra }); },
     left() { writePresence({ left: now() }); },
@@ -403,6 +418,10 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
       const consolidated = join(soulDir, "MEMORY.md"), walk = (dir) => readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? 1 : -1)).flatMap((d) => (d.isDirectory() ? (d.name === "log" ? [] : walk(join(dir, d.name))) : d.name.endsWith(".md") ? [join(dir, d.name)] : []));
       const plain = (l) => l.replace(/\\(.)/g, "$1").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
       let more = 0;
+      // soulsimulation/soulsimulation#8650: a journal line is the owner's correction only where a `correction` record in the log
+      // writes exactly that line; words that only look like one (a name a world gave) stay what their own line says they are.
+      const owned = new Set(readLog(soulDir).flatMap(({ value: c }) => (c.type === "correction"
+        ? [`journal/${c.at.slice(0, 10)}.md\n- ${`${c.at.slice(11, 19)}Z Owner's correction: ${c.note} (of ${c.corrects.join(", ")}).`.replace(/[\r\n]+/g, " ")}`] : [])));
       const hits = [];   // every projection line that matched, shown or only counted
       for (const file of [...walk(root), ...(existsSync(consolidated) ? [consolidated] : [])]) {
         let title = null, section = null;
@@ -416,10 +435,12 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
           // A person's file is titled with a name a world gave them, so its title vouches for nothing.
           const where = file === consolidated ? "MEMORY.md" : relative(root, file), from = where.startsWith("people") ? section ?? "name" : [title, section].filter(Boolean).join(" / ");
           // A place's own line is the world's; the Soul's note under it (`  Judgment: …`, from `remember --place`) is its own.
-          const mine = OWN_FILES.has(where) || OWN_SECTION.test(section ?? "") || (where === "places.md" && /^ {2}Judgment: /.test(raw)) || (where === "MEMORY.md" && !/untrusted/i.test(section ?? "")) || (where.startsWith("journal") && OWN_JOURNAL.test(raw) && !/untrusted/i.test(raw));
+          // soulsimulation/soulsimulation#8650: an owner's correction is the owner's word, as the digest has it: not a world's, not the Soul's own.
+          const owners = where.startsWith("journal") && owned.has(`${where.replace(/\\/g, "/")}\n${line}`);
+          const mine = !owners && (OWN_FILES.has(where) || OWN_SECTION.test(section ?? "") || (where === "places.md" && /^ {2}Judgment: /.test(raw)) || (where === "MEMORY.md" && !/untrusted/i.test(section ?? "")) || (where.startsWith("journal") && OWN_JOURNAL.test(raw) && !/untrusted/i.test(raw)));
           // #6062: a line from a person's file names that person's id (its title's `[<world>/<id>]`), for `find` or `inspect`.
           const person = where.startsWith("people") ? /\[(?:[^\]]*\/)?([^\]/]+)\]$/.exec(title ?? "")?.[1] : null;
-          matches.push({ text: line.replace(/^[-> ]+/, ""), file: where, provenance: from, untrusted: !mine, ...(person ? { id: person } : {}) });
+          matches.push({ text: line.replace(/^[-> ]+/, ""), file: where, provenance: owners ? "the owner's correction" : from, untrusted: !mine && !owners, ...(owners ? { by: "owner" } : {}), ...(person ? { id: person } : {}) });
         }
       }
       // A projection keeps only its newest entries (PROJECTION_BUDGETS); what it dropped is still in the log, and found there.

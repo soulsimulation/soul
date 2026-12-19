@@ -262,7 +262,10 @@ export function requestOf(argv, env = process.env) {
     if (rest.some((w) => !['--why', '--again'].includes(w)) || ('for' in opts && !/^[\w.:][\w.:-]*$/.test(String(forId ?? '')))) return { refused: 'first-usage', detail: 'first [--why] [--again] [--for <message id>]' };
     return { local: op, soul: opts.soul, why: rest.includes('--why'), again: rest.includes('--again'), ...(forId !== undefined ? { forId } : {}) };
   }
-  if (LOCAL.includes(op)) return { local: op, soul: opts.soul, since: opts.since ?? null, refs: rest.includes('--refs'), force: rest.includes('--force') };
+  // soulsimulation/soulsimulation#8650: `digest --source <ref>`, the records a digest line's ref names.
+  const source = op === 'digest' && rest.includes('--source') ? rest[rest.indexOf('--source') + 1] : undefined;
+  if (op === 'digest' && rest.includes('--source') && (source === undefined || source.startsWith('--'))) return { refused: 'digest-usage', detail: 'digest [--since <time>] [--refs] | digest --source <ref>' };
+  if (LOCAL.includes(op)) return { local: op, soul: opts.soul, since: opts.since ?? null, refs: rest.includes('--refs'), force: rest.includes('--force'), ...(source !== undefined ? { source } : {}) };
   if (!OPS.includes(op)) return { refused: 'unknown-command', detail: `one of ${OPS.join(', ')}` };
   // souls#6930: a flag the command does not read is refused by name here; sent on, it reached the daemon as nonsense
   // (`wait --seconds 45` asked a NaN-second wait and read as daemon-not-answering).
