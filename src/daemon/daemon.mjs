@@ -2938,7 +2938,11 @@ async function answer(req, conn = null) {
       const basis = shownVersion ?? state.cursor;
       // souls#7976: words said to a Soul by name say its name, so each one wakes its listener, not only the first
       const words = req.to !== undefined ? addressedWords(f.words, t?.to?.name) : f.words;
-      const { sequence, sent } = sendIntent([f.verb], { target: f.target, words, basis });
+      // soulsimulation/soulsimulation#8719: the Soul it is said to goes with the words (parameter 2, its body's id), so
+      // the world records it and that Soul hears it within the say's reach, in an activity or not. An older world
+      // ignores it.
+      const to = req.op === 'say' && ID.test(String(t?.to?.id ?? '')) ? { params: { 2: t.to.id } } : {};
+      const { sequence, sent } = sendIntent([f.verb], { target: f.target, words, basis, ...to });
       // C26: the turn or gesture toward them goes after the words, as its own intent; its answer is its own.
       // souls#7943: but the plain turn of `--to` is not sent while an act of this Soul's is still going: as a new act
       // it would replace that one (a vote on its way ended `left`); a gesture asked for is sent as asked
