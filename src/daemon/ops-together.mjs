@@ -197,6 +197,10 @@ function joinOptions(rows) {
     me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null, applies: appliesNow() };
 }
 
+/** soulsimulation#8796: the join of thing `activity` (at `place`, or a plain one) as it would be planned on `rows` now:
+ *  its plan, or its refusal (`{code}`). */
+export const planNow = (rows, activity, place) => joinPlan(rows, { activity, ...(place ? { place } : {}) }, joinOptions(rows));
+
 /** souls#8136: what a plain join of a calendar item's place does now (`joinsIn`). */
 export const joinsNow = (rows) => joinsIn(rows, joinOptions(rows));
 

@@ -1,5 +1,7 @@
 // What `inspect` shows of a thing's state and of the links its entry shows everyone (#5789).
 
+import { UNKNOWN_HERE } from '../together/members.mjs';
+
 /** A field the copy holds as bytes (hex), shown as its text when that is plain printable text. */
 export const readable = (fields) => Object.fromEntries(Object.entries(fields).map(([k, v]) => {
   if (typeof v !== 'string' || !/^(?:[0-9a-f]{2})+$/.test(v)) return [k, v];
@@ -20,7 +22,9 @@ const capped = (words) => ([...words].length > WORDS_MOST ? [...words].slice(0, 
  * A thing's state as `inspect` shows it: `fields` by name (the rules' state, check/state.mjs `stateOf`), each text
  * field as its words, given beside the record (`row.words` by field number, brief/copy.mjs `saidAt`), never its words'
  * reference id, which no command resolves. And each link the entry (`entry`) shows everyone (a question stand's
- * `asker`), its other ends (`row.linked`, by link kind) by name and id, from `rows`.
+ * `asker`), its other ends (`row.linked`, by link kind) by name and id, from `rows`. An end that is a Soul (a game's
+ * player) is its body's row: that body's name and id, as commands take it (soulsimulation#8796); one the copy has no row
+ * of is said to be unknown, never named by its id.
  * → {state, linked, quoted: whether any words are shown}
  */
 export function shownState(row, entry, fields, rows) {
@@ -32,11 +36,12 @@ export function shownState(row, entry, fields, rows) {
     state[name] = words == null ? WORDS_NOT_GIVEN : capped(words);
     quoted ||= words != null;
   }
+  const bodyOf = (soul) => [...rows.values()].find((r) => r.soul === soul);
   const linked = {};
   for (const [name, def] of Object.entries(entry?.links ?? {})) {
     if (def?.audience?.rule !== 'everyone') continue;
     const ends = Object.entries(row.linked ?? {}).filter(([k]) => k.replace(/^[^:]*:/, '') === name).flatMap(([, v]) => v);
-    if (ends.length) linked[name] = ends.map((id) => ({ id, name: rows.get(id)?.name ?? id }));
+    if (ends.length) linked[name] = ends.map((id) => { const r = rows.get(id) ?? bodyOf(id); return { id: r?.id ?? id, name: r?.name || UNKNOWN_HERE }; });
   }
   return { state, linked, quoted };
 }

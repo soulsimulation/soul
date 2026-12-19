@@ -3,6 +3,7 @@
 // the daemon hands in the copy's rows and the events it logged.
 
 import { rolesOf } from '../together/join.mjs';
+import { UNKNOWN_HERE } from '../together/members.mjs';
 import { moveFormOf } from './ranked.mjs';
 
 const ID = /^[0-9a-f]{32}-\d+$/;
@@ -22,8 +23,10 @@ export function progressTimes(c, said) {
 
 /** A refusal's detail as a person reads it: µm in metres, and each body or thing it names (the world's short form,
  *  `<first scope byte>:<counter>`) by its name and id in the copy, when one row there is it. A Soul's id (a link's end,
- *  `who may: its player, a2:0`, soulsimulation/soulsimulation#8188) is its body's row, the row whose `soul` it is.
- *  `rows`: the copy's rows. */
+ *  `who may: its player, a2:0`, soulsimulation/soulsimulation#8188) is its body's row, the row whose `soul` it is. The
+ *  short form is not always one thing's: two Souls whose ids begin with the same byte are both `54:0`, so each is named
+ *  (soulsimulation/soulsimulation#8796). One no row is, is said to be unknown here, never left as a bare id; a time of
+ *  day (`12:30`) reads as the same form and stays as it is when no row is it. `rows`: the copy's rows. */
 export function readableDetail(text, rows) {
   const all = [...rows];
   const is = (id, b, n) => typeof id === 'string' && id.startsWith(b) && id.endsWith(`-${n}`);
@@ -31,7 +34,9 @@ export function readableDetail(text, rows) {
     .replace(/(\d+) µm/g, (_, n) => `${(Number(n) / 1e6).toFixed(2)} m`)
     .replace(/\b([0-9a-f]{2}):(\d+)\b/g, (short, b, n) => {
       const hit = all.filter((r) => is(r.id, b, n) || is(r.soul, b, n));
-      return hit.length === 1 ? `${hit[0].name || 'it'} (${hit[0].id})` : short;
+      if (!hit.length) return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(short) ? short : `${UNKNOWN_HERE} (${short})`;
+      const named = hit.slice(0, 3).map((r) => `${r.name || 'it'} (${r.id})`);
+      return [...named, ...(hit.length > 3 ? ['another'] : [])].join(' or ');
     });
 }
 
@@ -246,4 +251,47 @@ export function moveRoles(r, row, entry, { mine }) {
   const held = roles.filter((x) => holds(x.role)), formsOf = (x) => [x.enter, x.exit, ...(x.acts ?? [])];
   const own = new Set(held.flatMap(formsOf)), foreign = new Set(roles.filter((x) => !held.includes(x)).flatMap(formsOf).filter((f) => !own.has(f)));
   return { foreign, join: held.length ? null : { command: `join ${row.id}`, name: 'join', checked: 'unknown', why: 'join takes the Soul to its place in the activity there' } };
+}
+
+/** The link a form's sender must hold (`who: {link}`: a player's, whose turn it is), or null for any other `who`. */
+const linkOf = (form) => (form?.who && typeof form.who === 'object' ? form.who.link ?? null : null);
+/** Whether a body of `mine` is at link `link` of thing `row`. */
+const holdsLink = (row, link, mine) => Object.entries(row?.linked ?? {}).some(([k, v]) => k.replace(/^[^:]*:/, '') === link && v.some((b) => mine.includes(b)));
+
+/** soulsimulation#8796: whether this Soul may send `form` of thing `row`, by what it is to the thing: a form only a
+ *  link's holder sends (a player's `leave`) is no next step for a Soul that is not one. */
+export const mayBySelf = (form, row, mine) => { const link = linkOf(form); return link === null || holdsLink(row, link, mine); };
+
+/**
+ * soulsimulation#8796: the next step after refused act `r` that only a link's holder may send (`not-permitted`, the
+ * form's `who: {link}`) on a thing with roles (`row`, its kind's `entry`), when no body of `mine` holds that link. The
+ * link is a role: the join that takes it. It is not (whose turn it is): the thing's join for a Soul in none of its
+ * roles, and nothing for a member, whose moment has not come. `plan(place)`: the join as the client would plan it now
+ * (`joinPlan`; no place: a plain join); one it refuses (no free place) is no next step. `undefined`: no such refusal.
+ */
+export function memberTry(r, row, entry, { mine, plan }) {
+  if (r?.answers?.at(-1)?.reason !== 'not-permitted') return undefined;
+  const link = linkOf(entry?.forms?.[String(r.verbs?.[0] ?? '').replace(/^.*:/, '')]), roles = rolesOf(entry);
+  if (link === null || !roles.length) return undefined;
+  if (holdsLink(row, link, mine)) return null;
+  const role = roles.some((x) => x.role === link);
+  if (!role && roles.some((x) => holdsLink(row, x.role, mine))) return null;
+  const any = plan(), one = role && any?.role !== link ? plan(link) : any;
+  if (!one || one.code) return null;
+  return { command: `join ${row.id}${one === any ? '' : ` ${link}`}`, name: 'join', checked: 'unknown', why: `only the ${role ? link : one.role} at the ${one.word} may: join first` };
+}
+
+/** The need of a form that says how it moves its thing argument (`{need: moves, thing: {arg}, by}`), or undefined. */
+const moves = (form) => (form?.needs ?? []).find((n) => n?.need === 'moves' && n.thing?.arg);
+
+/**
+ * soulsimulation#8796: the body's acts that move thing `thing` another way, after its act `r` was refused because the
+ * thing is not moved so (`moves_by`: a `pick_up` of a table that is pushed), from the body's kind `entry`: `[{act,
+ * name}]`, for the caller to keep one the rules pass. `undefined`: another refusal, or no thing named.
+ */
+export function movesTry(r, entry, thing) {
+  if (r?.answers?.at(-1)?.reason !== 'moves_by' || !thing) return undefined;
+  const need = moves(entry?.forms?.[String(r.verbs?.[0] ?? '').replace(/^.*:/, '')]);
+  if (!need) return undefined;
+  return Object.entries(entry.forms).filter(([, f]) => moves(f) && moves(f).by !== need.by).map(([name]) => ({ act: `${name}:${thing}`, name }));
 }

@@ -3,6 +3,7 @@
 import { allFields, childrenOf, decode, publicWordsOf } from '../brief/copy.mjs';
 import { worldNow } from '../clock/clock.mjs';
 import { due } from './schedule.mjs';
+import { UNKNOWN_HERE } from '../together/members.mjs';
 
 const DAY = 86_400_000_000n;
 const floor = (p, q) => p >= 0n ? p / q : -((-p + q - 1n) / q);
@@ -193,7 +194,7 @@ const hhmm = (cal, worldUs) => {
 };
 
 /** A body's name for a Soul id, from the copy's rows (a body row names its Soul). */
-const soulName = (rows, soul) => [...rows.values()].find((r) => r.soul === soul || r.id === soul)?.name ?? soul;
+const soulName = (rows, soul) => [...rows.values()].find((r) => r.soul === soul || r.id === soul)?.name ?? UNKNOWN_HERE;
 
 /**
  * Whether an item is posted: a Soul's poster link, or (#3699) words and a start with no poster, as a creator's event

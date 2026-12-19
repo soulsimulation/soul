@@ -12,8 +12,9 @@ import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
+import { planNow } from './ops-together.mjs';
 import { metresFrom } from './reads.mjs';
-import { activityTry, amountTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry } from './refusal.mjs';
+import { activityTry, amountTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -33,6 +34,9 @@ export function bind(d) {
  * offer can answer gives the refused act again, with what to do first: `not_held` (pick it up), `resource-held` (rise),
  * `thing-reserved` (wait until it is free) and `place-taken` (send it with no place named). A refused move on a thing
  * with roles (souls#7920) gives `join <id>` when this Soul holds none, and never names a role's act it does not hold.
+ * soulsimulation#8796: what the thing allows and what this Soul is to it decide: an act only a role's holder sends gives
+ * its join, an act of the body's on a thing (a `pick_up`) another of the body's that moves it, or nothing: never a
+ * gesture, nor a form of a link this Soul does not hold.
  */
 export function suggestionFor(r) {
   const target = String(r.target ?? '').split(' ')[0];
@@ -56,6 +60,13 @@ export function suggestionFor(r) {
   // refused the same way now (a full pool's catch when the creel is full too, a spent press's other cells)
   const amount = amountTry(r, t.offers);
   if (amount !== undefined) return amount;
+  const rowsNow = rowsOf(copy), mine = mineIn(rowsNow);
+  const member = memberTry(r, t.row, t.entry, { mine, plan: (place) => planNow(rowsNow, target, place) });
+  if (member !== undefined) return member;
+  // the thing the body's own act was on (`pick_up thing=<id>`), kept with the receipt
+  const body = t.row.soul === ME, thing = body ? Object.values(r.args ?? {}).find((v) => typeof v === 'string' && ID.test(v)) : undefined;
+  const moved = movesTry(r, t.entry, thing);
+  if (moved !== undefined) return passing(moved);
   const verb = String(r.verbs[0] ?? '').replace(/^.*:/, ''), again = verb === 'walk' ? target : `${verb}:${target}`;
   // #8532: refused on a state the world named no fix for (a fish not yet cooked, a game not begun): the form that sets
   // it, from the published forms, decided on the copy on the act's state needs alone (its hands are the world's).
@@ -82,12 +93,19 @@ export function suggestionFor(r) {
   if (selected !== undefined) return selected;
   // souls#7920: a refused move on a thing with roles suggests the join when this Soul holds none of them, and never
   // an act of a role it does not hold (a dancer's walk to the floor is not pointed at the deck)
-  const roles = moveRoles(r, t.row, t.entry, { mine: mineIn(rowsOf(copy)) });
+  const roles = moveRoles(r, t.row, t.entry, { mine });
   if (roles?.join) return roles.join;
+  if (thing) return null;
   const refused = new Set(r.verbs.map((v) => String(v).replace(/^.*:/, '')));
   const free = (o) => !Object.values(o.params ?? {}).some((p) => !p.optional && p.default === undefined);
-  const offers = t.offers.filter((o) => !refused.has(o.name) && !roles?.foreign.has(o.form) && !o.act.startsWith('carrier:') && free(o));
+  const offers = t.offers.filter((o) => !refused.has(o.name) && !roles?.foreign.has(o.form) && mayBySelf(t.entry?.forms?.[o.form], t.row, mine) && !o.act.startsWith('carrier:') && free(o));
   offers.sort((a, b) => (a.name === 'walk') - (b.name === 'walk'));
+  return passing(offers);
+}
+
+/** The first of `offers` (`{act, name}`) the form rules pass on the copy, else the first they cannot judge here; null
+ *  when they refuse each. */
+function passing(offers) {
   let unknown = null;
   for (const o of offers) {
     let c;
