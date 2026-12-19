@@ -215,6 +215,7 @@ import { F_SEAT_COURSES, keepTimers, waitTry, withChanges } from '../check/chang
 import { stateNeedsOnly } from '../check/state-fix.mjs';
 import { openCreatorTrace, rowOf } from '../creator/trace.mjs';
 import { feederFor } from '../memory/feeder.mjs';
+import { NEAR_METRES } from '../soul/memory.mjs';
 import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
@@ -1536,7 +1537,7 @@ function onItem(bytes) {
 function rememberLine(e) {
   if (!e.words) return;
   heardWords.set('words', e.words).set('name', shown.get(e.from)?.name || e.from);
-  remember([{ sequence: e.sequence, at: e.at, actor: e.from, events: [{ name: SAID, fields: { 1: 'words', 2: 'name' } }] }]);
+  remember([{ sequence: e.sequence, at: e.at, actor: e.from, events: [{ name: SAID, fields: { 1: 'words', 2: 'name' } }] }], { named: true });
   heardWords.clear();
 }
 
@@ -1567,17 +1568,34 @@ function fire(event) {
 /** R14's feeder, opened on first use; a memory that cannot be written is logged and never stops the daemon. */
 let feeder = null;
 const heardWords = new Map(); // a heard utterance's words, by the reference the feeder is given
-function remember(entries) {
+function memoryFeeder() {
+  // The world names this Soul by its body's id (status's `body`) as often as by its grant's; a thing's name is the copy's.
+  return feeder ??= feederFor(home, soul, {
+    world: seat.world, name: givenName(), textOf: (ref) => heardWords.get(ref) ?? null, mine: (id) => mineIn(rowsOf(copy)).includes(id),
+    placeOf: (id) => { const r = namedRows(rowsOf(copy)).get(id); return r ? r.page ?? r.name ?? null : null; },
+  });
+}
+/** `named`: the entries hold a line someone said, so this Soul's name, which says whom it was for, is read as it is now. */
+function remember(entries, { named = false } = {}) {
   if (ended) return;
   try {
-    // The world names this Soul by its body's id (status's `body`) as often as by its grant's; a thing's name is the copy's.
-    feeder ??= feederFor(home, soul, {
-      world: seat.world, textOf: (ref) => heardWords.get(ref) ?? null, mine: (id) => mineIn(rowsOf(copy)).includes(id),
-      placeOf: (id) => { const r = namedRows(rowsOf(copy)).get(id); return r ? r.page ?? r.name ?? null : null; },
-    });
-    feeder.feed(entries);
+    const f = memoryFeeder();
+    if (named) f.memory.called(givenName());
+    f.feed(entries);
   } catch (e) {
     log(`memory not written: ${String(e.message ?? e).slice(0, 200)}`);
+  }
+}
+/** soulsimulation/soulsimulation#8730: what this Soul remembers that bears on here and now (soul/brief.mjs), for the turn
+ *  `look` starts: `{ memory }`, a field of its own, at most BRIEF_BYTES; `{}` with nothing to remember, or when the
+ *  memory cannot be read (logged: a look never fails for it). */
+function remembered(rows, metres) {
+  try {
+    const memory = memoryFeeder().brief({ near: soulsAround(rows, metres).filter((s) => s.m <= NEAR_METRES).map((s) => s.id) });
+    return memory ? { memory } : {};
+  } catch (e) {
+    log(`memory not read: ${String(e.message ?? e).slice(0, 200)}`);
+    return {};
   }
 }
 
@@ -2601,7 +2619,7 @@ async function answer(req, conn = null) {
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.
       const away = (arrive(), arrival());
       if (away) b.not_in_world = away.say;
-      return b;
+      return { ...b, ...remembered(rows, mn.metres) };
     }, { age: await readAge(req) });
     case 'find': {
       const limit = findLimit(req.limit);

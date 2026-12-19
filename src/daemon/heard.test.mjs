@@ -10,7 +10,7 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -167,4 +167,19 @@ test('A says a line and is not woken by it; B hears it and is woken; A\'s memory
   const lines = await waitFor(() => (mine().length ? mine() : null)).catch(() => mine());
   const all = () => { try { return readLog(soulDirOf(home, A)).map((r) => [r.value.type, r.value.text ?? r.value.act ?? null]); } catch (e) { return String(e.message); } };
   assert.deepEqual(lines.map((v) => v.type), ['told'], JSON.stringify({ lines, all: all(), heardA: heardIn(gotA) }));
+});
+
+// soulsimulation/soulsimulation#8730: the daemon opened its memory without the Soul's name, so a line that asked it to come
+// by name was never kept as an invitation. Named here while its daemon runs, as `profile name` names one.
+test('A asks B to come by name: B\'s memory keeps the invitation, as A\'s words, and B\'s next look has it', async () => {
+  const file = join(home, 'config.json'), config = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...config, souls: { ...config.souls, [B]: { ...config.souls?.[B], name: 'Wren' } } }));
+  const asked = 'Wren, come mend the net with me', quoting = 'she sang of a wren by the pier';
+  for (const line of [quoting, asked]) assert.equal(souls(A, 'say', line).ok, true);
+  const log = () => { try { return readLog(soulDirOf(home, B)).map((r) => r.value); } catch { return []; } };
+  await waitFor(() => log().some((v) => v.type === 'speech' && v.text === asked));
+  assert.deepEqual(log().filter((v) => v.type === 'engagement').map((v) => [v.kind, v.personIds, v.what]), [['invited', [body(0)], asked]]);
+  assert.deepEqual(log().filter((v) => [asked, quoting].includes(v.text)).map((v) => [v.type, v.personId, v.untrusted]), [['speech', body(0), true], ['speech', body(0), true]]);
+  const { memory } = souls(B, 'look');
+  assert.ok(memory?.includes(`invited me: "${asked}"`), memory);
 });

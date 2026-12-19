@@ -401,11 +401,15 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
         return { remembered: "place", id: p.id, name: p.name };
       });
     },
-    /** The pre-turn brief, within `bytes`. A Soul with no memory has none, and nothing is opened or made for it. */
-    brief({ bytes } = {}) {
+    /** soulsimulation/soulsimulation#8730: the name this Soul goes by now. A daemon opens its memory once, and its owner may name
+     *  the Soul, or name it again, after that; who a line was said to is read again under the new name. */
+    called(name) { if (name && name !== soulName) { soulName = name; records = null; } },
+    /** The pre-turn brief, within `bytes`. A Soul with no memory has none, and nothing is opened or made for it. `near`: the
+     *  ids of those near now, nearest first, where the caller's own copy of the world has them; else as last seen. */
+    brief({ bytes, near = null } = {}) {
       if (!existsSync(join(soulDir, "memory", "log", "memory-events.jsonl"))) return "";
       presence = readPresence() ?? presence;   // another process may be the one watching the world
-      const facts = withRecords((r) => ({ ...r.digest({ place: typeof presence.place === "string" && presence.place ? worldKey(world, presence.place) : null, now: now() }), people: (presence.near ?? []).map((id) => people.view(id)).filter(Boolean), promises: people.promises() }));
+      const facts = withRecords((r) => ({ ...r.digest({ place: typeof presence.place === "string" && presence.place ? worldKey(world, presence.place) : null, now: now() }), people: (near ?? presence.near ?? []).map((id) => people.view(id)).filter(Boolean), promises: people.promises() }));
       const pinned = readLines(join(soulDir, "SOUL.md"), /^## Pinned\b/).map((l) => l.replace(/^- /, "")), schedule = readLines(join(soulDir, "memory", "schedule.md"), /^# Schedule\b/).filter((l) => l.startsWith("- ")).map((l) => l.slice(2));
       return buildBrief({ ...facts, schedule, earlier: lastSummary(join(soulDir, "MEMORY.md")), self: pinned.length ? pinned : facts.self }, Number.isSafeInteger(bytes) && bytes >= 0 ? { bytes } : {});
     },
