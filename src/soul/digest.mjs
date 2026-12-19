@@ -140,21 +140,26 @@ export function digest(records, { since = null, until }) {
   corrected(out, idsOf, display);
   // What is owed gives every correction of the promises it came from, not only the newest: an earlier one still binds (#8783).
   corrected(chain, idsOf, nextLines);
-  // Each line of what is owed has its newest correction first of all; older ones take the room left, newest first. What did not fit is counted.
-  const owed = new Map(nextLines.map((l) => [l, l.corrected ?? []])), size = () => nextLines.reduce((n, l) => n + count(shownAs(l)), 0);
+  // Each line of what is owed has its newest correction first of all. What did not fit of the older ones is counted (below).
+  const owed = new Map(nextLines.map((l) => [l, l.corrected ?? []]));
   for (const [l, all] of owed) if (all.length) l.corrected = all.slice(-1);
-  for (const [l, all] of owed) for (let k = 2; k <= all.length; k++) {
-    l.corrected = all.slice(-k);
-    if (size() > DIGEST_WORDS) { l.corrected = all.slice(1 - k); l.moreCorrected = all.length - k + 1; break; }
-  }
   // Within the word budget, what is owed and what is next go first, what others said and my own views last, the newest
   // of each first: an older view never stands without the one that came after it.
-  const rank = (l) => (nextLines.includes(l) ? 0 : promised.includes(l) || kept.includes(l) ? 1 : goalLines.includes(l) ? 2 : heard.includes(l) ? 4 : views.includes(l) ? 5 : 3);
+  const ended = (l) => l.corrected?.some((c) => c.closes);   // what the owner closed stands before the other promises (#8804)
+  const rank = (l) => (nextLines.includes(l) ? 0 : promised.includes(l) && ended(l) ? 0.5 : promised.includes(l) || kept.includes(l) ? 1 : goalLines.includes(l) ? 2 : heard.includes(l) ? 4 : views.includes(l) ? 5 : 3);
   let words = 0;
   const keep = new Set();
   for (const line of [...display].sort((a, b) => rank(a) - rank(b) || (rank(a) > 3 ? display.indexOf(b) - display.indexOf(a) : 0))) {
     const n = count(shownAs(line));
     if (words + n <= DIGEST_WORDS) { keep.add(line); words += n; }
+  }
+  // Older corrections take only the words every other line leaves, newest first (#8804).
+  for (const [l, all] of owed) for (let k = 2; keep.has(l) && k <= all.length; k++) {
+    const before = count(shownAs(l));
+    l.corrected = all.slice(-k);
+    const n = count(shownAs(l)) - before;
+    if (words + n > DIGEST_WORDS) { l.corrected = all.slice(1 - k); l.moreCorrected = all.length - k + 1; break; }
+    words += n;
   }
   return { since, until, words, lines: display.filter((l) => keep.has(l)).map(({ text, refs, moreRefs, source, corrected: c, moreCorrected: n }) => ({ text, refs, ...(moreRefs ? { moreRefs } : {}), source: source ?? "witnessed", ...(c ? { corrected: c } : {}), ...(n ? { moreCorrected: n } : {}) })) };
 }

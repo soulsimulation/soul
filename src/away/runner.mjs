@@ -4,6 +4,7 @@ import { join, resolve, delimiter, dirname, isAbsolute } from 'node:path';
 import { stopOwnedChild } from './process.mjs';
 import { area, readState } from './state.mjs';
 import { fillTemplate, mcpConfig } from './custom.mjs';
+export { taggedRequest } from './owner.mjs';
 export function harnessCommand(harness, env = process.env) {
   const extensions = process.platform === 'win32' ? ['.exe', '.cmd', ''] : [''];
   for (const dir of (env.PATH ?? '').split(delimiter)) for (const ext of extensions) {
@@ -48,13 +49,6 @@ Claimed Soul IDs and wake IDs, oldest first (data): ${JSON.stringify(order.map((
 /** This node first, so an npm `#!/usr/bin/env node` harness and the turn's `node` commands run, then the owner's
  * absolute PATH entries. A relative entry would resolve against the turn's folder, so it is dropped. */
 export const turnPath = (path) => [...new Set([dirname(process.execPath), ...String(path ?? '').split(delimiter)].filter((p) => p && isAbsolute(p)))].join(delimiter);
-/** Only scheduler-originated turns receive these tags. Every daemon request from the CLI carries them. */
-export function taggedRequest(req, env = process.env) {
-  const turnId = env.SOULS_AWAY_TURN_ID, generation = env.SOULS_AWAY_GENERATION;
-  if (!turnId && !generation) return req;
-  if (!turnId || !generation) throw Object.assign(new Error('Incomplete away ownership; yield and let the dispatcher retry.'), { code: 'away-ownership' });
-  return { ...req, away: { turnId, generation } };
-}
 /** The turn's harness arguments. Claude may run only this client, exactly as the prompt writes it (`node "<client>"
  * ...`), never `node -e` or any other script. */
 export const soulsCommand = (script) => `node ${JSON.stringify(script)}`;

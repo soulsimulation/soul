@@ -7,12 +7,13 @@
 
 import { DEFAULT_PKG, call, named, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
-import { chooseCommandSoul } from '../home/commands.mjs';
+import { chooseCommandSoul, listSouls } from '../home/commands.mjs';
 import { actingAs, tryEach, withWho } from '../home/acting.mjs';
-import { taggedRequest } from '../away/runner.mjs';
+import { taggedRequest } from '../away/owner.mjs';
 import { helpFor } from '../help/pages.mjs';
 import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, riseFirst } from '../cli/act-wait.mjs';
-import { local, nextCommand, pendingOffers, requestOf } from '../cli/souls.mjs';
+import { commandFirst, local, nextCommand, pendingOffers, requestOf } from '../cli/souls.mjs';
+import { refusedAway } from '../cli/request.mjs';
 import { MOVED } from '../cli/rule.mjs';
 import { sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 
@@ -29,13 +30,16 @@ const refusal = (e) => ({ ok: false, code: e.code ?? 'failed', detail: String(e.
  * One command's answer, in this process when it can be: `{answer, fast}`. `home` is the home this server serves;
  * `slow(argv)` runs the command line (for what is not on the fast path); `env` holds an away turn's ids.
  */
-export async function runFast(argv, opts) {
+export async function runFast(words, opts) {
+  const argv = commandFirst(words, () => listSouls(opts.home)); // as the command line
   const r = await answered(argv, opts);
   // souls#7215: a moved command answers as the command line does, with `moved` naming its `rule` form
   if (r.fast && MOVED[argv[0]] && r.answer && typeof r.answer === 'object') r.answer.moved = MOVED[argv[0]];
   return r;
 }
 async function answered(argv, { home, env = process.env, slow, signal = null }) {
+  const theirs = refusedAway(argv, env); // soulsimulation/soulsimulation#8804, as the command line
+  if (theirs) return { fast: true, answer: theirs };
   if (argv[0] === 'next') {
     const lines = [];
     const code = await nextCommand(home, argv.slice(1), null, { write: (text) => lines.push(...text.split('\n').filter(Boolean).map((l) => JSON.parse(l))), signal });

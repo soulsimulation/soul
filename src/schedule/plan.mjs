@@ -165,7 +165,7 @@ const SAY = {
 
 /**
  * Pauses the plan (or ends it, for `finished` and `ended`) and gives the item the agent's next turn is handed: one
- * `plan` item, charged to the one budget like any wake. `extra` is what the step's end said (a reason, a note).
+ * `plan` item, charged to the one budget like any wake. It says whose the plan is (`by`, #8804), where the plan does. `extra` is what the step's end said (a reason, a note).
  */
 export function handBack(p, what, extra, now) {
   p.paused = { what, n: p.step, at: now, ...extra };
@@ -174,7 +174,7 @@ export function handBack(p, what, extra, now) {
   else p.status = 'paused';
   const plan = { ...stateOf(p), say: SAY[what] };
   return { rule: `plan:${p.id}`, intentionId: p.id, why: `plan ${p.id}: ${what}${p.paused.note ? `: ${p.paused.note}` : ''}`, count: 1, at: now,
-    plan, priority: 'promises' };
+    plan, priority: 'promises', ...(p.by ? { intention: { setAt: iso(p.setAt), by: p.by } } : {}) };
 }
 
 /**
