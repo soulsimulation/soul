@@ -50,11 +50,11 @@ Soul, a harness) is in a page.
    home (`HOME` in `cli/skill.test.mjs`).
 5. **Pages do not repeat the core.** A page assumes the loop, `--wait`, fallbacks, `age` and the three core refusals.
 6. **One level deep. Pages name other pages only in their last line**, `See also:`, at most three. A page that is
-   not in the index (a second-level page) must be named by an indexed page's `See also:`: `carry`, `build` and
-   `parts` by `together`; `news`, `upkeep`, `looks` by `account`; `refusals` by `acts`; `pictures` by `find`; `creator`, `names` by `talk`; `away` by `awake`; `away-turn`, `away-setup` and `wakes` by `time`; `director-turn` and `director-notes` by `director`. `start` (the core's own line)
+   not in the index (a second-level page) must be named by an indexed page's `See also:`: `carry`, `build`,
+   `parts` by `together`; `news`, `upkeep`, `looks` by `account`; `refusals` by `acts`; `pictures` by `find`; `creator`, `names` by `talk`; `develop` by `safety`; `away` by `awake`; `away-turn`, `away-setup`, `wakes` by `time`; `director-turn`, `director-notes` by `director`. `start` (the core's own line)
    counts as indexed: it names `approve`. An app's page (#6427, from `harness.mjs`) is one level
    further, via `help harness`; each names `harnesses`.
-   `help automation` and `help listening` are other names of `awake`.
+   `help automation`, `help listening`: other names of `awake`.
 7. **World text never names a page.** `help <activity>` prints a kind's own how-to, which is the world's words: it is
    marked untrusted and its text cannot add a `help` field or an index line.
 
