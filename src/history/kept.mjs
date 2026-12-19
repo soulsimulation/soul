@@ -28,13 +28,18 @@ export const turnedBy = (edits, op, entries) =>
   edits.find((e) => e.state === (op === 'undo' ? 'undone' : 'redone') && entries.includes(e.first)) ?? null;
 
 /** The edits of things in a closed container as rows of `history`: one a thing when it was made, one when it was undone
- *  or redone, each by who did it. The rest are in the public history. */
+ *  or redone, each by who did it. The rest are in the public history. Two edits of one tick have one time, so rows of one
+ *  time come oldest first by the edits' own order (soulsimulation/soulsimulation#8881): as made, then as turned, by number.
+ *  An edit undone or redone has the number of that, so as made they go by the world's order: the undone ones were made
+ *  after those that stand, and it tells the last of them made last. */
 export function ownRows(edits) {
-  return edits.flatMap((e) => e.things.filter((t) => t.closed).flatMap((t) => {
-    const row = { node: t.id, thing: t.kind, parent: t.in ?? null, parentKind: t.in_kind, actor: e.by, actors: [e.by], by: 2, closed: true };
-    return [{ ...row, at: e.at, kind: t.did, did: t.did },
-      ...(e.turned !== undefined && e.state !== 'made' ? [{ ...row, actor: e.turned_by, actors: [e.turned_by], at: e.turned, kind: e.state, did: `${e.state === 'undone' ? 'undid' : 'redid'}: ${t.did}` }] : [])];
-  }));
+  const rows = (e, more) => e.things.filter((t) => t.closed).map((t) => ({ node: t.id, thing: t.kind, parent: t.in ?? null, parentKind: t.in_kind, by: 2, closed: true, ...more(t) }));
+  const undone = edits.filter((e) => e.state === 'undone'), stand = edits.filter((e) => e.state !== 'undone');
+  const turned = edits.filter((e) => e.turned !== undefined && e.state !== 'made').sort((a, b) => a.first - b.first);
+  return [
+    ...[...stand.reverse(), ...undone].flatMap((e) => rows(e, (t) => ({ at: e.at, actor: e.by, actors: [e.by], kind: t.did, did: t.did }))),
+    ...turned.flatMap((e) => rows(e, (t) => ({ at: e.turned, actor: e.turned_by, actors: [e.turned_by], kind: e.state, did: `${e.state === 'undone' ? 'undid' : 'redid'}: ${t.did}` }))),
+  ];
 }
 
 /** Such a row's words after its time and who: `placed coffee mug in chest (closed)`, its thing left out when asked about. */

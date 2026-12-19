@@ -46,3 +46,15 @@ test('history tells the creator of its edits in a closed container, of the thing
   const other = await ask({ by: 'thing', id: MUG }, async () => null);
   assert.deepEqual([other.lines, 'closed' in other], [[], false], 'a Soul, or a world that cannot say');
 });
+
+test('soulsimulation/soulsimulation#8881: edits of one tick are told newest first by their number, and the newest are never the ones left out', async () => {
+  const at = DAY + 60e6, thing = (kind) => ({ ...mug, kind: `eden:${kind}` });
+  const ask = async (edits) => { const a = await history({ by: 'thing', id: CHEST }, { get: async () => null, rows, me: ME, kept: async () => edits }); return [a.found, a.lines.map((l) => l.slice(9))]; };
+  const made = (first, kind) => ({ first, at, state: 'made', by: ME, things: [thing(kind)] });
+  assert.deepEqual(await ask([made(12, 'bowl'), made(11, 'mug')]), [2, ['me placed bowl (closed)', 'me placed mug (closed)']]);
+  const [found, lines] = await ask(['f', 'e', 'd', 'c', 'b', 'a'].map((k, n) => made(16 - n, k)));
+  assert.deepEqual([found, lines[0]], [6, 'me placed f (closed)'], 'the newest of six');
+  // both undone in one later tick, the bowl first: the world tells the mug first, the next to redo
+  const undone = (first, kind) => ({ ...made(first, kind), state: 'undone', turned: at + 60e6, turned_by: ME });
+  assert.deepEqual(await ask([undone(22, 'mug'), undone(21, 'bowl')]), [4, ['me undid: placed mug (closed)', 'me undid: placed bowl (closed)', 'me placed bowl (closed)', 'me placed mug (closed)']]);
+});
