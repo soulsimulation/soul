@@ -1368,6 +1368,20 @@ function connect() {
       // The frames applied at the cursor's version (#3346): a refusal does not move the version, so on a resume the
       // gateway replays those at the cursor after the ones counted here, and none twice.
       if (b !== '-') { state.seen = b === state.cursor ? (state.seen ?? 1) + 1 : 1; state.cursor = b; }
+      // soulsimulation/soulsimulation#8862: the edits the world keeps for undo, answered to the question alone: no
+      // receipt, no event. A world before the question refuses its bytes unread, under no sequence.
+      const asked = c === '6' ? [Number(a)] : a === '-' && d === 'intent.edit-not-a-batch' ? [...editsWaiting].filter(([, f]) => f.kept).map(([s]) => s) : [];
+      if (asked.length) {
+        const kept = c === '6' ? JSON.parse(wire.wireKept(bytes)) : null;
+        for (const s of asked) {
+          const k = state.unanswered.indexOf(s);
+          if (k >= 0) { state.unanswered.splice(k, 1); counts.answered++; }
+          rankedOf.delete(s);
+          editsWaiting.get(s)?.({ kept });
+        }
+        save();
+        return;
+      }
       // #4978: an answer to another client of this Soul is not this one's; an own intent sent under a later sequence
       // is answered under the one its agent was told.
       if (a !== '-' && state.alias[a] === undefined && foreign(Number(a))) { counts.foreign++; save(); return; }
@@ -1433,7 +1447,7 @@ function connect() {
       note(answered);
       keyAnswered(answered);
       if (a !== '-' && saidToThem.waits(Number(a))) saidToThem.answered(Number(a), intentOf(decode(bytes)), Number(c) === 2 ? answered : null);
-      if (a !== '-') editsWaiting.get(Number(a))?.(answered);
+      if (a !== '-') editsWaiting.get(Number(a))?.(answered, Number(c) === 1 ? decode(bytes) : null);
     } catch (e) {
       log(`frame refused: ${String(e.message ?? e).slice(0, 200)}`);
       if (syncing) { note({ kind: 'sync-refused', reason: String(e.message ?? e).slice(0, 200) }); sock.giveUp('sync refused; reconnecting'); }

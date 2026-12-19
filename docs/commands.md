@@ -179,7 +179,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `ground` | `ground --palette <name>` | `names`, `did` | skills/creator.md | 0.6.29 |
 | `help` | `help [<topic>]` | `topics`, `note`; `help <page>` prints text | skills/creator.md | 0.1.0 |
 | `held` | `held` \| `held cancel <n>` \| `held --done`; `place`, `move`, `remove`, `batch` take `--when-clear [--within <minutes>]` (answer: `held`, `within`, `until`, `in_the_way`, `say`) | `held`; `cancelled`, `sent`; `done` (`n`, `what`, `outcome`, `sent`, `answer`, `why`, `in_the_way`) | skills/creator.md | 0.1.0 |
-| `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | skills/creator.md | 0.1.0 |
+| `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more`, `closed` | skills/creator.md | 0.1.0 |
 | `hours` | `hours <id> --open <HH:MM-HH:MM[@days]>...` \| `hours <id> --closed` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `import` | `import <file>` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought` | skills/creator.md | 0.1.0 |
 | `kind-words` | `kind-words <kind> --alias '<a>'...` \| `--clear` | `names`, `kind`, `words` | skills/creator.md | 0.1.0 |
@@ -200,7 +200,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint` | skills/creator.md | 0.1.0 |
 | `recommend` | `recommend <what you want to make> [--per <n>] [--lines]` | `intent`, `scene`, `needs`, `example`, `unmatched` | skills/creator.md | 0.1.0 |
-| `redo` | `redo` | `redone` | skills/creator.md | 0.1.0 |
+| `redo` | `redo` | `redone`, `what`, `closed` | skills/creator.md | 0.1.0 |
 | `remove` | `remove <id>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `reshape` | `reshape <place id> <where, as name-place>` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `scene` | `scene list`, `scene place <name or file> (--at <x,z>\|--in <room or named place>) [--yaw <r>]`, `scene save <name> --around <id> [<id> ...] --what '<words>'` | `scenes`, `note`, `scene`, `at`, `yaw`, `in`, `footprint_m`, `suffix`, `placed`, `things`, `undo`, `names`, `sequence`, `nearest`, `kinds`, `blocked_by`, `file`, `saved`, `replaced`, `over_shipped`, `place` | skills/creator.md | 0.4.3 |
@@ -217,7 +217,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `taxonomy` | `taxonomy [--lines]` | `kinds`, `categories`, `has` | skills/creator.md | 0.1.0 |
 | `time` | `time <HH:MM\|live>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `trace` | `trace [<n>]` | `kept`, `most`, `refused`, `rows` | skills/creator.md | 0.1.0 |
-| `undo` | `undo [--build <name>]` | `undone`, `build`, `steps`, `to` | skills/creator.md | 0.1.0 |
+| `undo` | `undo [--build <name>]` | `undone`, `what`, `closed`, `build`, `steps`, `to` | skills/creator.md | 0.1.0 |
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |

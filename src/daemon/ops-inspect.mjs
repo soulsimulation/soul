@@ -12,6 +12,7 @@ import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
+import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom } from './reads.mjs';
 import { activityTry, againTry, amountTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry } from './refusal.mjs';
@@ -260,6 +261,6 @@ export async function historyAnswer(req) {
   if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
   const num = (v) => (v == null ? undefined : Number(v));
   const get = async (key) => { const r = await fetch(new URL(key, base)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
-  const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME });
+  const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME, kept: keptEdits });
   return { ...a, at: daemon.at };
 }

@@ -11,11 +11,15 @@
 //   them reads as it did: a take is an `effect`, a set-down is not in it.
 // - **The coarse counts** (rule 10) find where the record ends (the newest day of the year counts, the newest ten
 //   minutes of that day's counts) and count, by day, what a span beyond the look-back left out.
+// - **A creator's own edits in a closed container** are not in the public index; the world tells them to its creator
+//   while it keeps them for undo (`kept.mjs`, soulsimulation/soulsimulation#8862), and they are put in their place here.
 // - **The asker's memory** (R14) comes first: its own lines about the Soul, place or thing asked, newest first, with
 //   their words, which it heard or said itself.
 // - **The look-back** is one world day, or from `since`; never more than seven. The answer states its span; a question
 //   beyond it says so, with what it left out. At most LINES_MOST lines, newest first, the rest counted, and the whole
 //   answer within ANSWER_MOST bytes: an hour of raw rows never reaches a model.
+
+import { CLOSED_NOTE, ownLine, ownRows } from './kept.mjs';
 
 /** World time units, µs (T5; V4's split and coarse levels). */
 export const HOUR = 3_600_000_000, DAY = 86_400_000_000, TEN_MINUTES = 600_000_000, YEAR_DAYS = 365;
@@ -216,15 +220,19 @@ export function memoryLines(records, { by, id, me, nameOf = (x) => x }) {
 /**
  * The answer to one question. `ask` is `{ by: 'place'|'thing'|'soul', id, since?, until? }` (world µs); `get(key)` gives
  * a history file's bytes or null; `rows` is the copy's rows by id; `names` names Souls as the asker's memory knows them
- * (before the copy's names, and for a Soul that has left); `memory` is the asker's memory records; `me` its Soul id.
+ * (before the copy's names, and for a Soul that has left); `memory` is the asker's memory records; `me` its Soul id;
+ * `kept(from)` gives a creator's own edits the world keeps for undo back to then, or null for anyone else.
  */
-export async function history(ask, { get, rows = new Map(), names = new Map(), memory = [], me = null, now = Date.now() * 1000 }) {
+export async function history(ask, { get, rows = new Map(), names = new Map(), memory = [], me = null, now = Date.now() * 1000, kept = async () => null }) {
   const { by, id } = ask;
   const nameOf = (x) => (x === me ? 'me' : names.get(x) ?? rows.get(x)?.name ?? x);
-  const { end, byDay } = await recordEnd(get, now);
-  const to = ask.until ?? end;
+  const nodes = by === 'place' ? under(rows, id) : new Set([id]);
+  const [{ end, byDay }, edits] = await Promise.all([recordEnd(get, now), kept(ask.since ?? now - LOOK_BACK_MOST * DAY)]);
+  const own = ownRows(edits ?? []).filter((f) => nodes.has(f.node) || nodes.has(f.parent) || (by === 'soul' && f.actor === id));
+  const last = [end, ...own.map((f) => f.at)].filter((at) => at !== null);
+  const to = ask.until ?? (last.length ? Math.max(...last) : null);
   const mine = memoryLines(memory, { by, id, me, nameOf });
-  const out = { ok: true, by, about: nameOf(id), memory: mine };
+  const out = { ok: true, by, about: nameOf(id), memory: mine, ...(edits ? { closed: CLOSED_NOTE } : {}) };
   if (to == null) return fit({ ...out, span: null, found: 0, lines: [] });
   let from = ask.since ?? to - LOOK_BACK * DAY, beyond = null;
   if (to - from > LOOK_BACK_MOST * DAY) {
@@ -234,8 +242,8 @@ export async function history(ask, { get, rows = new Map(), names = new Map(), m
     for (const [day, n] of byDay) if (day >= Math.floor(asked / DAY) && day < Math.floor(from / DAY)) { days++; events += n; }
     beyond = { asked: when(asked), mostDays: LOOK_BACK_MOST, leftOut: { days: Math.ceil((from - asked) / DAY), daysWithEvents: days, publicEvents: events } };
   }
-  const nodes = by === 'place' ? under(rows, id) : new Set([id]);
-  const found = told((await scan(get, from, to, matcher(nodes, by === 'soul' ? id : null))).found, rows);
+  const found = [...told((await scan(get, from, to, matcher(nodes, by === 'soul' ? id : null))).found, rows),
+    ...own.filter((f) => f.at >= from && f.at <= to)].sort((a, b) => a.at - b.at);
   const kinds = {};
   for (const f of found) kinds[plain(f.kind)] = (kinds[plain(f.kind)] ?? 0) + 1;
   // A line names who, unless the question is that Soul, and where, unless it is the thing or place asked about.
@@ -247,7 +255,7 @@ export async function history(ask, { get, rows = new Map(), names = new Map(), m
   };
   const did = (f) => (f.by === 2 && plain(f.kind) === 'made' ? 'placed' : WORDS[plain(f.kind)] ?? plain(f.kind));
   const lines = found.slice(-LINES_MOST).reverse().map((f) => [when(f.at), by === 'soul' && f.actor === id ? null : who(f),
-    did(f), f.node === id ? null : nameOf(f.node)].filter(Boolean).join(' '));
+    f.closed ? ownLine(f, rows, id) : did(f), f.closed || f.node === id ? null : nameOf(f.node)].filter(Boolean).join(' '));
   return fit({ ...out, span: { from: when(from), to: when(to) }, ...(beyond ? { beyond } : {}), found: found.length, kinds, lines });
 }
 
