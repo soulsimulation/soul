@@ -108,6 +108,8 @@ export function feederFor(home, soul, { world, name = null, textOf = () => null,
       flush();
       return entries.length;
     },
+    /** The memory brief for a turn (soulsimulation/soulsimulation#8730), `near` the ids the world has for those near now. */
+    brief: ({ near = null } = {}) => memory.brief({ near: near?.map(old) ?? null }),
     memory,
   };
 }
