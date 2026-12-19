@@ -79,6 +79,12 @@
 // and never a row: its id is `<thing id>/<slot or point>`, it is `in` its thing, a slot says whether it is free and who
 // is in it, and it carries the act that uses it (`sit:<id> seat=<id>/left`). It scores as its thing and its own words,
 // and ranks below its thing when they score the same ("bench" is the bench). A creator's labelled part is a row.
+//
+// souls#8866: a way named for a place. Ways are often called by what they lead to ("walk-region-abbey-lavender"), so the
+// place's own words find the way too. When the words ask for no way ("path", "trail": a word of the way's kind), a way
+// comes after the rows that carry the same words in their names (`placesFirst`). Whether a row is a way is its kind's
+// entry's category, `path`; a named place's, the kind the world says it is of (`wayWordsOf`). "The promenade" is still the
+// way called that: no place ends on the word as it does.
 
 import { roomOnFloor } from '../brief/brief.mjs';
 import { insideOf } from '../brief/inside.mjs';
@@ -378,6 +384,40 @@ export function offering(kinds, q) {
   return out;
 }
 
+/** souls#8866: an `eden:place`'s kind of place, a kind's name (import-eden's F_PLACE_KIND). */
+const F_PLACE_KIND = 15;
+/** souls#8866: the kinds whose entries say their things are ways (the category `path`), each with the words that ask for
+ *  one (its name and its own words), once per kinds. */
+const WAY_KINDS = new WeakMap();
+function wayKindsOf(kinds) {
+  let ways = WAY_KINDS.get(kinds);
+  if (!ways) WAY_KINDS.set(kinds, (ways = new Map(Object.entries(kinds).filter(([, e]) => e?.card?.category === 'path').map(([k, e]) => [k, [...kindTokens(k), ...kindWordsOf(e)]]))));
+  return ways;
+}
+/** souls#8866: the words that ask for the way a row is, or undefined when it is none: by its kind; a named place's, by the
+ *  kind of place the world says it is. */
+function wayWordsOf(row, ways) {
+  const kind = row.kind, f = /:place$/.test(kind ?? '') ? row.fields : null, of = f?.get(F_PLACE_KIND) ?? f?.get(BigInt(F_PLACE_KIND));
+  return ways.get(typeof of === 'string' ? of.replace(/@.*$/, '') : row.entry ?? kind);
+}
+/** souls#8866: in `out` (ranked rows, changed in place), each way the words `q` do not ask for is marked `after` and scores
+ *  no more than the best row that is no way and is called by the same of the words; where the way's name ends on the
+ *  word wanted (`headed`), so must that row's. A way with no such row stands as it is. */
+function placesFirst(out, q, kinds, headed) {
+  const ways = wayKindsOf(kinds);
+  if (!ways.size) return;
+  const asked = new Map(out.map((r) => [r, wayWordsOf(r.row, ways)])), best = new Map();
+  const called = (w, r) => hit(w, r.w.name) || hit(w, r.w.alias);
+  for (const [r, words] of asked) {
+    if (!words || q.some((w) => hit(w, words))) continue;
+    const by = q.filter((w) => called(w, r)), ends = headed(r), key = `${ends} ${by.join(' ')}`;
+    if (!by.length) continue;
+    if (!best.has(key)) best.set(key, out.reduce((s, o) => (o.s > s && !asked.get(o) && by.every((w) => called(w, o)) && (!ends || headed(o)) ? o.s : s), 0));
+    const most = best.get(key);
+    if (most) { r.after = true; r.s = Math.min(r.s, most); }
+  }
+}
+
 /** Where a row is, by the names above it: the nearest three that are names, not a kind and number the copy gave a
  *  nameless node (`floor 844`, `ground 1`), so a bookcase is `Living, eden-house-1`; nothing but those, the nearest two. */
 export function placeName(path) {
@@ -670,6 +710,7 @@ function search(rows, asked, opts = {}) {
       if (s && !kindRows && isKindRow(row)) hidden++;
       else if (s) out.push({ s, row, w, up, m: metresOf(row, w), k: q.length ? kindToo(q, w) : 0 });
     }
+    if (kinds && q.length) placesFirst(out, q, kinds, (r) => Boolean(h) && r.w.heads.some((n) => sameHead(n, h, head)));
     // Best first (`order`).
     return out.sort(order);
   };
@@ -943,9 +984,10 @@ export const walksTo = (e) => {
 };
 /** souls#7237: the state word that asks for any one not taken (`state.mjs`: a seat with a free place). */
 const FREE = 'free';
-/** Best first; among equals more words its kind says too (souls#6903, `kindToo`), then the larger (K10: "kitchen" is the
- *  room before the kitchen's knife), then nearest, then by name. */
-const order = (a, b) => b.s - a.s || (b.k ?? 0) - (a.k ?? 0) || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.part?.name ?? a.row.name), String(b.part?.name ?? b.row.name));
+/** Best first; among equals a way named for a place after that place (souls#8866, `placesFirst`), then more words its kind
+ *  says too (souls#6903, `kindToo`), then the larger (K10: "kitchen" is the room before the kitchen's knife), then nearest,
+ *  then by name. */
+const order = (a, b) => b.s - a.s || (a.after ? 1 : 0) - (b.after ? 1 : 0) || (b.k ?? 0) - (a.k ?? 0) || bigness(b) - bigness(a) || a.m - b.m || byName(String(a.part?.name ?? a.row.name), String(b.part?.name ?? b.row.name));
 /** K10: the larger of two rows that score the same comes first (catalog §2's scales). */
 const BIG = { region: 5, building: 4, place: 3, soul: 2, activity: 1.5, thing: 1, part: 0 };
 /** How large a found row is (`{row, w}`): its scale's, an activity's (#6457, its words hold `act`) between a Soul's and a
@@ -997,7 +1039,7 @@ function heldFirstOf(top, q) {
     const c = top[i];
     if (c.part || moved.has(c)) continue;
     let last = -1;
-    for (let j = i + 1; j < top.length; j++) if (ins.get(top[j]).includes(id.get(c)) && !named(top[j], c)) last = j;
+    for (let j = i + 1; j < top.length; j++) if (!top[j].after && ins.get(top[j]).includes(id.get(c)) && !named(top[j], c)) last = j;
     if (last < 0) continue;
     moved.add(c);
     top.splice(last, 0, top.splice(i, 1)[0]);
