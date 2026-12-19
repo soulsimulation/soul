@@ -177,7 +177,9 @@ test('A asks B to come by name: B\'s memory keeps the invitation, as A\'s words,
   const asked = 'Wren, come mend the net with me', quoting = 'she sang of a wren by the pier';
   for (const line of [quoting, asked]) assert.equal(souls(A, 'say', line).ok, true);
   const log = () => { try { return readLog(soulDirOf(home, B)).map((r) => r.value); } catch { return []; } };
-  await waitFor(() => log().some((v) => v.type === 'speech' && v.text === asked));
+  // The line is written first and the invitation after it, each its own record: wait for the last. Without one, the
+  // assertion below says what was kept.
+  await waitFor(() => log().some((v) => v.type === 'engagement' && v.what === asked)).catch(() => {});
   assert.deepEqual(log().filter((v) => v.type === 'engagement').map((v) => [v.kind, v.personIds, v.what]), [['invited', [body(0)], asked]]);
   assert.deepEqual(log().filter((v) => [asked, quoting].includes(v.text)).map((v) => [v.type, v.personId, v.untrusted]), [['speech', body(0), true], ['speech', body(0), true]]);
   const { memory } = souls(B, 'look');
