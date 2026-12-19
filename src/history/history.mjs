@@ -6,6 +6,9 @@
 //   node, actor]` and nothing else, so no answer from it carries words. Only the hours in the span are fetched; the
 //   rows are scanned here and named from the daemon's copy (`rowsOf`), and a node or Soul the copy does not hold is
 //   named from memory, else by its id.
+// - **A thing's changes of holder** (souls#8801) are rows under the thing: taken, given, lifted, set-down, put, made.
+//   A crew's carry has a row for each carrier at one time, told as one line with their names. An index written before
+//   them reads as it did: a take is an `effect`, a set-down is not in it.
 // - **The coarse counts** (rule 10) find where the record ends (the newest day of the year counts, the newest ten
 //   minutes of that day's counts) and count, by day, what a span beyond the look-back left out.
 // - **The asker's memory** (R14) comes first: its own lines about the Soul, place or thing asked, newest first, with
@@ -74,6 +77,10 @@ export const when = (at) => {
   const day = Math.floor(at / DAY), s = Math.floor((at - day * DAY) / 1e6);
   return `d${day} ${pad(Math.floor(s / 3600), 2)}:${pad(Math.floor(s / 60) % 60, 2)}`;
 };
+/** A row's kind as its line says it; any other is said as it is. */
+const WORDS = { taken: 'took', given: 'handed over', 'set-down': 'set down', put: 'put in place' };
+/** What a creator's edit, its undo and its redo are named at the parent of the things they make. */
+const EDITS = new Set(['placed', 'undone', 'redone']);
 const plain = (kind) => String(kind).replace(/@.*$/, '').replace(/^souls:/, '');
 
 /** A counts object's rows: `{ slot → total }`, every kind added. */
@@ -148,6 +155,20 @@ export async function scan(get, from, to, match) {
   return { found, bytes, requests };
 }
 
+/**
+ * The rows as what happened, each once: the rows of one carry (one time, kind and thing, a Soul each) are one with its
+ * `actors`; and an edit that made things in a place is told by the things, not by its row at the place as well.
+ */
+export function told(found, rows = new Map()) {
+  const out = [], made = new Set();
+  for (const f of found) {
+    if (plain(f.kind) === 'made' && rows.get(f.node)?.parent) made.add(`${f.at} ${f.actor} ${rows.get(f.node).parent}`);
+    const one = f.by === 1 && out.findLast((o) => o.at !== f.at || (o.by === 1 && o.kind === f.kind && o.node === f.node));
+    if (one && one.at === f.at) { if (!one.actors.includes(f.actor)) one.actors.push(f.actor); } else out.push({ ...f, actors: [f.actor] });
+  }
+  return out.filter((f) => !(f.by === 2 && EDITS.has(plain(f.kind)) && made.has(`${f.at} ${f.actor} ${f.node}`)));
+}
+
 /** A matcher on raw rows for a set of node ids, and (for a Soul) its actor id: counters compared first, then scopes. */
 function matcher(nodes, actorId) {
   const counters = new Set([...nodes].map((id) => Number(ID.exec(id)?.[2])));
@@ -214,12 +235,19 @@ export async function history(ask, { get, rows = new Map(), names = new Map(), m
     beyond = { asked: when(asked), mostDays: LOOK_BACK_MOST, leftOut: { days: Math.ceil((from - asked) / DAY), daysWithEvents: days, publicEvents: events } };
   }
   const nodes = by === 'place' ? under(rows, id) : new Set([id]);
-  const { found } = await scan(get, from, to, matcher(nodes, by === 'soul' ? id : null));
+  const found = told((await scan(get, from, to, matcher(nodes, by === 'soul' ? id : null))).found, rows);
   const kinds = {};
   for (const f of found) kinds[plain(f.kind)] = (kinds[plain(f.kind)] ?? 0) + 1;
   // A line names who, unless the question is that Soul, and where, unless it is the thing or place asked about.
-  const lines = found.slice(-LINES_MOST).reverse().map((f) => [when(f.at), by === 'soul' && f.actor === id ? null
-    : f.by === 3 ? 'the world' : nameOf(f.actor), plain(f.kind), f.node === id ? null : nameOf(f.node)].filter(Boolean).join(' '));
+  const who = (f) => {
+    if (f.by === 3) return 'the world';
+    if (f.by === 2) return f.actor === me ? 'me' : 'the creator';
+    const all = f.actors.map(nameOf);
+    return all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0];
+  };
+  const did = (f) => (f.by === 2 && plain(f.kind) === 'made' ? 'placed' : WORDS[plain(f.kind)] ?? plain(f.kind));
+  const lines = found.slice(-LINES_MOST).reverse().map((f) => [when(f.at), by === 'soul' && f.actor === id ? null : who(f),
+    did(f), f.node === id ? null : nameOf(f.node)].filter(Boolean).join(' '));
   return fit({ ...out, span: { from: when(from), to: when(to) }, ...(beyond ? { beyond } : {}), found: found.length, kinds, lines });
 }
 

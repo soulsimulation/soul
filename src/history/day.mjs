@@ -100,7 +100,7 @@ export function objects(acts) {
   const index = (rows, day, hour, split) => {
     const kinds = [];
     const num = (k) => { let i = kinds.indexOf(k); if (i < 0) { kinds.push(k); i = kinds.length - 1; } return i; };
-    const rs = rows.map((a) => [a.at, num(a.kind), idValue(a.node), [1, idValue(a.actor)]]);
+    const rs = rows.map((a) => [a.at, num(a.kind), idValue(a.node), a.by === 3 ? [3] : [a.by ?? 1, idValue(a.actor)]]);
     const m = new Map([[1, 1], [2, day], [4, kinds], [5, rs]]);
     if (hour != null) m.set(3, hour);
     if (split?.length) m.set(6, split);
