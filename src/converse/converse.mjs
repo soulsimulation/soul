@@ -8,9 +8,11 @@
 //                                                   conversation before the other joins
 //   converse accept|decline <conversation id>       joins it as its member, or declines; a decline is named to the
 //                                                   opener (`souls:offer-declined`, addressed to it alone)
-//   converse say <conversation id> "<text>" [--private]   a turn. Public by default: ordinary talk, heard at talk's
-//                                                   reach. Private: a `say` into the conversation (E26a), its members'
-//                                                   alone, refused `not-a-member` to anyone else
+//   converse say <conversation id> "<text>" [--private|--aloud]   a turn. Aloud by default: ordinary talk, heard at
+//                                                   talk's reach. Private: a `say` into the conversation (E26a), its
+//                                                   members' alone, refused `not-a-member` to anyone else. Each turn is
+//                                                   its own: a private turn makes no later one private (#8720), and its
+//                                                   answer says which it was (`turnSaid`)
 //   converse leave <conversation id>                leaves it; always accepted. It ends with its last member
 //
 // The conversation's id: the invitation names it (`wait` shows `{"kind":"conversation","what":"invited",...}`), and
@@ -45,9 +47,9 @@ const no = (code, detail) => ({ code, detail });
 /**
  * The intents a `converse` request sends, in order, each `{verb, target?, params?, words?}`, or a refusal by name.
  * `ns` is the world's form namespace (a say's and a whisper's), `place` the node this Soul's body stands under (where
- * an offer puts the conversation), `privateOf(id)` whether a conversation was made private on this side.
+ * an offer puts the conversation).
  */
-export function converseIntents(req, { ns, place, privateOf = () => false }) {
+export function converseIntents(req, { ns, place }) {
   const words = req.words === undefined ? undefined : String(req.words);
   const wordsOk = words !== undefined && words.trim() && [...words].length <= WORDS_MOST;
   switch (req.do) {
@@ -65,12 +67,21 @@ export function converseIntents(req, { ns, place, privateOf = () => false }) {
     case 'say': {
       if (!ID.test(String(req.conversation ?? ''))) return no('converse-names-a-conversation', 'converse say <conversation id> "<text>"');
       if (!wordsOk) return no('words-empty-or-long', `1 to ${WORDS_MOST} characters`);
-      return req.private || privateOf(req.conversation)
+      if (req.private && req.aloud) return no('converse-private-or-aloud', 'a turn is --private or --aloud, not both');
+      return req.private
         ? [{ verb: `${ns}:say`, target: req.conversation, words }]
         : [{ verb: `${ns}:say`, words }];
     }
     default: return no('converse-unknown', 'converse start|accept|decline|say|leave|list');
   }
+}
+
+/** #8720: what a `converse say` answer tells its Soul of the turn it sent: `said`, `aloud` or `private`, and a note
+ *  of who hears it and how to say the next turn the other way. Each turn is its own; nothing is remembered. */
+export function turnSaid(req) {
+  return req.private
+    ? { said: 'private', note: 'said in private: the members alone hear it, and the public stream shows a private line with no words. A turn without --private is said aloud' }
+    : { said: 'aloud', note: 'said aloud: heard by all near, its words on the public stream. --private says a turn to the members alone' };
 }
 
 /**

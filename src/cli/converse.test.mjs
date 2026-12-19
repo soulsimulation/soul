@@ -13,7 +13,8 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { encode as cbor } from 'cborg';
 import { DEFAULT_PKG } from '../daemon/client.mjs';
-import { KIND, MEMBER, OPENER, converseIntents, offerNote } from '../converse/converse.mjs';
+import { KIND, MEMBER, OPENER, converseIntents, offerNote, turnSaid } from '../converse/converse.mjs';
+import { pageText } from '../help/pages.mjs';
 import { requestOf } from './souls.mjs';
 
 const S = 'ab'.repeat(16);
@@ -53,11 +54,49 @@ test('accept, decline and leave name the conversation; a turn is public unless p
   assert.deepEqual(converseIntents({ do: 'say', conversation: conv, words: 'hi all' }, ctx), [{ verb: 'eden:say', words: 'hi all' }]);
   assert.deepEqual(converseIntents({ do: 'say', conversation: conv, words: 'just us', private: true }, ctx),
     [{ verb: 'eden:say', target: conv, words: 'just us' }]);
-  assert.deepEqual(converseIntents({ do: 'say', conversation: conv, words: 'still us' }, { ...ctx, privateOf: (id) => id === conv }),
-    [{ verb: 'eden:say', target: conv, words: 'still us' }], 'a conversation made private stays so');
   assert.equal(converseIntents({ do: 'say', conversation: conv, words: ' ' }, ctx).code, 'words-empty-or-long');
   assert.equal(converseIntents({ do: 'dance' }, ctx).code, 'converse-unknown');
   assert.equal(MEMBER, 'souls:member');
+});
+
+// #8720: a private turn made every later turn of that conversation private, with no way back and no word of it in the
+// answer. Each turn is now its own: `--aloud` (or no flag) says it aloud after a private one, and the answer says which.
+test('#8720: a turn after a private one goes out aloud with --aloud, or with no flag; both flags are refused', () => {
+  assert.deepEqual(requestOf(['converse', 'say', conv, 'all', 'of', 'you', '--aloud']).req,
+    { op: 'converse', do: 'say', conversation: conv, words: 'all of you', aloud: true });
+  assert.equal(requestOf(['converse', 'say', conv, 'hi', '--loud']).refused, 'unknown-flag', 'a flag the command does not take');
+  const turns = [{ words: 'just us', private: true }, { words: 'all of you', aloud: true }, { words: 'still all of you' }];
+  assert.deepEqual(turns.map((t) => converseIntents({ do: 'say', conversation: conv, ...t }, ctx)), [
+    [{ verb: 'eden:say', target: conv, words: 'just us' }],
+    [{ verb: 'eden:say', words: 'all of you' }],
+    [{ verb: 'eden:say', words: 'still all of you' }],
+  ], 'private, then aloud: a private turn makes no later one private');
+  assert.equal(converseIntents({ do: 'say', conversation: conv, words: 'which?', private: true, aloud: true }, ctx).code, 'converse-private-or-aloud');
+});
+
+test('#8720: every converse say answer names whether the line went out aloud or private', () => {
+  const priv = turnSaid({ do: 'say', private: true }), aloud = turnSaid({ do: 'say', aloud: true }), plain = turnSaid({ do: 'say' });
+  assert.equal(priv.said, 'private');
+  assert.match(priv.note, /members alone/);
+  assert.match(priv.note, /without --private is said aloud/, 'the private answer says the next turn is aloud unless private');
+  assert.equal(aloud.said, 'aloud');
+  assert.deepEqual(plain, aloud, 'no flag and --aloud are the same turn');
+  assert.match(aloud.note, /public stream/);
+});
+
+test('#8720: the help, the command header and the command table say each turn is its own and teach --aloud', () => {
+  const talk = pageText('talk');
+  assert.match(talk, /`--aloud`/);
+  assert.match(talk, /privacy is not remembered/);
+  assert.match(talk, /`said` is `aloud` or `private`/);
+  const page = readFileSync(join(import.meta.dirname, '../../docs/commands.md'), 'utf8');
+  const row = page.split('\n').find((l) => l.startsWith('| `converse` |'));
+  assert.match(row, /\[--private\\\|--aloud\]/);
+  assert.match(row, /privacy is not remembered/);
+  assert.match(row, /`said`/);
+  const header = readFileSync(join(import.meta.dirname, 'souls.mjs'), 'utf8');
+  assert.match(header, /converse say <conversation id> "<text>" \[--private\|--aloud\]/);
+  assert.doesNotMatch(header, /remembered for that conversation/);
 });
 
 test('an invitation reaches the body asked; a decline or a lapse is named to the opener', () => {

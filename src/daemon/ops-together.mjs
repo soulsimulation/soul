@@ -2,7 +2,7 @@
 // by #6098).
 
 import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
-import { converseIntents, KIND_PLAIN, offerPlace } from '../converse/converse.mjs';
+import { converseIntents, KIND_PLAIN, offerPlace, turnSaid } from '../converse/converse.mjs';
 import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
@@ -25,14 +25,14 @@ export function bind(d) {
 
 /**
  * E26 (#3329): a conversation's intents (`../converse/converse.mjs`), each sent once as `act`'s are, in order; their
- * answers arrive as events. `list` names the conversations in the copy and those this Soul made private.
+ * answers arrive as events. `list` names the conversations in the copy. A turn's answer says whether it went out
+ * aloud or private (#8720): each turn is its own, and none is remembered for the next.
  */
 export function converse(req) {
   state.conversations ??= {};
   if (req.do === 'list') {
     return closing({ ok: true }, (rows) => ({
-      conversations: [...rows.values()].filter((r) => r.kind === KIND_PLAIN)
-        .map((r) => ({ id: r.id, ...(state.conversations[r.id]?.private ? { private: true } : {}) })),
+      conversations: [...rows.values()].filter((r) => r.kind === KIND_PLAIN).map((r) => ({ id: r.id })),
     }));
   }
   // The open ground, which takes the conversation as a child, else the node this Soul's body stands under (never
@@ -47,7 +47,7 @@ export function converse(req) {
     if (theirs) as = `converse accept ${theirs}`;
     req = theirs ? { ...req, do: 'accept', conversation: theirs, with: to.id } : { ...req, with: to.id };
   }
-  let intents = converseIntents(req, { ns: NS, place, privateOf: (id) => Boolean(state.conversations[id]?.private) });
+  let intents = converseIntents(req, { ns: NS, place });
   if (intents.code) return { ok: false, code: intents.code, detail: intents.detail };
   // the opening words, as a start gives them: to that Soul alone
   if (as && req.words !== undefined && String(req.words).trim()) intents = [...intents, { verb: `${NS}:whisper`, target: req.with, words: String(req.words) }];
@@ -56,11 +56,11 @@ export function converse(req) {
     const before = [...rowsOf(copy).values()].filter((r) => r.kind === KIND_PLAIN).map((r) => r.id);
     state.conversationOffers = [...(state.conversationOffers ?? []), { to: req.with, before, at: Date.now() }].slice(-OFFERS_KEPT);
   }
-  if (req.private && req.conversation) state.conversations[req.conversation] = { private: true };
+  // #8720: a turn's privacy was once remembered here; what an older daemon kept goes as its conversation ends
   if (req.do === 'leave') delete state.conversations[req.conversation];
   const basis = daemon.shownVersion ?? state.cursor;
   const sent = intents.map((i) => ({ verb: i.verb, ...sendIntent([i.verb], { target: i.target, words: i.words, params: i.params, basis }) }));
-  return closing({ ok: true, ...(as ? { as, conversation: req.conversation } : {}), sent, basis: sequenceOf(basis) }, null, { now: true });
+  return closing({ ok: true, ...(as ? { as, conversation: req.conversation } : {}), ...(req.do === 'say' ? turnSaid(req) : {}), sent, basis: sequenceOf(basis) }, null, { now: true });
 }
 
 /** The conversations this daemon's copy has held, the newest CONVERSATIONS_SEEN, so one gone from it is known to be

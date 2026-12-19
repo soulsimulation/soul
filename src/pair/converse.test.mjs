@@ -281,10 +281,22 @@ test('A1 to A3: two joined Souls converse, a bystander hears no private turn, an
     assert.equal(pub.outcome, 'receipt', 'the public turn lands');
     const [priv] = await b.act({ op: 'converse', do: 'say', conversation: conv, words: 'bring the blue key', private: true });
     assert.equal(priv.outcome, 'receipt', 'the private turn lands');
+    assert.equal(JSON.parse(outputs.at(-1)).said, 'private', '#8720: the private turn\'s answer says it went private');
+    // #8720: after a private turn, the next goes out aloud with --aloud, and so does one with no flag; each answer says so.
+    for (const [words, flag] of [['see you there', { aloud: true }], ['bring a coat too', {}]]) {
+      const [turn] = await b.act({ op: 'converse', do: 'say', conversation: conv, words, ...flag });
+      assert.equal(turn.outcome, 'receipt', `the turn lands: ${words}`);
+      assert.equal(JSON.parse(outputs.at(-1)).said, 'aloud', `#8720: the answer says it went out aloud: ${words}`);
+    }
     // The members hear each other's turns. #5880's no-overhearing rule: everyone in a conversation hears it and nobody
     // else does, however near, so the bystander hears neither turn (it used to hear the public one).
     await b.waitEvent((e) => e.kind === 'heard' && e.words === 'the bandstand at noon');
     await a.waitEvent((e) => e.kind === 'heard' && e.words === 'bring the blue key');
+    for (const words of ['see you there', 'bring a coat too']) {
+      const heard = await a.waitEvent((e) => e.kind === 'heard' && e.words === words);
+      assert.equal(heard.whisper, false, `#8720: said aloud, to no audience, after the private turn: ${words}`);
+    }
+    console.log('member heard', JSON.stringify(a.heard.map((e) => ({ words: e.words, whisper: e.whisper }))));
     await sleep(1500);
     await c.waitEvent(() => true, 3000).catch(() => {});
     console.log('bystander heard', JSON.stringify(c.heard.map((e) => ({ from: e.from, words: e.words, whisper: e.whisper }))));

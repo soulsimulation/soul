@@ -92,7 +92,7 @@ const OWN_FLAGS = {
   carry: ['--on', '--from', '--out', '--go', '--joins', '--via'],
   context: ['--kinds'],
   conversations: ['--private'],
-  converse: ['--private'],
+  converse: ['--private', '--aloud'],
   find: ['--kinds', '--path'],
   follow: ['--gap'],
   join: ['--told'],
@@ -426,9 +426,9 @@ export function requestOf(argv, env = process.env) {
   }
   if (op === 'look' && rest[0] !== undefined) req.this = rest[0]; // E303: `look <assembly id>`
   if (op === 'converse') {
-    const words = rest.filter((w) => w !== '--private');
+    const words = rest.filter((w) => w !== '--private' && w !== '--aloud');
     const [does = 'list', who, ...said] = words;
-    Object.assign(req, { do: does, ...(rest.includes('--private') ? { private: true } : {}) });
+    Object.assign(req, { do: does, ...(rest.includes('--private') ? { private: true } : {}), ...(rest.includes('--aloud') ? { aloud: true } : {}) });
     if (does === 'start') req.with = who;
     else if (who !== undefined) req.conversation = who;
     if (said.length) req.words = said.join(' ');
