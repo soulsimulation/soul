@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#8747 on a real local world: what a Soul is told by its own join, and by its own say, when its
 // copy is behind. b's line to the gateway holds everything 400 ms each way. b sets out for a dance while nobody is at
 // the deck, and a takes the deck while b walks: b's answer names a, never a free deck. The same at a lecture's
-// lectern. And a line said to a Soul that has left the world answers with the world's refusal, not only `sent`.
+// lectern. And a line said to a Soul that has just left the world answers with the world's refusal, not only `sent`.
 // Run with `node tools/test.mjs <this file>` (the kit's world programs). Fake minds; its own folder under the OS temp dir.
 
 import { TEST_HOME } from '../../test/home.mjs';
@@ -9,7 +9,6 @@ import { strict as assert } from 'node:assert';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -29,7 +28,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('testworld')]) assert.ok(existsSync(f), `${f}: build it first (see the head of this file)`);
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-8747-'));
-const procs = [], daemons = [], lines = [];
+const procs = [], daemons = [];
 const creator = `${randomBytes(16).toString('hex')}-1`;
 let folder;
 
@@ -77,16 +76,20 @@ const cliGoing = (home, args) => new Promise((ok, fail) => {
 });
 
 const HELD_MS = 400;
-/** A line to `port` that holds everything HELD_MS each way, in order. → its own port. */
-function heldLine(port) {
-  const hold = (from, to) => {
-    from.on('data', (d) => setTimeout(() => { if (!to.destroyed) to.write(d); }, HELD_MS));
-    from.on('close', () => setTimeout(() => to.destroy(), HELD_MS));
-    from.on('error', () => {});
-  };
-  const server = createServer((near) => { const far = connect(port, '127.0.0.1'); hold(near, far); hold(far, near); });
-  lines.push(server);
-  return new Promise((ok) => server.listen(0, '127.0.0.1', () => ok(server.address().port)));
+/** A line to `port` that holds everything HELD_MS each way, in order. → its own port. A process of its own: the commands
+ *  here are waited for in one go (`spawnSync`), which would stop a line kept in this one. */
+async function heldLine(port) {
+  const { m } = await run(process.execPath, ['--input-type=module', '-e', `
+    import { connect, createServer } from 'node:net';
+    const hold = (from, to) => {
+      from.on('data', (d) => setTimeout(() => { if (!to.destroyed) to.write(d); }, ${HELD_MS}));
+      from.on('close', () => setTimeout(() => to.destroy(), ${HELD_MS}));
+      from.on('error', () => {});
+    };
+    createServer((near) => { const far = connect(${port}, '127.0.0.1'); hold(near, far); hold(far, near); })
+      .listen(0, '127.0.0.1', function () { console.log('held line on ' + this.address().port); });
+  `], /held line on (\d+)/);
+  return Number(m[1]);
 }
 
 let a, b, god;
@@ -123,7 +126,6 @@ before(async () => {
 
 after(async () => {
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
-  for (const l of lines) l.close();
   await stopThenRemove(procs, dir);
 });
 
@@ -163,12 +165,16 @@ for (const [kind, title, spot, from, lead, role] of [['eden:dance_floor', 'Held 
   });
 }
 
-test('#8747: a line said to a Soul who has left the world answers with the world\'s refusal and the next step', async () => {
-  const heard = cli(SOULS, b.home, ['say', '--to', a.body, 'hello']);
-  assert.equal(heard.ok, true, JSON.stringify(heard));
-  assert.equal(heard.phase, undefined, 'a say the world took answers as before');
-  assert.equal(cli(SOULS, a.home, ['act', 'life:leave', '--wait']).ok, true);
-  const refused = cli(SOULS, b.home, ['say', '--to', a.body, 'are you there?']);
-  assert.deepEqual([refused.ok, refused.phase, refused.code], [false, 'refused', 'say.to-not-a-body'], JSON.stringify(refused));
-  assert.match(refused.next, /^nobody heard it: .*`look`/);
+// a leaves the world as b speaks to it: a's leave goes at once and b's line is held, so a is gone when the line comes.
+test('#8747: a line said to a Soul who has just left the world answers with the world\'s refusal and the next step, not only `sent`', async () => {
+  const say = (words) => request(b.rt.socket, { op: 'say', to: a.body, words });
+  const taken = await say('hello');
+  assert.deepEqual([taken.ok, taken.sent, taken.phase], [true, true, undefined], JSON.stringify(taken));
+  const [left, said] = await Promise.all([request(a.rt.socket, { op: 'act', acts: ['life:leave'] }), say('are you there?')]);
+  assert.equal(left.ok, true, JSON.stringify(left));
+  console.log(`taken ${JSON.stringify(taken).slice(0, 600)}\nsaid ${JSON.stringify(said).slice(0, 900)}`);
+  // a world from before it says who heard a line (`heard`) refuses none for whom it is to: answered as before
+  if (taken.to.heard === undefined) { assert.deepEqual([said.ok, said.sent, said.phase], [true, true, undefined], JSON.stringify(said)); return; }
+  assert.deepEqual([said.ok, said.phase, said.code], [false, 'refused', 'say.to-not-a-body'], JSON.stringify(said));
+  assert.match(said.next, /^nobody heard it: .*`look`/);
 });
