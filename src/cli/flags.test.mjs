@@ -28,7 +28,7 @@ test('the flags each command does read still parse, and those every command take
     ['find', 'bench', '--kinds', '--path'], ['context', 'x', '--kinds'], ['browse', '--all'], ['pending', '--check'],
     ['pair', 'https://example.test', '--name', 'Ada', '--look', 'punk', '--wait', '--within', '30', '--another'], ['start', '--within', '30'],
     ['say', 'hi', '--shout', '--to', 'Ada', '--gesture', 'wave'], ['now', '--clear'], ['plan', 'go', '--skip'],
-    ['plan', 'act walk:library', '--ends', '5m'], ['converse', 'list', '--private'], ['listen', '--follow'],
+    ['plan', 'act walk:library', '--ends', '5m'], ['converse', 'say', 'c-1', 'hi', '--private'], ['converse', 'say', 'c-1', 'hi', '--aloud'], ['listen', '--follow'],
     ['stream', '--next', '--no-replay', '--heartbeat', '25m'], ['wake', 'budget', '3', '--day', '20'],
     ['carry', 'grip', 'ab-1', 'front', '--from', 'ab-2', '--out', 'ab-3'], ['carry', 'to', 'c-1', 'ab-1', 's-1', '--via', 'ab-2'],
     ['part', 'put', 'c-1', 'ab-1', 's-1', '--joins', 'a,b'], ['act', 'sit:ab-1', '--for', 'm1', '--wait'],

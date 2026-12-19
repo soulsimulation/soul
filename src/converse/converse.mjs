@@ -1,16 +1,19 @@
 // Conversations (Engine v2 E26, #3329): an activity Souls join, which the other may decline. Each command is the
 // intents it sends, built here with no daemon and no world, so it is read and tested on its own.
 //
-//   converse start <body id> "<text>" [--private]   offers a conversation to that body (E8's `activity:offer`, the
+//   converse start <body id> "<text>"               offers a conversation to that body (E8's `activity:offer`, the
 //                                                   kind in replica/fixtures/activities/conversation.diag, this Soul
 //                                                   the opener) and gives the opening line to that body alone (a
 //                                                   whisper), as an invitation carries it: nothing is said into the
 //                                                   conversation before the other joins
 //   converse accept|decline <conversation id>       joins it as its member, or declines; a decline is named to the
 //                                                   opener (`souls:offer-declined`, addressed to it alone)
-//   converse say <conversation id> "<text>" [--private]   a turn. Public by default: ordinary talk, heard at talk's
-//                                                   reach. Private: a `say` into the conversation (E26a), its members'
-//                                                   alone, refused `not-a-member` to anyone else
+//   converse say <conversation id> "<text>" [--private|--aloud]   a turn. Aloud: ordinary talk, heard by the
+//                                                   conversation's members (#5880), its words on the public stream. Private: a `say` into the conversation (E26a), its members'
+//                                                   alone, refused `not-a-member` to anyone else. The flag is remembered
+//                                                   for that conversation until the other is given (#8720): a turn with
+//                                                   neither goes as the last flag said, aloud if none was ever given, and
+//                                                   its answer says which it was and how the next goes (`turnSaid`)
 //   converse leave <conversation id>                leaves it; always accepted. It ends with its last member
 //
 // The conversation's id: the invitation names it (`wait` shows `{"kind":"conversation","what":"invited",...}`), and
@@ -45,7 +48,7 @@ const no = (code, detail) => ({ code, detail });
 /**
  * The intents a `converse` request sends, in order, each `{verb, target?, params?, words?}`, or a refusal by name.
  * `ns` is the world's form namespace (a say's and a whisper's), `place` the node this Soul's body stands under (where
- * an offer puts the conversation), `privateOf(id)` whether a conversation was made private on this side.
+ * an offer puts the conversation), `privateOf(id)` whether this side last made that conversation's turns private.
  */
 export function converseIntents(req, { ns, place, privateOf = () => false }) {
   const words = req.words === undefined ? undefined : String(req.words);
@@ -65,12 +68,28 @@ export function converseIntents(req, { ns, place, privateOf = () => false }) {
     case 'say': {
       if (!ID.test(String(req.conversation ?? ''))) return no('converse-names-a-conversation', 'converse say <conversation id> "<text>"');
       if (!wordsOk) return no('words-empty-or-long', `1 to ${WORDS_MOST} characters`);
-      return req.private || privateOf(req.conversation)
+      if (req.private && req.aloud) return no('converse-private-or-aloud', 'a turn is --private or --aloud, not both');
+      return isPrivate(req, privateOf)
         ? [{ verb: `${ns}:say`, target: req.conversation, words }]
         : [{ verb: `${ns}:say`, words }];
     }
     default: return no('converse-unknown', 'converse start|accept|decline|say|leave|list');
   }
+}
+
+/** #8720: whether a turn goes private: its own flag, else the last one given in that conversation (`privateOf`), else
+ *  aloud. */
+export function isPrivate(req, privateOf = () => false) {
+  return req.private ? true : req.aloud ? false : Boolean(privateOf(req.conversation));
+}
+
+/** #8720: what a `converse say` answer tells its Soul of the turn it sent (`privately`: whether its say was addressed
+ *  to the conversation): `said`, `aloud` or `private`, and a note of who hears it and how the next turn with no flag
+ *  goes (the same way, until the other flag is given). */
+export function turnSaid(privately) {
+  return privately
+    ? { said: 'private', note: 'said in private: the members alone hear it, and the public stream shows a private line with no words. Your next turn here with no flag is private too; --aloud says it aloud' }
+    : { said: 'aloud', note: 'said aloud: the conversation\'s members hear it, and its words go on the public stream. Your next turn here with no flag is aloud too; --private says it to the members alone' };
 }
 
 /**
