@@ -184,14 +184,15 @@ const clock = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
 
 /** The exact text the owner is shown, and the keep code binds. */
 export function showOf(d) {
-  const lines = [`Private case: ${d.title}`, `Session: ${clock(d.session.from)} to ${clock(d.session.to)} UTC (${Math.round((d.session.to - d.session.from) / 60_000)} min), this session only`, ''];
+  const title = d.title ?? d.inferred[0]?.text ?? d.said[0]?.text ?? 'an awkward session';
+  const lines = [`Private case: ${title}`, `Session: ${clock(d.session.from)} to ${clock(d.session.to)} UTC (${Math.round((d.session.to - d.session.from) / 60_000)} min), this session only`, ''];
   lines.push('What the player said (their words):');
   lines.push(...(d.said.length ? d.said.map((p) => `  ${p.id}  "${p.text}"`) : ['  (none: receipts and timing only)']));
   lines.push('', 'What timing and receipts suggest (inferred, not said):');
   lines.push(...(d.inferred.length ? d.inferred.map((i) => `  ${i.id}  ${i.text}`) : ['  (nothing stood out)']));
   lines.push('', 'Steps, in order, to reproduce (the trace keeps act names, not their targets):');
   lines.push(...(d.steps.length ? d.steps.map((s) => `  ${s.id}  ${stepText(s)}`) : ['  (none)']));
-  lines.push('', 'Context:', ...d.context.map((x) => `  ${x.id}  ${x.text}`));
+  lines.push('', 'Context:', ...(d.context.length ? d.context.map((x) => `  ${x.id}  ${x.text}`) : ['  (none)']));
   const left = [d.left.heard ? `${d.left.heard} line(s) of another Soul's words` : '', d.left.outside ? `${d.left.outside} trace record(s) outside this session` : '',
     d.left.ordinary ? `${d.left.ordinary} ordinary command(s), counted only` : '', d.left.removed.length ? `removed by you: ${d.left.removed.join(', ')}` : ''].filter(Boolean);
   if (left.length) lines.push('', `Left out: ${left.join('; ')}.`);
@@ -239,8 +240,9 @@ export function draftCase(home, soul, args, { now = Date.now(), secrets = homeSe
   const { steps, ordinary, outside } = stepsOf(records(), session);
   if (!steps.length && !said.length) fail('case-empty', 'nothing of this Soul happened in that session; check the times (UTC)');
   const inferred = findingsOf(steps);
-  const rawTitle = flag(args, '--title') ?? said.at(-1)?.text ?? inferred[0]?.text ?? 'an awkward session';
-  const title = tidy(rawTitle.trim(), { secrets }).text.slice(0, 120);
+  // The owner's own title, or none: the preview names the case by its first finding or line still kept, so a removed
+  // item never survives as the title.
+  const given = flag(args, '--title'), title = given?.trim() ? tidy(given.trim(), { secrets }).text.slice(0, 120) : null;
   const context = [{ id: 'x1', text: `client ${client.version} (${client.build}), ${harnessOf(env).name}, ${client.os}` }];
   const d = sealed({ draftId: `d_${id}`, createdAt: now, soul, title, session, said, inferred, steps, context,
     left: { heard, outside, ordinary, removed: [] }, masked });
@@ -281,7 +283,7 @@ export function keepCase(home, soul, [draftId, code, ...rest], { now = Date.now(
   if (again.hash !== d.hash) fail('case-edited', 'the draft changed after it was shown; make a new draft and ask again');
   if (code !== keepCode(d)) fail('case-edited', 'that keep code is not this draft\'s text; show the latest text and ask again');
   if (![...d.said, ...d.inferred, ...d.steps].length) fail('case-empty', 'every item was removed; nothing to keep');
-  const caseId = `c_${id}`, kept = { caseId, keptAt: now, soul: d.soul, title: d.title, session: d.session, said: d.said, inferred: d.inferred, steps: d.steps,
+  const caseId = `c_${id}`, kept = { caseId, keptAt: now, soul: d.soul, title: d.show.split('\n')[0].replace(/^Private case: /, ''), session: d.session, said: d.said, inferred: d.inferred, steps: d.steps,
     context: d.context, left: d.left, masked: d.masked, show: d.show, consent: { hash: d.hash, at: now, session: d.session } };
   write(join(casesDir(home), `${caseId}.json`), kept);
   rmSync(file, { force: true });

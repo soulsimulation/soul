@@ -74,7 +74,7 @@ let draft;
 test('a draft shows the player\'s words apart from what timing suggests, masks private details and leaves another Soul\'s words out', async () => {
   draft = await reportCommand(home, SOUL, ['case', 'draft', ...session, '--said', 'said.txt'], { send: noSend, ...made() });
   const { show, consent } = draft;
-  const said = show.split('What timing')[0], inferred = show.split('What timing')[1].split('Steps')[0];
+  const said = show.split('What the player said')[1].split('What timing')[0], inferred = show.split('What timing')[1].split('Steps')[0];
   assert.match(said, /p1 {2}"can you sit down somewhere near the fire\?"/);
   assert.match(said, /p2 {2}"finding a chair took three attempts, that felt clumsy"/);
   assert.match(inferred, /i1 {2}asked 3 times for souls:sit/);
@@ -157,4 +157,13 @@ process.stdout.write(JSON.stringify({ n: seen.length, cased: seen.some((u) => u.
   const got = JSON.parse(r.stdout.trim().split('\n').at(-1));
   assert.ok(got.n > 10 && got.report, `the command line was loaded (${got.n} modules)`);
   assert.equal(got.cased, false);
+});
+
+test('a removed line never survives as the case\'s title', () => {
+  const d = caseCommand(home, SOUL, ['draft', ...session, '--said', 'said.txt'], made({ id: 'dddd0004', records: () => [] }));
+  assert.match(d.show, /^Private case: can you sit down somewhere near the fire\?/);
+  const r = caseCommand(home, SOUL, ['remove', d.draftId, 'p1', 'x1'], made());
+  assert.match(r.show, /^Private case: finding a chair took three attempts/);
+  assert.match(r.show, /Context:\n {2}\(none\)/);
+  assert.ok(!r.show.includes('near the fire'));
 });
