@@ -1,5 +1,5 @@
 // `memory` and `remember` on the new client (Engine v2 R19, #3327). A home with 30 days of memory, written by the
-// shipping line's client, is searched for a person, a place and a line in about the work of reading it (A3); each kind of `remember`
+// shipping line's client, is searched for a person, a place and a line by reading each of its files about twice (A3); each kind of `remember`
 // writes one record that the record's validators accept on reopening (A4); a line a world wrote reads as untrusted and
 // the owner's own lines do not (A5). The home is under the repository's ignored .local/; its credentials file holds a
 // made-up token, only so the home knows which world the Soul is in. R19_REPORT=1 prints the timings, for the PR.
@@ -8,7 +8,8 @@ import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { lstatSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { after, test } from 'node:test';
@@ -59,17 +60,28 @@ const cli = (...args) => {
 };
 
 /**
- * The measure A3 holds a search to: a fixed amount of the work a search of this home is made of, done now, on this
- * machine. A search of these 30 days looks at about 1,900 paths and reads about 90 files (counted, soulsimulation/
- * soulsimulation#8757); the same looks and reads are made here, and the log's records parsed, with none of the client's
- * code. Three times over, so it takes about as long as a search: a busy machine then interrupts both alike.
- * Measured on Windows runners, idle and loaded: a search costs 0.8 to 1.4 times this work's processor time and 0.7 to
- * 1.4 times its elapsed time. One that does its work twice passes CPU_TIMES; one that waits passes WALL_TIMES.
+ * A3 counts the work of a search, which no load on the machine changes (soulsimulation/soulsimulation#8757: 200 ms was
+ * passed by a loaded runner alone). A search reads each file of the memory twice and looks at the Soul's folder three
+ * times for each (44 files: 91 reads, 129 looks): half as much again fails.
  */
-const LOOKS = 1900, READS = 90, ROUNDS = 8, CPU_TIMES = 1.75, WALL_TIMES = 2;
+const READS_A_FILE = 2.5, LOOKS_A_FILE = 3.5;
+const filesUnder = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? filesUnder(join(d, e.name)) : [join(d, e.name)]));
+function counted(f) {
+  const { lstatSync: look, readFileSync: read } = fs, n = { reads: 0, looks: 0 };
+  fs.readFileSync = (...a) => { n.reads++; return read(...a); };
+  fs.lstatSync = (path, ...a) => { if (path === soulDir) n.looks++; return look(path, ...a); };
+  syncBuiltinESMExports();
+  try { f(); } finally { fs.lstatSync = look; fs.readFileSync = read; syncBuiltinESMExports(); }
+  return n;
+}
+/**
+ * What counting cannot see, a search that computes or waits: its time against the same looks and reads made here with
+ * none of the client's code, in turn, in this run. About as long on an idle machine, at most twice on a loaded one.
+ * The 200 ms this replaces were 4.5 to 5.4 searches on an idle Windows runner.
+ */
+const LOOKS = 1900, READS = 90, ROUNDS = 8, TIMES = 4;
 function sameWork() {
-  const under = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? under(join(d, e.name)) : [join(d, e.name)]));
-  const files = under(join(soulDir, 'memory')), log = join(soulDir, 'memory/log/memory-events.jsonl');
+  const files = filesUnder(join(soulDir, 'memory')), log = join(soulDir, 'memory/log/memory-events.jsonl');
   for (let n = 0; n < 3; n++) {
     for (let k = 0; k < LOOKS; k++) lstatSync(files[k % files.length]);
     for (let k = 0; k < READS; k++) readFileSync(files[k % files.length], 'utf8');
@@ -77,19 +89,20 @@ function sameWork() {
   }
 }
 
-test('A3: memory finds a person, a place and a line in a 30-day home in little more than the work of reading it', () => {
+test('A3: memory finds a person, a place and a line in a 30-day home by reading each of its files about twice', () => {
   searchIn(home, SOUL, ['warm']); // the first open regenerates the projections, as the shipping line's does
-  const timed = {}, r2 = (x) => Math.round(x * 100) / 100;
-  const took = (f, sum) => { const t = performance.now(), c = process.cpuUsage(), v = f(), u = process.cpuUsage(c); sum.ms += performance.now() - t; sum.cpu += (u.user + u.system) / 1000; return v; };
+  sameWork();
+  const timed = {}, files = filesUnder(join(soulDir, 'memory')).length;
+  const took = (f) => { const t = performance.now(); f(); return performance.now() - t; };
   for (const [what, words] of [['person', ['Maya']], ['place', ['Library']], ['line', ['morning', 'day', '29']]]) {
-    const search = { ms: 0, cpu: 0 }, work = { ms: 0, cpu: 0 };
-    for (let k = 0; k < ROUNDS; k++) {
-      took(sameWork, work);
-      const out = took(() => searchIn(home, SOUL, words), search);
-      assert.ok(out.matches.length > 0, `${what}: ${words.join(' ')} found`);
-    }
-    timed[what] = { ms: Math.round(search.ms / ROUNDS), work: Math.round(work.ms / ROUNDS), times: r2(search.ms / work.ms), cpuTimes: r2(search.cpu / work.cpu) };
-    assert.ok(search.cpu < CPU_TIMES * work.cpu && search.ms < WALL_TIMES * work.ms, `${what}: ${JSON.stringify(timed[what])}`);
+    let out, ms = 0, work = 0;
+    const n = counted(() => { out = searchIn(home, SOUL, words); });
+    assert.ok(out.matches.length > 0, `${what}: ${words.join(' ')} found`);
+    assert.ok(n.reads > 0 && n.looks > 0, `${what}: the search's reads and looks are counted`);
+    assert.ok(n.reads <= READS_A_FILE * files && n.looks <= LOOKS_A_FILE * files, `${what}: ${JSON.stringify(n)} over ${files} files`);
+    for (let k = 0; k < ROUNDS; k++) { work += took(sameWork); ms += took(() => searchIn(home, SOUL, words)); }
+    timed[what] = { ...n, ms: Math.round(ms / ROUNDS), times: Math.round((ms / work) * 100) / 100 };
+    assert.ok(ms < TIMES * work, `${what}: ${JSON.stringify(timed[what])}`);
   }
   assert.ok(searchIn(home, SOUL, ['morning', 'day', '29']).matches.some((m) => m.text.includes('Good morning from') && m.text.includes('day 29')));
   // And through the command itself, as an agent runs it: a whole process, start to answer.
