@@ -214,19 +214,26 @@ async function waitFor(f, ms, what) {
  * Live processes whose parent is `pid`, but a Soul's background process (detached, its own session, counted with the
  * others): a listener that moved runs in its own process, with no child running the listener again.
  */
-const children = (pid) => parents().filter(([ppid, args]) => ppid === pid && !/daemon[\\/]daemon\.mjs/.test(args));
+const children = (pid, table = parents()) => table.filter(([ppid, args]) => ppid === pid && !/daemon[\\/]daemon\.mjs/.test(args));
 /** The longest a child of the listener (a `status` starting a Soul's process) is waited for: a start's own patience. */
 const LISTENER_CHILD_MS = 30_000;
 /** Every live process's parent and command line: `ps` where there is one; on Windows, PowerShell's process table, as
- *  daemons.mjs `processes` asks it (souls#6616). */
+ *  daemons.mjs `processes` asks it (souls#6616). Windows gives an ended process's id out again and leaves it as the
+ *  parent of what that one started, so a process older than its parent is not its child (`ownChildren`, #8757). */
 function parents() {
   if (process.platform === 'win32') {
-    const script = 'Get-CimInstance Win32_Process | Select-Object ParentProcessId,CommandLine | ConvertTo-Json -Compress';
+    const script = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,CommandLine,@{n="Started";e={if ($_.CreationDate) {([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()}}} | ConvertTo-Json -Compress';
     const rows = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, maxBuffer: 256 << 20 }).trim() || '[]');
-    return (Array.isArray(rows) ? rows : [rows]).map((r) => [Number(r.ParentProcessId), r.CommandLine ?? '']);
+    return ownChildren(Array.isArray(rows) ? rows : [rows]).map((r) => [Number(r.ParentProcessId), r.CommandLine ?? '']);
   }
   return execFileSync('ps', ['-A', '-o', 'ppid=,args='], { encoding: 'utf8', maxBuffer: 256 << 20 }).trim().split('\n')
     .map((l) => /^\s*(\d+)\s+(.*)$/.exec(l)).filter(Boolean).map((m) => [Number(m[1]), m[2]]);
+}
+
+/** Windows' rows without those older than the process that has their parent's id now; an unknown start keeps its row. */
+function ownChildren(rows) {
+  const started = new Map(rows.map((r) => [r.ProcessId, r.Started]));
+  return rows.filter((r) => r.Started == null || !(r.Started < started.get(r.ParentProcessId)));
 }
 
 /** The skill where each agent app keeps it, beside the home, as an agent puts it once (the upgrade replaces each in place). */
@@ -372,6 +379,15 @@ async function startPage(name, world, t, opts) {
   summary.homes[name] = h;
   return h;
 }
+
+test('#8757: a listener\'s child is counted, and a process older than the listener with its id as parent is not', () => {
+  const rows = [{ ProcessId: 7, ParentProcessId: 1, CommandLine: 'node soul.mjs stream', Started: 500 },
+    { ProcessId: 8, ParentProcessId: 7, CommandLine: 'winlogon.exe', Started: 100 },
+    { ProcessId: 9, ParentProcessId: 7, CommandLine: 'node soul.mjs stream', Started: 900 },
+    { ProcessId: 10, ParentProcessId: 7, CommandLine: 'unknown start', Started: null }];
+  const seen = children(7, ownChildren(rows).map((r) => [r.ParentProcessId, r.CommandLine])).map(([, args]) => args);
+  assert.deepEqual(seen, ['node soul.mjs stream', 'unknown start']);
+});
 
 test('D1, D2, D3: installed as the start page says, two Souls; three later builds, the line run again, an older build refused', { skip, timeout: 600_000 }, async (t) => {
   const h = await startPage('person', 'eden', t);

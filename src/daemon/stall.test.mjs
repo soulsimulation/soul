@@ -53,11 +53,19 @@ async function start(name) {
   const child = spawn(process.execPath, ['--import', STUB, DAEMON, '--home', home, '--soul', SOUL, '--pkg', PKG],
     { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', SLOW_FSYNC_MS: String(SLOW_MS), SLOW_FSYNC_HOLDS: holdsOf(name) } });
   closeSync(out);
+  // soulsimulation/soulsimulation#8757: a daemon that ended before it listened was asked for 60 s, and the failure said
+  // only that its log was empty. Its end fails the start at once, with its exit code; a start that runs out of time
+  // says what its last request met (`ENOENT`: it never listened; `daemon-not-answering`: it did, and was held).
+  let ended = null, met = null;
+  child.on('exit', (code, signal) => { ended = { code, signal }; });
+  child.on('error', (e) => { ended = { code: e.code }; });
   running.push(rt);
+  const log = () => (existsSync(rt.log) ? readFileSync(rt.log, 'utf8').slice(-800) : '');
   for (const until = Date.now() + 60_000; ;) {
-    const s = await request(rt.socket, { op: 'status' }, 10_000).catch(() => null);
+    const s = await request(rt.socket, { op: 'status' }, 10_000).catch((e) => { met = e.code ?? e.message; return null; });
     if (s?.ok) return rt;
-    assert.ok(Date.now() < until, `the daemon answers its status within 60 s: ${existsSync(rt.log) ? readFileSync(rt.log, 'utf8').slice(-800) : ''}`);
+    assert.equal(ended, null, `the daemon ended as it started, ${JSON.stringify(ended)}: ${log()}`);
+    assert.ok(Date.now() < until, `the daemon answers its status within 60 s (still running; its last request met ${met}): ${log()}`);
     await new Promise((ok) => setTimeout(ok, 100));
   }
 }
