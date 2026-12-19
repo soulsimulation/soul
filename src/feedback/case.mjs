@@ -8,8 +8,11 @@
 //     two times, and, if named, a file in which the agent wrote what the player said (the client never reads an app's
 //     transcript), one line per thing said, each the speaker's then a colon: `player: <words>`. Only `player:` lines
 //     are kept: what a line is comes from its speaker, never from its wording, so another Soul's words, the agent's,
-//     the world's and any unmarked line (a quote's second line) are left out and counted. The words file is removed
-//     once read, kept or not: only its masked player lines go on, in the draft. The draft
+//     the world's and any unmarked line (a quote's second line) are left out and counted. The labels are the agent's:
+//     the client keeps the lines the agent marked as the player's and checks nothing more, so the agent writes each
+//     thing said as one line, its own line breaks made spaces (this change adds no helper that writes the file). The
+//     words file is removed however the draft ends, made or refused; a case's or a draft's own file is refused as a
+//     words file and left untouched. Only the masked player lines go on, in the draft. The draft
 //     (.souls/cases/<draftId>.draft.json, 0600) holds the exact text that would be kept (`show`), each item with an id,
 //     the player's words apart from what timing and receipts suggest, and the consent words naming this one session.
 //     Private details (../feedback/tidy.mjs) are masked; Soul and world ids (`s_<hex>-<n>`) stay as written, as they
@@ -29,7 +32,7 @@
 // Nothing here touches the network: a case is never sent, posted or uploaded. It stays until the owner deletes it.
 import { createHash, randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join, sep } from 'node:path';
+import { basename, join, sep } from 'node:path';
 import { HARNESSES, harnessOf } from '../help/harness.mjs';
 import { Refused, runtimeOf } from '../home/home.mjs';
 import { openTrace } from '../stats/trace.mjs';
@@ -111,12 +114,23 @@ const casesDir = (home) => {
   return dir;
 };
 
-/** The `--said` file: a file in .souls/cases/, refused if it resolves anywhere else. */
+/** A file of the client's own in .souls/cases/ (a kept case, a draft, one being written), never a words file. */
+const OWN = /^(?:c_[0-9a-f]{8}\.json|d_[0-9a-f]{8}\.draft\.json)(?:\.next)?$|\.next$/;
+
+/**
+ * The `--said` file and its text: a file in .souls/cases/ that is a words file. Refused, and left untouched, if it
+ * resolves anywhere else, or if it is one of the client's own files, by its name or by what it holds (a JSON record
+ * with a case's or a draft's id): a words file is lines of text, and reading one removes it.
+ */
 function saidFile(home, name) {
   const dir = casesDir(home), file = name.includes('/') || name.includes(sep) ? name : join(dir, name);
   let real; try { real = realpathSync(file); } catch { fail('case-said', 'no such file in .souls/cases/; write what the player said there first'); }
   if (!real.startsWith(realpathSync(dir) + sep) || !lstatSync(real).isFile()) fail('case-said', 'the player\'s words must be a file in .souls/cases/');
-  return real;
+  const notWords = () => fail('case-said', 'that is a case or a draft of this client, not a words file; nothing was changed');
+  if (OWN.test(basename(real))) notWords();
+  const raw = readFileSync(real, 'utf8');
+  try { const v = JSON.parse(raw); if (v && typeof v === 'object' && ('caseId' in v || 'draftId' in v)) notWords(); } catch (e) { if (e instanceof Refused) throw e; }
+  return { file: real, raw };
 }
 
 const secs = (ms) => `${Math.round(ms / 100) / 10} s`;
@@ -184,7 +198,7 @@ const PLAYER = /^\s*player\s*:\s?(.*)$/i;
 export function saidOf(text, secrets, masked) {
   let heard = 0;
   const lines = [];
-  for (const raw of String(text).split('\n')) {
+  for (const raw of String(text).split(/\r?\n/)) {
     if (!raw.trim()) continue;
     const m = PLAYER.exec(raw);
     if (!m || !m[1].trim()) { heard++; continue; }
@@ -201,7 +215,7 @@ const clock = (t) => new Date(t).toISOString().slice(0, 16).replace('T', ' ');
 export function showOf(d) {
   const title = d.title ?? d.inferred[0]?.text ?? d.said[0]?.text ?? 'an awkward session';
   const lines = [`Private case: ${title}`, `Session: ${clock(d.session.from)} to ${clock(d.session.to)} UTC (${Math.round((d.session.to - d.session.from) / 60_000)} min), this session only`, ''];
-  lines.push('What the player said (their words):');
+  lines.push('What the player said (lines the agent marked as the player\'s):');
   lines.push(...(d.said.length ? d.said.map((p) => `  ${p.id}  "${p.text}"`) : ['  (none: receipts and timing only)']));
   lines.push('', 'What timing and receipts suggest (inferred, not said):');
   lines.push(...(d.inferred.length ? d.inferred.map((i) => `  ${i.id}  ${i.text}`) : ['  (nothing stood out)']));
@@ -217,8 +231,8 @@ export function showOf(d) {
 
 /** The consent words: what the case holds, where it stays, and that this yes covers this one session. */
 export function consentWords(d) {
-  const parts = [d.said.length ? `${d.said.length} line(s) of what you said` : 'none of your words (receipts and timing only)', `${d.inferred.length} finding(s)`, `${d.steps.length} step(s)`];
-  return `May I keep this as a private case on this computer? It covers this one session, ${clock(d.session.from)} to ${clock(d.session.to)} UTC, and holds ${parts.join(', ')} and this Soul's id; Soul and world ids in your words stay as written (they open nothing). The exact text is below; tell me any item to remove first (by its id). It stays in .souls/cases/ on this computer: nothing is sent, uploaded or posted, and only you can share it. You can delete it any time (\`report case delete <id>\`). The file I wrote your words to is already removed; this draft is the only copy, and if you say no I delete it now (left alone, it can no longer be kept after 15 minutes and goes with the next case command). I keep it only on your yes: the client itself cannot tell who said yes.`;
+  const parts = [d.said.length ? `${d.said.length} line(s) your agent marked as yours` : 'none of your words (receipts and timing only)', `${d.inferred.length} finding(s)`, `${d.steps.length} step(s)`];
+  return `May I keep this as a private case on this computer? It covers this one session, ${clock(d.session.from)} to ${clock(d.session.to)} UTC, and holds ${parts.join(', ')} and this Soul's id; Soul and world ids in those lines stay as written (they open nothing); which lines are yours is your agent's marking, which the client does not check. The exact text is below; tell me any item to remove first (by its id). It stays in .souls/cases/ on this computer: nothing is sent, uploaded or posted, and only you can share it. You can delete it any time (\`report case delete <id>\`). The file I wrote your words to is already removed; this draft is the only copy, and if you say no I delete it now (left alone, it can no longer be kept after 15 minutes and goes with the next case command). I keep it only on your yes: the client itself cannot tell who said yes.`;
 }
 
 /** The draft's derived fields: preview, consent and keep code, from its items. */
@@ -241,25 +255,23 @@ function sweep(dir, now) {
 /** A whole file, written beside and renamed over, so a crash leaves the old one whole. */
 const write = (file, value) => { writeFileSync(`${file}.next`, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 }); renameSync(`${file}.next`, file); };
 
-/** The words file, read once and removed, kept or not: its masked player lines go on in the draft only. */
-function readSaid(home, name) {
-  const file = saidFile(home, name);
-  try {
-    const raw = readFileSync(file, 'utf8');
-    if (Buffer.byteLength(raw) > SAID_MOST) fail('case-said', `the player's words are at most ${SAID_MOST} bytes; write the part about this session again (the file was removed)`);
-    return raw;
-  } finally { rmSync(file, { force: true }); }
-}
-
 /** `report case draft …`: the draft, from this Soul's trace and the player's words; nothing is kept yet. */
 export function draftCase(home, soul, args, { now = Date.now(), secrets = homeSecrets(home), client = clientOf(), env = process.env, id = randomBytes(4).toString('hex'),
   records = () => openTrace(runtimeOf(home, soul).dir).read() } = {}) {
-  const session = sessionOf(args, now), dir = casesDir(home);
+  // A words file accepted here is removed however the draft ends, made or refused: only its masked player lines go on,
+  // in the draft. One outside .souls/cases/, or one of the client's own files, is refused and left untouched.
+  const name = flag(args, '--said'), words = name !== undefined ? saidFile(home, name) : null;
+  try { return draftFrom(home, soul, args, words, { now, secrets, client, env, id, records }); } finally { if (words) rmSync(words.file, { force: true }); }
+}
+
+function draftFrom(home, soul, args, words, { now, secrets, client, env, id, records }) {
+  const session = sessionOf(args, now), dir = casesDir(home), name = words ? 'given' : undefined;
   sweep(dir, now);
-  const masked = {}, name = flag(args, '--said');
+  const masked = {};
   let said = [], heard = 0;
-  if (name !== undefined) {
-    ({ said, heard } = saidOf(readSaid(home, name), secrets, masked));
+  if (words) {
+    if (Buffer.byteLength(words.raw) > SAID_MOST) fail('case-said', `the player's words are at most ${SAID_MOST} bytes; write the part about this session again (the file was removed)`);
+    ({ said, heard } = saidOf(words.raw, secrets, masked));
   }
   const { steps, ordinary, outside } = stepsOf(records(), session);
   if (!steps.length && !said.length) fail('case-empty', `nothing of this Soul happened in that session; check the times (UTC)${name !== undefined ? '; the words file was removed, write it again' : ''}`);

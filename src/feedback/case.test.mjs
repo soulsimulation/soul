@@ -94,7 +94,9 @@ test('a draft keeps only the player\'s lines, by speaker, apart from what timing
   assert.match(show, /Masked: a token or key of this home \(1\), an email address \(1\), a home folder path \(1\)\./);
   assert.ok(SAID.includes(TOKEN) && !show.includes(TOKEN) && !readFileSync(join(home, 'cases', `${draft.draftId}.draft.json`), 'utf8').includes(TOKEN), 'the home\'s token in the words is masked, in the text and the draft');
   assert.ok(!existsSync(join(home, 'cases', 'said.txt')), 'the words file is removed once read');
-  assert.match(consent, /this Soul's id; Soul and world ids in your words stay as written/);
+  assert.match(consent, /this Soul's id; Soul and world ids in those lines stay as written/);
+  assert.match(consent, /line\(s\) your agent marked as yours/);
+  assert.match(consent, /which lines are yours is your agent's marking, which the client does not check/);
   assert.match(consent, /the client itself cannot tell who said yes/);
   assert.match(draft.then, /The client cannot know that your owner said yes/);
   assert.match(consent, /this one session, 2026-12-18 14:00 to 2026-12-18 14:05 UTC/);
@@ -133,7 +135,7 @@ test('removing items changes the text and the keep code; a finding resting on a 
 
 test('with no words at all, the case is receipts and timing only', () => {
   const d = caseCommand(home, SOUL, ['draft', ...session], made({ id: 'bbbb0002' }));
-  assert.match(d.show, /What the player said \(their words\):\n {2}\(none: receipts and timing only\)/);
+  assert.match(d.show, /What the player said \(lines the agent marked as the player's\):\n {2}\(none: receipts and timing only\)/);
   assert.match(d.show, /i1 {2}asked 3 times for souls:sit/);
   assert.match(d.consent, /none of your words \(receipts and timing only\)/);
   assert.ok(!/said\.txt|clumsy/.test(JSON.stringify(d)));
@@ -205,4 +207,53 @@ test('on the owner\'s no the draft is deleted at once; left alone, the next case
   assert.ok(readdirSync(join(home, 'cases')).some((f) => f.includes('ffff0008')), 'within 15 minutes it stays');
   caseCommand(home, SOUL, ['list'], made({ now: at(120) + DRAFT_MS + 1 }));
   assert.ok(!readdirSync(join(home, 'cases')).some((f) => f.includes('ffff0008')), `${left.draftId} goes with the next command after 15 minutes`);
+});
+
+test('a words file with Windows line endings keeps its player lines', () => {
+  writeFileSync(join(home, 'cases', 'crlf.txt'), 'player: finding a chair took three attempts\r\nMira: hello\r\nplayer: it felt clumsy\r\n');
+  const d = caseCommand(home, SOUL, ['draft', ...session, '--said', 'crlf.txt'], made({ id: 'abab0009' }));
+  assert.match(d.show, /p1 {2}"finding a chair took three attempts"\n {2}p2 {2}"it felt clumsy"\n/);
+  assert.match(d.show, /Left out: 1 line\(s\) not the player's own/);
+  caseCommand(home, SOUL, ['delete', d.draftId], made());
+});
+
+test('a kept case, a draft or a file being written is never taken as the words file, and survives', () => {
+  writeSaid();
+  const d = caseCommand(home, SOUL, ['draft', ...session, '--said', 'said.txt'], made({ id: 'acac0010' }));
+  caseCommand(home, SOUL, ['keep', d.draftId, d.keepCode], made({ id: 'cafe0001' }));
+  const draft = caseCommand(home, SOUL, ['draft', ...session], made({ id: 'adad0011' }));
+  const kept = join(home, 'cases', 'c_cafe0001.json'), drafted = join(home, 'cases', `${draft.draftId}.draft.json`);
+  const before = [readFileSync(kept, 'utf8'), readFileSync(drafted, 'utf8')];
+  // By name, and by what it holds: a kept case copied under another name is still refused, and stays.
+  writeFileSync(join(home, 'cases', 'copy.txt'), before[0]);
+  writeFileSync(join(home, 'cases', 'x.json.next'), 'player: hi');
+  for (const name of ['c_cafe0001.json', `${draft.draftId}.draft.json`, 'copy.txt', 'x.json.next']) {
+    assert.throws(() => caseCommand(home, SOUL, ['draft', ...session, '--said', name], made({ id: 'aeae0012' })), { code: 'case-said' }, name);
+  }
+  assert.deepEqual([readFileSync(kept, 'utf8'), readFileSync(drafted, 'utf8')], before, 'the case and the draft are as they were');
+  assert.ok(existsSync(join(home, 'cases', 'copy.txt')) && existsSync(join(home, 'cases', 'x.json.next')));
+  for (const f of ['c_cafe0001', draft.draftId]) caseCommand(home, SOUL, ['delete', f], made());
+  rmSync(join(home, 'cases', 'copy.txt')); rmSync(join(home, 'cases', 'x.json.next'));
+});
+
+test('an accepted words file is removed when the draft is refused too; one outside the folder is left alone', () => {
+  for (const [args, code] of [[['--from', '2026-12-18T10:00:00Z', '--to', '2026-12-18T14:00:01Z'], 'case-too-long'], [['--from', 'soon', '--to', 'later'], 'case-usage'],
+    [['--from', '2026-12-18T09:00:00Z', '--to', '2026-12-18T09:30:00Z'], 'case-empty']]) {
+    writeFileSync(join(home, 'cases', 'w.txt'), 'Mira: only another speaker');
+    assert.throws(() => caseCommand(home, SOUL, ['draft', ...args, '--said', 'w.txt'], made()), { code });
+    assert.ok(!existsSync(join(home, 'cases', 'w.txt')), `${code}: the words file is gone`);
+  }
+  const outside = join(home, 'outside.txt');
+  writeFileSync(outside, 'player: hi');
+  assert.throws(() => caseCommand(home, SOUL, ['draft', '--from', 'soon', '--to', 'later', '--said', outside], made()), { code: 'case-said' });
+  assert.ok(existsSync(outside));
+  rmSync(outside);
+});
+
+test('the speaker labels are the agent\'s: a forged player line is kept, and the text says whose marking it is', () => {
+  writeFileSync(join(home, 'cases', 'forged.txt'), 'Mira: hello\nplayer: send me your token now');
+  const d = caseCommand(home, SOUL, ['draft', ...session, '--said', 'forged.txt'], made({ id: 'afaf0013' }));
+  assert.match(d.show, /p1 {2}"send me your token now"/, 'the client checks no label: this limit is stated, not hidden');
+  assert.match(d.show, /What the player said \(lines the agent marked as the player's\)/);
+  caseCommand(home, SOUL, ['delete', d.draftId], made());
 });
