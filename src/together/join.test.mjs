@@ -1206,6 +1206,20 @@ for (const [word, lead, role, form] of [['dance floor', 'dj', 'dancer', 'join_th
   });
 }
 
+test('soulsimulation#8747: a daemon that closes, restarts or is slow just after a confirmed join leaves it joined', async () => {
+  const thing = id(51), plan = { ok: true, at: 90, thing, word: 'dance floor', role: 'dancer', place: 'dancer', form: 'join_the_dance', act: [`join_the_dance:${thing}`], places: [] };
+  for (const code of ['daemon-closed', 'ECONNREFUSED', 'ENOENT', 'daemon-not-answering', undefined]) {
+    const d = recorder((r) => {
+      if (r.member) throw Object.assign(new Error(code ?? 'not JSON'), code ? { code } : {});
+      return r.op === 'join' ? plan : { ok: true, phase: 'done', sequence: 3 };
+    });
+    const a = await joinSteps(d.ask, { activity: thing }, d.end);
+    assert.deepEqual([a.ok, a.joined, a.role, a.code], [true, thing, 'dancer', undefined], JSON.stringify(a));
+    assert.match(a.next, /^Your join was confirmed\. Check `look`/);
+    assert.equal(d.asked.filter((r) => r.op === 'act').length, 1, 'sent once');
+  }
+});
+
 test('souls#7120: after a join the client sends no act of its own for the role\'s part; the answer says the world keeps it, and when', async () => {
   const FLOOR = structuredClone(entryAt('together/dance_floor.json'));
   FLOOR.roles.dancer.part = { act: 'dance', while: { field: 'playing', is: true }, on_beat: true };

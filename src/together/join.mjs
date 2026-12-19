@@ -1242,11 +1242,11 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     }
     if (done?.ok === true) {
       if (req.leave) return leftAnswer(await Promise.resolve().then(() => ask({ op: 'join', step: 'in', activity: plan.thing })).catch(() => null), plan);
-      // A lookup for moves, a turn or a part can time out after a confirmed join.
+      // What is asked after a confirmed join (the places, moves, a turn, a part) can fail for any reason: a time run
+      // out, a daemon that closes or restarts just then. The join happened, so it is never answered as a failure.
       try {
         return moved(await joinedAnswer(ask, req, await sinceJoined(ask, req, plan), also));
-      } catch (error) {
-        if (error?.code !== 'daemon-not-answering') throw error;
+      } catch {
         return moved({ ...done, joined: plan.thing, word: plan.word, role: plan.role,
           next: 'Your join was confirmed. Check `look` for your next move.' });
       }
