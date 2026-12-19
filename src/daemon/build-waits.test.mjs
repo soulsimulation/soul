@@ -295,6 +295,7 @@ test('the real client: look and events carry the reason while the build waits, a
     await until('the client again', async () => (await look()).in?.length > 0);
   };
   await later(50_000);
+  await until('said', async () => (await told()).length > 0);
   // a plain stream that waits already is woken by time alone, in the same wait, and what it is given has called
   assert.deepEqual([(await told()).map((e) => e.what), await next(), await stream(20), await next(), await stream()], [['waiting'], [], [CRATE], [], []]);
   await over(); await later(61_000);
