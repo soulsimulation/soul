@@ -82,7 +82,9 @@ test('#8668, #8723: with every write held 1 s, the beat keeps its second, idle a
   console.log(JSON.stringify({ issue: 8723, idle, answering: gaps, stopMs }));
 });
 
-test('#8723: a stop by TERM sends the answers already made, waiting for their lines, before the process ends', async () => {
+// On Windows a TERM sent to a process ends it outright, before any handler runs: there is no stop to test there.
+const TERM_ENDS_OUTRIGHT = process.platform === 'win32' && 'a TERM on Windows ends the process before any handler runs';
+test('#8723: a stop by TERM sends the answers already made, waiting for their lines, before the process ends', { skip: TERM_ENDS_OUTRIGHT }, async () => {
   const d = await startSlow(join(dir, 'term', '.souls'), { writeMs: WRITE_MS });
   kills.push(d.kill);
   const traceHolds = () => d.records().filter((r) => r.k === 'holding' && r.thread !== 'loop' && r.call === 'appendFileSync' && r.site.startsWith('stats/trace.mjs:')).length;
