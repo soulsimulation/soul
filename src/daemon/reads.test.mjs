@@ -147,6 +147,15 @@ test('souls#7175: a place drawn as an area stands at its outline\'s middle for "
   ]);
   assert.deepEqual(spotOf(rows, 'reeds'), [40_000_000, 0, 10_000_000]);
   assert.deepEqual(spotOf(rows, 'reeds').ring, [[30_000_000, 0], [50_000_000, 0], [50_000_000, 20_000_000], [30_000_000, 20_000_000]], 'its outline, to measure to its edge');
+  // soulsimulation#8826: an uneven outline's middle is the centre of its area, as the world takes it, either way round:
+  // an L with arms of 20 m, 4 m wide, (40·2 + 32·12)/72 m along x and (40·10 + 32·2)/72 m along z from its corner
+  const l = [[0, 0], [20_000, 0], [20_000, 4_000], [4_000, 4_000], [4_000, 20_000], [0, 20_000]].map(([x, z]) => [x + 30_000, z - 50_000]);
+  for (const outline of [l, [...l].reverse()]) {
+    const [x, , z] = spotOf(new Map([['l', { id: 'l', kind: 'eden:place', outline }]]), 'l');
+    assert.deepEqual([x, z].map(Math.round), [30e6 + 464e6 / 72, -50e6 + 464e6 / 72].map(Math.round));
+  }
+  // No area (its corners on one line): the mean of the corners
+  assert.deepEqual(spotOf(new Map([['s', { id: 's', kind: 'eden:place', outline: [[0, 0], [1_000, 0], [5_000, 0]] }]]), 's'), [2_000_000, 0, 0]);
   assert.deepEqual(spotOf(rows, 'bench'), [42_000_000, 0, 12_000_000]);
   assert.equal(spotOf(rows, 'nothing'), undefined);
 });
