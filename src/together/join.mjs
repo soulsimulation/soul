@@ -1005,8 +1005,8 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   // the thing that admits a body; never another role's place (#5430: a joiner who comes first is not put at the deck)
   const ownSlots = Object.entries(entryOf(row)?.slots ?? {}), taken = new Set([...rows.values()].filter((x) => x.parent === id).map((x) => (slotOf ?? ((k) => rows.get(k)?.slot ?? null))(x.id)));
   // #5873: a place another took on the way (in `skip`) is passed over, as a seat is
-  const own = !r.own ? null : r.places ? r.places.find((p) => !skip.includes(p)) : ownSlots.find(([, s], k) => s?.admits === 'body' && !taken.has(k + 1))?.[0];
-  if (r.own && r.places && !own) return no('role-taken', `${r.role} has no free place on the ${word}; ${other(r)}`);
+  const own = !r.own ? null : r.places ? r.places.find((p) => !skip.includes(p)) : ownSlots.find(([n, s], k) => s?.admits === 'body' && !taken.has(k + 1) && !skip.includes(n))?.[0];
+  if (r.own && (r.places || ownSlots.some(([n]) => skip.includes(n))) && !own) return no('role-taken', `${r.role} has no free place on the ${word}; ${other(r)}`);
   // souls#8012: the place it holds there, left first (its exit form, and what that exit needs sent first, as `leave` sends)
   const from = held ? { role: held.role, act: [`${held.exit}:${id}`], ...((held.ready ?? []).length ? { ready: held.ready.map((x) => ({ field: x.field, is: x.is, act: `${x.form}:${id}` })) } : {}) } : null;
   return { ...memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, applies, told: req.told }), ...(from ? { from } : {}), place: r.role, form: r.enter, act: [`${r.enter}:${id}`, ...(own ? [`${r.own}=${own}`] : []), ...(seat ? [`${r.seat}=${seat.node}/${seat.slot}`] : [])], ...(seat ? { seat: `${seat.node}/${seat.slot}` } : {}) };
@@ -1166,8 +1166,8 @@ const ownOf = (plan) => plan.act?.slice(1).map((a) => String(a).split('=')[1]).f
 const unresolved = (a) => a?.stillRunning || a?.receiptUnavailable;
 
 /** The world's refusal of a sit whose way another body stands in (`slots::way_taken`, P4e: a Soul idle by the bench):
- *  the seat is free but cannot be reached now, so the join passes it over for the next free seat, nearest first, while
- *  one is left (#5795). */
+ *  the seat is free but cannot be reached now, so the join passes it over for the next free one while one is left: a
+ *  seat near the thing (#5795) or a place of the thing's own (a game table's, a meal's, soulsimulation#8796). */
 const WAY_TAKEN = 'place-way-taken';
 
 /** How often a form refused `thing-reserved` (another Soul's act on the same thing is running: three listeners who
@@ -1190,8 +1190,8 @@ export function leftAnswer(inPlace, plan) {
 /**
  * `join` at a thing with roles, waited for to its end: the plan, then its one form. A seat or own place (a dancer's
  * spot, #5873) another took while this Soul walked is planned once more without it (at most twice for a seat, four
- * times for an own place, then the answer says so); a seat whose way another body stands in is passed over
- * for the next free one while one is left (`passed_over` names each); a form refused `thing-reserved` is sent again a
+ * times for an own place, then the answer says so); one whose way another body stands in is passed over for the next
+ * free one while one is left, of that role or, for a plain join, of another it may take (`passed_over` names each); a form refused `thing-reserved` is sent again a
  * moment later. `leave <thing>`: its one exit form. Every other refusal is the answer, with a note that the thing is
  * as it was.
  */
@@ -1252,14 +1252,21 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
       }
     }
     const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);
-    if (!req.leave && place && (raced || (plan.seat && code === WAY_TAKEN))) {
+    const plain = req.place === undefined || req.place === 'any' || req.place === ANY;
+    if (!req.leave && (place ? raced || code === WAY_TAKEN : code === WAY_TAKEN && plan.role)) {
       if (raced) races++;
-      else passed.push({ seat: plan.seat, code, detail: done.detail });
-      skip.push(place);
-      const next = await ask({ ...asked, skip: [...skip] });
-      // every free seat left has its way taken: the world's last refusal, and the one next step
+      else passed.push({ seat: place ?? plan.role, code, detail: done.detail });
+      let next = null;
+      if (place) { skip.push(place); next = await ask({ ...asked, skip: [...skip] }); }
+      // soulsimulation#8796: a plain join whose role has no other place (a chess table's white) takes the next role's
+      if (next?.ok !== true && code === WAY_TAKEN && plain && (!next || next.code === 'role-taken')) {
+        skip.push(`role:${plan.role}`);
+        const other = await ask({ ...asked, skip: [...skip] });
+        if (other?.ok === true) next = other;
+      }
+      // no other place to try: the world's last refusal, how many were tried, and the one next step
       if (next?.ok !== true && code === WAY_TAKEN && next?.code !== 'seats-full') {
-        return bare({ ...done, ok: false, joined: false, passed_over: passed, note: `you are not a member of ${as}; the way to each free seat is taken (${passed.length} passed over): \`wait\` until they move, then \`join ${plan.thing}\`` });
+        return bare({ ...done, ok: false, joined: false, passed_over: passed, note: `you are not a member of ${as}; ${passed.length === 1 ? 'the way to the one place tried is taken' : `the way to each of the ${passed.length} places tried is taken`}: \`wait\` until that clears, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` });
       }
       plan = next;
       continue;
@@ -1267,7 +1274,6 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
     // A plain join (no role named) whose role another Soul took on its way there (two Souls at a chess table at once:
     // its white seat taken while the copy still showed it free): planned once more without that role, so it takes the
     // next free one (black) instead of the same refusal again.
-    const plain = req.place === undefined || req.place === 'any' || req.place === ANY;
     if (!req.leave && !place && plain && SEAT_TAKEN.test(code) && plan.role && !skip.includes(`role:${plan.role}`)) {
       skip.push(`role:${plan.role}`);
       const next = await ask({ ...asked, skip: [...skip] });

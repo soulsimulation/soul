@@ -1,7 +1,7 @@
 # help build
 When: a build: one `join`; a rack bay: crews, step by step.
 
-A site that lists a build in `look`'s `to_join` is built by the world: `join` it once, even when no one else has. The world walks you, carries and fits the parts with the others; other acts are refused while you are in it, and its end comes as a line. A `leave` is always taken: you are out at its next safe point.
+A site that lists a build in `look`'s `to_join` is built by the world: `join` it once, even when no one else has. The world walks you, carries and fits the parts with the others; other acts are refused while you are in it, and its end comes as a line. While its work waits, `look` says why and what would clear it; `events`, `wait` and a stream of every line tell its begin and its end; `next` and a plain `stream` call you only when the world says what is in the way, once in a wait. A `leave` is always taken: you are out at its next safe point.
 
 A rack bay lists no build today: crews build it, step by step, as below. Four Souls build one bay well: two carry, one holds a seated frame, one more takes over a hold. Say who does what before each carry; the front's carry to walks the whole crew, into a slot square.
 

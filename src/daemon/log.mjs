@@ -11,7 +11,7 @@
 // (`appender.mjs`), so a slow disk never holds its beat; the repeat rule stays here, the cap goes with the lines
 // (`writeLogLines`, where they are written). Without an appender each line is written where it is logged.
 
-import { appendFileSync, copyFileSync, statSync, truncateSync } from 'node:fs';
+import { closeSync, copyFileSync, fstatSync, openSync, readSync, statSync, truncateSync, writeSync } from 'node:fs';
 
 export const LOG_CAP = 512 * 1024, REPEAT_SPAN = 10 * 60_000, RESTAT_EVERY = 100;
 
@@ -26,15 +26,52 @@ function spanOf(ms) {
 /** The older file beside `file`: `daemon.log` → `daemon.1.log`. */
 export const olderOf = (file) => file.replace(/(\.log)?$/, '.1$1');
 
+const NEWLINE = 10;
+/** The files whose last byte written here ended a line; any other is looked at before its next append. */
+const ended = new Set();
+/** Whether the open file's last line has no end: a write here, or in a process before, that failed partway. */
+function unended(fd) {
+  try {
+    const { size } = fstatSync(fd), last = Buffer.alloc(1);
+    return size > 0 && readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== NEWLINE;
+  } catch { return true; } // not known: an empty line does no harm
+}
+/** Appends `bytes` to `file`, a line left without its end ended first. → how many of `bytes` were written before it
+ *  failed, if it did: the writes' own count, never read from the file's size, which other processes change too. */
+function put(file, bytes) {
+  let fd;
+  try { fd = openSync(file, 'a+', 0o600); } catch { return 0; }
+  try {
+    const before = !ended.has(file) && unended(fd) ? 1 : 0, all = before ? Buffer.concat([Buffer.from([NEWLINE]), bytes]) : bytes;
+    let at = 0;
+    try { for (let n = 1; n > 0 && at < all.length; at += n) n = writeSync(fd, all, at); } catch { /* `at` says how far it came */ }
+    if (at > 0) { if (all[at - 1] === NEWLINE) ended.add(file); else ended.delete(file); }
+    return Math.max(0, at - before);
+  } finally { try { closeSync(fd); } catch { /* what was written is counted */ } }
+}
+
 /**
- * Appends `text` (whole lines) to `file` in one write; one that fails is tried again line by line, so a write that
- * fails loses its own line, never the lines beside it in the batch.
+ * Appends `text` (whole lines) to `file` in one write: the one rule for the log and the trace. When a write fails, the
+ * lines it wrote whole stand and are not written again (soulsimulation/soulsimulation#8737); a line it wrote in part is
+ * lost, and what stands of it is ended, so the next line begins its own; the lines after it are tried one by one, so a
+ * write that fails loses its own line, never the others of the batch.
+ *
+ * Nothing in the file is ever cut or written over, so the lines of another process that appends to it all stay. One
+ * that lands between the failed write and the next stands on the same line as the part left there, after it.
  */
 export function appendEach(file, text) {
-  try { appendFileSync(file, text, { mode: 0o600 }); return; } catch { /* again, line by line */ }
-  for (const line of text.split(/(?<=\n)/)) {
-    try { appendFileSync(file, line, { mode: 0o600 }); } catch { /* this line only */ }
+  const bytes = Buffer.from(text);
+  const endFrom = (from) => { const k = bytes.indexOf(NEWLINE, from); return k < 0 ? bytes.length : k + 1; };
+  let each = false, torn = false;
+  for (let at = 0; at < bytes.length;) {
+    const to = each ? endFrom(at) : bytes.length, n = put(file, bytes.subarray(at, to));
+    if (n === to - at) { at = to; torn = false; continue; }
+    torn = n > 0 && bytes[at + n - 1] !== NEWLINE;
+    // All of the batch is tried again when none of it was written; a line tried by itself is not.
+    at = torn || (each && n === 0) ? endFrom(at + n) : at + n;
+    each = true;
   }
+  if (torn) put(file, Buffer.alloc(0)); // ended now if it can be, else before the next append
 }
 
 /**
