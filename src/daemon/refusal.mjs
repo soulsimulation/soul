@@ -92,14 +92,17 @@ export function goneTry(r, { nearest }) {
 /**
  * soulsimulation/soulsimulation#8826: the next step after a set-down `r` (its `put`: the word and the anchor it named)
  * refused because the place is past the body's reach (`out-of-reach`): walk to the thing or place named, then the same
- * set-down again. From the reason alone: a spot the world names is in its words, for the Soul to read. Null for one
- * that named nothing to walk to; `undefined` for any other refusal.
+ * set-down again. From the reason alone: a spot the world names is in its words, for the Soul to read. `in` and
+ * `middle` of a place drawn as an area put the thing in its middle, and a walk to the place ends just inside its edge:
+ * there the walk is to the middle (`middle(id)`, [x, z] metres, from the copy's outline; null for anything else). Null
+ * for one that named nothing to walk to; `undefined` for any other refusal.
  */
-export function putTry(r) {
+export function putTry(r, { middle = () => null } = {}) {
   if (!r?.put || r.answers?.at(-1)?.reason !== 'out-of-reach') return undefined;
   const { word, anchor } = r.put, thing = String(r.target ?? '').split(' ')[0];
   if (!ID.test(String(anchor ?? ''))) return null;
-  return { act: `walk:${anchor}`, name: 'walk', checked: 'unknown', then: `set-down ${thing} ${word} ${anchor}`, why: 'a thing is put down only within reach: walk there first, then the same set-down' };
+  const to = ['in', 'middle'].includes(word) ? middle(anchor)?.join() ?? anchor : anchor;
+  return { act: `walk:${to}`, name: 'walk', checked: 'unknown', then: `set-down ${thing} ${word} ${anchor}`, why: 'a thing is put down only within reach: walk there first, then the same set-down' };
 }
 
 /** The refusals of an amount the act moves: too little in a thing, or no room in one (soulsimulation/soulsimulation#8531). */

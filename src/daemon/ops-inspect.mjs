@@ -12,7 +12,7 @@ import { noReachOf, unreachedForms } from '../check/no-reach.mjs';
 import { history } from '../history/history.mjs';
 import { readLog, soulDirOf } from '../memory/memory.mjs';
 import { activityCard, slotsCard } from '../together/members.mjs';
-import { metresFrom } from './reads.mjs';
+import { metresFrom, spotOf } from './reads.mjs';
 import { activityTry, amountTry, goneTry, handsAt, handTry, moveRoles, namedTry, putTry, selectedTry, takeOf, joinTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
@@ -23,6 +23,12 @@ import { titledRows } from '../brief/brief.mjs';
 let readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon;
 export function bind(d) {
   ({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul, unreachedNow, verdicts, daemon } = d);
+}
+
+/** The middle of place `id` drawn as an area, [x, z] metres, from its outline in the copy; null for any other row. */
+function areaMiddle(id) {
+  const spot = spotOf(rowsOf(copy), id);
+  return spot?.ring ? [spot[0], spot[2]].map((um) => Math.round(um / 1e4) / 100) : null;
 }
 
 /**
@@ -40,7 +46,7 @@ export function suggestionFor(r) {
   const held = activityTry(r, { rows: rowsOf(copy), logged });
   if (held !== undefined) return held;
   // soulsimulation#8826: a set-down past the body's reach: walk to what it named, never another offer of the thing held
-  const put = putTry(r);
+  const put = putTry(r, { middle: areaMiddle });
   if (put !== undefined) return put;
   // soulsimulation#8277: refused for naming no thing: the act on one, never nothing
   const named = namedTry(r, { nearest: nearestOffering });

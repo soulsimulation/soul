@@ -91,6 +91,7 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   const ground = god('describe').nodes.find((n) => /:ground$/.test(n.kind)).id, made = (o) => { assert.equal(o.ok, true, JSON.stringify(o)); return Object.values(o.names)[0]; };
   const chair = made(god('place', 'eden:chair', '--in', ground, '--at', '35,0,-10')), candle = made(god('place', 'eden:candle', '--in', ground, '--at', '31.5,0,-10'));
   await waitFor(() => { const o = soul('object', candle); return o.ok === true; });
+  const spot = god('name-place', 'Spot', '--rect', '35,-2,4,4').place.id;
   const held = () => (soul('status').holding ?? []).some((h) => h.id === candle);
   const takeFar = () => {
     if (!held()) { soul('act', `walk:${candle}`, '--wait'); const took = soul('act', 'pick_up', candle, '--wait'); assert.equal(took.phase, 'done', JSON.stringify(took)); }
@@ -113,5 +114,10 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   const whole = soul('set-down', candle, 'next_to', chair, '--wait');
   assert.deepEqual([whole.ok, whole.phase, whole.verb], [true, 'done', 'hands:set-down'], JSON.stringify(whole));
   assert.equal(whole.walked?.to, reach ? chair : undefined, 'one walk where the world asks for it, none where it does not');
+  // In a place drawn as an area: its middle, where the walk goes too, since one to the place ends at its edge.
+  takeFar();
+  const area = soul('set-down', candle, 'in', spot, '--wait');
+  assert.deepEqual([area.ok, area.phase], [true, 'done'], JSON.stringify(area));
+  if (reach) assert.match(area.walked.to, /^3[3-7](\.\d+)?,-[0-4](\.\d+)?$/);
   if (reach) assert.equal(whole.sequence - first.sequence > 0 && whole.walked.sequence < whole.sequence, true);
 });
