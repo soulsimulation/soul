@@ -34,7 +34,8 @@
 //     {"op":"say","words":".."}           words out loud, T8's `{23: words}` in parameter 1 (V1b, #3361); with
 //                                         "loud":true a shout, heard farther (C26, #3689); with "to":"<name|id">
 //                                         [and "gesture":"<g>"] then the body turns to that Soul, or plays its kind's
-//                                         gesture form <g> toward it; an unknown name or gesture sends nothing
+//                                         gesture form <g> toward it; an unknown name or gesture sends nothing; the
+//                                         answer's `to.heard` says whether that Soul heard it, when the world says
 //     {"op":"whisper","to":"<id>","words":".."}  words to one listener's body alone
 //     {"op":"lie","this":"<id>"}          lie down on a bed (worldd's bodies, as a sit)
 //   and #3604's, sent once as `act` is: E4's set-down of a held thing, `word` one of the placements words (`here`
@@ -245,6 +246,7 @@ import { calendar, bind as bindCalendar, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
+import { bodyIn, heardTo, intentBehind, intentOf, saidTo, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
 import { makeBusy } from './busy.mjs';
 import { makeSaver, writeFlushed } from './state-saver.mjs';
@@ -609,6 +611,7 @@ function listenerOf() {
     // souls#7229: `id`, the listener that holds it (each `next` run names itself), so a takeover can be seen done.
     ...(nextOn ? { next: { id: nextListener, since: new Date(nextSince).toISOString(), waiting: [...nextReads].some((c) => !c?.destroyed) } } : {}) };
 }
+const saidToThem = saidTo(); // #8719: each `say --to` waiting to be told whether that Soul heard it
 let overUntil = 0; // #8306: a `wait` gives the world as long as `next` does to let this Soul out (GATHERING_WAKE_MS)
 const note = (e) => {
   events.push(e);
@@ -1416,6 +1419,7 @@ function connect() {
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
       note(answered);
       keyAnswered(answered);
+      if (a !== '-' && saidToThem.waits(Number(a))) saidToThem.answered(Number(a), intentOf(decode(bytes)));
       if (a !== '-') editsWaiting.get(Number(a))?.(answered);
     } catch (e) {
       log(`frame refused: ${String(e.message ?? e).slice(0, 200)}`);
@@ -1524,7 +1528,8 @@ function onItem(bytes) {
   const [, sequence, at, from, audience, words] = line.split(' ');
   const e = { kind: 'heard', from, words: words === '-' ? null : Buffer.from(words, 'hex').toString('utf8'), whisper: audience !== '-', sequence: Number(sequence), at: Number(at) };
   // Its own line comes by its grant's id or its body's: not heard, but kept in memory as said.
-  if (mineIn(rowsOf(copy)).includes(from)) { rememberLine(e); return; }
+  // #8719: that copy says whether the Soul it was said to heard it, which its `say --to` waits for.
+  if (mineIn(rowsOf(copy)).includes(from)) { if (saidToThem.any()) saidToThem.copied(intentBehind(entryOf(item)), heardTo(item)); rememberLine(e); return; }
   heardSince.push(e);
   if (heardSince.length > HEARD_KEPT) heardSince.shift();
   note(e);
@@ -2963,7 +2968,12 @@ async function answer(req, conn = null) {
       const basis = shownVersion ?? state.cursor;
       // souls#7976: words said to a Soul by name say its name, so each one wakes its listener, not only the first
       const words = req.to !== undefined ? addressedWords(f.words, t?.to?.name) : f.words;
-      const { sequence, sent } = sendIntent([f.verb], { target: f.target, words, basis });
+      // soulsimulation/soulsimulation#8719: the Soul it is said to goes with the words (parameter 2, its body's id), so
+      // the world records it and that Soul hears it within the say's reach, in an activity or not. An older world
+      // ignores it. An id the copy holds as no body (a thing's) is not named: the world would refuse the line.
+      const to = bodyIn(rowsOf(copy).get(t?.to?.id)) ? { params: { 2: t.to.id } } : {};
+      const { sequence, sent } = sendIntent([f.verb], { target: f.target, words, basis, ...to });
+      const told = to.params && sent ? saidToThem.wait(sequence) : null;
       // C26: the turn or gesture toward them goes after the words, as its own intent; its answer is its own.
       // souls#7943: but the plain turn of `--to` is not sent while an act of this Soul's is still going: as a new act
       // it would replace that one (a vote on its way ended `left`); a gesture asked for is sent as asked
@@ -2972,6 +2982,8 @@ async function answer(req, conn = null) {
         : { turned: false, ...(keeps ? { why: 'an act of yours is still going: turning to them would replace it' } : {}) }) } : null;
       // souls#8059: a gesture with no --to is made to whoever is near, after the words, as its own intent
       const gesture = t && !t.to ? { verb: t.verb, sequence: sendIntent([t.verb], { target: t.target, basis }).sequence } : null;
+      // whether they heard it, once the world says (`said-to.mjs`); an older world does not, and the answer is as it was
+      if (told) Object.assign(toward, toldOf(await told, toward.id));
       return closing({ ok: true, sequence, sent, verb: f.verb, basis: sequenceOf(basis), ...(toward ? { to: toward } : {}), ...(gesture ? { gesture } : {}), ...(words !== f.words ? { said: words } : {}) }, null, { now: true });
     }
     case 'inspect': return inspect(req);
