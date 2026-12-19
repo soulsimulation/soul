@@ -24,7 +24,7 @@ export const NEAR_METRES = 8;
 export const SETTLE_MS = 15_000;
 const SEARCH_MAX = 20, OPEN_FOR_MAX = 32, RECORD_BYTES = 56 * 1024, LOCK_TRIES = 150, LOCK_WAIT_MS = 20, LOCK_OLD_MS = 10_000, PLACE_ID_MAX = 200;
 /** `memory` fails closed: a line is the Soul's own only where nothing else writes. */
-const OWN_FILES = new Set(["self.md", "goals.md", "schedule.md"]), OWN_SECTION = /^(?:What I believe|What I have told them|Commitments|Judgments|Noted more than once)\b/, OWN_JOURNAL = /^- \S+ (?:completed: |failed: |Owner's correction: )/;
+const OWN_FILES = new Set(["self.md", "goals.md", "schedule.md"]), OWN_SECTION = /^(?:What I believe|What I have told them|Commitments|Judgments|Noted more than once)\b/, OWN_JOURNAL = /^- \S+ (?:completed|failed): /, OWNER_JOURNAL = /^- \S+ Owner's correction: /;
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9:._-]{0,159}$/, TRAVELLER = /^[a-z0-9][a-z0-9-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/;
 const sha = (v) => createHash("sha256").update(typeof v === "string" ? v : JSON.stringify(v)).digest("hex");
 const clip = (v, max) => { const t = String(v ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t; };
@@ -431,10 +431,12 @@ export function openSoulMemory(soulDir, { world, url = null, soul = null, name: 
           // A person's file is titled with a name a world gave them, so its title vouches for nothing.
           const where = file === consolidated ? "MEMORY.md" : relative(root, file), from = where.startsWith("people") ? section ?? "name" : [title, section].filter(Boolean).join(" / ");
           // A place's own line is the world's; the Soul's note under it (`  Judgment: …`, from `remember --place`) is its own.
-          const mine = OWN_FILES.has(where) || OWN_SECTION.test(section ?? "") || (where === "places.md" && /^ {2}Judgment: /.test(raw)) || (where === "MEMORY.md" && !/untrusted/i.test(section ?? "")) || (where.startsWith("journal") && OWN_JOURNAL.test(raw) && !/untrusted/i.test(raw));
+          // soulsimulation/soulsimulation#8650: an owner's correction is the owner's word, as the digest has it: not a world's, not the Soul's own.
+          const owners = where.startsWith("journal") && OWNER_JOURNAL.test(raw);
+          const mine = !owners && (OWN_FILES.has(where) || OWN_SECTION.test(section ?? "") || (where === "places.md" && /^ {2}Judgment: /.test(raw)) || (where === "MEMORY.md" && !/untrusted/i.test(section ?? "")) || (where.startsWith("journal") && OWN_JOURNAL.test(raw) && !/untrusted/i.test(raw)));
           // #6062: a line from a person's file names that person's id (its title's `[<world>/<id>]`), for `find` or `inspect`.
           const person = where.startsWith("people") ? /\[(?:[^\]]*\/)?([^\]/]+)\]$/.exec(title ?? "")?.[1] : null;
-          matches.push({ text: line.replace(/^[-> ]+/, ""), file: where, provenance: from, untrusted: !mine, ...(person ? { id: person } : {}) });
+          matches.push({ text: line.replace(/^[-> ]+/, ""), file: where, provenance: owners ? "the owner's correction" : from, untrusted: !mine && !owners, ...(owners ? { by: "owner" } : {}), ...(person ? { id: person } : {}) });
         }
       }
       // A projection keeps only its newest entries (PROJECTION_BUDGETS); what it dropped is still in the log, and found there.

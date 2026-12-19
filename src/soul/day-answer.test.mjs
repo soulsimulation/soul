@@ -9,11 +9,12 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { TEST_HOME } from '../../test/home.mjs';
 import { digest, readLog, sourceOf } from './digest.mjs';
 import { openSoulMemory } from './memory.mjs';
-import { digestOf, rememberIn } from '../memory/memory.mjs';
+import { digestOf, rememberIn, searchIn } from '../memory/memory.mjs';
 import { soulDay } from '../home/soul-day.mjs';
 import { lineOf, markServed, momentsOf } from '../shoot/moments.mjs';
 
@@ -35,6 +36,7 @@ function wrenDay(t) {
     { kind: 'conversation.turn', id: 'turn-ana-1', conversation: 'cv-ana', at: min(3), tick: 103, from: { soulId: 's_ana', name: 'Ana' }, text: CLAIM, where: pier },
     { kind: 'receipt', at: min(4), tick: 104, receipt: { id: 'r-mend', capability: 'mend-net:net-3', phase: 'completed', outcome: { summary: 'Mended the long net with Ana.', met: [{ soulId: 's_ana', name: 'Ana', placeId: 'pier' }] } } },
     { kind: 'receipt', at: min(5), tick: 105, receipt: { id: 'r-climb', capability: 'climb:lighthouse', phase: 'failed', outcome: { summary: 'The lighthouse door is locked.' } } },
+    { kind: 'receipt', at: min(6), tick: 106, receipt: { id: 'r-tree', capability: 'climb:tree', phase: 'failed', outcome: { summary: 'The branches are too high.' } } },
   ]);
   clock.set('2026-12-17T09:00:00.000Z'); m.remember('person', 's_ana', VIEW);
   clock.set('2026-12-17T09:01:00.000Z'); m.remember('goal', 'ferry', 'Learn when the ferry really runs', { horizon: 'week', next: 'Ask the harbourmaster' });
@@ -52,8 +54,8 @@ test('the day in short: what was witnessed, what another said and what is its ow
     ['I met Ana.', 'witnessed'],
     ['I went to the pier.', 'witnessed'],
     [`Ana said, in their own words: "${CLAIM}"`, 'claim'],
-    ['I did mend net.', 'witnessed'],
-    ['I tried to climb; it did not work.', 'witnessed'],
+    ['I did mend net (net-3).', 'witnessed'],
+    ['I tried to climb (lighthouse) and climb (tree); neither worked.', 'witnessed'],
     [`My own view of Ana, not something I saw: ${VIEW}`, 'own'],
     ['I worked on my goal: Learn when the ferry really runs.', 'own'],
     [`I promised Ana: ${OWED}.`, 'own'],
@@ -66,6 +68,7 @@ test('the day in short: what was witnessed, what another said and what is its ow
     if (!l.text.startsWith('Next:')) assert.ok(found.every((f) => f.statement === l.source), `${ref}: ${found.map((f) => f.statement)} for a ${l.source} line`);
   }
   // The reference to check: the net was mended by the world's receipt r-mend, and that receipt is in the record.
+  assert.deepEqual(by('I tried to climb').refs, ['harbour:r-climb', 'harbour:r-tree'], 'two targets, one line each named');
   const [mend] = sourceOf(records, by('I did mend net').refs[0]);
   assert.deepEqual([mend.id, mend.record.receiptId, mend.record.phase, mend.statement], ['terminal:harbour:r-mend', 'harbour:r-mend', 'completed', 'witnessed']);
   assert.deepEqual(sourceOf(records, by('Ana said').refs[0]).map((f) => [f.record.text, f.record.untrusted, f.statement]), [[CLAIM, true, 'claim']]);
@@ -109,8 +112,8 @@ test('an owner\'s correction stands beside the line it corrects, is read again t
   assert.ok(after.startsWith(before), 'the log is appended to, never rewritten');
   for (let read = 0; read < 2; read++) {
     const d = digestOf(dir, { since: DAY, until: NIGHT });
-    const mend = d.lines.find((l) => l.text.startsWith('I did mend net.'));
-    assert.equal(mend.text, `I did mend net. Owner's correction: ${FIX}`);
+    const mend = d.lines.find((l) => l.text.startsWith('I did mend net'));
+    assert.equal(mend.text, `I did mend net (net-3). Owner's correction: ${FIX}`);
     assert.deepEqual(mend.corrected.map((c) => [c.note, c.ref]), [[FIX, fixed.id]]);
     assert.equal(mend.source, 'witnessed');
     assert.ok(!d.lines.some((l) => l !== mend && l.corrected), 'only the line it names');
@@ -119,12 +122,36 @@ test('an owner\'s correction stands beside the line it corrects, is read again t
     assert.equal(entry.said.words, 'Mended the long net with Ana.', 'the world\'s own words are kept as they were');
   }
   assert.deepEqual(sourceOf(readLog(dir), fixed.id).map((f) => [f.statement, f.record.note, f.record.corrects]), [['owner', FIX, ['terminal:harbour:r-mend']]]);
+  // Searched, a correction is the owner's word, as the digest has it: neither a world's (untrusted) nor the Soul's own.
+  const found = searchIn(home, SOUL, ['Bo', 'mended']).matches.filter((x) => x.text.includes(FIX));
+  assert.deepEqual(found.map((x) => [x.by, x.untrusted, x.provenance]), [['owner', false, "the owner's correction"]]);
+});
+
+test('a promise kept is what its evidence is: kept by an act the world completed with them, it is witnessed', (t) => {
+  const { dir, promised, clock } = wrenDay(t);
+  const m = openSoulMemory(dir, { world: WORLD, soul: SOUL, name: 'Wren', now: () => clock.now() });
+  clock.set('2026-12-18T07:00:00.000Z');
+  m.sawEvents([{ kind: 'receipt', at: Date.parse('2026-12-18T07:00:00.000Z'), tick: 900, receipt: { id: 'r-rope', capability: 'give:rope', phase: 'completed', outcome: { summary: 'Gave Ana the rope.', met: [{ soulId: 's_ana', name: 'Ana', placeId: 'pier' }] } } }]);
+  clock.set('2026-12-18T07:01:00.000Z');
+  const { evidence } = m.kept(promised, 'r-rope');
+  const records = readLog(dir), line = digest(records, { since: NIGHT, until: NEXT_NIGHT }).lines.find((l) => l.text === 'I kept my promise to Ana.');
+  assert.deepEqual([line.source, line.refs], ['witnessed', [promised, evidence]]);
+  assert.deepEqual(sourceOf(records, evidence).map((f) => [f.statement, f.record.receiptId]), [['witnessed', evidence]]);
+  assert.deepEqual(sourceOf(records, promised).map((f) => f.statement), ['own'], 'the promise itself stays its own');
+  // Ana's promise to Wren, kept by her own later turn in a conversation: that keeping is her word, a claim.
+  clock.set('2026-12-18T08:00:00.000Z');
+  const theirs = m.promise('s_ana', 'Show me the tide table', 'them').promised;
+  m.sawEvents([{ kind: 'conversation.turn', id: 'turn-ana-2', conversation: 'cv-tide', at: Date.parse('2026-12-18T08:01:00.000Z'), tick: 910, from: { soulId: 's_ana', name: 'Ana' }, text: 'Here is the tide table, as I promised.', where: { placeId: 'pier', place: 'the pier' } }]);
+  clock.set('2026-12-18T08:02:00.000Z');
+  m.kept(theirs, 'cv-tide');
+  const herLine = digest(readLog(dir), { since: NIGHT, until: NEXT_NIGHT }).lines.find((l) => l.text === 'Ana kept their promise to me.');
+  assert.deepEqual([herLine.source, herLine.refs[0]], ['claim', theirs]);
 });
 
 test('through the command line: digest --source traces a ref, remember --correct keeps the owner\'s words', (t) => {
   const { home } = wrenDay(t);
   const cli = (...args) => {
-    const r = spawnSync(process.execPath, [new URL('../cli/souls.mjs', import.meta.url).pathname, ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, BRAIN_MODE: 'fake' }, encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL('../cli/souls.mjs', import.meta.url)), ...args], { env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: home, BRAIN_MODE: 'fake' }, encoding: 'utf8' });
     return JSON.parse(r.stdout.trim().split('\n').at(-1));
   };
   const traced = cli('digest', '--source', 'harbour:r-climb', '--soul', SOUL);
@@ -132,5 +159,5 @@ test('through the command line: digest --source traces a ref, remember --correct
   assert.equal(cli('digest', '--source').code, 'digest-usage');
   assert.equal(cli('remember', '--correct', 'harbour:r-climb', 'The door was open; I chose not to climb.', '--soul', SOUL).corrected, 'harbour:r-climb');
   const d = cli('digest', '--since', DAY, '--soul', SOUL);
-  assert.match(d.text, /I tried to climb; it did not work\. Owner's correction: The door was open; I chose not to climb\./);
+  assert.match(d.text, /I tried to climb \(lighthouse\) and climb \(tree\); neither worked\. Owner's correction: The door was open; I chose not to climb\./);
 });

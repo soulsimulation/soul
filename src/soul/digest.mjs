@@ -26,8 +26,12 @@ const listed = (names) => {
   return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}` : shown[0];
 };
 const nameOf = (e, id) => flat(e.seen?.[id]) || id;
-/** An act as the owner reads it: its verb (`mend-net:net-3` is "mend net"). */
-const actWord = (act) => flat(act).split(":")[0].replace(/-/g, " ") || "act";
+/** An act as the owner reads it: its verb and what it was done to, by the name the record saw (`climb:lighthouse` is
+ *  "climb (lighthouse)"), so two acts with one verb stay two lines. */
+const actWord = (e) => {
+  const [verb, ...rest] = flat(e.act).split(":"), target = rest.join(":");
+  return `${verb.replace(/-/g, " ") || "act"}${target ? ` (${nameOf(e, target)})` : ""}`;
+};
 
 /** What kind of statement a record is: the Soul's own (`own`), another's words (`claim`), the owner's (`owner`), or what
  *  its own records and the world's receipts say happened (`witnessed`). */
@@ -96,13 +100,17 @@ export function digest(records, { since = null, until }) {
         if (e.act === "owner-message") break;   // a report to the owner, who has it already
         for (const p of e.met ?? []) person(e, p.id, p.name, e.receiptId);
         const into = e.phase === "completed" ? done : e.phase === "failed" ? failed : null;
-        if (into) { const row = into.get(actWord(e.act)) ?? { name: actWord(e.act), refs: [] }; row.refs.push(e.receiptId); into.set(actWord(e.act), row); }
+        if (into) { const row = into.get(e.act) ?? { name: actWord(e), refs: [] }; row.refs.push(e.receiptId); into.set(e.act, row); }
         break;
       }
       case "commitment": promised.push({ text: e.by === "me" ? `I promised ${nameOf(e, e.personId)}: ${flat(e.what)}.` : `${nameOf(e, e.personId)} said they promised me: ${quote(e.what)}.`, refs: [e.id], source: e.by === "me" ? "own" : "claim" }); break;
       case "commitment.kept": {
         const c = promises.get(e.commitmentId);
-        if (c) kept.push({ text: c.by === "me" ? `I kept my promise to ${nameOf(c, c.personId)}.` : `${nameOf(c, c.personId)} kept their promise to me.`, refs: [e.commitmentId, e.evidence] });
+        // A keeping is what its evidence is: an act the world completed with them is witnessed; their own turn in a
+        // conversation (or evidence this memory holds no record of) is their claim, or for a promise of mine my own account.
+        const shown = sourceOf(records, e.evidence).map((f) => f.statement);
+        const source = shown.includes("witnessed") ? "witnessed" : shown[0] ?? (c?.by === "me" ? "own" : "claim");
+        if (c) kept.push({ text: c.by === "me" ? `I kept my promise to ${nameOf(c, c.personId)}.` : `${nameOf(c, c.personId)} kept their promise to me.`, refs: [e.commitmentId, e.evidence], source });
         break;
       }
     }
@@ -111,7 +119,7 @@ export function digest(records, { since = null, until }) {
   const goalLines = [...goals.values()].map((g) => ({ text: `${g.fresh ? "I worked on my goal" : "Nothing new toward my goal"}: ${flat(g.note)}.`, refs: [g.goal], fresh: g.fresh, source: "own" }));
   const views = judged.slice(-JUDGED).map((l) => ({ ...l, text: `${l.text.replace(/[.!?]?$/, "")}.` }));
   const lines = [...group(met, (n) => `I met ${n}.`), ...group(went, (n) => `I went to ${n}.`), ...heard.slice(-HEARD), ...group(done, (n) => `I did ${n}.`),
-    ...group(failed, (n) => `I tried to ${n}; it did not work.`), ...views, ...goalLines, ...promised, ...kept];
+    ...group(failed, (n) => `I tried to ${n}; ${failed.size > 1 ? "neither worked" : "it did not work"}.`), ...views, ...goalLines, ...promised, ...kept];
   if (!lines.some((l) => l.fresh !== false)) {
     const text = `Nothing recorded since ${since ?? "my memory began"}.`;
     return { since, until, words: count(text), lines: [{ text, refs: [], source: "witnessed" }] };
