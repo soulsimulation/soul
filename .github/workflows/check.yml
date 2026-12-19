@@ -103,23 +103,25 @@ jobs:
           echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/walk.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
-    runs-on: windows-2025
-    timeout-minutes: 20
+    runs-on: windows-3025
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         probe:
-          - { name: suite-1, suite: "node tools/probe/repeat.mjs 11 - all" }
-          - { name: suite-2, suite: "node tools/probe/repeat.mjs 11 - all" }
-          - { name: suite-3, suite: "node tools/probe/repeat.mjs 11 - all" }
-          - { name: suite-4, suite: "node tools/probe/repeat.mjs 11 - all" }
-          - { name: suite-5, suite: "node tools/probe/repeat.mjs 11 - all" }
-          - { name: suite-6, suite: "node tools/probe/repeat.mjs 11 - all" }
-          - { name: suite-7, suite: "node tools/probe/repeat.mjs 11 - all" }
-          - { name: suite-8, suite: "node tools/probe/repeat.mjs 11 - all" }
-          - { name: a3-new-heavy, load: "12 2", run: "bash tools/probe/a3-arms.sh new 9" }
-          - { name: a3-slow-heavy, load: "12 2", run: "bash tools/probe/a3-arms.sh slow2 5 && bash tools/probe/a3-arms.sh slow3 5" }
-          - { name: a3-rest, load: "4 1", run: "bash tools/probe/a3-arms.sh new 4 && bash tools/probe/a3-arms.sh slow2 3 && bash tools/probe/a3-arms.sh slow3 3" }
+          - { name: forward-new-1, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
+          - { name: forward-new-2, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
+          - { name: forward-new-3, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
+          - { name: forward-new-4, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
+          - { name: forward-new-5, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
+          - { name: forward-new-6, load: "16 1", run: "bash tools/probe/arm.sh new 18 - served/forward.test.mjs" }
+          - { name: forward-old-1, load: "16 1", run: "bash tools/probe/arm.sh old 13 - served/forward.test.mjs" }
+          - { name: forward-old-2, load: "16 1", run: "bash tools/probe/arm.sh old 13 - served/forward.test.mjs" }
+          - { name: stall-new, load: "16 1", run: "bash tools/probe/arm.sh new 20 - src/daemon/stall.test.mjs" }
+          - { name: stall-ends, load: "", run: "bash tools/probe/stall-ends.sh" }
+          - { name: a3-new-1, load: "12 2", run: "bash tools/probe/arm.sh new 18 - src/memory/commands.test.mjs" }
+          - { name: a3-new-2, load: "12 2", run: "bash tools/probe/arm.sh new 18 - src/memory/commands.test.mjs" }
+          - { name: a3-old, load: "12 2", run: "bash tools/probe/arm.sh old 6 - src/memory/commands.test.mjs" }
     env:
       BRAIN_MODE: fake
     steps:
@@ -140,7 +142,7 @@ jobs:
         run: ${{ matrix.probe.suite }}
       - name: Probe ${{ matrix.probe.name }}
         if: matrix.probe.run
-        timeout-minutes: 15
+        timeout-minutes: 25
         shell: bash
         run: |
           if [ -n "${{ matrix.probe.load }}" ]; then node tools/probe/load.mjs ${{ matrix.probe.load }} & fi

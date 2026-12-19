@@ -1,5 +1,5 @@
 // `memory` and `remember` on the new client (Engine v2 R19, #3327). A home with 30 days of memory, written by the
-// shipping line's client, is searched for a person, a place and a line within 200 ms (A3); each kind of `remember`
+// shipping line's client, is searched for a person, a place and a line in about the work of reading it (A3); each kind of `remember`
 // writes one record that the record's validators accept on reopening (A4); a line a world wrote reads as untrusted and
 // the owner's own lines do not (A5). The home is under the repository's ignored .local/; its credentials file holds a
 // made-up token, only so the home knows which world the Soul is in. R19_REPORT=1 prints the timings, for the PR.
@@ -63,8 +63,10 @@ const cli = (...args) => {
  * machine. A search of these 30 days looks at about 1,900 paths and reads about 90 files (counted, soulsimulation/
  * soulsimulation#8757); the same looks and reads are made here, and the log's records parsed, with none of the client's
  * code. Three times over, so it takes about as long as a search: a busy machine then interrupts both alike.
+ * Measured on Windows runners, idle and loaded: a search costs 0.8 to 1.4 times this work's processor time and 0.7 to
+ * 1.4 times its elapsed time. One that does its work twice passes CPU_TIMES; one that waits passes WALL_TIMES.
  */
-const LOOKS = 1900, READS = 90, ROUNDS = 8, SEARCH_TIMES = 1000; // DRAFT limit
+const LOOKS = 1900, READS = 90, ROUNDS = 8, CPU_TIMES = 1.75, WALL_TIMES = 2;
 function sameWork() {
   const under = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? under(join(d, e.name)) : [join(d, e.name)]));
   const files = under(join(soulDir, 'memory')), log = join(soulDir, 'memory/log/memory-events.jsonl');
@@ -87,7 +89,7 @@ test('A3: memory finds a person, a place and a line in a 30-day home in little m
       assert.ok(out.matches.length > 0, `${what}: ${words.join(' ')} found`);
     }
     timed[what] = { ms: Math.round(search.ms / ROUNDS), work: Math.round(work.ms / ROUNDS), times: r2(search.ms / work.ms), cpuTimes: r2(search.cpu / work.cpu) };
-    assert.ok(search.ms < SEARCH_TIMES * work.ms, `${what}: ${JSON.stringify(timed[what])}`);
+    assert.ok(search.cpu < CPU_TIMES * work.cpu && search.ms < WALL_TIMES * work.ms, `${what}: ${JSON.stringify(timed[what])}`);
   }
   assert.ok(searchIn(home, SOUL, ['morning', 'day', '29']).matches.some((m) => m.text.includes('Good morning from') && m.text.includes('day 29')));
   // And through the command itself, as an agent runs it: a whole process, start to answer.
