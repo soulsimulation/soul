@@ -171,15 +171,45 @@ const CARRIED = { one_hand: 1, two_hands: 2 };
 /** A body's row: one with a Soul, or of a body's kind. */
 const isBody = (x) => x?.soul != null || String(x?.kind ?? '').split('@')[0].endsWith(':body');
 
+/** A crew activity's field (sim `carry::grips::F_GRIPS`): `{2: load, 3: phase, 6: [{1: body, 4: [hand, hand]}, ...]}`. */
+const F_GRIPS = 6;
+/** The phase of a crew's holds once its load is let go (sim `carry::grips::RELEASED`). */
+const RELEASED = 'souls:released';
+/** An id field's value (`[scope bytes, counter]`) as the copy's id text. */
+const idOf = (v) => (Array.isArray(v) && v[0] instanceof Uint8Array ? `${Buffer.from(v[0]).toString('hex')}-${v[1]}` : null);
+
+/**
+ * soulsimulation/soulsimulation#8867: how many of body `me`'s hands are on a crew's load, as the world counts them
+ * (sim `slots::hands::on_load`): a crew `me` is a member of whose holds name `me`, not let go, with the load in the crew's
+ * slot or the crew's node under it (a part held up). A grip takes two hands, or one where its two hand points are one.
+ * The load is no child of the body, so its hands looked free here while the world refused the act for them.
+ */
+export function handsOnLoad(all, me) {
+  for (const crew of all) {
+    if (!crew.members?.some((m) => m.body === me)) continue;
+    const g = crew.fields?.get(F_GRIPS) ?? crew.fields?.get(BigInt(F_GRIPS));
+    if (!(g instanceof Map)) continue;
+    const at = (n) => g.get(n) ?? g.get(BigInt(n)), load = idOf(at(2)), holds = at(6);
+    if (!load || at(3) === RELEASED || !Array.isArray(holds)) continue;
+    if (crew.parent !== load && !all.some((x) => x.id === load && x.parent === crew.id && (x.slot === undefined || x.slot === 1))) continue;
+    const mine = holds.find((h) => h instanceof Map && idOf(h.get(1) ?? h.get(1n)) === me);
+    const hands = mine && (mine.get(4) ?? mine.get(4n));
+    if (!Array.isArray(hands) || hands.length !== 2) continue;
+    return String(hands[0]) === String(hands[1]) ? 1 : 2;
+  }
+  return 0;
+}
+
 /**
  * What a hand rule's `try` must know, read from the copy's `rows` (`entryOf(row)`: its kind's entry), for this Soul's
  * body `me` and thing `target`: `free`, how many of the body's two hands hold nothing (a thing carried in two hands
- * fills both); `taken`, whether another body has the target in hand; `open(slot)`, whether slot `slot` of the target
- * has room for a body (one seated there whose slot the copy does not say counts as in it).
+ * fills both; a crew's load, the hands its grip takes, `handsOnLoad`); `taken`, whether another body has the target in
+ * hand; `open(slot)`, whether slot `slot` of the target has room for a body (one seated there whose slot the copy does
+ * not say counts as in it).
  */
 export function handsAt(rows, me, target, entryOf) {
   const all = [...rows.values()], up = rows.get(rows.get(target)?.parent), slots = entryOf(rows.get(target))?.slots ?? {};
-  const used = all.filter((x) => x.parent === me).reduce((n, x) => n + (CARRIED[entryOf(x)?.motion?.how] ?? 1), 0);
+  const used = all.filter((x) => x.parent === me).reduce((n, x) => n + (CARRIED[entryOf(x)?.motion?.how] ?? 1), 0) + handsOnLoad(all, me);
   return {
     free: Math.max(0, 2 - used), taken: isBody(up) && up.id !== me,
     open: (slot) => {
