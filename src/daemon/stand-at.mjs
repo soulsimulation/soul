@@ -7,12 +7,8 @@
 import { encodeCourse } from '../check/aboard.mjs';
 import { decode, idText } from '../brief/copy.mjs';
 
-/** A body's standing reach, µm (sim `slots::STANDARD_REACH`): a seat this high over the floor at its stand point is
- *  one riders get off at (sim `courses::rides::in_reach`). */
+/** A body's standing reach, µm (sim `slots::STANDARD_REACH`, v2/crates/sim/src/slots/mod.rs:1192). */
 export const STANDARD_REACH_UM = 2_060_000;
-/** How far across from its stand point a seat that stops there stands, at most, µm: a big wheel's two lowest gondolas
- *  stand either side of the platform; a cable car's other station is far from it. */
-const BESIDE_UM = 10_000_000;
 /** How far ahead a seat's next stop is looked for, world µs (a big wheel's turn is under an hour). */
 const LOOK_US = 60 * 60_000_000;
 const STEP_US = 1_000_000;
@@ -40,9 +36,15 @@ export function standOf(bytes) {
 /**
  * Seconds until a rider's seat stands at the stop a carried place names (`at`, in the ride's axes), from the ride's
  * seats' courses (`courses`, replica `schedule::F_SEAT_COURSES`, by slot) and the rider's slot `slot`, read by the
- * replica's own `courseAt` at world time `now` (µs): the first time its seat stands still beside that point, at most
- * a reach over its floor. 0 when it stands there now; null when the copy cannot say (no course for the seat, none in
- * view).
+ * replica's own `courseAt` at world time `now` (µs). 0 when it stands there now; null when the copy cannot say (no
+ * course for the seat, none in view).
+ *
+ * The engine's rule, matched: a rider may act from its seat when the seat is stopped at a station whose height over
+ * that station's stand point is in reach, `0..=STANDARD_REACH` (v2/crates/sim/src/setdown/mod.rs:1087-1101, `slot_now`'s
+ * `stand` and `off`; v2/crates/sim/src/courses/rides.rs:208, `in_reach`). A course stands still only at its stations.
+ * Round a ring every station's stand point is the seat's own, `at`. Across and back a station's stand point is `at`
+ * moved by the stations' difference, so its height over it is the same at every station: the first station the seat
+ * stops at with that height in reach is the one the world named (it names the first such, `way_off`).
  */
 export function stopInS({ courses, slot, at, courseAt, now }) {
   const course = courses instanceof Map ? courses.get(slot) ?? courses.get(BigInt(slot)) : null;
@@ -52,9 +54,9 @@ export function stopInS({ courses, slot, at, courseAt, now }) {
   const there = (t) => {
     let v;
     try { v = courseAt(field, BigInt(Math.floor(t))); } catch { return null; }
-    const [x, y, z, vx, vy, vz] = [0, 1, 2, 3, 4, 5].map((k) => Number(v[k]));
+    const [, y, , vx, vy, vz] = [0, 1, 2, 3, 4, 5].map((k) => Number(v[k]));
     const up = y - at[1];
-    return vx === 0 && vy === 0 && vz === 0 && up >= 0 && up <= STANDARD_REACH_UM && Math.hypot(x - at[0], z - at[2]) <= BESIDE_UM;
+    return vx === 0 && vy === 0 && vz === 0 && up >= 0 && up <= STANDARD_REACH_UM;
   };
   if (there(now)) return 0;
   for (let t = now + STEP_US; t <= now + LOOK_US; t += STEP_US) {

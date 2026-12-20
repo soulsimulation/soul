@@ -302,6 +302,16 @@ export async function standThere(ask, req, answer, { end = actEnd, sleep = (t) =
   return again({ ...rose, walked });
 }
 
+/**
+ * An act or a set-down waited for, after its answer: refused with a place to stand as a fact, `standThere`; a set-down
+ * refused with none (an older world), the walk to what it named (`putNear`); else the answer as it is. The one path the
+ * command line and the tool server's door both take (soul#424).
+ */
+export async function reachAgain(ask, req, answer, o = {}) {
+  if ((req?.op === 'act' || req?.op === 'set-down') && answer?.stand) return standThere(ask, req, answer, o);
+  return req?.op === 'set-down' ? putNear(ask, req, answer, o) : answer;
+}
+
 /** What an agent does with an owner's message (the skill's "serve each open message in one call"). */
 const SERVE = (id) => `act <act> --for ${id}, or ack ${id} "<reply>" --close done|failed`;
 

@@ -11,7 +11,7 @@ import { chooseCommandSoul, listSouls } from '../home/commands.mjs';
 import { actingAs, tryEach, withWho } from '../home/acting.mjs';
 import { taggedRequest } from '../away/owner.mjs';
 import { helpFor } from '../help/pages.mjs';
-import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, riseFirst } from '../cli/act-wait.mjs';
+import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, reachAgain, riseFirst } from '../cli/act-wait.mjs';
 import { commandFirst, local, nextCommand, pendingOffers, requestOf } from '../cli/souls.mjs';
 import { refusedAway } from '../cli/request.mjs';
 import { MOVED } from '../cli/rule.mjs';
@@ -69,6 +69,8 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
       req.rise = true; // seated, an act waited for rises first, as the command line does
       answer = await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: true, early: !(req.acts ?? []).some((a) => /^for=\d+$/.test(String(a))) });
       answer = await riseFirst(ask, req, answer, { ms: actWaitMs(req) });
+      // soul#424: refused with a place to stand, as the command line: the walk there (a rider: its stop), the act again once
+      answer = await reachAgain(ask, req, answer);
     } else answer = await ask(req, ms);
     if (['act', 'say'].includes(req.op) && answer && typeof answer === 'object' && answer.ok !== false) sawOwnerAct(home, { forId: req.for ?? asked.forId ?? null });
     // souls#6430, souls#8014: live listening and starting with the computer, in `pending` alone, as the command line

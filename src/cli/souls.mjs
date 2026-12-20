@@ -285,12 +285,12 @@ import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
 import { LOCAL, OPS, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
 import { MOVED, ruleLocal } from './rule.mjs';
-import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, putNear, riseFirst, standThere } from './act-wait.mjs';
+import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, takeChars } from './fit.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
-export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WAIT_LONGEST_MS, actWaitMs, actEnd, putNear, riseFirst, standThere, listen, nextOf, newCrew } from './act-wait.mjs';
+export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WAIT_LONGEST_MS, actWaitMs, actEnd, putNear, riseFirst, standThere, reachAgain, listen, nextOf, newCrew } from './act-wait.mjs';
 export { OPS, LOCAL, argsOf, requestOf, WAKES, wakeOf, LOOK_PRESETS, lookParams, forSeconds, streamRequest, scheduleAddArgs } from './request.mjs';
 
 // One transport boundary stamps nested wrappers as well as direct CLI commands.
@@ -1221,8 +1221,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // soulsimulation#8826: a set-down refused out of reach walks to what it named, once, then puts it down, once.
       // soul#424: refused with a place to stand as a fact (field 9): the walk there (a rider: its stop), then the act again,
       // once; a refusal with none (an older world) walks to what it named, as before
-      if (asked.wait && !asked.exact && (req.op === 'act' || req.op === 'set-down') && answer?.stand) answer = await standThere(ask, req, answer);
-      else if (asked.wait && !asked.exact && req.op === 'set-down') answer = await putNear(ask, req, answer);
+      if (asked.wait && !asked.exact) answer = await reachAgain(ask, req, answer);
       // souls#7903: `act join:<id>` on a thing `to_join` lists is its `join` command (`leave:<id>`, `leave`), run in its
       // place; the answer names the command it ran (`as`)
       const asJoin = asked.exact ? null : joinOfAct(req, answer);
