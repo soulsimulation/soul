@@ -2,7 +2,7 @@
 When: a crew builds with parts: take, seat or unseat one, turn a load, a loading spot, a third carrier.
 
 - `part take <crew id> <part id>`: take a loose part, or one standing in a stand.
-- `part put <crew id> <bay id> <slot name|number>`: seat it; `part put <crew id> here | <x,z>` lays it on the ground.
+- `part put <crew id> <bay id> <slot name|number>`: seat it; `part put <crew id> here | <x,z>` lays it on the ground (a part carried from inside its ends, a beam or a rail: lay it with `carry set-down <crew id>`).
 - `part unseat <crew id> <part id>`: take it out of its bay: it comes down at its carriers' middle, so its front and back stand outside the bay first, clear of its posts (a beam's `carry grip <beam> back | front` stands them there; another part: `--out 0.9`).
 - `carry grip <thing id> left|right|side <n> [--out <m>]`: left/right: beside a part, to hold it; side 1 to 4: beside a grip between its ends, a third to sixth carrier's place (`left|right <n>` on a load: its n-th grip, from its back; the n-th to accept takes grip n). front|back `--out <m>`: that far outside what the part is seated in, so it comes down there when unseated; left|right `--out <m>`: a holder beside it, that far off its line the same way, clear of whoever carries at the seated beams' ends.
 - `carry offer <name> --on <part id>`: a crew to hold a part where it stands. A part held in its slot stays held by whoever is left in its crew; a seated frame is held until beams join it, and a new holder takes over by a crew offered `--on` it.

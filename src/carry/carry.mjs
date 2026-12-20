@@ -8,15 +8,19 @@
 //                                     offered to those bodies on the open ground, or on a part to hold it where it stands
 //   carry accept|decline <offer id>   joins the crew, or declines; carry leave <crew id> lets go (always taken)
 //   carry grip <thing id> front|back|left|right|side <n> [--from <m>] [--out <m>]   walks to that end of a load (its
-//                                     grip's place, from its entry; a low, narrow part with joints (a beam): between
-//                                     its end grips, and seated, 0.45 m off its line, outside; a part that stands and is seated by crews (a
-//                                     frame, a bent): 0.35 m beyond the edge it is held by, along its wider
-//                                     side, where `part take` and `carry lift` both admit it), beside it along its
-//                                     own x (1.2 m), or to the n-th side carrier's place, beside a grip between its
-//                                     ends; front or back --out <m>: that far off its line, away from the middle of what
-//                                     it is seated in (an unseated part comes down at its carriers' middle: outside);
-//                                     left or right --out <m>: beside it, that far off its line the same way (a frame's
-//                                     holder clear of the carriers at the seated beams' ends, souls#7000)
+//                                     grip's place, from its entry; a low, narrow part with joints (a beam, a rail):
+//                                     between its end grips, 0.437 m inside each, and seated, 0.45 m off its line,
+//                                     outside; a part that stands and is seated by crews (a frame, a bent): 0.35 m
+//                                     beyond the edge it is held by, along its wider side, where `part take` and `carry
+//                                     lift` both admit it), beside it along its own x (1.2 m, on its line; a standing
+//                                     part with joints seated in something, a frame in its bay: 1.6 m, and 0.5 m off
+//                                     its line, outside), or to the n-th side carrier's place, beside a grip between
+//                                     its ends. --from <m>: that far from its middle along its line, its distance off
+//                                     the line kept; --out <m> (front, back, left or right of a part seated in
+//                                     something): that far off its line, away from the middle of what it is seated in,
+//                                     its place along the line kept. Each names only its own measure (an unseated part
+//                                     comes down at its carriers' middle: outside; a frame's holder stands clear of the
+//                                     carriers at the seated beams' ends, souls#7000)
 //   carry grip <load> left|right <n>  beside its n-th grip between its ends, from its back: a side carrier's (spot.mjs)
 //   carry lift <crew id> <load id>    lifts a load with the crew (`carry:lift`)
 //   carry to <crew id> <x,z | thing id> [<slot>] [--go <time>]   walks this Soul so the crew's load reaches there (its
@@ -745,14 +749,14 @@ function intentsOf(req, ctx) {
       const floor = ctx.parentOf?.(req.thing) === ground, load = loadOf(kinds[kindOf(req.thing)]);
       // soulsimulation/soulsimulation#8997: a part whose carriers stand within its length (`inside`), seated in something,
       // is taken from MOUTH off its line, outside what it is seated in: on its line they would stand where it is seated.
-      const seatedIn = out === null && from === null && load?.inside && ['front', 'back'].includes(req.end) ? ctx.parentOf?.(req.thing) : null;
-      const inAt = seatedIn && seatedIn !== ground && !isCrew(kindOf(seatedIn)) ? placeOf(seatedIn) : null;
       // A part with joints that stands seated in something (a frame in its bay) is held from HOLD_WIDE along its own x and
       // HOLD_OUT off its line, outside: clear of the parts that join it and of their carriers (a beam's end passes
-      // 0.17 m from a holder BESIDE it on its line).
+      // 0.17 m from a holder BESIDE it on its line). --from names only how far along, --out only how far off the line:
+      // each leaves the other as it is by default.
+      const seatedIn = ctx.parentOf?.(req.thing), seatAt = seatedIn && seatedIn !== ground && !isCrew(kindOf(seatedIn)) ? placeOf(seatedIn) : null;
+      const inAt = load?.inside && ['front', 'back'].includes(req.end) ? seatAt : null;
       const long = load ? turn(at.rot ?? [ONE, 0, 0, 0], load.long) : null, stands = long && 2 * Math.hypot(long[0], long[2]) < load.halfLength;
-      const heldIn = out === null && from === null && stands && load.joins && ['left', 'right'].includes(req.end) ? ctx.parentOf?.(req.thing) : null;
-      const holdAt = heldIn && heldIn !== ground && !isCrew(kindOf(heldIn)) ? placeOf(heldIn) : null;
+      const holdAt = stands && load.joins && ['left', 'right'].includes(req.end) ? seatAt : null;
       const away = bayAt ? { by: out * M, from: [bayAt.pos[0], bayAt.pos[2]] } : inAt ? { by: MOUTH, from: [inAt.pos[0], inAt.pos[2]] }
         : holdAt ? { by: HOLD_OUT, from: [holdAt.pos[0], holdAt.pos[2]] } : null;
       const spot = gripSpot(at, load, req.end, from !== null ? from * M : holdAt ? HOLD_WIDE : null, away, floor);
@@ -899,6 +903,18 @@ export async function putFromAdmitted(answer, req, ask) {
 
 /** How long `carry to <crew> <bay> <slot>` waits for the copy to show the load its crew holds, ms. */
 export const LOAD_SEEN_MS = 3000;
+/** What the answer says when that wait ended with no load seen: the stop was worked out without it. */
+export const LOAD_UNSEEN_WORDS = `this copy showed no load under your crew after ${LOAD_SEEN_MS / 1000} s: the stop is worked out without the load, so it may be too near the slot; \`carry list\` shows what the crew holds, then send this again`;
+
+/**
+ * The wait for the crew's load before `carry to <crew> <bay> <slot>` works out its stop (`loadSeen`), for the command
+ * `req`; nothing is read for any other command or a plan. → what the answer adds: `load_unseen` (LOAD_UNSEEN_WORDS)
+ * when the wait ended with no load seen, so the answer says the stop was worked out without it; else nothing.
+ */
+export async function loadWait(req, read, opts) {
+  if (req?.kind === 'part' || req?.do !== 'to' || req.slot === undefined || req.plan) return {};
+  return (await loadSeen(req.crew, read, opts)) ? {} : { load_unseen: LOAD_UNSEEN_WORDS };
+}
 
 /**
  * A crew's carry into a slot is worked out from the load it holds (how far off the slot's line it stops, `mouthOf`),
@@ -931,13 +947,14 @@ export const GRIP_MOVED_WORDS = 'it moved while you walked to it (a part still b
  * request, nothing sent), and when the place to stand has moved by GRIP_MOVED the grip is asked again, GRIP_AGAIN
  * times at most. A frame gripped as its `part put` set it in was 0.8 m further on a moment later, and its holder,
  * left where it had been, stood in the way of the next crew. `ask(req)` sends a request and waits for its end;
- * `look(req)` asks without waiting. The answer is the last walk's, with `moved` when there was more than one; a
- * refused or unfinished walk is the answer as it is.
+ * `look(req)` asks without waiting. The answer is the last walk's, with `moved` when there was more than one. Only a
+ * walk the world ended as done walks on: one refused, still going (the wait ran out, or an owner's message ended it:
+ * `ask` waits as an act's wait does, so a walk-on ends on one too) or ended by a newer act is the answer as it is.
  */
 export async function gripAgain(answer, req, ask, look = ask) {
   if (req?.kind === 'part' || req?.do !== 'grip' || req.plan) return answer;
   for (let k = 0; k < GRIP_AGAIN; k++) {
-    if (answer?.ok !== true || answer.stillRunning || !Array.isArray(answer.to)) return answer;
+    if (answer?.ok !== true || answer.phase !== 'done' || answer.stillRunning || !Array.isArray(answer.to)) return answer;
     const now = await look({ ...req, plan: true });
     if (now?.ok !== true || !Array.isArray(now.to) || Math.hypot(now.to[0] - answer.to[0], now.to[1] - answer.to[1]) < GRIP_MOVED) return answer;
     const again = await ask(req);

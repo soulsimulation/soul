@@ -38,6 +38,11 @@ export function actWaitMs(req) {
  *  walking at 60 s had not joined, and the Soul's `leave` then rightly found no place held. */
 export const joinStepMs = (req, step) => (req?.op === 'join' ? Math.max(actWaitMs(step), ACT_WAIT_LONGEST_MS) : actWaitMs(step));
 
+/** Whether a command's wait ends when a new message from the owner comes (the act goes on; the answer says so): an
+ *  act, a look, and a `carry grip` (this Soul's own walk to a thing's side, and each walk on after it,
+ *  soulsimulation/soulsimulation#8997), so the owner is heard while this Soul walks. A crew's steps wait to their end. */
+export const waitsOnMail = (req) => ['act', 'look-set'].includes(req?.op) || (req?.op === 'carry' && req.do === 'grip' && !req.plan);
+
 /** souls#6441: an act the world expects to take longer than this, s, answers at once when a listener is attached; its
  *  end comes to that listener as an `act-end` line. About four model steps: a shorter act is cheaper to wait for. */
 export const EARLY_OVER_S = 20;

@@ -2,7 +2,7 @@
 
 import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
 import { metresFrom } from './reads.mjs';
-import { byName, carryIntents, crewOffered, crewsIn, GO_MOST_MS, isCrew, loadSeen, NEAR_WORDS, nextStep, offerNear, openCrewOffers, placer } from '../carry/carry.mjs';
+import { byName, carryIntents, crewOffered, crewsIn, GO_MOST_MS, isCrew, loadWait, NEAR_WORDS, nextStep, offerNear, openCrewOffers, placer } from '../carry/carry.mjs';
 import { nameIn } from '../together/members.mjs';
 import { busyIn, busyRefusal, crewLoad } from '../together/join.mjs';
 import { activitiesServed } from '../pair/pair.mjs';
@@ -24,7 +24,8 @@ export async function carry(req) {
   let age = await ageAfter();
   for (const until = Date.now() + 10_000; !groundIn(rowsOf(copy)) && Date.now() < until;) { await new Promise((ok) => setTimeout(ok, 250)); age = await ageAfter(); }
   // soulsimulation/soulsimulation#8997: a carry into a slot reads the load its crew holds; a copy that trails the take is waited for
-  if (req.kind !== 'part' && req.do === 'to' && req.slot !== undefined && !req.plan) await loadSeen(req.crew, async () => { age = await ageAfter(); return rowsOf(copy); });
+  // (a copy that still shows none after LOAD_SEEN_MS: the answer says so, `load_unseen`)
+  const unseen = await loadWait(req, async () => { age = await ageAfter(); return rowsOf(copy); });
   const rows = rowsOf(copy), all = [...rows.values()], kinds = heldKinds(), poses = posesOf(copy);
   const me = all.find((r) => r.soul === ME)?.id ?? null;
   const crews = crewsIn(rows), mine = mineIn(rows);
@@ -135,5 +136,5 @@ export async function carry(req) {
   const via = state.vias?.[req.crew] ?? null;
   if (via && req.do === 'to') { delete state.vias[req.crew]; save(); }
   const next = nextStep(req, { load: rows.get(req.load ?? req.part)?.name ?? null, goal, via });
-  return closing({ ok: true, sequence: sent.at(-1).sequence, sent, basis: sequenceOf(basis), ...(req.crew ? { crew: req.crew } : {}), ...(before ? { before } : {}), ...(walked ? { to: walked.params[1].filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}), ...(late > 50 ? { late_ms: late } : {}), ...(next ? { next } : {}), ...(intents.bay ? { bay: intents.bay } : {}), ...(intents.then ? { then: intents.then, via: intents.via, ...(intents.clear ? { clear: intents.clear } : {}) } : {}) }, null, { now: true });
+  return closing({ ok: true, sequence: sent.at(-1).sequence, sent, basis: sequenceOf(basis), ...(req.crew ? { crew: req.crew } : {}), ...unseen, ...(before ? { before } : {}), ...(walked ? { to: walked.params[1].filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}), ...(late > 50 ? { late_ms: late } : {}), ...(next ? { next } : {}), ...(intents.bay ? { bay: intents.bay } : {}), ...(intents.then ? { then: intents.then, via: intents.via, ...(intents.clear ? { clear: intents.clear } : {}) } : {}) }, null, { now: true });
 }

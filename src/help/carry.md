@@ -5,7 +5,7 @@ Points are metres, x east and z south. Walk to your end first, then offer; wait 
 
 - `carry open <load> --to <bay id> <slot>`: walk to the load's front and open a crew for it there, its goal that slot: anyone near joins it (`look` lists it under `to_join`, with the `join` that takes a place); you lead it.
 - `carry grip <thing id> front|back [--from <m>]`: walk to that end of a load (a beam: onto it, inside its ends; seated, beside it outside its bay). If the thing moved while you walked (a part being set in), you walk on to it (`moved`).
-- `carry grip <frame> left|right`: stand beside a seated part to hold it: wide of it and outside what it is seated in, clear of the beams and their carriers (`--from <m>`, `--out <m>` to say otherwise).
+- `carry grip <frame> left|right`: stand beside a seated part to hold it: wide of it and outside what it is seated in, clear of the beams and their carriers (`--from <m>`: how far along it, `--out <m>`: how far out; each leaves the other as it is).
 - `carry offer <name or body id> [...]`: a crew, you in front; the answer names the crew. `carry offer anyone`: every Soul within 20 m (five at most, nearest first).
 - `carry accept|decline <crew id>`: join the crew you were offered (a `stream` line shows it), or not. `carry accept [<name>]`: that Soul's offer, or with no name the newest.
 - `carry lift <crew id> <load id>`: lift a loose load together.
