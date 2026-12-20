@@ -27,7 +27,9 @@ export function standOf(bytes) {
   const s = a.get(9);
   if (!(s instanceof Map)) return null;
   const on = s.get(1), at = s.get(2);
-  if (!Array.isArray(on) || !(on[0] instanceof Uint8Array) || !Array.isArray(at) || at.length !== 3) return null;
+  // An id as the engine reads one (replica effects.rs `read_id`): [16-byte scope, unsigned counter]; any other is no place
+  const ok = Array.isArray(on) && on.length === 2 && on[0] instanceof Uint8Array && on[0].length === 16 && Number.isSafeInteger(on[1]) && on[1] >= 0;
+  if (!ok || !Array.isArray(at) || at.length !== 3) return null;
   const point = at.map(num);
   if (!point.every(Number.isSafeInteger)) return null;
   return { on: idText(on), at: point, again: num(s.get(3)) === 1, carried: num(s.get(4)) === 1 };

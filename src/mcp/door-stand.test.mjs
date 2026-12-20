@@ -38,7 +38,9 @@ before(async () => {
       const req = JSON.parse(buf.slice(0, k));
       let out = { ok: true };
       if (req.op === 'act') { acts.push(req.acts.length === 1 && req.params ? { walk: req.acts[0], params: req.params } : req.acts.join(' ')); out = { ok: true, sequence: acts.length, sent: true }; }
-      if (req.op === 'receipt') { const [answer, extra = {}] = ends[req.sequence - 1]; out = { ok: true, receipt: { sequence: req.sequence, answers: [answer], ...(req.quiet ? { } : extra) }, ...(req.quiet ? { mail: [], listener: false } : {}) }; }
+      // a rider's wait reads the newest receipt: its own act, still aboard, no message
+      if (req.op === 'receipt' && req.sequence === undefined) out = { ok: true, receipt: { sequence: acts.length, stand: { aboard: true } }, mail: [], listener: false };
+      else if (req.op === 'receipt') { const [answer, extra = {}] = ends[req.sequence - 1]; out = { ok: true, receipt: { sequence: req.sequence, answers: [answer], ...(req.quiet ? { } : extra) }, ...(req.quiet ? { mail: [], listener: false } : {}) }; }
       c.end(JSON.stringify(out) + '\n');
     });
   });
@@ -47,25 +49,32 @@ before(async () => {
 after(() => { server?.close(); rmSync(dir, { recursive: true, force: true }); });
 
 const refused = (stand, more = {}) => [{ answer: 'refused', reason: 'out-of-reach', detail: 'out of reach', stand }, more];
+// a rider's: the world's reason while its seat runs
+const rider = (more = {}) => [{ answer: 'refused', reason: 'setdown.frame', detail: 'under way with you on it', stand: CARRIED }, more];
 const done = [{ answer: 'receipt' }, {}];
-async function door(...script) {
+async function door(script, signal = null) {
   acts = []; ends = script;
-  const r = await runFast(['act', 'use:ab-5', '--wait'], { home, env, slow: async () => { throw new Error('not the fast path'); } });
+  const r = await runFast(['act', 'use:ab-5', '--wait'], { home, env, signal, slow: async () => { throw new Error('not the fast path'); } });
   assert.equal(r.fast, true);
   return r.answer;
 }
 
 test('soul#424 door, key 3: an act waited for walks to the place as given, then is asked again once', async () => {
-  const out = await door(refused(AGAIN), done, done);
+  const out = await door([refused(AGAIN), done, done]);
   assert.deepEqual(acts, ['use:ab-5', { walk: NODE, params: { 1: AT } }, 'use:ab-5']);
   assert.deepEqual([out.ok, out.phase, out.walked], [true, 'done', { to: NODE, at: AT, sequence: 2 }]);
-  const again = await door(refused(AGAIN), done, refused(AGAIN));
+  const again = await door([refused(AGAIN), done, refused(AGAIN)]);
   assert.equal(acts.length, 3, 'refused again: no second walk');
   assert.deepEqual([again.ok, again.stand, again.try], [false, undefined, undefined]);
 });
 
 test('soul#424 door, key 4: a rider never walks; it waits for its seat\'s stop, then asks again once', async () => {
-  const out = await door(refused(CARRIED, { stand: { ...CARRIED, stop_in_s: 0 } }), done);
+  const out = await door([rider({ stand: { ...CARRIED, aboard: true, stop_in_s: 0 } }), done]);
   assert.deepEqual(acts, ['use:ab-5', 'use:ab-5'], 'no walk');
   assert.deepEqual([out.ok, out.waited], [true, { for_s: 1, on: NODE }]);
+  // the tool call cancelled while it waits: nothing is sent again
+  const cancel = new AbortController();
+  setTimeout(() => cancel.abort(), 300);
+  const gone = await door([rider({ stand: { ...CARRIED, aboard: true, stop_in_s: 30 } })], cancel.signal);
+  assert.deepEqual([acts, gone.waited?.ended], [['use:ab-5'], 'cancelled']);
 });

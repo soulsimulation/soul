@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { DEFAULT_PKG } from '../daemon/client.mjs';
 import { standOf, stopInS } from '../daemon/stand-at.mjs';
-import { actEnd, standThere } from './act-wait.mjs';
+import { actEnd, FOLLOW_LONGEST_MS, standThere } from './act-wait.mjs';
 import { requestOf } from './request.mjs';
 
 // The world's fixture: a set-down refused out-of-reach with no field 9, then with field 9 (node, point, 3: 1).
@@ -34,54 +34,106 @@ test('soul#424: field 9 is read from the refusal\'s bytes, whatever the kit\'s l
 
 // A daemon: each act or set-down gets the next sequence; each receipt is the next scripted end. A refusal's answer
 // holds its place as the daemon keeps it (`standOf` of its bytes); a rider's receipt adds when its seat stops there.
+// A rider's wait reads the newest receipt quietly: `poll(k)` says what the k-th read finds (by default its own act,
+// still aboard, no message). Its clock moves only by its waits.
 const refused = (b, more = {}) => [{ answer: 'refused', reason: 'out-of-reach', detail: WORDS, stand: standOf(b) }, more];
 const done = [{ answer: 'receipt' }, {}];
-function world(...ends) {
-  const sent = [], slept = [];
+function world(ends, { poll = () => ({}) } = {}) {
+  const sent = [], slept = [], walks = [];
+  let clock = 0, polls = 0;
   const ask = async (r) => {
     if (r.op === 'act' || r.op === 'set-down') { sent.push(r.op === 'act' ? { walk: r.acts.join(' '), params: r.params } : `set-down ${r.this}`); return { ok: true, sequence: sent.length, sent: true }; }
+    if (r.sequence === undefined) {
+      const p = poll(++polls);
+      return { ok: true, receipt: { sequence: p.sequence ?? 1, stand: { ...ends[0][0].stand, aboard: p.aboard ?? true } }, mail: p.mail ?? [], listener: false };
+    }
     const [answer, extra] = ends[r.sequence - 1];
     return { ok: true, receipt: { sequence: r.sequence, answers: [answer], ...(r.quiet ? {} : extra) } };
   };
-  return { sent, slept, ask, sleep: async (ms) => { slept.push(ms); } };
+  return { sent, slept, walks, ask, now: () => clock, sleep: async (ms) => { slept.push(ms); clock += ms; } };
 }
 const { req } = requestOf(['set-down', 'ab-5', 'here', '--wait']);
-const end = (ask, s, o) => actEnd(ask, s, { ...o, sleep: async () => {} });
-const run = async (w) => standThere(w.ask, req, await end(w.ask, await w.ask(req)), { end, sleep: w.sleep });
+const run = async (w, o = {}) => {
+  const end = (ask, s, e) => { if (s?.ok && s.sequence > 1) w.walks.push(e?.ms); return actEnd(ask, s, { ...e, sleep: async () => {} }); };
+  return standThere(w.ask, req, await actEnd(w.ask, await w.ask(req), { sleep: async () => {} }), { end, sleep: w.sleep, now: w.now, ...o });
+};
 const PUT = 'set-down ab-5', WALK = { walk: NODE, params: { 1: AT } };
+const offer = { try: { act: 'walk:ab-7', then: 'set-down ab-5 here' } };
 
 test('soul#424 key 3: walks to the node and point as given, then asks the same act again, once', async () => {
-  const near = world(refused(AGAIN), done, done), out = await run(near);
+  const near = world([refused(AGAIN, offer), done, done]), out = await run(near);
   assert.deepEqual(near.sent, [PUT, WALK, PUT], 'the walk to field 1 with field 2, no conversion, then the set-down');
   assert.deepEqual([out.ok, out.phase, out.walked, out.stand], [true, 'done', { to: NODE, at: AT, sequence: 2 }, undefined]);
-  const still = world(refused(AGAIN), done, refused(AGAIN)), no = await run(still);
+  assert.equal(near.walks[0], FOLLOW_LONGEST_MS, 'the walk is waited for inside a command\'s two minutes');
+  const still = world([refused(AGAIN), done, refused(AGAIN, offer)]), no = await run(still);
   assert.equal(still.sent.length, 3, 'refused again: no second walk');
   assert.deepEqual([no.ok, no.code, no.stand, no.try], [false, 'out-of-reach', undefined, undefined], 'nothing left to follow again');
-  const stuck = world(refused(AGAIN), [{ answer: 'refused', reason: 'goal-unreachable' }, {}]), held = await run(stuck);
+  const stuck = world([refused(AGAIN, offer), [{ answer: 'refused', reason: 'goal-unreachable' }, {}]]), held = await run(stuck);
   assert.deepEqual(stuck.sent, [PUT, WALK], 'the walk did not get there: nothing asked again');
-  assert.deepEqual([held.code, held.walked.arrived, held.walked.reason], ['out-of-reach', false, 'goal-unreachable']);
+  assert.deepEqual([held.code, held.walked.arrived, held.walked.reason, held.try], ['out-of-reach', false, 'goal-unreachable', undefined]);
 });
 
-test('soul#424 no key 3: standing there is the whole step, so it walks there and asks nothing again', async () => {
-  const w = world(refused(ONLY), done), out = await run(w);
+test('soul#424 no key 3: standing there is the whole step, so it walks there, asks nothing again, and says so', async () => {
+  const w = world([refused(ONLY, offer), done]), out = await run(w);
   assert.deepEqual(w.sent, [PUT, WALK]);
-  assert.deepEqual([out.ok, out.code, out.walked], [false, 'out-of-reach', { to: NODE, at: AT, sequence: 2, arrived: true }]);
+  assert.deepEqual([out.ok, out.code, out.walked, out.try, out.stand], [false, 'out-of-reach', { to: NODE, at: AT, sequence: 2, arrived: true }, undefined, undefined]);
+  assert.match(out.next, /^this Soul now stands where the world named; the act was not asked again/);
 });
+
+// A rider refused while its seat runs: the world's reason (`setdown.frame`) in the world's frame, field 9 with 3 and 4.
+const RIDER_HEX = `${HEAD}a4${PLACE}03010401`.replace('046c6f75742d6f662d7265616368', `046d${Buffer.from('setdown.frame').toString('hex')}`);
+const RIDER = bytes(RIDER_HEX), UNDER_WAY = 'the wheel is under way with you on it; next: get off at its next stop, then ask again';
+const rider = (more = {}) => [{ answer: 'refused', reason: 'setdown.frame', detail: UNDER_WAY, stand: standOf(RIDER) }, more];
+const stopIn = (n) => ({ stand: { ...standOf(RIDER), aboard: true, stop_in_s: n }, ...offer });
 
 test('soul#424 key 4: a rider never walks; it waits for its seat\'s stop, then asks again once', async () => {
-  const w = world(refused(CARRIED, { stand: { ...standOf(CARRIED), stop_in_s: 20 } }), done), out = await run(w);
+  const wire = await import(pathToFileURL(join(DEFAULT_PKG, 'replica.js')).href);
+  wire.initSync({ module: readFileSync(join(DEFAULT_PKG, 'replica_bg.wasm')) });
+  assert.equal(wire.wireFrame(RIDER).split(' ')[4], 'setdown.frame', 'the world\'s reason, in a frame the library reads');
+  assert.deepEqual(standOf(RIDER), { on: NODE, at: AT, again: true, carried: true });
+  const w = world([rider(stopIn(2)), done]), out = await run(w);
   assert.deepEqual(w.sent, [PUT, PUT], 'no walk: the seat carries it there');
-  assert.deepEqual(w.slept, [21_000], 'the stop, and a second more');
-  assert.deepEqual([out.ok, out.phase, out.waited, out.walked], [true, 'done', { for_s: 21, on: NODE }, undefined]);
+  assert.equal(w.now(), 3000, 'the stop, and a second more');
+  assert.deepEqual([out.ok, out.phase, out.waited, out.walked], [true, 'done', { for_s: 3, on: NODE }, undefined]);
   // No stop the copy can say, or one past what a command waits: no walk and nothing asked; the answer says to wait.
-  for (const more of [{}, { stand: { ...standOf(CARRIED), stop_in_s: 600 } }]) {
-    const later = world(refused(CARRIED, more)), told = await run(later);
-    assert.deepEqual([later.sent, later.slept, told.code], [[PUT], [], 'out-of-reach']);
+  for (const more of [{ ...offer }, stopIn(600)]) {
+    const later = world([rider(more)]), told = await run(later);
+    assert.deepEqual([later.sent, later.slept, told.code, told.try], [[PUT], [], 'setdown.frame', undefined]);
     assert.match(told.next, /stay seated, then ask again there; don't walk/);
   }
   // An older world: no field 9, nothing new
-  const old = world([{ answer: 'refused', reason: 'out-of-reach', detail: WORDS }, {}]), same = await run(old);
+  const old = world([[{ answer: 'refused', reason: 'setdown.frame', detail: UNDER_WAY }, {}]]), same = await run(old);
   assert.deepEqual([old.sent, same.walked, same.waited], [[PUT], undefined, undefined]);
+});
+
+test('soul#424 key 4: the human stays in charge of the wait; a cancelled call, a message, a newer act or leaving the seat ends it, nothing asked again', async () => {
+  const ended = async (o, poll) => {
+    const w = world([rider(stopIn(30))], { poll }), out = await run(w, o);
+    assert.deepEqual(w.sent, [PUT], 'never asked again');
+    assert.ok(w.now() < 31_000, 'ended before the stop');
+    assert.equal(out.try, undefined);
+    return out;
+  };
+  const cancel = new AbortController();
+  const cancelled = await ended({ signal: cancel.signal }, (k) => { if (k === 3) cancel.abort(); return {}; });
+  assert.equal(cancelled.waited.ended, 'cancelled');
+  const told = await ended({}, (k) => (k === 4 ? { mail: [{ id: 'm9', text: 'stop, come here', at: 'x', since_act: true }] } : {}));
+  assert.deepEqual([told.waited.ended, told.message.id], ['message', 'm9']);
+  assert.match(told.next, /--for m9/);
+  const newer = await ended({}, (k) => (k === 5 ? { sequence: 7 } : {}));
+  assert.deepEqual([newer.waited.ended, newer.next], ['replaced', 'a newer act (7) was sent while waiting for the stop: nothing was asked again']);
+  const off = await ended({}, (k) => (k === 2 ? { aboard: false } : {}));
+  assert.equal(off.waited.ended, 'left');
+  // An open message at the first look is no reason to end it
+  const w = world([rider(stopIn(2)), done], { poll: () => ({ mail: [{ id: 'm1', text: 'earlier', at: 'x' }] }) });
+  assert.equal((await run(w)).ok, true);
+  assert.deepEqual(w.sent, [PUT, PUT]);
+});
+
+test('soul#424: a place whose node is no id the engine reads is no place', () => {
+  assert.equal(standOf(bytes(`${HEAD}a301824f${'5a'.repeat(15)}0702831a001312d0003a00d59f7f0301`)), null, 'a 15-byte scope');
+  assert.equal(standOf(bytes(`${HEAD}a3${PLACE.replace('5a5a07', '5a5a1b0020000000000001')}0301`)), null, 'a counter past 2^53');
+  assert.deepEqual(standOf(bytes(`${HEAD}a3${PLACE.replace('5a5a07', '5a5a1b001fffffffffffff')}0301`))?.on, `${'5a'.repeat(16)}-${Number.MAX_SAFE_INTEGER}`);
 });
 
 test('soul#424: a rider\'s seat stops by its place when its course stands still within a reach over it', () => {

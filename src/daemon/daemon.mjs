@@ -707,12 +707,14 @@ function receiptSent(sequence, ranked, { target, replaces, words }) {
   if (receipts.size > RECEIPTS_KEPT) { const old = receipts.keys().next().value; receipts.delete(old); entriesAt.delete(old); }
   if (words === undefined && ranked[0] !== 'souls:cancel') going.push(sequence);
 }
-/** soul#424: `{stop_in_s}`, when this Soul's seat on ride `stand.on` next stands at `stand.at`, or nothing. */
+/** soul#424: `{aboard, stop_in_s?}`: whether this Soul's body is still on ride `stand.on`, and when its seat there next
+ *  stands at `stand.at`. A copy that holds no body says nothing. */
 function stopOf(stand) {
   const rows = rowsOf(copy), body = rows.get(ME) ?? [...rows.values()].find((b) => b.soul === ME);
-  if (body?.parent !== stand.on || body.slot === undefined) return {};
+  if (!body) return {};
+  if (body.parent !== stand.on || body.slot === undefined) return { aboard: false };
   const n = stopInS({ courses: seatCoursesOf(stand.on), slot: body.slot, at: stand.at, courseAt: wire.courseAt, now: worldNowOrReal() });
-  return n === null ? {} : { stop_in_s: n };
+  return { aboard: true, ...(n === null ? {} : { stop_in_s: n }) };
 }
 function receiptAnswered(e) {
   const r = receipts.get(e.sequence);
@@ -3221,6 +3223,10 @@ async function answer(req, conn = null) {
         const w = wayWaitsSeen.findLast((x) => x.sequence > after && x.sequence < end);
         if (w) got.receipt.way_waits = w.words;
       }
+      // soul#424: a rider's place (carried there by its seat) says when the seat stands at that stop and whether this
+      // Soul is still on it, from the copy (a quiet read too: a rider's wait reads it)
+      const stood = r.answers.at(-1)?.answer === 'refused' ? r.answers.at(-1).stand : null;
+      if (stood) got.receipt.stand = stood.carried ? { ...stood, ...stopOf(stood) } : stood;
       // #5670: and the owner's open messages, as `pending` lists them, so a wait ends when a new one comes. Listed only:
       // nothing is taken from `wait`, `listen` or `pending`, and the listing marks none read.
       if (req.quiet) {
@@ -3242,10 +3248,8 @@ async function answer(req, conn = null) {
       const stuck = STUCK.has(r.answers.at(-1)?.reason);
       const why = stuck ? whyOf(r, stuckSeen) : null;
       if (why) got.receipt.why = why;
-      // soul#424: a rider's place (carried there by its seat) says when the seat stands at that stop, from the copy
-      const stood = r.answers.at(-1)?.answer === 'refused' ? r.answers.at(-1).stand : null;
-      if (stood) got.receipt.stand = stood.carried ? { ...stood, ...stopOf(stood) } : stood;
-      const instead = r.answers.at(-1)?.answer === 'refused' && !stuck ? suggestionFor(r) : null;
+      // soul#424: a place to stand is the refusal's next step: no other walk is offered beside it
+      const instead = r.answers.at(-1)?.answer === 'refused' && !stuck && !stood ? suggestionFor(r) : null;
       if (instead) got.receipt.try = instead;
       // K49: a refusal with a code and no detail (none, or one bare word: `form-unknown` says `eat`): the help the client
       // gives the same act before it is sent

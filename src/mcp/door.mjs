@@ -70,7 +70,7 @@ async function answered(argv, { home, env = process.env, slow, signal = null }) 
       answer = await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: true, early: !(req.acts ?? []).some((a) => /^for=\d+$/.test(String(a))) });
       answer = await riseFirst(ask, req, answer, { ms: actWaitMs(req) });
       // soul#424: refused with a place to stand, as the command line: the walk there (a rider: its stop), the act again once
-      answer = await reachAgain(ask, req, answer);
+      answer = await reachAgain(ask, req, answer, { signal });
     } else answer = await ask(req, ms);
     if (['act', 'say'].includes(req.op) && answer && typeof answer === 'object' && answer.ok !== false) sawOwnerAct(home, { forId: req.for ?? asked.forId ?? null });
     // souls#6430, souls#8014: live listening and starting with the computer, in `pending` alone, as the command line
