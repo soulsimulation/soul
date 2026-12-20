@@ -157,3 +157,84 @@ test('soulsimulation#8941: busy, the step aside waits for the Soul\'s own act to
   keeper.told(third, ctx(false));
   assert.match(notes.at(-1).say, /could not be sent, so you stay$/);
 });
+
+// soulsimulation#8941, from the review of soul#429: a wait kept while the Soul was busy is stepped aside from at the next
+// idle only if the body still stands in it; the other side is never tried after the walk was replaced or left, or while
+// another act is going; and what is kept is bounded.
+const keeperOn = (rows) => {
+  const sent = [], notes = [];
+  let next = 50;
+  const keeper = makeWayKeeper({ send: (target, point) => { sent.push({ target, point }); return next++; }, note: (n) => notes.push(n), now: () => 100 });
+  const ctx = (busy, at = () => null) => ({ me: boBody, busy, at, row: (id) => rows.get(id) ?? null, nameOf: (id) => id });
+  return { keeper, sent, notes, ctx };
+};
+const waitOn = (intent, six = placeHex([2_000_000, 465_000, 0])) =>
+  makeWayOf(told({ 1: adaBody, 2: intent, 3: boBody, 4: table, 5: 1_000, ...(six ? { 6: six } : {}) }), [bo, boBody]);
+
+test('soulsimulation#8941: a kept wait is let go silently once its owner has sat the body down, or it has left the line', () => {
+  const chair = 'ab'.repeat(16) + '-90';
+  const rows = new Map([[deck, { id: deck }], [adaBody, { id: adaBody, parent: deck, pos: [0, 0, 0] }], [boBody, { id: boBody, parent: deck, pos: [1_000_000, 1_600_000, 0] }]]);
+  const { keeper, sent, notes, ctx } = keeperOn(rows);
+  keeper.told(waitOn('i-1'), ctx(true));
+  // its owner sits it down meanwhile: its row's parent is the chair now
+  rows.set(boBody, { id: boBody, parent: chair, pos: [0, 450_000, 0] });
+  keeper.idle(ctx(false));
+  assert.equal(sent.length, 0, 'seated: no walk, so it is not stood up');
+  assert.equal(notes.length, 1, 'only the note of when it was kept: let go silently');
+  assert.deepEqual(keeper.held().kept, [], 'and not kept');
+  keeper.told(waitOn('i-1'), ctx(false));
+  assert.equal(sent.length, 0, 'its key spent: the same wait is not answered again');
+  // walked 1.2 m off the waiter's line on the same floor
+  rows.set(boBody, { id: boBody, parent: deck, pos: [1_000_000, 1_600_000, 1_200_000] });
+  keeper.told(waitOn('i-2'), ctx(true));
+  keeper.idle(ctx(false));
+  assert.equal(sent.length, 0, 'off the line: no walk');
+  // the control: still on the floor and on the line, it steps aside
+  rows.set(boBody, { id: boBody, parent: deck, pos: [1_000_000, 1_600_000, 100_000] });
+  keeper.told(waitOn('i-3'), ctx(true));
+  keeper.idle(ctx(false));
+  assert.equal(sent.length, 1, 'still in the way: one step aside');
+});
+
+test('soulsimulation#8941: without field 6 a kept wait steps aside only on the floor it was told on, near the line to the thing', () => {
+  const rows = new Map([[deck, { id: deck }], [adaBody, { id: adaBody, parent: deck, pos: [0, 0, 0] }], [boBody, { id: boBody, parent: deck, pos: [1_000_000, 0, 0] }]]);
+  const zone = { [adaBody]: [0, 0, 0], [boBody]: [1_000_000, 0, 100_000], [table]: [2_500_000, 0, 0] };
+  const at = (id) => zone[id] ?? null;
+  const { keeper, sent, ctx } = keeperOn(rows);
+  keeper.told(waitOn('i-1', null), ctx(true, at));
+  rows.set(boBody, { id: boBody, parent: 'ab'.repeat(16) + '-90', pos: [0, 0, 0] });
+  keeper.idle(ctx(false, at));
+  assert.equal(sent.length, 0, 'on another parent (seated): no walk');
+  rows.set(boBody, { id: boBody, parent: deck, pos: [1_000_000, 0, 0] });
+  keeper.told(waitOn('i-2', null), ctx(true, at));
+  keeper.idle(ctx(false, at));
+  assert.equal(sent.length, 1, 'on the same floor, on the line: one step aside');
+});
+
+test('soulsimulation#8941: a step aside replaced, left, or refused while another act goes never tries the other side', () => {
+  const rows = new Map([[deck, { id: deck }], [adaBody, { id: adaBody, parent: deck, pos: [0, 0, 0] }], [boBody, { id: boBody, parent: deck, pos: [1_000_000, 1_600_000, 0] }]]);
+  const { keeper, sent, notes, ctx } = keeperOn(rows);
+  for (const [k, reason] of [[1, 'claim-taken'], [2, 'souls:left']]) {
+    keeper.told(waitOn(`i-${k}`), ctx(false));
+    keeper.answered(sent.length + 49, 2, reason, ctx(false));
+    assert.equal(sent.length, k, `${reason}: no other side`);
+    assert.match(notes.at(-1).say, new RegExp(`ended \\(${reason}\\), so you stay$`));
+  }
+  keeper.told(waitOn('i-3'), ctx(false));
+  keeper.answered(52, 2, 'walk.blocked', ctx(true));
+  assert.equal(sent.length, 3, 'another act going: no other side');
+  assert.match(notes.at(-1).say, /an act of yours is going, so you stay$/);
+  // the control: refused while nothing else goes, the other side once
+  keeper.told(waitOn('i-4'), ctx(false));
+  keeper.answered(53, 2, 'walk.blocked', ctx(false));
+  assert.equal(sent.length, 5, 'the other side');
+});
+
+test('soulsimulation#8941: at most 64 waits are kept while busy, the oldest let go', () => {
+  const rows = new Map([[deck, { id: deck }], [adaBody, { id: adaBody, parent: deck, pos: [0, 0, 0] }], [boBody, { id: boBody, parent: deck, pos: [1_000_000, 1_600_000, 0] }]]);
+  const { keeper, ctx } = keeperOn(rows);
+  for (let k = 0; k < 70; k++) keeper.told(waitOn(`i-${k}`), ctx(true));
+  const kept = keeper.held().kept;
+  assert.equal(kept.length, 64);
+  assert.equal(kept[0], `${adaBody}/i-6`, 'the six oldest let go');
+});

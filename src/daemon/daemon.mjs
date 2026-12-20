@@ -731,9 +731,9 @@ function receiptAnswered(e) {
   if (e.answer !== 3 && r?.target) for (const id of r.target.split(/\s+/)) { const o = ownActs.get(id); if (o?.seq === e.sequence) o.answered = Date.now(); }
   // A cancel's receipt: what it named has ended.
   if (r?.replaces !== undefined && e.answer === 1) { const k = going.indexOf(r.replaces); if (k >= 0) going.splice(k, 1); }
-  // soulsimulation#8941: a step aside refused tries the other side once; an act of mine ended, a step aside kept while
-  // it went is taken now
-  if (e.answer !== 3) setImmediate(() => { makeWay.answered(e.sequence, e.answer, e.reason ?? null); if (!going.length) makeWay.idle(makeWayCtx()); });
+  // soulsimulation#8941: a step aside refused tries the other side once (not while another act of mine is going); an act
+  // of mine ended, a step aside kept while it went is taken now if I still stand in that way
+  if (e.answer !== 3) setImmediate(() => { makeWay.answered(e.sequence, e.answer, e.reason ?? null, { busy: going.length > 0 }); if (!going.length) makeWay.idle(makeWayCtx()); });
 }
 let copyVersion = null, shown = new Map(); // the copy's version, and the rows the last answer saw
 let shownVersion = null; // the version the last answer showed the model: an intent's basis (R8)

@@ -104,25 +104,57 @@ export function makeWayStep(m, { me, busy, done, at, row, nameOf = (id) => id })
     say: `${told}; you step aside, out of the way` } };
 }
 
+/** The distance, µm across x and z, from `p` to the segment from `a` to `b` (each `[x, y, z]`). */
+function offLine(p, a, b) {
+  const dx = b[0] - a[0], dz = b[2] - a[2], len2 = dx * dx + dz * dz;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[2] - a[2]) * dz) / len2)) : 0;
+  return Math.hypot(p[0] - (a[0] + t * dx), p[2] - (a[2] + t * dz));
+}
+
+/**
+ * Whether this body still stands where a kept wait found it (`on`, the floor it stood on when told): on that floor (a
+ * body its owner has since sat down, or that walked elsewhere, is not) and within ASIDE_UM of the waiter's line to
+ * the place (field 6, in that floor's frame) or, without it, to the thing's middle (the zone's frame). Not known: no.
+ */
+export function stillInWay(m, on, { me, at, row = () => null }) {
+  const mine = row(me);
+  if (m.place) {
+    const them = row(m.waiter);
+    if (mine?.parent !== m.place.on || them?.parent !== m.place.on || !Array.isArray(mine.pos) || !Array.isArray(them.pos)) return false;
+    return offLine(mine.pos, them.pos, m.place.at) <= ASIDE_UM;
+  }
+  if (on == null || mine?.parent !== on) return false;
+  const p = at(me), w = at(m.waiter), t = m.thing ? at(m.thing) : null;
+  return !!(p && w) && offLine(p, w, t ?? p) <= ASIDE_UM;
+}
+
+/** Walk ends after which the other side is never tried: the walk was replaced by another act of this Soul's
+ *  (`claim-taken`), or it left. */
+const NO_RETRY = /(^|[:.])(claim-taken|left)$/;
+
 /**
  * One Soul's step asides (soulsimulation#8941). `send(target, point)` sends the walk and gives its sequence (throws when
  * it cannot be sent); `note(n)` writes the Soul's log; `now()` is the world's time, µs, or null when not known.
- * - `told(m, ctx)`: a make-way naming this body. Busy, the wait is kept (its key not spent) and stepped aside from at
- *   the next `idle` while its until is ahead.
- * - `idle(ctx)`: no act of its own going: each kept wait whose until is ahead is stepped aside from now.
- * - `answered(sequence, answer, reason)`: a step aside refused (2) tries the other side of the line once.
+ * - `told(m, ctx)`: a make-way naming this body. Busy, the wait is kept (its key not spent; at most KEPT, the oldest
+ *   let go) and stepped aside from at the next `idle` while its until is ahead.
+ * - `idle(ctx)`: no act of its own going: each kept wait whose until is ahead is stepped aside from now, if this body
+ *   still stands in it (`stillInWay`); one it no longer stands in is let go, silently.
+ * - `answered(sequence, answer, reason, ctx)`: a step aside refused (2) tries the other side of the line once, unless it
+ *   ended `claim-taken` or `left`, or another act is going (`ctx.busy`): it never replaces the owner's next act.
  * `ctx`: `{ me, at, row, nameOf }` as makeWayStep reads them, and `busy`.
  */
 export function makeWayKeeper({ send, note: say, now = () => null }) {
   const done = new Set(), kept = new Map(), walks = new Map();
   const spend = (key) => { done.add(key); if (done.size > KEPT) done.delete(done.values().next().value); };
+  const drop = (key) => { kept.delete(key); return key; };
   function go(m, ctx) {
     const note = (n) => say({ ...n, ...(ctx.sequence != null ? { sequence: ctx.sequence } : {}) });
     const step = makeWayStep(m, { ...ctx, done });
     if (!step) return null;
     if (step.held) {
       if (!kept.has(step.key)) note(step.note);
-      kept.set(step.key, m);
+      kept.set(step.key, { m, on: ctx.row?.(ctx.me)?.parent ?? null });
+      if (kept.size > KEPT) spend(drop(kept.keys().next().value));
       return step;
     }
     kept.delete(step.key);
@@ -144,12 +176,14 @@ export function makeWayKeeper({ send, note: say, now = () => null }) {
     idle(ctx) {
       if (ctx.busy) return;
       const t = now();
-      for (const [key, m] of [...kept]) {
+      for (const [key, { m, on }] of [...kept]) {
         if (t != null && m.until != null && t >= Number(m.until)) { kept.delete(key); spend(key); continue; }
+        // seated by its owner, walked off, or clear of the line since: nothing to step aside from
+        if (!stillInWay(m, on, ctx)) { kept.delete(key); spend(key); continue; }
         go(m, ctx);
       }
     },
-    answered(sequence, answer, reason = null) {
+    answered(sequence, answer, reason = null, ctx = {}) {
       const w = walks.get(sequence);
       if (!w || answer === 3) return;
       walks.delete(sequence);
@@ -157,7 +191,10 @@ export function makeWayKeeper({ send, note: say, now = () => null }) {
       const { step } = w;
       const why = reason ? ` (${reason})` : '';
       const note = say;
-      if (w.side === 1) { note({ ...step.note, what: 'in-the-way', say: step.note.say.replace(/; you step aside.*$/, `; the step aside was refused on both sides${why}, so you stay`) }); return; }
+      const stay = (because) => note({ ...step.note, what: 'in-the-way', say: step.note.say.replace(/; you step aside.*$/, `; ${because}, so you stay`) });
+      if (w.side === 1) { stay(`the step aside was refused on both sides${why}`); return; }
+      if (NO_RETRY.test(reason ?? '')) { stay(`the step aside ended${why}`); return; }
+      if (ctx.busy) { stay(`the step aside was refused${why} and an act of yours is going`); return; }
       let again = null;
       try { again = send(step.walk.target, step.walk.points[1]); } catch { /* not sent */ }
       if (again == null) { note({ ...step.note, what: 'in-the-way', say: step.note.say.replace(/; you step aside.*$/, `; the step aside was refused${why} and the other side could not be sent, so you stay`) }); return; }
