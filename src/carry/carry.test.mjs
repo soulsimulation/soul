@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { APART, BESIDE, HOLD_OUT, HOLD_WIDE, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
+import { APART, BESIDE, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, HOLD_OUT, HOLD_WIDE, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
 import { actEnd, newCrew, nextOf, waitsOnMail } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
@@ -854,6 +854,7 @@ test('soulsimulation/soulsimulation#8997: a grip\'s walks wait as souls.mjs wait
   const on = await gripAgain(await moved.wait(req), req, moved.wait, moved.ask);
   assert.equal(moved.walks.length, 2);
   assert.equal(on.phase, 'done');
+  assert.equal(on.moved, GRIP_MOVED_WORDS, 'done: it walked on');
   // a first walk a newer act replaced: the world ends it refused `claim-taken`; nothing is looked at, nothing walks on
   const replaced = daemon([{ answer: 'refused', reason: 'claim-taken' }]);
   const r1 = await gripAgain(await replaced.wait(req), req, replaced.wait, replaced.ask);
@@ -864,6 +865,7 @@ test('soulsimulation/soulsimulation#8997: a grip\'s walks wait as souls.mjs wait
   const r2 = await gripAgain(await later.wait(req), req, later.wait, later.ask);
   assert.equal(r2.code, 'claim-taken');
   assert.equal(later.walks.length, 2, 'the replaced walk on is the last');
+  assert.equal(r2.moved, GRIP_MOVING_WORDS, 'not done: it is walking on, never that it walked on');
   // an owner's message while the first walk goes: the answer says so and nothing walks on (the human stays in charge)
   const told = daemon([undefined], { mailAt: 2 });
   const r3 = await gripAgain(await told.wait(req), req, told.wait, told.ask);

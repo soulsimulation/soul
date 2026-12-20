@@ -941,13 +941,15 @@ export const HOLD_WIDE = 1_600_000, HOLD_OUT = 500_000;
  *  must have moved for that, m. */
 export const GRIP_AGAIN = 3, GRIP_MOVED = 0.05;
 export const GRIP_MOVED_WORDS = 'it moved while you walked to it (a part still being set in): you walked on to where it is now';
+/** `moved` on a walk-on not yet done (still going, refused, or ended by an owner's message or a newer act). */
+export const GRIP_MOVING_WORDS = 'it moved while you walked to it (a part still being set in): you are walking on to where it is now';
 
 /**
  * `carry grip`'s walk has ended (soulsimulation/soulsimulation#8997): the thing's place is read again (`spot`: the same
  * request, nothing sent), and when the place to stand has moved by GRIP_MOVED the grip is asked again, GRIP_AGAIN
  * times at most. A frame gripped as its `part put` set it in was 0.8 m further on a moment later, and its holder,
  * left where it had been, stood in the way of the next crew. `ask(req)` sends a request and waits for its end;
- * `look(req)` asks without waiting. The answer is the last walk's, with `moved` when there was more than one. Only a
+ * `look(req)` asks without waiting. The answer is the last walk's, with `moved` when there was more than one (that it walked on once that walk is done, that it is walking on otherwise). Only a
  * walk the world ended as done walks on: one refused, still going (the wait ran out, or an owner's message ended it:
  * `ask` waits as an act's wait does, so a walk-on ends on one too) or ended by a newer act is the answer as it is.
  */
@@ -958,7 +960,7 @@ export async function gripAgain(answer, req, ask, look = ask) {
     const now = await look({ ...req, plan: true });
     if (now?.ok !== true || !Array.isArray(now.to) || Math.hypot(now.to[0] - answer.to[0], now.to[1] - answer.to[1]) < GRIP_MOVED) return answer;
     const again = await ask(req);
-    answer = again && typeof again === 'object' ? { ...again, moved: GRIP_MOVED_WORDS } : again;
+    answer = again && typeof again === 'object' ? { ...again, moved: again.phase === 'done' ? GRIP_MOVED_WORDS : GRIP_MOVING_WORDS } : again;
   }
   return answer;
 }

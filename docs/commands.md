@@ -57,7 +57,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `browse` | `browse [<id>] [--kind <k>] [--all] [--cursor <n>] [--fresh]` | `world`, `in`, `up`, `total`, `from`, `kinds`, `rows`, `kind`, `next`, `then`, `note` | none | 0.1.0 |
 | `calendar` | `calendar` \| `calendar add "<title>" --place <id> --in <minutes> --for <minutes> ["<description>"]` \| `calendar interest\|not-coming <id>` | `items`, `blank`, `calendarNote`, `board`, `then`, `item` | help time | 0.1.0 |
 | `can` | `can <act> [<arg id>...]` | `can`, `reason`, `current`, `aboard` | help acts | 0.1.0 |
-| `carry` | `carry open\|offer\|accept\|decline\|grip\|lift\|to\|turn\|set-down\|leave\|list ...` | `basis`, `crew`, `crews`, `before`, `to`, `late_ms`, `next`, `bay`, `then`, `via`, `clear`, `retried`, `moved`, `from`, `load`, `goal`; the wait fields | help carry | 0.1.0 |
+| `carry` | `carry open\|offer\|accept\|decline\|grip\|lift\|to\|turn\|set-down\|leave\|list ...` | `basis`, `crew`, `crews`, `before`, `to`, `late_ms`, `next`, `bay`, `then`, `via`, `clear`, `retried`, `moved`, `load_unseen`, `from`, `load`, `goal`; the wait fields | help carry | 0.1.0 |
 | `cast` | `cast [--json]` \| `cast up <cast.json\|picnic\|workshop> [--world <url>] [--owner <person>]` | `home`, `souls`, `more`, `paused`, `budget`, `listener`, `step`, `world`, `link`, `waiting`, `notes`, `ms`, `say` | help director | 0.1.0 |
 | `catalog` | `catalog [--cursor <n>] [--fresh]` | `kinds`, `total`, `from`, `next`, `nodes`, `entries` | help find | 0.1.0 |
 | `consolidate` | `consolidate [--force]` | `soul`, `skipped`, `consolidated`, `clipped`, `lines`, `notesMerged`, `proposed`, `calls`, `tokens`, `usd` | none | 0.1.0 |
