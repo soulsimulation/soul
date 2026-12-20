@@ -235,7 +235,7 @@ import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { CHANGED_MEANWHILE, answerParts, holderOf, progressTimes, readableDetail } from './refusal.mjs';
-import { standOf, stopInS } from './stand-at.mjs';
+import { answerStand, receiptStand } from './stand-at.mjs';
 import { makeLog } from './log.mjs';
 import { makeAppender } from './appender.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
@@ -707,14 +707,11 @@ function receiptSent(sequence, ranked, { target, replaces, words }) {
   if (receipts.size > RECEIPTS_KEPT) { const old = receipts.keys().next().value; receipts.delete(old); entriesAt.delete(old); }
   if (words === undefined && ranked[0] !== 'souls:cancel') going.push(sequence);
 }
-/** soul#424: `{aboard, stop_in_s?}`: whether this Soul's body is still on ride `stand.on`, and when its seat there next
- *  stands at `stand.at`. A copy that holds no body says nothing. */
+/** soul#424: a refusal's place as a receipt read gives it: a rider's says whether this Soul's body is still on the ride
+ *  and when its seat next stands there (`receiptStand`). */
 function stopOf(stand) {
   const rows = rowsOf(copy), body = rows.get(ME) ?? [...rows.values()].find((b) => b.soul === ME);
-  if (!body) return {};
-  if (body.parent !== stand.on || body.slot === undefined) return { aboard: false };
-  const n = stopInS({ courses: seatCoursesOf(stand.on), slot: body.slot, at: stand.at, courseAt: wire.courseAt, now: worldNowOrReal() });
-  return { aboard: true, ...(n === null ? {} : { stop_in_s: n }) };
+  return receiptStand(stand, { body, coursesOf: seatCoursesOf, courseAt: wire.courseAt, now: worldNowOrReal() });
 }
 function receiptAnswered(e) {
   const r = receipts.get(e.sequence);
@@ -1457,7 +1454,7 @@ function connect() {
       const left = progressTimes(c, said);
       const detail = said && !left ? readableDetail(said, rowsOf(copy).values()) : '';
       // soul#424: a refusal's place to stand, as a fact (field 9), read from its bytes: a kit's library may predate it
-      const stand = Number(c) === 2 ? standOf(bytes) : null;
+      const stand = answerStand(c, bytes);
       const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...(stand ? { stand } : {}), ...left, ...edit };
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
       note(answered);
@@ -3232,7 +3229,7 @@ async function answer(req, conn = null) {
       // soul#424: a rider's place (carried there by its seat) says when the seat stands at that stop and whether this
       // Soul is still on it, from the copy (a quiet read too: a rider's wait reads it)
       const stood = r.answers.at(-1)?.answer === 'refused' ? r.answers.at(-1).stand : null;
-      if (stood) got.receipt.stand = stood.carried ? { ...stood, ...stopOf(stood) } : stood;
+      if (stood) got.receipt.stand = stopOf(stood);
       // #5670: and the owner's open messages, as `pending` lists them, so a wait ends when a new one comes. Listed only:
       // nothing is taken from `wait`, `listen` or `pending`, and the listing marks none read.
       if (req.quiet) {
