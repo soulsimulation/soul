@@ -1753,6 +1753,8 @@ function onEntry(e, raw = null) {
   }
   // A walk of mine the world's ladder ended (N1): what it waited for, for that walk's receipt (stuck.mjs).
   for (const ev of events) {
+    // soulsimulation#9020: a queue's head whose order ended waits no more: a step aside kept for it is let go.
+    if (ev.name === ORDER_ENDED) makeWay.ended(ev.fields?.[1]);
     const s = ev.name === ORDER_ENDED ? stuckOf(ev, [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean)) : null;
     if (s) { stuckSeen.push({ ...s, seenAt: Date.now() }); if (stuckSeen.length > 8) stuckSeen.shift(); }
   }

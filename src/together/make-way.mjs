@@ -145,6 +145,8 @@ const NO_RETRY = /(^|[:.])(claim-taken|left)$/;
  *   let go) and stepped aside from at the next `idle` while its until is ahead.
  * - `idle(ctx)`: no act of its own going: each kept wait whose until is ahead is stepped aside from now, if this body
  *   still stands in it (`stillInWay`); one it no longer stands in is let go, silently.
+ * - `ended(intent)`: the waiter's order `intent` ended (`souls:order-ended`, soulsimulation#9020): a kept wait for it is
+ *   let go, silently, not stepped aside from at the next `idle` while its until, the old order's expiry, is ahead.
  * - `answered(sequence, answer, reason, ctx)`: a step aside refused (2) tries the other side of the line once, unless it
  *   ended `claim-taken` or `left`, or another act is going (`ctx.busy`): it never replaces the owner's next act.
  * `ctx`: `{ me, at, row, nameOf }` as makeWayStep reads them, and `busy`.
@@ -179,6 +181,10 @@ export function makeWayKeeper({ send, note: say, now = () => null }) {
   }
   return {
     told: (m, ctx) => go(m, ctx),
+    ended(intent) {
+      if (intent == null) return;
+      for (const [key, { m }] of [...kept]) if (m.intent === intent) { kept.delete(key); spend(key); }
+    },
     idle(ctx) {
       if (ctx.busy) return;
       const t = now();
