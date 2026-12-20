@@ -55,8 +55,10 @@ const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
  * a listener (`stream` or `next`) is attached answers at once, running, with when it ends; the daemon then prints its
  * end to that listener as an `act-end` line (`for: null`). A daemon that does not know the mark (an older client's) is
  * waited on as before. souls#7174 (`line`, unless false): any act this answer leaves running ends as an act-end line.
+ * soulsimulation/soulsimulation#8853 (`waits`, `join`'s sit): a sit the world holds while a body stands still in its way
+ * answers at once, running, with the world's words (`waits`), so `join` can try another free seat; the sit goes on.
  */
-export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, line: marks = true, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
+export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, waits = false, line: marks = true, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
   const prior = sent?.ok === true ? sent.receipt : undefined;
   // souls#7289: `receipt <sequence> --wait` waits on an act already sent, as its own `--wait` would have.
   if (sent?.ok === true && sent.sequence === undefined && Number.isInteger(sent.receipt?.sequence)) sent = { ok: true, sequence: sent.receipt.sequence };
@@ -122,6 +124,10 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       }
       if (marked?.ended) continue;   // it ended before the mark: the next read answers with its end
       if (marked?.ok !== true) marks = false;   // an older daemon: no mark asked again
+    }
+    if (waits && last?.answer === 'accepted' && polled?.receipt?.way_waits) {
+      return { ...sent, phase: 'running', stillRunning: true, waits: polled.receipt.way_waits,
+        detail: `held: ${polled.receipt.way_waits}; your next act replaces it, or \`receipt ${sent.sequence} --wait\` waits on it` };
     }
     if (last?.answer === 'accepted') {
       const n = polled.near_m, at = polled.at_m;

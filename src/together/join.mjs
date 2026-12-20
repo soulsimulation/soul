@@ -1169,6 +1169,8 @@ const unresolved = (a) => a?.stillRunning || a?.receiptUnavailable;
  *  the seat is free but cannot be reached now, so the join passes it over for the next free one while one is left: a
  *  seat near the thing (#5795) or a place of the thing's own (a game table's, a meal's, soulsimulation#8796). */
 const WAY_TAKEN = 'place-way-taken';
+/** soulsimulation/soulsimulation#8853: the world now holds such a sit up to 60 s and says so: named so when passed over. */
+const WAY_WAITS_CODE = 'place-way-waits';
 
 /** How often a form refused `thing-reserved` (another Soul's act on the same thing is running: three listeners who
  *  leave at once) is sent again, and how long after, ms. */
@@ -1227,14 +1229,42 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
   // a refused join after the leave: said plainly, never rejoined silently
   const thing = plan?.thing, word = plan?.word, wanted = plan?.place;
   const bare = (out) => (from && out?.ok !== true ? { ...out, ok: false, joined: false, left: true, left_place: from.role, note: `you left the ${from.role} place at the ${word} (${thing}) and hold no place there now: the ${wanted} join was refused, ${out.code ?? 'refused'}${out.detail ? ` (${out.detail})` : ''}; \`join ${thing}\` takes a place again` } : out);
+  const plain = req.place === undefined || req.place === 'any' || req.place === ANY;
+  // The next free place once `place` (a seat or own place, or none) cannot be had now: planned without it, and, for a
+  // plain join whose role has no other place (a chess table's white), the next role's (soulsimulation#8796).
+  const otherThan = async (place, role) => {
+    let next = null;
+    if (place) { skip.push(place); next = await ask({ ...asked, skip: [...skip] }); }
+    if (next?.ok !== true && plain && (!next || next.code === 'role-taken')) {
+      skip.push(`role:${role}`);
+      const other = await ask({ ...asked, skip: [...skip] });
+      if (other?.ok === true) next = other;
+    }
+    return next;
+  };
+  let waited = null;
+  const wayTaken = (done, as) => bare({ ...done, ok: false, joined: false, passed_over: passed, ...(waited ? { waited } : {}),
+    note: `you are not a member of ${as}; ${passed.length === 1 ? 'the way to the one place tried is taken' : `the way to each of the ${passed.length} places tried is taken`}: \`wait\` until that clears, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` });
   for (let races = 0; ;) {
     if (plan?.ok !== true) return bare(plan);
-    let done = await end({ op: 'act', acts: plan.act });
-    for (let k = 1; k < RESERVED_TRIES && done?.code === 'thing-reserved'; k++) { await sleep(RESERVED_WAIT_MS); done = await end({ op: 'act', acts: plan.act }); }
-    const as = `the ${plan.word} (${plan.thing})`, also = passed.length ? { passed_over: passed } : {};
+    // soulsimulation/soulsimulation#8853: an enter form the world holds while a body stands still in its way answers at
+    // once (`waits`), so another free place is tried now, as on the refusal of before (#5795)
+    const enter = req.leave ? {} : { waits: true };
+    let done = await end({ op: 'act', acts: plan.act }, enter);
+    for (let k = 1; k < RESERVED_TRIES && done?.code === 'thing-reserved'; k++) { await sleep(RESERVED_WAIT_MS); done = await end({ op: 'act', acts: plan.act }, enter); }
     // souls#6710: a form still going when the wait ended has not joined (or left) yet: the world writes the role's link
     // when the enter form ends (and takes it down when the exit form ends). Never said joined.
     if (done?.receiptUnavailable) return done;
+    if (done?.ok === true && done.stillRunning && done.waits) {
+      const place = plan.seat ?? ownOf(plan), next = await otherThan(place, plan.role);
+      // another place is free: it is taken instead, and its form replaces the held one
+      if (next?.ok === true) { passed.push({ seat: place ?? plan.role, code: WAY_WAITS_CODE, detail: done.waits }); plan = next; continue; }
+      // the only place: it waits there as the world holds it (at most 60 s), and says for whom
+      waited = { seat: place ?? plan.role, detail: done.waits };
+      done = await end({ op: 'receipt', sequence: done.sequence });
+      if (done?.receiptUnavailable) return done;
+    }
+    const as = `the ${plan.word} (${plan.thing})`, also = { ...(passed.length ? { passed_over: passed } : {}), ...(waited ? { waited } : {}) };
     if (done?.ok === true && done.stillRunning) {
       const seq = done.sequence, doing = req.leave ? `leaving the ${plan.role} place` : `on its way to the ${plan.role} place`;
       return { ...done, ok: false, code: 'still-going', ...(req.leave ? { left: false } : { joined: false }), ...(from ? { left_place: from.role } : {}),
@@ -1252,22 +1282,16 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
       }
     }
     const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);
-    const plain = req.place === undefined || req.place === 'any' || req.place === ANY;
+    // #8853: a sit that waited its 60 s on the only free place is refused as before, with no other place to try
+    if (!req.leave && waited && code === WAY_TAKEN) { passed.push({ seat: place ?? plan.role, code, detail: done.detail }); return wayTaken(done, as); }
     if (!req.leave && (place ? raced || code === WAY_TAKEN : code === WAY_TAKEN && plan.role)) {
       if (raced) races++;
       else passed.push({ seat: place ?? plan.role, code, detail: done.detail });
       let next = null;
-      if (place) { skip.push(place); next = await ask({ ...asked, skip: [...skip] }); }
-      // soulsimulation#8796: a plain join whose role has no other place (a chess table's white) takes the next role's
-      if (next?.ok !== true && code === WAY_TAKEN && plain && (!next || next.code === 'role-taken')) {
-        skip.push(`role:${plan.role}`);
-        const other = await ask({ ...asked, skip: [...skip] });
-        if (other?.ok === true) next = other;
-      }
+      if (code === WAY_TAKEN) next = await otherThan(place, plan.role);
+      else if (place) { skip.push(place); next = await ask({ ...asked, skip: [...skip] }); }
       // no other place to try: the world's last refusal, how many were tried, and the one next step
-      if (next?.ok !== true && code === WAY_TAKEN && next?.code !== 'seats-full') {
-        return bare({ ...done, ok: false, joined: false, passed_over: passed, note: `you are not a member of ${as}; ${passed.length === 1 ? 'the way to the one place tried is taken' : `the way to each of the ${passed.length} places tried is taken`}: \`wait\` until that clears, then \`join ${plan.thing}${plain ? '' : ` ${req.place}`}\`` });
-      }
+      if (next?.ok !== true && code === WAY_TAKEN && next?.code !== 'seats-full') return wayTaken(done, as);
       plan = next;
       continue;
     }

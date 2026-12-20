@@ -201,6 +201,7 @@ import { stoppedWords } from '../check/words.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
+import { makeWayOf, makeWayStep, wayWaitsOf } from '../together/make-way.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, satInOf } from './afar.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
@@ -1639,6 +1640,9 @@ function remembered(rows, metres) {
  */
 /** The world's ladder's ended orders of my body, newest last (stuck.mjs). */
 const stuckSeen = [];
+/** soulsimulation/soulsimulation#8853: my sits' waits on a body standing still in their way, newest last ({sequence,
+ *  words}); and the waits that named my body as the one in the way already answered, by `<waiter>/<intent>`. */
+const wayWaitsSeen = [], madeWay = new Set();
 /** 0.133: my walks' ends that say how far from their target they stood, newest last ({sequence, mm}). */
 const MOVE_ENDED = 'souls:move-ended', awayEnded = [];
 /** #5063: my acts' ends made from afar (a look or a point past its reach), newest last ({sequence, words}). */
@@ -1720,6 +1724,37 @@ function onEntry(e, raw = null) {
   for (const ev of events) {
     const s = ev.name === ORDER_ENDED ? stuckOf(ev, [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean)) : null;
     if (s) { stuckSeen.push({ ...s, seenAt: Date.now() }); if (stuckSeen.length > 8) stuckSeen.shift(); }
+  }
+  // soulsimulation/soulsimulation#8853: a sit of mine held by a body standing still in its way, for that sit's receipt
+  // (`way_waits`, which `join` reads to try another free seat) and this Soul's own log; and a wait that names my body
+  // as the one in the way (written on the waiter's node): it steps aside once, when it is idle (make-way.mjs).
+  for (const ev of events) {
+    if (ev.name !== 'souls:place-way-waits' && ev.name !== 'souls:make-way') continue;
+    const rows = rowsOf(copy), body = [...rows.values()].find((r) => r.soul === ME)?.id, mine = [ME, body].filter(Boolean);
+    const w = wayWaitsOf(ev, mine);
+    if (w) {
+      wayWaitsSeen.push({ sequence: Number(e.sequence), words: readableDetail(w.words, rows.values()) });
+      if (wayWaitsSeen.length > 20) wayWaitsSeen.shift();
+      note({ kind: 'way-waits', say: readableDetail(w.words, rows.values()), sequence: e.sequence });
+    }
+    const m = makeWayOf(ev, mine);
+    const step = m ? makeWayStep(m, { me: body ?? ME, busy: going.length > 0, done: madeWay, at: (id) => placeOf(rows, id)?.pos ?? null,
+      nameOf: (id) => `${rows.get(id)?.name || UNKNOWN_HERE} (${id})` }) : null;
+    if (!step) continue;
+    madeWay.add(step.key);
+    if (madeWay.size > 64) madeWay.delete(madeWay.values().next().value);
+    let walked = null;
+    if (step.walk) {
+      try {
+        awayControl.authorize(null, true);
+        walked = sendIntent([`${NS}:walk`], { target: groundIn(rows) ?? rows.get(body)?.parent ?? undefined, params: { 1: [step.walk[0], 0, step.walk[1]] },
+          basis: shownVersion ?? state.cursor, automatic: true }).sequence;
+      } catch (err) {
+        log(`make-way: no step aside: ${String(err?.message ?? err).slice(0, 200)}`);
+      }
+    }
+    note({ ...step.note, ...(step.walk && walked === null ? { what: 'in-the-way', say: step.note.say.replace(/; you step aside.*$/, '; the step aside could not be sent, so you stay') } : {}),
+      ...(walked !== null ? { walk: walked } : {}), sequence: e.sequence });
   }
   // E26: an invitation to a conversation, or the answer to this Soul's own, wakes a `wait`; so does (0.135) each word
   // of an activity this Soul is in, which the world addresses to its members: a join, the start, a leave, the end.
@@ -3169,6 +3204,13 @@ async function answer(req, conn = null) {
       if (!r) return { ok: false, code: 'receipt-not-found', detail: which === undefined ? 'no intent sent since the daemon started' : `no intent ${which} among the last ${RECEIPTS_KEPT} this daemon sent`, ...ageNow() };
       // D1: `act --wait` asks `quiet` while it waits, so what changed is kept for its last answer, not spent on a poll.
       const got = { ok: true, receipt: { ...r, going: going.includes(r.sequence) }, ...(r.runLeave ? leaveStatus(r) : {}) };
+      // soulsimulation/soulsimulation#8853: a sit the world holds while a body stands still in its way says so, and who
+      // (an entry after the newest seen when it went, and before its end)
+      {
+        const after = entriesAt.get(r.sequence) ?? -1, v = r.answers.at(-1)?.answer !== 'accepted' ? r.answers.at(-1)?.version : null, end = v ? sequenceOf(v) : Infinity;
+        const w = wayWaitsSeen.findLast((x) => x.sequence > after && x.sequence < end);
+        if (w) got.receipt.way_waits = w.words;
+      }
       // #5670: and the owner's open messages, as `pending` lists them, so a wait ends when a new one comes. Listed only:
       // nothing is taken from `wait`, `listen` or `pending`, and the listing marks none read.
       if (req.quiet) {
