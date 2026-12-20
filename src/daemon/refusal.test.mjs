@@ -247,6 +247,26 @@ test('#8186 review: whose hand, how many hands free and which seat is taken are 
   assert.equal(at([me, { ...ada, slot: undefined }, boat], 'boat').open('front'), false, 'seated, in which seat not said: no seat is offered as free');
 });
 
+test('soulsimulation#8867: hands on a crew\'s load are not free: its grip takes them while the load is held', () => {
+  const id = (n) => [Uint8Array.from([0xab]), BigInt(n)], text = (n) => `ab-${n}`, me = text(1), other = text(2), part = text(3), crew = text(4);
+  const kinds = { 'eden:cup': { motion: { how: 'one_hand' } } };
+  const hold = (body, two) => new Map([[1, id(body)], [4, [[0n, 900n, 0n], two ? [0n, 1200n, 0n] : [0n, 900n, 0n]]]]);
+  const grips = (phase, holds) => new Map([[2, id(3)], [3, phase], [6, holds]]);
+  const crewRow = (parent, g) => ({ id: crew, kind: 'souls:carry_activity', parent, members: [{ role: 'carrier', body: me }, { role: 'carrier', body: other }], fields: new Map([[6, g]]) });
+  const rows = (...list) => new Map([{ id: me, kind: 'eden:humanoid', soul: 's1', parent: 'room' }, ...list].map((x) => [x.id, x]));
+  const free = (...list) => handsAt(rows(...list), me, part, (x) => kinds[x?.kind]).free;
+  const up = { id: part, kind: 'eden:beam', parent: 'room' };
+  // held up, the crew under it: both hands, or one where the grip's two hand points are one
+  assert.equal(free(up, crewRow(part, grips('souls:held', [hold(1, true), hold(2, true)]))), 0);
+  assert.equal(free(up, crewRow(part, grips('souls:held', [hold(1, false), hold(2, true)]))), 1);
+  // carried in the crew's slot, a cup in the other hand
+  const carried = { id: part, kind: 'eden:beam', parent: crew, slot: 1 };
+  assert.equal(free(carried, crewRow('room', grips('souls:carrying', [hold(1, false)])), { id: text(5), kind: 'eden:cup', parent: me }), 0);
+  // let go, or the holds name only another body: free
+  assert.equal(free(up, crewRow(part, grips('souls:released', [hold(1, true)]))), 2);
+  assert.equal(free(up, crewRow(part, grips('souls:held', [hold(2, true)]))), 2);
+});
+
 test('soulsimulation#8451: a refused join is told only its refusal\'s own next step, never another role\'s leave', () => {
   const band = JSON.parse(readFileSync(join(import.meta.dirname, '../../kit/share/content/kinds/music/band.json'), 'utf8'));
   const id = 'cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd-9', refused = (reason, detail) => ({ verbs: ['eden:join_leader'], target: id, answers: [{ answer: 'refused', reason, detail }] });
