@@ -84,6 +84,9 @@ async function streamEvents() {
     const header = readFileSync(join(headers, 'headers', Buffer.from(pointer.get(3)).toString('hex')));
     const generation = pointer.get(8);
     const parts = generation === undefined ? stream : join(stream, 'g', Buffer.from(generation).toString('hex'));
+    // soul#425: a generation the kit's own world begins is of baseline format 3 (key 1; soulsimulation/soulsimulation
+    // #8957, the digest bucketed by id), and the kit's player reads it
+    if (generation !== undefined) assert.equal(decode(readFileSync(join(parts, 'baseline'))).get(1), 3, 'a format-3 baseline');
     const player = generation === undefined ? new wire.StreamPlayer(header) : wire.StreamPlayer.fromBaseline(header, readFileSync(join(parts, 'baseline')));
     const out = [];
     try {

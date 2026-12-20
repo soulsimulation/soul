@@ -79,7 +79,8 @@ export const STARTS = Object.freeze(['act', 'timer']);
  *  the placement words (packages/form-rules/placements.json), chosen when the form is done. */
 export const ARG_TYPES = Object.freeze(['slot', 'part', 'thing', 'text', 'duration', 'count', 'field', 'value', 'placement']);
 export const CHOICE_TYPES = Object.freeze(['field', 'value']);
-/** A described target: one closed list with Engine v2 E2 (#2709): a candidate set, an anchor, an order and a rank. */
+/** A described target: one closed list with Engine v2 E2 (#2709): a candidate set, an anchor, an order and a rank;
+ *  optional `kind` and `has` (a state field the thing must have, #8585) narrow the set. */
 export const SELECT = Object.freeze({of: ['things', 'free_slots'], in: ['this', 'here', 'parent', 'held'], anchor: ['me', 'this'], order: ['nearest', 'furthest']});
 /** The closed lists. Each grows only with the task that first needs a new member. */
 /** `sum`: the sum of two or more int fields of this kind, such as a well whose portions are kept in two fields. `any`: at
@@ -1276,11 +1277,13 @@ function form(f, path, ctx, err) {
       if (!MOVED_BY.includes(n.by)) err(`${p}.by`, `how the form moves it, one of ${MOVED_BY.join(', ')}`);
     }
     else if (n.need === 'hand') {
-      only(n, ['need', 'free', 'empty', 'holds'], p, err);
-      const which = ['free', 'empty', 'holds'].filter(k => k in n);
-      if (which.length !== 1) err(p, 'exactly one of free (one hand free), empty (every hand empty), holds');
+      only(n, ['need', 'free', 'empty', 'holds', 'holds_none'], p, err);
+      const which = ['free', 'empty', 'holds', 'holds_none'].filter(k => k in n);
+      if (which.length !== 1) err(p, 'exactly one of free (one hand free), empty (every hand empty), holds, holds_none (no hand holds that kind)');
       else if ('free' in n) { if (n.free !== true) err(`${p}.free`, 'true (a hand that must hold something is "holds")'); }
       else if ('empty' in n) { if (n.empty !== true) err(`${p}.empty`, 'true: every hand holds nothing'); }
+      // #8880: no hand holds a thing of that kind, whatever its revision
+      else if ('holds_none' in n) { if (!(typeof n.holds_none === 'string' && KIND.test(n.holds_none))) err(`${p}.holds_none`, 'a kind, "namespace:name": no hand may hold one'); }
       else if (!(typeof n.holds === 'string' && KIND.test(n.holds))) err(`${p}.holds`, 'a kind, "namespace:name"');
     } else if (n.need === 'sum') {
       // The sum of int fields of this kind, one unit, `at_least` and/or `at_most` a whole number; with `after_moves`,
@@ -1409,7 +1412,21 @@ function form(f, path, ctx, err) {
     else if (e.change === 'transfer') {
       only(e, ['change', 'field', 'from', 'into', 'into_field', 'amount', 'event'], p, err);
       if (ctx.state[e.field]?.type !== 'int') err(`${p}.field`, 'names an int state field of this kind; both ends move that field');
-      for (const k of ['from', 'into']) { if (isArg(e[k])) arg(e[k], `${p}.${k}`, ['thing']); else if (e[k] !== 'this') err(`${p}.${k}`, '"this", or a thing argument'); }
+      // #8854: `{"held": <kind>}`, out of what the actor holds of a kind, into this thing. A leave (a form that takes the
+      // actor out of one role) holding none moves nothing; any other form says it needs one held, so that holding none
+      // is refused in words before anything is done.
+      const held = isObj(e.from) && 'held' in e.from;
+      if (held) {
+        only(e.from, ['held'], `${p}.from`, err);
+        if (!(typeof e.from.held === 'string' && KIND.test(e.from.held))) err(`${p}.from.held`, 'a kind, "namespace:name": the amount comes out of what the actor holds of it');
+        if (e.into !== 'this' || 'into_field' in e) err(`${p}.into`, '"this", the same field: an amount out of what the actor holds lands on this thing');
+        const leaves = f.effects.filter(x => isObj(x) && x.change === 'unlink' && x.from === 'actor' && x.link in ctx.roles).length === 1;
+        const needs = Array.isArray(f.needs) ? f.needs : [];
+        if (!leaves && !needs.some(n => isObj(n) && n.need === 'hand' && n.holds === e.from.held)) err(`${p}.from`, `a form that is no leave needs {"need": "hand", "holds": "${e.from.held}"}, so that holding none is refused with a reason`);
+        // #8880: room and enough count what the actor holds of the kind as the transfer moves it; after_moves does not
+        if (needs.some(n => isObj(n) && n.after_moves === true)) err(`${p}.from`, 'after_moves does not count what the actor holds of a kind: take the thing as an argument ("in": "held") to need it');
+      }
+      for (const k of held ? ['into'] : ['from', 'into']) { if (isArg(e[k])) arg(e[k], `${p}.${k}`, ['thing']); else if (e[k] !== 'this') err(`${p}.${k}`, '"this", or a thing argument'); }
       // `into_field`: between two fields of this one thing (a portion moved from a stock into a well), one unit.
       const lands = 'into_field' in e ? e.into_field : e.field;
       if ('into_field' in e) {
@@ -1571,11 +1588,13 @@ export function place(thing, pl, {anchor, facingAnchor, node, anchorNode} = {}) 
 
 function select(s, path, err) {
   if (!isObj(s)) { err(path, 'a selector is an object'); return; }
-  only(s, ['of', 'kind', 'in', 'anchor', 'order', 'rank'], path, err);
+  only(s, ['of', 'kind', 'has', 'in', 'anchor', 'order', 'rank'], path, err);
   for (const k of Object.keys(SELECT)) if (!SELECT[k].includes(s[k])) err(`${path}.${k}`, `one of ${SELECT[k].join(', ')}`);
   const kinds = Array.isArray(s.kind) ? s.kind : [s.kind];
   if (s.kind !== undefined && !(kinds.length > 0 && kinds.every((k) => typeof k === 'string' && KIND.test(k)) && new Set(kinds).size === kinds.length)) err(`${path}.kind`, 'a kind, "namespace:name", or a list of different kinds');
   if (!(s.rank === 'last' || (isInt(s.rank) && s.rank > 0))) err(`${path}.rank`, 'a whole number from 1, or "last"');
+  // `has` (#8585): only things with a state field of this name, whatever their kind (a pour into what holds water).
+  if (s.has !== undefined && !(typeof s.has === 'string' && IDENT.test(s.has))) err(`${path}.has`, 'a state field name: lower case, digits and _');
 }
 
 // ---- The provisional hash ---------------------------------------------------------------------------------------

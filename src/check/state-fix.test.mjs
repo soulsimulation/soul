@@ -18,12 +18,12 @@ const entry = (path) => JSON.parse(readFileSync(join(kit, 'share/content/kinds',
 const CHECKERS = entry('games/checkers_table.json'), BLANK = entry('wood_carving/wooden_blank.json'), LINEN = entry('fibre/camp_linen.json');
 const FISH = entry('food/camp_fish.json'), GRILL = entry('food/camp_grill.json');
 const LANTERN = entry('lights/oil_lantern.json'), STATION = entry('lights/lantern_oil_station.json'), PIANO = entry('rest/piano.json');
-const CARDS = entry('games/card_table.json'), CADDY = entry('food/tea_caddy.json');
-const kinds = Object.fromEntries([CHECKERS, BLANK, LINEN, LANTERN, STATION, PIANO, FISH, GRILL, CARDS, CADDY].map((e) => [e.kind, e]));
+const CARDS = entry('games/card_table.json'), HAND = entry('games/table_hand.json'), CADDY = entry('food/tea_caddy.json');
+const kinds = Object.fromEntries([CHECKERS, BLANK, LINEN, LANTERN, STATION, PIANO, FISH, GRILL, CARDS, HAND, CADDY].map((e) => [e.kind, e]));
 
 /** R2's verdict on `form` of thing t1 (kind `e`, `fields`, `links`), with `more` other things in the copy. */
-const ask = (e, form, { fields = {}, links = {}, args, more = {}, me = {} } = {}) => {
-  const nodes = { me, t1: { kind: e.kind, fields, links }, ...Object.fromEntries(Object.entries(more).map(([id, k]) => [id, { kind: k.kind, fields: {}, links: {} }])) };
+const ask = (e, form, { fields = {}, links = {}, args, more = {}, me = {}, things = {} } = {}) => {
+  const nodes = { me, t1: { kind: e.kind, fields, links }, ...Object.fromEntries(Object.entries(more).map(([id, k]) => [id, { kind: k.kind, fields: {}, links: {} }])), ...things };
   return judge(r.rules_decide, { verb: form, this: 't1', form, ...(args ? { args } : {}) }, { kinds, state: { actor: 'me', nodes }, asker: { sees: [] }, seen: SEEN_HELD });
 };
 
@@ -94,7 +94,9 @@ test('two steps on a thing that is no game: a caddy\'s restore needs a reserve, 
 
 test('two steps through a role nobody holds: take_the_pile needs four cards played, play_card is the turn\'s, and deal gives the turn', () => {
   const fields = { phase: 'playing', pile: 1, cards: 51 };
-  const v = ask(CARDS, 'take_the_pile', { fields, links: { player: ['me'], turn: [], top: [], winner: [] } });
+  // soulsimulation/soulsimulation#8925: a player plays from the table hand it holds, so this one holds one with cards
+  const held = { me: { hands: { left: null, right: 'h1' } }, things: { h1: { kind: HAND.kind, fields: { cards: 5 }, links: {} } } };
+  const v = ask(CARDS, 'take_the_pile', { fields, links: { player: ['me'], turn: [], top: [], winner: [] }, ...held });
   assert.deepEqual([v.verdict, v.reason, v.detail.field], ['no', 'field_differs', 'pile']);
   // deal clears the pile, so four cards, not the three the pile lacks now
   assert.deepEqual(v.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal' } });
@@ -102,16 +104,16 @@ test('two steps through a role nobody holds: take_the_pile needs four cards play
   // another Soul holds the turn: theirs to play, as before, and no deal is named
   const theirs = ask(CARDS, 'take_the_pile', { fields, links: { player: ['me', 'other'], turn: ['other'], top: ['me'], winner: [] } });
   assert.deepEqual(theirs.fix, { from: 'forms', form: 'play_card', times: 3, by: 'turn' });
-  // a Soul that has left the table, with nobody at it: deal is a player's, the world refuses it to anyone else, and
-  // sit_in makes this Soul a player. Three steps (sit_in, deal, play_card), each read on what the one before leaves
-  // The daemon's copy holds no hands, so sit_in's free hand is not known here and does not refuse the chain: the world
-  // answers that with its own way out when sit_in is asked. Only the body's own data is left to the world so
+  // a Soul that has left the table, with nobody at it: deal is a player's, the world refuses it to anyone else.
+  // soulsimulation/soulsimulation#8925: a player plays from its own table hand. One that kept its hand sits back in
+  // (sit_back_in): three steps (sit_back_in, deal, play_card), each read on what the one before leaves. One with no
+  // hand would sit in and be dealt one, which the daemon's copy cannot see, so nothing is named: the world answers
+  // with its own way out.
   const nobody = { player: [], turn: [], top: [], winner: [] };
-  for (const me of [{}, { hands: { left: null, right: null } }]) {
-    const left = ask(CARDS, 'take_the_pile', { fields, links: nobody, me });
-    assert.deepEqual(left.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal (not yet: it has no player yet; first sit_in)' } });
-    assert.match(left.words, /; next: play_card, 4 times \(not yet: it has no turn yet; first deal \(not yet: it has no player yet; first sit_in\)\)$/);
-  }
+  const kept = ask(CARDS, 'take_the_pile', { fields, links: nobody, ...held });
+  assert.deepEqual(kept.fix, { from: 'forms', form: 'play_card', times: 4, first: { said: 'it has no turn yet', next: 'deal (not yet: it has no player yet; first sit_back_in)' } });
+  assert.match(kept.words, /; next: play_card, 4 times \(not yet: it has no turn yet; first deal \(not yet: it has no player yet; first sit_back_in\)\)$/);
+  for (const me of [{}, { hands: { left: null, right: null } }]) assert.equal(ask(CARDS, 'take_the_pile', { fields, links: nobody, me }).fix, null);
   // other Souls sit at the table and none holds the turn: dealing is theirs, not this Soul's, so it is not named
   const others = ask(CARDS, 'take_the_pile', { fields, links: { player: ['other'], turn: [], top: [], winner: [] } });
   assert.deepEqual([others.fix, others.final], [null, undefined]);
