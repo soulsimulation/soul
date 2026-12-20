@@ -277,3 +277,24 @@ test('soulsimulation#8995: a queue head\'s make-way with its until and place is 
   assert.equal(step.walk.target, deck, 'on the place\'s floor');
   for (const p of step.walk.points) assert.ok(Math.abs(p[2]) >= ASIDE_UM - 1, `clear of the line: ${p}`);
 });
+
+// soulsimulation#9020: a step aside kept while busy for a queue head's wait is let go when that head's order ends
+// (`souls:order-ended`, its field 1 the order the make-way's field 2 names), not kept until the old order's expiry.
+test('soulsimulation#9020: a kept wait for a queue head is let go, silently, when the head\'s order ends', () => {
+  const rows = new Map([[deck, { id: deck }], [adaBody, { id: adaBody, parent: deck, pos: [0, 0, 0] }], [boBody, { id: boBody, parent: deck, pos: [1_000_000, 465_000, 0] }]]);
+  const { keeper, sent, notes, ctx } = keeperOn(rows);
+  keeper.told(waitOn('o-1'), ctx(true));
+  keeper.told(waitOn('o-2'), ctx(true));
+  assert.deepEqual(keeper.held().kept, [`${adaBody}/o-1`, `${adaBody}/o-2`]);
+  keeper.ended('o-1');
+  keeper.ended(null);
+  keeper.ended('o-9');
+  assert.deepEqual(keeper.held().kept, [`${adaBody}/o-2`], 'only the ended order\'s wait is let go');
+  const before = notes.length;
+  keeper.idle(ctx(false));
+  assert.equal(sent.length, 1, 'the other wait, still kept, is stepped aside from');
+  assert.equal(notes.length, before + 1, 'the ended one says nothing');
+  // told again for the ended order (a late copy of the entry): its key is spent, so nothing is sent
+  keeper.told(waitOn('o-1'), ctx(false));
+  assert.equal(sent.length, 1, 'no step aside for an order that ended');
+});
