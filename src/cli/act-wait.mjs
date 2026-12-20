@@ -186,7 +186,9 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           // #5946: or why a raised place has no way up on foot.
           ...((phase === 'refused' || r?.receipt?.in_place === false) && r?.receipt?.why ? { why: r.receipt.why } : {}),
           // souls#6442: refused, and nothing this Soul can do changes it (`why` says who can)
-          ...(phase === 'refused' && r?.receipt?.stop === true ? { stop: true } : {}) };
+          ...(phase === 'refused' && r?.receipt?.stop === true ? { stop: true } : {}),
+          // soul#424: refused, where to stand to ask again, as the world's fact (field 9)
+          ...(phase === 'refused' && (r?.receipt?.stand ?? end.stand) ? { stand: r?.receipt?.stand ?? end.stand } : {}) };
       }
       if (message) {
         return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line, message: { id: message.id, text: String(message.text), at: message.at },
@@ -258,6 +260,46 @@ export async function putNear(ask, req, answer, { end = actEnd } = {}) {
   if (!again || typeof again !== 'object') return again;
   if (again.reason === 'out-of-reach') { delete again.try; delete again.receipt?.try; }
   return { ...again, ...rose, walked };
+}
+
+/** soul#424: the longest a rider waits here for its seat's stop before asking again: a command tool reads no answer
+ *  after two minutes (FOLLOW_LONGEST_MS's reason). Longer, the answer says when, and the Soul asks again itself. */
+export const STOP_WAIT_MOST_S = 90;
+
+/**
+ * soul#424 (soulsimulation/soulsimulation#8833): an act or a set-down waited for and refused with a place to stand as a
+ * fact (`stand`, the answer's field 9): the walk there, to its node with its point as the world gave it, then, when
+ * the world says to (`again`), the same act once more. A rider's place (`carried`) is no walk target: its seat
+ * carries it there, so it waits for that stop (`stop_in_s`, from the copy) and then asks again; never a walk. One
+ * retry per refusal: the second answer is returned as it is, with no place and no offer to follow. A walk that did not
+ * get there asks nothing again: the refusal stands, with how the walk ended. An answer with no place is returned
+ * unchanged (a world, or a kit, older than the field). With a `--key`, each step has its own (`stepKey`).
+ */
+export async function standThere(ask, req, answer, { end = actEnd, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
+  const s = answer?.stand;
+  if (answer?.phase !== 'refused' || !s || typeof s.on !== 'string' || !Array.isArray(s.at)) return answer;
+  // The second answer is the last: no place and no offer to follow again
+  const once = (a) => { delete a.stand; delete a.try; delete a.receipt?.try; delete a.receipt?.stand; return a; };
+  const again = async (more) => {
+    const second = await end(ask, await ask({ ...req, part: true, ...stepKey(req.key, 'stood') }, DAEMON_PATIENCE_MS), { ms: actWaitMs(req) });
+    return second && typeof second === 'object' ? { ...once(second), ...more } : second;
+  };
+  if (s.carried) {
+    const n = s.stop_in_s;
+    if (!s.again || typeof n !== 'number' || n > STOP_WAIT_MOST_S) {
+      return { ...answer, next: `your seat carries you to ${s.on}'s next stop${typeof n === 'number' ? `, in about ${n} s` : ''}: stay seated, then ask again there; don't walk` };
+    }
+    await sleep(n * 1000 + 1000);
+    return again({ waited: { for_s: n + 1, on: s.on } });
+  }
+  const walk = { op: 'act', acts: [s.on], params: { 1: s.at }, part: true, ...stepKey(req.key, 'stand') }, o = { ms: ACT_WAIT_LONGEST_MS, mail: false };
+  const first = await end(ask, await ask({ ...walk, rise: true }, DAEMON_PATIENCE_MS), o), went = await riseFirst(ask, walk, first, { ...o, end });
+  const rose = went?.rose ? { rose: went.rose } : {}, sequence = went === first || went?.rose ? { sequence: went?.sequence } : {};
+  const walked = { to: s.on, at: s.at, ...sequence };
+  if (went?.phase !== 'done') return { ...answer, ...rose, walked: { ...walked, arrived: false, ...(went?.reason ?? went?.code ? { reason: went.reason ?? went.code } : {}) } };
+  // Standing there is the whole step: the refusal stands, and the walk it asked for is made (no other walk offered)
+  if (!s.again) { const { try: _t, ...rest } = answer; return { ...rest, ...rose, walked: { ...walked, arrived: true } }; }
+  return again({ ...rose, walked });
 }
 
 /** What an agent does with an owner's message (the skill's "serve each open message in one call"). */
