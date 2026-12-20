@@ -8,7 +8,8 @@
 //                                     offered to those bodies on the open ground, or on a part to hold it where it stands
 //   carry accept|decline <offer id>   joins the crew, or declines; carry leave <crew id> lets go (always taken)
 //   carry grip <thing id> front|back|left|right|side <n> [--from <m>] [--out <m>]   walks to that end of a load (its
-//                                     grip's place, from its entry; a part that stands and is seated by crews (a
+//                                     grip's place, from its entry; a low, narrow part with joints (a beam): between
+//                                     its end grips, and seated, 0.45 m off its line, outside; a part that stands and is seated by crews (a
 //                                     frame, a bent): 0.35 m beyond the edge it is held by, along its wider
 //                                     side, where `part take` and `carry lift` both admit it), beside it along its
 //                                     own x (1.2 m), or to the n-th side carrier's place, beside a grip between its
