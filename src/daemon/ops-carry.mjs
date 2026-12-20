@@ -2,7 +2,7 @@
 
 import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
 import { metresFrom } from './reads.mjs';
-import { byName, carryIntents, crewOffered, crewsIn, GO_MOST_MS, isCrew, NEAR_WORDS, nextStep, offerNear, openCrewOffers, placer } from '../carry/carry.mjs';
+import { byName, carryIntents, crewOffered, crewsIn, GO_MOST_MS, isCrew, loadWait, NEAR_WORDS, nextStep, offerNear, openCrewOffers, placer } from '../carry/carry.mjs';
 import { nameIn } from '../together/members.mjs';
 import { busyIn, busyRefusal, crewLoad } from '../together/join.mjs';
 import { activitiesServed } from '../pair/pair.mjs';
@@ -23,6 +23,9 @@ export async function carry(req) {
   // The copy brought current first: each step reads where things are now (a daemon just started has no copy yet).
   let age = await ageAfter();
   for (const until = Date.now() + 10_000; !groundIn(rowsOf(copy)) && Date.now() < until;) { await new Promise((ok) => setTimeout(ok, 250)); age = await ageAfter(); }
+  // soulsimulation/soulsimulation#8997: a carry into a slot reads the load its crew holds; a copy that trails the take is waited for
+  // (a copy that still shows none after LOAD_SEEN_MS: the answer says so, `load_unseen`)
+  const unseen = await loadWait(req, async () => { age = await ageAfter(); return rowsOf(copy); });
   const rows = rowsOf(copy), all = [...rows.values()], kinds = heldKinds(), poses = posesOf(copy);
   const me = all.find((r) => r.soul === ME)?.id ?? null;
   const crews = crewsIn(rows), mine = mineIn(rows);
@@ -83,7 +86,9 @@ export async function carry(req) {
   const intents = carryIntents(req, { ns: NS, ground, kinds, me, placeOf: at, kindOf, parentOf, crewMiddle, crewEnds, crewSize, crewBodies, loose, seated, heldBy, served: activitiesServed(home, seat.world) });
   if (intents.code) return closing({ ok: false, code: intents.code, detail: intents.detail }, null, { age });
   // #5501: where `carry to` would step the crew clear first, from the copy, sending nothing (`clearNext`).
-  if (req.plan) return closing({ ok: true, via: intents.via ?? null, where: req.where, ...(req.slot !== undefined ? { slot: req.slot } : {}) }, null, { age });
+  // soulsimulation/soulsimulation#8997: for a grip, where it would stand now (`gripAgain`).
+  const spot = req.plan && req.do === 'grip' ? intents.find((i) => /:walk$/.test(i.verb))?.params?.[1] : null;
+  if (req.plan) return closing({ ok: true, via: intents.via ?? null, where: req.where, ...(req.slot !== undefined ? { slot: req.slot } : {}), ...(spot ? { to: spot.filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}) }, null, { age });
   // `--go <time>`: sent at the moment the crew's leader named, so every carrier sets off together. Carriers that set off
   // a second apart (each its own command, on a busy machine) drift past the world's 1 m stretch and the carry breaks off.
   let late = 0;
@@ -131,5 +136,5 @@ export async function carry(req) {
   const via = state.vias?.[req.crew] ?? null;
   if (via && req.do === 'to') { delete state.vias[req.crew]; save(); }
   const next = nextStep(req, { load: rows.get(req.load ?? req.part)?.name ?? null, goal, via });
-  return closing({ ok: true, sequence: sent.at(-1).sequence, sent, basis: sequenceOf(basis), ...(req.crew ? { crew: req.crew } : {}), ...(before ? { before } : {}), ...(walked ? { to: walked.params[1].filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}), ...(late > 50 ? { late_ms: late } : {}), ...(next ? { next } : {}), ...(intents.bay ? { bay: intents.bay } : {}), ...(intents.then ? { then: intents.then, via: intents.via, ...(intents.clear ? { clear: intents.clear } : {}) } : {}) }, null, { now: true });
+  return closing({ ok: true, sequence: sent.at(-1).sequence, sent, basis: sequenceOf(basis), ...(req.crew ? { crew: req.crew } : {}), ...unseen, ...(before ? { before } : {}), ...(walked ? { to: walked.params[1].filter((_, k) => k !== 1).map((v) => Math.round(v / 1000) / 1000) } : {}), ...(late > 50 ? { late_ms: late } : {}), ...(next ? { next } : {}), ...(intents.bay ? { bay: intents.bay } : {}), ...(intents.then ? { then: intents.then, via: intents.via, ...(intents.clear ? { clear: intents.clear } : {}) } : {}) }, null, { now: true });
 }
