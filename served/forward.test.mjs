@@ -27,13 +27,14 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { request } from '../src/daemon/client.mjs';
 import { processes } from '../src/home/daemons.mjs';
-import { runtimeOf, soulsWithTokens } from '../src/home/home.mjs';
+import { atSocket, runtimeOf, soulsWithTokens } from '../src/home/home.mjs';
 import { CHECK_EVERY_MS as DEFAULT_CHECK_MS, CHECK_TICK_MS as DEFAULT_TICK_MS } from '../src/upgrade/served.mjs';
 import { build } from './build.mjs';
 
@@ -265,12 +266,27 @@ async function listen(h, soul, line) {
  */
 async function deliver(h, label) {
   const n = h.rings = (h.rings ?? 0) + 1, name = `test:ring${n}`, from = lines(h.listener).length;
-  const ask = (req) => request(runtimeOf(h.home, h.listenerSoul).socket, req, 3000);
+  // soulsimulation/soulsimulation#8757: each answer is waited for, not held to this runner's 3 s (a Windows runner under
+  // load missed it with the daemon's own work under 222 ms); how fast the daemon answers these two, against an idle
+  // process beside it, is src/daemon/answer.test.mjs.
+  const ask = (req) => answered(runtimeOf(h.home, h.listenerSoul).socket, req);
   assert.equal((await ask({ op: 'wake', do: 'add', rule: { when: { event: name }, why: `The bell rang (${n})` } }))?.ok, true);
   assert.ok((await ask({ op: 'event', event: { name } }))?.fired > 0, `${label}: the wake fired`);
   await waitFor(() => lines(h.listener).slice(from).some((l) => l.kind === 'wake' && /The bell rang \(\d+\)/.test(JSON.stringify(l)) && JSON.stringify(l).includes(`(${n})`)), 20_000, `${label}: the wake through the listener`)
     .catch((e) => { throw new Error(`${e.message}: ${h.listener.stdout.slice(-1500)}${h.listener.stderr}`); });
   assert.ok((await statusOf(h, h.listenerSoul))?.listener?.streams > 0, `${label}: the listener is attached to the new process`);
+}
+
+/** One request and its answer, however long it takes: the answer, or the socket's end, is the state waited on. */
+function answered(socket, req) {
+  return new Promise((ok, fail) => {
+    const c = atSocket(socket, (path) => createConnection(path));
+    let buf = '';
+    c.on('connect', () => c.write(JSON.stringify(req) + '\n'));
+    c.on('data', (d) => { buf += d; const k = buf.indexOf('\n'); if (k >= 0) { c.end(); ok(JSON.parse(buf.slice(0, k))); } });
+    c.on('error', fail);
+    c.on('close', () => fail(new Error(`no answer to ${req.op}: the socket closed`)));
+  });
 }
 
 /** Serves `version` and waits, with no command typed, for every Soul's process and the listener to be on it. */
