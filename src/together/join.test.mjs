@@ -781,6 +781,40 @@ for (const [kind, role, word] of [['games/card_table.json', 'player', 'card tabl
   });
 }
 
+// soulsimulation/soulsimulation#8853: the world now holds a sit whose way a still body is in, at most 60 s, and says
+// so on the sit (`waits`, the world's words) where it refused it at once before. While another place is free the join
+// takes it now, as on the refusal (#5795), never standing 60 s beside free seats; the one place left, it waits there
+// and says for whom. The plain refusal is as before.
+test('soulsimulation#8853: a join passes over a place whose sit waits on a still body; the only place, it waits and says so', async () => {
+  const entry = entryAt('games/card_table.json'), table = id(81), { rows, ctx } = thingAt(entry, table), places = rolesOf(entry).find((r) => r.role === 'player').slots;
+  const words = (at) => `${at}: Bo stands in the way and is told so; your sit waits, at most 60 s, and starts by itself once the way is clear`;
+  const tried = [], waitsAsked = [], receipts = [];
+  // `held(at)`: the sit at `at` is held; `after`: how the held sit ends once waited on (`receipt <sequence> --wait`)
+  const join = (held, after = { ok: true, phase: 'done' }, req = {}) => joinSteps(async (r) => { const p = joinPlan(rows, r, { ...ctx(), skip: r.skip }); return p.code ? p : { ok: true, ...p }; },
+    { activity: table, ...req }, async (r, o = {}) => {
+      if (r.op === 'receipt') { receipts.push(r.sequence); return after; }
+      const at = String(r.acts[1]).split('=')[1];
+      tried.push(at); waitsAsked.push(o.waits === true);
+      return held(at) && o.waits ? { ok: true, sent: true, sequence: 40 + tried.length, phase: 'running', stillRunning: true, waits: words(at) } : { ok: true, phase: 'done' };
+    });
+  const sat = await join((at) => at === places[0]);
+  assert.deepEqual([sat.ok, sat.role, tried, receipts], [true, 'player', places.slice(0, 2), []], JSON.stringify(sat));
+  assert.deepEqual(sat.passed_over, [{ seat: places[0], code: 'place-way-waits', detail: words(places[0]) }]);
+  assert.deepEqual(waitsAsked, [true, true], 'each enter form is sent asking to hear of a wait');
+  // every place held: each tried once, then it waits on the last one tried, and says for whom
+  tried.length = 0;
+  const waited = await join(() => true);
+  assert.deepEqual([waited.ok, waited.role, tried.length, receipts], [true, 'player', places.length, [40 + places.length]], JSON.stringify(waited));
+  assert.deepEqual(waited.waited, { seat: places.at(-1), detail: words(places.at(-1)) });
+  assert.equal(waited.passed_over.length, places.length - 1);
+  // the wait ends at its bound refused `place-way-taken`: the refusal of before, with the wait named
+  tried.length = 0; receipts.length = 0;
+  const refused = await join(() => true, { ok: false, phase: 'refused', code: 'place-way-taken', detail: 'Bo stands in the way' });
+  assert.deepEqual([refused.ok, refused.joined, refused.code], [false, false, 'place-way-taken'], JSON.stringify(refused));
+  assert.equal(refused.waited.seat, places.at(-1));
+  assert.match(refused.note, /is taken: `wait` until that clears/);
+});
+
 test('soulsimulation#8796: a holder the copy does not name is said so in the places line, never by a bare id', () => {
   const FLOOR = entryAt('together/dance_floor.json'), table = id(81), far = `99${'ab'.repeat(15)}-0`, { rows, ctx } = thingAt(FLOOR, table, { linked: { 'eden:dj': [far] } });
   const said = placesText(openPlaces(rows, rows.get(table), ctx()), table);

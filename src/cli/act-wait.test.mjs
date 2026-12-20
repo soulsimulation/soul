@@ -309,3 +309,20 @@ test('soulsimulation#8826: seated, a set-down --wait past the reach rises for it
   assert.deepEqual(w.sent, ['set-down', 'eden:rise']);
   assert.deepEqual([out.ok, out.code, out.rose, out.walked], [false, 'out-of-reach', undefined, { to: 'ab-7', arrived: false, reason: 'boarding-frame-away' }]);
 });
+
+// soulsimulation/soulsimulation#8853: a sit the world holds while a body stands still in its way (its receipt's
+// `way_waits`, the world's words) answers at once for `join` (`waits`), running, so another free seat is tried now; any
+// other wait goes on to the act's end as before.
+test('soulsimulation#8853: a sit held by a still body answers at once with the world\'s words only when asked', async () => {
+  const words = 'audience: Bo stands in the way and is told so; your sit waits, at most 60 s, and starts by itself once the way is clear';
+  let reads = 0;
+  const ask = async (r) => (r.op === 'act-end-line' ? { ok: true, sequence: 9 }
+    : (reads++, { ok: true, receipt: { sequence: 9, answers: [{ answer: 'accepted' }, ...(reads > 3 && !r.quiet ? [{ answer: 'receipt' }] : [])], ...(reads > 1 ? { way_waits: words } : {}) }, ...(r.quiet ? { mail: [], listener: false } : {}) }));
+  const held = await actEnd(ask, { ok: true, sent: true, sequence: 9 }, { waits: true, mail: false, sleep: async () => {} });
+  assert.deepEqual([held.ok, held.stillRunning, held.phase, held.waits, held.sequence], [true, true, 'running', words, 9], JSON.stringify(held));
+  assert.match(held.detail, /^held: audience: Bo stands in the way/);
+  reads = 0;
+  let t = Date.now();
+  const plain = await actEnd(ask, { ok: true, sent: true, sequence: 9 }, { mail: false, line: false, ms: 1000, now: () => t, sleep: async (ms) => { t += ms; } });
+  assert.equal(plain.waits, undefined, JSON.stringify(plain));
+});
