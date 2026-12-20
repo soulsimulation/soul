@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { APART, BESIDE, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
+import { APART, BESIDE, HOLD_OUT, HOLD_WIDE, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
 import { newCrew, nextOf } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
@@ -176,11 +176,16 @@ test('souls#7000: left or right --out stands a frame\'s holder beside it and tha
     const outside = z + Math.sign(z) * 500_000;
     near(walk('left', '0.5'), [mid[0] - BESIDE, 0, outside], `left, outside the frame at ${z / 1000} mm`);
     near(walk('right', '0.5'), [mid[0] + BESIDE, 0, outside], `right, outside the frame at ${z / 1000} mm`);
-    near(walk('right'), [mid[0] + BESIDE, 0, mid[1]], 'without --out: on its line, as before');
+    // soulsimulation/soulsimulation#8997: with no word more, a frame seated in its bay is held wide of it and outside
+    // (as --from 1.6 --out 0.5): a beam's end passes 0.17 m from a holder 1.2 m along its line
+    near(walk('right'), [mid[0] + HOLD_WIDE, 0, z + Math.sign(z) * HOLD_OUT], 'no word more: wide and outside');
+    near(walk('left'), [mid[0] - HOLD_WIDE, 0, z + Math.sign(z) * HOLD_OUT], 'its left the same');
+    near(carryIntents({ do: 'grip', thing: id(4), end: 'right', from: '1.2' }, c)[0].params[1], [mid[0] + BESIDE, 0, mid[1]], '--from alone: on its line, as before');
+    assert.ok(Math.hypot(HOLD_WIDE - 572_000, 500_000 + 1_448_000 - 1_371_500) - 25_500 >= 280_000, 'a body\'s room from a seated beam\'s end');
   }
   // A frame in a stand (unseated from a bay, still in something): off its line away from the stand's middle
   const seated = { ...ctx, parentOf: (n) => rows.get(n)?.parent ?? null };
-  const on = carryIntents({ do: 'grip', thing: id(4), end: 'left' }, seated)[0].params[1], off = carryIntents({ do: 'grip', thing: id(4), end: 'left', out: '0.5' }, seated)[0].params[1];
+  const on = carryIntents({ do: 'grip', thing: id(4), end: 'left', from: '1.2' }, seated)[0].params[1], off = carryIntents({ do: 'grip', thing: id(4), end: 'left', out: '0.5' }, seated)[0].params[1];
   near(off, [on[0], 0, on[2] - 500_000], 'the frame stands 0.15 m south of its stand\'s middle: its holder 0.5 m further south');
   assert.equal(carryIntents({ do: 'grip', thing: id(4), end: 'left', n: '1', out: '0.5' }, seated).code, 'carry-usage', 'a side carrier\'s place is not moved');
   assert.deepEqual(requestOf(['carry', 'grip', id(4), 'right', '--out', '0.5']).req, { op: 'carry', do: 'grip', thing: id(4), end: 'right', out: '0.5' });

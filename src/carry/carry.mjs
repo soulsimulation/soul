@@ -747,8 +747,15 @@ function intentsOf(req, ctx) {
       // is taken from MOUTH off its line, outside what it is seated in: on its line they would stand where it is seated.
       const seatedIn = out === null && from === null && load?.inside && ['front', 'back'].includes(req.end) ? ctx.parentOf?.(req.thing) : null;
       const inAt = seatedIn && seatedIn !== ground && !isCrew(kindOf(seatedIn)) ? placeOf(seatedIn) : null;
-      const away = bayAt ? { by: out * M, from: [bayAt.pos[0], bayAt.pos[2]] } : inAt ? { by: MOUTH, from: [inAt.pos[0], inAt.pos[2]] } : null;
-      const spot = gripSpot(at, load, req.end, from === null ? null : from * M, away, floor);
+      // A part with joints that stands seated in something (a frame in its bay) is held from HOLD_WIDE along its own x and
+      // HOLD_OUT off its line, outside: clear of the parts that join it and of their carriers (a beam's end passes
+      // 0.17 m from a holder BESIDE it on its line).
+      const long = load ? turn(at.rot ?? [ONE, 0, 0, 0], load.long) : null, stands = long && 2 * Math.hypot(long[0], long[2]) < load.halfLength;
+      const heldIn = out === null && from === null && stands && load.joins && ['left', 'right'].includes(req.end) ? ctx.parentOf?.(req.thing) : null;
+      const holdAt = heldIn && heldIn !== ground && !isCrew(kindOf(heldIn)) ? placeOf(heldIn) : null;
+      const away = bayAt ? { by: out * M, from: [bayAt.pos[0], bayAt.pos[2]] } : inAt ? { by: MOUTH, from: [inAt.pos[0], inAt.pos[2]] }
+        : holdAt ? { by: HOLD_OUT, from: [holdAt.pos[0], holdAt.pos[2]] } : null;
+      const spot = gripSpot(at, load, req.end, from !== null ? from * M : holdAt ? HOLD_WIDE : null, away, floor);
       // A side stands at a grip between the ends: a load with fewer such grips takes fewer (sim's carry-crew-too-large).
       const inner = load?.inner?.length ?? 0;
       if (!spot) return no('carry-grip-unknown', `${req.thing} has ${inner} grip${inner === 1 ? '' : 's'} between its ends, so no ${req.end.replace('side', 'side ')}: a crew of ${2 + inner} at most carries it`);
@@ -908,6 +915,11 @@ export async function loadSeen(crew, read, { ms = LOAD_SEEN_MS, every = 150, now
     await sleep(every);
   }
 }
+
+/** Where a Soul stands to hold a part with joints that stands seated in something, by default, µm
+ *  (soulsimulation/soulsimulation#8997): HOLD_WIDE from its middle along its own x and HOLD_OUT off its line, outside
+ *  what it is seated in (`carry grip <frame> left|right`, as `--from 1.6 --out 0.5`). */
+export const HOLD_WIDE = 1_600_000, HOLD_OUT = 500_000;
 
 /** How many more times `carry grip` walks to a thing's side when the thing has moved since, and how far its place
  *  must have moved for that, m. */
