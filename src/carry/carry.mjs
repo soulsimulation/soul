@@ -140,6 +140,24 @@ export const APART = 560_000;
 export const MOUTH = 450_000;
 
 /**
+ * Where a load's crew stands, as its entry says it (soulsimulation/soulsimulation#9006, the entry's `crew`, beside its
+ * meaning), µm: `carry`, its two carriers' places in its own frame (the back's, then the front's); `hold`, its two
+ * holders' while it stands seated (the left's, then the right's); `putOff`, how far outside the line of a place it goes
+ * into its crew stops to put it in, across that line. Each null where the entry does not say it, or says it in a shape
+ * the world refuses (`replica::kinds::crew`): an older world's entries have no `crew`, and its default stands
+ * (END_IN, MOUTH, HOLD_WIDE and HOLD_OUT).
+ */
+export function crewOf(entry) {
+  const c = entry?.crew, pair = (v) => {
+    const ok = Array.isArray(v) && v.length === 2 && v.every((p) => Array.isArray(p) && p.length === 3 && p.every(Number.isSafeInteger));
+    return ok && v[0].some((x, k) => x !== v[1][k]) ? v.map((p) => p.map((x) => x * 1000)) : null;
+  };
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return { carry: null, hold: null, putOff: null };
+  const off = c.put_off_mm;
+  return { carry: pair(c.carry_mm), hold: pair(c.hold_mm), putOff: Number.isSafeInteger(off) && off > 0 ? off * 1000 : null };
+}
+
+/**
  * A load as `sim::activity::carry::Load::of` reads its entry: its long axis (the side it is carried along), its middle
  * above its origin, and where its back and front carriers stand along that axis from its middle (µm, `reach` beyond its
  * outermost grips, each end by itself). The side it is carried along (#8885): for a load its entry states
@@ -178,10 +196,13 @@ export function loadOf(entry) {
   const reach = [end(half + along[0]), end(half - along.at(-1))];
   // where its two carriers stand by default when it is a part crews seat that a body can stand over as it lies (low,
   // and no wider than STRADDLE: a beam, never a frame, which is taken from off its ends, E202)
-  // (soulsimulation/soulsimulation#8997): between its end grips, END_IN inside each, when that leaves them two bodies' room
+  // (soulsimulation/soulsimulation#8997): between its end grips, END_IN inside each, when that leaves them two bodies' room;
+  // where its entry says its carriers stand (soulsimulation/soulsimulation#9006, `crew.carry_mm`), there
+  const crew = crewOf(entry), said = crew.carry && crew.carry.map((p) => p[axis] - middle * 1000);
   const within = [along[0] + END_IN, along.at(-1) - END_IN];
-  const inside = joins && low && 2 * halfWidth <= STRADDLE && within[1] - within[0] >= 2 * APART ? within : null;
-  return { axis, long, halfLength: half, halfWidth, wide, hold, joins, inner, middle: [0, b[1] * 500, 0], reach, places: [along[0] - reach[0], along.at(-1) + reach[1]], inside, carried: carriedOf(b, axis, grips[0].at, grips.at(-1).at) };
+  const inside = said && said[1] !== said[0] ? said
+    : joins && low && 2 * halfWidth <= STRADDLE && within[1] - within[0] >= 2 * APART ? within : null;
+  return { axis, long, halfLength: half, halfWidth, wide, hold, joins, inner, middle: [0, b[1] * 500, 0], reach, places: [along[0] - reach[0], along.at(-1) + reach[1]], inside, crew, carried: carriedOf(b, axis, grips[0].at, grips.at(-1).at) };
 }
 
 /** sim::activity::carry::Load::carried_at for a load lifted as its entry lies (E210, E103 D4): its carry's node above
@@ -757,9 +778,11 @@ function intentsOf(req, ctx) {
       const inAt = load?.inside && ['front', 'back'].includes(req.end) ? seatAt : null;
       const long = load ? turn(at.rot ?? [ONE, 0, 0, 0], load.long) : null, stands = long && 2 * Math.hypot(long[0], long[2]) < load.halfLength;
       const holdAt = stands && load.joins && ['left', 'right'].includes(req.end) ? seatAt : null;
-      const away = bayAt ? { by: out * M, from: [bayAt.pos[0], bayAt.pos[2]] } : inAt ? { by: MOUTH, from: [inAt.pos[0], inAt.pos[2]] }
-        : holdAt ? { by: HOLD_OUT, from: [holdAt.pos[0], holdAt.pos[2]] } : null;
-      const spot = gripSpot(at, load, req.end, from !== null ? from * M : holdAt ? HOLD_WIDE : null, away, floor);
+      // soulsimulation/soulsimulation#9006: each measure as the part's entry says it (`crew`), else its default
+      const said = load?.crew, held = said?.hold?.[req.end === 'left' ? 0 : 1];
+      const away = bayAt ? { by: out * M, from: [bayAt.pos[0], bayAt.pos[2]] } : inAt ? { by: said?.putOff ?? MOUTH, from: [inAt.pos[0], inAt.pos[2]] }
+        : holdAt ? { by: held ? Math.abs(held[2]) : HOLD_OUT, from: [holdAt.pos[0], holdAt.pos[2]] } : null;
+      const spot = gripSpot(at, load, req.end, from !== null ? from * M : holdAt ? (held ? Math.abs(held[0]) : HOLD_WIDE) : null, away, floor);
       // A side stands at a grip between the ends: a load with fewer such grips takes fewer (sim's carry-crew-too-large).
       const inner = load?.inner?.length ?? 0;
       if (!spot) return no('carry-grip-unknown', `${req.thing} has ${inner} grip${inner === 1 ? '' : 's'} between its ends, so no ${req.end.replace('side', 'side ')}: a crew of ${2 + inner} at most carries it`);
@@ -998,13 +1021,22 @@ export const END_SPARE = 300_000;
 function heldExtent(ctx, crew) {
   const { kinds, kindOf, placeOf } = ctx, id = ctx.heldBy?.(crew), b = id && kinds[kindOf(id)]?.geometry?.bounds_mm, hp = id && placeOf(id);
   if (!Array.isArray(b) || b.length !== 3 || !hp) return null;
-  const hb = b.map((v) => v * 500);
-  const corners = [-1, 1].flatMap((a) => [-1, 1].flatMap((c) => [-1, 1].map((e) => turn(hp.rot ?? [ONE, 0, 0, 0], [a * hb[0], c * hb[1], e * hb[2]]))));
+  const hb = b.map((v) => v * 500), rot = hp.rot ?? [ONE, 0, 0, 0], load = loadOf(kinds[kindOf(id)]);
+  const corners = [-1, 1].flatMap((a) => [-1, 1].flatMap((c) => [-1, 1].map((e) => turn(rot, [a * hb[0], c * hb[1], e * hb[2]]))));
   const ext = [0, 1, 2].map((k) => Math.max(...corners.map((v) => Math.abs(v[k]))));
   // held standing (taller than it is long on the plan), it is lifted by its foot; else carried by its grips (E210)
-  const mid = loadOf(kinds[kindOf(id)])?.carried ?? HEIGHT;
+  const mid = load?.carried ?? HEIGHT;
   const band = ext[1] > Math.max(ext[0], ext[2]) ? [STAND_LIFT, STAND_LIFT + 2 * ext[1]] : [mid - ext[1], mid + ext[1]];
-  return { id, ext, band, long: Math.max(ext[0], ext[2]), across: Math.min(ext[0], ext[2]) };
+  // its half length and half width on the plan in its own frame, as it goes in lined up on the slot's axis
+  // (soulsimulation/soulsimulation#9006): along its long axis lying, else its wider side; read on the world's axes, a
+  // load turned off them read wider, and in a bay not square to them two carriers could work out different stops
+  const unit = (v) => { const f = Math.hypot(v[0], v[2]); return f ? [v[0] / f, v[2] / f] : null; };
+  const lv = load && turn(rot, load.long), lies = lv && 2 * Math.hypot(lv[0], lv[2]) >= load.halfLength;
+  const d = lv && (lies ? unit(lv) : unit(turn(rot, load.wide === 0 ? [M, 0, 0] : [0, 0, M])));
+  if (!d) return { id, ext, band, long: Math.max(ext[0], ext[2]), across: Math.min(ext[0], ext[2]) };
+  const on = (u) => Math.max(...corners.map((v) => Math.abs(v[0] * u[0] + v[2] * u[1])));
+  const [l, w] = [on(d), on([-d[1], d[0]])];
+  return { id, ext, band, long: Math.max(l, w), across: Math.min(l, w) };
 }
 
 /**
@@ -1025,9 +1057,11 @@ function mouthOf(ctx, req, bay, s, u, mid) {
   const rot = bay.rot ?? [ONE, 0, 0, 0], half = Math.abs(dot(a, flat(turn(rot, [M, 0, 0])))) * b[0] * 500 + Math.abs(dot(a, flat(turn(rot, [0, 0, M])))) * b[2] * 500;
   const held = heldExtent(ctx, req.crew), ends = ctx.crewEnds?.(req.crew);
   // soulsimulation/soulsimulation#8997: ends that stand within the load's length stand on its line beside its place, so
-  // the stop is MOUTH off the slot's line at least: a body's room, or the put is refused `site.occupied`.
+  // the stop is MOUTH off the slot's line at least: a body's room, or the put is refused `site.occupied`. Where the load's
+  // entry says how far (soulsimulation/soulsimulation#9006, `crew.put_off_mm`), that far.
   const within = held && ends && Math.hypot(ends.at[0][0] - ends.at[1][0], ends.at[0][1] - ends.at[1][1]) / 2 < held.long;
-  const out = Math.sign(o) * Math.max(half + (held?.across ?? 0) + MOUTH_CLEAR - Math.abs(o), within ? MOUTH : 0);
+  const off = within ? loadOf(ctx.kinds[ctx.kindOf(held.id)])?.crew.putOff ?? MOUTH : 0;
+  const out = Math.sign(o) * Math.max(half + (held?.across ?? 0) + MOUTH_CLEAR - Math.abs(o), off);
   return [s.point[0] + a[0] * out, s.point[1] + a[1] * out];
 }
 
