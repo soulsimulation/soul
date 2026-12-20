@@ -258,3 +258,22 @@ test('soulsimulation#8941: with no place and no thing position, a kept wait step
   keeper.idle(ctx(false, at));
   assert.equal(sent.length, 1, 'not moved: one step aside');
 });
+
+// soulsimulation#8995: a queue's head waiting at its line's head on a body standing still in its way tells it by the same
+// event, now with 5 (its order's expiry) and 6 (the seat's place): the body steps off the line to that place. Without
+// them (the head's old form, fields 1 to 4) it read as the ladder's and stayed, though nobody clears that way.
+test('soulsimulation#8995: a queue head\'s make-way with its until and place is stepped aside from, off the line to the place', () => {
+  const pos = { [adaBody]: [0, 0, 0], [boBody]: [1_000_000, 0, 0], [table]: [5_000_000, 0, 3_000_000] };
+  const opts = { me: boBody, done: new Set(), busy: false, at: (id) => pos[id] ?? null, row: (id) => (pos[id] && id !== table ? { parent: deck, pos: pos[id] } : null), nameOf: (id) => (id === adaBody ? 'Ada' : id) };
+  const old = makeWayStep(makeWayOf(told({ 1: adaBody, 2: 'o-1', 3: boBody, 4: table }), [bo, boBody]), opts);
+  assert.equal(old.walk, null, 'the old form: no step aside');
+  const m = makeWayOf(told({ 1: adaBody, 2: 'o-1', 3: boBody, 4: table, 5: 180_000_000, 6: placeHex([2_000_000, 0, 0]) }), [bo, boBody]);
+  assert.equal(m.until, 180_000_000);
+  assert.deepEqual(m.place, { on: deck, at: [2_000_000, 0, 0] });
+  const step = makeWayStep(m, opts);
+  assert.ok(step.walk, 'it steps aside');
+  assert.equal(step.note.what, 'stepped-aside');
+  // off the line from the waiter to the place (along x here), not to the thing's middle
+  assert.equal(step.walk.target, deck, 'on the place\'s floor');
+  for (const p of step.walk.points) assert.ok(Math.abs(p[2]) >= ASIDE_UM - 1, `clear of the line: ${p}`);
+});

@@ -2,7 +2,9 @@
 // and asked again each tick. The one who waits gets one note on its sit (`souls:place-way-waits`, field 8 its words:
 // who stands in the way, "at most 60 s"); the body in the way gets one `souls:make-way` entry, written on the waiter's
 // node (1 the one who waits, 2 its intent, 3 the still body, 4 the thing, 5 until, and from soulsimulation#8941 6 the
-// place the waiter's line runs to). The stalled-walk ladder writes the same event with fields 1 to 3. This reads both:
+// place the waiter's line runs to). A queue's head waiting on a body still in its way writes the same, from
+// soulsimulation#8995 with 5 its order's expiry and 6 its place (before, fields 1 to 4, read as the ladder's form
+// below). The stalled-walk ladder writes the same event with fields 1 to 3. This reads both:
 // `join` passes a waiting seat over while another is free, and a Soul told it stands in the way steps aside once.
 import { decode } from '../brief/copy.mjs';
 import { textOf } from '../daemon/stuck.mjs';
