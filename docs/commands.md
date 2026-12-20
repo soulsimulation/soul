@@ -30,6 +30,12 @@ How to read a row:
 of one Soul's also carries `who` (its name); one that named none also carries `soul` (its id), and its `who` says it went
 to the home's default and how to name another.
 
+**In an away turn** (one the Soul takes while its owner is not there) what is the owner's is refused and changes nothing:
+Away and automation settings, the owner's rules, reflexes and wishes, Souls and logins, `quit`, `upgrade`, what is sent
+to the developers, and the creator's client. The code ends in `owner-only`; `src/away/owner.mjs` and the commands
+themselves say which forms, and `src/away/owner.test.mjs` lists every one. A wake handed after others were dropped, as at
+most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
+
 **The wait fields**, on a row that says so (an act waited for to its end, `cli/act-wait.mjs`): `phase`, `reason`,
 `receipt`, `holding`, `held`, `away_m`, `held_off_by`, `from_afar`, `sat_in`, `aboard`, `in_place`, `why`,
 `stillRunning`, `arrived`, `message`, `ends_by`.
@@ -51,7 +57,7 @@ to the home's default and how to name another.
 | `browse` | `browse [<id>] [--kind <k>] [--all] [--cursor <n>] [--fresh]` | `world`, `in`, `up`, `total`, `from`, `kinds`, `rows`, `kind`, `next`, `then`, `note` | none | 0.1.0 |
 | `calendar` | `calendar` \| `calendar add "<title>" --place <id> --in <minutes> --for <minutes> ["<description>"]` \| `calendar interest\|not-coming <id>` | `items`, `blank`, `calendarNote`, `board`, `then`, `item` | help time | 0.1.0 |
 | `can` | `can <act> [<arg id>...]` | `can`, `reason`, `current`, `aboard` | help acts | 0.1.0 |
-| `carry` | `carry open\|offer\|accept\|decline\|grip\|lift\|to\|turn\|set-down\|leave\|list ...` | `basis`, `crew`, `crews`, `before`, `to`, `late_ms`, `next`, `bay`, `then`, `via`, `clear`, `retried`, `moved`, `from`, `load`, `goal`; the wait fields | help carry | 0.1.0 |
+| `carry` | `carry open\|offer\|accept\|decline\|grip\|lift\|to\|turn\|set-down\|leave\|list ...` | `basis`, `crew`, `crews`, `before`, `to`, `late_ms`, `next`, `bay`, `then`, `via`, `clear`, `retried`, `moved`, `load_unseen`, `from`, `load`, `goal`; the wait fields | help carry | 0.1.0 |
 | `cast` | `cast [--json]` \| `cast up <cast.json\|picnic\|workshop> [--world <url>] [--owner <person>]` | `home`, `souls`, `more`, `paused`, `budget`, `listener`, `step`, `world`, `link`, `waiting`, `notes`, `ms`, `say` | help director | 0.1.0 |
 | `catalog` | `catalog [--cursor <n>] [--fresh]` | `kinds`, `total`, `from`, `next`, `nodes`, `entries` | help find | 0.1.0 |
 | `consolidate` | `consolidate [--force]` | `soul`, `skipped`, `consolidated`, `clipped`, `lines`, `notesMerged`, `proposed`, `calls`, `tokens`, `usd` | none | 0.1.0 |
@@ -84,7 +90,7 @@ to the home's default and how to name another.
 | `listening` | `listening [yes\|no]` | `soul`, `answer`, `offer`, `next` | help awake | 0.1.0 |
 | `login` | `login [--as <alias>] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
-| `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `room`, `place`, `seat`, `doing`, `holding`, `in`, `to_join`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `memory`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
+| `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `room`, `place`, `seat`, `doing`, `holding`, `in`, `to_join`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `memory`, `behind`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
 | `map` | `map [--out <f.jpg>]` | as `view` | help pictures | 0.1.0 |
 | `mcp` | `mcp` | nothing: serves the tool server (MCP) on stdio, one process for the chat: `soul_act`, `soul_find`, `soul_look`, `soul_next`, `soul_say`, `soul_plan`, `soul_help`, and `soul` for any other command by its words; each sends the request its command sends | none | 0.1.0 |
 | `memory` | `memory <words...>` | `soul`, `query`, `matches`, `more` | help memory | 0.1.0 |
@@ -114,10 +120,10 @@ to the home's default and how to name another.
 | `retire` | `retire <name\|id> [--as <alias>]` \| `retire wait` | `retire`, `soul`, `page`, `next`, `retired`, `here`, `why` | help account | 0.1.0 |
 | `revoke` | `revoke <name\|id> [--as <alias>]` | `revoked`, `soul`, `account`, `here`, `next` | help account | 0.1.0 |
 | `say` | `say "<words>"` \| `say --shout "<words>"` \| `say --to <name\|id> [--gesture <g>] "<words>"` \| `say --gesture <g> "<words>"` [`--key <k>`] | `verb`, `basis`, `to`, `gesture` | help talk | 0.1.0 |
-| `rule` | `rule [list]` \| `rule add "<when>" act <act>...\|'<step>'... [--name <name>] [--tell-end] [--refused skip\|stop\|wake]\|wake "<why>" [--every <n>m] [--until <time>] [--missed drop\|tell\|late <n>m]` \| `rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes` \| `rule try "<event>" wake "<why>"` \| `rule remove <id\|name>` (an entry says who made it, `by`; in an away turn only the Soul's own can be removed, else `schedule-owner-only`) | `soul`, `rules`, `bad`, `added`, `then`, `removed`, `tried`, `missed`, `skipped`, `discarded`, `queued`, `held`, `budget`, `reflexes`, `running`, `say` (an added entry the running client is too old to read: `running` is `older-client`, `then` what to do; `schedule` and `routine` alike) | help time | 0.5.1 |
+| `rule` | `rule [list]` \| `rule add "<when>" act <act>...\|'<step>'... [--name <name>] [--tell-end] [--refused skip\|stop\|wake]\|wake "<why>" [--every <n>m] [--until <time>] [--missed drop\|tell\|late <n>m]` \| `rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes` \| `rule try "<event>" wake "<why>"` \| `rule remove <id\|name>` (each says who made it, `by`, `null` for a wake rule made before rules kept it; in an away turn only the Soul's own can be removed, else `schedule-owner-only`, `wake-owner-only` or, for an accept, `reflex-owner-only`) | `soul`, `rules`, `bad`, `added`, `then`, `removed`, `tried`, `missed`, `skipped`, `discarded`, `queued`, `held`, `budget`, `reflexes`, `running`, `say` (an added entry the running client is too old to read: `running` is `older-client`, `then` what to do; `schedule` and `routine` alike) | help time | 0.5.1 |
 | `routine` | `routine add <name> "<when>"\|--item <calendar id> '<step>'... [--tell-end]` \| `routine [list]` \| `routine remove <name>` | `soul`, `file`, `routines`, `missed`, `bad`, `added`, `then`, `running`, `say`, `removed`, `moved` | none | 0.5.1 |
 | `schedule` | `schedule add "<when>" <act>...\|wake "<why>" [--until <time>] [--missed drop\|tell\|late <n>m]` \| `schedule [list]` \| `schedule remove <id>` | `soul`, `file`, `entries`, `bad`, `added`, `then`, `running`, `say`, `removed`, `moved` | none | 0.1.0 |
-| `set-down` | `set-down <held id> [here\|next_to] [<anchor id>]` | `verb`, `basis` | help acts | 0.1.0 |
+| `set-down` | `set-down <held id> [here\|next_to] [<anchor id>] [--wait] [--key <k>]` | `verb`, `basis`; with `--wait` the wait fields, `walked` (`to`, `sequence`; `arrived` false and `reason` when the walk did not end there) and `rose` | help acts | 0.1.0 |
 | `shoot` | `shoot <place\|soul\|thing> [--eyes] [--page <url>] [--out <f.png>]` | `picture`, `spot`, `camera`, `eyes`, `browser`, `ms`, `fallback`, `why`, `name`, `words`, `note` | help pictures | 0.1.0 |
 | `shout` | `shout "<words>"` | as `say` | help talk | 0.1.0 |
 | `skill` | `skill install` \| `skill status` \| `skill remove` | `answer`, `files`, `wrote`, `removed` | help account | 0.5.1 |
@@ -173,7 +179,7 @@ to the home's default and how to name another.
 | `ground` | `ground --palette <name>` | `names`, `did` | skills/creator.md | 0.6.29 |
 | `help` | `help [<topic>]` | `topics`, `note`; `help <page>` prints text | skills/creator.md | 0.1.0 |
 | `held` | `held` \| `held cancel <n>` \| `held --done`; `place`, `move`, `remove`, `batch` take `--when-clear [--within <minutes>]` (answer: `held`, `within`, `until`, `in_the_way`, `say`) | `held`; `cancelled`, `sent`; `done` (`n`, `what`, `outcome`, `sent`, `answer`, `why`, `in_the_way`) | skills/creator.md | 0.1.0 |
-| `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more` | skills/creator.md | 0.1.0 |
+| `history` | `history --at <place>\|--thing <id>\|--soul <name> [--since <µs>] [--until <µs>]` | `by`, `about`, `memory`, `memoryMore`, `span`, `beyond`, `found`, `kinds`, `lines`, `more`, `closed` | skills/creator.md | 0.1.0 |
 | `hours` | `hours <id> --open <HH:MM-HH:MM[@days]>...` \| `hours <id> --closed` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `import` | `import <file>` | `edits`, `placed`, `set`, `matched`, `seconds`, `linked`, `links_not_brought`, `fields_not_brought` | skills/creator.md | 0.1.0 |
 | `kind-words` | `kind-words <kind> --alias '<a>'...` \| `--clear` | `names`, `kind`, `words` | skills/creator.md | 0.1.0 |
@@ -194,7 +200,7 @@ to the home's default and how to name another.
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint` | skills/creator.md | 0.1.0 |
 | `recommend` | `recommend <what you want to make> [--per <n>] [--lines]` | `intent`, `scene`, `needs`, `example`, `unmatched` | skills/creator.md | 0.1.0 |
-| `redo` | `redo` | `redone` | skills/creator.md | 0.1.0 |
+| `redo` | `redo` | `redone`, `what`, `closed` | skills/creator.md | 0.1.0 |
 | `remove` | `remove <id>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `reshape` | `reshape <place id> <where, as name-place>` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `scene` | `scene list`, `scene place <name or file> (--at <x,z>\|--in <room or named place>) [--yaw <r>]`, `scene save <name> --around <id> [<id> ...] --what '<words>'` | `scenes`, `note`, `scene`, `at`, `yaw`, `in`, `footprint_m`, `suffix`, `placed`, `things`, `undo`, `names`, `sequence`, `nearest`, `kinds`, `blocked_by`, `file`, `saved`, `replaced`, `over_shipped`, `place` | skills/creator.md | 0.4.3 |
@@ -211,7 +217,7 @@ to the home's default and how to name another.
 | `taxonomy` | `taxonomy [--lines]` | `kinds`, `categories`, `has` | skills/creator.md | 0.1.0 |
 | `time` | `time <HH:MM\|live>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `trace` | `trace [<n>]` | `kept`, `most`, `refused`, `rows` | skills/creator.md | 0.1.0 |
-| `undo` | `undo [--build <name>]` | `undone`, `build`, `steps`, `to` | skills/creator.md | 0.1.0 |
+| `undo` | `undo [--build <name>]` | `undone`, `what`, `closed`, `build`, `steps`, `to` | skills/creator.md | 0.1.0 |
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |

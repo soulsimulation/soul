@@ -46,6 +46,16 @@ function turn(q, v) {
   const t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
   return [v[0] + w * t[0] + y * t[2] - z * t[1], v[1] + w * t[1] + z * t[0] - x * t[2], v[2] + w * t[2] + x * t[1] - y * t[0]];
 }
+/** The middle of outline `pts` ([x, z], any unit), as the world takes it (its `select` `middle`): the centre of the area,
+ *  not the mean of the corners, which an uneven outline (an L) pulls to where its corners are; that mean when it has none. */
+export function middleOf(pts) {
+  // From its first corner, so far from the origin no digit is lost
+  const [ox, oz] = pts[0], own = pts.map(([x, z]) => [x - ox, z - oz]);
+  let area2 = 0, cx = 0, cz = 0;
+  own.forEach((p, i) => { const q = own[(i + 1) % own.length], cross = p[0] * q[1] - q[0] * p[1]; area2 += cross; cx += (p[0] + q[0]) * cross; cz += (p[1] + q[1]) * cross; });
+  if (area2 === 0) return [0, 1].map((k) => pts.reduce((a, p) => a + p[k], 0) / pts.length);
+  return [ox + cx / (3 * area2), oz + cz / (3 * area2)];
+}
 const times = (a, b) => [a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3], a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
   a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1], a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0]];
 /** Where node `id` is in the zone's frame, µm, its pose composed with its parents': `null` for a node the copy lacks. */
@@ -78,7 +88,7 @@ export function spotOf(rows, id, memo = new Map()) {
   const f = placeOf(rows, id, memo), ring = rows.get(id)?.outline;
   if (!f || !Array.isArray(ring) || ring.length < 3) return f?.pos;
   const pts = ring.map(([x, z]) => { const p = turn(f.rot, [x * 1000, 0, z * 1000]); return [p[0] + f.pos[0], p[2] + f.pos[2]]; });
-  const at = [pts.reduce((a, p) => a + p[0], 0) / pts.length, f.pos[1], pts.reduce((a, p) => a + p[1], 0) / pts.length];
+  const [x, z] = middleOf(pts), at = [x, f.pos[1], z];
   // The outline itself (x, z µm, the world's frame), so "by" measures to its nearest edge (`find.mjs` `fromSpot`)
   return Object.defineProperty(at, 'ring', { value: pts });
 }

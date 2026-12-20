@@ -7,6 +7,8 @@ import { idText } from '../brief/copy.mjs';
 
 /** The item's field for whether the Soul named heard the line. */
 const HEARD_TO = 5;
+/** The world's refusal of a line said to what is no body there (it has left since the copy was read). */
+const NOT_A_BODY = 'say.to-not-a-body';
 /** The longest a say waits for its own copy, ms: what a line may take to reach a hearer (`heard.test.mjs`). */
 export const SAID_WITHIN = 2500;
 
@@ -27,6 +29,14 @@ export function toldOf(heard, to) {
   return heard ? { heard } : { heard, note: `they did not hear it: out of reach, or gone. Go nearer and say it again, or say it to them alone: whisper ${to} "<words>"` };
 }
 
+/** soulsimulation#8747: what a say the world refused answers, from its refusal `{reason, detail}`: nobody heard it, the
+ *  world's reason and words, and the next step. `name`: who it was said to. */
+export function refusedSay({ reason, detail }, name) {
+  const next = reason === NOT_A_BODY ? `${name} is not there to be spoken to now: \`look\` says who is; without --to, \`say\` reaches whoever is near`
+    : `${detail ? 'mend what the detail says' : '`look`'}, then say it again`;
+  return { ok: false, phase: 'refused', code: reason ?? 'refused', ...(detail ? { detail } : {}), next: `nobody heard it: ${next}` };
+}
+
 /** The says waiting to be told, by sequence. */
 export function saidTo({ within = SAID_WITHIN } = {}) {
   const waiting = new Map(), copies = new Map(); // sequence → {intent, end}; intent → heard, of copies come before the receipt
@@ -40,13 +50,15 @@ export function saidTo({ within = SAID_WITHIN } = {}) {
   return {
     waits: (sequence) => waiting.has(sequence),
     any: () => waiting.size > 0,
-    /** True or false once the world said; null when it did not, refused the say, or was not heard from in time. */
+    /** True or false once the world said; `{refused}` when it refused the say and why; null when it did not say, or was
+     *  not heard from in time. */
     wait: (sequence) => new Promise((end) => { waiting.set(sequence, { intent: null, end, timer: setTimeout(() => settle(sequence, null), within) }); }),
-    /** The say's answer: the intent its receipt names, or null for any other answer (refused, unread). */
-    answered(sequence, intent) {
+    /** The say's answer: the intent its receipt names, or null for any other answer (unread), with a refusal's
+     *  `{reason, detail}`. */
+    answered(sequence, intent, refused = null) {
       const w = waiting.get(sequence);
       if (!w) return;
-      if (intent === null) settle(sequence, null);
+      if (intent === null) settle(sequence, refused ? { refused } : null);
       else if (copies.has(intent)) settle(sequence, copies.get(intent));
       else w.intent = intent;
     },

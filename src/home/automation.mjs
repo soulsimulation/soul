@@ -24,7 +24,7 @@ import { listed, readSchedule } from '../schedule/schedule.mjs';
 import { planFile, readPlan, stateOf } from '../schedule/plan.mjs';
 import { listeningOf } from '../daemon/stream-lines.mjs';
 import { budgetOf, chargedToday, homeSouls, readAutomation, readTurns, setAutomation, sharesOf } from '../wake/turns.mjs';
-import { everyOf, everyText, todayOf } from '../wake/wake.mjs';
+import { everyOf, everyText, ruleMaker, todayOf } from '../wake/wake.mjs';
 import { chooseSoul } from './commands.mjs';
 import { setStartup, startupRun, startupView } from './startup.mjs';
 import { call } from '../daemon/client.mjs';
@@ -65,7 +65,7 @@ async function soulView(home, soul, { askSoul, now, away, turnsToday }) {
     : away.enabled ? 'not in chat; Away\'s job serves it while you are away' : null;
   const rules = (saved.wake?.rules ?? []).filter((r) => r.expiresAt === null || r.expiresAt > now)
     // souls#6433: per rule, the last 24 hours: fired, turns it caused, firings held by the budget or its cooldown.
-    .map((r) => ({ id: r.id, why: r.why, when: r.when, fired: r.fired, ...(r.called ? { called: true } : {}), expiresAt: iso(r.expiresAt),
+    .map((r) => ({ id: r.id, by: ruleMaker(r), why: r.why, when: r.when, fired: r.fired, ...(r.called ? { called: true } : {}), expiresAt: iso(r.expiresAt),
       every: everyText(everyOf(r)), today: todayOf(r, now) }));
   const reflexes = (saved.reflex?.rules ?? []).filter((r) => r.expiresAt > now && r.fired < r.max)
     .map((r) => ({ id: r.id, when: r.when, send: r.send, fired: r.fired, max: r.max, expiresAt: iso(r.expiresAt),

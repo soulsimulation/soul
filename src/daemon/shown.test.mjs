@@ -38,3 +38,12 @@ test('words the world did not give say so, and a cleared question is null', () =
   assert.equal(cleared.state.words, null);
   assert.deepEqual(cleared.linked, {});
 });
+
+// soulsimulation#8796: a game's players are linked by their Souls' ids, which no row has for its own.
+test('a Soul at a link is shown by its body\'s name and id, and one not in the copy is said to be unknown', () => {
+  const card = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/games/card_table.json', import.meta.url), 'utf8'));
+  const soul = `54${'ab'.repeat(15)}-0`, far = `99${'ab'.repeat(15)}-0`, body = `91${'ab'.repeat(15)}-6`;
+  const all = new Map([[body, { id: body, name: 'Kofi', kind: 'souls:body', soul }]]);
+  const { linked } = shownState({ id: 'table', linked: { 'eden:player': [soul, far] } }, card, {}, all);
+  assert.deepEqual(linked, { player: [{ id: body, name: 'Kofi' }, { id: far, name: 'one your copy does not name' }] });
+});

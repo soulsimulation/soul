@@ -1,13 +1,14 @@
 // The daemon's log (souls#6351): capped at 512 KB with one older file, and a line that repeats is written once.
 import { strict as assert } from 'node:assert';
-import { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { LOG_CAP, makeLog, olderOf } from './log.mjs';
+import { LOG_CAP, makeLog, olderOf, writeLogLines } from './log.mjs';
 import { makeAppender } from './appender.mjs';
-import { openTrace } from '../stats/trace.mjs';
+import { TRACE_MOST, openTrace, writeTraceLines } from '../stats/trace.mjs';
 import { lastLine } from './client.mjs';
 import { reconnectWait } from './reconnect.mjs';
 
@@ -143,3 +144,56 @@ test('#8723: a process that exits with lines still handed over writes them first
   assert.equal(r.status, 5, r.stderr);
   assert.deepEqual(numbers(file), Array.from({ length: 2000 }, (_, k) => k));
 });
+
+// soulsimulation/soulsimulation#8737: a write that fails partway, as on a full disk: `bytes` of it are written, `then` runs
+// (another process's append), and it fails. Once, or each time for a write that holds `holding`.
+const real = { appendFileSync: fs.appendFileSync, writeSync: fs.writeSync };
+function failing({ bytes, then = () => {}, holding = null }, run) {
+  let armed = true, partway = false;
+  const full = () => { partway = false; armed = holding !== null; then(); throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }); };
+  const fails = (data) => armed && (holding === null || String(data).includes(holding));
+  fs.appendFileSync = (file, data, options) => {
+    if (!fails(data)) return real.appendFileSync(file, data, options);
+    if (bytes) real.appendFileSync(file, Buffer.from(data).subarray(0, bytes), options);
+    return full();
+  };
+  fs.writeSync = (fd, data, at = 0, ...rest) => {
+    if (partway) return full();
+    if (!fails(data)) return real.writeSync(fd, data, at, ...rest);
+    if (!bytes) return full();
+    partway = true;
+    return real.writeSync(fd, data, at, bytes);
+  };
+  syncBuiltinESMExports();
+  try { run(); } finally { Object.assign(fs, real); syncBuiltinESMExports(); }
+}
+const BATCH = [1, 2, 3, 4, 5].map((k) => `line ${k}\n`).join(''); // 7 bytes a line
+for (const [what, write] of [['log', (file, text) => writeLogLines(file, text, LOG_CAP, new Map())], ['trace', (file, text) => writeTraceLines(file, text, TRACE_MOST)]]) {
+  const after = (fault, { held = 'line 0\n' } = {}) => {
+    const file = fresh();
+    writeFileSync(file, held);
+    failing({ ...fault, ...(fault.then ? { then: () => fault.then(file) } : {}) }, () => write(file, BATCH));
+    write(file, 'line 6\n');
+    return readFileSync(file, 'utf8');
+  };
+  test(`#8737 the ${what}: a batch whose write fails partway stands once, but the line it broke off in`, () => {
+    assert.equal(after({ bytes: 17 }), 'line 0\nline 1\nline 2\nlin\nline 4\nline 5\nline 6\n', 'in line 3');
+    assert.equal(after({ bytes: 31 }), 'line 0\nline 1\nline 2\nline 3\nline 4\nlin\nline 6\n', 'in the last line');
+    assert.equal(after({ bytes: 14 }), `line 0\n${BATCH}line 6\n`, 'between two lines: none lost');
+    assert.equal(after({ bytes: 20 }), `line 0\n${BATCH}line 6\n`, 'before a line\'s end alone: none lost');
+    assert.equal(after({ bytes: 0 }), `line 0\n${BATCH}line 6\n`, 'nothing written: none lost');
+  });
+  test(`#8737 the ${what}: a line whose every write fails is the only one lost`, () => {
+    assert.equal(after({ bytes: 0, holding: 'line 3' }), 'line 0\nline 1\nline 2\nline 4\nline 5\nline 6\n');
+  });
+  test(`#8737 the ${what}: a line another process appends after the failed write stays, on the line of the part left there`, () => {
+    assert.equal(after({ bytes: 17, then: (file) => real.appendFileSync(file, 'theirs\n') }), 'line 0\nline 1\nline 2\nlintheirs\nline 4\nline 5\nline 6\n');
+    assert.equal(after({ bytes: 14, then: (file) => real.appendFileSync(file, 'theirs\n') }), 'line 0\nline 1\nline 2\ntheirs\nline 3\nline 4\nline 5\nline 6\n');
+  });
+  test(`#8737 the ${what}: a part an earlier process left is ended before the first line`, () => {
+    const file = fresh();
+    writeFileSync(file, 'line 0\nlin');
+    write(file, BATCH);
+    assert.equal(readFileSync(file, 'utf8'), `line 0\nlin\n${BATCH}`);
+  });
+}

@@ -1,6 +1,7 @@
 // What the thin command waits for once a request is sent (part of the thin command, souls.mjs, moved here by #6098):
 // an act's end (`act --wait`), `listen`, and a carry's next step.
 
+import { createHash } from 'node:crypto';
 import { clearNext, nextStep } from '../carry/carry.mjs';
 import { STREAM_FATAL } from '../daemon/stream-lines.mjs';
 
@@ -37,6 +38,11 @@ export function actWaitMs(req) {
  *  walking at 60 s had not joined, and the Soul's `leave` then rightly found no place held. */
 export const joinStepMs = (req, step) => (req?.op === 'join' ? Math.max(actWaitMs(step), ACT_WAIT_LONGEST_MS) : actWaitMs(step));
 
+/** Whether a command's wait ends when a new message from the owner comes (the act goes on; the answer says so): an
+ *  act, a look, and a `carry grip` (this Soul's own walk to a thing's side, and each walk on after it,
+ *  soulsimulation/soulsimulation#8997), so the owner is heard while this Soul walks. A crew's steps wait to their end. */
+export const waitsOnMail = (req) => ['act', 'look-set'].includes(req?.op) || (req?.op === 'carry' && req.do === 'grip' && !req.plan);
+
 /** souls#6441: an act the world expects to take longer than this, s, answers at once when a listener is attached; its
  *  end comes to that listener as an `act-end` line. About four model steps: a shorter act is cheaper to wait for. */
 export const EARLY_OVER_S = 20;
@@ -54,8 +60,10 @@ const ENDED = (a) => a !== undefined && a.answer !== 'accepted';
  * a listener (`stream` or `next`) is attached answers at once, running, with when it ends; the daemon then prints its
  * end to that listener as an `act-end` line (`for: null`). A daemon that does not know the mark (an older client's) is
  * waited on as before. souls#7174 (`line`, unless false): any act this answer leaves running ends as an act-end line.
+ * soulsimulation/soulsimulation#8853 (`waits`, `join`'s sit): a sit the world holds while a body stands still in its way
+ * answers at once, running, with the world's words (`waits`), so `join` can try another free seat; the sit goes on.
  */
-export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, line: marks = true, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
+export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = true, early = false, waits = false, line: marks = true, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
   const prior = sent?.ok === true ? sent.receipt : undefined;
   // souls#7289: `receipt <sequence> --wait` waits on an act already sent, as its own `--wait` would have.
   if (sent?.ok === true && sent.sequence === undefined && Number.isInteger(sent.receipt?.sequence)) sent = { ok: true, sequence: sent.receipt.sequence };
@@ -122,6 +130,10 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
       if (marked?.ended) continue;   // it ended before the mark: the next read answers with its end
       if (marked?.ok !== true) marks = false;   // an older daemon: no mark asked again
     }
+    if (waits && last?.answer === 'accepted' && polled?.receipt?.way_waits) {
+      return { ...sent, phase: 'running', stillRunning: true, waits: polled.receipt.way_waits,
+        detail: `held: ${polled.receipt.way_waits}; your next act replaces it, or \`receipt ${sent.sequence} --wait\` waits on it` };
+    }
     if (last?.answer === 'accepted') {
       const n = polled.near_m, at = polled.at_m;
       const nearer = typeof n === 'number' && n <= best - STEP_M, moved = typeof n !== 'number' && Array.isArray(at) && (!mark || Math.hypot(at[0] - mark[0], at[1] - mark[1]) >= STEP_M);
@@ -179,7 +191,9 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
           // #5946: or why a raised place has no way up on foot.
           ...((phase === 'refused' || r?.receipt?.in_place === false) && r?.receipt?.why ? { why: r.receipt.why } : {}),
           // souls#6442: refused, and nothing this Soul can do changes it (`why` says who can)
-          ...(phase === 'refused' && r?.receipt?.stop === true ? { stop: true } : {}) };
+          ...(phase === 'refused' && r?.receipt?.stop === true ? { stop: true } : {}),
+          // soul#424: refused, where to stand to ask again, as the world's fact (field 9)
+          ...(phase === 'refused' && (r?.receipt?.stand ?? end.stand) ? { stand: r?.receipt?.stand ?? end.stand } : {}) };
       }
       if (message) {
         return { ...sent, ...(r?.ok ? r : {}), phase: 'running', stillRunning: true, ...line, message: { id: message.id, text: String(message.text), at: message.at },
@@ -201,6 +215,13 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
 }
 
 /**
+ * soulsimulation/soulsimulation#8826: the `--key` of a later step of a command sent with key `key`: one of its own, since
+ * the daemon answers a key it knows with that key's first answer and sends nothing, and the same each time, so the whole
+ * command given again with its key sends no step twice. Nothing for a command with no key.
+ */
+const stepKey = (key, step) => (key === undefined ? {} : { key: `${step}.${createHash('sha256').update(String(key)).digest('hex').slice(0, 40)}` });
+
+/**
  * First day (28 Nov): an act sent with `--wait` while this Soul sits or lies is refused `resource-held`, and the daemon's
  * own hint says to rise first (`try: {act: '<ns>:rise', then, from}`). The client follows that hint once, in the same
  * call: rise, wait for it to be done, send the same act again, and answer with that second act's end and
@@ -208,17 +229,141 @@ export async function actEnd(ask, sent, { ms = ACT_WAIT_MS, every = 200, mail = 
  * other refusal is returned unchanged. Never more than one rise. `end` waits for an act's end (actEnd).
  * An act the daemon's own check knows would be refused so (`rise-first`, not sent: the copy shows the body seated, the
  * act a walk or a sit elsewhere) rises first the same way, so its first send is never refused for it.
+ * With a `--key`, an act the world refused has used its key: the rise and the act sent again have theirs (`stepKey`).
  */
-export async function riseFirst(ask, req, answer, { ms = ACT_WAIT_MS, end = actEnd } = {}) {
+export async function riseFirst(ask, req, answer, { ms = ACT_WAIT_MS, mail = true, end = actEnd } = {}) {
   const hint = answer?.try;
   // Refused by the world, or not sent: the daemon's copy shows it seated and its check would refuse the act (`rise-first`).
   const held = (answer?.phase === 'refused' && answer.reason === 'resource-held') || (answer?.code === 'rise-first' && answer.sent === false);
   if (!held || !/^[^\s:]+:rise$/.test(String(hint?.act ?? '')) || !hint.then) return answer;
   // #5670: the rise waits to its end whatever arrives, so the act asked is always sent; that act's wait may end early.
-  const rose = await end(ask, await ask({ op: 'act', acts: [hint.act], part: true }, DAEMON_PATIENCE_MS), { ms: ACT_WAIT_MS, mail: false });
+  const own = (step) => (answer.phase === 'refused' ? stepKey(req.key, step) : {});
+  const rose = await end(ask, await ask({ op: 'act', acts: [hint.act], part: true, ...own('rise') }, DAEMON_PATIENCE_MS), { ms: ACT_WAIT_MS, mail: false });
   if (rose?.phase !== 'done') return rose;
-  const again = await end(ask, await ask({ ...req, rise: undefined, part: true }, DAEMON_PATIENCE_MS), { ms });
+  const again = await end(ask, await ask({ ...req, rise: undefined, part: true, ...own('risen') }, DAEMON_PATIENCE_MS), { ms, mail });
   return again && typeof again === 'object' ? { ...again, rose: { from: hint.from ?? null, sequence: rose.sequence } } : again;
+}
+
+/**
+ * soulsimulation/soulsimulation#8826: a set-down waited for and refused because the place is past the body's reach: the
+ * walk the refusal offers (`putTry`, to the thing or place named), then the same set-down, each once. Refused again,
+ * the answer is that refusal: its words name the spot to stand at, for the Soul to read, and no walk is offered again.
+ * A walk that did not end there puts nothing down: the first refusal stands, with how the walk ended. Seated, the Soul
+ * rises for the walk first, as for any act waited for (`riseFirst`; `rose`). With a `--key`, the walk and the second
+ * set-down have keys of their own, so the whole command given again walks no more and puts nothing down again.
+ */
+export async function putNear(ask, req, answer, { end = actEnd } = {}) {
+  const hint = answer?.try;
+  if (answer?.phase !== 'refused' || answer.reason !== 'out-of-reach' || !hint?.then || !/^walk:/.test(String(hint.act ?? ''))) return answer;
+  const walk = { op: 'act', acts: [hint.act], part: true, ...stepKey(req.key, 'walk') }, o = { ms: ACT_WAIT_LONGEST_MS, mail: false };
+  const first = await end(ask, await ask({ ...walk, rise: true }, DAEMON_PATIENCE_MS), o), went = await riseFirst(ask, walk, first, { ...o, end });
+  // Another answer than the walk's, with no `rose`: the rise was refused, so there was no walk to name
+  const rose = went?.rose ? { rose: went.rose } : {}, sequence = went === first || went?.rose ? { sequence: went?.sequence } : {};
+  const walked = { to: hint.act.slice('walk:'.length), ...sequence };
+  if (went?.phase !== 'done') return { ...answer, ...rose, walked: { ...walked, arrived: false, ...(went?.reason ?? went?.code ? { reason: went.reason ?? went.code } : {}) } };
+  const again = await end(ask, await ask({ ...req, part: true, ...stepKey(req.key, 'put') }, DAEMON_PATIENCE_MS), { ms: ACT_WAIT_MS });
+  if (!again || typeof again !== 'object') return again;
+  if (again.reason === 'out-of-reach') { delete again.try; delete again.receipt?.try; }
+  return { ...again, ...rose, walked };
+}
+
+/** soul#424: the longest a rider waits here for its seat's stop before asking again: a command tool reads no answer
+ *  after two minutes (FOLLOW_LONGEST_MS's reason). Longer, the answer says when, and the Soul asks again itself. */
+export const STOP_WAIT_MOST_S = 90;
+
+/** soul#424: how often a rider waiting for its stop looks for what ends the wait (an owner's message, a newer act). */
+const STOP_LOOK_MS = 1000;
+/** A wait that `signal` ends early. */
+const pause = (t, signal) => new Promise((ok) => {
+  if (signal?.aborted) { ok(); return; }
+  const h = setTimeout(ok, t);
+  signal?.addEventListener('abort', () => { clearTimeout(h); ok(); }, { once: true });
+});
+
+/**
+ * soul#424 (soulsimulation/soulsimulation#8833): an act or a set-down waited for and refused with a place to stand as a
+ * fact (`stand`, the answer's field 9): the walk there, to its node with its point as the world gave it, then, when
+ * the world says to (`again`), the same act once more. A rider's place (`carried`) is no walk target: its seat
+ * carries it there, so it waits for that stop (`stop_in_s`, from the copy) and then asks again; never a walk. The
+ * human stays in charge of that wait: a cancelled call (`signal`), an owner's message, a newer act of this Soul's, or
+ * the Soul off that seat ends it, and nothing is asked again. One retry per refusal: the second answer is returned as
+ * it is, with no place and no offer to follow. A walk that did not get there (FOLLOW_LONGEST_MS at most, inside a
+ * command's two minutes) asks nothing again: the refusal stands, with how the walk ended. An answer with no place is
+ * returned unchanged (a world, or a kit, older than the field). With a `--key`, each step has its own (`stepKey`).
+ */
+export async function standThere(ask, req, answer, { end = actEnd, signal = null, sleep = pause, now = Date.now, every = STOP_LOOK_MS } = {}) {
+  const s = answer?.stand;
+  if (answer?.phase !== 'refused' || !s || typeof s.on !== 'string' || !Array.isArray(s.at)) return answer;
+  // No offer to follow (the place is the step), and the second answer is the last: no place either
+  const bare = (a) => { delete a.try; delete a.receipt?.try; return a; };
+  const once = (a) => { delete a.stand; delete a.receipt?.stand; return bare(a); };
+  const again = async (more) => {
+    const second = await end(ask, await ask({ ...req, part: true, ...stepKey(req.key, 'stood') }, DAEMON_PATIENCE_MS), { ms: actWaitMs(req) });
+    return second && typeof second === 'object' ? { ...once(second), ...more } : second;
+  };
+  if (s.carried) {
+    const n = s.stop_in_s;
+    if (!s.again || typeof n !== 'number' || n > STOP_WAIT_MOST_S) {
+      return { ...bare({ ...answer }), next: `your seat carries you to ${s.on}'s next stop${typeof n === 'number' ? `, in about ${n} s` : ''}: stay seated, then ask again there; don't walk` };
+    }
+    const stopped = await stopWait(ask, answer.sequence, s, { ms: n * 1000 + 1000, signal, sleep, now, every });
+    const waited = { for_s: n + 1, on: s.on };
+    if (!stopped) return again({ waited });
+    return { ...bare({ ...answer }), waited: { ...waited, ended: stopped.why }, ...(stopped.message ? { message: stopped.message } : {}), next: STOP_ENDED[stopped.why](stopped) };
+  }
+  const walk = { op: 'act', acts: [s.on], params: { 1: s.at }, part: true, ...stepKey(req.key, 'stand') }, o = { ms: FOLLOW_LONGEST_MS, mail: false };
+  const first = await end(ask, await ask({ ...walk, rise: true }, DAEMON_PATIENCE_MS), o), went = await riseFirst(ask, walk, first, { ...o, end });
+  const rose = went?.rose ? { rose: went.rose } : {}, sequence = went === first || went?.rose ? { sequence: went?.sequence } : {};
+  const walked = { to: s.on, at: s.at, ...sequence };
+  if (went?.phase !== 'done') return { ...bare({ ...answer }), ...rose, walked: { ...walked, arrived: false, ...(went?.reason ?? went?.code ? { reason: went.reason ?? went.code } : {}) } };
+  // Standing there is the whole step: the walk is made, and the act is not asked again
+  if (!s.again) return { ...once({ ...answer }), ...rose, walked: { ...walked, arrived: true }, next: 'this Soul now stands where the world named; the act was not asked again (the world asks only the standing there): look, then act' };
+  return again({ ...rose, walked });
+}
+
+/** soul#424: why a rider's wait for its stop ended before it, in words: nothing was asked again. */
+const STOP_ENDED = {
+  cancelled: () => 'the call was cancelled while waiting for the stop: nothing was asked again',
+  message: (e) => `a new message from your owner came while waiting for the stop: nothing was asked again; serve it with \`act <act> --for ${e.message.id}\``,
+  replaced: (e) => `a newer act (${e.by}) was sent while waiting for the stop: nothing was asked again`,
+  left: () => 'this Soul is off that seat now: nothing was asked again',
+};
+
+/**
+ * soul#424: a rider's wait of `ms` for its seat's stop, refused act `sequence` with place `s`: null once it has
+ * waited, or what ended it first, `{why}`: the call cancelled (`signal`), an owner's message (as `actEnd` counts one: new
+ * since the act, or not open at the first look), a newer act of this Soul's (the daemon's newest receipt), or the Soul
+ * off the seat (`stand.aboard` false on the receipt).
+ */
+async function stopWait(ask, sequence, s, { ms, signal, sleep, now, every }) {
+  const until = now() + ms;
+  let open = null;
+  for (;;) {
+    if (signal?.aborted) return { why: 'cancelled' };
+    const p = await ask({ op: 'receipt', quiet: true }, DAEMON_PATIENCE_MS).catch(() => null);
+    if (signal?.aborted) return { why: 'cancelled' };
+    if (p?.ok) {
+      if (p.receipt?.sequence !== sequence) return { why: 'replaced', by: p.receipt?.sequence ?? null };
+      if (p.receipt?.stand?.aboard === false) return { why: 'left' };
+      const listed = Array.isArray(p.mail) ? p.mail : [];
+      const m = listed.find((x) => !x.serving && (x.since_act === true || (open && !open.has(x.id))));
+      if (m) return { why: 'message', message: { id: m.id, text: String(m.text), at: m.at } };
+      open ??= new Set(listed.map((x) => x.id));
+    }
+    const left = until - now();
+    if (left <= 0) return null;
+    await sleep(Math.min(every, left), signal);
+  }
+}
+
+/**
+ * An act or a set-down waited for, after its answer: refused with a place to stand as a fact, `standThere`; a set-down
+ * refused with none (an older world), the walk to what it named (`putNear`); else the answer as it is. The one path the
+ * command line and the tool server's door both take (soul#424).
+ */
+export async function reachAgain(ask, req, answer, o = {}) {
+  if ((req?.op === 'act' || req?.op === 'set-down') && answer?.stand) return standThere(ask, req, answer, o);
+  return req?.op === 'set-down' ? putNear(ask, req, answer, o) : answer;
 }
 
 /** What an agent does with an owner's message (the skill's "serve each open message in one call"). */

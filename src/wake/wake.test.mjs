@@ -128,7 +128,7 @@ test('T6 of #5269: `wake add called` is the owner\'s own rule, off until added; 
   assert.equal(w.onEvent(heard('Hey ORIEL, a hand?', 5), T0), true, 'the name, in any case');
   assert.equal(w.onEvent(opened(ME, 6), T0), false, 'its own opening never wakes it');
   assert.equal(w.onEvent(opened(ADA, 7), T0), true, 'an activity another Soul opened near');
-  assert.deepEqual(w.deliver(T0), [{ rule: 'w1', why: 'an activity opened near you, or your name was said', count: 2, at: T0, untrusted: true, wakeId: 'wake-1', priority: 'people', intention: { words: 'an activity opened near you, or your name was said', setAt: T0 } }]);
+  assert.deepEqual(w.deliver(T0), [{ rule: 'w1', why: 'an activity opened near you, or your name was said', count: 2, at: T0, untrusted: true, wakeId: 'wake-1', priority: 'people', intention: { words: 'an activity opened near you, or your name was said', setAt: T0, by: 'owner' } }]);
   // With no name given, words never match; the opened activity still does.
   const nameless = new Wakes(ME);
   nameless.op(req, T0);

@@ -14,6 +14,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { homedir } from 'node:os';
+import { taggedRequest } from '../away/owner.mjs';
 import { DEFAULT_PKG, call } from '../daemon/client.mjs';
 import { findHome, soulsWithTokens } from '../home/home.mjs';
 import { consentRule } from '../reflex/consent.mjs';
@@ -75,7 +76,7 @@ if (isMain(import.meta.url)) {
     const soul = named ?? (souls.length === 1 ? souls[0] : undefined);
     if (!soul) throw Object.assign(new Error(`name a Soul with --soul: ${souls.join(', ') || 'none has a token'}`), { code: 'which-soul' });
     const req = reflexRequest(args);
-    console.log(JSON.stringify(await call(home, soul, req, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG })));
+    console.log(JSON.stringify(await call(home, soul, taggedRequest(req), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG })));
   } catch (e) {
     console.log(JSON.stringify({ ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 300), ...(e.ask ? { ask: e.ask } : {}) }));
     process.exitCode = 1;

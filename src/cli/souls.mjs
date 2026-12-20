@@ -268,7 +268,7 @@ import { accountPair, hasAccount, soulProfile } from '../account/account.mjs';
 import { checkFeeds, FEED_ASK_WITHIN_MS, mention } from '../home/news.mjs';
 import { clientUpdate, clientVersions, keptStanding, listenerCheck, newer, upgradeBundle, versionReport } from '../upgrade/served.mjs';
 import { behindHome, claimNotice, gaveUp } from '../upgrade/auto.mjs';
-import { goOn, putFromAdmitted } from '../carry/carry.mjs';
+import { goOn, gripAgain, putFromAdmitted } from '../carry/carry.mjs';
 import { arrivedNext, awakeText, formJoinAnswer, joinOfAct, joinSteps, openSteps, unheard } from '../together/join.mjs';
 import { activityHelp, clientHelp } from '../help/activity.mjs';
 import { helpFor, indexLines, pageOf, pageText, skillText, withOwnerNotes } from '../help/pages.mjs';
@@ -276,21 +276,21 @@ import { skillOffer } from '../home/stub.mjs';
 import { offerOnce, sawOwnerAct, sawPaired } from '../home/first-day.mjs';
 import { harnessOf } from '../help/harness.mjs';
 import { awayCommand, awayServesOthers } from '../away/away.mjs';
-import { taggedRequest } from '../away/runner.mjs';
+import { taggedRequest } from '../away/owner.mjs';
 import { holdPresence } from '../away/presence.mjs';
 import { listeningOf, setListening } from '../daemon/stream-lines.mjs';
 import { NEXT_EXIT, durationMs, next, stream } from './stream.mjs';
 import { recordTurn } from '../wake/turns.mjs';
 import { RELAYS, RELAY_CHARS, messageOf, relayOf, relayed, send } from '../wake/relay.mjs';
 import { BRIEF_BYTES, direct, directArgs, turnOf } from '../wake/turn.mjs';
-import { LOCAL, OPS, lookParams, requestOf, scheduleAddArgs } from './request.mjs';
+import { LOCAL, OPS, flagsBehind, lookParams, refusedAway, requestOf, scheduleAddArgs } from './request.mjs';
 import { MOVED, ruleLocal } from './rule.mjs';
-import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, riseFirst } from './act-wait.mjs';
+import { actEnd, actWaitMs, DAEMON_PATIENCE_MS, joinStepMs, listen, newCrew, nextOf, reachAgain, riseFirst, waitsOnMail } from './act-wait.mjs';
 import { LISTENING_OFFER, commandPrefix, inShape } from './help-text.mjs';
 import { CHARS_LEAST, fitAnswer, fitLines, takeChars } from './fit.mjs';
 import { outputChars, outputCommand } from '../home/output.mjs';
 export { LISTENING_OFFER } from './help-text.mjs';
-export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WAIT_LONGEST_MS, actWaitMs, actEnd, riseFirst, listen, nextOf, newCrew } from './act-wait.mjs';
+export { DAEMON_PATIENCE_MS, ACT_WAIT_MS, ACT_WAIT_MARGIN_MS, FOR_MOST_S, ACT_WAIT_LONGEST_MS, actWaitMs, actEnd, putNear, riseFirst, standThere, reachAgain, listen, nextOf, newCrew, waitsOnMail } from './act-wait.mjs';
 export { OPS, LOCAL, argsOf, requestOf, WAKES, wakeOf, LOOK_PRESETS, lookParams, forSeconds, streamRequest, scheduleAddArgs } from './request.mjs';
 
 // One transport boundary stamps nested wrappers as well as direct CLI commands.
@@ -571,15 +571,12 @@ function skillFor(home) {
   return withOwnerNotes(inShape(note ? `${core.replace(/\n*$/, '\n')}${note}` : core), home);
 }
 
-/**
- * souls#7975: `--soul <soul>` in front of the command is the same as after it, for every command: `next` and the
- * other commands handled by their first word read it where it ends up. history's `--soul` is its question, so there it is `--as`.
- */
-export function soulFlagFirst(words) {
-  const [flag, soul, command, ...rest] = words;
-  if (flag !== '--soul' || soul === undefined || soul.startsWith('-') || command === undefined || command.startsWith('-')) return words;
-  const own = command === 'history' ? '--as' : '--soul';
-  return [command, ...rest, own, soul];
+/** The words of a command as both doors (this program, and the tool server) run them: the command first, a Soul named before it, and any
+ *  flag any command takes, behind it. `souls()`: this home's Souls, read only when the first word is no command. */
+export function commandFirst(words, souls) {
+  const moved = flagsBehind(words), first = moved[0];
+  if (first === undefined || COMMAND_WORDS.has(first) || first.startsWith('-')) return moved;
+  try { return flagsBehind(leadingSoul(moved, souls())); } catch { return moved; /* no home to read: the words stay as they came */ }
 }
 
 /**
@@ -825,7 +822,7 @@ async function hereAnswer(home, { soul, name }, req) {
 async function runsIt(home, soul, then) {
   const s = await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG }).catch(() => null);
   if (s?.ok !== true || s.scheduleMakers === true) return { then };
-  return { then: 'run `quit`, then `status`: that starts the installed client, and this entry runs from then on', running: 'older-client',
+  return { then: 'once no act of yours is going, run `quit`, then `status`: that starts the installed client, and this entry runs from then on', running: 'older-client',
     say: 'Kept, but it does not run yet: this Soul\'s client is still running as an older version, which cannot read this entry.' };
 }
 
@@ -995,18 +992,17 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
   // 0.133 Q2: `--home <path>` names the home; a command that adds to a home never takes a parent folder's
   let homeNamed = null;
   try { const h = namedHome(process.argv.slice(2)); homeNamed = h.named; process.argv = [...process.argv.slice(0, 2), ...h.argv]; } catch (e) { out({ ok: false, code: e.code, detail: e.message }); process.exit(1); }
+  // souls#6425: a first word that is no command but one Soul's id or name names that Soul, as `--soul` does. Asked again once `--chars` is taken.
+  const inOrder = () => { process.argv = [...process.argv.slice(0, 2), ...commandFirst(process.argv.slice(2), () => listSouls(findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed })))]; };
+  inOrder();
   // K47 (#6181): `--chars <n>` (0 or off: none) is the command's own character budget; `output --chars` sets the home's.
   const charsAsked = process.argv[2] === 'output' ? { argv: process.argv.slice(2) } : takeChars(process.argv.slice(2));
   process.argv = [...process.argv.slice(0, 2), ...charsAsked.argv];
   if (charsAsked.chars === null) { out({ ok: false, code: 'chars-usage', detail: `--chars <characters, at least ${CHARS_LEAST}>, or 0 for all of the answer` }); process.exit(1); }
-  process.argv = [...process.argv.slice(0, 2), ...soulFlagFirst(process.argv.slice(2))];
-  // souls#6425: a first word that is no command but one Soul's id or name names that Soul, as `--soul` does.
-  if (process.argv[2] !== undefined && !COMMAND_WORDS.has(process.argv[2]) && !process.argv[2].startsWith('-')) {
-    try {
-      const home = findHome({ cwd: process.cwd(), env: process.env, homedir: homedir(), adds: false, named: homeNamed });
-      process.argv = [...process.argv.slice(0, 2), ...leadingSoul(process.argv.slice(2), listSouls(home))];
-    } catch { /* no home to read: the words stay as they came */ }
-  }
+  inOrder();
+  // soulsimulation/soulsimulation#8804: before anything is read or asked, what is the owner's is refused to an away turn.
+  const theirs = refusedAway(process.argv.slice(2));
+  if (theirs) { out(theirs); process.exit(1); }
   const asked = requestOf(process.argv.slice(2)), { req, soul: named, refused, detail } = asked;
   // K32 (#6083): a help page prints as text (`help safety` is the page a world serves at /safety.md, from the same file);
   // souls#6426: `help skill` prints this home's core.
@@ -1178,6 +1174,7 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       if (req.op === 'stream-stop') {
         // #5921: the owner said stop: every stream of this Soul ends, and the answer is kept as no (D2).
         const r = await ask(req, DAEMON_PATIENCE_MS);
+        if (r?.code === 'away-owner-only') { out(r); process.exit(1); } // #8804: refused whole: the owner's answer stays
         const kept = setListening(soulDirOf(home, soul), 'no');
         out({ ...r, soul, answer: kept.answer, say: 'Stopped listening. Messages from your page now wait until you write here; say "start listening" to have it back.' });
         process.exit(r?.ok === false ? 1 : 0);
@@ -1217,10 +1214,14 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
         : req.op === 'carry' && req.do === 'open' ? () => openSteps((r) => ask(r, ms), req, ended) : null;
       // Seated, an act waited for that the client's own check knows the world would refuse is not sent: it rises first.
       if (asked.wait && !asked.exact && req.op === 'act') req.rise = true;
-      let answer = asked.exact ? await ended(req, { line: false }) : steps ? await steps() : asked.wait ? await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: ['act', 'look-set'].includes(req.op),
+      let answer = asked.exact ? await ended(req, { line: false }) : steps ? await steps() : asked.wait ? await actEnd(ask, await ask(req, ms), { ms: actWaitMs(req), mail: waitsOnMail(req),
         early: req.op === 'act' && !(req.acts ?? []).some((a) => /^for=\d+$/.test(String(a))) }) : await ask(req, ms);
       // First day (28 Nov): seated or lying, an act waited for rises first by itself, once (riseFirst).
       if (asked.wait && !asked.exact && req.op === 'act') answer = await riseFirst(ask, req, answer, { ms: actWaitMs(req) });
+      // soulsimulation#8826: a set-down refused out of reach walks to what it named, once, then puts it down, once.
+      // soul#424: refused with a place to stand as a fact (field 9): the walk there (a rider: its stop), then the act again,
+      // once; a refusal with none (an older world) walks to what it named, as before
+      if (asked.wait && !asked.exact) answer = await reachAgain(ask, req, answer);
       // souls#7903: `act join:<id>` on a thing `to_join` lists is its `join` command (`leave:<id>`, `leave`), run in its
       // place; the answer names the command it ran (`as`)
       const asJoin = asked.exact ? null : joinOfAct(req, answer);
@@ -1253,6 +1254,10 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // #5067: a put refused out of reach that names where it would be admitted carries the crew there and asks again.
       if (asked.wait && req.op === 'carry') answer = await goOn(answer, ended);
       if (asked.wait && req.op === 'carry') answer = await putFromAdmitted(answer, req, async (r) => actEnd(ask, await ask(r, ms), { ms: actWaitMs(r), mail: false }));
+      // soulsimulation/soulsimulation#8997: a grip on a thing that moved while this Soul walked to it walks on to it.
+      // Each walk on ends on an owner's new message as the first walk does (the act goes on, the answer says so), and
+      // nothing walks on after one.
+      if (asked.wait && req.op === 'carry') answer = await gripAgain(answer, req, async (r) => actEnd(ask, await ask(r, ms), { ms: actWaitMs(r), mail: waitsOnMail(r) }), (r) => ask(r, ms));
       // 0.135 C: an offered crew is named once its node is in the copy, for the steps that follow.
       if (req.op === 'carry' && req.do === 'offer' && answer?.ok && !answer.stillRunning && answer.before) Object.assign(answer, await newCrew(ask, answer.before));
       if (req.op === 'carry' && req.do !== 'open') await nextOf(ask, req, answer);

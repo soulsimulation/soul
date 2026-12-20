@@ -58,7 +58,7 @@ function basicsOf(section, b, meta, after) {
   if (!a.saved) section.append(node('p', 'No saved client state: no wake rules or reflexes recorded.', 'muted'));
   const budget = a.budget ? `${a.budget.hour ?? 'default'} an hour${a.budget.day !== null ? `, at most ${a.budget.day} a day` : ''}` : 'not set';
   section.append(node('p', `Wake rules: ${a.wakes.length} · budget ${budget} · ${a.deliveredLastDay} delivered in the last 24 hours${a.queued ? ` · ${a.queued} waiting` : ''}`));
-  for (const r of a.wakes) section.append(node('p', `${r.id} · ${r.why}${r.called ? ' · when its name is said' : ''} · fired ${r.fired}${r.expiresAt ? ` · until ${time(r.expiresAt)}` : ''}`, 'rule'));
+  for (const r of a.wakes) section.append(node('p', `${r.by === 'owner' ? 'Your rule' : r.by === 'me' ? 'Its own rule' : 'Made before rules said whose they are'}: ${r.id} · ${r.why}${r.called ? ' · when its name is said' : ''} · fired ${r.fired}${r.expiresAt ? ` · until ${time(r.expiresAt)}` : ''}`, 'rule'));
   section.append(node('p', `Schedule: ${a.schedule.length ? `${a.schedule.length} entries` : 'nothing scheduled'}${a.scheduleUnread ? ` · ${a.scheduleUnread} lines could not be read` : ''}`));
   for (const e of a.schedule) section.append(node('p', `${e.by === 'owner' ? 'Your plan' : 'Its own plan'}: ${e.line} · ${e.status}`, 'rule'));
   section.append(node('p', `Reflexes: ${a.reflexes.length || 'none'}`));

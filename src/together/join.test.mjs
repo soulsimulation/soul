@@ -20,7 +20,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
-import { ARRIVE_M, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { ARRIVE_M, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -759,8 +759,77 @@ test('#5795: four Souls join the lecture one after another and each gets its own
   assert.equal(none.code, 'place-way-taken');
   assert.equal(none.passed_over.length, 4, 'each free seat tried once');
   assert.match(none.note, /you are not a member of the hall lecture/);
-  assert.match(none.note, new RegExp(`the way to each free seat is taken \\(4 passed over\\): \`wait\` until they move, then \`join ${talk}\``));
+  assert.match(none.note, new RegExp(`the way to each of the 4 places tried is taken: \`wait\` until that clears, then \`join ${talk}\``));
   assert.deepEqual(blocked.seated, []);
+});
+
+// soulsimulation#8796: the same at a thing whose places are its own (a card table's four, a shared meal's six, a chess
+// table's white then black): the card gathering's host gave up at a table with three free places.
+for (const [kind, role, word] of [['games/card_table.json', 'player', 'card table'], ['food/shared_meal.json', 'diner', 'shared meal']]) {
+  test(`soulsimulation#8796: a join passes over the ${word}'s own place whose way is taken, and says once when each is`, async () => {
+    const entry = entryAt(kind), table = id(81), { rows, ctx } = thingAt(entry, table), places = rolesOf(entry).find((r) => r.role === role).slots;
+    const tried = [];
+    const join = (blocked) => joinSteps(async (r) => { const p = joinPlan(rows, r, { ...ctx(), skip: r.skip }); return p.code ? p : { ok: true, ...p }; },
+      { activity: table }, async (r) => { const at = String(r.acts[1]).split('=')[1]; tried.push(at); return blocked(at) ? { ok: false, code: 'place-way-taken', detail: `Bo stands in the way of ${at}` } : { ok: true, phase: 'done' }; });
+    const sat = await join((at) => at === places[0]);
+    assert.deepEqual([sat.ok, sat.role, tried], [true, role, places.slice(0, 2)], JSON.stringify(sat));
+    assert.deepEqual(sat.passed_over, [{ seat: places[0], code: 'place-way-taken', detail: `Bo stands in the way of ${places[0]}` }]);
+    tried.length = 0;
+    const none = await join(() => true);
+    assert.deepEqual([none.ok, none.joined, none.code, tried], [false, false, 'place-way-taken', [...places]], JSON.stringify(none));
+    assert.match(none.note, new RegExp(`the way to each of the ${places.length} places tried is taken: \`wait\` until that clears, then \`join ${table}\``));
+  });
+}
+
+// soulsimulation/soulsimulation#8853: the world now holds a sit whose way a still body is in, at most 60 s, and says
+// so on the sit (`waits`, the world's words) where it refused it at once before. While another place is free the join
+// takes it now, as on the refusal (#5795), never standing 60 s beside free seats; the one place left, it waits there
+// and says for whom. The plain refusal is as before.
+test('soulsimulation#8853: a join passes over a place whose sit waits on a still body; the only place, it waits and says so', async () => {
+  const entry = entryAt('games/card_table.json'), table = id(81), { rows, ctx } = thingAt(entry, table), places = rolesOf(entry).find((r) => r.role === 'player').slots;
+  const words = (at) => `${at}: Bo stands in the way and is told so; your sit waits, at most 60 s, and starts by itself once the way is clear`;
+  const tried = [], waitsAsked = [], receipts = [];
+  // `held(at)`: the sit at `at` is held; `after`: how the held sit ends once waited on (`receipt <sequence> --wait`)
+  const join = (held, after = { ok: true, phase: 'done' }, req = {}) => joinSteps(async (r) => { const p = joinPlan(rows, r, { ...ctx(), skip: r.skip }); return p.code ? p : { ok: true, ...p }; },
+    { activity: table, ...req }, async (r, o = {}) => {
+      if (r.op === 'receipt') { receipts.push(r.sequence); return after; }
+      const at = String(r.acts[1]).split('=')[1];
+      tried.push(at); waitsAsked.push(o.waits === true);
+      return held(at) && o.waits ? { ok: true, sent: true, sequence: 40 + tried.length, phase: 'running', stillRunning: true, waits: words(at) } : { ok: true, phase: 'done' };
+    });
+  const sat = await join((at) => at === places[0]);
+  assert.deepEqual([sat.ok, sat.role, tried, receipts], [true, 'player', places.slice(0, 2), []], JSON.stringify(sat));
+  assert.deepEqual(sat.passed_over, [{ seat: places[0], code: 'place-way-waits', detail: words(places[0]) }]);
+  assert.deepEqual(waitsAsked, [true, true], 'each enter form is sent asking to hear of a wait');
+  // every place held: each tried once, then it waits on the last one tried, and says for whom
+  tried.length = 0;
+  const waited = await join(() => true);
+  assert.deepEqual([waited.ok, waited.role, tried.length, receipts], [true, 'player', places.length, [40 + places.length]], JSON.stringify(waited));
+  assert.deepEqual(waited.waited, { seat: places.at(-1), detail: words(places.at(-1)) });
+  assert.equal(waited.passed_over.length, places.length - 1);
+  // the wait ends at its bound refused `place-way-taken`: the refusal of before, with the wait named
+  tried.length = 0; receipts.length = 0;
+  const refused = await join(() => true, { ok: false, phase: 'refused', code: 'place-way-taken', detail: 'Bo stands in the way' });
+  assert.deepEqual([refused.ok, refused.joined, refused.code], [false, false, 'place-way-taken'], JSON.stringify(refused));
+  assert.equal(refused.waited.seat, places.at(-1));
+  assert.match(refused.note, /is taken: `wait` until that clears/);
+});
+
+test('soulsimulation#8796: a holder the copy does not name is said so in the places line, never by a bare id', () => {
+  const FLOOR = entryAt('together/dance_floor.json'), table = id(81), far = `99${'ab'.repeat(15)}-0`, { rows, ctx } = thingAt(FLOOR, table, { linked: { 'eden:dj': [far] } });
+  const said = placesText(openPlaces(rows, rows.get(table), ctx()), table);
+  assert.ok(said.startsWith('dj: one your copy does not name; ') && !said.includes(far), said);
+});
+
+test('soulsimulation#8796: a plain join whose role has one place, its way taken, takes the other role\'s; a named one does not', async () => {
+  const table = id(81), { rows, ctx } = thingAt(entryAt('games/chess_table.json'), table);
+  const join = (req) => joinSteps(async (r) => { const p = joinPlan(rows, r, { ...ctx(), skip: r.skip }); return p.code ? p : { ok: true, ...p }; },
+    { activity: table, ...req }, async (r) => (r.acts[0].startsWith('play_white') ? { ok: false, code: 'place-way-taken', detail: 'Bo stands in the way' } : { ok: true, phase: 'done' }));
+  assert.deepEqual([(await join({})).role, (await join({ place: 'black' })).role], ['black', 'black']);
+  const white = await join({ place: 'white' });
+  assert.deepEqual([white.ok, white.code, white.passed_over.length], [false, 'place-way-taken', 1], JSON.stringify(white));
+  assert.match(white.note, /; the way to the one place tried is taken: /);
+  assert.ok(white.note.endsWith(`then \`join ${table} white\``), `the place asked for stays in the next step: ${white.note}`);
 });
 
 test('#5673 review: beds, posters and swings near are not offered; activities and crews stay first, the talk after them', () => {
@@ -1178,6 +1247,46 @@ test('#8392: the join answer names every place there, this Soul\'s own counted: 
   // a plan with no places (a thing with no roles, or an older daemon): nothing said
   const d = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'done', sequence: 3 }));
   assert.equal((await joinSteps(d.ask, { activity: floor }, d.end)).places, undefined);
+});
+
+// soulsimulation#8747: the plan's copy may be older than the join: a dj who came while this dancer walked was "free".
+for (const [word, lead, role, form] of [['dance floor', 'dj', 'dancer', 'join_the_dance'], ['hall lecture', 'speaker', 'listener', 'sit_down_to_listen']]) {
+  test(`soulsimulation#8747: a join's answer never says the ${lead}'s place is free from a copy older than the join`, async () => {
+    const thing = id(51), places = (held) => [{ role: lead, most: 1, room: 1, held }, { role, most: 120, room: 24, held: ['Bo'] }];
+    const part = (by) => ({ act: 'dance', while: { field: 'playing', is: true }, starter: lead, starter_by: by });
+    const plan = { ok: true, at: 90, thing, word, role, place: role, form, act: [`${form}:${thing}`], places: places([]), part: part([]), leads: [{ role: lead, leads: [role] }], waits_for: [lead], others_near: 0, take_lead: lead };
+    const run = async (now, req = {}) => {
+      const d = recorder((r) => (r.step === 'plan' ? (r.member ? now : plan) : r.step === 'part' ? { ok: true, holds: false } : { ok: true, phase: 'done', sequence: 3 }));
+      return { a: await joinSteps(d.ask, { activity: thing, ...req }, d.end), asked: d.asked };
+    };
+    const { leads, waits_for, take_lead, ...held } = plan;
+    const fresh = await run({ ...held, member: true, at: 95, places: places(['Ada']), part: part(['Ada']) });
+    assert.equal(fresh.a.places, `${lead}: Ada; ${role}: 2 of 24`);
+    assert.equal(fresh.a.lead, undefined);
+    assert.ok(!/nobody holds/.test(JSON.stringify(fresh.a)), JSON.stringify(fresh.a));
+    assert.equal(fresh.asked.filter((r) => r.member).length, 1, 'read once more, after the join');
+    // the copy has not caught up (this Soul is in no place of it yet): said so, and nothing called free
+    for (const late of [plan, { ok: false, code: 'activity-missing' }]) {
+      const { a } = await run(late, { told: true });
+      assert.deepEqual([a.ok, a.role], [true, role]);
+      assert.match(a.places, new RegExp(`^${lead}: nobody seen there; ${role}: 2 of 24; seen before you joined, so it may have changed`));
+      assert.ok(!/\bfree\b|nobody holds/.test(JSON.stringify(a)), JSON.stringify(a));
+    }
+  });
+}
+
+test('soulsimulation#8747: a daemon that closes, restarts or is slow just after a confirmed join leaves it joined', async () => {
+  const thing = id(51), plan = { ok: true, at: 90, thing, word: 'dance floor', role: 'dancer', place: 'dancer', form: 'join_the_dance', act: [`join_the_dance:${thing}`], places: [] };
+  for (const code of ['daemon-closed', 'ECONNREFUSED', 'ENOENT', 'daemon-not-answering', undefined]) {
+    const d = recorder((r) => {
+      if (r.member) throw Object.assign(new Error(code ?? 'not JSON'), code ? { code } : {});
+      return r.op === 'join' ? plan : { ok: true, phase: 'done', sequence: 3 };
+    });
+    const a = await joinSteps(d.ask, { activity: thing }, d.end);
+    assert.deepEqual([a.ok, a.joined, a.role, a.code], [true, thing, 'dancer', undefined], JSON.stringify(a));
+    assert.match(a.next, /^Your join was confirmed\. Check `look`/);
+    assert.equal(d.asked.filter((r) => r.op === 'act').length, 1, 'sent once');
+  }
 });
 
 test('souls#7120: after a join the client sends no act of its own for the role\'s part; the answer says the world keeps it, and when', async () => {

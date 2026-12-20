@@ -34,5 +34,5 @@ test('bounded wake retention keeps people and promises before routine events and
   assert.ok(w.queue.some(x => x.rule === 'person'));
   assert.ok(w.queue.some(x => x.rule === 'promise'));
   assert.equal(w.view(100).discarded, 12);
-  assert.deepEqual(w.queue.slice(2, 5).map(x => x.rule), ['routine-0', 'routine-1', 'routine-2']);
+  assert.deepEqual(w.queue.slice(2, 5).map(x => x.rule), ['routine-12', 'routine-13', 'routine-14']);
 });

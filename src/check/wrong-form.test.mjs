@@ -76,6 +76,63 @@ test('an act the thing does not offer: the nearest thing that does is the try, t
   assert.ok(alone.try.act.endsWith(`:${mat.id}`), 'nothing else offers it: the thing\'s own offer');
 });
 
+// souls#8884: a thing's own nearest act before another thing's. The lamp is the library's floor lamp under the act words
+// of other kinds (`turn_on`, `turn_off`), as a new kind may have them.
+const floorLamp = kind('lights/floor_lamp'), { switch_on, switch_off, ...dims } = floorLamp.forms;
+const home = { 'eden:reading_lamp': { ...floorLamp, forms: { ...dims, turn_on: switch_on, turn_off: switch_off } }, 'eden:radio': kind('music/radio'),
+  'eden:washbasin': kind('washing/washbasin'), 'eden:campfire': kind('camp/campfire'), 'eden:kettle': kind('kitchen/kettle'), 'eden:chest': kind('storage/chest'),
+  'eden:locomotive': kind('vehicles/locomotive'), 'eden:bread_loaf': kind('kitchen/bread_loaf'), 'eden:mosaic_board': kind('art/mosaic_board'), 'eden:lectern': kind('lectern/lectern'), 'eden:podium': kind('signage/podium'), 'eden:golf_flag': kind('signage/golf_flag'), 'eden:humanoid': kind('body/humanoid') };
+const inHome = (...things) => {
+  const all = things.map(([k, name], i) => ({ id: id(30 + i), name, kind: `eden:${k}` })), r = new Map(all.map((x) => [x.id, x]));
+  return { all, ctx: { ...ctx, rows: r, kinds: home, find: (_, verb) => all.filter((x) => !verb || Object.hasOwn(home[x.kind].forms, verb)) } };
+};
+
+test('souls#8884: a lamp with turn_off, asked switch_off: its own turn_off first, then the radio\'s switch_off, said to be another thing\'s', () => {
+  const { all: [lamp, radio], ctx: c } = inHome(['reading_lamp', 'lamp'], ['radio', 'radio']);
+  for (const [asked, own] of [['switch_off', 'turn_off'], ['switch-off', 'turn_off'], ['switch_on', 'turn_on']]) {
+    const e = notOffered(asked, lamp.id, c);
+    assert.deepEqual(e.try, { act: `${own}:${lamp.id}`, name: 'lamp', checked: 'unknown' }, asked);
+    assert.deepEqual(e.choices[1], { act: `${asked}:${radio.id}`, name: 'radio' }, asked);
+    assert.ok(answerOf(e).detail.endsWith(`: try ${own}:${lamp.id} (lamp); or ${asked}:${radio.id} (another thing, radio)`), e.message);
+  }
+});
+
+test('souls#8884: not a lamp: a campfire asked put_out_fire, a basin asked switch_off: the thing\'s own near act first', () => {
+  const { all: [fire, basin, radio], ctx: c } = inHome(['campfire', 'fire'], ['washbasin', 'basin'], ['radio', 'radio']);
+  assert.equal(notOffered('put_out_fire', fire.id, c).try.act, `put_out:${fire.id}`);
+  const e = notOffered('switch_off', basin.id, c);
+  assert.deepEqual([e.try.act, e.choices[1].act], [`turn_off:${basin.id}`, `switch_off:${radio.id}`]);
+});
+
+test('souls#8884: no near act of its own: the other thing that offers it, said to be another thing; an opposite act is not near', () => {
+  const { all: [chest, kettle, radio], ctx: c } = inHome(['chest', 'chest'], ['kettle', 'kettle'], ['radio', 'radio']);
+  const e = notOffered('switch_off', chest.id, c);
+  assert.equal(e.try.act, `switch_off:${radio.id}`);
+  assert.ok(e.choices.slice(1).every((x) => x.act.endsWith(`:${chest.id}`)), JSON.stringify(e.choices));
+  assert.ok(e.message.endsWith(`: try switch_off:${radio.id} (another thing, radio)`), e.message);
+  // the kettle's one like word is switch_on: it would heat what the Soul wants off
+  assert.ok(home['eden:kettle'].forms.switch_on && !home['eden:kettle'].forms.switch_off);
+  assert.equal(notOffered('switch_off', kettle.id, c).try.act, `switch_off:${radio.id}`);
+});
+
+test('souls#8884: an act alike in a word only is not near: it sets nothing the way the act asked does, so the other thing comes first', () => {
+  const { all: [loaf, board, lectern, radio, podium], ctx: c } = inHome(['bread_loaf', 'loaf'], ['mosaic_board', 'mosaic'], ['lectern', 'lectern'], ['radio', 'radio'], ['podium', 'podium']);
+  for (const [asked, thing, alike, other] of [['switch_off', loaf, 'tear_off', radio], ['switch_on', board, 'put_on', radio], ['switch_off', board, 'take_off', radio], ['step_up', lectern, 'step_down', podium]]) {
+    const e = notOffered(asked, thing.id, c);
+    assert.equal(e.try.act, `${asked}:${other.id}`, `${asked} on the ${thing.name}`);
+    assert.ok(e.choices.slice(1).some((x) => x.act === `${alike}:${thing.id}`), `${alike} is still named: ${JSON.stringify(e.choices)}`);
+  }
+  // an act no kind here goes by has no near act: the thing's own acts, as its entry has them
+  assert.deepEqual(notOffered('shut_off', radio.id, c).choices.map((x) => x.act.split(':')[0]), Object.keys(home['eden:radio'].forms).slice(0, 4));
+});
+
+test('souls#8884: a fire asked put_back: the golf flag that offers it comes first, not the fire\'s put_out, alike in its first word only', () => {
+  const { all: [fire, flag], ctx: c } = inHome(['campfire', 'fire'], ['golf_flag', 'flag']);
+  const e = notOffered('put_back', fire.id, c);
+  assert.deepEqual(e.try, { act: `put_back:${flag.id}`, name: 'flag', checked: 'unknown' });
+  assert.ok(e.message.endsWith(`: try put_back:${flag.id} (another thing, flag)`), e.message);
+});
+
 // souls#7325: a thing `to_join` lists (one with roles) is joined by the `join` command, not by `act join:<id>`: the
 // refusal's try is that command, never one of the thing's other offers (a chess table's `sit`).
 test('join or leave as an act on a thing with roles: the try is the join or leave command, as to_join gives it', () => {

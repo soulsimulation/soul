@@ -22,6 +22,7 @@ import { Held, IN_THE_WAY, withinOf } from '../creator/held.mjs';
 import { whoRows } from '../creator/search.mjs';
 import { worldPins } from '../creator/taken.mjs';
 import { kindChoices, matching } from '../creator/kind-choices.mjs';
+import { entriesOf, keptWords, turnedBy } from '../history/kept.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (copyVersion, signedIn).
@@ -171,6 +172,48 @@ async function modelAllowed(hash) {
   }
 }
 
+const KEPT_WITHIN = 3_000, KEPT_PAGES = 16;
+/** soulsimulation/soulsimulation#8862: one page of the edits the world still keeps for undo (64 at most), the newest
+ *  (`before` undefined), or those before the edit of that `first`, which may be 0 (soulsimulation/soulsimulation#8936:
+ *  the newest is asked as `{8: []}`, those before an edit as `{8: [first]}`); null when nobody can say: a Soul's home, a
+ *  kit or a world that cannot ask or answer it, or no connection now. A question: nothing is written, and no edit is
+ *  counted. A library built before #8936 (its `before` a plain integer, no kit shipped one) cannot ask it this way. */
+async function keptPage(before) {
+  if (seat?.grant?.actor !== 'creator' || typeof wire?.wireEditsKept !== 'function' || !daemon.copyVersion || !daemon.signedIn) return null;
+  const sequence = Math.max(state.sequence + 1, Date.now() * 1000);
+  let bytes;
+  try { bytes = wire.wireEditsKept(scope, seat.grant.counter, BigInt(sequence), unhex(daemon.copyVersion), before === undefined ? undefined : BigInt(before)); } catch { return null; }
+  state.sequence = sequence;
+  save();
+  const got = new Promise((ok) => {
+    const end = (a) => { clearTimeout(t); editsWaiting.delete(sequence); ok(a); };
+    const t = setTimeout(() => end(null), KEPT_WITHIN);
+    editsWaiting.set(sequence, Object.assign(end, { kept: true })); // a world before the question refuses it unread
+  });
+  send(bytes, sequence, 1);
+  return (await got)?.kept ?? null;
+}
+/** This creator's edits the world keeps for undo, newest first, back to world time `from` (µs), or null (`keptPage`). */
+export async function keptEdits(from = 0) {
+  const out = [];
+  for (let k = 0, before; k < KEPT_PAGES; k++) {
+    const a = await keptPage(before);
+    if (!a) return k ? out : null;
+    out.push(...a.edits);
+    const last = a.edits.at(-1);
+    // the undone ones come first: one before `from` says nothing of the redone and made ones after them (soulsimulation/soulsimulation#8881)
+    if (!a.older || !last || (last.state !== 'undone' && (last.turned ?? last.at) < from)) break;
+    before = last.first;
+  }
+  return out;
+}
+/** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says. */
+async function turnedWhat(op, frame) {
+  const entries = frame ? entriesOf(frame) : [], a = entries.length ? await keptPage() : null;
+  const e = a && turnedBy(a.edits, op, entries);
+  return e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {};
+}
+
 /** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). */
 async function editOnce(req) {
   if (seat.grant.actor !== 'creator') return { ok: false, code: 'edit.not-the-creator', detail: 'this home holds a Soul\'s token, not a creator\'s' };
@@ -222,9 +265,10 @@ async function editOnce(req) {
   // A bulk edit (#3695, a landform: the open ground rebuilt off the clock for its walkers) is answered in under a
   // minute on full Eden; its answer is awaited that long.
   const within = bytes.length > INTENT_MOST ? EDIT_BULK_WITHIN : EDIT_WITHIN;
+  let frame = null; // the receipt as it came, for the entries an undo or a redo made
   const got = new Promise((ok) => {
     const t = setTimeout(() => { editsWaiting.delete(sequence); ok(null); }, within);
-    editsWaiting.set(sequence, (a) => { clearTimeout(t); editsWaiting.delete(sequence); ok(a); });
+    editsWaiting.set(sequence, (a, f) => { clearTimeout(t); frame = f ?? null; editsWaiting.delete(sequence); ok(a); });
   });
   const sent = performance.now();
   if (bytes.length > INTENT_MOST) {
@@ -245,7 +289,7 @@ async function editOnce(req) {
     save();
   }
   const out = a.answer === 1
-    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
+    ? { ok: true, sequence, ...(check ? { checked: true } : {}), ...(undo ? { [req.op === 'undo' ? 'undone' : 'redone']: true, ...await turnedWhat(req.op, frame) } : { names: a.names ?? {} }), ...(defines?.length ? { defines } : {}), ...(step ?? {}), ...(w.says ? { did: w.says } : {}), ...(w.place ? { place: { id: w.place.id ?? a.names?.[1], ...w.place } } : {}), ...(w.part ? { part: { id: a.names?.[1], ...w.part } } : {}) }
     : { ok: false, sequence, code: a.reason ?? 'edit.refused', ...(a.op !== undefined ? { op: a.op } : {}), ...(a.detail ? { detail: a.detail } : {}) };
   out[SENT_MS] = ms;
   // The world node is written by the world's own sky timers too: a world verb planned just before one is stale, and
@@ -572,13 +616,15 @@ export async function creatorOp(req) {
         return closing({ ok: false, code: 'undo.not-the-build', sent: false, detail: `the newest edit is ${newest()?.build ? `build ${newest().build}'s` : 'not a build\'s'}` }, null, { now: true });
       }
       let steps = 0, last = null;
+      const what = [];
       while (newest()?.build === build && !(to !== null && newest().step === to)) {
         last = await editOnce({ op: 'undo' });
         if (!last.ok) break;
+        if (last.what) what.push(last.what);
         steps++;
       }
       if (!last) return closing({ ok: true, build, to, steps: 0 }, null, { now: true });
-      return { ...last, ok: last.ok, build, steps, ...(to !== null ? { to } : {}) };
+      return { ...last, ok: last.ok, build, steps, ...(what.length ? { what: what.join('; ') } : {}), ...(to !== null ? { to } : {}) };
     }
   }
 }

@@ -10,7 +10,7 @@
 //   rule add "offer from <soul id>..." accept <kind> [--hours <n>] [--max <n>] --yes
 //                                                     accept that kind of offer by itself (a reflex), on the owner's yes
 //   rule try "<event>" wake "<why>"                   what an event's wake would have cost over the last day; adds nothing
-//   rule remove <id | name>                           in an away turn, only an entry the Soul made (#8730)
+//   rule remove <id | name>                           in an away turn, only one the Soul made (#8730, #8783)
 //
 // `<when>` is a time (`2026-12-09T08:00:00Z`, `world 20:00`, `every mon 09:00`, `every day 07:30`, `every 30m`), a
 // calendar item (`item <calendar id>`), an event (`act-ended`, `called`, `soul-arrives [<soul id>]`, `idle <minutes>`,
@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { REFUSED, addEntry, addingAs, listed, readSchedule, removeEntry, shown } from '../schedule/schedule.mjs';
 import { newPlan } from '../schedule/plan.mjs';
-import { everyOf, everyText, todayOf } from '../wake/wake.mjs';
+import { everyOf, everyText, ruleMaker, todayOf } from '../wake/wake.mjs';
 import { reflexRequest } from './reflex.mjs';
 
 export const RULE_USAGE = 'rule | rule add "<when>" act <act>... | rule add "<when>" \'<step>\'... [--name <name>] [--tell-end] [--refused skip|stop|wake] | '
@@ -173,7 +173,7 @@ export function rulesOf(soulDir, state, now) {
   const read = readSchedule(join(soulDir, 'memory', 'schedule.md'));
   const schedule = listed(read, state.schedule?.marks ?? {}, now);
   const wakes = (state.wake?.rules ?? []).filter((r) => r.expiresAt === null || r.expiresAt > now)
-    .map((r) => ({ id: r.id, when: r.filter ? { filter: r.filter } : r.when, do: 'wake', why: r.why, ...(r.called ? { called: true } : {}),
+    .map((r) => ({ id: r.id, when: r.filter ? { filter: r.filter } : r.when, do: 'wake', by: ruleMaker(r), why: r.why, ...(r.called ? { called: true } : {}),
       every: everyText(everyOf(r)), today: todayOf(r, now), costs: COSTS.wake,
       ...(r.expiresAt !== null && r.expiresAt !== undefined ? { expiresAt: new Date(r.expiresAt).toISOString() } : {}) }));
   const reflexes = (state.reflex?.rules ?? []).filter((r) => r.expiresAt > now && r.fired < r.max)
@@ -196,7 +196,8 @@ export function ruleLocal(asked, { soulDir, stateFile, now = Date.now(), env = p
     const { rules, bad } = rulesOf(soulDir, savedState(stateFile), now);
     const { missed = [], skips = {}, skipped = [] } = savedState(stateFile).schedule ?? {};
     // souls#7216: each steps rule's runs skipped at a refused step (counted), and the latest of them
-    return { rules: rules.map((r) => (skips[r.name ?? r.id] ? { ...r, skipped: skips[r.name ?? r.id] } : r)), ...(bad?.length ? { bad } : {}), ...(missed.length ? { missed } : {}), ...(skipped.length ? { skipped } : {}),
+    const { discarded = 0 } = savedState(stateFile).wake ?? {}; // #8804: wakes dropped because too many waited
+    return { rules: rules.map((r) => (skips[r.name ?? r.id] ? { ...r, skipped: skips[r.name ?? r.id] } : r)), ...(bad?.length ? { bad } : {}), ...(missed.length ? { missed } : {}), ...(skipped.length ? { skipped } : {}), ...(discarded ? { discarded } : {}),
       ...(rules.length ? {} : { say: 'No rules. rule add "<when>" <do> adds one: acts or steps cost no turn; a wake costs one.' }) };
   }
   if (asked.do === 'remove') return { removed: shown(removeEntry(file, asked.id, { as: addingAs(env) })) };

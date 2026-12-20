@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { replaceFile } from './replace.mjs';
 
 function files(t) {
@@ -35,6 +35,23 @@ test('a permanent Windows hold fails within the existing retry count and preserv
   assert.equal(calls, 20); assert.equal(sleeps, 19);
   assert.equal(readFileSync(to, 'utf8'), 'old');
   assert.equal(readFileSync(from, 'utf8'), 'new');
+});
+
+test('#8782: a client that stays open is moved aside for the new one, and put back when the new one is held too', t => {
+  const { from, to } = files(t), fails = { from: false };
+  const rename = (a, b) => {
+    if ((b === to && existsSync(to)) || (fails.from && a === from && !existsSync(to))) throw Object.assign(new Error('held'), { code: 'EPERM' });
+    renameSync(a, b);
+  };
+  const go = (aside) => replaceFile(from, to, { platform: 'win32', sleep: () => {}, rename, aside });
+  assert.throws(() => go(false), { code: 'EPERM' }, 'only where it is asked for');
+  fails.from = true;
+  assert.throws(() => go(true), { code: 'EPERM' });
+  assert.deepEqual([readFileSync(to, 'utf8'), readFileSync(from, 'utf8')], ['old', 'new']);
+  fails.from = false;
+  go(true);
+  assert.equal(readFileSync(to, 'utf8'), 'new');
+  assert.deepEqual(readdirSync(dirname(to)), ['installed']);
 });
 
 test('non-sharing errors and non-Windows failures are not retried', () => {

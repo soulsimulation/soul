@@ -11,6 +11,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { homedir } from 'node:os';
+import { taggedRequest } from '../away/owner.mjs';
 import { DEFAULT_PKG, call } from '../daemon/client.mjs';
 import { findHome, soulsWithTokens } from '../home/home.mjs';
 
@@ -48,7 +49,7 @@ if (isMain(import.meta.url)) {
     const souls = soulsWithTokens(home);
     const soul = named ?? (souls.length === 1 ? souls[0] : undefined);
     if (!soul) throw Object.assign(new Error(`name a Soul with --soul: ${souls.join(', ') || 'none has a token'}`), { code: 'which-soul' });
-    console.log(JSON.stringify(await call(home, soul, wakeRequest(args), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG })));
+    console.log(JSON.stringify(await call(home, soul, taggedRequest(wakeRequest(args)), { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG })));
   } catch (e) {
     console.log(JSON.stringify({ ok: false, code: e.code ?? 'refused', detail: String(e.message ?? e).slice(0, 300) }));
     process.exitCode = 1;

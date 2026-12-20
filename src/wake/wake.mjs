@@ -20,6 +20,8 @@
 //                                question (`{"find":"kettle","near":"me","within":20}`, as a filter takes it) names the
 //                                things it finds when the rule is added or tried.
 //   wake                         the rules, the queue and the budget
+//                                soulsimulation/soulsimulation#8783: a rule keeps who made it (`by`: `owner`, or `me` in an away turn), from the
+//                                request alone. An away turn removes only its own; one with no `by` may be the owner's.
 //   wake remove <id>
 //   wake budget quiet|normal|lively|<n per hour> [--day <n>]   the home's one turn budget (./turns.mjs, K29)
 //
@@ -220,6 +222,15 @@ export function addressedWords(words, name) {
 /** Whether heard words say `name`, whole and in any case: the rule the Soul's memory keeps an invitation by too. */
 export { saysName };
 
+/** soulsimulation/soulsimulation#8783: who made a rule: `owner`, `me` (the Soul, in an away turn), or null where it does not say (one made before). */
+export const ruleMaker = (r) => (r?.by === 'owner' || r?.by === 'me' ? r.by : null);
+
+/** #8804: whose a waiting wake is: 0 the owner's (a rule or a plan of theirs; or words kept while the Soul was away, its one such wake),
+ *  1 nobody's it says (a rule made before rules said it), 2 the Soul's own. */
+const whose = (w) => (w.intention?.by === 'owner' || w.rule === 'kept-inbox' ? 0 : w.intention?.by === 'me' ? 2 : 1);
+const PRIORITY = { people: 0, promises: 1, events: 2 }, rankOf = (w) => PRIORITY[w.priority] ?? 2;
+const droppedText = ([owner, unsaid, own]) => `${owner + unsaid + own} waiting wakes were dropped, as at most ${QUEUE_MOST} wait: ${[[own, 'of your own rules'], [owner, 'of your owner\'s'], [unsaid, 'of rules that do not say whose they are']].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ')}`;
+
 /** One Soul's wake rules, queue, held wakes and deliveries. `nameOf()`: the Soul's own name now, or null.
  *  `thingsOf(question)`: the ids a find question finds in the copy now, or null while it cannot say (souls#7157). */
 export class Wakes {
@@ -235,15 +246,16 @@ export class Wakes {
     this.delivered = []; // when each delivery was made, the last 24 hours
     this.budget = { hour: 'quiet', day: 24 };
     this.nextWake = 1; this.discarded = 0;
+    this.dropped = [0, 0, 0]; // #8804: of those, the ones not said yet, by `whose`
     this.kept = []; // souls#6433: the last day of events seen, `{at, event}`, for `wake try`; in memory only
     this.turns = home ? new HomeTurns(home, self) : null; // K29: the home's one budget and its pause
-    if (saved) for (const key of ['rules', 'next', 'queue', 'held', 'inboxTaken', 'delivered', 'budget', 'nextWake', 'discarded']) {
+    if (saved) for (const key of ['rules', 'next', 'queue', 'held', 'inboxTaken', 'delivered', 'budget', 'nextWake', 'discarded', 'dropped']) {
       if (saved[key] !== undefined) this[key] = structuredClone(saved[key]);
     }
   }
 
   snapshot() {
-    return structuredClone(Object.fromEntries(['rules', 'next', 'queue', 'held', 'inboxTaken', 'delivered', 'budget', 'nextWake', 'discarded'].map(k => [k, this[k]])));
+    return structuredClone(Object.fromEntries(['rules', 'next', 'queue', 'held', 'inboxTaken', 'delivered', 'budget', 'nextWake', 'discarded', 'dropped'].map(k => [k, this[k]])));
   }
 
   perHour(now = Date.now()) {
@@ -252,15 +264,20 @@ export class Wakes {
     return typeof h === 'number' ? h : BUDGETS[h];
   }
 
-  add(rule, now) {
-    const r = { id: `w${this.next++}`, ...parseWake(rule, now, this.thingsOf), fired: 0, setAt: now };
+  add(rule, now, by = null) {
+    const r = { id: `w${this.next++}`, ...parseWake(rule, now, this.thingsOf), fired: 0, setAt: now, ...(by ? { by } : {}) };
     this.rules.push(r);
     return r;
   }
 
-  remove(id) {
+  /** `as`: 'me' in an away turn, which takes only a rule marked the Soul's, as `removeEntry` does (../schedule/schedule.mjs). */
+  remove(id, { as = 'owner' } = {}) {
     const k = this.rules.findIndex((r) => r.id === id);
     if (k < 0) throw new Refused('wake-not-found', `no wake rule ${String(id).slice(0, 40)}: rule lists them`);
+    const by = ruleMaker(this.rules[k]);
+    if (as !== 'owner' && by !== 'me') {
+      throw new Refused('wake-owner-only', `${id} ${by === 'owner' ? 'is your owner\'s rule' : 'does not say who made it, and may be your owner\'s'}: an away turn cannot change or remove it. Leave it, and ask your owner in a chat; rule add "<when>" wake "<why>" adds one of your own`);
+    }
     return this.rules.splice(k, 1)[0];
   }
 
@@ -275,7 +292,7 @@ export class Wakes {
       any = true;
       const why = r.why ?? (r.when.thing ? stateWhy(event.fields) : `${event.name}${event.actor ? ` from ${event.actor}` : ''}`);
       const untrusted = event.actor != null && event.actor !== this.self;
-      this.fire(r, { rule: r.id, why, count: 1, at: now, intention: { words: r.why, setAt: r.setAt },
+      this.fire(r, { rule: r.id, why, count: 1, at: now, intention: { words: r.why, setAt: r.setAt, ...(ruleMaker(r) ? { by: r.by } : {}) },
         priority: untrusted ? 'people' : 'events', ...(untrusted ? { untrusted: true } : {}) }, now);
     }
     return any;
@@ -320,9 +337,11 @@ export class Wakes {
       else this.queue.push({ ...w, wakeId: w.wakeId ?? `wake-${this.nextWake++}` });
     }
     if (this.queue.length > QUEUE_MOST) {
-      const priority = { people: 0, promises: 1, events: 2 };
-      this.discarded += this.queue.length - QUEUE_MOST;
-      this.queue = this.queue.sort((a, b) => (priority[a.priority] ?? 2) - (priority[b.priority] ?? 2)).slice(0, QUEUE_MOST);
+      // soulsimulation/soulsimulation#8804: the owner's are kept before those of rules that do not say whose they are, and those before the
+      // Soul's own; of each, people and promises before events, the newest first. What goes is counted by whose it was.
+      const kept = new Set([...this.queue.entries()].sort(([i, a], [j, b]) => whose(a) - whose(b) || rankOf(a) - rankOf(b) || b.at - a.at || j - i).slice(0, QUEUE_MOST).map(([, w]) => w));
+      for (const w of this.queue) if (!kept.has(w)) { this.discarded++; this.dropped[whose(w)]++; }
+      this.queue = this.queue.filter((w) => kept.has(w)).sort((a, b) => rankOf(a) - rankOf(b));
     }
   }
 
@@ -347,6 +366,11 @@ export class Wakes {
    *  hand-over is a turn each of those rules caused. */
   handed(wakes, now, { charge = true } = {}) {
     for (const w of wakes) delete w.back;
+    // #8804: what was dropped since the last hand-over is said once, on the first wake handed.
+    if (wakes.length && this.dropped.some(Boolean)) {
+      wakes[0].dropped = [wakes[0].dropped, droppedText(this.dropped)].filter(Boolean).join('; ');
+      this.dropped = [0, 0, 0];
+    }
     for (const r of this.rules) if (wakes.some((w) => w.rule === r.id)) { r.handedAt = now; if (charge) tally(r, now, 2); }
   }
 
@@ -369,8 +393,7 @@ export class Wakes {
     const ready = this.queue.filter((w) => this.coolsUntil(w.rule, now, w) === null);
     if (this.turns && charge && ready.length) this.turns.read = null;
     if (!ready.length || (charge && this.over(now)) || this.turns?.paused(now)) return [];
-    const priority = { people: 0, promises: 1, events: 2 };
-    const wakes = ready.sort((a, b) => (priority[a.priority] ?? 2) - (priority[b.priority] ?? 2));
+    const wakes = ready.sort((a, b) => rankOf(a) - rankOf(b));
     // #6349: checked and charged as one step under the home's lock; refused (another Soul took the turn a moment
     // ago) or the lock not had in time, nothing is handed and the queue stays as it is.
     if (this.turns && !this.turns.charge(now, { cause: wakes.map((w) => `${w.why}${w.count > 1 ? ` (${w.count}x)` : ''}`).join('; '), charged: charge,
@@ -466,7 +489,7 @@ export class Wakes {
 
   listed(now) {
     return {
-      rules: this.rules.map((r) => ({ id: r.id, when: r.when, ...(r.filter ? { filter: r.filter } : {}), why: r.why, fired: r.fired, ...(r.called ? { called: true } : {}),
+      rules: this.rules.map((r) => ({ id: r.id, by: ruleMaker(r), when: r.when, ...(r.filter ? { filter: r.filter } : {}), why: r.why, fired: r.fired, ...(r.called ? { called: true } : {}),
         every: everyText(everyOf(r)), today: todayOf(r, now), ...(this.coolsUntil(r.id, now) ? { coolsUntil: new Date(this.coolsUntil(r.id, now)).toISOString() } : {}),
         expiresAt: r.expiresAt === null ? null : new Date(r.expiresAt).toISOString() })),
       discarded: this.discarded, queued: this.queue, held: this.held.reduce((n, g) => n + g.wakes.length, 0),
@@ -475,8 +498,9 @@ export class Wakes {
 
   /** The daemon's `{"op":"wake"}`: `{do: "add", rule}`, `{do: "remove", id}`, `{do: "budget", hour, day}`, or a list. */
   op(req, now) {
-    if (req.do === 'add') return { ok: true, added: this.add(req.rule, now).id, ...this.view(now) };
-    if (req.do === 'remove') return { ok: true, removed: this.remove(req.id).id, ...this.view(now) };
+    const as = req.away != null ? 'me' : 'owner';
+    if (req.do === 'add') return { ok: true, added: this.add(req.rule, now, as).id, ...this.view(now) };
+    if (req.do === 'remove') return { ok: true, removed: this.remove(req.id, { as }).id, ...this.view(now) };
     if (req.do === 'try') return { ok: true, tried: this.try(req.rule, now) };
     if (req.do === 'budget' && this.turns) {
       // K29: the home's one budget; asked from an Away turn (`away` on the request), refused.
