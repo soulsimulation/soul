@@ -53,8 +53,14 @@ test('soulsimulation#8853: told it stands in the way, an idle Soul steps aside o
   assert.equal(busy.walk, null);
   assert.equal(busy.note.what, 'in-the-way');
   assert.match(busy.note.say, /you are busy with an act of your own, so you stay$/);
-  // the ladder's (no thing): stepped across the waiter's line to this body
-  const ladder = makeWayStep(makeWayOf(told({ 1: adaBody, 2: 'o-1', 3: boBody }), [bo, boBody]), { ...opts, done: new Set(), busy: false });
-  assert.deepEqual(ladder.walk, [1_000_000, ASIDE_UM]);
-  assert.match(ladder.note.say, /^you stand still in the way of Ada; you step aside/);
+});
+
+// The stalled-walk ladder writes souls:make-way with fields 1 to 3 in every world today and clears that way itself: the
+// body it names is told so in its log, and never walks for it.
+test('soulsimulation#8853: the stalled-walk ladder\'s make-way (no until) is shown in the log, with no step aside', () => {
+  const pos = { [adaBody]: [0, 0, 0], [boBody]: [1_000_000, 0, 0] };
+  const m = makeWayOf(told({ 1: adaBody, 2: 'o-1', 3: boBody }), [bo, boBody]);
+  const ladder = makeWayStep(m, { me: boBody, done: new Set(), busy: false, at: (id) => pos[id] ?? null, nameOf: (id) => (id === adaBody ? 'Ada' : id) });
+  assert.equal(ladder.walk, null, 'no walk');
+  assert.deepEqual(ladder.note, { kind: 'make-way', who: adaBody, what: 'in-the-way', say: 'you stand still in the way of Ada; the world clears that way itself, so you stay' });
 });

@@ -44,7 +44,8 @@ export function asidePoint(waiter, me, to = me) {
 }
 
 /**
- * What a Soul does once told it stands in the way (`m`, from makeWayOf): it steps aside once per wait (`done`, the keys
+ * What a Soul does once told it stands in the way (`m`, from makeWayOf): a sit's wait (with its `until`) it steps aside
+ * from once per wait (`done`, the keys
  * of the waits already answered, kept by the caller), only when it is idle (`busy` false: no act of its own going).
  * `at(id)`: a node's `[x, y, z]` µm, or null. Returns null (told before), or `{ key, walk, note }`: the point to walk
  * to (null: it stays), and the note for its own log, in plain words.
@@ -55,6 +56,8 @@ export function makeWayStep(m, { me, busy, done, at, nameOf = (id) => id }) {
   const who = nameOf(m.waiter), thing = m.thing ? nameOf(m.thing) : null;
   const told = `you stand still in the way of ${who}${thing ? `, who waits to sit at ${thing}` : ''}`;
   const base = { kind: 'make-way', who: m.waiter, ...(m.thing ? { thing: m.thing } : {}) };
+  // The stalled-walk ladder's form (no field 5, until) is the world's own to clear, at once: the note only, no walk.
+  if (m.until == null) return { key, walk: null, note: { ...base, what: 'in-the-way', say: `${told}; the world clears that way itself, so you stay` } };
   if (busy) return { key, walk: null, note: { ...base, what: 'in-the-way', say: `${told}; you are busy with an act of your own, so you stay` } };
   const mine = at(me), them = at(m.waiter), to = m.thing ? at(m.thing) : null;
   const walk = mine && them ? asidePoint(them, mine, to ?? mine) : null;
