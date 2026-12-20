@@ -80,7 +80,8 @@ test('soulsimulation/soulsimulation#8862: an undo says what it took back, from t
   });
   const a = await creatorOp({ op: 'undo' });
   assert.deepEqual([a.ok, a.undone, a.what, a.closed], [true, true, 'placed coffee mug in chest', true]);
-  assert.deepEqual([asked, state.edits], [[0n], { done: [], undone: [] }], 'the question is no edit');
+  // soulsimulation/soulsimulation#8936: the newest is asked with no first (`{8: []}`); 0 would ask for those before edit 0
+  assert.deepEqual([asked, state.edits], [[undefined], { done: [], undone: [] }], 'the question is no edit');
   assert.equal((await keptEdits(0)).length, 2);
   entries = [8]; // the page redid it, then: it is no longer undone by this undo
   const since = await creatorOp({ op: 'undo' });
@@ -109,16 +110,16 @@ test('soulsimulation/soulsimulation#8881: with more edits left undone than one p
   bind({
     editsWaiting, home, save() {}, scope: '', seat: { world: 'local', grant: { actor: 'creator', counter: 1 } }, state: { sequence: 0 }, unhex: () => new Uint8Array(),
     send: (bytes, sequence) => queueMicrotask(() => {
-      const before = asked.at(-1), rest = all.slice(before ? all.findIndex((e) => e.first === before) + 1 : 0);
+      const before = asked.at(-1), rest = all.slice(before === 'newest' ? 0 : all.findIndex((e) => e.first === before) + 1);
       editsWaiting.get(sequence)({ kept: { edits: rest.slice(0, 64), older: Math.max(0, rest.length - 64) } });
     }),
-    wire: { wireEditsKept: (...a) => { asked.push(Number(a.at(-1))); return new Uint8Array(9); } }, daemon: { copyVersion: '00', signedIn: true },
+    wire: { wireEditsKept: (...a) => { asked.push(a.at(-1) === undefined ? 'newest' : Number(a.at(-1))); return new Uint8Array(9); } }, daemon: { copyVersion: '00', signedIn: true },
   });
   const told = await keptEdits(350); // between the undoing and the redoing
   assert.equal(told.filter((e) => e.state === 'redone').length, 30);
-  assert.deepEqual(asked, [0, undone[63].first]);
+  assert.deepEqual(asked, ['newest', undone[63].first]);
   asked.length = 0;
   all = Array.from({ length: 100 }, (_, k) => ({ first: 100 - k, at: 100 - k, state: 'made', things: [] }));
   assert.equal((await keptEdits(90)).length, 64);
-  assert.deepEqual(asked, [0], 'one page when its last was made before that time');
+  assert.deepEqual(asked, ['newest'], 'one page when its last was made before that time');
 });

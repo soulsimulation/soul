@@ -15,6 +15,10 @@ const STEP_US = 1_000_000;
 
 const num = (v) => (typeof v === 'bigint' ? Number(v) : v);
 
+/** The daemon's read of an answer frame's place to stand: a refusal's (`code` 2, the answer line's fourth field), from
+ *  its bytes (`standOf`); none for any other answer. */
+export const answerStand = (code, bytes) => (Number(code) === 2 ? standOf(bytes) : null);
+
 /**
  * The answer frame `bytes`' place to stand: `{on, at, again, carried}` (`on` the node's id, `at` [x, y, z] µm as the
  * world gave it), or null: no refusal, no field 9, or one that is not a place.
@@ -68,4 +72,17 @@ export function stopInS({ courses, slot, at, courseAt, now }) {
     return Math.ceil((hi - now) / 1_000_000);
   }
   return null;
+}
+
+/**
+ * soul#432: a refusal's place to stand as a receipt read gives it (`receipt`): a carried place (a rider's) adds whether
+ * this Soul's body (`body`, its row in the copy: `parent` and `slot`) is still on ride `stand.on`, and when its seat
+ * there next stands at `stand.at` (`stopInS`, from the ride's seats' courses `coursesOf(stand.on)`, field 88); any
+ * other place as it is. A copy that holds no body says nothing more.
+ */
+export function receiptStand(stand, { body, coursesOf, courseAt, now }) {
+  if (!stand?.carried || !body) return stand;
+  if (body.parent !== stand.on || body.slot === undefined) return { ...stand, aboard: false };
+  const n = stopInS({ courses: coursesOf(stand.on), slot: body.slot, at: stand.at, courseAt, now });
+  return { ...stand, aboard: true, ...(n === null ? {} : { stop_in_s: n }) };
 }

@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { BESIDE, CREW_WALK, MOUTH_CLEAR, REACH, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
-import { newCrew, nextOf } from '../cli/souls.mjs';
+import { APART, BESIDE, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, HOLD_OUT, HOLD_WIDE, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
+import { actEnd, newCrew, nextOf, waitsOnMail } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
 import { followUp } from '../../test/strangers-follow-up.mjs';
@@ -69,9 +69,11 @@ test('a grip is the load\'s place from its entry; a standing part\'s beside its 
   const beam = loadOf(kinds['mars:rack_beam']);
   assert.deepEqual(beam.places, [-1_711_500, 1_711_500]);
   const walk = (req) => send(req)[0].params[1];
-  near(walk({ do: 'grip', thing: id(2), end: 'front' }), [2e6, 0, 6e6 + 1_711_500], 'the beam\'s front');
+  // soulsimulation/soulsimulation#8997: a beam (low, narrow, with joints) is carried from between its end grips
+  assert.deepEqual(beam.inside, [-760_000, 760_000]);
+  near(walk({ do: 'grip', thing: id(2), end: 'front' }), [2e6, 0, 6e6 + 760_000], 'the beam\'s front');
   near(walk({ do: 'grip', thing: id(2), end: 'back', from: '2.2' }), [2e6, 0, 3.8e6], 'its back, 2.2 m off');
-  near(walk({ do: 'grip', thing: id(9), end: 'front' }), [-12e6 + 1_711_500, 0, 20e6], 'a beam turned east: its front is east');
+  near(walk({ do: 'grip', thing: id(9), end: 'front' }), [-12e6 + 760_000, 0, 20e6], 'a beam turned east: its front is east');
   // #5067: a frame standing in a stand is taken from beside its edges (its own x, 0.35 m beyond its 0.61 m half width),
   // where each carrier is within part:take's 0.7 m of the edge it holds; 2.2 m off its faces was 2.16 m from the hold.
   near(walk({ do: 'grip', thing: id(4), end: 'back' }), [-959_500, 0, 5.85e6], 'the standing frame\'s back, beside its edge');
@@ -172,14 +174,29 @@ test('souls#7000: left or right --out stands a frame\'s holder beside it and tha
     const walk = (end, out) => carryIntents({ do: 'grip', thing: id(4), end, ...(out ? { out } : {}) }, c)[0].params[1];
     const mid = gripSpot(place(z), loadOf(kinds['mars:rack_upright']), 'left', 0, null, false); // its middle on the plan
     const outside = z + Math.sign(z) * 500_000;
-    near(walk('left', '0.5'), [mid[0] - BESIDE, 0, outside], `left, outside the frame at ${z / 1000} mm`);
-    near(walk('right', '0.5'), [mid[0] + BESIDE, 0, outside], `right, outside the frame at ${z / 1000} mm`);
-    near(walk('right'), [mid[0] + BESIDE, 0, mid[1]], 'without --out: on its line, as before');
+    const both = (end, from, out) => carryIntents({ do: 'grip', thing: id(4), end, from, out }, c)[0].params[1];
+    near(both('left', '1.2', '0.5'), [mid[0] - BESIDE, 0, outside], `left, outside the frame at ${z / 1000} mm`);
+    near(both('right', '1.2', '0.5'), [mid[0] + BESIDE, 0, outside], `right, outside the frame at ${z / 1000} mm`);
+    // soulsimulation/soulsimulation#8997: with no word more, a frame seated in its bay is held wide of it and outside
+    // (as --from 1.6 --out 0.5): a beam's end passes 0.17 m from a holder 1.2 m along its line
+    near(walk('right'), [mid[0] + HOLD_WIDE, 0, z + Math.sign(z) * HOLD_OUT], 'no word more: wide and outside');
+    near(walk('left'), [mid[0] - HOLD_WIDE, 0, z + Math.sign(z) * HOLD_OUT], 'its left the same');
+    // each of --from and --out names its own measure and leaves the other at its default
+    near(carryIntents({ do: 'grip', thing: id(4), end: 'right', from: '1.2' }, c)[0].params[1], [mid[0] + BESIDE, 0, z + Math.sign(z) * HOLD_OUT], '--from alone: that far along, still outside');
+    near(walk('left', '0.9'), [mid[0] - HOLD_WIDE, 0, z + Math.sign(z) * 900_000], '--out alone: that far out, still wide');
+    // where the holder is sent is a body's room (0.28 m) from each end of a beam seated in the bay's low slots
+    const beam = loadOf(kinds['mars:rack_beam']), held = walk('right');
+    for (const slot of ['beam_low_l', 'beam_low_r']) {
+      const end = [kinds['mars:rack_bay'].slots[slot].at_mm[0] * 1000, Math.sign(z) * beam.halfLength];
+      assert.ok(Math.hypot(held[0] - end[0], held[2] - end[1]) - beam.halfWidth >= 280_000, `a body's room from the end of the beam in ${slot}`);
+    }
+    const tight = carryIntents({ do: 'grip', thing: id(4), end: 'right', from: '0.8', out: '0.1' }, c)[0].params[1], endR = [kinds['mars:rack_bay'].slots.beam_low_r.at_mm[0] * 1000, Math.sign(z) * beam.halfLength];
+    assert.ok(Math.hypot(tight[0] - endR[0], tight[2] - endR[1]) - beam.halfWidth < 280_000, 'the same measure fails for a place 0.8 m along and 0.1 m out, by the beam\'s end');
   }
   // A frame in a stand (unseated from a bay, still in something): off its line away from the stand's middle
   const seated = { ...ctx, parentOf: (n) => rows.get(n)?.parent ?? null };
-  const on = carryIntents({ do: 'grip', thing: id(4), end: 'left' }, seated)[0].params[1], off = carryIntents({ do: 'grip', thing: id(4), end: 'left', out: '0.5' }, seated)[0].params[1];
-  near(off, [on[0], 0, on[2] - 500_000], 'the frame stands 0.15 m south of its stand\'s middle: its holder 0.5 m further south');
+  const on = carryIntents({ do: 'grip', thing: id(4), end: 'left', from: '1.2' }, seated)[0].params[1], off = carryIntents({ do: 'grip', thing: id(4), end: 'left', from: '1.2', out: '0.9' }, seated)[0].params[1];
+  near(off, [on[0], 0, on[2] - 400_000], 'the frame stands 0.15 m south of its stand\'s middle: its holder that far further south (--from alone: HOLD_OUT)');
   assert.equal(carryIntents({ do: 'grip', thing: id(4), end: 'left', n: '1', out: '0.5' }, seated).code, 'carry-usage', 'a side carrier\'s place is not moved');
   assert.deepEqual(requestOf(['carry', 'grip', id(4), 'right', '--out', '0.5']).req, { op: 'carry', do: 'grip', thing: id(4), end: 'right', out: '0.5' });
 });
@@ -731,4 +748,180 @@ test('#5501: held up, the next is the same walk from a step clear of it; broken 
   assert.equal(commandIn(nextStep({ kind: 'part', do: 'take', crew }, { goal: { bay, slot: 'beam_high_r' }, via: [5.223, 22.871] })), `carry to ${crew} ${bay} beam_high_r --via 5.223,22.871`);
   // the command line takes --via on carry to
   assert.deepEqual(requestOf(['carry', 'to', crew, bay, 'upright_a', '--via', '-4.971,20.1']).req, { op: 'carry', do: 'to', crew, where: bay, slot: 'upright_a', via: '-4.971,20.1' });
+});
+
+test('soulsimulation/soulsimulation#8997: a beam\'s carriers stand between its end grips, clear of a bay\'s frames and their holders', () => {
+  // The world's own two-bay rows stand a beam's carriers 0.76 m from its middle (BEAM_END) and stop them 0.45 m outside
+  // the beam place's line (MOUTH). A bay's frames stand 1.448 m either side of its middle, each held by two Souls
+  // 0.5 m outside its plane: a carrier at the beam's own place, 1.711 m out, passed 0.24 m from one.
+  const beam = loadOf(kinds['mars:rack_beam']), bay = kinds['mars:rack_bay'];
+  const ends = Object.values(kinds['mars:rack_beam'].points).filter((p) => p.role === 'grip').map((p) => p.at_mm[2]);
+  assert.deepEqual(beam.inside, [(Math.min(...ends) * 1000) + END_IN, (Math.max(...ends) * 1000) - END_IN]);
+  const plane = Math.abs(bay.slots.upright_a.at_mm[2]) * 1000, holder = plane + 500_000;
+  for (const a of beam.inside) assert.ok(holder - Math.abs(a) >= APART, 'two bodies\' room from a frame\'s holder, whatever its x');
+  // a frame lying (wide), the 6.1 m frame and a load with no joints keep their places off their ends
+  assert.equal(loadOf(kinds['mars:rack_upright']).inside, null);
+  assert.equal(loadOf(kinds['mars:rack_upright_6m']).inside, null);
+  const plain = structuredClone(kinds['mars:rack_beam']);
+  for (const k of Object.keys(plain.points)) if (plain.points[k].role === 'joint') delete plain.points[k];
+  assert.equal(loadOf(plain).inside, null, 'no joints: its own places');
+  // seated in a bay, its carriers stand MOUTH off its line, outside the bay, with no word more; --from and --out as before
+  const seated = { ...ctx, parentOf: (n) => (n === id(2) ? id(5) : rows.get(n)?.parent ?? null) };
+  const walk = (req, c = seated) => carryIntents(req, c)[0].params[1];
+  near(walk({ do: 'grip', thing: id(2), end: 'back' }), [2e6 - MOUTH, 0, 6e6 - 760_000], 'its back, off its line, away from the bay');
+  near(walk({ do: 'grip', thing: id(2), end: 'front' }), [2e6 - MOUTH, 0, 6e6 + 760_000], 'its front, the same side');
+  near(walk({ do: 'grip', thing: id(2), end: 'back', from: '2.2' }), [2e6 - MOUTH, 0, 3.8e6], '--from alone: that far along, still off its line');
+  // where each is sent, seated: within a hand's 0.7 m of its end grip, and a body's room (0.28 m) off the beam's place
+  for (const [end, grip] of [['back', Math.min(...ends)], ['front', Math.max(...ends)]]) {
+    const p = walk({ do: 'grip', thing: id(2), end });
+    assert.ok(Math.hypot(p[0] - 2e6, p[2] - (6e6 + grip * 1000)) < 700_000, `${end}: within reach of its grip`);
+    assert.ok(Math.abs(p[0] - 2e6) - beam.halfWidth > 280_000, `${end}: off the beam's place`);
+  }
+  near(walk({ do: 'grip', thing: id(2), end: 'back', out: '0.9' }), [2e6 - 900_000, 0, 6e6 - 760_000], '--out alone moves it that far');
+  near(walk({ do: 'grip', thing: id(2), end: 'back' }, { ...ctx, parentOf: (n) => (n === id(2) ? id(8) : null) }), [2e6, 0, 6e6 - 760_000], 'held by a crew: on its line');
+});
+
+test('soulsimulation/soulsimulation#8997: a crew whose ends stand within its beam stops a body\'s room off the beam\'s place', () => {
+  // As the beam-slot test above, the crew's ends 0.76 m from the beam's middle: stopped MOUTH_CLEAR outside the bay
+  // they stood 0.263 m off the beam's place, on it (the put refused `site.occupied`).
+  const crew = id(8), held = id(10), r = new Map(rows);
+  r.set(held, { id: held, kind: 'mars:rack_beam', parent: crew, pos: [4e6, 0, 6.3e6] });
+  const place = placer(r, () => null, (x) => kinds[x?.kind]);
+  const c = { ...ctx, placeOf: (n) => (n === id(6) ? { pos: [4e6, 0, 6.3e6 - 760_000] } : place(n)), kindOf: (n) => r.get(n)?.kind, heldBy: () => held, seated: () => [],
+    crewMiddle: () => [4e6, 6.3e6], crewEnds: () => ({ ids: [id(7), id(6)], at: [[4e6, 6.3e6 + 760_000], [4e6, 6.3e6 - 760_000]] }) };
+  const go = (slot) => carryIntents({ do: 'to', crew, where: id(5), slot }, c)[0].params[1];
+  near(go('beam_low_l'), [12e6 - 572_000 - MOUTH, 0, 6e6 - 760_000], 'the back: MOUTH west of the slot\'s line, its place along it kept');
+  // the same crew with its ends beyond the beam (its own places) stops nearer the slot's line: on the beam's place for these
+  const beyond = carryIntents({ do: 'to', crew, where: id(5), slot: 'beam_low_l' }, { ...c, placeOf: (n) => (n === id(6) ? { pos: [4e6, 0, 6.3e6 - 1_711_000] } : place(n)),
+    crewEnds: () => ({ ids: [id(7), id(6)], at: [[4e6, 6.3e6 + 1_711_000], [4e6, 6.3e6 - 1_711_000]] }) })[0].params[1];
+  assert.ok(go('beam_low_l')[0] < beyond[0] - 100_000, 'further out than the stop for ends beyond the beam');
+  assert.ok(12e6 - 572_000 - go('beam_low_l')[0] - loadOf(kinds['mars:rack_beam']).halfWidth > 280_000, 'a body\'s room off the beam\'s place');
+});
+
+test('soulsimulation/soulsimulation#8997: which kinds are carried from between their end grips', () => {
+  // Low, narrow, with joints, and two bodies' room between the places: a rack beam, a deck beam, a shade's rail. Not a
+  // short stud (no room for two between its grips), a sheet or a bent (wide), nor a frame.
+  const of = (dir, f) => loadOf(entry(dir, `${f}.json`)).inside;
+  for (const [dir, f] of [['construction', 'rack_beam'], ['construction', 'deck_beam'], ['carpentry', 'timber_rail']]) assert.ok(Array.isArray(of(dir, f)), `${f}: between its end grips`);
+  for (const [dir, f] of [['construction', 'two_by_four'], ['construction', 'plywood_sheet'], ['carpentry', 'timber_bent'], ['construction', 'rack_upright']]) assert.equal(of(dir, f), null, `${f}: its own places`);
+  const rail = of('carpentry', 'timber_rail');
+  assert.ok(rail[1] - rail[0] >= 2 * APART, 'two bodies\' room between a rail\'s carriers');
+});
+
+test('soulsimulation/soulsimulation#8997: only a walk the world ended as done walks on', async () => {
+  const req = { op: 'carry', do: 'grip', thing: id(4), end: 'left' }, sent = [];
+  const elsewhere = { ask: async (r) => { sent.push(r); return { ok: true, phase: 'done', to: [9, 9] }; }, look: async (r) => { sent.push(r); return { ok: true, to: [9, 9] }; } };
+  // a walk a newer act replaced (the world ends it refused, or the wait answers while another act runs), one an owner's
+  // message ended the wait of, and one whose wait ran out: nothing is looked at and nothing sent
+  for (const end of [{ ok: false, phase: 'refused', code: 'replaced', to: [1, 1] }, { ok: true, phase: 'accepted', to: [1, 1] }, { ok: true, phase: 'running', stillRunning: true, message: { id: 'm1', text: 'come back' }, to: [1, 1] },
+    { ok: true, phase: 'running', stillRunning: true, to: [1, 1] }, { ok: true, to: [1, 1] }]) {
+    assert.equal(await gripAgain(end, req, elsewhere.ask, elsewhere.look), end);
+  }
+  assert.deepEqual(sent, [], 'no look, no walk');
+  // a walk-on an owner's message ends is the answer, with the message, and no further walk-on follows it
+  let walks = 0;
+  const told = await gripAgain({ ok: true, phase: 'done', to: [1, 1] }, req, async () => { walks += 1; return { ok: true, phase: 'running', stillRunning: true, message: { id: 'm2', text: 'stop' }, to: [9, 9] }; }, async () => ({ ok: true, to: [9 + walks, 9] }));
+  assert.equal(walks, 1);
+  assert.equal(told.message.id, 'm2');
+  assert.equal(told.stillRunning, true);
+});
+
+test('soulsimulation/soulsimulation#8997: a grip\'s walks wait as souls.mjs waits them: a newer act or an owner\'s message ends the walking on', async () => {
+  // The daemon as actEnd reads it: each walk a sequence; its receipt's answers in turn; the owner's open messages.
+  const daemon = (ends, { mailAt = Infinity } = {}) => {
+    const d = { walks: [], looks: 0, reads: 0 };
+    d.ask = async (r) => {
+      if (r.op === 'act-end-line') return { ok: true };
+      if (r.op === 'receipt') {
+        d.reads += 1;
+        const end = ends[r.sequence - 1], answers = d.reads >= 2 ? [{ answer: 'accepted' }, end] : [{ answer: 'accepted' }];
+        const mail = d.reads >= mailAt ? [{ id: 'm9', text: 'wait, come back', since_act: true }] : [];
+        return { ok: true, receipt: { sequence: r.sequence, answers: end && d.reads >= 2 && !mail.length ? answers : [{ answer: 'accepted' }] }, mail };
+      }
+      // the thing was at 5 m as the first walk set out, and at 6 m from the first look on
+      if (r.plan) { d.looks += 1; return { ok: true, to: [6, 0] }; }
+      d.walks.push(r); d.reads = 0;
+      return { ok: true, sequence: d.walks.length, to: [d.looks ? 6 : 5, 0] };
+    };
+    d.wait = async (r) => actEnd(d.ask, await d.ask(r), { ms: 2000, every: 1, mail: waitsOnMail(r), sleep: async () => {} });
+    return d;
+  };
+  const req = { op: 'carry', do: 'grip', thing: id(4), end: 'left' };
+  assert.equal(waitsOnMail(req), true, 'a grip\'s walk hears the owner, as an act does');
+  assert.equal(waitsOnMail({ op: 'carry', do: 'to', crew: id(8), where: '1,2' }), false, 'a crew\'s walk waits to its end');
+  // the first walk done, the thing moved: one walk on, done, and the thing at rest after it
+  const moved = daemon([{ answer: 'receipt' }, { answer: 'receipt' }]);
+  const on = await gripAgain(await moved.wait(req), req, moved.wait, moved.ask);
+  assert.equal(moved.walks.length, 2);
+  assert.equal(on.phase, 'done');
+  assert.equal(on.moved, GRIP_MOVED_WORDS, 'done: it walked on');
+  // a first walk a newer act replaced: the world ends it refused `claim-taken`; nothing is looked at, nothing walks on
+  const replaced = daemon([{ answer: 'refused', reason: 'claim-taken' }]);
+  const r1 = await gripAgain(await replaced.wait(req), req, replaced.wait, replaced.ask);
+  assert.equal(r1.code, 'claim-taken');
+  assert.deepEqual([replaced.walks.length, replaced.looks], [1, 0], 'one walk, no look');
+  // a walk on that a newer act replaced: no further walk on
+  const later = daemon([{ answer: 'receipt' }, { answer: 'refused', reason: 'claim-taken' }, { answer: 'receipt' }]);
+  const r2 = await gripAgain(await later.wait(req), req, later.wait, later.ask);
+  assert.equal(r2.code, 'claim-taken');
+  assert.equal(later.walks.length, 2, 'the replaced walk on is the last');
+  assert.equal(r2.moved, GRIP_MOVING_WORDS, 'not done: it is walking on, never that it walked on');
+  // an owner's message while the first walk goes: the answer says so and nothing walks on (the human stays in charge)
+  const told = daemon([undefined], { mailAt: 2 });
+  const r3 = await gripAgain(await told.wait(req), req, told.wait, told.ask);
+  assert.equal(r3.message?.id, 'm9');
+  assert.deepEqual([told.walks.length, told.looks], [1, 0]);
+});
+
+test('soulsimulation/soulsimulation#8997: a grip on a thing that moved while its walk went walks on to where it is', async () => {
+  // A frame gripped as its put set it in: the first place is where it was on its way (0.8 m off), the next its own.
+  const req = { op: 'carry', do: 'grip', thing: id(4), end: 'left' };
+  // `seen`: where the grip would stand at each look; a walk goes to where the last look saw it
+  const world = (seen) => { const said = []; let at = null, k = 0; return { said,
+    look: async (r) => { said.push(['look', r.plan]); at = seen[Math.min(k++, seen.length - 1)]; return { ok: true, to: at }; },
+    ask: async (r) => { said.push(['walk', r.plan ?? false]); return { ok: true, phase: 'done', to: at }; } }; };
+  const first = { ok: true, phase: 'done', to: [4.407, 18.856] };
+  const moved = world([[4.4, 18.052]]);
+  const b = await gripAgain(first, req, moved.ask, moved.look);
+  assert.deepEqual(moved.said, [['look', true], ['walk', false], ['look', true]], 'looked, walked on, looked again: at rest');
+  assert.deepEqual(b.to, [4.4, 18.052]);
+  assert.match(b.moved, /it moved while you walked/);
+  const still = world([[4.4, 18.052]]), same = { ok: true, phase: 'done', to: [4.4, 18.052] };
+  assert.equal(await gripAgain(same, req, still.ask, still.look), same, 'a thing at rest: the answer as it is');
+  assert.deepEqual(still.said, [['look', true]], 'and nothing more sent');
+  // one that never rests is walked to GRIP_AGAIN times more; a refused walk, another command and a plan are left alone
+  let n = 0; const walks = [];
+  await gripAgain(first, req, async () => { walks.push(1); return { ok: true, phase: 'done', to: [n, 0] }; }, async () => ({ ok: true, to: [n += 1, 0] }));
+  assert.equal(walks.length, GRIP_AGAIN);
+  const refused = { ok: false, code: 'goal-unreachable' };
+  assert.equal(await gripAgain(refused, req, moved.ask, moved.look), refused);
+  assert.equal(await gripAgain(first, { ...req, do: 'to' }, moved.ask, moved.look), first);
+  assert.equal(await gripAgain(first, { ...req, kind: 'part' }, moved.ask, moved.look), first);
+});
+
+test('soulsimulation/soulsimulation#8997: a carry into a slot waits for the copy to show the load its crew holds', async () => {
+  // Bo's copy trailed Ada's `part take` by a moment: it read no load, and named the crew a stop 0.21 m from Ada's.
+  const crew = id(8), beam = { id: id(10), parent: crew }, body = { id: id(6), parent: crew, soul: 's_bo' };
+  const copy = (...more) => new Map([[crew, { id: crew }], [body.id, body], ...more.map((r) => [r.id, r])]);
+  let t = 0, reads = 0; const clock = { now: () => t, sleep: async (ms) => { t += ms; } };
+  assert.equal(await loadSeen(crew, async () => (++reads < 4 ? copy() : copy(beam)), clock), true, 'seen once the copy has it');
+  assert.equal(reads, 4);
+  assert.ok(t > 0 && t < LOAD_SEEN_MS);
+  t = 0;
+  assert.equal(await loadSeen(crew, async () => copy(), clock), false, 'a crew that holds nothing: no longer than LOAD_SEEN_MS');
+  assert.ok(t >= LOAD_SEEN_MS && t < LOAD_SEEN_MS + 500);
+  t = 0;
+  assert.equal(await loadSeen(id(99), async () => copy(), clock), true, 'a crew the copy does not hold: at once');
+  assert.equal(t, 0);
+  // what the command's answer adds: nothing when the load was seen; when the wait ended with none, that it was unseen
+  const into = { op: 'carry', do: 'to', crew, where: id(5), slot: 'beam_low_l' };
+  t = 0; reads = 0;
+  assert.deepEqual(await loadWait(into, async () => (++reads < 3 ? copy() : copy(beam)), clock), {}, 'seen: nothing added');
+  t = 0;
+  assert.deepEqual(await loadWait(into, async () => copy(), clock), { load_unseen: LOAD_UNSEEN_WORDS }, 'unseen: the answer says so');
+  assert.match(LOAD_UNSEEN_WORDS, /no load under your crew after 3 s/);
+  // no slot, a plan and a part command read nothing
+  for (const other of [{ ...into, slot: undefined }, { ...into, plan: true }, { kind: 'part', do: 'put', crew }]) {
+    assert.deepEqual(await loadWait(other, async () => assert.fail('nothing read'), clock), {});
+  }
 });
