@@ -117,12 +117,17 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   takeFar();
   const whole = soul('set-down', candle, 'next_to', chair, '--wait');
   assert.deepEqual([whole.ok, whole.phase, whole.verb], [true, 'done', 'hands:set-down'], JSON.stringify(whole));
-  assert.equal(whole.walked?.to, reach ? chair : undefined, 'one walk where the world asks for it, none where it does not');
+  // Where a --wait set-down walked: a world that names a place to stand (the answer's field 9,
+  // soulsimulation/soulsimulation#8948) is walked to at that point on its node (stand-there, #428); a world without the
+  // field, through its offer, to the thing (or, for an area, its middle).
+  const stood = (w) => w?.to === ground && Array.isArray(w.at) && w.at.length === 3;
+  if (reach) assert.ok(whole.walked?.to === chair || stood(whole.walked), `one walk where the world asks for it: ${JSON.stringify(whole.walked)}`);
+  else assert.equal(whole.walked, undefined, 'none where the world does not ask for one');
   // In a place drawn as an area: its middle, where the walk goes too, since one to the place ends at its edge.
   takeFar();
   const area = soul('set-down', candle, 'in', spot, '--wait');
   assert.deepEqual([area.ok, area.phase], [true, 'done'], JSON.stringify(area));
-  if (reach) assert.match(area.walked.to, /^3[3-7](\.\d+)?,-[0-4](\.\d+)?$/);
+  if (reach) assert.ok(stood(area.walked) || /^3[3-7](\.\d+)?,-[0-4](\.\d+)?$/.test(area.walked?.to ?? ''), JSON.stringify(area.walked));
   if (reach) assert.equal(whole.sequence - first.sequence > 0 && whole.walked.sequence < whole.sequence, true);
 
   // With a key, from afar: put down once; the same command again sends nothing, also with the thing back in the hand.
@@ -137,5 +142,5 @@ test('a set-down 14 m away: its refusal\'s next step, followed, puts the thing d
   assert.equal(sat.phase, 'done', JSON.stringify(sat));
   const risen = soul('set-down', candle, 'next_to', chair, '--wait');
   assert.deepEqual([risen.ok, risen.phase, held()], [true, 'done', false], JSON.stringify(risen));
-  assert.deepEqual([Boolean(risen.rose), risen.walked?.to], reach ? [true, chair] : [false, undefined], JSON.stringify(risen));
+  assert.deepEqual([Boolean(risen.rose), reach ? risen.walked?.to === chair || stood(risen.walked) : risen.walked], reach ? [true, true] : [false, undefined], JSON.stringify(risen));
 });
