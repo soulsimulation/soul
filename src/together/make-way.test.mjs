@@ -238,3 +238,23 @@ test('soulsimulation#8941: at most 64 waits are kept while busy, the oldest let 
   assert.equal(kept.length, 64);
   assert.equal(kept[0], `${adaBody}/i-6`, 'the six oldest let go');
 });
+
+test('soulsimulation#8941: with no place and no thing position, a kept wait steps aside only if the body has not moved since', () => {
+  const ground = 'ab'.repeat(16) + '-1';
+  const rows = new Map([[ground, { id: ground }], [adaBody, { id: adaBody, parent: ground, pos: [0, 0, 0] }], [boBody, { id: boBody, parent: ground, pos: [1_000_000, 0, 0] }]]);
+  // the copy knows where the two bodies are, not the thing
+  const zone = { [adaBody]: [0, 0, 0], [boBody]: [1_000_000, 0, 0] };
+  const at = (id) => zone[id] ?? null;
+  const { keeper, sent, notes, ctx } = keeperOn(rows);
+  keeper.told(waitOn('i-1', null), ctx(true, at));
+  zone[boBody] = [31_000_000, 0, 0]; // its owner walked it 30 m off on the same ground
+  keeper.idle(ctx(false, at));
+  assert.equal(sent.length, 0, 'moved 30 m since: no walk');
+  assert.equal(notes.length, 1, 'let go silently');
+  // the control: told, then still where it stood (100 mm off), it steps aside
+  zone[boBody] = [1_000_000, 0, 0];
+  keeper.told(waitOn('i-2', null), ctx(true, at));
+  zone[boBody] = [1_100_000, 0, 0];
+  keeper.idle(ctx(false, at));
+  assert.equal(sent.length, 1, 'not moved: one step aside');
+});

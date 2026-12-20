@@ -112,11 +112,13 @@ function offLine(p, a, b) {
 }
 
 /**
- * Whether this body still stands where a kept wait found it (`on`, the floor it stood on when told): on that floor (a
- * body its owner has since sat down, or that walked elsewhere, is not) and within ASIDE_UM of the waiter's line to
- * the place (field 6, in that floor's frame) or, without it, to the thing's middle (the zone's frame). Not known: no.
+ * Whether this body still stands where a kept wait found it (`on`, the floor it stood on when told, and `from`, where
+ * it stood then in the zone's frame): on that floor (a body its owner has since sat down, or that walked elsewhere, is
+ * not) and within ASIDE_UM of the waiter's line to the place (field 6, in that floor's frame) or, without it, to the
+ * thing's middle (the zone's frame). With neither the place nor the thing's middle known, within ASIDE_LEAST_UM of
+ * where it stood when told. Not known: no.
  */
-export function stillInWay(m, on, { me, at, row = () => null }) {
+export function stillInWay(m, on, { me, at, row = () => null }, from = null) {
   const mine = row(me);
   if (m.place) {
     const them = row(m.waiter);
@@ -125,7 +127,9 @@ export function stillInWay(m, on, { me, at, row = () => null }) {
   }
   if (on == null || mine?.parent !== on) return false;
   const p = at(me), w = at(m.waiter), t = m.thing ? at(m.thing) : null;
-  return !!(p && w) && offLine(p, w, t ?? p) <= ASIDE_UM;
+  if (!p || !w) return false;
+  if (t) return offLine(p, w, t) <= ASIDE_UM;
+  return !!from && Math.hypot(p[0] - from[0], p[2] - from[2]) <= ASIDE_LEAST_UM;
 }
 
 /** Walk ends after which the other side is never tried: the walk was replaced by another act of this Soul's
@@ -153,7 +157,7 @@ export function makeWayKeeper({ send, note: say, now = () => null }) {
     if (!step) return null;
     if (step.held) {
       if (!kept.has(step.key)) note(step.note);
-      kept.set(step.key, { m, on: ctx.row?.(ctx.me)?.parent ?? null });
+      kept.set(step.key, { m, on: ctx.row?.(ctx.me)?.parent ?? null, from: ctx.at?.(ctx.me) ?? null });
       if (kept.size > KEPT) spend(drop(kept.keys().next().value));
       return step;
     }
@@ -176,10 +180,10 @@ export function makeWayKeeper({ send, note: say, now = () => null }) {
     idle(ctx) {
       if (ctx.busy) return;
       const t = now();
-      for (const [key, { m, on }] of [...kept]) {
+      for (const [key, { m, on, from }] of [...kept]) {
         if (t != null && m.until != null && t >= Number(m.until)) { kept.delete(key); spend(key); continue; }
         // seated by its owner, walked off, or clear of the line since: nothing to step aside from
-        if (!stillInWay(m, on, ctx)) { kept.delete(key); spend(key); continue; }
+        if (!stillInWay(m, on, ctx, from)) { kept.delete(key); spend(key); continue; }
         go(m, ctx);
       }
     },
