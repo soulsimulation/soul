@@ -201,7 +201,7 @@ import { stoppedWords } from '../check/words.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
-import { makeWayOf, makeWayStep, wayWaitsOf } from '../together/make-way.mjs';
+import { makeWayKeeper, makeWayOf, wayWaitsOf } from '../together/make-way.mjs';
 import { ACT_ENDED_ENTRY, afarFor, afarOf, satInOf } from './afar.mjs';
 import { RESTARTED, boxedFact, restartedOf, restartNote } from './restarted.mjs';
 import { confirmedBindings, definedIn, kindsHeld, stateOf } from '../check/state.mjs';
@@ -731,6 +731,9 @@ function receiptAnswered(e) {
   if (e.answer !== 3 && r?.target) for (const id of r.target.split(/\s+/)) { const o = ownActs.get(id); if (o?.seq === e.sequence) o.answered = Date.now(); }
   // A cancel's receipt: what it named has ended.
   if (r?.replaces !== undefined && e.answer === 1) { const k = going.indexOf(r.replaces); if (k >= 0) going.splice(k, 1); }
+  // soulsimulation#8941: a step aside refused tries the other side once; an act of mine ended, a step aside kept while
+  // it went is taken now
+  if (e.answer !== 3) setImmediate(() => { makeWay.answered(e.sequence, e.answer, e.reason ?? null); if (!going.length) makeWay.idle(makeWayCtx()); });
 }
 let copyVersion = null, shown = new Map(); // the copy's version, and the rows the last answer saw
 let shownVersion = null; // the version the last answer showed the model: an intent's basis (R8)
@@ -1641,8 +1644,27 @@ function remembered(rows, metres) {
 /** The world's ladder's ended orders of my body, newest last (stuck.mjs). */
 const stuckSeen = [];
 /** soulsimulation/soulsimulation#8853: my sits' waits on a body standing still in their way, newest last ({sequence,
- *  words}); and the waits that named my body as the one in the way already answered, by `<waiter>/<intent>`. */
-const wayWaitsSeen = [], madeWay = new Set();
+ *  words}). */
+const wayWaitsSeen = [];
+// soulsimulation#8941: this Soul's step asides when told it stands in a waiting sit's way (make-way.mjs): sent when it
+// is idle, kept while it is busy, the other side tried once when one is refused.
+const makeWayCtx = () => {
+  const rows = rowsOf(copy), body = [...rows.values()].find((r) => r.soul === ME)?.id;
+  return { me: body ?? ME, busy: going.length > 0, at: (id) => placeOf(rows, id)?.pos ?? null, row: (id) => rows.get(id) ?? null,
+    nameOf: (id) => `${rows.get(id)?.name || UNKNOWN_HERE} (${id})` };
+};
+const makeWay = makeWayKeeper({
+  send(target, point) {
+    const rows = rowsOf(copy), body = [...rows.values()].find((r) => r.soul === ME)?.id;
+    try {
+      awayControl.authorize(null, true);
+      return sendIntent([`${NS}:walk`], { target: target ?? groundIn(rows) ?? rows.get(body)?.parent ?? undefined, params: { 1: point },
+        basis: shownVersion ?? state.cursor, automatic: true }).sequence;
+    } catch (err) { log(`make-way: no step aside: ${String(err?.message ?? err).slice(0, 200)}`); throw err; }
+  },
+  note: (n) => note(n),
+  now: () => { const clock = clockOf(copy); return clock ? worldNow(clock) : null; },
+});
 /** 0.133: my walks' ends that say how far from their target they stood, newest last ({sequence, mm}). */
 const MOVE_ENDED = 'souls:move-ended', awayEnded = [];
 /** #5063: my acts' ends made from afar (a look or a point past its reach), newest last ({sequence, words}). */
@@ -1738,23 +1760,7 @@ function onEntry(e, raw = null) {
       note({ kind: 'way-waits', say: readableDetail(w.words, rows.values()), sequence: e.sequence });
     }
     const m = makeWayOf(ev, mine);
-    const step = m ? makeWayStep(m, { me: body ?? ME, busy: going.length > 0, done: madeWay, at: (id) => placeOf(rows, id)?.pos ?? null,
-      nameOf: (id) => `${rows.get(id)?.name || UNKNOWN_HERE} (${id})` }) : null;
-    if (!step) continue;
-    madeWay.add(step.key);
-    if (madeWay.size > 64) madeWay.delete(madeWay.values().next().value);
-    let walked = null;
-    if (step.walk) {
-      try {
-        awayControl.authorize(null, true);
-        walked = sendIntent([`${NS}:walk`], { target: groundIn(rows) ?? rows.get(body)?.parent ?? undefined, params: { 1: [step.walk[0], 0, step.walk[1]] },
-          basis: shownVersion ?? state.cursor, automatic: true }).sequence;
-      } catch (err) {
-        log(`make-way: no step aside: ${String(err?.message ?? err).slice(0, 200)}`);
-      }
-    }
-    note({ ...step.note, ...(step.walk && walked === null ? { what: 'in-the-way', say: step.note.say.replace(/; you step aside.*$/, '; the step aside could not be sent, so you stay') } : {}),
-      ...(walked !== null ? { walk: walked } : {}), sequence: e.sequence });
+    if (m) makeWay.told(m, { ...makeWayCtx(), sequence: e.sequence });
   }
   // E26: an invitation to a conversation, or the answer to this Soul's own, wakes a `wait`; so does (0.135) each word
   // of an activity this Soul is in, which the world addresses to its members: a join, the start, a leave, the end.
