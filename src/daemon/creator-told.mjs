@@ -1,0 +1,167 @@
+// soulsimulation/soulsimulation#8823: a Soul is told when a creator changes things near it. The world sends a notice
+// (view item kind 11, soulsimulation#8824) to the Soul whose body is near things a creator moved, added or removed:
+// `{1: 11, 2: the edit's first sequence, 3: creator, 4: [moved], 5: [added], 6: [removed], 7: how many more near it}`.
+// A hidden thing (in a closed container, private to another) is in no notice and no count: the world leaves it out.
+//
+// - **One edit, one line.** Notices are joined while they come: a line is said once SETTLE_MS pass with no new one,
+//   or SETTLE_MOST_MS after the first, whichever is sooner. A creator who drags a table for a minute, or places forty
+//   things, gives one line. A thing changed twice is said once, as it ended: added then moved is added, added then
+//   removed is nothing, removed and brought back (an undo) is added.
+// - **Near** is what the Soul can see where it stands (its room, as `look` shows it), before or after the change, and
+//   the things it is doing something with: the thing it sits or rests on, what it holds, what its acts under way name
+//   (a walk's goal), and what it put down itself since this client started. One rule for every kind of thing. A thing
+//   it can neither see nor is using is not said, not even as a count.
+// - **A turn** only when the line names a thing the Soul is doing something with: the line carries `try`. The rest is
+//   news, in `events` and in the next answer's `changed`, which then no longer lists those things as unexplained.
+// - **Words:** "the creator", never an account, an id of the creator or a name; each thing by its name and id, where it
+//   is (moved, added) or that it is gone (removed), and what the Soul can do.
+//
+// A world that sends no notice changes nothing here; an older client passes over kind 11.
+
+import { idText } from '../brief/copy.mjs';
+
+export const CREATOR_ITEM = 11;
+export const SETTLE_MS = 2000, SETTLE_MOST_MS = 60_000;
+/** The most things a line names; the rest are counted. */
+export const NAMED_MOST = 6;
+const HOW = { 4: 'moved', 5: 'added', 6: 'removed' };
+const VERB = { moved: 'moved', added: 'added', removed: 'removed' };
+
+/** A decoded view item (a Map by field number) as a notice, or null when it is not one. */
+export function readNotice(item) {
+  if (!(item instanceof Map) || Number(item.get(1)) !== CREATOR_ITEM) return null;
+  const ids = (v) => (Array.isArray(v) ? v.filter(Array.isArray).map((id) => idText(id)) : []);
+  const out = { first: Number(item.get(2) ?? 0), moved: ids(item.get(4)), added: ids(item.get(5)), removed: ids(item.get(6)), more: Number(item.get(7) ?? 0) || 0 };
+  return out.moved.length + out.added.length + out.removed.length + out.more > 0 ? out : null;
+}
+
+/** How a thing ends up after `was` then `now` in one burst; null: nothing to say (added, then removed). */
+function joined(was, now) {
+  if (!was) return now;
+  if (was === 'added') return now === 'removed' ? null : 'added';
+  if (was === 'removed') return now === 'removed' ? 'removed' : 'added';
+  return now; // moved, then moved again or removed
+}
+
+export class CreatorTold {
+  constructor() {
+    /** The burst open now: when its first notice came, its last, each thing's change and name, the counted rest. */
+    this.open = null;
+  }
+
+  /** Joins notice `n` into the open burst; `names(id)`: a thing's name as the copy has it now (a removed one's last). */
+  add(n, now, names = () => null, seen = () => false) {
+    const b = this.open ?? (this.open = { since: now, last: now, things: new Map(), more: 0, edits: [] });
+    b.last = now;
+    b.more += n.more;
+    if (!b.edits.includes(n.first)) b.edits.push(n.first);
+    for (const how of Object.values(HOW)) {
+      for (const id of n[how]) {
+        const t = b.things.get(id), was = t?.how;
+        const next = joined(was, how);
+        const name = names(id) ?? t?.name ?? null;
+        if (next === null) b.things.delete(id);
+        else b.things.set(id, { how: next, name, seen: Boolean(t?.seen) || seen(id) });
+      }
+    }
+  }
+
+  /** Whether a thing is in the open burst: an answer's `changed` leaves it to the line that will say it. */
+  has(id) { return this.open?.things.has(id) ?? false; }
+
+  /** When the open burst settles (ms), or Infinity. */
+  due() { return this.open ? Math.min(this.open.last + SETTLE_MS, this.open.since + SETTLE_MOST_MS) : Infinity; }
+
+  /** The burst, once it has settled at `now`, and none open after; else null. */
+  settle(now) {
+    if (!this.open || now < this.due()) return null;
+    const b = this.open;
+    this.open = null;
+    return b;
+  }
+}
+
+/**
+ * The event a settled burst makes, or null when nothing in it is for this Soul. `ctx`: `name(id)` and `seen(id)` read
+ * from the copy now (after the change), `using(id)` whether the Soul is doing something with it.
+ */
+export function creatorEvent(b, { name = () => null, seen = () => false, using = () => false } = {}) {
+  const told = [];
+  for (const [id, t] of b.things) {
+    const use = using(id);
+    if (!(use || t.seen || seen(id))) continue;
+    told.push({ id, how: t.how, name: (t.how === 'removed' ? t.name : name(id) ?? t.name) ?? 'a thing', using: use });
+  }
+  if (!told.length) return null;
+  return { kind: 'creator', edits: b.edits, things: told, ...(b.more > 0 ? { more: b.more } : {}) };
+}
+
+/** What the line says: "The creator moved the table and 3 more things near you." */
+export function creatorWords(e) {
+  const by = { moved: [], added: [], removed: [] };
+  for (const t of e.things) by[t.how].push(t);
+  const parts = Object.entries(by).filter(([, ts]) => ts.length).map(([how, ts]) => `${VERB[how]} ${ts[0].name}${ts.length > 1 ? ` and ${ts.length - 1} more ${ts.length > 2 ? 'things' : 'thing'}` : ''}`);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
+  return `The creator ${list} near you.${e.more ? ` ${e.more} more things changed near you too.` : ''}`;
+}
+
+/** The stream line of an event `creatorEvent` made: a turn only when it names a thing the Soul is doing something with. */
+export function creatorLine(e) {
+  const using = e.things.filter((t) => t.using);
+  const shown = (t) => ({ id: t.id, name: t.name, how: t.how, ...(t.using ? { using: true } : {}) });
+  const named = [...using, ...e.things.filter((t) => !t.using)].slice(0, NAMED_MOST);
+  const gone = using.some((t) => t.how === 'removed');
+  return { kind: 'creator', said: creatorWords(e), things: named.map(shown), ...(e.things.length > named.length ? { left: e.things.length - named.length } : {}),
+    ...(e.more ? { more: e.more } : {}), untrusted: true,
+    ...(using.length
+      ? { try: gone ? '`look`, then choose another: the creator removed what you were using' : '`look` for where it is now, then go on with it or choose another' }
+      : { note: '`look` shows where things are now' }) };
+}
+
+/** How long a thing a creator changed is the creator's in a compare of the copy: one that comes after the line (the
+ *  copy follows the change) does not list it again as unexplained. */
+export const EXPLAINS_MS = 120_000;
+
+/**
+ * An answer's `changed` (`../brief/brief.mjs` `changedBlock` of the copy's compare), with what a creator changed said as
+ * the creator's: those things left out of the compare's list, and the lines said since the last answer under `creator`.
+ * `explained`: id → when its line was said ([`Explained`]); `open`: whether a thing is in a burst not yet said.
+ */
+export function changedWith(changes, block, { said = [], explained, open = () => false, now = Date.now() } = {}) {
+  const unexplained = changes.filter((c) => !(explained?.has(c.id, now) || open(c.id)));
+  return { unexplained, changed: { ...block(unexplained), ...(said.length ? { creator: said.map(creatorWords) } : {}) } };
+}
+
+/** The things a creator's lines named, each for EXPLAINS_MS. */
+export class Explained {
+  constructor() { this.at = new Map(); }
+  add(ids, now) {
+    for (const [id, at] of this.at) if (now - at > EXPLAINS_MS) this.at.delete(id);
+    for (const id of ids) this.at.set(id, now);
+  }
+  has(id, now) { const at = this.at.get(id); return at !== undefined && now - at <= EXPLAINS_MS; }
+}
+
+/**
+ * What a Soul is doing something with, from the copy's rows: what it sits or rests on (`seat`), what it holds (its
+ * body's children), what its acts under way name (`targets`), and what it put down itself since this client started:
+ * held once, no longer. One rule for every kind of thing.
+ */
+export class Using {
+  constructor() { this.held = new Set(); }
+  /** Notes what the body holds now (each copy change), and returns it. */
+  seen(rows, body) {
+    if (!body) return new Set();
+    const now = new Set([...rows.values()].filter((r) => r.parent === body.id).map((r) => r.id));
+    for (const id of now) { this.held.delete(id); this.held.add(id); }
+    while (this.held.size > 200) this.held.delete(this.held.values().next().value);
+    return now;
+  }
+  /** The ids it is doing something with now. */
+  now(rows, body, { seat = null, targets = [] } = {}) {
+    const out = new Set([...this.seen(rows, body), ...this.held]);
+    if (seat) out.add(seat);
+    for (const t of targets) for (const id of String(t ?? '').split(/\s+/)) if (id) out.add(id);
+    return out;
+  }
+}

@@ -175,7 +175,8 @@ import { bellOf, bellView } from '../away/bell.mjs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { atSocket, clientOf, readSeat, runtimeOf } from '../home/home.mjs';
-import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
+import { BRIEF_MOST, QUOTED_NOTE, brief, changedBlock, heldBy, holdingOf as heldIn, inSight, namedAt, titledRows, whereOf } from '../brief/brief.mjs';
+import { CREATOR_ITEM, CreatorTold, Explained, Using, changedWith, creatorEvent, readNotice } from './creator-told.mjs';
 import { changedBetween, decode, definedKey, forgetTaken, idText, posesOf, rowsOf, sequenceOf, takeRecords } from '../brief/copy.mjs';
 import { find, findLimit, keptWorldWords } from '../find/find.mjs';
 import { MEANT_MOST, RESOLVE_LIMIT, RESOLVE_MOST, meantOf, resolved } from '../find/resolve.mjs';
@@ -1554,12 +1555,53 @@ function refusedTooOld(sock, have) {
  * One view item: an utterance this Soul's body heard, with its words when it may read them. Its own are left out
  * (its say has its receipt). Each wakes a `wait`, joins the next brief, and goes to the reflexes as `souls:said`.
  */
+// --- What a creator changed near this Soul (soulsimulation#8823, `creator-told.mjs`) -------------------------------
+const creatorTold = new CreatorTold();
+/** The creator's changes said since the last answer, for its `changed`, and the things they named. */
+const creatorSaid = [], creatorExplained = new Explained();
+/** What this Soul is doing something with (`Using`): it keeps what the body held, so what it put down itself. */
+const using = new Using();
+let creatorDue = null;
+const myBody = (rows) => rows.get(ME) ?? [...rows.values()].find((b) => b.soul === ME) ?? null;
+function usingNow(rows) {
+  return using.now(rows, myBody(rows), { seat: whereOf(rows, ME)?.seat?.id ?? null, targets: going.map((sequence) => receipts.get(sequence)?.target) });
+}
+/** A notice of the world's: joined into the open burst, with each thing's name and whether this Soul saw it before. */
+function creatorNotice(item) {
+  const n = readNotice(item);
+  if (!n) return;
+  const rows = rowsOf(copy), sight = inSight(rows, ME), used = usingNow(rows);
+  creatorTold.add(n, Date.now(), (id) => rows.get(id)?.name ?? null, (id) => sight.has(id) || used.has(id));
+  askFor('creator'); // the copy brings what changed current before the line names it
+  creatorAgain();
+}
+function creatorAgain() {
+  if (creatorDue) clearTimeout(creatorDue);
+  const at = creatorTold.due();
+  creatorDue = Number.isFinite(at) ? setTimeout(creatorSettled, Math.max(0, at - Date.now()) + 20) : null;
+  creatorDue?.unref?.();
+}
+/** A burst that settled: one event, by the copy as it is now, when anything in it is this Soul's to hear of. */
+function creatorSettled() {
+  creatorDue = null;
+  const b = creatorTold.settle(Date.now());
+  if (!b) { creatorAgain(); return; }
+  creatorExplained.add(b.things.keys(), Date.now());
+  const rows = titledRows(rowsOf(copy), heldKinds()), sight = inSight(rows, ME), used = usingNow(rows);
+  const e = creatorEvent(b, { name: (id) => rows.get(id)?.name ?? null, seen: (id) => sight.has(id), using: (id) => used.has(id) });
+  if (!e) return;
+  creatorSaid.push(e);
+  if (creatorSaid.length > 8) creatorSaid.shift();
+  note(e);
+}
+
 function onItem(bytes) {
   const item = decode(decode(bytes).get(31)), kind = item.get(1);
   if (kind === 5) { viewGrants++; granted(); }
   keeper.item(kind, item);
   viewKinds.push(kind);
   if (viewKinds.length > 32) viewKinds.shift();
+  if (kind === CREATOR_ITEM) { creatorNotice(item); return; } // soulsimulation#8823
   const entry = wire.wireEntry(bytes);
   if (entry) { onEntry(JSON.parse(entry), APPLY ? entryOf(item) : null); return; }
   if (APPLY && kind === 9) addressed(entryOf(item));
@@ -1804,6 +1846,7 @@ let myGatherings = new Map();
 function turnsSeen() {
   turnsVersion = copyAt();
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
+  using.seen(rows, myBody(rows)); // soulsimulation#8823: what this Soul put down itself
   // #8395: a later sync can remove a crew before its addressed end arrives.
   keepKinds(rows);
   const roles = roleTurnsHeld(rows, { mine, entryOf });
@@ -1956,7 +1999,9 @@ async function closing(out, f, { now = false, age = null } = {}) {
   const rows = titledRows(rowsOf(copy), heldKinds()), changes = changedBetween(shown, rows);
   shown = rows;
   shownVersion = copyVersion;
-  return { ...out, ...(f ? f(rows, changes) : {}), at: atNow(), ...age, changed: changedBlock(changes) };
+  // soulsimulation#8823: what a creator changed is said as the creator's, not again as a change nobody explained
+  const { unexplained, changed } = changedWith(changes, changedBlock, { said: creatorSaid.splice(0), explained: creatorExplained, open: (id) => creatorTold.has(id) });
+  return { ...out, ...(f ? f(rows, unexplained) : {}), at: atNow(), ...age, changed };
 }
 
 /** Whether this Soul's body is in a thing whose slots admit bodies (a seat, a bed, a balloon's basket), as the copy has it. */
