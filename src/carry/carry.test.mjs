@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { BESIDE, CREW_WALK, MOUTH_CLEAR, REACH, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
+import { BESIDE, CREW_WALK, MOUTH_CLEAR, REACH, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
 import { newCrew, nextOf } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
@@ -580,6 +580,39 @@ test('E210: a load is carried with its grips at 1.05 m: the generator at 1.54 m,
   for (const [f, node] of Object.entries(cases)) assert.equal(loadOf(entry('construction', `${f}.json`)).carried, node, f);
 });
 
+// soul#423 (world #8885): a stated load is carried along the side its grips are on (sim's `Load::of`): the world's
+// fridge, bookcase and wardrobe entries (kitchen/fridge.json, storage/bookcase.json, storage/wardrobe.json; their
+// stated crew, bounds and grips) are carried standing, along their x; their carriers at its two ends.
+test('#423: a tall thing gripped at the ends of a level side is carried standing along that side; its grips place its carriers', () => {
+  const grip = (x, y, z) => ({ role: 'grip', at_mm: [x, y, z] });
+  const tall = (b, x, mid) => ({ geometry: { bounds_mm: b }, state: { carry_crew: { default: 2 } }, points: { grip_left: grip(-x, 900, 0), grip_right: grip(x, 900, 0), one_hand: mid, front: { role: 'stand', at_mm: [0, 0, 900] } } });
+  const fridge = tall([670, 1685, 693], 315, grip(270, 1000, 360)), bookcase = tall([1240, 2005, 380], 600, grip(0, 1100, 200));
+  const wardrobe = tall([1150, 1975, 637], 555, grip(0, 1000, 330));
+  const load = loadOf(fridge);
+  // along its x (its grips 630 mm apart there), not its height, its longest side; the one-hand grip between them
+  assert.deepEqual([load.axis, load.long, load.halfLength, load.inner], [0, [335_000, 0, 0], 335_000, [270_000]]);
+  assert.deepEqual(load.places, [-315_000 - REACH, 315_000 + REACH]);
+  // its foot and top as the world carries it (world #8952): fridge 150 to 1835 mm, bookcase 50 to 2055, wardrobe 62 to 2037
+  const span = (e) => { const l = loadOf(e), h = e.geometry.bounds_mm[1] * 500; return [l.carried - h, l.carried + h].map((v) => Math.trunc(v / 1000)); };
+  assert.deepEqual([fridge, bookcase, wardrobe].map(span), [[150, 1835], [50, 2055], [62, 2037]]);
+  // `carry grip front|back`: at its two ends along its x, where `carry:lift` checks them, the front at +x
+  const at = { pos: [4e6, 0, 2e6] };
+  near(gripSpot(at, load, 'front'), [4e6 + 315_000 + REACH, 2e6], 'front: at its +x end');
+  near(gripSpot(at, load, 'back'), [4e6 - 315_000 - REACH, 2e6], 'back: at its -x end');
+  // turned a quarter about y, its x runs along the world's -z
+  near(gripSpot({ ...at, rot: YAW90 }, load, 'front'), [4e6, 2e6 - 315_000 - REACH], 'turned: along its own x');
+  // an entry that states no load keeps its longest side: grip points alone are none (sim's states_load)
+  const unstated = { ...fridge, state: {} };
+  assert.equal(statesLoad(unstated), false);
+  assert.equal(loadOf(unstated).axis, 1, 'no crew stated: its longest side');
+  assert.equal(statesLoad({ ...fridge, state: { hold_crew: { default: 2 } } }), true, 'a hold crew and a grip state one');
+  assert.equal(statesLoad({ ...unstated, points: { h: { role: 'handle', at_mm: [0, 0, 0], hand_offsets_mm: [] } } }), true, 'hand offsets state one');
+  // a stated load gripped up its height still lies lengthways (a rack frame); a tie goes to its longest side
+  assert.equal(loadOf({ ...fridge, points: { a: grip(0, 100, 0), b: grip(0, 1600, 0) } }).axis, 1, 'gripped up its height');
+  assert.equal(loadOf({ ...fridge, points: { a: grip(-300, 100, 0), b: grip(300, 700, 0) } }).axis, 1, 'apart the same: its longest side');
+  assert.equal(loadOf({ geometry: { bounds_mm: [800, 400, 800] }, state: { carry_crew: { default: 2 } }, points: { a: grip(-300, 0, -300), b: grip(300, 0, 300) } }).axis, 0, 'the same sides: x before z');
+});
+
 // #5501: a crew's carry starts clear. Any load, any thing: a board carried by two along its length, a post beside the
 // back carrier's way (no rack kinds).
 test('#5501: a post in the back carrier\'s first metre steps the crew square to the board, clear of it, then on', async () => {
@@ -682,10 +715,17 @@ test('#5501: held up, the next is the same walk from a step clear of it; broken 
   assert.equal(await clearNext(req, { ok: false, code: 'souls:no-way' }, () => null), null, 'any other refusal says its own');
   // #5377 (#5533): stopped by what the load met: take it again; the clear points in the world's order
   const { blockedNext, nextStep } = await import('./carry.mjs');
-  const blocked = { ok: false, code: 'souls:carry-blocked', detail: `the load met rack-bay (${bay}) (the load between (5334, 21465) and (5180, 18726) mm meets the box at (5390, 21410) mm); set down at 5.219,20.088 m; next: part take carry_activity 14 (${crew}) rack-beam-1 (${id(4)}), then carry to carry_activity 14 (${crew}) 5.223,22.871 or 4.413,21.712, then on` };
+  // world #8885's order: the thing met, the set-down, the next, then what was compared (its points in parentheses)
+  const said = 'the load between (5334, 21465) and (5180, 18726) mm, from 600 to 1500 mm above the floor, meets the box at (5390, 21410) mm, from 0 to 2400 mm above the floor';
+  const blocked = { ok: false, code: 'souls:carry-blocked', detail: `the load met rack-bay (${bay}); set down at 5.219,20.088 m; next: part take carry_activity 14 (${crew}) rack-beam-1 (${id(4)}), then carry to carry_activity 14 (${crew}) 5.223,22.871 or 4.413,21.712, then on; ${said}` };
   assert.deepEqual(blockedNext(blocked.detail), { crew, part: id(4), via: [[5.223, 22.871], [4.413, 21.712]] });
+  // the crew and the part shown as bare ids: the same points, none of what was compared
+  const bare = `the load met ${bay}; set down at 5.219,20.088 m; next: part take ${crew} ${id(4)}, then carry to ${crew} 5.223,22.871 or 4.413,21.712, then on; ${said}`;
+  assert.deepEqual(blockedNext(bare), { crew, part: id(4), via: [[5.223, 22.871], [4.413, 21.712]] }, 'bare ids');
+  assert.deepEqual(blockedNext(bare.replace(' or 4.413,21.712', '')).via, [[5.223, 22.871]], 'bare ids, one point');
   assert.equal(commandIn(await clearNext(req, blocked, () => assert.fail('no plan'))), `part take ${crew} ${id(4)}`);
-  assert.deepEqual(blockedNext(`the load met fixed geometry (x); set down at 1,2 m; next: part take carry_activity 14 (${crew}) rack-beam-1 (${id(4)}) (no point a metre or two aside is clear of it: take it, then carry it another way)`).via, [], 'no clear point: none kept');
+  assert.deepEqual(blockedNext(`the load met fixed geometry; set down at 1,2 m; next: part take carry_activity 14 (${crew}) rack-beam-1 (${id(4)}) (no point a metre or two aside is clear of it: take it, then carry it another way); ${said}`), { crew, part: id(4), via: [] }, 'no clear point: none kept');
+  assert.deepEqual(blockedNext(`the load met fixed geometry; set down at 1,2 m; next: part take ${crew} ${id(4)} (no point a metre or two aside is clear of it: take it, then carry it another way); ${said}`).via, [], 'no clear point, bare ids');
   assert.equal(blockedNext('the load met x; set down at 1,2 m'), null, 'no next: nothing');
   // the take's next walks by the kept point first
   assert.equal(commandIn(nextStep({ kind: 'part', do: 'take', crew }, { goal: { bay, slot: 'beam_high_r' }, via: [5.223, 22.871] })), `carry to ${crew} ${bay} beam_high_r --via 5.223,22.871`);

@@ -112,18 +112,33 @@ export function crewPin(carry, served) {
 /** Whether a row's kind is a carry's activity (its plain name `<carry entry>_activity`). */
 export const isCrew = (kind) => /(^|:)carry_activity$/.test(String(kind ?? '').split('@')[0]);
 
+/** Whether an entry states a load, as `sim::activity::carry::states_load` reads it (#7136): it says how many carry it
+ *  (`state.carry_crew`), or how many hold it (`state.hold_crew`) and names a grip point, or a point gives hand offsets
+ *  (`hand_offsets_mm`). Grip points alone do not. */
+export function statesLoad(entry) {
+  const points = Object.values(entry?.points ?? {}), has = (field) => entry?.state?.[field] !== undefined;
+  return has('carry_crew') || (has('hold_crew') && points.some((p) => p?.role === 'grip')) || points.some((p) => p?.hand_offsets_mm !== undefined);
+}
+
 /**
- * A load as `sim::activity::carry::Load::of` reads its entry: its long axis (the longest side), its middle above its
- * origin, and where its back and front carriers stand along that axis from its middle (µm, `reach` beyond its
- * outermost grips, each end by itself). Null when the entry states no bounds or fewer than two grips apart.
+ * A load as `sim::activity::carry::Load::of` reads its entry: its long axis (the side it is carried along), its middle
+ * above its origin, and where its back and front carriers stand along that axis from its middle (µm, `reach` beyond its
+ * outermost grips, each end by itself). The side it is carried along (#8885): for a load its entry states
+ * (`statesLoad`), the side its outermost grips are farthest apart on, then the longest side, the longer side, x before
+ * y before z; for any other, its longest side. So two carry a tall thing gripped at the ends of a level side standing.
+ * Null when the entry states no bounds or fewer than two grips apart.
  */
 export function loadOf(entry) {
   const b = entry?.geometry?.bounds_mm;
   if (!Array.isArray(b) || b.length !== 3 || !b.every(Number.isInteger)) return null;
-  const axis = [0, 1, 2].reduce((best, i) => (b[i] > b[best] ? i : best), 0);
+  const at = Object.values(entry.points ?? {}).filter((p) => p?.role === 'grip' && [0, 1, 2].every((k) => Number.isInteger(p.at_mm?.[k]))).map((p) => p.at_mm);
+  const longest = [0, 1, 2].reduce((best, i) => (b[i] > b[best] ? i : best), 0);
+  const apart = (i) => (at.length ? Math.max(...at.map((g) => g[i])) - Math.min(...at.map((g) => g[i])) : 0);
+  const order = (i) => [apart(i), i === longest ? 1 : 0, b[i], 3 - i];
+  const before = (x, y) => { const k = x.findIndex((v, j) => v !== y[j]); return k >= 0 && x[k] > y[k]; };
+  const axis = statesLoad(entry) ? [1, 2].reduce((best, i) => (before(order(i), order(best)) ? i : best), 0) : longest;
   const middle = axis === 1 ? b[1] / 2 : 0;
-  const grips = Object.values(entry.points ?? {}).filter((p) => p?.role === 'grip' && [0, 1, 2].every((k) => Number.isInteger(p.at_mm?.[k])))
-    .map((p) => ({ a: (p.at_mm[axis] - middle) * 1000, at: p.at_mm })).sort((x, y) => x.a - y.a);
+  const grips = at.map((g) => ({ a: (g[axis] - middle) * 1000, at: g })).sort((x, y) => x.a - y.a);
   const along = grips.map((g) => g.a);
   if (along.length < 2 || along.at(-1) <= along[0]) return null;
   const long = [0, 0, 0]; long[axis] = b[axis] * 500;
@@ -147,12 +162,13 @@ export function loadOf(entry) {
 
 /** sim::activity::carry::Load::carried_at for a load lifted as its entry lies (E210, E103 D4): its carry's node above
  *  its carriers' feet, µm, so its two end grips (`back`, `front`, mm in its own frame) are HEIGHT up; its lowest side
- *  never under LOW_CLEAR; a load whose top would then be above TOP_CLEAR at HEIGHT. Laid as `Load::of` lays it, its own
- *  y is up, or its own z for one whose length is its height. */
+ *  never under LOW_CLEAR; a load whose top would then be above TOP_CLEAR at HEIGHT, or higher to keep its lowest side
+ *  at LOW_CLEAR. Laid as `Load::of` lays it, its own y is up, or its own z for one whose length is its height. */
 function carriedOf(b, axis, back, front) {
   const k = axis === 1 ? 2 : 1, g = ((back[k] + front[k]) * 500) - (axis === 1 ? 0 : b[1] * 500), e = b[k] * 500;
   const node = Math.max(HEIGHT - g, LOW_CLEAR + e);
-  return node + e > TOP_CLEAR ? HEIGHT : node;
+  // too tall for that: its middle at HEIGHT, its lowest side never under LOW_CLEAR (#8885: a bookcase carried standing)
+  return node + e > TOP_CLEAR ? Math.max(HEIGHT, LOW_CLEAR + e) : node;
 }
 
 /** `v` turned by the quaternion `q` ([w, x, y, z], any scale), as the copy's poses hold it. */
@@ -539,15 +555,18 @@ export function heldUpAside(detail) {
 }
 
 /** #5377: what a `souls:carry-blocked` refusal says to do (worldd's `next: part take <crew> <part>, then carry to <crew>
- *  x,z or x,z, then on`, #5533): the crew and the part by id and the clear points in the world's order, [[x, z], ...]
+ *  x,z or x,z, then on`, #5533; after it, what was compared, #8885): the crew and the part by id and the clear points in the world's order, [[x, z], ...]
  *  metres (none when it found no clear point), or null. */
 export function blockedNext(detail) {
   const after = String(detail ?? '').split('next: part take ')[1];
   if (!after) return null;
+  // the next ends at `, then on` (#8885: what was compared, its coordinates in parentheses, comes after it)
   const [take, then = ''] = after.split(', then carry to ');
-  const ids = take.match(/[0-9a-f]{32}-\d+/g) ?? [];
+  const ids = take.split(';')[0].match(/[0-9a-f]{32}-\d+/g) ?? [];
   if (ids.length < 2 || ids[0] === ids.at(-1)) return null;
-  const via = [...then.replace(/^.*?\)\s*/, '').matchAll(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  // the points after the crew, as the client shows it: its id alone, or its name and id (`carry_activity 14 (<id>)`)
+  const to = then.split(', then on')[0].replace(/^.*?[0-9a-f]{32}-\d+\)?\s*/, '');
+  const via = [...to.matchAll(/(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g)].map((m) => [Number(m[1]), Number(m[2])]);
   return { crew: ids[0], part: ids.at(-1), via };
 }
 
