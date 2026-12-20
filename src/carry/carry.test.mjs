@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { APART, BESIDE, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, HOLD_OUT, HOLD_WIDE, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
+import { APART, BESIDE, crewOf, turn, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, HOLD_OUT, HOLD_WIDE, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
 import { actEnd, newCrew, nextOf, waitsOnMail } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
@@ -924,4 +924,84 @@ test('soulsimulation/soulsimulation#8997: a carry into a slot waits for the copy
   for (const other of [{ ...into, slot: undefined }, { ...into, plan: true }, { kind: 'part', do: 'put', crew }]) {
     assert.deepEqual(await loadWait(other, async () => assert.fail('nothing read'), clock), {});
   }
+});
+
+// soulsimulation/soulsimulation#9006: where a load's crew stands, as its entry says it (`crew`, beside its meaning). The
+// kit's entries say it from the kit that carries that section on; an older world's do not, and the defaults stand.
+const said = (crews) => {
+  const k = structuredClone(kinds);
+  for (const [kind, crew] of Object.entries(crews)) k[kind].crew = crew;
+  return k;
+};
+// As soulsimulation/soulsimulation#9006 publishes them: the numbers the world's own rows stand crews at.
+const PUBLISHED = { 'mars:rack_beam': { carry_mm: [[0, 0, -760], [0, 0, 760]], put_off_mm: 450 }, 'mars:rack_upright': { hold_mm: [[-1600, 0, 500], [1600, 0, 500]] } };
+const OTHER = { 'mars:rack_beam': { carry_mm: [[0, 0, -700], [0, 0, 700]], put_off_mm: 500 }, 'mars:rack_upright': { hold_mm: [[-1500, 0, 600], [1500, 0, 600]] } };
+
+test('soulsimulation/soulsimulation#9006: a load\'s crew places are read from its entry; a malformed one is not read', () => {
+  assert.deepEqual(crewOf(PUBLISHED['mars:rack_beam']), { carry: null, hold: null, putOff: null }, 'a crew section, not an entry');
+  assert.deepEqual(crewOf({ crew: PUBLISHED['mars:rack_beam'] }), { carry: [[0, 0, -760_000], [0, 0, 760_000]], hold: null, putOff: 450_000 });
+  assert.deepEqual(crewOf({ crew: PUBLISHED['mars:rack_upright'] }).hold, [[-1_600_000, 0, 500_000], [1_600_000, 0, 500_000]]);
+  assert.deepEqual(crewOf(kinds['mars:rack_beam']), { carry: null, hold: null, putOff: null }, 'this kit\'s entries say none');
+  for (const bad of [[], 'here', { carry_mm: [[0, 0, 760], [0, 0, 760]] }, { carry_mm: [[0, 0], [0, 0, 1]] }, { hold_mm: [[0, 0, 0.5], [1, 0, 0]] }, { put_off_mm: 0 }, { put_off_mm: -450 }, { put_off_mm: 4.5 }]) {
+    const c = crewOf({ crew: bad });
+    assert.deepEqual([c.carry, c.hold, c.putOff], [null, null, null], JSON.stringify(bad));
+  }
+  assert.deepEqual(loadOf(said(OTHER)['mars:rack_beam']).inside, [-700_000, 700_000], 'its carriers where it says');
+  assert.deepEqual(loadOf(said(PUBLISHED)['mars:rack_beam']).inside, loadOf(kinds['mars:rack_beam']).inside, 'the published places are the defaults');
+});
+
+test('soulsimulation/soulsimulation#9006: a grip stands where the entry says, and where the client stood it without', () => {
+  const seated = (k) => ({ ...ctx, kinds: k, parentOf: (n) => (n === id(2) ? id(5) : rows.get(n)?.parent ?? null) });
+  const walk = (k, end) => carryIntents({ do: 'grip', thing: id(2), end }, seated(k))[0].params[1];
+  for (const end of ['back', 'front']) near(walk(said(PUBLISHED), end), walk(kinds, end), `the beam's ${end}: as without`);
+  near(walk(kinds, 'back'), [2e6 - MOUTH, 0, 6e6 - 760_000], 'without: the defaults');
+  near(walk(said(OTHER), 'back'), [2e6 - 500_000, 0, 6e6 - 700_000], 'its back where its entry says, that far off its line');
+  near(walk(said(OTHER), 'front'), [2e6 - 500_000, 0, 6e6 + 700_000], 'its front the same');
+  // a frame seated in its bay: its holders where its entry says (left at -x, right at +x, out on their outer side)
+  const z = 1_448_000, place = { pos: [0, 0, z] };
+  const frame = (k) => ({ ...ctx, kinds: k, placeOf: (n) => (n === id(4) ? place : n === id(5) ? { pos: [0, 0, 0] } : at(n)), parentOf: (n) => (n === id(4) ? id(5) : rows.get(n)?.parent ?? null) });
+  const hold = (k, end, more = {}) => carryIntents({ do: 'grip', thing: id(4), end, ...more }, frame(k))[0].params[1];
+  const mid = gripSpot(place, loadOf(kinds['mars:rack_upright']), 'left', 0, null, false);
+  for (const end of ['left', 'right']) near(hold(said(PUBLISHED), end), hold(kinds, end), `the frame's ${end}: as without`);
+  near(hold(kinds, 'right'), [mid[0] + HOLD_WIDE, 0, z + HOLD_OUT], 'without: the defaults');
+  near(hold(said(OTHER), 'right'), [mid[0] + 1_500_000, 0, z + 600_000], 'its right where its entry says');
+  near(hold(said(OTHER), 'left'), [mid[0] - 1_500_000, 0, z + 600_000], 'its left the same, outside');
+  near(hold(said(OTHER), 'left', { from: '1.2' }), [mid[0] - BESIDE, 0, z + 600_000], '--from names only how far along');
+  near(hold(said(OTHER), 'left', { out: '0.9' }), [mid[0] - 1_500_000, 0, z + 900_000], '--out names only how far out');
+});
+
+test('soulsimulation/soulsimulation#9006: a crew within its beam stops where the beam\'s entry says, off the slot\'s line', () => {
+  const crew = id(8), held = id(10), r = new Map(rows);
+  r.set(held, { id: held, kind: 'mars:rack_beam', parent: crew, pos: [4e6, 0, 6.3e6] });
+  const place = placer(r, () => null, (x) => kinds[x?.kind]);
+  const go = (k) => carryIntents({ do: 'to', crew, where: id(5), slot: 'beam_low_l' }, { ...ctx, kinds: k, placeOf: (n) => (n === id(6) ? { pos: [4e6, 0, 6.3e6 - 760_000] } : place(n)),
+    kindOf: (n) => r.get(n)?.kind, heldBy: () => held, seated: () => [], crewMiddle: () => [4e6, 6.3e6],
+    crewEnds: () => ({ ids: [id(7), id(6)], at: [[4e6, 6.3e6 + 760_000], [4e6, 6.3e6 - 760_000]] }) })[0].params[1];
+  near(go(kinds), [12e6 - 572_000 - MOUTH, 0, 6e6 - 760_000], 'without: MOUTH');
+  near(go(said(PUBLISHED)), go(kinds), 'the published stop: as without');
+  near(go(said(OTHER)), [12e6 - 572_000 - 500_000, 0, 6e6 - 760_000], 'the entry\'s `put_off_mm`');
+});
+
+test('soulsimulation/soulsimulation#9006: in a bay turned off the world\'s axes, each carrier stops where it would in a square one', () => {
+  // A beam's crew, its ends beyond the beam (its own places), carries it into a bay's low slot from the bay's west. The
+  // stop is the load's half width and MOUTH_CLEAR beyond the bay, across the slot's line; that width is the beam's own,
+  // as it goes in square, however the bay is turned: read on the world's axes, a beam turned 30 degrees read 0.7 m wide.
+  const crew = id(8), held = id(10), thirty = 15 * Math.PI / 180;   // half the turn, as a quaternion holds it
+  const stops = (yaw) => {
+    const q = [Math.round(ONE * Math.cos(yaw)), 0, Math.round(ONE * Math.sin(yaw)), 0];
+    const bay = [12e6, 6e6], w = ([x, z]) => { const p = turn(q, [x, 0, z]); return [bay[0] + p[0], bay[1] + p[2]]; };
+    const r = new Map(rows), mid = w([-4e6, 300_000]);
+    r.set(id(5), { ...rows.get(id(5)), rot: q });
+    r.set(held, { id: held, kind: 'mars:rack_beam', parent: crew, pos: [mid[0], 0, mid[1]], rot: q });
+    const place = placer(r, () => null, (x) => kinds[x?.kind]);
+    const ends = { ids: [id(7), id(6)], at: [w([-4e6, 300_000 + 1_711_500]), w([-4e6, 300_000 - 1_711_500])] };
+    const c = (me, i) => ({ ...ctx, me, placeOf: (n) => (n === me ? { pos: [ends.at[i][0], 0, ends.at[i][1]] } : place(n)), kindOf: (n) => r.get(n)?.kind,
+      heldBy: () => held, seated: () => [], crewMiddle: () => mid, crewEnds: () => ends });
+    const local = ([x, , z]) => { const inv = [q[0], 0, -q[2], 0], p = turn(inv, [x - bay[0], 0, z - bay[1]]); return [p[0], p[2]]; };
+    return [[id(7), 0], [id(6), 1]].map(([me, i]) => local(carryIntents({ do: 'to', crew, where: id(5), slot: 'beam_low_l' }, c(me, i))[0].params[1]));
+  };
+  const square = stops(0), turned = stops(thirty);
+  near(square.map((p) => p[0]), [-572_000 - 263_000, -572_000 - 263_000], 'square: the bay\'s half width, the beam\'s and MOUTH_CLEAR out');
+  near(turned.map((p) => p[0]), square.map((p) => p[0]), 'turned 30 degrees: both carriers the same stop across the slot\'s line');
+  near(turned.map((p) => p[1]), square.map((p) => p[1]), 'and along it');
 });
