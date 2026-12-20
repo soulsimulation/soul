@@ -235,6 +235,7 @@ import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { CHANGED_MEANWHILE, answerParts, holderOf, progressTimes, readableDetail } from './refusal.mjs';
+import { standOf, stopInS } from './stand-at.mjs';
 import { makeLog } from './log.mjs';
 import { makeAppender } from './appender.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
@@ -706,6 +707,15 @@ function receiptSent(sequence, ranked, { target, replaces, words }) {
   if (receipts.size > RECEIPTS_KEPT) { const old = receipts.keys().next().value; receipts.delete(old); entriesAt.delete(old); }
   if (words === undefined && ranked[0] !== 'souls:cancel') going.push(sequence);
 }
+/** soul#424: `{aboard, stop_in_s?}`: whether this Soul's body is still on ride `stand.on`, and when its seat there next
+ *  stands at `stand.at`. A copy that holds no body says nothing. */
+function stopOf(stand) {
+  const rows = rowsOf(copy), body = rows.get(ME) ?? [...rows.values()].find((b) => b.soul === ME);
+  if (!body) return {};
+  if (body.parent !== stand.on || body.slot === undefined) return { aboard: false };
+  const n = stopInS({ courses: seatCoursesOf(stand.on), slot: body.slot, at: stand.at, courseAt: wire.courseAt, now: worldNowOrReal() });
+  return { aboard: true, ...(n === null ? {} : { stop_in_s: n }) };
+}
 function receiptAnswered(e) {
   const r = receipts.get(e.sequence);
   // An accepted act the world gave a deadline (a form's run, a walk): when it ends at the latest, by this machine's clock.
@@ -715,7 +725,7 @@ function receiptAnswered(e) {
   const ends = e.left_ms !== undefined ? { ends_by: new Date(at.getTime() + e.left_ms).toISOString(),
     ...(e.expected_ms !== undefined ? { expected_by: new Date(at.getTime() + e.expected_ms).toISOString() } : {}),
     left_s: Math.round((e.expected_ms ?? e.left_ms) / 1000) } : {};
-  if (r) r.answers.push({ answer: ANSWER_NAMES[e.answer] ?? String(e.answer), ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail } : {}), ...(e.version ? { version: e.version } : {}), ...ends, at: at.toISOString() });
+  if (r) r.answers.push({ answer: ANSWER_NAMES[e.answer] ?? String(e.answer), ...(e.reason ? { reason: e.reason } : {}), ...(e.detail ? { detail: e.detail } : {}), ...(e.stand ? { stand: e.stand } : {}), ...(e.version ? { version: e.version } : {}), ...ends, at: at.toISOString() });
   // #5377: a carry stopped by what its load met: the first clear point the world named, for the take's next (`nextStep`)
   const blocked = r && e.reason === 'souls:carry-blocked' ? blockedNext(e.detail) : null;
   if (blocked?.via.length) { state.vias = Object.fromEntries([...Object.entries(state.vias ?? {}), [blocked.crew, blocked.via[0]]].slice(-8)); save(); }
@@ -1443,7 +1453,9 @@ function connect() {
       // a walk's also how long it is expected to take, ` expected_us=<µs>` (souls#6621).
       const left = progressTimes(c, said);
       const detail = said && !left ? readableDetail(said, rowsOf(copy).values()) : '';
-      const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...left, ...edit };
+      // soul#424: a refusal's place to stand, as a fact (field 9), read from its bytes: a kit's library may predate it
+      const stand = Number(c) === 2 ? standOf(bytes) : null;
+      const answered = { kind: 'answer', sequence: a === '-' ? null : Number(a), version: b === '-' ? null : b, answer: Number(c), ...(d !== '-' ? { reason: d } : {}), ...(detail ? { detail } : {}), ...(stand ? { stand } : {}), ...left, ...edit };
       awayControl.received(Number(a), { phase: Number(c) === 1 ? 'done' : Number(c) === 2 ? 'refused' : Number(c) === 3 ? 'accepted' : Number(c) === 4 ? (achievedOf(Number(c), d) ? 'done' : 'ended') : 'unread', ...(d !== '-' ? { code: d } : {}) });
       note(answered);
       keyAnswered(answered);
@@ -3211,6 +3223,10 @@ async function answer(req, conn = null) {
         const w = wayWaitsSeen.findLast((x) => x.sequence > after && x.sequence < end);
         if (w) got.receipt.way_waits = w.words;
       }
+      // soul#424: a rider's place (carried there by its seat) says when the seat stands at that stop and whether this
+      // Soul is still on it, from the copy (a quiet read too: a rider's wait reads it)
+      const stood = r.answers.at(-1)?.answer === 'refused' ? r.answers.at(-1).stand : null;
+      if (stood) got.receipt.stand = stood.carried ? { ...stood, ...stopOf(stood) } : stood;
       // #5670: and the owner's open messages, as `pending` lists them, so a wait ends when a new one comes. Listed only:
       // nothing is taken from `wait`, `listen` or `pending`, and the listing marks none read.
       if (req.quiet) {
@@ -3232,7 +3248,8 @@ async function answer(req, conn = null) {
       const stuck = STUCK.has(r.answers.at(-1)?.reason);
       const why = stuck ? whyOf(r, stuckSeen) : null;
       if (why) got.receipt.why = why;
-      const instead = r.answers.at(-1)?.answer === 'refused' && !stuck ? suggestionFor(r) : null;
+      // soul#424: a place to stand is the refusal's next step: no other walk is offered beside it
+      const instead = r.answers.at(-1)?.answer === 'refused' && !stuck && !stood ? suggestionFor(r) : null;
       if (instead) got.receipt.try = instead;
       // K49: a refusal with a code and no detail (none, or one bare word: `form-unknown` says `eat`): the help the client
       // gives the same act before it is sent
