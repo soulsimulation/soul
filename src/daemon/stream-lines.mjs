@@ -9,8 +9,10 @@ import { buildLine } from './build-waits.mjs';
 import { creatorLine } from './creator-told.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
-export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'creator', 'daemon', 'update', 'error'];
-export const STREAM_ALL = [...STREAM_KINDS, 'heard', 'member', 'calendar', 'followed'];
+export const STREAM_KINDS = ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error'];
+/** soulsimulation#8823: `creator` is only in `--all`: a default stream (`turns`, all kinds, lines with `try` only) shows
+ *  a creator's change to what the Soul uses, and never its news. */
+export const STREAM_ALL = [...STREAM_KINDS, 'heard', 'member', 'calendar', 'followed', 'creator'];
 /**
  * Codes that end a stream: nothing it can do brings the Soul back by itself (`unknown-op`: a daemon of an older
  * client, which `quit` then any command replaces).

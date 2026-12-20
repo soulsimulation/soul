@@ -41,7 +41,7 @@ test('replay first, then live lines, each a whole JSON object with v, kind, soul
   assert.equal(printed[2].n, 5, 'a live line carries its event number');
   const reads = asked.filter((r) => r.op === 'stream');
   assert.deepEqual([reads[0].since, reads[0].replay, reads[1].since, reads[2].since], [undefined, true, 4, 5], 'reads on from the cursor');
-  assert.deepEqual(reads[0].kinds, ['mail', 'wake', 'invite', 'called', 'act-end', 'creator', 'daemon', 'update', 'error']);
+  assert.deepEqual(reads[0].kinds, ['mail', 'wake', 'invite', 'called', 'act-end', 'daemon', 'update', 'error']);
 });
 
 test('D1: the stream holds presence from its start and releases it at its end; --no-hold holds none', async () => {

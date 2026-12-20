@@ -1551,10 +1551,6 @@ function refusedTooOld(sock, have) {
 }
 
 // --- What this Soul hears (C6, #3390) ---------------------------------------------------------------------------
-/**
- * One view item: an utterance this Soul's body heard, with its words when it may read them. Its own are left out
- * (its say has its receipt). Each wakes a `wait`, joins the next brief, and goes to the reflexes as `souls:said`.
- */
 // --- What a creator changed near this Soul (soulsimulation#8823, `creator-told.mjs`) -------------------------------
 const creatorTold = new CreatorTold();
 /** The creator's changes said since the last answer, for its `changed`, and the things they named. */
@@ -1570,8 +1566,9 @@ function usingNow(rows) {
 function creatorNotice(item) {
   const n = readNotice(item);
   if (!n) return;
-  const rows = rowsOf(copy), sight = inSight(rows, ME), used = usingNow(rows);
-  creatorTold.add(n, Date.now(), (id) => rows.get(id)?.name ?? null, (id) => sight.has(id) || used.has(id));
+  // What the Soul sees and uses as the notice comes, kept for the burst: a seat it sat on is still its own once removed
+  const rows = titledRows(rowsOf(copy), heldKinds()), sight = inSight(rows, ME), used = usingNow(rows);
+  creatorTold.add(n, Date.now(), (id) => rows.get(id)?.name ?? null, (id) => sight.has(id), (id) => used.has(id));
   askFor('creator'); // the copy brings what changed current before the line names it
   creatorAgain();
 }
@@ -1586,15 +1583,20 @@ function creatorSettled() {
   creatorDue = null;
   const b = creatorTold.settle(Date.now());
   if (!b) { creatorAgain(); return; }
-  creatorExplained.add(b.things.keys(), Date.now());
   const rows = titledRows(rowsOf(copy), heldKinds()), sight = inSight(rows, ME), used = usingNow(rows);
-  const e = creatorEvent(b, { name: (id) => rows.get(id)?.name ?? null, seen: (id) => sight.has(id), using: (id) => used.has(id) });
-  if (!e) return;
+  const told = creatorEvent(b, { name: (id) => rows.get(id)?.name ?? null, seen: (id) => sight.has(id), using: (id) => used.has(id) });
+  if (!told) return;
+  creatorExplained.add(told.told, Date.now()); // only what the line tells: the rest stays the compare's
+  const e = told.event;
   creatorSaid.push(e);
   if (creatorSaid.length > 8) creatorSaid.shift();
   note(e);
 }
 
+/**
+ * One view item: an utterance this Soul's body heard, with its words when it may read them. Its own are left out
+ * (its say has its receipt). Each wakes a `wait`, joins the next brief, and goes to the reflexes as `souls:said`.
+ */
 function onItem(bytes) {
   const item = decode(decode(bytes).get(31)), kind = item.get(1);
   if (kind === 5) { viewGrants++; granted(); }
