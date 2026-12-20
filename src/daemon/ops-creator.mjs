@@ -173,13 +173,17 @@ async function modelAllowed(hash) {
 }
 
 const KEPT_WITHIN = 3_000, KEPT_PAGES = 16;
-/** soulsimulation/soulsimulation#8862: one page of the edits the world still keeps for undo (64 at most), the newest, or
- *  those before the edit of that `first`; null when nobody can say: a Soul's home, a kit or a world that cannot ask or
- *  answer it, or no connection now. A question: nothing is written, and no edit is counted. */
+/** soulsimulation/soulsimulation#8862: one page of the edits the world still keeps for undo (64 at most), the newest
+ *  (`before` undefined), or those before the edit of that `first`, which may be 0 (soulsimulation/soulsimulation#8936:
+ *  the newest is asked as `{8: []}`, those before an edit as `{8: [first]}`); null when nobody can say: a Soul's home, a
+ *  kit or a world that cannot ask or answer it, or no connection now. A question: nothing is written, and no edit is
+ *  counted. A library built before #8936 (its `before` a plain integer, no kit shipped one) cannot ask it this way. */
 async function keptPage(before) {
   if (seat?.grant?.actor !== 'creator' || typeof wire?.wireEditsKept !== 'function' || !daemon.copyVersion || !daemon.signedIn) return null;
-  const sequence = state.sequence = Math.max(state.sequence + 1, Date.now() * 1000);
-  const bytes = wire.wireEditsKept(scope, seat.grant.counter, BigInt(sequence), unhex(daemon.copyVersion), BigInt(before));
+  const sequence = Math.max(state.sequence + 1, Date.now() * 1000);
+  let bytes;
+  try { bytes = wire.wireEditsKept(scope, seat.grant.counter, BigInt(sequence), unhex(daemon.copyVersion), before === undefined ? undefined : BigInt(before)); } catch { return null; }
+  state.sequence = sequence;
   save();
   const got = new Promise((ok) => {
     const end = (a) => { clearTimeout(t); editsWaiting.delete(sequence); ok(a); };
@@ -192,7 +196,7 @@ async function keptPage(before) {
 /** This creator's edits the world keeps for undo, newest first, back to world time `from` (µs), or null (`keptPage`). */
 export async function keptEdits(from = 0) {
   const out = [];
-  for (let k = 0, before = 0; k < KEPT_PAGES; k++) {
+  for (let k = 0, before; k < KEPT_PAGES; k++) {
     const a = await keptPage(before);
     if (!a) return k ? out : null;
     out.push(...a.edits);
@@ -205,7 +209,7 @@ export async function keptEdits(from = 0) {
 }
 /** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says. */
 async function turnedWhat(op, frame) {
-  const entries = frame ? entriesOf(frame) : [], a = entries.length ? await keptPage(0) : null;
+  const entries = frame ? entriesOf(frame) : [], a = entries.length ? await keptPage() : null;
   const e = a && turnedBy(a.edits, op, entries);
   return e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {};
 }
