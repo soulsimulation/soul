@@ -2,7 +2,7 @@
 
 import { posesOf, rowsOf, sequenceOf } from '../brief/copy.mjs';
 import { metresFrom } from './reads.mjs';
-import { byName, carryIntents, crewOffered, crewsIn, GO_MOST_MS, isCrew, NEAR_WORDS, nextStep, offerNear, openCrewOffers, placer } from '../carry/carry.mjs';
+import { byName, carryIntents, crewOffered, crewsIn, GO_MOST_MS, isCrew, loadSeen, NEAR_WORDS, nextStep, offerNear, openCrewOffers, placer } from '../carry/carry.mjs';
 import { nameIn } from '../together/members.mjs';
 import { busyIn, busyRefusal, crewLoad } from '../together/join.mjs';
 import { activitiesServed } from '../pair/pair.mjs';
@@ -23,6 +23,8 @@ export async function carry(req) {
   // The copy brought current first: each step reads where things are now (a daemon just started has no copy yet).
   let age = await ageAfter();
   for (const until = Date.now() + 10_000; !groundIn(rowsOf(copy)) && Date.now() < until;) { await new Promise((ok) => setTimeout(ok, 250)); age = await ageAfter(); }
+  // soulsimulation/soulsimulation#8997: a carry into a slot reads the load its crew holds; a copy that trails the take is waited for
+  if (req.kind !== 'part' && req.do === 'to' && req.slot !== undefined && !req.plan) await loadSeen(req.crew, async () => { age = await ageAfter(); return rowsOf(copy); });
   const rows = rowsOf(copy), all = [...rows.values()], kinds = heldKinds(), poses = posesOf(copy);
   const me = all.find((r) => r.soul === ME)?.id ?? null;
   const crews = crewsIn(rows), mine = mineIn(rows);

@@ -890,6 +890,25 @@ export async function putFromAdmitted(answer, req, ask) {
   return { ...again, retried: `moved to ${at[0]},${at[1]} and asked again; refused again: ${again?.code ?? 'no answer'}; ${state}` };
 }
 
+/** How long `carry to <crew> <bay> <slot>` waits for the copy to show the load its crew holds, ms. */
+export const LOAD_SEEN_MS = 3000;
+
+/**
+ * A crew's carry into a slot is worked out from the load it holds (how far off the slot's line it stops, `mouthOf`),
+ * and each carrier works it out from its own copy. A copy can trail a `part take` by a moment: one carrier then read
+ * no load and named a stop 0.21 m from the other's, on the beam's place (soulsimulation/soulsimulation#8997). So the
+ * command waits, LOAD_SEEN_MS at most, until the copy shows a thing under the crew. `read()` brings the copy current
+ * and gives its rows (a Map by id). → whether a load is seen; true at once for a crew the copy does not hold.
+ */
+export async function loadSeen(crew, read, { ms = LOAD_SEEN_MS, every = 150, now = Date.now, sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
+  for (const until = now() + ms; ;) {
+    const rows = await read();
+    if (!rows.has(crew) || [...rows.values()].some((r) => r.parent === crew && !r.soul)) return true;
+    if (now() >= until) return false;
+    await sleep(every);
+  }
+}
+
 /** How many more times `carry grip` walks to a thing's side when the thing has moved since, and how far its place
  *  must have moved for that, m. */
 export const GRIP_AGAIN = 3, GRIP_MOVED = 0.05;

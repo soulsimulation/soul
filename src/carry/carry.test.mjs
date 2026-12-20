@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { APART, BESIDE, CREW_WALK, END_IN, GRIP_AGAIN, MOUTH, MOUTH_CLEAR, REACH, gripAgain, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
+import { APART, BESIDE, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
 import { newCrew, nextOf } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
@@ -799,4 +799,20 @@ test('soulsimulation/soulsimulation#8997: a grip on a thing that moved while its
   assert.equal(await gripAgain(refused, req, moved.ask, moved.look), refused);
   assert.equal(await gripAgain(first, { ...req, do: 'to' }, moved.ask, moved.look), first);
   assert.equal(await gripAgain(first, { ...req, kind: 'part' }, moved.ask, moved.look), first);
+});
+
+test('soulsimulation/soulsimulation#8997: a carry into a slot waits for the copy to show the load its crew holds', async () => {
+  // Bo's copy trailed Ada's `part take` by a moment: it read no load, and named the crew a stop 0.21 m from Ada's.
+  const crew = id(8), beam = { id: id(10), parent: crew }, body = { id: id(6), parent: crew, soul: 's_bo' };
+  const copy = (...more) => new Map([[crew, { id: crew }], [body.id, body], ...more.map((r) => [r.id, r])]);
+  let t = 0, reads = 0; const clock = { now: () => t, sleep: async (ms) => { t += ms; } };
+  assert.equal(await loadSeen(crew, async () => (++reads < 4 ? copy() : copy(beam)), clock), true, 'seen once the copy has it');
+  assert.equal(reads, 4);
+  assert.ok(t > 0 && t < LOAD_SEEN_MS);
+  t = 0;
+  assert.equal(await loadSeen(crew, async () => copy(), clock), false, 'a crew that holds nothing: no longer than LOAD_SEEN_MS');
+  assert.ok(t >= LOAD_SEEN_MS && t < LOAD_SEEN_MS + 500);
+  t = 0;
+  assert.equal(await loadSeen(id(99), async () => copy(), clock), true, 'a crew the copy does not hold: at once');
+  assert.equal(t, 0);
 });
