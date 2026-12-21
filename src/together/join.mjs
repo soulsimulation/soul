@@ -22,6 +22,7 @@ import { roomOnFloor } from '../brief/brief.mjs';
 import { crewNeeds, isCrew, loadOf, slotPoint } from '../carry/carry.mjs';
 import { assemblyLines, assemblyLook } from './assembly.mjs';
 import { activityWord, nameIn } from './members.mjs';
+import { LINE_FLAG, nth } from './line.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 import { mustWords, offersOf, useCommand } from '../check/offers.mjs';
 import { standThere } from '../cli/act-wait.mjs';
@@ -1134,10 +1135,19 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   const closed = roles.filter((x) => !plainTakes(x)).map((x) => x.role).join(' or ');
   // #8373: and who holds them, by name
   const holders = [...new Set(open.flatMap((x) => x.held).map(nameOf))];
-  if (!r) return no('seats-full', `the ${open.map((x) => x.role).join(' and ') || 'open'} places at the ${word} (${id}) are full${holders.length ? `, held by ${andList(holders)}` : ''}; ${closed ? `a plain join never takes the ${closed} place; ` : ''}${other(null)}`);
+  // soulsimulation/soulsimulation#9143: a full role whose place is the thing's own has a line (`./line.mjs`): with
+  // `--wait-in-line` the plan is to stand in it (`line`); without, the refusal names the flag as its next step. A role
+  // seated on another thing (a listener's bench) has none.
+  const lines = (x) => Boolean(x) && !x.seat && !req.noLine, lined = (x) => ({ thing: id, word, role: x.role, place: x.role, line: { enter: x.enter, role: x.role, most: x.most ?? 1 } });
+  const first = !r ? open.find(lines) : null;
+  // a world from before lines for a role (it refused the order once, `NO_LINE`): the flag is never advised there
+  if (req.wait && req.noLine && (!r || r.free === 0)) return no('no-line-here', `this world keeps no line for a place: ${!r ? 'a place frees when its holder leaves' : `${r.role} frees when its holder leaves`}: \`wait\`, then \`join ${id}${r ? ` ${r.role}` : ''}\``);
+  if (!r && req.wait && first) return lined(first);
+  if (r && r.free === 0 && req.wait && lines(r)) return lined(r);
+  if (!r) return no('seats-full', `the ${open.map((x) => x.role).join(' and ') || 'open'} places at the ${word} (${id}) are full${holders.length ? `, held by ${andList(holders)}` : ''}; ${closed ? `a plain join never takes the ${closed} place; ` : ''}${other(null)}${first ? `; or wait in line for a ${first.role} place: \`join ${id} ${LINE_FLAG}\`` : ''}`);
   if (r.free === 0) {
     const by = r.held.map(nameOf).join(', ');
-    return no('role-taken', `${r.role} ${by ? `by ${by}` : 'has no free seat'}; ${other(r)}`);
+    return no('role-taken', `${r.role} ${by ? `by ${by}` : 'has no free seat'}; ${other(r)}${lines(r) ? `; or wait in line for it: \`join ${id} ${r.role} ${LINE_FLAG}\`` : ''}`);
   }
   const seat = r.seats?.find((s) => !skip.includes(`${s.node}/${s.slot}`));
   if (r.seat && !seat) return no('role-taken', `${r.role} has no free seat near the ${word}; ${other(r)}`);
@@ -1654,8 +1664,17 @@ function farNext(j, walked, id) {
  * refusal is the answer, with `joined: false` and a note that the activity is as it was.
  */
 export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok) => setTimeout(ok, t)) } = {}) {
-  const asked = { op: 'join', step: 'plan', activity: req.activity, ...(req.place !== undefined ? { place: req.place } : {}), ...(req.leave ? { leave: true } : {}), ...(req.told ? { told: true } : {}) };
+  const asked = { op: 'join', step: 'plan', activity: req.activity, ...(req.place !== undefined ? { place: req.place } : {}), ...(req.leave ? { leave: true } : {}), ...(req.told ? { told: true } : {}), ...(req.wait ? { wait: true } : {}) };
   let plan = await ask(asked), short = null;
+  // soulsimulation/soulsimulation#9143: a full role, asked for with `--wait-in-line`: one order, and its place in line
+  if (plan?.ok === true && plan.line) {
+    const j = await ask({ op: 'join', step: 'line', activity: plan.thing, role: plan.line.role });
+    const as = `the ${plan.line.role} place at the ${plan.word} (${plan.thing})`;
+    if (j?.ok !== true) return { ...j, ok: false, joined: false, note: `not in line: ${as} is as it was` };
+    return { ok: true, joined: false, waiting: plan.thing, word: plan.word, role: plan.line.role, ...(j.place ? { in_line: j.place } : {}), sequence: j.sequence,
+      note: `${j.place ? `you are ${nth(j.place)} in line for ${as}` : `you are in line for ${as}`}: the line is in order of arrival and anyone may see it`,
+      next: `end the turn: when the place comes free your client takes it for you and wakes you with what came of it. To leave the line: \`stop ${j.sequence}\`` };
+  }
   if (plan?.ok === true && plan.form) return roleSteps(ask, req, end, plan, { sleep }); // #5673: a thing with roles
   // souls#6498: an activity the world runs: one `activity:join`, waited for to its end; no walk before it and no start
   if (plan?.ok === true && plan.world_run && !plan.send) {

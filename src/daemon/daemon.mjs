@@ -251,6 +251,9 @@ import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bind
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, partEndedNow, partsNow, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
+import { TAKE_WITHIN_MS, holdsBack, lagging, lineNotes, PLACE as LINE_PLACE, TAKE as LINE_TAKE } from '../together/line.mjs';
+import { joinSteps } from '../together/join.mjs';
+import { actEnd, joinStepMs } from '../cli/act-wait.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
@@ -1764,6 +1767,28 @@ function boxedIn(b, rows) {
 }
 /** souls#7183: the follows seen open, by their order's intent ({ who, whom }), so their ends are told. */
 const follows = new Map();
+/** soulsimulation/soulsimulation#9143: this Soul's own lines for a full role (`../together/line.mjs`): its open queue
+ *  orders by intent, its place at each thing, the role it asked for there, and an intent's last answer. */
+const lines = { orders: new Map(), places: new Map(), roles: new Map(), sequences: new Map(), none: false, answerOf: (sequence) => receipts.get(sequence)?.answers.at(-1) ?? null };
+/** soulsimulation/soulsimulation#9143: the place this Soul waited in line for is offered to it: the role's own join, as
+ *  `join <id> <role>` runs it (its steps asked here, marked `own`: not a command of the agent's turn), sent once; the
+ *  Soul is then told what came of it, a line that needs a turn either way. */
+async function takeLine(n, sequence) {
+  const own = (r) => answer({ ...r, own: true });
+  const ended = async (r, o = {}) => actEnd(own, await own(r), { ms: joinStepMs({ op: 'join' }, r), mail: false, line: false, ...o });
+  let out;
+  // the offer can come before the entry in which the place was left: while the client's own copy still refuses the
+  // join (nothing sent), it is asked again as entries come, within half the time the world keeps the place
+  for (const until = Date.now() + TAKE_WITHIN_MS; ;) {
+    try { out = await joinSteps(own, { op: 'join', activity: n.thing, place: n.role }, ended); } catch (err) { out = { ok: false, code: 'client-error', detail: String(err?.message ?? err).slice(0, 200) }; }
+    if (!lagging(out) || Date.now() >= until || stopping) break;
+    await new Promise((ok) => { const t = setTimeout(ok, 500); entryWaiters.push(() => { clearTimeout(t); ok(); }); });
+  }
+  const took = out?.ok === true && out.joined === n.thing;
+  log(`line: ${n.thing} ${n.role}: ${took ? 'taken' : `not taken (${out?.code ?? 'refused'})`}`);
+  note({ kind: 'line', what: took ? 'taken' : 'not-taken', thing: n.thing, role: n.role,
+    ...(took ? {} : { code: out?.code ?? 'refused', detail: out?.detail ?? out?.note, ...(typeof out?.try === 'string' ? { next: out.try } : {}) }), sequence });
+}
 /** 0.133: the receipts waiting for an entry (the newest entry seen is `keeper.entrySeq`). */
 const entryWaiters = [];
 /** A view item's entry, decoded (an addressed notification carries it as bytes), or null. */
@@ -1812,6 +1837,24 @@ function onEntry(e, raw = null) {
   if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended')) {
     const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
     for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...n, sequence: e.sequence });
+  }
+  // soulsimulation/soulsimulation#9143: this Soul's place in a line for a full role, the role offered to it, its lost turn
+  if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended' || ev.name === LINE_PLACE || ev.name === LINE_TAKE)) {
+    const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
+    for (const n of lineNotes(e.node, events, mine, lines)) {
+      // the order is over, taken or not: its sequence is no act under way any more (`look`'s "doing", `busy`)
+      if (n.what === 'done' || n.what === 'ended') {
+        const k = going.indexOf(lines.sequences.get(n.thing)); if (k >= 0) going.splice(k, 1);
+        lines.sequences.delete(n.thing);
+        if (n.what === 'done') continue;
+      }
+      if (n.what !== 'offered') { note({ kind: 'line', ...n, sequence: e.sequence }); continue; }
+      // the place is offered for 20 s, less than an agent's turn: the Soul said yes when it asked to wait, so its join
+      // is sent here, once, unless something of its own is under way or it was told to stop; then it is told the offer
+      const held = holdsBack({ role: n.role, others: [...going.filter((s) => s !== lines.sequences.get(n.thing)), ...(plans.plan?.status === 'running' ? ['plan'] : [])], stopped: stopping || listeningOf(soulDirOf(home, soul))?.answer === 'no' });
+      if (held) note({ kind: 'line', ...n, held, sequence: e.sequence });
+      else takeLine(n, e.sequence);
+    }
   }
   // soulsimulation#8470: a restart left my body held in a place it cannot rise from, or let it out of one: said once,
   // in `pending` and `events`; a held one is in the brief while it is held there
@@ -2686,7 +2729,8 @@ async function answer(req, conn = null) {
   }
   // R13: a command from the model's turn shows that what a reader was handed was taken. (K52: `turn` takes too, once
   // it has handed what it shows: below.)
-  if (!['wait', 'status', 'pending', 'listen', 'stream', 'next', 'turn'].includes(req.op)) {
+  // (soulsimulation/soulsimulation#9143: nor does a step this client asks itself, `own`: it is no command of a turn)
+  if (!req.own && !['wait', 'status', 'pending', 'listen', 'stream', 'next', 'turn'].includes(req.op)) {
     if (!req.away) awayControl.ownerConfirm(); lastCommand = Date.now();
     markRead([...handedMail, ...[req.id, req.for].filter((x) => typeof x === 'string')]);
     // K25: what `next` handed is taken; every command of the turn a delivery caused keeps the owner's presence. The
@@ -4099,7 +4143,7 @@ bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mi
   unreachedNow, verdicts, daemon });
 bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
   unattended: () => Boolean(requestAuthority.getStore()) || !awayControl.ownerCanRead(), unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
-bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, goingNow: () => going.map((s) => receipts.get(s)).filter(Boolean), groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
+bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, goingNow: () => going.map((s) => receipts.get(s)).filter(Boolean), groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,
   soulsAround, state, daemon });
