@@ -109,9 +109,10 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
+// each microphone lies where a Soul that takes it stands within a give's reach (1.5 m) of the next
 const TWO = [
   { kind: 'eden:conference_question', word: 'conference question', at: [8, 0, 8], mic: [7, 0, 7] },
-  { kind: 'eden:toast', word: 'toast', at: [5, 0, 9], mic: [5, 0, 8] },
+  { kind: 'eden:toast', word: 'toast', at: [5, 0, 8.6], mic: [5.8, 0, 7] },
 ];
 for (const { kind, word, at, mic: micAt } of TWO) {
   test(`soulsimulation#8648: the floor at a ${word} is whoever holds the microphone, passes with a give, and is free once it is put down`, async () => {
