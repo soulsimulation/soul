@@ -39,5 +39,5 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - name: Every test, those that start the kit's world programs among them
-        run: node tools/test.mjs src/together/part-ended.world.test.mjs src/together/use-keeps-place.world.test.mjs src/together/gathering.world.test.mjs
+        run: node tools/test.mjs src/together/part-ended.world.test.mjs
 

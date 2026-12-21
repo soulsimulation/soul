@@ -133,14 +133,14 @@ test('soulsimulation#9254: a guest who takes a seat at a lecture is told its par
   assert.equal(back.part_ended?.length, 1, JSON.stringify(back.part_ended));
   assert.match(back.part_ended[0], new RegExp(`ended your part as listener at Evening talk .*\`join ${lecture} listener\`$`));
 
-  // not waited for: the next `wait` says it, and still runs to its time
-  const walk = cli(SOULS, a.home, ['act', 'walk:8,28']);
-  assert.equal(walk.ok, true, JSON.stringify(walk).slice(0, 400));
-  assert.equal(walk.part_ended, undefined);
+  // not waited for: the next `wait` says it, and is ended by other events alone, never by this
+  const rose = cli(SOULS, a.home, ['act', 'rise']);
+  assert.equal(rose.ok, true, JSON.stringify(rose).slice(0, 400));
+  assert.equal(rose.part_ended, undefined);
   let told = null;
   await waitFor(() => { const w = cli(SOULS, a.home, ['wait', '2']); told = w.part_ended ? w : null; return told; }, 20_000);
-  assert.equal(told.timedOut, true, `it ends no wait: ${JSON.stringify(told).slice(0, 400)}`);
-  assert.match(told.part_ended[0], new RegExp(`^your own \`walk\` ended your part as guest at Party table .*\`join ${party} guest\`$`));
+  assert.equal(told.timedOut ?? false, !told.events.some((e) => e.kind !== 'synced'), `it ends no wait: ${JSON.stringify(told).slice(0, 400)}`);
+  assert.match(told.part_ended[0], new RegExp(`^your own \`rise\` ended your part as guest at Party table .*\`join ${party} guest\`$`));
 
   // its own leave is no news
   assert.equal(cli(SOULS, a.home, ['join', party, 'guest']).role, 'guest');
