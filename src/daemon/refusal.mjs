@@ -72,7 +72,7 @@ export function crewTry(r, { rows, mine }) {
   const row = rows.get(String(r.target ?? '').split(' ')[0]);
   if (!row?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul))) return undefined;
   const said = /(?:\(([0-9a-f]{32}-\d+)\)|\bthe (front|back)|\bthe side carrier ([0-9a-f]{32}-\d+)) stands .*next: stand at \((-?\d+), (-?\d+)\) mm/.exec(String(r.answers.at(-1)?.detail ?? ''));
-  const other = said && row.members.find((m) => (said[2] ? m.role === said[2] : m.body === (said[1] ?? said[3])));
+  const other = said && row.members.find((m) => (said[2] ? String(m.role).replace(/^.*:/, '') === said[2] : m.body === (said[1] ?? said[3])));
   const who = other && !mine.includes(other.body) && !mine.includes(other.soul) ? rows.get(other.body) : null;
   if (!who?.name) return null;
   const to = /\s/.test(who.name) ? JSON.stringify(who.name) : who.name;
