@@ -6,17 +6,17 @@ import { rowsOf } from '../brief/copy.mjs';
 import { kindsHeld, kindsIn } from '../check/state.mjs';
 import { nearestIds } from '../check/offers.mjs';
 import { leadOf } from '../together/join.mjs';
-import { joinsNow, placesNow, rolesNow, startFacts } from './ops-together.mjs';
+import { arrivingNow, joinsNow, metresNow, placesNow, rolesNow, startFacts } from './ops-together.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { asked, emptyInvites, invitationWake, invitationWords, invitedTo, markOf, mayAsk, pruned, refusalWords, sayNo, sayYes, take, takeBack, told, wakeNow } from '../schedule/invites.mjs';
 import { soulNamed } from './intents.mjs';
-import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, calendarRow, heldBlank, nextOf, noticeBoards, START_WAKE_MS, startsWindow, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
+import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, comingWords, calendarOf, calendarRow, heldBlank, nextOf, noticeBoards, START_WAKE_MS, startsWindow, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are.
-let answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes;
+let answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes;
 export function bind(d) {
-  ({ answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes } = d);
+  ({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes } = d);
 }
 
 /**
@@ -32,7 +32,7 @@ export async function calendar(req) {
     if (!(hours > 0 && hours <= 168)) return { ok: false, code: 'whatson-usage', detail: 'whatson [--hours n]   (real hours, up to 168; default 3)' };
     return closing({ ok: true }, (rows) => {
       const t = worldTimeOf(cal, worldNow(clock));
-      const out = whatsOn(calendarItems(copy, kinds), { ...view(rows), hours, led: ledThings(rows, kinds), joins: joinsNow(rows), places: placesNow(rows), roles: rolesNow(rows) });
+      const out = whatsOn(calendarItems(copy, kinds), { ...view(rows), hours, led: ledThings(rows, kinds), joins: joinsNow(rows), places: placesNow(rows), roles: rolesNow(rows), metres: metresNow(rows) });
       return { ...(t ? { worldTime: t } : {}), ...out, calendarNote: CALENDAR_NOTE, next: nextOf(out) };
     });
   }
@@ -98,7 +98,11 @@ export function startsSeen(now = Date.now()) {
   for (const [k, at] of Object.entries(told)) if (now - at > 2 * START_WAKE_MS) delete told[k];
   const woken = { has: (k) => k in told, add: (k) => { told[k] = now; } }, rows = rowsOf(copy);
   const { wake } = startWakes(due, { all: items, rows, me: ME, clock, cal: calendarOf(copy), nowMs: now, woken, ...startFacts(rows) });
-  for (const w of wake) note({ kind: 'event-start', what: 'started', ...w });
+  for (const w of wake) {
+    const n = { kind: 'event-start', what: 'started', ...w };
+    if (w.arriving) quietly.add(n); // #9215: its join answers when it is there; this ends no `wait`
+    note(n);
+  }
   if (wake.length) save();
 }
 
@@ -138,6 +142,12 @@ export function inviteAnswered(sequence, answer) {
   save();
 }
 const INVITE_USAGE = 'invite <name or body id> --to <event id>';
+
+/** soulsimulation#9215: a coming wake's words as it fires, from the copy as it is then (`comingWords`). */
+export function comingSaid(e) {
+  const rows = rowsOf(copy);
+  return comingWords(e, { joins: joinsNow(rows), arriving: arrivingNow(rows), metres: metresNow(rows) });
+}
 
 /** An act's ending within a few seconds, or null while the world has not said. */
 async function endWithin(sequence, ms = 4000) {

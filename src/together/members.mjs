@@ -12,6 +12,7 @@
 import { touchOf } from './together.mjs';
 import { crewNeeds, isCrew } from '../carry/carry.mjs';
 import { decode, idText } from '../brief/copy.mjs';
+import { printedAct } from '../check/offers.mjs';
 
 /** The member events, by name: what each means for a member. */
 export const MEMBER_EVENTS = Object.freeze({
@@ -122,13 +123,14 @@ export function passesFloor(e, form) {
 }
 
 /** The roles of an entry whose holders can hold its turn, by its forms: the role a form is for when it links its actor
- *  to the turn (a speaker takes the floor), and the role a turn goes `to` the next of (a player, after a card). */
+ *  to the turn (a speaker takes the floor), and the role a turn goes to the next of (a player, after a card: `from` or
+ *  `to` `{next}`). */
 export function canHoldFloor(e) {
   const floor = e?.roles?.now?.floor, out = new Set();
   for (const f of Object.values(e?.forms ?? {})) for (const x of f.effects ?? []) {
     if (x.link !== floor) continue;
     if (x.change === 'link' && x.from === 'actor') out.add(f.who?.link);
-    out.add(x.to?.next);
+    out.add(x.to?.next).add(x.from?.next);
   }
   return new Set([...out].filter((k) => k !== undefined && k !== 'now' && e.roles?.[k]));
 }
@@ -182,13 +184,14 @@ export function turnNotes(rows, before, now, info = new Map()) {
 }
 
 /** #8373: the `your move` notes for `wait`: one for each thing where a move became open to this Soul since `before`
- *  (`movesHeld`: id → [form]), naming the first such move in the entry's order and its command. */
-export function moveNotes(rows, before, now) {
+ *  (`movesHeld`: id → [form]), naming the first such move in the entry's order and its command
+ *  with what it must be given (soulsimulation#9215). */
+export function moveNotes(rows, before, now, entryOf = () => null) {
   const out = [];
   for (const [id, forms] of now) {
     const was = before.get(id) ?? [], opened = forms.filter((f) => !was.includes(f));
     if (!opened.length) continue;
-    out.push({ kind: 'move', what: 'your-move', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}), moves: forms, command: `act ${opened[0]}:${id}`, note: 'your move' });
+    out.push({ kind: 'move', what: 'your-move', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}), moves: forms, command: printedAct(id, entryOf(rows.get(id) ?? {}), opened[0]), note: 'your move' });
   }
   return out;
 }

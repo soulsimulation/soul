@@ -54,12 +54,15 @@ function partNames(entry, f, n) {
  * souls#8005: the value argument `n` of form `f` stands for when it is left out, from the entry alone: an argument
  * whose only use is to `set` one of the thing's own fields, and that field's state declares a default (a notice's
  * `start` and `end`, 0), takes that default: left out, the field holds what it holds untouched. Undefined for any
- * other argument (one a need, a step or another effect reads, or a field with no default: a notice's `words`).
+ * other argument (one a need, a step or another effect reads, or a field with no default: a notice's `words`), and for
+ * a default that is none of the argument's own choices (soulsimulation#9215: a band's tune is `none` until one is called,
+ * and `none` is no tune to call): such an argument must be given.
  */
 export function argDefault(entry, f, n) {
   const sets = (Array.isArray(f?.effects) ? f.effects : []).filter((e) => e?.change === 'set' && isArg(e.to, n) && typeof e.field === 'string');
   if (sets.length !== 1 || argUses(f, n) !== 1) return undefined;
-  const d = entry?.state?.[sets[0].field]?.default;
+  const d = entry?.state?.[sets[0].field]?.default, of = f?.takes?.[n]?.of;
+  if (Array.isArray(of) && !of.includes(d)) return undefined;
   return typeof d === 'number' || (typeof d === 'string' && d) ? d : undefined;
 }
 /** How many times form `f` reads argument `n` (`{"arg": n}` anywhere in it). */
@@ -216,6 +219,15 @@ export function useCommand(offer) {
   const must = Object.entries(offer.params ?? {}).filter(([, t]) => !t.optional && t.default === undefined);
   return ['act', offer.act, ...must.map(([n, t]) => `${n}=<${placeholder(t)}>`)].join(' ');
 }
+
+/** soulsimulation#9215: the words form `form` of `entry` must be given after its `act <form>:<id>`, as `inspect` prints them
+ *  (`tune=<waltz|harbour_lights>`): none for a form with none, or one the entry does not have. */
+export function mustWords(entry, form) {
+  const f = entry?.forms?.[form], offer = f?.takes && offersOf('', { ...entry, forms: { [form]: f } }).find((o) => o.form === form);
+  return offer ? useCommand(offer).split(' ').slice(2).join(' ') : '';
+}
+/** An act as a line prints it, ready to send but for the values it asks: `act call_tune:<id> tune=<waltz|…>`. */
+export const printedAct = (id, entry, form) => [`act ${form}:${id}`, mustWords(entry, form)].filter(Boolean).join(' ');
 
 /** The offer's words for `act`: given arguments, then each parameter's `default` the arguments leave out. */
 export function actWords(offer, args = []) {

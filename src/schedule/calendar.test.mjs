@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { publicWordsOf, rememberPublicWords, rowsOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { freeRoles, joinsIn, openNear, openPlaces, placesText, toJoinLines } from '../together/join.mjs';
-import { blankAt, calendarItems, calendarList, comingWakes, endedAt, eventFacts, eventsEnded, eventsSoon, markEnded, heldBlank, nextOf, noticeBoards, realDeadline, startsLater, startsWindow, startWakes, whatsOn, worldDue, worldTimeOf } from './world.mjs';
+import { blankAt, calendarItems, calendarList, comingWakes, comingWords, endedAt, eventFacts, eventsEnded, eventsSoon, markEnded, heldBlank, nextOf, noticeBoards, realDeadline, startsLater, startsWindow, startWakes, whatsOn, worldDue, worldTimeOf } from './world.mjs';
 import { brief } from '../brief/brief.mjs';
 import { lineOf } from '../daemon/stream-lines.mjs';
 import { NextQueue } from '../daemon/next-queue.mjs';
@@ -511,6 +511,32 @@ const line = lineOf({ kind: 'event-start', what: 'started', ...there.wake[0] });
   assert.equal(q.add(line), true, 'it wakes next');
   assert.equal(q.hand()[0].event, text(71));
   assert.equal(unchargedWhy([line]), 'an event began where it stands');
+});
+
+test('soulsimulation#9215: a Soul on its way to its place is told the event began and that it is on its way, with no join to send', () => {
+  const { rows, items, joins, roles } = bandRead(bandCopy({ start: -1 })), woken = new Set();
+  const start = (arriving) => startWakes(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles, near: () => true, arriving, woken }).wake;
+  const [w] = start((id) => id === STAND), l = lineOf({ kind: 'event-start', what: 'started', ...w });
+  assert.equal(l.note, 'it has begun at band 40; you are on your way to your place there: your join goes on, send nothing for it');
+  assert.ok(!JSON.stringify(l).includes('join cd') && !JSON.stringify(l).includes(`join ${STAND}`), 'no join is named');
+  assert.equal(l.try, undefined, 'news, not a turn');
+  assert.deepEqual(start(() => false), [], 'told once for this start');
+});
+
+test('soulsimulation#9215: an event\'s place further off than the time left is told with the walk\'s length, by whatson and by the wake at its start', () => {
+  const next = (start, m) => { const { rows, items, joins, roles } = bandRead(bandCopy({ start })); return nextOf(whatsOn(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles, metres: () => m })); };
+  assert.equal(next(2, 210), `join ${STAND}   (it starts in 2 minutes; 210 m away, about 3 minutes on foot; you can join now; ${BY_ROLE})`);
+  assert.equal(next(-1, 210), `join ${STAND}   (it is on now; 210 m away, about 3 minutes on foot; ${BY_ROLE})`);
+  assert.equal(next(2, 100), `join ${STAND}   (it starts in 2 minutes; you can join now; ${BY_ROLE})`, 'in time: not said');
+  assert.equal(next(-1, 9), `join ${STAND}   (it is on now; ${BY_ROLE})`, 'a few steps: not said');
+  const { rows, items } = bandRead(bandCopy({ start: 2, interested: [100] }));
+  const [e] = comingWakes(items.filter((i) => i.links.interested?.includes(text(100))), { rows, me: text(100), all: items });
+  assert.equal(comingWords(e, { metres: () => 210 }), `${e.wake} (210 m away, about 3 minutes on foot)`);
+  assert.equal(comingWords(e, { metres: () => 9 }), e.wake);
+  for (const [as, said] of [[{ arriving: () => true }, 'you are on your way to your place there'], [{ joins: () => 'held' }, 'you have a place there']]) {
+    const words = comingWords(e, { ...as, metres: () => 210 });
+    assert.ok(words.endsWith(`; ${said}`) && !words.includes('join'), words);
+  }
 });
 
 // soulsimulation/soulsimulation#8522: the #8136 rehearsal's dance, ended three minutes ago, its places free again.
