@@ -137,7 +137,12 @@ test('A2 carried export/import: real CLI moves exact memory, private token and c
   const transit = join(dir, 'transit');
   // A dead lock with a non-socket placeholder is cleared by doctor --fix first, without touching durable state.
   const cfg = read(join(home, 'config.json')); cfg.worlds = {}; json(join(home, 'config.json'), cfg);
-  await cli(home, ['doctor', '--fix']); cfg.worlds.eden = { url: 'https://directory.example/eden', gateway: 'wss://gateway.example/v2/ws', history: 'https://history.example/eden/' }; json(join(home, 'config.json'), cfg);
+  // Its answer is read: a doctor that ended without repairing (once, on Windows) is said here, with how it ended, and
+  // not as the export meeting the dead lock this test planted.
+  const doctored = await cli(home, ['doctor', '--fix']);
+  assert.deepEqual(doctored.value.fixed?.map((f) => [f.case, f.soul]), [['dead-lock', A]], `doctor ended ${doctored.code}: ${doctored.out}${doctored.err}`);
+  assert.equal(existsSync(rt.lock), false, `the dead lock is gone: ${doctored.out}`);
+  cfg.worlds.eden = { url: 'https://directory.example/eden', gateway: 'wss://gateway.example/v2/ws', history: 'https://history.example/eden/' }; json(join(home, 'config.json'), cfg);
   const exported = await cli(home, ['export', 'Mira', '--out', transit]);
   assert.equal(exported.code, 0, exported.out + exported.err);
   assert.equal(exported.value.soul, A);
