@@ -39,8 +39,8 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - name: With the change
-        run: node --test src/daemon/key.test.mjs src/daemon/repeat.test.mjs
+        run: node tools/test.mjs src/daemon/key.test.mjs src/daemon/repeat.test.mjs
       - name: Without it (expected to fail)
         run: |
           git checkout origin/main -- src/daemon/client.mjs src/daemon/daemon.mjs
-          if node --test src/daemon/key.test.mjs src/daemon/repeat.test.mjs; then exit 1; fi
+          if node tools/test.mjs src/daemon/key.test.mjs src/daemon/repeat.test.mjs; then exit 1; fi
