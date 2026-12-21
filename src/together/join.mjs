@@ -25,6 +25,7 @@ import { activityWord, nameIn } from './members.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 import { mustWords, offersOf, useCommand } from '../check/offers.mjs';
 import { standThere } from '../cli/act-wait.mjs';
+import { moveForm } from '../daemon/moves.mjs';
 
 export { wantedNear } from './assembly.mjs';
 
@@ -691,6 +692,23 @@ export function partsHeld(rows, { mine, entryOf, me, slotOf = (k) => rows.get(k)
 
 /** soulsimulation#9254: whether form `form` of an entry is a role's own way out: it takes that role's link from its sender. */
 export const givesUp = (entry, form, role) => (entry?.forms?.[form]?.effects ?? []).some((e) => e?.change === 'unlink' && e.link === role && e.from === 'actor');
+
+/**
+ * soulsimulation/soulsimulation#9254: which of this Soul's `recent` acts (receipts, oldest first) ended its part `role` at thing `id`: the
+ * newest at another thing that can take a body out of its place (a walk, a sit, a form that walks or seats it; `body`: the entry of its own
+ * body, for a form on no thing). An act the world refused before it ran ended nothing. Null with none, and when one of them is that part's
+ * own way out (a leave).
+ */
+export function partEndedBy(recent, { rows, id, role, entryOf, body }) {
+  const entry = entryOf(rows.get(id)), form = (v) => String(v).split(':').at(-1), targets = (r) => String(r.target ?? '').split(/\s+/);
+  if (recent.some((r) => targets(r)[0] === id && givesUp(entry, form(r.verbs[0]), role))) return null;
+  const ran = (r) => r.answers.at(-1)?.answer !== 'refused' || r.answers.some((a) => a.answer === 'accepted');
+  const moves = (r) => r.verbs.some((v, k) => {
+    const t = rows.get(targets(r)[k] ?? '');
+    return moveForm(v) !== null || leavesPlace((t && entryOf(t)?.forms?.[form(v)]) || body?.forms?.[form(v)]);
+  });
+  return recent.findLast((r) => targets(r)[0] !== id && ran(r) && moves(r)) ?? null;
+}
 
 /**
  * soulsimulation#9254: a part this Soul's own act ended (`was`, a `partsHeld` row whose link is gone), in one sentence
