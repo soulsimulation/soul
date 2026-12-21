@@ -127,7 +127,8 @@ test('a lift refused for one far off gives the next step: its own walk, or what 
   const other = lift(bo);
   assert.equal(other.phase, 'refused', JSON.stringify(other));
   assert.match(other.try?.command ?? '', /^say --to .+ "Please walk -?[\d.]+,-?[\d.]+: your place is there"$/, JSON.stringify(other));
-  assert.equal(/walk (\S+):/.exec(other.try.command)[1], own.try.act.slice('walk:'.length), 'the same place');
+  const there = /walk (-?[\d.]+),(-?[\d.]+):/.exec(other.try.command);
+  assert.ok([1, 2].every((k) => Math.abs(there[k] - go[k]) < 0.002), `the same place, whole mm in the words: ${other.try.command}`);
 
   const [, to, words] = /^say --to (?:"([^"]+)"|\S+) "([^"]+)"$/.exec(other.try.command);
   const told = bo('say', '--to', to ?? other.try.command.split(' ')[2], words);
