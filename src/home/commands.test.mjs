@@ -165,6 +165,14 @@ test('A2 carried export/import: real CLI moves exact memory, private token and c
   assert.equal(listSouls(next)[0].name, 'Mira'); assert.equal(listSouls(home).length, 1);
 });
 
+test('export after a client that ended and left its lock says that and its repair, never a start or a move under way; nothing is moved', async (t) => {
+  const { dir, home } = fixture(t, [A]), rt = runtimeOf(home, A), transit = join(dir, 'transit');
+  json(rt.lock, { pid: 2 ** 30 });
+  await assert.rejects(exportSoul(home, A, transit), { code: 'home-busy', message: /ended and left its lock: run doctor --fix, then this command again/ });
+  assert.equal(existsSync(transit), false); assert.ok(read(join(home, 'credentials.json')).souls[A]);
+  assert.deepEqual(read(rt.lock), { pid: 2 ** 30 }, 'the lock is doctor\'s to remove');
+});
+
 test('A2 move refuses collisions, open credentials and symlinks without removing the source', async (t) => {
   const { dir, home } = fixture(t, [A]), transit = join(dir, 'transit');
   mkdirSync(transit);
