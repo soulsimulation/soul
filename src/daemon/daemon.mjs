@@ -246,7 +246,7 @@ import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeats
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
-import { calendar, bind as bindCalendar, heldInvitation, invitesSeen, startsSeen } from './ops-calendar.mjs';
+import { calendar, bind as bindCalendar, freshWake, heldInvitation, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
@@ -424,7 +424,7 @@ const counts = { apply: null, sent: 0, answered: 0, connects: 0, resumed: 0, can
 const viewKinds = [];
 let viewGrants = 0;
 const reflexes = new Table(soul); // R9: onEvent(event, now) per named event, from the stream (R9b)
-const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
+const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, fresh: freshWake, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
 const wakeState = () => JSON.stringify([wakes.snapshot(), reflexes.rules, reflexes.next]);
 const saveWakes = () => { state.wake = wakes.snapshot(); state.reflex = { rules: reflexes.rules, next: reflexes.next }; wakesWritten = wakeState(); return save(); };
 if (state.reflex) Object.assign(reflexes, state.reflex);
@@ -2869,7 +2869,7 @@ async function answer(req, conn = null) {
         const served = servedNow();
         // K25: the messages the queue gives a new stream: not those taken, nor those `next` handed and not yet taken.
         if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine({ ...m, ...meantFor(m) }, { serving: served.has(m.id), replay: true })), true));
-        if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
+        if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); wakes.freshen(); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
       } else if (!replay) lines = streamClaims(gatheredHeld(streamLines(since, kinds, req.turns === true)), false);
       lines.push(...calls());
       const gone = () => conn?.destroyed === true;
@@ -3994,7 +3994,7 @@ bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,
   unreachedNow, verdicts, daemon });
 bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
-  unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
+  unattended: () => Boolean(requestAuthority.getStore()) || !awayControl.ownerCanRead(), unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
 bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,

@@ -122,12 +122,14 @@ export class Away {
     this.inbox?.handled([...held.flatMap(w => w.inboxIds ?? []), ...(this.wakes.inboxTaken ?? [])], false);
     this.wakes.confirm(); this.commit();
   }
-  shown(w, eligible = true) {
+  shown(waiting, eligible = true) {
+    // #9132: one a turn has claimed, as it stands now
+    const w = this.wakes.fresh(waiting) ?? { ...waiting, why: `${waiting.why}, which is over, gone or answered`, try: 'confirm it, nothing more' };
     return { ...w, kind: 'wake', intentionId: w.intentionId ?? w.rule, happenedAt: w.at, reason: w.why, eligible };
   }
   messages() { return this.mail().map(m => ({ ...m, wakeId: m.id, kind: 'message', happenedAt: m.at * 1000, reason: 'owner message', eligible: true })); }
   snapshot() {
-    this.refresh(); this.wakes.expire(this.now());
+    this.refresh(); this.wakes.expire(this.now()); this.wakes.freshen();
     const eligible = !this.wakes.over(this.now()), cooled = w => this.wakes.coolsUntil(w.rule, this.now(), w) === null;
     const queue = [...this.wakes.queue].sort((a, b) => (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2));
     const pending = [...this.messages(), ...queue.map(w => this.shown(w, eligible && cooled(w))),
@@ -183,7 +185,7 @@ export class Away {
       if (Object.keys(this.data.claims).length) fail('away-turn-running');
       if (!Array.isArray(req.wakeIds) || req.wakeIds.some(x => !id(x))) fail('away-wake-ids');
       // souls#6643: a rule's wake in its cooldown (`every`) is not claimed; it waits in the queue, as for an owner's reader.
-      const now = this.now(), ids = new Set(req.wakeIds), wakes = this.wakes.over(now) ? [] : this.wakes.queue
+      const now = this.now(), ids = new Set(req.wakeIds), wakes = this.wakes.over(now) ? [] : (this.wakes.freshen(), this.wakes.queue)
         .filter(w => ids.has(w.wakeId) && this.wakes.coolsUntil(w.rule, now, w) === null).sort((a, b) => (rank[a.priority] ?? 2) - (rank[b.priority] ?? 2));
       const messages = this.messages().filter(m => ids.has(m.wakeId));
       if (!wakes.length && !messages.length) return { ok: true, pending: [], generation: req.generation };

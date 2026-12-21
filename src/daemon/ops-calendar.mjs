@@ -8,15 +8,15 @@ import { nearestIds } from '../check/offers.mjs';
 import { leadOf } from '../together/join.mjs';
 import { joinsNow, placesNow, rolesNow, startFacts } from './ops-together.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
-import { emptyInvites, invitationWake, invitationWords, markOf, pruned, refusalWords, sayNo, sayYes, take } from '../schedule/invites.mjs';
+import { asked, emptyInvites, invitationWake, invitationWords, invitedTo, markOf, mayAsk, pruned, refusalWords, sayNo, sayYes, take, told, wakeNow } from '../schedule/invites.mjs';
 import { soulNamed } from './intents.mjs';
 import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, calendarRow, heldBlank, nextOf, noticeBoards, START_WAKE_MS, startsWindow, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are.
-let answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, sendIntent, shownVersion, sleep, state, unmarked, wakers, wakes, saveWakes;
+let answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes;
 export function bind(d) {
-  ({ answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, sendIntent, shownVersion, sleep, state, unmarked, wakers, wakes, saveWakes } = d);
+  ({ answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, sendIntent, shownVersion, sleep, state, unattended, unmarked, wakers, wakes, saveWakes } = d);
 }
 
 /**
@@ -44,8 +44,8 @@ export async function calendar(req) {
     if (!item) return closing({ ok: false, code: 'calendar.not-an-item', detail: `${req.this ?? '(none)'} is not a calendar item in this Soul's copy; calendar lists them` }, null, { now: true });
     const served = req.for !== undefined ? { for: req.for } : {}, coming = item.links.interested?.includes(ME);
     // #9132: an invited Soul's no is a whisper to its host alone; an interest shown before is dropped as well
-    if (does === 'not-coming' && state.invites?.got?.[item.id]) return notComing(item, rows, { coming, served });
-    if (does === 'interest' && state.invites?.got?.[item.id]) { sayYes(state.invites, item.id); save(); }
+    if (does === 'not-coming' && invitedTo(state.invites, item)) return notComing(item, rows, { coming, served });
+    if (does === 'interest' && invitedTo(state.invites, item)) { sayYes(state.invites, item); save(); }
     return answer({ op: 'act', acts: [`${does === 'interest' ? 'show_interest' : 'drop_interest'}:${item.id}`], ...served });
   }
   if (does === 'invite') return invite(req, items, view(rows));
@@ -104,10 +104,11 @@ export function startsSeen(now = Date.now()) {
 
 /**
  * soulsimulation/soulsimulation#9132: `invite <soul> --to <event id>`: a whisper to that Soul naming an event this Soul
- * posted, sent once for a Soul and an event (`../schedule/invites.mjs`). Kept as asked unless the world refuses it.
+ * posted, sent once for a Soul and an event, within the limits of `mayAsk` (`../schedule/invites.mjs`). Kept as asked
+ * unless the world refuses it.
  */
 async function invite(req, items, view) {
-  const no = (code, detail) => closing({ ok: false, code, detail }, null, { now: true });
+  const no = (code, detail, more = {}) => closing({ ok: false, code, detail, ...more }, null, { now: true });
   const item = items.find((i) => i.id === req.this);
   if (!item) return no('calendar.not-an-item', `${req.this ?? '(none)'} is not a calendar item in this Soul's copy; calendar lists them`);
   if (item.links.poster?.[0] !== ME) return no('invite.not-your-event', 'only the Soul that posted an event invites to it');
@@ -116,15 +117,17 @@ async function invite(req, items, view) {
   if (to.code) return no(to.code, to.detail);
   const guest = view.rows.get(to.id)?.soul ?? null;
   if (!guest) return no('invite-names-a-soul', `${to.name} has no Soul in this copy; ${INVITE_USAGE}`);
-  if (item.links.interested?.includes(guest)) return no('invite.already-coming', `${to.name} has said they are coming`);
-  const all = (state.invites ??= emptyInvites()), sent = (all.sent[item.id] ??= {});
-  if (sent[guest]) return no('invite.already-asked', `${to.name} was asked already${sent[guest].no !== undefined ? ' and said no' : ' and has not answered'}: one invitation each`);
-  sent[guest] = { at: Date.now() };
+  const now = Date.now(), invites = (state.invites ??= emptyInvites()), bar = mayAsk(invites, item, guest, { me: ME, now, name: to.name, unattended: unattended() });
+  if (bar) {
+    const again = bar.may_ask_at ? new Date(bar.may_ask_at).toISOString() : null;
+    return no(bar.code, `${bar.detail}${again ? `. Next: ask again after ${again}, or leave it` : '. `calendar` names each answer'}`, again ? { may_ask_at: again } : {});
+  }
+  const takeBack = asked(invites, item, guest, now);
   save();
-  const { sequence } = sendIntent([`${NS}:whisper`], { target: to.id, words: invitationWords(item.id, item.words), basis: shownVersion() });
+  const { sequence } = sendIntent([`${NS}:whisper`], { target: to.id, words: invitationWords(item), basis: shownVersion() });
   const end = await endWithin(sequence);
-  if (end?.refused) { delete sent[guest]; save(); return no(end.reason, `the world refused the invitation to ${to.name}: nothing was sent`); }
-  return closing({ ok: true, invited: to.name, event: item.id, sequence, next: '`calendar` names each Soul you asked and its answer; nothing is owed you, and no second invitation is sent' }, null, { now: true });
+  if (end?.refused) { takeBack(); save(); return no(end.reason, `the world refused the invitation to ${to.name}: nothing was sent`); }
+  return closing({ ok: true, invited: to.name, event: item.id, sequence, next: '`calendar` names each Soul you asked and its answer; nothing is owed you, and no second invitation is sent', ...(end ? {} : { note: `the world has not confirmed it yet: \`receipt ${sequence}\` says` }) }, null, { now: true });
 }
 const INVITE_USAGE = 'invite <name or body id> --to <event id>';
 
@@ -134,16 +137,19 @@ async function endWithin(sequence, ms = 4000) {
   return null;
 }
 
-/** #9132: an invited Soul's `calendar not-coming`: the no goes to its host alone, once, with no reason. */
+/** #9132: an invited Soul's `calendar not-coming`: the no goes to its host alone, with no reason, and is told once the world
+ *  has taken it; until then the same command sends it again. */
 async function notComing(item, rows, { coming, served }) {
   const dropped = coming ? await answer({ op: 'act', acts: [`drop_interest:${item.id}`], ...served }) : null;
   if (dropped && dropped.ok !== true) return dropped;
-  const host = sayNo(state.invites, item.id, Date.now());
+  const host = sayNo(state.invites, item, Date.now());
   save();
-  const body = host && [...rows.values()].find((r) => r.soul === host);
-  if (body) sendIntent([`${NS}:whisper`], { target: body.id, words: refusalWords(item.id), basis: shownVersion() });
-  return closing({ ok: true, event: item.id, not_coming: true, ...(dropped ? { sequence: dropped.sequence } : {}),
-    told: body ? `${body.name}, that you are not coming and nothing more` : host ? 'nobody: its host is not in the world now' : 'nobody again: its host was told already' }, null, { now: true });
+  const body = host && [...rows.values()].find((r) => r.soul === host), said = { ok: true, event: item.id, not_coming: true, ...(dropped ? { sequence: dropped.sequence } : {}) };
+  if (!host) return closing({ ...said, told: true, note: 'its host was told already' }, null, { now: true });
+  const end = body ? await endWithin(sendIntent([`${NS}:whisper`], { target: body.id, words: refusalWords(item), basis: shownVersion() }).sequence) : null;
+  if (end && !end.refused) { told(state.invites, item); save(); return closing({ ...said, told: true, note: `${body.name} is told that you are not coming, and nothing more` }, null, { now: true }); }
+  return closing({ ...said, told: false, note: !body ? 'its host is not in the world now, so was not told' : end ? `the world refused the words to its host (${end.reason}), who was not told` : 'the world has not confirmed yet that its host was told',
+    next: `send \`calendar not-coming ${item.id}\` again later; you are asked no more either way` }, null, { now: true });
 }
 
 /**
@@ -154,11 +160,13 @@ async function notComing(item, rows, { coming, served }) {
 export function heldInvitation(entry) {
   if (!markOf(entry.words)) return false;
   // the gateway's kept words name a body `<scope>.<n>`, the copy `<scope>-<n>`
-  (state.invitesWaiting ??= []).push({ ...entry, from: String(entry.from ?? '').replace('.', '-'), seenAt: Date.now() });
-  if (state.invitesWaiting.length > INVITES_WAIT) state.invitesWaiting.shift();
+  const from = String(entry.from ?? '').replace('.', '-'), waiting = (state.invitesWaiting ??= []);
+  // one Soul's marked words never push out another's: past its few, they are the ordinary words they also are
+  if (waiting.length >= INVITES_WAIT || waiting.filter((w) => w.from === from).length >= INVITES_WAIT_EACH) return false;
+  waiting.push({ ...entry, from, seenAt: Date.now() });
   return true;
 }
-const INVITES_WAIT = 64;
+const INVITES_WAIT = 64, INVITES_WAIT_EACH = 4;
 /** How long an invitation to an event this Soul's copy does not hold yet (posted just now) waits for it, ms. */
 const INVITE_LAG_MS = 10_000;
 let reading = false;
@@ -172,18 +180,29 @@ export async function invitesSeen() {
     state.invites = pruned(state.invites ?? emptyInvites(), items.length ? items : null, now);
     let woke = false;
     for (const e of waiting) {
-      if (!items.some((i) => i.id === markOf(e.words).event) && now - e.seenAt < INVITE_LAG_MS) { state.invitesWaiting.push(e); continue; }
+      const m = markOf(e.words);
+      if (!items.some((i) => i.id === m.event && i.start === m.start) && now - e.seenAt < INVITE_LAG_MS) { state.invitesWaiting.push(e); continue; }
       const from = rows.get(e.from)?.soul ?? null, name = rows.get(e.from)?.name ?? 'a Soul';
-      const got = from && take(state.invites, markOf(e.words), from, { items, me: ME, now, over: (i) => calendarRow(i, view).phase === 'over' });
+      const got = from && take(state.invites, m, from, { items, me: ME, now, at: Math.min(e.kept?.saidAt ?? now, now), over: (i) => calendarRow(i, view).phase === 'over' });
       if (!got) { unmarked(e); continue; }
       if (got.what === 'not-coming') { if (!got.again) note({ kind: 'calendar', what: 'not-coming', item: got.item.id, who: name }); continue; }
-      if (!got.wake) continue;
+      if (!got.wake) continue; // `stale` too
       woke = true;
-      wakes.merge([{ rule: `invited:${got.item.id}`, why: invitationWake(calendarRow(got.item, view), name), at: now, count: 1, priority: 'people', untrusted: true }]);
+      const w = invitationWake(got.item, now);
+      wakes.queue = wakes.queue.filter((q) => q.rule !== w.rule); // one of an event this notice had before
+      wakes.merge([w]);
     }
     saveWakes();
     if (woke) for (const w of wakers.splice(0)) w();
   } finally { reading = false; }
+}
+
+/** #9132: a waiting wake as it is handed now, or null to let it go (`wakeNow`); as it is while there is no current copy to read. */
+export function freshWake(w) {
+  const rows = w.invite && copyAt() !== null ? rowsOf(copy) : null;
+  if (!rows?.size) return w;
+  const view = { rows, me: ME, clock: clockOf(copy), cal: calendarOf(copy), nowMs: Date.now() };
+  return wakeNow(w, state.invites, { items: calendarNow(), me: ME, row: (i) => calendarRow(i, view) });
 }
 
 /** souls#6483: the things in the copy whose lead role is held (`leadOf`): an activity under way there, anywhere in

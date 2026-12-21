@@ -111,7 +111,7 @@ after(async () => {
 
 
 const guests = () => say('host', 'calendar').items.find((i) => i.guests)?.guests;
-const invitations = (answer) => (answer.wakes ?? []).filter((w) => String(w.rule ?? '').startsWith('invited:') || /invites you to/.test(w.why ?? ''));
+const invitations = (answer) => (answer.wakes ?? []).filter((w) => String(w.rule ?? '').startsWith('invited:') || w.invitation);
 /** What `wait` hands this Soul within `s` seconds, all of it. */
 const waited = (name, s) => { const out = []; for (const until = Date.now() + s * 1000; Date.now() < until;) out.push(say(name, 'wait', '2')); return out; };
 
@@ -138,18 +138,27 @@ test('#9132: three Souls are asked once each; the host reads coming, declined an
   for (const n of ['ana', 'bo', 'cy']) {
     const got = waited(n, 8), told = got.flatMap(invitations);
     assert.equal(told.length, 1, `${n} is told once: ${JSON.stringify(told)}`);
-    for (const part of ['"Card night', `calendar interest ${night}`, `calendar not-coming ${night}`]) assert.ok(told[0].why.includes(part), `${n}: ${part}`);
+    assert.deepEqual([told[0].why, told[0].invitation.event, told[0].invitation.host], ['an invitation to an event', night, 'host']);
+    assert.match(told[0].invitation.title, /^Card night/);
+    for (const part of [`calendar interest ${night}`, `calendar not-coming ${night}`]) assert.ok(told[0].try.includes(part), `${n}: ${part}`);
     assert.doesNotMatch(JSON.stringify(got), /souls:invited/, 'the mark is not shown as words heard');
     assert.equal(say(n, 'calendar').items.find((i) => i.id === night).invited, true);
   }
   assert.equal(say('ana', 'calendar', 'interest', night).ok, true);
   const no = say('bo', 'calendar', 'not-coming', night);
-  assert.equal(no.ok, true, JSON.stringify(no));
+  assert.deepEqual([no.ok, no.told], [true, true], JSON.stringify(no));
+  assert.match(say('bo', 'calendar', 'not-coming', night).note, /told already/);
   const said = await waitFor(() => { const g = guests(); return g?.map((x) => x.answer).join() === 'coming,declined,not answered' && g; }, 20_000);
   assert.equal(said.length, 3);
 
+  // A guest's client that starts again after its wake is not woken again.
+  await request(S.ana.rt.socket, { op: 'stop' });
+  say('ana', 'status');
+  await online('ana');
+  assert.deepEqual(waited('ana', 6).flatMap(invitations), []);
+
   // The one not asked: nothing in its events, its look or its calendar; who is coming is public, as it was.
   const dee = JSON.stringify([say('dee', 'events'), say('dee', 'pending'), say('dee', 'calendar'), say('dee', 'whatson')]);
-  assert.doesNotMatch(dee, /souls:invited|souls:not-coming|invites you|"guests"|"invited"|declined|not coming/i);
+  assert.doesNotMatch(dee, /souls:invited|souls:not-coming|an invitation to an event|"guests"|"invited"|declined|not coming/i);
   assert.equal(say('dee', 'calendar').items.find((i) => i.id === night).coming, 1);
 });

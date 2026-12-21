@@ -50,9 +50,9 @@ export function wakeLine(w, { replay = false } = {}) {
   return { kind: 'wake', wakeId: w.wakeId ?? null, ...(w.rule ? { rule: w.rule } : {}), ...(w.intentionId && w.intentionId !== w.rule ? { intention: w.intentionId } : {}),
     why: w.why ?? null, count: w.count ?? 1, ...(w.untrusted ? { untrusted: true } : {}), ...(w.dropped ? { dropped: w.dropped } : {}), ...(replay ? { replay: true } : {}),
     // K28: a plan's hand-back is a `plan` item with the plan's state; a filter's wake says what it finds now.
-    ...(w.plan ? { kind: 'plan', plan: w.plan } : {}), ...(w.filter ? { filter: w.filter } : {}),
+    ...(w.plan ? { kind: 'plan', plan: w.plan } : {}), ...(w.filter ? { filter: w.filter } : {}), ...(w.invitation ? { invitation: w.invitation } : {}),
     // souls#7174: a wake is a change the agent asked to hear of; a plan's hand-back says what it asks
-    ...TRY(w.plan ? planTry(w.plan) : 'look, then act on why, or end the turn') };
+    ...TRY(w.plan ? planTry(w.plan) : w.try ?? 'look, then act on why, or end the turn') };
 }
 
 /**
