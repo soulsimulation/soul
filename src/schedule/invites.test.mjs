@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { requestOf } from '../cli/request.mjs';
 import { KeptInbox } from '../daemon/inbox.mjs';
+import { bind, inviteAnswered } from '../daemon/ops-calendar.mjs';
 import { wakeLine } from '../daemon/stream-lines.mjs';
 import { Wakes } from '../wake/wake.mjs';
 import { asked, emptyInvites, HOST_WAKE_MS, invitationWake, invitationWords, invitedRow, markOf, mayAsk, oneLine, pruned, refusalWords, sayNo, sayYes, take, takeBack, told, UNATTENDED_DAY, UNATTENDED_HOUR, wakeNow } from './invites.mjs';
@@ -191,4 +192,18 @@ test('a kept invitation is acknowledged and not kept with the other words, unles
 test('invite <soul> --to <event id> is one Soul and one event', () => {
   assert.deepEqual(requestOf(['invite', 'Ana Lu', '--to', id(1)]).req, { op: 'calendar', do: 'invite', soul: 'Ana Lu', this: id(1) });
   for (const args of [['invite', 'Ana'], ['invite', '--to', id(1)], ['invite', 'Ana', 'Bo', '--to', id(1)]]) assert.equal(requestOf(args).refused, 'invite-usage', args.join(' '));
+});
+
+test('an invitation the world refuses is taken back whenever the refusal comes, also after a restart; one it took stays', () => {
+  const invites = emptyInvites(), sent = { 7: asked(invites, event(1), ANA, T), 8: asked(invites, event(1), BO, T + 1) };
+  const state = JSON.parse(JSON.stringify({ invites, invitesSent: sent })); // as the home's file holds it over a restart
+  let saves = 0;
+  bind({ state, save: () => saves++ });
+  inviteAnswered(7, 3); // accepted: not its end
+  inviteAnswered(99, 2); // another act's
+  assert.equal(saves, 0);
+  inviteAnswered(7, 2);
+  inviteAnswered(8, 1);
+  assert.deepEqual([may(state.invites, event(1), ANA, T + 9000), may(state.invites, event(1), BO, T + 9000).code], [null, 'invite.already-asked']);
+  assert.deepEqual([state.invitesSent, state.invites.asked, saves], [{}, [T + 1], 2]);
 });
