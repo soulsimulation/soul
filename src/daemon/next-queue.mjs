@@ -31,6 +31,12 @@ const ORDER = ['mail', 'act-end', 'member', 'creator', 'invite', 'called', 'hear
 /** souls#8006: a line said in a gathering this Soul is in (`heard` with its `try`); #8306: and the end of one whose time
  *  is up (`over`), which waits as long for the world to let this Soul out. */
 export const waitsAWhile = (l) => l.kind === 'heard' || l.over === true;
+/** soulsimulation#9110: a line that says this Soul holds nothing yet of the part its crew holds, and where to stand. */
+export const outOfReach = (l) => l.kind === 'member' && l.what === 'hold-out-of-reach';
+
+/** soulsimulation#9215: for `drop`, whether a line is a `your turn` that is over (this Soul moved, or left): `held`, the
+ *  things whose turn it holds now. */
+export const turnOver = (held) => (l) => l.what === 'your-turn' && !held.has(l.activity);
 const gathered = (i) => waitsAWhile(i.line);
 
 export class NextQueue {
@@ -50,6 +56,9 @@ export class NextQueue {
     if (this.items.some((i) => i.id === id)) return false;
     // soulsimulation#8823: one creator line waits at most; a newer one takes its place (a creator's edits cost one turn).
     if (line.kind === 'creator') this.items = this.items.filter((i) => !(i.kind === 'creator' && i.state === 'waiting'));
+    // soulsimulation#9110: where to stand to hold what a crew holds is said as it is now: the crew's next one, or its end,
+    // takes the place of one that waits.
+    if (outOfReach(line) || (line.kind === 'member' && line.what === 'ended')) this.drop((l) => outOfReach(l) && l.activity === line.activity);
     const { n: _n, replay: _r, ...rest } = line;
     this.items.push({ id, kind: line.kind, line: rest, state: 'waiting', at: now, hands: 0 });
     while (this.items.length > MOST) {
@@ -60,12 +69,11 @@ export class NextQueue {
     return true;
   }
 
-  /** soulsimulation#9215: a `your turn` not handed yet is dropped once this Soul's turn there is over (it moved, or left):
-   *  `held`, the things whose turn it holds now. Returns whether any was. */
-  turnsOver(held) {
-    const was = this.items.length;
-    this.items = this.items.filter((i) => !(i.state === 'waiting' && i.line.what === 'your-turn' && !held.has(i.line.activity)));
-    return this.items.length < was;
+  /** Lets go of each waiting line `gone(line)` says is over; an owner's message never. Returns how many. */
+  drop(gone) {
+    const before = this.items.length;
+    this.items = this.items.filter((i) => i.kind === 'mail' || i.state !== 'waiting' || !gone(i.line));
+    return before - this.items.length;
   }
 
   /** Whether anything would be handed now (`start`: a new listener, which is given what was handed and not taken). */

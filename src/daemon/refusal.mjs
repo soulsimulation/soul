@@ -186,18 +186,24 @@ const idOf = (v) => (Array.isArray(v) && v[0] instanceof Uint8Array ? `${Buffer.
  */
 export function handsOnLoad(all, me) {
   for (const crew of all) {
-    if (!crew.members?.some((m) => m.body === me)) continue;
-    const g = crew.fields?.get(F_GRIPS) ?? crew.fields?.get(BigInt(F_GRIPS));
-    if (!(g instanceof Map)) continue;
-    const at = (n) => g.get(n) ?? g.get(BigInt(n)), load = idOf(at(2)), holds = at(6);
-    if (!load || at(3) === RELEASED || !Array.isArray(holds)) continue;
-    if (crew.parent !== load && !all.some((x) => x.id === load && x.parent === crew.id && (x.slot === undefined || x.slot === 1))) continue;
-    const mine = holds.find((h) => h instanceof Map && idOf(h.get(1) ?? h.get(1n)) === me);
-    const hands = mine && (mine.get(4) ?? mine.get(4n));
-    if (!Array.isArray(hands) || hands.length !== 2) continue;
-    return String(hands[0]) === String(hands[1]) ? 1 : 2;
+    const n = handsOnCrew(crew, all, me);
+    if (n) return n;
   }
   return 0;
+}
+
+/** `handsOnLoad` for the one crew `crew` (its row): how many of body `me`'s hands are on its load. */
+export function handsOnCrew(crew, all, me) {
+  if (!crew?.members?.some((m) => m.body === me)) return 0;
+  const g = crew.fields?.get(F_GRIPS) ?? crew.fields?.get(BigInt(F_GRIPS));
+  if (!(g instanceof Map)) return 0;
+  const at = (n) => g.get(n) ?? g.get(BigInt(n)), load = idOf(at(2)), holds = at(6);
+  if (!load || at(3) === RELEASED || !Array.isArray(holds)) return 0;
+  if (crew.parent !== load && !all.some((x) => x.id === load && x.parent === crew.id && (x.slot === undefined || x.slot === 1))) return 0;
+  const mine = holds.find((h) => h instanceof Map && idOf(h.get(1) ?? h.get(1n)) === me);
+  const hands = mine && (mine.get(4) ?? mine.get(4n));
+  if (!Array.isArray(hands) || hands.length !== 2) return 0;
+  return String(hands[0]) === String(hands[1]) ? 1 : 2;
 }
 
 /**
@@ -239,14 +245,15 @@ export const takeOf = (entry, offers, free) => offers.find((o) => {
  * the thing's kind `entry`, never from the detail's words: its holder's (`not-permitted` on `who: holder`, or
  * `not_held`), a take of the thing (`takeOf`), else the body's `pick_up` of one its kind says is carried; on a vehicle,
  * whose holder sits where it is driven from (`vehicle.drive`), the act that seats the body there; and another kind in
- * hand (`not_holding_kind`, the form's `hand` need `holds`), the thing's own form that puts one there (a card table's
- * `draw_a_hand`, soulsimulation#9215), else a take of the nearest of that kind or `find <its words>`.
+ * hand (`not_holding_kind`, the form's `hand` need `holds`), the thing's own form that puts one there where that form is
+ * for a role this Soul holds (`holds(link)`; a card table's `draw_a_hand` for its player, soulsimulation#9215; never a
+ * shelf's `take`, which only undoes the putting back it was refused), else a take of the nearest or `find <its words>`.
  * Then the act again. Null, so the world's own words stand, where that step would be refused too: the thing in another
  * body's hand, the seat taken, no hand free; and where `not_held` is about an argument (`held_by_actor` with a `thing`:
  * a shelf's `leave`), which a take of the shelf's own thing would not answer. `offers`: the thing's own (`{name, form,
  * act}`); `nearest(kinds)`: as `selectedTry` reads it; `hands`: `handsAt`'s. `undefined`: no hand rule's refusal.
  */
-export function handTry(r, entry, { offers, nearest, hands }) {
+export function handTry(r, entry, { offers, nearest, hands, holds: held = () => false }) {
   const reason = r?.answers?.at(-1)?.reason, verb = String(r?.verbs?.[0] ?? '').replace(/^.*:/, ''), target = String(r?.target ?? '').split(' ')[0];
   const form = entry?.forms?.[verb], again = `${verb}:${target}`;
   if (reason === 'not_held' || (reason === 'not-permitted' && form?.who === 'holder')) {
@@ -266,7 +273,8 @@ export function handTry(r, entry, { offers, nearest, hands }) {
   const holds = (form?.needs ?? []).find((n) => n?.need === 'hand' && n.holds)?.holds;
   const kinds = (Array.isArray(holds) ? holds : [holds]).filter((k) => typeof k === 'string' && k);
   if (!kinds.length || hands.free < 1) return null;
-  const words = kindWords(kinds[0]), makes = (o) => (entry.forms?.[o.form]?.effects ?? []).some((e) => e?.change === 'create' && e.into === 'actor_hand' && kinds.includes(e.kind));
+  const words = kindWords(kinds[0]), role = (o) => linkOf(entry.forms?.[o.form]);
+  const makes = (o) => role(o) !== null && held(role(o)) && (entry.forms[o.form].effects ?? []).some((e) => e?.change === 'create' && e.into === 'actor_hand' && kinds.includes(e.kind));
   const made = offers.find(makes);
   if (made) return { act: made.act, name: made.name, checked: 'unknown', then: again, why: `it needs a ${words} in hand: ${made.name} here gives you one, then send it again` };
   const near = nearest(kinds);
@@ -309,7 +317,7 @@ export function moveRoles(r, row, entry, { mine }) {
 /** The link a form's sender must hold (`who: {link}`: a player's, whose turn it is), or null for any other `who`. */
 const linkOf = (form) => (form?.who && typeof form.who === 'object' ? form.who.link ?? null : null);
 /** Whether a body of `mine` is at link `link` of thing `row`. */
-const holdsLink = (row, link, mine) => Object.entries(row?.linked ?? {}).some(([k, v]) => k.replace(/^[^:]*:/, '') === link && v.some((b) => mine.includes(b)));
+export const holdsLink = (row, link, mine) => Object.entries(row?.linked ?? {}).some(([k, v]) => k.replace(/^[^:]*:/, '') === link && v.some((b) => mine.includes(b)));
 
 /** soulsimulation#8796: whether this Soul may send `form` of thing `row`, by what it is to the thing: a form only a
  *  link's holder sends (a player's `leave`) is no next step for a Soul that is not one. */

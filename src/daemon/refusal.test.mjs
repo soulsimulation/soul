@@ -195,9 +195,15 @@ test('#8186: a hand rule\'s try takes the thing or finds the kind it needs, neve
   const near = handTry(water, PLANT, { offers: offer(box, 'walk', 'sow'), nearest: (kinds) => (kinds[0] === 'eden:watering_can' ? { id: can, take: { name: 'take', act: `take:${can}` } } : null), hands: EMPTY });
   assert.deepEqual([near.act, near.then], [`take:${can}`, `water:${box}`]);
   // soulsimulation#9215: a thing whose own form puts one in the hand (a card table's draw) names that form, before any other
-  const TABLE = { forms: { draw: { effects: [{ change: 'create', kind: 'eden:table_hand', into: 'actor_hand' }] }, play_card: { needs: [{ need: 'hand', holds: 'eden:table_hand' }] } } };
-  assert.deepEqual(handTry(refusedBy('eden:play_card', box, 'not_holding_kind', 'x'), TABLE, { offers: offer(box, 'walk', 'play_card', 'draw'), nearest: () => ({ id: can, take: { name: 'take', act: `take:${can}` } }), hands: EMPTY }),
+  const TABLE = { forms: { draw: { who: { link: 'player' }, effects: [{ change: 'create', kind: 'eden:table_hand', into: 'actor_hand' }] }, play_card: { needs: [{ need: 'hand', holds: 'eden:table_hand' }] } } };
+  const atTable = (link) => handTry(refusedBy('eden:play_card', box, 'not_holding_kind', 'x'), TABLE, { offers: offer(box, 'walk', 'play_card', 'draw'), nearest: () => ({ id: can, take: { name: 'take', act: `take:${can}` } }), hands: EMPTY, holds: (l) => l === link });
+  assert.deepEqual(atTable('player'),
     { act: `draw:${box}`, name: 'draw', checked: 'unknown', then: `play_card:${box}`, why: 'it needs a table hand in hand: draw here gives you one, then send it again' });
+  // never to one who is not its player, whom the draw would refuse: the loose one near by
+  assert.equal(atTable('watcher').act, `take:${can}`);
+  // nor a shelf's take, anyone's, which only undoes the putting back: a bookcase's put_back names the loose book
+  const SHELF = { forms: { take: { who: 'anyone', effects: [{ change: 'create', kind: 'eden:book', into: 'actor_hand' }] }, put_back: { who: 'anyone', needs: [{ need: 'hand', holds: 'eden:book' }] } } };
+  assert.equal(handTry(refusedBy('eden:put_back', box, 'not_holding_kind', 'x'), SHELF, { offers: offer(box, 'take', 'put_back'), nearest: () => ({ id: can, take: { name: 'take', act: `take:${can}` } }), hands: EMPTY, holds: () => true }).act, `take:${can}`);
   // not the plant: the birdbath's top_up, the same need read from its entry, whatever the detail's words
   assert.equal(handTry(refusedBy('eden:top_up', box, 'not_holding_kind', 'a watering can in hand'), BIRDBATH, { offers: offer(box, 'tip_out'), nearest: nowhere, hands: EMPTY }).command, 'find watering can');
   // a vehicle's holder sits where it is driven from: the act that seats the body there
