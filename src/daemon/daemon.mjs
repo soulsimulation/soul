@@ -3456,6 +3456,21 @@ function askedRead(id, op) {
   askedOf.set(id, { id, op, readAt: new Date().toISOString(), answered: false });
   if (askedOf.size > ASKED_KEPT) askedOf.delete(askedOf.keys().next().value);
 }
+// soulsimulation/soulsimulation#9267: a command asked again under its name (its caller had stopped waiting and could not
+// know that it was read) is not carried out again: it gets the first answer, also while that is still being made. Reads
+// (`PASSIVE`) may repeat: one that waits lets go when its reader leaves, so the repeat needs its own.
+const saidOf = new Map();
+/** The first answer to the command `req` repeats, as it was written (a promise); null when `req` is none. A first ask is kept. */
+function firstSaid(req) {
+  if (typeof req?.asked !== 'string' || !ASKED.test(req.asked) || PASSIVE.has(req.op)) return null;
+  const kept = saidOf.get(req.asked);
+  if (kept) return kept.said;
+  const k = {};
+  k.said = new Promise((ok) => { k.tell = ok; });
+  saidOf.set(req.asked, k);
+  if (saidOf.size > ASKED_KEPT) saidOf.delete(saidOf.keys().next().value);
+  return null;
+}
 // soulsimulation/soulsimulation#8523: and a refusal's words and way out as its answer had them, each bounded, so a
 // command answered after its caller stopped waiting reads back as useful as one answered in time.
 const ASKED_PARTS = ['reason', 'wrong', 'detail', 'try', 'choices', 'did_you_mean', 'help', 'sent'], ASKED_PART_MOST = 2000;
@@ -3476,10 +3491,13 @@ const server = createServer((c) => {
     for (let k; (k = buf.indexOf('\n')) >= 0;) {
       const line = buf.slice(0, k);
       buf = buf.slice(k + 1);
-      let op = 'unread', asked = null;
+      let op = 'unread', asked = null, read;
       const askedAt = performance.now();
+      try { read = JSON.parse(line); } catch { /* answered below, as any command that cannot be read */ }
+      const first = firstSaid(read);
+      if (first) { first.then((said) => { if (!c.destroyed) c.write(said); }); continue; }
       Promise.resolve().then(() => {
-        const req = JSON.parse(line);
+        const req = read === undefined ? JSON.parse(line) : read;
         asked = req;
         if (typeof req.asked === 'string' && ASKED.test(req.asked) && req.op !== 'receipt') askedRead(req.asked, String(req.op));
         // souls#6351: a command from the agent while a drop's retry waits dials now; the owner never waits out a
@@ -3532,6 +3550,7 @@ const server = createServer((c) => {
           // (`act --wait`'s quiet receipts) print nothing and are not traced; a request the CLI sends as part of the one
           // command the agent ran (`part`: a wait's last read, a rise first) is traced as part of it: its bytes, no command.
           const said = JSON.stringify('age' in out ? out : { ...out, ...ageNow() }) + '\n';
+          saidOf.get(asked?.asked)?.tell(said);
           const polled = op === 'receipt' && asked?.quiet === true;
           // souls#7173: with how long it took (`ms`), and kept for the owner's log page with what was asked.
           const ms = Math.round(performance.now() - askedAt), code = out?.ok === false && typeof out.code === 'string' ? out.code.slice(0, 60) : null;

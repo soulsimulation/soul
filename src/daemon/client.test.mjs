@@ -82,6 +82,21 @@ test('a daemon this command started that listens, then answers its first request
   assert.deepEqual([said.ok, said.soul, said.started, starts], [true, 's_late', true, 1]);
 });
 
+test('soulsimulation#9267: a request that a process took and did not answer before it ended is given to no other', async () => {
+  const home = makeHome('took'), got = [];
+  let starts = 0;
+  const startReady = async (h, soul) => {
+    starts++;
+    // it listens no more once it has read the request, and never answers it
+    const server = createServer((c) => c.on('error', () => {}).on('data', (d) => { got.push(JSON.parse(String(d))); server.close(); }));
+    await new Promise((ok) => atSocket(runtimeOf(h, soul).socket, (p) => server.listen(p, ok)));
+    return { ready: true };
+  };
+  await assert.rejects(call(home, 's_took', { op: 'say', text: 'hello' }, { startReady, ms: 200 }), { code: 'daemon-not-answering', message: /may still carry it out: `receipt a-/ });
+  assert.deepEqual([starts, got.length], [1, 1], JSON.stringify(got));
+  assert.match(got[0].asked, /^a-[0-9a-f]{8}$/);
+});
+
 test('three silences: the command says which Soul is down and the last line of its log', async () => {
   const home = makeHome('silent', { s_quiet: { name: 'Quill' } });
   writeFileSync(runtimeOf(home, 's_quiet').log, '2026-12-07T10:00:00.000Z loading the library\n2026-12-07T10:00:01.000Z syncing the copy\n');
