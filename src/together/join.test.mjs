@@ -1664,6 +1664,11 @@ test('souls#6498: a leave is pending until its receipt: never said free before t
   assert.match(leaveStatus({ sequence: 21, answers: [{ answer: 'accepted' }] }).next, /`receipt 21 --wait`/);
   assert.deepEqual(leaveStatus({ sequence: 21, answers: [{ answer: 'accepted' }, { answer: 'receipt' }] }), { leave: 'done', next: 'you are free: `look`' });
   assert.deepEqual(leaveStatus({ sequence: 21, answers: [{ answer: 'refused', reason: 'x' }] }), { leave: 'refused' });
+  // soulsimulation#7793: no safe point in time: still in it, and how to ask again, from the command and from its receipt
+  const late = `you are still in it: the world found no safe point to let you go in time (you may be holding a part up). Ask again: \`leave ${crew}\``;
+  assert.deepEqual(leaveStatus({ sequence: 21, target: crew, answers: [{ answer: 'accepted' }, { answer: 'refused', reason: 'act.timed-out' }] }), { leave: 'refused', next: late });
+  const slow = recorder((r) => (r.step === 'plan' ? plan : { ok: false, phase: 'refused', code: 'act.timed-out' }));
+  assert.equal((await joinSteps(slow.ask, { op: 'join', activity: crew, leave: true }, slow.end)).next, late);
 });
 
 test('souls#6498: a join the world has not answered yet is not said joined', async () => {

@@ -59,10 +59,20 @@ export function waitWords(rows, wait, mine = [], word = 'build') {
 /** The builds this Soul has joined whose node says why they wait now: their rows. `mine`: this Soul's ids (its Soul's, its body's). */
 const joinedBuild = (row, mine) => Boolean(row?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)));
 
+/** Why the work `row` waits: its own reason, else that of a crew the world formed for it (it writes a carry's on the crew: soulsimulation/soulsimulation#7793), one this Soul is in first. */
+function waitOn(rows, row, mine = []) {
+  if (row?.wait || !row) return row?.wait ?? null;
+  const crews = [...rows.values()].filter((c) => c.memberActivity === row.id && c.wait);
+  return (crews.find((c) => joinedBuild(c, mine)) ?? crews[0])?.wait ?? null;
+}
+/** The row as its members hear of it: its wait that of `waitOn`. */
+const withWait = (rows, row, mine) => (row ? { id: row.id, kind: row.kind, members: row.members, wait: waitOn(rows, row, mine) } : row);
+
 /** `look`'s line for a build this Soul has joined, while it waits; null when it does not. `word`: what the work is (`build`, `take-down`). */
 export function waitLine(rows, row, mine, word = 'build') {
-  if (!row?.wait || row.wait.name === PARTS_OUT || !joinedBuild(row, mine)) return null;
-  const w = waitWords(rows, row.wait, mine, word);
+  const wait = waitOn(rows, row, mine);
+  if (!wait || wait.name === PARTS_OUT || !joinedBuild(row, mine)) return null;
+  const w = waitWords(rows, wait, mine, word);
   return `this ${word} is waiting: ${w.waits}; ${w.clears} (${w.why})`;
 }
 
@@ -112,8 +122,10 @@ export class BuildWaits {
     const gone = (w) => now - (w.gone ??= now) >= GONE_MS;
     const end = (id, w) => { this.now.delete(id); if (w.said.size && !w.over) out.push({ kind: 'build', what: 'going-on', activity: id, note: `the ${rows.has(id) ? this.word(rows.get(id)) : 'build'} waits no more: its work goes on` }); };
     for (const [id, w] of this.now) if (!rows.has(id) && gone(w)) this.now.delete(id);
-    for (const row of rows.values()) {
-      if (!row.members) continue;
+    for (const at of rows.values()) {
+      // a crew of work this Soul is in is heard of as that work's
+      if (!at.members || (at.memberActivity && rows.has(at.memberActivity))) continue;
+      const row = withWait(rows, at, mine);
       let w = this.now.get(row.id);
       if (!joinedBuild(row, mine)) { this.now.delete(row.id); continue; }
       if (!row.wait) { if (w && gone(w)) end(row.id, w); continue; }
@@ -132,7 +144,7 @@ export class BuildWaits {
   /** The lines that call a listener now, each in the words of this moment. Nothing is marked: `handed` does that. */
   calls(rows, mine, now) {
     return [...this.now].flatMap(([id, w]) => {
-      const row = rows.get(id);
+      const row = withWait(rows, rows.get(id), mine);
       const over = row?.wait?.name === PARTS_OUT;
       if ((row?.wait?.tested === undefined && !over) || !joinedBuild(row, mine)) return [];
       // its end is told once, at once, whatever else called before it
@@ -142,10 +154,11 @@ export class BuildWaits {
   }
 
   /** The `lines` a listener was given: those of waits have called, for the cause and the part of now. Whether there was one. */
-  handed(lines, rows, now) {
-    const waits = lines.filter((l) => l.kind === 'member' && (l.what === 'waiting' || l.what === 'over') && this.now.has(l.activity) && rows.get(l.activity)?.wait);
+  handed(lines, rows, now, mine = []) {
+    const at = (id) => waitOn(rows, rows.get(id), mine);
+    const waits = lines.filter((l) => l.kind === 'member' && (l.what === 'waiting' || l.what === 'over') && this.now.has(l.activity) && at(l.activity));
     for (const { activity: id } of waits) {
-      this.told.push({ build: id, cause: causeOf(rows.get(id).wait), part: partOf(rows, id) ?? this.now.get(id).part, at: now, ...(rows.get(id).wait.name === PARTS_OUT ? { over: true } : {}) });
+      this.told.push({ build: id, cause: causeOf(at(id)), part: partOf(rows, id) ?? this.now.get(id).part, at: now, ...(at(id).name === PARTS_OUT ? { over: true } : {}) });
     }
     return waits.length > 0;
   }

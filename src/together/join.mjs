@@ -146,13 +146,17 @@ export function worldRunNext(row, { kinds, card, leaving = null }) {
  *  a member go at its next safe point, and until then it is in it. */
 export const leavePending = (sequence) => `leave asked; you are in it until the world lets you go at its next safe point: hold \`wait\`${sequence !== undefined ? `, or \`receipt ${sequence} --wait\`` : ''}`;
 
+/** soulsimulation/soulsimulation#7793: a leave that ran out of time: a member that holds a part is let go once the part rests. Nothing for any other refusal. */
+const leaveLate = (reason, id) => (reason === 'act.timed-out' ? { next: `you are still in it: the world found no safe point to let you go in time (you may be holding a part up). Ask again: \`leave ${id}\`` } : {});
+
 /** souls#6498: a leave of an activity the world runs, from its receipt as this daemon holds it: `pending` until its
  *  final answer (none yet, or `accepted`), `done` with its receipt, else `refused` (its refusal says why).
  *  → {leave, next?} */
 export function leaveStatus(receipt) {
   const last = receipt?.answers?.at(-1)?.answer;
   if (last === undefined || last === 'accepted') return { leave: 'pending', next: leavePending(receipt?.sequence) };
-  return last === 'receipt' ? { leave: 'done', next: 'you are free: `look`' } : { leave: 'refused' };
+  if (last === 'receipt') return { leave: 'done', next: 'you are free: `look`' };
+  return { leave: 'refused', ...leaveLate(receipt.answers.at(-1).reason, receipt.target) };
 }
 
 /**
@@ -1684,7 +1688,7 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
     // is pending: this Soul is in it until its receipt, and is never told it is free before then
     if (done?.ok === true && done.stillRunning) return { ...done, ok: true, left: false, pending: true, word: plan.word, next: leavePending(done.sequence) };
     return done?.ok === true ? { ok: true, left: plan.leave, word: plan.word, next: 'you are free: `look`' }
-      : { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.leave}) is as it was` };
+      : { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.leave}) is as it was`, ...(plan.world_run ? leaveLate(done?.code, plan.leave) : {}) };
   }
   for (let tries = 0; ; tries++) {
     if (plan?.ok !== true) return plan;

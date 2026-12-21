@@ -45,6 +45,22 @@ test('a body is named only where the world names one, and each wait says what wo
   for (const none of [undefined, null, new Map(), 7]) assert.equal(waitOf(none), null);
 });
 
+test('soulsimulation#7793: every member hears why the work waits, also when the world writes it on one crew of it', () => {
+  // Bo and another carry; this Soul holds a frame in a crew of its own
+  const CREW = id(7), HOLD = id(8), both = [{ body: ME, soul: MY_SOUL }, { body: BO, soul: BO_SOUL }];
+  const at = (wait) => { const m = rowsWith(null, both); for (const [k, members, w] of [[CREW, [both[1]], wait], [HOLD, [both[0]], undefined]]) m.set(k, { id: k, kind: 'mars:carry_activity', members: members, memberActivity: BUILD, ...(w ? { wait: w } : {}) }); return m; };
+  const rows = at(bare), w = new BuildWaits(null, (row) => (row.id === BUILD ? 'take-down' : 'a crew'));
+  assert.deepEqual(w.notes(rows, mine, 0).map((n) => [n.activity, n.why, n.note.slice(0, 24)]), [[BUILD, 'member.part-missing', 'the take-down is waiting']]);
+  assert.match(waitLine(rows, rows.get(BUILD), mine, 'take-down'), /^this take-down is waiting: no loose part/);
+  assert.equal(waitLine(at(null), rows.get(BUILD), mine), null);
+  // one whose cause the world states calls, and the way out it names is the work's, never the crew's
+  const mineWait = at({ ...body, body: ME }); w.notes(mineWait, mine, 1);
+  const called = w.calls(mineWait, mine, 1);
+  assert.deepEqual(called.map((l) => [l.activity, l.try.includes(`leave ${BUILD}`)]), [[BUILD, true]]);
+  assert.equal(w.handed(called, mineWait, 1, mine), true);
+  assert.deepEqual(w.calls(mineWait, mine, 2), []);
+});
+
 test('soulsimulation#7793: a take-down says why it waits in its own words, and once that it is over', () => {
   for (const name of ['member.part-kept', 'member.holder-missing', 'member.part-by-more', 'member.origin-missing', 'member.part-stands', 'member.lay-blocked', 'edit.would-bury', 'part.grip-out-of-reach', 'part.way-back-held']) {
     assert.doesNotMatch(waitWords(rowsWith({ name }), { name }, mine).waits, /refuses its next step/, name);

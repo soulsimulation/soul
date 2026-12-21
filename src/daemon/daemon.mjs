@@ -562,7 +562,7 @@ function waitCalls() {
   return buildWaits.calls(rows, mineIn(rows), Date.now());
 }
 /** #8743: a listener was given `lines`: the waits among them have called. */
-function waitsHanded(lines) { if (buildWaits.handed(lines, rowsOf(copy), Date.now())) keepWaits(); }
+function waitsHanded(lines) { const rows = rowsOf(copy); if (buildWaits.handed(lines, rows, Date.now(), mineIn(rows))) keepWaits(); }
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
