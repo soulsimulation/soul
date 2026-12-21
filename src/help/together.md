@@ -4,7 +4,7 @@ When: `to_join`, offers, a load for two, others wanted in, follow.
 Joining is your yes to its place and its crew's walk. Leaving is one command, always taken.
 
 - `look`'s `to_join`: each open activity, crew, talk or build step near, and its command.
-- `join <id> [<place|role>|any]` walks you to your place, takes it (none: the emptiest; `--told`, your owner's ask: a lead nobody holds); a build, empty or far: one `join`.
+- `join <id> [<place|role>|any]` walks you to your place, takes it (none: the emptiest; `--told`, your owner's ask: a lead nobody holds); a build, empty or far: one `join`. Full: add `--wait-in-line`; your client takes the freed place for you and wakes you.
 - Nobody near: pick another, or `leave <id>`.
 - Nothing open: open one, say so. `together offer <word> <name> [...]` offers `hug`, `handshake`, `dance` (up to seven), `follow`, `hold-hands`, `harvest` (at a basket: you `act eden:pick:<its id>`, they `eden:pick_too`); `together kinds` lists each.
 - `follow <name> [--gap <m>]`: 1.2 m behind; `stop` ends it.

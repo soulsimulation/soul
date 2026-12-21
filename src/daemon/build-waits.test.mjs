@@ -5,17 +5,17 @@ import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { gateway } from '../../test/stand-in-gateway.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 import { decode, waitOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
-import { BuildWaits, waitLine, waitWords } from './build-waits.mjs';
+import { BuildWaits, PARTS_OUT, waitLine, waitWords } from './build-waits.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { lineOf, needsTurn } from './stream-lines.mjs';
 import { unchargedWhy } from '../wake/turns.mjs';
@@ -35,17 +35,67 @@ test('a body is named only where the world names one, and each wait says what wo
   assert.equal(said({ name: 'part.way-blocked', tested: 'at-rest' }), 'the ground or something at rest is in the way; the world does not say what would clear it');
   assert.equal(said({ name: 'part.way-blocked' }), 'its part has no clear way; the world does not say what would clear it');
   assert.match(said(bare), /^no loose part .*; it goes on when one is put down/);
-  // #9185, #9219: the world goes on by itself, so no builder is told to leave.
+  // soulsimulation#9185, #9219: the world goes on by itself, so no builder is told to leave and join again.
   for (const name of ['member.place-unreachable', 'member.lift-held']) {
     assert.match(said({ name }), /the builders have nothing to do: /);
     assert.doesNotMatch(said({ name }), /leave|join/);
   }
+  assert.equal(said({ name: 'member.place-unreachable' }), 'a member could not reach their working place; the builders have nothing to do: the world tries the place again by itself once the way there is clear; a thing that stands there has to be moved');
   assert.equal(said({ name: 'mars:new-reason' }), 'the world refuses its next step (mars:new-reason); the world does not say what would clear it');
   // the world's words name the carrier who moves: they are not read, so no name comes from them
   const raw = (pairs) => waitOf(new Map(pairs)), words = [[2, Buffer.from('part.way-blocked')], [3, Buffer.from(`${BO} needs room to pass`)]];
   assert.deepEqual(raw(words), { name: 'part.way-blocked' });
   assert.doesNotMatch(said(raw(words)), /Bo/);
   for (const none of [undefined, null, new Map(), 7]) assert.equal(waitOf(none), null);
+});
+
+test('soulsimulation#7793: every member hears why the work waits, also when the world writes it on one crew of it', () => {
+  // Bo and another carry; this Soul holds a frame in a crew of its own
+  const CREW = id(7), HOLD = id(8), both = [{ body: ME, soul: MY_SOUL }, { body: BO, soul: BO_SOUL }];
+  const at = (wait) => { const m = rowsWith(null, both); for (const [k, members, w] of [[CREW, [both[1]], wait], [HOLD, [both[0]], undefined]]) m.set(k, { id: k, kind: 'mars:carry_activity', members: members, memberActivity: BUILD, ...(w ? { wait: w } : {}) }); return m; };
+  const rows = at(bare), w = new BuildWaits(null, (row) => (row.id === BUILD ? 'take-down' : 'a crew'));
+  assert.deepEqual(w.notes(rows, mine, 0).map((n) => [n.activity, n.why, n.note.slice(0, 24)]), [[BUILD, 'member.part-missing', 'the take-down is waiting']]);
+  assert.match(waitLine(rows, rows.get(BUILD), mine, 'take-down'), /^this take-down is waiting: no loose part/);
+  assert.equal(waitLine(at(null), rows.get(BUILD), mine), null);
+  const others = at(bare); others.set(BUILD, { ...others.get(BUILD), members: [both[1]] });
+  assert.deepEqual([new BuildWaits().notes(others, mine, 0), waitLine(others, others.get(BUILD), mine)], [[], null], 'work of others');
+  // one whose cause the world states calls, and the way out it names is the work's, never the crew's
+  const mineWait = at({ ...body, body: ME }); w.notes(mineWait, mine, 1);
+  const called = w.calls(mineWait, mine, 1);
+  assert.deepEqual(called.map((l) => [l.activity, l.try.includes(`leave ${BUILD}`)]), [[BUILD, true]]);
+  assert.equal(w.handed(called, mineWait, 1, mine), true);
+  assert.deepEqual(w.calls(mineWait, mine, 2), []);
+});
+
+test('soulsimulation#7793: a take-down says why it waits in its own words, and once that it is over', () => {
+  for (const name of ['member.part-kept', 'member.holder-missing', 'member.part-by-more', 'member.origin-missing', 'member.part-stands', 'member.lay-blocked', 'edit.would-bury', 'part.grip-out-of-reach', 'part.way-back-held']) {
+    assert.doesNotMatch(waitWords(rowsWith({ name }), { name }, mine).waits, /refuses its next step/, name);
+  }
+  const line = (wait) => waitLine(rowsWith(wait), rowsWith(wait).get(BUILD), mine, 'take-down');
+  assert.equal(line({ name: 'member.part-kept' }), 'this take-down is waiting: every part still in its place keeps another up; the world does not say what would clear it (member.part-kept)');
+  // the names that come in the ordinary course ask nobody for more Souls, nor to clear a ground where somebody only stands
+  assert.match(line({ name: 'member.part-assigned' }), /another crew of its members already has its next part; it goes on when that crew is done with it/);
+  assert.match(line({ name: 'member.holder-missing' }), /do not all have hold of it yet; it goes on when they do/);
+  assert.match(line({ name: 'edit.would-bury' }), /somebody stands where its part would be put down; it goes on when they step away/);
+  assert.match(line(loose), /and the take-down goes on once it is/);
+  assert.equal(line({ name: PARTS_OUT }), null, 'its end is no wait');
+
+  const w = new BuildWaits(null, () => 'take-down'), t0 = 1_000_000, over = rowsWith({ name: PARTS_OUT });
+  const [wait] = w.notes(rowsWith(body), mine, t0);
+  assert.equal(wait.note, 'the take-down is waiting: Bo stands in the way; it goes on when Bo moves');
+  const first = w.calls(rowsWith(body), mine, t0);
+  assert.match(first[0].try, /you are still in the take-down$/);
+  w.handed(first, rowsWith(body), t0);
+  // it ends a moment later: said at once, though it has just called, and never again
+  assert.deepEqual(w.notes(over, mine, t0 + 1000).map((n) => [n.what, n.note]), [['over', 'the take-down is over: nothing is left that it may take out']]);
+  const [end] = w.calls(over, mine, t0 + 1000);
+  assert.deepEqual([end.what, end.try], ['over', `you are free to go: \`leave ${BUILD}\``]);
+  assert.equal(w.handed([end], over, t0 + 1000), true);
+  const later = t0 + 3_600_000;
+  assert.deepEqual([w.notes(over, mine, later), w.calls(over, mine, later)], [[], []]);
+  const again = new BuildWaits(w.kept(later), () => 'take-down'); // a restart
+  again.notes(over, mine, later);
+  assert.deepEqual(again.calls(over, mine, later), []);
 });
 
 test('events says a wait once for each reason, its end once, and nothing to a Soul that is not in the build', () => {
@@ -169,50 +219,6 @@ test('a client that begins again: nothing is told twice, and the minute and the 
   assert.deepEqual([c.again().see(body, 1, 599).next(), c.again().see(body, 1, 600).next(), c.again().see(body, 2, 60).next()], [[], [BO], [BO]]);
   c.over().see(null, undefined, 11 * 60); assert.deepEqual(c.waits.kept(c.now), { told: [] }, 'nothing is kept for longer');
 });
-
-/** A gateway for one client: it signs it in and answers its syncs from `roots.now`, the records of a building. */
-async function gateway(t, wire, roots) {
-  const held = new Set();
-  const server = createServer((_req, res) => { res.statusCode = 404; res.end(); });
-  server.on('upgrade', (req, socket) => {
-    if (roots.away) return socket.destroy();
-    roots.cut = () => { for (const s of held) s.destroy(); };
-    held.add(socket);
-    socket.on('close', () => held.delete(socket)); socket.on('error', () => {});
-    const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
-    const send = (bytes) => {
-      const n = bytes.length, head = n < 126 ? Buffer.from([0x82, n]) : n < 65536 ? Buffer.from([0x82, 126, n >> 8, n & 255]) : null;
-      assert.ok(head, 'a frame of this small world');
-      socket.write(Buffer.concat([head, bytes]));
-    };
-    let step = 0, data = Buffer.alloc(0);
-    const frame = (bytes) => {
-      if (step++ === 0) return send(Buffer.from(wire.wireHello()));
-      if (step === 2) return send(encode(new Map([[4, 'stream.snapshot']])));
-      const m = decode(bytes), n = m.get(20);
-      if (n === undefined) return;
-      const w = roots.now;
-      if (m.has(22)) return send(encode(new Map([[20, n], [22, m.get(22).map((h) => w.records.get(Buffer.from(h).toString('hex')) ?? new Uint8Array())]])));
-      send(encode(new Map([[1, [0, 0, 0, w.version]], [20, n], [21, [w.root]], [25, [[SCOPE, 1]]]])));
-    };
-    socket.on('data', (chunk) => {
-      data = Buffer.concat([data, chunk]);
-      while (data.length >= 6) {
-        let n = data[1] & 127, at = 2;
-        assert.ok(n < 127, 'a frame of this small world');
-        if (n === 126) { if (data.length < 8) return; n = data.readUInt16BE(2); at = 4; }
-        if (data.length < at + 4 + n) return;
-        const op = data[0] & 15, mask = data.subarray(at, at + 4), bytes = Buffer.from(data.subarray(at + 4, at + 4 + n).map((b, k) => b ^ mask[k & 3]));
-        data = data.subarray(at + 4 + n);
-        if (op === 2) frame(bytes); else if (op === 8) socket.end(); else if (op === 9) socket.write(Buffer.from([0x8a, 0]));
-      }
-    });
-  });
-  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
-  t.after(() => { for (const s of held) s.destroy(); server.close(); });
-  return server.address().port;
-}
 
 const SCOPE = Uint8Array.from(Buffer.alloc(16, 0x2b)), LABEL = encode('souls/state-public/1');
 /** The building as the world's records: the site, its build with this Soul and Bo (or this Soul alone) in it, and the build's field 162 (`wait`, or none). */

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { achievedOf } from '../stats/trace.mjs';
 import { saysName } from '../wake/wake.mjs';
 import { buildLine } from './build-waits.mjs';
+import { lineLine } from '../together/line.mjs';
 import { creatorLine } from './creator-told.mjs';
 
 /** What a stream watches unless told otherwise; `--all` adds every word heard, activity members, the calendar and who follows (souls#7183). */
@@ -99,6 +100,9 @@ export function lineOf(e, ctx = {}) {
       // soulsimulation#9215: one on its way to its place by its own join is told so: news, with no command to send
       ...(e.arriving ? { note: `it has begun at ${e.place}; you are on your way to your place there: your join goes on, send nothing for it` }
         : TRY(`it has begun at ${e.place} and you are not in it: ${e.roles?.length > 1 ? `by role: ${e.roles.map((r) => `\`${e.join} ${r}\``).join(', ')}; or ` : ''}join it: \`${e.join}\``)) };
+    // soulsimulation/soulsimulation#9143: this Soul's line for a full role: its place (news), and what became of the
+    // place when it came free (a turn)
+    case 'line': return lineLine(e);
     // souls#7183: another body began or stopped following this Soul (`who`), or this Soul's own follow ended (`whom`, `why`).
     case 'followed': return { kind: 'followed', what: e.what, ...(e.who ? { who: e.who } : {}), ...(e.whom ? { whom: e.whom } : {}), ...(e.why ? { why: e.why } : {}), untrusted: true };
     // souls#7174: an activity this Soul is in ended: its turn (the world's `leave`, when it names one)

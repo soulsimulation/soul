@@ -443,6 +443,10 @@ test('who needs help: an offer to me with the command that joins it, and a crew 
     `Ada offers you a place in a carry crew near rack frame 1 (${id(30)}): carry accept Ada`,
     `a carry crew (${id(31)}, 6 m) holds 6 m upright: Bo, Cy, 2 of 4 hands: 2 more wanted; to help, ask Bo: say --to Bo "I can help"`,
   ], 'the crew 90 m away is not near');
+  // soulsimulation#7793: a crew the world formed for joined work (a holder at a frame) wants nobody's help
+  const run = new Map(r);
+  Object.defineProperty(run.set(id(31), { ...r.get(id(31)) }).get(id(31)), 'memberActivity', { value: id(40) });
+  assert.doesNotMatch(workLines({ crews: crewsIn(run), rows: run, mine: [id(6)], offers: [], nameOf: (b) => names[b], metres: (b) => at[b], needs: () => 4 }).join('; '), /Bo, Cy.*to help/);
 });
 
 test('each step says what comes next; a seated part says what is left of its bay, or that it is built', () => {

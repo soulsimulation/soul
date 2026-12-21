@@ -96,7 +96,7 @@ const OWN_FLAGS = {
   converse: ['--private', '--aloud'],
   find: ['--kinds', '--path'],
   follow: ['--gap'],
-  join: ['--told'],
+  join: ['--told', '--wait-in-line'],
   listen: ['--follow'],
   now: ['--clear'],
   pair: ['--name', '--within', '--another', '--move', '--look'],
@@ -491,9 +491,10 @@ export function requestOf(argv, env = process.env) {
   // #5375: join <activity id> [<place> | any]: walks to the place and joins there, in one call (together/join.mjs).
   // souls#7922: `--told`: the owner told this Soul to go and do it; a plain join then takes a lead nobody holds
   if (op === 'join') {
-    const told = rest.includes('--told'), words = rest.filter((w) => w !== '--told');
-    if (words[0] === undefined || words.length > 2) return { refused: 'join-usage', detail: 'join <activity id> [<place> | any] [--told]: `look` lists the open ones near (to_join), each with its command' };
-    Object.assign(req, { activity: words[0], ...(words[1] !== undefined ? { place: words[1] } : {}), ...(told ? { told: true } : {}) });
+    // soulsimulation/soulsimulation#9143: `--wait-in-line`: at a full role, stand in line for it (together/line.mjs)
+    const told = rest.includes('--told'), wait = rest.includes('--wait-in-line'), words = rest.filter((w) => w !== '--told' && w !== '--wait-in-line');
+    if (words[0] === undefined || words.length > 2) return { refused: 'join-usage', detail: 'join <activity id> [<place> | any] [--told] [--wait-in-line]: `look` lists the open ones near (to_join), each with its command' };
+    Object.assign(req, { activity: words[0], ...(words[1] !== undefined ? { place: words[1] } : {}), ...(told ? { told: true } : {}), ...(wait ? { wait: true } : {}) });
   }
   // #5673, souls#6477: leave [<id>]: what this Soul joined, by its own leave (together/join.mjs); none: the one it is in.
   if (op === 'leave') {

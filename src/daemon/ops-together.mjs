@@ -16,12 +16,16 @@ import { printedAct } from '../check/offers.mjs';
 import { ID, sendIntent, soulNamed } from './intents.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { USAGE as FOLLOW_USAGE, followIntent } from '../together/follow.mjs';
+import { lineIntent, NO_LINE } from '../together/line.mjs';
+
+/** soulsimulation/soulsimulation#9143: how long `join --wait-in-line` waits for the world to say this Soul's place, ms. */
+const LINE_PLACE_MS = 3000;
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
-let ageAfter, ageNow, appliesNow, closing, copy, goingNow, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon;
+let ageAfter, ageNow, appliesNow, closing, copy, goingNow, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon;
 export function bind(d) {
-  ({ ageAfter, ageNow, appliesNow, closing, copy, goingNow, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon } = d);
+  ({ ageAfter, ageNow, appliesNow, closing, copy, goingNow, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon } = d);
 }
 
 /**
@@ -277,7 +281,8 @@ export async function joinActivity(req) {
   const row = rows.get(req.activity);
   const refused = (code, detail) => closing({ ok: false, code, detail }, null, { age });
   if (req.step === 'plan' || req.step === undefined) {
-    const plan = joinPlan(rows, req, options);
+    // soulsimulation/soulsimulation#9143: a world that refused a line for a role once is not asked again, nor advised
+    const plan = joinPlan(rows, lines.none ? { ...req, noLine: true } : req, options);
     // #8392: and every place there, as the copy holds them: before this join, or (`member`) once it has ended (#8747)
     const places = plan.code ? null : openPlaces(rows, rows.get(plan.thing), options);
     return plan.code ? refused(plan.code, plan.detail) : closing({ ok: true, ...plan, ...(places ? { places } : {}) }, null, { age });
@@ -308,6 +313,32 @@ export async function joinActivity(req) {
     const body = [...rows.values()].find((r) => r.soul === ME);
     const slots = Object.values(kinds[row?.entry ?? row?.kind]?.slots ?? {});
     return closing({ ok: true, in: Boolean(row && body?.parent === row.id && slots.some((x) => x?.admits === 'body')) }, null, { age });
+  }
+  // soulsimulation/soulsimulation#9143: stand in line for a full role of a thing: the world's `souls:queue` on it, with
+  // the role's own join as the act at the head, its link and how many it takes (`../together/line.mjs`). Answered with
+  // this Soul's place in the line once the world has said it (within LINE_PLACE_MS), or with the world's refusal.
+  if (req.step === 'line') {
+    const role = row && !row.members ? rolesOf(entryOf(row)).find((r) => r.role === req.role) : null;
+    if (!role) return refused('role-unknown', `no role ${String(req.role).slice(0, 40)} at ${req.activity}: \`look ${req.activity}\``);
+    const clock = clockOf(copy), i = lineIntent({ thing: row.id, kind: String(row.kind).split('@')[0], enter: role.enter, role: role.role, most: role.most, nowUs: clock ? worldNow(clock) : NaN });
+    if (i.code) return refused(i.code, i.detail);
+    const basis = daemon.shownVersion ?? state.cursor;
+    lines.places.delete(row.id); lines.roles.set(row.id, role.role);
+    const { sequence } = sendIntent([i.verb], { target: i.target, params: i.params, basis, expiry: i.expiry });
+    lines.sequences.set(row.id, sequence);
+    lines.keep();
+    for (const until = Date.now() + LINE_PLACE_MS; Date.now() < until && !lines.places.has(row.id);) {
+      const a = lines.answerOf(sequence);
+      if (a?.answer === 'refused') {
+        lines.roles.delete(row.id); lines.sequences.delete(row.id);
+        lines.keep();
+        // a world from before lines for a role: remembered while this client runs, so the flag is not advised again
+        if (a.reason === NO_LINE) { lines.none = true; return refused('no-line-here', `this world keeps no line for a place: \`wait\`, then \`join ${row.id} ${role.role}\` when it frees`); }
+        return refused(a.reason ?? 'refused', a.detail ?? 'the world refused the line');
+      }
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    return closing({ ok: true, sequence, ...(lines.places.has(row.id) ? { place: lines.places.get(row.id) } : {}), basis: sequenceOf(basis) }, null, { now: true });
   }
   if (!row?.members) return refused('activity-missing', `no activity ${req.activity} in the copy: \`look\` lists the open ones near (to_join)`);
   const roles = servedOf(served, row.kind)?.roles?.map((r) => r.role) ?? [];
