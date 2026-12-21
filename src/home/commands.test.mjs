@@ -137,7 +137,12 @@ test('A2 carried export/import: real CLI moves exact memory, private token and c
   const transit = join(dir, 'transit');
   // A dead lock with a non-socket placeholder is cleared by doctor --fix first, without touching durable state.
   const cfg = read(join(home, 'config.json')); cfg.worlds = {}; json(join(home, 'config.json'), cfg);
-  await cli(home, ['doctor', '--fix']); cfg.worlds.eden = { url: 'https://directory.example/eden', gateway: 'wss://gateway.example/v2/ws', history: 'https://history.example/eden/' }; json(join(home, 'config.json'), cfg);
+  // Its answer is read: a doctor that ended without repairing (once, on Windows) is said here, with how it ended, and
+  // not as the export meeting the dead lock this test planted.
+  const doctored = await cli(home, ['doctor', '--fix']);
+  assert.deepEqual(doctored.value.fixed?.map((f) => [f.case, f.soul]), [['dead-lock', A]], `doctor ended ${doctored.code}: ${doctored.out}${doctored.err}`);
+  assert.equal(existsSync(rt.lock), false, `the dead lock is gone: ${doctored.out}`);
+  cfg.worlds.eden = { url: 'https://directory.example/eden', gateway: 'wss://gateway.example/v2/ws', history: 'https://history.example/eden/' }; json(join(home, 'config.json'), cfg);
   const exported = await cli(home, ['export', 'Mira', '--out', transit]);
   assert.equal(exported.code, 0, exported.out + exported.err);
   assert.equal(exported.value.soul, A);
@@ -158,6 +163,14 @@ test('A2 carried export/import: real CLI moves exact memory, private token and c
   for (const [name, bytes] of before) assert.deepEqual(readFileSync(join(next, 'souls', A, name)), bytes);
   assert.deepEqual(read(runtimeOf(next, A).state), state);
   assert.equal(listSouls(next)[0].name, 'Mira'); assert.equal(listSouls(home).length, 1);
+});
+
+test('export after a client that ended and left its lock says that and its repair, never a start or a move under way; nothing is moved', async (t) => {
+  const { dir, home } = fixture(t, [A]), rt = runtimeOf(home, A), transit = join(dir, 'transit');
+  json(rt.lock, { pid: 2 ** 30 });
+  await assert.rejects(exportSoul(home, A, transit), { code: 'home-busy', message: /ended and left its lock: run doctor --fix, then this command again/ });
+  assert.equal(existsSync(transit), false); assert.ok(read(join(home, 'credentials.json')).souls[A]);
+  assert.deepEqual(read(rt.lock), { pid: 2 ** 30 }, 'the lock is doctor\'s to remove');
 });
 
 test('A2 move refuses collisions, open credentials and symlinks without removing the source', async (t) => {

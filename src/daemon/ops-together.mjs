@@ -282,6 +282,8 @@ export async function joinActivity(req) {
     const moves = row ? movesNow(row, entryOf(row), mine, { later: (id) => later.has(id) }).map((m) => m.form) : [];
     return closing({ ok: true, moves, ...(moves.length ? { command: printedAct(req.activity, entryOf(row), moves[0]) } : {}), ...(row && req.role && hasMoves(entryOf(row), req.role) ? { waits: true } : {}) }, null, { age });
   }
+  // soulsimulation/soulsimulation#9233: where this Soul's body is, x and z in metres (how far a join walked first)
+  if (req.step === 'at') { const pos = at(me)?.pos; return closing({ ok: true, ...(pos ? { at_m: [pos[0] / 1e6, pos[2] / 1e6] } : {}) }, null, { age }); }
   // souls#7916: the gathering nearest this Soul within ARRIVE_M (a walk's answer names its next step from it), or null
   if (req.step === 'here') return closing({ ok: true, near: nearbyGathering(rows, kinds, posesOf(copy), mine) }, null, { age });
   // soulsimulation#8451: whether this Soul's body still stands or sits in a place of the thing (a slot of it that admits
