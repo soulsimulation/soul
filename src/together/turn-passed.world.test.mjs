@@ -70,6 +70,20 @@ function homeFor(name, id, token, gateway) {
   return home;
 }
 
+/** soulsimulation#9210: the card table whose players draw their hand themselves after sitting in, whichever the kit holds. */
+function drawing(e) {
+  const f = e.forms, deals = (x) => x.change === 'create' && x.into === 'actor_hand';
+  if (!f.sit_in.effects.some(deals)) return e;
+  const [hand, cards] = [f.sit_in.effects.find(deals), f.sit_in.effects.find((x) => x.change === 'set' && x.field === 'cards')];
+  Object.assign(f.sit_in, { needs: f.sit_in.needs.filter((n) => n.need !== 'hand' && n.field !== 'cards'), effects: f.sit_in.effects.filter((x) => x !== hand && x !== cards) });
+  f.draw_a_hand = { who: { link: 'player' }, starts: 'act', needs: [{ need: 'hand', free: true, says: 'hands_full' }, { need: 'state', field: 'cards', at_least: 5, says: 'pack_short' }], steps: [], effects: [cards, hand] };
+  const play = f.play_card;
+  delete play.takes;
+  play.needs = [...play.needs.filter((n) => !n.of), { need: 'hand', holds: hand.kind, says: 'hand_empty' }];
+  for (const x of play.effects) if (x.from?.arg === 'hand') x.from = { held: hand.kind };
+  return e;
+}
+
 let four, god;
 before(async () => {
   const made = await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
@@ -77,7 +91,8 @@ before(async () => {
   folder = join(dir, 'world');
   const entries = join(dir, 'entries');
   mkdirSync(entries);
-  for (const f of ['body/humanoid.json', 'games/card_table.json', 'games/table_hand.json', 'hall/panel_table.json']) copyFileSync(join(KINDS, f), join(entries, f.replace('/', '-')));
+  writeFileSync(join(entries, 'games-card_table.json'), JSON.stringify(drawing(JSON.parse(readFileSync(join(KINDS, 'games/card_table.json'), 'utf8')))));
+  for (const f of ['body/humanoid.json', 'games/table_hand.json', 'hall/panel_table.json']) copyFileSync(join(KINDS, f), join(entries, f.replace('/', '-')));
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '4', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
   const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
@@ -108,6 +123,7 @@ const place = async (kind, title, at) => {
   return waitFor(() => cli(GOD, god.home, ['describe']).nodes.find((x) => x.name === title)?.id);
 };
 const ok = (s, ...words) => { const r = cli(SOULS, s.home, words); assert.equal(r.ok, true, `${s.name} ${words.join(' ')}: ${JSON.stringify(r)}`); return r; };
+const draw = (s, table) => ok(s, 'act', `draw_a_hand:${table}`, '--wait');
 /** What `wait` shows `s` of a turn until one comes, at most `seconds`; every other event is read past. `woke`: it ended
  *  the wait by itself, which else ran to its time limit or ended for something else (the answer to its own act, a move
  *  of its own that opened). → {got, woke, ended} */
@@ -131,8 +147,8 @@ const brief = ({ what, had, has, why, note }) => ({ what, ...(had ? { had } : {}
  *  the others, by `pending`. */
 async function passes({ act, thing, has, told, expect, late, quiet = [] }) {
   for (const s of [has, ...told].filter(Boolean)) await drain(s);
-  const next = `w-${told[0].name}`;
-  await request(told[0].rt.socket, { op: 'next', listener: next, start: true, take: true, now: true, seconds: 0 }, 15_000);
+  const listening = async (s) => ((await request(s.rt.socket, { op: 'next', listener: `w-${s.name}`, start: true, take: true, now: true, seconds: 0 }, 15_000)).lines ?? []).filter((l) => /turn/.test(l.what ?? ''));
+  for (const s of [has, told[0]].filter(Boolean)) await listening(s);
   const waiting = [has, ...told].filter((s) => s && s !== late).map(async (s) => [s, await turnWait(s)]);
   act();
   for (const [s, { got, woke, ended: over }] of await Promise.all(waiting)) {
@@ -150,13 +166,14 @@ async function passes({ act, thing, has, told, expect, late, quiet = [] }) {
   }
   await sleep(1500);
   for (const s of [has, ...told].filter(Boolean)) assert.deepEqual((await drain(s)).events.filter((e) => e.kind === 'turn'), [], `${s.name} is told once`);
-  const woken = await request(told[0].rt.socket, { op: 'next', listener: next, start: true, take: true, now: true, seconds: 0 }, 15_000);
-  assert.deepEqual((woken.lines ?? []).filter((l) => l.what === 'turn-passed'), [], 'news of another\'s turn wakes no listener');
+  assert.deepEqual(await listening(told[0]), [], 'news of another\'s turn wakes no listener');
+  if (has) assert.deepEqual((await listening(has)).map((l) => [l.what, l.activity]), [['your-turn', thing]], 'its new holder\'s listener is woken once');
 }
 
 test('#9141: at the card table every member hears the turn pass, by a card played and by a leave', async () => {
   const table = await place('eden:card_table', 'Cards', '8,0,8');
   for (const s of four) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }
+  for (const s of four) draw(s, table);
   const [a, b, c, d] = four, [A, B, C] = [a, b, c].map(nameOf);
   await passes({ thing: table, has: a, told: [b, c, d], act: () => ok(a, 'act', `deal:${table}`, '--wait'),
     expect: () => ({ what: 'turn-passed', has: A, note: `turn: ${A}'s turn` }) });
@@ -175,6 +192,7 @@ test('#9141: at the card table every member hears the turn pass, by a card playe
 test('#9141: eight plays at a table of four: who is woken, counted, and only the newest unread note kept', async () => {
   const table = await place('eden:card_table', 'More cards', '8,0,3'), wakes = { yours: 0, others: 0 };
   for (const s of four) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }
+  for (const s of four) draw(s, table);
   const waits = async (act, seconds) => { for (const s of four) await drain(s); const all = four.map((s, i) => (i === turn ? null : turnWait(s, seconds))); act();
     // (the player's own read after its act: the answer, and its note when the copy has it by then)
     const own = (await drain(four[turn])).events.filter((e) => e.kind === 'turn');
@@ -212,4 +230,16 @@ test('#9141: at the panel table every member hears the floor pass, and that the 
   await passes({ thing: panel, has: null, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'leave', panel),
     expect: () => ({ what: 'turn-passed', had: B, why: 'left', note: `turn: ${B} left; nobody's turn now` }) });
   for (const s of [a, c, d]) ok(s, 'leave', panel);
+});
+
+test('soulsimulation#9215: a card refused for want of a hand names the table\'s own draw, and the card is taken after it', async () => {
+  const table = await place('eden:card_table', 'Late cards', '8,0,-6'), [a, b] = four, card = `play_card:${table}`;
+  for (const s of [a, b]) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }
+  ok(a, 'act', `deal:${table}`, '--wait');
+  const no = cli(SOULS, a.home, ['act', card, '--wait']);
+  assert.equal(no.ok, false, JSON.stringify(no));
+  assert.match(JSON.stringify(no.try), new RegExp(`draw_a_hand:${table}`), JSON.stringify(no));
+  draw(a, table);
+  ok(a, 'act', card, '--wait');
+  for (const s of [a, b]) ok(s, 'leave', table);
 });
