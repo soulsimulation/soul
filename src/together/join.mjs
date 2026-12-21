@@ -808,7 +808,7 @@ export function floorLink(entry) {
 export const FLOORS_MOST = 2;
 /**
  * soulsimulation/soulsimulation#8648: who has the floor at each thing near whose floor goes with a held thing (its entry's
- * `roles.now.floor` is `{"held": "<link>"}`: a stand's or a toast's microphone), nearest first: the Soul in whose hand
+ * `roles.now.floor` is `{"held": "<link>"}`, a thing passed from hand to hand), nearest first: the Soul in whose hand
  * the thing at that link's end is, read from the copy, joined to the activity or not. A thing with nothing linked there
  * has no floor to tell of. Nothing holds a creator to one link: with more, the first counts and the line says how many. A
  * thing the copy does not hold, or in a hand it does not hold, is said to be not known, never nobody's. Each line gives
