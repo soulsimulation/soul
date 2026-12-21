@@ -340,7 +340,7 @@ test('soulsimulation#9249: whatson and look say how long the walk takes to an ev
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
   if (!cli(SOULS, soulHome, ['status']).body) { assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true); await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000); }
   assert.equal(cli(SOULS, soulHome, ['act', 'walk:0,-20', '--wait']).ok, true);
-  const start = (await request(daemons[0].socket, { op: 'status' })).worldUs + 600_000_000, want = { 'Near band': ['0,0,-40', 20, 'about 20 seconds on foot'], 'Far band': ['0,0,-140', 120, 'about 100 seconds on foot'] };
+  const start = (await request(daemons[0].socket, { op: 'status' })).worldUs + 600_000_000, want = { 'Near band': ['0,0,-40', 20, 'about 20 seconds on foot'], 'Far band': ['120,0,-20', 120, 'about 100 seconds on foot'] };
   for (const [title, [at]] of Object.entries(want)) {
     const placed = cli(GOD, godHome, ['place', 'eden:band', '--in', ground.id, '--at', at, '--title', title]);
     assert.equal(placed.ok, true, JSON.stringify(placed));
