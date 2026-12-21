@@ -1,11 +1,11 @@
 // soulsimulation/soulsimulation#9267: a command that starts this Soul's process asks it again when the
 // process does not answer in time. The process may have taken the first ask and still carry it out, so a repeat (the
 // same `asked`) must get the first answer and never be carried out again. Here the process's save of daemon.json is held
-// (as stall.test.mjs holds it) longer than the command waits: the rule it adds is added once. No gateway is needed.
+// (as stall.test.mjs holds it) for longer than the command waits: the rule it adds is added once. No gateway is needed.
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { closeSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
@@ -15,16 +15,16 @@ import { REPEAT_KEPT_MS, repeats } from './repeats.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 
-const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, SOUL = 's_repeattest', SLOW_MS = 6000;
+const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, SOUL = 's_repeattest';
 const DAEMON = join(dirname(fileURLToPath(import.meta.url)), 'daemon.mjs'), dir = mkdtempSync(join(tmpdir(), 'souls-repeat-'));
 const running = [];
-// Loaded before the daemon: each fsync of daemon.json's new copy takes SLOW_MS.
+// Loaded before the daemon: each fsync of daemon.json's new copy waits until the test lets it go on (the file DISK_FREE).
 const STUB = `data:text/javascript,${encodeURIComponent(`
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 const open = fs.openSync, fsync = fs.fsyncSync, held = new Set();
 fs.openSync = (path, ...rest) => { const fd = open(path, ...rest); if (String(path).endsWith('daemon.json.tmp')) held.add(fd); else held.delete(fd); return fd; };
-fs.fsyncSync = (fd) => { if (held.has(fd)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${SLOW_MS}); return fsync(fd); };
+fs.fsyncSync = (fd) => { if (held.has(fd)) while (!fs.existsSync(process.env.DISK_FREE)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20); return fsync(fd); };
 syncBuiltinESMExports();
 `)}`;
 after(async () => {
@@ -40,9 +40,10 @@ function makeHome(name) {
   return home;
 }
 /** The real process, started as `call` starts one: ready once it listens. */
+const freeOf = (home) => join(home, '..', 'disk-free'), free = (home) => writeFileSync(freeOf(home), '');
 async function startReady(home) {
   const rt = runtimeOf(home, SOUL), out = openSync(rt.log, 'a', 0o600);
-  const child = spawn(process.execPath, ['--import', STUB, DAEMON, '--home', home, '--soul', SOUL, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '' } });
+  const child = spawn(process.execPath, ['--import', STUB, DAEMON, '--home', home, '--soul', SOUL, '--pkg', PKG], { cwd: rt.dir, stdio: ['ignore', out, out], env: { PATH: process.env.PATH ?? '', DISK_FREE: freeOf(home) } });
   closeSync(out);
   running.push(rt);
   let ended = null;
@@ -56,7 +57,9 @@ async function startReady(home) {
 
 test('a command its process answers late is asked again and carried out once: the repeat has the first answer', async () => {
   const home = makeHome('late'), rule = { when: { event: 'test:repeat' }, why: 'Asked once' };
-  const said = await call(home, SOUL, { op: 'wake', do: 'add', rule }, { startReady, within: 60_000, ms: 4000 });
+  // the disk takes the save a quarter of a try after the first ask's time is up: the answer comes to the second
+  const ms = 4000, held = async (h) => { const ready = await startReady(h); assert.equal(existsSync(freeOf(h)), false); setTimeout(() => free(h), ms * 1.25); return ready; };
+  const said = await call(home, SOUL, { op: 'wake', do: 'add', rule }, { startReady: held, within: 60_000, ms });
   assert.equal(said.ok, true, JSON.stringify(said));
   const list = await request(runtimeOf(home, SOUL).socket, { op: 'wake', do: 'list' }, 30_000);
   assert.equal(JSON.stringify(list).split('test:repeat').length - 1, 1, JSON.stringify(list));
@@ -64,6 +67,7 @@ test('a command its process answers late is asked again and carried out once: th
 
 test('a command asked twice under one name at once is carried out once, and each asker gets the same answer; a read is asked anew', async () => {
   const home = makeHome('twice');
+  free(home);
   assert.equal((await startReady(home)).ready, true);
   const { socket } = runtimeOf(home, SOUL), req = { op: 'wake', do: 'add', rule: { when: { event: 'test:twice' }, why: 'Asked once' }, asked: askedId() };
   const [a, b] = await Promise.all([request(socket, req, 30_000), request(socket, req, 30_000)]);
