@@ -129,8 +129,9 @@ test('soulsimulation#8648: the floor is whoever holds the microphone, passes wit
 
   // A holds it: A is told so and how to pass it, the others that A has it
   assert.ok((await says(a, /^you have the floor at the conference question/)).includes(`give ${mic} --to`));
-  const nameA = cli(SOULS, a.home, ['status']).name ?? null;
-  for (const s of [b, c]) assert.match(await says(s, / has the floor /), nameA ? new RegExp(`^${nameA} has the floor`) : /^(?!nobody|you)/);
+  const holder = async (s) => (await says(s, /^(?!nobody ).* has the floor /)).split(' has the floor ')[0];
+  const nameA = await holder(b);
+  assert.equal(await holder(c), nameA, 'the others are told the same Soul has it');
 
   // a third Soul speaks without it, and is heard
   const said = cli(SOULS, c.home, ['say', 'May I ask one thing?', '--wait']);
@@ -143,7 +144,9 @@ test('soulsimulation#8648: the floor is whoever holds the microphone, passes wit
   const took = cli(SOULS, b.home, ['give', 'accept', offer]);
   assert.equal(took.ok, true, JSON.stringify(took));
   await says(b, /^you have the floor/);
-  assert.match(await waitFor(() => floorOf(a).find((l) => / has the floor /.test(l) && !/^(you|nobody) /.test(l)), 20_000), new RegExp(mic));
+  const nameB = await holder(a);
+  assert.notEqual(nameB, nameA);
+  await waitFor(() => floorOf(c).some((l) => l.startsWith(`${nameB} has the floor `)), 20_000);
 
   // B puts it down: the floor is nobody's, and the next Soul may pick it up
   assert.equal(cli(SOULS, b.home, ['set-down', mic, 'here', '--wait']).ok, true);
