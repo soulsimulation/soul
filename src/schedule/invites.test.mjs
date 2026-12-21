@@ -43,7 +43,7 @@ test('only the event\'s poster invites to it, and only a Soul that was asked ans
   s.sent[id(1)] = { [ANA]: { at: T } };
   const no = markOf(refusalWords(id(1)));
   assert.equal(take(s, no, BO, { items, me: HOST, now: T }), null, 'a no from one never asked');
-  assert.equal(take(s, no, ANA, { items, me: HOST, now: T }).what, 'not-coming');
+  assert.deepEqual([take(s, no, ANA, { items, me: HOST, now: T }), take(s, no, ANA, { items, me: HOST, now: T + 5 })].map((r) => [r.what, r.again]), [['not-coming', false], ['not-coming', true]], 'the gateway kept it as well: told once');
   assert.equal(take(s, no, ANA, { items, me: BO, now: T }), null, 'told to one who is not the host');
 });
 

@@ -153,7 +153,8 @@ async function notComing(item, rows, { coming, served }) {
  */
 export function heldInvitation(entry) {
   if (!markOf(entry.words)) return false;
-  (state.invitesWaiting ??= []).push({ ...entry, seenAt: Date.now() });
+  // the gateway's kept words name a body `<scope>.<n>`, the copy `<scope>-<n>`
+  (state.invitesWaiting ??= []).push({ ...entry, from: String(entry.from ?? '').replace('.', '-'), seenAt: Date.now() });
   if (state.invitesWaiting.length > INVITES_WAIT) state.invitesWaiting.shift();
   return true;
 }
@@ -175,7 +176,7 @@ export async function invitesSeen() {
       const from = rows.get(e.from)?.soul ?? null, name = rows.get(e.from)?.name ?? 'a Soul';
       const got = from && take(state.invites, markOf(e.words), from, { items, me: ME, now, over: (i) => calendarRow(i, view).phase === 'over' });
       if (!got) { unmarked(e); continue; }
-      if (got.what === 'not-coming') { note({ kind: 'calendar', what: 'not-coming', item: got.item.id, who: name }); continue; }
+      if (got.what === 'not-coming') { if (!got.again) note({ kind: 'calendar', what: 'not-coming', item: got.item.id, who: name }); continue; }
       if (!got.wake) continue;
       woke = true;
       wakes.merge([{ rule: `invited:${got.item.id}`, why: invitationWake(calendarRow(got.item, view), name), at: now, count: 1, priority: 'people', untrusted: true }]);

@@ -45,8 +45,9 @@ export function take(state, mark, from, { items, me, now, over = () => false }) 
   if (mark.what === 'not-coming') {
     const asked = poster === me ? state.sent[item.id]?.[from] : null;
     if (!asked) return null;
-    asked.no = now;
-    return { what: 'not-coming', item };
+    const again = asked.no !== undefined; // the same words come twice when the gateway kept them as well
+    asked.no ??= now;
+    return { what: 'not-coming', item, again };
   }
   if (poster !== from || from === me) return null;
   if (state.got[item.id]) return { what: 'invited', item, wake: false }; // asked before: one wake for an event, ever
