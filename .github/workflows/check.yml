@@ -38,5 +38,9 @@ jobs:
           key: kit-${{ hashFiles('kit.pin.json') }}
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
-      - name: Probe
-        run: node tools/test.mjs src/carry/crew-far.world.test.mjs
+      - name: With the change
+        run: node tools/test.mjs src/carry/crew-far.world.test.mjs src/together/part-ended.world.test.mjs src/carry/hold.world.test.mjs
+      - name: Without it (expected to fail)
+        run: |
+          git checkout origin/main -- src/daemon src/together/join.mjs
+          if node tools/test.mjs src/carry/crew-far.world.test.mjs; then exit 1; fi

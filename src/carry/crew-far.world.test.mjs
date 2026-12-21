@@ -1,4 +1,8 @@
-// PROBE (soulsimulation/soulsimulation#9169): what a member far from its crew is told when its act there is refused.
+// soulsimulation/soulsimulation#9169 on a real local world: two Souls hold a part as one crew, and one of them walks far off. A lift is
+// refused naming that one's place; the refusal gives the step that mends it, in both cases: to the one who is far off, its
+// own walk there; to the other, the words that tell that one to walk. The walk made, the same lift goes.
+// Run as hold.world.test.mjs is run (the kit's world programs, or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG
+// naming a build). Fake minds; its own folder under the OS temp dir.
 
 import { TEST_HOME } from '../../test/home.mjs';
 import { strict as assert } from 'node:assert';
@@ -82,7 +86,7 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
-test('probe: a member far from its crew', { timeout: 300_000 }, async () => {
+test('a lift refused for one far off gives the next step: its own walk, or what to tell the other; both followed, the part is lifted', { timeout: 300_000 }, async () => {
   await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
   const facts = join(dir, 'testworld-s1-t0.facts.json');
   writeFileSync(facts, JSON.stringify(standing(JSON.parse(readFileSync(facts, 'utf8')))));
@@ -103,28 +107,29 @@ test('probe: a member far from its crew', { timeout: 300_000 }, async () => {
   for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
   ada('act', 'life:join'); bo('act', 'life:join');
   const bodies = [await waitFor(() => ada('status').body), await waitFor(() => bo('status').body)];
-  const say = (label, r) => console.log(`PROBE ${label}: ${JSON.stringify({ ok: r.ok, phase: r.phase, code: r.code, detail: r.detail ?? r.receipt?.answers?.at(-1)?.detail, stand: r.stand ?? r.receipt?.stand, try: r.try ?? r.receipt?.try, next: r.next, moved: r.moved })}`);
-  for (const [kind, ends] of [['timber bent', ['left', 'right']], ['rack', ['left', 'right']]]) {
-    const found = ada('find', kind);
-    const part = (JSON.stringify(found).match(/[0-9a-f]{32}-\d+/) ?? [])[0];
-    console.log(`PROBE part ${kind}: ${part}`);
-    if (!part) continue;
-    say('ada grip', ada('carry', 'grip', part, ends[0])); say('bo grip', bo('carry', 'grip', part, ends[1]));
-    const offer = ada('carry', 'offer', bodies[1]); say('offer', offer); say('accept', bo('carry', 'accept'));
-    await sleep(3000);
-    const crew = (JSON.stringify(offer).match(/carry lift ([0-9a-f]{32}-\d+)/) ?? [])[1];
-    console.log(`PROBE crew ${crew}`);
-    if (!crew) continue;
-    say('ada walks', ada('act', 'walk:30,4', '--wait')); await sleep(2000);
-    for (const args of [['act', `lift:${crew}`], ['act', `carry:lift:${crew}`], ['act', 'carry:lift', crew, part], ['act', `carry:lift:${crew}`, '--wait'], ['carry', 'lift', crew, part], ['part', 'take', crew, part], ['act', `carry:set_down:${crew}`], ['act', `carry:to:${crew}`]]) {
-      const r = ada(...args); say(`ada far: ${args.join(' ')}`, r);
-      await sleep(1500);
-    }
-    { const seen = new Set(); for (const r of (ada('pending', '--list').receipts ?? [])) seen.add(JSON.stringify(r).slice(0, 600)); console.log(`PROBE receipts ${[...seen].slice(-3).join(' | ')}`); }
-    say('ada pending', ada('pending', '--list'));
-    console.log(`PROBE events ${JSON.stringify(ada('events')).slice(-3000)}`);
-    say('ada walks', ada('act', 'walk:30,4', '--wait')); await sleep(2000);
-    for (const args of [['act', `lift:${crew}`], ['act', `carry:lift:${crew}`], ['act', 'carry:lift', crew, part], ['carry', 'lift', crew, part], ['part', 'take', crew, part]]) { say(`bo near, ada far: ${args.join(' ')}`, bo(...args)); await sleep(1500); }
-    ada('leave', crew); bo('leave', crew); await sleep(2000);
-  }
+  // the bent's two ends held by the two, one crew
+  const part = (JSON.stringify(ada('find', 'timber bent')).match(/[0-9a-f]{32}-\d+/) ?? [])[0];
+  for (const [soul, end] of [[ada, 'left'], [bo, 'right']]) assert.equal(soul('carry', 'grip', part, end).ok, true);
+  const crew = /carry lift ([0-9a-f]{32}-\d+)/.exec(ada('carry', 'offer', bodies[1]).next)?.[1];
+  assert.equal(bo('carry', 'accept').ok, true);
+  await sleep(1000);
+  const lift = (soul) => soul('carry', 'lift', crew, part), far = () => assert.equal(ada('act', 'walk:30,4', '--wait').phase, 'done');
+
+  // the one who asks stands far off: the walk to its own place
+  far();
+  const own = lift(ada);
+  assert.equal(own.phase, 'refused', JSON.stringify(own));
+  const at = /next: stand at \((-?\d+), (-?\d+)\) mm/.exec(own.detail);
+  const go = /^walk:(-?[\d.]+),(-?[\d.]+)$/.exec(own.try?.act);
+  assert.ok(go && Math.abs(go[1] * 1000 - at[1]) <= 1 && Math.abs(go[2] * 1000 - at[2]) <= 1, `the walk to its place: ${JSON.stringify(own)}`);
+
+  // the other one asks: only the one far off can mend it, and is told what to do
+  const other = lift(bo);
+  assert.equal(other.phase, 'refused', JSON.stringify(other));
+  assert.match(other.try?.command ?? '', /^say --to .+ "Please walk -?[\d.]+,-?[\d.]+: your place is there"$/, JSON.stringify(other));
+  assert.equal(/walk (\S+):/.exec(other.try.command)[1], own.try.act.slice('walk:'.length), 'the same place');
+
+  assert.equal(ada('act', own.try.act, '--wait').phase, 'done');
+  const lifted = lift(ada);
+  assert.equal(lifted.ok, true, JSON.stringify(lifted));
 });
