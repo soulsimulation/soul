@@ -82,6 +82,8 @@ before(async () => {
   const tokens = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n');
   const godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
   appendFileSync(join(folder, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
+  // Whose words the gateway keeps for a client that is away, as the directory writes it: each Soul and its name.
+  writeFileSync(join(folder, 'tokens.souls'), tokens.map((t, k) => `words ${t.split('.')[0]} ${Buffer.from(NAMES[k]).toString('hex')}\n`).join(''));
   await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
   const { m } = await run(bin('gatewayd'), ['--listen', '127.0.0.1:0', '--world', join(folder, 'gateway.sock'), '--tokens', join(folder, 'tokens'), '--build', `1220${'ab'.repeat(32)}`, '--entries', join(folder, 'entries'), '--inbox-dir', join(dir, 'inbox')], /listening (\S+)\n/);
   const gatewayUrl = `ws://${m[1]}/v2/ws`;
@@ -134,7 +136,7 @@ test('#9132: three Souls are asked once each; the host reads coming, declined an
   say('cy', 'status');
   await online('cy');
   for (const n of ['ana', 'bo', 'cy']) {
-    const got = waited(n, 14), told = got.flatMap(invitations);
+    const got = waited(n, 8), told = got.flatMap(invitations);
     assert.equal(told.length, 1, `${n} is told once: ${JSON.stringify(told)}`);
     for (const part of ['"Card night', `calendar interest ${night}`, `calendar not-coming ${night}`]) assert.ok(told[0].why.includes(part), `${n}: ${part}`);
     assert.doesNotMatch(JSON.stringify(got), /souls:invited/, 'the mark is not shown as words heard');
