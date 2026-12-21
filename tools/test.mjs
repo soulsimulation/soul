@@ -2,6 +2,7 @@
 // holds none or one fetched for an earlier pin; a local kit from SOULS_KIT npm run kit is used as it is).
 //   node tools/test.mjs [files…]     the tests (all but the walk, or the files named)
 //   node tools/test.mjs --no-world   only the tests that start no world program (the check on every pull request)
+//   … --part=1/2                     the first of two parts of what the other words choose: every second file, from the first
 //   node tools/test.mjs --walk       the walk: one local fake-mind world from an empty folder
 //   node tools/test.mjs --list       prints the files the other words would run, and the ones set aside, with why
 //                                    (on Windows, also the WINDOWS files)
@@ -62,12 +63,16 @@ const all = tests().filter((f) => !WALK.includes(f));
 // soulsimulation/soulsimulation#8449: on a machine the kit has no world programs for, and none named (WORLDD), the tests
 // that start one are set aside, saying why, not run to fail.
 const noPrograms = (kit) => (process.env.WORLDD ? null : noProgramsWhy(kit));
-const choose = (none) => (walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !((noWorld || none) && startsWorld(f))));
+const [, part, parts] = args.map((a) => /^--part=(\d+)\/(\d+)$/.exec(a)).find(Boolean) ?? [];
+if (args.some((a) => a.startsWith('--part')) && !(Number(part) >= 1 && Number(part) <= Number(parts))) { console.error('--part=<k>/<n>: the k-th of n parts'); process.exit(1); }
+const inPart = (_, i) => !parts || i % Number(parts) === Number(part) - 1;
+const chosen = (none) => (walk ? WALK : named.length ? named : all.filter((f) => !aside(f) && !((noWorld || none) && startsWorld(f))));
+const choose = (none) => chosen(none).filter(inPart);
 const worldWhy = (none) => (noWorld || !none ? 'starts a world program' : `starts a world program, and ${none}`);
 let files = choose(noPrograms(current()));
 if (args.includes('--list')) {
   for (const f of files) console.log(`run   ${f}`);
-  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? worldWhy(noPrograms(current()))}`);
+  for (const f of all.filter((f) => !files.includes(f))) console.log(`aside ${f}: ${aside(f) ?? (chosen(noPrograms(current())).includes(f) ? 'in another part' : worldWhy(noPrograms(current())))}`);
   process.exit(0);
 }
 // soulsimulation/soulsimulation#7025: the tests run on the kit kit.pin.json names. A kit fetched for an earlier pin (kit/.sha256
