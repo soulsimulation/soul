@@ -1266,6 +1266,11 @@ if (isMain(import.meta.url) && process.argv[2] === 'mcp') {
       // 0.135 C: an offered crew is named once its node is in the copy, for the steps that follow.
       if (req.op === 'carry' && req.do === 'offer' && answer?.ok && !answer.stillRunning && answer.before) Object.assign(answer, await newCrew(ask, answer.before));
       if (req.op === 'carry' && req.do !== 'open') await nextOf(ask, req, answer);
+      // soulsimulation#9254: an act of its own that ended this Soul's part in something says so here, however it ended
+      if ((req.op === 'join' || (asked.wait && req.op === 'act')) && !asked.exact && !req.leave && answer && typeof answer === 'object') {
+        const ended = await ask({ op: 'join', step: 'ended' }, ms).catch(() => null);
+        if (ended?.parts?.length) answer.part_ended = ended.parts;
+      }
       // C14: a --now line is set once the command has answered, and its outcome added to the answer.
       if (asked.now !== undefined && answer && typeof answer === 'object') answer.now = await ask({ op: 'now', text: asked.now }, DAEMON_PATIENCE_MS);
       const update = await updating; await feeding;

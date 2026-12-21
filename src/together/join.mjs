@@ -505,6 +505,56 @@ export function movesNow(row, entry, mine, { later = () => false } = {}) {
   return out;
 }
 
+/** soulsimulation#9254: whether an act of form `form` can take its actor's body out of the place it has: one of its steps
+ *  walks the body, seats it or has it rise. */
+export const leavesPlace = (form) => (form?.steps ?? []).some((s) => ['walk_to', 'sit', 'rise'].includes(s.step));
+
+/**
+ * soulsimulation#9254: the act of role `role` to name as its holder's next step at a thing, before a greeting or a wait:
+ * the first of the role's own, in its entry's order, that is open now and takes the thing on (a talk's next slide, a
+ * toast's glass raised, a tune counted in); null when there is none. From the entry's facts alone:
+ * - open: its needs on the thing hold on the copy (`state`, a count's `at_least` and `at_most` too, `linked`,
+ *   `unlinked`), and the client's own check does not refuse it (`applies(id, form)`);
+ * - it takes the thing on: it changes what one of those needs reads, so it is not named for ever. A count takes it on
+ *   when the act uses up what it needs some of (slides left): a tally with only a top (a score) is no reason to act. An
+ *   act that takes a link from another who holds it now (the floor, from who speaks) is not named. One that only puts
+ *   that back (a tune ended, a screen cleared: set to nothing, no, or 0, with nothing made) ends what goes on, and one
+ *   that undoes an earlier act of the role (the slide before) goes back: neither is named, the answer's `yours` has both;
+ * - it can be sent as printed: an act that must be given something (a tune, a move on a board) is left to `yours`.
+ * A role with a turn is told its turn in its own words (`turnText`). A thing whose calendar item starts later (`later(id)`)
+ * has none before it, as in `movesNow`.
+ */
+export function ownNext(row, entry, role, { mine = [], applies = () => null, later = () => false } = {}) {
+  const r = rolesOf(entry).find((x) => x.role === role);
+  if (!row || !r || r.turn || later(row.id)) return null;
+  // every field of the entry, a count and a text too (`stateOf` reads what words name): as held, else its default
+  const st = { ...Object.fromEntries(Object.entries(entry.state ?? {}).map(([k, d]) => { const v = fieldAt(row.fields, d.n) ?? d.default; return [k, typeof v === 'bigint' ? Number(v) : v]; })),
+    ...stateOf(row, { fields: stateDefsOf(entry).fields }) };
+  const forms = entry.forms ?? {}, own = Object.keys(forms).filter((k) => r.acts?.includes(k));
+  const has = (n) => (n.end === 'actor' ? holdersOf(row, n.link).some((b) => mine.includes(b)) : holdersOf(row, n.link).length > 0);
+  const thingNeed = (n) => n?.need === 'state' || ((n?.need === 'linked' || n?.need === 'unlinked') && typeof n.link === 'string');
+  const holds = (n) => {
+    if (n.need !== 'state') return (n.need === 'linked') === has(n);
+    const v = st[n.field];
+    return v !== undefined && (!('is' in n) || fieldIs(v, n.is)) && (!('not' in n) || !fieldIs(v, n.not))
+      && (n.at_least === undefined || Number(v) >= n.at_least) && (n.at_most === undefined || Number(v) <= n.at_most);
+  };
+  const back = (v) => v === null || v === false || v === 0 || v === NONE;
+  const counts = (k) => new Map((forms[k].effects ?? []).filter((e) => e.change === 'set' && typeof e.by === 'number').map((e) => [e.field, e.by]));
+  const usesUp = (e, needs) => typeof e.by === 'number' && e.by < 0 && needs.some((n) => n.field === e.field && n.at_least !== undefined);
+  const takesFrom = (effects) => effects.some((e) => e.change === 'unlink' && e.from === 'all' && effects.some((x) => x.change === 'link' && x.link === e.link && x.from === 'actor')
+    && holdersOf(row, e.link).some((b) => !mine.includes(b)));
+  const undoes = (k, before) => { const a = counts(k), b = counts(before); return a.size > 0 && a.size === b.size && [...a].every(([f, by]) => b.get(f) === -by); };
+  for (const [i, k] of own.entries()) {
+    const needs = (forms[k].needs ?? []).filter(thingNeed), effects = forms[k].effects ?? [];
+    const on = effects.some((e) => (e.change === 'set' && (typeof e.by === 'number' ? usesUp(e, needs) : needs.some((n) => n.field === e.field) && (!back(e.to) || effects.some((x) => x.change === 'create'))))
+      || (e.change === 'link' && needs.some((n) => n.need === 'unlinked' && n.link === e.link)));
+    if (!on || takesFrom(effects) || own.slice(0, i).some((b) => undoes(k, b)) || !needs.every(holds) || applies(row.id, k) === false || mustWords(entry, k)) continue;
+    return k;
+  }
+  return null;
+}
+
 /** #8373: whether one of a role's own acts waits on the thing (a need `movesNow` reads): a role that has a move to open. */
 export function hasMoves(entry, role) {
   const r = rolesOf(entry).find((x) => x.role === role);
@@ -622,6 +672,41 @@ function freeSeats(rows, thing, role, { entryOf, at, from, slotOf = (k) => rows.
 function seatHeld(rows, thing, me, { entryOf, slotOf = (k) => rows.get(k)?.slot ?? null }) {
   const p = rows.get(rows.get(me)?.parent), n = slotOf(me), name = p && n != null ? Object.keys(entryOf(p)?.slots ?? {})[n - 1] : undefined;
   return name === undefined ? null : p.id === thing.id ? name : `${p.id}/${name}`;
+}
+
+/** soulsimulation#9254: where a body is, as one word to compare: what it is in or on, and the place of it. */
+const placeWord = (rows, me, slotOf) => `${rows.get(me)?.parent ?? ''}/${slotOf(me) ?? ''}`;
+
+/** soulsimulation#9254: the parts this Soul holds now, a role's link on a thing: id → {role, name, place}, `place`
+ *  where its body was (`placeWord`), by which its own move out of that place is known later. */
+export function partsHeld(rows, { mine, entryOf, me, slotOf = (k) => rows.get(k)?.slot ?? null }) {
+  const out = new Map();
+  for (const r of rows.values()) {
+    if (!r.linked || r.members) continue;
+    const e = entryOf(r), held = e?.roles ? rolesOf(e).find((x) => holdersOf(r, x.role).some((b) => mine.includes(b))) : null;
+    if (held) out.set(r.id, { role: held.role, name: r.name ?? local(plainKind(r.kind)).replace(/_/g, ' '), place: placeWord(rows, me, slotOf) });
+  }
+  return out;
+}
+
+/** soulsimulation#9254: whether form `form` of an entry is a role's own way out: it takes that role's link from its sender. */
+export const givesUp = (entry, form, role) => (entry?.forms?.[form]?.effects ?? []).some((e) => e?.change === 'unlink' && e.link === role && e.from === 'actor');
+
+/**
+ * soulsimulation#9254: a part this Soul's own act ended (`was`, a `partsHeld` row whose link is gone), in one sentence
+ * with the join that takes it again; null when its body is where it was (another thing ended it), when it holds a part
+ * there again, or when the thing is gone. The way back is a role there that this Soul can take from the place it is in
+ * now, one whose join moves nobody and names no place, with the same part as the one it had; else the same role.
+ */
+export function partEndedText(rows, id, was, { mine, entryOf, me, metres, slotOf = (k) => rows.get(k)?.slot ?? null }) {
+  const row = rows.get(id), entry = row && entryOf(row), roles = entry ? rolesOf(entry) : [];
+  if (!roles.length || placeWord(rows, me, slotOf) === was.place || roles.some((r) => holdersOf(row, r.role).some((b) => mine.includes(b)))) return null;
+  const old = roles.find((r) => r.role === was.role), at = rows.get(me)?.parent;
+  const stays = (r) => !r.seat && !r.own && !(entry.forms[r.enter]?.steps ?? []).length && holdersOf(row, r.role).length < r.most;
+  const near = (r) => { const p = entry.roles[r.role]?.places, m = metres?.(id); return !Number.isFinite(p?.within_mm) || !(m > p.within_mm / 1000); };
+  const from = at && slotOf(me) != null && at !== id && old?.part ? roles.find((r) => r.role !== was.role && r.part?.act === old.part.act && stays(r) && near(r)) : null;
+  const back = `join ${id} ${(from ?? old)?.role ?? was.role}`;
+  return `your own${was.by ? ` \`${was.by}\`` : ' move'} ended your part as ${was.role} at ${was.name} (${id}): you are no longer in it; ${from ? `to be in it again from where you are: \`${back}\`` : `to go back to it: \`${back}\``}`;
 }
 
 /** The thing's own free places a role names, in the entry's order: each slot that admits a body, by name, once for
@@ -1126,10 +1211,12 @@ const wordOf = (name) => { const n = String(name).replaceAll('"', ''); return /\
  * souls#7916: the one plain next step at a gathering, in this order: with other Souls there (`talk`, their names: its
  * role holders, then `present`, the others at it),
  * greeting them (`say --to <Name>` for one, a `say` all there hear for several, its words filled in as an example
- * from `me`, this Soul's name); else with a thing to use there (`uses`), the first one's command; else `wait`.
- * → `{step: 'talk'|'use'|'wait', command}`. The other choices stay in the answer's own fields.
+ * from `me`, this Soul's name); else with a thing to use there (`uses`), the first one's command; else `wait`. Before
+ * them all, an act of its own that is open now (`own`, `ownNext`: soulsimulation#9254).
+ * → `{step: 'own'|'talk'|'use'|'wait', command}`. The other choices stay in the answer's own fields.
  */
-export function gatheringStep({ talk = [], uses = [], me = null } = {}) {
+export function gatheringStep({ own = null, talk = [], uses = [], me = null } = {}) {
+  if (own) return { step: 'own', command: own };
   const self = me ? `, I'm ${String(me).replaceAll('"', '')}` : '';
   if (talk?.length === 1) { const to = String(talk[0]).replaceAll('"', ''); return { step: 'talk', command: `say --to ${wordOf(to)} "Hello ${to}${self}"` }; }
   if (talk?.length > 1) return { step: 'talk', command: `say "Hello${self}"` };
@@ -1154,8 +1241,8 @@ export function arrivedNext(here, { me = null } = {}) {
     const by = g.roles?.length > 1 ? `by role: ${g.roles.map((r) => `\`join ${g.id} ${r}\``).join(', ')}; or ` : '';
     return { next: `you are at the ${g.word} (${g.id}) and not in it: ${g.free ? `free places: ${g.free}; ` : ''}${by}join it: \`${g.join}\``, step: 'join' };
   }
-  const step = gatheringStep({ talk: [...(g.talk ?? []), ...(g.present ?? [])], uses: g.uses, me });
-  const then = step.step === 'wait' ? 'hold `wait` for whoever comes' : `your next step: \`${step.command}\``;
+  const step = gatheringStep({ own: g.own, talk: [...(g.talk ?? []), ...(g.present ?? [])], uses: g.uses, me });
+  const then = step.step === 'wait' ? 'hold `wait` for whoever comes' : step.step === 'own' ? `your next step, when you are ready for it: \`${step.command}\`` : `your next step: \`${step.command}\``;
   return { next: `you are the ${g.mine} at the ${g.word} (${g.id}): ${then}`, step: step.step };
 }
 

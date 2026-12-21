@@ -7,7 +7,7 @@ import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
-import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
+import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, ownNext, partEndedText, partsHeld, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
 import { startsLater } from '../schedule/world.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
@@ -186,7 +186,21 @@ export function nearbyGathering(rows, kinds = heldKinds(), poses = posesOf(copy)
   const at = placer(rows, (id) => poses.get(id)?.slot ?? null, entryOf), from = at(me)?.pos;
   if (!from) return null;
   const metres = (id) => { const p = at(id)?.pos; return p ? Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 : undefined; };
-  return gatheringHere(roleThingsNear(rows, { mine, metres, entryOf, at, me, within: ARRIVE_M }));
+  const g = gatheringHere(roleThingsNear(rows, { mine, metres, entryOf, at, me, within: ARRIVE_M })), row = g?.mine ? rows.get(g.id) : null;
+  const later = row ? startsLater(copy, kinds, { rows, me: ME, clock: clockOf(copy) }) : null;
+  const own = row ? ownNext(row, entryOf(row), g.mine, { mine, applies: appliesNow(), later: (id) => later.has(id) }) : null;
+  return own ? { ...g, own: printedAct(g.id, entryOf(row), own) } : g;
+}
+
+/** soulsimulation#9254: a part this Soul's own act ended, in one sentence (`partEndedText`), as the copy has it now. */
+export function partEndedNow(rows, id, was) {
+  const { mine, me, entryOf } = joinOptions(rows), poses = posesOf(copy);
+  return partEndedText(rows, id, was, { mine, me, entryOf, metres: metresNow(rows), slotOf: (k) => poses.get(k)?.slot ?? rows.get(k)?.slot ?? null });
+}
+/** soulsimulation#9254: the parts it holds now (`partsHeld`). */
+export function partsNow(rows, mine, entryOf) {
+  const poses = posesOf(copy);
+  return partsHeld(rows, { mine, entryOf, me: [...rows.values()].find((r) => r.soul === ME)?.id ?? null, slotOf: (k) => poses.get(k)?.slot ?? rows.get(k)?.slot ?? null });
 }
 
 /** What `joinPlan` reads beside the rows, from the copy and what the world serves. souls#7462: a thing's entry without
@@ -257,6 +271,8 @@ export const rolesNow = (rows) => { const o = joinOptions(rows); return (id) => 
  */
 export async function joinActivity(req) {
   const age = await ageAfter();
+  // soulsimulation#9254: the parts an act of this Soul's own has ended, each told once (`partsTold`)
+  if (req.step === 'ended') { const parts = daemon.partsTold(); return closing({ ok: true, ...(parts.length ? { parts } : {}) }, null, { age }); }
   const rows = rowsOf(copy), options = joinOptions(rows), { kinds, served, mine, me, at, entryOf } = options;
   const row = rows.get(req.activity);
   const refused = (code, detail) => closing({ ok: false, code, detail }, null, { age });

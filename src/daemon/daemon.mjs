@@ -225,7 +225,7 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, floorLines, freeText, givesUp, holdsPlaceAt, leavesPlace, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -247,7 +247,7 @@ import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind a
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
-import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
+import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, partEndedNow, partsNow, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
@@ -1880,6 +1880,50 @@ function passedIt(id, entry) {
   passedBy.set(id, o.seq);
   return true;
 }
+/**
+ * soulsimulation#9254: the parts this Soul holds (`partsHeld`) as `turnsSeen` last read them, and those an act of its own
+ * has ended that it has not been told of: a sit at another thing takes the place its part was tied to, and the world
+ * ends the part with no word of its own. Kept apart from `events`: it wakes nothing, and is said in the answer to that
+ * act, else in the next answer of `wait`, `next` or `stream` that comes anyway (`partsTold`).
+ */
+let myParts = new Map(), partsOver = new Map();
+/** The act of this Soul's own that may have ended its part `role` at thing `id`: the newest that goes now or ended a
+ *  moment ago, can take a body out of its place (a walk, a sit, a form that walks or seats it) and was not refused before
+ *  it ran. Null with none, and when one of them is that part's own way out (a leave). */
+function endedBy(rows, id, role, entryOf) {
+  const entry = entryOf(rows.get(id)), body = entryOf([...rows.values()].find((r) => r.soul === ME));
+  const now = Date.now(), recent = [...receipts.values()].filter((r) => !r.words && r.verbs[0] !== 'souls:cancel' && (going.includes(r.sequence) || now - (Date.parse(r.answers.at(-1)?.at) || 0) <= OWN_MS));
+  const form = (r) => String(r.verbs[0]).split(':').at(-1), at = (r) => String(r.target ?? '').split(/\s+/)[0];
+  if (recent.some((r) => at(r) === id && givesUp(entry, form(r), role))) return null;
+  const ran = (r) => r.answers.at(-1)?.answer !== 'refused' || r.answers.some((a) => a.answer === 'accepted');
+  const moves = (r) => r.verbs.some((v, k) => {
+    const f = String(v).split(':').at(-1), t = rows.get(String(r.target ?? '').split(/\s+/)[k] ?? '');
+    return moveForm(v) !== null || leavesPlace((t && entryOf(t)?.forms?.[f]) || body?.forms?.[f]);
+  });
+  return recent.findLast((r) => at(r) !== id && ran(r) && moves(r)) ?? null;
+}
+/** An end the world said itself (its time is up, too far from it): that event tells it. */
+const endSaid = (id) => logged.some((e) => e.kind === 'activity' && e.activity === id && Date.now() - (loggedAt.get(e.n) ?? 0) <= OWN_MS);
+function partsSeen(rows, mine, entryOf) {
+  const now = partsNow(rows, mine, entryOf);
+  for (const [id, was] of myParts) {
+    if (now.has(id) || !rows.has(id) || endSaid(id)) continue;
+    const by = endedBy(rows, id, was.role, entryOf);
+    if (by) partsOver.set(id, { ...was, by: String(by.verbs[0]).split(':').at(-1) });
+  }
+  for (const id of partsOver.keys()) if (now.has(id) || !rows.has(id)) partsOver.delete(id);
+  myParts = now;
+}
+/** The sentences of the parts ended and not told yet, each said once. */
+function partsTold() {
+  if (signedIn && !syncing && copyVersion !== null && copyAt() !== turnsVersion) turnsSeen();
+  if (!partsOver.size) return [];
+  const rows = rowsOf(copy), out = [...partsOver].filter(([id]) => !endSaid(id)).map(([id, was]) => partEndedNow(rows, id, was)).filter(Boolean);
+  partsOver = new Map();
+  return out;
+}
+/** As lines of `next` or `stream`, beside others that are handed. */
+const partLines = () => partsTold().map((note) => ({ kind: 'member', what: 'part-ended', note }));
 function turnsSeen() {
   turnsVersion = copyAt();
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
@@ -1919,6 +1963,7 @@ function turnsSeen() {
   for (const n of leadNotes(rows, myLeads, leads)) note(n);
   myLeads = leads;
   myGatherings = gatheringsOf(rows, { mine, entryOf });
+  partsSeen(rows, mine, entryOf);
   for (const n of buildWaits.notes(rows, mine, Date.now())) note(n);
   keepWaits();
   if (waitCalls().length) for (const w of wakers.splice(0)) w(); // also one that time alone lets call: this runs at each compare with the world, every 5 s
@@ -2871,7 +2916,8 @@ async function answer(req, conn = null) {
       const timedOut = handed.length === 0 && !got.some((e) => e.kind !== 'synced' && !quietly.has(e));
       heardSince.length = 0; // shown here, so not again in the next brief
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
-      return closing({ ok: true, events: got, ...said, ...(handed.length ? { wakes: handed, inbox: inbox.view() } : {}), ...(timedOut ? { timedOut: true } : {}) },
+      const parts = partsTold(); // soulsimulation#9254
+      return closing({ ok: true, events: got, ...said, ...(parts.length ? { part_ended: parts } : {}), ...(handed.length ? { wakes: handed, inbox: inbox.view() } : {}), ...(timedOut ? { timedOut: true } : {}) },
         (rows) => ({ events: got.map((e) => shownOf(rows, e)) }));
     }
     case 'listen': {
@@ -2943,6 +2989,7 @@ async function answer(req, conn = null) {
       if (handed.length) saveWakes(); else listDelivery(lines);
       lines.push(...handed.map((w) => wakeLine(w, { replay })));
       if (lines.length && kinds.has('update')) told(lines);
+      if (lines.length && kinds.has('member') && !gone()) lines.push(...partLines()); // soulsimulation#9254
       return { ok: true, cursor: eventN, daemon: process.pid, lines, ...(stopped() ? { stopped: true } : {}) };
     }
     case 'next': {
@@ -3026,7 +3073,7 @@ async function answer(req, conn = null) {
       if (gone()) return { ok: false, code: 'reader-gone' };
       if (streamGen !== gen) return { ok: true, stopped: true, lines: [], daemon: process.pid };
       if (superseded()) return { ok: true, superseded: true, lines: [], daemon: process.pid };
-      if (lines.length) { told(lines); waitsHanded(lines); }
+      if (lines.length) { told(lines); waitsHanded(lines); lines.push(...partLines()); }
       return { ok: true, lines, ...(left ? { left } : {}), daemon: process.pid, queue: nextQueue.view(), ...(lines.length ? {} : { timedOut: true }) };
     }
     case 'stream-stop': {
@@ -4007,6 +4054,7 @@ const daemon = {
   get shownVersion() { return shownVersion; },
   get signedIn() { return signedIn; },
   get ws() { return ws; },
+  partsTold: () => partsTold(),
 };
 // K49: `find` on the copy as the find command answers it, for a wrong act form's `try`; souls#6429: its whole answer
 // (`tied`, `unmatched`, `read`), never this Soul's own body, for an act that names its thing.
