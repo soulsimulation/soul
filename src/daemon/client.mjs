@@ -250,6 +250,8 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
       why = e;
     }
   }
+  // One that listens and only answers late runs: said as not answering, never as down.
+  if (why.code === 'daemon-not-answering') throw why;
   const name = soulName(home, soul);
   throw Object.assign(new Error(`${name ? `${name} (${soul})` : soul} is down after ${START_TRIES} starts (${why.message}): ${lastLine(rt.log)}`),
     { code: 'daemon-not-started', soul });

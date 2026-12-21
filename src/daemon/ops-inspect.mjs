@@ -15,7 +15,7 @@ import { activityCard, slotsCard } from '../together/members.mjs';
 import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
-import { activityTry, againTry, amountTry, goneTry, handsAt, handTry, holdsLink, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry } from './refusal.mjs';
+import { activityTry, againTry, amountTry, crewTry, goneTry, handsAt, handTry, holdsLink, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -112,6 +112,9 @@ export function suggestionFor(r) {
   if (roles?.join) return roles.join;
   // an act of this Soul's own body (a `pick_up`, a `lie_down`): another of its gestures changes nothing of why it was refused
   if (body) return null;
+  // soulsimulation#9169: refused on its own crew: what the other member named must do, never a walk to the crew
+  const crew = crewTry(r, { rows: rowsNow, mine });
+  if (crew !== undefined) return crew;
   const refused = new Set(r.verbs.map((v) => String(v).replace(/^.*:/, '')));
   const free = (o) => !Object.values(o.params ?? {}).some((p) => !p.optional && p.default === undefined);
   const offers = t.offers.filter((o) => !refused.has(o.name) && !roles?.foreign.has(o.form) && mayBySelf(t.entry?.forms?.[o.form], t.row, mine) && !o.act.startsWith('carrier:') && free(o));

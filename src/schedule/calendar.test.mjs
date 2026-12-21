@@ -363,7 +363,7 @@ test('#8452: the brief names an event starting within 30 minutes at a place this
   assert.equal(soon.length, 1, JSON.stringify(soon));
   const [talk] = soon;
   // The lecture's listener seats are none here, so a plain join takes nothing; its speaker place is free, by its own join.
-  assert.deepEqual({ ...talk, places: undefined }, { title: 'The talk', of: 'Conference tonight', place: rows.get(text(33)).name, place_id: text(33), m: 42,
+  assert.deepEqual({ ...talk, places: undefined }, { title: 'The talk', of: 'Conference tonight', place: rows.get(text(33)).name, place_id: text(33), m: 42, walk: 'about 40 seconds on foot',
     starts_in_s: 120, at: hh(2), places: undefined, roles: ['speaker'] });
   assert.match(talk.places, new RegExp(`speaker: free, and listeners wait until someone holds it \\(\`join ${text(33)} speaker\`\\)`), 'the places there, each free one with its exact command (#8448: and what waits on it)');
   assert.equal(soon.some((e) => e.title === 'The panel'), false, 'one that starts in 40 minutes is not named');
@@ -376,6 +376,8 @@ test('#8452: the brief names an event starting within 30 minutes at a place this
   const b = brief(rowsOf(copyOf([{ n: 1, kind: 'souls:world' }, { n: 2, kind: 'eden:room', parent: 1 }, { n: 10, kind: 'souls:body', parent: 2, links: [['souls:body-of', 10, 100]] }])),
     { me: text(10), events: soon });
   assert.deepEqual(b.events_soon, soon);
+  assert.equal(b.left.some((l) => l.includes('whatson')), false, 'all are named: nothing said of more');
+  assert.ok(brief(rows, { me: text(10), events: soon, eventsMore: 2 }).left.includes('2 more events on now or starting soon: `whatson` lists every one'), 'those cut from it are counted, with the command that lists them');
   assert.equal('events_soon' in brief(rows, { me: text(10) }), false);
   assert.equal(eventsSoon(items, { rows, me: text(100), clock: null, cal, nowMs: NOW, joins }).length, 0, 'no clock, no times: nothing named');
 });
@@ -523,16 +525,20 @@ test('soulsimulation#9215: a Soul on its way to its place is told the event bega
   assert.deepEqual(start(() => false), [], 'told once for this start');
 });
 
-test('soulsimulation#9215: an event\'s place further off than the time left is told with the walk\'s length, by whatson and by the wake at its start', () => {
+test('soulsimulation#9249: how long the walk to an event\'s place takes is always told, by whatson, by look and by the wake at its start', () => {
   const next = (start, m) => { const { rows, items, joins, roles } = bandRead(bandCopy({ start })); return nextOf(whatsOn(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles, metres: () => m })); };
   assert.equal(next(2, 210), `join ${STAND}   (it starts in 2 minutes; 210 m away, about 3 minutes on foot; you can join now; ${BY_ROLE})`);
   assert.equal(next(-1, 210), `join ${STAND}   (it is on now; 210 m away, about 3 minutes on foot; ${BY_ROLE})`);
-  assert.equal(next(2, 100), `join ${STAND}   (it starts in 2 minutes; you can join now; ${BY_ROLE})`, 'in time: not said');
-  assert.equal(next(-1, 9), `join ${STAND}   (it is on now; ${BY_ROLE})`, 'a few steps: not said');
+  assert.equal(next(2, 100), `join ${STAND}   (it starts in 2 minutes; 100 m away, about 90 seconds on foot; you can join now; ${BY_ROLE})`, 'in time: said too');
+  assert.equal(next(3, 20), `join ${STAND}   (it starts in 3 minutes; 20 m away, about 20 seconds on foot; you can join now; ${BY_ROLE})`);
+  assert.equal(next(3, 120), `join ${STAND}   (it starts in 3 minutes; 120 m away, about 100 seconds on foot; you can join now; ${BY_ROLE})`);
+  assert.equal(next(-1, 3), `join ${STAND}   (it is on now; ${BY_ROLE})`, 'there already: no walk');
+  const look = (m) => { const { rows, items, joins, roles } = bandRead(bandCopy({ start: 3 })); return eventsSoon(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles, metres: () => m })[0]; };
+  assert.deepEqual([20, 120, 3].map((m) => [look(m).starts_in_s, look(m).walk]), [[180, 'about 20 seconds on foot'], [180, 'about 100 seconds on foot'], [180, undefined]], 'look: beside the time left');
   const { rows, items } = bandRead(bandCopy({ start: 2, interested: [100] }));
   const [e] = comingWakes(items.filter((i) => i.links.interested?.includes(text(100))), { rows, me: text(100), all: items });
   assert.equal(comingWords(e, { metres: () => 210 }), `${e.wake} (210 m away, about 3 minutes on foot)`);
-  assert.equal(comingWords(e, { metres: () => 9 }), e.wake);
+  assert.equal(comingWords(e, { metres: () => 3 }), e.wake);
   for (const [as, said] of [[{ arriving: () => true }, 'you are on your way to your place there'], [{ joins: () => 'held' }, 'you have a place there']]) {
     const words = comingWords(e, { ...as, metres: () => 210 });
     assert.ok(words.endsWith(`; ${said}`) && !words.includes('join'), words);
