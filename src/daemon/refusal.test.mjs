@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, amountTry, answerParts, crewTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, putTry, readableDetail, selectedTry } from './refusal.mjs';
+import { activityTry, amountTry, answerParts, crewTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, putTry, readableDetail, selectedTry, standTry } from './refusal.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { KIT } from '../../tools/kit.mjs';
 
@@ -383,14 +383,28 @@ test('soulsimulation#8796: a thing not moved so is moved the way the body\'s own
 
 test('soulsimulation#9169: a refusal on its own crew never sends this Soul to the crew: what another member must do is told to that one', () => {
   const [crew, me, bo] = [92, 2, 4].map((n) => `${'8f'.repeat(16)}-${n}`), mine = [me, `${'8f'.repeat(16)}-1`];
-  const all = new Map([[crew, { id: crew, kind: 'x:lifting', members: [{ body: me }, { body: bo }] }], [me, { id: me, name: 'Ada' }], [bo, { id: bo, name: 'Bo' }]]);
+  const all = new Map([[crew, { id: crew, kind: 'x:lifting', members: [{ body: me, role: 'x:front' }, { body: bo, role: 'x:back' }] }], [me, { id: me, name: 'Ada' }], [bo, { id: bo, name: 'Bo' }]]);
   const r = (detail, target = crew) => ({ verbs: ['part:unseat'], target, answers: [{ answer: 'refused', reason: 'part.grip-out-of-reach', detail }] });
   const stands = (name, id) => `the plank would pass through the beam on its way out; fed out, ${name} (${id}) stands 2209 mm from where it waits to take hold of the part as it comes out; next: stand at (5114, -7328) mm`;
   assert.deepEqual(crewTry(r(stands('Bo', bo)), { rows: all, mine }), { command: 'say --to Bo "Please walk 5.114,-7.328: your place is there"', name: 'say', checked: 'unknown',
     why: 'Bo has to stand there, not you: tell Bo, and once Bo is there send yours again' });
   assert.equal(crewTry(r(stands('Ada', me)), { rows: all, mine }), null, 'its own place is the refusal\'s `stand`');
+  // the world's words of a real lift: a carrier by its role, a side one by its id
+  const off = (who) => `${who} stands 18806 mm from grip_high at (37601, -13221) mm; at most 700 mm; next: stand at (37412, -12851) mm`;
+  assert.equal(crewTry(r(off('the back')), { rows: all, mine }).command, 'say --to Bo "Please walk 37.412,-12.851: your place is there"');
+  assert.equal(crewTry(r(off(`the side carrier ${bo}`)), { rows: all, mine }).command, 'say --to Bo "Please walk 37.412,-12.851: your place is there"');
+  assert.equal(crewTry(r(off('the front')), { rows: all, mine }), null, 'the front is this Soul');
   assert.equal(crewTry(r(`Bo (${bo}) stands 1827 mm from its grip; it has no straight way on the ground to within reach of that grip; next: carry leave carry_activity 92 (${crew})`), { rows: all, mine }), null, 'no place named: the world\'s own words');
   assert.equal(crewTry(r(stands('Eve', `${'8f'.repeat(16)}-9`)), { rows: all, mine }), null, 'one who is no member is not told to move');
   assert.equal(crewTry(r(stands('Bo', bo)), { rows: all, mine: ['another'] }), undefined, 'a crew it is not in: the offers, as before');
   assert.equal(crewTry(r(stands('Bo', bo), bo), { rows: all, mine }), undefined);
+});
+
+test('soulsimulation#9169: a refusal that names this Soul\'s own place gives the walk there', () => {
+  const [ground, stage, seat] = [1, 2, 3].map((n) => `${'8f'.repeat(16)}-${n}`), rows = new Map([[ground, { id: ground, kind: 'eden:ground@1' }], [stage, { id: stage, kind: 'x:stage' }]]);
+  const at = [37_412_121, 0, -12_851_742];
+  assert.deepEqual(standTry({ on: ground, at, again: true, carried: false }, { rows }), { act: 'walk:37.412,-12.852', name: 'walk', checked: 'unknown', why: 'you have to stand there: walk there, then send yours again' });
+  assert.equal(standTry({ on: ground, at, again: false, carried: false }, { rows }).why, 'you have to stand there: walk there');
+  assert.equal(standTry({ on: ground, at, again: true, carried: true }, { rows }), null, 'a seat carries it there');
+  for (const on of [stage, seat]) assert.equal(standTry({ on, at, again: true, carried: false }, { rows }), null, 'the point is in that thing\'s frame, not the ground\'s');
 });

@@ -65,17 +65,30 @@ export function activityTry(r, { rows, logged }) {
  * soulsimulation/soulsimulation#9169: the next step after refused act `r` on an activity this Soul is in itself (its own
  * crew): never a walk to it, which mends nothing. When the world's words name where another of its members must stand
  * (`Bo (<id>) stands 2209 mm from ..; next: stand at (5114, 7328) mm`), only that Soul can: the step is to tell it so, with
- * the walk it sends. Null otherwise (this Soul's own place is the refusal's `stand`); `undefined`: not an activity it is in.
+ * the walk it sends. The world names a carrier by its role too (`the back stands 18806 mm from ..`, `the side carrier <id> stands ..`).
+ * Null otherwise (this Soul's own place is `standTry`'s); `undefined`: not an activity it is in.
  */
 export function crewTry(r, { rows, mine }) {
   const row = rows.get(String(r.target ?? '').split(' ')[0]);
   if (!row?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul))) return undefined;
-  const said = /\(([0-9a-f]{32}-\d+)\) stands .*next: stand at \((-?\d+), (-?\d+)\) mm/.exec(String(r.answers.at(-1)?.detail ?? ''));
-  const who = said && !mine.includes(said[1]) && row.members.some((m) => m.body === said[1]) ? rows.get(said[1]) : null;
+  const said = /(?:\(([0-9a-f]{32}-\d+)\)|\bthe (front|back)|\bthe side carrier ([0-9a-f]{32}-\d+)) stands .*next: stand at \((-?\d+), (-?\d+)\) mm/.exec(String(r.answers.at(-1)?.detail ?? ''));
+  const other = said && row.members.find((m) => (said[2] ? String(m.role).replace(/^.*:/, '') === said[2] : m.body === (said[1] ?? said[3])));
+  const who = other && !mine.includes(other.body) && !mine.includes(other.soul) ? rows.get(other.body) : null;
   if (!who?.name) return null;
   const to = /\s/.test(who.name) ? JSON.stringify(who.name) : who.name;
-  return { command: `say --to ${to} "Please walk ${Number(said[2]) / 1000},${Number(said[3]) / 1000}: your place is there"`, name: 'say', checked: 'unknown',
+  return { command: `say --to ${to} "Please walk ${Number(said[4]) / 1000},${Number(said[5]) / 1000}: your place is there"`, name: 'say', checked: 'unknown',
     why: `${who.name} has to stand there, not you: tell ${who.name}, and once ${who.name} is there send yours again` };
+}
+
+/**
+ * soulsimulation/soulsimulation#9169: the next step after a refusal that gives this Soul's own place to stand as a fact (`stand`, the
+ * answer's field 9): the walk there on the ground, then the same act. Null for a place that is no walk on the ground: a seat that
+ * carries this Soul there, or a node that is not the ground.
+ */
+export function standTry(stand, { rows }) {
+  if (!stand || stand.carried || !Array.isArray(stand.at) || !/(^|:)ground$/.test(String(rows.get(stand.on)?.kind ?? '').split('@')[0])) return null;
+  const [x, z] = [stand.at[0], stand.at[2]].map((um) => Math.round(um / 1000) / 1000);
+  return { act: `walk:${x},${z}`, name: 'walk', checked: 'unknown', why: `you have to stand there: walk there${stand.again ? ', then send yours again' : ''}` };
 }
 
 /** The world's refusals of an act that names no thing where it needs one: a move's, and a form's. */
