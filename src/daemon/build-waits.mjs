@@ -18,6 +18,20 @@ const REASONS = {
   'part.out-of-reach': () => ['its part cannot be brought to its place from where it is held', null],
   'object.private': () => ['the part it needs is another\'s, not open to its members', null],
 };
+/** soulsimulation/soulsimulation#7793: why a take-down waits (`member_parts: out`): the names the world gives only for one. */
+const TAKE_DOWN = {
+  'member.part-kept': () => ['every part still in its place keeps another up', 'it goes on when more members are free to hold what stands'],
+  'member.holder-missing': () => ['a part that stands needs one more to hold it', 'it goes on when more Souls join it or a busy member is free'],
+  'member.part-by-more': () => ['its next part takes more than two to carry, which a take-down does not do yet', null],
+  'member.origin-missing': () => ['its next part has no place on this ground where it lay before', null],
+  'member.part-stands': () => ['its next part stands and has to be laid down first', null],
+  'member.lay-blocked': () => ['the place where its part lay, and those beside it, are taken: its crew holds the part', 'it goes on when that ground is clear'],
+  'edit.would-bury': () => ['its part would be put down on something that lies or stands there', 'it goes on when that ground is clear'],
+  'part.grip-out-of-reach': () => ['a member who carries its part is too far from it', 'it goes on when they stand by their end'],
+  'part.way-back-held': () => ['its part cannot be moved back the way it came: one who walks beside it cannot go on', 'it goes on when their way is clear'],
+};
+/** The world's word that a take-down has nothing left that it may take out: it is over, and its members may go. No wait. */
+export const PARTS_OUT = 'member.parts-out';
 const UNSAID = 'the world does not say what would clear it';
 
 /**
@@ -25,7 +39,7 @@ const UNSAID = 'the world does not say what would clear it';
  * the body that moves, which is not the one in the way, so they are never read for one. A thing likewise.
  * → {why: the reason's name, waits, clears, body?, thing?, loose?}
  */
-export function waitWords(rows, wait, mine = []) {
+export function waitWords(rows, wait, mine = [], word = 'build') {
   const { name: why, tested, body, thing, loose } = wait;
   if (tested === 'body') {
     if (!body) return { why, waits: 'someone stands in the way', clears: 'it goes on when they move' };
@@ -36,26 +50,27 @@ export function waitWords(rows, wait, mine = []) {
   if (tested === 'at-rest') {
     if (!thing) return { why, waits: 'the ground or something at rest is in the way', clears: UNSAID };
     const what = rows.has(thing) ? `${nameIn(rows, thing)} (${thing})` : `a thing (${thing})`;
-    return { why, waits: `${what} is in the way`, clears: loose ? 'it can be carried away, and the build goes on once it is' : 'it goes on when that is moved; the world does not say a Soul can carry it away', thing, ...(loose ? { loose: true } : {}) };
+    return { why, waits: `${what} is in the way`, clears: loose ? `it can be carried away, and the ${word} goes on once it is` : 'it goes on when that is moved; the world does not say a Soul can carry it away', thing, ...(loose ? { loose: true } : {}) };
   }
-  const [waits, clears] = (Object.hasOwn(REASONS, why) ? REASONS[why]() : null) ?? [`the world refuses its next step (${why})`, null];
+  const [waits, clears] = [REASONS, TAKE_DOWN].find((x) => Object.hasOwn(x, why))?.[why]() ?? [`the world refuses its next step (${why})`, null];
   return { why, waits, clears: clears ?? UNSAID };
 }
 
 /** The builds this Soul has joined whose node says why they wait now: their rows. `mine`: this Soul's ids (its Soul's, its body's). */
 const joinedBuild = (row, mine) => Boolean(row?.members?.some((m) => mine.includes(m.body) || mine.includes(m.soul)));
 
-/** `look`'s line for a build this Soul has joined, while it waits; null when it does not. */
-export function waitLine(rows, row, mine) {
-  if (!row?.wait || !joinedBuild(row, mine)) return null;
-  const w = waitWords(rows, row.wait, mine);
-  return `this build is waiting: ${w.waits}; ${w.clears} (${w.why})`;
+/** `look`'s line for a build this Soul has joined, while it waits; null when it does not. `word`: what the work is (`build`, `take-down`). */
+export function waitLine(rows, row, mine, word = 'build') {
+  if (!row?.wait || row.wait.name === PARTS_OUT || !joinedBuild(row, mine)) return null;
+  const w = waitWords(rows, row.wait, mine, word);
+  return `this ${word} is waiting: ${w.waits}; ${w.clears} (${w.why})`;
 }
 
-/** What says why the build `row` waits, as a note; `act`: there is something to try. */
-function waitNote(rows, row, mine, act) {
-  const w = waitWords(rows, row.wait, mine);
-  return { kind: 'build', what: 'waiting', activity: row.id, why: w.why, note: `the build is waiting: ${w.waits}; ${w.clears}`,
+/** What says why the build `row` waits, or that it is over, as a note; `act`: there is something to try. */
+function waitNote(rows, row, mine, act, word) {
+  if (row.wait.name === PARTS_OUT) return { kind: 'build', what: 'over', activity: row.id, note: `the ${word} is over: nothing is left that it may take out`, act: true };
+  const w = waitWords(rows, row.wait, mine, word);
+  return { kind: 'build', what: 'waiting', activity: row.id, why: w.why, ...(word === 'build' ? {} : { work: word }), note: `the ${word} is waiting: ${w.waits}; ${w.clears}`,
     ...(w.body ? { body: w.body, who: nameIn(rows, w.body, mine) } : {}), ...(w.thing ? { thing: w.thing } : {}), ...(w.loose ? { loose: true } : {}), ...(act ? { act: true } : {}) };
 }
 
@@ -81,7 +96,9 @@ function partOf(rows, id) {
  * wait where the world states what is in the way calls; one that ends with nobody called leaves no mark. `saved`: a former `kept()`.
  */
 export class BuildWaits {
-  constructor(saved = null) {
+  /** `word`: a row's work as a member calls it (`build`, `take-down`). */
+  constructor(saved = null, word = () => 'build') {
+    this.word = word;
     this.now = new Map(); // build → its wait: the causes said (cause → when), since when it is gone, its part
     this.told = Array.isArray(saved?.told) ? saved.told : []; // the calls: [{build, cause, part, at}]
   }
@@ -93,7 +110,7 @@ export class BuildWaits {
   notes(rows, mine, now) {
     const out = [];
     const gone = (w) => now - (w.gone ??= now) >= GONE_MS;
-    const end = (id, w) => { this.now.delete(id); if (w.said.size) out.push({ kind: 'build', what: 'going-on', activity: id, note: 'the build waits no more: its work goes on' }); };
+    const end = (id, w) => { this.now.delete(id); if (w.said.size && !w.over) out.push({ kind: 'build', what: 'going-on', activity: id, note: `the ${rows.has(id) ? this.word(rows.get(id)) : 'build'} waits no more: its work goes on` }); };
     for (const [id, w] of this.now) if (!rows.has(id) && gone(w)) this.now.delete(id);
     for (const row of rows.values()) {
       if (!row.members) continue;
@@ -104,10 +121,10 @@ export class BuildWaits {
       if (w && w.gone !== null && gone(w)) { end(row.id, w); w = undefined; }
       if (!w) w = { said: new Map(), gone: null, part: null };
       this.now.set(row.id, w);
-      Object.assign(w, { gone: null, part: partOf(rows, row.id) ?? w.part });
-      if (w.said.has(cause) || [...w.said.values()].filter((at) => now - at < 60_000).length >= SAID_A_MINUTE) continue;
+      Object.assign(w, { gone: null, part: partOf(rows, row.id) ?? w.part, over: row.wait.name === PARTS_OUT });
+      if (w.said.has(cause) || (!w.over && [...w.said.values()].filter((at) => now - at < 60_000).length >= SAID_A_MINUTE)) continue;
       w.said.set(cause, now);
-      out.push(waitNote(rows, row, mine, row.wait.tested !== undefined));
+      out.push(waitNote(rows, row, mine, row.wait.tested !== undefined, this.word(row)));
     }
     return out;
   }
@@ -116,16 +133,19 @@ export class BuildWaits {
   calls(rows, mine, now) {
     return [...this.now].flatMap(([id, w]) => {
       const row = rows.get(id);
-      if (row?.wait?.tested === undefined || !joinedBuild(row, mine)) return [];
-      return this.#quiet(id, causeOf(row.wait), partOf(rows, id) ?? w.part, now) ? [] : [buildLine(waitNote(rows, row, mine, true))];
+      const over = row?.wait?.name === PARTS_OUT;
+      if ((row?.wait?.tested === undefined && !over) || !joinedBuild(row, mine)) return [];
+      // its end is told once, at once, whatever else called before it
+      const quiet = over ? this.told.some((t) => t.build === id && t.over) : this.#quiet(id, causeOf(row.wait), partOf(rows, id) ?? w.part, now);
+      return quiet ? [] : [buildLine(waitNote(rows, row, mine, true, this.word(row)))];
     });
   }
 
   /** The `lines` a listener was given: those of waits have called, for the cause and the part of now. Whether there was one. */
   handed(lines, rows, now) {
-    const waits = lines.filter((l) => l.kind === 'member' && l.what === 'waiting' && this.now.has(l.activity) && rows.get(l.activity)?.wait);
+    const waits = lines.filter((l) => l.kind === 'member' && (l.what === 'waiting' || l.what === 'over') && this.now.has(l.activity) && rows.get(l.activity)?.wait);
     for (const { activity: id } of waits) {
-      this.told.push({ build: id, cause: causeOf(rows.get(id).wait), part: partOf(rows, id) ?? this.now.get(id).part, at: now });
+      this.told.push({ build: id, cause: causeOf(rows.get(id).wait), part: partOf(rows, id) ?? this.now.get(id).part, at: now, ...(rows.get(id).wait.name === PARTS_OUT ? { over: true } : {}) });
     }
     return waits.length > 0;
   }
@@ -136,9 +156,9 @@ export class BuildWaits {
       || (now - t.at < CALL_AGAIN_MS && t.cause === cause && (t.part === null || part === null || t.part === part))));
   }
 
-  /** What a restart needs: the calls of the last ten minutes, so that nothing is told twice. */
+  /** What a restart needs: the calls of the last ten minutes, and the ends told, so that nothing is told twice. */
   kept(now) {
-    this.told = this.told.filter((t) => now >= t.at && now - t.at < CALL_AGAIN_MS).slice(-64);
+    this.told = this.told.filter((t) => t.over || (now >= t.at && now - t.at < CALL_AGAIN_MS)).slice(-64);
     return { told: this.told };
   }
 }
@@ -149,7 +169,9 @@ export function buildLine(e) {
   return { ...rest, kind: 'member', untrusted: true, ...(act ? { try: tryOf(e) } : {}) };
 }
 function tryOf(e) {
+  if (e.what === 'over') return `you are free to go: \`leave ${e.activity}\``;
+  const work = e.work ?? 'build';
   if (e.who === 'you') return `\`leave ${e.activity}\`, walk out of the way, then \`join ${e.activity}\` again`;
-  if (e.body) return `ask ${e.who} to step aside: \`say --to ${e.body} "<words>"\`, or end the turn: you are still in the build`;
-  return `tell your owner what it waits for, or end the turn: you are still in the build (to go: \`leave ${e.activity}\`)`;
+  if (e.body) return `ask ${e.who} to step aside: \`say --to ${e.body} "<words>"\`, or end the turn: you are still in the ${work}`;
+  return `tell your owner what it waits for, or end the turn: you are still in the ${work} (to go: \`leave ${e.activity}\`)`;
 }

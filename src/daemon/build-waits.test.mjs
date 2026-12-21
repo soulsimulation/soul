@@ -15,7 +15,7 @@ import { removeDir } from '../../tools/lib/remove.mjs';
 import { decode, waitOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
-import { BuildWaits, waitLine, waitWords } from './build-waits.mjs';
+import { BuildWaits, PARTS_OUT, waitLine, waitWords } from './build-waits.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { lineOf, needsTurn } from './stream-lines.mjs';
 import { unchargedWhy } from '../wake/turns.mjs';
@@ -41,6 +41,33 @@ test('a body is named only where the world names one, and each wait says what wo
   assert.deepEqual(raw(words), { name: 'part.way-blocked' });
   assert.doesNotMatch(said(raw(words)), /Bo/);
   for (const none of [undefined, null, new Map(), 7]) assert.equal(waitOf(none), null);
+});
+
+test('soulsimulation#7793: a take-down says why it waits in its own words, and once that it is over', () => {
+  for (const name of ['member.part-kept', 'member.holder-missing', 'member.part-by-more', 'member.origin-missing', 'member.part-stands', 'member.lay-blocked', 'edit.would-bury', 'part.grip-out-of-reach', 'part.way-back-held']) {
+    assert.doesNotMatch(waitWords(rowsWith({ name }), { name }, mine).waits, /refuses its next step/, name);
+  }
+  const line = (wait) => waitLine(rowsWith(wait), rowsWith(wait).get(BUILD), mine, 'take-down');
+  assert.equal(line({ name: 'member.part-kept' }), 'this take-down is waiting: every part still in its place keeps another up; it goes on when more members are free to hold what stands (member.part-kept)');
+  assert.match(line(loose), /and the take-down goes on once it is/);
+  assert.equal(line({ name: PARTS_OUT }), null, 'its end is no wait');
+
+  const w = new BuildWaits(null, () => 'take-down'), t0 = 1_000_000, over = rowsWith({ name: PARTS_OUT });
+  const [wait] = w.notes(rowsWith(body), mine, t0);
+  assert.equal(wait.note, 'the take-down is waiting: Bo stands in the way; it goes on when Bo moves');
+  const first = w.calls(rowsWith(body), mine, t0);
+  assert.match(first[0].try, /you are still in the take-down$/);
+  w.handed(first, rowsWith(body), t0);
+  // it ends a moment later: said at once, though it has just called, and never again
+  assert.deepEqual(w.notes(over, mine, t0 + 1000).map((n) => [n.what, n.note]), [['over', 'the take-down is over: nothing is left that it may take out']]);
+  const [end] = w.calls(over, mine, t0 + 1000);
+  assert.deepEqual([end.what, end.try], ['over', `you are free to go: \`leave ${BUILD}\``]);
+  assert.equal(w.handed([end], over, t0 + 1000), true);
+  const later = t0 + 3_600_000;
+  assert.deepEqual([w.notes(over, mine, later), w.calls(over, mine, later)], [[], []]);
+  const again = new BuildWaits(w.kept(later), () => 'take-down'); // a restart
+  again.notes(over, mine, later);
+  assert.deepEqual(again.calls(over, mine, later), []);
 });
 
 test('events says a wait once for each reason, its end once, and nothing to a Soul that is not in the build', () => {

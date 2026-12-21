@@ -1638,6 +1638,17 @@ test('souls#8395: filled places end the work, while a member still has its own l
   assert.equal(worldRunNext(run.row, { kinds: runs('moves'), card }), WORLD_RUN_NEXT);
 });
 
+test('soulsimulation#7793: a take-down starts with every place filled: its members stay until the world says that nothing is left', () => {
+  const wk = runs('assembly');
+  for (const k of Object.keys(wk)) if (wk[k].state?.member_steps) wk[k] = { ...wk[k], state: { ...wk[k].state, member_parts: { n: 62, default: 'out' } } };
+  const ctx = { kinds: wk, entryOf: (r) => (r ? wk[r.entry ?? r.kind] : null) };
+  const rows = rowsOf([buildRow([member])]), run = worldRunIn(rows, mine, ctx), card = { id: bay, status: 'built', filled: '8 of 8 places filled' };
+  assert.equal(worldRunNext(run.row, { kinds: wk, card }), WORLD_RUN_NEXT);
+  assert.match(worldRunLine(rows, run, { mine, kinds: wk, card }), /8 of 8 places still filled.*hold `wait`/);
+  const over = { ...run, row: { ...run.row, wait: { name: 'member.parts-out' } } };
+  assert.equal(worldRunNext(over.row, { kinds: wk, card }), `it is over: nothing is left that it may take out, and you are still joined. To go, use \`leave ${crew}\``);
+});
+
 test('souls#6498: a leave is pending until its receipt: never said free before the world lets this Soul go', async () => {
   const plan = { ok: true, leave: crew, word: 'carry', send: { op: 'carry', do: 'leave', crew }, world_run: true };
   const pending = recorder((r) => (r.step === 'plan' ? plan : { ok: true, phase: 'running', stillRunning: true, sequence: 21 }));

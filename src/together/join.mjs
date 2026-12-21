@@ -25,6 +25,7 @@ import { activityWord, nameIn } from './members.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 import { mustWords, offersOf, useCommand } from '../check/offers.mjs';
 import { standThere } from '../cli/act-wait.mjs';
+import { PARTS_OUT } from '../daemon/build-waits.mjs';
 
 export { wantedNear } from './assembly.mjs';
 
@@ -121,13 +122,20 @@ export function worldRunIn(rows, mine, ctx) {
   return run ? { row, assembly: run.assembly } : null;
 }
 
-const memberSteps = (row, kinds) => kinds[plainKind(row.kind).replace(/_activity$/, '')]?.state?.member_steps?.default;
+const memberState = (row, kinds, name) => kinds[plainKind(row.kind).replace(/_activity$/, '')]?.state?.[name]?.default;
+const memberSteps = (row, kinds) => memberState(row, kinds, 'member_steps');
+/** soulsimulation/soulsimulation#7793: whether the activity `row` that the world runs takes its assembly apart, as its entry says (`member_parts: out`). */
+export const takesApart = (row, kinds) => memberState(row, kinds, 'member_parts') === 'out';
+/** What its members call the work of one the world runs: a take-down, else a build. */
+export const workWord = (row, kinds) => (takesApart(row, kinds) ? 'take-down' : 'build');
 
 /** A full assembly has no more places to fill. Membership still ends through the ordinary safe leave.
  * A moves activity can also be attached to a full assembly. Its steps do not depend on those places. */
 export function worldRunNext(row, { kinds, card, leaving = null }) {
   if (leaving !== null) return leavePending(leaving);
-  if (card?.id === row.parent && card?.status === 'built' && memberSteps(row, kinds) === 'assembly') {
+  // soulsimulation/soulsimulation#7793: a take-down starts with every place filled; the world says when nothing is left to take out
+  if (row.wait?.name === PARTS_OUT) return `it is over: nothing is left that it may take out, and you are still joined. To go, use \`leave ${row.id}\``;
+  if (card?.id === row.parent && card?.status === 'built' && memberSteps(row, kinds) === 'assembly' && !takesApart(row, kinds)) {
     return `all places are filled, and you are still joined. To go, use \`leave ${row.id}\``;
   }
   return WORLD_RUN_NEXT;
@@ -158,7 +166,7 @@ export function worldRunLine(rows, run, { mine, card = null, kinds = {}, filled 
   const names = row.members.map((m) => nameIn(rows, m.body, mine)), n = names.length;
   const step = worldRunNext(row, { kinds, card, leaving });
   const next = step === WORLD_RUN_NEXT ? `${step}; to go: \`leave ${row.id}\`` : step;
-  return `you are in ${what} (${row.id}, ${row.started ? 'started' : 'not started yet'}${filled ? `, ${filled}` : ''}), ${n} ${n === 1 ? 'member' : 'members'}: ${names.join(', ')}; ${next}`;
+  return `you are in ${what} (${row.id}, ${row.started ? 'started' : 'not started yet'}${filled ? `, ${takesApart(row, kinds) ? filled.replace(/ filled$/, ' still filled') : filled}` : ''}), ${n} ${n === 1 ? 'member' : 'members'}: ${names.join(', ')}; ${next}`;
 }
 
 /**
