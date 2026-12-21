@@ -117,7 +117,7 @@ async function invite(req, items, view) {
   if (to.code) return no(to.code, to.detail);
   const guest = view.rows.get(to.id)?.soul ?? null;
   if (!guest) return no('invite-names-a-soul', `${to.name} has no Soul in this copy; ${INVITE_USAGE}`);
-  const now = Date.now(), invites = (state.invites ??= emptyInvites()), bar = mayAsk(invites, item, guest, { me: ME, now, name: to.name, unattended: unattended() });
+  const now = Date.now(), invites = (state.invites ??= emptyInvites()), bar = mayAsk(invites, item, guest, { me: ME, now, name: to.name, unattended: unattended(), items });
   if (bar) {
     const again = bar.may_ask_at ? new Date(bar.may_ask_at).toISOString() : null;
     return no(bar.code, `${bar.detail}${again ? `. Next: ask again after ${again}, or leave it` : '. `calendar` names each answer'}`, again ? { may_ask_at: again } : {});

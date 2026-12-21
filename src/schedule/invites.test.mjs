@@ -49,6 +49,10 @@ test('the host is refused what would wake nobody, by name and with when it may a
   assert.equal(may(s, event(1), ANA, T + 9 * HOST_WAKE_MS).code, 'invite.already-asked');
   assert.deepEqual([may(s, event(2), ANA, T + HOUR).code, may(s, event(2), ANA, T + HOUR).may_ask_at], ['invite.asked-today', T + HOST_WAKE_MS + 300_000]);
   assert.equal(may(s, event(2), BO, T + HOUR), null, 'another Soul');
+  // the event it was asked to was moved or taken down since: a whisper with the new time is open to the host
+  const detail = (...items) => may(s, event(2), ANA, T + HOUR, { items: [event(2), ...items] }).detail;
+  assert.doesNotMatch(detail(event(1)), /whisper/, 'it still stands');
+  for (const items of [[], [event(1, { start: 5000 })], [event(1, by(BO))]]) assert.match(detail(...items), /an ordinary whisper to Ana with the new time is open to you$/);
   assert.equal(may(s, event(2), ANA, T + HOST_WAKE_MS + 300_000), null, 'when it said');
   take(s, noTo(event(1)), ANA, { items: [event(1)], me: HOST, now: T + 20 * HOUR });
   assert.deepEqual([may(s, event(2), ANA, T + 30 * HOUR).code, may(s, event(2), ANA, T + 30 * HOUR).may_ask_at], ['invite.said-no', T + 44 * HOUR + 300_000]);
