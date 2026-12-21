@@ -39,5 +39,5 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - name: Every test, those that start the kit's world programs among them
-        run: node tools/test.mjs src/schedule/invites.world.test.mjs
+        run: node tools/test.mjs served/speech.test.mjs src/daemon/follow.test.mjs src/together/follow.test.mjs src/daemon/heard.test.mjs src/sync/heard.test.mjs src/wake/turn.world.test.mjs src/together/turn-passed.world.test.mjs src/schedule/invites.world.test.mjs
 
