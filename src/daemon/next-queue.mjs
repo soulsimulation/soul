@@ -27,7 +27,7 @@ export const HAND_AGAIN_MS = 600_000, HANDS_MOST = 3, MOST = 50;
 export const GATHERING_WAKE_MS = 3000;
 /** The order a delivery is handed in: the owner first, then people, then events; words said where this Soul is
  *  gathered last. */
-const ORDER = ['mail', 'act-end', 'member', 'invite', 'called', 'heard'];
+const ORDER = ['mail', 'act-end', 'member', 'creator', 'invite', 'called', 'heard'];
 /** souls#8006: a line said in a gathering this Soul is in (`heard` with its `try`); #8306: and the end of one whose time
  *  is up (`over`), which waits as long for the world to let this Soul out. */
 export const waitsAWhile = (l) => l.kind === 'heard' || l.over === true;
@@ -45,9 +45,11 @@ export class NextQueue {
    *  Soul is in ended, souls#7209). A message already here (any state) is not added again: the world gives open
    *  messages again at each sign-in. Returns whether it was added. */
   add(line, now = Date.now()) {
-    if (!ORDER.includes(line?.kind) || ((line.kind === 'member' || line.kind === 'heard') && line.try === undefined)) return false;
+    if (!ORDER.includes(line?.kind) || ((line.kind === 'member' || line.kind === 'heard' || line.kind === 'creator') && line.try === undefined)) return false;
     const id = line.kind === 'mail' ? line.id : `${line.kind}-${++this.n}`;
     if (this.items.some((i) => i.id === id)) return false;
+    // soulsimulation#8823: one creator line waits at most; a newer one takes its place (a creator's edits cost one turn).
+    if (line.kind === 'creator') this.items = this.items.filter((i) => !(i.kind === 'creator' && i.state === 'waiting'));
     const { n: _n, replay: _r, ...rest } = line;
     this.items.push({ id, kind: line.kind, line: rest, state: 'waiting', at: now, hands: 0 });
     while (this.items.length > MOST) {
