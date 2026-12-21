@@ -226,7 +226,7 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, workWord, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -565,7 +565,7 @@ function waitCalls() {
   return buildWaits.calls(rows, mineIn(rows), Date.now());
 }
 /** #8743: a listener was given `lines`: the waits among them have called. */
-function waitsHanded(lines) { if (buildWaits.handed(lines, rowsOf(copy), Date.now())) keepWaits(); }
+function waitsHanded(lines) { const rows = rowsOf(copy); if (buildWaits.handed(lines, rows, Date.now(), mineIn(rows))) keepWaits(); }
 /** #5921: the lines of the events after `since` that a stream of `kinds` prints, each with its event number; with
  *  `turns` (souls#7174: a default stream) only those that need a turn. */
 function streamLines(since, kinds, turns = false) {
@@ -2017,7 +2017,7 @@ function turnsSeen() {
   if (waitCalls().length) for (const w of wakers.splice(0)) w(); // also one that time alone lets call: this runs at each compare with the world, every 5 s
 }
 /** #8743: the waits of the builds this Soul is in; what they called for, and when, is kept over a restart. */
-const buildWaits = new BuildWaits(state.waits);
+const buildWaits = new BuildWaits(state.waits, (row) => workWord(row, heldKinds()));
 function keepWaits() {
   const kept = buildWaits.kept(Date.now());
   if (JSON.stringify(kept) !== JSON.stringify(state.waits ?? { told: [] })) { state.waits = kept; save(); }
@@ -2301,7 +2301,7 @@ function doingOf(rows) {
   const leave = runLeaving(run.row);
   const rest = new Map([...rows].filter(([id, r]) => id !== run.row.id && (r.memberActivity ?? activityParents.get(id)) !== run.row.id));
   const lines = doingLines(rest, mine);
-  const waiting = leave?.done ? null : waitLine(rows, run.row, mine); // #8743: why it waits, while it does
+  const waiting = leave?.done ? null : waitLine(rows, run.row, mine, workWord(run.row, kinds)); // #8743: why it waits, while it does
   if (!leave?.done) lines.unshift(worldRunLine(rows, run, { mine, card, kinds, leaving: leave?.sequence ?? null }), ...(waiting ? [waiting] : []));
   return lines;
 }
@@ -2905,7 +2905,7 @@ async function answer(req, conn = null) {
       const mine = mineIn(rows), joined = run?.members.some((m) => mine.includes(m.body) || mine.includes(m.soul));
       const leave = joined && runLeaving(run);
       const build = run ? { activity: run.id, started: Boolean(run.started), members: run.members.map((m) => ({ name: nameIn(rows, m.body, mine), body: m.body, role: m.role })),
-        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine) ? { waiting: waitLine(rows, run, mine) } : {}) }) } : null;
+        ...(!joined ? { join: `join ${run.id}` } : leave?.done ? {} : { next: worldRunNext(run, { kinds, card, leaving: leave?.sequence ?? null }), ...(waitLine(rows, run, mine, workWord(run, kinds)) ? { waiting: waitLine(rows, run, mine, workWord(run, kinds)) } : {}) }) } : null;
       return closing(card ? { ok: true, ...card, ...(build ? { build } : {}), ...(fill.length ? { can_fill: fill } : {}) } : { ok: false, code: 'look.not-an-assembly', detail: `${req.this} is no assembly this Soul's copy holds: \`look\` names those near` }, null, { age });
     } const lookExtra = req.away ? awayControl.brief(req.away) : inboxNews(), lookRecovered = recoveredOnce('look');
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;

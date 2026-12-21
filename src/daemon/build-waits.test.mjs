@@ -15,7 +15,7 @@ import { removeDir } from '../../tools/lib/remove.mjs';
 import { decode, waitOf } from '../brief/copy.mjs';
 import { encode } from '../history/day.mjs';
 import { atSocket, runtimeOf } from '../home/home.mjs';
-import { BuildWaits, waitLine, waitWords } from './build-waits.mjs';
+import { BuildWaits, PARTS_OUT, waitLine, waitWords } from './build-waits.mjs';
 import { DEFAULT_PKG, request } from './client.mjs';
 import { lineOf, needsTurn } from './stream-lines.mjs';
 import { unchargedWhy } from '../wake/turns.mjs';
@@ -35,12 +35,63 @@ test('a body is named only where the world names one, and each wait says what wo
   assert.equal(said({ name: 'part.way-blocked', tested: 'at-rest' }), 'the ground or something at rest is in the way; the world does not say what would clear it');
   assert.equal(said({ name: 'part.way-blocked' }), 'its part has no clear way; the world does not say what would clear it');
   assert.match(said(bare), /^no loose part .*; it goes on when one is put down/);
+  // soulsimulation#9185: the world tries such a place again by itself: nobody leaves and joins again for it
+  assert.equal(said({ name: 'member.place-unreachable' }), 'a member could not reach their working place; the world tries it again by itself once the way there is clear; a thing that stands there has to be moved');
   assert.equal(said({ name: 'mars:new-reason' }), 'the world refuses its next step (mars:new-reason); the world does not say what would clear it');
   // the world's words name the carrier who moves: they are not read, so no name comes from them
   const raw = (pairs) => waitOf(new Map(pairs)), words = [[2, Buffer.from('part.way-blocked')], [3, Buffer.from(`${BO} needs room to pass`)]];
   assert.deepEqual(raw(words), { name: 'part.way-blocked' });
   assert.doesNotMatch(said(raw(words)), /Bo/);
   for (const none of [undefined, null, new Map(), 7]) assert.equal(waitOf(none), null);
+});
+
+test('soulsimulation#7793: every member hears why the work waits, also when the world writes it on one crew of it', () => {
+  // Bo and another carry; this Soul holds a frame in a crew of its own
+  const CREW = id(7), HOLD = id(8), both = [{ body: ME, soul: MY_SOUL }, { body: BO, soul: BO_SOUL }];
+  const at = (wait) => { const m = rowsWith(null, both); for (const [k, members, w] of [[CREW, [both[1]], wait], [HOLD, [both[0]], undefined]]) m.set(k, { id: k, kind: 'mars:carry_activity', members: members, memberActivity: BUILD, ...(w ? { wait: w } : {}) }); return m; };
+  const rows = at(bare), w = new BuildWaits(null, (row) => (row.id === BUILD ? 'take-down' : 'a crew'));
+  assert.deepEqual(w.notes(rows, mine, 0).map((n) => [n.activity, n.why, n.note.slice(0, 24)]), [[BUILD, 'member.part-missing', 'the take-down is waiting']]);
+  assert.match(waitLine(rows, rows.get(BUILD), mine, 'take-down'), /^this take-down is waiting: no loose part/);
+  assert.equal(waitLine(at(null), rows.get(BUILD), mine), null);
+  const others = at(bare); others.set(BUILD, { ...others.get(BUILD), members: [both[1]] });
+  assert.deepEqual([new BuildWaits().notes(others, mine, 0), waitLine(others, others.get(BUILD), mine)], [[], null], 'work of others');
+  // one whose cause the world states calls, and the way out it names is the work's, never the crew's
+  const mineWait = at({ ...body, body: ME }); w.notes(mineWait, mine, 1);
+  const called = w.calls(mineWait, mine, 1);
+  assert.deepEqual(called.map((l) => [l.activity, l.try.includes(`leave ${BUILD}`)]), [[BUILD, true]]);
+  assert.equal(w.handed(called, mineWait, 1, mine), true);
+  assert.deepEqual(w.calls(mineWait, mine, 2), []);
+});
+
+test('soulsimulation#7793: a take-down says why it waits in its own words, and once that it is over', () => {
+  for (const name of ['member.part-kept', 'member.holder-missing', 'member.part-by-more', 'member.origin-missing', 'member.part-stands', 'member.lay-blocked', 'edit.would-bury', 'part.grip-out-of-reach', 'part.way-back-held']) {
+    assert.doesNotMatch(waitWords(rowsWith({ name }), { name }, mine).waits, /refuses its next step/, name);
+  }
+  const line = (wait) => waitLine(rowsWith(wait), rowsWith(wait).get(BUILD), mine, 'take-down');
+  assert.equal(line({ name: 'member.part-kept' }), 'this take-down is waiting: every part still in its place keeps another up; the world does not say what would clear it (member.part-kept)');
+  // the names that come in the ordinary course ask nobody for more Souls, nor to clear a ground where somebody only stands
+  assert.match(line({ name: 'member.part-assigned' }), /another crew of its members already has its next part; it goes on when that crew is done with it/);
+  assert.match(line({ name: 'member.holder-missing' }), /do not all have hold of it yet; it goes on when they do/);
+  assert.match(line({ name: 'edit.would-bury' }), /somebody stands where its part would be put down; it goes on when they step away/);
+  assert.match(line(loose), /and the take-down goes on once it is/);
+  assert.equal(line({ name: PARTS_OUT }), null, 'its end is no wait');
+
+  const w = new BuildWaits(null, () => 'take-down'), t0 = 1_000_000, over = rowsWith({ name: PARTS_OUT });
+  const [wait] = w.notes(rowsWith(body), mine, t0);
+  assert.equal(wait.note, 'the take-down is waiting: Bo stands in the way; it goes on when Bo moves');
+  const first = w.calls(rowsWith(body), mine, t0);
+  assert.match(first[0].try, /you are still in the take-down$/);
+  w.handed(first, rowsWith(body), t0);
+  // it ends a moment later: said at once, though it has just called, and never again
+  assert.deepEqual(w.notes(over, mine, t0 + 1000).map((n) => [n.what, n.note]), [['over', 'the take-down is over: nothing is left that it may take out']]);
+  const [end] = w.calls(over, mine, t0 + 1000);
+  assert.deepEqual([end.what, end.try], ['over', `you are free to go: \`leave ${BUILD}\``]);
+  assert.equal(w.handed([end], over, t0 + 1000), true);
+  const later = t0 + 3_600_000;
+  assert.deepEqual([w.notes(over, mine, later), w.calls(over, mine, later)], [[], []]);
+  const again = new BuildWaits(w.kept(later), () => 'take-down'); // a restart
+  again.notes(over, mine, later);
+  assert.deepEqual(again.calls(over, mine, later), []);
 });
 
 test('events says a wait once for each reason, its end once, and nothing to a Soul that is not in the build', () => {

@@ -1223,7 +1223,8 @@ export function workLines({ crews, rows, mine, offers, nameOf, metres, needs, ne
     const load = c.holds?.[0], want = load ? needs(load.id) : null, short = want === null || members.length < want;
     const hands = want ? `, ${members.length} of ${want} hands${short ? `: ${want - members.length} more wanted` : ''}` : '';
     const at = load ? `holds ${load.name}` : nearest(c.id) ? `by ${nearest(c.id)}` : 'here';
-    const ask = short && lead ? `; to help, ask ${nameOf(lead.body)}: say --to ${nameOf(lead.body)} "I can help"` : '';
+    // a crew the world formed for work that Souls join (a holder's, a carrier's) is filled by the world: nobody is asked for a place in it
+    const ask = short && lead && !rows.get(c.id)?.memberActivity ? `; to help, ask ${nameOf(lead.body)}: say --to ${nameOf(lead.body)} "I can help"` : '';
     out.push(`a carry crew (${c.id}, ${metresText(m)}) ${at}: ${members.map((x) => nameOf(x.body)).join(', ') || 'nobody yet'}${hands}${ask}`);
   }
   return out;

@@ -26,6 +26,7 @@ import { LINE_FLAG, nth } from './line.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 import { mustWords, offersOf, useCommand } from '../check/offers.mjs';
 import { standThere } from '../cli/act-wait.mjs';
+import { PARTS_OUT } from '../daemon/build-waits.mjs';
 import { moveForm } from '../daemon/moves.mjs';
 
 export { wantedNear } from './assembly.mjs';
@@ -123,13 +124,20 @@ export function worldRunIn(rows, mine, ctx) {
   return run ? { row, assembly: run.assembly } : null;
 }
 
-const memberSteps = (row, kinds) => kinds[plainKind(row.kind).replace(/_activity$/, '')]?.state?.member_steps?.default;
+const memberState = (row, kinds, name) => kinds[plainKind(row.kind).replace(/_activity$/, '')]?.state?.[name]?.default;
+const memberSteps = (row, kinds) => memberState(row, kinds, 'member_steps');
+/** soulsimulation/soulsimulation#7793: whether the activity `row` that the world runs takes its assembly apart, as its entry says (`member_parts: out`). */
+export const takesApart = (row, kinds) => memberState(row, kinds, 'member_parts') === 'out';
+/** What its members call the work of one the world runs: a take-down, else a build. */
+export const workWord = (row, kinds) => (takesApart(row, kinds) ? 'take-down' : 'build');
 
 /** A full assembly has no more places to fill. Membership still ends through the ordinary safe leave.
  * A moves activity can also be attached to a full assembly. Its steps do not depend on those places. */
 export function worldRunNext(row, { kinds, card, leaving = null }) {
   if (leaving !== null) return leavePending(leaving);
-  if (card?.id === row.parent && card?.status === 'built' && memberSteps(row, kinds) === 'assembly') {
+  // soulsimulation/soulsimulation#7793: a take-down starts with every place filled; the world says when nothing is left to take out
+  if (row.wait?.name === PARTS_OUT) return `it is over: nothing is left that it may take out, and you are still joined. To go, use \`leave ${row.id}\``;
+  if (card?.id === row.parent && card?.status === 'built' && memberSteps(row, kinds) === 'assembly' && !takesApart(row, kinds)) {
     return `all places are filled, and you are still joined. To go, use \`leave ${row.id}\``;
   }
   return WORLD_RUN_NEXT;
@@ -139,13 +147,17 @@ export function worldRunNext(row, { kinds, card, leaving = null }) {
  *  a member go at its next safe point, and until then it is in it. */
 export const leavePending = (sequence) => `leave asked; you are in it until the world lets you go at its next safe point: hold \`wait\`${sequence !== undefined ? `, or \`receipt ${sequence} --wait\`` : ''}`;
 
+/** soulsimulation/soulsimulation#7793: a leave that ran out of time: a member that holds a part is let go once the part rests. Nothing for any other refusal. */
+const leaveLate = (reason, id) => (reason === 'act.timed-out' ? { next: `you are still in it: the world found no safe point to let you go in time (you may be holding a part up). Ask again: \`leave ${id}\`` } : {});
+
 /** souls#6498: a leave of an activity the world runs, from its receipt as this daemon holds it: `pending` until its
  *  final answer (none yet, or `accepted`), `done` with its receipt, else `refused` (its refusal says why).
  *  → {leave, next?} */
 export function leaveStatus(receipt) {
   const last = receipt?.answers?.at(-1)?.answer;
   if (last === undefined || last === 'accepted') return { leave: 'pending', next: leavePending(receipt?.sequence) };
-  return last === 'receipt' ? { leave: 'done', next: 'you are free: `look`' } : { leave: 'refused' };
+  if (last === 'receipt') return { leave: 'done', next: 'you are free: `look`' };
+  return { leave: 'refused', ...leaveLate(receipt.answers.at(-1).reason, receipt.target) };
 }
 
 /**
@@ -160,7 +172,7 @@ export function worldRunLine(rows, run, { mine, card = null, kinds = {}, filled 
   const names = row.members.map((m) => nameIn(rows, m.body, mine)), n = names.length;
   const step = worldRunNext(row, { kinds, card, leaving });
   const next = step === WORLD_RUN_NEXT ? `${step}; to go: \`leave ${row.id}\`` : step;
-  return `you are in ${what} (${row.id}, ${row.started ? 'started' : 'not started yet'}${filled ? `, ${filled}` : ''}), ${n} ${n === 1 ? 'member' : 'members'}: ${names.join(', ')}; ${next}`;
+  return `you are in ${what} (${row.id}, ${row.started ? 'started' : 'not started yet'}${filled ? `, ${takesApart(row, kinds) ? filled.replace(/ filled$/, ' still filled') : filled}` : ''}), ${n} ${n === 1 ? 'member' : 'members'}: ${names.join(', ')}; ${next}`;
 }
 
 /**
@@ -1695,7 +1707,7 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
     // is pending: this Soul is in it until its receipt, and is never told it is free before then
     if (done?.ok === true && done.stillRunning) return { ...done, ok: true, left: false, pending: true, word: plan.word, next: leavePending(done.sequence) };
     return done?.ok === true ? { ok: true, left: plan.leave, word: plan.word, next: 'you are free: `look`' }
-      : { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.leave}) is as it was` };
+      : { ...done, ok: false, left: false, note: `not left: the ${plan.word} (${plan.leave}) is as it was`, ...(plan.world_run ? leaveLate(done?.code, plan.leave) : {}) };
   }
   for (let tries = 0; ; tries++) {
     if (plan?.ok !== true) return plan;
