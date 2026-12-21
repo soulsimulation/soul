@@ -90,11 +90,73 @@ export function memberNotes(entry, mine) {
  */
 export function turnsHeld(rows, { mine, entryOf }) {
   const out = new Set();
+  for (const r of rows.values()) if (floorHolders(r, entryOf(r))?.some((id) => mine.includes(id))) out.add(r.id);
+  return out;
+}
+
+/** The ids that hold a thing's turn (its entry's `roles.now.floor` link); null for a thing with none. */
+function floorHolders(r, e) {
+  const floor = e?.roles?.now?.floor, ns = nsOf(e);
+  return r.linked && typeof floor === 'string' && ns ? r.linked[`${ns}:${floor}`] ?? [] : null;
+}
+const nsOf = (e) => String(e?.kind ?? '').split(':')[0];
+
+/** Whether a form of an entry gives or ends its turn: an effect on the link `roles.now.floor` names. */
+export function passesFloor(e, form) {
+  const floor = e?.roles?.now?.floor;
+  return typeof floor === 'string' && (e.forms?.[form]?.effects ?? []).some((x) => x.link === floor);
+}
+
+/** The roles of an entry whose holders can hold its turn, by its forms: the role a form is for when it links its actor
+ *  to the turn (a speaker takes the floor), and the role a turn goes `to` the next of (a player, after a card). */
+export function canHoldFloor(e) {
+  const floor = e?.roles?.now?.floor, out = new Set();
+  for (const f of Object.values(e?.forms ?? {})) for (const x of f.effects ?? []) {
+    if (x.link !== floor) continue;
+    if (x.change === 'link' && x.from === 'actor') out.add(f.who?.link);
+    out.add(x.to?.next);
+  }
+  return new Set([...out].filter((k) => k !== undefined && k !== 'now' && e.roles?.[k]));
+}
+
+/**
+ * soulsimulation#9141: whose turn it is at each thing with a turn (`roles.now.floor`) where this Soul holds a role:
+ * id → `{holder, members, can}`, the holder's id (null: nobody's), the ids that hold a role there and whether this Soul's
+ * role can hold the turn (`canHoldFloor`). A turn that is itself a role (a talk's speaker, a band's leader) passes by a
+ * join or a leave of that role, which `leadNotes` tells: left out.
+ */
+export function floorsOf(rows, { mine, entryOf }) {
+  const out = new Map();
   for (const r of rows.values()) {
-    if (!r.linked) continue;
-    const e = entryOf(r), floor = e?.roles?.now?.floor, ns = String(e?.kind ?? '').split(':')[0];
-    if (typeof floor !== 'string' || !ns) continue;
-    if ((r.linked[`${ns}:${floor}`] ?? []).some((id) => mine.includes(id))) out.add(r.id);
+    const e = entryOf(r), held = floorHolders(r, e);
+    if (!held || e.roles[e.roles.now.floor]) continue;
+    const of = (k) => r.linked[`${nsOf(e)}:${k}`] ?? [], members = new Set(Object.keys(e.roles).filter((k) => k !== 'now').flatMap(of));
+    if (mine.some((id) => members.has(id))) out.set(r.id, { holder: held[0] ?? null, members, can: [...canHoldFloor(e)].some((k) => of(k).some((id) => mine.includes(id))) });
+  }
+  return out;
+}
+
+/**
+ * soulsimulation#9141: one note for each thing whose turn passed between two readings (`floorsOf`) while this Soul was a
+ * member and still is: who had it (`had`), who has it (`has`) and `why`, only as far as the links show it: `left` (the
+ * one who had it holds no role there now) or `ended` (its turn is over: played, given up or taken from it, and maybe
+ * another's turn came and went between); a turn that begins has no `had`. Its new holder is told by `turnNotes` instead.
+ * `wakes`: whether it ends a `wait` (a wake costs an owner tokens): for a member who can hold this turn, unless its own
+ * act passed it (`own(id)`, asked once for each pass, this Soul's new turn included). It wakes no listener: no `try`.
+ * → [{note, wakes}]
+ */
+export function floorNotes(rows, before, now, mine, own = () => false) {
+  const out = [];
+  for (const [id, { holder, members, can }] of now) {
+    const was = before.get(id);
+    if (!was || was.holder === holder) continue;
+    const mineDidIt = own(id);
+    if (mine.includes(holder)) continue;
+    const had = was.holder === null ? null : nameIn(rows, was.holder, mine), has = holder === null ? null : nameIn(rows, holder, mine);
+    const why = had === null ? null : was.members.has(was.holder) && !members.has(was.holder) ? 'left' : 'ended';
+    const how = why === 'left' ? `${had} left; ` : why ? `${had === 'you' ? 'your' : `${had}'s`} turn ended; ` : '';
+    out.push({ wakes: can && !mineDidIt, note: { kind: 'turn', what: 'turn-passed', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}),
+      ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why } : {}), note: `turn: ${how}${has ? `${has}'s turn` : "nobody's turn now"}` } });
   }
   return out;
 }
