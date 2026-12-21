@@ -243,6 +243,7 @@ import { makeAppender } from './appender.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
@@ -900,7 +901,7 @@ async function upload(req) {
   u.pathname = `${base}/v2/creator-upload`;
   u.search = ''; u.hash = '';
   try {
-    const r = await fetch(u, { method: 'POST', headers: { authorization: `Bearer ${seat.token}`, 'content-type': 'application/octet-stream' }, body, signal: AbortSignal.timeout(30_000) });
+    const r = await fetchFresh(u, { method: 'POST', headers: { authorization: `Bearer ${seat.token}`, 'content-type': 'application/octet-stream' }, body, signal: AbortSignal.timeout(30_000) });
     let a = {};
     try { a = await r.json(); } catch { /* not JSON */ }
     if (r.status !== 200) return { ok: false, code: a.refused ?? `upload.http-${r.status}`, ...(a.detail ? { detail: a.detail } : {}) };
@@ -923,7 +924,7 @@ async function uploads(req) {
   u.pathname = `${u.pathname.replace(/\/v2\/ws$/, '')}/v2/uploads${remove ? `/${remove}` : ''}`;
   u.search = ''; u.hash = '';
   try {
-    const r = await fetch(u, { method: remove ? 'DELETE' : 'GET', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
+    const r = await fetchFresh(u, { method: remove ? 'DELETE' : 'GET', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
     let a = {};
     try { a = await r.json(); } catch { /* not JSON */ }
     if (r.status !== 200) { const { refused, ...rest } = a; return { ok: false, code: refused ?? `upload.http-${r.status}`, ...rest }; }
@@ -943,7 +944,7 @@ async function sendBulk(bytes, sequence) {
   u.pathname = u.pathname.replace(/\/v2\/ws$/, '') + '/v2/creator-edit';
   u.search = ''; u.hash = '';
   try {
-    const r = await fetch(u, { method: 'POST', headers: { authorization: `Bearer ${seat.token}`, 'content-type': 'application/cbor' }, body: bytes, signal: AbortSignal.timeout(EDIT_WITHIN) });
+    const r = await fetchFresh(u, { method: 'POST', headers: { authorization: `Bearer ${seat.token}`, 'content-type': 'application/cbor' }, body: bytes, signal: AbortSignal.timeout(EDIT_WITHIN) });
     if (r.status === 202) return null;
     let code = `edit.bulk-${r.status}`;
     try { code = (await r.json()).refused ?? code; } catch { /* not JSON */ }

@@ -19,6 +19,7 @@ import { activityTry, againTry, amountTry, crewTry, goneTry, handsAt, handTry, h
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the version its answers are at (at).
@@ -275,7 +276,7 @@ export async function historyAnswer(req) {
     : (by === 'soul' ? named?.soul ?? named?.id : named?.id) ?? [...names].find(([, n]) => n.toLowerCase() === low)?.[0];
   if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
   const num = (v) => (v == null ? undefined : Number(v));
-  const get = async (key) => { const r = await fetch(new URL(key, base)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
+  const get = async (key) => { const r = await fetchFresh(new URL(key, base)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
   const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME, kept: keptEdits });
   return { ...a, at: daemon.at };
 }
