@@ -114,7 +114,7 @@ function gathering(kind, title, x, z) {
 }
 
 test('soulsimulation#9254: a guest who takes a seat at a lecture is told its part at the party ended, and the command that takes it again', async () => {
-  const party = gathering('eden:party', 'Party table', 8, 5), lecture = gathering('eden:lecture', 'Evening talk', 8, 16);
+  const party = gathering('eden:party', 'Party table', 8, 5), lecture = gathering('eden:hall_lecture', 'Evening talk', 8, 16);
   await waitFor(() => { const l = (cli(SOULS, a.home, ['look']).to_join ?? []).map(String); return l.some((x) => x.includes(party)) && l.some((x) => x.includes(lecture)); });
   const first = cli(SOULS, a.home, ['join', party, 'guest']);
   assert.equal(first.role, 'guest', JSON.stringify(first).slice(0, 600));
