@@ -336,6 +336,23 @@ test('#8450: interest said on a programme wakes the Soul of an away owner at its
   assert.equal(woke[0].kind, 'wake');
 });
 
+test('soulsimulation#9249: whatson and look say how long the walk takes to an event 20 m and one 120 m away, both in time', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind));
+  if (!cli(SOULS, soulHome, ['status']).body) { assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true); await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000); }
+  assert.equal(cli(SOULS, soulHome, ['act', 'walk:0,-20', '--wait']).ok, true);
+  const start = (await request(daemons[0].socket, { op: 'status' })).worldUs + 600_000_000, want = { 'Near band': ['0,0,-40', 20, 20], 'Far band': ['0,0,-140', 120, 100] };
+  for (const [title, [at]] of Object.entries(want)) {
+    const placed = cli(GOD, godHome, ['place', 'eden:band', '--in', ground.id, '--at', at, '--title', title]);
+    assert.equal(placed.ok, true, JSON.stringify(placed));
+    const stand = await waitFor(() => cli(GOD, godHome, ['describe']).nodes.find((x) => x.name === title)?.id);
+    assert.equal(cli(GOD, godHome, ['event', stand, `${title} plays`, '--when', `${start}us`, '--for', '5']).ok, true);
+    const row = await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.title === `${title} plays`), 20_000);
+    assert.deepEqual([row.metres, row.walkSeconds], want[title].slice(1), JSON.stringify(row));
+    const seen = await waitFor(() => cli(SOULS, soulHome, ['look']).events_soon?.find((r) => r.title === `${title} plays`), 20_000);
+    assert.deepEqual([seen.m, seen.walk_s], want[title].slice(1), JSON.stringify(seen));
+  }
+});
+
 test('soulsimulation#9215: a Soul walking to its place as the event begins is told so, with no join; then its first move with its arguments', async () => {
   const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind)), socket = daemons[0].socket;
   assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
@@ -348,7 +365,7 @@ test('soulsimulation#9215: a Soul walking to its place as the event begins is to
   const start = (await request(socket, { op: 'status' })).worldUs + 26_000_000;
   assert.equal(cli(GOD, godHome, ['event', stand, 'The band plays', '--when', `${start}us`, '--for', '5']).ok, true);
   const row = await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.title === 'The band plays'), 20_000);
-  assert.deepEqual([row.metres, row.walkMinutes], [40, 1], `further off than the time left: ${JSON.stringify(row)}`);
+  assert.deepEqual([row.metres, row.walkSeconds], [40, 40], `the walk there is said: ${JSON.stringify(row)}`);
   // (`next` is the join of the first event on, another test's here; its words are calendar.test.mjs's)
 
   const read = (since, seconds) => request(socket, { op: 'stream', stream: 'w-9215', kinds: STREAM_ALL, seconds, ...(since !== undefined ? { since } : {}) }, seconds * 1000 + 10_000);

@@ -185,7 +185,7 @@ import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
-import { GATHERING_WAKE_MS, NextQueue, cutToFit, outOfReach, turnOver } from './next-queue.mjs';
+import { GATHERING_WAKE_MS, NextQueue, cutToFit, moveOver, outOfReach, turnOver } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
@@ -1905,6 +1905,12 @@ function turnsSeen() {
   // (the calendar is read only where a move is open, so a copy with none costs nothing more)
   const open = movesHeld(rows, { mine, entryOf }), soon = open.size ? calendarSoon(rows, kinds) : new Map();
   const moves = soon.size ? new Map([...open].filter(([id]) => !soon.has(id))) : open;
+  // soulsimulation#9249: a move said and not read yet is said no more once it is done; one still open that the same line
+  // was about is said again, by itself
+  const over = moveOver(moves), gone = [...nextQueue.items.filter((i) => i.state === 'waiting' && over(i.line)).map((i) => i.line.activity), ...events.filter(over).map((e) => e.thing)];
+  if (nextQueue.drop(over)) saveNext();
+  for (let i = events.length - 1; i >= 0; i--) if (over(events[i])) events.splice(i, 1);
+  for (const id of gone) myMoves.delete(id);
   for (const n of moveNotes(rows, myMoves, moves, entryOf)) note(n);
   myMoves = moves;
   movesAtStart(soon);

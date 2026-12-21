@@ -327,8 +327,8 @@ export function nextOf(out) {
   const there = rows.find((x) => x.joined && x.phase === 'on');
   if (there) return `look   (you are at ${there.place} already; to go: leave ${there.placeId})`;
   const now = rows.find((r) => r.phase === 'on' && r.join);
-  const far = (r) => (r.walkMinutes ? `; ${walkText(r)}` : '');
-  if (now) return now.roles?.length || now.walkMinutes ? `${now.join}   (it is on now${far(now)}${now.roles?.length ? `; ${rolesText(now)}` : ''})` : now.join;
+  const far = (r) => (r.walkSeconds ? `; ${walkText(r)}` : '');
+  if (now) return now.roles?.length || now.walkSeconds ? `${now.join}   (it is on now${far(now)}${now.roles?.length ? `; ${rolesText(now)}` : ''})` : now.join;
   const soon = rows.filter((x) => x.phase === 'soon').sort((a, b) => a.startsInMinutes - b.startsInMinutes);
   const r = soon.find((x) => x.join ?? x.joinAtStart), held = rows.find((x) => x.joined);
   if (held && !r) return `look   (you are at ${held.place} already; to go: leave ${held.placeId})`;
@@ -356,30 +356,31 @@ export function rolesText(r) {
  *  (interest is said on the programme). */
 function programmeRows(p) {
   const out = [], keep = (x) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined));
-  if (p.now) out.push(keep({ phase: 'on', place: p.now.place, placeId: p.now.placeId, join: p.now.join, joined: p.now.joined, roles: p.now.roles, metres: p.now.metres, walkMinutes: p.now.walkMinutes }));
+  if (p.now) out.push(keep({ phase: 'on', place: p.now.place, placeId: p.now.placeId, join: p.now.join, joined: p.now.joined, roles: p.now.roles, metres: p.now.metres, walkSeconds: p.now.walkSeconds }));
   if (p.next) out.push(keep({ phase: 'soon', id: p.programme, place: p.next.place, placeId: p.next.placeId, startsInMinutes: p.next.startsInMinutes, at: p.next.at,
-    join: p.next.join, joinAtStart: p.next.joinAtStart, joined: p.next.joined, roles: p.next.roles, metres: p.next.metres, walkMinutes: p.next.walkMinutes, youAreComing: p.youAreComing }));
+    join: p.next.join, joinAtStart: p.next.joinAtStart, joined: p.next.joined, roles: p.next.roles, metres: p.next.metres, walkSeconds: p.next.walkSeconds, youAreComing: p.youAreComing }));
   return out;
 }
 
-/** soulsimulation#9215: a body's walk along a straight line, metres a second: slow, as a real way bends round what stands
- *  in it, so a walk is not said to be shorter than it is. */
+/** A body's walk along a straight line, metres a second: the world walks 1.4 along its route (`expected_by`, once a walk
+ *  is under way), and a route bends round what stands in it, so a walk is not said to be shorter than it is. */
 const WALK_MPS = 1.2;
-/** #9215: how far an event's place is and the walk there in minutes, when that is longer than the `left` minutes to its
- *  start (0 once it is on); null when the walk is in time, short, or not known. */
-export function walkOf(m, left = 0) {
-  const min = Number.isFinite(m) ? m / WALK_MPS / 60 : 0;
-  return min >= 0.5 && min > left ? { metres: Math.round(m), walkMinutes: Math.ceil(min) } : null;
+/** A place nearer than this is where the Soul stands: no walk to speak of. */
+const THERE_M = 5;
+/** soulsimulation#9249: how far an event's place is and the walk there in seconds, to the next 10: always said, in time
+ *  or not, as who sees only the time left joins too late; null for a Soul that is there, or when it is not known. */
+export function walkOf(m) {
+  return Number.isFinite(m) && m >= THERE_M ? { metres: Math.round(m), walkSeconds: Math.ceil(m / WALK_MPS / 10) * 10 } : null;
 }
-/** #9215: that walk in words: `210 m away, about 3 minutes on foot`. */
-export const walkText = (w) => `${w.metres} m away, about ${w.walkMinutes} ${w.walkMinutes === 1 ? 'minute' : 'minutes'} on foot`;
+/** That walk in words: `100 m away, about 90 seconds on foot`, `210 m away, about 3 minutes on foot`. */
+export const walkText = (w) => `${w.metres} m away, about ${w.walkSeconds < 120 ? `${w.walkSeconds} seconds` : `${Math.ceil(w.walkSeconds / 60)} minutes`} on foot`;
 
 /** #8450: what a join of an event row's place does now (`joins`: `now`, `later`, `held`, or null), and its free roles
  *  (`roles`) and places (`places`, #8392), set on the row. `onNow`: the plain join of what is on, kept where `joins`
  *  says nothing (souls#6483: a programme's part on now names its place's join). */
 function joinFacts(r, { joins, places, roles, metres = () => undefined, onNow = false }) {
   if (!r.placeId) return r;
-  const when = joins(r.placeId), walk = when === 'held' ? null : walkOf(metres(r.placeId), r.phase === 'on' ? 0 : r.startsInMinutes);
+  const when = joins(r.placeId), walk = when === 'held' ? null : walkOf(metres(r.placeId));
   if (walk) Object.assign(r, walk);
   if (when === 'held') { r.joined = true; delete r.join; }
   else if (when === 'now' || (onNow && r.phase === 'on' && when !== 'later')) r.join = `join ${r.placeId}`;
@@ -429,7 +430,7 @@ export function programmeBlock(item, parts, { led = new Set(), hours = 3 } = {})
   const at = (p) => (p.placeId ? { place: p.place } : {});
   // #8450: what a join of each part's place does (`joinFacts`, read by `whatsOn`)
   const joining = (p) => ({ ...(p.join ? { join: p.join } : {}), ...(p.joinAtStart ? { joinAtStart: p.joinAtStart } : {}), ...(p.roles ? { roles: p.roles } : {}),
-    ...(p.places ? { places: p.places } : {}), ...(p.walkMinutes ? { metres: p.metres, walkMinutes: p.walkMinutes } : {}), ...(p.joined ? { joined: true, placeId: p.placeId } : {}) });
+    ...(p.places ? { places: p.places } : {}), ...(p.walkSeconds ? { metres: p.metres, walkSeconds: p.walkSeconds } : {}), ...(p.joined ? { joined: true, placeId: p.placeId } : {}) });
   return {
     programme: item.id, ...(item.title !== undefined ? { title: item.title } : { wordsWithheld: true }),
     ...(now ? { now: { ...(now.title !== undefined ? { title: now.title } : {}), ...at(now),
@@ -552,10 +553,12 @@ export function eventsSoon(items, { rows, me, clock, cal, nowMs, joins = () => n
     if (!can && !free?.length) continue;
     const open = places(r.placeId);
     const row = rows.get(r.placeId), m = metres && row ? metres(row) : undefined, of = r.partOf ? byId.get(r.partOf) : null;
+    // soulsimulation#9249: the walk there, beside the time left
+    const walk = can === 'held' ? null : walkOf(m);
     out.push({
       ...(r.title !== undefined ? { title: r.title } : { wordsWithheld: true }),
       ...(of?.title !== undefined ? { of: of.title } : {}),
-      place: r.place, place_id: r.placeId, ...(Number.isFinite(m) ? { m: Math.round(m) } : {}),
+      place: r.place, place_id: r.placeId, ...(Number.isFinite(m) ? { m: Math.round(m) } : {}), ...(walk ? { walk_s: walk.walkSeconds } : {}),
       ...(r.phase === 'on' ? { on: true } : { starts_in_s: Math.max(0, Math.round((startMs.get(r.id) - nowMs) / 1000)) }), ...(r.at ? { at: r.at } : {}),
       ...(can === 'held' ? { joined: true } : can === 'later' && r.phase === 'soon' ? { join_at_start: `join ${r.placeId}` } : can ? { join: `join ${r.placeId}` } : {}),
       ...(open ? { places: open } : {}), ...(free?.length ? { roles: free } : {}),

@@ -37,6 +37,13 @@ export const outOfReach = (l) => l.kind === 'member' && l.what === 'hold-out-of-
 /** soulsimulation#9215: for `drop`, whether a line is a `your turn` that is over (this Soul moved, or left): `held`, the
  *  things whose turn it holds now. */
 export const turnOver = (held) => (l) => l.what === 'your-turn' && !held.has(l.activity);
+/** soulsimulation#9249: for `drop`, whether a line (or an event kept for `wait`) says `your move` of a move that is open no
+ *  more: done, by this Soul or another, or shut. `open`: the moves open to it now (`movesHeld`: id → [form]). */
+export const moveOver = (open) => (l) => {
+  if (l.what !== 'your-move') return false;
+  const id = l.activity ?? l.thing, said = l.try ?? l.command ?? '', form = (l.moves ?? []).find((f) => said.includes(`act ${f}:${id}`));
+  return !(form ? open.get(id)?.includes(form) : open.has(id));
+};
 const gathered = (i) => waitsAWhile(i.line);
 
 export class NextQueue {

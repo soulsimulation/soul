@@ -1,7 +1,11 @@
 // K25 (#6076): the queue `next` reads: nothing lost between runs or across a restart, nothing handed again once taken.
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { GATHERING_WAKE_MS, HAND_AGAIN_MS, MOST, NextQueue, turnOver } from './next-queue.mjs';
+import { movesHeld } from '../together/join.mjs';
+import { moveNotes } from '../together/members.mjs';
+import { GATHERING_WAKE_MS, HAND_AGAIN_MS, MOST, NextQueue, moveOver, turnOver } from './next-queue.mjs';
+import { lineOf } from './stream-lines.mjs';
 
 const mail = (id) => ({ kind: 'mail', id, text: `hello ${id}`, at: '2026-12-05T10:00:00Z', serving: false });
 const called = (words) => ({ kind: 'called', from: 'Otto', words, whisper: false, untrusted: true, n: 7 });
@@ -194,6 +198,28 @@ test('soulsimulation#9215: a `your turn` a listener has not read is dropped once
   assert.equal(q.drop(turnOver(new Set(['t2']))), 1);
   assert.equal(q.drop(turnOver(new Set(['t2']))), 0, 'nothing more to drop');
   assert.deepEqual(q.hand(1).map((l) => l.activity ?? l.id), ['m1', 't2']);
+});
+
+test('soulsimulation#9249: the shipped card table: a `your move: deal` not read before the deal is dropped by it, for every player and the dealer', () => {
+  const entry = JSON.parse(readFileSync(new URL('../../kit/share/content/kinds/games/card_table.json', import.meta.url), 'utf8')), T = 'cd5c-9';
+  const table = (linked, state) => new Map([[T, { id: T, kind: 'eden:card_table', name: 'Card table', linked, state }]]), at = { 'eden:player': ['cd5c-1', 'cd5c-2', 'cd5c-3'] };
+  const before = table(at), after = table({ ...at, 'eden:turn': ['cd5c-1'] });
+  for (const me of at['eden:player']) {
+    const open = (rows) => movesHeld(rows, { mine: [me], entryOf: () => entry }), q = new NextQueue();
+    const told = moveNotes(before, new Map(), open(before), () => entry);
+    assert.deepEqual(told.map((n) => n.command), [`act deal:${T}`], 'before the deal it is told');
+    for (const n of told) q.add(lineOf(n), 0);
+    assert.equal(q.drop(moveOver(open(before))), 0, 'nobody has dealt: kept');
+    assert.ok(moveOver(open(after))(told[0]), 'the note `wait` keeps goes too');
+    assert.equal(q.drop(moveOver(open(after))), 1);
+    assert.deepEqual(q.hand(1), [], 'nobody is told to deal');
+    assert.deepEqual(moveNotes(after, open(before), open(after), () => entry), []);
+  }
+});
+
+test('soulsimulation#9249: a line of two moves goes with the one it names; other lines stay', () => {
+  const over = moveOver(new Map([['t1', ['b']]])), move = (f) => ({ kind: 'member', what: 'your-move', activity: 't1', moves: ['a', 'b'], try: `your move: \`act ${f}:t1 x=<text>\`` });
+  assert.deepEqual([over(move('a')), over(move('b')), over({ ...move('b'), activity: 't2' }), over({ kind: 'member', what: 'your-turn', activity: 't2' })], [true, false, true, false]);
 });
 
 test('soulsimulation#9110: where to stand to hold a part waits once for a crew, the newest, and goes when the hold is taken or the crew ends', () => {
