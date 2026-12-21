@@ -1629,7 +1629,7 @@ function heardLine(e) {
   heardSince.push(e);
   if (heardSince.length > HEARD_KEPT) heardSince.shift();
   note(e);
-  const said = { name: SAID, fields: { 1: e.words }, actor: from, toMe: e.whisper, sequence: e.sequence };
+  const said = { name: SAID, fields: { 1: e.words }, actor: e.from, toMe: e.whisper, sequence: e.sequence };
   scheduleEvent(said); // R15: a schedule entry waiting on it
   fire(said);
   rememberLine(e);
