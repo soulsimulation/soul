@@ -970,6 +970,44 @@ test('soulsimulation/soulsimulation#9006: a grip stands where the entry says, an
   near(hold(said(OTHER), 'left', { out: '0.9' }), [mid[0] - 1_500_000, 0, z + 900_000], '--out names only how far out');
 });
 
+test('soulsimulation/soulsimulation#9114: a standing part seated in nothing is held where its entry says, as the world takes it', () => {
+  // The world's one rule (sim's grips::stance_said, #9091): each holder |x| along the part's own x from its origin, the
+  // left at its - end, and |z| off its plane; seated in nothing, on the side its own z says; seated, away from what it is
+  // seated in. Before, a part on the ground was held BESIDE it (1.2 m) on its plane, wherever its entry said.
+  const onGround = (k, place) => ({ ...ctx, kinds: k, placeOf: (n) => (n === id(4) ? place : at(n)), parentOf: (n) => (n === id(4) ? id(1) : rows.get(n)?.parent ?? null) });
+  const grip = (k, place, end, more = {}) => carryIntents({ do: 'grip', thing: id(4), end, ...more }, onGround(k, place))[0].params[1];
+  const out = said({ 'mars:rack_upright': { hold_mm: [[-1300, 0, 300], [1300, 0, 300]] } });
+  const here = { pos: [5e6, 0, 2e6] };
+  near(grip(out, here, 'left'), [5e6 - 1_300_000, 0, 2e6 + 300_000], 'its left at its - end, on the side its z says');
+  near(grip(out, here, 'right'), [5e6 + 1_300_000, 0, 2e6 + 300_000], 'its right at its + end, the same side');
+  const back = said({ 'mars:rack_upright': { hold_mm: [[-1300, 0, -300], [1300, 0, -300]] } });
+  near(grip(back, here, 'right'), [5e6 + 1_300_000, 0, 2e6 - 300_000], 'a z below zero: the other side');
+  // Turned a quarter: its own x on the world's -z (the copy's yaw), its own z on +x.
+  const turned = { pos: [5e6, 0, 2e6], rot: YAW90 }, x = turn(YAW90, [1_300_000, 0, 0]), z = turn(YAW90, [0, 0, 300_000]);
+  near(grip(out, turned, 'right'), [5e6 + x[0] + z[0], 0, 2e6 + x[2] + z[2]], 'turned with it');
+  near(grip(kinds, here, 'right'), [5e6 + BESIDE, 0, 2e6], 'an entry that says none: BESIDE it, as before');
+  near(grip(out, here, 'right', { from: '1.5' }), [5e6 + 1_500_000, 0, 2e6], '--from names another place');
+  // Not a rack: the shade's timber bent, under the same rule.
+  const bentKinds = { ...kinds, 'mars:rack_upright': { ...entry('carpentry', 'timber_bent.json'), crew: { hold_mm: [[-1300, 0, 400], [1300, 0, 400]] } } };
+  near(grip(bentKinds, here, 'left'), [5e6 - 1_300_000, 0, 2e6 + 400_000], 'a timber bent\'s left where its entry says');
+});
+
+test('soulsimulation/soulsimulation#9114: seated, the side of its plane is judged in the part\'s own frame, as the world judges it', () => {
+  // Seated in the bay (id 5): away from the bay's origin. Level with it: +, in whole µm on both sides.
+  const out = said({ 'mars:rack_upright': { hold_mm: [[-1300, 0, 300], [1300, 0, 300]] } });
+  const seatedIn = (k, place, bay) => ({ ...ctx, kinds: k, placeOf: (n) => (n === id(4) ? place : n === id(5) ? bay : at(n)), parentOf: (n) => (n === id(4) ? id(5) : rows.get(n)?.parent ?? null) });
+  const grip = (k, place, bay, end) => carryIntents({ do: 'grip', thing: id(4), end }, seatedIn(k, place, bay))[0].params[1];
+  const here = { pos: [5e6, 0, 2e6] };
+  near(grip(out, here, { pos: [5e6, 0, 0] }, 'right'), [5e6 + 1_300_000, 0, 2e6 + 300_000], 'the bay at its - z: outside is +');
+  near(grip(out, here, { pos: [5e6, 0, 4e6] }, 'right'), [5e6 + 1_300_000, 0, 2e6 - 300_000], 'the bay at its + z: outside is -');
+  near(grip(out, here, { pos: [9e6, 0, 2e6] }, 'right'), [5e6 + 1_300_000, 0, 2e6 + 300_000], 'the bay\'s origin on its plane: +');
+  // Tilted 20 degrees about its own x (still standing): the bay's origin 3 m up and 0.6 m along the world's +z lies on
+  // its - z in its own frame (0.46 m), so its holders stand on its + z, laid on the plan where that turns (0.28 m on
+  // the world's +z). Judged on the plan, the bay would be on its + side (its middle 0.42 m, the bay 0.6 m along z).
+  const t = 10 * Math.PI / 180, tilted = { pos: [5e6, 0, 2e6], rot: [Math.round(ONE * Math.cos(t)), Math.round(ONE * Math.sin(t)), 0, 0] };
+  near(grip(out, tilted, { pos: [5e6, 3e6, 2.6e6] }, 'right'), [5e6 + 1_300_000, 0, 2e6 + 300_000 * Math.cos(2 * t)], 'tilted: judged in its own frame');
+});
+
 test('soulsimulation/soulsimulation#9006: a crew within its beam stops where the beam\'s entry says, off the slot\'s line', () => {
   const crew = id(8), held = id(10), r = new Map(rows);
   r.set(held, { id: held, kind: 'mars:rack_beam', parent: crew, pos: [4e6, 0, 6.3e6] });

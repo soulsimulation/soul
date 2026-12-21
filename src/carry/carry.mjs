@@ -274,6 +274,29 @@ export function gripSpot(at, load, end, from = null, away = null, floor = false)
   return [p[0] + n[0] * away.by * s, p[1] + n[1] * away.by * s];
 }
 
+/**
+ * Where a holder stands to hold a standing part whose entry says where (`crew.hold_mm`), on the plan, µm: the world's
+ * one rule for it (sim's `grips::stance_said`, worldd's `holding_stance` `hold_said`, soulsimulation/soulsimulation#9091),
+ * for the take and the hold alike. `held` is the entry's place for `end` (`left`, the left's at the part's - x end;
+ * `right`), µm in its own frame: the holder stands at the point of the part's own frame as far along its x as `held`'s
+ * |x|, `more` farther (µm: how much farther than a standard body its body reaches, the world's
+ * `Size::reach_more_mm`), and `held`'s |z| off its plane, turned with the part and laid on the plan as the world lays
+ * it. The side of its plane: with `seatAt` (the 3D place of what it is seated in), the side its middle lies from that
+ * origin in the part's own frame, as the world judges it, in whole µm, + when level; with none (seated in nothing,
+ * standing on the ground: taken there, or raised there), the side `held`'s own z says.
+ */
+export function holdSpot(at, load, end, held, seatAt = null, more = 0) {
+  const rot = at.rot ?? [ONE, 0, 0, 0], sign = end === 'right' ? 1 : -1;
+  const sideOf = () => {
+    const [w, x, y, z] = rot, d = [0, 1, 2].map((k) => seatAt[k] - at.pos[k]);
+    const from = Math.round(turn([w, -x, -y, -z], d)[2]), level = Math.round(load?.middle?.[2] ?? 0) - from;
+    return level < 0 ? -1 : 1;
+  };
+  const side = seatAt ? sideOf() : held[2] < 0 ? -1 : 1;
+  const p = turn(rot, [(Math.abs(held[0]) + more) * sign, 0, Math.abs(held[2]) * side]);
+  return [at.pos[0] + p[0], at.pos[2] + p[2]];
+}
+
 /** sim::activity::carry::raise::SIDE: how far beyond a post's outer face a part's footer and lifter stand, µm. */
 export const RAISE_SIDE = 420_000;
 
@@ -780,6 +803,13 @@ function intentsOf(req, ctx) {
       const holdAt = stands && load.joins && ['left', 'right'].includes(req.end) ? seatAt : null;
       // soulsimulation/soulsimulation#9006: each measure as the part's entry says it (`crew`), else its default
       const said = load?.crew, held = said?.hold?.[req.end === 'left' ? 0 : 1];
+      // soulsimulation/soulsimulation#9091, #9114: a standing part whose entry says where its holders stand (`hold_mm`),
+      // seated in something or in nothing (standing on the ground, as the world's build takes it), is held where the
+      // world holds it (`holdSpot`), unless --from or --out names another place. A part its crew holds is not.
+      const onGround = seatedIn === ground;
+      if (stands && held && ['left', 'right'].includes(req.end) && from === null && out === null && (seatAt || onGround)) {
+        return [walk(ns, ground, holdSpot(at, load, req.end, held, onGround ? null : seatAt.pos))];
+      }
       const away = bayAt ? { by: out * M, from: [bayAt.pos[0], bayAt.pos[2]] } : inAt ? { by: said?.putOff ?? MOUTH, from: [inAt.pos[0], inAt.pos[2]] }
         : holdAt ? { by: held ? Math.abs(held[2]) : HOLD_OUT, from: [holdAt.pos[0], holdAt.pos[2]] } : null;
       const spot = gripSpot(at, load, req.end, from !== null ? from * M : holdAt ? (held ? Math.abs(held[0]) : HOLD_WIDE) : null, away, floor);
