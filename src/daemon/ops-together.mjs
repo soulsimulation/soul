@@ -7,11 +7,12 @@ import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
-import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, placesText, requiredRoles, rolesOf, roleThingsNear, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
+import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, placesText, requiredRoles, roleThingsNear, rolesOf, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
 import { startsLater } from '../schedule/world.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { stateOf } from '../check/state.mjs';
+import { printedAct } from '../check/offers.mjs';
 import { ID, sendIntent, soulNamed } from './intents.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { USAGE as FOLLOW_USAGE, followIntent } from '../together/follow.mjs';
@@ -22,9 +23,9 @@ const LINE_PLACE_MS = 3000;
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
-let ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon;
+let ageAfter, ageNow, appliesNow, closing, copy, goingNow, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon;
 export function bind(d) {
-  ({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon } = d);
+  ({ ageAfter, ageNow, appliesNow, closing, copy, goingNow, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon } = d);
 }
 
 /**
@@ -224,7 +225,25 @@ export const startFacts = (rows) => {
       return Boolean(p) && Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 <= ARRIVE_M;
     },
     joins: (id) => (j ??= joinsIn(rows, opts()))(id),
+    arriving: arrivingNow(rows),
     roles: (id) => freeRoles(openPlaces(rows, rows.get(id), opts())),
+  };
+};
+
+/** soulsimulation#9215: whether an act of this Soul's own that joins thing `id` is still going: a role's enter form there
+ *  (the walk to its place and the sit), or an activity's join. */
+export const arrivingNow = (rows) => (id) => goingNow().some((r) => String(r.target ?? '').split(' ')[0] === id && r.verbs.some((v) => {
+  const form = String(v).split(':').at(-1), row = rows.get(id), kind = row && heldKinds()[row.entry ?? row.kind];
+  return v === 'activity:join' || rolesOf(kind).some((x) => x.enter === form);
+}));
+
+/** soulsimulation#9215: how far this Soul's body is from thing `id` along the ground, m, as the copy has both. */
+export const metresNow = (rows) => {
+  let o = null;
+  return (id) => {
+    o ??= joinOptions(rows);
+    const from = o.me ? o.at(o.me)?.pos : null, p = from ? o.at(id)?.pos : null;
+    return p ? Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 : undefined;
   };
 };
 
@@ -265,8 +284,10 @@ export async function joinActivity(req) {
   if (req.step === 'moves') {
     const later = startsLater(copy, kinds, { rows, me: ME, clock: clockOf(copy) });
     const moves = row ? movesNow(row, entryOf(row), mine, { later: (id) => later.has(id) }).map((m) => m.form) : [];
-    return closing({ ok: true, moves, ...(row && req.role && hasMoves(entryOf(row), req.role) ? { waits: true } : {}) }, null, { age });
+    return closing({ ok: true, moves, ...(moves.length ? { command: printedAct(req.activity, entryOf(row), moves[0]) } : {}), ...(row && req.role && hasMoves(entryOf(row), req.role) ? { waits: true } : {}) }, null, { age });
   }
+  // soulsimulation/soulsimulation#9233: where this Soul's body is, x and z in metres (how far a join walked first)
+  if (req.step === 'at') { const pos = at(me)?.pos; return closing({ ok: true, ...(pos ? { at_m: [pos[0] / 1e6, pos[2] / 1e6] } : {}) }, null, { age }); }
   // souls#7916: the gathering nearest this Soul within ARRIVE_M (a walk's answer names its next step from it), or null
   if (req.step === 'here') return closing({ ok: true, near: nearbyGathering(rows, kinds, posesOf(copy), mine) }, null, { age });
   // soulsimulation#8451: whether this Soul's body still stands or sits in a place of the thing (a slot of it that admits

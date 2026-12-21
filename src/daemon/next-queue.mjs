@@ -33,6 +33,10 @@ const ORDER = ['mail', 'act-end', 'member', 'creator', 'invite', 'called', 'hear
 export const waitsAWhile = (l) => l.kind === 'heard' || l.over === true;
 /** soulsimulation#9110: a line that says this Soul holds nothing yet of the part its crew holds, and where to stand. */
 export const outOfReach = (l) => l.kind === 'member' && l.what === 'hold-out-of-reach';
+
+/** soulsimulation#9215: for `drop`, whether a line is a `your turn` that is over (this Soul moved, or left): `held`, the
+ *  things whose turn it holds now. */
+export const turnOver = (held) => (l) => l.what === 'your-turn' && !held.has(l.activity);
 const gathered = (i) => waitsAWhile(i.line);
 
 export class NextQueue {

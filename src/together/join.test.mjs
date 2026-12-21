@@ -1142,7 +1142,7 @@ test('souls#6477 A2: each of the seven games is joinable, listed in to_join with
 test('souls#6477 A1: a plain join at the chess table seats the first as white and the next as black; leave frees each', () => {
   const chess = opened(entryAt('games/chess_table.json')), table = id(81);
   const first = thingAt(chess, table);
-  assert.deepEqual(joinPlan(first.rows, { activity: table }, first.ctx()), { thing: table, word: 'chess table', role: 'white', present: ['Ada', 'Bo'], place: 'white', form: 'play_white', act: [`play_white:${table}`], acts: ['move_white', 'resign_white'], turn: { field: 'turn', is: 'white', begins: ['begin'] } });
+  assert.deepEqual(joinPlan(first.rows, { activity: table }, first.ctx()), { thing: table, word: 'chess table', role: 'white', present: ['Ada', 'Bo'], place: 'white', form: 'play_white', act: [`play_white:${table}`], acts: ['move_white', 'resign_white'], asks: { move_white: 'from=<count> to=<count> promotion=<count>' }, turn: { field: 'turn', is: 'white', begins: ['begin'] } });
   const second = thingAt(chess, table, { linked: { 'eden:white': [ada] }, standing: [[ada, 1]] });
   assert.equal(joinPlan(second.rows, { activity: table }, second.ctx()).role, 'black');
   assert.match(toJoinLines(openNear(second.rows, second.ctx()), [], { nameOf: (k) => second.rows.get(k)?.name ?? k })[0], new RegExp(`white Ada\\) has free places: black\\. .*: \`join ${table}\`$`));
@@ -1526,6 +1526,47 @@ test('souls#6498 A2: join on an activity the world runs sends one join, waited f
   const no = recorder((r) => (r.step === 'plan' ? plan : { ok: false, code: 'activity-full', detail: 'full' }));
   assert.deepEqual(await joinSteps(no.ask, { activity: crew }, no.end), { ok: false, code: 'activity-full', detail: 'full', joined: false, note: `not joined: carry (${crew}) is as it was` });
   assert.equal(no.asked.length, 2, 'refused: no retry');
+});
+
+test('soulsimulation#9233: far from a build the world runs, one command walks to the place the refusal names and joins once more', async () => {
+  const far = { ok: false, phase: 'refused', reason: 'together.too-far', code: 'together.too-far', detail: 'far', sequence: 3, stand: { on: ground, at: [12_000_000, 0, 9_000_000], again: true, carried: false } };
+  const steps = async (take, walk = { ok: true, phase: 'done', sequence: 4 }, plan = { word: 'carry', role: 'souls:any', place: 'any' }) => {
+    let at = [0, 0]; const takes = [...take];
+    const d = recorder((r) => {
+      if (r.step === 'plan') return { ok: true, activity: crew, world_run: true, ...plan };
+      if (r.step === 'at') return { ok: true, at_m: at };
+      if (r.op === 'act') { at = walk.phase === 'done' ? [12, 9] : [4, 3]; return walk; }
+      return { ...takes.shift() };
+    });
+    return { a: await joinSteps(d.ask, { activity: crew }, d.end), sent: d.asked.filter((r) => r.step !== 'plan' && r.step !== 'at').map((r) => r.step ?? r.acts[0]), asked: d.asked };
+  };
+  const joined = { ok: true, phase: 'done', sequence: 5 };
+  // 15 m off, and any build the world runs: its kind's own word is all that differs
+  for (const word of ['carry', 'raise-shade']) {
+    const w = await steps([far, joined], undefined, { word, role: 'souls:any', place: 'any' });
+    assert.deepEqual(w.sent, ['take', ground, 'take']);
+    assert.deepEqual(w.asked.find((r) => r.op === 'act').params, { 1: far.stand.at }, 'the place as the world gave it');
+    assert.deepEqual(w.a, { ok: true, joined: crew, word, place: 'any', walked: { m: 15, arrived: true }, next: WORLD_RUN_NEXT });
+  }
+  // accepted at once: nothing else is sent, and no walk is said
+  const near = await steps([joined]);
+  assert.deepEqual([near.sent, near.a.walked], [['take'], undefined]);
+  // refused again: that refusal, with its reason, that it walked, and the next step; never a third join
+  const twice = await steps([far, { ...far, detail: 'still far', sequence: 6 }]);
+  assert.deepEqual([twice.sent, twice.a.joined, twice.a.code, twice.a.detail, twice.a.walked], [['take', ground, 'take'], false, 'together.too-far', 'still far', { m: 15, arrived: true }]);
+  assert.match(twice.a.next, new RegExp(`walk nearer, then \`join ${crew}\``));
+  const full = await steps([far, { ok: false, phase: 'refused', code: 'activity-full', detail: 'full' }]);
+  assert.deepEqual([full.a.code, full.a.joined, full.a.walked.m, full.a.next], ['activity-full', false, 15, undefined]);
+  // a walk that did not arrive, or is still going: no second join; the reason and the next step
+  const stuck = await steps([far], { ok: false, phase: 'refused', reason: 'goal-unreachable', code: 'goal-unreachable', sequence: 4 });
+  assert.deepEqual([stuck.sent, stuck.a.code, stuck.a.walked], [['take', ground], 'together.too-far', { m: 5, arrived: false, reason: 'goal-unreachable' }]);
+  assert.match(stuck.a.next, /did not arrive \(goal-unreachable\)/);
+  const going = await steps([far], { ok: true, phase: 'running', stillRunning: true, sequence: 4 });
+  assert.deepEqual([going.sent, going.a.joined], [['take', ground], false]);
+  assert.match(going.a.next, /still on your way there: `receipt 4 --wait`, then `join /);
+  // no place named (an older world), or another refusal that has one: handed back as before
+  const { stand, ...bare } = far;
+  for (const r of [bare, { ...far, code: 'role-taken', reason: 'role-taken' }]) assert.deepEqual((await steps([r])).sent, ['take']);
 });
 
 test('souls#6498 A3: a carry on the open ground whose entry says assembly is not run by the world', () => {
@@ -1923,6 +1964,31 @@ test('#8373: the see-saw\'s and the frisbee\'s moves open from the entry\'s need
   assert.deepEqual(moveNotes(r1, m1, m1), [], 'still open: not told again');
   const r2 = low('end_2', [me, ada]);
   assert.deepEqual(moveNotes(r2, m1, movesHeld(r2, ctxOf(r2))).map((n) => n.command), [`act push_off_end_2:${saw}`], 'the see-saw moved: the next push');
+});
+
+test('soulsimulation#9215: every line that names a move carries the arguments it needs, as inspect prints them, at a band, a talk and a chess board', async () => {
+  const { actsText, asksOf, joinedAnswer, rolesOf } = await import('./join.mjs');
+  const { moveNotes } = await import('./members.mjs');
+  const { offersOf, useCommand } = await import('../check/offers.mjs');
+  const band = entryAt('music/band.json'), stand = id(93), rows = new Map([[stand, { id: stand, kind: band.kind }]]);
+  const [n] = moveNotes(rows, new Map(), new Map([[stand, ['call_tune']]]), () => band);
+  assert.match(n.command, new RegExp(`^act call_tune:${stand} tune=<[a-z_]+(\\|[a-z_]+)+>$`));
+  assert.equal(n.command, useCommand(offersOf(stand, band).find((o) => o.name === 'call_tune')), 'as inspect offers it');
+  // the join's answer names the same command, and still sends a daemon from before the bare act
+  const plan = { thing: stand, word: 'band', role: 'leader', acts: ['call_tune'], asks: asksOf(band, ['call_tune']) };
+  const answer = (more) => joinedAnswer(async (r) => (r.step === 'moves' ? { ok: true, moves: ['call_tune'], ...more } : { ok: true }), {}, plan);
+  const joined = await answer({ command: n.command });
+  assert.equal(joined.move, n.command);
+  assert.ok(joined.next.includes(`\`${n.command}\``), joined.next);
+  assert.ok(joined.yours.includes('call_tune tune=<'), joined.yours);
+  assert.equal((await answer({})).move, `act call_tune:${stand}`);
+  // two that are no band
+  for (const [file, role, form, args] of [['hall/screen_lecture.json', 'speaker', 'show_slide', /^slide=<\w+>$/], ['games/chess_table.json', 'white', 'move_white', /^from=<\w+> to=<\w+>/]]) {
+    const e = entryAt(file), acts = rolesOf(e).find((r) => r.role === role).acts, asks = asksOf(e, acts);
+    assert.match(asks[form], args, file);
+    assert.ok(actsText(acts, id(94), asks).includes(`${form} ${asks[form]}`), file);
+  }
+  assert.deepEqual(asksOf(entryAt('play/see_saw.json'), ['push_off_end_1']), {}, 'an act that needs none is printed bare');
 });
 
 test('#8373: a join where a move of its own is open names that move as its step; else it says it is woken with "your move"', async () => {

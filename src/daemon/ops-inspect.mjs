@@ -15,7 +15,7 @@ import { activityCard, slotsCard } from '../together/members.mjs';
 import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
-import { activityTry, againTry, amountTry, goneTry, handsAt, handTry, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry } from './refusal.mjs';
+import { activityTry, againTry, amountTry, goneTry, handsAt, handTry, holdsLink, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
@@ -89,7 +89,7 @@ export function suggestionFor(r) {
   if (state !== undefined) return state;
   // A hand rule (a book's `read` needs it in hand, a croissant's `bite` is its holder's, a plant's `water` needs a can,
   // #8186): take the thing, or find or take the kind it needs, then send it again; never a sibling refused the same way.
-  const hand = verb === 'walk' ? undefined : handTry(r, t.entry, { offers: t.offers, nearest: (kinds) => nearestOfKinds(kinds, target), hands: handsOn(target) });
+  const hand = verb === 'walk' ? undefined : handTry(r, t.entry, { offers: t.offers, nearest: (kinds) => nearestOfKinds(kinds, target), hands: handsOn(target), holds: (link) => holdsLink(t.row, link, mine) });
   if (hand !== undefined) return hand;
   // first-day E5: seated, lying or aboard (the body is in a thing that admits bodies), a walk or a form elsewhere is
   // refused `resource-held` naming its target: stand up first, then send it again.

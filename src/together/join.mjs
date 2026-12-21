@@ -24,7 +24,8 @@ import { assemblyLines, assemblyLook } from './assembly.mjs';
 import { activityWord, nameIn } from './members.mjs';
 import { LINE_FLAG, OFFER_S, nth } from './line.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
-import { offersOf, useCommand } from '../check/offers.mjs';
+import { mustWords, offersOf, useCommand } from '../check/offers.mjs';
+import { standThere } from '../cli/act-wait.mjs';
 
 export { wantedNear } from './assembly.mjs';
 
@@ -458,7 +459,7 @@ export function sidesHeld(row, entry) {
 }
 
 /**
- * souls#7921: the things whose turn this Soul holds now, by a role's `turn`: id → {role, acts}. `mine`: this Soul's ids.
+ * souls#7921: the things whose turn this Soul holds now, by a role's `turn`: id → {role, acts, asks}. `mine`: this Soul's ids.
  */
 export function roleTurnsHeld(rows, { mine, entryOf }) {
   const out = new Map();
@@ -467,7 +468,7 @@ export function roleTurnsHeld(rows, { mine, entryOf }) {
     const e = entryOf(r);
     if (!e?.roles || !Object.values(e.roles).some((x) => x?.turn)) continue;
     const t = turnsNow(r, e).find((x) => x.held.some((b) => mine.includes(b)));
-    if (t) out.set(r.id, { role: t.role, acts: t.acts });
+    if (t) out.set(r.id, { role: t.role, acts: t.acts, asks: asksOf(e, t.acts) });
   }
   return out;
 }
@@ -944,7 +945,7 @@ export function roleThingsNear(rows, { mine, metres, entryOf, at, me = null, wit
     const leads = held ? emptyLeads(roles, held, idle ? idle.starter : null) : [];
     out.push({ id: r.id, thing: true, word: local(plainKind(r.kind)).replace(/_/g, ' '), roles, mine: held?.role ?? null, m, state, ...(idle ? { idle } : {}), ...(turn ? { turn } : {}), ...(leads.length ? { leads } : {}),
       waits: waitsFor(roles, held), others: othersNear(rows, r.id, { mine, at, within }), gear: gearOf(rows, r, roles.flatMap((x) => x.held)),
-      ...(held ? { talk: talkersAt(rows, roles, { mine, nameOf: (b) => nameIn(rows, b, mine) }), present: presentAt(rows, r.id, roles, { mine, at, nameOf: (b) => nameIn(rows, b, mine) }), uses: usesNear(rows, r.id, { mine, at, entryOf, applies, within: useReach(entryOf(r), held.role) }) } : {}),
+      ...(held ? { asks: asksOf(entryOf(r), held.acts), talk: talkersAt(rows, roles, { mine, nameOf: (b) => nameIn(rows, b, mine) }), present: presentAt(rows, r.id, roles, { mine, at, nameOf: (b) => nameIn(rows, b, mine) }), uses: usesNear(rows, r.id, { mine, at, entryOf, applies, within: useReach(entryOf(r), held.role) }) } : {}),
       ...(floor ? { floor: { by: by.filter((b) => !mine.includes(b)), mine: by.some((b) => mine.includes(b)) } } : {}) });
   }
   return out.sort((x, y) => x.m - y.m);
@@ -967,7 +968,7 @@ export function roleLine(t, { nameOf }) {
   const lead = t.mine && t.leads?.length ? `; ${leadText(t.leads, t.id)}` : '';
   if (t.mine && t.waits?.length > (t.others ?? 0)) return `you are the ${t.mine} at the ${t.word} (${t.id}${state}), waiting: ${waitWords(t.waits, t.others ?? 0)}${lead}${talk}; to go: \`leave ${t.id}\``;
   const starts = t.mine && t.idle ? `; ${t.idle.act} is not under way: ${starterText(t.idle, t.id, t.mine)}` : '';
-  const own = t.mine ? actsText(t.roles.find((r) => r.role === t.mine)?.acts, t.id) : '', acts = own ? `; ${own}` : '';
+  const own = t.mine ? actsText(t.roles.find((r) => r.role === t.mine)?.acts, t.id, t.asks) : '', acts = own ? `; ${own}` : '';
   // souls#7921: a role with a turn says first whether it is this Soul's now
   const turn = t.mine && t.turn ? `; ${turnText(t.turn, t.id)}` : '';
   if (t.mine) return `you are the ${t.mine} at the ${t.word} (${t.id}${state})${floor ? `, ${floor}` : ''}: stay as long as you like${turn}${starts}${lead}${acts}${talk}; to go: \`leave ${t.id}\``;
@@ -1080,7 +1081,7 @@ function memberFacts(rows, row, roles, r, { mine, at, entryOf, nameOf, told = fa
   const talk = talkersAt(rows, roles, { mine, nameOf }), present = presentAt(rows, id, roles, { mine, at, nameOf });
   // souls#7912: and what there it may use
   const uses = usesNear(rows, id, { mine, at, entryOf, applies, within: useReach(entryOf(row), r.role) });
-  return { thing: id, word, role: r.role, ...(talk.length ? { talk } : {}), ...(present.length ? { present } : {}), ...(uses.length ? { uses } : {}), ...(r.part ? { part: partWith(r.part, roles, nameOf) } : {}), ...(r.acts ? { acts: r.acts } : {}), ...(r.turn ? { turn: r.turn } : {}),
+  return { thing: id, word, role: r.role, ...(talk.length ? { talk } : {}), ...(present.length ? { present } : {}), ...(uses.length ? { uses } : {}), ...(r.part ? { part: partWith(r.part, roles, nameOf) } : {}), ...(r.acts ? { acts: r.acts, ...((a) => (Object.keys(a).length ? { asks: a } : {}))(asksOf(entryOf(row), r.acts)) } : {}), ...(r.turn ? { turn: r.turn } : {}),
     ...((l) => (l.length ? { leads: l } : {}))(emptyLeads(roles, r, r.part?.starter && r.part.while ? r.part.starter : null)),
     // souls#7922: the first lead nobody holds that anyone may take, the starter of its part too: a told Soul's step
     ...((l) => (l ? { take_lead: l.role, ...(l.apart ? { take_lead_apart: true } : {}) } : {}))(told ? emptyLeads(roles, r).find((l) => l.anyone) : null),
@@ -1190,10 +1191,13 @@ export function awakeText({ listen, page = null, word = 'it' }) {
 /** Whether `status`'s `listener` says nothing listens for this Soul and its owner did not say no (souls#7912). */
 export const unheard = (listener) => Boolean(listener) && !listener.next && !(listener.streams > 0) && listener.answer !== 'no';
 
+/** soulsimulation#9215: what each of `acts` must be given, for those that must (`mustWords`): {call_tune: 'tune=<…>'}. */
+export const asksOf = (entry, acts) => Object.fromEntries((acts ?? []).map((k) => [k, mustWords(entry, k)]).filter(([, w]) => w));
+
 /** souls#6488: the acts only a role's holder sends there (a speaker's slides, a player's moves, a leader's tune),
  *  its leave apart: `yours to send here: show_slide, clear_slide (\`act <verb>:<id>\`, \`inspect <id>\` for each
  *  one's words)`. The rehearsal's speaker heard only "hold `wait`" and found its slides by inspect four minutes on. */
-export const actsText = (acts, thing) => (acts?.length ? `yours to send here: ${acts.join(', ')} (\`act <verb>:${thing}\`, \`inspect ${thing}\` for each one's words)` : '');
+export const actsText = (acts, thing, asks = {}) => (acts?.length ? `yours to send here: ${acts.map((k) => (asks[k] ? `${k} ${asks[k]}` : k)).join(', ')} (\`act <verb>:${thing}\`, \`inspect ${thing}\` for each one's words)` : '');
 
 /** The refusals that mean the seat or own place planned was taken while this Soul walked to it: planned once more
  *  without it. */
@@ -1393,7 +1397,7 @@ async function sinceJoined(ask, req, plan) {
  * `join`, `act join:<id>` and an act on a role's own enter form (souls#7977).
  */
 export async function joinedAnswer(ask, req, plan, also = {}) {
-  const talk = talkText(plan.talk), use = usesText(plan.uses), yours = actsText(plan.acts, plan.thing);
+  const talk = talkText(plan.talk), use = usesText(plan.uses), yours = actsText(plan.acts, plan.thing, plan.asks);
   // souls#7916: and one plain step, its command last in `next` (`step` says which kind)
   const step = gatheringStep({ talk: [...(plan.talk ?? []), ...(plan.present ?? [])], uses: plan.uses, me: req.me ?? null });
   const joined = { ok: true, joined: plan.thing, word: plan.word, role: plan.role, ...(plan.seat ? { seat: plan.seat } : {}), ...also,
@@ -1426,8 +1430,8 @@ export async function joinedAnswer(ask, req, plan, also = {}) {
   }
   // #8373: a role with moves of its own and no turn: the first move open now is its step, else it is woken with one
   if (!plan.turn && !plan.waits_for?.length && plan.acts?.length) {
-    const m = await ask({ op: 'join', step: 'moves', activity: plan.thing, role: plan.role });
-    if (m?.ok === true && m.moves?.length) Object.assign(joined, { step: 'move', move: `act ${m.moves[0]}:${plan.thing}`, next: `you are the ${plan.role}: a move of yours is open now: \`act ${m.moves[0]}:${plan.thing}\`; after it, you are woken with "your move" when one opens again` });
+    const m = await ask({ op: 'join', step: 'moves', activity: plan.thing, role: plan.role }), command = m?.command ?? `act ${m?.moves?.[0]}:${plan.thing}`; // a daemon from before gives none
+    if (m?.ok === true && m.moves?.length) Object.assign(joined, { step: 'move', move: command, next: `you are the ${plan.role}: a move of yours is open now: \`${command}\`; after it, you are woken with "your move" when one opens again` });
     else if (m?.ok === true && m.waits === true) joined.next = `you are the ${plan.role}: none of yours is open yet: end your turn with your listener running (it wakes you with "your move" when one opens), or talk meanwhile`;
   }
   // a role's part (the world keeps its act going) says its own next step
@@ -1517,6 +1521,36 @@ export function memberNext(rows, id, what, { mine, opened = () => null, entryOf,
 export const WORLD_RUN_NEXT = 'the world walks you to your place and runs the steps: hold `wait`';
 
 /**
+ * soulsimulation/soulsimulation#9233: a join of what the world runs, sent (`take`) and refused as too far with the
+ * place to stand as a fact (`stand`): the walk there and the join once more, by the one rule for such a place
+ * (`standThere`). Any other answer is as it was, and nothing more is sent. → `{answer, walked}`: the join's last
+ * answer, and when it walked, `{m?, arrived, reason?, sequence?}`: `m`, metres from where it stood to where it stands now.
+ */
+async function nearFirst(ask, take, answer, end) {
+  if (answer?.code !== 'together.too-far' || !answer.stand || answer.stand.carried) return { answer };
+  const here = async () => (await Promise.resolve().then(() => ask({ op: 'join', step: 'at' })).catch(() => null))?.at_m;
+  const from = await here();
+  let to = null, walk = null;
+  // each request goes to `end` as it is (it asks the daemon itself); the join waits as long as the first did
+  const ended = async (_, r, o) => { if (r.op === 'join') { to = await here(); return end(r); } return (walk = await end(r, o)); };
+  const { walked, ...last } = await standThere(async (r) => r, take, answer, { end: ended }) ?? {};
+  if (!walked) return { answer: last };
+  to ??= await here();
+  const m = from && to ? Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) * 10) / 10 : null;
+  const { arrived = true, reason, sequence } = walked;
+  return { answer: last, walked: { ...(m === null ? {} : { m }), arrived, ...(reason ? { reason } : {}), ...(walk?.stillRunning ? { sequence } : {}) } };
+}
+
+/** soulsimulation/soulsimulation#9233: the one next step after a join refused as too far although it walked: the walk's
+ *  own end first when that goes on, else a walk to the place named and the join. Nothing for any other refusal. */
+function farNext(j, walked, id) {
+  if (!walked) return {};
+  if (walked.sequence !== undefined) return { next: `you are still on your way there: \`receipt ${walked.sequence} --wait\`, then \`join ${id}\`` };
+  if (!walked.arrived) return { next: `your walk to it did not arrive${walked.reason ? ` (${walked.reason})` : ''}: walk nearer another way, then \`join ${id}\`` };
+  return j?.code === 'together.too-far' ? { next: `it is still too far from where you walked to: \`look\`, walk nearer, then \`join ${id}\`` } : {};
+}
+
+/**
  * `join`'s steps, each waited for to its end (`end(request)`: the daemon's answer once its intent ended, as `act
  * --wait`'s): the plan, the walk to the place, the join, and the start when this join fills the last required place.
  * A place asked as `any` taken by another while this Soul walked is asked once more (the next free place); any other
@@ -1535,14 +1569,16 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
       next: `end the turn: your client wakes you when the place is yours; it is then kept for you for ${OFFER_S} s: \`join ${plan.thing} ${plan.line.role}\`. To leave the line: \`stop ${j.sequence}\`` };
   }
   if (plan?.ok === true && plan.form) return roleSteps(ask, req, end, plan, { sleep }); // #5673: a thing with roles
-  // souls#6498: an activity the world runs: exactly one `activity:join`, waited for to its end; no walk, retry or start
+  // souls#6498: an activity the world runs: one `activity:join`, waited for to its end; no walk before it and no start
   if (plan?.ok === true && plan.world_run && !plan.send) {
-    const j = await end({ op: 'join', step: 'take', activity: plan.activity, role: plan.role });
+    const take = { op: 'join', step: 'take', activity: plan.activity, role: plan.role };
+    const { answer: j, walked } = await nearFirst(ask, take, await end(take), end);
     if (j?.receiptUnavailable) return j;
+    const first = walked ? { walked } : {};
     // a join the world has not answered yet is not a membership: said as asked, never joined
-    if (j?.ok === true && j.stillRunning) return { ...j, ok: true, joined: false, pending: true, note: `join asked: not in ${plan.word} (${plan.activity}) yet: \`receipt ${j.sequence} --wait\`, then \`look\`` };
-    return j?.ok === true ? { ok: true, joined: plan.activity, word: plan.word, place: plan.place, next: WORLD_RUN_NEXT }
-      : { ...j, ok: false, joined: false, note: `not joined: ${plan.word} (${plan.activity}) is as it was` };
+    if (j?.ok === true && j.stillRunning) return { ...j, ok: true, joined: false, pending: true, ...first, note: `join asked: not in ${plan.word} (${plan.activity}) yet: \`receipt ${j.sequence} --wait\`, then \`look\`` };
+    return j?.ok === true ? { ok: true, joined: plan.activity, word: plan.word, place: plan.place, ...first, next: WORLD_RUN_NEXT }
+      : { ...j, ok: false, joined: false, ...first, note: `not joined: ${plan.word} (${plan.activity}) is as it was`, ...farNext(j, walked, plan.activity) };
   }
   // souls#6477: a leave of an activity, a crew, a conversation or an offer: its own command's leave, always taken
   if (plan?.ok === true && plan.send) {
