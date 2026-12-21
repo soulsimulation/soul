@@ -186,3 +186,18 @@ test('#8472: a handed calendar line keeps its own item beside the queue\'s qid, 
   const [again] = q.hand(2);
   assert.deepEqual([again.kind, again.item, again.qid], ['calendar', 'cd5c-80', 'calendar-1']);
 });
+
+test('soulsimulation#9110: where to stand to hold a part waits once for a crew, the newest, and goes when the hold is taken or the crew ends', () => {
+  const q = new NextQueue(), out = (activity, x) => ({ kind: 'member', what: 'hold-out-of-reach', activity, stand_at: [x, 0], try: `stand at ${x},0` });
+  q.add(out('crew-1', 1), 0);
+  q.add(out('crew-2', 5), 1);
+  q.add(out('crew-1', 2), 2);
+  assert.deepEqual(q.hand(3).map((l) => [l.activity, l.stand_at[0]]), [['crew-2', 5], ['crew-1', 2]]);
+  q.add(out('crew-1', 3), 4);
+  q.add(mail('m1'), 4);
+  assert.equal(q.drop((l) => l.activity === 'crew-1'), 1, 'its hands are on the part');
+  assert.equal(q.drop(() => true), 0, 'an owner\'s message is never let go so');
+  q.add(out('crew-1', 4), 5);
+  q.add({ kind: 'member', what: 'ended', activity: 'crew-1', try: 'end the turn' }, 6);
+  assert.deepEqual(q.hand(7).map((l) => l.what ?? l.id), ['m1', 'ended']);
+});
