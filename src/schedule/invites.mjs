@@ -91,8 +91,8 @@ export function mayAsk(state, item, guest, { me, now, name, unattended = false, 
   if (now - (g.no ?? -Infinity) < HOST_ASK_MS) return { code: 'invite.said-no', detail: `${name} said no to an event of yours within the last day`, may_ask_at: g.no + HOST_ASK_MS };
   if (now - (g.at ?? -Infinity) < HOST_ASK_MS) {
     // taken down since, or moved: the guest may still expect it as it was
-    const gone = items && !items.some((i) => i.id === g.event && i.start === g.start && posterOf(i) === me);
-    return { code: 'invite.asked-today', detail: `you asked ${name} to another event within the last day: one invitation a day to one Soul${gone ? `. That event is no longer as you asked: an ordinary whisper to ${name} with the new time is open to you` : ''}`, may_ask_at: g.at + HOST_ASK_MS };
+    const stands = items?.find((i) => i.id === g.event && posterOf(i) === me), gone = items && stands?.start !== g.start;
+    return { code: 'invite.asked-today', detail: `you asked ${name} to another event within the last day: one invitation a day to one Soul${gone ? `. That event is no longer as you asked: an ordinary whisper to ${name} ${stands ? 'with the new time' : 'to tell them so'} is open to you` : ''}`, may_ask_at: g.at + HOST_ASK_MS };
   }
   if (!unattended) return null;
   const free = (ms, most) => { const t = state.asked.filter((a) => now - a < ms); return t.length < most ? null : t[t.length - most] + ms; };
