@@ -172,6 +172,20 @@ export function roomOf(rows, me) {
   return root;
 }
 
+/** Standing on a floor, the room's things and what else stands on the floor in that room (other bodies, a thing set down). */
+function roomRows(rows, at, room) {
+  const floor = at?.floor, inFloor = (r) => r.parent === floor.id && !/:room$/.test(r.kind) && roomOnFloor(rows, floor, r) === room;
+  return [...rows.values()].filter((r) => r.parent === room.id || (floor && inFloor(r)));
+}
+
+/** soulsimulation#8823: the ids of what my body sees where it stands, by the brief's own rule for its room (its things,
+ *  and what stands on the floor in that room), and the thing it sits or rests on. */
+export function inSight(rows, me) {
+  const at = whereOf(rows, me), room = at?.room;
+  if (!room) return new Set();
+  return new Set([...roomRows(rows, at, room).map((r) => r.id), ...(at.seat ? [at.seat.id] : [])]);
+}
+
 /**
  * The brief, as an object whose JSON is under `most` bytes: `{ room, here, bodies, outward, changed, age, left }`.
  * `rows` are the copy's rows by id, `me` my body's id (if the copy holds it), `changes` what changed since my last
@@ -185,9 +199,7 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
   const at = whereOf(rows, me), room = roomOf(rows, me), mine = at?.body.id ?? me;
   const said = heard.length ? { heard: heardBlock(heard) } : {};
   if (!room) return { room: null, note: 'The copy holds nothing yet.', ...said, age: ageText(ageMs), changed: changedBlock(changes) };
-  // Standing on a floor, the room's things and what else stands on the floor in that room (other bodies, a thing set down).
-  const floor = at?.floor, inFloor = (r) => r.parent === floor.id && !/:room$/.test(r.kind) && roomOnFloor(rows, floor, r) === room;
-  const inRoom = [...rows.values()].filter((r) => (r.parent === room.id || (floor && inFloor(r))) && r.id !== mine && r.id !== at?.seat?.id);
+  const inRoom = roomRows(rows, at, room).filter((r) => r.id !== mine && r.id !== at?.seat?.id);
   // A part's places that exist now (`../view/ways.mjs`: a frame's standing place, a sheet's deck), of a part in the
   // room or in a thing there (a frame in its bay), each by its own name, as a thing in the room is.
   const roomIds = new Set(inRoom.map((r) => r.id));
