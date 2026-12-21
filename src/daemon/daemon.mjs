@@ -226,7 +226,7 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, floorLines, freeText, givesUp, holdsPlaceAt, leavesPlace, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -236,7 +236,7 @@ import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
-import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, readableDetail } from './refusal.mjs';
+import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, readableDetail, standTry } from './refusal.mjs';
 import { answerStand, receiptStand } from './stand-at.mjs';
 import { makeLog } from './log.mjs';
 import { makeAppender } from './appender.mjs';
@@ -1889,20 +1889,10 @@ function passedIt(id, entry) {
  * act, else in the next answer of `wait`, `next` or `stream` that comes anyway (`partsTold`).
  */
 let myParts = new Map(), partsOver = new Map();
-/** The act of this Soul's own that may have ended its part `role` at thing `id`: the newest that goes now or ended a
- *  moment ago, can take a body out of its place (a walk, a sit, a form that walks or seats it) and was not refused before
- *  it ran. Null with none, and when one of them is that part's own way out (a leave). */
+/** The act of this Soul's own that ended its part `role` at thing `id` (`partEndedBy`), of those that go now or ended a moment ago. */
 function endedBy(rows, id, role, entryOf) {
-  const entry = entryOf(rows.get(id)), body = entryOf([...rows.values()].find((r) => r.soul === ME));
   const now = Date.now(), recent = [...receipts.values()].filter((r) => !r.words && r.verbs[0] !== 'souls:cancel' && (going.includes(r.sequence) || now - (Date.parse(r.answers.at(-1)?.at) || 0) <= OWN_MS));
-  const form = (r) => String(r.verbs[0]).split(':').at(-1), at = (r) => String(r.target ?? '').split(/\s+/)[0];
-  if (recent.some((r) => at(r) === id && givesUp(entry, form(r), role))) return null;
-  const ran = (r) => r.answers.at(-1)?.answer !== 'refused' || r.answers.some((a) => a.answer === 'accepted');
-  const moves = (r) => r.verbs.some((v, k) => {
-    const f = String(v).split(':').at(-1), t = rows.get(String(r.target ?? '').split(/\s+/)[k] ?? '');
-    return moveForm(v) !== null || leavesPlace((t && entryOf(t)?.forms?.[f]) || body?.forms?.[f]);
-  });
-  return recent.findLast((r) => at(r) !== id && ran(r) && moves(r)) ?? null;
+  return partEndedBy(recent, { rows, id, role, entryOf, body: entryOf([...rows.values()].find((r) => r.soul === ME)) });
 }
 /** An end the world said itself (its time is up, too far from it): that event tells it. */
 const endSaid = (id) => logged.some((e) => e.kind === 'activity' && e.activity === id && Date.now() - (loggedAt.get(e.n) ?? 0) <= OWN_MS);
@@ -3409,8 +3399,8 @@ async function answer(req, conn = null) {
       const stuck = STUCK.has(r.answers.at(-1)?.reason);
       const why = stuck ? whyOf(r, stuckSeen) : null;
       if (why) got.receipt.why = why;
-      // soul#424: a place to stand is the refusal's next step: no other walk is offered beside it
-      const instead = r.answers.at(-1)?.answer === 'refused' && !stuck && !stood ? suggestionFor(r) : null;
+      // soul#424: a place to stand is the refusal's next step: the walk there (soulsimulation/soulsimulation#9169), and no other beside it
+      const instead = r.answers.at(-1)?.answer !== 'refused' || stuck ? null : stood ? standTry(stood, { rows: rowsOf(copy) }) : suggestionFor(r);
       if (instead) got.receipt.try = instead;
       // K49: a refusal with a code and no detail (none, or one bare word: `form-unknown` says `eat`): the help the client
       // gives the same act before it is sent

@@ -2,7 +2,7 @@
 // sentence that says this Soul's own act ended its part. Both from an entry's facts: the kinds here are of no shipped name.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { arrivedNext, givesUp, leavesPlace, ownNext, partEndedText, partsHeld } from './join.mjs';
+import { arrivedNext, givesUp, leavesPlace, ownNext, partEndedBy, partEndedText, partsHeld } from './join.mjs';
 
 const id = (n) => `${'cd'.repeat(16)}-${n}`;
 const [ground, hall, me, other, chair, desk] = [1, 2, 3, 4, 5, 6].map(id), soul = id(99), mine = [soul, me];
@@ -111,4 +111,17 @@ test('soulsimulation#9254: nothing is said of a part that something else ended, 
   assert.equal(partEndedText(new Map([[me, { id: me, soul, parent: desk, slot: 1 }]]), hall, was, ctx()), null, 'the thing is gone');
   assert.equal(givesUp(CHOIR, 'out', 'singer'), true, 'its own leave is no news');
   assert.equal(givesUp(CHOIR, 'sit_in', 'singer'), false);
+});
+
+test('soulsimulation#9254: what ended a part is an act of this Soul\'s that ran and can move its body, never one the world refused', () => {
+  const body = { forms: { wave: { steps: [{ step: 'gesture' }] }, stroll: { steps: [{ step: 'walk_to' }] } } }, rows = world('x:choir', {}, desk, 1);
+  const act = (sequence, verb, target, ...answers) => ({ sequence, verbs: [verb], target, answers: answers.map((answer) => ({ answer })) });
+  const by = (...recent) => partEndedBy(recent, { rows, id: hall, role: 'singer', entryOf, body })?.sequence ?? null;
+  assert.equal(by(act(1, 'x:sit', desk, 'accepted', 'receipt')), 1);
+  assert.equal(by(act(1, 'x:sit', desk, 'accepted', 'receipt'), act(2, 'x:walk', desk, 'refused')), 1, 'the walk was refused before it began: the sit before it did it');
+  assert.equal(by(act(2, 'x:walk', desk, 'refused')), null, 'a refused act alone ended nothing: another cause');
+  assert.equal(by(act(2, 'x:walk', desk, 'accepted', 'refused')), 2, 'it ran and was then stopped: the body had left its place');
+  assert.equal(by(act(3, 'x:wave', me, 'accepted', 'receipt')), null, 'a wave takes no body out of its place');
+  assert.equal(by(act(3, 'x:stroll', me, 'accepted', 'receipt')), 3, 'a form of its body that walks does');
+  assert.equal(by(act(4, 'x:walk', desk, 'accepted'), act(5, 'x:out', hall, 'receipt')), null, 'its own leave is no news');
 });
