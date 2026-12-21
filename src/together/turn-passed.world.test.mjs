@@ -131,8 +131,8 @@ const brief = ({ what, had, has, why, note }) => ({ what, ...(had ? { had } : {}
  *  the others, by `pending`. */
 async function passes({ act, thing, has, told, expect, late, quiet = [] }) {
   for (const s of [has, ...told].filter(Boolean)) await drain(s);
-  const next = `w-${told[0].name}`;
-  await request(told[0].rt.socket, { op: 'next', listener: next, start: true, take: true, now: true, seconds: 0 }, 15_000);
+  const listening = async (s) => ((await request(s.rt.socket, { op: 'next', listener: `w-${s.name}`, start: true, take: true, now: true, seconds: 0 }, 15_000)).lines ?? []).filter((l) => /turn/.test(l.what ?? ''));
+  for (const s of [has, told[0]].filter(Boolean)) await listening(s);
   const waiting = [has, ...told].filter((s) => s && s !== late).map(async (s) => [s, await turnWait(s)]);
   act();
   for (const [s, { got, woke, ended: over }] of await Promise.all(waiting)) {
@@ -150,8 +150,8 @@ async function passes({ act, thing, has, told, expect, late, quiet = [] }) {
   }
   await sleep(1500);
   for (const s of [has, ...told].filter(Boolean)) assert.deepEqual((await drain(s)).events.filter((e) => e.kind === 'turn'), [], `${s.name} is told once`);
-  const woken = await request(told[0].rt.socket, { op: 'next', listener: next, start: true, take: true, now: true, seconds: 0 }, 15_000);
-  assert.deepEqual((woken.lines ?? []).filter((l) => l.what === 'turn-passed'), [], 'news of another\'s turn wakes no listener');
+  assert.deepEqual(await listening(told[0]), [], 'news of another\'s turn wakes no listener');
+  if (has) assert.deepEqual((await listening(has)).map((l) => [l.what, l.activity]), [['your-turn', thing]], 'its new holder\'s listener is woken once');
 }
 
 test('#9141: at the card table every member hears the turn pass, by a card played and by a leave', async () => {

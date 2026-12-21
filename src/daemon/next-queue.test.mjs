@@ -186,3 +186,12 @@ test('#8472: a handed calendar line keeps its own item beside the queue\'s qid, 
   const [again] = q.hand(2);
   assert.deepEqual([again.kind, again.item, again.qid], ['calendar', 'cd5c-80', 'calendar-1']);
 });
+
+test('soulsimulation#9215: a `your turn` a listener has not read is dropped once that turn is over; one still held stays', () => {
+  const q = new NextQueue(), turn = (activity) => ({ kind: 'member', what: 'your-turn', activity, note: 'your turn', try: 'look' });
+  for (const t of ['t1', 't2']) q.add(turn(t), 0);
+  q.add(mail('m1'), 0);
+  assert.equal(q.turnsOver(new Set(['t2'])), true);
+  assert.equal(q.turnsOver(new Set(['t2'])), false, 'nothing more to drop');
+  assert.deepEqual(q.hand(1).map((l) => l.activity ?? l.id), ['m1', 't2']);
+});

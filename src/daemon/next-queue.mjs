@@ -60,6 +60,14 @@ export class NextQueue {
     return true;
   }
 
+  /** soulsimulation#9215: a `your turn` not handed yet is dropped once this Soul's turn there is over (it moved, or left):
+   *  `held`, the things whose turn it holds now. Returns whether any was. */
+  turnsOver(held) {
+    const was = this.items.length;
+    this.items = this.items.filter((i) => !(i.state === 'waiting' && i.line.what === 'your-turn' && !held.has(i.line.activity)));
+    return this.items.length < was;
+  }
+
   /** Whether anything would be handed now (`start`: a new listener, which is given what was handed and not taken). */
   ready(now = Date.now(), opts = {}) { this.#expire(now); return this.#dueNow(now, opts).length > 0; }
 

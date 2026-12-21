@@ -239,7 +239,8 @@ export const takeOf = (entry, offers, free) => offers.find((o) => {
  * the thing's kind `entry`, never from the detail's words: its holder's (`not-permitted` on `who: holder`, or
  * `not_held`), a take of the thing (`takeOf`), else the body's `pick_up` of one its kind says is carried; on a vehicle,
  * whose holder sits where it is driven from (`vehicle.drive`), the act that seats the body there; and another kind in
- * hand (`not_holding_kind`, the form's `hand` need `holds`), a take of the nearest of that kind or `find <its words>`.
+ * hand (`not_holding_kind`, the form's `hand` need `holds`), the thing's own form that puts one there (a card table's
+ * `draw_a_hand`, soulsimulation#9215), else a take of the nearest of that kind or `find <its words>`.
  * Then the act again. Null, so the world's own words stand, where that step would be refused too: the thing in another
  * body's hand, the seat taken, no hand free; and where `not_held` is about an argument (`held_by_actor` with a `thing`:
  * a shelf's `leave`), which a take of the shelf's own thing would not answer. `offers`: the thing's own (`{name, form,
@@ -265,7 +266,10 @@ export function handTry(r, entry, { offers, nearest, hands }) {
   const holds = (form?.needs ?? []).find((n) => n?.need === 'hand' && n.holds)?.holds;
   const kinds = (Array.isArray(holds) ? holds : [holds]).filter((k) => typeof k === 'string' && k);
   if (!kinds.length || hands.free < 1) return null;
-  const words = kindWords(kinds[0]), near = nearest(kinds);
+  const words = kindWords(kinds[0]), makes = (o) => (entry.forms?.[o.form]?.effects ?? []).some((e) => e?.change === 'create' && e.into === 'actor_hand' && kinds.includes(e.kind));
+  const made = offers.find(makes);
+  if (made) return { act: made.act, name: made.name, checked: 'unknown', then: again, why: `it needs a ${words} in hand: ${made.name} here gives you one, then send it again` };
+  const near = nearest(kinds);
   if (near?.take) return { act: near.take.act, name: near.take.name, checked: 'unknown', then: again, why: `it needs a ${words} in hand: take this one, then send it again` };
   return { command: `find ${words}`, name: 'find', checked: 'unknown', then: again, why: `it needs a ${words} in hand: find one, take it, then send it again` };
 }

@@ -194,6 +194,10 @@ test('#8186: a hand rule\'s try takes the thing or finds the kind it needs, neve
     { command: 'find watering can', name: 'find', checked: 'unknown', then: `water:${box}`, why: 'it needs a watering can in hand: find one, take it, then send it again' });
   const near = handTry(water, PLANT, { offers: offer(box, 'walk', 'sow'), nearest: (kinds) => (kinds[0] === 'eden:watering_can' ? { id: can, take: { name: 'take', act: `take:${can}` } } : null), hands: EMPTY });
   assert.deepEqual([near.act, near.then], [`take:${can}`, `water:${box}`]);
+  // soulsimulation#9215: a thing whose own form puts one in the hand (a card table's draw) names that form, before any other
+  const TABLE = { forms: { draw: { effects: [{ change: 'create', kind: 'eden:table_hand', into: 'actor_hand' }] }, play_card: { needs: [{ need: 'hand', holds: 'eden:table_hand' }] } } };
+  assert.deepEqual(handTry(refusedBy('eden:play_card', box, 'not_holding_kind', 'x'), TABLE, { offers: offer(box, 'walk', 'play_card', 'draw'), nearest: () => ({ id: can, take: { name: 'take', act: `take:${can}` } }), hands: EMPTY }),
+    { act: `draw:${box}`, name: 'draw', checked: 'unknown', then: `play_card:${box}`, why: 'it needs a table hand in hand: draw here gives you one, then send it again' });
   // not the plant: the birdbath's top_up, the same need read from its entry, whatever the detail's words
   assert.equal(handTry(refusedBy('eden:top_up', box, 'not_holding_kind', 'a watering can in hand'), BIRDBATH, { offers: offer(box, 'tip_out'), nearest: nowhere, hands: EMPTY }).command, 'find watering can');
   // a vehicle's holder sits where it is driven from: the act that seats the body there

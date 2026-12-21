@@ -281,9 +281,9 @@ export const startKey = (i) => `${i.id}@${i.start}`;
  * place, join, roles?}`. One that said it will come to the event or its programme is woken by its schedule entry
  * (`comingWakes`), through the wake budget an away owner's turns start from, and is passed over here. `all`: every
  * item, for the programmes (default `items`). `nextAt` as `startsWindow`'s. `joins`/`roles` as `whatsOn` takes them,
- * asked only for an item at a place this Soul stands at.
+ * asked only for an item at a place this Soul stands at. `arriving(place id)`: its own join of that place is under way.
  */
-export function startWakes(items, { rows, me, clock, cal = null, nowMs = Date.now(), joins = () => null, roles = () => null, near = () => false, woken = new Set(), all = items }) {
+export function startWakes(items, { rows, me, clock, cal = null, nowMs = Date.now(), joins = () => null, roles = () => null, near = () => false, arriving = () => false, woken = new Set(), all = items }) {
   const wake = [], { due, nextAt } = startsWindow(items, { clock, nowMs });
   const byId = new Map(all.map((i) => [i.id, i]));
   for (const i of due) {
@@ -295,6 +295,12 @@ export function startWakes(items, { rows, me, clock, cal = null, nowMs = Date.no
     const when = joins(r.placeId);
     // one there already is a member, and its own place's lines wake it
     if (when === 'held') { woken.add(key); continue; }
+    // soulsimulation#9215: a join of its own is still under way there (the walk to its place): news, with no join to send
+    if (arriving(r.placeId)) {
+      woken.add(key);
+      wake.push({ item: i.id, ...(r.title !== undefined ? { title: r.title } : {}), placeId: r.placeId, place: r.place, arriving: true });
+      continue;
+    }
     if (when !== 'now') continue;
     woken.add(key);
     const free = roles(r.placeId);
@@ -321,7 +327,8 @@ export function nextOf(out) {
   const there = rows.find((x) => x.joined && x.phase === 'on');
   if (there) return `look   (you are at ${there.place} already; to go: leave ${there.placeId})`;
   const now = rows.find((r) => r.phase === 'on' && r.join);
-  if (now) return now.roles?.length ? `${now.join}   (it is on now; ${rolesText(now)})` : now.join;
+  const far = (r) => (r.walkMinutes ? `; ${walkText(r)}` : '');
+  if (now) return now.roles?.length || now.walkMinutes ? `${now.join}   (it is on now${far(now)}${now.roles?.length ? `; ${rolesText(now)}` : ''})` : now.join;
   const soon = rows.filter((x) => x.phase === 'soon').sort((a, b) => a.startsInMinutes - b.startsInMinutes);
   const r = soon.find((x) => x.join ?? x.joinAtStart), held = rows.find((x) => x.joined);
   if (held && !r) return `look   (you are at ${held.place} already; to go: leave ${held.placeId})`;
@@ -332,7 +339,7 @@ export function nextOf(out) {
   }
   if (!r) return 'calendar interest <id>   (say you will come)';
   const minutes = `in ${r.startsInMinutes} ${r.startsInMinutes === 1 ? 'minute' : 'minutes'}`;
-  if (r.join && r.startsInMinutes <= JOIN_AHEAD_MIN) return `${r.join}   (it starts ${minutes}; you can join now${r.roles?.length ? `; ${rolesText(r)}` : ''})`;
+  if (r.join && r.startsInMinutes <= JOIN_AHEAD_MIN) return `${r.join}   (it starts ${minutes}${far(r)}; you can join now${r.roles?.length ? `; ${rolesText(r)}` : ''})`;
   // a join refused before the start may still be refused at it (a lecture with no speaker yet): a try, not a promise
   const then = `${r.at ? `at ${r.at}, ` : ''}${minutes}: ${r.join ?? `try \`${r.joinAtStart}\` when it starts`}`;
   return r.youAreComing ? `wait   (you said you will come; ${then})` : `calendar interest ${r.id}   (say you will come; ${then})`;
@@ -349,18 +356,31 @@ export function rolesText(r) {
  *  (interest is said on the programme). */
 function programmeRows(p) {
   const out = [], keep = (x) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined));
-  if (p.now) out.push(keep({ phase: 'on', place: p.now.place, placeId: p.now.placeId, join: p.now.join, joined: p.now.joined, roles: p.now.roles }));
+  if (p.now) out.push(keep({ phase: 'on', place: p.now.place, placeId: p.now.placeId, join: p.now.join, joined: p.now.joined, roles: p.now.roles, metres: p.now.metres, walkMinutes: p.now.walkMinutes }));
   if (p.next) out.push(keep({ phase: 'soon', id: p.programme, place: p.next.place, placeId: p.next.placeId, startsInMinutes: p.next.startsInMinutes, at: p.next.at,
-    join: p.next.join, joinAtStart: p.next.joinAtStart, joined: p.next.joined, roles: p.next.roles, youAreComing: p.youAreComing }));
+    join: p.next.join, joinAtStart: p.next.joinAtStart, joined: p.next.joined, roles: p.next.roles, metres: p.next.metres, walkMinutes: p.next.walkMinutes, youAreComing: p.youAreComing }));
   return out;
 }
+
+/** soulsimulation#9215: a body's walk along a straight line, metres a second: slow, as a real way bends round what stands
+ *  in it, so a walk is not said to be shorter than it is. */
+const WALK_MPS = 1.2;
+/** #9215: how far an event's place is and the walk there in minutes, when that is longer than the `left` minutes to its
+ *  start (0 once it is on); null when the walk is in time, short, or not known. */
+export function walkOf(m, left = 0) {
+  const min = Number.isFinite(m) ? m / WALK_MPS / 60 : 0;
+  return min >= 0.5 && min > left ? { metres: Math.round(m), walkMinutes: Math.ceil(min) } : null;
+}
+/** #9215: that walk in words: `210 m away, about 3 minutes on foot`. */
+export const walkText = (w) => `${w.metres} m away, about ${w.walkMinutes} ${w.walkMinutes === 1 ? 'minute' : 'minutes'} on foot`;
 
 /** #8450: what a join of an event row's place does now (`joins`: `now`, `later`, `held`, or null), and its free roles
  *  (`roles`) and places (`places`, #8392), set on the row. `onNow`: the plain join of what is on, kept where `joins`
  *  says nothing (souls#6483: a programme's part on now names its place's join). */
-function joinFacts(r, { joins, places, roles, onNow = false }) {
+function joinFacts(r, { joins, places, roles, metres = () => undefined, onNow = false }) {
   if (!r.placeId) return r;
-  const when = joins(r.placeId);
+  const when = joins(r.placeId), walk = when === 'held' ? null : walkOf(metres(r.placeId), r.phase === 'on' ? 0 : r.startsInMinutes);
+  if (walk) Object.assign(r, walk);
   if (when === 'held') { r.joined = true; delete r.join; }
   else if (when === 'now' || (onNow && r.phase === 'on' && when !== 'later')) r.join = `join ${r.placeId}`;
   else if (when === 'later' && r.phase === 'soon') r.joinAtStart = `join ${r.placeId}`;
@@ -409,7 +429,7 @@ export function programmeBlock(item, parts, { led = new Set(), hours = 3 } = {})
   const at = (p) => (p.placeId ? { place: p.place } : {});
   // #8450: what a join of each part's place does (`joinFacts`, read by `whatsOn`)
   const joining = (p) => ({ ...(p.join ? { join: p.join } : {}), ...(p.joinAtStart ? { joinAtStart: p.joinAtStart } : {}), ...(p.roles ? { roles: p.roles } : {}),
-    ...(p.places ? { places: p.places } : {}), ...(p.joined ? { joined: true, placeId: p.placeId } : {}) });
+    ...(p.places ? { places: p.places } : {}), ...(p.walkMinutes ? { metres: p.metres, walkMinutes: p.walkMinutes } : {}), ...(p.joined ? { joined: true, placeId: p.placeId } : {}) });
   return {
     programme: item.id, ...(item.title !== undefined ? { title: item.title } : { wordsWithheld: true }),
     ...(now ? { now: { ...(now.title !== undefined ? { title: now.title } : {}), ...at(now),
@@ -429,17 +449,17 @@ export function programmeBlock(item, parts, { led = new Set(), hours = 3 } = {})
  * it only `later` gives it as `joinAtStart` while the item has not started; one where this Soul holds a place already
  * says `joined`; any other row is as it was. #8522: `ended`, the events that ended lately (`eventsEnded`), with no join.
  */
-export function whatsOn(items, { rows, me, clock, cal, nowMs, invites = null, hours = 3, led = new Set(), joins = () => null, places = () => null, roles = () => null }) {
+export function whatsOn(items, { rows, me, clock, cal, nowMs, invites = null, hours = 3, led = new Set(), joins = () => null, places = () => null, roles = () => null, metres = () => undefined }) {
   const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs, invites }));
   const groupsOf = partsByProgramme(shown), inProgramme = new Set([...groupsOf.keys(), ...[...groupsOf.values()].flat().map((p) => p.id)]);
   const byId = new Map(shown.map((r) => [r.id, r]));
   // #8450: a programme's parts on now or soon are joined as a single event is: its next part's join, before it starts
-  for (const p of [...groupsOf.values()].flat()) if (p.phase === 'on' || (p.phase === 'soon' && p.startsInMinutes <= hours * 60)) joinFacts(p, { joins, places: () => null, roles, onNow: true }) // a part names its roles; its places, at its place's own row (whatson stays small);
+  for (const p of [...groupsOf.values()].flat()) if (p.phase === 'on' || (p.phase === 'soon' && p.startsInMinutes <= hours * 60)) joinFacts(p, { joins, places: () => null, roles, metres, onNow: true }) // a part names its roles; its places, at its place's own row (whatson stays small);
   const programmes = [...groupsOf].map(([id, parts]) => programmeBlock(byId.get(id), parts, { led, hours })).filter(Boolean)
     .sort((a, b) => (a.now ? -1e9 : a.next.startsInMinutes) - (b.now ? -1e9 : b.next.startsInMinutes));
   const on = shown.filter((r) => !inProgramme.has(r.id) && (r.phase === 'on' || (r.phase === 'soon' && r.startsInMinutes <= hours * 60)))
     .sort((a, b) => a.startsInMinutes - b.startsInMinutes);
-  for (const r of on) joinFacts(r, { joins, places, roles });
+  for (const r of on) joinFacts(r, { joins, places, roles, metres });
   // An activity whose lead role is held is on now, with or without an item: one row for each such thing no item on now
   // names as its place.
   const named = new Set([...on, ...[...groupsOf.values()].flat()].filter((r) => r.phase === 'on').map((r) => r.placeId));
@@ -564,7 +584,7 @@ export function comingWakes(items, { rows, me, all = items }) {
     const wake = `${title} starts now${place ? ` at ${place}` : ''}${of}, which you said you will come to${placeId ? `; its join: \`join ${placeId}\`` : ''}`;
     // A daemon that was down at the start still wakes within COMING_LATE_MS of it (the event is on); later, it is told
     // as missed. Keyed by its start too: an event moved to a new start wakes again.
-    out.set(i.id, { id: `coming-${i.id}`, item: i.id, wake, until: null, missed: { rule: 'late', ms: COMING_LATE_MS }, setAt: null, key: `coming:${startKey(i)}`, coming: true });
+    out.set(i.id, { id: `coming-${i.id}`, item: i.id, wake, until: null, missed: { rule: 'late', ms: COMING_LATE_MS }, setAt: null, key: `coming:${startKey(i)}`, coming: true, ...(placeId ? { placeId } : {}) });
   };
   for (const i of items) {
     if (!isPosted(i) || !i.links.interested?.includes(me)) continue;
@@ -572,6 +592,16 @@ export function comingWakes(items, { rows, me, all = items }) {
     for (const part of posted) if (part.links.part_of?.includes(i.id)) add(part, i);
   }
   return [...out.values()];
+}
+
+/** soulsimulation#9215: a coming wake's words as it fires: a Soul in its place there, or on its way to it by its own join,
+ *  is told so in place of the join; else how far the walk is, when there is one (`metres(place id)`). */
+export function comingWords(e, { joins = () => null, arriving = () => false, metres = () => undefined } = {}) {
+  if (!e.placeId) return e.wake;
+  const its = `; its join: \`join ${e.placeId}\``, there = joins(e.placeId) === 'held' ? '; you have a place there' : arriving(e.placeId) ? '; you are on your way to your place there' : null;
+  if (there) return e.wake.replace(its, there);
+  const w = walkOf(metres(e.placeId));
+  return w ? `${e.wake} (${walkText(w)})` : e.wake;
 }
 
 /** soulsimulation/soulsimulation#8522: how long after an event's end `look`, `pending` and `whatson` say it ended,

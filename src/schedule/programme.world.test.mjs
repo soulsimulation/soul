@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
+import { STREAM_ALL } from '../daemon/stream-lines.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
@@ -41,8 +42,8 @@ function calendarEntry() {
   return e;
 }
 
-function run(path, args, ready) {
-  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
+function run(path, args, ready, env = {}) {
+  const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', ...env } });
   procs.push(p);
   return new Promise((ok, fail) => {
     let out = '';
@@ -84,6 +85,7 @@ before(async () => {
   writeFileSync(join(entries, 'body-humanoid.json'), readFileSync(join(KINDS, 'body/humanoid.json')));
   writeFileSync(join(entries, 'calendar-entry.json'), JSON.stringify(calendarEntry()));
   writeFileSync(join(entries, 'hall-lecture.json'), readFileSync(join(KINDS, 'hall/lecture.json')));
+  writeFileSync(join(entries, 'band.json'), readFileSync(join(KINDS, 'music/band.json'))); // soulsimulation#9215
   writeFileSync(join(entries, 'chess-table.json'), readFileSync(join(KINDS, 'games/chess_table.json'))); // a place a plain join takes (souls#8136)
   const seeded = await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '1', '--at', '5,5', '--entries', entries, '--creator', creator]);
   assert.equal(seeded.code, 0, seeded.out);
@@ -332,4 +334,35 @@ test('#8450: interest said on a programme wakes the Soul of an away owner at its
   assert.equal(woke.length, 1, 'one wake');
   assert.match(woke[0].reason, new RegExp(`its join: \`join ${stand}\`$`));
   assert.equal(woke[0].kind, 'wake');
+});
+
+test('soulsimulation#9215: a Soul walking to its place as the event begins is told so, with no join; then its first move with its arguments', async () => {
+  const ground = cli(GOD, godHome, ['describe']).nodes.find((n) => /:ground/.test(n.kind)), socket = daemons[0].socket;
+  assert.equal(cli(SOULS, soulHome, ['act', 'life:join']).ok, true);
+  await waitFor(() => cli(SOULS, soulHome, ['status']).body, 20_000);
+  for (const l of cli(SOULS, soulHome, ['look']).to_join ?? []) { const held = /^you are .*`leave (\S+)`$/.exec(l)?.[1]; if (held) cli(SOULS, soulHome, ['leave', held]); }
+  assert.equal(cli(SOULS, soulHome, ['act', 'walk:-20,0', '--wait']).ok, true);
+  const placed = cli(GOD, godHome, ['place', 'eden:band', '--in', ground.id, '--at', '20,0,0', '--title', 'Band stand']);
+  assert.equal(placed.ok, true, JSON.stringify(placed));
+  const stand = await waitFor(() => cli(GOD, godHome, ['describe']).nodes.find((x) => x.name === 'Band stand')?.id);
+  const start = (await request(socket, { op: 'status' })).worldUs + 26_000_000;
+  assert.equal(cli(GOD, godHome, ['event', stand, 'The band plays', '--when', `${start}us`, '--for', '5']).ok, true);
+  const row = await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.title === 'The band plays'), 20_000);
+  assert.deepEqual([row.metres, row.walkMinutes], [40, 1], `further off than the time left: ${JSON.stringify(row)}`);
+  assert.match(cli(SOULS, soulHome, ['whatson']).next, /; 40 m away, about 1 minute on foot; /);
+
+  const read = (since, seconds) => request(socket, { op: 'stream', stream: 'w-9215', kinds: STREAM_ALL, seconds, ...(since !== undefined ? { since } : {}) }, seconds * 1000 + 10_000);
+  let { cursor } = await read(undefined, 0);
+  const lines = [], until = async (is, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { const r = await read(cursor, 5); cursor = r.cursor; lines.push(...(r.lines ?? [])); const l = lines.find(is); if (l) return l; } throw new Error(`not told: ${JSON.stringify(lines).slice(0, 2000)}`); };
+  const joining = run(process.execPath, [SOULS, 'join', stand, 'leader'], null, { SOULS_HOME: soulHome, SOULS_REPLICA_PKG: PKG });
+  const began = await until((l) => l.what === 'event-started', 90_000);
+  assert.equal(began.note, 'it has begun at Band stand; you are on your way to your place there: your join goes on, send nothing for it');
+  assert.equal(began.try, undefined, 'news, with no command');
+  const joined = JSON.parse((await joining).out.trim().split('\n').at(-1));
+  assert.equal(joined.ok, true, JSON.stringify(joined));
+  assert.match(joined.yours, /call_tune tune=<waltz\|/);
+  // its move, printed as it can be sent once a tune is chosen
+  const told = joined.move ?? (await until((l) => l.what === 'your-move', 30_000)).try;
+  assert.match(told, new RegExp(`act call_tune:${stand} tune=<waltz\\|`));
+  assert.equal(cli(SOULS, soulHome, ['act', `call_tune:${stand}`, 'tune=waltz', '--wait']).ok, true);
 });
