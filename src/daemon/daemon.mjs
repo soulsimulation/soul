@@ -223,7 +223,7 @@ import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
-import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
+import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
@@ -629,7 +629,11 @@ function listenerOf() {
 }
 const saidToThem = saidTo(); // #8719: each `say --to` waiting to be told whether that Soul heard it
 let overUntil = 0; // #8306: a `wait` gives the world as long as `next` does to let this Soul out (GATHERING_WAKE_MS)
+/** soulsimulation#9141: events told at the next reading that end no `wait` (a turn passed that is not this Soul's to wait for). */
+const quietly = new WeakSet();
 const note = (e) => {
+  // soulsimulation#9141: of one thing's turn only the newest unread note is kept: the ones before it are no longer so
+  if (e.kind === 'turn') { const i = events.findIndex((x) => x.kind === 'turn' && x.thing === e.thing); if (i >= 0) events.splice(i, 1); }
   events.push(e);
   if (e.over) overUntil = Date.now() + GATHERING_WAKE_MS;
   if (events.length > EVENTS_KEPT) events.shift();
@@ -1840,12 +1844,21 @@ function onEntry(e, raw = null) {
 /** souls#6485: a `your turn` note when the copy shows this Soul newly holding a thing's turn (its `roles.now.floor` link),
  *  and (souls#7921) newly holding the turn of a role it holds (the role's `turn` field), with that role's own acts. The
  *  note is a member line with its `try`, so it wakes `next` and `stream` as words said to this Soul do. The other members
- *  are told whose turn it is now and why (soulsimulation#9141, `floorNotes`). */
+ *  are told whose turn it is now and why (soulsimulation#9141, `floorNotes`; which of them it wakes is said there). */
 let myTurns = new Set(), myFloors = new Map(), turnsVersion = null, turnsDue = null, peers = new Set();
 /** souls#7976: the things this Soul holds a role at but not the lead (`leadsWatched`), as `turnsSeen` last read them. */
 let myLeads = new Map();
 /** souls#8006: the others in this Soul's gatherings (`gatheringsOf`), as `turnsSeen` last read them: a line one of them says wakes it. */
 let myGatherings = new Map();
+/** soulsimulation#9141: whether this Soul's newest act at a thing is what passed its turn: its form does (`passesFloor`), the
+ *  world did not refuse it, and it was counted for no pass before (one act passes a turn once). */
+const passedBy = new Map();
+function passedIt(id, entry) {
+  const o = ownActs.get(id), r = o && ownAct(id, Date.now()) ? receipts.get(o.seq) : null;
+  if (!r || passedBy.get(id) === o.seq || r.answers.some((a) => a.answer === 'refused') || !r.verbs.some((v) => passesFloor(entry, String(v).split(':').at(-1)))) return false;
+  passedBy.set(id, o.seq);
+  return true;
+}
 function turnsSeen() {
   turnsVersion = copyAt();
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
@@ -1857,7 +1870,7 @@ function turnsSeen() {
   const info = new Map([...roles].map(([id, t]) => [id, { role: t.role, ...(actsText(t.acts, id) ? { yours: actsText(t.acts, id) } : {}) }]));
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
   const floors = floorsOf(rows, { mine, entryOf });
-  for (const n of floorNotes(rows, myFloors, floors, mine)) note(n);
+  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))))) { if (!ends) quietly.add(n); note(n); }
   myFloors = floors;
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
@@ -2503,7 +2516,7 @@ const OPS = new Set([
 const REPLY_MOST = 1000; // characters an owner's reply carries (C15; today's client clips at the same)
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const MAILBOX_FIRST_MS = 1500; // gatewayd reads the open messages every second (mailbox.rs POLL)
-const nothingYet = () => !events.some((e) => e.kind !== 'synced' && !(e.over && Date.now() < overUntil));
+const nothingYet = () => !events.some((e) => e.kind !== 'synced' && !quietly.has(e) && !(e.over && Date.now() < overUntil));
 
 // C4 (#3368): say, whisper and lie are form verbs (T10 rule 4: any namespace but the engine's `souls:`), named in
 // the world's key when it is a plain name of at most NS_MOST bytes, else `world`: a verb is one text, at most 64 bytes
@@ -2812,7 +2825,7 @@ async function answer(req, conn = null) {
       if (handed.length) saveWakes();
       const got = events.splice(0);
       for (const e of got) if (e.kind === 'mail') handedMail.add(e.id);
-      const timedOut = handed.length === 0 && !got.some((e) => e.kind !== 'synced');
+      const timedOut = handed.length === 0 && !got.some((e) => e.kind !== 'synced' && !quietly.has(e));
       heardSince.length = 0; // shown here, so not again in the next brief
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
       return closing({ ok: true, events: got, ...said, ...(handed.length ? { wakes: handed, inbox: inbox.view() } : {}), ...(timedOut ? { timedOut: true } : {}) },

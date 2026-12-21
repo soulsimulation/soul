@@ -1,9 +1,10 @@
 // soulsimulation#9141 on a real local world: when a thing's turn passes (the link its entry names in `roles.now.floor`),
-// every member hears whose turn it is now and why. Four Souls at the card table: a card played passes the turn, and
-// then the one who holds it leaves; each other member's `wait` shows one note naming who had it, who has it and the
-// cause, and the new holder's says "your turn". The same at the panel table, whose turn is its floor: a speaker takes
-// it from another, and then steps down with it. A member that is not waiting reads its note at its next `wait`, once,
-// and none of these notes wakes a `next` listener. Neither kind is named in the client's code.
+// every member is told whose turn it is now and why, in one note, and the new holder "your turn". Told is not woken (a
+// wake costs an owner tokens): the note ends the `wait` of a member who can hold that turn, but not of the one whose own
+// act passed it, nor of one who cannot hold it (the panel's moderator and audience): they read it at their next reading.
+// Of one thing's turn only the newest unread note is kept, and none wakes a `next` listener. Four Souls at the card table
+// (a card played, a leave, eight plays with the wakes counted), then at the panel table, whose turn is its floor (taken
+// from another speaker, then left). Neither kind is named in the client's code.
 // Run with a world: WORLDD, GATEWAYD and TESTWORLD naming its programs (`node v2/tools/dev/engine-build.mjs` in
 // soulsimulation/soulsimulation, or the kit's). Fake minds; its own folder under the OS temp dir.
 
@@ -107,29 +108,36 @@ const place = async (kind, title, at) => {
   return waitFor(() => cli(GOD, god.home, ['describe']).nodes.find((x) => x.name === title)?.id);
 };
 const ok = (s, ...words) => { const r = cli(SOULS, s.home, words); assert.equal(r.ok, true, `${s.name} ${words.join(' ')}: ${JSON.stringify(r)}`); return r; };
-/** What `wait` shows `s` of a turn until one comes, at most `seconds`; every other event is read past. */
+/** What `wait` shows `s` of a turn until one comes, at most `seconds`; every other event is read past. `woke`: it ended
+ *  the wait by itself, which else ran to its time limit or ended for something else (the answer to its own act, a move
+ *  of its own that opened). → {got, woke, ended} */
 async function turnWait(s, seconds = 10) {
   const t0 = Date.now();
   for (const until = Date.now() + seconds * 1000; Date.now() < until;) {
-    const got = (await request(s.rt.socket, { op: 'wait', seconds: Math.max(0.1, (until - Date.now()) / 1000) }, seconds * 1000 + 10_000)).events.filter((e) => e.kind === 'turn');
-    if (got.length) { console.log(`${s.name}: ${got.map((e) => e.note).join(' | ')} (${Date.now() - t0} ms)`); return got; }
+    const a = await request(s.rt.socket, { op: 'wait', seconds: Math.max(0.1, (until - Date.now()) / 1000) }, seconds * 1000 + 10_000), got = a.events.filter((e) => e.kind === 'turn');
+    const other = a.events.filter((e) => e.kind !== 'turn' && e.kind !== 'synced').map((e) => e.kind);
+    if (got.length) { console.log(`${s.name}: ${got.map((e) => e.note).join(' | ')} (${a.timedOut ? 'at its time limit' : `${Date.now() - t0} ms`}${other.length ? `, with ${other.join(', ')}` : ''})`); return { got, woke: !a.timedOut && !other.length, ended: !a.timedOut }; }
   }
-  return [];
+  return { got: [], woke: false, ended: false };
 }
 const drain = (s) => request(s.rt.socket, { op: 'wait', seconds: 0 }, 15_000);
 /** The name `s` is known by to the others: its body's in another's copy. */
 const nameOf = (s) => { const other = four.find((x) => x !== s); return cli(SOULS, other.home, ['inspect', s.body]).name; };
+const ended = (had) => (had === 'you' ? 'your turn ended' : `${had}'s turn ended`);
 const brief = ({ what, had, has, why, note }) => ({ what, ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why } : {}), note });
 
 /** `act` passes the turn of `thing`: `has` (null: nobody) is told "your turn", and each of `told` one note as `expect`
- *  says; read again, nobody has another. `late` reads its own only after the others, by `pending`. */
-async function passes({ act, thing, has, told, expect, late }) {
+ *  says; read again, nobody has another. It ends the `wait` of each but those in `quiet`. `late` reads its own only after
+ *  the others, by `pending`. */
+async function passes({ act, thing, has, told, expect, late, quiet = [] }) {
   for (const s of [has, ...told].filter(Boolean)) await drain(s);
   const next = `w-${told[0].name}`;
   await request(told[0].rt.socket, { op: 'next', listener: next, start: true, take: true, now: true, seconds: 0 }, 15_000);
   const waiting = [has, ...told].filter((s) => s && s !== late).map(async (s) => [s, await turnWait(s)]);
   act();
-  for (const [s, got] of await Promise.all(waiting)) {
+  for (const [s, { got, woke, ended: over }] of await Promise.all(waiting)) {
+    if (quiet.includes(s)) assert.equal(woke, false, `${s.name} is told, not woken`);
+    else assert.equal(over, true, `${s.name} is woken`);
     assert.equal(got.length, 1, `${s.name}: ${JSON.stringify(got)}`);
     assert.equal(got[0].thing, thing);
     if (s === has) assert.equal(got[0].note, 'your turn');
@@ -152,28 +160,56 @@ test('#9141: at the card table every member hears the turn pass, by a card playe
   const [a, b, c, d] = four, [A, B, C] = [a, b, c].map(nameOf);
   await passes({ thing: table, has: a, told: [b, c, d], act: () => ok(a, 'act', `deal:${table}`, '--wait'),
     expect: () => ({ what: 'turn-passed', has: A, note: `turn: ${A}'s turn` }) });
-  await passes({ thing: table, has: b, told: [a, c, d], late: d, act: () => ok(a, 'act', `play_card:${table}`, '--wait'),
-    expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'passed', note: `turn: ${had} passed it on; ${B}'s turn` }; } });
+  await passes({ thing: table, has: b, told: [a, c, d], late: d, quiet: [a], act: () => ok(a, 'act', `play_card:${table}`, '--wait'),
+    expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'ended', note: `turn: ${ended(had)}; ${B}'s turn` }; } });
   await passes({ thing: table, has: c, told: [a, d], late: a, act: () => ok(b, 'leave', table),
     expect: () => ({ what: 'turn-passed', had: B, has: C, why: 'left', note: `turn: ${B} left; ${C}'s turn` }) });
   // the one who left is a member no more: it hears nothing of the turns after
   await drain(b);
-  await passes({ thing: table, has: d, told: [a, c], act: () => ok(c, 'act', `play_card:${table}`, '--wait'),
-    expect: (s) => { const had = s === c ? 'you' : C, has = nameOf(d); return { what: 'turn-passed', had, has, why: 'passed', note: `turn: ${had} passed it on; ${has}'s turn` }; } });
+  await passes({ thing: table, has: d, told: [a, c], quiet: [c], act: () => ok(c, 'act', `play_card:${table}`, '--wait'),
+    expect: (s) => { const had = s === c ? 'you' : C, has = nameOf(d); return { what: 'turn-passed', had, has, why: 'ended', note: `turn: ${ended(had)}; ${has}'s turn` }; } });
   assert.deepEqual((await drain(b)).events.filter((e) => e.kind === 'turn'), []);
   for (const s of [a, c, d]) ok(s, 'leave', table);
 });
 
+test('#9141: eight plays at a table of four: who is woken, counted, and only the newest unread note kept', async () => {
+  const table = await place('eden:card_table', 'More cards', '8,0,3'), wakes = { yours: 0, others: 0 };
+  for (const s of four) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }
+  const waits = async (act, seconds) => { for (const s of four) await drain(s); const all = four.map((s, i) => (i === turn ? null : turnWait(s, seconds))); act();
+    // (the player's own read after its act: the answer, and its note when the copy has it by then)
+    const own = (await drain(four[turn])).events.filter((e) => e.kind === 'turn');
+    all[turn] = own.length ? { got: own, woke: false } : turnWait(four[turn], seconds);
+    return Promise.all(all); };
+  let turn = 0;
+  // (each copy is compared with the world every 5 s: the dealer sees the last round over before it deals)
+  const deal = async (after) => { if (after) { ok(four[(turn + 3) % 4], 'act', `take_the_pile:${table}`, '--wait'); await sleep(6000); } ok(four[turn], 'act', `deal:${table}`, '--wait'); await sleep(6000); };
+  for (let n = 0; n < 8; n++) {
+    if (n % 4 === 0) await deal(n > 0);
+    const told = await waits(() => ok(four[turn], 'act', `play_card:${table}`, '--wait'), 7);
+    turn = (turn + 1) % 4;
+    told.forEach(({ got, woke }, i) => { assert.equal(got.length, 1, `play ${n + 1}, ${four[i].name}`); if (woke) wakes[i === turn ? 'yours' : 'others'] += 1; });
+  }
+  console.log(`eight plays, four players: ${wakes.yours} wakes of the one whose turn it is, ${wakes.others} of the others`);
+  assert.deepEqual(wakes, { yours: 8, others: 16 });
+  // two passes unread: one note, the newest
+  await deal(true);
+  const reader = four[(turn + 3) % 4];
+  await drain(reader);
+  for (const k of [0, 1]) { ok(four[(turn + k) % 4], 'act', `play_card:${table}`, '--wait'); await sleep(6000); }
+  assert.deepEqual((await request(reader.rt.socket, { op: 'pending', list: true }, 15_000)).events.filter((e) => e.kind === 'turn').map((e) => e.has), [nameOf(four[(turn + 2) % 4])]);
+  for (const s of four) ok(s, 'leave', table);
+});
+
 test('#9141: at the panel table every member hears the floor pass, and that the one who had it stepped down', async () => {
-  const panel = await place('eden:panel_table', 'Panel', '2,0,8'), [a, b, c] = four;
-  for (const [s, role] of [[a, 'speaker'], [b, 'speaker'], [c, 'moderator']]) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(panel)), 20_000); ok(s, 'join', panel, role); }
+  const panel = await place('eden:panel_table', 'Panel', '2,0,8'), [a, b, c, d] = four;
+  for (const [s, role] of [[a, 'speaker'], [b, 'speaker'], [c, 'moderator'], [d, 'listener']]) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(panel)), 20_000); ok(s, 'join', panel, role); }
   const [A, B] = [a, b].map(nameOf);
   await sleep(1500);
-  await passes({ thing: panel, has: a, told: [b, c], act: () => ok(a, 'act', `take_the_floor:${panel}`, '--wait'),
+  await passes({ thing: panel, has: a, told: [b, c, d], quiet: [c, d], act: () => ok(a, 'act', `take_the_floor:${panel}`, '--wait'),
     expect: () => ({ what: 'turn-passed', has: A, note: `turn: ${A}'s turn` }) });
-  await passes({ thing: panel, has: b, told: [a, c], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'),
-    expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'passed', note: `turn: ${had} passed it on; ${B}'s turn` }; } });
-  await passes({ thing: panel, has: null, told: [a, c], act: () => ok(b, 'leave', panel),
+  await passes({ thing: panel, has: b, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'act', `take_the_floor:${panel}`, '--wait'),
+    expect: (s) => { const had = s === a ? 'you' : A; return { what: 'turn-passed', had, has: B, why: 'ended', note: `turn: ${ended(had)}; ${B}'s turn` }; } });
+  await passes({ thing: panel, has: null, told: [a, c, d], quiet: [c, d], act: () => ok(b, 'leave', panel),
     expect: () => ({ what: 'turn-passed', had: B, why: 'left', note: `turn: ${B} left; nobody's turn now` }) });
-  for (const s of [a, c]) ok(s, 'leave', panel);
+  for (const s of [a, c, d]) ok(s, 'leave', panel);
 });

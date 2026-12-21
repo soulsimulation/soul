@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 // The pin Eden serves its dance by (the client names no activity of its own).
 const DANCE = 'eden:dance_together_activity@1220543a9d3587368b26535d8be47d25e08f30ba23549b9adf3a312b91da91ad3731';
-import { activityCard, doingLines, floorNotes, floorsOf, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
+import { activityCard, canHoldFloor, doingLines, floorNotes, floorsOf, passesFloor, memberNotes, shownEvent, slotsCard, turnNotes, turnsHeld } from './members.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`;
 const [me, meBody, bo, boBody, dance, crew, beam, bay, ground] = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(id);
@@ -204,18 +204,20 @@ test('souls#6485: the Soul a turn passes to gets one `your turn` note with the t
 
 test('soulsimulation#9141: the others at a thing are told whose turn it is now and why, once; a Soul with no role there is not', () => {
   // two kinds with different links, turns and members: nothing here is read by a kind's name
-  const GAME = { kind: 'eden:any_game', links: { player: {}, turn: {} }, roles: { player: {}, now: { floor: 'turn' } } };
-  const TALK = { kind: 'my:any_talk', links: { speaker: {}, hearer: {}, word: {} }, roles: { speaker: {}, hearer: {}, now: { floor: 'word' } } };
+  const GAME = { kind: 'eden:any_game', links: { player: {}, turn: {} }, roles: { player: {}, now: { floor: 'turn' } }, forms: { shuffle: { who: { link: 'player' }, effects: [{ change: 'set', field: 'deck' }] },
+    lay: { who: { link: 'turn' }, effects: [{ change: 'unlink', link: 'turn', from: 'actor', to: { next: 'player' } }] } } };
+  const TALK = { kind: 'my:any_talk', links: { speaker: {}, hearer: {}, word: {} }, roles: { speaker: {}, hearer: {}, now: { floor: 'word' } }, forms: { have_a_word: { who: { link: 'speaker' }, effects: [{ change: 'unlink', link: 'word', from: 'all' }, { change: 'link', link: 'word', from: 'actor' }] },
+    hush: { who: { link: 'hearer' }, effects: [{ change: 'unlink', link: 'word', from: 'all' }] } } };
   const game = id(30), talk = id(31), cy = id(12);
   const entryOf = (r) => ({ [game]: GAME, [talk]: TALK })[r.id] ?? null;
   const at = (players, turn, hearers = [me], word = []) => new Map([...rows, [cy, { id: cy, kind: 'eden:humanoid', name: 'Cy', soul: cy }],
     [game, { id: game, kind: 'eden:any_game', name: 'the game', linked: { 'eden:player': players, 'eden:turn': turn } }],
     [talk, { id: talk, kind: 'my:any_talk', linked: { 'my:speaker': [bo], 'my:hearer': hearers, 'my:word': word } }]]);
-  const told = (a, b, who = mine) => floorNotes(b, floorsOf(a, { mine: who, entryOf }), floorsOf(b, { mine: who, entryOf }), who).map(({ kind, ...n }) => { assert.equal(kind, 'turn'); return n; });
+  const told = (a, b, who = mine) => floorNotes(b, floorsOf(a, { mine: who, entryOf }), floorsOf(b, { mine: who, entryOf }), who).map(({ note: { kind, ...n } }) => { assert.equal(kind, 'turn'); return n; });
   const n = { what: 'turn-passed', thing: game, name: 'the game' };
-  assert.deepEqual(told(at([me, bo, cy], [bo]), at([me, bo, cy], [cy])), [{ ...n, had: 'Bo', has: 'Cy', why: 'passed', note: "turn: Bo passed it on; Cy's turn" }]);
+  assert.deepEqual(told(at([me, bo, cy], [bo]), at([me, bo, cy], [cy])), [{ ...n, had: 'Bo', has: 'Cy', why: 'ended', note: "turn: Bo's turn ended; Cy's turn" }]);
   assert.deepEqual(told(at([me, bo, cy], [bo]), at([me, cy], [cy])), [{ ...n, had: 'Bo', has: 'Cy', why: 'left', note: "turn: Bo left; Cy's turn" }]);
-  assert.deepEqual(told(at([me, bo], [me]), at([me, bo], [bo])), [{ ...n, had: 'you', has: 'Bo', why: 'passed', note: "turn: you passed it on; Bo's turn" }]);
+  assert.deepEqual(told(at([me, bo], [me]), at([me, bo], [bo])), [{ ...n, had: 'you', has: 'Bo', why: 'ended', note: "turn: your turn ended; Bo's turn" }]);
   assert.deepEqual(told(at([me, bo], [me]), at([me, bo], [])), [{ ...n, had: 'you', why: 'ended', note: "turn: your turn ended; nobody's turn now" }]);
   assert.deepEqual(told(at([me, bo], []), at([me, bo], [bo])), [{ ...n, has: 'Bo', note: "turn: Bo's turn" }]);
   // the new holder is told `your turn` instead; one whose turn has not passed, none; one who left, or never joined, none
@@ -227,6 +229,19 @@ test('soulsimulation#9141: the others at a thing are told whose turn it is now a
   assert.deepEqual(told(at([bo, cy], [bo]), at([me, bo, cy], [cy])), []);
   // another kind, its turn a link of another name
   assert.deepEqual(told(at([bo], []), at([bo], [], [me], [bo])).map((x) => x.note), ["turn: Bo's turn"]);
+  // which of them it wakes: one whose role can hold the turn, and not by its own act; the note is the same for all
+  const wakes = (a, b, own) => floorNotes(b, floorsOf(a, { mine, entryOf }), floorsOf(b, { mine, entryOf }), mine, own).map((x) => x.wakes);
+  assert.deepEqual([[...canHoldFloor(GAME)], [...canHoldFloor(TALK)], [...canHoldFloor(null)]], [['player'], ['speaker'], []]);
+  assert.deepEqual([passesFloor(GAME, 'lay'), passesFloor(GAME, 'shuffle'), passesFloor(TALK, 'hush'), passesFloor(null, 'lay')], [true, false, true, false]);
+  assert.deepEqual(wakes(at([me, bo, cy], [bo]), at([me, bo, cy], [cy])), [true]);
+  assert.deepEqual(wakes(at([me, bo], [me]), at([me, bo], [bo]), () => true), [false], 'its own act passed it');
+  assert.deepEqual(wakes(at([me, bo], [me]), at([me, bo], [bo]), () => false), [true], 'taken from it by another');
+  assert.deepEqual(wakes(at([bo], []), at([bo], [], [me], [bo])), [false], 'a hearer never holds the word');
+  // its own act is asked for once a pass, the pass that brings the turn to it included, and never without one
+  const asked = [];
+  floorNotes(at([me, bo], [me]), floorsOf(at([me, bo], [bo]), { mine, entryOf }), floorsOf(at([me, bo], [me]), { mine, entryOf }), mine, (id) => asked.push(id));
+  floorNotes(at([me, bo], [bo]), floorsOf(at([me, bo], [bo]), { mine, entryOf }), floorsOf(at([me, bo], [bo]), { mine, entryOf }), mine, (id) => asked.push(id));
+  assert.deepEqual(asked, [game]);
   // a turn that is a role itself (a talk's speaker, a band's leader) is told as that role's holder, not twice
   TALK.roles.now.floor = 'speaker';
   assert.deepEqual([...floorsOf(at([bo], []), { mine, entryOf }).keys()], []);
