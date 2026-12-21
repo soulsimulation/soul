@@ -617,6 +617,12 @@ function freeSeats(rows, thing, role, { entryOf, at, from, slotOf = (k) => rows.
   return out.sort((a, b) => a.m - b.m || (a.node < b.node ? -1 : a.node > b.node ? 1 : 0));
 }
 
+/** The place body `me` is in, as a join names one: `<seat id>/<slot>`, or a place of the thing's own by its name; null for none. */
+function seatHeld(rows, thing, me, { entryOf, slotOf = (k) => rows.get(k)?.slot ?? null }) {
+  const p = rows.get(rows.get(me)?.parent), n = slotOf(me), name = p && n != null ? Object.keys(entryOf(p)?.slots ?? {})[n - 1] : undefined;
+  return name === undefined ? null : p.id === thing.id ? name : `${p.id}/${name}`;
+}
+
 /** The thing's own free places a role names, in the entry's order: each slot that admits a body, by name, once for
  *  each body it holds (its `most`, #5883: a dance floor's one slot of 120) less the nodes in it (a node's slot is its
  *  1-based index in the entry's slots). → [name] */
@@ -968,7 +974,10 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   }
   // souls#7977: what a member is told (`member`: asked after an act on its role's own enter form made it one), as the
   // join that took that place would have told it (`joinedAnswer`)
-  if (held && req.member) return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf, applies, told: req.told }), form: held.enter, member: true };
+  if (held && req.member) {
+    const sits = seatHeld(rows, row, me, { entryOf, slotOf });
+    return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf, applies, told: req.told }), form: held.enter, member: true, ...(sits ? { sits } : {}) };
+  }
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
   // souls#8012: a member that names another free place there moves to it with this one command: the client sends its own
   // place's leave, then that place's join (`from`), and reports both. A plain join, or its own place by name, is
@@ -1154,6 +1163,8 @@ export const actsText = (acts, thing) => (acts?.length ? `yours to send here: ${
 /** The refusals that mean the seat or own place planned was taken while this Soul walked to it: planned once more
  *  without it. */
 const SEAT_TAKEN = /^(slot[_.-](taken|occupied)|place-taken)$/;
+/** The refusal of a join by a Soul that is a member already. */
+const ALREADY_LINKED = /(^|:)already_linked$/;
 
 /** How often a seat, or an own place, taken on the way is planned again (#5873: a crowd joining a few seconds apart
  *  takes more own places than the copy shows yet). */
@@ -1279,6 +1290,19 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
       } catch {
         return moved({ ...done, joined: plan.thing, word: plan.word, role: plan.role,
           next: 'Your join was confirmed. Check `look` for your next move.' });
+      }
+    }
+    // #8853: a place passed over while the world held its sit can still have been given, its way clear before the next
+    // place's form came: then that next form is refused, for this Soul is a member. Read again, and answered as joined,
+    // with the place it is really in.
+    if (!req.leave && passed.length && ALREADY_LINKED.test(String(done?.code ?? ''))) {
+      const now = await Promise.resolve().then(() => ask({ op: 'join', step: 'plan', activity: plan.thing, member: true, ...(req.told ? { told: true } : {}) })).catch(() => null);
+      if (now?.ok === true && now.member) {
+        const over = passed.filter((p) => p.seat !== now.sits);
+        const said = { ...now, ...(now.sits ? { seat: now.sits } : {}) };
+        try { return moved(await joinedAnswer(ask, req, said, over.length ? { passed_over: over } : {})); } catch {
+          return moved({ ok: true, joined: now.thing, word: now.word, role: now.role, ...(now.sits ? { seat: now.sits } : {}), next: 'You are a member. Check `look` for your next move.' });
+        }
       }
     }
     const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);
