@@ -251,7 +251,7 @@ import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bind
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, partEndedNow, partsNow, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
-import { TAKE_WITHIN_MS, holdsBack, lagging, lineNotes, PLACE as LINE_PLACE, TAKE as LINE_TAKE } from '../together/line.mjs';
+import { TAKE_WITHIN_MS, holdsBack, MISSED_MS, keptLines, lagging, lineNotes, linesOf, PLACE as LINE_PLACE, TAKE as LINE_TAKE } from '../together/line.mjs';
 import { joinSteps } from '../together/join.mjs';
 import { actEnd, joinStepMs } from '../cli/act-wait.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
@@ -959,6 +959,7 @@ async function sendBulk(bytes, sequence) {
 
 /** Signed in and current: intents go now, and (once a socket) the subscription to what this Soul hears (C6). */
 function current() {
+  const away = signedIn ? 0 : Date.now() - (state.heardAt ?? 0); // since the world's last word, this process's or the one before
   if (!signedIn) { signedInAt = Date.now(); listeningSaid = false; toldRead.clear(); updateCheck(signedInAt); } // a new sign-in knows nothing yet
   signedIn = true;
   sayListening();
@@ -972,6 +973,9 @@ function current() {
   attempt = refusals = 0;
   while (closes.length > 0 && signedIn) ws.send(closes.shift());
   hearing();
+  // #9143: a client started again says its lines; so does any that was away long enough to have missed an offer whole
+  if (linesAgain || away >= MISSED_MS) for (const [thing, place] of lines.places) note({ kind: 'line', what: 'place', thing, place, role: lines.roles.get(thing), again: true, ...(away >= MISSED_MS ? { off_s: Math.round(away / 1000) } : {}) });
+  linesAgain = false;
   while (queued.length > 0 && signedIn) {
     const q = queued.shift();
     try { awayControl.authorize(q.authority, q.automatic); send(q.bytes, q.sequence, q.ranked, q.world); awayControl.sent(q.authority, q.sequence, q.verbs); }
@@ -1358,6 +1362,7 @@ function connect() {
   sock.onopen = () => { if (ended) sock.close(); else sock.send(wire.wireHello()); };
   sock.heardAt = performance.now();
   sock.onmessage = (m) => busy.time(typeof m.data === 'string' ? 'text' : 'frame', () => {
+    if (signedIn && sock === ws) state.heardAt = Date.now(); // saved with the next save: at the latest a beat's
     sock.heardAt = performance.now(); // progress: what keeps a socket alive while a sync's answer is behind (#4979)
     if (ended) { sock.close(); return; } // given up: it must not sign in and take the grant from its successor
     if (typeof m.data === 'string') { onText(m.data, sock); return; }
@@ -1768,8 +1773,15 @@ function boxedIn(b, rows) {
 /** souls#7183: the follows seen open, by their order's intent ({ who, whom }), so their ends are told. */
 const follows = new Map();
 /** soulsimulation/soulsimulation#9143: this Soul's own lines for a full role (`../together/line.mjs`): its open queue
- *  orders by intent, its place at each thing, the role it asked for there, and an intent's last answer. */
-const lines = { orders: new Map(), places: new Map(), roles: new Map(), sequences: new Map(), none: false, answerOf: (sequence) => receipts.get(sequence)?.answers.at(-1) ?? null };
+ *  orders by intent, its place at each thing, the role it asked for there, and an intent's last answer. Kept with the
+ *  Soul's state: a client started again while its Soul waits knows its lines, says so once (`linesAgain`), and takes the
+ *  place when it is offered. */
+const lines = { ...linesOf(state.lines), none: false, keep: keepLines, answerOf: (sequence) => receipts.get(sequence)?.answers.at(-1) ?? null };
+function keepLines() {
+  const kept = keptLines(lines, state.lines);
+  if (JSON.stringify(kept) !== JSON.stringify(state.lines ?? [])) { state.lines = kept; save(); }
+}
+let linesAgain = true; // nothing said of them yet by this process
 /** soulsimulation/soulsimulation#9143: the place this Soul waited in line for is offered to it: the role's own join, as
  *  `join <id> <role>` runs it (its steps asked here, marked `own`: not a command of the agent's turn), sent once; the
  *  Soul is then told what came of it, a line that needs a turn either way. */
@@ -1855,6 +1867,7 @@ function onEntry(e, raw = null) {
       if (held) note({ kind: 'line', ...n, held, sequence: e.sequence });
       else takeLine(n, e.sequence);
     }
+    keepLines();
   }
   // soulsimulation#8470: a restart left my body held in a place it cannot rise from, or let it out of one: said once,
   // in `pending` and `events`; a held one is in the brief while it is held there

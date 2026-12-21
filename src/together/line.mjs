@@ -23,6 +23,9 @@ export const LINE_FLAG = '--wait-in-line';
 export const LASTS_US = 3_540_000_000;
 /** How long the world offers the head its place, s. */
 export const OFFER_S = 20;
+/** A client the world's words did not reach for this long may have missed an offer and its end: it does not know whether
+ *  it is still in line. Under the offer's time, since an offer made as it went away ends only after it is back. */
+export const MISSED_MS = 15_000;
 /** What a world from before lines for a role answers the order (it takes a slot's sit or lie only). */
 export const NO_LINE = 'order-queue-act';
 
@@ -53,11 +56,13 @@ export const nth = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 
  * What an entry's events say about this Soul's own line (`mine`: its ids; `node`: the entry's body): its place
  * (`{ what: 'place', thing, place }`), the role offered to it (`{ what: 'offered', thing, act, role?, until_us? }`), and
  * its order's end when it did not take the role (`{ what: 'ended', thing, why, role? }`; an end by taking it says
- * nothing). `state` keeps the open lines seen: `orders` (the order's intent to its thing), `places` (thing to place)
- * and `roles` (thing to the role this client asked for, set by the command that sent the order).
+ * nothing). `state` keeps the open lines seen: `orders` (the order's intent to its thing), `places` (thing to place),
+ * `roles` (thing to the role this client asked for, set by the command that sent the order) and `over` (the orders seen
+ * to end, the newest 16). An offer for an order this client did not see begin (it was started again just then) names its
+ * thing, and is this Soul's all the same.
  */
 export function lineNotes(node, events, mine, state) {
-  const out = [];
+  const out = [], over = state.over ??= new Set();
   if (!mine.includes(node)) return out;
   for (const ev of events) {
     const order = String(ev.fields?.[1] ?? '');
@@ -66,6 +71,7 @@ export function lineNotes(node, events, mine, state) {
       if (state.orders.size > 16) state.orders.delete(state.orders.keys().next().value);
       continue;
     }
+    if (ev.name === TAKE && ev.fields?.[5] != null && ev.fields[2] != null && !state.orders.has(order) && !over.has(order)) state.orders.set(order, ev.fields[2]);
     if (!state.orders.has(order)) continue;
     const thing = state.orders.get(order), role = state.roles.get(thing);
     if (ev.name === PLACE && Number.isInteger(Number(ev.fields?.[2]))) {
@@ -77,11 +83,37 @@ export function lineNotes(node, events, mine, state) {
     } else if (ev.name === ORDER_ENDED) {
       const why = ev.fields?.[2] ?? null;
       state.orders.delete(order); state.places.delete(thing);
+      over.add(order);
+      if (over.size > 16) over.delete(over.values().next().value);
       out.push(why === DONE ? { what: 'done', thing } : { what: 'ended', thing, why, ...(role ? { role } : {}) });
       state.roles.delete(thing);
     }
   }
   return out;
+}
+
+/** The lines `state` holds as the client's saved state keeps them, so one started again while its Soul waits still knows
+ *  them: `[{ thing, role, order?, place?, sequence?, until }]`, `until` the wall time (ms) the order is over by; `was`,
+ *  what was kept before, whose `until` holds. Each role asked for is one, from the moment its order is sent. */
+export function keptLines(state, was = [], now = Date.now()) {
+  const orders = new Map([...state.orders].map(([order, thing]) => [thing, order]));
+  return [...state.roles].map(([thing, role]) => {
+    const order = orders.get(thing), place = state.places.get(thing), sequence = state.sequences.get(thing);
+    const before = (was ?? []).find((l) => l.thing === thing && l.sequence === sequence);
+    return { thing, role, ...(order ? { order } : {}), ...(place ? { place } : {}), ...(sequence !== undefined ? { sequence } : {}), until: before?.until ?? now + LASTS_US / 1000 };
+  });
+}
+/** The state of the lines `kept` (`keptLines`), those over by now left out. */
+export function linesOf(kept, now = Date.now()) {
+  const state = { orders: new Map(), places: new Map(), roles: new Map(), sequences: new Map() };
+  for (const l of Array.isArray(kept) ? kept : []) {
+    if (!l?.thing || !l.role || !(l.until > now)) continue;
+    state.roles.set(l.thing, l.role);
+    if (l.order) state.orders.set(l.order, l.thing);
+    if (l.place) state.places.set(l.thing, l.place);
+    if (l.sequence !== undefined) state.sequences.set(l.thing, l.sequence);
+  }
+  return state;
 }
 
 /** How long the client goes on asking for a place it was offered while its own copy still shows the place held, ms:
@@ -99,6 +131,10 @@ export const lagging = (out) => out?.ok === false && out.sent !== true && out.se
 export function lineLine(e) {
   const at = { activity: e.thing, ...(e.role ? { role: e.role } : {}), untrusted: true };
   const again = `join ${e.thing}${e.role ? ` ${e.role}` : ''} ${LINE_FLAG}`;
+  if (e.what === 'place' && e.off_s !== undefined) return { kind: 'member', what: 'in-line', ...at, place: e.place, off_s: e.off_s,
+    note: `your client was away from the world for ${e.off_s} s: you were ${nth(e.place)} in line then. If you still are, it takes the place for you when it is yours; if your turn came meanwhile, the place was passed on`,
+    try: `\`look ${e.thing}\`; to wait again, from the back: \`${again}\`` };
+  if (e.what === 'place' && e.again) return { kind: 'member', what: 'in-line', ...at, place: e.place, note: `your client started again: you were ${nth(e.place)} in line, and it still takes the place for you when it is yours` };
   if (e.what === 'place') return { kind: 'member', what: 'in-line', ...at, place: e.place, note: `you are ${nth(e.place)} in line` };
   if (e.what === 'offered') {
     const take = e.role ? `join ${e.thing} ${e.role}` : `act ${e.act}:${e.thing}`;
