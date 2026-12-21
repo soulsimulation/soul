@@ -233,7 +233,7 @@ import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFact
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
-import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
+import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
 import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, readableDetail } from './refusal.mjs';
 import { answerStand, receiptStand } from './stand-at.mjs';
@@ -4033,7 +4033,7 @@ const readyChoices = (verb, words) => {
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
 bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
-  requestAuthority, save, scope, seat, send, state, unhex, unreachedNow, wire, daemon });
+  requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
 bindPrayers({ closes, log, mail, note, save, state, daemon });
