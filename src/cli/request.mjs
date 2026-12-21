@@ -63,10 +63,11 @@ export const OPS = [
   'wear',
   'whatson',
   'whisper',
+  'invite',
 ];
 /** #3705: today's names, kept: `stop` ends your act (the daemon's op `halt`), `quit` ends the daemon (its op `stop`). */
 // 0.134 T1: a touch is offered as a give is, to one body on the open ground; the daemon's give handler sends it.
-const RENAMED = { stop: 'halt', quit: 'stop', conversations: 'converse', here: 'look', together: 'give', part: 'carry' };
+const RENAMED = { stop: 'halt', quit: 'stop', conversations: 'converse', invite: 'calendar', here: 'look', together: 'give', part: 'carry' };
 /** K08: the reads that answer from the copy at once and take `--fresh` (wait for the world first, at most 2 s). */
 export const FRESH_READS = ['look', 'here', 'find', 'resolve', 'inspect', 'query', 'catalog', 'context', 'browse', 'batch'];
 const CALENDAR_USAGE = 'calendar | calendar add "<title>" --place <placeId> --in <minutes> --for <minutes> ["description"] | calendar interest|not-coming <id>';
@@ -377,7 +378,11 @@ export function requestOf(argv, env = process.env) {
   if (op === 'set-down') { const [id, word, anchor] = rest; Object.assign(req, { this: id, ...(word ? { word } : {}), ...(anchor ? { anchor } : {}) }); }
   if (op === 'pending' && rest[0] !== '--check') req.list = true;
   if (op === 'whatson' && opts.hours !== undefined) req.hours = Number(opts.hours);
-  if (op === 'calendar') {
+  if (op === 'invite') {
+    // soulsimulation/soulsimulation#9132: `invite <soul> --to <event id>`, one Soul to one event
+    if (!rest[0] || !opts.to || rest.length > 1) return { refused: 'invite-usage', detail: 'invite <name or body id> --to <event id>   (an event you posted; `calendar` gives its id)' };
+    Object.assign(req, { do: 'invite', soul: rest[0], this: opts.to });
+  } else if (op === 'calendar') {
     // #3703: today's `calendar add "<title>" --place <id> --in <min> --for <min> ["description"]`; here --for is minutes.
     const [does = 'list', ...words] = rest;
     if (!['list', 'add', 'interest', 'not-coming'].includes(does)) return { refused: 'calendar-usage', detail: CALENDAR_USAGE };

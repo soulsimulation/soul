@@ -143,6 +143,8 @@
 //   souls.mjs calendar add "<title>" --place <id> --in <minutes> --for <minutes> ["description"]   posts an item on
 //                                             a blank notice at that place; calendar interest|not-coming <id> says
 //                                             this Soul will come, or no longer will
+//   souls.mjs invite <name|body id> --to <event id>   asks that one Soul to an event this Soul posted, once, by a
+//                                             whisper; calendar names its answer to the host alone (#9132)
 //   souls.mjs stats                           per achieved intent: commands, bytes printed, first-send result (R10)
 //   souls.mjs stop [<sequence>]               ends your own act where it stands, as today (#3705): a walk stops now, a
 //                                             sit, a lie or a rise finishes, a standing order ends. The newest act
