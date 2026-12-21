@@ -340,7 +340,7 @@ test('#5673: join plans the form of the role asked, any takes a role nobody depe
   // The speaker's place is taken: refused by name, with the free places and the command that joins one.
   const taken = hall({ 'eden:speaker': [ada] });
   assert.deepEqual(joinPlan(taken, { activity: talk, place: 'speaker' }, roleCtx(taken)),
-    { code: 'role-taken', detail: `speaker by Ada; free: listener (4): \`join ${talk}\`` });
+    { code: 'role-taken', detail: `speaker by Ada; free: listener (4): \`join ${talk}\`; or wait in line for it: \`join ${talk} speaker --wait-in-line\`` });
   assert.equal(joinPlan(taken, { activity: talk, place: 'juggler' }, roleCtx(taken)).code, 'role-unknown');
   const full = hall({}, [[ada, benchL, 1], [bo, benchL, 2], [cy, benchR, 1], [frame2, benchR, 2]]);
   assert.deepEqual(joinPlan(full, { activity: talk, place: 'listener' }, roleCtx(full)),
@@ -1154,7 +1154,7 @@ test('souls#6477 A1: a plain join at the chess table seats the first as white an
   const eve = id(46);
   both.rows.set(eve, { id: eve, name: 'Eve', kind: 'souls:body', soul: id(146), parent: ground, pos: [5e6, 0, 0] });
   assert.equal(joinPlan(both.rows, { activity: table }, both.ctx(eve, [id(146), eve])).detail,
-    `the white and black places at the chess table (${table}) are full, held by Ada and Me; free: none; a place frees when its holder leaves: \`wait\`, then \`join ${table}\``);
+    `the white and black places at the chess table (${table}) are full, held by Ada and Me; free: none; a place frees when its holder leaves: \`wait\`, then \`join ${table}\`; or wait in line for a white place: \`join ${table} --wait-in-line\``);
 });
 
 // souls#6488's rehearsal: two Souls joined the chess table with a plain `join` a second apart. The first walked to
@@ -1972,4 +1972,61 @@ test('soulsimulation#8648: a floor that goes with a held thing: whose hand it is
   assert.ok(at(ada, two)[0].startsWith('Ada has the floor'));
   assert.deepEqual(at(me, { z: 400 }), [], 'too far');
   assert.deepEqual(at(me, { entry: { ...STAND, roles: { now: { floor: 'mic' } } } }), [], 'a floor that is a link: its own line says it');
+});
+
+// soulsimulation/soulsimulation#9143: a full role whose place is the thing's own has a line. A made-up table of two
+// members (no kind of the world's is named): its entry's role, link and forms are all the rule reads.
+test('soulsimulation#9143: a full join names --wait-in-line as its next step; with it the Soul stands in line and is told its place', async () => {
+  const { LINE_FLAG } = await import('./line.mjs');
+  const TABLE = { format: 'souls-entry/1', kind: 'test:round_table',
+    links: { member: { n: 1, from: 'soul', most: 2 } },
+    slots: { a: { admits: 'body', posture: 'sit', most: 1 }, b: { admits: 'body', posture: 'sit', most: 1 } },
+    roles: { member: { need: 'required', open: true, places: { in: 'this', slots: ['a', 'b'], posture: 'sit' } } },
+    forms: { sit_in: { who: 'anyone', takes: { seat: { type: 'slot', select: { of: 'free_slots', in: 'this' } } }, effects: [{ change: 'link', link: 'member', from: 'actor' }] },
+      leave: { who: { link: 'member' }, effects: [{ change: 'unlink', link: 'member', from: 'actor' }] } } };
+  const tk = { [TABLE.kind]: TABLE }, te = (r) => (r ? tk[r.entry ?? r.kind] : null), table = id(60);
+  const at = (linked = {}, seated = []) => {
+    const rows = rowsOf([[table, Object.defineProperty({ id: table, name: 'round-table', kind: TABLE.kind, parent: ground, pos: [0, 0, 4e6] }, 'linked', { value: linked })]]);
+    for (const [who, slot] of seated) Object.defineProperty(rows.get(who), 'slot', { value: slot }).parent = table;
+    return rows;
+  };
+  const ctx = (rows) => ({ served, kinds: tk, mine, me, metres: metresOf(rows), entryOf: te, at: placer(rows, (k) => rows.get(k)?.slot ?? null, te) });
+  const full = at({ 'test:member': [ada, bo] }, [[ada, 1], [bo, 2]]);
+  // Without the flag: refused as before, and the refusal now names the flag as a next step.
+  const plain = joinPlan(full, { activity: table }, ctx(full)), named = joinPlan(full, { activity: table, place: 'member' }, ctx(full));
+  assert.equal(plain.code, 'seats-full');
+  assert.ok(plain.detail.endsWith(`; or wait in line for a member place: \`join ${table} ${LINE_FLAG}\``), plain.detail);
+  assert.match(plain.detail, /a place frees when its holder leaves: `wait`, then `join /, 'today\'s next step stays');
+  assert.equal(named.code, 'role-taken');
+  assert.ok(named.detail.endsWith(`; or wait in line for it: \`join ${table} member ${LINE_FLAG}\``), named.detail);
+  // With it: the plan is the line, for the role's own join, its link and how many it takes.
+  const line = { thing: table, word: 'round table', role: 'member', place: 'member', line: { enter: 'sit_in', role: 'member', most: 2 } };
+  assert.deepEqual(joinPlan(full, { activity: table, wait: true }, ctx(full)), line);
+  assert.deepEqual(joinPlan(full, { activity: table, place: 'member', wait: true }, ctx(full)), line);
+  // A place is free: the flag changes nothing, the join is taken.
+  const one = at({ 'test:member': [ada] }, [[ada, 1]]);
+  assert.equal(joinPlan(one, { activity: table, wait: true }, ctx(one)).form, 'sit_in');
+  // A role seated on another thing (the hall's listeners on its benches) has no line: refused as it was, no flag named.
+  const hallFull = hall({}, [[ada, benchL, 1], [bo, benchL, 2], [cy, benchR, 1], [frame2, benchR, 2]]);
+  for (const wait of [false, true]) {
+    const no = joinPlan(hallFull, { activity: talk, place: 'listener', ...(wait ? { wait } : {}) }, roleCtx(hallFull));
+    assert.equal(no.code, 'role-taken');
+    assert.ok(!no.detail.includes(LINE_FLAG), no.detail);
+  }
+  // The command: one plan, one order; the answer says the place in line, the wake to come and how to leave the line.
+  const d = recorder((r) => (r.step === 'plan' ? { ok: true, ...joinPlan(full, r, ctx(full)) } : { ok: true, sequence: 7, place: 2 }));
+  const a = await joinSteps(d.ask, { activity: table, wait: true }, d.end);
+  assert.deepEqual(d.asked, [{ op: 'join', step: 'plan', activity: table, wait: true }, { op: 'join', step: 'line', activity: table, role: 'member' }]);
+  assert.deepEqual({ ok: a.ok, joined: a.joined, waiting: a.waiting, role: a.role, in_line: a.in_line, sequence: a.sequence }, { ok: true, joined: false, waiting: table, role: 'member', in_line: 2, sequence: 7 });
+  assert.match(a.note, new RegExp(`^you are 2nd in line for the member place at the round table \\(${table}\\)`));
+  assert.ok(a.next.includes(`\`join ${table} member\``) && a.next.includes('`stop 7`'), a.next);
+  // The world refuses the order (others wait there for another role): said as refused, never as waiting.
+  const r = recorder((q) => (q.step === 'plan' ? { ok: true, ...joinPlan(full, q, ctx(full)) } : { ok: false, code: 'order-line-role', detail: 'others wait at this thing for another role' }));
+  const refused = await joinSteps(r.ask, { activity: table, wait: true }, r.end);
+  assert.deepEqual({ ok: refused.ok, joined: refused.joined, code: refused.code }, { ok: false, joined: false, code: 'order-line-role' });
+  assert.equal(refused.waiting, undefined);
+  // The flag on the command line, in any place.
+  assert.deepEqual(requestOf(['join', table, LINE_FLAG]).req, { op: 'join', activity: table, wait: true });
+  assert.deepEqual(requestOf(['join', LINE_FLAG, table, 'member']).req, { op: 'join', activity: table, place: 'member', wait: true });
+  assert.equal(requestOf(['join', LINE_FLAG]).refused, 'join-usage');
 });

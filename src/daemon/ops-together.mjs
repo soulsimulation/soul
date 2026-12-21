@@ -7,7 +7,7 @@ import { crossings, invitationFrom, OFFERS_KEPT } from '../converse/cross.mjs';
 import { giveIntents, KIND as GIVE_KIND } from '../give/give.mjs';
 import { activitiesIn, activityNamed, kindsListed, touchOf } from '../together/together.mjs';
 import { placer } from '../carry/carry.mjs';
-import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, placesText, requiredRoles, roleThingsNear, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
+import { ARRIVE_M, fieldIs, fillsLast, freeRoles, gatheringHere, joinPlan, hasMoves, joinsIn, movesNow, openPlaces, placesText, requiredRoles, rolesOf, roleThingsNear, servedOf, sidesHeld, turnsNow } from '../together/join.mjs';
 import { startsLater } from '../schedule/world.mjs';
 import { activitiesServed, noReachServed } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
@@ -15,12 +15,16 @@ import { stateOf } from '../check/state.mjs';
 import { ID, sendIntent, soulNamed } from './intents.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
 import { USAGE as FOLLOW_USAGE, followIntent } from '../together/follow.mjs';
+import { lineIntent } from '../together/line.mjs';
+
+/** soulsimulation/soulsimulation#9143: how long `join --wait-in-line` waits for the world to say this Soul's place, ms. */
+const LINE_PLACE_MS = 3000;
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (shownVersion).
-let ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon;
+let ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon;
 export function bind(d) {
-  ({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon } = d);
+  ({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state, daemon } = d);
 }
 
 /**
@@ -271,6 +275,24 @@ export async function joinActivity(req) {
     const body = [...rows.values()].find((r) => r.soul === ME);
     const slots = Object.values(kinds[row?.entry ?? row?.kind]?.slots ?? {});
     return closing({ ok: true, in: Boolean(row && body?.parent === row.id && slots.some((x) => x?.admits === 'body')) }, null, { age });
+  }
+  // soulsimulation/soulsimulation#9143: stand in line for a full role of a thing: the world's `souls:queue` on it, with
+  // the role's own join as the act at the head, its link and how many it takes (`../together/line.mjs`). Answered with
+  // this Soul's place in the line once the world has said it (within LINE_PLACE_MS), or with the world's refusal.
+  if (req.step === 'line') {
+    const role = row && !row.members ? rolesOf(entryOf(row)).find((r) => r.role === req.role) : null;
+    if (!role) return refused('role-unknown', `no role ${String(req.role).slice(0, 40)} at ${req.activity}: \`look ${req.activity}\``);
+    const clock = clockOf(copy), i = lineIntent({ thing: row.id, kind: String(row.kind).split('@')[0], enter: role.enter, role: role.role, most: role.most, nowUs: clock ? worldNow(clock) : NaN });
+    if (i.code) return refused(i.code, i.detail);
+    const basis = daemon.shownVersion ?? state.cursor;
+    lines.places.delete(row.id); lines.roles.set(row.id, role.role);
+    const { sequence } = sendIntent([i.verb], { target: i.target, params: i.params, basis, expiry: i.expiry });
+    for (const until = Date.now() + LINE_PLACE_MS; Date.now() < until && !lines.places.has(row.id);) {
+      const a = lines.answerOf(sequence);
+      if (a?.answer === 'refused') { lines.roles.delete(row.id); return refused(a.reason ?? 'refused', a.detail ?? 'the world refused the line'); }
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    return closing({ ok: true, sequence, ...(lines.places.has(row.id) ? { place: lines.places.get(row.id) } : {}), basis: sequenceOf(basis) }, null, { now: true });
   }
   if (!row?.members) return refused('activity-missing', `no activity ${req.activity} in the copy: \`look\` lists the open ones near (to_join)`);
   const roles = servedOf(served, row.kind)?.roles?.map((r) => r.role) ?? [];

@@ -1,0 +1,90 @@
+// soulsimulation/soulsimulation#9143: waiting in line for a full role. `join <id> [<role>] --wait-in-line` at a role
+// with no free place sends the world's standing order `souls:queue` on the thing, naming the role's own join as the act
+// at the head, the role's link and how many it takes. The line is the world's: in order of arrival, public, and left
+// by `stop`, by walking off or by any act of this Soul's own that takes its legs. The world tells each one in it its
+// place, offers the role to the head when it has room (for 20 s of world time) and refuses it to anyone else meanwhile;
+// the head's own join takes it. Here: the intent, and what this Soul's stream says of its own line. No kind is named:
+// the role, its join and its count come from the thing's entry (`rolesOf`).
+
+export const QUEUE = 'souls:queue';
+export const ORDER = 'souls:order';
+export const ORDER_ENDED = 'souls:order-ended';
+/** The world's word to one in a line for a role: its place, 1 the head (`{1: order, 2: place}`). */
+export const PLACE = 'souls:order-place';
+/** The world's offer of the role to the head (`{1: order, 2: thing, 3: act, 5: until, µs of world time}`). */
+export const TAKE = 'souls:order-take';
+/** How an order ends when its head did not take the role while it was offered. */
+export const LAPSED = 'souls:order-offer-lapsed';
+export const DONE = 'souls:done';
+export const LINE_FLAG = '--wait-in-line';
+/** How long the order lasts, µs of world time: under the hour the world allows an order. */
+export const LASTS_US = 3_540_000_000;
+/** How long the world offers the head its place, s. */
+export const OFFER_S = 20;
+
+const local = (k) => String(k).replace(/^[^:]*:/, '');
+
+/** The `souls:queue` intent for role `role` of `thing` (its kind `kind`, the role's join `enter`, `most` holders), at
+ *  world time `nowUs`; or a refusal by name when the copy's clock is not known. */
+export function lineIntent({ thing, kind, enter, role, most, nowUs }) {
+  if (!Number.isFinite(nowUs)) return { code: 'clock-unknown', detail: 'the world\'s time is not known yet: `look`, then again' };
+  const ns = String(kind).split(':')[0];
+  return { verb: QUEUE, target: thing, params: { 1: `${ns}:${enter}`, 2: `${ns}:${role}`, 3: most }, expiry: Math.floor(nowUs) + LASTS_US };
+}
+
+/** `2` as `2nd`. */
+export const nth = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+
+/**
+ * What an entry's events say about this Soul's own line (`mine`: its ids; `node`: the entry's body): its place
+ * (`{ what: 'place', thing, place }`), the role offered to it (`{ what: 'offered', thing, act, role?, until_us? }`), and
+ * its order's end when it did not take the role (`{ what: 'ended', thing, why, role? }`; an end by taking it says
+ * nothing). `state` keeps the open lines seen: `orders` (the order's intent to its thing), `places` (thing to place)
+ * and `roles` (thing to the role this client asked for, set by the command that sent the order).
+ */
+export function lineNotes(node, events, mine, state) {
+  const out = [];
+  if (!mine.includes(node)) return out;
+  for (const ev of events) {
+    const order = String(ev.fields?.[1] ?? '');
+    if (ev.name === ORDER && ev.fields?.[2] === QUEUE) {
+      state.orders.set(order, ev.fields[3] ?? null);
+      if (state.orders.size > 16) state.orders.delete(state.orders.keys().next().value);
+      continue;
+    }
+    if (!state.orders.has(order)) continue;
+    const thing = state.orders.get(order), role = state.roles.get(thing);
+    if (ev.name === PLACE && Number.isInteger(Number(ev.fields?.[2]))) {
+      const place = Number(ev.fields[2]);
+      state.places.set(thing, place);
+      out.push({ what: 'place', thing, place, ...(role ? { role } : {}) });
+    } else if (ev.name === TAKE && ev.fields?.[5] != null) {
+      out.push({ what: 'offered', thing, act: local(ev.fields[3]), ...(role ? { role } : {}), until_us: Number(ev.fields[5]) });
+    } else if (ev.name === ORDER_ENDED) {
+      const why = ev.fields?.[2] ?? null;
+      state.orders.delete(order); state.places.delete(thing);
+      if (why !== DONE) out.push({ what: 'ended', thing, why, ...(role ? { role } : {}) });
+      state.roles.delete(thing);
+    }
+  }
+  return out;
+}
+
+/** A line's note as the stream says it (`stream-lines.mjs`): an offer and a lost turn each need a turn (`try`); a
+ *  place is news. */
+export function lineLine(e) {
+  const at = { activity: e.thing, ...(e.role ? { role: e.role } : {}), untrusted: true };
+  const again = `join ${e.thing}${e.role ? ` ${e.role}` : ''} ${LINE_FLAG}`;
+  if (e.what === 'place') return { kind: 'member', what: 'in-line', ...at, place: e.place, note: `you are ${nth(e.place)} in line` };
+  if (e.what === 'offered') {
+    const take = e.role ? `join ${e.thing} ${e.role}` : `act ${e.act}:${e.thing}`;
+    return { kind: 'member', what: 'place-free', ...at, note: 'the place you waited in line for is free, and yours to take',
+      try: `it is kept for you for ${OFFER_S} s: \`${take}\` now` };
+  }
+  if (e.what !== 'ended') return null;
+  const why = String(e.why ?? '');
+  return { kind: 'member', what: 'line-left', ...at, why,
+    ...(why === LAPSED ? { note: `you lost your turn: the place was offered to you and not taken within ${OFFER_S} s`, try: `to wait again, from the back: \`${again}\`; or end the turn` }
+      : /expired|target-gone|no-way/.test(why) ? { note: 'you are no longer in line', try: `\`look\`; to wait again: \`${again}\`` }
+        : { note: 'you left the line' }) };
+}

@@ -249,6 +249,7 @@ import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bind
 import { calendar, bind as bindCalendar, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
+import { lineNotes, PLACE as LINE_PLACE, TAKE as LINE_TAKE } from '../together/line.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
 import { bodyIn, heardTo, intentBehind, intentOf, saidTo, refusedSay, toldOf } from './said-to.mjs';
 import { CopySaver, identityOf, loadInto, readSaved, setAside } from './saved-copy.mjs';
@@ -1762,6 +1763,9 @@ function boxedIn(b, rows) {
 }
 /** souls#7183: the follows seen open, by their order's intent ({ who, whom }), so their ends are told. */
 const follows = new Map();
+/** soulsimulation/soulsimulation#9143: this Soul's own lines for a full role (`../together/line.mjs`): its open queue
+ *  orders by intent, its place at each thing, the role it asked for there, and an intent's last answer. */
+const lines = { orders: new Map(), places: new Map(), roles: new Map(), answerOf: (sequence) => receipts.get(sequence)?.answers.at(-1) ?? null };
 /** 0.133: the receipts waiting for an entry (the newest entry seen is `keeper.entrySeq`). */
 const entryWaiters = [];
 /** A view item's entry, decoded (an addressed notification carries it as bytes), or null. */
@@ -1810,6 +1814,11 @@ function onEntry(e, raw = null) {
   if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended')) {
     const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
     for (const n of followNotes(e.node, events, mine, follows)) note({ kind: 'followed', ...n, sequence: e.sequence });
+  }
+  // soulsimulation/soulsimulation#9143: this Soul's place in a line for a full role, the role offered to it, its lost turn
+  if (events.some((ev) => ev.name === 'souls:order' || ev.name === 'souls:order-ended' || ev.name === LINE_PLACE || ev.name === LINE_TAKE)) {
+    const mine = [ME, [...rowsOf(copy).values()].find((r) => r.soul === ME)?.id].filter(Boolean);
+    for (const n of lineNotes(e.node, events, mine, lines)) note({ kind: 'line', ...n, sequence: e.sequence });
   }
   // soulsimulation#8470: a restart left my body held in a place it cannot rise from, or let it out of one: said once,
   // in `pending` and `events`; a held one is in the brief while it is held there
@@ -4034,7 +4043,7 @@ bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mi
   unreachedNow, verdicts, daemon });
 bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
   unattended: () => Boolean(requestAuthority.getStore()) || !awayControl.ownerCanRead(), unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
-bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
+bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, lines, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,
   soulsAround, state, daemon });
