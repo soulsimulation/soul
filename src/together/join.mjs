@@ -809,21 +809,25 @@ export const FLOORS_MOST = 2;
 /**
  * soulsimulation/soulsimulation#8648: who has the floor at each thing near whose floor goes with a held thing (its entry's
  * `roles.now.floor` is `{"held": "<link>"}`: a stand's or a toast's microphone), nearest first: the Soul in whose hand
- * the thing at that link's end is, read from the copy. A thing with nothing linked there has no floor to tell of. Each
- * line gives the next step there is, and that nobody is stopped from speaking. `mine`, `metres`, `entryOf`: as `openNear`.
+ * the thing at that link's end is, read from the copy, joined to the activity or not. A thing with nothing linked there
+ * has no floor to tell of. Nothing holds a creator to one link: with more, the first counts and the line says how many. A
+ * thing the copy does not hold, or in a hand it does not hold, is said to be not known, never nobody's. Each line gives
+ * the next step there is, and that nobody is stopped from speaking. `mine`, `metres`, `entryOf`: as `openNear`.
  */
 export function floorLines(rows, { mine, metres, entryOf, nameOf, within = JOIN_NEAR_M, most = FLOORS_MOST }) {
   const near = [];
   for (const r of rows.values()) {
     const link = entryOf(r)?.roles?.now?.floor?.held, m = link ? metres(r.id) : undefined;
-    const thing = m <= within ? rows.get(holdersOf(r, link)[0]) : null;
-    if (thing) near.push({ r, m, thing });
+    const ends = m <= within ? holdersOf(r, link) : [];
+    if (ends.length) near.push({ r, m, id: ends[0], many: ends.length, thing: rows.get(ends[0]) });
   }
-  return near.sort((a, b) => a.m - b.m).slice(0, most).map(({ r, m, thing }) => {
-    const at = `at the ${local(plainKind(r.kind)).replace(/_/g, ' ')} (${r.id}, ${metresText(m)})`, it = `the ${local(plainKind(thing.kind)).replace(/_/g, ' ')} (${thing.id})`;
-    if (mine.includes(thing.parent)) return `you have the floor ${at}: you hold ${it}. To pass it: \`give ${thing.id} --to <name>\``;
-    if (rows.get(thing.parent)?.soul) return `${nameOf(thing.parent)} has the floor ${at}, holding ${it}. You may speak without it; to have it, ask for it`;
-    return `nobody has the floor ${at}: ${it} is in nobody's hand. You may speak without it; to take the floor: \`act pick_up ${thing.id}\``;
+  return near.sort((a, b) => a.m - b.m).slice(0, most).map(({ r, m, id, many, thing }) => {
+    const at = `at the ${local(plainKind(r.kind)).replace(/_/g, ' ')} (${r.id}, ${metresText(m)})`, more = many > 1 ? `. ${many} things are linked there for it: the first counts` : '';
+    if (!thing || !rows.has(thing.parent)) return `who has the floor ${at} is not known: your copy does not show where the thing it goes with is (${id})${more}. You may speak without it`;
+    const it = `the ${local(plainKind(thing.kind)).replace(/_/g, ' ')} (${thing.id})`;
+    if (mine.includes(thing.parent)) return `you have the floor ${at}: you hold ${it}${more}. To pass it: \`give ${thing.id} --to <name>\``;
+    if (rows.get(thing.parent)?.soul) return `${nameOf(thing.parent)} has the floor ${at}, holding ${it}${more}. You may speak without it; to have it, ask for it`;
+    return `nobody has the floor ${at}: ${it} is in nobody's hand${more}. You may speak without it; to take the floor: \`act pick_up ${thing.id}\``;
   });
 }
 
