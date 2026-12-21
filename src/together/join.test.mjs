@@ -1528,6 +1528,47 @@ test('souls#6498 A2: join on an activity the world runs sends one join, waited f
   assert.equal(no.asked.length, 2, 'refused: no retry');
 });
 
+test('soulsimulation#9233: far from a build the world runs, one command walks to the place the refusal names and joins once more', async () => {
+  const far = { ok: false, phase: 'refused', reason: 'together.too-far', code: 'together.too-far', detail: 'far', sequence: 3, stand: { on: ground, at: [12_000_000, 0, 9_000_000], again: true, carried: false } };
+  const steps = async (take, walk = { ok: true, phase: 'done', sequence: 4 }, plan = { word: 'carry', role: 'souls:any', place: 'any' }) => {
+    let at = [0, 0]; const takes = [...take];
+    const d = recorder((r) => {
+      if (r.step === 'plan') return { ok: true, activity: crew, world_run: true, ...plan };
+      if (r.step === 'at') return { ok: true, at_m: at };
+      if (r.op === 'act') { at = walk.phase === 'done' ? [12, 9] : [4, 3]; return walk; }
+      return { ...takes.shift() };
+    });
+    return { a: await joinSteps(d.ask, { activity: crew }, d.end), sent: d.asked.filter((r) => r.step !== 'plan' && r.step !== 'at').map((r) => r.step ?? r.acts[0]), asked: d.asked };
+  };
+  const joined = { ok: true, phase: 'done', sequence: 5 };
+  // 15 m off, and any build the world runs: its kind's own word is all that differs
+  for (const word of ['carry', 'raise-shade']) {
+    const w = await steps([far, joined], undefined, { word, role: 'souls:any', place: 'any' });
+    assert.deepEqual(w.sent, ['take', ground, 'take']);
+    assert.deepEqual(w.asked.find((r) => r.op === 'act').params, { 1: far.stand.at }, 'the place as the world gave it');
+    assert.deepEqual(w.a, { ok: true, joined: crew, word, place: 'any', walked: { m: 15, arrived: true }, next: WORLD_RUN_NEXT });
+  }
+  // accepted at once: nothing else is sent, and no walk is said
+  const near = await steps([joined]);
+  assert.deepEqual([near.sent, near.a.walked], [['take'], undefined]);
+  // refused again: that refusal, with its reason, that it walked, and the next step; never a third join
+  const twice = await steps([far, { ...far, detail: 'still far', sequence: 6 }]);
+  assert.deepEqual([twice.sent, twice.a.joined, twice.a.code, twice.a.detail, twice.a.walked], [['take', ground, 'take'], false, 'together.too-far', 'still far', { m: 15, arrived: true }]);
+  assert.match(twice.a.next, new RegExp(`walk nearer, then \`join ${crew}\``));
+  const full = await steps([far, { ok: false, phase: 'refused', code: 'activity-full', detail: 'full' }]);
+  assert.deepEqual([full.a.code, full.a.joined, full.a.walked.m, full.a.next], ['activity-full', false, 15, undefined]);
+  // a walk that did not arrive, or is still going: no second join; the reason and the next step
+  const stuck = await steps([far], { ok: false, phase: 'refused', reason: 'goal-unreachable', code: 'goal-unreachable', sequence: 4 });
+  assert.deepEqual([stuck.sent, stuck.a.code, stuck.a.walked], [['take', ground], 'together.too-far', { m: 5, arrived: false, reason: 'goal-unreachable' }]);
+  assert.match(stuck.a.next, /did not arrive \(goal-unreachable\)/);
+  const going = await steps([far], { ok: true, phase: 'running', stillRunning: true, sequence: 4 });
+  assert.deepEqual([going.sent, going.a.joined], [['take', ground], false]);
+  assert.match(going.a.next, /still on your way there: `receipt 4 --wait`, then `join /);
+  // no place named (an older world), or another refusal that has one: handed back as before
+  const { stand, ...bare } = far;
+  for (const r of [bare, { ...far, code: 'role-taken', reason: 'role-taken' }]) assert.deepEqual((await steps([r])).sent, ['take']);
+});
+
 test('souls#6498 A3: a carry on the open ground whose entry says assembly is not run by the world', () => {
   const wk = runs('assembly'), ek = (r) => (r ? wk[r.entry ?? r.kind] : null);
   // with no member it is not listed; with its opener it is the carry crew it always was, walk and all

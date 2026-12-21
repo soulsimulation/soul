@@ -24,6 +24,7 @@ import { assemblyLines, assemblyLook } from './assembly.mjs';
 import { activityWord, nameIn } from './members.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 import { offersOf, useCommand } from '../check/offers.mjs';
+import { standThere } from '../cli/act-wait.mjs';
 
 export { wantedNear } from './assembly.mjs';
 
@@ -1509,6 +1510,36 @@ export function memberNext(rows, id, what, { mine, opened = () => null, entryOf,
 export const WORLD_RUN_NEXT = 'the world walks you to your place and runs the steps: hold `wait`';
 
 /**
+ * soulsimulation/soulsimulation#9233: a join of what the world runs, sent (`take`) and refused as too far with the
+ * place to stand as a fact (`stand`): the walk there and the join once more, by the one rule for such a place
+ * (`standThere`). Any other answer is as it was, and nothing more is sent. → `{answer, walked}`: the join's last
+ * answer, and when it walked, `{m?, arrived, reason?, sequence?}`: `m`, metres from where it stood to where it stands now.
+ */
+async function nearFirst(ask, take, answer, end) {
+  if (answer?.code !== 'together.too-far' || !answer.stand || answer.stand.carried) return { answer };
+  const here = async () => (await Promise.resolve().then(() => ask({ op: 'join', step: 'at' })).catch(() => null))?.at_m;
+  const from = await here();
+  let to = null, walk = null;
+  // each request goes to `end` as it is (it asks the daemon itself); the join waits as long as the first did
+  const ended = async (_, r, o) => { if (r.op === 'join') { to = await here(); return end(r); } return (walk = await end(r, o)); };
+  const { walked, ...last } = await standThere(async (r) => r, take, answer, { end: ended }) ?? {};
+  if (!walked) return { answer: last };
+  to ??= await here();
+  const m = from && to ? Math.round(Math.hypot(to[0] - from[0], to[1] - from[1]) * 10) / 10 : null;
+  const { arrived = true, reason, sequence } = walked;
+  return { answer: last, walked: { ...(m === null ? {} : { m }), arrived, ...(reason ? { reason } : {}), ...(walk?.stillRunning ? { sequence } : {}) } };
+}
+
+/** soulsimulation/soulsimulation#9233: the one next step after a join refused as too far although it walked: the walk's
+ *  own end first when that goes on, else a walk to the place named and the join. Nothing for any other refusal. */
+function farNext(j, walked, id) {
+  if (!walked) return {};
+  if (walked.sequence !== undefined) return { next: `you are still on your way there: \`receipt ${walked.sequence} --wait\`, then \`join ${id}\`` };
+  if (!walked.arrived) return { next: `your walk to it did not arrive${walked.reason ? ` (${walked.reason})` : ''}: walk nearer another way, then \`join ${id}\`` };
+  return j?.code === 'together.too-far' ? { next: `it is still too far from where you walked to: \`look\`, walk nearer, then \`join ${id}\`` } : {};
+}
+
+/**
  * `join`'s steps, each waited for to its end (`end(request)`: the daemon's answer once its intent ended, as `act
  * --wait`'s): the plan, the walk to the place, the join, and the start when this join fills the last required place.
  * A place asked as `any` taken by another while this Soul walked is asked once more (the next free place); any other
@@ -1518,14 +1549,16 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
   const asked = { op: 'join', step: 'plan', activity: req.activity, ...(req.place !== undefined ? { place: req.place } : {}), ...(req.leave ? { leave: true } : {}), ...(req.told ? { told: true } : {}) };
   let plan = await ask(asked), short = null;
   if (plan?.ok === true && plan.form) return roleSteps(ask, req, end, plan, { sleep }); // #5673: a thing with roles
-  // souls#6498: an activity the world runs: exactly one `activity:join`, waited for to its end; no walk, retry or start
+  // souls#6498: an activity the world runs: one `activity:join`, waited for to its end; no walk before it and no start
   if (plan?.ok === true && plan.world_run && !plan.send) {
-    const j = await end({ op: 'join', step: 'take', activity: plan.activity, role: plan.role });
+    const take = { op: 'join', step: 'take', activity: plan.activity, role: plan.role };
+    const { answer: j, walked } = await nearFirst(ask, take, await end(take), end);
     if (j?.receiptUnavailable) return j;
+    const first = walked ? { walked } : {};
     // a join the world has not answered yet is not a membership: said as asked, never joined
-    if (j?.ok === true && j.stillRunning) return { ...j, ok: true, joined: false, pending: true, note: `join asked: not in ${plan.word} (${plan.activity}) yet: \`receipt ${j.sequence} --wait\`, then \`look\`` };
-    return j?.ok === true ? { ok: true, joined: plan.activity, word: plan.word, place: plan.place, next: WORLD_RUN_NEXT }
-      : { ...j, ok: false, joined: false, note: `not joined: ${plan.word} (${plan.activity}) is as it was` };
+    if (j?.ok === true && j.stillRunning) return { ...j, ok: true, joined: false, pending: true, ...first, note: `join asked: not in ${plan.word} (${plan.activity}) yet: \`receipt ${j.sequence} --wait\`, then \`look\`` };
+    return j?.ok === true ? { ok: true, joined: plan.activity, word: plan.word, place: plan.place, ...first, next: WORLD_RUN_NEXT }
+      : { ...j, ok: false, joined: false, ...first, note: `not joined: ${plan.word} (${plan.activity}) is as it was`, ...farNext(j, walked, plan.activity) };
   }
   // souls#6477: a leave of an activity, a crew, a conversation or an offer: its own command's leave, always taken
   if (plan?.ok === true && plan.send) {
