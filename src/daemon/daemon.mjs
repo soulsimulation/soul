@@ -191,6 +191,7 @@ import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './rank
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, behindOf, followsAgain } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
+import { repeats } from './repeats.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { browse } from './browse.mjs';
 import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from '../view/ways.mjs';
@@ -3456,21 +3457,12 @@ function askedRead(id, op) {
   askedOf.set(id, { id, op, readAt: new Date().toISOString(), answered: false });
   if (askedOf.size > ASKED_KEPT) askedOf.delete(askedOf.keys().next().value);
 }
-// soulsimulation/soulsimulation#9267: a command asked again under its name (its caller had stopped waiting and could not
-// know that it was read) is not carried out again: it gets the first answer, also while that is still being made. Reads
-// (`PASSIVE`) may repeat: one that waits lets go when its reader leaves, so the repeat needs its own.
-const saidOf = new Map();
-/** The first answer to the command `req` repeats, as it was written (a promise); null when `req` is none. A first ask is kept. */
-function firstSaid(req) {
-  if (typeof req?.asked !== 'string' || !ASKED.test(req.asked) || PASSIVE.has(req.op)) return null;
-  const kept = saidOf.get(req.asked);
-  if (kept) return kept.said;
-  const k = {};
-  k.said = new Promise((ok) => { k.tell = ok; });
-  saidOf.set(req.asked, k);
-  if (saidOf.size > ASKED_KEPT) saidOf.delete(saidOf.keys().next().value);
-  return null;
-}
+// soulsimulation/soulsimulation#9267: the first answers a command asked again gets (`repeats`). Reads (`PASSIVE`) are asked
+// anew: one that waits lets go when its reader leaves. But `read` and the listing `pending` take what they hand (events,
+// wakes) with no look at who still reads, so a repeat gets what the first one took.
+const answered = repeats();
+/** The name `req` is kept under, or null when it is asked anew. */
+const keptAs = (req) => (typeof req?.asked === 'string' && ASKED.test(req.asked) && (!PASSIVE.has(req.op) || req.op === 'read' || (req.op === 'pending' && req.list)) ? req.asked : null);
 // soulsimulation/soulsimulation#8523: and a refusal's words and way out as its answer had them, each bounded, so a
 // command answered after its caller stopped waiting reads back as useful as one answered in time.
 const ASKED_PARTS = ['reason', 'wrong', 'detail', 'try', 'choices', 'did_you_mean', 'help', 'sent'], ASKED_PART_MOST = 2000;
@@ -3494,8 +3486,8 @@ const server = createServer((c) => {
       let op = 'unread', asked = null, read;
       const askedAt = performance.now();
       try { read = JSON.parse(line); } catch { /* answered below, as any command that cannot be read */ }
-      const first = firstSaid(read);
-      if (first) { first.then((said) => { if (!c.destroyed) c.write(said); }); continue; }
+      const name = keptAs(read), first = name === null ? null : answered.first(name);
+      if (first) { first.then((said) => { if (said !== null && !c.destroyed) c.write(said); }); continue; }
       Promise.resolve().then(() => {
         const req = read === undefined ? JSON.parse(line) : read;
         asked = req;
@@ -3550,7 +3542,7 @@ const server = createServer((c) => {
           // (`act --wait`'s quiet receipts) print nothing and are not traced; a request the CLI sends as part of the one
           // command the agent ran (`part`: a wait's last read, a rise first) is traced as part of it: its bytes, no command.
           const said = JSON.stringify('age' in out ? out : { ...out, ...ageNow() }) + '\n';
-          saidOf.get(asked?.asked)?.tell(said);
+          if (name !== null) answered.tell(name, said);
           const polled = op === 'receipt' && asked?.quiet === true;
           // souls#7173: with how long it took (`ms`), and kept for the owner's log page with what was asked.
           const ms = Math.round(performance.now() - askedAt), code = out?.ok === false && typeof out.code === 'string' ? out.code.slice(0, 60) : null;
@@ -3567,7 +3559,7 @@ const server = createServer((c) => {
               send.finally(() => sending.delete(send));
             }
           }
-        });
+        }).finally(() => { if (name !== null) answered.tell(name, null); }); // none was made: a repeat ends at its own time
     }
   });
   c.on('error', () => {});
