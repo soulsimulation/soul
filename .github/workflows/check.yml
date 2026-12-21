@@ -99,9 +99,13 @@ jobs:
           SOULS_WALK_OUT="$RUNNER_TEMP/walk.json" npm run walk
           echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/walk.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
 
-  windows:
+  # The tests in two halves, side by side: in one job they took 5 to 8 minutes, of the 8 they have.
+  windows-half:
     runs-on: windows-2025
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { half: [1, 2] }
     env:
       BRAIN_MODE: fake
     steps:
@@ -121,4 +125,13 @@ jobs:
         run: node tools/test.mjs src/home/seat-private.test.mjs
       - name: Tests that start no world program
         timeout-minutes: 8
-        run: npm run check
+        run: npm run check -- --part=${{ matrix.half }}/2
+
+  # The one check main requires for Windows: both halves passed.
+  windows:
+    needs: windows-half
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.windows-half.result }}" = success
