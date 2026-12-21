@@ -349,7 +349,7 @@ test('soulsimulation#9215: a Soul walking to its place as the event begins is to
   assert.equal(cli(GOD, godHome, ['event', stand, 'The band plays', '--when', `${start}us`, '--for', '5']).ok, true);
   const row = await waitFor(() => cli(SOULS, soulHome, ['whatson']).on.find((r) => r.title === 'The band plays'), 20_000);
   assert.deepEqual([row.metres, row.walkMinutes], [40, 1], `further off than the time left: ${JSON.stringify(row)}`);
-  assert.match(cli(SOULS, soulHome, ['whatson']).next, /; 40 m away, about 1 minute on foot; /);
+  // (`next` is the join of the first event on, another test's here; its words are calendar.test.mjs's)
 
   const read = (since, seconds) => request(socket, { op: 'stream', stream: 'w-9215', kinds: STREAM_ALL, seconds, ...(since !== undefined ? { since } : {}) }, seconds * 1000 + 10_000);
   let { cursor } = await read(undefined, 0);
