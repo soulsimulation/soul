@@ -201,7 +201,9 @@ function oneOfEach(h, inv, version, { skill = version } = {}) {
   assert.equal(c.processesPerSoul, 1, 'never two for a Soul');
 }
 
-const statusOf = (h, s) => request(runtimeOf(h.home, s).socket, { op: 'status' }, 3000).catch(() => null);
+// soulsimulation/soulsimulation#8757: a status is waited for until it answers, or its socket refuses or ends (no
+// process): never cut at 3 s, which a loaded Windows runner's fresh process missed. The speed is answer.test.mjs's.
+const statusOf = (h, s) => answered(runtimeOf(h.home, s).socket, { op: 'status' }).catch(() => null);
 const lines = (out) => out.stdout.trim().split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
 async function waitFor(f, ms, what) {
   for (const until = Date.now() + ms; ;) {
