@@ -450,6 +450,7 @@ test('each step says what comes next; a seated part says what is left of its bay
   assert.match(nextStep({ do: 'grip' }), /carry offer <name>.*carry accept/);
   assert.match(nextStep({ do: 'offer', crew }), new RegExp(`part take ${crew}`));
   assert.match(nextStep({ do: 'accept', crew }), /carry grip <load> back.*the whole crew walks, each in its place/);
+  assert.match(nextStep({ do: 'offer', crew }, { on: { id: id(4), name: 'rack frame 1' } }), new RegExp(`wait for an accept.*holds rack frame 1, and you hold it once you stand at its end with your hands free.*carry grip ${id(4)} left`), 'the offerer of a hold crew too: nothing to take');
   assert.match(nextStep({ do: 'accept', crew }, { on: { id: id(4), name: 'rack frame 1' } }), new RegExp(`holds rack frame 1: you hold it once you stand at its end with your hands free.*\`carry grip ${id(4)} left . right\`: your hands go on when you arrive$`), 'a hold crew: its hands go on in reach, as it accepts or when it arrives');
   assert.match(nextStep({ kind: 'part', do: 'take', crew }, { load: 'rack frame 1' }), new RegExp(`rack frame 1 is up: say where it goes; any of you sends carry to ${crew}`));
   assert.match(nextStep({ do: 'to', crew }), /part put/);

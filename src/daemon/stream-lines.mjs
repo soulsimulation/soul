@@ -110,9 +110,13 @@ export function lineOf(e, ctx = {}) {
       const leave = e.over === true ? !out && what === 'not-released' : Boolean(e.next);
       const parent = ctx.memberActivity?.(e.activity);
       const note = e.over === true && what === 'ended' ? overNote(e, held) : null;
+      // soulsimulation/soulsimulation#9110: this Soul holds nothing yet of the part its crew holds, and only its own walk mends
+      // it: where to stand and the command, as a turn; in an activity the world runs, the world walks it
+      const reach = what === 'hold-out-of-reach' && parent === undefined && !ctx.worldRuns?.(e.activity);
       // A world-run child can finish while its parent keeps working. Its end is news, unless the world gives a command.
       return { kind: 'member', what, activity: e.activity, ...(parent ? { parent_activity: parent } : {}), ...(e.who ? { who: e.who } : {}), ...(e.why && what === e.what ? { why: e.why } : {}), ...(e.over ? { over: true } : {}),
-        ...(e.event ? { event: e.event } : {}), ...(note ? { note } : {}), untrusted: true,
+        ...(e.event ? { event: e.event } : {}), ...(note ? { note } : {}), ...(e.stand_at ? { stand_at: e.stand_at } : {}), untrusted: true,
+        ...(reach && e.next ? TRY(e.next) : {}),
         ...((parent === undefined || leave || note) && (what === 'ended' || what === 'expired' || what === 'not-released') ? TRY(leave ? `leave ${e.activity}` : 'tell your owner how it went, or end the turn') : {}) };
     }
     // souls#7976: the lead of a thing this Soul holds a role at began it (a talk's speaker took the lectern) or acted on it

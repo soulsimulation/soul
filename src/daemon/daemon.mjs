@@ -533,7 +533,10 @@ function endLine(req, sequence) {
 }
 // souls#7174: an act a newer move or a `stop` of this Soul's ended was the agent's choice, not a refusal to interrupt for
 const superseded = (s) => [...receipts.values()].some((r) => r.sequence > s && (r.replaces === s || r.verbs.some((v) => moveForm(v))));
-const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow, memberActivity: (id) => activityParents.get(id) });
+const lineCtx = () => ({ name: givenName(), leads: (from) => ledBy(myLeads, from) !== null, gathering: (from) => gatheringOf(myGatherings, from), forOf: (s) => actFor.get(s), closed: (id) => closedMail.get(id) ?? null, superseded, newer, holds: holdsNow, memberActivity: (id) => activityParents.get(id), worldRuns });
+/** Whether the world runs activity `id` for this Soul: the build it is in, a crew of that build, or one the copy does not
+ *  hold yet while it is in a build. */
+const worldRuns = (id) => { const rows = rowsOf(copy), run = worldRunIn(rows, mineIn(rows), runCtx()); return Boolean(run) && (run.row.id === id || activityParents.get(id) === run.row.id || !rows.has(id)); };
 /** soulsimulation/soulsimulation#8310: the newest act this Soul sent after act `s` (a word said is none). */
 const newer = (s) => newerActOf(receipts.values(), s);
 /** #8306: whether this Soul holds a place at `id` now, as the copy has it; undefined while the copy has no body of its. */

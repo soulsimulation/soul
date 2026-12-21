@@ -25,6 +25,14 @@ test('words said to this Soul by name or whispered are called; other words are h
   assert.equal(lineOf({ kind: 'heard', from: 'Ada', words: 'nice day', whisper: false }, ctx).untrusted, true);
 });
 
+test('#9110: a member out of reach of the part its crew holds has a turn, with where to stand and the command; not in a build the world runs', () => {
+  const e = { kind: 'activity', what: 'hold-out-of-reach', activity: 'crew-1', load: 'part-1', stand_at: [3.2, -1], next: 'you do not hold it yet: stand at 3.2,-1 with your hands free (`carry grip part-1 left | right`): your hands go on when you arrive' };
+  const line = lineOf(e);
+  assert.deepEqual(line, { kind: 'member', what: 'hold-out-of-reach', activity: 'crew-1', stand_at: [3.2, -1], untrusted: true, try: e.next });
+  assert.equal(needsTurn(line), true);
+  for (const ctx of [{ worldRuns: () => true }, { memberActivity: () => 'build-1' }]) assert.equal(needsTurn(lineOf(e, ctx)), false, 'the world walks it');
+});
+
 test('an offer is an invite with its answer; an activity word is a member line', () => {
   const hug = lineOf({ kind: 'together', what: 'offered', touch: 'hug', offer: 'o_4', from: 'Ada' });
   assert.deepEqual(hug, { kind: 'invite', what: 'offered', word: 'hug', from: 'Ada', offer: 'o_4', try: 'together accept o_4 | together decline o_4', untrusted: true });

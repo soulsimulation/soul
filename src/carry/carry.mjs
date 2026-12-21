@@ -1229,11 +1229,16 @@ export function workLines({ crews, rows, mine, offers, nameOf, metres, needs, ne
   return out;
 }
 
+/** soulsimulation/soulsimulation#9110: when a hold crew's member, its offerer or one that accepted, holds its part `on`: its
+ *  hands go on a part seated in a place as the crew starts or it joins, or when its own walk ends, for one whose hands are
+ *  free and that stands in reach of its end. */
+const holdsOnce = (on) => `you hold it once you stand at its end with your hands free. If you do not yet, \`carry grip ${on.id} left | right\`: your hands go on when you arrive`;
+
 /** What a step's answer says to do next, plainly (the `next` of `carry` and `part` answers). `req`: the request sent;
  *  `load`: the name of what the crew holds; `bay`: `slotsCard` of the thing a part was put into, when it was; `goal`:
  *  the crew's goal as the copy holds it (#5373's field 148), `{bay, slot}` with the slot by name. With a goal, each
- *  step's next is the one command of the step after it (#5375: one command per step). `on`: the part a hold crew is on,
- *  `{id, name}` (offered `--on` it). */
+ *  step's next is the one command of the step after it (#5375: one command per step). `on`: the seated part a hold crew
+ *  is on, `{id, name}` (offered `--on` it). */
 export function nextStep(req, { load = null, bay = null, goal = null, via = null, on = null } = {}) {
   const c = req.crew ?? '<crew id>';
   const step = req.kind === 'part' ? `part ${req.do}` : req.do;
@@ -1244,10 +1249,9 @@ export function nextStep(req, { load = null, bay = null, goal = null, via = null
   }
   switch (step) {
     case 'grip': return 'you are at your end: the one who leads offers the crew (carry offer <name>); each other accepts (carry accept <their name>)';
-    case 'offer': return `wait for an accept (\`wait\` shows joined); then take or lift it (part take ${c} <part> | carry lift ${c} <load>) and say where it goes`;
-    // soulsimulation/soulsimulation#9110: a hold crew's hands go on its part, seated in a place, as each accepts, or when its
-    // own walk ends, for one whose hands are free and that stands in reach of its end.
-    case 'accept': if (on) return `you are in the crew that holds ${on.name ?? on.id}: you hold it once you stand at its end with your hands free. If you do not yet, \`carry grip ${on.id} left | right\`: your hands go on when you arrive`;
+    case 'offer': if (on) return `wait for an accept (\`wait\` shows joined): the crew then holds ${on.name ?? on.id}, and ${holdsOnce(on)}`;
+      return `wait for an accept (\`wait\` shows joined); then take or lift it (part take ${c} <part> | carry lift ${c} <load>) and say where it goes`;
+    case 'accept': if (on) return `you are in the crew that holds ${on.name ?? on.id}: ${holdsOnce(on)}`;
       return `you are in the crew: be at your end (carry grip <load> back) before it is taken; when one of you walks it (carry to ${c} <where>), the whole crew walks, each in its place`;
     case 'lift': case 'part take': case 'part unseat': return `${load ?? 'it'} is up: say where it goes; any of you sends carry to ${c} <x,z | bay id> [<slot>] and the crew walks with it, each in its place (into a slot, it turns the load square too)`;
     case 'to': return `when every carrier has arrived, one of you seats it (part put ${c} <bay id> <slot>) or sets it down (carry set-down ${c})`;
