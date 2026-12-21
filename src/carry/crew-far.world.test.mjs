@@ -110,20 +110,21 @@ test('probe: a member far from its crew', { timeout: 300_000 }, async () => {
     console.log(`PROBE part ${kind}: ${part}`);
     if (!part) continue;
     say('ada grip', ada('carry', 'grip', part, ends[0])); say('bo grip', bo('carry', 'grip', part, ends[1]));
-    say('open', ada('carry', 'open', part)); say('offer', ada('carry', 'offer', bodies[1])); say('accept', bo('carry', 'accept'));
+    const offer = ada('carry', 'offer', bodies[1]); say('offer', offer); say('accept', bo('carry', 'accept'));
     await sleep(3000);
-    const crew = (JSON.stringify(ada('carry', 'list')).match(/"crew":"([0-9a-f]{32}-\d+)"/) ?? [])[1];
+    const crew = (JSON.stringify(offer).match(/carry lift ([0-9a-f]{32}-\d+)/) ?? [])[1];
     console.log(`PROBE crew ${crew}`);
     if (!crew) continue;
     say('ada walks', ada('act', 'walk:30,4', '--wait')); await sleep(2000);
-    for (const args of [['act', `lift:${crew}`], ['act', `carry:lift:${crew}`], ['act', `carry:lift:${crew}`, '--wait'], ['carry', 'lift', crew], ['act', `carry:set_down:${crew}`], ['act', `carry:to:${crew}`]]) {
+    for (const args of [['act', `lift:${crew}`], ['act', `carry:lift:${crew}`], ['act', 'carry:lift', crew, part], ['act', `carry:lift:${crew}`, '--wait'], ['carry', 'lift', crew, part], ['part', 'take', crew, part], ['act', `carry:set_down:${crew}`], ['act', `carry:to:${crew}`]]) {
       const r = ada(...args); say(`ada far: ${args.join(' ')}`, r);
       await sleep(1500);
     }
+    { const seen = new Set(); for (const r of (ada('pending', '--list').receipts ?? [])) seen.add(JSON.stringify(r).slice(0, 600)); console.log(`PROBE receipts ${[...seen].slice(-3).join(' | ')}`); }
     say('ada pending', ada('pending', '--list'));
     console.log(`PROBE events ${JSON.stringify(ada('events')).slice(-3000)}`);
     say('ada walks', ada('act', 'walk:30,4', '--wait')); await sleep(2000);
-    for (const args of [['act', `lift:${crew}`], ['act', `carry:lift:${crew}`], ['carry', 'lift', crew]]) { say(`bo near, ada far: ${args.join(' ')}`, bo(...args)); await sleep(1500); }
+    for (const args of [['act', `lift:${crew}`], ['act', `carry:lift:${crew}`], ['act', 'carry:lift', crew, part], ['carry', 'lift', crew, part], ['part', 'take', crew, part]]) { say(`bo near, ada far: ${args.join(' ')}`, bo(...args)); await sleep(1500); }
     ada('leave', crew); bo('leave', crew); await sleep(2000);
   }
 });
