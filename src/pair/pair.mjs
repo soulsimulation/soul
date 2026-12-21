@@ -240,6 +240,10 @@ export async function pair({ home, directory, world, gateway, device, label, sou
   // #6345: bounded, and a reply that is not JSON (a proxy's error page) is refused naming its status.
   const post = async (path, body) => {
     let r, text;
+    // soulsimulation/soulsimulation#8639: after work that held this process (an install unpacks for seconds), a kept
+    // connection that the other side closed meanwhile is not seen to be closed yet, and the request would go out on it
+    // and be reset. The loop gets its turns first: it reads what came, and drops that connection.
+    for (let k = 0; k < 2; k++) await new Promise((ok) => setTimeout(() => setImmediate(ok), 0));
     try {
       r = await fetch(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(POST_WITHIN_MS) });
       text = await r.text();

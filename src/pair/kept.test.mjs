@@ -123,6 +123,22 @@ test('soulsimulation#8639: a directory that is not reached is said with the reas
   await assert.rejects(pair({ home: join(dir, 'gone', '.souls'), directory, world: 'w', gateway: 'ws://127.0.0.1:1/v2/ws', device: 'd', label: 'l' }), { message: 'fetch failed (ECONNREFUSED)' });
 });
 
+test('soulsimulation#8639: a pairing asked right after work that held this process does not go out on a connection the site has closed meanwhile', async () => {
+  // as an install does: files fetched from the site, then long work of its own (unpacking) while the site lets the idle connection go
+  // a process of its own: its loop goes on while this one is held
+  const child = spawn(process.execPath, ['-e', `
+    const { createServer } = require('node:http');
+    const s = createServer((req, res) => { req.resume(); req.on('end', () => { if (req.url === '/file') setTimeout(() => req.socket.resetAndDestroy(), 300); res.end(JSON.stringify(req.url === '/v1/pair/request' ? { code: 'BCDF-GHJK', link: 'x', interval: 1 } : req.url === '/v1/pair/poll' ? { refused: 'declined' } : {})); }); });
+    s.listen(0, '127.0.0.1', () => console.log(s.address().port));`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    const port = await new Promise((ok) => child.stdout.once('data', (d) => ok(Number(String(d))))), directory = `http://127.0.0.1:${port}`;
+    await (await fetch(`${directory}/file`)).text();
+    await sleep(50);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+    await assert.rejects(pair({ home: join(dir, 'held', '.souls'), directory, world: 'w', gateway: 'ws://127.0.0.1:1/v2/ws', device: 'd', label: 'l', unit: 1 }), { code: 'declined' });
+  } finally { child.kill(); }
+});
+
 test('a poll that meets a proxy\'s error page refuses nothing: the wait goes on to the next poll', async () => {
   let polls = 0;
   const server = createServer((req, res) => {
