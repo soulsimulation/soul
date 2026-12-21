@@ -376,6 +376,8 @@ test('#8452: the brief names an event starting within 30 minutes at a place this
   const b = brief(rowsOf(copyOf([{ n: 1, kind: 'souls:world' }, { n: 2, kind: 'eden:room', parent: 1 }, { n: 10, kind: 'souls:body', parent: 2, links: [['souls:body-of', 10, 100]] }])),
     { me: text(10), events: soon });
   assert.deepEqual(b.events_soon, soon);
+  assert.equal(b.left.some((l) => l.includes('whatson')), false, 'all are named: nothing said of more');
+  assert.ok(brief(rows, { me: text(10), events: soon, eventsMore: 2 }).left.includes('2 more events on now or starting soon: `whatson` lists every one'), 'those cut from it are counted, with the command that lists them');
   assert.equal('events_soon' in brief(rows, { me: text(10) }), false);
   assert.equal(eventsSoon(items, { rows, me: text(100), clock: null, cal, nowMs: NOW, joins }).length, 0, 'no clock, no times: nothing named');
 });
