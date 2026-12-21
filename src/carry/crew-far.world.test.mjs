@@ -134,7 +134,14 @@ test('a lift refused for one far off gives the next step: its own walk, or what 
   const told = bo('say', '--to', to ?? other.try.command.split(' ')[2], words);
   assert.equal(told.ok, true, `the words as given are said: ${JSON.stringify(told)}`);
 
-  assert.equal(ada('act', own.try.act, '--wait').phase, 'done');
-  const lifted = lift(ada);
-  assert.equal(lifted.ok, true, JSON.stringify(lifted));
+  // each step followed by the one it is for: this Soul's own walk, or the walk the other was told to make
+  let answer = own, steps = 0;
+  for (; answer.phase === 'refused' && steps < 4; steps++) {
+    const mine = answer.try?.act, told = /"Please (walk) ([-\d.,]+):/.exec(answer.try?.command ?? '');
+    assert.ok(mine || told, `a refusal gives its next step: ${JSON.stringify(answer)}`);
+    assert.equal((mine ? ada('act', mine, '--wait') : bo('act', `${told[1]}:${told[2]}`, '--wait')).phase, 'done');
+    answer = lift(ada);
+  }
+  assert.equal(answer.ok, true, JSON.stringify(answer));
+  console.log(`lifted after ${steps} steps`);
 });
