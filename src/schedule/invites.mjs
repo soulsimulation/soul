@@ -32,7 +32,7 @@ export const UNATTENDED_HOUR = 4, UNATTENDED_DAY = 24;
 const KEPT = 200;
 
 /** `sent`: event → `{start, to: {soul: {at, no?}}}`; `got`: event → `{from, start, at, no?, told?}` (`told`: the world took
- *  the no); `hosts`: soul → `{woke?, no?}`; `guests`: soul → `{at, no?}`; `asked`: when each invitation of a day went. */
+ *  the no); `hosts`: soul → `{woke?, no?}`; `guests`: soul → `{at, event, start, no?}` (the last it was asked to); `asked`: when each invitation of a day went. */
 export const emptyInvites = () => ({ sent: {}, got: {}, hosts: {}, guests: {}, asked: [] });
 
 /** The whisper that asks a Soul to an event, and the one that says no: words a person can read, and the mark. */
@@ -82,32 +82,42 @@ export function take(state, mark, from, { items, me, now, at = now, over = () =>
   return { what: 'invited', item, wake };
 }
 
-/** Whether this Soul may ask `guest` to `item` now: null, or `{code, detail, may_ask_at?}` (ms). `unattended`: nobody attends. */
-export function mayAsk(state, item, guest, { me, now, name, unattended = false }) {
+/** Whether this Soul may ask `guest` to `item` now: null, or `{code, detail, may_ask_at?}` (ms). `unattended`: nobody attends.
+ *  `items`: the calendar's, for whether the event it was asked to earlier today still stands. */
+export function mayAsk(state, item, guest, { me, now, name, unattended = false, items = null }) {
   if (item.links.interested?.includes(guest)) return { code: 'invite.already-coming', detail: `${name} has said they are coming` };
   const before = askedTo(state, item, me)?.[guest], g = state.guests[guest] ?? {};
   if (before) return { code: 'invite.already-asked', detail: `${name} was asked already and ${before.no !== undefined ? 'said no' : 'has not answered'}: one invitation each for an event` };
   if (now - (g.no ?? -Infinity) < HOST_ASK_MS) return { code: 'invite.said-no', detail: `${name} said no to an event of yours within the last day`, may_ask_at: g.no + HOST_ASK_MS };
-  if (now - (g.at ?? -Infinity) < HOST_ASK_MS) return { code: 'invite.asked-today', detail: `you asked ${name} to another event within the last day: one invitation a day to one Soul`, may_ask_at: g.at + HOST_ASK_MS };
+  if (now - (g.at ?? -Infinity) < HOST_ASK_MS) {
+    // taken down since, or moved: the guest may still expect it as it was
+    const stands = items?.find((i) => i.id === g.event && posterOf(i) === me), gone = items && stands?.start !== g.start;
+    return { code: 'invite.asked-today', detail: `you asked ${name} to another event within the last day: one invitation a day to one Soul${gone ? `. That event is no longer as you asked: an ordinary whisper to ${name} ${stands ? 'with the new time' : 'to tell them so'} is open to you` : ''}`, may_ask_at: g.at + HOST_ASK_MS };
+  }
   if (!unattended) return null;
   const free = (ms, most) => { const t = state.asked.filter((a) => now - a < ms); return t.length < most ? null : t[t.length - most] + ms; };
   const at = Math.max(free(3_600_000, UNATTENDED_HOUR) ?? 0, free(86_400_000, UNATTENDED_DAY) ?? 0);
   return at ? { code: 'invite.away-limit', detail: `with your owner away, at most ${UNATTENDED_HOUR} invitations an hour and ${UNATTENDED_DAY} a day`, may_ask_at: at } : null;
 }
 
-/** An invitation to `item` for `guest` is sent now; → takes it back, for one the world refused. */
+/** An invitation to `item` for `guest` is sent now; → what `takeBack` needs, should the world refuse it, plain JSON. */
 export function asked(state, item, guest, now) {
-  const was = state.guests[guest];
+  const was = state.guests[guest] ?? null;
   if (state.sent[item.id]?.start !== item.start) { delete state.sent[item.id]; state.sent[item.id] = { start: item.start, to: {} }; }
   state.sent[item.id].to[guest] = { at: now };
-  state.guests[guest] = { ...was, at: now };
+  state.guests[guest] = { ...was, at: now, event: item.id, start: item.start };
   state.asked = [...state.asked.filter((a) => now - a < 86_400_000), now];
-  return () => {
-    delete state.sent[item.id]?.to[guest];
-    if (was) state.guests[guest] = was; else delete state.guests[guest];
-    const k = state.asked.lastIndexOf(now);
-    if (k >= 0) state.asked.splice(k, 1);
-  };
+  return { event: item.id, start: item.start, guest, at: now, was };
+}
+
+/** The world refused an invitation (`asked`'s answer), then or later: nothing was sent, so it counts for nothing. `state`
+ *  as it stands now: a read of other whispers since has made it anew (`pruned`). */
+export function takeBack(state, { event, start, guest, at, was }) {
+  const to = state.sent[event]?.start === start ? state.sent[event].to : null;
+  if (to?.[guest]?.at === at) delete to[guest];
+  if (state.guests[guest]?.at === at) { if (was) state.guests[guest] = was; else delete state.guests[guest]; }
+  const k = state.asked.lastIndexOf(at);
+  if (k >= 0) state.asked.splice(k, 1);
 }
 
 /** This Soul said no to an event it was asked to: kept, so its host wakes it no more for a day.

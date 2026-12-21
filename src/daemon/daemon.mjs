@@ -225,7 +225,7 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -246,7 +246,7 @@ import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeats
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
-import { calendar, bind as bindCalendar, freshWake, heldInvitation, invitesSeen, startsSeen } from './ops-calendar.mjs';
+import { calendar, bind as bindCalendar, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
@@ -723,6 +723,7 @@ function stopOf(stand) {
   return receiptStand(stand, { body, coursesOf: seatCoursesOf, courseAt: wire.courseAt, now: worldNowOrReal() });
 }
 function receiptAnswered(e) {
+  inviteAnswered(e.sequence, e.answer);
   const r = receipts.get(e.sequence);
   // An accepted act the world gave a deadline (a form's run, a walk): when it ends at the latest, by this machine's clock.
   const at = new Date();
@@ -2254,6 +2255,13 @@ function toJoinOf(rows, metres) {
   return [...lines, ...onElsewhere(rows, { mine, metres: from, entryOf, on: calendarOnAt(rows, kinds) })];
 }
 
+/** soulsimulation#8648: `look`'s `floor`: who holds the thing a floor near goes with, also while this Soul is in an activity. */
+function floorsNear(rows, metres) {
+  if (!metres) return [];
+  const kinds = heldKinds(), mine = mineIn(rows);
+  return floorLines(rows, { mine, metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined), entryOf: (r) => kinds[r.entry ?? r.kind] ?? null, nameOf: (id) => nameIn(rows, id, mine) });
+}
+
 /** souls#7944: the places the calendar items on now name, by id. */
 function calendarOnAt(rows, kinds) {
   const clock = clockOf(copy), cal = calendarOf(copy), nowMs = Date.now();
@@ -2787,7 +2795,7 @@ async function answer(req, conn = null) {
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
-      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), events: eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
+      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), events: eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
       delete b.changed; // the answer's own closes it
       boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.

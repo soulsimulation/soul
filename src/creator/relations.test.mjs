@@ -249,6 +249,8 @@ test('soulsimulation/soulsimulation#8543: an event at a thing a Soul joins is li
   // known by the world's entry the home keeps, when the pins say nothing (a home with no kinds text): roles, or a seat
   assert.equal(eventAtThing(requestOf(['event', 't-2', 'party', '--when', '5us']).event, { ...WORLD, kinds: {}, entries: { 'eden:table': { roles: { guest: {} } } } }).place, 't-2');
   assert.equal(eventAtThing(requestOf(['event', 't-2', 'party', '--when', '5us']).event, { ...WORLD, kinds: {} }).place, undefined);
+  // #8648: `now` is no role, so a stand with only a floor is nothing to join
+  assert.equal(eventAtThing(requestOf(['event', 't-2', 'party', '--when', '5us']).event, { ...WORLD, kinds: {}, entries: { 'eden:table': { roles: { now: { floor: { held: 'mic' } } } } } }).place, undefined);
   // --place given wins as given
   const given = requestOf(['event', 't-2', 'party', '--when', '5us', '--place', 'c-10']).event;
   assert.equal(eventAtThing(given, seated).place, 'c-10');
