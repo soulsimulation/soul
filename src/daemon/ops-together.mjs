@@ -310,10 +310,12 @@ export async function joinActivity(req) {
     lines.places.delete(row.id); lines.roles.set(row.id, role.role);
     const { sequence } = sendIntent([i.verb], { target: i.target, params: i.params, basis, expiry: i.expiry });
     lines.sequences.set(row.id, sequence);
+    lines.keep();
     for (const until = Date.now() + LINE_PLACE_MS; Date.now() < until && !lines.places.has(row.id);) {
       const a = lines.answerOf(sequence);
       if (a?.answer === 'refused') {
         lines.roles.delete(row.id); lines.sequences.delete(row.id);
+        lines.keep();
         // a world from before lines for a role: remembered while this client runs, so the flag is not advised again
         if (a.reason === NO_LINE) { lines.none = true; return refused('no-line-here', `this world keeps no line for a place: \`wait\`, then \`join ${row.id} ${role.role}\` when it frees`); }
         return refused(a.reason ?? 'refused', a.detail ?? 'the world refused the line');

@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#9143: the line for a full role, as this client sends it and hears of it.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { DONE, LAPSED, LASTS_US, ORDER, ORDER_ENDED, PLACE, QUEUE, TAKE, holdsBack, lagging, lineIntent, lineLine, lineNotes, nth } from './line.mjs';
+import { DONE, LAPSED, LASTS_US, ORDER, ORDER_ENDED, PLACE, QUEUE, TAKE, holdsBack, keptLines, lagging, lineIntent, lineLine, lineNotes, linesOf, nth } from './line.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`, [me, body, other, thing] = [1, 2, 3, 4].map(id), order = id(9);
 
@@ -56,6 +56,20 @@ test('it does not take the place for a Soul that has left the line: an offer for
   lineNotes(body, [{ name: ORDER, fields: { 1: order, 2: QUEUE, 3: thing } }, { name: PLACE, fields: { 1: order, 2: 1 } }], mine, state);
   assert.deepEqual(lineNotes(body, [{ name: ORDER_ENDED, fields: { 1: order, 2: 'souls:order-cancelled' } }], mine, state).map((n) => n.what), ['ended']);
   assert.deepEqual(lineNotes(body, [{ name: TAKE, fields: { 1: order, 2: thing, 3: 'test:sit_in', 5: 99_000_000 } }], mine, state), []);
+});
+
+test('a client started again knows its lines from its saved state, until the order is over; an offer whose order it did not see begin is its own too', () => {
+  const state = { orders: new Map([[order, thing]]), places: new Map([[thing, 2]]), roles: new Map([[thing, 'member'], [other, 'player']]), sequences: new Map([[thing, 12], [other, 13]]) };
+  const kept = JSON.parse(JSON.stringify(keptLines(state, [], 1000)));
+  const until = 1000 + LASTS_US / 1000;
+  assert.deepEqual(kept, [{ thing, role: 'member', order, place: 2, sequence: 12, until }, { thing: other, role: 'player', sequence: 13, until }]);
+  assert.deepEqual(keptLines(state, kept, 9000), kept, 'the time it is over by is the first one kept');
+  assert.deepEqual(linesOf(kept, 2000), state);
+  for (const none of [linesOf(kept, until), linesOf(undefined), linesOf([null, {}])]) assert.equal(none.roles.size, 0);
+  assert.equal(lineLine({ what: 'place', thing, place: 2, again: true }).note, 'your client started again: you were 2nd in line, and it still takes the place for you when it is yours');
+  // the order began while the client was away: its offer names the thing, and the role asked for there is known
+  const again = linesOf([kept[1]], 2000);
+  assert.deepEqual(lineNotes(body, [{ name: TAKE, fields: { 1: order, 2: other, 3: 'test:sit_in', 5: 99 } }], [me, body], again), [{ what: 'offered', thing: other, act: 'sit_in', role: 'player', until_us: 99 }]);
 });
 
 test('it does not take the place while another act or order of the Soul\'s own is under way: the Soul is told the offer, and why', () => {
