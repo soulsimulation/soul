@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#9143: the line for a full role, as this client sends it and hears of it.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { DONE, LAPSED, LASTS_US, ORDER, ORDER_ENDED, PLACE, QUEUE, TAKE, holdsBack, lineIntent, lineLine, lineNotes, nth } from './line.mjs';
+import { DONE, LAPSED, LASTS_US, ORDER, ORDER_ENDED, PLACE, QUEUE, TAKE, holdsBack, lagging, lineIntent, lineLine, lineNotes, nth } from './line.mjs';
 
 const id = (n) => `${'ab'.repeat(16)}-${n}`, [me, body, other, thing] = [1, 2, 3, 4].map(id), order = id(9);
 
@@ -82,4 +82,15 @@ test('what came of the client\'s own join wakes the Soul: it has the place, or t
   assert.deepEqual({ what: not.what, code: not.code }, { what: 'place-not-taken', code: 'place-way-taken' });
   assert.equal(not.note, 'the place you waited in line for came free and your client sent your join; it was refused: somebody stands in the way');
   assert.equal(not.try, `ask again once it has moved; you are out of the line: to wait again, from the back: \`join ${thing} member --wait-in-line\``);
+});
+
+test("a join the client's own copy refuses while it lags is asked again; one the world refused is not", () => {
+  // the offer came before the entry in which the place was left: the copy still shows it held, nothing was sent
+  assert.equal(lagging({ ok: false, code: 'role-taken', detail: 'white by Ada' }), true);
+  assert.equal(lagging({ ok: false, code: 'seats-full' }), true);
+  // sent and refused by the world, or refused for another reason, or done: the one send is used
+  assert.equal(lagging({ ok: false, code: 'role-taken', sent: true, sequence: 7 }), false);
+  assert.equal(lagging({ ok: false, code: 'place-line-waits', sequence: 7 }), false);
+  assert.equal(lagging({ ok: false, code: 'too-far' }), false);
+  assert.equal(lagging({ ok: true, joined: 't' }), false);
 });

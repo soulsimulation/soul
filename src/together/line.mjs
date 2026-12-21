@@ -84,6 +84,16 @@ export function lineNotes(node, events, mine, state) {
   return out;
 }
 
+/** How long the client goes on asking for a place it was offered while its own copy still shows the place held, ms:
+ *  half of what the world keeps it for. */
+export const TAKE_WITHIN_MS = 10_000;
+/**
+ * Whether the join the client asked for an offered place was refused by the client's own copy and not by the world:
+ * the offer can reach it before the entry in which the one before it left, so the copy still shows the place held.
+ * Nothing was sent then (no sequence), and the same join is asked again once the copy has followed.
+ */
+export const lagging = (out) => out?.ok === false && out.sent !== true && out.sequence === undefined && (out.code === 'role-taken' || out.code === 'seats-full');
+
 /** A line's note as the stream says it (`stream-lines.mjs`): an offer and a lost turn each need a turn (`try`); a
  *  place is news. */
 export function lineLine(e) {

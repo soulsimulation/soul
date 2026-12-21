@@ -249,7 +249,7 @@ import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bind
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
-import { holdsBack, lineNotes, PLACE as LINE_PLACE, TAKE as LINE_TAKE } from '../together/line.mjs';
+import { TAKE_WITHIN_MS, holdsBack, lagging, lineNotes, PLACE as LINE_PLACE, TAKE as LINE_TAKE } from '../together/line.mjs';
 import { joinSteps } from '../together/join.mjs';
 import { actEnd, joinStepMs } from '../cli/act-wait.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
@@ -1775,7 +1775,13 @@ async function takeLine(n, sequence) {
   const own = (r) => answer({ ...r, own: true });
   const ended = async (r, o = {}) => actEnd(own, await own(r), { ms: joinStepMs({ op: 'join' }, r), mail: false, line: false, ...o });
   let out;
-  try { out = await joinSteps(own, { op: 'join', activity: n.thing, place: n.role }, ended); } catch (err) { out = { ok: false, code: 'client-error', detail: String(err?.message ?? err).slice(0, 200) }; }
+  // the offer can come before the entry in which the place was left: while the client's own copy still refuses the
+  // join (nothing sent), it is asked again as entries come, within half the time the world keeps the place
+  for (const until = Date.now() + TAKE_WITHIN_MS; ;) {
+    try { out = await joinSteps(own, { op: 'join', activity: n.thing, place: n.role }, ended); } catch (err) { out = { ok: false, code: 'client-error', detail: String(err?.message ?? err).slice(0, 200) }; }
+    if (!lagging(out) || Date.now() >= until || stopping) break;
+    await new Promise((ok) => { const t = setTimeout(ok, 500); entryWaiters.push(() => { clearTimeout(t); ok(); }); });
+  }
   const took = out?.ok === true && out.joined === n.thing;
   log(`line: ${n.thing} ${n.role}: ${took ? 'taken' : `not taken (${out?.code ?? 'refused'})`}`);
   note({ kind: 'line', what: took ? 'taken' : 'not-taken', thing: n.thing, role: n.role,
