@@ -505,21 +505,28 @@ export function movesNow(row, entry, mine, { later = () => false } = {}) {
   return out;
 }
 
+/** soulsimulation#9254: whether an act of form `form` can take its actor's body out of the place it has: one of its steps
+ *  walks the body, seats it or has it rise. */
+export const leavesPlace = (form) => (form?.steps ?? []).some((s) => ['walk_to', 'sit', 'rise'].includes(s.step));
+
 /**
  * soulsimulation#9254: the act of role `role` to name as its holder's next step at a thing, before a greeting or a wait:
  * the first of the role's own, in its entry's order, that is open now and takes the thing on (a talk's next slide, a
  * toast's glass raised, a tune counted in); null when there is none. From the entry's facts alone:
  * - open: its needs on the thing hold on the copy (`state`, a count's `at_least` and `at_most` too, `linked`,
  *   `unlinked`), and the client's own check does not refuse it (`applies(id, form)`);
- * - it takes the thing on: it changes what one of those needs reads, so it is not named for ever. One that only puts
+ * - it takes the thing on: it changes what one of those needs reads, so it is not named for ever. A count takes it on
+ *   when the act uses up what it needs some of (slides left): a tally with only a top (a score) is no reason to act. An
+ *   act that takes a link from another who holds it now (the floor, from who speaks) is not named. One that only puts
  *   that back (a tune ended, a screen cleared: set to nothing, no, or 0, with nothing made) ends what goes on, and one
  *   that undoes an earlier act of the role (the slide before) goes back: neither is named, the answer's `yours` has both;
  * - it can be sent as printed: an act that must be given something (a tune, a move on a board) is left to `yours`.
- * A role with a turn is told its turn in its own words (`turnText`).
+ * A role with a turn is told its turn in its own words (`turnText`). A thing whose calendar item starts later (`later(id)`)
+ * has none before it, as in `movesNow`.
  */
-export function ownNext(row, entry, role, { mine = [], applies = () => null } = {}) {
+export function ownNext(row, entry, role, { mine = [], applies = () => null, later = () => false } = {}) {
   const r = rolesOf(entry).find((x) => x.role === role);
-  if (!row || !r || r.turn) return null;
+  if (!row || !r || r.turn || later(row.id)) return null;
   // every field of the entry, a count and a text too (`stateOf` reads what words name): as held, else its default
   const st = { ...Object.fromEntries(Object.entries(entry.state ?? {}).map(([k, d]) => { const v = fieldAt(row.fields, d.n) ?? d.default; return [k, typeof v === 'bigint' ? Number(v) : v]; })),
     ...stateOf(row, { fields: stateDefsOf(entry).fields }) };
@@ -534,12 +541,15 @@ export function ownNext(row, entry, role, { mine = [], applies = () => null } = 
   };
   const back = (v) => v === null || v === false || v === 0 || v === NONE;
   const counts = (k) => new Map((forms[k].effects ?? []).filter((e) => e.change === 'set' && typeof e.by === 'number').map((e) => [e.field, e.by]));
+  const usesUp = (e, needs) => typeof e.by === 'number' && e.by < 0 && needs.some((n) => n.field === e.field && n.at_least !== undefined);
+  const takesFrom = (effects) => effects.some((e) => e.change === 'unlink' && e.from === 'all' && effects.some((x) => x.change === 'link' && x.link === e.link && x.from === 'actor')
+    && holdersOf(row, e.link).some((b) => !mine.includes(b)));
   const undoes = (k, before) => { const a = counts(k), b = counts(before); return a.size > 0 && a.size === b.size && [...a].every(([f, by]) => b.get(f) === -by); };
   for (const [i, k] of own.entries()) {
     const needs = (forms[k].needs ?? []).filter(thingNeed), effects = forms[k].effects ?? [];
-    const on = effects.some((e) => (e.change === 'set' && needs.some((n) => n.field === e.field) && (typeof e.by === 'number' || !back(e.to) || effects.some((x) => x.change === 'create')))
+    const on = effects.some((e) => (e.change === 'set' && (typeof e.by === 'number' ? usesUp(e, needs) : needs.some((n) => n.field === e.field) && (!back(e.to) || effects.some((x) => x.change === 'create'))))
       || (e.change === 'link' && needs.some((n) => n.need === 'unlinked' && n.link === e.link)));
-    if (!on || own.slice(0, i).some((b) => undoes(k, b)) || !needs.every(holds) || applies(row.id, k) === false || mustWords(entry, k)) continue;
+    if (!on || takesFrom(effects) || own.slice(0, i).some((b) => undoes(k, b)) || !needs.every(holds) || applies(row.id, k) === false || mustWords(entry, k)) continue;
     return k;
   }
   return null;

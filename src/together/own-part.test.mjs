@@ -2,7 +2,7 @@
 // sentence that says this Soul's own act ended its part. Both from an entry's facts: the kinds here are of no shipped name.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { arrivedNext, givesUp, ownNext, partEndedText, partsHeld } from './join.mjs';
+import { arrivedNext, givesUp, leavesPlace, ownNext, partEndedText, partsHeld } from './join.mjs';
 
 const id = (n) => `${'cd'.repeat(16)}-${n}`;
 const [ground, hall, me, other, chair, desk] = [1, 2, 3, 4, 5, 6].map(id), soul = id(99), mine = [soul, me];
@@ -47,6 +47,25 @@ test('soulsimulation#9254: an act once done is not named again, nor one that onl
   assert.equal(ownNext(thing('x:reading', { 4: 1 }), lamp, 'reader', { mine }), null);
   const turns = { ...lamp, roles: { ...lamp.roles, reader: { need: 'required', turn: { field: 'lit', is: true } } } };
   assert.equal(ownNext(thing('x:reading', {}), turns, 'reader', { mine }), null, 'a role with a turn is told its turn');
+});
+
+test('soulsimulation#9254: a tally with only a top is no next step, and no one is told to take what another holds', () => {
+  const score = { score: { type: 'int', n: 5, default: 0 } }, tally = { ...READING, state: { ...READING.state, ...score }, forms: { ...READING.forms, mark: act('reader', [state('score', { at_most: 12 })], [by('score', 1)]), climb: act('reader', [state('score', { at_least: 0 })], [by('score', 1)]) } };
+  for (const n of [0, 5, 12]) assert.equal(ownNext(thing('x:reading', { 5: n }), tally, 'reader', { mine }), null, String(n));
+  const voice = { ...READING, links: { ...READING.links, word: { most: 1 } }, forms: { ...READING.forms,
+    speak_up: act('reader', [{ need: 'unlinked', link: 'word', end: 'actor' }], [{ change: 'unlink', link: 'word', from: 'all' }, { change: 'link', link: 'word', from: 'actor' }]) } };
+  const at = (links) => ownNext(thing('x:reading', {}, links), voice, 'reader', { mine });
+  assert.equal(at({}), 'speak_up', 'nobody has the word');
+  assert.equal(at({ 'x:word': [other] }), null, 'another has it: never told to cut in');
+  assert.equal(at({ 'x:word': [me] }), null);
+  // before its calendar item starts, none
+  assert.equal(ownNext(thing('x:reading', {}), voice, 'reader', { mine, later: (k) => k === hall }), null);
+});
+
+test('soulsimulation#9254: only an act that walks, seats or raises the body can take it out of its place', () => {
+  const step = (...steps) => ({ steps: steps.map((s) => ({ step: s })) });
+  for (const f of [step('walk_to', 'move'), step('sit'), step('rise')]) assert.equal(leavesPlace(f), true);
+  for (const f of [step('move'), step('take', 'put'), step('wait'), {}, undefined]) assert.equal(leavesPlace(f), false);
 });
 
 test('soulsimulation#9254: the act\'s answer names it before a greeting and before `wait`', () => {
