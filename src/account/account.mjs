@@ -8,6 +8,7 @@ import { pairAddress, worldNameOf } from '../pair/address.mjs';
 import { localId } from '../pair/pair.mjs';
 import { writeGuide } from '../home/guide.mjs';
 import { fitPhoto, LIMITS, profileRefusal } from './photo.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 
 const ALIAS = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/;
 const fail = (code, detail) => { throw new Refused(code, detail); };
@@ -32,13 +33,13 @@ const option = (args, flag) => { const k = args.indexOf(flag); return k < 0 ? un
 const has = (args, flag) => args.includes(flag);
 const urlArg = (args) => args.find((s) => /^https?:\/\//.test(s));
 const random = () => randomBytes(32).toString('base64url');
-export async function addressOf(url, get = fetch) {
+export async function addressOf(url, get = fetchFresh) {
   let at; try { at = new URL(url); } catch { fail('account-world', 'name the world URL'); }
   const local = at.protocol === 'http:' && (at.hostname === 'localhost' || at.hostname === '[::1]' || /^127\.(?:\d{1,3}\.){2}\d{1,3}$/.test(at.hostname));
   if ((at.protocol !== 'https:' && !local) || at.username || at.password) fail('account-not-https', 'account approval needs HTTPS or explicit HTTP loopback');
   return { ...(await pairAddress(at.href, get)), url: at.href };
 }
-async function post(address, path, body, token, send = fetch) {
+async function post(address, path, body, token, send = fetchFresh) {
   try {
     const r = await send(new URL(path, address.directory), {
       method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(10_000),
@@ -62,7 +63,7 @@ export function connectedAccounts(home) {
   return { ok: true, accounts: Object.entries(c.accounts ?? {}).filter(([alias]) => typeof creds.accounts?.[alias]?.token === 'string')
     .map(([alias, a]) => ({ alias, account: a.accountId, origin: a.origin, active: alias === c.activeAccount })) };
 }
-async function connection(home, explicit, { get = fetch } = {}) {
+async function connection(home, explicit, { get = fetchFresh } = {}) {
   const c = read(home, 'config.json'), alias = aliasOf(c, explicit), meta = c.accounts[alias];
   const token = read(home, CREDENTIALS).accounts?.[alias]?.token;
   if (typeof token !== 'string') fail('account-not-connected', 'this account has no connection; login again');
@@ -70,7 +71,7 @@ async function connection(home, explicit, { get = fetch } = {}) {
   if (address.directory !== meta.origin) fail('account-origin-changed', 'the stored account origin changed');
   return { alias, meta, token, address };
 }
-export async function login(home, args, { send = fetch, get = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export async function login(home, args, { send = fetchFresh, get = fetchFresh, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   let c = read(home, 'config.json'), creds = read(home, CREDENTIALS);
   const alias = option(args, '--as') ?? c.activeAccount ?? 'main';
   if (!ALIAS.test(alias)) fail('account-alias', 'choose a short account alias');
@@ -118,7 +119,7 @@ export async function accountList(home, explicit, io = {}) {
   if (b.account?.id !== a.meta.accountId) fail('account-mismatch', 'this account connection no longer matches');
   return { ok: true, alias: a.alias, souls: b.souls };
 }
-export async function accountPair(home, named, url, { as, move = false, fresh = false, look, send = fetch, get = fetch } = {}) {
+export async function accountPair(home, named, url, { as, move = false, fresh = false, look, send = fetchFresh, get = fetchFresh } = {}) {
   const c = read(home, 'config.json');
   const tag = Object.values(c.souls ?? {}).find((s) => s.id === named || s.name?.toLowerCase() === named?.toLowerCase())?.account;
   if (tag && as && tag !== as) fail('account-mismatch', 'this Soul belongs to a different connected account');

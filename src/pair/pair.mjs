@@ -32,6 +32,7 @@ import { historyOf, worldNameOf } from './address.mjs';
 import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome } from '../home/home.mjs';
 import { withHomeLock } from '../home/lock.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
 import { SLIDES_FORMAT } from '../check/deck.mjs';
 import { metSite } from '../home/news.mjs';
@@ -85,7 +86,7 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   // soulsimulation#9218: and a mark from before the world's rule for decks of slides was kept.
   if (held.slides === undefined || (held.slides && !existsSync(slidesFile(home, world)))) held = { files: held.files };
   if (held.bindings === undefined) held = { files: held.files }; // pre-binding caches must fetch one complete response
-  const r = await fetch(entriesOf(gateway), {
+  const r = await fetchFresh(entriesOf(gateway), {
     headers: { authorization: `Bearer ${token}`, ...(held.etag ? { 'if-none-match': held.etag } : {}) },
     signal: AbortSignal.timeout(within),
   });
@@ -186,7 +187,7 @@ export async function refreshKindsText({ home, world, gateway, token, within = 1
   try { held = JSON.parse(readFileSync(mark, 'utf8')); } catch { /* none kept yet */ }
   const u = new URL(entriesOf(gateway));
   u.pathname = u.pathname.replace(/\/v2\/entries$/, '/v2/kinds');
-  const r = await fetch(u, {
+  const r = await fetchFresh(u, {
     headers: { authorization: `Bearer ${token}`, ...(held.etag && existsSync(file) ? { 'if-none-match': held.etag } : {}) },
     signal: AbortSignal.timeout(within),
   });
@@ -240,12 +241,8 @@ export async function pair({ home, directory, world, gateway, device, label, sou
   // #6345: bounded, and a reply that is not JSON (a proxy's error page) is refused naming its status.
   const post = async (path, body) => {
     let r, text;
-    // soulsimulation/soulsimulation#8639: after work that held this process (an install unpacks for seconds), a kept
-    // connection that the other side closed meanwhile is not seen to be closed yet, and the request would go out on it
-    // and be reset. The loop gets its turns first: it reads what came, and drops that connection.
-    for (let k = 0; k < 2; k++) await new Promise((ok) => setTimeout(() => setImmediate(ok), 0));
     try {
-      r = await fetch(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(POST_WITHIN_MS) });
+      r = await fetchFresh(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(POST_WITHIN_MS) });
       text = await r.text();
     } catch (e) {
       if (e?.name === 'TimeoutError') throw new Refused('directory-timeout', `the directory did not answer within ${POST_WITHIN_MS / 1000} s`);
@@ -326,7 +323,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     const failed = {};
     const watched = (what) => async (u, o) => {
       let r;
-      try { r = await fetch(u, o); } catch (e) { failed[what] = e?.name === 'TimeoutError' ? `${what}-timeout` : `${what}-unreachable`; throw e; }
+      try { r = await fetchFresh(u, o); } catch (e) { failed[what] = e?.name === 'TimeoutError' ? `${what}-timeout` : `${what}-unreachable`; throw e; }
       if (!r.ok && r.status !== 404) failed[what] = `${what}-${r.status}`;
       return r;
     };

@@ -1,5 +1,7 @@
 // Shared public world-address contract for pairing and migration.
 
+import { fetchFresh } from '../home/fetch.mjs';
+
 /**
  * A world's public URL selects its own gateway path. Explicit gateway queries are local development only.
  */
@@ -23,7 +25,7 @@ export function worldOf(text) {
 }
 
 /** Canonical/preview addresses must confirm the same-origin installed bootstrap before any pairing request. */
-export async function pairAddress(text, get = fetch) {
+export async function pairAddress(text, get = fetchFresh) {
   const address = worldOf(text), at = new URL(text);
   const match = /^\/(preview\/)?w\/([a-z0-9][a-z0-9-]{0,62})(?:\/|$)/.exec(at.pathname);
   if (!match) return address;
@@ -45,7 +47,7 @@ export async function pairAddress(text, get = fetch) {
  * title shows), or null when it does not answer. First day, 27 Nov: the home's guide named the world by its address key
  * (`in eden`) while the page said "Eden 2026", and an agent could not tell whether they were one world. Plain words only.
  */
-export async function worldNameOf(directory, world, { get = fetch, within = 3000 } = {}) {
+export async function worldNameOf(directory, world, { get = fetchFresh, within = 3000 } = {}) {
   try {
     const r = await get(new URL(`w/${encodeURIComponent(world)}/v1/config`, `${new URL(directory).origin}/`).href,
       { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(within) });
@@ -72,7 +74,7 @@ function historyBase(h, at) {
  * The history address a world advertises, as an absolute http(s) url ending in `/`, or null: `history` in its
  * `world.json`, relative to the world's folder (the advert's parent's parent).
  */
-export async function advertisedHistory(advert, { get = fetch, within = 5000 } = {}) {
+export async function advertisedHistory(advert, { get = fetchFresh, within = 5000 } = {}) {
   try {
     const r = await get(advert, { signal: AbortSignal.timeout(within) });
     if (!r.ok) return null;
@@ -97,7 +99,7 @@ export function bootstrapOf(gateway) {
  * resolved against the bootstrap's address); else the `history` its `views/world.json` advertises (a local world run
  * by `worldd serve` has no bootstrap). Pairing writes it, and `doctor --fix` and `upgrade` fill a home paired without it.
  */
-export async function historyOf({ gateway, directory, world, advert, get = fetch, within = 5000 } = {}) {
+export async function historyOf({ gateway, directory, world, advert, get = fetchFresh, within = 5000 } = {}) {
   try {
     const at = bootstrapOf(gateway);
     if (/^https?:/.test(at)) {

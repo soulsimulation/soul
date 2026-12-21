@@ -34,6 +34,7 @@ import { pairAddress } from '../pair/address.mjs';
 import { fillHistory } from '../home/doctor.mjs';
 import { FOLDER_COPIES, SKILL_COPIES } from './writes.mjs';
 import { holdsStub } from '../home/stub.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 
 export const RECORD = 'upgrade.json';
 const RECORD_VERSION = 'souls-upgrade/1';
@@ -72,7 +73,7 @@ const putJson = (file, value, mode = 0o600) => put(file, JSON.stringify(value, n
 const credentialsOf = (home) => ({ souls: {}, ...readJson(join(home, CREDENTIALS)) });
 
 /** Where a world's v2 directory and gateway are, from the address today's home knows it by. */
-export async function endpointsOf(url, get = fetch) {
+export async function endpointsOf(url, get = fetchFresh) {
   let at;
   try { at = new URL(url); } catch { throw new Refused('pair-world-routing', 'the saved world address is invalid; the home is unchanged'); }
   const loopback = at.protocol === 'http:' && (['localhost', '[::1]'].includes(at.hostname) || at.hostname.endsWith('.localhost') || /^127\.(?:\d{1,3}\.){2}\d{1,3}$/.test(at.hostname));
@@ -130,7 +131,7 @@ export async function pairFormer({ directory, world, former, device, label, onAs
   const at = new URL(directory);
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(at.hostname) || at.hostname.endsWith('.localhost');
   if (at.protocol !== 'https:' && !(at.protocol === 'http:' && loopback)) throw new Refused('directory-not-https', 'the directory must be https, or http on this machine');
-  const post = async (path, body) => (await fetch(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
+  const post = async (path, body) => (await fetchFresh(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json();
   const secret = randomBytes(32).toString('hex');
   const asked = await post('/v1/pair/request', {
     secret_hash: createHash('sha256').update(secret).digest('hex'), device, label, scope: 'soul', force: false, world, former,
@@ -223,7 +224,7 @@ function restoreParked(home, souls, addresses) {
  * its owner's approval. Resolves to `{souls: [{formerly, soul} | {formerly, refused, say}]}`; a Soul refused under a
  * day ago is not asked for again and is answered `{formerly, refused, since, say}`.
  */
-export async function upgradeHome({ home, device = hostname().slice(0, 64), label = 'souls upgrade', onAsk, sleep, get = fetch, now = Date.now }) {
+export async function upgradeHome({ home, device = hostname().slice(0, 64), label = 'souls upgrade', onAsk, sleep, get = fetchFresh, now = Date.now }) {
   const all = formerSouls(home);
   // Validate every route before restoring even one parked token or changing any home file.
   const addresses = new Map(await Promise.all([...new Set(all.map(s => s.url))].map(async url => [url, await endpointsOf(url, get)])));
