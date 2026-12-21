@@ -241,6 +241,8 @@ test('soulsimulation#9141: the others at a thing are told whose turn it is now a
   // which of them it wakes: one whose role can hold the turn, and not by its own act; the note is the same for all
   const wakes = (a, b, own) => floorNotes(b, floorsOf(a, { mine, entryOf }), floorsOf(b, { mine, entryOf }), mine, own).map((x) => x.wakes);
   assert.deepEqual([[...canHoldFloor(GAME)], [...canHoldFloor(TALK)], [...canHoldFloor(null)]], [['player'], ['speaker'], []]);
+  const passed = { roles: { now: { floor: 'turn' }, player: {} }, forms: { play: { effects: [{ change: 'link', link: 'turn', from: { next: 'player' } }] } } };
+  assert.deepEqual([...canHoldFloor(passed)], ['player'], 'a turn linked to the next of a role');
   assert.deepEqual([passesFloor(GAME, 'lay'), passesFloor(GAME, 'shuffle'), passesFloor(TALK, 'hush'), passesFloor(null, 'lay')], [true, false, true, false]);
   assert.deepEqual(wakes(at([me, bo, cy], [bo]), at([me, bo, cy], [cy])), [true]);
   assert.deepEqual(wakes(at([me, bo], [me]), at([me, bo], [bo]), () => true), [false], 'its own act passed it');

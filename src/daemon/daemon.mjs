@@ -185,7 +185,7 @@ import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
-import { GATHERING_WAKE_MS, NextQueue, cutToFit } from './next-queue.mjs';
+import { GATHERING_WAKE_MS, NextQueue, cutToFit, outOfReach, turnOver } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
@@ -235,7 +235,7 @@ import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
 import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
-import { CHANGED_MEANWHILE, answerParts, holderOf, progressTimes, readableDetail } from './refusal.mjs';
+import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, readableDetail } from './refusal.mjs';
 import { answerStand, receiptStand } from './stand-at.mjs';
 import { makeLog } from './log.mjs';
 import { makeAppender } from './appender.mjs';
@@ -246,7 +246,7 @@ import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeats
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
-import { calendar, bind as bindCalendar, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
+import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
@@ -543,7 +543,16 @@ const newer = (s) => newerActOf(receipts.values(), s);
 /** #8306: whether this Soul holds a place at `id` now, as the copy has it; undefined while the copy has no body of its. */
 const holdsNow = (id) => { const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows); return mine.length > 1 ? holdsPlaceAt(rows, id, mine, (r) => kinds[r.entry ?? r.kind]) : undefined; };
 /** #8306: what `next` hands, each end of a gathering whose time is up said as it stands now: held still, or let out. */
-const handNext = (opts) => [...nextQueue.hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l)), ...waitCalls()];
+const handNext = (opts) => [...heldNow(nextQueue).hand(Date.now(), queueOpts({ start: true, via: 'next', ...opts })).map((l) => (l.over ? { ...lineOf({ ...l, kind: 'activity' }, lineCtx()), qid: l.qid } : l)), ...waitCalls()];
+/** soulsimulation/soulsimulation#9110: `queue` without the lines that say where to stand to hold a part this Soul's hands are on by now. */
+function heldNow(queue) {
+  queue.drop((l) => {
+    if (!outOfReach(l)) return false;
+    const rows = rowsOf(copy), all = [...rows.values()];
+    return mineIn(rows).some((me) => handsOnCrew(rows.get(l.activity), all, me) > 0);
+  });
+  return queue;
+}
 /** #8743: the waits of builds that call a listener now, for `next` and a plain stream alike; none while the world has not confirmed the copy to this process. */
 function waitCalls() {
   if (!signedIn || confirmedAt === null) return [];
@@ -1879,10 +1888,15 @@ function turnsSeen() {
   keepKinds(rows);
   const roles = roleTurnsHeld(rows, { mine, entryOf });
   const now = new Set([...turnsHeld(rows, { mine, entryOf }), ...roles.keys()]);
-  const info = new Map([...roles].map(([id, t]) => [id, { role: t.role, ...(actsText(t.acts, id) ? { yours: actsText(t.acts, id) } : {}) }]));
+  const info = new Map([...roles].map(([id, t]) => [id, { role: t.role, ...((y) => (y ? { yours: y } : {}))(actsText(t.acts, id, t.asks)) }]));
+  if (nextQueue.drop(turnOver(now))) saveNext(); // soulsimulation#9215
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
   const floors = floorsOf(rows, { mine, entryOf });
-  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))))) { if (!ends) quietly.add(n); note(n); }
+  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))))) {
+    if (now.has(n.thing)) continue; // told `your turn` there: one line for one thing
+    if (!ends) quietly.add(n);
+    note(n);
+  }
   myFloors = floors;
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
@@ -1891,7 +1905,7 @@ function turnsSeen() {
   // (the calendar is read only where a move is open, so a copy with none costs nothing more)
   const open = movesHeld(rows, { mine, entryOf }), soon = open.size ? calendarSoon(rows, kinds) : new Map();
   const moves = soon.size ? new Map([...open].filter(([id]) => !soon.has(id))) : open;
-  for (const n of moveNotes(rows, myMoves, moves)) note(n);
+  for (const n of moveNotes(rows, myMoves, moves, entryOf)) note(n);
   myMoves = moves;
   movesAtStart(soon);
   // souls#7976: a thing this Soul holds a role at began (its lead role came to be held), showed something, or stopped
@@ -3620,8 +3634,10 @@ async function fireEntry(e, now, late, moment = false) {
   try {
     if (e.wake) {
       state.schedule.marks[e.key] = { at: now, wake: true };
-      wakes.merge([{ rule: e.key, intentionId: e.id, why: e.wake, count: 1, at: now,
-        intention: { words: e.wake, setAt: e.setAt ?? null, by: makerOf(e) }, priority: 'promises' }]);
+      let words = e.wake;
+      if (e.coming) try { words = comingSaid(e); } catch (err) { log(`schedule: ${e.id} told as posted (${String(err?.message ?? err).slice(0, 120)})`); }
+      wakes.merge([{ rule: e.key, intentionId: e.id, why: words, count: 1, at: now,
+        intention: { words, setAt: e.setAt ?? null, by: makerOf(e) }, priority: 'promises' }]);
       saveWakes();
       for (const w of wakers.splice(0)) w();
       return;
@@ -4023,9 +4039,9 @@ bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home,
 bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,
   unreachedNow, verdicts, daemon });
-bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
+bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, quietly, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
   unattended: () => Boolean(requestAuthority.getStore()) || !awayControl.ownerCanRead(), unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
-bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
+bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, goingNow: () => going.map((s) => receipts.get(s)).filter(Boolean), groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,
   soulsAround, state, daemon });

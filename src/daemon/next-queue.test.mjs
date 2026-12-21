@@ -1,7 +1,7 @@
 // K25 (#6076): the queue `next` reads: nothing lost between runs or across a restart, nothing handed again once taken.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { GATHERING_WAKE_MS, HAND_AGAIN_MS, MOST, NextQueue } from './next-queue.mjs';
+import { GATHERING_WAKE_MS, HAND_AGAIN_MS, MOST, NextQueue, turnOver } from './next-queue.mjs';
 
 const mail = (id) => ({ kind: 'mail', id, text: `hello ${id}`, at: '2026-12-05T10:00:00Z', serving: false });
 const called = (words) => ({ kind: 'called', from: 'Otto', words, whisper: false, untrusted: true, n: 7 });
@@ -185,4 +185,28 @@ test('#8472: a handed calendar line keeps its own item beside the queue\'s qid, 
   assert.deepEqual(q.view(), { waiting: 1, handed: 1, taken: 0 });
   const [again] = q.hand(2);
   assert.deepEqual([again.kind, again.item, again.qid], ['calendar', 'cd5c-80', 'calendar-1']);
+});
+
+test('soulsimulation#9215: a `your turn` a listener has not read is dropped once that turn is over; one still held stays', () => {
+  const q = new NextQueue(), turn = (activity) => ({ kind: 'member', what: 'your-turn', activity, note: 'your turn', try: 'look' });
+  for (const t of ['t1', 't2']) q.add(turn(t), 0);
+  q.add(mail('m1'), 0);
+  assert.equal(q.drop(turnOver(new Set(['t2']))), 1);
+  assert.equal(q.drop(turnOver(new Set(['t2']))), 0, 'nothing more to drop');
+  assert.deepEqual(q.hand(1).map((l) => l.activity ?? l.id), ['m1', 't2']);
+});
+
+test('soulsimulation#9110: where to stand to hold a part waits once for a crew, the newest, and goes when the hold is taken or the crew ends', () => {
+  const q = new NextQueue(), out = (activity, x) => ({ kind: 'member', what: 'hold-out-of-reach', activity, stand_at: [x, 0], try: `stand at ${x},0` });
+  q.add(out('crew-1', 1), 0);
+  q.add(out('crew-2', 5), 1);
+  q.add(out('crew-1', 2), 2);
+  assert.deepEqual(q.hand(3).map((l) => [l.activity, l.stand_at[0]]), [['crew-2', 5], ['crew-1', 2]]);
+  q.add(out('crew-1', 3), 4);
+  q.add(mail('m1'), 4);
+  assert.equal(q.drop((l) => l.activity === 'crew-1'), 1, 'its hands are on the part');
+  assert.equal(q.drop(() => true), 0, 'an owner\'s message is never let go so');
+  q.add(out('crew-1', 4), 5);
+  q.add({ kind: 'member', what: 'ended', activity: 'crew-1', try: 'end the turn' }, 6);
+  assert.deepEqual(q.hand(7).map((l) => l.what ?? l.id), ['m1', 'ended']);
 });
