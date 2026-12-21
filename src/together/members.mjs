@@ -23,6 +23,9 @@ export const MEMBER_EVENTS = Object.freeze({
   // souls#7911: a member the world could not let out at an entry's end (field 2 why: the exit's refusal, or
   // `souls:still-held`); it keeps its place.
   'souls:not-released': 'not-released',
+  // soulsimulation/soulsimulation#9110: a member of a hold crew (field 3 its body) that holds nothing yet, out of reach of
+  // the part (2): where on its ground (4) it stands to hold it (5: [x, y, z] µm).
+  'souls:hold-out-of-reach': 'hold-out-of-reach',
 });
 const ID = /^[0-9a-f]{32}-\d+$/;
 const local = (v) => String(v).replace(/^[^:]*:/, '');
@@ -31,6 +34,13 @@ export function idsOf(v) {
   if (Array.isArray(v)) return v;
   if (ID.test(String(v))) return [v];
   try { const d = decode(Buffer.from(String(v), 'hex')); return Array.isArray(d) ? d.map(idText) : []; } catch { return []; }
+}
+
+/** An event's place `[x, y, z]` µm as `[x, z]` metres (a list as `idsOf` reads one), or null. */
+function placeOf(v) {
+  let p = v;
+  if (!Array.isArray(p)) try { p = decode(Buffer.from(String(v), 'hex')); } catch { return null; }
+  return Array.isArray(p) && p.length === 3 && p.every((n) => Number.isFinite(Number(n))) ? [p[0], p[2]].map((n) => Math.round(Number(n) / 10_000) / 100) : null;
 }
 
 /** An activity's word from its kind: `conversation`, `give`, `carry`, a touch (`handshake`) or another activity's word
@@ -62,13 +72,15 @@ export function memberNotes(entry, mine) {
     const f = ev.fields ?? {}, activity = ID.test(String(f[1] ?? '')) ? f[1] : entry.node;
     const who = what === 'gone' ? (f[3] ?? null) : (entry.actor ?? null);
     if (what === 'joined' && mine.includes(who)) continue;
+    if (what === 'hold-out-of-reach' && !mine.includes(f[3])) continue; // another member's
+    const stand = what === 'hold-out-of-reach' ? placeOf(f[5]) : null;
     if (what === 'left' && entry.removed?.includes(activity)) what = 'ended';
     const why = what === 'set-down' ? f[3] : what === 'ended' || what === 'not-released' ? f[2] : undefined;
     out.push({
       kind: 'activity', what, activity,
       ...(who && (what === 'joined' || what === 'left' || what === 'gone') ? { who } : {}),
       ...(typeof why === 'string' ? { why: local(why) } : {}),
-      ...((what === 'set-down' || what === 'ready') && ID.test(String(f[2] ?? '')) ? { load: f[2] } : {}),
+      ...((what === 'set-down' || what === 'ready' || what === 'hold-out-of-reach') && ID.test(String(f[2] ?? '')) ? { load: f[2] } : {}),
       // souls#6929: an activity the world says is over names the one command each member sends next (field 3,
       // `souls:leave`): its leave of the thing in field 1.
       ...(what === 'ended' && local(f[3] ?? '') === 'leave' ? { next: `it is over: \`leave ${activity}\`` } : {}),
@@ -76,6 +88,8 @@ export function memberNotes(entry, mine) {
       // before the world starts its role's own exit; or the world's word that the exit was refused (`not-released`).
       // #8522: field 5 the timed thing whose end it was (a calendar item), so the notice can name it and its end.
       ...((what === 'ended' && local(f[2] ?? '') === 'entry-ended') || what === 'not-released' ? { over: true, ...(ID.test(String(f[5] ?? '')) ? { event: f[5] } : {}) } : {}),
+      ...(what === 'hold-out-of-reach' ? { ...(stand ? { stand_at: stand } : {}),
+        next: `you do not hold it yet: stand${stand ? ` at ${stand.join(',')}` : ' at its end'} with your hands free (\`carry grip ${f[2]} left | right\`): your hands go on when you arrive` } : {}),
       // #5412: the step the crew is ready for (`carry:lift`, `part:take`, `part:unseat`)
       ...(what === 'ready' && typeof f[3] === 'string' ? { step: f[3] } : {}),
     });
