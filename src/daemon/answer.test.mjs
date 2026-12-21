@@ -1,12 +1,12 @@
 // soulsimulation/soulsimulation#8757: the page's wake reached its Soul's daemon in two commands (`wake add`, then
 // `event`), and `served/forward.test.mjs` held each answer to 3 s of this runner's clock: a Windows runner under load
 // failed it by chance, with no section of the daemon's own work over 222 ms. Here the daemon is judged against what
-// this run measures beside it: an idle process (no client code) answers the same two requests over the same kind of
-// socket, doing the file work the daemon's answer waits for (`wake add` answers once daemon.json is written, synced
-// and renamed; `event` writes nothing first). Round after round, in turn, each starting once the daemon has no save
-// under way, the daemon's answers may take at most EXTRA_MS more than the idle process's, in the median round: a
-// stall of the daemon's own on every command fails, and one runner hiccup does not. Each request waits for its answer,
-// never for a clock: a daemon that never answers is the test's own timeout.
+// this run measures beside it: an idle process (no client code) answers as many requests over the same kind of socket,
+// doing the file work the daemon's answer waits for (`wake add` answers once daemon.json is written, synced and renamed;
+// `event`, and `status`, which forward asks too, write nothing first). Round after round, in turn, each starting once
+// the daemon has no save under way, the daemon's answers may take at most EXTRA_MS more than the idle process's, in the
+// median round: a stall of the daemon's own on any of the three fails, and one runner hiccup does not. Each request
+// waits for its answer, never for a clock: a daemon that never answers is the test's own timeout.
 
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
@@ -25,7 +25,7 @@ const PKG = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG;
 const SOUL = 's_answertest';
 const DAEMON = join(dirname(fileURLToPath(import.meta.url)), 'daemon.mjs');
 const dir = mkdtempSync(join(tmpdir(), 'souls-answer-'));
-/** The most the daemon's two answers may take beyond the idle process's, in the median round: forward's 3 s. */
+/** The most the daemon's three answers may take beyond the idle process's, in the median round: forward's 3 s. */
 const EXTRA_MS = 3000;
 const ROUNDS = 8;
 const children = [];
@@ -104,7 +104,7 @@ async function saverIdle(rt) {
 }
 const median = (xs) => [...xs].sort((a, b) => a - b)[xs.length >> 1];
 
-test('#8757: a wake added and fired answers within 3 s of an idle process doing the same file work, round after round', { timeout: 300_000 }, async () => {
+test('#8757: a wake added, fired and a status asked answer within 3 s of an idle process doing the same file work, round after round', { timeout: 300_000 }, async () => {
   const [rt, idle] = await Promise.all([startDaemon(), startIdle()]);
   const rounds = [];
   for (let n = 1; n <= ROUNDS; n++) {
@@ -114,9 +114,12 @@ test('#8757: a wake added and fired answers within 3 s of an idle process doing 
     const write = await timed(() => ask(idle, { op: 'write', bytes }));
     const fire = await timed(() => ask(rt.socket, { op: 'event', event: { name } }));
     const answer = await timed(() => ask(idle, { op: 'answer' }));
+    const status = await timed(() => ask(rt.socket, { op: 'status' }));
+    const again = await timed(() => ask(idle, { op: 'answer' }));
     assert.equal(add.v.ok, true, JSON.stringify(add.v));
     assert.ok(fire.v.fired > 0, `round ${n}: the wake fired: ${JSON.stringify(fire.v)}`);
-    rounds.push({ daemon: Math.round(add.ms + fire.ms), idle: Math.round(write.ms + answer.ms) });
+    assert.equal(status.v.ok, true, JSON.stringify(status.v));
+    rounds.push({ daemon: Math.round(add.ms + fire.ms + status.ms), idle: Math.round(write.ms + answer.ms + again.ms) });
   }
   const extra = median(rounds.map((r) => r.daemon - r.idle));
   assert.ok(extra <= EXTRA_MS, `the daemon's answers took ${extra} ms more than the idle process's in the median round (at most ${EXTRA_MS}): ${JSON.stringify(rounds)}`);

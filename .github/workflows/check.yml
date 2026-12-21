@@ -109,16 +109,8 @@ jobs:
       fail-fast: false
       matrix:
         probe:
-          - { name: fwd-new-1, os: windows-2025, load: "24 1", run: "bash tools/probe/arm.sh new 34 D1 served/forward.test.mjs" }
-          - { name: fwd-new-2, os: windows-2025, load: "24 1", run: "bash tools/probe/arm.sh new 34 D1 served/forward.test.mjs" }
-          - { name: fwd-new-3, os: windows-2025, load: "24 1", run: "bash tools/probe/arm.sh new 34 D1 served/forward.test.mjs" }
-          - { name: fwd-new-4, os: windows-2025, load: "24 1", run: "bash tools/probe/arm.sh new 34 D1 served/forward.test.mjs" }
-          - { name: fwd-new-5, os: windows-2025, load: "24 1", run: "bash tools/probe/arm.sh new 34 D1 served/forward.test.mjs" }
-          - { name: fwd-new-6, os: windows-2025, load: "24 1", run: "bash tools/probe/arm.sh new 34 D1 served/forward.test.mjs" }
-          - { name: fwd-new-7, os: windows-2025, load: "24 1", run: "bash tools/probe/arm.sh new 34 D1 served/forward.test.mjs" }
-          - { name: fwd-new-8, os: windows-2025, load: "24 1", run: "bash tools/probe/arm.sh new 34 D1 served/forward.test.mjs" }
-          - { name: fwd-old-1, os: windows-2025, load: "24 1", run: "bash tools/probe/arm.sh old 34 D1 served/forward.test.mjs" }
-          - { name: fwd-old-2, os: windows-2025, load: "24 1", run: "bash tools/probe/arm.sh old 34 D1 served/forward.test.mjs" }
+          - { name: answer-win-1, os: windows-2025, load: "24 1", run: "node tools/probe/repeat.mjs 25 - src/daemon/answer.test.mjs" }
+          - { name: answer-win-2, os: windows-2025, load: "24 1", run: "node tools/probe/repeat.mjs 25 - src/daemon/answer.test.mjs" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
