@@ -36,7 +36,7 @@ test('a body is named only where the world names one, and each wait says what wo
   assert.equal(said({ name: 'part.way-blocked' }), 'its part has no clear way; the world does not say what would clear it');
   assert.match(said(bare), /^no loose part .*; it goes on when one is put down/);
   // soulsimulation#9185: the world tries such a place again by itself: nobody leaves and joins again for it
-  assert.equal(said({ name: 'member.place-unreachable' }), 'a member could not reach their working place; the world tries it again by itself once the way there is clear: nothing to do');
+  assert.equal(said({ name: 'member.place-unreachable' }), 'a member could not reach their working place; the world tries it again by itself once the way there is clear; a thing that stands there has to be moved');
   assert.equal(said({ name: 'mars:new-reason' }), 'the world refuses its next step (mars:new-reason); the world does not say what would clear it');
   // the world's words name the carrier who moves: they are not read, so no name comes from them
   const raw = (pairs) => waitOf(new Map(pairs)), words = [[2, Buffer.from('part.way-blocked')], [3, Buffer.from(`${BO} needs room to pass`)]];
@@ -53,6 +53,8 @@ test('soulsimulation#7793: every member hears why the work waits, also when the 
   assert.deepEqual(w.notes(rows, mine, 0).map((n) => [n.activity, n.why, n.note.slice(0, 24)]), [[BUILD, 'member.part-missing', 'the take-down is waiting']]);
   assert.match(waitLine(rows, rows.get(BUILD), mine, 'take-down'), /^this take-down is waiting: no loose part/);
   assert.equal(waitLine(at(null), rows.get(BUILD), mine), null);
+  const others = at(bare); others.set(BUILD, { ...others.get(BUILD), members: [both[1]] });
+  assert.deepEqual([new BuildWaits().notes(others, mine, 0), waitLine(others, others.get(BUILD), mine)], [[], null], 'work of others');
   // one whose cause the world states calls, and the way out it names is the work's, never the crew's
   const mineWait = at({ ...body, body: ME }); w.notes(mineWait, mine, 1);
   const called = w.calls(mineWait, mine, 1);
@@ -66,7 +68,11 @@ test('soulsimulation#7793: a take-down says why it waits in its own words, and o
     assert.doesNotMatch(waitWords(rowsWith({ name }), { name }, mine).waits, /refuses its next step/, name);
   }
   const line = (wait) => waitLine(rowsWith(wait), rowsWith(wait).get(BUILD), mine, 'take-down');
-  assert.equal(line({ name: 'member.part-kept' }), 'this take-down is waiting: every part still in its place keeps another up; it goes on when more members are free to hold what stands (member.part-kept)');
+  assert.equal(line({ name: 'member.part-kept' }), 'this take-down is waiting: every part still in its place keeps another up; the world does not say what would clear it (member.part-kept)');
+  // the names that come in the ordinary course ask nobody for more Souls, nor to clear a ground where somebody only stands
+  assert.match(line({ name: 'member.part-assigned' }), /another crew of its members already has its next part; it goes on when that crew is done with it/);
+  assert.match(line({ name: 'member.holder-missing' }), /do not all have hold of it yet; it goes on when they do/);
+  assert.match(line({ name: 'edit.would-bury' }), /somebody stands where its part would be put down; it goes on when they step away/);
   assert.match(line(loose), /and the take-down goes on once it is/);
   assert.equal(line({ name: PARTS_OUT }), null, 'its end is no wait');
 

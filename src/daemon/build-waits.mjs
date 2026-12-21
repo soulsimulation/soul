@@ -9,24 +9,25 @@ import { nameIn } from '../together/members.mjs';
 const REASONS = {
   'member.crew-missing': () => ['it has too few free members for its next step', 'it goes on when more Souls join it or a busy member is free'],
   'member.part-missing': () => ['no loose part that fits its next open place is there to take', 'it goes on when one is put down on its ground'],
+  'member.part-assigned': () => ['another crew of its members already has its next part', 'it goes on when that crew is done with it'],
   'member.support-missing': () => ['its next place needs other places filled first', 'it goes on when those are filled'],
   'member.ground': () => ['its members do not stand on the ground it is built on', 'it goes on when they do'],
   'member.crew-settling': () => ['a member who carries its part has not come to their place by it yet', 'it goes on when they get there; the world does not say what keeps them'],
   'member.clearance-waiting': () => ['one of its members has no free way to step aside', 'it goes on when there is room beside them'],
-  'member.place-unreachable': () => ['a member could not reach their working place', 'the world tries it again by itself once the way there is clear: nothing to do'],
+  'member.place-unreachable': () => ['a member could not reach their working place', 'the world tries it again by itself once the way there is clear; a thing that stands there has to be moved'],
   'part.way-blocked': () => ['its part has no clear way', null],
   'part.out-of-reach': () => ['its part cannot be brought to its place from where it is held', null],
   'object.private': () => ['the part it needs is another\'s, not open to its members', null],
 };
-/** soulsimulation/soulsimulation#7793: why a take-down waits (`member_parts: out`): the names the world gives only for one. */
+/** soulsimulation/soulsimulation#7793: why a take-down waits (`member_parts: out`): the further names the world gives for one. */
 const TAKE_DOWN = {
-  'member.part-kept': () => ['every part still in its place keeps another up', 'it goes on when more members are free to hold what stands'],
-  'member.holder-missing': () => ['a part that stands needs one more to hold it', 'it goes on when more Souls join it or a busy member is free'],
+  'member.part-kept': () => ['every part still in its place keeps another up', null],
+  'member.holder-missing': () => ['those who are to hold a standing part do not all have hold of it yet', 'it goes on when they do'],
   'member.part-by-more': () => ['its next part takes more than two to carry, which a take-down does not do yet', null],
   'member.origin-missing': () => ['its next part has no place on this ground where it lay before', null],
   'member.part-stands': () => ['its next part stands and has to be laid down first', null],
-  'member.lay-blocked': () => ['the place where its part lay, and those beside it, are taken: its crew holds the part', 'it goes on when that ground is clear'],
-  'edit.would-bury': () => ['its part would be put down on something that lies or stands there', 'it goes on when that ground is clear'],
+  'member.lay-blocked': () => ['the place where its part lay, and those beside it, are taken: its crew holds the part', null],
+  'edit.would-bury': () => ['somebody stands where its part would be put down', 'it goes on when they step away'],
   'part.grip-out-of-reach': () => ['a member who carries its part is too far from it', 'it goes on when they stand by their end'],
   'part.way-back-held': () => ['its part cannot be moved back the way it came: one who walks beside it cannot go on', 'it goes on when their way is clear'],
 };
@@ -125,9 +126,9 @@ export class BuildWaits {
     for (const at of rows.values()) {
       // a crew of work this Soul is in is heard of as that work's
       if (!at.members || (at.memberActivity && rows.has(at.memberActivity))) continue;
+      if (!joinedBuild(at, mine)) { this.now.delete(at.id); continue; }
       const row = withWait(rows, at, mine);
       let w = this.now.get(row.id);
-      if (!joinedBuild(row, mine)) { this.now.delete(row.id); continue; }
       if (!row.wait) { if (w && gone(w)) end(row.id, w); continue; }
       const cause = causeOf(row.wait);
       if (w && w.gone !== null && gone(w)) { end(row.id, w); w = undefined; }
