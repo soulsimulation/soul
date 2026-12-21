@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { encode } from '../history/day.mjs';
 import { DEFAULT_PKG } from './client.mjs';
-import { activityTry, amountTry, answerParts, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, putTry, readableDetail, selectedTry } from './refusal.mjs';
+import { activityTry, amountTry, answerParts, crewTry, goneTry, handsAt, handTry, joinTry, mayBySelf, memberTry, moveRoles, movesTry, namedTry, progressTimes, putTry, readableDetail, selectedTry } from './refusal.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 import { KIT } from '../../tools/kit.mjs';
 
@@ -379,4 +379,18 @@ test('soulsimulation#8796: a thing not moved so is moved the way the body\'s own
   assert.deepEqual(movesTry(refused('eden:push', 'moves_by'), body, thing), [{ act: `pick_up:${thing}`, name: 'pick_up' }]);
   assert.equal(movesTry(refused('eden:pick_up', 'no_free_hand'), body, thing), undefined);
   assert.equal(movesTry(refused('eden:pick_up', 'moves_by'), body, undefined), undefined);
+});
+
+test('soulsimulation#9169: a refusal on its own crew never sends this Soul to the crew: what another member must do is told to that one', () => {
+  const [crew, me, bo] = [92, 2, 4].map((n) => `${'8f'.repeat(16)}-${n}`), mine = [me, `${'8f'.repeat(16)}-1`];
+  const all = new Map([[crew, { id: crew, kind: 'x:lifting', members: [{ body: me }, { body: bo }] }], [me, { id: me, name: 'Ada' }], [bo, { id: bo, name: 'Bo' }]]);
+  const r = (detail, target = crew) => ({ verbs: ['part:unseat'], target, answers: [{ answer: 'refused', reason: 'part.grip-out-of-reach', detail }] });
+  const stands = (name, id) => `the plank would pass through the beam on its way out; fed out, ${name} (${id}) stands 2209 mm from where it waits to take hold of the part as it comes out; next: stand at (5114, -7328) mm`;
+  assert.deepEqual(crewTry(r(stands('Bo', bo)), { rows: all, mine }), { command: 'say --to Bo "Please walk 5.114,-7.328: your place is there"', name: 'say', checked: 'unknown',
+    why: 'Bo has to stand there, not you: tell Bo, and once Bo is there send yours again' });
+  assert.equal(crewTry(r(stands('Ada', me)), { rows: all, mine }), null, 'its own place is the refusal\'s `stand`');
+  assert.equal(crewTry(r(`Bo (${bo}) stands 1827 mm from its grip; it has no straight way on the ground to within reach of that grip; next: carry leave carry_activity 92 (${crew})`), { rows: all, mine }), null, 'no place named: the world\'s own words');
+  assert.equal(crewTry(r(stands('Eve', `${'8f'.repeat(16)}-9`)), { rows: all, mine }), null, 'one who is no member is not told to move');
+  assert.equal(crewTry(r(stands('Bo', bo)), { rows: all, mine: ['another'] }), undefined, 'a crew it is not in: the offers, as before');
+  assert.equal(crewTry(r(stands('Bo', bo), bo), { rows: all, mine }), undefined);
 });
