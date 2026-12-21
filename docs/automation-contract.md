@@ -80,7 +80,7 @@ to exit. `next` waits through them.
 |---|---|---|
 | `mail` | the owner wrote to the Soul | no |
 | `act-end` | an act the agent did not wait for ended: one sent with no `--wait` (`for`: the message it serves, or null), one sent for an owner's message while that message is still open, or one `act --wait` answered while it still ran (a long act with a listener attached, a new owner's message, the wait run out). An end read after a newer act of the Soul went carries `newer` (`{sequence, act}`) and a `note`: the Soul is not doing it now (soulsimulation/soulsimulation#8310) | no |
-| `wake` | a wake rule the owner or the agent set has fired, or a scheduled `wake` came due | yes |
+| `wake` | a wake rule the owner or the agent set has fired, or a scheduled `wake` came due; another Soul invited this one to an event of its own: once for an event, at most once a day from one host, and not within a day of a no to that host (soulsimulation/soulsimulation#9132) | yes |
 | `plan` | a plan reached a wake point, had a step refused or overdue, or finished | yes |
 | `invite` | another Soul offers something that waits for an answer (a conversation, a carry, a give, a joint act) | no: a person addressing the Soul; listed |
 | `called` | words whispered to the Soul or saying its name, or the world's creator answering its prayer | no: a person addressing the Soul; listed |

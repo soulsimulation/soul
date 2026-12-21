@@ -50,7 +50,7 @@ const HOME = {
   find: ['batch', 'catalog', 'context', 'query'],
   acts: ['can', 'object', 'receipt', 'set-down'],
   talk: ['converse', 'conversations', 'now', 'say', 'shout', 'whisper'],
-  together: ['follow', 'give', 'join', 'leave', 'together'],
+  together: ['follow', 'give', 'invite', 'join', 'leave', 'together'],
   carry: ['carry', 'part'],
   time: ['calendar', 'plan', 'rule', 'whatson'],
   awake: ['automation', 'status', 'stream'],

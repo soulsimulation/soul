@@ -246,7 +246,7 @@ import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeats
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
-import { calendar, bind as bindCalendar, startsSeen } from './ops-calendar.mjs';
+import { calendar, bind as bindCalendar, heldInvitation, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
@@ -431,7 +431,8 @@ if (state.reflex) Object.assign(reflexes, state.reflex);
 let wakesWritten = wakeState(); // the wakes and reflexes as last written: an answer that changed neither writes nothing
 const saveWakesIfChanged = () => { if (wakeState() !== wakesWritten) saveWakes(); };
 const requestAuthority = new AsyncLocalStorage();
-const inbox = new KeptInbox({ state, save: saveWakes, wake: inboxIds => {
+const invitesFailed = (e) => log(`invitations: ${String(e?.message ?? e).slice(0, 200)}`);
+const inbox = new KeptInbox({ state, save: saveWakes, taken: (i) => i.kind === 'whisper' && heldInvitation({ from: i.speaker, words: i.words, kept: i }), wake: inboxIds => {
   wakes.merge([{ rule: 'kept-inbox', why: 'Review kept words or inbox coverage', at: Date.now(), count: 1,
     inboxIds, priority: 'people', untrusted: true }]);
 } });
@@ -1062,6 +1063,7 @@ function onText(text, sock) {
     if ('bell' in f.inbox) state.bell = bellOf(f.inbox.bell);
     try {
       if (inbox.receive(f.inbox, ack => sock.send(JSON.stringify(ack)))) for (const w of wakers.splice(0)) w();
+      invitesSeen().catch(invitesFailed);
     } catch { log('inbox durable save or acknowledgment failed; frame remains replayable'); }
     return;
   }
@@ -1614,6 +1616,12 @@ function onItem(bytes) {
   // Its own line comes by its grant's id or its body's: not heard, but kept in memory as said.
   // #8719: that copy says whether the Soul it was said to heard it, which its `say --to` waits for.
   if (mineIn(rowsOf(copy)).includes(from)) { if (saidToThem.any()) saidToThem.copied(intentBehind(entryOf(item)), heardTo(item)); rememberLine(e); return; }
+  // soulsimulation/soulsimulation#9132: a whisper marked as an invitation, or its answer, is read against the calendar first
+  if (e.whisper && heldInvitation(e)) { save(); invitesSeen().catch(invitesFailed); return; }
+  heardLine(e);
+}
+/** Words heard, told to this Soul's reader, rules and memory. */
+function heardLine(e) {
   heardSince.push(e);
   if (heardSince.length > HEARD_KEPT) heardSince.shift();
   note(e);
@@ -3723,6 +3731,7 @@ function beat() {
   stateWakes();
   if (signedIn && !syncing && copyVersion !== null && copyAt() !== turnsVersion) turnsSeen();
   // #8450: an event this Soul said it will come to, or stands at, begun: its join
+  if (signedIn && !syncing && copyVersion !== null) invitesSeen().catch(invitesFailed);
   if (signedIn && !syncing && copyVersion !== null) { try { startsSeen(); } catch (e) { log(`calendar starts: ${String(e?.message ?? e).slice(0, 200)}`); } }
 }
 
@@ -3984,7 +3993,8 @@ bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home,
 bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,
   unreachedNow, verdicts, daemon });
-bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, receipts, refresh, save, sleep, state });
+bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
+  unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
 bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,

@@ -2,6 +2,7 @@
 // E7b's clock mapping for one real deadline. This reads no clock and keeps no world clock of its own.
 import { allFields, childrenOf, decode, publicWordsOf } from '../brief/copy.mjs';
 import { worldNow } from '../clock/clock.mjs';
+import { invitedRow } from './invites.mjs';
 import { due } from './schedule.mjs';
 import { UNKNOWN_HERE } from '../together/members.mjs';
 
@@ -214,7 +215,7 @@ export const placeOfItem = (item) => item.links.place?.[0] ?? null;
  * who posted it, how many are coming and whether `me` is. `phase` is `on`, `soon` or `over`; an item never posted is
  * `blank` (a notice nobody has written yet).
  */
-export function calendarRow(item, { rows, me, clock, cal, nowMs }) {
+export function calendarRow(item, { rows, me, clock, cal, nowMs, invites = null }) {
   const posted = isPosted(item);
   // a blank notice is no event: where it is is where it hangs, for `calendar add` to post on
   const placeId = posted ? placeOfItem(item) : item.links.place?.[0] ?? item.parent;
@@ -230,6 +231,7 @@ export function calendarRow(item, { rows, me, clock, cal, nowMs }) {
     ...(item.links.poster?.length ? { by: soulName(rows, item.links.poster[0]) } : {}),
     ...(item.links.part_of?.length ? { partOf: item.links.part_of[0] } : {}),
     coming: item.links.interested?.length ?? 0, ...(item.links.interested?.includes(me) ? { youAreComing: true } : {}),
+    ...(posted && invites ? invitedRow(invites, item, { me, nameOf: (s) => soulName(rows, s) }) : {}),
     ...(posted ? { untrusted: true } : {}),
   };
 }
@@ -427,8 +429,8 @@ export function programmeBlock(item, parts, { led = new Set(), hours = 3 } = {})
  * it only `later` gives it as `joinAtStart` while the item has not started; one where this Soul holds a place already
  * says `joined`; any other row is as it was. #8522: `ended`, the events that ended lately (`eventsEnded`), with no join.
  */
-export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = new Set(), joins = () => null, places = () => null, roles = () => null }) {
-  const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs }));
+export function whatsOn(items, { rows, me, clock, cal, nowMs, invites = null, hours = 3, led = new Set(), joins = () => null, places = () => null, roles = () => null }) {
+  const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs, invites }));
   const groupsOf = partsByProgramme(shown), inProgramme = new Set([...groupsOf.keys(), ...[...groupsOf.values()].flat().map((p) => p.id)]);
   const byId = new Map(shown.map((r) => [r.id, r]));
   // #8450: a programme's parts on now or soon are joined as a single event is: its next part's join, before it starts
@@ -461,8 +463,8 @@ export function whatsOn(items, { rows, me, clock, cal, nowMs, hours = 3, led = n
 }
 
 /** `calendar`: every posted item not over (a programme's parts under it, `parts`, souls#6483), and the blank notices. */
-export function calendarList(items, { rows, me, clock, cal, nowMs, limit = 50 }) {
-  const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs }));
+export function calendarList(items, { rows, me, clock, cal, nowMs, invites = null, limit = 50 }) {
+  const shown = items.map((i) => calendarRow(i, { rows, me, clock, cal, nowMs, invites }));
   const groupsOf = partsByProgramme(shown), parts = new Set([...groupsOf.values()].flat().map((p) => p.id));
   const part = ({ id, title, place, placeId, phase, startsInMinutes, forMinutes, at }) =>
     ({ id, ...(title !== undefined ? { title } : {}), ...(placeId ? { place, placeId } : {}), phase, startsInMinutes, forMinutes, ...(at ? { at } : {}) });
