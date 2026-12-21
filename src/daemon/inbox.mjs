@@ -10,8 +10,10 @@ const stored = i => ({ id: i.id, kind: i.kind, speaker: i.speaker, words: i.word
   ...(i.kind === 'invitation' ? { invitation: { activity: i.invitation.activity, kind: i.invitation.kind, expiresAt: i.invitation.expiresAt } } : {}) });
 
 export class KeptInbox {
-  constructor({ state, save, wake, now = Date.now }) {
-    Object.assign(this, { state, save, wake, now });
+  /** `taken(item)`: whether another reader takes an item (an invitation to an event, soulsimulation/soulsimulation#9132); it
+   *  is acknowledged as any other and not kept here, unless given back (`keep`). */
+  constructor({ state, save, wake, taken = () => false, now = Date.now }) {
+    Object.assign(this, { state, save, wake, taken, now });
     state.inbox ??= { items: [], seen: [], lossIds: [], losses: { overflow: 0, expired: 0 }, localLosses: { overflow: 0, expired: 0 }, coverage: { complete: false } };
     this.data = state.inbox; this.data.lossReports ??= [];
   }
@@ -35,7 +37,8 @@ export class KeptInbox {
     const d = this.data, seen = new Set(d.seen.map(i => i.id)), added = [];
     for (const item of frame.items) {
       if (seen.has(item.id)) continue;
-      seen.add(item.id); d.seen.push({ id: item.id, saidAt: item.saidAt }); d.items.push(stored(item)); added.push(item.id);
+      seen.add(item.id); d.seen.push({ id: item.id, saidAt: item.saidAt }); if (this.taken(item)) continue;
+      d.items.push(stored(item)); added.push(item.id);
     }
     const newLoss = !d.lossIds.includes(frame.lossId);
     if (newLoss) {
@@ -51,6 +54,13 @@ export class KeptInbox {
     this.save(); // On failure the frame stays unacknowledged. A retry still writes before acknowledging.
     acknowledge({ inboxAck: { ids: frame.items.map(i => i.id), lossId: frame.lossId } });
     return true;
+  }
+  /** An item given back by its taker: kept, and woken for, as one that just came. */
+  keep(item) {
+    this.data.items.push(stored(item)); this.data.items.sort((a, b) => a.saidAt - b.saidAt);
+    this.prune();
+    if (this.data.items.some(i => i.id === item.id)) this.wake([item.id]);
+    this.save();
   }
   handled(ids, save = true) {
     const handled = new Set(ids); this.data.items = this.data.items.filter(i => !handled.has(i.id));
