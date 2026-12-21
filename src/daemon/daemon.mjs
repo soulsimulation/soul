@@ -246,7 +246,7 @@ import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeats
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
-import { calendar, bind as bindCalendar, freshWake, heldInvitation, invitesSeen, startsSeen } from './ops-calendar.mjs';
+import { calendar, bind as bindCalendar, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
@@ -720,6 +720,7 @@ function stopOf(stand) {
   return receiptStand(stand, { body, coursesOf: seatCoursesOf, courseAt: wire.courseAt, now: worldNowOrReal() });
 }
 function receiptAnswered(e) {
+  inviteAnswered(e.sequence, e.answer);
   const r = receipts.get(e.sequence);
   // An accepted act the world gave a deadline (a form's run, a walk): when it ends at the latest, by this machine's clock.
   const at = new Date();

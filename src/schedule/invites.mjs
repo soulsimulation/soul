@@ -100,19 +100,24 @@ export function mayAsk(state, item, guest, { me, now, name, unattended = false, 
   return at ? { code: 'invite.away-limit', detail: `with your owner away, at most ${UNATTENDED_HOUR} invitations an hour and ${UNATTENDED_DAY} a day`, may_ask_at: at } : null;
 }
 
-/** An invitation to `item` for `guest` is sent now; → takes it back, for one the world refused. */
+/** An invitation to `item` for `guest` is sent now; → what `takeBack` needs, should the world refuse it, plain JSON. */
 export function asked(state, item, guest, now) {
-  const was = state.guests[guest];
+  const was = state.guests[guest] ?? null;
   if (state.sent[item.id]?.start !== item.start) { delete state.sent[item.id]; state.sent[item.id] = { start: item.start, to: {} }; }
   state.sent[item.id].to[guest] = { at: now };
   state.guests[guest] = { ...was, at: now, event: item.id, start: item.start };
   state.asked = [...state.asked.filter((a) => now - a < 86_400_000), now];
-  return () => {
-    delete state.sent[item.id]?.to[guest];
-    if (was) state.guests[guest] = was; else delete state.guests[guest];
-    const k = state.asked.lastIndexOf(now);
-    if (k >= 0) state.asked.splice(k, 1);
-  };
+  return { event: item.id, start: item.start, guest, at: now, was };
+}
+
+/** The world refused an invitation (`asked`'s answer), then or later: nothing was sent, so it counts for nothing. `state`
+ *  as it stands now: a read of other whispers since has made it anew (`pruned`). */
+export function takeBack(state, { event, start, guest, at, was }) {
+  const to = state.sent[event]?.start === start ? state.sent[event].to : null;
+  if (to?.[guest]?.at === at) delete to[guest];
+  if (state.guests[guest]?.at === at) { if (was) state.guests[guest] = was; else delete state.guests[guest]; }
+  const k = state.asked.lastIndexOf(at);
+  if (k >= 0) state.asked.splice(k, 1);
 }
 
 /** This Soul said no to an event it was asked to: kept, so its host wakes it no more for a day.

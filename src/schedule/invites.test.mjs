@@ -5,7 +5,7 @@ import { requestOf } from '../cli/request.mjs';
 import { KeptInbox } from '../daemon/inbox.mjs';
 import { wakeLine } from '../daemon/stream-lines.mjs';
 import { Wakes } from '../wake/wake.mjs';
-import { asked, emptyInvites, HOST_WAKE_MS, invitationWake, invitationWords, invitedRow, markOf, mayAsk, oneLine, pruned, refusalWords, sayNo, sayYes, take, told, UNATTENDED_DAY, UNATTENDED_HOUR, wakeNow } from './invites.mjs';
+import { asked, emptyInvites, HOST_WAKE_MS, invitationWake, invitationWords, invitedRow, markOf, mayAsk, oneLine, pruned, refusalWords, sayNo, sayYes, take, takeBack, told, UNATTENDED_DAY, UNATTENDED_HOUR, wakeNow } from './invites.mjs';
 
 const HOST = 's-host', ANA = 's-ana', BO = 's-bo', T = 1_800_000_000_000, HOUR = 3_600_000, id = (n) => `${'07'.repeat(16)}-${n}`;
 const event = (n, more = {}) => ({ id: id(n), words: `Card night ${n}`, start: 1000 + n, end: 9000, links: { poster: [HOST], interested: [], place: [], part_of: [] }, ...more });
@@ -58,11 +58,17 @@ test('the host is refused what would wake nobody, by name and with when it may a
   assert.deepEqual([may(s, event(2), ANA, T + 30 * HOUR).code, may(s, event(2), ANA, T + 30 * HOUR).may_ask_at], ['invite.said-no', T + 44 * HOUR + 300_000]);
   assert.equal(may(s, event(1, by(HOST, [BO])), BO, T).code, 'invite.already-coming');
   // one the world refused counts for nothing
-  const back = asked(s, event(3), BO, T);
+  const sent = asked(s, event(3), BO, T);
   assert.equal(may(s, event(3), BO, T).code, 'invite.already-asked');
-  back();
-  assert.equal(may(s, event(3), BO, T), null);
-  assert.deepEqual(s.asked, [T]);
+  // while the world was waited on, another whisper was read, which makes the state anew: it is taken back from that one
+  const now = structuredClone(pruned(s, [event(1), event(3)], T + 1));
+  takeBack(now, structuredClone(sent));
+  assert.equal(may(now, event(3), BO, T), null, 'asked again at once');
+  assert.deepEqual([now.asked, now.guests[BO], now.sent[id(3)].to], [[T], undefined, {}]);
+  // a refusal that comes late leaves a later invitation as it is
+  asked(now, event(3), BO, T + 5);
+  takeBack(now, sent);
+  assert.equal(may(now, event(3), BO, T + 6).code, 'invite.already-asked');
 });
 
 test('with nobody attending, a Soul asks at most four an hour and 24 a day; taking its events down frees nothing', () => {

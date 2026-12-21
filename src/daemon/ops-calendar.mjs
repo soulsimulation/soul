@@ -8,7 +8,7 @@ import { nearestIds } from '../check/offers.mjs';
 import { leadOf } from '../together/join.mjs';
 import { joinsNow, placesNow, rolesNow, startFacts } from './ops-together.mjs';
 import { clockOf, worldNow } from '../clock/clock.mjs';
-import { asked, emptyInvites, invitationWake, invitationWords, invitedTo, markOf, mayAsk, pruned, refusalWords, sayNo, sayYes, take, told, wakeNow } from '../schedule/invites.mjs';
+import { asked, emptyInvites, invitationWake, invitationWords, invitedTo, markOf, mayAsk, pruned, refusalWords, sayNo, sayYes, take, takeBack, told, wakeNow } from '../schedule/invites.mjs';
 import { soulNamed } from './intents.mjs';
 import { blankAt, CALENDAR_NOTE, calendarItems, calendarList, calendarOf, calendarRow, heldBlank, nextOf, noticeBoards, START_WAKE_MS, startsWindow, startWakes, whatsOn, worldTimeOf } from '../schedule/world.mjs';
 
@@ -122,12 +122,20 @@ async function invite(req, items, view) {
     const again = bar.may_ask_at ? new Date(bar.may_ask_at).toISOString() : null;
     return no(bar.code, `${bar.detail}${again ? `. Next: ask again after ${again}, or leave it` : '. `calendar` names each answer'}`, again ? { may_ask_at: again } : {});
   }
-  const takeBack = asked(invites, item, guest, now);
-  save();
   const { sequence } = sendIntent([`${NS}:whisper`], { target: to.id, words: invitationWords(item), basis: shownVersion() });
+  state.invitesSent = Object.fromEntries([...Object.entries(state.invitesSent ?? {}), [sequence, asked(invites, item, guest, now)]].slice(-INVITES_WAIT));
+  save();
   const end = await endWithin(sequence);
-  if (end?.refused) { takeBack(); save(); return no(end.reason, `the world refused the invitation to ${to.name}: nothing was sent`); }
+  if (end?.refused) return no(end.reason, `the world refused the invitation to ${to.name}: nothing was sent`);
   return closing({ ok: true, invited: to.name, event: item.id, sequence, next: '`calendar` names each Soul you asked and its answer; nothing is owed you, and no second invitation is sent', ...(end ? {} : { note: `the world has not confirmed it yet: \`receipt ${sequence}\` says` }) }, null, { now: true });
+}
+/** The world's answer to an invitation's whisper, whenever it comes: one it refused (2) is taken back (`takeBack`). */
+export function inviteAnswered(sequence, answer) {
+  const sent = state.invitesSent?.[sequence];
+  if (!sent || (answer !== 1 && answer !== 2)) return;
+  delete state.invitesSent[sequence];
+  if (answer === 2) takeBack(state.invites, sent);
+  save();
 }
 const INVITE_USAGE = 'invite <name or body id> --to <event id>';
 
