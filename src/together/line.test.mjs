@@ -67,6 +67,9 @@ test('a client started again knows its lines from its saved state, until the ord
   assert.deepEqual(linesOf(kept, 2000), state);
   for (const none of [linesOf(kept, until), linesOf(undefined), linesOf([null, {}])]) assert.equal(none.roles.size, 0);
   assert.equal(lineLine({ what: 'place', thing, place: 2, again: true }).note, 'your client started again: you were 2nd in line, and it still takes the place for you when it is yours');
+  const away = lineLine({ what: 'place', thing, role: 'member', place: 2, again: true, off_s: 75 });
+  assert.equal(away.note, 'your client was away from the world for 75 s: you were 2nd in line then. If you still are, it takes the place for you when it is yours; if your turn came meanwhile, the place was passed on');
+  assert.match(away.try, /`look .*`; to wait again, from the back: `join .* member --wait-in-line`/);
   // the order began while the client was away: its offer names the thing, and the role asked for there is known
   const again = linesOf([kept[1]], 2000);
   assert.deepEqual(lineNotes(body, [{ name: TAKE, fields: { 1: order, 2: other, 3: 'test:sit_in', 5: 99 } }], [me, body], again), [{ what: 'offered', thing: other, act: 'sit_in', role: 'player', until_us: 99 }]);

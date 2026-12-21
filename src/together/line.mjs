@@ -23,6 +23,9 @@ export const LINE_FLAG = '--wait-in-line';
 export const LASTS_US = 3_540_000_000;
 /** How long the world offers the head its place, s. */
 export const OFFER_S = 20;
+/** A client the world's words did not reach for this long may have missed an offer and its end: it does not know whether
+ *  it is still in line. Under the offer's time, since an offer made as it went away ends only after it is back. */
+export const MISSED_MS = 15_000;
 /** What a world from before lines for a role answers the order (it takes a slot's sit or lie only). */
 export const NO_LINE = 'order-queue-act';
 
@@ -128,6 +131,9 @@ export const lagging = (out) => out?.ok === false && out.sent !== true && out.se
 export function lineLine(e) {
   const at = { activity: e.thing, ...(e.role ? { role: e.role } : {}), untrusted: true };
   const again = `join ${e.thing}${e.role ? ` ${e.role}` : ''} ${LINE_FLAG}`;
+  if (e.what === 'place' && e.off_s !== undefined) return { kind: 'member', what: 'in-line', ...at, place: e.place, off_s: e.off_s,
+    note: `your client was away from the world for ${e.off_s} s: you were ${nth(e.place)} in line then. If you still are, it takes the place for you when it is yours; if your turn came meanwhile, the place was passed on`,
+    try: `\`look ${e.thing}\`; to wait again, from the back: \`${again}\`` };
   if (e.what === 'place' && e.again) return { kind: 'member', what: 'in-line', ...at, place: e.place, note: `your client started again: you were ${nth(e.place)} in line, and it still takes the place for you when it is yours` };
   if (e.what === 'place') return { kind: 'member', what: 'in-line', ...at, place: e.place, note: `you are ${nth(e.place)} in line` };
   if (e.what === 'offered') {

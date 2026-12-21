@@ -85,7 +85,15 @@ test('a client started again in the middle of a line says its place, and takes t
   await ask({ op: 'stop' }); await gone;
   start();
   const again = await until('its place said', async () => { const e = await told(); return e.length ? e : null; });
-  assert.deepEqual(again.map((e) => [e.what, e.thing, e.place, e.role, e.again]), [['place', id(TABLE), 2, 'player', true]]);
+  assert.deepEqual(again.map((e) => [e.what, e.thing, e.place, e.role, e.again, e.off_s]), [['place', id(TABLE), 2, 'player', true, undefined]]);
+
+  // off for longer than an offer lasts, it does not say that the Soul is still in line: the world's last word came a minute ago
+  await ask({ op: 'stop' }); await gone;
+  const state = JSON.parse(readFileSync(rt.state, 'utf8'));
+  writeFileSync(rt.state, JSON.stringify({ ...state, heardAt: state.heardAt - 60_000 }), { mode: 0o600 });
+  start();
+  const [late] = await until('its place then', async () => { const e = await told(); return e.length ? e : null; });
+  assert.deepEqual([late.what, late.place, late.off_s >= 60 && late.off_s < 120], ['place', 2, true], JSON.stringify(late));
   await seen();
 
   // a player leaves: this Soul is the head, and is offered the place
