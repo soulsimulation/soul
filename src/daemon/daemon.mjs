@@ -1947,6 +1947,8 @@ function shownOf(rows, e) {
     // entry's words of why.
     // #8522: an end the world lets each holder out at says so in words, never `leave`; a refused exit asks for it
     const held = shownE.over ? holdsNow(shownE.activity) : undefined;
+    // (in an activity the world runs, the world walks its members: no place of a hold's to go to by their own command)
+    if (inRun && e.what === 'hold-out-of-reach') delete shownE.next;
     const told = shownE.next ?? (shownE.over && shownE.what === 'ended' ? overNote(shownE, held) : shownE.over && held !== false ? `it is over and you still hold your place: \`leave ${shownE.activity}\`` : undefined), because = shownE.why ? kinds[rows.get(shownE.activity)?.entry ?? rows.get(shownE.activity)?.kind]?.text?.[shownE.why] : null;
     if (typeof because === 'string') shownE.because = because;
     // souls#6498: in an activity the world runs, its events and those of the crews it forms for its steps leave one

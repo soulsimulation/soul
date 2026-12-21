@@ -12,15 +12,14 @@
 //                                     between its end grips, 0.437 m inside each, and seated, 0.45 m off its line,
 //                                     outside; a part that stands and is seated by crews (a frame, a bent): 0.35 m
 //                                     beyond the edge it is held by, along its wider side, where `part take` and `carry
-//                                     lift` both admit it), beside it along its own x (1.2 m, on its line; a standing
-//                                     part with joints seated in something, a frame in its bay: 1.6 m, and 0.5 m off
-//                                     its line, outside), or to the n-th side carrier's place, beside a grip between
-//                                     its ends. --from <m>: that far from its middle along its line, its distance off
+//                                     lift` both admit it), beside it along its own x (1.2 m, on its line; a part that
+//                                     stands, seated or not: where the world holds it, its entry's `crew.hold_mm`, else
+//                                     0.35 m beyond its edge, `holdSpot`), or to the n-th side carrier's place, beside a
+//                                     grip between its ends. --from <m>: that far from its middle along its line, its distance off
 //                                     the line kept; --out <m> (front, back, left or right of a part seated in
 //                                     something): that far off its line, away from the middle of what it is seated in,
 //                                     its place along the line kept. Each names only its own measure (an unseated part
-//                                     comes down at its carriers' middle: outside; a frame's holder stands clear of the
-//                                     carriers at the seated beams' ends, souls#7000)
+//                                     comes down at its carriers' middle: outside)
 //   carry grip <load> left|right <n>  beside its n-th grip between its ends, from its back: a side carrier's (spot.mjs)
 //   carry lift <crew id> <load id>    lifts a load with the crew (`carry:lift`)
 //   carry to <crew id> <x,z | thing id> [<slot>] [--go <time>]   walks this Soul so the crew's load reaches there (its
@@ -1246,9 +1245,9 @@ export function nextStep(req, { load = null, bay = null, goal = null, via = null
   switch (step) {
     case 'grip': return 'you are at your end: the one who leads offers the crew (carry offer <name>); each other accepts (carry accept <their name>)';
     case 'offer': return `wait for an accept (\`wait\` shows joined); then take or lift it (part take ${c} <part> | carry lift ${c} <load>) and say where it goes`;
-    // soulsimulation/soulsimulation#9110: a hold crew's hands go on its part as each accepts, for those within reach of it
-    // then; one who walks there later is in the crew and holds nothing.
-    case 'accept': if (on) return `you are in the crew that holds ${on.name ?? on.id}: you hold it only if you stood at its end as you accepted. If you did not, let go (carry leave ${c}), stand there (carry grip ${on.id} left | right) and be offered again`;
+    // soulsimulation/soulsimulation#9110: a hold crew's hands go on its part, seated in a place, as each accepts, or when its
+    // own walk ends, for one whose hands are free and that stands in reach of its end.
+    case 'accept': if (on) return `you are in the crew that holds ${on.name ?? on.id}: you hold it once you stand at its end with your hands free. If you do not yet, \`carry grip ${on.id} left | right\`: your hands go on when you arrive`;
       return `you are in the crew: be at your end (carry grip <load> back) before it is taken; when one of you walks it (carry to ${c} <where>), the whole crew walks, each in its place`;
     case 'lift': case 'part take': case 'part unseat': return `${load ?? 'it'} is up: say where it goes; any of you sends carry to ${c} <x,z | bay id> [<slot>] and the crew walks with it, each in its place (into a slot, it turns the load square too)`;
     case 'to': return `when every carrier has arrived, one of you seats it (part put ${c} <bay id> <slot>) or sets it down (carry set-down ${c})`;
