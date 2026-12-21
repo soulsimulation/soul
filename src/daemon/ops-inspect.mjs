@@ -15,10 +15,11 @@ import { activityCard, slotsCard } from '../together/members.mjs';
 import { keptEdits } from './ops-creator.mjs';
 import { planNow } from './ops-together.mjs';
 import { metresFrom, spotOf } from './reads.mjs';
-import { activityTry, againTry, amountTry, goneTry, handsAt, handTry, holdsLink, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry } from './refusal.mjs';
+import { activityTry, againTry, amountTry, crewTry, goneTry, handsAt, handTry, holdsLink, moveRoles, namedTry, selectedTry, takeOf, joinTry, mayBySelf, memberTry, movesTry, putTry } from './refusal.mjs';
 import { actsOf, ID } from './intents.mjs';
 import { thingParts } from '../find/find.mjs';
 import { titledRows } from '../brief/brief.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the version its answers are at (at).
@@ -112,6 +113,9 @@ export function suggestionFor(r) {
   if (roles?.join) return roles.join;
   // an act of this Soul's own body (a `pick_up`, a `lie_down`): another of its gestures changes nothing of why it was refused
   if (body) return null;
+  // soulsimulation#9169: refused on its own crew: what the other member named must do, never a walk to the crew
+  const crew = crewTry(r, { rows: rowsNow, mine });
+  if (crew !== undefined) return crew;
   const refused = new Set(r.verbs.map((v) => String(v).replace(/^.*:/, '')));
   const free = (o) => !Object.values(o.params ?? {}).some((p) => !p.optional && p.default === undefined);
   const offers = t.offers.filter((o) => !refused.has(o.name) && !roles?.foreign.has(o.form) && mayBySelf(t.entry?.forms?.[o.form], t.row, mine) && !o.act.startsWith('carrier:') && free(o));
@@ -272,7 +276,7 @@ export async function historyAnswer(req) {
     : (by === 'soul' ? named?.soul ?? named?.id : named?.id) ?? [...names].find(([, n]) => n.toLowerCase() === low)?.[0];
   if (!id) return { ok: false, code: 'history-unknown', detail: `no ${by} named ${asked.slice(0, 60)} in the copy or memory` };
   const num = (v) => (v == null ? undefined : Number(v));
-  const get = async (key) => { const r = await fetch(new URL(key, base)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
+  const get = async (key) => { const r = await fetchFresh(new URL(key, base)); return r.ok ? new Uint8Array(await r.arrayBuffer()) : null; };
   const a = await history({ by, id, since: num(req.since), until: num(req.until) }, { get, rows, names, memory, me: ME, kept: keptEdits });
   return { ...a, at: daemon.at };
 }

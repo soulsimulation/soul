@@ -32,7 +32,9 @@ import { historyOf, worldNameOf } from './address.mjs';
 import { ownerOnly } from '../away/owner.mjs';
 import { CREDENTIALS, Refused, findHome, firstStaysDefault, makeHome } from '../home/home.mjs';
 import { withHomeLock } from '../home/lock.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 import { NO_REACH_FORMAT } from '../check/no-reach.mjs';
+import { SLIDES_FORMAT } from '../check/deck.mjs';
 import { metSite } from '../home/news.mjs';
 
 const SLOW_DOWN = 5;
@@ -81,8 +83,10 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   if (held.activities === undefined || (held.activities && !existsSync(activitiesFile(home, world)))) held = { files: held.files };
   // souls#7462: so is a mark from before the world's no-reach fact was kept (no `noReach`), or one whose file is gone.
   if (held.noReach === undefined || (held.noReach && !existsSync(noReachFile(home, world)))) held = { files: held.files };
+  // soulsimulation#9218: and a mark from before the world's rule for decks of slides was kept.
+  if (held.slides === undefined || (held.slides && !existsSync(slidesFile(home, world)))) held = { files: held.files };
   if (held.bindings === undefined) held = { files: held.files }; // pre-binding caches must fetch one complete response
-  const r = await fetch(entriesOf(gateway), {
+  const r = await fetchFresh(entriesOf(gateway), {
     headers: { authorization: `Bearer ${token}`, ...(held.etag ? { 'if-none-match': held.etag } : {}) },
     signal: AbortSignal.timeout(within),
   });
@@ -113,6 +117,9 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   // (`souls-no-reach/1`, souls#7365), kept beside the activities; removed when the world sends none.
   const noReach = list.find((e) => e?.format === NO_REACH_FORMAT && Array.isArray(e.uses)), unreached = noReachFile(home, world);
   if (noReach) { await writeFile(`${unreached}${tmp}`, JSON.stringify(noReach)); await renameOver(`${unreached}${tmp}`, unreached); } else await rm(unreached, { force: true });
+  // soulsimulation#9218: how a deck of slides is read and the pictures there are (`souls-slides/1`), kept beside them.
+  const slides = list.find((e) => e?.format === SLIDES_FORMAT), decks = slidesFile(home, world);
+  if (slides) { await writeFile(`${decks}${tmp}`, JSON.stringify(slides)); await renameOver(`${decks}${tmp}`, decks); } else await rm(decks, { force: true });
   for (const e of list) {
     if (e?.format !== 'souls-entry/1' || typeof e.kind !== 'string' || !/^[\w.:@-]+$/.test(e.kind)) continue;
     const f = `${e.kind.replaceAll(':', '.')}.json`, text = JSON.stringify(e);
@@ -124,7 +131,7 @@ export async function refreshEntries({ home, world, gateway, token, within = 100
   }
   const now = new Set(files);
   for (const f of held.files ?? []) if (!now.has(f) && /^[\w.@-]+\.json$/.test(f)) await rm(join(dir, f), { force: true });
-  await writeFile(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities), noReach: Boolean(noReach), bindings }) + '\n');
+  await writeFile(`${mark}${tmp}`, JSON.stringify({ etag: r.headers.get('etag'), files, activities: Boolean(activities), noReach: Boolean(noReach), slides: Boolean(slides), bindings }) + '\n');
   await renameOver(`${mark}${tmp}`, mark);
   return { entries: files.length, changed: true, written, ...(bindings ? { bindings } : {}) };
 }
@@ -159,6 +166,14 @@ export function noReachServed(home, world) {
   try { return JSON.parse(readFileSync(noReachFile(home, world), 'utf8')); } catch { return null; }
 }
 
+const slidesFile = (home, world) => join(home, 'kinds', `.slides-${encodeURIComponent(world)}.json`);
+
+/** soulsimulation#9218: how the world says a deck of slides is read, `{format, deck, pictures}` (`refreshEntries`); null
+ *  when none is kept (an older world). `check/deck.mjs` reads it. */
+export function slidesServed(home, world) {
+  try { return JSON.parse(readFileSync(slidesFile(home, world), 'utf8')); } catch { return null; }
+}
+
 /**
  * The world's kinds text (#1960): the gateway's `GET /v2/kinds` (the world's `world.kinds`, written at
  * each start) into `<home>/kinds/<world>.kinds`, where the creator's checks read it (`daemon.mjs` `kindsText`), sent
@@ -172,7 +187,7 @@ export async function refreshKindsText({ home, world, gateway, token, within = 1
   try { held = JSON.parse(readFileSync(mark, 'utf8')); } catch { /* none kept yet */ }
   const u = new URL(entriesOf(gateway));
   u.pathname = u.pathname.replace(/\/v2\/entries$/, '/v2/kinds');
-  const r = await fetch(u, {
+  const r = await fetchFresh(u, {
     headers: { authorization: `Bearer ${token}`, ...(held.etag && existsSync(file) ? { 'if-none-match': held.etag } : {}) },
     signal: AbortSignal.timeout(within),
   });
@@ -227,10 +242,12 @@ export async function pair({ home, directory, world, gateway, device, label, sou
   const post = async (path, body) => {
     let r, text;
     try {
-      r = await fetch(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(POST_WITHIN_MS) });
+      r = await fetchFresh(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(POST_WITHIN_MS) });
       text = await r.text();
     } catch (e) {
       if (e?.name === 'TimeoutError') throw new Refused('directory-timeout', `the directory did not answer within ${POST_WITHIN_MS / 1000} s`);
+      // soulsimulation/soulsimulation#8639: fetch says only "fetch failed"; its cause's code (ECONNRESET) says why
+      if (typeof e?.cause?.code === 'string') e.message = `${e.message} (${e.cause.code})`;
       throw e;
     }
     try { return JSON.parse(text); } catch {
@@ -306,7 +323,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
     const failed = {};
     const watched = (what) => async (u, o) => {
       let r;
-      try { r = await fetch(u, o); } catch (e) { failed[what] = e?.name === 'TimeoutError' ? `${what}-timeout` : `${what}-unreachable`; throw e; }
+      try { r = await fetchFresh(u, o); } catch (e) { failed[what] = e?.name === 'TimeoutError' ? `${what}-timeout` : `${what}-unreachable`; throw e; }
       if (!r.ok && r.status !== 404) failed[what] = `${what}-${r.status}`;
       return r;
     };

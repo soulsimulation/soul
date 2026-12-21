@@ -232,6 +232,18 @@ test('#9141: at the panel table every member hears the floor pass, and that the 
   for (const s of [a, c, d]) ok(s, 'leave', panel);
 });
 
+test('soulsimulation#9249: a player who reads for the first time after the deal is not told to deal; before it, a player is', async () => {
+  const table = await place('eden:card_table', 'Dealt cards', '2,0,-6'), [a, b, c, d] = four;
+  for (const s of four) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }
+  const told = async (s) => ((await request(s.rt.socket, { op: 'next', listener: `d-${s.name}`, start: true, take: true, now: true, seconds: 0 }, 15_000)).lines ?? []).filter((l) => l.what === 'your-move' && l.activity === table).map((l) => l.try);
+  await waitFor(async () => { const t = await told(b); return t.length ? assert.deepEqual(t, [`your move: \`act deal:${table}\``]) ?? true : null; }, 15_000);
+  ok(a, 'act', `deal:${table}`, '--wait');
+  // (a copy is compared with the world every 5 s)
+  await sleep(6000);
+  for (const s of [a, c, d]) assert.deepEqual(await told(s), [], `${s.name} is not told to deal a hand that is dealt`);
+  for (const s of four) ok(s, 'leave', table);
+});
+
 test('soulsimulation#9215: a card refused for want of a hand names the table\'s own draw, and the card is taken after it', async () => {
   const table = await place('eden:card_table', 'Late cards', '8,0,-6'), [a, b] = four, card = `play_card:${table}`;
   for (const s of [a, b]) { await waitFor(() => cli(SOULS, s.home, ['look']).to_join?.some((l) => l.includes(table)), 20_000); ok(s, 'join', table); }

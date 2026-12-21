@@ -185,12 +185,13 @@ import { thingContents, thingStateWords } from '../find/state.mjs';
 import { achievedOf, causeOf, openTrace } from '../stats/trace.mjs';
 import { REPLY_AFTER_CLOSE_MS, closesOf, keepEnd, noteReplaced, replyAfterClose, servedEnd } from './served.mjs';
 import { STREAM_KINDS, lineOf, listeningOf, mailLine, markNewer, needsTurn, newerActOf, overNote, serveOf, setListening, wakeLine } from './stream-lines.mjs';
-import { GATHERING_WAKE_MS, NextQueue, cutToFit, outOfReach, turnOver } from './next-queue.mjs';
+import { GATHERING_WAKE_MS, NextQueue, cutToFit, moveOver, outOfReach, turnOver } from './next-queue.mjs';
 import { recordTurn, unchargedWhy } from '../wake/turns.mjs';
 import { dropUnnamed, rankedArgs, receivedParams, unlikeFallbacks } from './ranked.mjs';
 import { stats, transcriptOf } from '../stats/stats.mjs';
 import { BEHIND_BYTES, FOLLOW_AGAIN_MOST, FOLLOW_AGAIN_MS, FRESH_MS, ageOf, behindOf, followsAgain } from './age.mjs';
 import { moveForm, moveVerdict, seatedAfter, waitsForRise } from './moves.mjs';
+import { repeats } from './repeats.mjs';
 import { BATCH_MOST, BATCH_READS, catalog, context, metresFrom, placeOf, query, spotOf } from './reads.mjs';
 import { browse } from './browse.mjs';
 import { climbNamed, nothingToStandOn, placeAt, placesIn, rowsWithPlaces } from '../view/ways.mjs';
@@ -225,29 +226,30 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, partEndedBy, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
-import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, startsLater, worldDue } from '../schedule/world.mjs';
+import { calendarItems, calendarOf, calendarRow, comingWakes, endedAt, eventFacts, eventsEnded, markEnded, eventsSoon, itemStarts, markKey, nextWorldTime, realDeadline, SOON_SHOWN, startsLater, worldDue } from '../schedule/world.mjs';
 import { occurrenceBlock, planFile } from '../schedule/plan.mjs';
 import { planRunner } from '../schedule/plan-run.mjs';
 import { filterAnswer, filterChanged } from '../schedule/filter.mjs';
-import { activitiesServed, noReachServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
+import { activitiesServed, noReachServed, slidesServed, refreshEntries, refreshKindsText } from '../pair/pair.mjs';
 import { reachableEntry, unreachedOf } from '../check/no-reach.mjs';
-import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, readableDetail } from './refusal.mjs';
+import { CHANGED_MEANWHILE, answerParts, handsOnCrew, holderOf, progressTimes, readableDetail, standTry } from './refusal.mjs';
 import { answerStand, receiptStand } from './stand-at.mjs';
 import { makeLog } from './log.mjs';
 import { makeAppender } from './appender.mjs';
 import { encode, recordOf } from '../sync/apply.mjs';
 import { Keep } from '../sync/keep.mjs';
 import { reconnectWait } from './reconnect.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeatsFor, sendIntent, standsFromSeat, towardOf, bind as bindIntents } from './intents.mjs';
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
 import { calendar, bind as bindCalendar, comingSaid, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
-import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
+import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, partEndedNow, partsNow, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { TAKE_WITHIN_MS, holdsBack, MISSED_MS, keptLines, lagging, lineNotes, linesOf, PLACE as LINE_PLACE, TAKE as LINE_TAKE } from '../together/line.mjs';
 import { joinSteps } from '../together/join.mjs';
@@ -902,7 +904,7 @@ async function upload(req) {
   u.pathname = `${base}/v2/creator-upload`;
   u.search = ''; u.hash = '';
   try {
-    const r = await fetch(u, { method: 'POST', headers: { authorization: `Bearer ${seat.token}`, 'content-type': 'application/octet-stream' }, body, signal: AbortSignal.timeout(30_000) });
+    const r = await fetchFresh(u, { method: 'POST', headers: { authorization: `Bearer ${seat.token}`, 'content-type': 'application/octet-stream' }, body, signal: AbortSignal.timeout(30_000) });
     let a = {};
     try { a = await r.json(); } catch { /* not JSON */ }
     if (r.status !== 200) return { ok: false, code: a.refused ?? `upload.http-${r.status}`, ...(a.detail ? { detail: a.detail } : {}) };
@@ -925,7 +927,7 @@ async function uploads(req) {
   u.pathname = `${u.pathname.replace(/\/v2\/ws$/, '')}/v2/uploads${remove ? `/${remove}` : ''}`;
   u.search = ''; u.hash = '';
   try {
-    const r = await fetch(u, { method: remove ? 'DELETE' : 'GET', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
+    const r = await fetchFresh(u, { method: remove ? 'DELETE' : 'GET', headers: { authorization: `Bearer ${seat.token}` }, signal: AbortSignal.timeout(15_000) });
     let a = {};
     try { a = await r.json(); } catch { /* not JSON */ }
     if (r.status !== 200) { const { refused, ...rest } = a; return { ok: false, code: refused ?? `upload.http-${r.status}`, ...rest }; }
@@ -945,7 +947,7 @@ async function sendBulk(bytes, sequence) {
   u.pathname = u.pathname.replace(/\/v2\/ws$/, '') + '/v2/creator-edit';
   u.search = ''; u.hash = '';
   try {
-    const r = await fetch(u, { method: 'POST', headers: { authorization: `Bearer ${seat.token}`, 'content-type': 'application/cbor' }, body: bytes, signal: AbortSignal.timeout(EDIT_WITHIN) });
+    const r = await fetchFresh(u, { method: 'POST', headers: { authorization: `Bearer ${seat.token}`, 'content-type': 'application/cbor' }, body: bytes, signal: AbortSignal.timeout(EDIT_WITHIN) });
     if (r.status === 202) return null;
     let code = `edit.bulk-${r.status}`;
     try { code = (await r.json()).refused ?? code; } catch { /* not JSON */ }
@@ -1936,6 +1938,40 @@ function passedIt(id, entry) {
   passedBy.set(id, o.seq);
   return true;
 }
+/**
+ * soulsimulation#9254: the parts this Soul holds (`partsHeld`) as `turnsSeen` last read them, and those an act of its own
+ * has ended that it has not been told of: a sit at another thing takes the place its part was tied to, and the world
+ * ends the part with no word of its own. Kept apart from `events`: it wakes nothing, and is said in the answer to that
+ * act, else in the next answer of `wait`, `next` or `stream` that comes anyway (`partsTold`).
+ */
+let myParts = new Map(), partsOver = new Map();
+/** The act of this Soul's own that ended its part `role` at thing `id` (`partEndedBy`), of those that go now or ended a moment ago. */
+function endedBy(rows, id, role, entryOf) {
+  const now = Date.now(), recent = [...receipts.values()].filter((r) => !r.words && r.verbs[0] !== 'souls:cancel' && (going.includes(r.sequence) || now - (Date.parse(r.answers.at(-1)?.at) || 0) <= OWN_MS));
+  return partEndedBy(recent, { rows, id, role, entryOf, body: entryOf([...rows.values()].find((r) => r.soul === ME)) });
+}
+/** An end the world said itself (its time is up, too far from it): that event tells it. */
+const endSaid = (id) => logged.some((e) => e.kind === 'activity' && e.activity === id && Date.now() - (loggedAt.get(e.n) ?? 0) <= OWN_MS);
+function partsSeen(rows, mine, entryOf) {
+  const now = partsNow(rows, mine, entryOf);
+  for (const [id, was] of myParts) {
+    if (now.has(id) || !rows.has(id) || endSaid(id)) continue;
+    const by = endedBy(rows, id, was.role, entryOf);
+    if (by) partsOver.set(id, { ...was, by: String(by.verbs[0]).split(':').at(-1) });
+  }
+  for (const id of partsOver.keys()) if (now.has(id) || !rows.has(id)) partsOver.delete(id);
+  myParts = now;
+}
+/** The sentences of the parts ended and not told yet, each said once. */
+function partsTold() {
+  if (signedIn && !syncing && copyVersion !== null && copyAt() !== turnsVersion) turnsSeen();
+  if (!partsOver.size) return [];
+  const rows = rowsOf(copy), out = [...partsOver].filter(([id]) => !endSaid(id)).map(([id, was]) => partEndedNow(rows, id, was)).filter(Boolean);
+  partsOver = new Map();
+  return out;
+}
+/** As lines of `next` or `stream`, beside others that are handed. */
+const partLines = () => partsTold().map((note) => ({ kind: 'member', what: 'part-ended', note }));
 function turnsSeen() {
   turnsVersion = copyAt();
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
@@ -1961,6 +1997,12 @@ function turnsSeen() {
   // (the calendar is read only where a move is open, so a copy with none costs nothing more)
   const open = movesHeld(rows, { mine, entryOf }), soon = open.size ? calendarSoon(rows, kinds) : new Map();
   const moves = soon.size ? new Map([...open].filter(([id]) => !soon.has(id))) : open;
+  // soulsimulation#9249: a move said and not read yet is said no more once it is done; one still open that the same line
+  // was about is said again, by itself
+  const over = moveOver(moves), gone = [...nextQueue.items.filter((i) => i.state === 'waiting' && over(i.line)).map((i) => i.line.activity), ...events.filter(over).map((e) => e.thing)];
+  if (nextQueue.drop(over)) saveNext();
+  for (let i = events.length - 1; i >= 0; i--) if (over(events[i])) events.splice(i, 1);
+  for (const id of gone) myMoves.delete(id);
   for (const n of moveNotes(rows, myMoves, moves, entryOf)) note(n);
   myMoves = moves;
   movesAtStart(soon);
@@ -1969,6 +2011,7 @@ function turnsSeen() {
   for (const n of leadNotes(rows, myLeads, leads)) note(n);
   myLeads = leads;
   myGatherings = gatheringsOf(rows, { mine, entryOf });
+  partsSeen(rows, mine, entryOf);
   for (const n of buildWaits.notes(rows, mine, Date.now())) note(n);
   keepWaits();
   if (waitCalls().length) for (const w of wakers.splice(0)) w(); // also one that time alone lets call: this runs at each compare with the world, every 5 s
@@ -2133,11 +2176,13 @@ function calendarNow() {
 }
 
 /** soulsimulation/soulsimulation#8452: the posted events on now or starting soon at a place this Soul can join, as the
- *  brief names them (`eventsSoon`): published facts, never what to do. */
+ *  brief names them (`eventsSoon`): published facts, never what to do. The first SOON_SHOWN, and how many more there are
+ *  (soulsimulation#9249: they were cut with no word, so a Soul that only looks could miss one). */
 function eventsNear(rows, metres) {
   const clock = clockOf(copy);
-  if (!clock) return [];
-  return eventsSoon(calendarNow(), { rows, me: ME, clock, cal: calendarOf(copy), nowMs: Date.now(), joins: joinsNow(rows), places: placesNow(rows), roles: rolesNow(rows), metres });
+  if (!clock) return {};
+  const all = eventsSoon(calendarNow(), { rows, me: ME, clock, cal: calendarOf(copy), nowMs: Date.now(), joins: joinsNow(rows), places: placesNow(rows), roles: rolesNow(rows), metres, most: Infinity });
+  return { events: all.slice(0, SOON_SHOWN), eventsMore: Math.max(0, all.length - SOON_SHOWN) };
 }
 
 /** soulsimulation/soulsimulation#8522: the events that ended lately (`eventsEnded`), as the brief names them: what
@@ -2687,7 +2732,7 @@ async function answer(req, conn = null) {
   if (req.away && ['pending', 'listen', 'wait'].includes(req.op)) {
     const age = await ageAfter();
     return closing({ ok: true, connected: signedIn, ...awayControl.brief(req.away) },
-      (rows, changes) => { const mn = meNow(rows); return { brief: brief(rows, { me: ME, changes, ...mn, events: eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) }) }; }, { age });
+      (rows, changes) => { const mn = meNow(rows); return { brief: brief(rows, { me: ME, changes, ...mn, ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) }) }; }, { age });
   }
   if (req.key !== undefined && !PASSIVE.has(req.op)) takeBack();
   if (req.key !== undefined) {
@@ -2734,7 +2779,7 @@ async function answer(req, conn = null) {
       (rows, changes) => {
         // #3782: the brief `look` gives, after the messages and arrivals (today's `pending` carries it, N-C18), so the
         // turn needs no `look` first. What was heard is in `events` above, so not again in the brief.
-        const mn = meNow(rows), b = brief(rows, { me: ME, changes, doing: doingOf(rows), ...mn, events: eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) });
+        const mn = meNow(rows), b = brief(rows, { me: ME, changes, doing: doingOf(rows), ...mn, ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince) });
         delete b.changed; // the answer's own closes it
         boxedIn(b, rows);
         return { events: got.map((e) => shownOf(rows, e)), brief: b };
@@ -2764,7 +2809,7 @@ async function answer(req, conn = null) {
       return closing({ ok: true, connected: signedIn, open, items: queued.filter((l) => l.kind !== 'mail'), wakes: woke,
         ...(kept ? { inbox: { kept, read: 'pending' } } : {}) },
       (rows, changes) => {
-        const mn = meNow(rows), b = brief(rows, { me: ME, changes, heard: named(rows, heardSince.splice(0)), doing: doingOf(rows), ...mn, events: eventsNear(rows, mn.metres), ended: endedNear(rows),
+        const mn = meNow(rows), b = brief(rows, { me: ME, changes, heard: named(rows, heardSince.splice(0)), doing: doingOf(rows), ...mn, ...eventsNear(rows, mn.metres), ended: endedNear(rows),
           ageMs: performance.now() - (confirmedAt ?? heldSince), most: Math.min(Number(req.most) || BRIEF_MOST, BRIEF_MOST) });
         delete b.changed; // the answer's own closes it
         boxedIn(b, rows);
@@ -2866,7 +2911,7 @@ async function answer(req, conn = null) {
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
-      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), events: eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
+      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), ...eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
       delete b.changed; // the answer's own closes it
       boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.
@@ -2920,7 +2965,8 @@ async function answer(req, conn = null) {
       const timedOut = handed.length === 0 && !got.some((e) => e.kind !== 'synced' && !quietly.has(e));
       heardSince.length = 0; // shown here, so not again in the next brief
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
-      return closing({ ok: true, events: got, ...said, ...(handed.length ? { wakes: handed, inbox: inbox.view() } : {}), ...(timedOut ? { timedOut: true } : {}) },
+      const parts = partsTold(); // soulsimulation#9254
+      return closing({ ok: true, events: got, ...said, ...(parts.length ? { part_ended: parts } : {}), ...(handed.length ? { wakes: handed, inbox: inbox.view() } : {}), ...(timedOut ? { timedOut: true } : {}) },
         (rows) => ({ events: got.map((e) => shownOf(rows, e)) }));
     }
     case 'listen': {
@@ -2992,6 +3038,7 @@ async function answer(req, conn = null) {
       if (handed.length) saveWakes(); else listDelivery(lines);
       lines.push(...handed.map((w) => wakeLine(w, { replay })));
       if (lines.length && kinds.has('update')) told(lines);
+      if (lines.length && kinds.has('member') && !gone()) lines.push(...partLines()); // soulsimulation#9254
       return { ok: true, cursor: eventN, daemon: process.pid, lines, ...(stopped() ? { stopped: true } : {}) };
     }
     case 'next': {
@@ -3075,7 +3122,7 @@ async function answer(req, conn = null) {
       if (gone()) return { ok: false, code: 'reader-gone' };
       if (streamGen !== gen) return { ok: true, stopped: true, lines: [], daemon: process.pid };
       if (superseded()) return { ok: true, superseded: true, lines: [], daemon: process.pid };
-      if (lines.length) { told(lines); waitsHanded(lines); }
+      if (lines.length) { told(lines); waitsHanded(lines); lines.push(...partLines()); }
       return { ok: true, lines, ...(left ? { left } : {}), daemon: process.pid, queue: nextQueue.view(), ...(lines.length ? {} : { timedOut: true }) };
     }
     case 'stream-stop': {
@@ -3409,8 +3456,8 @@ async function answer(req, conn = null) {
       const stuck = STUCK.has(r.answers.at(-1)?.reason);
       const why = stuck ? whyOf(r, stuckSeen) : null;
       if (why) got.receipt.why = why;
-      // soul#424: a place to stand is the refusal's next step: no other walk is offered beside it
-      const instead = r.answers.at(-1)?.answer === 'refused' && !stuck && !stood ? suggestionFor(r) : null;
+      // soul#424: a place to stand is the refusal's next step: the walk there (soulsimulation/soulsimulation#9169), and no other beside it
+      const instead = r.answers.at(-1)?.answer !== 'refused' || stuck ? null : stood ? standTry(stood, { rows: rowsOf(copy) }) : suggestionFor(r);
       if (instead) got.receipt.try = instead;
       // K49: a refusal with a code and no detail (none, or one bare word: `form-unknown` says `eat`): the help the client
       // gives the same act before it is sent
@@ -3513,6 +3560,12 @@ function askedRead(id, op) {
   askedOf.set(id, { id, op, readAt: new Date().toISOString(), answered: false });
   if (askedOf.size > ASKED_KEPT) askedOf.delete(askedOf.keys().next().value);
 }
+// soulsimulation/soulsimulation#9267: the first answers a command asked again gets (`repeats`). Reads (`PASSIVE`) are asked
+// anew: one that waits lets go when its reader leaves. But `read` and the listing `pending` take what they hand (events,
+// wakes) with no look at who still reads, so a repeat gets what the first one took.
+const answered = repeats();
+/** The name `req` is kept under, or null when it is asked anew. */
+const keptAs = (req) => (typeof req?.asked === 'string' && ASKED.test(req.asked) && (!PASSIVE.has(req.op) || req.op === 'read' || (req.op === 'pending' && req.list)) ? req.asked : null);
 // soulsimulation/soulsimulation#8523: and a refusal's words and way out as its answer had them, each bounded, so a
 // command answered after its caller stopped waiting reads back as useful as one answered in time.
 const ASKED_PARTS = ['reason', 'wrong', 'detail', 'try', 'choices', 'did_you_mean', 'help', 'sent'], ASKED_PART_MOST = 2000;
@@ -3533,10 +3586,13 @@ const server = createServer((c) => {
     for (let k; (k = buf.indexOf('\n')) >= 0;) {
       const line = buf.slice(0, k);
       buf = buf.slice(k + 1);
-      let op = 'unread', asked = null;
+      let op = 'unread', asked = null, read;
       const askedAt = performance.now();
+      try { read = JSON.parse(line); } catch { /* answered below, as any command that cannot be read */ }
+      const name = keptAs(read), first = name === null ? null : answered.first(name);
+      if (first) { first.then((said) => { if (said !== null && !c.destroyed) c.write(said); }); continue; }
       Promise.resolve().then(() => {
-        const req = JSON.parse(line);
+        const req = read === undefined ? JSON.parse(line) : read;
         asked = req;
         if (typeof req.asked === 'string' && ASKED.test(req.asked) && req.op !== 'receipt') askedRead(req.asked, String(req.op));
         // souls#6351: a command from the agent while a drop's retry waits dials now; the owner never waits out a
@@ -3589,6 +3645,7 @@ const server = createServer((c) => {
           // (`act --wait`'s quiet receipts) print nothing and are not traced; a request the CLI sends as part of the one
           // command the agent ran (`part`: a wait's last read, a rise first) is traced as part of it: its bytes, no command.
           const said = JSON.stringify('age' in out ? out : { ...out, ...ageNow() }) + '\n';
+          if (name !== null) answered.tell(name, said);
           const polled = op === 'receipt' && asked?.quiet === true;
           // souls#7173: with how long it took (`ms`), and kept for the owner's log page with what was asked.
           const ms = Math.round(performance.now() - askedAt), code = out?.ok === false && typeof out.code === 'string' ? out.code.slice(0, 60) : null;
@@ -3605,7 +3662,7 @@ const server = createServer((c) => {
               send.finally(() => sending.delete(send));
             }
           }
-        });
+        }).finally(() => { if (name !== null) answered.tell(name, null); }); // none was made: a repeat ends at its own time
     }
   });
   c.on('error', () => {});
@@ -4056,6 +4113,7 @@ const daemon = {
   get shownVersion() { return shownVersion; },
   get signedIn() { return signedIn; },
   get ws() { return ws; },
+  partsTold: () => partsTold(),
 };
 // K49: `find` on the copy as the find command answers it, for a wrong act form's `try`; souls#6429: its whole answer
 // (`tied`, `unmatched`, `read`), never this Soul's own body, for an act that names its thing.
@@ -4090,7 +4148,7 @@ const readyChoices = (verb, words) => {
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
 bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
-  requestAuthority, save, scope, seat, send, state, unhex, unreachedNow, wire, daemon });
+  requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
 bindPrayers({ closes, log, mail, note, save, state, daemon });

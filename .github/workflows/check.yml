@@ -3,7 +3,7 @@
 #   (served/release.test.mjs) among them; then the served client on a real Node 20, which refuses in one line
 #   (soulsimulation#8100).
 # - world: every test (`npm test`), the ones that start the kit's world programs (worldd, gatewayd, directoryd) with
-#   fake minds among them. The kit's programs are Linux-only. The tests still set aside run elsewhere
+#   fake minds among them, in two halves side by side: one took 19 of its 20 minutes. The kit's programs are Linux-only. The tests still set aside run elsewhere
 #   (`node tools/test.mjs --list` says which and why).
 # - walk (souls#6400): served/e2e/world.test.mjs, from empty folders two Souls pair, look, find, act and answer their
 #   owner's message on a world started from the kit; its own job, so a red test elsewhere never hides it.
@@ -56,9 +56,12 @@ jobs:
           printf '%s' "$said" | grep -F '"code":"node-too-old"' | grep -F 'Needs Node 22.18 or newer (nodejs.org). This computer has Node 20.'
           test "$(ls -A .souls)" = soul.mjs
 
-  world:
+  world-half:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { half: [1, 2] }
     env:
       BRAIN_MODE: fake
     steps:
@@ -74,7 +77,16 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: node tools/kit.mjs fetch
       - name: Every test, those that start the kit's world programs among them
-        run: npm test
+        run: npm test -- --part=${{ matrix.half }}/2
+
+  # The one check of them: both halves passed.
+  world:
+    needs: world-half
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.world-half.result }}" = success
 
   walk:
     runs-on: ubuntu-24.04
@@ -99,9 +111,13 @@ jobs:
           SOULS_WALK_OUT="$RUNNER_TEMP/walk.json" npm run walk
           echo "First-try acceptance on the walk: $(node -p "require('$RUNNER_TEMP/walk.json').firstTryAcceptance") %" >> "$GITHUB_STEP_SUMMARY"
 
-  windows:
+  # The tests in two halves, side by side: in one job they took 5 to 8 minutes, of the 8 they have.
+  windows-half:
     runs-on: windows-2025
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { half: [1, 2] }
     env:
       BRAIN_MODE: fake
     steps:
@@ -121,4 +137,13 @@ jobs:
         run: node tools/test.mjs src/home/seat-private.test.mjs
       - name: Tests that start no world program
         timeout-minutes: 8
-        run: npm run check
+        run: npm run check -- --part=${{ matrix.half }}/2
+
+  # The one check main requires for Windows: both halves passed.
+  windows:
+    needs: windows-half
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: test "${{ needs.windows-half.result }}" = success

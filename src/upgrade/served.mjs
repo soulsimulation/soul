@@ -30,6 +30,7 @@ import { SKILL_COPIES } from './writes.mjs';
 import { holdsStub } from '../home/stub.mjs';
 import { heldSay, putFilesBack, replaceFile } from './replace.mjs';
 import { commandPrefix } from '../cli/help-text.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 
 export const LIB = ['replica.js', 'replica_bg.wasm'];
 const CHECKED = '.client-check.json', X_Y_Z = /^\d+\.\d+\.\d+$/;
@@ -151,7 +152,7 @@ export function siteOf(url) {
 async function get(site, path, within = 30_000) {
   let r;
   try {
-    r = await fetch(`${site}${path}`, { redirect: 'manual', signal: AbortSignal.timeout(within) });
+    r = await fetchFresh(`${site}${path}`, { redirect: 'manual', signal: AbortSignal.timeout(within) });
   } catch (e) {
     throw new Refused('upgrade.unreachable', `${path}: ${e.cause?.code ?? e.message}`);
   }

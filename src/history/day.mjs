@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { deflateRawSync } from 'node:zlib';
 import { DAY, HOUR, TEN_MINUTES, YEAR_DAYS, history, keys } from './history.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 
 /** T0's deterministic CBOR for what V4's objects hold: integers, bytes, text, arrays, maps with integer keys. */
 export function encode(v) {
@@ -141,7 +142,7 @@ export async function serve(files) {
 
 /** `get` over HTTP, as the daemon's: the bytes, or null for a file the history does not have. */
 export const getter = (base) => async (key) => {
-  const r = await fetch(new URL(key, base));
+  const r = await fetchFresh(new URL(key, base));
   return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
 };
 
