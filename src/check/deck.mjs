@@ -31,7 +31,7 @@ export function slidesIn(words, { slides_part_at: rule, lines_part_at: end }) {
 
 /**
  * Act `form` of a thing with entry `entry`, its arguments `args` as they go to the world (a text `{23: words}`), read by
- * what the world serves: `{args}` with the count filled in when none was given, `{refused: {code, detail}}` for a deck
+ * what the world serves: `{args}` with the count filled in when none was given, `{refused: {code, detail, choices?}}` for a deck
  * the page would not show as its speaker means, or null for an act that takes no deck or a world that serves no rule.
  */
 export function deckRead(entry, form, args, served) {
@@ -39,7 +39,7 @@ export function deckRead(entry, form, args, served) {
   if (typeof rule?.slides_part_at !== 'string' || typeof rule.lines_part_at !== 'string' || !rule.lines_part_at) return null;
   const takes = deckForm(entry, form), words = takes?.count ? args?.[takes.text]?.[23] : undefined;
   if (typeof words !== 'string') return null;
-  const no = (code, detail) => ({ refused: { code, detail: `${detail}. Nothing was sent` } });
+  const no = (code, detail, more = {}) => ({ refused: { code, detail: `${detail}. Nothing was sent`, ...more } });
   const slides = slidesIn(words, rule), n = slides.length, stated = args[takes.count];
   const parted = `a line ${rule.slides_part_at} parts two slides, and ${rule.lines_part_at} ends a line`;
   if (!n) return no('deck.empty', `${takes.text}= has no slide with words: ${parted}`);
@@ -55,7 +55,7 @@ export function deckRead(entry, form, args, served) {
     const named = lines.map(pictureOf).filter(Boolean);
     if (named.length > 1) return no('deck.picture-twice', `slide ${i + 1} names ${named.length} pictures and one is drawn: keep one, or part the slide`);
     if (named.length && !ids.some((id) => id === named[0] || id === `picture:${named[0]}`)) {
-      return no('deck.picture-unknown', `slide ${i + 1} names the picture ${named[0].replace(/^picture:/, '')}, and there is none by that name. There are: ${ids.map((id) => id.replace(/^picture:/, '')).join(', ') || 'none'}`);
+      return no('deck.picture-unknown', `slide ${i + 1} names the picture ${named[0].replace(/^picture:/, '')}, and there is none by that name. There are: ${ids.map((id) => id.replace(/^picture:/, '')).join(', ') || 'none'}`, { choices: ids });
     }
   }
   return { args: { ...args, [takes.count]: n } };

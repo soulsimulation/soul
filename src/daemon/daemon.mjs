@@ -199,7 +199,6 @@ import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { stoppedWords } from '../check/words.mjs';
-import { deckForm, deckRead } from '../check/deck.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
@@ -3073,14 +3072,6 @@ async function answer(req, conn = null) {
       const listed = candidates, unnamed = Array.isArray(req.acts) ? dropUnnamed(listed, NS) : { keep: listed, dropped: [] };
       candidates = unnamed.keep;
       if (candidates.length === 0) return closing({ ok: false, code: 'act-needs-an-id', sent: false, dropped: unnamed.dropped, ...noneNamed(listed) }, null, { now: true });
-      // soulsimulation#9218: a deck of slides is read before it is sent: its slides counted, a wrong one refused here.
-      for (const c of candidates.filter((x) => x.form && x.args)) {
-        const row = rowsOf(copy).get(c.this), entry = row && heldKinds()[row.entry ?? row.kind];
-        if (!deckForm(entry, c.form)) continue;
-        const deck = deckRead(entry, c.form, c.args, slidesServed(home, seat.world));
-        if (deck?.refused) return closing({ ok: false, sent: false, ...deck.refused }, null, { now: true });
-        if (deck) c.args = deck.args;
-      }
       // souls#7920: a move's fallbacks are moves of its form; another act after it is refused here, nothing sent.
       const unlike = unlikeFallbacks(candidates);
       if (unlike) return closing({ ok: false, sent: false, ...unlike }, null, { now: true });
@@ -4042,7 +4033,7 @@ const readyChoices = (verb, words) => {
 const findRows = (words, verb) => findIn(words, verb).found ?? [];
 const findOne = (words, verb) => findIn(words, verb, ME);
 bindIntents({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
-  requestAuthority, save, scope, seat, send, state, unhex, unreachedNow, wire, daemon });
+  requestAuthority, save, scope, seat, send, slidesNow: () => slidesServed(home, seat.world), state, unhex, unreachedNow, wire, daemon });
 bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home, INTENT_MOST, note, queued, save, scope,
   seat, send, sendBulk, state, unhex, wire, daemon });
 bindPrayers({ closes, log, mail, note, save, state, daemon });

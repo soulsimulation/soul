@@ -78,3 +78,19 @@ test('soulsimulation/soulsimulation#8523: an act and its params in one quoted wo
   assert.deepEqual(e.try, { command: `act post_question:${id(2)} "words=is e=mc2 true?"` });
   assert.match(e.message, /separate words/);
 });
+
+test('soulsimulation#9218: a deck sent with no count is counted before the count\'s default would stand for it; a wrong deck is refused; a world with no rule gets the act as before', () => {
+  const scope = Buffer.from('scope'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
+  const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const board = put([[1, ref(9)], [2, 'x:noticeboard'], [9, []], [10, []]]), set = (field, to) => ({ change: 'set', field, to });
+  const kind = { state: { pages: { type: 'text', default: null }, left: { type: 'int', default: 0 } }, looks: { shape: { faces: [{ shows: { field: 'pages', slide: 'page' } }] } },
+    forms: { hang: { takes: { sheets: { type: 'text' }, many: { type: 'count' } }, effects: [set('pages', { arg: 'sheets' }), set('left', { arg: 'many' })] } } };
+  const served = { format: 'souls-slides/1', deck: { slides_part_at: '---', lines_part_at: '|', picture_line: 'picture:', slides: 10, bytes: 2000 }, pictures: [{ id: 'picture:soul_mark', title: 'The mark' }] };
+  const act = (rule, ...args) => { bind({ NS: 'x', ME: id(101), heldKinds: () => ({ 'x:noticeboard': kind }), slidesNow: () => rule, copy: { roots: () => JSON.stringify({ 0: board.toString('hex') }), record: (h) => held.get(h) }, findRows: () => [], findOne: () => null }); return actsOf([`hang:${id(9)}`, ...args])[0].args; };
+  const words = 'Tides | --- | Springs | picture: soul_mark';
+  assert.deepEqual(act(served, `sheets=${words}`), { sheets: { 23: words }, many: 2 });
+  assert.deepEqual(act(served, `sheets=${words}`, 'many=2').many, 2);
+  assert.throws(() => act(served, `sheets=${words}`, 'many=3'), (e) => e.code === 'deck.count-differs' && /many=3 is stated and the deck has 2/.test(e.message));
+  assert.throws(() => act(served, 'sheets=A | picture: sunrise'), (e) => e.code === 'deck.picture-unknown' && e.choices.includes('picture:soul_mark'));
+  assert.deepEqual(act(null, `sheets=${words}`), { sheets: { 23: words }, many: 0 }, 'as before');
+});

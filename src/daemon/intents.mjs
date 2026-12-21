@@ -7,6 +7,7 @@ import { otherSlot } from '../check/other-slot.mjs';
 import { risesFromSeat } from '../check/stand.mjs';
 import { BARE, bareAct } from '../check/bare.mjs';
 import { sitByKind } from '../check/by-kind.mjs';
+import { deckForm, deckRead } from '../check/deck.mjs';
 import { argDefaults, isGesture, repeatsOf } from '../check/offers.mjs';
 import { pointOf } from '../carry/carry.mjs';
 import { CODES as WRONG, isActWord, missingColon, needsAnId, noSuchAct, notOffered, oneMatch } from '../check/wrong-form.mjs';
@@ -18,10 +19,10 @@ const COMMANDS = new Set(['wait', 'look', 'here', 'leave', 'join', 'pending', 'n
 // The daemon's own names this file uses (daemon.mjs gives them once, before its first command): its constants and
 // functions as they are, and through `daemon` the values it changes (signedIn).
 let ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
-  requestAuthority, save, scope, seat, send, state, unhex, unreachedNow, wire, daemon;
+  requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon;
 export function bind(d) {
   ({ ageNow, answer, awayControl, copy, findOne, findRows, groundIn, readyChoices, heldKinds, joinsOf, ME, movesOf, NS, queued, receiptSent,
-    requestAuthority, save, scope, seat, send, state, unhex, unreachedNow, wire, daemon } = d);
+    requestAuthority, save, scope, seat, send, slidesNow, state, unhex, unreachedNow, wire, daemon } = d);
 }
 
 const WORDS_MOST = 1000; // characters a say or a whisper carries
@@ -289,6 +290,11 @@ export function actsOf(words, { resolve = false } = {}) {
     if (!c.form || !c.this || c.carrier) continue;
     kinds ??= heldKinds(); rows ??= rowsOf(copy);
     const e = kinds[rows.get(c.this)?.entry ?? rows.get(c.this)?.kind], d = argDefaults(e, e?.forms?.[c.form]);
+    // soulsimulation#9218: a deck of slides is read before it is sent: its slides counted, before the count's default (0)
+    // would stand for it, and a deck the page would not show as it is meant refused here
+    const deck = c.args && deckForm(e, c.form) ? deckRead(e, c.form, c.args, slidesNow?.()) : null;
+    if (deck?.refused) throw Object.assign(new Error(deck.refused.detail), deck.refused);
+    if (deck) c.args = deck.args;
     for (const [n, v] of Object.entries(d)) if (!(n in (c.args ?? {}))) (c.args ??= {})[n] = v;
   }
   return out;
