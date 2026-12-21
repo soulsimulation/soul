@@ -44,6 +44,10 @@ before(async () => {
       res.end('{}');
     });
   });
+  const note = (...w) => process.stderr.write(`SRV ${Date.now()} ${w.join(' ')}\n`);
+  server.on('connection', (c) => { const p = c.remotePort; note('open', p); c.on('timeout', () => note('timeout', p)); c.on('end', () => note('end', p)); c.on('error', (e) => note('error', p, e.code)); c.on('close', (bad) => note('close', p, bad, c.bytesRead, c.bytesWritten)); });
+  server.on('clientError', (e, c) => note('clientError', c.remotePort, e.code));
+  server.on('request', (q) => note('request', q.socket.remotePort, q.method, q.url));
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   site = `http://127.0.0.1:${server.address().port}/local`;
 });

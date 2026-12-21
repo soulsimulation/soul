@@ -239,7 +239,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
   if (at.protocol !== 'https:' && !(at.protocol === 'http:' && loopback)) throw new Refused('directory-not-https', 'the directory must be https, or http on this machine');
   // #6345: bounded, and a reply that is not JSON (a proxy's error page) is refused naming its status.
   const post = async (path, body) => {
-    let r, text;
+    let r, text; const t0 = Date.now();
     try {
       r = await fetch(new URL(path, directory), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(POST_WITHIN_MS) });
       text = await r.text();
@@ -247,6 +247,7 @@ export async function pair({ home, directory, world, gateway, device, label, sou
       if (e?.name === 'TimeoutError') throw new Refused('directory-timeout', `the directory did not answer within ${POST_WITHIN_MS / 1000} s`);
       // soulsimulation/soulsimulation#8639: fetch says only "fetch failed"; its cause's code (ECONNRESET) says why
       if (typeof e?.cause?.code === 'string') e.message = `${e.message} (${e.cause.code})`;
+      { const c = e?.cause ?? {}; e.message += ` TRIAL ${JSON.stringify({ at: Date.now(), path, up: Math.round(performance.now()), took: Date.now() - t0, name: c.name, code: c.code, errno: c.errno, syscall: c.syscall, msg: c.message, socket: c.socket, inner: c.errors?.map((x) => x.code) })}`; }
       throw e;
     }
     try { return JSON.parse(text); } catch {
