@@ -225,7 +225,7 @@ import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
 import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, floorLines, freeText, givesUp, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, floorLines, freeText, givesUp, holdsPlaceAt, leavesPlace, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -1888,12 +1888,19 @@ function passedIt(id, entry) {
  */
 let myParts = new Map(), partsOver = new Map();
 /** The act of this Soul's own that may have ended its part `role` at thing `id`: the newest that goes now or ended a
- *  moment ago and was not refused before it moved. Null with none, and when one of them is that part's own way out (a leave). */
-function endedBy(id, role, entry) {
+ *  moment ago, can take a body out of its place (a walk, a sit, a form that walks or seats it) and was not refused before
+ *  it ran. Null with none, and when one of them is that part's own way out (a leave). */
+function endedBy(rows, id, role, entryOf) {
+  const entry = entryOf(rows.get(id)), body = entryOf([...rows.values()].find((r) => r.soul === ME));
   const now = Date.now(), recent = [...receipts.values()].filter((r) => !r.words && r.verbs[0] !== 'souls:cancel' && (going.includes(r.sequence) || now - (Date.parse(r.answers.at(-1)?.at) || 0) <= OWN_MS));
   const form = (r) => String(r.verbs[0]).split(':').at(-1), at = (r) => String(r.target ?? '').split(/\s+/)[0];
   if (recent.some((r) => at(r) === id && givesUp(entry, form(r), role))) return null;
-  return recent.findLast((r) => at(r) !== id) ?? null;
+  const ran = (r) => r.answers.at(-1)?.answer !== 'refused' || r.answers.some((a) => a.answer === 'accepted');
+  const moves = (r) => r.verbs.some((v, k) => {
+    const f = String(v).split(':').at(-1), t = rows.get(String(r.target ?? '').split(/\s+/)[k] ?? '');
+    return moveForm(v) !== null || leavesPlace((t && entryOf(t)?.forms?.[f]) || body?.forms?.[f]);
+  });
+  return recent.findLast((r) => at(r) !== id && ran(r) && moves(r)) ?? null;
 }
 /** An end the world said itself (its time is up, too far from it): that event tells it. */
 const endSaid = (id) => logged.some((e) => e.kind === 'activity' && e.activity === id && Date.now() - (loggedAt.get(e.n) ?? 0) <= OWN_MS);
@@ -1901,7 +1908,7 @@ function partsSeen(rows, mine, entryOf) {
   const now = partsNow(rows, mine, entryOf);
   for (const [id, was] of myParts) {
     if (now.has(id) || !rows.has(id) || endSaid(id)) continue;
-    const by = endedBy(id, was.role, entryOf(rows.get(id)));
+    const by = endedBy(rows, id, was.role, entryOf);
     if (by) partsOver.set(id, { ...was, by: String(by.verbs[0]).split(':').at(-1) });
   }
   for (const id of partsOver.keys()) if (now.has(id) || !rows.has(id)) partsOver.delete(id);

@@ -187,7 +187,8 @@ export function nearbyGathering(rows, kinds = heldKinds(), poses = posesOf(copy)
   if (!from) return null;
   const metres = (id) => { const p = at(id)?.pos; return p ? Math.hypot(p[0] - from[0], p[2] - from[2]) / 1e6 : undefined; };
   const g = gatheringHere(roleThingsNear(rows, { mine, metres, entryOf, at, me, within: ARRIVE_M })), row = g?.mine ? rows.get(g.id) : null;
-  const own = row ? ownNext(row, entryOf(row), g.mine, { mine, applies: appliesNow() }) : null;
+  const later = row ? startsLater(copy, kinds, { rows, me: ME, clock: clockOf(copy) }) : null;
+  const own = row ? ownNext(row, entryOf(row), g.mine, { mine, applies: appliesNow(), later: (id) => later.has(id) }) : null;
   return own ? { ...g, own: printedAct(g.id, entryOf(row), own) } : g;
 }
 
