@@ -115,6 +115,14 @@ test('A3: a directory that answers 502 with an HTML page is refused directory-an
     (e) => e.code === 'directory-answer' && e.status === 502 && /answered 502/.test(e.message));
 });
 
+test('soulsimulation#8639: a directory that is not reached is said with the reason of the failed connection, not only "fetch failed"', async () => {
+  const gone = createServer();
+  await new Promise((ok) => gone.listen(0, '127.0.0.1', ok));
+  const directory = `http://127.0.0.1:${gone.address().port}`;
+  await new Promise((ok) => gone.close(ok));
+  await assert.rejects(pair({ home: join(dir, 'gone', '.souls'), directory, world: 'w', gateway: 'ws://127.0.0.1:1/v2/ws', device: 'd', label: 'l' }), { message: 'fetch failed (ECONNREFUSED)' });
+});
+
 test('a poll that meets a proxy\'s error page refuses nothing: the wait goes on to the next poll', async () => {
   let polls = 0;
   const server = createServer((req, res) => {
