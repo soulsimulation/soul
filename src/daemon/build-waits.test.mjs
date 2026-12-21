@@ -35,8 +35,12 @@ test('a body is named only where the world names one, and each wait says what wo
   assert.equal(said({ name: 'part.way-blocked', tested: 'at-rest' }), 'the ground or something at rest is in the way; the world does not say what would clear it');
   assert.equal(said({ name: 'part.way-blocked' }), 'its part has no clear way; the world does not say what would clear it');
   assert.match(said(bare), /^no loose part .*; it goes on when one is put down/);
-  // soulsimulation#9185: the world tries such a place again by itself: nobody leaves and joins again for it
-  assert.equal(said({ name: 'member.place-unreachable' }), 'a member could not reach their working place; the world tries it again by itself once the way there is clear; a thing that stands there has to be moved');
+  // soulsimulation#9185, #9219: the world goes on by itself, so no builder is told to leave and join again.
+  for (const name of ['member.place-unreachable', 'member.lift-held']) {
+    assert.match(said({ name }), /the builders have nothing to do: /);
+    assert.doesNotMatch(said({ name }), /leave|join/);
+  }
+  assert.equal(said({ name: 'member.place-unreachable' }), 'a member could not reach their working place; the builders have nothing to do: the world tries the place again by itself once the way there is clear; a thing that stands there has to be moved');
   assert.equal(said({ name: 'mars:new-reason' }), 'the world refuses its next step (mars:new-reason); the world does not say what would clear it');
   // the world's words name the carrier who moves: they are not read, so no name comes from them
   const raw = (pairs) => waitOf(new Map(pairs)), words = [[2, Buffer.from('part.way-blocked')], [3, Buffer.from(`${BO} needs room to pass`)]];
