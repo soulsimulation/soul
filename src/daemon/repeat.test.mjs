@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, askedId, call, request } from './client.mjs';
+import { REPEAT_KEPT_MS, repeats } from './repeats.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { removeDir } from '../../tools/lib/remove.mjs';
 
@@ -73,7 +74,28 @@ test('a command asked twice under one name at once is carried out once, and each
   assert.notDeepEqual(other, a, 'the same words under another name are another command');
   const list = await request(socket, { op: 'wake', do: 'list' }, 30_000);
   assert.equal(JSON.stringify(list).split('test:twice').length - 1, 2, JSON.stringify(list));
+  // a listing takes what it hands: its repeat has the same, not an empty one
+  const open = { op: 'pending', list: true, asked: askedId() }, listed = await request(socket, open, 30_000);
+  assert.deepEqual(await request(socket, open, 30_000), listed);
   const status = { op: 'status', asked: askedId() }, one = await request(socket, status, 30_000);
   await new Promise((ok) => setTimeout(ok, 30));
   assert.notEqual((await request(socket, status, 30_000)).age, one.age, 'a read is read again');
+});
+
+test('an answer is kept for a minute once it is made, and one not made yet for as long as it takes, however many follow', async () => {
+  const due = [], r = repeats({ later: (f, ms) => due.push({ f, ms }) });
+  assert.equal(r.first('slow'), null);
+  for (let k = 0; k < 1000; k++) { assert.equal(r.first(`a${k}`), null); r.tell(`a${k}`, `said ${k}`); }
+  assert.equal(await r.first('a7'), 'said 7');
+  assert.ok(due.every((d) => d.ms === REPEAT_KEPT_MS && d.ms === 60_000));
+  for (const d of due.splice(0)) d.f();
+  assert.equal(r.size(), 1, 'the answered are gone, the one still being made is not');
+  const again = r.first('slow');
+  r.tell('slow', 'at last');
+  r.tell('slow', null); // told once
+  assert.equal(await again, 'at last');
+  for (const d of due.splice(0)) d.f();
+  assert.equal(r.size(), 0);
+  r.first('none'); const waits = r.first('none'); r.tell('none', null);
+  assert.equal(await waits, null, 'an answer that could not be made ends the wait too');
 });
