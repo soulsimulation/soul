@@ -66,8 +66,9 @@ async function fixture(t, { refused = null } = {}) {
     child.on('exit', () => { try { resolve(JSON.parse(out.trim().split('\n').at(-1))); } catch { reject(new Error(`no JSON from the command: ${err}`)); } });
   }) };
 }
-/** The requests that change the world or move the body: everything but the plan, status and receipt reads. */
-const sent = (seen) => seen.filter((r) => !(r.op === 'status' || r.op === 'receipt' || (r.op === 'join' && r.step === 'plan')));
+/** The requests that change the world or move the body: everything but the reads: the plan, the status, the
+ *  receipt, and the parts its own act ended (soulsimulation/soulsimulation#9254). */
+const sent = (seen) => seen.filter((r) => !(r.op === 'status' || r.op === 'receipt' || (r.op === 'join' && ['plan', 'ended'].includes(r.step))));
 
 test('souls#6498 A2: joining an activity the world runs, with no member yet, sends exactly one activity:join', async (t) => {
   const f = await fixture(t);

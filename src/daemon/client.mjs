@@ -219,11 +219,14 @@ const NOT_LISTENING = ['ENOENT', 'ECONNREFUSED'];
  * the served client's (the loader's SOULS_REPLICA_PKG) unless named, so Away's restarts start a served daemon too.
  * souls#6437: a start takes one of the home's START_SLOTS first (the wait counts inside `within`) and gives it back
  * once its process has answered; one that did not answer is tried again, START_TRIES in all, and then the error names
- * the Soul and the log's last line. `startReady` is for tests.
+ * the Soul and the log's last line. A request asked again is the same one (`asked`): the process carries it out once.
+ * `startReady` is for tests.
  */
 export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, within = READY_WITHIN, ms = 5000, startReady: launchReady = startReady } = {}) {
   const rt = runtimeOf(home, soul);
   let why = null;
+  // soulsimulation/soulsimulation#9267: named, so that the process knows a request asked again and carries it out once
+  req = named(req);
   for (let tries = 0; tries < START_TRIES; tries++) {
     try {
       // A process an earlier try started that answers only now (it listened, then was slow to answer its first
@@ -237,6 +240,8 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
       // soulsimulation/soulsimulation#8261: a quit (`stop`) with nothing running starts nothing to answer it. The
       // owner's quit is kept (its marker), so nothing that restarts homes starts this one.
       if (req?.op === 'stop') return alreadyStopped(home, soul, rt, req);
+      // #9267: one that took this request, did not answer and is gone may have carried it out: no other is given it
+      if (why?.code === 'daemon-not-answering' && req?.op !== 'status') throw why;
     }
     try {
       return await startOnce(home, soul, req, { pkg, within, ms, launchReady, rt });
@@ -245,6 +250,8 @@ export async function call(home, soul, req, { pkg = process.env.SOULS_REPLICA_PK
       why = e;
     }
   }
+  // One that listens and only answers late runs: said as not answering, never as down.
+  if (why.code === 'daemon-not-answering') throw why;
   const name = soulName(home, soul);
   throw Object.assign(new Error(`${name ? `${name} (${soul})` : soul} is down after ${START_TRIES} starts (${why.message}): ${lastLine(rt.log)}`),
     { code: 'daemon-not-started', soul });

@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_PKG, call, request } from './client.mjs';
+import { DEFAULT_PKG, call, request, startReady } from './client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
 
@@ -106,4 +106,23 @@ test('#3706 A1: a command sent twice with the same --key is one write; the secon
   assert.deepEqual([after.repeat, after.sequence, after.receipt?.answer], [true, first.sequence, 1], JSON.stringify(after));
   await sleep(500);
   assert.equal(arrivals(), arrived, 'nothing reached the world');
+});
+
+test('soulsimulation#9267: an act that a process just started takes and answers late is asked again, and reaches the world once', async () => {
+  await ask({ op: 'stop' }).catch(() => {});
+  await waitFor(() => !existsSync(rt.lock));
+  const before = arrivals();
+  // The real process, held once it is in the world, for longer than one try of the command waits.
+  const held = async (h, soul, pkg, within) => {
+    const ready = await startReady(h, soul, pkg, within);
+    const { pid } = await waitFor(async () => { const s = await ask({ op: 'status' }); return s.connected && s; });
+    process.kill(pid, 'SIGSTOP');
+    setTimeout(() => process.kill(pid, 'SIGCONT'), 3000);
+    return ready;
+  };
+  const said = await call(home, SOUL, { op: 'act', verb: 'r2:switch_on', target: LAMP }, { pkg: PKG, startReady: held, ms: 2000 });
+  assert.deepEqual([said.ok, said.started, Number.isInteger(said.sequence)], [true, true, true], JSON.stringify(said));
+  await waitFor(() => arrivals() > before);
+  await sleep(1000);
+  assert.equal(arrivals(), before + 1, 'one act reached the world');
 });
