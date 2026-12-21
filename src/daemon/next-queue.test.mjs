@@ -214,6 +214,12 @@ test('soulsimulation#9249: the shipped card table: a `your move: deal` not read 
     assert.equal(q.drop(moveOver(open(after))), 1);
     assert.deepEqual(q.hand(1), [], 'nobody is told to deal');
     assert.deepEqual(moveNotes(after, open(before), open(after), () => entry), []);
+    // the round over and a new hand to deal: told again, and a line that waits then is about a move that is open
+    const again = moveNotes(before, open(after), open(before), () => entry);
+    assert.deepEqual(again.map((n) => n.command), [`act deal:${T}`]);
+    for (const n of again) q.add(lineOf(n), 2);
+    assert.equal(q.drop(moveOver(open(before))), 0);
+    assert.equal(q.hand(3).length, 1);
   }
 });
 

@@ -363,7 +363,7 @@ test('#8452: the brief names an event starting within 30 minutes at a place this
   assert.equal(soon.length, 1, JSON.stringify(soon));
   const [talk] = soon;
   // The lecture's listener seats are none here, so a plain join takes nothing; its speaker place is free, by its own join.
-  assert.deepEqual({ ...talk, places: undefined }, { title: 'The talk', of: 'Conference tonight', place: rows.get(text(33)).name, place_id: text(33), m: 42, walk_s: 40,
+  assert.deepEqual({ ...talk, places: undefined }, { title: 'The talk', of: 'Conference tonight', place: rows.get(text(33)).name, place_id: text(33), m: 42, walk: 'about 40 seconds on foot',
     starts_in_s: 120, at: hh(2), places: undefined, roles: ['speaker'] });
   assert.match(talk.places, new RegExp(`speaker: free, and listeners wait until someone holds it \\(\`join ${text(33)} speaker\`\\)`), 'the places there, each free one with its exact command (#8448: and what waits on it)');
   assert.equal(soon.some((e) => e.title === 'The panel'), false, 'one that starts in 40 minutes is not named');
@@ -532,7 +532,7 @@ test('soulsimulation#9249: how long the walk to an event\'s place takes is alway
   assert.equal(next(3, 120), `join ${STAND}   (it starts in 3 minutes; 120 m away, about 100 seconds on foot; you can join now; ${BY_ROLE})`);
   assert.equal(next(-1, 3), `join ${STAND}   (it is on now; ${BY_ROLE})`, 'there already: no walk');
   const look = (m) => { const { rows, items, joins, roles } = bandRead(bandCopy({ start: 3 })); return eventsSoon(items, { rows, me: text(100), clock, cal, nowMs: NOW, joins, roles, metres: () => m })[0]; };
-  assert.deepEqual([20, 120, 3].map((m) => [look(m).starts_in_s, look(m).walk_s]), [[180, 20], [180, 100], [180, undefined]], 'look: beside the time left');
+  assert.deepEqual([20, 120, 3].map((m) => [look(m).starts_in_s, look(m).walk]), [[180, 'about 20 seconds on foot'], [180, 'about 100 seconds on foot'], [180, undefined]], 'look: beside the time left');
   const { rows, items } = bandRead(bandCopy({ start: 2, interested: [100] }));
   const [e] = comingWakes(items.filter((i) => i.links.interested?.includes(text(100))), { rows, me: text(100), all: items });
   assert.equal(comingWords(e, { metres: () => 210 }), `${e.wake} (210 m away, about 3 minutes on foot)`);
