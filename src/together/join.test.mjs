@@ -1937,7 +1937,12 @@ test('soulsimulation#8648: a floor that goes with a held thing: whose hand it is
   assert.ok(at(ground)[0].startsWith('nobody has the floor at '));
   assert.ok(at(ground)[0].endsWith(`to take the floor: \`act pick_up ${mic}\``));
   assert.deepEqual(at(me, { linked: {} }), [], 'nothing is linked there: no floor to tell of');
-  assert.deepEqual(at(me, { linked: { 'eden:mic': [id(79)] } }), [], 'a thing the copy does not hold');
+  assert.match(at(me, { linked: { 'eden:mic': [id(79)] } })[0], /^who has the floor at .* is not known: /, 'a thing the copy does not hold');
+  assert.match(at(id(78))[0], /^who has the floor at .* is not known: /, 'in a hand the copy does not hold');
+  // a creator may link two: the first counts, and the line says there are two
+  const two = { linked: { 'eden:mic': [mic, id(79)] } };
+  for (const holder of [me, ada, ground]) assert.match(at(holder, two)[0], /\. 2 things are linked there for it: the first counts\. /);
+  assert.ok(at(ada, two)[0].startsWith('Ada has the floor'));
   assert.deepEqual(at(me, { z: 400 }), [], 'too far');
   assert.deepEqual(at(me, { entry: { ...STAND, roles: { now: { floor: 'mic' } } } }), [], 'a floor that is a link: its own line says it');
 });

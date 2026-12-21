@@ -1,5 +1,5 @@
-// soulsimulation#8648 on a real local world: the floor at a question stand goes with a microphone. Its entry links the
-// microphone (`roles.now.floor` is `{"held": "mic"}`), the creator links the two, and `look`'s `floor` says who has the
+// soulsimulation#8648 on a real local world: the floor at a question stand, and at a toast, goes with a microphone. The
+// entry links it (`roles.now.floor` is `{"held": "mic"}`), the creator links the two, and `look`'s `floor` says who has the
 // floor by whose hand it is in: nobody at first, then the Soul that picks it up, then the one it is given to, then nobody
 // again once it is put down. A Soul that speaks without it is not refused.
 // Run with the kit's programs (`node tools/test.mjs`), or WORLDD, GATEWAYD, TESTWORLD and SOULS_REPLICA_PKG naming a
@@ -30,14 +30,15 @@ for (const f of [join(PKG, 'replica.js'), bin('worldd'), bin('gatewayd'), bin('t
 
 const dir = mkdtempSync(join(tmpdir(), 'souls-8648-'));
 const procs = [], daemons = [];
-/** A kit entry; the question stand with its microphone as its floor, as soulsimulation/soulsimulation#8648 writes it. */
+/** A kit entry; the question stand and the toast with a microphone as their floor, as soulsimulation/soulsimulation#8648 writes it. */
 const entryOf = (f) => {
   const e = JSON.parse(readFileSync(join(KINDS, f), 'utf8'));
-  if (e.kind === 'eden:conference_question') { e.links.mic ??= { n: 2, from: 'thing', most: 1, audience: { rule: 'everyone' } }; e.roles = { now: { floor: { held: 'mic' } } }; }
+  const n = { 'eden:conference_question': 2, 'eden:toast': 3 }[e.kind];
+  if (n) { e.links.mic ??= { n, from: 'thing', most: 1, audience: { rule: 'everyone' } }; e.roles = { ...e.roles, now: { floor: { held: 'mic' } } }; }
   return JSON.stringify(e);
 };
 const creator = `${randomBytes(16).toString('hex')}-1`;
-const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['conference-conference_question.json', 'conference/conference_question.json'], ['music-microphone.json', 'music/microphone.json']];
+const ENTRIES = [['body-humanoid.json', 'body/humanoid.json'], ['conference-conference_question.json', 'conference/conference_question.json'], ['celebration-toast.json', 'celebration/toast.json'], ['music-microphone.json', 'music/microphone.json']];
 
 function run(path, args, ready) {
   const p = spawn(path, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake' } });
@@ -108,47 +109,52 @@ after(async () => {
   await stopThenRemove(procs, dir);
 });
 
-const floorOf = (s) => cli(SOULS, s.home, ['look']).floor ?? [];
-const says = (s, re) => waitFor(() => floorOf(s).find((l) => re.test(l)), 20_000);
+const TWO = [
+  { kind: 'eden:conference_question', word: 'conference question', at: [8, 0, 8], mic: [7, 0, 7] },
+  { kind: 'eden:toast', word: 'toast', at: [5, 0, 9], mic: [5, 0, 8] },
+];
+for (const { kind, word, at, mic: micAt } of TWO) {
+  test(`soulsimulation#8648: the floor at a ${word} is whoever holds the microphone, passes with a give, and is free once it is put down`, async () => {
+    const ground = cli(GOD, god.home, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
+    const made = cli(GOD, god.home, ['batch', JSON.stringify([
+      { op: 'place', name: 1, kind, in: ground.id, at },
+      { op: 'place', name: 2, kind: 'eden:microphone', in: ground.id, at: micAt },
+      { op: 'link', name: 3, type: 'eden:mic', ends: [1, 2], owner: 0, bare: true },
+    ])]);
+    assert.equal(made.ok, true, JSON.stringify(made));
+    const stand = made.names[1], mic = made.names[2];
+    const floorOf = (s) => (cli(SOULS, s.home, ['look']).floor ?? []).filter((l) => l.includes(stand));
+    const says = (s, re) => waitFor(() => floorOf(s).find((l) => re.test(l)), 20_000);
+    const holder = async (s) => (await says(s, /^(?!nobody |who ).* has the floor /)).split(' has the floor ')[0];
 
-test('soulsimulation#8648: the floor is whoever holds the microphone, passes with a give, and is free once it is put down', async () => {
-  const ground = cli(GOD, god.home, ['describe']).nodes.find((n) => /:ground$/.test(n.kind));
-  const made = cli(GOD, god.home, ['batch', JSON.stringify([
-    { op: 'place', name: 1, kind: 'eden:conference_question', in: ground.id, at: [8, 0, 8], title: 'Question stand' },
-    { op: 'place', name: 2, kind: 'eden:microphone', in: ground.id, at: [7, 0, 7], title: 'Hand microphone' },
-    { op: 'link', name: 3, type: 'eden:mic', ends: [1, 2], owner: 0, bare: true },
-  ])]);
-  assert.equal(made.ok, true, JSON.stringify(made));
-  const stand = made.names[1], mic = made.names[2];
+    // in nobody's hand: every Soul is told so, and the one command that takes it
+    const free = await says(a, /^nobody has the floor/);
+    for (const part of [`at the ${word} (${stand}`, mic, `act pick_up ${mic}`]) assert.ok(free.includes(part), free);
+    const up = cli(SOULS, a.home, ['act', 'pick_up', mic, '--wait']);
+    assert.equal(up.ok, true, JSON.stringify(up));
 
-  // in nobody's hand: every Soul is told so, and the one command that takes it
-  const free = await says(a, /^nobody has the floor/);
-  for (const part of [stand, mic, `act pick_up ${mic}`]) assert.ok(free.includes(part), free);
-  const up = cli(SOULS, a.home, ['act', 'pick_up', mic, '--wait']);
-  assert.equal(up.ok, true, JSON.stringify(up));
+    // A holds it, a member of nothing: A is told so and how to pass it, the others that A has it
+    assert.ok((await says(a, /^you have the floor at the /)).includes(`give ${mic} --to`));
+    const nameA = await holder(b);
+    assert.equal(await holder(c), nameA, 'the others are told the same Soul has it');
 
-  // A holds it: A is told so and how to pass it, the others that A has it
-  assert.ok((await says(a, /^you have the floor at the conference question/)).includes(`give ${mic} --to`));
-  const holder = async (s) => (await says(s, /^(?!nobody ).* has the floor /)).split(' has the floor ')[0];
-  const nameA = await holder(b);
-  assert.equal(await holder(c), nameA, 'the others are told the same Soul has it');
+    // a third Soul speaks without it, and is heard
+    const said = cli(SOULS, c.home, ['say', 'May I ask one thing?', '--wait']);
+    assert.equal(said.ok, true, JSON.stringify(said));
+    assert.doesNotMatch(JSON.stringify(said), /refused/);
 
-  // a third Soul speaks without it, and is heard
-  const said = cli(SOULS, c.home, ['say', 'May I ask one thing?', '--wait']);
-  assert.equal(said.ok, true, JSON.stringify(said));
-  assert.doesNotMatch(JSON.stringify(said), /refused/);
+    // A gives it to B: B has the floor, for all three
+    assert.equal(cli(SOULS, a.home, ['give', mic, '--to', b.body]).ok, true);
+    const offer = await waitFor(async () => (await request(b.rt.socket, { op: 'wait', seconds: 5 }, 20_000)).events?.find((e) => e.kind === 'give' && e.what === 'offered' && e.thing === mic)?.offer, 30_000);
+    const took = cli(SOULS, b.home, ['give', 'accept', offer]);
+    assert.equal(took.ok, true, JSON.stringify(took));
+    await says(b, /^you have the floor/);
+    const nameB = await holder(a);
+    assert.notEqual(nameB, nameA);
+    await waitFor(() => floorOf(c).some((l) => l.startsWith(`${nameB} has the floor `)), 20_000);
 
-  // A gives it to B: B has the floor, for both
-  assert.equal(cli(SOULS, a.home, ['give', mic, '--to', b.body]).ok, true);
-  const offer = await waitFor(async () => (await request(b.rt.socket, { op: 'wait', seconds: 5 }, 20_000)).events?.find((e) => e.kind === 'give' && e.what === 'offered')?.offer, 30_000);
-  const took = cli(SOULS, b.home, ['give', 'accept', offer]);
-  assert.equal(took.ok, true, JSON.stringify(took));
-  await says(b, /^you have the floor/);
-  const nameB = await holder(a);
-  assert.notEqual(nameB, nameA);
-  await waitFor(() => floorOf(c).some((l) => l.startsWith(`${nameB} has the floor `)), 20_000);
-
-  // B puts it down: the floor is nobody's, and the next Soul may pick it up
-  assert.equal(cli(SOULS, b.home, ['set-down', mic, 'here', '--wait']).ok, true);
-  assert.ok((await says(c, /^nobody has the floor/)).includes(`act pick_up ${mic}`));
-});
+    // B puts it down: the floor is nobody's, and the next Soul may pick it up
+    assert.equal(cli(SOULS, b.home, ['set-down', mic, 'here', '--wait']).ok, true);
+    assert.ok((await says(c, /^nobody has the floor/)).includes(`act pick_up ${mic}`));
+  });
+}

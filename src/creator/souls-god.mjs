@@ -889,9 +889,10 @@ export function eventAtThing(e, { nodes = [], kinds = {}, entries = {} } = {}) {
   const n = nodes.find((x) => String(x.id) === String(e.into));
   if (!n) return e;
   const plain = String(n.kind).split('@')[0], forBody = (s) => !Array.isArray(s) && (s?.admits === 'body' || !!s?.posture);
-  // the pinned kind's slots (describe's), else the world's entry for it the home keeps: a place for a body, or roles
+  // the pinned kind's slots (describe's), else the world's entry for it the home keeps: a place for a body, or roles (`now`
+  // is no role: whose turn it is and the like)
   const pin = Object.entries(kinds).find(([k]) => k === n.kind || k.split('@')[0] === plain)?.[1], entry = entries[plain];
-  const joins = [pin, entry].some((k) => Object.values(k?.slots ?? {}).some(forBody)) || Object.keys(entry?.roles ?? {}).length > 0;
+  const joins = [pin, entry].some((k) => Object.values(k?.slots ?? {}).some(forBody)) || Object.keys(entry?.roles ?? {}).some((k) => k !== 'now');
   return joins ? { ...e, place: String(e.into) } : e;
 }
 export const eventRelation = ({ place, at }) => (place !== undefined && !at ? { near: place, dist: EVENT_NEAR_M, from: true } : null);
