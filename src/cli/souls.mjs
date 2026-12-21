@@ -627,7 +627,7 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
   try { s = await call(home, soul, { op: 'status', ...(paired ? { where: true } : {}) }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); } catch (e) {
     // Approved and kept, but the client did not start: said plainly, and start tries again.
     return { exit: 1, paired, soul, name, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), ...(paired ? { approved: true } : {}),
-      say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}Its client did not start (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${again}\` tries again.` } };
+      say: `${paired ? `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ` : ''}${notUp(e)} \`${again}\` tries again.` } };
   }
   // souls#7892: approved here, the answer starts with who and where the Soul is (where once its body is in), and its link
   const you = paired ? whereLine({ name: name ?? s.where?.name, spot: s.where ?? {}, world: worldNameIn(home, paired.world) ?? s.worldName ?? paired.world, see: seeOf(home, soul, paired.world) }) : null;
@@ -638,11 +638,14 @@ async function startHere(home, named, { within, words, again = `${commandPrefix(
       `It runs until \`${commandPrefix()} quit\`, or until your user presses Disconnect on ${name || 'the Soul'}'s card on the world page.${you ? ' Tell your user the line in you first, as it is.' : ''}` } };
 }
 
+/** Why a start gave no answer: the client did not start, or it runs and is slow to answer. */
+const notUp = (e) => `${e.code === 'daemon-not-answering' ? 'Its client runs but does not answer yet' : 'Its client did not start'} (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}.`;
+
 /** souls#6416: a paired Soul's client started (or found running): `{exit: 0}`, or `{exit: 1, answer}` saying it did not. */
 async function startSoul(home, { soul, name }, again) {
   try { await call(home, soul, { op: 'status' }, { pkg: process.env.SOULS_REPLICA_PKG ?? DEFAULT_PKG, ms: DAEMON_PATIENCE_MS }); return { exit: 0 }; } catch (e) {
     return { exit: 1, answer: { ok: false, step: 'not-started', code: e.code ?? 'daemon-not-started', soul, ...(name ? { name } : {}), approved: true,
-      say: `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. Its client did not start (${e.code ?? 'daemon-not-started'}): ${String(e.message ?? e).slice(0, 160)}. \`${again}\` tries again.` } };
+      say: `Approved: ${name || 'the Soul'} is your user's, and its login is kept here. ${notUp(e)} \`${again}\` tries again.` } };
   }
 }
 
