@@ -234,10 +234,11 @@ const droppedText = ([owner, unsaid, own]) => `${owner + unsaid + own} waiting w
 /** One Soul's wake rules, queue, held wakes and deliveries. `nameOf()`: the Soul's own name now, or null.
  *  `thingsOf(question)`: the ids a find question finds in the copy now, or null while it cannot say (souls#7157). */
 export class Wakes {
-  constructor(self, { nameOf = () => null, thingsOf = () => null, saved, home } = {}) {
+  constructor(self, { nameOf = () => null, thingsOf = () => null, fresh = (w) => w, saved, home } = {}) {
     this.self = self;
     this.nameOf = nameOf;
     this.thingsOf = thingsOf;
+    this.fresh = fresh; // soulsimulation/soulsimulation#9132: a waiting wake as it stands now, or null when nothing is left of it
     this.rules = [];
     this.next = 1;
     this.queue = []; // one entry per rule: { rule, why, count, at, untrusted? }
@@ -384,10 +385,18 @@ export class Wakes {
       || (day !== null && this.delivered.length >= day);
   }
 
+  /** Each waiting or held wake as it stands now, the ones with nothing left of them gone. */
+  freshen() {
+    const live = (list) => (list.some((w) => w.invite) ? list.map((w) => this.fresh(w)).filter(Boolean) : list);
+    this.queue = live(this.queue);
+    if (this.held.some((g) => g.wakes.some((w) => w.invite))) this.held = this.held.map((g) => ({ ...g, wakes: live(g.wakes) })).filter((g) => g.wakes.length);
+  }
+
   /** What a reader is handed now: the whole queue, as one delivery charged once, if the budget allows; else none. */
   // K29: `charge: false` is a delivery that holds an owner's message: listed on the home's turns, free. Paused, none.
   deliver(now, { charge = true } = {}) {
     this.expire(now);
+    this.freshen();
     // Another Soul's client may have spent the budget a moment ago: a charge is checked against the list as it is.
     // souls#6433: a rule's entry in its cooldown stays in the queue; the rest go.
     const ready = this.queue.filter((w) => this.coolsUntil(w.rule, now, w) === null);
@@ -409,6 +418,7 @@ export class Wakes {
   /** When the budget, or a rule's cooldown, next allows a delivery, if the queue waits on them (ms on the caller's
    *  clock), else null. */
   nextFree(now) {
+    this.freshen();
     if (!this.queue.length) return null;
     // souls#6433: every entry waits on its rule's cooldown: the earliest end, or the budget's, whichever is later.
     const ends = this.queue.map((w) => this.coolsUntil(w.rule, now, w)), cooled = ends.includes(null) ? null : Math.min(...ends);
@@ -438,6 +448,7 @@ export class Wakes {
   /** R20: whether a reader would be handed wakes now. Charges nothing. */
   due(now) {
     this.expire(now);
+    this.freshen();
     return this.queue.some((w) => this.coolsUntil(w.rule, now, w) === null) && !this.over(now);
   }
 

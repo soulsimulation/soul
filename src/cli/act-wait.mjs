@@ -400,7 +400,7 @@ export async function listen(ask, print, { follow = false, seconds = 60, pause =
       print({ ok: true, kind: 'mail', id: m.id, text: m.text, at: m.at, serve: SERVE(m.id) });
     }
     // R5: a wake the owner's rules fired, one line each (its rule, why, how many times since the last).
-    for (const w of got.wakes ?? []) print({ ok: true, kind: 'wake', rule: w.rule, why: w.why, count: w.count, ...(w.untrusted ? { untrusted: true } : {}) });
+    for (const w of got.wakes ?? []) print({ ok: true, kind: 'wake', rule: w.rule, why: w.why, ...(w.invitation ? { invitation: w.invitation, try: w.try } : {}), count: w.count, ...(w.untrusted ? { untrusted: true } : {}) });
     if (!follow && (printed.size || got.wakes?.length || got.timedOut)) return printed.size || got.wakes?.length ? undefined : print({ ok: true, mail: [], timedOut: true });
   }
 }
