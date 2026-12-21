@@ -186,18 +186,24 @@ const idOf = (v) => (Array.isArray(v) && v[0] instanceof Uint8Array ? `${Buffer.
  */
 export function handsOnLoad(all, me) {
   for (const crew of all) {
-    if (!crew.members?.some((m) => m.body === me)) continue;
-    const g = crew.fields?.get(F_GRIPS) ?? crew.fields?.get(BigInt(F_GRIPS));
-    if (!(g instanceof Map)) continue;
-    const at = (n) => g.get(n) ?? g.get(BigInt(n)), load = idOf(at(2)), holds = at(6);
-    if (!load || at(3) === RELEASED || !Array.isArray(holds)) continue;
-    if (crew.parent !== load && !all.some((x) => x.id === load && x.parent === crew.id && (x.slot === undefined || x.slot === 1))) continue;
-    const mine = holds.find((h) => h instanceof Map && idOf(h.get(1) ?? h.get(1n)) === me);
-    const hands = mine && (mine.get(4) ?? mine.get(4n));
-    if (!Array.isArray(hands) || hands.length !== 2) continue;
-    return String(hands[0]) === String(hands[1]) ? 1 : 2;
+    const n = handsOnCrew(crew, all, me);
+    if (n) return n;
   }
   return 0;
+}
+
+/** `handsOnLoad` for the one crew `crew` (its row): how many of body `me`'s hands are on its load. */
+export function handsOnCrew(crew, all, me) {
+  if (!crew?.members?.some((m) => m.body === me)) return 0;
+  const g = crew.fields?.get(F_GRIPS) ?? crew.fields?.get(BigInt(F_GRIPS));
+  if (!(g instanceof Map)) return 0;
+  const at = (n) => g.get(n) ?? g.get(BigInt(n)), load = idOf(at(2)), holds = at(6);
+  if (!load || at(3) === RELEASED || !Array.isArray(holds)) return 0;
+  if (crew.parent !== load && !all.some((x) => x.id === load && x.parent === crew.id && (x.slot === undefined || x.slot === 1))) return 0;
+  const mine = holds.find((h) => h instanceof Map && idOf(h.get(1) ?? h.get(1n)) === me);
+  const hands = mine && (mine.get(4) ?? mine.get(4n));
+  if (!Array.isArray(hands) || hands.length !== 2) return 0;
+  return String(hands[0]) === String(hands[1]) ? 1 : 2;
 }
 
 /**
