@@ -46,7 +46,9 @@ export function deckRead(entry, form, args, served) {
   if (n > rule.slides) return no('deck.too-many-slides', `the deck has ${n} slides and one holds at most ${rule.slides}: ${parted}`);
   const bytes = Buffer.byteLength(words);
   if (bytes > rule.bytes) return no('deck.too-long', `the deck is ${bytes} bytes and one holds at most ${rule.bytes}: shorten it`);
-  if (stated !== undefined && stated !== n) return no('deck.count-differs', `${takes.count}=${stated} is stated and the deck has ${n}: ${parted}. Leave ${takes.count}= out and it is counted for you, or change the deck`);
+  // 0 is a count left out: `object <id> <form>` and a bare act word write the field's default into the words
+  // (`offers.mjs` `actWords`), and no deck with a slide has 0
+  if (stated && stated !== n) return no('deck.count-differs', `${takes.count}=${stated} is stated and the deck has ${n}: ${parted}. Leave ${takes.count}= out and it is counted for you, or change the deck`);
   // a line that names a picture is the rule's sign, then the id, with or without its `picture:`
   const sign = String(rule.picture_line ?? '').toLowerCase();
   const pictureOf = (l) => (sign && l.toLowerCase().startsWith(sign) ? /^\s*(\S+)$/.exec(l.slice(sign.length))?.[1].toLowerCase() : undefined);

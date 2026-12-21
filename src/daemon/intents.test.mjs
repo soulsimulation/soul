@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { encode } from 'cborg';
+import { actWords, offersOf } from '../check/offers.mjs';
 import { actsOf, bind, gestureOf, isNamespace } from './intents.mjs';
 
 bind({ NS: 'eden', heldKinds: () => ({ 'eden:bench': { forms: { sit: {} } }, 'carrier:boat': { forms: {} } }) });
@@ -86,10 +87,15 @@ test('soulsimulation#9218: a deck sent with no count is counted before the count
   const kind = { state: { pages: { type: 'text', default: null }, left: { type: 'int', default: 0 } }, looks: { shape: { faces: [{ shows: { field: 'pages', slide: 'page' } }] } },
     forms: { hang: { takes: { sheets: { type: 'text' }, many: { type: 'count' } }, effects: [set('pages', { arg: 'sheets' }), set('left', { arg: 'many' })] } } };
   const served = { format: 'souls-slides/1', deck: { slides_part_at: '---', lines_part_at: '|', picture_line: 'picture:', slides: 10, bytes: 2000 }, pictures: [{ id: 'picture:soul_mark', title: 'The mark' }] };
-  const act = (rule, ...args) => { bind({ NS: 'x', ME: id(101), heldKinds: () => ({ 'x:noticeboard': kind }), slidesNow: () => rule, copy: { roots: () => JSON.stringify({ 0: board.toString('hex') }), record: (h) => held.get(h) }, findRows: () => [], findOne: () => null }); return actsOf([`hang:${id(9)}`, ...args])[0].args; };
+  const act = (rule, ...args) => { bind({ NS: 'x', ME: id(101), heldKinds: () => ({ 'x:noticeboard': kind }), slidesNow: () => rule, copy: { roots: () => JSON.stringify({ 0: board.toString('hex') }), record: (h) => held.get(h) }, findRows: () => [], findOne: () => null }); return actsOf(args[0]?.startsWith('hang') ? args : [`hang:${id(9)}`, ...args])[0].args; };
   const words = 'Tides | --- | Springs | picture: soul_mark';
   assert.deepEqual(act(served, `sheets=${words}`), { sheets: { 23: words }, many: 2 });
   assert.deepEqual(act(served, `sheets=${words}`, 'many=2').many, 2);
+  // `object <id> hang` and the bare word `hang` write the default 0 into the words themselves
+  const [offer] = offersOf(id(9), kind).filter((o) => o.name === 'hang'), through = actWords(offer, [`sheets=${words}`]);
+  assert.ok(through.includes('many=0'), through.join(' '));
+  assert.equal(act(served, ...through).many, 2, 'object');
+  assert.equal(act(served, 'hang', `sheets=${words}`).many, 2, 'the bare word');
   assert.throws(() => act(served, `sheets=${words}`, 'many=3'), (e) => e.code === 'deck.count-differs' && /many=3 is stated and the deck has 2/.test(e.message));
   assert.throws(() => act(served, 'sheets=A | picture: sunrise'), (e) => e.code === 'deck.picture-unknown' && e.choices.includes('picture:soul_mark'));
   assert.deepEqual(act(null, `sheets=${words}`), { sheets: { 23: words }, many: 0 }, 'as before');
