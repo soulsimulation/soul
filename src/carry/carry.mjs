@@ -279,13 +279,13 @@ export function gripSpot(at, load, end, from = null, away = null, floor = false)
  * one rule for it (sim's `grips::stance_said`, worldd's `holding_stance` `hold_said`, soulsimulation/soulsimulation#9091),
  * for the take and the hold alike. `held` is the entry's place for `end` (`left`, the left's at the part's - x end;
  * `right`), µm in its own frame: the holder stands at the point of the part's own frame as far along its x as `held`'s
- * |x|, `more` farther (µm: how much farther than a standard body its body reaches, the world's
- * `Size::reach_more_mm`), and `held`'s |z| off its plane, turned with the part and laid on the plan as the world lays
- * it. The side of its plane: with `seatAt` (the 3D place of what it is seated in), the side its middle lies from that
- * origin in the part's own frame, as the world judges it, in whole µm, + when level; with none (seated in nothing,
- * standing on the ground: taken there, or raised there), the side `held`'s own z says.
+ * |x| and `held`'s |z| off its plane, turned with the part and laid on the plan as the world lays it. The side of its
+ * plane: with `seatAt` (the 3D place of what it is seated in), the side its middle lies from that origin in the part's
+ * own frame, as the world judges it, in whole µm, + when level; with none (seated in nothing, standing on the ground:
+ * taken there, or raised there), the side `held`'s own z says. It is a standard body's place, as every place here is:
+ * the world stands a larger body farther out by its extra reach (`Size::reach_more_mm`), but tells no client its class.
  */
-export function holdSpot(at, load, end, held, seatAt = null, more = 0) {
+export function holdSpot(at, load, end, held, seatAt = null) {
   const rot = at.rot ?? [ONE, 0, 0, 0], sign = end === 'right' ? 1 : -1;
   const sideOf = () => {
     const [w, x, y, z] = rot, d = [0, 1, 2].map((k) => seatAt[k] - at.pos[k]);
@@ -293,7 +293,7 @@ export function holdSpot(at, load, end, held, seatAt = null, more = 0) {
     return level < 0 ? -1 : 1;
   };
   const side = seatAt ? sideOf() : held[2] < 0 ? -1 : 1;
-  const p = turn(rot, [(Math.abs(held[0]) + more) * sign, 0, Math.abs(held[2]) * side]);
+  const p = turn(rot, [Math.abs(held[0]) * sign, 0, Math.abs(held[2]) * side]);
   return [at.pos[0] + p[0], at.pos[2] + p[2]];
 }
 

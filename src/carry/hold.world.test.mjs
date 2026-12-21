@@ -67,18 +67,34 @@ function homeFor(name, id, token, gateway) {
   return home;
 }
 
+/**
+ * The test world with two parts standing on its open ground, seated in nothing, neither turned (its own x and z are the
+ * world's): the yard's first rack frame, off its stand, at (34, -14) m, and a timber bent at (38, -14) m, as worldd's
+ * own served tests stand them (`edit_served`, `member_frame` and `shade`). A creator's `place` lays a loose part flat.
+ */
+function standing(facts) {
+  const frame = facts.things.find((t) => t.id === 'yard-frame-1'), bent = 'testworld-timber-bent@1';
+  delete frame.slot;
+  Object.assign(frame, { parent: null, pose: [34_000, 0, -14_000, 0] });
+  facts.kinds.push({ ref: bent, hash: createHash('sha256').update(`souls/testworld/${bent}`).digest('hex'), name: 'mars:timber_bent', form: 'point' });
+  const post = (x) => [x, 0, 50, 50, 0, 0, 1800, 5, 0];
+  facts.things.push({ id: 'timber-bent-1', def: bent, ref: bent, parent: null, pose: [38_000, 0, -14_000, 0], scale_ppm: 1_000_000, name: 'timber-bent-1', solids: [post(-850), post(850)] });
+  return facts;
+}
+
 after(async () => {
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
   await stopThenRemove(procs, dir);
 });
 
-
 test('a holder of a part standing on the ground walks straight to where its entry stands it, as the world takes it', { timeout: 300_000 }, async () => {
   await run(bin('testworld'), ['--seed', '1', '--things', '0', '--out', dir]);
+  const facts = join(dir, 'testworld-s1-t0.facts.json');
+  writeFileSync(facts, JSON.stringify(standing(JSON.parse(readFileSync(facts, 'utf8')))));
   const folder = join(dir, 'world'), entries = join(dir, 'entries');
   mkdirSync(entries);
   for (const [to, from] of ENTRIES) writeFileSync(join(entries, to), entryText(from));
-  await run(bin('worldd'), ['seed', '--facts', join(dir, 'testworld-s1-t0.facts.json'), '--dir', folder, '--souls', '1', '--at', '30,-10', '--entries', entries, '--creator', creator]);
+  await run(bin('worldd'), ['seed', '--facts', facts, '--dir', folder, '--souls', '1', '--at', '30,-10', '--entries', entries, '--creator', creator]);
   const token = readFileSync(join(folder, 'souls.tokens'), 'utf8').trim().split('\n')[0], godToken = `creator-${creator}.${randomBytes(32).toString('hex')}`;
   appendFileSync(join(folder, 'tokens'), `creator-${creator} ${createHash('sha256').update(godToken).digest('hex')}\n`);
   await run(bin('worldd'), ['serve', '--dir', folder], /listening /);
@@ -92,20 +108,18 @@ test('a holder of a part standing on the ground walks straight to where its entr
   for (const rt of daemons) await waitFor(async () => { const s = await request(rt.socket, { op: 'status' }); return s.connected && !s.syncing; });
   soul('act', 'life:join');
   const body = await waitFor(() => soul('status').body);
-  const ground = god('describe').nodes.find((n) => /:ground$/.test(n.kind)).id, made = (o) => { assert.equal(o.ok, true, JSON.stringify(o)); return Object.values(o.names)[0]; };
-  const nodeAt = (n) => god('describe').nodes.find((x) => x.id === n)?.at;
-  // A frame at (34, -14) m, its holders 1.3 m along its x and 0.3 m on its + z; a bent 4 m east of it, 1.4 m
-  // along and 0.4 m on its - z. Neither is turned: its own x and z are the world's.
+  const nodes = () => god('describe').nodes, nodeAt = (n) => nodes().find((x) => x.id === n)?.at;
+  // The frame's left holder 1.3 m along its x and 0.3 m on its + z; the bent's right 1.4 m along and 0.4 m on its - z.
   for (const [kind, x, end, [along, out]] of [['mars:rack_upright', 34, 'left', [-1.3, 0.3]], ['mars:timber_bent', 38, 'right', [1.4, -0.4]]]) {
-    const part = made(god('place', kind, '--in', ground, '--at', `${x},0,-14`));
+    const { id: part, at } = nodes().find((n) => n.kind === kind && Math.abs(n.at?.[0] - x) < 0.01 && Math.abs(n.at?.[2] + 14) < 0.01);
     await waitFor(() => soul('object', part).ok === true);
-    const at = nodeAt(part), wanted = [at[0] + along, at[2] + out];
+    const wanted = [at[0] + along, at[2] + out];
     const went = soul('carry', 'grip', part, end);
     assert.equal(went.ok, true, JSON.stringify(went));
     console.log(`${kind} ${end}: ${JSON.stringify(went)}`);
     assert.ok(!went.moved && !went.retried && (went.sent?.length ?? 1) === 1, `one walk, no correction: ${JSON.stringify(went)}`);
-    if (went.to) assert.ok(Math.hypot(went.to[0] - wanted[0], went.to[1] - wanted[1]) < 0.01, `sent to the entry's place: ${went.to} vs ${wanted}`);
-    const stood = await waitFor(() => { const b = nodeAt(body); return b && Math.hypot(b[0] - wanted[0], b[2] - wanted[1]) < 0.35 ? b : null; });
+    assert.ok(Math.hypot(went.to[0] - wanted[0], went.to[1] - wanted[1]) < 0.01, `sent to the entry's place: ${went.to} vs ${wanted}`);
+    const stood = await waitFor(() => { const b = nodeAt(body); return b && Math.hypot(b[0] - wanted[0], b[2] - wanted[1]) < 0.05 ? b : null; });
     console.log(`${kind} ${end}: stands at ${stood[0]},${stood[2]}; the entry's place ${wanted}`);
   }
 });
