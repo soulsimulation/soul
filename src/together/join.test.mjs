@@ -815,6 +815,33 @@ test('soulsimulation#8853: a join passes over a place whose sit waits on a still
   assert.match(refused.note, /is taken: `wait` until that clears/);
 });
 
+test('soulsimulation#8853: the way to a passed-over place clears first: the next join is refused already_linked, and the answer is joined, with the place it has', async () => {
+  const entry = entryAt('games/card_table.json'), table = id(81), places = rolesOf(entry).find((r) => r.role === 'player').slots, names = Object.keys(entry.slots);
+  const run = async (given) => {
+    let { rows, ctx } = thingAt(entry, table);
+    const tried = [];
+    const out = await joinSteps(async (r) => { const p = joinPlan(rows, r, { ...ctx(), skip: r.skip }); return p.code ? p : { ok: true, ...p }; }, { activity: table }, async (r) => {
+      const at = String(r.acts[1]).split('=')[1];
+      tried.push(at);
+      if (tried.length === 1) return { ok: true, sent: true, sequence: 41, phase: 'running', stillRunning: true, waits: `${at}: Bo stands in the way` };
+      // Bo steps away before the second form comes: the world seats this Soul at the first place, and says no to the second
+      if (given) {
+        ({ rows, ctx } = thingAt(entry, table, { linked: { 'eden:player': [me] } }));
+        Object.defineProperty(rows.get(me), 'slot', { value: names.indexOf(places[0]) + 1 }).parent = table;
+      }
+      return { ok: false, phase: 'refused', code: 'already_linked', detail: 'you are linked to it already' };
+    });
+    return { out, tried };
+  };
+  const { out, tried } = await run(true);
+  assert.deepEqual(tried, places.slice(0, 2));
+  assert.deepEqual([out.ok, out.joined, out.role, out.seat, out.passed_over], [true, table, 'player', places[0], undefined], JSON.stringify(out));
+  assert.doesNotMatch(JSON.stringify(out), /not a member/);
+  // refused so with no place there in the copy: said as the refusal it is
+  const { out: no } = await run(false);
+  assert.deepEqual([no.ok, no.joined, no.code], [false, false, 'already_linked'], JSON.stringify(no));
+});
+
 test('soulsimulation#8796: a holder the copy does not name is said so in the places line, never by a bare id', () => {
   const FLOOR = entryAt('together/dance_floor.json'), table = id(81), far = `99${'ab'.repeat(15)}-0`, { rows, ctx } = thingAt(FLOOR, table, { linked: { 'eden:dj': [far] } });
   const said = placesText(openPlaces(rows, rows.get(table), ctx()), table);
