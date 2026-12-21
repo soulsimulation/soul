@@ -804,6 +804,29 @@ export function floorLink(entry) {
   return typeof f === 'string' && entry.links?.[f] && !entry.roles[f] ? f : null;
 }
 
+/** The most `floor` lines `look` gives. */
+export const FLOORS_MOST = 2;
+/**
+ * soulsimulation/soulsimulation#8648: who has the floor at each thing near whose floor goes with a held thing (its entry's
+ * `roles.now.floor` is `{"held": "<link>"}`: a stand's or a toast's microphone), nearest first: the Soul in whose hand
+ * the thing at that link's end is, read from the copy. A thing with nothing linked there has no floor to tell of. Each
+ * line gives the next step there is, and that nobody is stopped from speaking. `mine`, `metres`, `entryOf`: as `openNear`.
+ */
+export function floorLines(rows, { mine, metres, entryOf, nameOf, within = JOIN_NEAR_M, most = FLOORS_MOST }) {
+  const near = [];
+  for (const r of rows.values()) {
+    const link = entryOf(r)?.roles?.now?.floor?.held, m = link ? metres(r.id) : undefined;
+    const thing = m <= within ? rows.get(holdersOf(r, link)[0]) : null;
+    if (thing) near.push({ r, m, thing });
+  }
+  return near.sort((a, b) => a.m - b.m).slice(0, most).map(({ r, m, thing }) => {
+    const at = `at the ${local(plainKind(r.kind)).replace(/_/g, ' ')} (${r.id}, ${metresText(m)})`, it = `the ${local(plainKind(thing.kind)).replace(/_/g, ' ')} (${thing.id})`;
+    if (mine.includes(thing.parent)) return `you have the floor ${at}: you hold ${it}. To pass it: \`give ${thing.id} --to <name>\``;
+    if (rows.get(thing.parent)?.soul) return `${nameOf(thing.parent)} has the floor ${at}, holding ${it}. You may speak without it; to have it, ask for it`;
+    return `nobody has the floor ${at}: ${it} is in nobody's hand. You may speak without it; to take the floor: \`act pick_up ${thing.id}\``;
+  });
+}
+
 /** A field the copy holds by number, or by number as a big integer. */
 const fieldAt = (fields, n) => (fields instanceof Map ? fields.get(n) ?? fields.get(BigInt(n)) : undefined);
 

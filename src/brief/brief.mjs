@@ -6,6 +6,7 @@
 // - **souls near**: the other Souls within SOULS_NEAR_M by name and metres, nearest first, a few: whom to ask.
 // - **to_join**: each open activity near this Soul and each wanted step (a structure's slot that can be seated now, a
 //   part that fits it), one line each ending in its exact command (`../together/join.mjs`, #5375).
+// - **floor**: who has the floor at a thing near whose floor goes with a held thing (#8648), and how it passes.
 // - **work**: group work near that wants hands (crew offers to me, crews short of carriers), as the client reads it
 //   from the copy (`../carry/carry.mjs` `workLines`).
 // - **me**: what my body is doing (its act still going, else seated or standing) and what it holds.
@@ -195,7 +196,7 @@ export function inSight(rows, me) {
  * `events`: the posted events on now or starting soon that this Soul can join (`../schedule/world.mjs` `eventsSoon`), as
  * `events_soon`; `ended`: those that ended lately (`eventsEnded`), as `events_ended`.
  */
-export function brief(rows, { me, places, changes = [], heard = [], doing = [], souls = [], work = [], toJoin = [], events = [], ended = [], now, holding, metres, ageMs = 0, version, most = BRIEF_MOST } = {}) {
+export function brief(rows, { me, places, changes = [], heard = [], doing = [], souls = [], work = [], toJoin = [], floor = [], events = [], ended = [], now, holding, metres, ageMs = 0, version, most = BRIEF_MOST } = {}) {
   const at = whereOf(rows, me), room = roomOf(rows, me), mine = at?.body.id ?? me;
   const said = heard.length ? { heard: heardBlock(heard) } : {};
   if (!room) return { room: null, note: 'The copy holds nothing yet.', ...said, age: ageText(ageMs), changed: changedBlock(changes) };
@@ -231,6 +232,7 @@ export function brief(rows, { me, places, changes = [], heard = [], doing = [], 
     ...(holding ? { holding: holding.length ? holding : 'nothing' } : {}),
     ...(doing.length ? { in: doing } : {}),
     ...(toJoin.length ? { to_join: toJoin } : {}),
+    ...(floor.length ? { floor } : {}),
     // #8452: the posted events on now or starting soon at a place this Soul can join (`eventsSoon`), as published
     ...(events.length ? { events_soon: events } : {}),
     // #8522: the events that ended lately (`eventsEnded`): what was held there is no longer theirs
