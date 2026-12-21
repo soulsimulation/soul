@@ -90,11 +90,49 @@ export function memberNotes(entry, mine) {
  */
 export function turnsHeld(rows, { mine, entryOf }) {
   const out = new Set();
+  for (const r of rows.values()) if (floorHolders(r, entryOf(r))?.some((id) => mine.includes(id))) out.add(r.id);
+  return out;
+}
+
+/** The ids that hold a thing's turn (its entry's `roles.now.floor` link); null for a thing with none. */
+function floorHolders(r, e) {
+  const floor = e?.roles?.now?.floor, ns = nsOf(e);
+  return r.linked && typeof floor === 'string' && ns ? r.linked[`${ns}:${floor}`] ?? [] : null;
+}
+const nsOf = (e) => String(e?.kind ?? '').split(':')[0];
+
+/**
+ * soulsimulation#9141: whose turn it is at each thing with a turn (`roles.now.floor`) where this Soul holds a role:
+ * id → `{holder, members}`, the holder's id (null: nobody's) and the ids that hold a role there. A turn that is itself a
+ * role (a talk's speaker, a band's leader) passes by a join or a leave of that role, which `leadNotes` tells: left out.
+ */
+export function floorsOf(rows, { mine, entryOf }) {
+  const out = new Map();
   for (const r of rows.values()) {
-    if (!r.linked) continue;
-    const e = entryOf(r), floor = e?.roles?.now?.floor, ns = String(e?.kind ?? '').split(':')[0];
-    if (typeof floor !== 'string' || !ns) continue;
-    if ((r.linked[`${ns}:${floor}`] ?? []).some((id) => mine.includes(id))) out.add(r.id);
+    const e = entryOf(r), held = floorHolders(r, e);
+    if (!held || e.roles[e.roles.now.floor]) continue;
+    const members = new Set(Object.keys(e.roles).filter((k) => k !== 'now').flatMap((k) => r.linked[`${nsOf(e)}:${k}`] ?? []));
+    if (mine.some((id) => members.has(id))) out.set(r.id, { holder: held[0] ?? null, members });
+  }
+  return out;
+}
+
+/**
+ * soulsimulation#9141: one note for `wait` for each thing whose turn passed between two readings (`floorsOf`) while this
+ * Soul was a member and still is: who had it (`had`), who has it (`has`) and `why`: `left` (the one who had it holds no
+ * role there now), `passed` (it went on to the next) or `ended` (nobody has it now); a turn that begins has no `had`. Its
+ * new holder is told by `turnNotes` instead. It is news: it asks for no turn, so it wakes a `wait` and no listener.
+ */
+export function floorNotes(rows, before, now, mine) {
+  const out = [];
+  for (const [id, { holder, members }] of now) {
+    const was = before.get(id);
+    if (!was || was.holder === holder || mine.includes(holder)) continue;
+    const had = was.holder === null ? null : nameIn(rows, was.holder, mine), has = holder === null ? null : nameIn(rows, holder, mine), you = had === 'you';
+    const why = had === null ? null : was.members.has(was.holder) && !members.has(was.holder) ? 'left' : has === null ? 'ended' : 'passed';
+    const how = { left: `${had} left`, passed: `${had} passed it on`, ended: you ? 'your turn ended' : `${had}'s turn ended` }[why];
+    out.push({ kind: 'turn', what: 'turn-passed', thing: id, ...(rows.get(id)?.name ? { name: rows.get(id).name } : {}),
+      ...(had ? { had } : {}), ...(has ? { has } : {}), ...(why ? { why } : {}), note: `turn: ${how ? `${how}; ` : ''}${has ? `${has}'s turn` : "nobody's turn now"}` });
   }
   return out;
 }

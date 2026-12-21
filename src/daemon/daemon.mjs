@@ -223,7 +223,7 @@ import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
-import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, memberNotes, moveNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
+import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
 import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
@@ -1839,8 +1839,9 @@ function onEntry(e, raw = null) {
 
 /** souls#6485: a `your turn` note when the copy shows this Soul newly holding a thing's turn (its `roles.now.floor` link),
  *  and (souls#7921) newly holding the turn of a role it holds (the role's `turn` field), with that role's own acts. The
- *  note is a member line with its `try`, so it wakes `next` and `stream` as words said to this Soul do. */
-let myTurns = new Set(), turnsVersion = null, turnsDue = null, peers = new Set();
+ *  note is a member line with its `try`, so it wakes `next` and `stream` as words said to this Soul do. The other members
+ *  are told whose turn it is now and why (soulsimulation#9141, `floorNotes`). */
+let myTurns = new Set(), myFloors = new Map(), turnsVersion = null, turnsDue = null, peers = new Set();
 /** souls#7976: the things this Soul holds a role at but not the lead (`leadsWatched`), as `turnsSeen` last read them. */
 let myLeads = new Map();
 /** souls#8006: the others in this Soul's gatherings (`gatheringsOf`), as `turnsSeen` last read them: a line one of them says wakes it. */
@@ -1855,6 +1856,9 @@ function turnsSeen() {
   const now = new Set([...turnsHeld(rows, { mine, entryOf }), ...roles.keys()]);
   const info = new Map([...roles].map(([id, t]) => [id, { role: t.role, ...(actsText(t.acts, id) ? { yours: actsText(t.acts, id) } : {}) }]));
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
+  const floors = floorsOf(rows, { mine, entryOf });
+  for (const n of floorNotes(rows, myFloors, floors, mine)) note(n);
+  myFloors = floors;
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
   // #8373: a move of its own opened where this Soul holds a role: the other place taken, the state its move needs come,
