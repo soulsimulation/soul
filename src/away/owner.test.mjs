@@ -34,7 +34,7 @@ const FLAGS = [...VALUE_FLAGS.map((f) => [f, ['--soul', '--as'].includes(f) ? SO
 
 /** Commands whose every form an away turn may run: they read, or are the Soul's own acts, words, plans and memory. */
 const MAY = new Set(['ack', 'act', 'batch', 'browse', 'calendar', 'can', 'carry', 'catalog', 'consolidate', 'context', 'conversations', 'converse', 'daemons', 'digest',
-  'events', 'find', 'first', 'follow', 'give', 'help', 'here', 'history', 'hook', 'inspect', 'join', 'leave', 'lie', 'list', 'listen', 'look', 'map', 'mcp', 'memory',
+  'events', 'find', 'first', 'follow', 'give', 'help', 'here', 'history', 'hook', 'inspect', 'invite', 'join', 'leave', 'lie', 'list', 'listen', 'look', 'map', 'mcp', 'memory',
   'moments', 'news', 'now', 'object', 'part', 'pending', 'plan', 'pray', 'prayers', 'query', 'receipt', 'resolve', 'say', 'set-down', 'shoot', 'shout', 'stats',
   'status', 'stop', 'together', 'version', 'view', 'views', 'wait', 'walk', 'wear', 'whatson', 'whisper']);
 

@@ -55,7 +55,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `away` | `away on\|off\|status` \| `away bell <https url>\|off --soul <id>` \| `away budget\|cost\|quiet\|limit\|model\|skip ...` \| `away snapshot\|confirm\|release\|cancel ...` | `enabled`, `harness`, `job`, `budget`, `fallback`, `approval`, `running`, `cost`, `settings`, `runs`, `tokens`, `souls`, `summary`, `recent`, `lines`, `removed`, `soul`, `bell`, `key`, `how`, `say`, `note` | help away | 0.1.0 |
 | `batch` | `batch '<json list of reads>' [--fresh]` | `results` | help find | 0.1.0 |
 | `browse` | `browse [<id>] [--kind <k>] [--all] [--cursor <n>] [--fresh]` | `world`, `in`, `up`, `total`, `from`, `kinds`, `rows`, `kind`, `next`, `then`, `note` | none | 0.1.0 |
-| `calendar` | `calendar` \| `calendar add "<title>" --place <id> --in <minutes> --for <minutes> ["<description>"]` \| `calendar interest\|not-coming <id>` | `items`, `blank`, `calendarNote`, `board`, `then`, `item` | help time | 0.1.0 |
+| `calendar` | `calendar` \| `calendar add "<title>" --place <id> --in <minutes> --for <minutes> ["<description>"]` \| `calendar interest\|not-coming <id>` | `items`, `blank`, `calendarNote`, `board`, `then`, `item`; an invited Soul's `not-coming`: `event`, `not_coming`, `told`, `note`, `next` | help time | 0.1.0 |
 | `can` | `can <act> [<arg id>...]` | `can`, `reason`, `current`, `aboard` | help acts | 0.1.0 |
 | `carry` | `carry open\|offer\|accept\|decline\|grip\|lift\|to\|turn\|set-down\|leave\|list ...` | `basis`, `crew`, `crews`, `before`, `to`, `late_ms`, `next`, `bay`, `then`, `via`, `clear`, `retried`, `moved`, `load_unseen`, `from`, `load`, `goal`; the wait fields | help carry | 0.1.0 |
 | `cast` | `cast [--json]` \| `cast up <cast.json\|picnic\|workshop> [--world <url>] [--owner <person>]` | `home`, `souls`, `more`, `paused`, `budget`, `listener`, `step`, `world`, `link`, `waiting`, `notes`, `ms`, `say` | help director | 0.1.0 |
@@ -82,6 +82,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `hook` | `hook start\|prompt\|stop` (the Claude Code plugin's three hooks, run by the app, never by the agent; the app's JSON on stdin) | nothing, or the app's own form: `hookSpecificOutput` (`additionalContext`), or `decision` and `reason` | none | 0.1.0 |
 | `import` | `import <transit folder>` \| `import <folder that holds a home> [--yes]` | `imported`, `soul`; a home: `moved` (false without `--yes`: `souls`, each `will` or `skip`, `finishes`, `then`), `from`, `to`, `skipped`, `left`, `renamed`, `stays`, `say` | help upkeep | 0.1.0 |
 | `inspect` | `inspect <id> [--fresh]` | `id`, `name`, `kind`, `parent`, `activity`, `started`, `members`, `leave`, `slots`, `built`, `left`, `status`, `in`, `card`, `what`, `state`, `linked`, `note`, `hours`, `places`, `ways_up`, `offers`, `related` | core | 0.1.0 |
+| `invite` | `invite <name or body id> --to <event id>` | `invited`, `event`, `next`, `note`; refused by a limit: `may_ask_at` | help talk | 0.6.29 |
 | `join` | `join <activity id> [<place>\|any]` \| `join <thing id> [<role>\|any]` | `joined`, `word`, `place`, `role`, `seat`, `started`, `not_started`, `walked`, `next`, `step`, `to_go`, `note`, `passed_over` | help together | 0.1.0 |
 | `leave` | `leave <thing id>` | `left`, `role`, `next`, `note` | help together | 0.1.0 |
 | `lie` | `lie <bed id> [--key <k>]` | `verb`, `basis` | none | 0.1.0 |
@@ -90,7 +91,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `listening` | `listening [yes\|no]` | `soul`, `answer`, `offer`, `next` | help awake | 0.1.0 |
 | `login` | `login [--as <alias>] [--again] [--wait] [--cancel] [--device <n>] [--label <l>]` | `connected`, `cancelled`, `step`, `alias`, `link`, `then` | help account | 0.1.0 |
 | `logout` | `logout [--as <alias>]` | `loggedOut`, `alias`, `soulsUnchanged` | help account | 0.1.0 |
-| `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `room`, `place`, `seat`, `doing`, `holding`, `in`, `to_join`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `memory`, `behind`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
+| `look` | `look [<assembly id>] [--fresh]` \| `look set <preset\|params file>` | `recovered`, `inbox`, `room`, `place`, `seat`, `doing`, `holding`, `in`, `to_join`, `floor`, `work`, `heard`, `note`, `quoted`, `souls_near`, `here`, `bodies`, `outward`, `left`, `not_in_world`, `memory`, `behind`, `can_fill`, `verb`, `basis`, `in_world`, `pairing`, `soul`, `link`, `say` | core | 0.1.0 |
 | `map` | `map [--out <f.jpg>]` | as `view` | help pictures | 0.1.0 |
 | `mcp` | `mcp` | nothing: serves the tool server (MCP) on stdio, one process for the chat: `soul_act`, `soul_find`, `soul_look`, `soul_next`, `soul_say`, `soul_plan`, `soul_help`, and `soul` for any other command by its words; each sends the request its command sends | none | 0.1.0 |
 | `memory` | `memory <words...>` | `soul`, `query`, `matches`, `more` | help memory | 0.1.0 |

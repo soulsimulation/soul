@@ -617,6 +617,12 @@ function freeSeats(rows, thing, role, { entryOf, at, from, slotOf = (k) => rows.
   return out.sort((a, b) => a.m - b.m || (a.node < b.node ? -1 : a.node > b.node ? 1 : 0));
 }
 
+/** The place body `me` is in, as a join names one: `<seat id>/<slot>`, or a place of the thing's own by its name; null for none. */
+function seatHeld(rows, thing, me, { entryOf, slotOf = (k) => rows.get(k)?.slot ?? null }) {
+  const p = rows.get(rows.get(me)?.parent), n = slotOf(me), name = p && n != null ? Object.keys(entryOf(p)?.slots ?? {})[n - 1] : undefined;
+  return name === undefined ? null : p.id === thing.id ? name : `${p.id}/${name}`;
+}
+
 /** The thing's own free places a role names, in the entry's order: each slot that admits a body, by name, once for
  *  each body it holds (its `most`, #5883: a dance floor's one slot of 120) less the nodes in it (a node's slot is its
  *  1-based index in the entry's slots). → [name] */
@@ -804,6 +810,33 @@ export function floorLink(entry) {
   return typeof f === 'string' && entry.links?.[f] && !entry.roles[f] ? f : null;
 }
 
+/** The most `floor` lines `look` gives. */
+export const FLOORS_MOST = 2;
+/**
+ * soulsimulation/soulsimulation#8648: who has the floor at each thing near whose floor goes with a held thing (its entry's
+ * `roles.now.floor` is `{"held": "<link>"}`, a thing passed from hand to hand), nearest first: the Soul in whose hand
+ * the thing at that link's end is, read from the copy, joined to the activity or not. A thing with nothing linked there
+ * has no floor to tell of. Nothing holds a creator to one link: with more, the first counts and the line says how many. A
+ * thing the copy does not hold, or in a hand it does not hold, is said to be not known, never nobody's. Each line gives
+ * the next step there is, and that nobody is stopped from speaking. `mine`, `metres`, `entryOf`: as `openNear`.
+ */
+export function floorLines(rows, { mine, metres, entryOf, nameOf, within = JOIN_NEAR_M, most = FLOORS_MOST }) {
+  const near = [];
+  for (const r of rows.values()) {
+    const link = entryOf(r)?.roles?.now?.floor?.held, m = link ? metres(r.id) : undefined;
+    const ends = m <= within ? holdersOf(r, link) : [];
+    if (ends.length) near.push({ r, m, id: ends[0], many: ends.length, thing: rows.get(ends[0]) });
+  }
+  return near.sort((a, b) => a.m - b.m).slice(0, most).map(({ r, m, id, many, thing }) => {
+    const at = `at the ${local(plainKind(r.kind)).replace(/_/g, ' ')} (${r.id}, ${metresText(m)})`, more = many > 1 ? `. ${many} things are linked there for it: the first counts` : '';
+    if (!thing || !rows.has(thing.parent)) return `who has the floor ${at} is not known: your copy does not show where the thing it goes with is (${id})${more}. You may speak without it`;
+    const it = `the ${local(plainKind(thing.kind)).replace(/_/g, ' ')} (${thing.id})`;
+    if (mine.includes(thing.parent)) return `you have the floor ${at}: you hold ${it}${more}. To pass it: \`give ${thing.id} --to <name>\``;
+    if (rows.get(thing.parent)?.soul) return `${nameOf(thing.parent)} has the floor ${at}, holding ${it}${more}. You may speak without it; to have it, ask for it`;
+    return `nobody has the floor ${at}: ${it} is in nobody's hand${more}. You may speak without it; to take the floor: \`act pick_up ${thing.id}\``;
+  });
+}
+
 /** A field the copy holds by number, or by number as a big integer. */
 const fieldAt = (fields, n) => (fields instanceof Map ? fields.get(n) ?? fields.get(BigInt(n)) : undefined);
 
@@ -968,7 +1001,10 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   }
   // souls#7977: what a member is told (`member`: asked after an act on its role's own enter form made it one), as the
   // join that took that place would have told it (`joinedAnswer`)
-  if (held && req.member) return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf, applies, told: req.told }), form: held.enter, member: true };
+  if (held && req.member) {
+    const sits = seatHeld(rows, row, me, { entryOf, slotOf });
+    return { ...memberFacts(rows, row, roles, held, { mine, at, entryOf, nameOf, applies, told: req.told }), form: held.enter, member: true, ...(sits ? { sits } : {}) };
+  }
   const asked = req.place === undefined || req.place === 'any' || req.place === ANY ? null : local(req.place);
   // souls#8012: a member that names another free place there moves to it with this one command: the client sends its own
   // place's leave, then that place's join (`from`), and reports both. A plain join, or its own place by name, is
@@ -1154,6 +1190,8 @@ export const actsText = (acts, thing) => (acts?.length ? `yours to send here: ${
 /** The refusals that mean the seat or own place planned was taken while this Soul walked to it: planned once more
  *  without it. */
 const SEAT_TAKEN = /^(slot[_.-](taken|occupied)|place-taken)$/;
+/** The refusal of a join by a Soul that is a member already. */
+const ALREADY_LINKED = /(^|:)already_linked$/;
 
 /** How often a seat, or an own place, taken on the way is planned again (#5873: a crowd joining a few seconds apart
  *  takes more own places than the copy shows yet). */
@@ -1279,6 +1317,19 @@ export async function roleSteps(ask, req, end, plan = null, { sleep = (t) => new
       } catch {
         return moved({ ...done, joined: plan.thing, word: plan.word, role: plan.role,
           next: 'Your join was confirmed. Check `look` for your next move.' });
+      }
+    }
+    // #8853: a place passed over while the world held its sit can still have been given, its way clear before the next
+    // place's form came: then that next form is refused, for this Soul is a member. Read again, and answered as joined,
+    // with the place it is really in.
+    if (!req.leave && passed.length && ALREADY_LINKED.test(String(done?.code ?? ''))) {
+      const now = await Promise.resolve().then(() => ask({ op: 'join', step: 'plan', activity: plan.thing, member: true, ...(req.told ? { told: true } : {}) })).catch(() => null);
+      if (now?.ok === true && now.member) {
+        const over = passed.filter((p) => p.seat !== now.sits);
+        const said = { ...now, ...(now.sits ? { seat: now.sits } : {}) };
+        try { return moved(await joinedAnswer(ask, req, said, over.length ? { passed_over: over } : {})); } catch {
+          return moved({ ok: true, joined: now.thing, word: now.word, role: now.role, ...(now.sits ? { seat: now.sits } : {}), next: 'You are a member. Check `look` for your next move.' });
+        }
       }
     }
     const code = String(done?.code ?? ''), place = plan.seat ?? ownOf(plan), raced = SEAT_TAKEN.test(code) && races < (plan.seat ? RACES.seat : RACES.own);

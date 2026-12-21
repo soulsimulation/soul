@@ -20,7 +20,7 @@ const commandIn = (line) => {
   return cmd && !/[<>|]/.test(cmd) && /^[a-z][a-z-]*( |$)/.test(cmd) ? cmd : null;
 };
 import { slotsCard } from './members.mjs';
-import { ARRIVE_M, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
+import { ARRIVE_M, floorLines, HOLD_WAIT, useReach, WORLD_RUN_NEXT, arrivedNext, awakeText, gatheringHere, gatheringStep, roleThingsNear, busyIn, joinOfAct, openPlaces, placesText, talkText, thingName, unheard, usesNear, usesText, fieldIs, leaveStatus, worldRunIn, worldRunLine, worldRunNext, crewLoad, fillsLast, floorLink, joinPlan, joinSteps, memberNext, openNear, openSteps, requiredRoles, rolesOf, spaceOf, toJoinLines, wantedNear } from './join.mjs';
 
 const ROOT = join(import.meta.dirname, '../../kit/share/content/kinds');
 const read = (f) => JSON.parse(readFileSync(join(ROOT, 'construction', `${f}.json`), 'utf8'));
@@ -813,6 +813,33 @@ test('soulsimulation#8853: a join passes over a place whose sit waits on a still
   assert.deepEqual([refused.ok, refused.joined, refused.code], [false, false, 'place-way-taken'], JSON.stringify(refused));
   assert.equal(refused.waited.seat, places.at(-1));
   assert.match(refused.note, /is taken: `wait` until that clears/);
+});
+
+test('soulsimulation#8853: the way to a passed-over place clears first: the next join is refused already_linked, and the answer is joined, with the place it has', async () => {
+  const entry = entryAt('games/card_table.json'), table = id(81), places = rolesOf(entry).find((r) => r.role === 'player').slots, names = Object.keys(entry.slots);
+  const run = async (given) => {
+    let { rows, ctx } = thingAt(entry, table);
+    const tried = [];
+    const out = await joinSteps(async (r) => { const p = joinPlan(rows, r, { ...ctx(), skip: r.skip }); return p.code ? p : { ok: true, ...p }; }, { activity: table }, async (r) => {
+      const at = String(r.acts[1]).split('=')[1];
+      tried.push(at);
+      if (tried.length === 1) return { ok: true, sent: true, sequence: 41, phase: 'running', stillRunning: true, waits: `${at}: Bo stands in the way` };
+      // Bo steps away before the second form comes: the world seats this Soul at the first place, and says no to the second
+      if (given) {
+        ({ rows, ctx } = thingAt(entry, table, { linked: { 'eden:player': [me] } }));
+        Object.defineProperty(rows.get(me), 'slot', { value: names.indexOf(places[0]) + 1 }).parent = table;
+      }
+      return { ok: false, phase: 'refused', code: 'already_linked', detail: 'you are linked to it already' };
+    });
+    return { out, tried };
+  };
+  const { out, tried } = await run(true);
+  assert.deepEqual(tried, places.slice(0, 2));
+  assert.deepEqual([out.ok, out.joined, out.role, out.seat, out.passed_over], [true, table, 'player', places[0], undefined], JSON.stringify(out));
+  assert.doesNotMatch(JSON.stringify(out), /not a member/);
+  // refused so with no place there in the copy: said as the refusal it is
+  const { out: no } = await run(false);
+  assert.deepEqual([no.ok, no.joined, no.code], [false, false, 'already_linked'], JSON.stringify(no));
 });
 
 test('soulsimulation#8796: a holder the copy does not name is said so in the places line, never by a bare id', () => {
@@ -1919,4 +1946,30 @@ test('#8373: a see-saw with both ends held refuses a third by name, and says who
   const p = joinPlan(rows, { activity: saw }, ctx());
   assert.equal(p.code, 'seats-full');
   assert.match(p.detail, /are full, held by Ada and Bo;/);
+});
+
+test('soulsimulation#8648: a floor that goes with a held thing: whose hand it is in, and the next step for each', () => {
+  const [panel, mic] = [id(70), id(71)], STAND = { kind: 'eden:conference_question', links: { mic: { n: 2, from: 'thing', most: 1 } }, roles: { now: { floor: { held: 'mic' } } } };
+  const at = (parent, { linked = { 'eden:mic': [mic] }, entry = STAND, z = 4 } = {}) => {
+    const rows = rowsOf([
+      [panel, Object.defineProperty({ id: panel, name: 'stand', kind: STAND.kind, parent: ground, pos: [0, 0, z * 1e6] }, 'linked', { value: linked })],
+      [mic, { id: mic, name: 'mic', kind: 'eden:microphone', parent, pos: [0, 0, 3e6] }],
+    ]);
+    return floorLines(rows, { mine, metres: metresOf(rows), entryOf: (r) => (r?.kind === STAND.kind ? entry : null), nameOf: (k) => rows.get(k)?.name ?? k });
+  };
+  const [line] = at(me);
+  assert.ok(line.startsWith(`you have the floor at the conference question (${panel}, `), line);
+  assert.ok(line.endsWith(`: you hold the microphone (${mic}). To pass it: \`give ${mic} --to <name>\``), line);
+  assert.match(at(ada)[0], /^Ada has the floor at .*, holding the microphone \(.*\)\. You may speak without it; to have it, ask for it$/);
+  assert.ok(at(ground)[0].startsWith('nobody has the floor at '));
+  assert.ok(at(ground)[0].endsWith(`to take the floor: \`act pick_up ${mic}\``));
+  assert.deepEqual(at(me, { linked: {} }), [], 'nothing is linked there: no floor to tell of');
+  assert.match(at(me, { linked: { 'eden:mic': [id(79)] } })[0], /^who has the floor at .* is not known: /, 'a thing the copy does not hold');
+  assert.match(at(id(78))[0], /^who has the floor at .* is not known: /, 'in a hand the copy does not hold');
+  // a creator may link two: the first counts, and the line says there are two
+  const two = { linked: { 'eden:mic': [mic, id(79)] } };
+  for (const holder of [me, ada, ground]) assert.match(at(holder, two)[0], /\. 2 things are linked there for it: the first counts\. /);
+  assert.ok(at(ada, two)[0].startsWith('Ada has the floor'));
+  assert.deepEqual(at(me, { z: 400 }), [], 'too far');
+  assert.deepEqual(at(me, { entry: { ...STAND, roles: { now: { floor: 'mic' } } } }), [], 'a floor that is a link: its own line says it');
 });

@@ -223,9 +223,9 @@ import { OFFER_EVENTS, offerNote } from '../converse/converse.mjs';
 import { blockedNext, crewNeeds, isCrew, crewsIn, loadOf, openCrewOffers, placer, workLines } from '../carry/carry.mjs';
 import { leadNotes, leadsWatched, ledBy } from '../together/lead-wakes.mjs';
 import { gatheringOf, gatheringsOf } from '../together/gathering-wakes.mjs';
-import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, memberNotes, moveNotes, nameIn, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
+import { MEMBER_EVENTS, UNKNOWN_HERE, doingLines, floorNotes, floorsOf, memberNotes, moveNotes, nameIn, passesFloor, shownEvent, slotsCard, turnNotes, turnsHeld } from '../together/members.mjs';
 import { onElsewhere, toldApart } from '../together/gathering.mjs';
-import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
+import { ANYONE, JOIN_NEAR_M, actsText, movesHeld, roleTurnsHeld, turnPeers, worldRunNext, busyIn, crewLoad, floorLines, freeText, holdsPlaceAt, leaveStatus, memberNext, openNear, toJoinLines, wantedNear, worldRunIn, worldRunLine, worldRunOf } from '../together/join.mjs';
 import { BuildWaits, waitLine } from './build-waits.mjs';
 import { assemblyLook, holderLines, placeLine } from '../together/assembly.mjs';
 import { doWords, due, makerOf, onEvent as dueOnEvent, pruneOccurrences, readSchedule, removeEntry, shown as shownEntry } from '../schedule/schedule.mjs';
@@ -246,7 +246,7 @@ import { actsOf, formHelp, formOf, ID, keyAnswered, keyed, KEYED, keyOk, repeats
 import { creatorOp, EDIT_WITHIN, heldStatus, preloadLand, worldNowOrReal, bind as bindCreator } from './ops-creator.mjs';
 import { onPrayerText, prayerOp, bind as bindPrayers } from './ops-prayers.mjs';
 import { historyAnswer, inspect, noneNamed, suggestionFor, thingOf, bind as bindInspect } from './ops-inspect.mjs';
-import { calendar, bind as bindCalendar, startsSeen } from './ops-calendar.mjs';
+import { calendar, bind as bindCalendar, freshWake, heldInvitation, inviteAnswered, invitesSeen, startsSeen } from './ops-calendar.mjs';
 import { converse, followSoul, give, joinActivity, joinsNow, mendCrossings, nearbyGathering, placesNow, rolesNow, bind as bindTogether } from './ops-together.mjs';
 import { followNotes } from '../together/follow.mjs';
 import { carry, bind as bindCarry } from './ops-carry.mjs';
@@ -424,14 +424,15 @@ const counts = { apply: null, sent: 0, answered: 0, connects: 0, resumed: 0, can
 const viewKinds = [];
 let viewGrants = 0;
 const reflexes = new Table(soul); // R9: onEvent(event, now) per named event, from the stream (R9b)
-const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
+const wakes = new Wakes(soul, { nameOf: () => givenName(), thingsOf: (q) => filterNow(q)?.ids ?? null, fresh: freshWake, saved: state.wake, home }); // K29: the home's one turn budget. R13 (a `called` rule reads the name, T6 of #5269): its budget's deliveries are kept on disk, so a restart never resets them
 const wakeState = () => JSON.stringify([wakes.snapshot(), reflexes.rules, reflexes.next]);
 const saveWakes = () => { state.wake = wakes.snapshot(); state.reflex = { rules: reflexes.rules, next: reflexes.next }; wakesWritten = wakeState(); return save(); };
 if (state.reflex) Object.assign(reflexes, state.reflex);
 let wakesWritten = wakeState(); // the wakes and reflexes as last written: an answer that changed neither writes nothing
 const saveWakesIfChanged = () => { if (wakeState() !== wakesWritten) saveWakes(); };
 const requestAuthority = new AsyncLocalStorage();
-const inbox = new KeptInbox({ state, save: saveWakes, wake: inboxIds => {
+const invitesFailed = (e) => log(`invitations: ${String(e?.message ?? e).slice(0, 200)}`);
+const inbox = new KeptInbox({ state, save: saveWakes, taken: (i) => i.kind === 'whisper' && heldInvitation({ from: i.speaker, words: i.words, kept: i }), wake: inboxIds => {
   wakes.merge([{ rule: 'kept-inbox', why: 'Review kept words or inbox coverage', at: Date.now(), count: 1,
     inboxIds, priority: 'people', untrusted: true }]);
 } });
@@ -641,7 +642,11 @@ function listenerOf() {
 }
 const saidToThem = saidTo(); // #8719: each `say --to` waiting to be told whether that Soul heard it
 let overUntil = 0; // #8306: a `wait` gives the world as long as `next` does to let this Soul out (GATHERING_WAKE_MS)
+/** soulsimulation#9141: events told at the next reading that end no `wait` (a turn passed that is not this Soul's to wait for). */
+const quietly = new WeakSet();
 const note = (e) => {
+  // soulsimulation#9141: of one thing's turn only the newest unread note is kept: the ones before it are no longer so
+  if (e.kind === 'turn') { const i = events.findIndex((x) => x.kind === 'turn' && x.thing === e.thing); if (i >= 0) events.splice(i, 1); }
   events.push(e);
   if (e.over) overUntil = Date.now() + GATHERING_WAKE_MS;
   if (events.length > EVENTS_KEPT) events.shift();
@@ -727,6 +732,7 @@ function stopOf(stand) {
   return receiptStand(stand, { body, coursesOf: seatCoursesOf, courseAt: wire.courseAt, now: worldNowOrReal() });
 }
 function receiptAnswered(e) {
+  inviteAnswered(e.sequence, e.answer);
   const r = receipts.get(e.sequence);
   // An accepted act the world gave a deadline (a form's run, a walk): when it ends at the latest, by this machine's clock.
   const at = new Date();
@@ -1074,6 +1080,7 @@ function onText(text, sock) {
     if ('bell' in f.inbox) state.bell = bellOf(f.inbox.bell);
     try {
       if (inbox.receive(f.inbox, ack => sock.send(JSON.stringify(ack)))) for (const w of wakers.splice(0)) w();
+      invitesSeen().catch(invitesFailed);
     } catch { log('inbox durable save or acknowledgment failed; frame remains replayable'); }
     return;
   }
@@ -1626,10 +1633,16 @@ function onItem(bytes) {
   // Its own line comes by its grant's id or its body's: not heard, but kept in memory as said.
   // #8719: that copy says whether the Soul it was said to heard it, which its `say --to` waits for.
   if (mineIn(rowsOf(copy)).includes(from)) { if (saidToThem.any()) saidToThem.copied(intentBehind(entryOf(item)), heardTo(item)); rememberLine(e); return; }
+  // soulsimulation/soulsimulation#9132: a whisper marked as an invitation, or its answer, is read against the calendar first
+  if (e.whisper && heldInvitation(e)) { save(); invitesSeen().catch(invitesFailed); return; }
+  heardLine(e);
+}
+/** Words heard, told to this Soul's reader, rules and memory. */
+function heardLine(e) {
   heardSince.push(e);
   if (heardSince.length > HEARD_KEPT) heardSince.shift();
   note(e);
-  const said = { name: SAID, fields: { 1: e.words }, actor: from, toMe: e.whisper, sequence: e.sequence };
+  const said = { name: SAID, fields: { 1: e.words }, actor: e.from, toMe: e.whisper, sequence: e.sequence };
   scheduleEvent(said); // R15: a schedule entry waiting on it
   fire(said);
   rememberLine(e);
@@ -1851,12 +1864,22 @@ function onEntry(e, raw = null) {
 
 /** souls#6485: a `your turn` note when the copy shows this Soul newly holding a thing's turn (its `roles.now.floor` link),
  *  and (souls#7921) newly holding the turn of a role it holds (the role's `turn` field), with that role's own acts. The
- *  note is a member line with its `try`, so it wakes `next` and `stream` as words said to this Soul do. */
-let myTurns = new Set(), turnsVersion = null, turnsDue = null, peers = new Set();
+ *  note is a member line with its `try`, so it wakes `next` and `stream` as words said to this Soul do. The other members
+ *  are told whose turn it is now and why (soulsimulation#9141, `floorNotes`; which of them it wakes is said there). */
+let myTurns = new Set(), myFloors = new Map(), turnsVersion = null, turnsDue = null, peers = new Set();
 /** souls#7976: the things this Soul holds a role at but not the lead (`leadsWatched`), as `turnsSeen` last read them. */
 let myLeads = new Map();
 /** souls#8006: the others in this Soul's gatherings (`gatheringsOf`), as `turnsSeen` last read them: a line one of them says wakes it. */
 let myGatherings = new Map();
+/** soulsimulation#9141: whether this Soul's newest act at a thing is what passed its turn: its form does (`passesFloor`), the
+ *  world did not refuse it, and it was counted for no pass before (one act passes a turn once). */
+const passedBy = new Map();
+function passedIt(id, entry) {
+  const o = ownActs.get(id), r = o && ownAct(id, Date.now()) ? receipts.get(o.seq) : null;
+  if (!r || passedBy.get(id) === o.seq || r.answers.some((a) => a.answer === 'refused') || !r.verbs.some((v) => passesFloor(entry, String(v).split(':').at(-1)))) return false;
+  passedBy.set(id, o.seq);
+  return true;
+}
 function turnsSeen() {
   turnsVersion = copyAt();
   const rows = rowsOf(copy), kinds = heldKinds(), mine = mineIn(rows), entryOf = (r) => kinds[r.entry ?? r.kind] ?? null;
@@ -1867,6 +1890,9 @@ function turnsSeen() {
   const now = new Set([...turnsHeld(rows, { mine, entryOf }), ...roles.keys()]);
   const info = new Map([...roles].map(([id, t]) => [id, { role: t.role, ...(actsText(t.acts, id) ? { yours: actsText(t.acts, id) } : {}) }]));
   for (const n of turnNotes(rows, myTurns, now, info)) note(n);
+  const floors = floorsOf(rows, { mine, entryOf });
+  for (const { note: n, wakes: ends } of floorNotes(rows, myFloors, floors, mine, (id) => passedIt(id, entryOf(rows.get(id))))) { if (!ends) quietly.add(n); note(n); }
+  myFloors = floors;
   peers = turnPeers(rows, { mine, entryOf });
   myTurns = now;
   // #8373: a move of its own opened where this Soul holds a role: the other place taken, the state its move needs come,
@@ -2238,6 +2264,13 @@ function toJoinOf(rows, metres) {
   return [...lines, ...onElsewhere(rows, { mine, metres: from, entryOf, on: calendarOnAt(rows, kinds) })];
 }
 
+/** soulsimulation#8648: `look`'s `floor`: who holds the thing a floor near goes with, also while this Soul is in an activity. */
+function floorsNear(rows, metres) {
+  if (!metres) return [];
+  const kinds = heldKinds(), mine = mineIn(rows);
+  return floorLines(rows, { mine, metres: (id) => (rows.get(id) ? metres(rows.get(id)) : undefined), entryOf: (r) => kinds[r.entry ?? r.kind] ?? null, nameOf: (id) => nameIn(rows, id, mine) });
+}
+
 /** souls#7944: the places the calendar items on now name, by id. */
 function calendarOnAt(rows, kinds) {
   const clock = clockOf(copy), cal = calendarOf(copy), nowMs = Date.now();
@@ -2513,7 +2546,7 @@ const OPS = new Set([
 const REPLY_MOST = 1000; // characters an owner's reply carries (C15; today's client clips at the same)
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const MAILBOX_FIRST_MS = 1500; // gatewayd reads the open messages every second (mailbox.rs POLL)
-const nothingYet = () => !events.some((e) => e.kind !== 'synced' && !(e.over && Date.now() < overUntil));
+const nothingYet = () => !events.some((e) => e.kind !== 'synced' && !quietly.has(e) && !(e.over && Date.now() < overUntil));
 
 // C4 (#3368): say, whisper and lie are form verbs (T10 rule 4: any namespace but the engine's `souls:`), named in
 // the world's key when it is a plain name of at most NS_MOST bytes, else `world`: a verb is one text, at most 64 bytes
@@ -2771,7 +2804,7 @@ async function answer(req, conn = null) {
     const lookMost = BRIEF_MOST - CLOCK_BYTES - (req.away ? 0 : Buffer.byteLength(JSON.stringify(lookExtra)) - 2) - (lookRecovered.recovered ? Buffer.byteLength(JSON.stringify(lookRecovered)) - 1 : 0) - BEHIND_BYTES;
     return closing({ ok: true, ...lookRecovered, ...lookExtra }, (rows, changes) => {
       const heard = named(rows, heardSince.splice(0)), mn = meNow(rows);
-      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), events: eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
+      const b = brief(rows, { me: ME, places: placesIn(rows, heldKinds()), changes, heard, doing: doingOf(rows), ...mn, souls: soulsAround(rows, mn.metres), work: groupWork(rows, mn.metres), toJoin: toJoinOf(rows, mn.metres), floor: floorsNear(rows, mn.metres), events: eventsNear(rows, mn.metres), ended: endedNear(rows), ageMs: performance.now() - (confirmedAt ?? heldSince), most: lookMost });
       delete b.changed; // the answer's own closes it
       boxedIn(b, rows);
       // Plainly, while this Soul has no body here: what it sees is the world without it, and what happens next.
@@ -2822,7 +2855,7 @@ async function answer(req, conn = null) {
       if (handed.length) saveWakes();
       const got = events.splice(0);
       for (const e of got) if (e.kind === 'mail') handedMail.add(e.id);
-      const timedOut = handed.length === 0 && !got.some((e) => e.kind !== 'synced');
+      const timedOut = handed.length === 0 && !got.some((e) => e.kind !== 'synced' && !quietly.has(e));
       heardSince.length = 0; // shown here, so not again in the next brief
       const said = got.some((e) => e.kind === 'heard' || e.kind === 'prayer-answered') ? { note: QUOTED_NOTE } : {};
       return closing({ ok: true, events: got, ...said, ...(handed.length ? { wakes: handed, inbox: inbox.view() } : {}), ...(timedOut ? { timedOut: true } : {}) },
@@ -2875,7 +2908,7 @@ async function answer(req, conn = null) {
         const served = servedNow();
         // K25: the messages the queue gives a new stream: not those taken, nor those `next` handed and not yet taken.
         if (kinds.has('mail')) lines.push(...streamClaims([...mail.values()].map((m) => mailLine({ ...m, ...meantFor(m) }, { serving: served.has(m.id), replay: true })), true));
-        if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
+        if (kinds.has('wake') && awayControl.ownerCanRead()) { wakes.expire(Date.now()); wakes.freshen(); lines.push(...wakes.held.flatMap((g) => g.wakes).map((w) => wakeLine(w, { replay: true }))); }
       } else if (!replay) lines = streamClaims(gatheredHeld(streamLines(since, kinds, req.turns === true)), false);
       lines.push(...calls());
       const gone = () => conn?.destroyed === true;
@@ -3737,6 +3770,7 @@ function beat() {
   stateWakes();
   if (signedIn && !syncing && copyVersion !== null && copyAt() !== turnsVersion) turnsSeen();
   // #8450: an event this Soul said it will come to, or stands at, begun: its join
+  if (signedIn && !syncing && copyVersion !== null) invitesSeen().catch(invitesFailed);
   if (signedIn && !syncing && copyVersion !== null) { try { startsSeen(); } catch (e) { log(`calendar starts: ${String(e?.message ?? e).slice(0, 200)}`); } }
 }
 
@@ -3998,7 +4032,8 @@ bindCreator({ ageAfter, answer, closing, copy, creatorTrace, editsWaiting, home,
 bindPrayers({ closes, log, mail, note, save, state, daemon });
 bindInspect({ readAge, closing, copy, heldKinds, heldState, home, logged, ME, mineIn, namedRows, NS, seat, soul,
   unreachedNow, verdicts, daemon });
-bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, receipts, refresh, save, sleep, state });
+bindCalendar({ answer, calendarNow, closing, copy, copyAt, home, ME, note, NS, receipts, refresh, save, saveWakes, sendIntent, shownVersion: () => shownVersion ?? state.cursor, sleep, state,
+  unattended: () => Boolean(requestAuthority.getStore()) || !awayControl.ownerCanRead(), unmarked: (e) => (e.kept ? inbox.keep(e.kept) : heardLine(e)), wakers, wakes });
 bindTogether({ ageAfter, ageNow, appliesNow, closing, copy, groundIn, heldKinds, home, logged, loggedAt, ME, mineIn, note, NS, seat, state,
   daemon });
 bindCarry({ ageAfter, closing, copy, groundIn, heldKinds, home, logged, ME, mineIn, NS, save, seat, seeGoals,

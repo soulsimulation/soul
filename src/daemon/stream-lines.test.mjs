@@ -157,6 +157,9 @@ test('souls#7921: a turn that came to this Soul is a member line with its comman
   assert.equal(needsTurn(l), true);
   assert.ok(STREAM_ALL.includes(l.kind), 'a default stream (every kind, the lines that need a turn) prints it');
   // a card table's turn (a link passed round, souls#6485) has no acts named: look first
+  // soulsimulation#9141: another member's turn is news: no `try`, so it wakes nobody's `next` and no default stream
+  assert.deepEqual(lineOf({ kind: 'turn', what: 'turn-passed', thing, had: 'Bo', has: 'Cy', why: 'left', note: "turn: Bo left; Cy's turn" }),
+    { kind: 'member', what: 'turn-passed', activity: thing, had: 'Bo', has: 'Cy', why: 'left', note: "turn: Bo left; Cy's turn", untrusted: true });
   assert.match(lineOf({ kind: 'turn', what: 'your-turn', thing, note: 'your turn' }).try, /^your turn: `look`, then send your move at /);
   const q = new NextQueue();
   assert.equal(q.add(l, 0), true);
