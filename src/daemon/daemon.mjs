@@ -199,7 +199,7 @@ import { pageNamesOf, withPageNames } from '../find/page-names.mjs';
 import { placeCheck } from '../view/in-place.mjs';
 import { CURRENT_MS, SEEN_HELD, candidateOf, canOf, isCurrent, judge, notLookedUp, sift } from '../check/check.mjs';
 import { stoppedWords } from '../check/words.mjs';
-import { deckRead } from '../check/deck.mjs';
+import { deckForm, deckRead } from '../check/deck.mjs';
 import { aboardOf, aboardWords, awayNext, courseRowOf, nextReturn } from '../check/aboard.mjs';
 import { wireArgs } from '../check/other-slot.mjs';
 import { ORDER_ENDED, STUCK, stuckOf, whyOf } from './stuck.mjs';
@@ -3076,6 +3076,7 @@ async function answer(req, conn = null) {
       // soulsimulation#9218: a deck of slides is read before it is sent: its slides counted, a wrong one refused here.
       for (const c of candidates.filter((x) => x.form && x.args)) {
         const row = rowsOf(copy).get(c.this), entry = row && heldKinds()[row.entry ?? row.kind];
+        if (!deckForm(entry, c.form)) continue;
         const deck = deckRead(entry, c.form, c.args, slidesServed(home, seat.world));
         if (deck?.refused) return closing({ ok: false, sent: false, ...deck.refused }, null, { now: true });
         if (deck) c.args = deck.args;
