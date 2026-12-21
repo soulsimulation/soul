@@ -163,7 +163,12 @@ function holdMove(home, soul) {
   if (alive(read(rt.lock).pid)) throw new Refused('daemon-not-stopped', 'a daemon started before the move');
   // Never unlink a stale observation: a daemon may have acquired that path since we read it.
   try { writeFileSync(rt.lock, JSON.stringify({ pid: process.pid, soul }), { flag: 'wx', mode: 0o600 }); }
-  catch { throw new Refused('home-busy', 'the Soul is already being started or moved'); }
+  catch {
+    // A lock whose process ended (it crashed, or the computer stopped) is no start and no move: said with its repair.
+    let pid; try { ({ pid } = read(rt.lock)); } catch { /* being written: a start */ }
+    if (Number.isSafeInteger(pid) && !alive(pid)) throw new Refused('home-busy', 'the Soul\'s client ended and left its lock: run doctor --fix, then this command again');
+    throw new Refused('home-busy', 'the Soul is already being started or moved');
+  }
   return () => { if (read(rt.lock).pid === process.pid) rmSync(rt.lock, { force: true }); };
 }
 
