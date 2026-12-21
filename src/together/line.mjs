@@ -3,8 +3,10 @@
 // at the head, the role's link and how many it takes. The line is the world's: in order of arrival, public, and left
 // by `stop`, by walking off or by any act of this Soul's own that takes its legs. The world tells each one in it its
 // place, offers the role to the head when it has room (for 20 s of world time) and refuses it to anyone else meanwhile;
-// the head's own join takes it. Here: the intent, and what this Soul's stream says of its own line. No kind is named:
-// the role, its join and its count come from the thing's entry (`rolesOf`).
+// the head's own join takes it. A turn of an agent takes longer than those 20 s, and the Soul said yes when it asked to
+// wait: so this client sends that join itself when the place is offered, once, and wakes the Soul with what came of it
+// (`holdsBack` says when it does not). Here: the intent, and what this Soul's stream says of its own line. No kind is
+// named: the role, its join and its count come from the thing's entry (`rolesOf`).
 
 export const QUEUE = 'souls:queue';
 export const ORDER = 'souls:order';
@@ -21,6 +23,18 @@ export const LINE_FLAG = '--wait-in-line';
 export const LASTS_US = 3_540_000_000;
 /** How long the world offers the head its place, s. */
 export const OFFER_S = 20;
+/** What a world from before lines for a role answers the order (it takes a slot's sit or lie only). */
+export const NO_LINE = 'order-queue-act';
+
+/**
+ * Why this client does not send the role's join itself when the place is offered, or null when it does: the role is
+ * not known here (`no-role`: the order was not sent by `join --wait-in-line`), another act or order of this Soul's own
+ * is under way (`busy`: `others`, the sequences going apart from the line's), or it has been told to stop (`stopped`).
+ * Then the offer is said to the Soul as a line, with the join to send.
+ */
+export function holdsBack({ role, others = [], stopped = false }) {
+  return !role ? 'no-role' : stopped ? 'stopped' : others.length ? 'busy' : null;
+}
 
 const local = (k) => String(k).replace(/^[^:]*:/, '');
 
@@ -63,7 +77,7 @@ export function lineNotes(node, events, mine, state) {
     } else if (ev.name === ORDER_ENDED) {
       const why = ev.fields?.[2] ?? null;
       state.orders.delete(order); state.places.delete(thing);
-      if (why !== DONE) out.push({ what: 'ended', thing, why, ...(role ? { role } : {}) });
+      out.push(why === DONE ? { what: 'done', thing } : { what: 'ended', thing, why, ...(role ? { role } : {}) });
       state.roles.delete(thing);
     }
   }
@@ -78,9 +92,16 @@ export function lineLine(e) {
   if (e.what === 'place') return { kind: 'member', what: 'in-line', ...at, place: e.place, note: `you are ${nth(e.place)} in line` };
   if (e.what === 'offered') {
     const take = e.role ? `join ${e.thing} ${e.role}` : `act ${e.act}:${e.thing}`;
-    return { kind: 'member', what: 'place-free', ...at, note: 'the place you waited in line for is free, and yours to take',
+    const held = e.held === 'busy' ? ' (your client did not take it for you: another act of yours is under way)' : e.held === 'stopped' ? ' (your client did not take it for you: it was told to stop)' : '';
+    return { kind: 'member', what: 'place-free', ...at, note: `the place you waited in line for is free, and yours to take${held}`,
       try: `it is kept for you for ${OFFER_S} s: \`${take}\` now` };
   }
+  // the client sent the role's join itself when the place was offered: what came of it
+  if (e.what === 'taken') return { kind: 'member', what: 'place-taken', ...at, note: 'you have the place you waited in line for: your client took it for you',
+    try: `you are in: \`look ${e.thing}\` for your moves` };
+  if (e.what === 'not-taken') return { kind: 'member', what: 'place-not-taken', ...at, ...(e.code ? { code: e.code } : {}),
+    note: `the place you waited in line for came free and your client sent your join; it was refused${e.detail ? `: ${String(e.detail).slice(0, 300)}` : ''}`,
+    try: `${e.next ? `${String(e.next).slice(0, 200)}; ` : ''}you are out of the line: to wait again, from the back: \`${again}\`` };
   if (e.what !== 'ended') return null;
   const why = String(e.why ?? '');
   return { kind: 'member', what: 'line-left', ...at, why,

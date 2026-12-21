@@ -2085,7 +2085,18 @@ test('soulsimulation#9143: a full join names --wait-in-line as its next step; wi
   assert.deepEqual(d.asked, [{ op: 'join', step: 'plan', activity: table, wait: true }, { op: 'join', step: 'line', activity: table, role: 'member' }]);
   assert.deepEqual({ ok: a.ok, joined: a.joined, waiting: a.waiting, role: a.role, in_line: a.in_line, sequence: a.sequence }, { ok: true, joined: false, waiting: table, role: 'member', in_line: 2, sequence: 7 });
   assert.match(a.note, new RegExp(`^you are 2nd in line for the member place at the round table \\(${table}\\)`));
-  assert.ok(a.next.includes(`\`join ${table} member\``) && a.next.includes('`stop 7`'), a.next);
+  assert.equal(a.next, 'end the turn: when the place comes free your client takes it for you and wakes you with what came of it. To leave the line: `stop 7`');
+  // A world from before lines for a role (it refused the order once): the refusal does not advise the flag there, and
+  // the flag is answered at once, with no order sent.
+  for (const place of [undefined, 'member']) {
+    const q = { activity: table, ...(place ? { place } : {}), noLine: true };
+    const old = joinPlan(full, q, ctx(full));
+    assert.equal(old.code, place ? 'role-taken' : 'seats-full');
+    assert.ok(!old.detail.includes(LINE_FLAG), old.detail);
+    const asked = joinPlan(full, { ...q, wait: true }, ctx(full));
+    assert.equal(asked.code, 'no-line-here');
+    assert.ok(!asked.detail.includes(LINE_FLAG) && asked.detail.includes(`\`join ${table}${place ? ' member' : ''}\``), asked.detail);
+  }
   // The world refuses the order (others wait there for another role): said as refused, never as waiting.
   const r = recorder((q) => (q.step === 'plan' ? { ok: true, ...joinPlan(full, q, ctx(full)) } : { ok: false, code: 'order-line-role', detail: 'others wait at this thing for another role' }));
   const refused = await joinSteps(r.ask, { activity: table, wait: true }, r.end);

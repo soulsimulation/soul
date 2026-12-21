@@ -22,7 +22,7 @@ import { roomOnFloor } from '../brief/brief.mjs';
 import { crewNeeds, isCrew, loadOf, slotPoint } from '../carry/carry.mjs';
 import { assemblyLines, assemblyLook } from './assembly.mjs';
 import { activityWord, nameIn } from './members.mjs';
-import { LINE_FLAG, OFFER_S, nth } from './line.mjs';
+import { LINE_FLAG, nth } from './line.mjs';
 import { stateDefsOf, stateOf, stateWordsOf } from '../find/state.mjs';
 import { mustWords, offersOf, useCommand } from '../check/offers.mjs';
 import { standThere } from '../cli/act-wait.mjs';
@@ -1035,8 +1035,10 @@ export function rolePlan(rows, req, { mine, me, at, entryOf, slotOf, nameOf = (k
   // soulsimulation/soulsimulation#9143: a full role whose place is the thing's own has a line (`./line.mjs`): with
   // `--wait-in-line` the plan is to stand in it (`line`); without, the refusal names the flag as its next step. A role
   // seated on another thing (a listener's bench) has none.
-  const lines = (x) => Boolean(x) && !x.seat, lined = (x) => ({ thing: id, word, role: x.role, place: x.role, line: { enter: x.enter, role: x.role, most: x.most ?? 1 } });
+  const lines = (x) => Boolean(x) && !x.seat && !req.noLine, lined = (x) => ({ thing: id, word, role: x.role, place: x.role, line: { enter: x.enter, role: x.role, most: x.most ?? 1 } });
   const first = !r ? open.find(lines) : null;
+  // a world from before lines for a role (it refused the order once, `NO_LINE`): the flag is never advised there
+  if (req.wait && req.noLine && (!r || r.free === 0)) return no('no-line-here', `this world keeps no line for a place: ${!r ? 'a place frees when its holder leaves' : `${r.role} frees when its holder leaves`}: \`wait\`, then \`join ${id}${r ? ` ${r.role}` : ''}\``);
   if (!r && req.wait && first) return lined(first);
   if (r && r.free === 0 && req.wait && lines(r)) return lined(r);
   if (!r) return no('seats-full', `the ${open.map((x) => x.role).join(' and ') || 'open'} places at the ${word} (${id}) are full${holders.length ? `, held by ${andList(holders)}` : ''}; ${closed ? `a plain join never takes the ${closed} place; ` : ''}${other(null)}${first ? `; or wait in line for a ${first.role} place: \`join ${id} ${LINE_FLAG}\`` : ''}`);
@@ -1566,7 +1568,7 @@ export async function joinSteps(ask, req, end, { sleep = (t) => new Promise((ok)
     if (j?.ok !== true) return { ...j, ok: false, joined: false, note: `not in line: ${as} is as it was` };
     return { ok: true, joined: false, waiting: plan.thing, word: plan.word, role: plan.line.role, ...(j.place ? { in_line: j.place } : {}), sequence: j.sequence,
       note: `${j.place ? `you are ${nth(j.place)} in line for ${as}` : `you are in line for ${as}`}: the line is in order of arrival and anyone may see it`,
-      next: `end the turn: your client wakes you when the place is yours; it is then kept for you for ${OFFER_S} s: \`join ${plan.thing} ${plan.line.role}\`. To leave the line: \`stop ${j.sequence}\`` };
+      next: `end the turn: when the place comes free your client takes it for you and wakes you with what came of it. To leave the line: \`stop ${j.sequence}\`` };
   }
   if (plan?.ok === true && plan.form) return roleSteps(ask, req, end, plan, { sleep }); // #5673: a thing with roles
   // souls#6498: an activity the world runs: one `activity:join`, waited for to its end; no walk before it and no start
