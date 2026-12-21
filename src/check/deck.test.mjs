@@ -9,7 +9,7 @@ import test from 'node:test';
 import { refreshEntries, slidesServed } from '../pair/pair.mjs';
 import { deckForm, deckRead, slidesIn, SLIDES_FORMAT } from './deck.mjs';
 
-const served = { format: SLIDES_FORMAT, deck: { slides_part_at: '---', lines_part_at: '|', slides: 10, bytes: 2000 },
+const served = { format: SLIDES_FORMAT, deck: { slides_part_at: '---', lines_part_at: '|', picture_line: 'picture:', slides: 10, bytes: 2000 },
   pictures: [{ id: 'picture:colour_study', title: 'A colour study' }, { id: 'picture:soul_mark', title: 'The Souls mark' }] };
 // A kind of no lecture hall: the names are its own, only the shape of its entry says where a deck goes.
 const set = (field, to) => ({ change: 'set', field, to });
@@ -45,6 +45,8 @@ test('soulsimulation#9218: a wrong count and an unknown picture are stopped, in 
   const [unknown, names] = refused('A | --- | B | picture: sunrise');
   assert.equal(unknown, 'deck.picture-unknown');
   assert.match(names, /slide 2 names the picture sunrise, .*There are: colour_study, soul_mark/);
+  assert.equal(refused('A | Picture:sunrise')[0], 'deck.picture-unknown');
+  assert.equal(read('A | picture: of the sea').args.many, 1, 'words after the sign are a line of words, as the page draws them');
   assert.equal(refused('A | picture: https://example.com/a.png')[0], 'deck.picture-unknown', 'an address is no picture');
   assert.equal(refused('A | picture: soul_mark | picture: colour_study')[0], 'deck.picture-twice');
   assert.equal(refused(' | --- | ')[0], 'deck.empty');

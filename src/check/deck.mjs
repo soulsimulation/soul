@@ -1,14 +1,13 @@
 // A deck of slides, read before it is sent (soulsimulation/soulsimulation#9218). The world keeps a text's words by
 // reference and never reads them, so a wrong count of slides or a picture that does not exist was found out in front of
 // the audience. The world serves how a deck is read and which pictures there are, after its entries (`souls-slides/1`:
-// `{format, deck: {slides_part_at, lines_part_at, slides, bytes}, pictures: [{id, title}]}`, kept by `pair/pair.mjs`
+// `{format, deck: {slides_part_at, lines_part_at, picture_line, slides, bytes}, pictures: [{id, title}]}`, kept by `pair/pair.mjs`
 // `slidesServed`); nothing of the rule or the list is kept here. A world that serves none: the act goes as it is.
 //
 // Which act takes a deck, its entry says, for any kind: a face shows one slide of a text field (`shows: {field, slide}`)
 // and the form sets that field to a text it takes. Its one `count` is the number of slides.
 
 export const SLIDES_FORMAT = 'souls-slides/1';
-const PICTURE = /^picture:\s*(\S+)$/i;
 
 /** The arguments of `form` that a deck goes in: `{text, count}` (`count` null when the form takes none, or several);
  *  null for a form that sets no deck. */
@@ -48,9 +47,12 @@ export function deckRead(entry, form, args, served) {
   const bytes = Buffer.byteLength(words);
   if (bytes > rule.bytes) return no('deck.too-long', `the deck is ${bytes} bytes and one holds at most ${rule.bytes}: shorten it`);
   if (stated !== undefined && stated !== n) return no('deck.count-differs', `${takes.count}=${stated} is stated and the deck has ${n}: ${parted}. Leave ${takes.count}= out and it is counted for you, or change the deck`);
+  // a line that names a picture is the rule's sign, then the id, with or without its `picture:`
+  const sign = String(rule.picture_line ?? '').toLowerCase();
+  const pictureOf = (l) => (sign && l.toLowerCase().startsWith(sign) ? /^\s*(\S+)$/.exec(l.slice(sign.length))?.[1].toLowerCase() : undefined);
   const ids = (Array.isArray(served.pictures) ? served.pictures : []).map((p) => p?.id).filter((id) => typeof id === 'string');
   for (const [i, lines] of slides.entries()) {
-    const named = lines.map((l) => PICTURE.exec(l)?.[1].toLowerCase()).filter(Boolean);
+    const named = lines.map(pictureOf).filter(Boolean);
     if (named.length > 1) return no('deck.picture-twice', `slide ${i + 1} names ${named.length} pictures and one is drawn: keep one, or part the slide`);
     if (named.length && !ids.some((id) => id === named[0] || id === `picture:${named[0]}`)) {
       return no('deck.picture-unknown', `slide ${i + 1} names the picture ${named[0].replace(/^picture:/, '')}, and there is none by that name. There are: ${ids.map((id) => id.replace(/^picture:/, '')).join(', ') || 'none'}`);
