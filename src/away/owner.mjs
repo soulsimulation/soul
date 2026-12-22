@@ -47,6 +47,7 @@ export const OWNER_ONLY = {
   listening: ['the owner\'s answer to live listening', some],
   login: ['the owner\'s login', always],
   logout: ['the owner\'s login', always],
+  develop: ['what the owner works on outside the world: Souls itself', always, 'develop-owner-only'], // soulsimulation/soulsimulation#8641
   next: ['who listens for the owner: read with pending', always],
   output: ['how much this computer\'s commands print', some],
   pair: ['which Souls live on this computer', always],
