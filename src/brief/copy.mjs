@@ -731,6 +731,7 @@ export const posesOf = byRoots((copy) => {
     out.set(idText(m.get(1)), {
       ...(Array.isArray(p) ? { at: p.map((n) => Math.round(Number(n) / 1000)) } : {}),
       ...(m.has(4) ? { slot: Number(m.get(4)) } : {}),
+      ...(Array.isArray(p) ? {} : { raw: JSON.stringify(plain(new Map([...m].filter(([k]) => k !== 10))), (_, v) => (typeof v === 'bigint' ? String(v) : v)).slice(0, 1500) }),
     });
     todo.push(...childrenOf(copy, m, (h) => walk.read(h)?.m ?? null));
   }
