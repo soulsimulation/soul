@@ -192,11 +192,11 @@ test('a cup moved past its table\'s edge is said to be in the air; the command, 
   }
 });
 
-/** Every one of the things `ids` stands on the ground under it, to the millimetre. */
-async function onTheGround(ids, what) {
+/** Every one of the things `ids` stands on the ground under it, to the millimetre; `over`: its own origin so far over it, m. */
+async function onTheGround(ids, what, over = 0) {
   for (const id of ids) {
     const at = await waitFor(() => { const a = god('describe', id).at; return Array.isArray(a) ? a : null; }, 10_000);
-    assert.ok(Math.abs(at[1] - groundAt(at[0], at[2])) <= 0.0015, `${what}: ${id} at ${at}, the ground there at ${groundAt(at[0], at[2])}`);
+    assert.ok(Math.abs(at[1] - over - groundAt(at[0], at[2])) <= 0.0015, `${what}: ${id} at ${at}, the ground there at ${groundAt(at[0], at[2])}`);
   }
 }
 const turnOf = async (id) => (await request(socket, { op: 'space' })).nodes.find((n) => n.id === id).rot.map(Number);
@@ -264,6 +264,10 @@ test('a rack bay is refused on the slope, with the nearest flat ground; it goes 
   for (const at of [no.nearest.at.join(','), '70,-60']) {
     const a = quiet(god('scene', 'place', 'rack-bay', '--at', at));
     assert.equal(a.placed, 14);
-    await onTheGround(Object.values(a.things), `rack-bay at ${at}`);
+    // The world lays a loose frame on its side: its origin, in the middle of its 76 mm column, is half of that up
+    const frames = [a.things.frame_1, a.things.frame_2], others = Object.values(a.things).filter((id) => !frames.includes(id));
+    assert.equal(others.length, 12);
+    await onTheGround(others, `rack-bay at ${at}`);
+    await onTheGround(frames, `rack-bay's frames at ${at}`, 0.038);
   }
 });
