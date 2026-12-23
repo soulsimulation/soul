@@ -4,11 +4,9 @@ When: builds in steps, helpers, held edits, owner's messages, prayers.
 - `build start <name> --steps a,b,c [--brief '<words>']`: a build session on its first step; until `build done`, each
   edit carries its name and step. One at a time. `build step <step>`: the next; `build show [<name>]`: each step done,
   open or waiting, edits sent and refused; `build done [<name>]` closes it.
-- Without a session: `<edit verb> ... --build <name> --step <name>`. `undo --build <name>` undoes the whole build,
-  step by step, while its steps are your newest edits. It stops, the earlier edits staying, at one the world cannot
-  undo: a thing's first name or a world's first kind words (`undo.no-inverse`), or a claim, plan, zone or kind words
-  once the light, date or weather has changed since (`undo.conflict`); `build rewind <build> --to <step> [--dry]`
-  undoes its edits after that step, newest first (`--dry`: list).
+- Without a session: `<edit verb> ... --build <name> --step <name>`. `undo --build <name>` undoes the whole build, step
+  by step, while its steps are your newest edits; `build rewind <build> --to <step> [--dry]` undoes its edits after
+  that step, newest first (`--dry`: list).
 - `build claim <part> --area x0,z0,x1,z1 --helper [--ttl <minutes>]`: a claim, and a helper seat in your
   home named `--creator c_<id>`: edits inside only until it lapses (120 min); guards mistakes only.
 - How parts rest: a part that stands only seated or held (a rack frame), placed loose, lies flat, front up, its top
