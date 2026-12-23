@@ -1,8 +1,9 @@
 // W15: computer account connections. Tokens and pending poll credentials never leave credentials.json.
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { request } from '../daemon/client.mjs';
+import { putPrivate } from '../home/held.mjs';
 import { CREDENTIALS, Refused, firstStaysDefault, runtimeOf, seatIsPrivate } from '../home/home.mjs';
 import { pairAddress, worldNameOf } from '../pair/address.mjs';
 import { localId } from '../pair/pair.mjs';
@@ -25,9 +26,7 @@ function read(home, name) {
 }
 function put(home, name, value) {
   mkdirSync(home, { recursive: true, mode: 0o700 });
-  const file = join(home, name), temp = `${file}.${process.pid}.tmp`;
-  writeFileSync(temp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
-  chmodSync(temp, 0o600); renameSync(temp, file);
+  putPrivate(join(home, name), value);
 }
 const option = (args, flag) => { const k = args.indexOf(flag); return k < 0 ? undefined : args[k + 1]; };
 const has = (args, flag) => args.includes(flag);

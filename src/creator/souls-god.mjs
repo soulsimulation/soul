@@ -290,7 +290,7 @@
 
 import { isMain } from '../../tools/lib/is-main.mjs';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve as absolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -299,6 +299,7 @@ import { unattended } from '../away/owner.mjs';
 import { CREDENTIALS, findHome, makeHome, readSeat, runtimeOf, soulsWithTokens, worldsOf } from '../home/home.mjs';
 import { withHomeLock } from '../home/lock.mjs';
 import { mustKeep } from '../home/keeps.mjs';
+import { putPrivate } from '../home/held.mjs';
 import { answer as libraryAnswer, libraryOf, undrawnNote } from './catalog.mjs';
 import { CREATOR_WORDS, godWaiting, PAIR_WITHIN_S, pairAsk, startWait } from '../pair/here.mjs';
 import { godPairWait } from './pair-wait.mjs';
@@ -1757,14 +1758,6 @@ function credentialsOf(home) {
     if (e.code === 'ENOENT') return {};
     throw Object.assign(new Error(`${CREDENTIALS} cannot be read`), { code: 'home-unreadable' });
   }
-}
-
-/** Written whole, mode 600, and renamed over the old one, as the pairing writes credentials.json. */
-function putPrivate(file, value) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
-  chmodSync(tmp, 0o600);
-  renameSync(tmp, file);
 }
 
 /** The home's seats and helpers changed together, under the home's lock (`home/lock.mjs`). */
