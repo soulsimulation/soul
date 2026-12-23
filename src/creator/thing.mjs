@@ -8,7 +8,7 @@ import { byPiece } from './revisions.mjs';
 /** The kind's entry the home keeps, by its plain name (`ns:name`), or null. */
 const entryOf = (entries, kind) => entries[String(kind).split('@')[0]] ?? null;
 
-/** `{ ok, id, kind, card, in: [...frames to the root], at, yaw?, slot?, fields, slots?, holds, marks?, text? }`. */
+/** `{ ok, id, kind, card, in: [...frames to the root], at, moving?, yaw?, slot?, fields, slots?, holds, marks?, text? }`. */
 export function describeThing(id, d, fields, entries = {}) {
   const nodes = new Map(d.nodes.map((n) => [String(n.id), n]));
   const n = nodes.get(String(id));
@@ -30,7 +30,7 @@ export function describeThing(id, d, fields, entries = {}) {
     ok: true, id: n.id, kind: n.kind, ...(n.revision ? { revision: n.revision } : {}),
     ...(n.newer ? { newer: n.newer, say: `a newer revision of this kind is pinned: ${n.newer}, which the plain name now places; this thing keeps its own` } : {}),
     ...(entry?.text?.card ? { card: entry.text.card } : {}),
-    in: frames, ...(n.at ? { at: n.at } : {}), ...(n.yaw !== undefined ? { yaw: n.yaw } : {}), ...(n.slot !== undefined ? { slot: n.slot } : {}),
+    in: frames, ...(n.at ? { at: n.at } : {}), ...(n.moving ? { moving: true } : {}), ...(n.yaw !== undefined ? { yaw: n.yaw } : {}), ...(n.slot !== undefined ? { slot: n.slot } : {}),
     fields: named, ...(slots ? { slots } : {}),
     holds: inside.map((c) => ({ id: c.id, kind: c.kind, ...(c.slot !== undefined ? { slot: c.slot } : {}) })),
     ...(n.marks ? { marks: n.marks } : {}), ...(n.text ? { text: n.text } : {}), ...(n.hours ? { hours: n.hours } : {}),

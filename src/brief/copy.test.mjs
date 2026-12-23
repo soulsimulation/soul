@@ -277,6 +277,20 @@ test('souls#6675: a node\'s children are read through its chunks, which are neve
   assert.deepEqual(childrenOf(copy, decode(held.get(place))), things);
 });
 
+// soulsimulation/soulsimulation#9775: a walking body's record holds its motion (8) in place of a pose (7), and `describe`
+// gave it no place, so a creator could put nothing beside it.
+test('a body on the move is given where it last was, and that it moves; one that stands has its place alone', () => {
+  const held = new Map(), put = (m) => { const raw = encode(m), h = hashOf(raw); held.set(h, raw); return h; };
+  const pose = new Map([[2, [2_000_000, 0, -1_500_000]]]), body = (n, where) => put(new Map([[1, [scope, n]], [2, 'souls:body'], [3, [scope, 1]], where, [10, []]]));
+  const kids = [body(2, [7, pose]), body(3, [8, new Map([[2, 5], [5, pose], [6, [0, 0, -1_400_000]]])]), body(4, [8, new Map([[2, 5]])])];
+  const place = put(new Map([[1, [scope, 1]], [2, 'eden:place'], [5, new Map([[1, 1]])], [10, kids.map((h) => Buffer.from(h, 'hex'))]]));
+  const copy = { roots: () => JSON.stringify({ 0: place }), record: (h) => held.get(h) }, poses = posesOf(copy), rows = rowsOf(copy);
+  assert.deepEqual(poses.get('73636f7065-2'), { at: [2000, 0, -1500] });
+  assert.deepEqual(poses.get('73636f7065-3'), { at: [2000, 0, -1500], moving: true });
+  assert.deepEqual(poses.get('73636f7065-4'), {});
+  assert.deepEqual(rows.get('73636f7065-3').pos, rows.get('73636f7065-2').pos, 'the rows read the same place');
+});
+
 // souls#6689: where a chunk ends is chosen by its children's ids, so chunks are uneven (8 to 256 hashes, the last
 // shorter) and a level above can be uneven too. The client reads them as it reads chunks of 64: any run, any depth.
 test('souls#6689: uneven chunks, at one and two levels, read as the same children', () => {
