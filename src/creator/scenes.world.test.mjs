@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PKG, request } from '../daemon/client.mjs';
 import { runtimeOf } from '../home/home.mjs';
 import { stopThenRemove } from '../../kit/share/v2/tools/teardown/stop.mjs';
+import { arrivesOf, firstBuildOf } from './first-build.mjs';
 import { expandScene, loadScene } from './scenes.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -116,6 +117,51 @@ const things = () => new Map(cli(GOD, godHome, ['describe']).nodes.map((n) => [n
 /** Where each scene goes: a row of free ground east of the seeded Souls. */
 const SPOT = { 'cafe-corner': [20, 20], 'dance-hall': [32, 20], 'camp-fire': [20, 34], stage: [32, 34], 'games-table': [44, 20] };
 const placed = {};
+
+/** `line` as a new creator's agent runs it, unchanged, in a shell, where `soul.mjs` is this client; its last line. */
+function asPrinted(line) {
+  const at = join(dir, 'agent');
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, 'soul.mjs'), `import { spawnSync } from 'node:child_process';
+const [, , god, ...args] = process.argv;
+if (god !== 'god') throw new Error(god);
+process.exit(spawnSync(process.execPath, [${JSON.stringify(GOD)}, ...args], { stdio: 'inherit' }).status);\n`);
+  const r = spawnSync('sh', ['-c', line], { cwd: at, env: { PATH: process.env.PATH, HOME: TEST_HOME, SOULS_HOME: godHome, SOULS_REPLICA_PKG: PKG, BRAIN_MODE: 'fake' }, encoding: 'utf8' });
+  console.log(`$ ${line}\n${r.stdout.trim().slice(-600)}${r.stderr.slice(-600)}`);
+  return JSON.parse(r.stdout.trim().split('\n').at(-1));
+}
+const undo = async (ids) => {
+  assert.equal(cli(GOD, godHome, ['undo']).ok, true);
+  await waitFor(() => { const t = things(); return ids.every((id) => !t.has(id)); });
+};
+
+test('soulsimulation/soulsimulation#10091: the first build\'s line, sent as it is printed, places something in a fresh world and in one with things round the arrival', async () => {
+  const ask = (req) => request(daemons.at(-1).socket, req, 10_000), near = (await arrivesOf(ask)) ?? [0, 0];
+  const benches = [[7, 0], [-7, 0], [0, 7], [0, -7]].map(([x, z], i) => ({ op: 'place', name: i + 1, kind: 'eden:bench', in: ground, at: [near[0] + x, 0, near[1] + z], on_ground: true }));
+  for (const round of [[], benches]) {
+    const stood = round.length ? cli(GOD, godHome, ['batch', JSON.stringify(round)]) : { ok: true, names: {} };
+    assert.equal(stood.ok, true, JSON.stringify(stood));
+    await waitFor(() => { const t = things(); return Object.values(stood.names).every((id) => t.has(id)); });
+    // the scene that fits; and, where none does, the batch
+    for (const [scenes, form] of [[undefined, /^node soul\.mjs god scene place camp-fire --at /], [[], /^node soul\.mjs god batch '/]]) {
+      const was = things().size, first = await firstBuildOf({ home: godHome, world: 'local', ask, ...(scenes ? { scenes } : {}) });
+      assert.match(first?.command ?? '', form);
+      assert.equal(things().size, was, 'finding the spot wrote nothing');
+      const a = asPrinted(first.command), ids = Object.values(a.names ?? {});
+      assert.equal(a.ok, true, `${first.command}: ${JSON.stringify(a)}`);
+      assert.ok(ids.length > 0);
+      await waitFor(() => { const x = things(); return ids.every((id) => x.has(id)); });
+      const stands = (await ask({ op: 'space' })).nodes.filter((n) => ids.includes(n.id) && n.parent === ground);
+      assert.ok(stands.length > 0);
+      for (const n of stands) {
+        const far = Math.hypot(Number(n.pos[0]) / 1e6 - near[0], Number(n.pos[2]) / 1e6 - near[1]);
+        assert.ok(far > 2 && far < 40, `${n.kind} stands ${far} m from where Souls arrive`);
+      }
+      await undo(ids);
+    }
+    if (round.length) await undo(Object.values(stood.names));
+  }
+});
 
 test('A1: each of the five goes down with one command, and one undo removes it whole', async () => {
   for (const name of SCENES) {
