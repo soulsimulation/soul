@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { offerNote } from '../converse/converse.mjs';
 import { requestOf } from '../cli/souls.mjs';
-import { APART, BESIDE, crewOf, turn, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, GRIP_SIZED_WORDS, GRIP_SIZING_WORDS, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines } from './carry.mjs';
+import { APART, BESIDE, crewOf, turn, GRIP_MOVED_WORDS, GRIP_MOVING_WORDS, GRIP_SIZED_WORDS, GRIP_SIZING_WORDS, CREW_WALK, END_IN, GRIP_AGAIN, LOAD_SEEN_MS, LOAD_UNSEEN_WORDS, MOUTH, MOUTH_CLEAR, REACH, gripAgain, loadSeen, loadWait, activityPin, goTime, byName, carryIntents, crewNeeds, crewOffered, crewsIn, gripSpot, loadOf, nextStep, statesLoad, offerNear, openCrewOffers, placer, slotPoint, workLines, crewWork, crewWorkText } from './carry.mjs';
 import { actEnd, newCrew, nextOf, waitsOnMail } from '../cli/souls.mjs';
 import { slotsCard } from '../together/members.mjs';
 // #5501: the strangers' own rule for the command a seat runs next (a refusal's `next` included), the engine policy's copy
@@ -451,6 +451,20 @@ test('who needs help: an offer to me with the command that joins it, and a crew 
   const run = new Map(r);
   Object.defineProperty(run.set(id(31), { ...r.get(id(31)) }).get(id(31)), 'memberActivity', { value: id(40) });
   assert.doesNotMatch(workLines({ crews: crewsIn(run), rows: run, mine: [id(6)], offers: [], nameOf: (b) => names[b], metres: (b) => at[b], needs: () => 4 }).join('; '), /Bo, Cy.*to help/);
+});
+
+test('soulsimulation#10059: in a crew of a build, the part it holds or holds up is named, with whom and for what; in no such crew, nothing', () => {
+  const [ada, bo, site, build, crew, part] = [20, 21, 30, 31, 32, 33].map(id), members = [{ body: ada, role: 'mars:front' }, { body: bo, role: 'mars:back' }];
+  const at = ({ on = id(1), partIn = crew, run = true } = {}) => {
+    const row = { id: crew, kind: 'mars:carry_activity', parent: on, members };
+    if (run) Object.defineProperty(row, 'memberActivity', { value: build });
+    return new Map([[site, { id: site, name: 'rack bay', parent: id(1) }], [build, { id: build, kind: 'mars:carry_activity', parent: site, members }], [crew, row],
+      [part, { id: part, name: 'frame 1', kind: 'mars:rack_upright', parent: partIn }], [bo, { id: bo, name: 'Bo' }]]);
+  };
+  const said = (rows, mine = [ada]) => { const w = crewWork(rows, mine); return w && crewWorkText(w); };
+  assert.equal(said(at()), `holding frame 1 (${part}) with Bo, for rack bay`);
+  assert.equal(said(at({ on: part, partIn: site })), `in the crew that holds up frame 1 (${part}) with Bo, for rack bay`);
+  assert.deepEqual([said(at(), [id(9)]), said(at({ partIn: id(1) })), said(at({ run: false }))], [null, null, null], 'not in it; nothing in hand; a crew the Souls formed themselves');
 });
 
 test('each step says what comes next; a seated part says what is left of its bay, or that it is built', () => {

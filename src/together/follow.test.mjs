@@ -1,7 +1,7 @@
 // soulsimulation/soulsimulation#7183: `follow`'s intent, its words, and the stream lines a follow makes. No world, no daemon.
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { FOLLOW, LASTS_US, ORDER, ORDER_ENDED, followArgs, followIntent, followNotes } from './follow.mjs';
+import { FOLLOW, LASTS_US, ORDER, ORDER_ENDED, followArgs, followIntent, followNotes, followSaid } from './follow.mjs';
 import { requestOf } from '../cli/souls.mjs';
 import { lineOf } from '../daemon/stream-lines.mjs';
 
@@ -37,4 +37,16 @@ test('the followed Soul is told who follows it and when they stop; the follower 
   assert.deepEqual(followNotes('b_bo', [{ name: ORDER, fields: { 1: 'i_1', 2: 'souls:hold', 3: 'b_bo' } }], ['b_me'], new Map()), []);
   assert.deepEqual(followNotes('b_bo', [{ name: ORDER, fields: { 1: 'i_2', 2: FOLLOW, 3: 'b_cy' } }], ['b_me'], new Map()), []);
   assert.deepEqual(lineOf({ kind: 'followed', what: 'follows', who: 'b_bo' }), { kind: 'followed', what: 'follows', who: 'b_bo', untrusted: true });
+});
+
+test('soulsimulation#10059: a follow says in words who and why it ended, its ids and the world\'s code beside them', () => {
+  const nameOf = (id) => ({ b_bo: 'Bo' })[id] ?? null, line = (n) => lineOf({ kind: 'followed', ...followSaid(n, nameOf) });
+  assert.deepEqual(line({ what: 'ended', whom: 'b_bo', why: 'souls:order-replaced' }),
+    { kind: 'followed', what: 'ended', whom: 'b_bo', name: 'Bo', why: 'souls:order-replaced', note: 'you follow Bo no more: another act took its place', untrusted: true });
+  assert.equal(line({ what: 'ended', whom: 'b_bo', why: 'souls:order-cancelled' }).note, 'you follow Bo no more: it was stopped');
+  assert.equal(line({ what: 'stopped', who: 'b_bo', why: 'souls:no-way' }).note, 'Bo follows you no more: there is no way to walk there');
+  assert.equal(line({ what: 'follows', who: 'b_bo' }).note, 'Bo follows you');
+  const unknown = line({ what: 'ended', whom: 'b_cy', why: 'souls:new-reason' });
+  assert.deepEqual([unknown.note, unknown.name], ['you follow somebody no more: the world ended it (souls:new-reason)', undefined]);
+  assert.equal(line({ what: 'ended', whom: 'b_bo', why: null }).note, 'you follow Bo no more: the world does not say why');
 });

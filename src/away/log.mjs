@@ -2,9 +2,10 @@
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { costCap } from './budget.mjs';
+import { costCap, countsFrom } from './budget.mjs';
 import { area } from './state.mjs';
 export const LOG_LIMIT = 1000;
+const HOUR = 3_600_000;
 const parsed = (text) => { try { const r = JSON.parse(text); return r !== null && typeof r === 'object' ? r : null; } catch { return null; } };
 /** A line's rows. A client before soulsimulation/soulsimulation#9897 wrote the next row onto the end of a cut-off one:
  *  a row's start inside a line is no text of a row, whose quotes are escaped, so what follows it is read by itself. */
@@ -38,7 +39,9 @@ export function unreadCosts({ rows, unread }) {
     .map((r) => ({ ...r, key: createHash('sha256').update(r.text).digest('hex').slice(0, 16) }));
 }
 /** K30: Away's cost cap from its own log (`readRows`): the turns of the last day and what each harness reported. */
-export const costOf = (state, read, now) => costCap(state, [...turnTokens(read.rows, now - 86_400_000).values()], now, unreadCosts(read));
+export const costOf = (state, read, now) => costCap(state, turnTokens(read.rows, state, now), now, unreadCosts(read));
+/** All the log holds that was spent or may hide it: `{key, at}` each, a turn's key its id (`keptSpending` in ./budget.mjs). */
+export const spendingOf = (read) => [...endedTurns(read.rows), ...unreadCosts(read)];
 export function logWake(home, wake, event, { soul, turnId = null, outcome = null, action, receipt, tokens, now = Date.now() } = {}) {
   mkdirSync(area(home), { recursive: true, mode: 0o700 });
   const time = typeof wake.happenedAt === 'string' ? Date.parse(wake.happenedAt) : wake.happenedAt;
@@ -63,29 +66,30 @@ export function logWake(home, wake, event, { soul, turnId = null, outcome = null
   }
   return row;
 }
-const HOUR = 3_600_000;
-/** Each ended away turn since `from`, once by its id, with the tokens its harness reported (null: none). */
-export function turnTokens(rows, from = -Infinity) {
+/** Each ended away turn, once by its id (`key`), with the tokens its harness reported (null: none). */
+function endedTurns(rows) {
   const turns = new Map();
   for (const r of rows) {
     if (!r.turnId || !('tokens' in r) || turns.has(r.turnId)) continue;
     const at = Date.parse(r.at);
-    if (Number.isFinite(at) && at >= from) turns.set(r.turnId, { at, tokens: r.tokens });
+    if (Number.isFinite(at)) turns.set(r.turnId, { key: r.turnId, at, tokens: r.tokens });
   }
-  return turns;
+  return [...turns.values()];
 }
+/** Those of the 24 hours before `now`, each `at` the time it counts from (`state`: away's, which keeps it). */
+const turnTokens = (rows, state, now) => endedTurns(rows).map((t) => ({ ...t, at: countsFrom(state, t, now) })).filter((t) => now - t.at <= 24 * HOUR);
 /**
  * #5887: tokens per away turn and per away hour, over the last 24 hours of the log. A turn's end rows each carry the
  * whole turn's tokens, so each turn is counted once, by its id. Per away hour divides by the hours away was on in
  * that window, at least one (`enabledAt`, when away was last switched on; off: the whole window). `unreported`: turns that ended
  * with no count from their harness.
  */
-export function tokenSummary(rows, { now = Date.now(), enabledAt = null } = {}) {
-  const from = now - 24 * HOUR, turns = turnTokens(rows, from);
-  const reported = [...turns.values()].filter((t) => Number.isFinite(t.tokens?.total));
+export function tokenSummary(rows, { now = Date.now(), enabledAt = null, state = {} } = {}) {
+  const from = now - 24 * HOUR, turns = turnTokens(rows, state, now);
+  const reported = turns.filter((t) => Number.isFinite(t.tokens?.total));
   const sum = (list) => list.reduce((n, t) => n + t.tokens.total, 0), day = sum(reported);
   const hours = Math.max((now - Math.max(from, Number.isFinite(enabledAt) ? enabledAt : from)) / HOUR, 1);
-  return { turns: turns.size, unreported: turns.size - reported.length, perTurn: reported.length ? Math.round(day / reported.length) : null,
+  return { turns: turns.length, unreported: turns.length - reported.length, perTurn: reported.length ? Math.round(day / reported.length) : null,
     perAwayHour: reported.length ? Math.round(day / hours) : null, lastHour: sum(reported.filter((t) => t.at >= now - HOUR)), last24h: day,
     ...(reported.some((t) => Number.isFinite(t.tokens.costUsd)) ? { costUsd24h: Math.round(reported.reduce((n, t) => n + (t.tokens.costUsd ?? 0), 0) * 10000) / 10000 } : {}) };
 }

@@ -8,7 +8,9 @@
 //   free WxD --near <x,z|name|id>          the nearest such footprint that is free, searched outward to FREE_M
 //
 // What fills ground is a thing's footprint (its solids, at any height) or a building's room outline; a thing with no
-// solids counts as a disc of THING_M. Areas (a plaza, a quarter) hold ground and never fill it, nor do roads and paths.
+// solids counts as a disc of THING_M. Areas (a plaza, a quarter) hold ground and never fill it, nor do roads and paths;
+// what stands on one as its own solids (a tennis court's fences and net posts, a pitch's goals) does fill it, and so do
+// the solids of what is drawn along a line (a hedge, a fence, a bridge's rails).
 // Not here: the ground's height, slope and water (the terrain is not read), and `reach` (no route planner on the client).
 //
 // `look` with no picture (no browser here, or a page that draws nothing) answers in words from the same copy
@@ -146,11 +148,18 @@ export function copySpace(nodes) {
   const soulOf = (n) => !!n.soul || plainKind(n.kind) === 'souls:body';
   // A thing on the ground: not the world's frame, not a Soul's own record (souls:kind, a conversation), not an
   // activity, not a road or path (field 16) and not an area (field 11).
-  const thing = (n) => {
+  const standing = (n) => {
     const kind = plainKind(n.kind);
-    return !NOT_THINGS.has(kind) && kind !== 'eden:room' && !/_activity$/.test(kind) && (!kind.startsWith('souls:') || soulOf(n)) && !n.line && !n.outline;
+    return !NOT_THINGS.has(kind) && kind !== 'eden:room' && !/_activity$/.test(kind) && (!kind.startsWith('souls:') || soulOf(n));
   };
-  const centre = (n) => { const o = outlineOf(n); return o ? [o.reduce((s, p) => s + p[0], 0) / o.length, o.reduce((s, p) => s + p[1], 0) / o.length] : inWorld(String(n.id), [0, 0, 0]); };
+  const thing = (n) => standing(n) && !n.outline && !n.line;
+  const lineOf = (n) => (n.line?.length >= 2 ? n.line.map(([x, z]) => inWorld(String(n.id), [x / 1000, 0, z / 1000])) : null);
+  // The middle of its outline; of a hedge or a fence, whose node is at the world's middle, the point halfway along it.
+  const centre = (n) => {
+    const o = outlineOf(n), line = !o && n.solids?.length ? lineOf(n) : null;
+    if (line) return alongLine(line, lengthOf(line) / 2).p;
+    return o ? [o.reduce((s, p) => s + p[0], 0) / o.length, o.reduce((s, p) => s + p[1], 0) / o.length] : inWorld(String(n.id), [0, 0, 0]);
+  };
   /** A node by id (`.n` or `-n`), else by its name or an alias (any case), else the one name holding the words. */
   const find = (asked) => {
     const want = String(asked).trim(), low = want.toLowerCase();
@@ -170,27 +179,28 @@ export function copySpace(nodes) {
     /**
      * A node's plan (souls#6463): its kind and parent, its frame's turn about +y (radians; +z points to [sin, cos]),
      * the centre and half sizes of its solids along its own x and z (m; a thing with none is THING_M square), and its
-     * line and outline in the world. Null for no such node.
+     * line and outline in the world; `off`, how far its solids reach from its line (m; 0 with none). Null for no such node.
      */
     planOf(id) {
       const n = byId.get(String(id));
       if (!n) return null;
       const f = frame(String(n.id)), mm = 1e-3 * ((n.scale ?? 1_000_000) / 1_000_000);
-      let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+      const outline = outlineOf(n), line = lineOf(n);
+      let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity], off = 0;
       for (const [cx, cz, hx, hz, y] of n.solids ?? []) {
         const a = ((Number(y) || 0) / 1000) * (Math.PI / 180), co = Math.cos(a), si = Math.sin(a);
         for (const [u, k] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
           const x = cx * mm + u * hx * mm * co + k * hz * mm * si, z = cz * mm - u * hx * mm * si + k * hz * mm * co;
           lo = [Math.min(lo[0], x), Math.min(lo[1], z)], hi = [Math.max(hi[0], x), Math.max(hi[1], z)];
+          if (line) off = Math.max(off, offLine(line, inWorld(String(n.id), [x, 0, z])));
         }
       }
       const solid = Number.isFinite(lo[0]);
       const mid = solid ? [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2] : [0, 0];
-      const outline = outlineOf(n), line = n.line?.length >= 2 ? n.line.map(([x, z]) => inWorld(String(n.id), [x / 1000, 0, z / 1000])) : null;
       return {
         id: String(n.id), kind: plainKind(n.kind), parent: n.parent == null ? null : String(n.parent), yaw: 2 * Math.atan2(f.q[2], f.q[0]),
         centre: outline && !solid ? centre(n) : inWorld(String(n.id), [mid[0], 0, mid[1]]),
-        half: solid ? [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2] : [THING_M / 2, THING_M / 2], solid, outline, line, soul: soulOf(n),
+        half: solid ? [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2] : [THING_M / 2, THING_M / 2], solid, outline, line, off, soul: soulOf(n),
       };
     },
     /** A point in `id`'s own frame (mm, scaled as its solids are) on the world's plan: [x, z] m. */
@@ -246,9 +256,15 @@ export function copySpace(nodes) {
       for (const n of nodes) {
         const id = String(n.id), kind = plainKind(n.kind), outline = outlineOf(n);
         if (outline) (kind === 'eden:room' ? rooms : areas).push({ id, name: n.name, outline });
-        if (!thing(n)) continue;
+        // A thing drawn over an outline (a court, a pitch, an orchard) fills the ground its solids stand on, no more: the
+        // rest of its outline is free, and its node, at the world's middle, is no place. `over` marks them, for they
+        // count also when the thing itself is asked about, whose ground that is.
+        // What is drawn along a line (a hedge, a fence, a bridge's rails) fills ground the same way; asked about by name it
+        // is set aside, as any other thing is. A road or a path has no solids and fills none.
+        const drawn = (outline || n.line) && standing(n) && !!n.solids?.length, over = drawn && !n.line;
+        if (!thing(n) && !drawn) continue;
         const p = inWorld(id, [0, 0, 0]), soul = soulOf(n);
-        if (near(p)) things.push({ id, name: n.name, p, ...(soul ? { soul: true } : {}) });
+        if (!drawn && near(p)) things.push({ id, name: n.name, p, ...(soul ? { soul: true } : {}) });
         if (soul) continue;
         if (n.solids?.length) {
           const mm = 1e-3 * ((n.scale ?? 1_000_000) / 1_000_000);
@@ -256,7 +272,7 @@ export function copySpace(nodes) {
             const c = inWorld(id, [cx * mm, 0, cz * mm]);
             if (!near(c) && Math.hypot(hx, hz) * mm < reach) continue;
             const a = ((Number(yaw) || 0) / 1000) * (Math.PI / 180), co = Math.cos(a), si = Math.sin(a);
-            fills.push({ id, name: n.name, poly: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => {
+            fills.push({ id, name: n.name, ...(over ? { over } : {}), poly: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, k]) => {
               const x = u * hx * mm, z = k * hz * mm;
               return inWorld(id, [cx * mm + x * co + z * si, 0, cz * mm - x * si + z * co]);
             }) });
@@ -352,7 +368,8 @@ function indexOf(input) {
   return ix;
 }
 
-/** What fills a W x D footprint centred at `p` (axis-aligned), by id, the asked-about thing aside. */
+/** What fills a W x D footprint centred at `p` (axis-aligned), by id, the asked-about thing aside (not the solids on an
+ *  outline asked about). */
 export function blocking(input, p, sz) {
   const rect = rectOf(p, sz), box = boxOf(rect), ix = indexOf(input), seen = new Set(ix.wide);
   const [x0, z0, x1, z1] = cellsOf(box);
@@ -360,7 +377,7 @@ export function blocking(input, p, sz) {
   const out = new Map();
   for (const { f, r } of [...seen].filter((it) => meets(box, it.box)).sort((a, b) => a.i - b.i)) {
     if (f) {
-      if (input.named && f.id === input.named.id) continue;
+      if (input.named && f.id === input.named.id && !f.over) continue;
       if (f.poly ? overlap(rect, f.poly) : discHits(rect, f.disc, THING_M)) out.set(f.stand ? `${f.id}#${f.stand.point}` : f.id, { ...named(f), ...(f.stand ? { stand: f.stand } : {}) });
     } else if (overlap(rect, r.outline)) out.set(r.id, { ...named(r), room: true });
   }
@@ -480,6 +497,14 @@ export function alongLine(line, s) {
   }
   return { p: line[0], n: [0, 1] };
 }
+/** How far `p` is from the polyline `line`, m. */
+const offLine = (line, p) => Math.min(...line.slice(1).map((b, i) => {
+  const a = line[i], v = [b[0] - a[0], b[1] - a[1]], L = v[0] ** 2 + v[1] ** 2;
+  const s = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * v[0] + (p[1] - a[1]) * v[1]) / L)) : 0;
+  return Math.hypot(p[0] - a[0] - s * v[0], p[1] - a[1] - s * v[1]);
+}));
+/** From the line of a `planOf` to its edge, m: half its width, or as far as its own solids reach (a hedge, a fence). */
+export const edgeOf = (o) => Math.max(o.outline ? Math.hypot(o.outline[0][0] - o.line[0][0], o.outline[0][1] - o.line[0][1]) : 0, o.off);
 export const lengthOf = (line) => line.slice(1).reduce((s, b, i) => s + Math.hypot(b[0] - line[i][0], b[1] - line[i][1]), 0);
 
 /**
@@ -645,7 +670,7 @@ function spotsOn(rel, what, { space, kinds = {}, entries = {}, ground = null }, 
       // A path's own line, its half width to either side; a thing's long side, through its middle.
       const long = o.half[0] >= o.half[1], t = long ? a.x : a.z, len = long ? o.half[0] : o.half[1];
       const line = o.line ?? [step(o.centre, t, -len), step(o.centre, t, len)];
-      const width = o.line ? (o.outline ? Math.hypot(o.outline[0][0] - o.line[0][0], o.outline[0][1] - o.line[0][1]) : 0) : long ? o.half[1] : o.half[0];
+      const width = o.line ? edgeOf(o) : long ? o.half[1] : o.half[0];
       const total = lengthOf(line), gap = rel.step === undefined ? total / n : Number(rel.step);
       if (!(gap > 0)) throw fail('usage', '--step is metres, more than 0');
       if ((n - 1) * gap > total + 1e-9) throw fail('place.no-room', `${n} things ${r1(gap)} m apart need ${r1((n - 1) * gap)} m; ${o.id} is ${r1(total)} m long`);
