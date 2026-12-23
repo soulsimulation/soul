@@ -54,6 +54,7 @@
 // when the set stands on a slope, else over the set's lowest thing, so a set on a deck is not saved in the air (soulsimulation/soulsimulation#9634), any other by its height over the lowest. Not what Souls made: no state, no Soul, nothing a Soul holds. `scene place`
 // and `scene list` read the home's scenes first, then the shipped ones; a home's scene by a shipped one's name wins.
 
+import { takeOpt } from './flags.mjs';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -377,7 +378,7 @@ export function sceneArgs(words, dry = false) {
   const how = 'scene list | scene save <name> --around <id> [<id> ...] --what \'<words>\' | scene place <name or file> (--at x,z | --in <room or named place>) [--yaw r] | scene place <name or file> --along <path id | \'[[x,z],...]\'> --count n [--side left|right|both]';
   const args = [...words], act = args.shift();
   if (act === 'list' && !args.length && !dry) return { act: 'list' };
-  const take = (k) => { const i = args.indexOf(k); if (i < 0) return undefined; const v = args[i + 1]; if (v === undefined) throw refused('usage', how); args.splice(i, 2); return v; };
+  const take = (k) => takeOpt(args, k);
   if (act === 'save' && !dry) {
     const what = take('--what'), i = args.indexOf('--around'), around = i < 0 ? [] : args.slice(i + 1), name = i < 0 ? args : args.slice(0, i);
     if (name.length !== 1 || !around.length || around.some((a) => a.startsWith('--'))) throw refused('usage', how);

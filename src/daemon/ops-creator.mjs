@@ -13,7 +13,7 @@ import { PLACE_VERBS, placeOps, withRiders } from '../creator/places.mjs';
 import { PART_VERBS, partOps } from '../creator/parts.mjs';
 import { exportOf, importOf } from '../creator/genesis.mjs';
 import { checkedFurnish, furnishOps } from '../creator/furnish.mjs';
-import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_MOST, selectIn, selectOf, setOps } from '../creator/things.mjs';
+import { cloneFile, groundedOps, moveByOps, recolorOps, removeOps, replaceOps, SELECT_ACTS, SELECT_MOST, selectIn, selectOf, selectRefusal, setOps } from '../creator/things.mjs';
 import { stateOps } from '../creator/state.mjs';
 import { offTop } from '../creator/off-top.mjs';
 import { underGround } from '../creator/under-ground.mjs';
@@ -484,7 +484,9 @@ async function selectBatch(w) {
   const bad = [area, near].find((x) => x?.bad);
   if (bad) return { ok: false, code: 'select.flag', detail: `--${bad.bad} in metres` };
   if (radius !== undefined && !(radius > 0)) return { ok: false, code: 'select.flag', detail: '--radius is more than 0 m' };
-  const acts = ['remove', 'by', 'replace', 'set', 'recolor'].filter((k) => w[k] !== undefined && w[k] !== false);
+  const lost = selectRefusal(w);
+  if (lost) return { ok: false, code: 'select.flag', detail: `${lost}; nothing changed` };
+  const acts = SELECT_ACTS.filter((k) => w[k] !== undefined && w[k] !== false);
   if (acts.length > 1) return { ok: false, code: 'select.flag', detail: `one of --remove, --by, --replace, --set or --recolor, not ${acts.map((a) => `--${a}`).join(' and ')}` };
   const { nodes, words } = exportOf(copy);
   // soulsimulation/soulsimulation#8368: `--in` is a node's id (what is under it), else a named area's name (what

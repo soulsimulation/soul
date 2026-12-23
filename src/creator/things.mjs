@@ -359,6 +359,22 @@ export function selectOf(nodes, { kind, name, in: under, area, near, radius = 10
   return out;
 }
 
+/** What a `select` does with what it picks, and the filters that pick it. */
+export const SELECT_ACTS = ['remove', 'by', 'replace', 'set', 'recolor'], SELECT_FILTERS = ['kind', 'name', 'in', 'area', 'near'];
+/**
+ * soulsimulation/soulsimulation#9877: why `select`'s words `w` pick more than they say, or null. A filter that got lost
+ * on the way must never widen a change to the whole world, so a change needs a filter (a list needs none), and a radius
+ * its point. The command and the daemon both ask, since the command may be the older of the two.
+ */
+export function selectRefusal(w) {
+  const given = (k) => w[k] !== undefined && w[k] !== null && w[k] !== false, blank = SELECT_FILTERS.find((k) => given(k) && !String(w[k]).trim());
+  if (blank) return `--${blank} has no value`;
+  if (given('radius') && !given('near')) return '--radius <m> goes with --near x,z';
+  const act = SELECT_ACTS.find(given);
+  if (act && !SELECT_FILTERS.some(given)) return `select --${act} needs a filter: --kind, --name, --in, --area or --near. For everything on purpose: --in <the world's id>, the one node in describe with no parent`;
+  return null;
+}
+
 /** The batch that removes `ids` (one under another goes with it). */
 export function removeOps(nodes, ids) {
   const byId = new Map(nodes.map((n) => [n.id, n])), chosen = new Set(ids);
