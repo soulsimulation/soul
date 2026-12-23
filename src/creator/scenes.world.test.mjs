@@ -107,6 +107,7 @@ before(async () => {
 });
 
 after(async () => {
+  for (const rt of daemons) { const st = await request(rt.socket, { op: 'status' }).then(() => 'answers', (e) => e.code); if (st !== 'answers') console.log(`LOG ${st}\n` + readFileSync(rt.log, 'utf8').split('\n').map((l) => `LOG ${l}`).join('\n')); }
   for (const rt of daemons) await request(rt.socket, { op: 'stop' }).catch(() => {});
   await stopThenRemove(procs, dir);
 });

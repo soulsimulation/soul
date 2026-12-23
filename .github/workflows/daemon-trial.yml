@@ -1,0 +1,23 @@
+name: daemon-trial
+on:
+  push:
+    branches: [agent/8639-daemon-trial]
+permissions: { contents: read }
+jobs:
+  daemon:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix: { arm: [new, old], n: [1, 2, 3, 4] }
+    env: { BRAIN_MODE: fake }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: node tools/kit.mjs fetch
+      - if: matrix.arm == 'old'
+        run: cp trial/fetch-old.mjs src/home/fetch.mjs
+      - run: bash trial/loop.sh
