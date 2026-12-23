@@ -1,7 +1,7 @@
 // K29 (#6080): the Automation view, `automation pause|resume|budget`, and the dashboard's Automation page, over a
 // home made here. The Soul's running client is a stand-in that answers `status` and `away snapshot`; no world.
 import { strict as assert } from 'node:assert';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -161,7 +161,9 @@ async function drawn(view) {
 }
 
 test('#9920: open messages are "none" only when the running client says so; otherwise they are not known, and why', async () => {
-  const h = home(), of = (askSoul) => automationView({ home: h, souls: [SOUL], askSoul, now: NOW }), after = (t) => t[t.indexOf('Your messages still open') + 1];
+  const h = home(), kept = runtimeOf(h, SOUL).state, saved = JSON.parse(readFileSync(kept, 'utf8'));
+  writeFileSync(kept, JSON.stringify({ ...saved, wake: { ...saved.wake, queue: [{ wakeId: 'wake-1' }, { wakeId: 'wake-2' }] } }));
+  const of = (askSoul) => automationView({ home: h, souls: [SOUL], askSoul, now: NOW }), after = (t) => t[t.indexOf('Your messages still open') + 1];
   const off = await of(async () => { throw Object.assign(new Error('gone'), { code: 'ECONNREFUSED' }); });
   const half = await of(async (soul, req) => { if (req.op !== 'status') throw new Error('busy'); return running(soul, req); });
   const none = await of(async (soul, req) => (req.op === 'status' ? running(soul, req) : { ok: true, pending: [] }));
@@ -174,5 +176,5 @@ test('#9920: open messages are "none" only when the running client says so; othe
   assert.equal(after(await drawn(half)), 'Not known: its client did not answer.');
   assert.equal(after(await drawn(none)), 'None.');
   assert.match(after(await drawn(one)), /^since /);
-  assert.equal(half.souls[0].waiting, off.souls[0].waiting, 'what waits is read from what it saved');
+  assert.deepEqual([off, half, none].map((v) => v.souls[0].waiting), [2, 2, 0], 'what waits is read from what it saved, unless the client says');
 });
