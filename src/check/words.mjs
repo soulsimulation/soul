@@ -256,7 +256,10 @@ function needWords(v, at, a, d) {
       }
       const l = ofNeed('link'), n = get('node');
       const [whose, it] = l ? [`its ${spaced(l)}'s`, `its ${spaced(l)}`] : n !== undefined ? [`${said(n)}'s`, said(n)] : ['its', 'it'];
-      const field = spaced(text(get('field'))), found = get('found'), w = get('wanted'), already = get('already') === true;
+      const field = spaced(text(get('field'))), w = get('wanted'), already = get('already') === true;
+      // soulsimulation/soulsimulation#8122: a yes or no the copy keeps as 1 or 0 is said as one, as the world says it
+      // ("it is lit; it must not be"), never "its lit is 1; it must be no"
+      const yesNo = [w?.is, w?.not].some((x) => typeof x === 'boolean'), found = yesNo && (get('found') === 0 || get('found') === 1) ? get('found') === 1 : get('found');
       if (already && typeof found === 'boolean') return `${it} is already ${found ? '' : 'not '}${field}; nothing needs doing`;
       if (already && (found === null || found === undefined)) return `${whose} ${field} is already empty; nothing needs doing`;
       if (already) return `${whose} ${field} is already ${said(found)}; nothing needs doing`;
