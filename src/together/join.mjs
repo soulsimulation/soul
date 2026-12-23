@@ -537,6 +537,8 @@ export const leavesPlace = (form) => (form?.steps ?? []).some((s) => ['walk_to',
  *   act that takes a link from another who holds it now (the floor, from who speaks) is not named. One that only puts
  *   that back (a tune ended, a screen cleared: set to nothing, no, or 0, with nothing made) ends what goes on, and one
  *   that undoes an earlier act of the role (the slide before) goes back: neither is named, the answer's `yours` has both;
+ * - it is this Soul's to send: its role's own, or one only the holder of another link of the thing sends (no role's: who
+ *   played the last card and takes the pile, soulsimulation#9298) while this Soul holds that link;
  * - it can be sent as printed: an act that must be given something (a tune, a move on a board) is left to `yours`.
  * A role with a turn is told its turn in its own words (`turnText`). A thing whose calendar item starts later (`later(id)`)
  * has none before it, as in `movesNow`.
@@ -547,7 +549,8 @@ export function ownNext(row, entry, role, { mine = [], applies = () => null, lat
   // every field of the entry, a count and a text too (`stateOf` reads what words name): as held, else its default
   const st = { ...Object.fromEntries(Object.entries(entry.state ?? {}).map(([k, d]) => { const v = fieldAt(row.fields, d.n) ?? d.default; return [k, typeof v === 'bigint' ? Number(v) : v]; })),
     ...stateOf(row, { fields: stateDefsOf(entry).fields }) };
-  const forms = entry.forms ?? {}, own = Object.keys(forms).filter((k) => r.acts?.includes(k));
+  const forms = entry.forms ?? {}, holdsLink = (link) => typeof link === 'string' && !entry.roles?.[link] && holdersOf(row, link).some((b) => mine.includes(b));
+  const own = Object.keys(forms).filter((k) => r.acts?.includes(k) || (k !== r.exit && forms[k].starts !== 'timer' && typeof forms[k].who === 'object' && holdsLink(forms[k].who?.link)));
   const has = (n) => (n.end === 'actor' ? holdersOf(row, n.link).some((b) => mine.includes(b)) : holdersOf(row, n.link).length > 0);
   const thingNeed = (n) => n?.need === 'state' || ((n?.need === 'linked' || n?.need === 'unlinked') && typeof n.link === 'string');
   const holds = (n) => {

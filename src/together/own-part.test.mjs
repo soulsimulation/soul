@@ -1,6 +1,8 @@
 // soulsimulation/soulsimulation#9254: the act of its own role that is open now, named before a greeting or a wait, and the
 // sentence that says this Soul's own act ended its part. Both from an entry's facts: the kinds here are of no shipped name.
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { arrivedNext, givesUp, leavesPlace, ownNext, partEndedBy, partEndedText, partsHeld } from './join.mjs';
 
@@ -60,6 +62,23 @@ test('soulsimulation#9254: a tally with only a top is no next step, and no one i
   assert.equal(at({ 'x:word': [me] }), null);
   // before its calendar item starts, none
   assert.equal(ownNext(thing('x:reading', {}), voice, 'reader', { mine, later: (k) => k === hall }), null);
+});
+
+// soulsimulation#9298: at the card table the one who plays the fourth card takes the pile. That act is the holder's of `top`,
+// a link that is no role, so the answer after the card named a greeting as the next step.
+test('soulsimulation#9298: who played the fourth card is told to take the pile, and nobody else is', () => {
+  const CARDS = JSON.parse(readFileSync(join(import.meta.dirname, '../../kit/share/content/kinds/games/card_table.json'), 'utf8'));
+  const n = (k) => CARDS.state[k].n;
+  const at = (pile, links, { phase = 'eden:playing', applies = (_, k) => (k === 'draw_a_hand' ? false : null) } = {}) => ownNext(thing(CARDS.kind, { [n('phase')]: phase, [n('pile')]: pile, [n('cards')]: 32 },
+    { 'eden:player': [me, other], ...links }), CARDS, 'player', { mine, applies });
+  const played = { 'eden:turn': [me], 'eden:top': [me] };
+  assert.equal(at(4, played), 'take_the_pile');
+  const near = { id: hall, word: 'card table', mine: 'player', talk: ['Ada', 'Bo'], own: `act take_the_pile:${hall}` };
+  assert.deepEqual(arrivedNext({ near }), { next: `you are the player at the card table (${hall}): your next step, when you are ready for it: \`act take_the_pile:${hall}\``, step: 'own' });
+  assert.equal(at(4, { 'eden:turn': [other], 'eden:top': [other] }), null, 'the pile is another\'s');
+  assert.equal(at(3, { 'eden:turn': [other], 'eden:top': [me] }), null, 'three cards are down');
+  assert.equal(at(4, played, { applies: () => false }), null, 'nor what the client\'s check refuses');
+  assert.equal(at(0, { 'eden:winner': [me] }, { phase: 'eden:over' }), 'deal', 'and with the round won, its next deal, as before');
 });
 
 test('soulsimulation#9254: only an act that walks, seats or raises the body can take it out of its place', () => {

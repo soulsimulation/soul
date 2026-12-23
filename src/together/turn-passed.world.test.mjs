@@ -201,7 +201,7 @@ test('#9141: nine passes at a table of four: who is woken, counted, and only the
   let turn = 0;
   // Three plays pass the turn; the fourth keeps it with the one who plays it, who takes the pile, and the next deals
   // (soulsimulation/soulsimulation#9298). Each copy is compared with the world every 5 s: each sees the one before's act.
-  const deal = async (after) => { if (after) { for (const act of ['play_fourth_card', 'take_the_pile']) { ok(four[turn], 'act', `${act}:${table}`, '--wait'); await sleep(6000); } turn = (turn + 1) % 4; } ok(four[turn], 'act', `deal:${table}`, '--wait'); await sleep(6000); };
+  const deal = async (after) => { if (after) { for (const act of ['play_fourth_card', 'take_the_pile']) { const said = ok(four[turn], 'act', `${act}:${table}`, '--wait'); if (act === 'play_fourth_card') assert.ok(said.next?.includes(`act take_the_pile:${table}`), said.next); await sleep(6000); } turn = (turn + 1) % 4; } ok(four[turn], 'act', `deal:${table}`, '--wait'); await sleep(6000); };
   for (let n = 0; n < 9; n++) {
     if (n % 3 === 0) await deal(n > 0);
     const told = await waits(() => ok(four[turn], 'act', `play_card:${table}`, '--wait'), 7);
