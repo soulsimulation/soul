@@ -67,7 +67,7 @@ of the index below: you may stop reading here and come back for what a task need
 | `describe [<id>]` · `map` | what is there and what each kind admits; one thing in full; the world at a glance, where Souls arrive, in metres |
 | `find <words>` · `recommend <what>` | kinds that match, best first; kinds for each need, and an example batch |
 | `place <kind> --in <id> [--at x,z] [--title '<name>']` | a new thing; the answer's `names["1"]` is its id |
-| `move <id> --at x,y,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
+| `move <id> --at x,z` · `move <id> --in <id>` | elsewhere in its parent; into another (a new id) |
 | `remove <id>` | it and everything in it |
 | `about <id> [--title '<t>'] [--alias '<a>' ...] [--what '<w>']` | the name, aliases and words Souls' `find` reads |
 | `scene place <name> --at x,z` | a working place in one edit; `--along`: a street (`help scenes`) |

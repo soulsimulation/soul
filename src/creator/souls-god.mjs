@@ -36,6 +36,8 @@
 //   souls-god.mjs place <kind> --at x,y,z --size <w>x<d>   a thing the size of the rectangle round --at (metres): an
 //                                                activity thing (a dance floor) holds the places that fit (souls#6480)
 //   souls-god.mjs move <id> --at x,y,z [--slot n]                                     to another spot, same parent
+//   souls-god.mjs move <id> --at x,z             onto the ground there, facing as it did; in a room or on
+//                                                a table, at the height it has there
 //   souls-god.mjs move <id> --in <parent> [--at x,y,z]   into another parent: one batch removes it and places it again
 //                                                with its kind, words, state and marks; a new id (`moved`: was, now)
 //   souls-god.mjs move <id> [<id> ...] --by dx,dz [--yaw r]   each that far over (metres), what is in it riding along;
@@ -317,6 +319,7 @@ import { recolorOf, runRecolor } from './recolor.mjs';
 import { PLACE_VERBS, placeVerbOf, usesRefusal, usesWords } from './places.mjs';
 import { PART_VERBS, partVerbOf } from './parts.mjs';
 import { commandPrefix, inShape } from '../cli/help-text.mjs';
+import { withUnderGround } from './under-ground.mjs';
 import { pageOf, pageText, skillText } from '../help/pages.mjs';
 import { namesCheck, namesTodo } from './names.mjs';
 import { searchAnswer, searchRequest, whoRequest } from './search.mjs';
@@ -559,7 +562,7 @@ export const FIX = {
   'label.words': 'a name is one line, up to 120 characters; aliases one line each, up to 64; uses one line each, up to 8 of up to 48 bytes; --what up to 2,000 bytes',
   'move.by': 'move <id> --by dx,dz in metres [--yaw r in radians]',
   'move.where': 'use ids describe lists',
-  'move.off-the-ground': 'move it less far: the world\'s ground ends there',
+  'move.off-the-ground': 'choose a spot nearer: the world\'s ground ends there',
   'clone.where': 'clone <a thing\'s id from describe>',
   'clone.count': '--count is 1 to 100',
   'clone.flag': 'clone <id> [--at x,z] [--count n] [--step dx,dz] in metres [--yaw r in radians]',
@@ -623,8 +626,8 @@ const xyz = (t) => {
   if (p.length !== 3 || p.some((n) => !Number.isFinite(n))) throw usage(`--at x,y,z in metres, not ${t}`);
   return p.map(mmOf);
 };
-/** souls#8059: a place's `--at`: x,y,z in metres, or x,z, standing on the ground there (`on_ground`: the daemon
- *  gives it the ground's height under the point, as a place picked on the page; in a room, its floor). */
+/** souls#8059: a place's or a move's `--at`: x,y,z in metres, or x,z, standing on the ground there (`on_ground`: which
+ *  ground is meant is the daemon's to say, in things.mjs `groundedOps`). */
 export const placeAt = (t) => {
   const p = String(t).split(',').map(Number);
   if (p.length === 2 && p.every(Number.isFinite)) return { at: [mmOf(p[0]), 0, mmOf(p[1])], on_ground: true };
@@ -744,9 +747,10 @@ export function opsOf(verb, words, { related = false } = {}) {
       if (args.length !== 1 || related || slot !== undefined) throw usage('move <id> --in <new parent> [--at x,y,z]: no relation, no --slot');
       return [{ op: 'move', node: node(args[0]), in: node(into), ...(at ? { at: xyz(at) } : {}) }];
     }
-    if (!args[0] || (!at && !related)) throw usage('move <id> --at x,y,z [--slot n] (or --beside, --facing, --in)');
+    if (!args[0] || (!at && !related)) throw usage('move <id> --at x,y,z | x,z [--slot n] (or --beside, --facing, --in)');
     if (!at) return [{ op: 'move', node: node(args[0]), ...(slot !== undefined ? { slot: Number(slot) } : {}) }];
-    return [{ op: 'move', node: node(args[0]), at: xyz(at), ...(slot !== undefined ? { slot: Number(slot) } : {}) }];
+    // soulsimulation/soulsimulation#9581: x,z stands it on the ground there, as a place's does; on a table it stays on it
+    return [{ op: 'move', node: node(args[0]), ...placeAt(at), ...(slot !== undefined ? { slot: Number(slot) } : {}) }];
   }
   if (verb === 'set') {
     if (args.length !== 3) throw usage('set <id> <field name or number> <value>');
@@ -1809,7 +1813,7 @@ async function placeAdopted(kind, record, where, ask, home, creator) {
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await ask(req);
   recordEdit(home, req, answer);
-  return { ...answer, ...(chose ? { chose } : {}) };
+  return { ...withUnderGround(answer, creator), ...(chose ? { chose } : {}) };
 }
 
 /**
@@ -2225,7 +2229,7 @@ if (isMain(import.meta.url)) {
       withScenes();
       const { req: sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')), mine: homeScenes(home) });
       if (sent) recordEdit(home, sent, said);
-      out(withFix(said));
+      out(withFix(withUnderGround(said, asked.creator)));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2287,7 +2291,7 @@ if (isMain(import.meta.url)) {
     if (moved && req.op === 'edit' && answer.ok !== false) asked.say = { ...asked.say, moved: { was: moved, now: answer.names?.[1] ?? null, said: 'placed again in its new parent, so its id changed: use now' } };
     // describe's spots are the world's mm (a relation is resolved on them); printed in metres, as every position
     if (req?.op === 'describe' && Array.isArray(answer.nodes)) answer.nodes = answer.nodes.map((n) => (Array.isArray(n.at) ? { ...n, at: n.at.map(metres) } : n));
-    out(withFix({ ...answer, ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
+    out(withFix({ ...withUnderGround(answer, asked.creator), ...(asked.say ?? {}), ...(answer.ok === false ? {} : undrawnNote(req, () => kindsIn(join(home, 'kinds')))), ...(req?.build !== undefined && answer.build === undefined ? { build: req.build, step: req.step } : {}) }));
     if (answer.ok === false) process.exitCode = 1;
   } catch (e) {
     out(withFix({ ok: false, code: e.code ?? 'failed', detail: String(e.message ?? e).slice(0, 200), ...(e.choices ? { choices: e.choices } : {}), ...(e.nearest !== undefined ? { nearest: e.nearest } : {}),
