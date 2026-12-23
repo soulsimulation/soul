@@ -176,15 +176,15 @@ function fitsPass(e, h, before, after, is) {
 
 /**
  * The act that passed a turn, read from `heard`, the ends that can bear on it (`ActsTold.at`): the one act the world
- * named whose form gives or ends the turn, and that the links read fit (`fitsPass`). None when it named two, or when a member's act ended unnamed, as that may have
- * passed it. With no such end heard (a member too far from the one who acted, a world that names none) the links tell
- * (`actThatPassed`). `is(a, b)`: whether two ids are one Soul's, as an end names a body and a link may name its Soul.
+ * named whose form gives or ends the turn, where the links read fit it (`fitsPass`). None when it named two, or when a
+ * member's act ended unnamed, as that may have passed it. With no such end heard (a member too far from the one who
+ * acted, a world that names none) the links tell (`actThatPassed`). `is(a, b)`: whether two ids are one Soul's, as an end names a body and a link may name its Soul.
  * → `{act}`, or `{act, by}` when another than the one who had the turn did it; null.
  */
 export function actOfPass(e, before, after, heard, is = (a, b) => a === b) {
   if (before.holder === null || heard.some((h) => h.act === null && [...before.members].some((m) => is(m, h.who)))) return null;
-  const passed = heard.filter((h) => h.act !== null && passesFloor(e, h.act) && fitsPass(e, h, before, after, is));
-  if (!passed.length) return actThatPassed(e, before, after);
+  const passed = heard.filter((h) => h.act !== null && passesFloor(e, h.act));
+  if (!passed.length || (passed.length === 1 && !fitsPass(e, passed[0], before, after, is))) return actThatPassed(e, before, after);
   return passed.length > 1 ? null : { act: passed[0].act, ...(is(passed[0].who, before.holder) ? {} : { by: passed[0].who }) };
 }
 
