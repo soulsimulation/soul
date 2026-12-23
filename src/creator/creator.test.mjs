@@ -554,7 +554,9 @@ test('#9881: Undo pressed on the page takes a step of a build, and the edit from
   assert.deepEqual(await stand(well, walls, roof), [true, true, false]);
   const rest = await god('undo', '--build', 'shed');
   assert.deepEqual([await stand(well, walls), rest.ok, rest.steps], [[true, false], true, 1], JSON.stringify(rest));
-  assert.equal((await god('undo', '--build', 'shed')).code, 'undo.no-step');
+  const none = await god('undo', '--build', 'shed');
+  assert.equal(none.code, 'undo.no-step');
+  assert.match(none.fix, /before the world's last start: then it stands/); // soulsimulation#10099
   assert.deepEqual(await stand(well), [true]);
 });
 
@@ -1066,7 +1068,9 @@ test('#3727: a helper builds only inside its claim, never undoes, and a build re
   const d = await god('describe');
   assert.ok(d.nodes.some((n) => n.id === shell.names['1']), 'the shell stays');
   assert.ok(!d.nodes.some((n) => n.id === roof.names['1'] || n.id === door.names['1']), 'its later steps are gone');
-  assert.equal((await god('build', 'rewind', 'barn', '--to', 'porch')).code, 'rewind.no-step');
+  const porch = await god('build', 'rewind', 'barn', '--to', 'porch');
+  assert.equal(porch.code, 'rewind.no-step');
+  assert.match(porch.fix, /before the world's last start/); // soulsimulation#10099
   console.log(`helper ${claimed.claim.helper}: built inside its claim, refused outside, no undo; barn rewound 2 steps to shell`);
 });
 
