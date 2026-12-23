@@ -3,7 +3,7 @@
 import { TEST_HOME } from '../../test/home.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -281,4 +281,48 @@ test('soulsimulation/soulsimulation#8243: doctor says how a client started from 
   assert.equal(copiesSaid({ SOULS_APPLY_ENTRIES: '1' }).kept, 'applied');
   assert.equal(copiesSaid({ SOULS_APPLY_ENTRIES: '0' }).kept, 'by-hash');
   assert.match(copiesSaid({ SOULS_APPLY_ENTRIES: '0' }).say, /SOULS_APPLY_ENTRIES=0/);
+});
+
+// soulsimulation/soulsimulation#9556: a computer whose rules keep the client from files named `credentials.*` (a
+// sandbox, an agent's file rules) lets pairing reach the owner's approval and no further. Doctor names the file the
+// login is kept in, by its name alone, and is not healthy; it leaves nothing behind. Here the file system refuses
+// those names by a module loaded before the client, on every system.
+const REFUSE_CREDENTIALS = `data:text/javascript,${encodeURIComponent(`
+import fs from 'node:fs';
+import { basename } from 'node:path';
+import { syncBuiltinESMExports } from 'node:module';
+for (const name of ['openSync', 'readFileSync', 'writeFileSync', 'mkdirSync', 'renameSync', 'rmSync', 'rmdirSync', 'chmodSync']) {
+  const real = fs[name];
+  fs[name] = function (...args) {
+    if (typeof args[0] === 'string' && basename(args[0]).startsWith('credentials.')) throw Object.assign(new Error('EPERM: refused by the test'), { code: 'EPERM', syscall: name, path: args[0] });
+    return real.apply(this, args);
+  };
+}
+syncBuiltinESMExports();
+`)}`;
+
+test('credentials refused by this computer: doctor names the file and the owner\'s step, is not healthy, and leaves nothing', async (t) => {
+  const { home, dir } = fixture(t);
+  mkdirSync(join(home, 'locks'), { recursive: true });
+  const before = (await cli(home, ['doctor'])).value;
+  assert.ok(!before.problems.some((p) => p.case === 'credentials-refused'), 'a home that can write its logins has no such problem');
+  const listed = () => JSON.stringify([...readdirSync(home), ...readdirSync(join(home, 'locks'))].sort());
+  const files = listed(), data = ownerData(home);
+
+  const child = spawn(process.execPath, ['--import', REFUSE_CREDENTIALS, CLI, 'doctor'], { cwd: dir, env: { PATH: process.env.PATH, HOME: TEST_HOME, BRAIN_MODE: 'fake', SOULS_HOME: home } });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.resume();
+  await new Promise((ok) => child.on('close', ok));
+  const told = JSON.parse(out.trim().split('\n').at(-1));
+  assert.equal(told.healthy, false, out);
+  const p = told.problems.find((x) => x.case === 'credentials-refused');
+  assert.ok(p, out);
+  assert.equal(p.repair, 'owner');
+  assert.match(p.subject, /^credentials\.(json|lock)$/);
+  assert.match(p.say, /credentials\.(json|lock) cannot be (read or )?written \(EPERM\)/);
+  assert.match(p.fix, /rules/);
+  assert.ok(!out.includes(dir), 'no path of this computer is printed');
+  assert.equal(listed(), files, 'doctor leaves no file behind');
+  assert.deepEqual(ownerData(home), data);
 });

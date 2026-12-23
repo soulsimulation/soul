@@ -18,6 +18,10 @@
 //   no-history         a world a Soul here uses whose settings name no `history` (souls#6346: a Soul paired before
 //                      pairing read the world's bootstrap); --fix asks the world (`historyOf`) and writes what it names.
 //                      A world that publishes none is a note, not a problem. `upgrade` does the same fill.
+//   credentials-refused  soulsimulation/soulsimulation#9556: the file a Soul's login is kept in (`credentials.json`, or
+//                      its lock `locks/credentials.lock`) cannot be written: a computer's rules (a sandbox, an agent
+//                      app's file rules) may keep the client from those names. Pairing then stops after the owner's
+//                      approval. The owner's to decide; doctor tries each write and leaves nothing behind
 //   home-elsewhere     souls#6570, never a fault (beside the problems, in `also`; `healthy` and --fix do not see it): an
 //                      older home than the one beside the client that was run, by its folder, its Souls' names and the
 //                      one command that moves them (`import <folder>`, elsewhere.mjs); and a Soul left part-way in a move
@@ -29,9 +33,10 @@
 // Everything a repair replaces or removes is kept first under `doctor/<when>/`. A Soul's folder, its memory and every
 // login stay as they are: `credentials.json` is never read for more than which Soul holds a login where.
 
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CREDENTIALS, folderOf, runtimeOf, seatIsPrivate } from './home.mjs';
+import { whileHeld } from './held.mjs';
 import { processes, reapable } from './daemons.mjs';
 import { sharedTable } from '../away/process.mjs';
 import { historyOf } from '../pair/address.mjs';
@@ -226,7 +231,7 @@ export async function diagnose(home, options = {}) {
       say: `${config ? nameOf(config, soul) : soul}'s saved client state (runtime/daemon.json) is damaged, so its client cannot start from it.`,
       fix: `\`${CLI} doctor --fix\` keeps it and removes it; the Soul's client starts from an empty state and syncs again from the world (its wake rules and queue are lost).` });
   }
-  problems.push(...clientProblems(home));
+  problems.push(...clientProblems(home), ...credentialsRefused(home));
   const also = [...await elsewhere(home, options), ...ownerNoteLines(home, options.commands), ...earlierStubLines(options)];
   if (!config) return { problems, worlds: [], also, ...(notes.length ? { notes } : {}) };
 
@@ -313,6 +318,33 @@ function unchecked(home, platform) {
   const file = join(home, CREDENTIALS);
   if (!existsSync(file) || seatIsPrivate(file, platform).checked) return [];
   return [{ case: 'credentials-unchecked', say: 'On Windows the client cannot check that `credentials.json` is private; it relies on your user folder\'s own protection.' }];
+}
+
+/**
+ * soulsimulation/soulsimulation#9556: the writes pairing makes to keep a Soul's login, each tried and undone: the
+ * login file opened for writing (never read), a new file beside it of the name pairing writes first, and its lock taken
+ * and let go. A file held for a moment is tried again (held.mjs); one still refused is named by its name alone. A lock
+ * another process holds, or a file already there, is not tried. Nothing is left behind and no token is read.
+ */
+export function credentialsRefused(home) {
+  if (!existsSync(home)) return [];
+  const file = join(home, CREDENTIALS), locks = join(home, 'locks'), lock = join(locks, 'credentials.lock');
+  const tries = [
+    [CREDENTIALS, 'read or written', () => { if (existsSync(file)) closeSync(openSync(file, 'r+')); }],
+    [CREDENTIALS, 'written', () => { const tmp = `${file}.${process.pid}.tmp`; closeSync(openSync(tmp, 'wx', 0o600)); rmSync(tmp); }],
+    ['credentials.lock', 'written', () => { if (!existsSync(locks)) return; mkdirSync(lock, { mode: 0o700 }); rmdirSync(lock); }],
+  ];
+  const out = [];
+  for (const [name, verb, step] of tries) {
+    if (out.some((p) => p.subject === name)) continue;
+    try { whileHeld(step); } catch (e) {
+      if (e.code === 'EEXIST' || e.code === 'ENOENT') continue;
+      out.push({ case: 'credentials-refused', subject: name, repair: 'owner',
+        say: `This home's ${name} cannot be ${verb} (${e.code ?? 'failed'}), so a Soul's login cannot be kept here: pairing stops after the owner's approval.`,
+        fix: `This computer's rules (a sandbox, an agent app's file rules) may keep the client from files of that name: whether to allow it is your owner's to decide. Doctor changes nothing here.` });
+    }
+  }
+  return out;
 }
 
 /** A world is in use while a Soul holds a login there, a Soul here names it, or a creator's seat does. */
