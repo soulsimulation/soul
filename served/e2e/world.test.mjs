@@ -602,7 +602,8 @@ test('served world end to end: two paired Souls act; viewers and clients get wha
   console.log(`e2e: worldd stopped: ${JSON.stringify(await stopped)}`);
   served = run(bin('worldd'), ['serve', '--dir', world], /listening /);
   await served;
-  const started = /worldd: started at tick (\d+) state (\S+)/.exec(served.text());
+  // worldd writes this line before it listens, but on its other output (stderr), and the two are read in either order.
+  const started = await waitFor('the started line', () => /worldd: started at tick (\d+) state (\S+)\n/.exec(served.text()), 10_000).catch(() => null);
   assert.ok(started, `(c) the world restarts: ${served.text().slice(-1500)}`);
   assert.ok(!/text-not-a-name|did not start|log failed/.test(served.text()), `(c) the restart reads its whole log: ${served.text().slice(-1500)}`);
   stage(`restarted at tick ${started[1]}`);
