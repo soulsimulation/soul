@@ -1820,8 +1820,8 @@ export async function placeAdopted(kind, record, where, ask, home, creator) {
   const scoped = helperClaim(home, creator);
   if (scoped && req.claim === undefined) req = { ...req, claim: scoped };
   const answer = await ask(req);
-  recordEdit(home, req, answer);
-  return { ...withOffTop(withUnderGround(answer, creator), creator), ...(chose ? { chose } : {}) };
+  const kept = recordEdit(home, req, answer);
+  return { ...withOffTop(withUnderGround(answer, creator), creator), ...(chose ? { chose } : {}), ...kept };
 }
 
 /**
@@ -2236,8 +2236,8 @@ if (isMain(import.meta.url)) {
       // souls#6580: `scene save` reads the copy and writes the home's scenes, sending nothing
       withScenes();
       const { req: sent, ...said } = await runScene(asked.scene, ask, { entries: kindsIn(join(home, 'kinds')), mine: homeScenes(home) });
-      if (sent) recordEdit(home, sent, said);
-      out(withFix(withOffTop(withUnderGround(said, asked.creator), asked.creator)));
+      const kept = sent ? recordEdit(home, sent, said) : {};
+      out(withFix({ ...withOffTop(withUnderGround(said, asked.creator), asked.creator), ...kept }));
       if (said.ok === false) process.exitCode = 1;
       process.exit();
     }
@@ -2286,7 +2286,7 @@ if (isMain(import.meta.url)) {
     // R8e: an edit sent while a build session is open carries its name and step, and is recorded under them
     req = inSession(home, req);
     const answer = asked.build ? await runBuild(asked.build, ask, (minutes, claim) => mintHelper(home, creator, minutes, claim)) : asked.layer ? await runLayer(asked.layer, ask) : asked.kindWords ? await runKindWords(asked.kindWords, ask, kindsIn(join(home, 'kinds'))) : asked.recolor ? await runRecolor(asked.recolor, ask) : await ask(req);
-    recordEdit(home, req, answer);
+    asked.say = { ...asked.say, ...recordEdit(home, req, answer) };
     // souls#6581: a lapsed or released helper's seat leaves the home when status or build claims runs (or its release)
     const act = asked.build?.act;
     if (req?.op === 'status' || (answer.ok !== false && (act === 'claims' || act === 'release'))) {

@@ -1,9 +1,12 @@
 // R8e: build sessions kept in the creator's home (session.mjs): start, step, show, done; edits carry the open one.
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { takeHomeLock } from '../home/lock.mjs';
 import { inSession, readSessions, recordEdit, sessionAct } from './session.mjs';
 
 test('a session: started with its steps, edits carry it and are counted per step, moved on, shown, closed', (t) => {
@@ -29,4 +32,121 @@ test('a session: started with its steps, edits carry it and are counted per step
   assert.equal(readSessions(home).current, null);
   assert.equal(sessionAct(home, { act: 'step', name: 'garden', step: 'beds' }).code, 'build.closed');
   assert.equal(sessionAct(home, { act: 'start', name: 'Bad Name', steps: ['a'] }).code, 'build.name');
+});
+
+// On Windows a file another program has open refuses every read, write over it and rename until it is let go. Taken as
+// "no sessions", such a read let the next `build start` write one session over all the others.
+test('builds.json held or damaged is never taken as no sessions: nothing is written over it, and an answered edit stays answered', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'r8e-held-')), file = join(home, 'builds.json');
+  t.after(() => { mock.restoreAll(); syncBuiltinESMExports(); rmSync(home, { recursive: true, force: true }); });
+  sessionAct(home, { act: 'start', name: 'garden', steps: ['beds', 'paths'] }, 0);
+  sessionAct(home, { act: 'done' }, 1);
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls', 'roof'] }, 2);
+  const kept = readFileSync(file, 'utf8'), edit = { op: 'edit', ops: [] }, sent = inSession(home, edit);
+  // `step` refuses `times` times, as Windows does, then works
+  const holds = (step, code, times) => {
+    mock.restoreAll();
+    const real = fs[step];
+    mock.method(fs, step, (...args) => { if (args.some((a) => a === file) && times-- > 0) throw Object.assign(new Error(code), { code }); return real(...args); });
+    syncBuiltinESMExports();
+  };
+  const free = () => { mock.restoreAll(); syncBuiltinESMExports(); };
+
+  // let go in time: read as it is
+  holds('readFileSync', 'EBUSY', 2);
+  assert.equal(readSessions(home).current, 'shed');
+  // not let go: every command is refused by name, and nothing is written
+  for (const go of [() => sessionAct(home, { act: 'start', name: 'pond', steps: ['dig'] }), () => sessionAct(home, { act: 'show' }), () => inSession(home, edit)]) {
+    holds('readFileSync', 'EPERM', Infinity);
+    assert.throws(go, (e) => e.code === 'home-unreadable' && /builds\.json cannot be read just now \(EPERM.*run the same command again/.test(e.message));
+    free();
+    assert.equal(readFileSync(file, 'utf8'), kept);
+  }
+  // a write not let go: refused by name too, never as a bare EPERM
+  for (const act of [{ act: 'start', name: 'shed2', steps: ['dig'] }, { act: 'step', step: 'roof' }, { act: 'done' }]) {
+    if (act.act === 'start') sessionAct(home, { act: 'done' }, 3);
+    const was = readFileSync(file, 'utf8');
+    holds('renameSync', 'EPERM', Infinity);
+    assert.throws(() => sessionAct(home, act), (e) => e.code === 'home-unreadable' && /builds\.json cannot be written just now \(EPERM\).*nothing was changed: run the same command again/.test(e.message), act.act);
+    free();
+    assert.equal(readFileSync(file, 'utf8'), was);
+    writeFileSync(file, kept);
+  }
+  // an edit the world has answered keeps its answer: what is lost is said beside it, and never "run it again"
+  const again = /same command again|nothing was changed|run it again/;
+  for (const [step, what] of [['readFileSync', 'read'], ['renameSync', 'written']]) {
+    holds(step, 'EPERM', Infinity);
+    const said = recordEdit(home, sent, { ok: true, sequence: 4 }).not_recorded, refused = recordEdit(home, sent, { ok: false, code: 'edit.too-far' }).not_recorded;
+    free();
+    assert.equal(said, `the edit is done: do not send it again. Only this home's note of it is missing (builds.json cannot be ${what} just now (EPERM)), so \`build show shed\` does not count it. The world has it under shed, and \`undo --build shed\` takes it back with the rest: there is nothing to mend in the world`);
+    assert.match(refused, /^this answer to the edit stands\. Only this home's note of it is missing/);
+    for (const words of [said, refused]) assert.doesNotMatch(words, again);
+    assert.equal(readFileSync(file, 'utf8'), kept);
+  }
+  assert.deepEqual(recordEdit(home, sent, { ok: true, sequence: 5 }), {});
+  assert.equal(sessionAct(home, { act: 'show' }).steps[0].edits, 1);
+
+  // damaged: said so, and left as it is for its owner
+  for (const text of ['', '{"current":"shed","bui', '[]', '{"builds":null}']) {
+    writeFileSync(file, text);
+    assert.throws(() => sessionAct(home, { act: 'start', name: 'pond', steps: ['dig'] }), (e) => e.code === 'home-unreadable' && /builds\.json is damaged/.test(e.message) && e.message.includes(`move ${file} somewhere else`));
+    const said = recordEdit(home, sent, { ok: true, sequence: 6 }).not_recorded;
+    assert.match(said, /^the edit is done: do not send it again\..*\(builds\.json is damaged\)/);
+    assert.doesNotMatch(said, again);
+    assert.equal(readFileSync(file, 'utf8'), text);
+  }
+});
+
+test('an answer that is no edit is not noted, and an edit held for later is not called done', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'r8e-list-')), req = { op: 'edit', build: 'shed', step: 'walls' };
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls'] });
+  const release = takeHomeLock(home, 'builds'); // no note can be made
+  const list = { ok: true, sent: false, selected: 0, things: [] }, check = { ok: true, sequence: 3, checked: true };
+  assert.deepEqual([recordEdit(home, req, list), recordEdit(home, req, check)], [{}, {}]);
+  assert.match(recordEdit(home, req, { ok: true, sent: false, held: 1 }).not_recorded, /^this answer to the edit stands\./);
+  release();
+  recordEdit(home, req, list); recordEdit(home, req, check); recordEdit(home, req, { ok: true, sequence: 4 });
+  assert.equal(sessionAct(home, { act: 'show' }).steps[0].edits, 1);
+});
+
+// soulsimulation/soulsimulation#9707: commands running at once shared one temporary file and read before the other had
+// written, so of 96 edits said to be noted 28 were not.
+test('edits sent at once are each kept, or said not to be', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'r8e-many-')), EACH = 12, MANY = 8;
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls'] });
+  // each process says it is ready, then all are let go together
+  const code = `import { inSession, recordEdit } from ${JSON.stringify(new URL('./session.mjs', import.meta.url).href)};
+    process.stdout.write('ready\\n');
+    process.stdin.once('data', () => {
+      let kept = 0;
+      for (let k = 0; k < ${EACH}; k++) { try { if (!recordEdit(${JSON.stringify(home)}, { op: 'edit', build: 'shed', step: 'walls' }, { ok: true, sequence: k }).not_recorded) kept++; } catch { /* not said to be kept */ } }
+      process.stdout.write('kept ' + kept + '\\n'); process.exit();
+    });`;
+  const all = Array.from({ length: MANY }, () => {
+    const p = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['pipe', 'pipe', 'inherit'] });
+    let out = '';
+    p.said = (re) => new Promise((ok, no) => { const look = () => { const m = re.exec(out); if (m) ok(m); }; p.stdout.on('data', look); p.on('exit', () => (re.test(out) ? look() : no(new Error(`ended: ${out}`)))); look(); });
+    p.stdout.on('data', (d) => { out += d; });
+    return p;
+  });
+  await Promise.all(all.map((p) => p.said(/ready/)));
+  const said = all.map((p) => p.said(/kept (\d+)/));
+  for (const p of all) p.stdin.write('go\n');
+  const kept = (await Promise.all(said)).reduce((n, m) => n + Number(m[1]), 0);
+  assert.equal(sessionAct(home, { act: 'show' }).steps[0].edits, kept, 'every edit said to be kept is there');
+  assert.equal(kept, EACH * MANY, 'and none waited in vain');
+});
+
+test('sessions in use by other commands: a change is refused by name, an answered edit is not told to be sent again', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'r8e-lock-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  sessionAct(home, { act: 'start', name: 'shed', steps: ['walls', 'roof'] });
+  const release = takeHomeLock(home, 'builds');
+  assert.throws(() => sessionAct(home, { act: 'step', step: 'roof' }), (e) => e.code === 'home-unreadable' && /builds\.json is in use by other commands: nothing was changed: run the same command again/.test(e.message));
+  assert.match(recordEdit(home, { op: 'edit', build: 'shed', step: 'walls' }, { ok: true, sequence: 1 }).not_recorded, /^the edit is done: do not send it again\. .*in use by other commands\), so /);
+  assert.equal(sessionAct(home, { act: 'show' }).step, 'walls', 'reading needs no turn');
+  release();
+  assert.equal(sessionAct(home, { act: 'step', step: 'roof' }).step, 'roof');
 });
