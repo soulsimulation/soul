@@ -11,6 +11,7 @@
 // - What comes back is other people's text. `words` cuts it, takes out control characters and the marks that hide
 //   or reorder text, and makes it one short line; nothing longer is passed on, and no pattern runs over more of it.
 import { spawnSync } from 'node:child_process';
+import { fetchFresh } from '../home/fetch.mjs';
 import { Refused } from '../home/home.mjs';
 
 export const REPOS = Object.freeze({ soul: 'soulsimulation/soul', world: 'soulsimulation/soulsimulation' });
@@ -61,7 +62,7 @@ export const repoOf = (item) => { const url = String(item?.repository_url ?? '')
  * A reader: `get(path, query)` gives the parsed answer, or null for a 404. `used` counts the reads and says what is
  * left of the hour's allowance. `gh`: through the owner's own program instead of the anonymous request.
  */
-export function reader({ env = process.env, gh = false, send = fetch, run = spawnSync } = {}) {
+export function reader({ env = process.env, gh = false, send = fetchFresh, run = spawnSync } = {}) {
   const base = gh ? null : apiBase(env);
   const used = { through: gh ? 'your owner\'s own gh' : 'no account', requests: 0 };
   async function get(path, query = {}) {

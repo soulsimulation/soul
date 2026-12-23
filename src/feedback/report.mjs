@@ -23,6 +23,7 @@ import { join, sep } from 'node:path';
 import { seatOf } from '../account/account.mjs';
 import { Refused } from '../home/home.mjs';
 import { clientOf, homeSecrets } from './feedback.mjs';
+import { fetchFresh } from '../home/fetch.mjs';
 import { tidy } from './tidy.mjs';
 
 export const EXCERPT_MOST = 64 * 1024;
@@ -97,7 +98,7 @@ async function post(directory, path, body, send) {
 }
 
 /** `report send <draftId>`: the draft, once, if it is unchanged, fresh and the owner's. */
-export async function sendReport(home, soul, draftId, { send = fetch, now = Date.now(), env = process.env } = {}) {
+export async function sendReport(home, soul, draftId, { send = fetchFresh, now = Date.now(), env = process.env } = {}) {
   if (env.SOULS_AWAY_TURN_ID || env.SOULS_AWAY_GENERATION) fail('report-owner-only', 'only your owner, in a chat, says yes to a report; an away turn cannot send one');
   if (!/^d_[0-9a-f]{8}$/.test(draftId ?? '')) fail('report-no-draft', 'send a draft by its id: report draft first');
   const seat = seatOf(home, soul);
@@ -117,7 +118,7 @@ export async function sendReport(home, soul, draftId, { send = fetch, now = Date
 }
 
 /** `report ...` for Soul `soul` of home `home`. */
-export async function reportCommand(home, soul, args = [], { send = fetch, ...made } = {}) {
+export async function reportCommand(home, soul, args = [], { send = fetchFresh, ...made } = {}) {
   const [verb, ...rest] = args;
   if (verb === 'draft') return draftReport(home, soul, rest, made);
   if (verb === 'send') { if (rest.length !== 1) fail('report-usage', USAGE); return sendReport(home, soul, rest[0], { send, ...made }); }

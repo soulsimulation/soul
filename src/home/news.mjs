@@ -12,6 +12,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { clientVersions, servedIsNewer } from '../upgrade/served.mjs';
+import { fetchFresh } from './fetch.mjs';
 import { moveHeld } from './held.mjs';
 import { readJson } from './home.mjs';
 
@@ -41,7 +42,7 @@ const unreadOf = (f, mark = 'read') => (f?.items ?? []).filter((i) => num(i.id) 
  * Asks each due site for the items after its cursor: the sites that answered, and those that did not. `quiet` is a
  * command's check beside its daemon: a site that did not answer in the last few minutes is not asked again either.
  */
-export async function checkFeeds(home, { get = fetch, now = Date.now(), force = false, quiet = false, within = 10_000 } = {}) {
+export async function checkFeeds(home, { get = fetchFresh, now = Date.now(), force = false, quiet = false, within = 10_000 } = {}) {
   const c0 = readConfig(home), due = force ? feedSites(c0) : feedDue(c0, now).filter((s) => !(quiet && now - (c0.feeds?.[s]?.triedAt ?? 0) < FEED_FRESH_MS));
   const checked = [], unreachable = [];
   for (const site of due) {

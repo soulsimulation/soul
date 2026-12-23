@@ -83,7 +83,14 @@ test('<command> --help sends nothing and changes nothing: no note to the develop
   // The directory, in the program itself: each request is written down and answered as taken.
   const log = join(dir, 'asked.log'), stand = join(dir, 'stand-in.mjs'), origin = 'https://soul.example', soul = `s_${'ab'.repeat(16)}-1`;
   writeFileSync(stand, `import { appendFileSync } from 'node:fs';
-globalThis.fetch = async (url) => { appendFileSync(${JSON.stringify(log)}, new URL(url).pathname + '\\n'); return new Response('{"ok":true,"id":"fb_01"}', { status: 200 }); };\n`);
+import https from 'node:https';
+import { PassThrough, Readable } from 'node:stream';
+https.request = (url, options, answered) => {
+  appendFileSync(${JSON.stringify(log)}, new URL(url).pathname + '\\n');
+  queueMicrotask(() => answered(Object.assign(Readable.from([Buffer.from('{"ok":true,"id":"fb_01"}')]), { statusCode: 200, statusMessage: 'OK', headersDistinct: {} })));
+  return new PassThrough();
+};
+globalThis.fetch = async (url) => { throw new Error('asked with fetch: ' + url); };\n`);
   writeFileSync(join(home, 'config.json'), JSON.stringify({ worlds: { eden: { url: `${origin}/eden` } }, souls: { [soul]: { name: 'Mira', world: 'eden' } },
     accounts: { main: { url: `${origin}/eden`, origin } }, activeAccount: 'main' }));
   const kept = JSON.stringify({ souls: { [soul]: { eden: { token: `soul-${'ab'.repeat(16)}-1.${'cd'.repeat(32)}` } } }, accounts: { main: { token: 'stand-in' } } });
