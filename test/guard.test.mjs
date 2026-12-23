@@ -49,6 +49,19 @@ test('a test that names a command listing clients or homes loads the guard itsel
   assert.deepEqual(naming.filter(([, text]) => !/test\/(?:home|guard)\.mjs'|'\.\/guard\.mjs'/.test(text)).map(([f]) => f.slice(root.length)), []);
 });
 
+// soulsimulation/soul#525's Windows job: a test's own `upgrade/auto.lock`, which two clients make and remove in turn, was
+// taken for a file outside, once. A file that is no link is in its folder, whatever the disk says of it at that moment.
+test('a file the disk names elsewhere for one call is where its folder is; a link still counts as where it leads', () => {
+  const lock = join(mine, '.souls', 'auto.lock'), link = join(mine, '.souls', 'led-out.json');
+  try { symlinkSync(join(theirs, '.souls', 'credentials.json'), link); } catch { /* Windows without the right to make one */ }
+  assert.deepEqual(run(`import fs from 'node:fs'; const was = fs.realpathSync.native, got = [];
+    fs.realpathSync.native = (p) => (String(p).endsWith('auto.lock') ? ${JSON.stringify(join(theirs, 'removed'))} : was(p));
+    for (const f of [() => fs.writeFileSync(${JSON.stringify(lock)}, '1', { flag: 'wx' }), () => fs.readFileSync(${JSON.stringify(existsSync(link) ? link : join(theirs, '.souls', 'credentials.json'))})]) try { f(); got.push('done'); } catch (e) { got.push(e.code); }
+    console.log(JSON.stringify(got));`), ['done', 'EACCES']);
+  assert.ok(!said().includes('auto.lock'), said());
+  for (const f of [lock, link]) rmSync(f, { force: true });
+});
+
 test('with no runner to tell, a refused home fails the test file itself', () => {
   const alone = { ...env, SOULS_TEST_GUARD: '' }; // empty, or the guard over this test gives its own
   assert.throws(() => execFileSync(process.execPath, [`--import=${pathToFileURL(GUARD).href}`, '--input-type=module', '-e',

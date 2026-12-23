@@ -16,7 +16,7 @@ import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:pat
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-const { appendFileSync, existsSync, realpathSync } = fs;
+const { appendFileSync, existsSync, lstatSync, realpathSync } = fs;
 const HERE = pathToFileURL(fileURLToPath(import.meta.url)).href, LOG = process.env.SOULS_TEST_GUARD;
 const within = (dir, path) => { const r = relative(dir, path); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); };
 /** A path as the disk has it: its nearest folder that exists, resolved, and the rest (on macOS `/tmp` is itself a link). */
@@ -29,11 +29,16 @@ const TMP = [real(ROOT)].filter((dir) => !within(dir, PERSON)), OWN = [...TMP, r
 // says them in SOULS_TEST_HOMES; a test file run on its own finds them here. That SOULS_HOME is not handed on to a test.
 const HOMES = process.env.SOULS_TEST_HOMES ? JSON.parse(process.env.SOULS_TEST_HOMES)
   : [join(PERSON, '.souls'), join(homedir(), '.souls'), process.env.SOULS_HOME].filter(Boolean).map((h) => real(resolve(h))).filter((h) => !TMP.some((dir) => within(dir, h)));
+/**
+ * Where `path` is when it is no link: in its folder. Asked when the disk names a place outside: on Windows a file that
+ * another process removes at that moment (a lock two clients take in turn) can be named somewhere else for that one call.
+ */
+const inFolder = (path) => { try { if (lstatSync(path).isSymbolicLink()) return null; } catch { /* gone */ } return join(onDisk(dirname(path)), basename(path)); };
 const persons = (at) => HOMES.some((h) => within(h, at));
 if (process.env.SOULS_HOME && persons(real(resolve(process.env.SOULS_HOME)))) delete process.env.SOULS_HOME;
 /** Where the disk has `path`, as given: folded first (`resolve`), `link/..` would be this folder, and the disk goes up from where the link leads. */
 const onDisk = (path) => real(isAbsolute(path) ? path : `${process.cwd()}/${path}`);
-const own = (path) => { const at = onDisk(path); return OWN.some((dir) => within(dir, at)) && !persons(at); };
+const ownAt = (at) => OWN.some((dir) => within(dir, at)) && !persons(at), own = (path) => ownAt(onDisk(path));
 const PASSED = { SOULS_TEST_ROOT: ROOT, SOULS_TEST_HOMES: JSON.stringify(HOMES), ...(LOG ? { SOULS_TEST_GUARD: LOG } : {}) };
 const withGuard = (env) => ({ ...PASSED, ...env, NODE_OPTIONS: String(env.NODE_OPTIONS ?? '').includes(HERE) ? env.NODE_OPTIONS : `${env.NODE_OPTIONS ?? ''} --import=${HERE}`.trim() });
 Object.assign(process.env, withGuard(process.env)); // for a program started with this process's own environment
@@ -49,18 +54,21 @@ const named = (at) => at.split(/[\\/]/).includes('.souls') || basename(at) === '
 /**
  * Whether `path` is a file or folder of a Souls home that no test made: one of the person's, whatever its name, or any
  * other known by its names. A link counts as where it leads. A home that is not there (`/nowhere`) is none, but for a
- * call that makes the folders on the way itself (`makes`): that one would put it there.
+ * call that makes the folders on the way itself (`makes`): that one would put it there. Returns where the disk has it, or false.
  */
 export function outside(path, makes = false) {
   if (path instanceof URL) path = path.protocol === 'file:' ? fileURLToPath(path) : '';
   if (Buffer.isBuffer(path)) path = String(path);
   if (typeof path !== 'string' || !path) return false;
   const led = onDisk(path);
-  return persons(led) || ((named(resolve(path)) || named(led)) && (makes || existsSync(dirname(led))) && !own(led));
+  if (persons(led)) return led;
+  if (!(named(resolve(path)) || named(led)) || !(makes || existsSync(dirname(led))) || ownAt(led)) return false;
+  const beside = inFolder(path);
+  return beside && ownAt(beside) ? false : led;
 }
 
-function refuse(name, path) {
-  const at = String(path).replace(homedir(), '~'), test = process.argv[1] ? basename(process.argv[1]) : 'node';
+function refuse(name, path, led) {
+  const short = (p) => String(p).replace(homedir(), '~'), at = short(path) + (String(path) === led ? '' : ` (on the disk ${short(led)})`), test = process.argv[1] ? basename(process.argv[1]) : 'node';
   if (LOG) appendFileSync(LOG, `${test}: ${name} ${at}\n`);
   else process.once('exit', () => { process.exitCode = 1; }); // a test file run on its own: it fails here
   throw Object.assign(new Error(`a test may not open a Souls home outside its temporary folder: ${name} ${at} (test/guard.mjs)`), { code: 'EACCES' });
@@ -74,7 +82,7 @@ const SECOND = /^symlink/, MAKES = /^(?:mkdir|cp)(?:Sync)?$/; // a link's first 
 for (const of of [fs, fs.promises]) for (const name of NAMES) {
   const was = of[name];
   if (typeof was !== 'function') continue;
-  of[name] = Object.assign(function (path, ...rest) { for (const p of SECOND.test(name) ? [rest[0]] : TWO.test(name) ? [path, rest[0]] : [path]) if (outside(p, MAKES.test(name))) refuse(name, p); return was.call(this, path, ...rest); }, was);
+  of[name] = Object.assign(function (path, ...rest) { for (const p of SECOND.test(name) ? [rest[0]] : TWO.test(name) ? [path, rest[0]] : [path]) { const led = outside(p, MAKES.test(name)); if (led) refuse(name, p, led); } return was.call(this, path, ...rest); }, was);
 }
 
 /** The arguments of a call that starts a program, its own environment, when it gives one, carrying this guard too. */
