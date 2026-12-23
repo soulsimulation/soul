@@ -16,11 +16,19 @@ import { basename, dirname, join, relative, resolve, isAbsolute } from 'node:pat
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
-const { appendFileSync, existsSync, lstatSync, realpathSync } = fs;
+const { appendFileSync, existsSync, lstatSync, readlinkSync, realpathSync } = fs;
 const HERE = pathToFileURL(fileURLToPath(import.meta.url)).href, LOG = process.env.SOULS_TEST_GUARD;
 const within = (dir, path) => { const r = relative(dir, path); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); };
-/** A path as the disk has it: its nearest folder that exists, resolved, and the rest (on macOS `/tmp` is itself a link). */
-function real(path) { try { return realpathSync.native(path); } catch { const up = dirname(path); return up === path ? path : join(real(up), basename(path)); } }
+/** A path as the disk has it: its nearest folder that exists, resolved, and the rest (on macOS `/tmp` is itself a link). A
+ *  link to nothing is where it leads too: a write through it makes the file there. */
+function real(path, hops = 0) {
+  try { return realpathSync.native(path); } catch {
+    const up = dirname(path); if (up === path) return path;
+    const folder = real(up, hops); let to = null;
+    if (hops < 40) try { to = readlinkSync(join(folder, basename(path))); } catch { /* no link */ }
+    return to === null ? join(folder, basename(path)) : real(resolve(folder, to), hops + 1);
+  }
+}
 // SOULS_TEST_ROOT: the run's temporary folder. A program a test starts with no TMPDIR has another of its own, `/tmp`.
 // One that holds the person's own folder is none (tools/test.mjs refuses to start there).
 const ROOT = process.env.SOULS_TEST_ROOT ?? tmpdir(), PERSON = real(userInfo().homedir);
@@ -32,8 +40,14 @@ const HOMES = process.env.SOULS_TEST_HOMES ? JSON.parse(process.env.SOULS_TEST_H
 /**
  * Where `path` is when it is no link: in its folder. Asked when the disk names a place outside: on Windows a file that
  * another process removes at that moment (a lock two clients take in turn) can be named somewhere else for that one call.
+ * Null for a link, and for one that cannot be told from a link: only a file that is gone, or on Windows is going, is none.
  */
-const inFolder = (path) => { try { if (lstatSync(path).isSymbolicLink()) return null; } catch { /* gone */ } return join(onDisk(dirname(path)), basename(path)); };
+const GONE = new Set(process.platform === 'win32' ? ['ENOENT', 'EPERM', 'EACCES', 'EBUSY'] : ['ENOENT']);
+function inFolder(path) {
+  const at = join(onDisk(dirname(path)), basename(path)); // with no slash at its end, which would look through a link
+  try { if (lstatSync(at).isSymbolicLink()) return null; } catch (e) { if (!GONE.has(e.code)) return null; }
+  return at;
+}
 const persons = (at) => HOMES.some((h) => within(h, at));
 if (process.env.SOULS_HOME && persons(real(resolve(process.env.SOULS_HOME)))) delete process.env.SOULS_HOME;
 /** Where the disk has `path`, as given: folded first (`resolve`), `link/..` would be this folder, and the disk goes up from where the link leads. */

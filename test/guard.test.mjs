@@ -62,6 +62,18 @@ test('a file the disk names elsewhere for one call is where its folder is; a lin
   for (const f of [lock, link]) rmSync(f, { force: true });
 });
 
+test('what leads out of the temporary folder is still refused: a link, one with a slash at its end, one to nothing, and a file under a linked folder', { skip: process.platform === 'win32' && 'making a link needs a right that a Windows user may not have' }, () => {
+  const home = join(mine, '.souls'), out = join(theirs, '.souls'), at = (n) => join(home, n);
+  symlinkSync(join(out, 'credentials.json'), at('file')); symlinkSync(out, at('folder')); symlinkSync(join(out, 'not-there'), at('dangling'));
+  const paths = [join(out, 'credentials.json'), at('file'), at('dangling'), join(at('folder'), 'credentials.json')], folders = [out, at('folder'), `${at('folder')}/`, `${at('folder')}/.`];
+  try {
+    assert.deepEqual(run(`import fs from 'node:fs'; const got = [], of = (f) => { try { f(); got.push('done'); } catch (e) { got.push(e.code); } };
+      for (const p of ${JSON.stringify(paths)}) of(() => fs.writeFileSync(p, 'x')); for (const p of ${JSON.stringify(folders)}) of(() => fs.readdirSync(p));
+      console.log(JSON.stringify(got));`), [...paths, ...folders].map(() => 'EACCES'));
+    assert.ok(!existsSync(join(out, 'not-there')));
+  } finally { for (const n of ['file', 'folder', 'dangling']) rmSync(at(n), { force: true }); }
+});
+
 test('with no runner to tell, a refused home fails the test file itself', () => {
   const alone = { ...env, SOULS_TEST_GUARD: '' }; // empty, or the guard over this test gives its own
   assert.throws(() => execFileSync(process.execPath, [`--import=${pathToFileURL(GUARD).href}`, '--input-type=module', '-e',
