@@ -137,6 +137,8 @@ test('#6474 A3: a place of an undrawn kind carries the note; a drawn kind, or on
     { note: 'drawn as a plain box: eden:drying_line have no shape yet' });
   assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:clothes_line' }] }, () => kinds), {});
   assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', kind: 'eden:unknown' }] }, () => kinds), {});
+  // soulsimulation/soulsimulation#9928: the world's own words of that edit stay, before it
+  assert.deepEqual(undrawnNote({ op: 'edit', ops: [{ op: 'place', name: 1, kind: 'eden:drying_line', in: 7 }] }, () => kinds, { ok: true, note: '99 becomes 6' }), { note: `99 becomes 6; ${note}` });
   assert.deepEqual(undrawnNote({ op: 'describe' }, () => { throw new Error('read only for a place'); }), {});
 });
 
