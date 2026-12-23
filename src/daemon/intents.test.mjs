@@ -2,12 +2,12 @@
 // act word on a thing's name. Before, `life` was no namespace here, so `act life:wave` beside a Soul that `find` matched
 // to "wave" was refused as "Wren offers no life", and the kit's check 9 saw none of its firings.
 import { strict as assert } from 'node:assert';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
 import { encode } from 'cborg';
 import { actWords, offersOf } from '../check/offers.mjs';
-import { actsOf, bind, gestureOf, isNamespace } from './intents.mjs';
+import { actsOf, bind, gestureOf, isNamespace, towardOf } from './intents.mjs';
 
 bind({ NS: 'eden', heldKinds: () => ({ 'eden:bench': { forms: { sit: {} } }, 'carrier:boat': { forms: {} } }) });
 
@@ -44,6 +44,58 @@ test('soulsimulation#8277: a bare word several things offer stays in a list besi
   assert.throws(() => actsOf(['walk', 'gait=run']), (e) => e.code === 'act-word-ambiguous', 'a gait is no other alternative');
 });
 
+// soulsimulation/soulsimulation#9749: a Soul with no body yet that ran `act wave` first sent the bare word, and the world
+// answered `form-not-offered: nothing here offers wave`. It is told that it is not in the world yet, and how to come in.
+test('soulsimulation#9749: acts of a body the Soul does not have, with their arguments, are not sent and say how to come in; an act on a thing goes', () => {
+  const scope = Buffer.from('scope'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
+  const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const crate = id(2), hall = put([[1, ref(9)], [2, 'eden:room'], [9, []], [10, [put([[1, ref(2)], [2, 'eden:crate'], [3, ref(9)], [7, new Map([[2, [1e6, 0, 0]]])], [9, []], [10, []]])]]]);
+  const say = 'Your Soul is not in the world. Run: act life:join, to come in.';
+  const world = (arrivalNow) => bind({ NS: 'eden', ME: id(101), arrivalNow, heldKinds: () => ({ 'eden:room': { forms: {} }, 'eden:crate': { forms: { open: { steps: [{ step: 'move', move: 'open' }] } } } }),
+    copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, findRows: () => [], findOne: () => null });
+  world(() => ({ in_world: false, say }));
+  for (const [words, named] of [[['wave'], 'wave'], [['wave', 'text=hi'], 'wave'], [['point', `at=${crate}`], 'point'], [['point', crate], 'point'], [['pick_up', crate], 'pick_up'], [['wave', 'point'], 'wave point']]) {
+    assert.throws(() => actsOf(words), (e) => e.code === 'not-in-world' && e.message === `not sent: act ${named} needs your Soul's body in the world. ${say}`, words.join(' '));
+  }
+  assert.deepEqual(actsOf(['life:join']).map((c) => c.verb), ['life:join']);
+  assert.deepEqual(actsOf([`open:${crate}`]).map((c) => [c.verb, c.this]), [['eden:open', crate]]);
+  assert.deepEqual(actsOf(['wave', `open:${crate}`]).map((c) => c.verb), ['eden:wave', 'eden:open'], 'a list goes on to what can be done');
+  assert.throws(() => actsOf(['point', crate, `open:${crate}`]), (e) => e.code === 'act-arg-unnamed', 'as before, beside an act that can be done');
+  // nobody can say yet whether the Soul has a body (no copy has come), or it is a creator's client: as before
+  world(() => null);
+  assert.deepEqual(actsOf(['wave']).map((c) => c.verb), ['eden:wave']);
+  assert.throws(() => actsOf(['point', crate]), (e) => e.code === 'act-arg-unnamed');
+});
+
+// soulsimulation/soulsimulation#9748: `look` names Souls up to 25 m away, and `say --to` then turned to each. A turn reaches
+// 20 m; beyond that the world makes it on the same floor, at most 60 m away, and refused the rest, which nobody had asked for.
+test('soulsimulation#9748: say --to makes the turn wherever the world does, and none it refuses; a gesture asked for is always made', () => {
+  const scope = Buffer.from('scope'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
+  const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  const node = (n, kind, parent, x, children = [], links = []) => put([[1, ref(n)], [2, kind], ...(parent ? [[3, ref(parent)], [7, new Map([[2, [x * 1e6, 0, 0]]])]] : []), [9, links], [10, children]]);
+  const body = (n, parent, x) => node(n, 'eden:humanoid', parent, x, [], [[1, new Map([[1, 'souls:body-of'], [2, [ref(n), ref(n + 100)]]])]]);
+  const [ME_, THEM] = [1, 2], open = (far) => [body(ME_, 9, 0), body(THEM, 9, far)];
+  const say = (nodes, more = {}) => {
+    const ground = node(9, 'eden:ground', null, 0, nodes);
+    bind({ NS: 'eden', ME: id(101), heldKinds: () => ({ 'eden:humanoid': { forms: { look_at: { takes: { target: { type: 'thing' } } }, wave: { steps: [{ step: 'move', move: 'wave' }], takes: {} } } } }),
+      copy: { roots: () => JSON.stringify({ 0: ground.toString('hex') }), record: (h) => held.get(h) } });
+    return towardOf({ op: 'say', to: id(THEM), ...more });
+  };
+  const hall = (far) => [node(20, 'eden:building', 9, 0, [node(21, 'eden:floor', 20, 0, [node(22, 'eden:room', 21, 0, [body(ME_, 22, 0)]), node(23, 'eden:room', 21, 0, [body(THEM, 23, far)])])])];
+  const park = (far) => [body(ME_, 9, 0), node(30, 'eden:place', 9, 0, [node(31, 'eden:bench', 30, far, [body(THEM, 31, 0)])])];
+  const inOut = (far) => [body(ME_, 9, 0), node(20, 'eden:building', 9, 0, [node(21, 'eden:floor', 20, 0, [body(THEM, 21, far)])])];
+  const storeys = (far) => [node(20, 'eden:building', 9, 0, [node(21, 'eden:floor', 20, 0, [body(ME_, 21, 0)]), node(24, 'eden:floor', 20, 0, [body(THEM, 24, far)])])];
+  for (const [where, nodes] of [['open, 10 m', open(10)], ['open, 22 m', open(22)], ['open, 59 m', open(59)], ['one floor of a hall', hall(22)], ['a bench in a park', park(22)], ['in and out, 10 m', inOut(10)]]) {
+    const t = say(nodes);
+    assert.deepEqual([t.verb, t.args, t.unmade], ['eden:look_at', `target=${id(THEM)}`, undefined], where);
+  }
+  for (const [where, nodes, why] of [['in and out', inOut(22), '22 m away and not on the same floor'], ['two storeys', storeys(22), '22 m away and not on the same floor'], ['open, 61 m', open(61), '61 m away and out of sight'], ['open, 300 m', open(300), '300 m away and out of sight']]) {
+    const t = say(nodes);
+    assert.deepEqual([t.verb, t.to.id, t.unmade], [undefined, id(THEM), `they are ${why}: a turn does not reach them`], where);
+    assert.equal(say(nodes, { gesture: 'wave' }).verb, 'eden:wave', where);
+  }
+});
+
 // soulsimulation/soulsimulation#8359: a command of this client sent as one act with its words (`act "say hello"`,
 // `act wait 5m`) is refused as a command, its try that command exactly as it works, never a walk to a thing by those words.
 test('soulsimulation/soulsimulation#8359: a command sent as an act, with its words, is refused with that exact command to send', () => {
@@ -78,6 +130,31 @@ test('soulsimulation/soulsimulation#8523: an act and its params in one quoted wo
   assert.equal(e?.code, 'act-params-quoted', String(e?.message));
   assert.deepEqual(e.try, { command: `act post_question:${id(2)} "words=is e=mc2 true?"` });
   assert.match(e.message, /separate words/);
+});
+
+// soulsimulation/soulsimulation#9724: a text with a line break in it was no argument, and went on as a walk to a thing by its words.
+test('soulsimulation#9724: a text keeps its line breaks, at every form that takes one; a word written as an argument that is none says why', () => {
+  const scope = Buffer.from('stand'), id = (n) => `${scope.toString('hex').padEnd(32, '0')}-${n}`, ref = (n) => [Buffer.from(id(n).slice(0, 32), 'hex'), n];
+  const held = new Map(), put = (m) => { const raw = encode(new Map(m)), h = `1220${createHash('sha256').update(raw).digest('hex')}`; held.set(h, raw); return Buffer.from(h, 'hex'); };
+  // every kind of the kit that has a form taking a text, each as one thing in a hall
+  const files = readdirSync(new URL('../../kit/share/content/kinds/', import.meta.url), { recursive: true }).map(String).filter((f) => f.endsWith('.json'));
+  const all = files.map((f) => JSON.parse(readFileSync(new URL(`../../kit/share/content/kinds/${f.replaceAll('\\', '/')}`, import.meta.url), 'utf8')));
+  const texts = (e) => Object.entries(e.forms ?? {}).flatMap(([f, v]) => Object.entries(v.takes ?? {}).filter(([, t]) => t?.type === 'text').map(([a]) => [f, a]));
+  const kinds = Object.fromEntries(all.filter((e) => e?.kind && texts(e).length).map((e) => [e.kind, e])), names = Object.keys(kinds);
+  assert.ok(names.length > 10 && names.includes('eden:screen_lecture'), names.join(' '));
+  const things = names.map((kind, k) => put([[1, ref(k + 2)], [2, kind], [3, ref(1)], [7, new Map([[2, [k * 1e6, 0, 0]]])], [9, []], [10, []]]));
+  const hall = put([[1, ref(1)], [2, 'eden:room'], [9, []], [10, things]]);
+  bind({ NS: 'eden', ME: id(101), heldKinds: () => kinds, slidesNow: () => null, copy: { roots: () => JSON.stringify({ 0: hall.toString('hex') }), record: (h) => held.get(h) }, findRows: () => [], findOne: () => null, readyChoices: () => [] });
+  for (const [k, kind] of names.entries()) for (const [form, arg] of texts(kinds[kind])) for (const words of ['one\ntwo', 'A | a1\r\n---\r\nB: b1\n', '\n']) {
+    const [c, ...more] = actsOf([`${form}:${id(k + 2)}`, `${arg}=${words}`]);
+    assert.deepEqual([c.this, c.form, c.args?.[arg], more], [id(k + 2), form, { 23: words }, []], `${kind} ${form} ${arg}`);
+  }
+  const sign = names.indexOf('eden:trail_sign') + 2, refused = (...words) => { try { return actsOf(words); } catch (e) { return `${e.code}: ${e.message}`; } };
+  assert.match(refused(`write:${id(sign)}`, 'my-words=North\nto the pond'), /^act-arg-unread: .*letters, digits and _.*"my-words" is no such name.*Nothing was sent/);
+  assert.match(refused(`write:${id(sign)}`, 'words =North to the pond'), /^act-arg-unread: .*no space beside it, and "words " is no such name/);
+  assert.match(refused('words=North\nto the pond', `write:${id(sign)}`), /^act-arg-unread: words= is an argument, and no act comes before it: .*`act <act>:<id> words=<value>`/);
+  assert.match(refused('words=North'), /^act-arg-unread: words= is an argument/);
+  assert.match(refused('the old pond'), /^act-needs-an-id: walk:the old pond is not an act/, 'other words as before');
 });
 
 test('soulsimulation#9218: a deck sent with no count is counted before the count\'s default would stand for it; a wrong deck is refused; a world with no rule gets the act as before', () => {

@@ -72,19 +72,26 @@ test('soulsimulation/soulsimulation#8862: an undo says what it took back, from t
   const mug = { did: 'placed', id: `${S}-7`, kind: 'eden:coffee_mug', in: `${S}-4`, in_kind: 'eden:chest', closed: true };
   // entry 11 is the undo's, 14 one the creator's page undid since
   const kept = { edits: [{ first: 14, at: 5, state: 'undone', turned: 9, things: [{ ...mug, kind: 'eden:bench' }] }, { first: 11, at: 4, state: 'undone', turned: 8, things: [mug] }], older: 0 };
-  let answer = () => ({ kept }), entries = [11];
+  let answer = () => ({ kept }), entries = [11], stays = [];
   const wire = { wireEditAsked: () => new Uint8Array(8), wireEditsKept: (...a) => { asked.push(a.at(-1)); return new Uint8Array(9); } };
   const grant = { actor: 'creator', counter: 1 };
   bind({
     ageAfter: async () => 0, closing: (a) => a, copy: { roots: () => '{}', record: () => null }, creatorTrace: { add() {} }, editsWaiting, home, INTENT_MOST: 1024, note() {}, queued: [], save() {},
     scope: '', seat: { world: 'local', grant }, state, unhex: () => new Uint8Array(),
-    send: (bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)(...(bytes.length === 9 ? [answer()] : [{ kind: 'answer', sequence, answer: 1 }, new Map([[2, new Map([[3, 1], [5, entries]])]])]))),
+    send: (bytes, sequence) => queueMicrotask(() => editsWaiting.get(sequence)(...(bytes.length === 9 ? [answer()] : [{ kind: 'answer', sequence, answer: 1 }, new Map([[2, new Map([[3, 1], [5, entries], ...stays])]])]))),
     wire, daemon: { copyVersion: '00', signedIn: true },
   });
   const a = await creatorOp({ op: 'undo' });
   assert.deepEqual([a.ok, a.undone, a.what, a.closed], [true, true, 'placed coffee mug in chest', true]);
   // soulsimulation/soulsimulation#8936: the newest is asked with no first (`{8: []}`); 0 would ask for those before edit 0
   assert.deepEqual([asked, state.edits], [[undefined], { done: [], undone: [] }], 'the question is no edit');
+  assert.equal('note' in a, false);
+  // soulsimulation/soulsimulation#9771: what the undo left as it is, in the world's words, is passed on
+  stays = [[8, new TextEncoder().encode('the weather of now stays')], [11, ['souls:weather']]];
+  const past = await creatorOp({ op: 'undo' });
+  assert.deepEqual([past.undone, past.what, past.note], [true, 'placed coffee mug in chest', 'the weather of now stays']);
+  asked.pop();
+  stays = [];
   assert.equal((await keptEdits(0)).length, 2);
   entries = [8]; // the page redid it, then: it is no longer undone by this undo
   const since = await creatorOp({ op: 'undo' });

@@ -10,7 +10,8 @@
 //   `no-answer` (signed in, but the gateway did not confirm in time), `syncing` (a compare under way), `unconfirmed`
 //   (an answer that does not ask, an act's or a read's, from a copy older than FRESH_MS), `replaced` (another client of this Soul
 //   holds it), `behind` (a sync's answer is late while frames still arrive, or the gateway let its socket go for a
-//   full queue, #4979). The answer also says `stale: true`.
+//   full queue, #4979), `world-archived` (taken down on purpose, with `say` in words for the owner: `archived.mjs`).
+//   The answer also says `stale: true`.
 // - **unchangedMs**: a copy confirmed current whose world has written nothing for ASLEEP_AFTER_MS is a still world, not
 //   a stale copy: `unchangedMs`, how long ago it last wrote. (First day, 26 Nov: it was `asleep: { sinceMs }`, which a
 //   new agent read as its Soul asleep, a body state of its own.)

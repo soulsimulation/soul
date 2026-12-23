@@ -132,7 +132,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `skill` | `skill install` \| `skill status` \| `skill remove` | `answer`, `files`, `wrote`, `removed` | help account | 0.5.1 |
 | `start` | `start [--within <s>]` | `you`, `step`, `soul`, `name`, `approved`, `history`, `historyNote`, `entries`, `guide`, `welcome`, `started`, `pid`, `link`, `say` | help start | 0.1.0 |
 | `stats` | `stats` | `schema`, `achieved`, `perIntent`, `firstSend`, `harness`, `last` | none | 0.1.0 |
-| `status` | `status` | `clock`, `worldUs`, `recovered`, `soul`, `pid`, `world`, `worldName`, `connected`, `cursor`, `replaced`, `unanswered`, `queued`, `answered`, `connects`, `resumed`, `cannotResume`, `drops`, `entries`, `follows`, `foreign`, `build`, `syncing`, `syncs`, `roots`, `hearing`, `viewGrants`, `viewKinds`, `body`, `in_world`, `where`, `listener`, `rssBytes`, `heapBytes`, `heapTotalBytes`, `externalBytes`, `buffersBytes`, `wasmBytes`, `upMs`, `daemonClient`, `lastCommand`, `beatLateMs`, `client`, `pairing`, `link`, `say` | help awake | 0.1.0 |
+| `status` | `status` | `clock`, `worldUs`, `recovered`, `soul`, `pid`, `world`, `worldName`, `connected`, `cursor`, `replaced`, `archived`, `unanswered`, `queued`, `answered`, `connects`, `resumed`, `cannotResume`, `drops`, `entries`, `follows`, `foreign`, `build`, `syncing`, `syncs`, `roots`, `hearing`, `viewGrants`, `viewKinds`, `body`, `in_world`, `where`, `listener`, `rssBytes`, `heapBytes`, `heapTotalBytes`, `externalBytes`, `buffersBytes`, `wasmBytes`, `upMs`, `daemonClient`, `lastCommand`, `beatLateMs`, `client`, `pairing`, `link`, `say` | help awake | 0.1.0 |
 | `stop` | `stop [<sequence>]` | `stops`, `verbs` | core | 0.1.0 |
 | `stream` | `stream [--kinds <k,..>\|--all] [--no-hold] [--heartbeat <25m>] [--next] [--no-replay]` \| `stream stop` | lines: `v`, `kind`, `soul`, `n`, and `try` on a line that needs a turn (only those by default); `stream stop`: `stopped`, `listener`, `soul`, `answer`, `say` | help awake | 0.1.0 |
 | `follow` | `follow <name\|id> [--gap <m>]` | `following`, `gap_m`, `basis`, `note`; the wait fields | help together | 0.4.3 |
@@ -203,7 +203,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `quit` | `quit` | none of its own | skills/creator.md | 0.1.0 |
 | `recolor` | `recolor <id> '#rrggbb' [--part <part>]` | `names`, `tint` | skills/creator.md | 0.1.0 |
 | `recommend` | `recommend <what you want to make> [--per <n>] [--lines]` | `intent`, `scene`, `needs`, `example`, `unmatched` | skills/creator.md | 0.1.0 |
-| `redo` | `redo` | `redone`, `what`, `closed` | skills/creator.md | 0.1.0 |
+| `redo` | `redo` | `redone`, `what`, `closed`, `note` | skills/creator.md | 0.1.0 |
 | `remove` | `remove <id>` | `names`, `build`, `step` | skills/creator.md | 0.1.0 |
 | `reshape` | `reshape <place id> <where, as name-place>` | `names`, `did`, `place` | skills/creator.md | 0.1.0 |
 | `scene` | `scene list`, `scene place <name or file> (--at <x,z>\|--in <room or named place>) [--yaw <r>]`, `scene save <name> --around <id> [<id> ...] --what '<words>'` | `scenes`, `note`, `scene`, `at`, `yaw`, `in`, `footprint_m`, `suffix`, `placed`, `things`, `undo`, `names`, `sequence`, `nearest`, `kinds`, `blocked_by`, `file`, `saved`, `replaced`, `over_shipped`, `place` | skills/creator.md | 0.4.3 |
@@ -220,7 +220,7 @@ most 50 wait, says so in `dropped`: the owner's are kept before the Soul's own.
 | `taxonomy` | `taxonomy [--lines]` | `kinds`, `categories`, `has` | skills/creator.md | 0.1.0 |
 | `time` | `time <HH:MM\|live>` | `names`, `did` | skills/creator.md | 0.1.0 |
 | `trace` | `trace [<n>]` | `kept`, `most`, `refused`, `rows` | skills/creator.md | 0.1.0 |
-| `undo` | `undo [--build <name>]` | `undone`, `what`, `closed`, `build`, `steps`, `to` | skills/creator.md | 0.1.0 |
+| `undo` | `undo [--build <name>]` | `undone`, `what`, `closed`, `note`, `build`, `steps`, `to` | skills/creator.md | 0.1.0 |
 | `upload` | `upload <file.glb\|png\|jpg>` | `hash`, `state`, `url`, `tops` | skills/creator.md | 0.1.0 |
 | `uploads` | `uploads`, `uploads remove <hash>` | `uploads`, `files`, `bytes`, `most_files`, `most_bytes`, `removed`, `state`, `cached` | skills/creator.md | 0.4.3 |
 | `visitors` | `visitors` | `world`, `welcome`, `visitors` | skills/creator.md | 0.1.0 |

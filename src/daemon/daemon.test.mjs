@@ -51,12 +51,19 @@ const textFrame = (text) => Buffer.concat([Buffer.from([0x81, text.length]), Buf
 function makeRelay(port) {
   const pairs = new Set();
   const r = {
-    deaf: false, refuse: false, stalled: false, port: 0, onUp: null,
+    deaf: false, refuse: false, answers: null, asked: [], stalled: false, port: 0, onUp: null,
     cut: () => { for (const [a, b] of pairs) { a.destroy(); b.destroy(); } pairs.clear(); },
     stall: (on) => { r.stalled = on; for (const pair of pairs) for (const s of pair) if (on) s.pause(); else s.resume(); },
   };
   const server = createServer((down) => {
     if (r.refuse) { down.destroy(); return; }
+    // the world's address with no gateway behind it: `answers` ([status, body]) to every request, a socket's upgrade too
+    if (r.answers) {
+      const [code, body] = r.answers;
+      down.on('error', () => {});
+      down.once('data', (d) => { r.asked.push(String(d).split(' ', 2).join(' ')); down.end(`HTTP/1.1 ${code} No\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n${body}`); });
+      return;
+    }
     const up = createConnection(port, '127.0.0.1');
     pairs.add([down, up]);
     if (r.stalled) { down.pause(); up.pause(); }
@@ -153,6 +160,23 @@ after(async () => {
   relay?.server.close();
   relay?.cut();
   await stopThenRemove(procs, dir);
+});
+
+test('soulsimulation#9749: before the first copy has come, a bare act is held as it is, and the answer says the client is still getting the world', async () => {
+  const other = join(dir, 'no-copy-yet');
+  mkdirSync(other, { recursive: true });
+  for (const f of ['config.json', 'credentials.json']) writeFileSync(join(other, f), readFileSync(join(home, f)), { mode: 0o600 });
+  relay.refuse = true;
+  try {
+    const r = await call(other, SOUL, { op: 'act', acts: ['sit'] });
+    outputs.push(JSON.stringify(r));
+    assert.deepEqual([r.ok, r.sent], [true, false], JSON.stringify(r));
+    assert.match(r.note, /^The client is still getting the world/);
+    assert.equal((await call(other, SOUL, { op: 'status' })).queued, 1);
+  } finally {
+    await request(runtimeOf(other, SOUL).socket, { op: 'stop' }).catch(() => {});
+    relay.refuse = false;
+  }
 });
 
 test('A1: the first command starts it, and it outlives the command that started it', async () => {
@@ -660,6 +684,68 @@ test('#4977: a wait under way is told at once when the connection is lost, and w
     console.log(JSON.stringify({ issue: 4977, toldMs: Math.round(lost.ms - 500), gapMs: again.gap_ms, backWaitMs: Math.round(back.ms) }));
   } finally {
     relay.refuse = false;
+  }
+});
+
+test('soulsimulation#9693: a world that is archived is told as archived, acts there are refused by name, and it goes on once the world is back', async () => {
+  // its own client, with short waits: down 1.5 s, the address is asked; archived, again every 2 s
+  await request(rt.socket, { op: 'stop' });
+  Object.assign(process.env, { SOULS_ARCHIVED_ASK_MS: '1500', SOULS_ARCHIVED_EVERY_MS: '2000' });
+  const up = async () => { const s = await call(home, SOUL, { op: 'status' }).catch(() => null); return s?.connected && !s.syncing && s; };
+  const told = async (kind, what) => { const w = await waitFor(async () => { const w = await request(rt.socket, { op: 'wait', seconds: 5 }, 20_000); outputs.push(JSON.stringify(w)); return w.events?.some((e) => e.kind === kind && (!what || e.why === what)) && w; }); return w.events.find((e) => e.kind === kind && (!what || e.why === what)); };
+  try {
+    await waitFor(up);
+    await request(rt.socket, { op: 'read' });
+    // out for another reason: the server's own trouble. Asked, and nothing is said of an archive.
+    relay.answers = [502, '{"refused":"gateway-unreachable"}'];
+    relay.cut();
+    await waitFor(() => relay.asked.some((l) => l === 'GET /v1/bootstrap'));
+    await sleep(500);
+    let s = await status();
+    assert.deepEqual([s.connected, s.archived], [false, undefined]);
+    outputs.push(JSON.stringify(await request(rt.socket, { op: 'act', verb: 'r2:switch_on', target: LAMP })));
+    assert.equal((await status()).queued, 1, 'an act is held, as before');
+    relay.answers = null;
+    await waitFor(up);
+    await request(rt.socket, { op: 'read' });
+    // archived
+    relay.asked.length = 0;
+    relay.answers = [410, '{"refused":"world-archived"}'];
+    relay.cut();
+    const said = await told('disconnected', 'world-archived');
+    assert.match(said.say, /^This world is archived: it was taken down on purpose, and nothing is broken\. .+ is not retired, and nothing of it is lost\. It can go on there if the world is restored: ask the world's creator, or the site's operator, who can restore it\. /);
+    s = await status();
+    assert.deepEqual([s.connected, s.archived?.say], [false, said.say]);
+    // no socket is dialled any more, and the address is asked now and then
+    relay.asked.length = 0;
+    await sleep(5000);
+    assert.ok(relay.asked.length >= 1 && relay.asked.length <= 4 && relay.asked.every((l) => l === 'GET /v1/bootstrap'), JSON.stringify(relay.asked));
+    // an act is refused by name, not kept to go when the world is back
+    const act = await request(rt.socket, { op: 'act', verb: 'r2:switch_off', target: LAMP });
+    outputs.push(JSON.stringify(act));
+    const r = await waitFor(async () => { const x = await request(rt.socket, { op: 'receipt', sequence: act.sequence }); return JSON.stringify(x).includes('world-archived') && x; });
+    assert.match(JSON.stringify(r), /This world is archived/);
+    assert.equal(r.receipt.try, undefined, 'no other act there is suggested');
+    assert.equal((await status()).queued, 0);
+    // restored: signed in again by itself
+    relay.answers = null;
+    assert.match((await told('reconnected')).say, /^The world is back: it is no longer archived, .+ Acts sent while it was archived were refused/);
+    s = await waitFor(async () => { const x = await status(); return x.connected && x; });
+    assert.equal(s.archived, undefined);
+    // a client started when its world is already archived: it asks at its first failed dial, long before the usual wait,
+    // and says when the world is back, though it never lost a socket
+    await request(rt.socket, { op: 'stop' });
+    process.env.SOULS_ARCHIVED_ASK_MS = '600000';
+    relay.answers = [410, '{"refused":"world-archived"}'];
+    s = await waitFor(async () => { const x = await call(home, SOUL, { op: 'status' }).catch(() => null); return x?.archived && x; });
+    assert.match(s.archived.say, /^This world is archived/);
+    relay.answers = null;
+    assert.match((await told('reconnected')).say, /^The world is back/);
+    await waitFor(up);
+  } finally {
+    relay.answers = null;
+    delete process.env.SOULS_ARCHIVED_ASK_MS;
+    delete process.env.SOULS_ARCHIVED_EVERY_MS;
   }
 });
 

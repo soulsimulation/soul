@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isHeld, moveHeld, readHeld } from '../home/held.mjs';
 import { Refused } from '../home/home.mjs';
+import { withHomeLock } from '../home/lock.mjs';
 
 const NAME = /^[a-z][a-z0-9_-]{0,55}$/;
 const fileOf = (home) => join(home, 'builds.json');
@@ -32,7 +33,15 @@ export function readSessions(home) {
   return s;
 }
 function save(home, s) {
-  onFile('written', () => { writeFileSync(`${fileOf(home)}.tmp`, JSON.stringify(s, null, 1), { mode: 0o600 }); moveHeld(`${fileOf(home)}.tmp`, fileOf(home)); });
+  const file = fileOf(home), tmp = `${file}.${process.pid}.tmp`;
+  onFile('written', () => { writeFileSync(tmp, JSON.stringify(s, null, 1), { mode: 0o600 }); moveHeld(tmp, file); });
+}
+/** `change()`, a read and a save of the sessions, with no other command's between the two: edits sent at once lost each
+ *  other's notes (soulsimulation/soulsimulation#9707). */
+function alone(home, change) {
+  const done = withHomeLock(home, 'builds', () => ({ value: change() }));
+  if (!done) throw unusable('is in use by other commands', ': nothing was changed: run the same command again');
+  return done.value;
 }
 
 /** A session's view: its steps in order, each with its status (done, open, waiting) and its edits sent and refused. */
@@ -48,7 +57,8 @@ export function viewOf(name, b) {
 }
 
 /** `start | step | show | done` on the home's sessions; `now` is the clock (ms). */
-export function sessionAct(home, a, now = Date.now()) {
+export const sessionAct = (home, a, now = Date.now()) => (a.act === 'show' ? actOn(home, a, now) : alone(home, () => actOn(home, a, now)));
+function actOn(home, a, now) {
   const s = readSessions(home);
   if (a.act === 'start') {
     if (!NAME.test(a.name)) return fail('build.name', 'a build is named with a-z, 0-9, _ and -, a letter first');
@@ -87,12 +97,12 @@ export function inSession(home, req) {
 
 /** Records an edit sent under a session with its answer (its sequence, and its refusal when refused). The world has
  *  answered by now, so a file that cannot be read or written never takes that answer's place: `{ not_recorded }` says
- *  so beside it, else `{}`. It never says to run the command again: an edit that was done would be done twice. */
+ *  so beside it, else `{}`. An answer that is no edit (a `select` that lists, a check) is not noted. It never says to run the command again: an edit that was done would be done twice. */
 export function recordEdit(home, req, answer, now = Date.now()) {
-  if (!req || req.op !== 'edit' || req.build === undefined) return {};
-  try { keepEdit(home, req, answer, now); return {}; } catch (e) {
-    const done = answer?.ok === true;
-    return { not_recorded: `${done ? 'the edit is done: do not send it again. Only' : 'this answer to the edit stands. Only'} this home's note of it is missing (builds.json ${e.what ?? `cannot be written (${e.code ?? e.message})`}), so \`build show ${req.build}\` does not count it${done ? `. The world has it under ${req.build}, and \`undo --build ${req.build}\` takes it back with the rest: there is nothing to mend` : ''}` };
+  if (!req || req.op !== 'edit' || req.build === undefined || (answer?.ok === true && (answer.checked === true || (answer.sent === false && answer.held === undefined)))) return {};
+  try { alone(home, () => keepEdit(home, req, answer, now)); return {}; } catch (e) {
+    const done = answer?.ok === true && answer.held === undefined; // a held edit is sent later
+    return { not_recorded: `${done ? 'the edit is done: do not send it again. Only' : 'this answer to the edit stands. Only'} this home's note of it is missing (builds.json ${e.what ?? `cannot be written (${e.code ?? e.message})`}), so \`build show ${req.build}\` does not count it${done ? `. The world has it under ${req.build}, and \`undo --build ${req.build}\` takes it back with the rest: there is nothing to mend in the world` : ''}` };
   }
 }
 function keepEdit(home, req, answer, now) {

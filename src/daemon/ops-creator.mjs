@@ -239,11 +239,14 @@ export async function keptEdits(from = 0) {
   }
   return out;
 }
-/** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says. */
+/** What an undo or a redo whose receipt is `frame` took back or brought back, by name, when the world says; and in the
+ *  world's own words what it left as it is (the receipt's field 8, soulsimulation/soulsimulation#9771: a weather that has
+ *  ended since). */
 async function turnedWhat(op, frame) {
+  const left = frame?.get(2)?.get(8), note = left instanceof Uint8Array ? { note: new TextDecoder().decode(left) } : {};
   const entries = frame ? entriesOf(frame) : [], a = entries.length ? await keptPage() : null;
   const e = a && turnedBy(a.edits, op, entries);
-  return e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {};
+  return { ...(e ? { what: keptWords(e, rowsOf(copy)), ...(e.things.some((t) => t.closed) ? { closed: true } : {}) } : {}), ...note };
 }
 
 /** The batch as replica's `ops_of` reads it: kinds by full name, positions in µm (a creator writes mm). */
@@ -310,7 +313,7 @@ async function editOnce(req) {
     // answer comes on this socket as any edit's does.
     const r = await sendBulk(bytes, sequence);
     if (r) { editsWaiting.get(sequence)?.(null); return closing({ ok: false, code: r, sequence, sent: false }, null, { now: true }); }
-  } else if (daemon.signedIn) send(bytes, sequence, 1); else queued.push({ bytes, sequence, ranked: 1 });
+  } else if (daemon.signedIn) send(bytes, sequence, 1); else { queued.push({ bytes, sequence, ranked: 1 }); daemon.refuseHeld?.(); }
   const a = await got, ms = Math.round(performance.now() - sent); // souls#6462: `god trace` lists it as `ms`
   if (!a) return closing({ ok: false, code: 'edit.unanswered', sequence, sent: true, [SENT_MS]: ms }, null, { now: true });
   if (a.answer === 1 && !check) {
@@ -373,12 +376,14 @@ function furnishBatch(w, claim) {
 }
 
 /** #3728: an import plan's edits, one at a time, each answered before the next is planned. The first refusal stops
- *  it, and says how far it got. Each edit goes under the build claim named, if any, as any edit does (#3701). */
-async function runPlan(plan, claim) {
+ *  it, and says how far it got. Each edit goes under the claim, the build and the step `under` names, if any, as
+ *  any edit does (#3701, #3694). */
+async function runPlan(plan, under = {}) {
+  const named = Object.fromEntries(['claim', 'build', 'step'].filter((k) => under[k] !== undefined).map((k) => [k, under[k]]));
   const started = performance.now();
   let edits = 0;
   for (let ops; (ops = plan.next());) {
-    const a = await answer({ op: 'edit', ops, ...(claim !== undefined ? { claim } : {}) });
+    const a = await answer({ op: 'edit', ops, ...named });
     if (!a.ok) return { ok: false, code: a.code, op: a.op, detail: `edit ${edits + 1} was refused (${ops.length} operations, the first ${ops[0].op} ${ops[0].kind ?? ops[0].node}); ${edits} edits were made`, ...summary(plan, edits, started) };
     plan.took(a.names);
     edits++;
@@ -685,7 +690,7 @@ export async function creatorOp(req) {
         const age = await ageAfter();
         const c = await clonePlan(req.world);
         if (c.ok === false) return closing({ ...c, sent: false, local: true }, null, { age });
-        const out = await runPlan(c.plan, req.claim);
+        const out = await runPlan(c.plan, req);
         return out.ok ? { ...out, did: c.says, copies: c.copies.map((id) => c.plan.ids.get(id) ?? null) } : out;
       }
       return editOnce(req);

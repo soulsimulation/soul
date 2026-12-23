@@ -608,6 +608,18 @@ test('#3728: move --by and clone go to the claims judge as any edit: refused by 
   const clonedUnder = await god('clone', room, '--at', '63,63', '--claim', c);
   assert.equal(clonedUnder.ok, true, JSON.stringify(clonedUnder));
   assert.equal((await god('build', 'release', c)).ok, true);
+  // soulsimulation#9707: in an open build each of a clone's edits carries the build too, so undo --build takes it back
+  assert.equal((await god('build', 'start', 'rooms', '--steps', 'copies')).ok, true);
+  assert.equal((await god('select', '--in', place.id)).ok, true);
+  const copied = await god('clone', room, '--at', '67,67');
+  assert.equal(copied.ok, true, JSON.stringify(copied));
+  const { steps: [step] } = await god('build', 'done', 'rooms');
+  assert.deepEqual([step.edits, step.refused], [1, 0], 'the clone is noted, the list is not');
+  const undone = await god('undo', '--build', 'rooms');
+  assert.equal(undone.ok, true, JSON.stringify(undone));
+  const left = (await god('describe')).nodes.map((n) => n.id);
+  assert.deepEqual(copied.copies.filter((id) => left.includes(id)), [], 'the copy is gone');
+  assert.ok(left.includes(room), 'the room it was copied from stays');
 });
 
 test('#3728: select\'s remove and move go to the claims judge as one edit: refused edit.claimed in a claim they are not under', async (t) => {
