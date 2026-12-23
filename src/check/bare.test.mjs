@@ -51,6 +51,6 @@ test('another Soul\'s body is never the thing a bare word acts on', () => {
 
 test('before the body or its kind is on this machine, the word goes to the body as the world\'s, for the world to judge', () => {
   assert.deepEqual(bareAct('exercise', { rows: rowsOf(), kinds: {}, me, ns: 'eden' }), { verb: 'eden:exercise', this: me.id });
-  assert.deepEqual(ask('wave', rowsOf(mat), { me: null }), { verb: 'eden:wave' }, 'nor the body itself: the world knows its actor');
+  assert.deepEqual(ask('wave', rowsOf(mat), { me: null }), { verb: 'eden:wave', bodiless: true }, 'nor the body itself: the world knows its actor');
   assert.deepEqual(ask('unroll', rowsOf(mat), { me: null }), { words: [`unroll:${mat.id}`] }, 'a thing here still offers its own');
 });
