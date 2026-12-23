@@ -72,8 +72,10 @@ test('an act the thing does not offer: the nearest thing that does is the try, t
   assert.deepEqual(e.try, { act: `switch_on:${kettle.id}`, name: 'kettle', checked: 'unknown' });
   assert.ok(e.choices.some((c) => c.act === `unroll:${mat.id}`), JSON.stringify(e.choices));
   assert.match(e.message, /^practice mat 2 offers no switch_on \(it offers walk, .*unroll.*\): try switch_on:/);
+  // soulsimulation#9749: nothing here does it: what the thing offers is named, and none of it is the try
   const alone = notOffered('juggle', mat.id, ctx);
-  assert.ok(alone.try.act.endsWith(`:${mat.id}`), 'nothing else offers it: the thing\'s own offer');
+  assert.equal(alone.try, undefined);
+  assert.match(alone.message, /^practice mat 2 offers no juggle \(it offers walk, .*unroll[^)]*\)$/);
 });
 
 // souls#8884: a thing's own nearest act before another thing's. The lamp is the library's floor lamp under the act words
@@ -144,7 +146,7 @@ test('join or leave as an act on a thing with roles: the try is the join or leav
   assert.deepEqual(e.choices.map((x) => x.command).slice(1), ['white', 'black'].map((r) => `join ${table.id} ${r}`));
   assert.match(e.message, /not an act: .* joined by the join command/);
   assert.deepEqual(notOffered('leave', table.id, c).try, { command: `leave ${table.id}`, name: 'chess table 11' });
-  assert.equal(notOffered('join', mat.id, ctx).try.act?.includes(':'), true, 'a thing with no roles: as before');
+  assert.equal(notOffered('join', mat.id, ctx).try?.command, undefined, 'a thing with no roles: not the command');
 });
 
 test('the codes are the three wrong forms, each a refusal by name', () => {
