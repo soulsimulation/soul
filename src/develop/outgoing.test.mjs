@@ -60,7 +60,7 @@ test('each private detail is named by file and line, and its value is never repe
   assert.deepEqual(at(a, 3), ['a key']);
   assert.ok(at(a, 4).includes('a home folder path') && at(a, 4).includes('this computer\'s home folder'));
   assert.deepEqual(at(a, 5), ['this computer\'s account name']);
-  assert.deepEqual(at(a, 6), ['this computer\'s name']);
+  assert.deepEqual(at(a, 6), ['this computer\'s account name', 'this computer\'s name'], 'the account name glued to another word is found too');
   assert.deepEqual(at(a, 7), ['an IP address']);
   assert.deepEqual(at(a, 8), ['a local URL']);
   assert.deepEqual(at(a, 9), ['words your owner said (kept case c_0000aaaa p2)']);
@@ -77,11 +77,11 @@ test('a log, a patch or a body that holds a diff is read on every line, not only
   const a = run([file('0001.patch', patch)]);
   assert.equal(a.result, 'found');
   assert.deepEqual(at(a, 2), ['an email address']);
-  assert.deepEqual(at(a, 3), ['this computer\'s name']);
+  assert.deepEqual(at(a, 3), ['this computer\'s account name', 'this computer\'s name']);
   assert.ok(at(a, 5).includes('a home folder path'));
   assert.deepEqual(at(a, 6), ['a key']);
   const body = run([file('pr.md', 'Seen by sam.s@personal-mail.com on robins-laptop.\n\n```diff\ndiff --git a/x b/x\n+fine\n```\n')]);
-  assert.deepEqual(at(body, 1), ['an email address', 'this computer\'s name']);
+  assert.deepEqual(at(body, 1), ['an email address', 'this computer\'s account name', 'this computer\'s name']);
 });
 
 test('in a diff the file names, the removed and the context lines are read, and `++` hides nothing', () => {
@@ -133,6 +133,21 @@ test('what is not UTF-8 text is not checked, said with the reason, and the whole
   const both = run([file('bare16b.txt', Buffer.from(secret, 'utf16le')), file('leak.md', `${KEY}\n`)]);
   assert.equal(both.result, 'found');
   assert.equal(both.notChecked.length, 1);
+});
+
+test('this home\'s own Souls and worlds, by the names the home keeps, are something to look at and not a finding', () => {
+  const own = join(dir, 'named', '.souls');
+  mkdirSync(join(own, 'souls', 'mira-quill'), { recursive: true });
+  writeFileSync(join(own, 'config.json'), JSON.stringify({ souls: { 'mira-quill': { name: 'Mirabel' } }, worlds: { 'harbor-nine': { url: 'https://worlds.example.org/w/harbor-nine', name: 'Saltmarsh Commons' } } }));
+  const a = run([file('named.md', 'A sit was refused.\nMirabel stood in Saltmarsh\u00a0Commons (harbor-nine).\nmira-quill then left; rob\u00edn saw it, and robin_backup too.\n')], { home: own });
+  assert.deepEqual(a.lookAt, [{ file: 'named.md', line: 2, what: 'one of this home\'s Souls' }, { file: 'named.md', line: 2, what: 'one of this home\'s worlds' }, { file: 'named.md', line: 3, what: 'one of this home\'s Souls' }]);
+  assert.deepEqual(a.found.map((f) => `${f.line} ${f.what}`), ['3 this computer\'s account name'], 'with an accent, or glued to another word');
+  assert.match(a.cannot.join('\n'), /`lookAt` says on which line/);
+  const none = run([file('unnamed.md', 'Mirabel stood there.\n')]);
+  assert.equal(none.lookAt, undefined, 'another home knows no such Soul');
+  assert.equal(none.result, 'nothing found', 'and a name alone fails nothing');
+  // A credential file is never opened for the names.
+  assert.ok(!/credentials|homeSecrets/.test(readFileSync(join(here, 'private.mjs'), 'utf8')));
 });
 
 test('a loopback address excuses its own characters only, and names are read on the line as written', () => {
