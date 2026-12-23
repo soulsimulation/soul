@@ -444,11 +444,23 @@ export function movesTry(r, entry, thing) {
 /** The world's refusals of an act that was right when it was sent: what it was worked out on changed at that moment. */
 export const CHANGED_MEANWHILE = new Set(['edit.stale', 'edit.body-stale']);
 
+/** What goes bare into a printed command: one word with nothing in it a shell or a plan reads as more. */
+const BARE = /^[\w.:,@/+~-]+$/;
+
+/** Refused act `r` as it was sent, to be given again: `{command}` where it was kept (a set-down), `{act}` for one act on
+ *  one thing with no arguments; `{}` for any other (arguments, several acts, a word that does not go bare): then only
+ *  words can say to send the same again. */
+export function sameAgain(r) {
+  if (r?.command) return String(r.command).split(' ').every((w) => BARE.test(w)) ? { command: r.command } : {};
+  const act = `${String(r?.verbs?.[0] ?? '').replace(/^.*:/, '')}:${r?.target ?? ''}`;
+  return !r?.args && r?.verbs?.length === 1 && r.target && BARE.test(act) ? { act } : {};
+}
+
 /** soulsimulation#8796: the next step after act `r` was refused because something there changed at the same moment (two
  *  Souls setting down at once, a set-down right after a walk): the same again, as it was sent (`r.command`, a set-down;
  *  else the act on its thing when it had no arguments). `undefined`: another refusal. */
 export function againTry(r) {
   if (!CHANGED_MEANWHILE.has(r?.answers?.at(-1)?.reason)) return undefined;
-  const name = String(r.verbs?.[0] ?? '').replace(/^.*:/, ''), one = !r.args && /^\S+$/.test(String(r.target ?? ''));
-  return { ...(r.command ? { command: r.command } : one ? { act: `${name}:${r.target}` } : {}), name, checked: 'unknown', why: 'something there changed at the same moment; nothing is wrong with what you sent: send the same again' };
+  const name = String(r.verbs?.[0] ?? '').replace(/^.*:/, '');
+  return { ...sameAgain(r), name, checked: 'unknown', why: 'something there changed at the same moment; nothing is wrong with what you sent: send the same again' };
 }
